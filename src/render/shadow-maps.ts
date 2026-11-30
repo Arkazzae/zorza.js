@@ -178,6 +178,8 @@ export interface ShadowSystem {
   tsBoth: GPURenderPassTimestampWrites | undefined;
   /** Debug: false re-renders static casters every frame (no cache) to measure the saving. */
   cacheEnabled: boolean;
+  /** Debug: false ignores removed and hidden casters' spheres (invalidateRemoved), to show the cases that need them. */
+  trackRemovals: boolean;
   /** Debug: false fits cascades without texel snapping (to show the shimmer it prevents). */
   snapCascades: boolean;
   /** Debug: offset (x, y, z) added to the camera position the cascades are fitted to, not to the view. */
@@ -336,7 +338,7 @@ export function createShadowSystem(
     dynGroup: null, dynRecords: null, dynTransforms: null, dynJoints: null, epochSeen: -1,
     world: null, dyn: null, arena: null, drawLayout: null,
     tsBegin, tsEnd, tsBoth: timestampWrites,
-    cacheEnabled: true, snapCascades: true, fitOffset: new Float64Array(3),
+    cacheEnabled: true, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
     draws: 0, passes: 0, updated: 0, staticRenders: 0, idle: 0, hits: 0, misses: 0, idleTotal: 0, ms: 0,
   };
 }
@@ -536,10 +538,11 @@ function cullStaticChunks(sys: ShadowSystem, v: number, local: boolean, lx: numb
 }
 
 /**
- * Removed casters (ARCHITECTURE §15): a view whose volume held one must
- * refresh its page, even when another caster took its place in the list (the
- * count alone would not change). Overflow (many removals, or a removed caster
- * that also moved this frame) refreshes every view.
+ * Removed and hidden casters (ARCHITECTURE §15): a view whose volume held one
+ * must refresh its page, even when another caster took its place in the list
+ * (the count alone would not change: one caster despawned or hidden while
+ * another, hidden before, is shown in the same frame). Overflow (many
+ * removals, or a removed caster that also moved this frame) refreshes every view.
  */
 function invalidateRemoved(sys: ShadowSystem, dyn: DynamicSet): void {
   const s = dyn.removedSpheres, n = dyn.removedCount;
@@ -573,7 +576,10 @@ export function prepareShadows(sys: ShadowSystem, lights: LightList, camera: Cam
   if (sys.viewCount === 0) { sys.ms = 0; return; }
   const dyn = sys.dyn!;
   ensureCasterCapacity(sys);
-  if (dyn.removedCount > 0 || dyn.removedOverflow) invalidateRemoved(sys, dyn);
+  if (dyn.removedCount > 0 || dyn.removedOverflow) {
+    if (sys.trackRemovals) invalidateRemoved(sys, dyn);
+    else { dyn.removedCount = 0; dyn.removedOverflow = false; }
+  }
   f[F_SHADOW_ATLAS] = sys.pageSize; f[F_SHADOW_ATLAS + 1] = 1 / sys.pageSize;
   const dynChanged = dyn.movedCount > 0 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen || jointsDirty;
   sys.epochSeen = dyn.epoch;

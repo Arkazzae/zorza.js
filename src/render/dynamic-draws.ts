@@ -822,11 +822,15 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
   }
 }
 
-/** Shows or hides instance h (allocation-free). */
+/**
+ * Shows or hides instance h (allocation-free). Hiding a shadow caster is recorded like a removal,
+ * so a cached shadow view that held it is refreshed even when another caster appears in it in the
+ * same frame (its caster count would not change).
+ */
 export function setDynamicVisible(set: DynamicSet, arena: MeshArena, h: number, visible: boolean): void {
   const v = visible ? 1 : 0;
   if (set.visible[h] === v) return;
-  void arena;
+  if (v === 0 && set.trackMoves && set.castShadow[h] !== 0) recordRemovedCaster(set, arena, h);
   set.visible[h] = v;
   set.epoch++;
 }

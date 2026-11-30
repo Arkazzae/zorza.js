@@ -200,6 +200,14 @@ test('a removed shadow caster leaves its bounding sphere for the shadow views; a
   for (let i = 10; i < 10 + REMOVED_SPHERES + 1; i++) despawnDynamic(set, hs[i]);
   flushRemovals(set, arena, att);
   assert.ok(set.removedOverflow);
+  // Hiding a caster is recorded like a removal (a hidden view member must refresh its views).
+  set.removedOverflow = false; set.removedCount = 0;
+  const hidden = liveSlot(set, hs[90]);
+  setDynamicVisible(set, arena, hidden, false);
+  assert.equal(set.removedCount, 1);
+  assert.deepEqual(Array.from(set.removedSpheres.subarray(0, 4)), [90, 0, 0, 2]);
+  setDynamicVisible(set, arena, hidden, true);
+  assert.equal(set.removedCount, 1, 'showing records nothing');
   // A spawn into a reused slot always counts as moved for the shadow views.
   prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
   const slot = spawnDynamic(set, arena, materials, 0);
