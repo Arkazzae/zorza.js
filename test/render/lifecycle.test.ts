@@ -227,7 +227,8 @@ test('despawn is O(1) and the flush O(1) per instance: their time per instance d
 });
 
 test('steady churn: 50 000 instances, 2 000 despawned and spawned per frame for 600 frames', (t) => {
-  const r = spawnSync(process.execPath, ['--expose-gc', probe], { encoding: 'utf8', timeout: 300000 });
+  // A long warm-up: functions used a few times per frame (attach, detach) are optimised late, and compiling allocates.
+  const r = spawnSync(process.execPath, ['--expose-gc', probe, '--warmup', '1000'], { encoding: 'utf8', timeout: 300000 });
   assert.equal(r.status, 0, r.stderr);
   const p = JSON.parse(r.stdout.trim().split('\n').pop() as string);
   t.diagnostic(`${p.bytesPerFrame.toFixed(1)} B per frame, ${p.gcs} GCs; ${p.staleChecked} stale handles checked; generations up to ${p.maxGeneration}; `
