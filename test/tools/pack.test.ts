@@ -1,0 +1,84 @@
+// The pack command as it is run: the real entry point in a child process, on
+// a GLB generated here. What the packer does with a file is tested in
+// test/pack/; this checks that the command's switches reach it and that its
+// exit codes and messages are what a build script relies on.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { buildPack } from '../../tools/pack/build.ts';
+import { GltfBuilder, tetra } from '../pack/fixtures.ts';
+
+const PACK_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tools', 'pack.ts');
+
+/** A body and a flap that a clip turns: a model with rigid node animation. */
+function hatch(): Uint8Array {
+  const g = new GltfBuilder();
+  const m = tetra([0, 1, 2, 3]);
+  const mesh = g.mesh({ primitives: [{ attributes: { POSITION: g.accessor(m.positions, 'VEC3'), NORMAL: g.accessor(m.normals, 'VEC3') }, indices: g.accessor(m.indices, 'SCALAR', { componentType: 5123 }) }] });
+  const flap = g.node({ name: 'flap', mesh, translation: [4, 0, 0] });
+  const body = g.node({ name: 'body', mesh });
+  const times = g.accessor([0, 1], 'SCALAR', { minMax: true });
+  const turn = g.accessor([0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2], 'VEC4');
+  g.animation({ name: 'open', samplers: [{ input: times, output: turn }], channels: [{ sampler: 0, target: { node: flap, path: 'rotation' } }] });
+  g.scene([body, flap]);
+  return g.glb();
+}
+
+describe('tools/pack.ts', () => {
+  let dir = '';
+  const glb = hatch();
+  const run = (...args: string[]) => spawnSync(process.execPath, [PACK_SCRIPT, ...args], { encoding: 'utf8', cwd: dir });
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'zorza-pack-'));
+    await writeFile(join(dir, 'hatch.glb'), glb);
+  });
+  after(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test('packs a model, reports it with --stats, and --inspect verifies the file', async () => {
+    const r = run('hatch.glb', '--out', 'out/hatch.bin', '--stats');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, '');
+    assert.match(r.stdout, /hatch  \(hatch\.glb\)  materials 1  joints 2  clips 1/);
+    assert.match(r.stdout, /node animation: the skeleton is made from the animated nodes: 1 animated nodes/);
+    assert.match(r.stdout, /wrote out\/hatch\.bin: \d+ bytes \([\d.]+ (B|KiB)\), 1 model\(s\)/);
+    // The command writes what the packer builds for the file's base name: nothing of its own, no path.
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb }]);
+    assert.equal(Buffer.compare(await readFile(join(dir, 'out/hatch.bin')), Buffer.from(expected.bytes)), 0);
+
+    const inspect = run('--inspect', 'out/hatch.bin');
+    assert.equal(inspect.status, 0, inspect.stderr);
+    assert.match(inspect.stdout, /mesh 0 'hatch': skinned, /);
+    assert.match(inspect.stdout, /verified: \d+ sections \(lengths, CRC-32, decoded sizes\), 1 index buffers, 1 skeletons, 1 clips/);
+  });
+
+  test('--no-node-animation packs the same model at rest, as static geometry, and says so', async () => {
+    const r = run('hatch.glb', '--out', 'still.bin', '--no-node-animation', '--stats');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /^warning: hatch\.glb: node animation is switched off: 1 animated nodes \('flap'\) are packed at rest, as static geometry$/m);
+    assert.match(r.stdout, /hatch  \(hatch\.glb\)  materials 1  joints 0  clips 0/);
+    assert.match(r.stdout, /mesh 'hatch'  static /);
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb }], { nodeAnimation: false });
+    assert.equal(Buffer.compare(await readFile(join(dir, 'still.bin')), Buffer.from(expected.bytes)), 0);
+    assert.notEqual(Buffer.compare(Buffer.from(expected.bytes), Buffer.from(buildPack([{ file: 'hatch.glb', bytes: glb }]).bytes)), 0);
+  });
+
+  test('a file that cannot be packed exits 1 with the file named; a wrong command line exits 2 with the usage', async () => {
+    await writeFile(join(dir, 'broken.glb'), glb.subarray(0, glb.length - 16));
+    const broken = run('broken.glb', '--out', 'broken.bin');
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /^error: broken\.glb: GLB header says \d+ bytes but the file has \d+ \(truncated\)$/m);
+    await assert.rejects(readFile(join(dir, 'broken.bin')), /ENOENT/);
+
+    const unknown = run('hatch.glb', '--out', 'x.bin', '--no-such-switch');
+    assert.equal(unknown.status, 2);
+    assert.match(unknown.stderr, /pack: unknown option --no-such-switch\nusage:\n/);
+    assert.match(unknown.stderr, /--no-node-animation/);
+    assert.equal(run('hatch.glb').status, 2, 'no --out');
+  });
+});
