@@ -15,7 +15,12 @@ import type { SceneSpec } from '../fit.ts';
 /** Frames per second the glTF loader converts key times with (its `targetFps` default). */
 const LOADER_FPS = 60;
 
-export function createBabylonAdapter(B: any): QualityAdapter {
+/**
+ * `registeredGLTFExtensions` is the glTF loader's registry (a Map keyed by extension name), from
+ * the loaders package the entry imports: what this loader can handle, for the suite's tile rule
+ * (verdict.ts judge).
+ */
+export function createBabylonAdapter(B: any, registeredGLTFExtensions?: ReadonlyMap<string, unknown>): QualityAdapter {
   let engine: any;
   let scene: any;
   let groups: any[] = [];
@@ -23,6 +28,28 @@ export function createBabylonAdapter(B: any): QualityAdapter {
   const warnings: string[] = [];
   const notes: string[] = [];
   const extra: Record<string, unknown> = {};
+
+  /**
+   * Read only, for the report: how the loader's transmission helper sorted the meshes (its opaque
+   * list is drawn into the texture the transmissive materials refract), the meshes in neither list,
+   * and each refracting material's transmission weight. Logged to test a suspected cause of
+   * CompareIor's changing picture, which it ruled out (bench/README.md, Pictures that change
+   * between runs): the lists were the same under both pictures.
+   */
+  const transmission = (): Record<string, unknown> => {
+    const helper = scene?._transmissionHelper;
+    if (!helper) return {};
+    const name = (m: any): string => `${m.name}#${m.uniqueId}`;
+    const opaque: any[] = helper._opaqueMeshesCache ?? [], transparent: any[] = helper._transparentMeshesCache ?? [];
+    const sorted = new Set([...opaque, ...transparent]);
+    return {
+      transmissionHelper: {
+        opaque: opaque.map(name), transparent: transparent.map(name),
+        neither: scene.meshes.filter((m: any) => !sorted.has(m) && m.material).map(name),
+        weights: Object.fromEntries(scene.materials.filter((m: any) => m.subSurface?.isRefractionEnabled).map((m: any) => [m.name, m.subSurface.refractionIntensity])),
+      },
+    };
+  };
 
   return {
     id: 'babylon-webgpu', version: B.Engine.Version ?? B.AbstractEngine?.Version ?? '?',
@@ -50,6 +77,7 @@ export function createBabylonAdapter(B: any): QualityAdapter {
       ip.exposure = 1; ip.contrast = 1;
 
       const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+      if (registeredGLTFExtensions) extra.extensions = [...registeredGLTFExtensions.keys()].sort();
       // animationStartMode 0 (NONE): by default the loader plays the first animation in real time.
       await B.AppendSceneAsync(bytes, scene, { pluginExtension: '.glb', pluginOptions: { gltf: { animationStartMode: 0 } } });
       const dropped = scene.lights.length + scene.cameras.length;
@@ -75,7 +103,8 @@ export function createBabylonAdapter(B: any): QualityAdapter {
         // The loader turns this on for every material. It widens highlights where the normal-mapped
         // normal varies within a pixel; three.js and Zorza widen by the geometry normal only. With
         // it on the two references differed on the calibration models by up to mean 6.84, local
-        // 32.61; with it off by up to 6.17 and 18.46 (bench/README.md).
+        // 32.61; with it off by up to 6.17 and 18.46 (bench/README.md). On a file with transmission the loader's
+        // helper can turn it on again later, from a deferred callback; info() names the materials it did that to.
         m.enableSpecularAntiAliasing = false;
         pbr++;
       }
@@ -113,7 +142,10 @@ export function createBabylonAdapter(B: any): QualityAdapter {
     },
     flush() { return engine._device.queue.onSubmittedWorkDone(); },
     info(): QualityInfo {
-      return { warnings, notes, ...extra, triangles: scene ? scene.getActiveIndices() / 3 : undefined, activeMeshes: scene?.getActiveMeshes?.().length, msaa: 4 };
+      // Read when the picture has been taken: load() switches specular anti-aliasing off on every material, and
+      // a material named here had it on again when it was drawn (bench/README.md, Pictures that change between runs).
+      const antiAliased = (scene?.materials ?? []).filter((m: any) => m.enableSpecularAntiAliasing === true).map((m: any) => m.name);
+      return { warnings, notes, ...extra, ...transmission(), specularAntiAliasingOn: antiAliased, triangles: scene ? scene.getActiveIndices() / 3 : undefined, activeMeshes: scene?.getActiveMeshes?.().length, msaa: 4 };
     },
   };
 }

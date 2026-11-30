@@ -38,6 +38,9 @@ export function createThreeAdapter(THREE: any, GLTFLoader: any): QualityAdapter 
     async load(url: string, spec: SceneSpec) {
       const buffer = await (await fetch(url)).arrayBuffer();
       const gltf = await new GLTFLoader().parseAsync(buffer, url.slice(0, url.lastIndexOf('/') + 1));
+      // What this loader can handle, for the suite's tile rule (verdict.ts judge): the names of its parser's
+      // plugins and of its built-in extensions (unlit, Draco, texture transform, quantization, set when the file uses them).
+      extra.extensions = [...new Set([...Object.keys(gltf.parser?.plugins ?? {}), ...Object.keys(gltf.parser?.extensions ?? {})])].sort();
       scene = new THREE.Scene();
       scene.add(gltf.scene);
       const drop: any[] = [];

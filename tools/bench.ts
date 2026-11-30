@@ -1079,7 +1079,7 @@ async function main(): Promise<void> {
       merge: { type: 'string' },
       suite: { type: 'string', default: 'all' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
       seeds: { type: 'string' }, 'seed-timing': { type: 'string' }, 'physics-jobs': { type: 'string' },
-      models: { type: 'string' }, 'tolerance-from': { type: 'string' }, 'launch-when': { type: 'string' },
+      models: { type: 'string' }, 'tolerance-from': { type: 'string' }, previous: { type: 'string' }, 'launch-when': { type: 'string' },
     },
   });
   const quick = values.quick;
@@ -1171,7 +1171,7 @@ async function main(): Promise<void> {
     await runQualitySuite({
       name, models: values.models?.split(','), retries,
       ...(values.res ? resolutions[0] : { width: 1280, height: 960 }),
-      toleranceFrom: values['tolerance-from'], launchWhen: values['launch-when'],
+      toleranceFrom: values['tolerance-from'], previous: values.previous, launchWhen: values['launch-when'],
       engineHash: values['skip-build'] ? `unknown (browser code reused from an earlier build; current tree ${tree})` : tree,
       engineRoot: ENGINE_ROOT, benchDir: BENCH,
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, decodePng, encodePng, vendorVersions, adapterProbe: ADAPTER_PROBE },

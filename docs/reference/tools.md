@@ -127,7 +127,7 @@ The benchmark driver. It builds `src/`, `shaders/` and `bench/` into `bench/.out
 | `--scenes`, `--engines`, `--res`, `--reps` | Select scenes, engines, resolutions and repetitions. |
 | `--out <name>` | Names the results. |
 | `--skip-build` | Reuses `bench/.out`. |
-| `--models a,b`, `--tolerance-from <run>`, `--launch-when '<command>'` | Quality suite: a subset of models, the tolerance of an earlier run, and a shell command that must exit 0 before each browser launch. |
+| `--models a,b`, `--tolerance-from <run>`, `--previous <run>`, `--launch-when '<command>'` | Quality suite: a subset of models, the tolerance of an earlier run, the reference pictures that differ from an earlier run's, and a shell command that must exit 0 before each browser launch. |
 
 The driver asks the empty page for its adapter before the first cell, records it as `machine.gpu`, and stops when it is a software one.
 

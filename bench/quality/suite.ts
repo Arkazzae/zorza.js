@@ -10,25 +10,74 @@
 //     moment is drawn and photographed again; a failed launch is retried;
 //  4. comparison: full-resolution metrics and a difference image per pair
 //     (metrics.ts), only between launches that gave a picture.
+// A reference engine marked unsteady for a model (models.ts) is launched
+// UNSTEADY_LAUNCHES times for it, and every pair of pictures is compared.
 // Then the tolerance from the references' own differences on the calibration
-// models, a verdict per model (verdict.ts), and the report (report.ts):
-// bench/results/<name>-quality.json and .md, pictures in bench/.shots/<name>-quality/.
+// models, a verdict per model (verdict.ts judge, with judgeWhole's verdict
+// beside it), the reference pictures that changed since the run given with
+// --previous, and the report (report.ts): bench/results/<name>-quality.json and
+// .md, pictures in bench/.shots/<name>-quality/, and the tile sums of every
+// comparison in bench/results/raw/<name>-quality/models.json.
 //
 // Nothing is timed, so machine load only makes a run slower.
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ASSETS_COMMIT, ASSETS_REPO, MODELS, type ModelSpec } from './models.ts';
+import { ASSETS_COMMIT, ASSETS_REPO, MODELS, UNSTEADY_LAUNCHES, pictureExtensions, type ModelSpec } from './models.ts';
 import { DEFAULT_TIME, DEFAULT_VIEW, fitScene, readGlb, type SceneSpec } from './fit.ts';
 import { comparePictures, differenceImage, pictureStats, type Picture } from './metrics.ts';
-import { deriveTolerance, distanceOf, judge, summarise, type Tolerance } from './verdict.ts';
-import { formatReport, pairKey, type EngineOutcome, type Licence, type ModelResult, type QualityResult } from './report.ts';
+import { deriveTolerance, distanceOf, judge, judgeWhole, summarise, type Measured, type Tolerance } from './verdict.ts';
+import {
+  formatReport, pairKey, pictureIds, type Comparison, type EngineOutcome, type Licence, type ModelResult, type PreviousRun, type QualityResult,
+} from './report.ts';
 
 /** Zorza, then the two references. */
 export const QUALITY_ENGINES = ['zorza', 'three-webgpu', 'babylon-webgpu'];
+
+/** The SHA-256 of a picture's RGB bytes: equal pictures, equal hashes, whatever their PNG encoding. */
+export const pictureHash = (p: Picture): string => createHash('sha256').update(p.rgb).digest('hex');
+
+/** The versions --previous requires to be the same: a reference picture can only be expected to repeat under the same code. */
+const REFERENCE_VERSIONS = ['three', '@babylonjs/core', '@babylonjs/loaders'];
+
+/**
+ * The reference pictures of `now` that differ from those of `then`: per model and reference, the
+ * set of picture hashes each run had. Compared only when both runs drew the same models' commit,
+ * with the same reference versions, at the same size; Zorza's pictures change with the engine and
+ * are not compared. `hashesThen` gives an earlier run's hashes, read again from its pictures when
+ * its record has none (runs made before hashes were recorded).
+ */
+export async function comparePrevious(now: QualityResult, then: QualityResult, hashesThen: (m: ModelResult, engine: string) => Promise<string[]>): Promise<PreviousRun> {
+  const [, ...references] = now.meta.engines;
+  const differences: string[] = [];
+  if (then.meta.assets.commit !== now.meta.assets.commit) differences.push(`models' commit ${then.meta.assets.commit}, not ${now.meta.assets.commit}`);
+  for (const k of REFERENCE_VERSIONS) if (then.meta.versions[k] !== now.meta.versions[k]) differences.push(`${k} ${then.meta.versions[k] ?? 'absent'}, not ${now.meta.versions[k] ?? 'absent'}`);
+  if (then.meta.size.width !== now.meta.size.width || then.meta.size.height !== now.meta.size.height) differences.push(`size ${then.meta.size.width}x${then.meta.size.height}, not ${now.meta.size.width}x${now.meta.size.height}`);
+  const also: string[] = [];
+  if (then.meta.chrome !== now.meta.chrome) also.push(`browser ${then.meta.chrome}, not ${now.meta.chrome}`);
+  const gpu = (r: QualityResult): string => r.meta.machine.gpu?.description || `${r.meta.machine.gpu?.vendor ?? '?'} ${r.meta.machine.gpu?.architecture ?? ''}`.trim();
+  if (gpu(then) !== gpu(now)) also.push(`GPU adapter ${gpu(then)}, not ${gpu(now)}`);
+  const out: PreviousRun = { run: then.meta.name, date: then.meta.date, comparable: differences.length === 0, differences, also, compared: 0, changed: [] };
+  if (!out.comparable) return out;
+  for (const m of now.models) {
+    const earlier = then.models.find((e) => e.name === m.name);
+    if (!earlier) continue;
+    for (const r of references) {
+      const o = m.engines[r];
+      const after = o?.ok ? [o.hash, ...(o.more ?? []).map((x) => x.hash)].filter((h): h is string => typeof h === 'string') : [];
+      const before = earlier.engines[r]?.ok ? await hashesThen(earlier, r) : [];
+      if (!after.length || !before.length) continue;
+      out.compared++;
+      const a = [...new Set(after)].sort(), b = [...new Set(before)].sort();
+      if (a.join() !== b.join()) out.changed.push({ model: m.name, engine: r, before: b, after: a });
+    }
+  }
+  return out;
+}
 
 /** Fewer lit pixels than this share of the frame is a blank frame (the camera is fitted to the model, so a drawn one covers far more). */
 const MIN_LIT = 0.002;
@@ -65,6 +114,8 @@ export interface QualityOptions {
   retries: number;
   /** Take the tolerance from this earlier run's report instead of this run's calibration models. */
   toleranceFrom?: string;
+  /** Name the reference pictures that differ from this earlier run's (comparePrevious). */
+  previous?: string;
   /** Shell command every browser launch waits for (until it exits 0): for a GPU shared with other work. */
   launchWhen?: string;
   /** Hash of the tree being measured (src/, shaders/, tools/pack/), from the caller that built it. */
@@ -84,6 +135,11 @@ function failureKind(message: string): string {
   if (/timed out|not ready after/.test(message)) return 'timeout';
   return 'error';
 }
+
+/** The file of an engine's picture: `<engine>.png` for its first launch, `<engine>-<k>.png` for its k-th. */
+const shotName = (engine: string, k: number): string => (k === 0 ? `${engine}.png` : `${engine}-${k + 1}.png`);
+/** A picture id as part of a file name (report.ts pictureIds): no '#', which a link would read as a fragment. */
+const fileId = (id: string): string => id.replace('#', '-');
 
 /** Warnings and the error of one tools/pack.ts run, from what it printed. */
 export function parsePackOutput(status: number | null, stdout: string, stderr: string): { ok: boolean; error?: string; warnings: string[] } {
@@ -174,7 +230,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
       await mkdir(join(shotFile, '..'), { recursive: true });
       await writeFile(shotFile, png);
       const { warnings, notes, ...rest } = info;
-      return { ok: true, shot: rel(shotFile), meanLuma: stats.meanLuma, litFraction: stats.litFraction, version: state.version, warnings, notes, attempts: 1, info: rest };
+      return { ok: true, shot: rel(shotFile), hash: pictureHash(picture), meanLuma: stats.meanLuma, litFraction: stats.litFraction, version: state.version, warnings, notes, attempts: 1, info: rest };
     } finally {
       await h.closeChrome(b);
     }
@@ -215,9 +271,12 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
         pack: { ok: false, warnings: [] }, scene: null, engines: {}, comparisons: {},
         verdict: { overall: 'not judged', perReference: {}, note: '' },
       };
+      if (spec.unsteady?.length) result.unsteady = spec.unsteady.map((u) => ({ ...u }));
       results.push(result);
       try {
-        const { bounds: _bounds, ...scene } = fitScene(readGlb(new Uint8Array(await readFile(glb))), width / height, spec.view ?? DEFAULT_VIEW, spec.animation ?? 0, spec.time ?? DEFAULT_TIME);
+        const doc = readGlb(new Uint8Array(await readFile(glb)));
+        result.extensionsUsed = Array.isArray(doc.json.extensionsUsed) ? doc.json.extensionsUsed.map(String) : [];
+        const { bounds: _bounds, ...scene } = fitScene(doc, width / height, spec.view ?? DEFAULT_VIEW, spec.animation ?? 0, spec.time ?? DEFAULT_TIME);
         result.scene = scene;
       } catch (e) {
         result.sceneError = (e as Error).message;
@@ -230,26 +289,46 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
       const progress = `[${index + 1}/${list.length}] ${spec.name}`;
       console.log(`quality: ${progress}: ${result.pack.ok ? `packed, ${result.pack.warnings.length} warning(s)` : `NOT PACKED: ${result.pack.error}`}`);
 
+      // Pictures by id: the engine's name for its first, `name#k` for its k-th launch when it is unsteady.
       const pictures = new Map<string, Picture>();
+      const unsteady = new Set((spec.unsteady ?? []).map((u) => u.engine));
       for (const engine of QUALITY_ENGINES) {
         let outcome: EngineOutcome;
         if (!result.scene) outcome = { ok: false, failure: 'no-scene', error: result.sceneError ?? '', warnings: [], notes: [], attempts: 0 };
         else if (engine === zorza && !result.pack.ok) outcome = { ok: false, failure: 'no-pack', error: 'the packer rejected the file', warnings: [], notes: [], attempts: 0 };
         else {
           const file = engine === zorza ? `/data/quality/${spec.name}.bin` : `/models/${spec.name}/${spec.name}.glb`;
-          outcome = await cell(engine, file, result.scene, join(shotsDir, spec.name, `${engine}.png`));
+          const launches = unsteady.has(engine) ? UNSTEADY_LAUNCHES : 1;
+          outcome = await cell(engine, file, result.scene, join(shotsDir, spec.name, shotName(engine, 0)));
+          // Each further launch proves it rendered as the first did; one that gives no picture leaves the engine
+          // with none, since a verdict on fewer pictures would leave a choice open in Zorza's favour.
+          for (let k = 1; outcome.ok && k < launches; k++) {
+            const again = await cell(engine, file, result.scene, join(shotsDir, spec.name, shotName(engine, k)));
+            if (!again.ok) {
+              outcome = { ...again, error: `launch ${k + 1} of ${launches}: ${again.error ?? ''}`, attempts: outcome.attempts + again.attempts };
+              break;
+            }
+            (outcome.more ??= []).push({ shot: again.shot as string, hash: again.hash as string, meanLuma: again.meanLuma as number, litFraction: again.litFraction as number, attempts: again.attempts, info: again.info });
+          }
         }
         result.engines[engine] = outcome;
         if (outcome.ok) {
-          pictures.set(engine, h.decodePng(await readFile(join(o.engineRoot, outcome.shot as string))));
-          console.log(`quality: ${progress} ${engine}: ${(outcome.litFraction! * 100).toFixed(1)} % lit${outcome.attempts > 1 ? ` (after ${outcome.attempts - 1} failed launch(es))` : ''}${outcome.warnings.length ? `, ${outcome.warnings.length} warning(s)` : ''}`);
+          const shots = [outcome.shot as string, ...(outcome.more ?? []).map((x) => x.shot)];
+          for (const [k, shot] of shots.entries()) pictures.set(pictureIds(engine, shots.length)[k], h.decodePng(await readFile(join(o.engineRoot, shot))));
+          const hashes = [outcome.hash, ...(outcome.more ?? []).map((x) => x.hash)];
+          console.log(`quality: ${progress} ${engine}: ${(outcome.litFraction! * 100).toFixed(1)} % lit${outcome.attempts > 1 ? ` (after ${outcome.attempts - 1} failed launch(es))` : ''}${outcome.warnings.length ? `, ${outcome.warnings.length} warning(s)` : ''}` +
+            `${shots.length > 1 ? `; ${shots.length} launches, ${new Set(hashes).size} distinct picture(s): ${hashes.map((x) => x?.slice(0, 12)).join(' ')}` : ''}`);
         } else if (outcome.attempts > 0) console.log(`quality: ${progress} ${engine}: NO PICTURE (${outcome.failure})`);
       }
-      const pairs: [string, string][] = [...references.map((r): [string, string] => [zorza, r]), [references[0], references[1]]];
+      const ids = (engine: string): string[] => pictureIds(engine, result.engines[engine]?.ok ? 1 + (result.engines[engine].more?.length ?? 0) : 0);
+      const pairs: [string, string][] = [
+        ...references.flatMap((r) => ids(r).map((b): [string, string] => [zorza, b])),
+        ...ids(references[0]).flatMap((a) => ids(references[1]).map((b): [string, string] => [a, b])),
+      ];
       for (const [a, b] of pairs) {
         const pa = pictures.get(a), pb = pictures.get(b);
         if (!pa || !pb) continue;
-        const image = join(shotsDir, spec.name, `diff-${a}-${b}.png`);
+        const image = join(shotsDir, spec.name, `diff-${fileId(a)}-${fileId(b)}.png`);
         await writeFile(image, h.encodePng(differenceImage(pa, pb)));
         result.comparisons[pairKey(a, b)] = { ...comparePictures(pa, pb), image: rel(image) };
       }
@@ -272,11 +351,33 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
     tolerance = deriveTolerance(sample);
   }
   for (const m of results) {
-    const against = Object.fromEntries(references.map((r) => [r, m.comparisons[pairKey(zorza, r)] ? distanceOf(m.comparisons[pairKey(zorza, r)]) : null]));
-    const between = m.comparisons[pairKey(references[0], references[1])];
     const leftOut = m.pack.warnings.length + (m.engines[zorza]?.warnings.length ?? 0);
-    m.verdict = judge({ packed: m.pack.ok, zorza: m.engines[zorza]?.ok === true, against, references: between ? distanceOf(between) : null, leftOut }, tolerance);
+    const packed = m.pack.ok, zorzaOk = m.engines[zorza]?.ok === true;
+    const ids = (engine: string): string[] => pictureIds(engine, m.engines[engine]?.ok ? 1 + (m.engines[engine].more?.length ?? 0) : 0);
+    /** The comparisons of every picture pair, or null when one is missing. */
+    const every = (keys: string[]): Measured[] | null => {
+      const list = keys.map((k) => m.comparisons[k]);
+      return list.length > 0 && list.every((c): c is Comparison & Measured => c?.tiles !== undefined) ? list : null;
+    };
+    m.verdict = judge({
+      packed, zorza: zorzaOk, leftOut,
+      against: Object.fromEntries(references.map((r) => [r, every(ids(r).map((b) => pairKey(zorza, b)))])),
+      references: every(ids(references[0]).flatMap((a) => ids(references[1]).map((b) => pairKey(a, b)))),
+      extensions: pictureExtensions(m.extensionsUsed),
+      handles: Object.fromEntries(references.map((r) => {
+        const list = m.engines[r]?.info?.extensions;
+        return [r, Array.isArray(list) ? list.map(String) : null];
+      })),
+    }, tolerance);
+    // The rule before, on the first picture of each engine, for the report's "before → after".
+    const first = (a: string, b: string): ReturnType<typeof distanceOf> | null => (m.comparisons[pairKey(a, b)] ? distanceOf(m.comparisons[pairKey(a, b)]) : null);
+    m.before = judgeWhole({
+      packed, zorza: zorzaOk, leftOut,
+      against: Object.fromEntries(references.map((r) => [r, first(zorza, r)])),
+      references: first(references[0], references[1]),
+    }, tolerance);
   }
+  await writeFile(join(rawDir, 'models.json'), JSON.stringify(results, null, 1));
 
   const versions = await h.vendorVersions();
   const result: QualityResult = {
@@ -289,16 +390,34 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
     },
     tolerance,
     models: results,
-    summary: summarise(results.map((m) => ({ name: m.name, feature: m.feature, overall: m.verdict.overall, qualified: m.verdict.qualified }))),
+    summary: summarise(results.map((m) => ({ name: m.name, feature: m.feature, overall: m.verdict.overall, qualified: m.verdict.qualified, throughGroups: m.verdict.throughGroups }))),
   };
+  if (o.previous) {
+    const then = JSON.parse(await readFile(join(o.benchDir, 'results', `${o.previous}-quality.json`), 'utf8')) as QualityResult;
+    result.previous = await comparePrevious(result, then, async (m, engine) => {
+      const e = m.engines[engine];
+      const recorded = [e.hash, ...(e.more ?? []).map((x) => x.hash)].filter((x): x is string => typeof x === 'string');
+      if (recorded.length) return recorded;
+      // A run made before hashes were recorded: its picture, if it is still on disk.
+      const png = e.shot ? await readFile(join(o.engineRoot, e.shot)).catch(() => null) : null;
+      return png ? [pictureHash(h.decodePng(png))] : [];
+    });
+  }
   if (seen.gpu?.fallback) console.warn(`quality: the WebGPU adapter is a software one (${seen.gpu.description || seen.gpu.architecture}): the pictures come from the CPU rasteriser, not this machine's GPU`);
   const resultsDir = join(o.benchDir, 'results');
   await mkdir(resultsDir, { recursive: true });
-  await writeFile(join(resultsDir, `${o.name}-quality.json`), JSON.stringify(result, null, 1));
+  // The tile sums stay in the raw record; the result keeps the groups.
+  await writeFile(join(resultsDir, `${o.name}-quality.json`), JSON.stringify(result, (k, v) => (k === 'tiles' && v && !Array.isArray(v) ? undefined : v), 1));
   await writeFile(join(resultsDir, `${o.name}-quality.md`), formatReport(result));
   if (tolerance) console.log(`quality: tolerance mean ${tolerance.mean.toFixed(2)}, local ${tolerance.local.toFixed(2)} (${tolerance.source}, ${tolerance.sample.length} calibration models)`);
   else console.log('quality: no tolerance (too few calibration models); nothing was judged');
-  for (const m of results) console.log(`quality: ${m.name.padEnd(32)} ${m.verdict.overall}${m.verdict.note ? ` (${m.verdict.note})` : ''}`);
+  for (const m of results) {
+    const change = m.before && (m.before.overall !== m.verdict.overall || m.verdict.throughGroups) ? ` [rule before: ${m.before.overall}]` : '';
+    console.log(`quality: ${m.name.padEnd(32)} ${m.verdict.overall}${m.verdict.throughGroups ? '†' : ''}${change}${m.verdict.note ? ` (${m.verdict.note})` : ''}`);
+  }
+  const p = result.previous;
+  if (p && !p.comparable) console.log(`quality: reference pictures not compared with run ${p.run}: ${p.differences.join('; ')}`);
+  else if (p) console.log(`quality: ${p.changed.length} of ${p.compared} reference picture(s) differ from run ${p.run}${p.changed.length ? `: ${p.changed.map((c) => `${c.model} ${c.engine}`).join(', ')}` : ''}`);
   if (waited) console.log('quality: some launches waited for --launch-when');
   console.log(`quality: wrote ${rel(join(resultsDir, `${o.name}-quality.json`))} and .md; pictures in ${rel(shotsDir)}`);
   return result;

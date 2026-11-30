@@ -45,7 +45,29 @@ export interface ModelSpec {
   readonly time?: number;
   /** 'gltf': the repository has no glTF-Binary variant; the GLB is assembled from Models/<name>/glTF/ when fetching. */
   readonly container?: 'gltf';
+  /**
+   * Reference engines whose picture of this model changed from one run to another (a run given
+   * `--previous` names them), with what was seen. The suite launches such an engine UNSTEADY_LAUNCHES
+   * times (suite.ts) and makes every choice its pictures leave open against Zorza (verdict.ts judge).
+   * Marked by whoever reads the report; taken out when three runs in a row give one picture.
+   */
+  readonly unsteady?: readonly { readonly engine: string; readonly seen: string }[];
 }
+
+/** Launches of an engine marked unsteady for a model: ARCHITECTURE owner decision 19. */
+export const UNSTEADY_LAUNCHES = 3;
+
+/**
+ * Extensions that cannot change the picture the suite takes, so a reference loader that lacks one
+ * can still judge a group of disputed tiles (verdict.ts judge): metadata (KHR_xmp, KHR_xmp_json_ld),
+ * lights, which the suite leaves out of every engine (KHR_lights_punctual), and material variants,
+ * whose default every engine draws (KHR_materials_variants). Every other extension the file uses
+ * can, and a reference judges a group only when its loader registered all of them.
+ */
+export const NEUTRAL_EXTENSIONS: readonly string[] = ['KHR_xmp', 'KHR_xmp_json_ld', 'KHR_lights_punctual', 'KHR_materials_variants'];
+
+/** The extensions of a file's `extensionsUsed` that can change the picture. */
+export const pictureExtensions = (used: readonly string[] | undefined): string[] => (used ?? []).filter((e) => !NEUTRAL_EXTENSIONS.includes(e));
 
 /** Flat test cards face +Z: seen head-on, every label reads. */
 const FRONT: readonly [number, number] = [0, 0];
@@ -87,7 +109,13 @@ export const MODELS: readonly ModelSpec[] = [
   { name: 'CompareTransmission', feature: 'transmission', reason: 'the same sphere opaque and transmissive' },
   { name: 'CompareVolume', feature: 'volume', reason: 'KHR_materials_volume: thickness and attenuation next to thin transmission' },
   { name: 'AttenuationTest', feature: 'volume', view: FRONT, reason: 'attenuation colour and distance over a range of thicknesses' },
-  { name: 'CompareIor', feature: 'ior', reason: 'KHR_materials_ior: the same sphere at two indices of refraction' },
+  {
+    name: 'CompareIor', feature: 'ior', reason: 'KHR_materials_ior: the same sphere at two indices of refraction',
+    unsteady: [{
+      engine: 'babylon-webgpu',
+      seen: 'two pictures on 2026-11-30, 8ab01582b08b in 39 of 45 launches and 4a2b8cbb879d (the release run\'s) in 6: specular anti-aliasing back on for the ior sphere and the checker in the second, which widens their highlights (the references local 23.88 and 13.77 apart); the loader\'s transmission helper turns it on in a deferred callback (bench/README.md)',
+    }],
+  },
   { name: 'CompareSpecular', feature: 'specular', reason: 'KHR_materials_specular, which Blender writes for every Principled material' },
 
   // Transforms.

@@ -573,12 +573,16 @@ Options: `--models a,b` (names from `quality/models.ts`; default all),
 `--res WxH` (default 1280x960), `--out <name>`, `--retries N` (failed launches,
 default 2), `--skip-build`, `--tolerance-from <run>` (judge by the tolerance an
 earlier run of the same size derived, for a run with fewer than five
-calibration models), `--launch-when '<shell command>'` (every browser launch
-waits until the command exits 0, for a GPU that other work shares). Output:
+calibration models), `--previous <run>` (name the reference pictures that
+differ from that run's: *Pictures that change between runs*, below),
+`--launch-when '<shell command>'` (every browser launch waits until the
+command exits 0, for a GPU that other work shares). Output:
 `bench/results/<name>-quality.json` and `.md`, the three screenshots and three
-difference images of every model in `bench/.shots/<name>-quality/<model>/`,
-and the per-model records as they are made in
-`bench/results/raw/<name>-quality/models.json`. The suite is not part of
+difference images of every model in `bench/.shots/<name>-quality/<model>/`
+(more for an engine marked unsteady: `<engine>-2.png`, `-3.png` and their
+differences), and the per-model records as they are made in
+`bench/results/raw/<name>-quality/models.json`, which alone keep each
+comparison's per-tile sums. The suite is not part of
 `--suite all`, which is the timing suites. The header of every report records
 the machine, the GPU adapter, the browser and its flags, the hash of `src/`,
 `shaders/` and `tools/pack/`, the vendor versions and the models' commit. A
@@ -588,7 +592,7 @@ machine's GPU.
 
 | Path | Role |
 | --- | --- |
-| `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, and which models calibrate the tolerance; the pinned commit. |
+| `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, which models calibrate the tolerance and which engines are unsteady on which model; the extensions that cannot change the picture; the pinned commit. |
 | `fetch-models.sh`, `quality/glb-from-gltf.ts` | Downloads the listed models, each with its `LICENSE.md` and `metadata.json`, at that commit; assembles the GLB of a model that exists only as `.gltf` (tested in `test/bench/quality-glb-from-gltf.test.ts`). |
 | `quality/fit.ts` | Camera, lights and animation moment, computed in Node from the GLB itself (tested in `test/bench/quality-fit.test.ts`). |
 | `quality/adapters/*.ts`, `quality/entries/*.ts` | One adapter per engine and one bundle entry per reference. |
@@ -801,13 +805,17 @@ The pictures are deterministic: a second run gave identical numbers for all
 change between runs: `CompareIor`, under Reading a report). Per model and
 reference:
 
-- **agrees**: the references agree with each other and Zorza is within the
-  tolerance of this reference; the model as a whole agrees when that holds
-  for both.
-- **differs**: the references agree with each other and Zorza is not within
-  the tolerance.
+- **agrees**: Zorza is within the tolerance of this reference wherever this
+  reference judges it (everywhere, when the references agree on every tile;
+  *Where the references disagree*, below); the model as a whole agrees when
+  that holds for both, and is marked `†` when that went through a group of
+  disputed tiles.
+- **differs**: the model is judged and Zorza is not within the tolerance of
+  this reference where it judges it.
 - **reference disagreement**: the references differ from each other by more
-  than the tolerance. The model cannot judge; the note gives both distances.
+  than the mean limit, or on every covered tile, or on a group of tiles that
+  no reference whose loader handles the file's extensions can judge. The
+  model cannot judge; the note gives the distances.
 - **not packed**: `tools/pack.ts` refused the file; its error is in the row.
 - **no picture**: one of the three launches gave no valid picture. With one
   reference missing, the pair that exists is still measured and reported, but
@@ -816,8 +824,7 @@ reference:
   models, and none taken from an earlier run).
 
 **Where the references disagree** (owner decisions 18 and 19 in
-ARCHITECTURE; decided, not built: until `quality/verdict.ts` implements
-it, the verdicts above apply as written). Two references that differ by
+ARCHITECTURE; `quality/verdict.ts` `judge`). Two references that differ by
 more than the tolerance over part of a picture leave the rest of it
 judgeable, and their disagreements are mostly local: in the release
 0.2.0 run, `TransmissionTest`, `CompareTransmission`, `CompareVolume` and
@@ -828,14 +835,15 @@ alpha-blended bowl, which the two engines blend differently, not on the
 transmissive one. The rule, in the order it is applied:
 
 1. The references against each other over the whole picture: a mean
-   above the mean limit gives `reference disagreement`, as now.
+   above the mean limit gives `reference disagreement`, as before.
 2. A 32×32 tile, the local measure's, is *disputed* when the references'
-   mean difference on it exceeds the local limit. Disputed tiles that
+   mean difference on it exceeds the local limit (a sliver at the frame's
+   edge, which the local measure skips, never is). Disputed tiles that
    touch, corners included, form a group. The references' pictures alone
    decide this, before Zorza's is looked at.
 3. Every covered tile disputed: `reference disagreement`, since nothing in
    the picture shows that the engines drew the same scene under the same
-   conditions.
+   conditions. A tile is covered when it holds a covered pixel.
 4. Outside the disputed tiles Zorza is judged against each reference as
    before: the mean over the covered pixels there, the local over the
    tiles there, against the tolerance.
@@ -843,18 +851,26 @@ transmissive one. The rule, in the order it is applied:
    extension in the file's `extensionsUsed` that can change the picture
    (all but `KHR_xmp`, `KHR_xmp_json_ld`, `KHR_lights_punctual`, whose
    lights the suite leaves out, and `KHR_materials_variants`, whose default
-   the suite draws; `quality/models.ts` lists them). Each adapter reports
-   what its loader registered: three.js the names in its parser's
-   `plugins` and `extensions`, Babylon.js `registeredGLTFExtensions`. No
-   candidate: `reference disagreement`, naming the group and the
-   extensions. Otherwise the group is judged against the candidate Zorza
-   is nearer to over the group's covered pixels, and its pixels and tiles
-   count in that reference's mean and local only.
+   the suite draws; `quality/models.ts` `NEUTRAL_EXTENSIONS`). Each adapter
+   reports what its loader registered: three.js the names in its parser's
+   `plugins` and `extensions`, Babylon.js `registeredGLTFExtensions`, which
+   `quality/entries/babylon-webgpu.ts` hands it. No candidate: `reference
+   disagreement`, naming the groups and the extensions. Otherwise the
+   group is judged against the candidate Zorza is nearer to by the mean
+   over the group's covered pixels, and its pixels and tiles count in that
+   reference's mean and local only. A tie in that mean is broken against
+   Zorza, as decision 19 makes every open choice: the candidate it is
+   further from by the local takes the group, and on a tie in both the
+   first in the suite's order (three.js). Zorza's two comparisons seldom
+   cover exactly the same pixels, so a tie is rare in a run; one arises
+   where the references agree on a group's covered pixels and differ only
+   on its unlit ones.
 6. Per reference, `agrees` when everything judged against it is within the
    tolerance; the model agrees when both do. An agreement that went
    through a group is marked `†`, and its note gives each group (tiles,
    first tile, the reference taken, Zorza's local there) and the groups'
-   share of the covered pixels.
+   share of the covered pixels, which is measured in the references'
+   comparison. A model that differs gets the same note, unmarked.
 
 On a disputed tile one reference is the odd one out, and Zorza within the
 noise floor of the other is two independent renderers agreeing, which is
@@ -878,59 +894,161 @@ at work: three.js's loader has no `KHR_animation_pointer`, so it draws the
 dome's texture transforms unanimated; the references are local 65.23
 apart on 8 tiles where the dome refracts the coals (3.3 % of the covered
 pixels; their mean, 6.07, is 0.10 under the mean limit), and those tiles
-are judged against Babylon.js alone. Applied to the release run's pictures
-the rule turns `TransmissionTest`, `CompareTransmission` and
-`CompareVolume` from `reference disagreement` into `differs` (Zorza draws
-their glass opaque, local 54–164 outside the groups) and changes no other
-verdict.
+are judged against Babylon.js alone (synthetic pictures test it, since the
+packer still refuses the file). Replayed on the release run's pictures the
+rule gives exactly the figures above and turns `TransmissionTest`,
+`CompareTransmission` and `CompareVolume` from `reference disagreement`
+into `differs` (Zorza draws their glass opaque, local 54–164 outside the
+groups), and changes no other verdict.
+
+The first full run under it (2026-11-30, the machine and versions of the
+first full runs) did the same. Every whole-picture pair of first pictures
+gave the release run's numbers, the tolerance was again mean 6.17 and
+local 18.46, and against the rule before, which the report prints beside
+each verdict, only those three models changed: `TransmissionTest` has 3
+disputed tiles in one group, taken by Babylon.js (Zorza local 28.80 there,
+the references 22.85), and is judged outside them at mean 5.25, local
+56.30 against three.js and 5.15, 53.89 against Babylon.js;
+`CompareTransmission` 12 in three groups (one taken by Babylon.js on the
+transmissive sphere, two by three.js on the blended bowl, where Zorza is
+local 0.68 and 1.33 from three.js), judged outside at 16.07, 163.68 and
+19.16, 161.12; `CompareVolume` 3 in one group taken by Babylon.js, judged
+outside at 30.78, 163.52 and 31.85, 160.86. `CompareIor` differs under
+both rules and has no disputed tile (one of its Babylon.js pictures agrees
+with three.js within the tolerance on every tile), and no model agrees
+through a group (no `†`). A second full run on the next engine tree, which
+draws morph targets (later on 2026-11-30), gave the same three changes and
+one more: all three of `CompareIor`'s Babylon.js pictures were the
+commoner one, on which the references are local 23.88 apart on one tile,
+so the rule before gives `reference disagreement` and the tile rule
+`differs` (the tile taken by three.js, Zorza local 143.75 there); in the
+first run its first Babylon.js picture was the rarer one and both rules
+gave `differs`. The three morph models went from `differs` to `agrees`
+under both rules, which is the engine's change, not the rule's.
 
 **Pictures that change between runs.** Every picture's SHA-256 (of its RGB
-bytes) is in the result record, and `--previous <run>` names the
-reference pictures that differ from that run's when both runs have the
-same models' commit, vendor versions and size (Zorza's pictures change
-with the engine and are not compared). A model whose reference picture
-changed is marked `unsteady: [{ engine, seen }]` in `quality/models.ts`
-by whoever reads the report; the suite then launches that engine three
-times for it, each launch with its own stability check. Every choice the
-pictures leave open is made against Zorza: its distance to that
-reference, per tile and in the mean, is the largest over the pictures;
-the references' distance to each other, for step 1 and for the disputed
-tiles of step 2, the smallest over the pairs of pictures, so a tile is
-disputed only when it is disputed in every pairing. A changing picture
-can therefore only make a verdict stricter. Averaging was rejected: the
-per-pixel median of a picture with two values is whichever came up more
-often, so it changes too. `CompareIor` in Babylon.js is the first such
-model (below). Suspected cause, not confirmed: Babylon.js's glTF
-transmission helper sorts each mesh into its opaque or its transparent
-list in a deferred callback (`Tools.SetImmediate` in `_addMesh`,
-`transmissionHelper.js` line 197), by whether the mesh's material is
-translucent at that moment, and sorts it again only when the mesh's
-material object is replaced (`onMaterialChangedObservable`). A sphere
-sorted before its material's transmission is set would be drawn into its
-own refraction texture for the rest of the launch. To confirm it, the
-adapter logs the helper's two lists beside each picture's hash over ten
-launches; if it holds, the adapter has the helper sort every mesh again
-once loading has finished, a step a Babylon.js user who saw the picture
-change would take, and says so in its notes. The model stays `unsteady`
-until three runs give one picture.
+bytes, `quality/suite.ts` `pictureHash`) is in the result record, and
+`--previous <run>` names the reference pictures that differ from that
+run's when both runs have the same models' commit, the same three.js,
+`@babylonjs/core` and `@babylonjs/loaders` versions and the same size;
+a different browser or GPU adapter is named beside the list, not refused,
+and Zorza's pictures, which change with the engine, are not compared. A
+run recorded before pictures were hashed has its pictures hashed from
+disk, while they are there. A model whose reference picture changed is
+marked `unsteady: [{ engine, seen }]` in `quality/models.ts` by whoever
+reads the report; the suite then launches that engine three times for it
+(`UNSTEADY_LAUNCHES`), each launch with its own stability check and
+retries, and compares every pair of pictures. One launch that gives no
+picture leaves the engine with none: a verdict on fewer pictures would
+leave a choice open in Zorza's favour. Every choice the pictures leave
+open is made against Zorza: its distance to that reference, per tile and
+in the mean, is the largest over the pictures; the references' distance
+to each other, for step 1 and for the disputed tiles of step 2, the
+smallest over the pairs of pictures, so a tile is disputed only when it
+is disputed in every pairing, and covered (step 3) when it is covered in
+any. A changing picture therefore never disputes a tile, never fires a
+gate that sets the model aside and never lowers Zorza's distance to a
+reference (tested on random pictures), and a model that one of its
+pictures alone would set aside can be judged. The verdict is not always
+the strictest that one picture alone would give, though: a tile disputed
+in one pairing only can be what joins two disputed tiles into one group,
+and without it the two are groups of their own, each taken by the
+reference Zorza is nearer to there. `test/bench/quality-verdict.test.ts`
+builds the case: with one picture a row of three disputed tiles is one
+group, which one reference takes, and the model differs; with both
+pictures the middle tile is not disputed, the two ends go to different
+references and the model agrees, as it does with the other picture
+alone. Averaging was rejected: the per-pixel median of a picture with
+two values is whichever came up more often, so it changes too.
 
-What changes in the suite: `quality/metrics.ts` keeps per-tile sums and
-covered-pixel counts in each `Difference` and measures a set of tiles
-(`regionDistance`; the local measure is that over every tile);
-`quality/verdict.ts` gains `disputedTiles`, `tileGroups` (8-connected)
-and the steps above in `judge`, with the tile data per picture and each
-reference's extension list as input and the groups in the judgement;
-`quality/report.ts` the mark `†`, the notes, a table of groups per model
-and the list of changed reference pictures; `quality/suite.ts` the
-hashes, `--previous` and the three launches; `quality/models.ts`
-`unsteady` and the list of extensions that cannot change the picture;
-the three.js and Babylon.js adapters their extension lists. The raw
-records keep the tile arrays and the result JSON the groups. Each step
-has a test on synthetic pictures (a group taken by each reference, a
-group no candidate handles, every covered tile disputed, the mean gate,
-a tile disputed in one pairing of an unsteady reference's pictures but
-not in another), and a run without disputed tiles gives the verdicts it
-gave before.
+`CompareIor` in Babylon.js is the first such model, marked `unsteady`.
+Over 45 launches in fifteen runs made while the tile rule was built
+(2026-11-30; the two full runs, and runs of that model alone) Babylon.js
+gave two pictures: `8ab01582b08b…` 39 times (mean luminance 14.115,
+three.js and Babylon.js local 23.88 apart) and `4a2b8cbb879d…` 6 times
+(14.164, the release run's picture, local 13.77), in no order: of a run's
+three launches the rarer picture came first in two runs, last in two, and
+first and second in the first full run. The suspected cause was ruled out.
+It was a race in the transmission helper of Babylon.js's glTF loader: it
+sorts each mesh into an opaque or a transparent list in a deferred
+callback (`Tools.SetImmediate` in `_addMesh`, `transmissionHelper.js` line
+197), and a sphere sorted before its material's transmission was set would
+be drawn into its own refraction texture. The adapter records the two
+lists beside each picture's hash, and they were the same under both
+pictures (the checker opaque, both spheres transparent). The pictures
+differ only in the highlights of the sphere with ior 2.42, which are wider
+in the rarer one, nearer three.js's. Of the 471 plain properties of the
+three materials, their sub-surface settings and their textures, read in
+one launch of each picture, one differs besides a counter of material
+changes: `enableSpecularAntiAliasing`, on for the ior sphere's material
+and the checker in the rarer picture and off everywhere in the other (the
+counter, `_drawCacheVersion`, is one higher on those two materials, one
+change more). The adapter switches it off after loading (above, *Babylon's
+specular anti-aliasing*). The cause is in the same deferred callback, and
+was traced: with a setter on those materials that logged its call stack
+(an experiment, removed), the one launch of fifteen that gave the rarer
+picture turned the property on for both materials from the helper's
+callback, through `_classifyMeshMaterials` and `_getOrCreateAdapter` into
+the constructor of `PBRMaterialLoadingAdapter`, which turns specular
+anti-aliasing on (`pbrMaterialLoadingAdapter.js` line 37), under
+Babylon.js's `setTimeout` batch of deferred callbacks. The helper keeps
+material loading adapters of its own, so its first look at a material
+makes a new one; when that callback runs after `AppendSceneAsync` has
+resolved and the adapter has set its materials, the switch is undone for
+the materials the helper looks at then. The adapter now records the
+materials that had it on when the picture was taken
+(`specularAntiAliasingOn` in each launch's info): every launch that gave
+the rarer picture and recorded it (4 of the 6) names those two materials,
+and no other launch that recorded it names any (84 of them in the two full
+runs). The race is not `CompareIor`'s alone, since every file with
+transmission gets the helper, but it showed on no other model; no
+calibration model uses transmission, so the tolerance does not depend on
+it. A pin is proposed, not applied, so that the full runs are the suite as
+it stands: wait for one `Tools.SetImmediate` tick after `AppendSceneAsync`
+(Babylon.js runs its pending callbacks in order, so the helper's run
+first) before setting the materials, the step a Babylon.js user who
+switched the feature off and saw it come back would take. Tried as an
+experiment on the five transmission, volume and ior models, it gave
+`8ab01582b08b…` in all 15 `CompareIor` launches, no launch with specular
+anti-aliasing on, and the other four models' reference pictures unchanged,
+so it changes no picture that was seen other than the rarer one. 0 of 15
+is weak evidence on its own (with 6 of 45 unpinned, about one chance in
+nine by luck); the trace is what says the pin removes the cause. With it,
+`CompareIor`'s references are always local 23.88 apart on one tile, the
+rule before gives `reference disagreement` and the tile rule `differs`.
+The model stays `unsteady` until three runs give one picture.
+
+The suite as built: `quality/metrics.ts` keeps per-tile sums and
+covered-pixel counts in each `Difference` (`tiles`) and measures any set
+of tiles (`regionDistance`; over every tile it is the covered mean and
+the local measure, to the last bit); `quality/verdict.ts` has
+`disputedTiles`, `tileGroups` (8-connected) and the steps above in
+`judge`, with every picture pair's tile data and each reference's
+extension list as input and the groups and the distances each reference
+judged by in the judgement, and keeps the rule before as `judgeWhole`;
+`quality/report.ts` the mark `†` and its footnote, the notes, a section
+*Disputed tiles* with a row per model that has groups and the verdicts
+the rule changed, a table of groups in each model's section, a line
+"Rule before → after" for every model (the rule before on the first
+picture of each engine), each picture's hash and the list of changed
+reference pictures; `quality/suite.ts` the hashes, `--previous` and the
+three launches; `quality/models.ts` `unsteady`, `UNSTEADY_LAUNCHES` and
+`NEUTRAL_EXTENSIONS`; the three.js and Babylon.js adapters their
+extension lists. The raw records keep the tile sums, the result file the
+groups. Each step has a test on synthetic pictures
+(`test/bench/quality-verdict.test.ts`: disputed tiles, slivers and
+pairings; groups, corners and row ends; a group taken by each reference;
+a tie in the mean, settled by the local and by the order; a group Zorza
+is nearer to through a reference whose loader lacks an extension; each
+gate; the mark and its note; a tile disputed in one pairing only, the
+largest distance over an unsteady reference's pictures, the smallest
+references' mean over its pairs, a tile covered in one pairing only, a
+random check of them, and the split group above), and on 48 random models without a disputed tile the
+two rules give the same verdict, note and distances.
+`test/bench/quality-metrics.test.ts` checks the tile sums by hand and
+`regionDistance` over every tile against the whole-picture measures at
+five frame sizes, `test/bench/quality-report.test.ts` the report's new
+parts, `--previous` and the model list's rules for `unsteady`.
 
 **Reading a report.** A verdict is about the picture, not about the feature
 the model is named after.
@@ -967,7 +1085,8 @@ the model is named after.
   14.12), the references were local 13.77 apart in one run and 23.88 in the
   other, and the verdict went from `differs` to `reference disagreement` with
   Zorza's own distance unchanged (local 205). Such a picture is handled as
-  *Pictures that change between runs* says, above.
+  *Pictures that change between runs* says, above, which also gives its
+  cause.
 - A model can agree although its feature is missing. In the first run
   `CesiumMilkTruck` agreed while the packer still ignored the node animation
   that turns its wheels: the turn moved a few bolt holes, a local difference
@@ -981,7 +1100,9 @@ the model is named after.
   local 10.41 and 8.31) stays under it.
 - On the four transmission, volume and ior models that have a backdrop, the
   references differ from each other by local 22.85–25.62, just over the
-  tolerance, so the verdict is `reference disagreement`; Zorza, which draws
-  those surfaces opaque, differs from each by local 54–205. The note in the
-  row gives both. Once the rule of *Where the references disagree* is
-  built, these models are judged outside their few disputed tiles.
+  tolerance, and the rule before gave `reference disagreement`; Zorza, which
+  draws those surfaces opaque, differs from each by local 54–205. Under the
+  rule of *Where the references disagree* they are judged outside their few
+  disputed tiles, and the three with disputed tiles differ; the section
+  *Disputed tiles* of the report gives the groups and the line "Rule before
+  → after" in each model's section the change.

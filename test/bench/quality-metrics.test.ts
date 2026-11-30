@@ -2,7 +2,9 @@
 // whose differences are known by construction.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEYOND, DIFFERENCE_GAIN, LIT_LUMA, TILE, comparePictures, differenceImage, pictureStats, type Picture } from '../../bench/quality/metrics.ts';
+import {
+  BEYOND, DIFFERENCE_GAIN, LIT_LUMA, TILE, comparePictures, differenceImage, isLocalTile, pictureStats, regionDistance, tileCorner, tilePixels, tileScore, type Picture,
+} from '../../bench/quality/metrics.ts';
 
 function solid(width: number, height: number, r = 0, g = r, b = r): Picture {
   const rgb = new Uint8Array(width * height * 3);
@@ -105,6 +107,86 @@ test('a sliver of a tile at the frame edge cannot be the worst tile', () => {
   assert.equal(d.max, 205);
   // A frame smaller than one tile is still measured, as its one tile.
   close(comparePictures(solid(8, 8, 50), solid(8, 8, 60)).worstTile, 10, 'single partial tile');
+});
+
+/** A small deterministic generator (mulberry32), so the random pictures are the same in every run. */
+function random(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A picture with a dark background and lit blobs, and another that differs from it by up to `spread` per channel. */
+function randomPair(width: number, height: number, seed: number, spread: number): [Picture, Picture] {
+  const next = random(seed);
+  const a = new Uint8Array(width * height * 3), b = new Uint8Array(width * height * 3);
+  for (let i = 0; i < width * height; i++) {
+    const lit = next() < 0.6;
+    for (let k = 0; k < 3; k++) {
+      const v = lit ? 20 + Math.floor(next() * 200) : Math.floor(next() * 10);
+      a[i * 3 + k] = v;
+      b[i * 3 + k] = Math.max(0, Math.min(255, v + Math.round((next() * 2 - 1) * spread)));
+    }
+  }
+  return [{ width, height, rgb: a }, { width, height, rgb: b }];
+}
+
+test('the tile sums add up to the whole-frame sums, tile by tile', () => {
+  // 70 × 50: tiles 32 + 32 + 6 across and 32 + 18 down.
+  const [a, b] = randomPair(70, 50, 7, 40);
+  const d = comparePictures(a, b);
+  const t = d.tiles;
+  assert.deepEqual([t.width, t.height, t.columns, t.rows, t.sum.length], [70, 50, 3, 2, 6]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => tilePixels(t, i)), [1024, 1024, 192, 576, 576, 108]);
+  // The 6-pixel column is a sliver; 32 × 18 is more than half a tile and counts.
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => isLocalTile(t, i)), [true, true, false, true, true, false]);
+  assert.deepEqual(tileCorner(t, 4), [32, 32]);
+  // By hand, tile 4 (x 32–63, y 32–49).
+  let sum = 0, coveredSum = 0, covered = 0;
+  for (let y = 32; y < 50; y++) for (let x = 32; x < 64; x++) {
+    const o = (y * 70 + x) * 3;
+    const s = Math.abs(a.rgb[o] - b.rgb[o]) + Math.abs(a.rgb[o + 1] - b.rgb[o + 1]) + Math.abs(a.rgb[o + 2] - b.rgb[o + 2]);
+    const lit = (p: Picture): boolean => 0.2126 * p.rgb[o] + 0.7152 * p.rgb[o + 1] + 0.0722 * p.rgb[o + 2] > LIT_LUMA;
+    sum += s;
+    if (lit(a) || lit(b)) { coveredSum += s; covered++; }
+  }
+  assert.deepEqual([t.sum[4], t.coveredSum[4], t.covered[4]], [sum, coveredSum, covered]);
+  close(tileScore(t, 4), sum / (576 * 3), 'tile score');
+  close(t.covered.reduce((s, v) => s + v, 0), d.covered * 70 * 50, 'covered pixels', 1e-6);
+});
+
+test('regionDistance over every tile is exactly the covered mean and the worst tile, at any frame size', () => {
+  for (const [w, h, spread, seed] of [[1280 / 8, 960 / 8, 30, 1], [70, 50, 60, 2], [100, 33, 5, 3], [8, 8, 90, 4], [97, 64, 120, 5]]) {
+    const [a, b] = randomPair(w, h, seed, spread);
+    const d = comparePictures(a, b);
+    const r = regionDistance(d, () => true);
+    assert.equal(r.mean, d.coveredMad, `${w}x${h} mean`);
+    assert.equal(r.local, d.worstTile, `${w}x${h} local`);
+    if (d.worstTile > 0) assert.deepEqual(r.at, d.worstTileAt, `${w}x${h} where`);
+    assert.equal(r.covered, Math.round(d.covered * w * h), `${w}x${h} covered`);
+  }
+});
+
+test('regionDistance over some tiles measures only their pixels and their tiles', () => {
+  // Four tiles in a row, all lit; the second differs by 60 on one channel (score 20), the fourth by 9 on all three.
+  let a = solid(128, 32, 100), b = solid(128, 32, 100);
+  b = rect(b, 32, 0, 32, 32, 160, 100, 100);
+  b = rect(b, 96, 0, 32, 32, 109);
+  const d = comparePictures(a, b);
+  const only = (...tiles: number[]) => (i: number): boolean => tiles.includes(i);
+  assert.deepEqual(regionDistance(d, only(1)), { mean: 20, local: 20, at: [32, 0], covered: 1024 });
+  assert.deepEqual(regionDistance(d, only(0, 2, 3)), { mean: 3, local: 9, at: [96, 0], covered: 3072 });
+  assert.deepEqual(regionDistance(d, only()), { mean: 0, local: 0, at: null, covered: 0 });
+  // Uncovered pixels count in a tile's score but not in the mean: a black tile whose blue differs by 150 (luminance 10.8, unlit).
+  a = solid(64, 32, 0); b = rect(solid(64, 32, 0), 0, 0, 32, 32, 0, 0, 150);
+  a = rect(a, 32, 0, 32, 32, 100); b = rect(b, 32, 0, 32, 32, 100);
+  const dark = comparePictures(a, b);
+  assert.deepEqual(regionDistance(dark, () => true), { mean: 0, local: 50, at: [0, 0], covered: 1024 });
 });
 
 test('pictures of different sizes are not compared', () => {

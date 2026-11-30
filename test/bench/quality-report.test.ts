@@ -2,10 +2,12 @@
 // packer's output (suite.ts parsePackOutput) and the model list's own rules.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONDITIONS, NOT_EQUALISED, formatReport, groupWarnings, pairKey, tableCell, type Comparison, type ModelResult, type QualityResult } from '../../bench/quality/report.ts';
-import { MIN_SAMPLE, deriveTolerance, summarise, type Verdict } from '../../bench/quality/verdict.ts';
-import { ASSETS_COMMIT, MODELS } from '../../bench/quality/models.ts';
-import { QUALITY_ENGINES, parsePackOutput } from '../../bench/quality/suite.ts';
+import {
+  CONDITIONS, NOT_EQUALISED, formatReport, groupWarnings, pairKey, pictureIds, tableCell, type Comparison, type ModelResult, type QualityResult,
+} from '../../bench/quality/report.ts';
+import { MIN_SAMPLE, deriveTolerance, summarise, type Judgement, type Verdict } from '../../bench/quality/verdict.ts';
+import { ASSETS_COMMIT, MODELS, NEUTRAL_EXTENSIONS, UNSTEADY_LAUNCHES, pictureExtensions } from '../../bench/quality/models.ts';
+import { QUALITY_ENGINES, comparePrevious, parsePackOutput, pictureHash } from '../../bench/quality/suite.ts';
 
 const comparison = (mean: number, local: number, image: string): Comparison => ({
   mad: mean / 4, rmse: mean, psnr: 40.25, covered: 0.25, coveredMad: mean, beyond: [0.5, 0.125, 0], worstTile: local, worstTileAt: [64, 96], max: 77, image,
@@ -210,11 +212,122 @@ test('the model list keeps its own rules', () => {
     if (m.calibration) assert.ok(m.animation === undefined && m.time === undefined, `${m.name} is a calibration model with an animation`);
     // A GLB assembled from a .gltf is the one other container fetch-models.sh knows.
     assert.ok(m.container === undefined || m.container === 'gltf', `${m.name}: container ${m.container}`);
+    // Only a reference's picture can be unsteady (Zorza's changes with the engine), and a calibration model's never:
+    // the noise floor is read from one picture per engine.
+    for (const u of m.unsteady ?? []) {
+      assert.ok(QUALITY_ENGINES.slice(1).includes(u.engine), `${m.name}: unsteady engine ${u.engine}`);
+      assert.ok(u.seen.length > 20, `${m.name}: says what was seen`);
+      assert.ok(!m.calibration, `${m.name} is a calibration model marked unsteady`);
+    }
   }
+  assert.equal(UNSTEADY_LAUNCHES, 3);
+  // The extensions that cannot change the picture, and nothing else: every other one makes a reference loader that lacks it unable to judge a group.
+  assert.deepEqual([...NEUTRAL_EXTENSIONS].sort(), ['KHR_lights_punctual', 'KHR_materials_variants', 'KHR_xmp', 'KHR_xmp_json_ld']);
+  assert.deepEqual(pictureExtensions(['KHR_materials_transmission', 'KHR_xmp', 'KHR_lights_punctual', 'KHR_animation_pointer']), ['KHR_materials_transmission', 'KHR_animation_pointer']);
+  assert.deepEqual(pictureExtensions(undefined), []);
   assert.ok(MODELS.filter((m) => m.calibration).length >= MIN_SAMPLE, 'enough calibration models for a tolerance');
   const features = new Set(MODELS.map((m) => m.feature));
   for (const f of ['metallic-roughness', 'normal maps', 'texture coordinates and samplers', 'alpha modes', 'emissive strength', 'unlit', 'texture transform',
     'vertex colours', 'clearcoat', 'transmission', 'volume', 'ior', 'scale and orientation', 'node animation', 'skinning', 'morph targets', 'multiple UV sets', 'instancing']) {
     assert.ok(features.has(f as never), `no model for ${f}`);
   }
+});
+
+/** A judgement of the tile rule with one group of two tiles, taken by three.js. */
+function throughGroup(overall: Verdict): Judgement {
+  return {
+    overall, perReference: { 'three-webgpu': overall, 'babylon-webgpu': 'agrees' }, note: 'judged outside 2 disputed tile(s) in 1 group(s)',
+    groups: [{ tiles: [41, 42], first: [32, 32], references: { mean: 21.5, local: 24.25 }, zorza: { 'three-webgpu': { mean: 2, local: 3.5 }, 'babylon-webgpu': { mean: 20, local: 22 } }, taken: 'three-webgpu', share: 0.025 }],
+    judged: { 'three-webgpu': { mean: 1, local: 3.5 }, 'babylon-webgpu': { mean: 1.5, local: 4 } },
+    ...(overall === 'agrees' ? { throughGroups: true } : {}),
+  };
+}
+
+test('an agreement through a group is marked †, with its footnote; the groups, the reference that judged each and the rule before are reported', () => {
+  const glass = model('Glass', 'agrees', { feature: 'transmission', verdict: throughGroup('agrees'), before: { overall: 'reference disagreement', perReference: {}, note: '' } });
+  const plain = model('Walker', 'agrees', { before: { overall: 'agrees', perReference: {}, note: '' } });
+  const r = result([glass, plain]);
+  r.summary = summarise(r.models.map((x) => ({ name: x.name, feature: x.feature, overall: x.verdict.overall, qualified: x.verdict.qualified, throughGroups: x.verdict.throughGroups })));
+  const text = formatReport(r);
+  const lines = text.split('\n');
+  // The results table keeps its columns; the mark follows the verdict.
+  const row = lines.find((l) => l.startsWith('| Glass |')) as string;
+  assert.equal(row.split(' | ').length, 3 + 12 + 2 + 3);
+  assert.match(row, /\| \*\*agrees\*\*†: judged outside 2 disputed tile\(s\) in 1 group\(s\) \|/);
+  assert.match(text, /\| transmission \| 1 \| 1: Glass† \|/);
+  assert.match(text, /\n† within the tolerance through one or more groups of disputed tiles, on each of which Zorza was judged against one reference only\. It counts for a feature only when the change lists each group/);
+  // The section on disputed tiles: one row per model with groups, and the verdicts the rule changed.
+  assert.match(text, /## Disputed tiles\n\n\| model \| disputed tiles \| groups \| share of the covered pixels \| judged against \| rule before → after \|\n\|---\|---:\|---:\|---:\|---\|---\|\n\| Glass \| 2 \| 1 \| 2\.5 % \| three ×1 \| reference disagreement → agrees† \|\n/);
+  assert.match(text, /The tile rule changed 1 verdict\(s\) from the rule before it, .*: Glass \(reference disagreement → agrees†\)\./);
+  // The model's own section: its heading, the group table and the line before → after.
+  assert.match(text, /### Glass: agrees†\n/);
+  assert.match(text, /\| group \| tiles \| first tile \| references: mean \| local \| Zorza against three: mean \| local \| Zorza against babylon: mean \| local \| judged against \|\n\|---:\|---:\|---\|---:\|---:\|---:\|---:\|---:\|---:\|---\|\n\| 1 \| 2 \| 32, 32 \| 21\.50 \| 24\.25 \| 2\.00 \| 3\.50 \| 20\.00 \| 22\.00 \| three \|\n/);
+  assert.match(text, /Rule before → after: reference disagreement → agrees†\./);
+  assert.match(text, /Rule before → after: agrees → agrees\./);
+  // Without a mark there is no footnote, and a run with no group says so.
+  const none = formatReport(result([plain]));
+  assert.doesNotMatch(none, /† within the tolerance/);
+  assert.match(none, /No tile is disputed in this run\.\n\nThe tile rule changed no verdict from the rule before it/);
+  // A model that differs through a group is not marked, and the group still shows.
+  const differs = formatReport(result([model('Glass', 'differs', { verdict: throughGroup('differs'), before: { overall: 'reference disagreement', perReference: {}, note: '' } })]));
+  assert.match(differs, /\| Glass \| 2 \| 1 \| 2\.5 % \| three ×1 \| reference disagreement → differs \|/);
+  assert.doesNotMatch(differs, /differs†/);
+});
+
+test('an unsteady engine\'s further pictures, their hashes and every pair of pictures are in the model\'s section', () => {
+  assert.deepEqual(pictureIds('babylon-webgpu', 3), ['babylon-webgpu', 'babylon-webgpu#2', 'babylon-webgpu#3']);
+  assert.deepEqual(pictureIds('zorza', 0), []);
+  const m = model('Ior', 'differs', { unsteady: [{ engine: 'babylon-webgpu', seen: 'two pictures in two runs' }] });
+  const shots = 'bench/.shots/run-quality/Ior';
+  m.engines['babylon-webgpu'] = {
+    ...m.engines['babylon-webgpu'], hash: 'a'.repeat(64),
+    more: [{ shot: `${shots}/babylon-webgpu-2.png`, hash: 'b'.repeat(64), meanLuma: 14.12, litFraction: 0.3, attempts: 1 }, { shot: `${shots}/babylon-webgpu-3.png`, hash: 'a'.repeat(64), meanLuma: 14.16, litFraction: 0.3, attempts: 2 }],
+  };
+  m.comparisons[pairKey('zorza', 'babylon-webgpu#2')] = comparison(3.5, 7, `${shots}/diff-zorza-babylon-webgpu-2.png`);
+  m.comparisons[pairKey('three-webgpu', 'babylon-webgpu#2')] = comparison(2.5, 21, `${shots}/diff-three-webgpu-babylon-webgpu-2.png`);
+  const text = formatReport(result([m]));
+  assert.match(text, /Unsteady in babylon-webgpu \(two pictures in two runs\): launched 3 time\(s\) in this run\./);
+  assert.match(text, /- babylon-webgpu: picture \[.*babylon-webgpu\.png\]\(.*\), hash aaaaaaaaaaaa, mean luminance 31\.3/);
+  assert.match(text, /  - launch 2: picture \[.*babylon-webgpu-2\.png\]\(\.\.\/\.\.\/bench\/\.shots\/run-quality\/Ior\/babylon-webgpu-2\.png\), hash bbbbbbbbbbbb, mean luminance 14\.1, 30\.0 % lit\n  - launch 3: .*hash aaaaaaaaaaaa, .*after 1 failed launch\(es\)/);
+  // The first pictures' pairs first, then the further ones.
+  const pairsShown = text.split('\n').filter((l) => l.startsWith('| ') && / vs /.test(l.split(' | ')[0])).map((l) => l.split(' | ')[0].slice(2));
+  assert.deepEqual(pairsShown, ['zorza vs three', 'zorza vs babylon', 'three vs babylon', 'zorza vs babylon#2', 'three vs babylon#2']);
+});
+
+test('the reference pictures that changed since --previous are listed, or why they were not compared', () => {
+  const now = result([model('A', 'agrees'), model('B', 'agrees'), model('C', 'agrees')]);
+  const then = result([model('A', 'agrees'), model('B', 'agrees')]);
+  now.meta.versions['@babylonjs/loaders'] = then.meta.versions['@babylonjs/loaders'] = '9.38.0';
+  then.meta.name = 'old';
+  for (const r of [now, then]) for (const m of r.models) for (const e of QUALITY_ENGINES) m.engines[e].hash = `${m.name}-${e}`;
+  now.models[1].engines['babylon-webgpu'].hash = 'B-new';
+  now.models[1].engines['babylon-webgpu'].more = [{ shot: 'x.png', hash: 'B-babylon-webgpu', meanLuma: 1, litFraction: 1, attempts: 1 }];
+  // Zorza's pictures are never compared, however they changed.
+  now.models[0].engines.zorza.hash = 'changed';
+  const recorded = async (m: ModelResult, e: string): Promise<string[]> => [m.engines[e].hash as string];
+  return (async () => {
+    const p = await comparePrevious(now, then, recorded);
+    assert.deepEqual([p.run, p.comparable, p.compared, p.differences, p.also], ['old', true, 4, [], []]);
+    assert.deepEqual(p.changed, [{ model: 'B', engine: 'babylon-webgpu', before: ['B-babylon-webgpu'], after: ['B-babylon-webgpu', 'B-new'] }]);
+    now.previous = p;
+    const text = formatReport(now);
+    assert.match(text, /## Reference pictures against run old\n\n1 of the 4 reference picture\(s\) drawn in both runs differ from run old \(2026-01-02T03-04-05\)\. Pictures are compared by the SHA-256 of their RGB bytes; Zorza's change with the engine and are not compared\. .*launches the engine 3 times for it\.\n\n\| model \| engine \| before \| now \|\n\|---\|---\|---\|---\|\n\| B \| babylon-webgpu \| B-babylon-we \| B-babylon-we B-new \|/);
+    // Another browser is said, not refused; another loader version, commit or size is refused.
+    then.meta.chrome = 'Chrome/157';
+    assert.deepEqual((await comparePrevious(now, then, recorded)).also, ['browser Chrome/157, not Chrome/158.0.0.0']);
+    then.meta.versions.three = '0.186.0';
+    then.meta.size = { width: 640, height: 480 };
+    const refused = await comparePrevious(now, then, recorded);
+    assert.deepEqual([refused.comparable, refused.compared, refused.changed], [false, 0, []]);
+    assert.deepEqual(refused.differences, ['three 0.186.0, not 0.187.0', 'size 640x480, not 1280x960']);
+    now.previous = refused;
+    assert.match(formatReport(now), /Not compared: run old \(2026-01-02T03-04-05\) differs in three 0\.186\.0, not 0\.187\.0; size 640x480, not 1280x960, so its reference pictures need not repeat\./);
+  })();
+});
+
+test('a picture\'s hash is of its RGB bytes', () => {
+  const a = { width: 2, height: 1, rgb: Uint8Array.from([1, 2, 3, 4, 5, 6]) };
+  assert.equal(pictureHash(a), '7192385c3c0605de55bb9476ce1d90748190ecb32a8eed7f5207b30cf6a1fe89');
+  assert.equal(pictureHash({ ...a, rgb: Uint8Array.from(a.rgb) }), pictureHash(a));
+  assert.notEqual(pictureHash({ ...a, rgb: Uint8Array.from([1, 2, 3, 4, 5, 7]) }), pictureHash(a));
 });

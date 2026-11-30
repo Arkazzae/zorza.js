@@ -1,9 +1,20 @@
 // The quality suite's result record and its Markdown form. Pure: suite.ts
 // fills the record, this turns it into text (test/bench/quality-report.test.ts).
 
-import { BEYOND, DIFFERENCE_GAIN, LIT_LUMA, TILE, type Difference } from './metrics.ts';
+import { BEYOND, DIFFERENCE_GAIN, LIT_LUMA, TILE, type Difference, type TileSums } from './metrics.ts';
 import type { SceneSpec } from './fit.ts';
-import { MIN_SAMPLE, QUALIFIED_MARK, VERDICTS, type FeatureSummary, type Judgement, type Tolerance } from './verdict.ts';
+import { UNSTEADY_LAUNCHES } from './models.ts';
+import { GROUP_MARK, MIN_SAMPLE, QUALIFIED_MARK, VERDICTS, type FeatureSummary, type Judgement, type Tolerance } from './verdict.ts';
+
+/** One further launch of an engine marked unsteady (models.ts), proven as the first was. */
+export interface FurtherLaunch {
+  shot: string;
+  hash: string;
+  meanLuma: number;
+  litFraction: number;
+  attempts: number;
+  info?: Record<string, unknown>;
+}
 
 export interface EngineOutcome {
   /** The launch gave a valid picture. */
@@ -13,6 +24,8 @@ export interface EngineOutcome {
   error?: string;
   /** Screenshot, as a path from the repository root. */
   shot?: string;
+  /** SHA-256 of the picture's RGB bytes (suite.ts pictureHash). */
+  hash?: string;
   meanLuma?: number;
   litFraction?: number;
   version?: string;
@@ -23,11 +36,43 @@ export interface EngineOutcome {
   /** Launches it took; 1 without a retry. */
   attempts: number;
   info?: Record<string, unknown>;
+  /** An engine marked unsteady for the model: its second and third pictures (pictureIds names them). */
+  more?: FurtherLaunch[];
 }
 
-export interface Comparison extends Difference {
+export interface Comparison extends Omit<Difference, 'tiles'> {
+  /** The per-tile sums: in the raw record (results/raw), left out of the result file. */
+  tiles?: TileSums;
   /** Difference image, as a path from the repository root. */
   image: string;
+}
+
+/**
+ * The ids of an engine's `count` pictures, as `comparisons` keys them: the engine's own id for its
+ * first picture, `<id>#2` and `#3` for the further launches of an unsteady engine.
+ */
+export const pictureIds = (engine: string, count: number): string[] => Array.from({ length: count }, (_, k) => (k === 0 ? engine : `${engine}#${k + 1}`));
+
+/** A reference picture that differs from the run given with --previous: the distinct hashes each run had. */
+export interface PictureChange {
+  model: string;
+  engine: string;
+  before: string[];
+  after: string[];
+}
+
+/** The reference pictures of this run against an earlier one (suite.ts comparePrevious). */
+export interface PreviousRun {
+  run: string;
+  date: string;
+  /** Same models' commit, reference versions and size; otherwise `differences` says what differs and nothing was compared. */
+  comparable: boolean;
+  differences: string[];
+  /** What else differs between the runs (browser, GPU adapter); compared all the same. */
+  also: string[];
+  /** Reference pictures compared (one per model and reference engine that gave pictures in both runs). */
+  compared: number;
+  changed: PictureChange[];
 }
 
 export interface Licence {
@@ -48,9 +93,19 @@ export interface ModelResult {
   scene: SceneSpec | null;
   sceneError?: string;
   engines: Record<string, EngineOutcome>;
-  /** Keyed 'a~b' by engine ids: Zorza against each reference, and the references against each other. */
+  /**
+   * Keyed 'a~b' by picture ids (pictureIds): Zorza against each picture of each reference, and the
+   * references against each other, every pair of their pictures.
+   */
   comparisons: Record<string, Comparison>;
+  /** The tile rule's verdict (verdict.ts judge). */
   verdict: Judgement;
+  /** The rule before the disputed tiles (verdict.ts judgeWhole) on the first picture of each engine; absent in runs made before it. */
+  before?: Judgement;
+  /** The file's `extensionsUsed`. */
+  extensionsUsed?: string[];
+  /** The engines marked unsteady for this model in models.ts, with what was seen. */
+  unsteady?: { engine: string; seen: string }[];
 }
 
 export interface QualityMeta {
@@ -75,6 +130,8 @@ export interface QualityResult {
   tolerance: Tolerance | null;
   models: ModelResult[];
   summary: FeatureSummary[];
+  /** The reference pictures against the run given with --previous. */
+  previous?: PreviousRun;
 }
 
 /** What every engine is given the same. */
@@ -132,12 +189,15 @@ const warningLines = (list: readonly string[]): string[] => groupWarnings(list).
 
 export const pairKey = (a: string, b: string): string => `${a}~${b}`;
 
+/** The marks after a verdict: QUALIFIED_MARK for warnings, GROUP_MARK for an agreement through a group. */
+const marks = (j: Judgement): string => `${j.qualified ? QUALIFIED_MARK : ''}${j.throughGroups ? GROUP_MARK : ''}`;
+
 export function formatReport(r: QualityResult): string {
   const { meta } = r;
   const [zorza, ...references] = meta.engines;
   const up = meta.reportDir.split('/').filter(Boolean).map(() => '..').join('/');
   const link = (label: string, path: string | undefined): string => (path ? `[${label}](${up}/${path})` : `${label}: none`);
-  const short = (id: string): string => id.replace(/-webgpu$/, '');
+  const short = (id: string): string => id.replace(/-webgpu(?=#|$)/, '');
   const L: string[] = [];
 
   L.push(`# Quality reference results ${meta.date}`, '');
@@ -164,7 +224,8 @@ export function formatReport(r: QualityResult): string {
   } else {
     L.push(`No tolerance: the run has fewer than ${MIN_SAMPLE} calibration models with both reference pictures, and none was taken from an earlier run (\`--tolerance-from\`). Models are measured but not judged.`, '');
   }
-  L.push(`Verdicts: **agrees** (the references agree with each other and Zorza is within the tolerance of both), **differs** (they agree with each other and Zorza is not), **reference disagreement** (they differ from each other by more than the tolerance, so the model cannot judge), **not packed** (tools/pack.ts rejected the file), **no picture** (a launch gave no valid picture), **not judged** (the run has no tolerance).`, '');
+  L.push(`A ${TILE}×${TILE} tile on which the two references differ by more than the local limit is *disputed*, and disputed tiles that touch, corners included, form a group. Outside the groups Zorza is judged against both references. Each group is judged against one reference: of those whose loader handles every extension of the file that can change the picture, the one Zorza is nearer to by the mean over the group (on a tie, the one it is further from by the local); its pixels and tiles count in that reference's mean and local only. Where a reference was launched more than once (unsteady), Zorza's distance to it is the largest over its pictures and the references' distance to each other the smallest over the pairs.`, '');
+  L.push(`Verdicts: **agrees** (Zorza is within the tolerance of both references wherever each judges it; ${GROUP_MARK} when that went through a group), **differs** (it is not, against at least one), **reference disagreement** (the references differ from each other by more than the mean limit, or on every covered tile, or on a group that no reference whose loader handles the file's extensions can judge, so the model cannot judge), **not packed** (tools/pack.ts rejected the file), **no picture** (a launch gave no valid picture), **not judged** (the run has no tolerance).`, '');
 
   const counts = VERDICTS.map((v) => ({ v, n: r.models.filter((m) => m.verdict.overall === v).length })).filter((c) => c.n > 0);
   L.push('## Results', '');
@@ -182,9 +243,31 @@ export function formatReport(r: QualityResult): string {
     });
     const shots = meta.engines.map((e) => link(short(e), m.engines[e]?.shot)).join(' ');
     const diffs = pairs.map(([a, b]) => link(`${short(a)}−${short(b)}`, m.comparisons[pairKey(a, b)]?.image)).join(' ');
-    L.push(`| ${m.name} | ${m.feature} | ${tableCell(packer.join('<br>'))} | ${metrics.join(' | ')} | ${references.map((ref) => m.verdict.perReference[ref] ?? '–').join(' | ')} | **${m.verdict.overall}**${m.verdict.qualified ? QUALIFIED_MARK : ''}${m.verdict.note ? `: ${tableCell(m.verdict.note)}` : ''} | ${shots} | ${diffs} |`);
+    L.push(`| ${m.name} | ${m.feature} | ${tableCell(packer.join('<br>'))} | ${metrics.join(' | ')} | ${references.map((ref) => m.verdict.perReference[ref] ?? '–').join(' | ')} | **${m.verdict.overall}**${marks(m.verdict)}${m.verdict.note ? `: ${tableCell(m.verdict.note)}` : ''} | ${shots} | ${diffs} |`);
   }
   L.push('');
+
+  // What the tile rule set aside and what it changed.
+  const disputed = r.models.filter((m) => (m.verdict.groups?.length ?? 0) > 0);
+  const changed = r.models.filter((m) => m.before && m.before.overall !== m.verdict.overall);
+  if (disputed.length || r.models.some((m) => m.before)) {
+    L.push('## Disputed tiles', '');
+    if (disputed.length) {
+      L.push('| model | disputed tiles | groups | share of the covered pixels | judged against | rule before → after |', '|---|---:|---:|---:|---|---|');
+      for (const m of disputed) {
+        const g = m.verdict.groups ?? [];
+        const taken = references.map((ref) => ({ ref, n: g.filter((x) => x.taken === ref).length })).filter((x) => x.n > 0);
+        const by = taken.length ? taken.map((x) => `${short(x.ref)} ×${x.n}`).join(', ') : 'none';
+        L.push(`| ${m.name} | ${g.reduce((s, x) => s + x.tiles.length, 0)} | ${g.length} | ${pct(g.reduce((s, x) => s + x.share, 0))} | ${by} | ${m.before ? `${m.before.overall} → ` : ''}${m.verdict.overall}${marks(m.verdict)} |`);
+      }
+      L.push('');
+    } else L.push('No tile is disputed in this run.', '');
+    if (r.models.some((m) => m.before)) {
+      L.push(changed.length
+        ? `The tile rule changed ${changed.length} verdict(s) from the rule before it, which judged the whole picture and left a model unjudged wherever the references were further apart than the tolerance on either measure: ${changed.map((m) => `${m.name} (${m.before!.overall} → ${m.verdict.overall}${marks(m.verdict)})`).join(', ')}.`
+        : 'The tile rule changed no verdict from the rule before it, which judged the whole picture.', '');
+    }
+  }
 
   L.push('## By feature', '');
   const used = VERDICTS.filter((v) => r.summary.some((s) => s.counts[v] > 0));
@@ -196,33 +279,66 @@ export function formatReport(r: QualityResult): string {
   if (r.models.some((m) => m.verdict.qualified)) {
     L.push(`${QUALIFIED_MARK} within the tolerance, with warnings from the packer or the reader about the file. Read them: where a warning says a feature was ignored, the picture does not show the omission beyond the tolerance, and the model is no evidence that the feature works.`, '');
   }
+  if (r.models.some((m) => m.verdict.throughGroups)) {
+    L.push(`${GROUP_MARK} within the tolerance through one or more groups of disputed tiles, on each of which Zorza was judged against one reference only. It counts for a feature only when the change lists each group, the reference taken and what the two references draw differently there (bench/README.md, Where the references disagree).`, '');
+  }
+
+  const p = r.previous;
+  if (p) {
+    L.push(`## Reference pictures against run ${p.run}`, '');
+    if (!p.comparable) L.push(`Not compared: run ${p.run} (${p.date}) differs in ${p.differences.join('; ')}, so its reference pictures need not repeat.`, '');
+    else {
+      L.push(`${p.changed.length} of the ${p.compared} reference picture(s) drawn in both runs differ from run ${p.run} (${p.date})${p.also.length ? `, which also differs in ${p.also.join('; ')}` : ''}. Pictures are compared by the SHA-256 of their RGB bytes; Zorza's change with the engine and are not compared. A model whose reference picture changed is marked \`unsteady\` for that engine in bench/quality/models.ts, and the suite then launches the engine ${UNSTEADY_LAUNCHES} times for it.`, '');
+      if (p.changed.length) {
+        L.push('| model | engine | before | now |', '|---|---|---|---|');
+        for (const c of p.changed) L.push(`| ${c.model} | ${c.engine} | ${c.before.map((x) => x.slice(0, 12)).join(' ')} | ${c.after.map((x) => x.slice(0, 12)).join(' ')} |`);
+        L.push('');
+      }
+    }
+  }
 
   L.push('## Models', '');
   for (const m of r.models) {
-    L.push(`### ${m.name}: ${m.verdict.overall}`, '');
+    L.push(`### ${m.name}: ${m.verdict.overall}${marks(m.verdict)}`, '');
     L.push(`${m.feature}${m.calibration ? ' (calibration model)' : ''}: ${m.reason}.`, '');
     if (m.sceneError) L.push(`No camera could be fitted: ${m.sceneError}`, '');
     if (m.scene?.animation) L.push(`Animation ${m.scene.animation.names.map((n) => `'${n}'`).join(', ')} at ${f(m.scene.animation.time, 3)} s of ${f(m.scene.animation.duration, 3)} s.`, '');
+    if (m.extensionsUsed?.length) L.push(`Extensions used: ${m.extensionsUsed.join(', ')}.`, '');
+    for (const u of m.unsteady ?? []) L.push(`Unsteady in ${u.engine} (${u.seen}): launched ${1 + (m.engines[u.engine]?.more?.length ?? 0)} time(s) in this run.`, '');
     L.push(m.pack.ok ? `Packer: packed${m.pack.bytes !== undefined ? `, ${bytes(m.pack.bytes)}` : ''}, ${m.pack.warnings.length} warning(s).` : `Packer: rejected. ${m.pack.error ?? ''}`, '');
     for (const w of warningLines(m.pack.warnings)) L.push(`- ${w}`);
     if (m.pack.warnings.length) L.push('');
     for (const e of meta.engines) {
       const o = m.engines[e];
       if (!o) continue;
-      const state = o.ok ? `picture ${link(o.shot ?? '', o.shot)}, mean luminance ${f(o.meanLuma ?? NaN, 1)}, ${pct(o.litFraction ?? NaN)} lit${o.attempts > 1 ? `, after ${o.attempts - 1} failed launch(es)` : ''}` : `no picture (${o.failure ?? 'error'}): ${o.error ?? ''}`;
+      const hash = o.hash ? `, hash ${o.hash.slice(0, 12)}` : '';
+      const state = o.ok ? `picture ${link(o.shot ?? '', o.shot)}${hash}, mean luminance ${f(o.meanLuma ?? NaN, 1)}, ${pct(o.litFraction ?? NaN)} lit${o.attempts > 1 ? `, after ${o.attempts - 1} failed launch(es)` : ''}` : `no picture (${o.failure ?? 'error'}): ${o.error ?? ''}`;
       L.push(`- ${e}: ${state}`);
+      for (const [k, x] of (o.more ?? []).entries()) L.push(`  - launch ${k + 2}: picture ${link(x.shot, x.shot)}, hash ${x.hash.slice(0, 12)}, mean luminance ${f(x.meanLuma, 1)}, ${pct(x.litFraction)} lit${x.attempts > 1 ? `, after ${x.attempts - 1} failed launch(es)` : ''}`);
       for (const w of warningLines(o.warnings)) L.push(`  - ${w}`);
     }
     L.push('');
-    const rows = pairs.filter(([a, b]) => m.comparisons[pairKey(a, b)]);
-    if (rows.length) {
+    const main = pairs.map(([a, b]) => pairKey(a, b)).filter((k) => m.comparisons[k]);
+    const keys = [...main, ...Object.keys(m.comparisons).filter((k) => !main.includes(k))];
+    if (keys.length) {
       L.push(`| pair | mean | local | at | >${BEYOND[0]} | >${BEYOND[1]} | >${BEYOND[2]} | max | frame mean | RMS | PSNR dB | covered | difference ×${DIFFERENCE_GAIN} |`, '|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|');
-      for (const [a, b] of rows) {
-        const c = m.comparisons[pairKey(a, b)];
+      for (const k of keys) {
+        const c = m.comparisons[k];
+        const [a, b] = k.split('~');
         L.push(`| ${short(a)} vs ${short(b)} | ${f(c.coveredMad)} | ${f(c.worstTile)} | ${c.worstTileAt.join(', ')} | ${pct(c.beyond[0])} | ${pct(c.beyond[1])} | ${pct(c.beyond[2])} | ${c.max} | ${f(c.mad)} | ${f(c.rmse)} | ${f(c.psnr, 1)} | ${pct(c.covered)} | ${link(c.image, c.image)} |`);
       }
       L.push('');
     }
+    const groups = m.verdict.groups ?? [];
+    if (groups.length) {
+      L.push(`| group | tiles | first tile | references: mean | local | ${references.map((ref) => `Zorza against ${short(ref)}: mean | local`).join(' | ')} | judged against |`);
+      L.push(`|---:|---:|---|---:|---:|${references.map(() => '---:|---:|').join('')}---|`);
+      for (const [k, g] of groups.entries()) {
+        L.push(`| ${k + 1} | ${g.tiles.length} | ${g.first.join(', ')} | ${f(g.references.mean)} | ${f(g.references.local)} | ${references.map((ref) => (g.zorza[ref] ? `${f(g.zorza[ref].mean)} | ${f(g.zorza[ref].local)}` : '– | –')).join(' | ')} | ${g.taken ? short(g.taken) : 'none'} |`);
+      }
+      L.push('');
+    }
+    if (m.before) L.push(`Rule before → after: ${m.before.overall} → ${m.verdict.overall}${marks(m.verdict)}.`, '');
     if (m.verdict.note) L.push(`Verdict: ${m.verdict.overall} (${m.verdict.note}).`, '');
   }
 
