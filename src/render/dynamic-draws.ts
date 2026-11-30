@@ -28,7 +28,7 @@
 // and materials: they keep their place in the sorted list and the record
 // words that did not change are not uploaded, so steady churn of a few kinds
 // of things touches nothing else. Only when no such slot is free does a spawn
-// take the oldest free slot of another kind and re-key its items (adding free
+// take a free slot of another kind and re-key its items (adding free
 // items or giving extra ones back); storage grows only when no slot or item
 // is free at all. Re-keyed and new items move into their key's segment one
 // at a time (one move per later segment, so a few kinds cost little); when a
@@ -114,14 +114,15 @@ export interface DynamicSet {
   // Handles: the live handle of each slot (0 while free), and the slot's last generation.
   handles: Int32Array;
   gens: Uint16Array;
-  /** Free slots, oldest first: one list over all, and one per signature (bucket). */
-  freeNext: Int32Array;
-  freePrev: Int32Array;
-  freeHead: number;
-  freeTail: number;
+  /**
+   * Free slots, oldest first, in one queue per signature (bucket), linked through sigNext. Singly
+   * linked: a pop or push touches only the slot itself and the queue's tail, not neighbours in
+   * other lists (each one a cache miss under random churn).
+   */
   freeCount: number;
   sigNext: Int32Array;
-  sigPrev: Int32Array;
+  /** Where the search for a free slot of another kind resumes. */
+  scanBucket: number;
   /** Signature bucket of the items a slot holds (−1: none). */
   slotSig: Int32Array;
   readonly sigIds: Map<number, number>;
@@ -260,8 +261,7 @@ export function createDynamicSet(
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
     handles: new Int32Array(n), gens: new Uint16Array(n),
-    freeNext: new Int32Array(n).fill(-1), freePrev: new Int32Array(n).fill(-1), freeHead: -1, freeTail: -1, freeCount: 0,
-    sigNext: new Int32Array(n).fill(-1), sigPrev: new Int32Array(n).fill(-1), slotSig: new Int32Array(n).fill(-1),
+    freeCount: 0, sigNext: new Int32Array(n).fill(-1), scanBucket: 0, slotSig: new Int32Array(n).fill(-1),
     sigIds: new Map<number, number>(), sigHead: new Int32Array(sigs).fill(-1), sigTail: new Int32Array(sigs).fill(-1), sigCount: 0,
     meshBucket: new Int32Array(0),
     itemNext: new Int32Array(ic).fill(-1), freeItem: -1, freeItems: 0,
@@ -309,8 +309,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   const dl = new Int32Array(capacity); dl.set(set.dirtyList.subarray(0, set.dirtyCount)); set.dirtyList = dl;
   const hs = new Int32Array(capacity); hs.set(set.handles); set.handles = hs;
   const gs = new Uint16Array(capacity); gs.set(set.gens); set.gens = gs;
-  set.freeNext = grownI32(set.freeNext, capacity, -1); set.freePrev = grownI32(set.freePrev, capacity, -1);
-  set.sigNext = grownI32(set.sigNext, capacity, -1); set.sigPrev = grownI32(set.sigPrev, capacity, -1);
+  set.sigNext = grownI32(set.sigNext, capacity, -1);
   set.slotSig = grownI32(set.slotSig, capacity, -1);
   const pd = new Int32Array(capacity); pd.set(set.pending.subarray(0, set.pendingCount)); set.pending = pd;
   set.parentMark = grownU8(set.parentMark, capacity);
@@ -429,34 +428,31 @@ function bucketOf(set: DynamicSet, sig: number): number {
   return id;
 }
 
-/** Appends a released slot to the free lists (newest last). */
+/** Appends a released slot to its signature's queue (newest last). */
 function pushFree(set: DynamicSet, slot: number): void {
-  const tail = set.freeTail;
-  set.freePrev[slot] = tail; set.freeNext[slot] = -1;
-  if (tail >= 0) set.freeNext[tail] = slot; else set.freeHead = slot;
-  set.freeTail = slot;
-  const b = set.slotSig[slot];
-  if (b >= 0) {
-    const bt = set.sigTail[b];
-    set.sigPrev[slot] = bt; set.sigNext[slot] = -1;
-    if (bt >= 0) set.sigNext[bt] = slot; else set.sigHead[b] = slot;
-    set.sigTail[b] = slot;
-  }
+  const b = set.slotSig[slot], tail = set.sigTail[b];
+  set.sigNext[slot] = -1;
+  if (tail >= 0) set.sigNext[tail] = slot; else set.sigHead[b] = slot;
+  set.sigTail[b] = slot;
   set.freeCount++;
 }
 
-function unlinkFree(set: DynamicSet, slot: number): void {
-  const p = set.freePrev[slot], n = set.freeNext[slot];
-  if (p >= 0) set.freeNext[p] = n; else set.freeHead = n;
-  if (n >= 0) set.freePrev[n] = p; else set.freeTail = p;
-  const b = set.slotSig[slot];
-  if (b >= 0) {
-    const sp = set.sigPrev[slot], sn = set.sigNext[slot];
-    if (sp >= 0) set.sigNext[sp] = sn; else set.sigHead[b] = sn;
-    if (sn >= 0) set.sigPrev[sn] = sp; else set.sigTail[b] = sp;
-  }
-  set.freeNext[slot] = -1; set.freePrev[slot] = -1; set.sigNext[slot] = -1; set.sigPrev[slot] = -1;
+/** Takes the oldest free slot of bucket b (which must hold one). */
+function popFree(set: DynamicSet, b: number): number {
+  const slot = set.sigHead[b], next = set.sigNext[slot];
+  set.sigHead[b] = next;
+  if (next < 0) set.sigTail[b] = -1;
+  set.sigNext[slot] = -1;
   set.freeCount--;
+  return slot;
+}
+
+/** A bucket holding a free slot (freeCount > 0), searched round-robin. */
+function anyFreeBucket(set: DynamicSet): number {
+  const n = set.sigCount;
+  let b = set.scanBucket;
+  for (let k = 0; k < n; k++, b = b + 1 === n ? 0 : b + 1) if (set.sigHead[b] >= 0) { set.scanBucket = b; return b; }
+  return -1;
 }
 
 /** An item no slot holds: a free one, else new storage. */
@@ -619,15 +615,13 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   let bucket = mats === undefined && mesh >= 0 && mesh < set.meshBucket.length ? set.meshBucket[mesh] : -1;
   if (bucket < 0) bucket = checkSpawn(set, arena, materials, mesh, mats);
   const subs = arena.submeshCount[mesh], g0 = arena.firstGeometry[mesh];
-  // 1. A slot: the oldest free one of this kind, else the oldest free one, else a new one.
+  // 1. A slot: the oldest free one of this kind, else a free one of another kind, else a new one.
   let slot: number, keep = false;
   if (set.sigHead[bucket] >= 0) {
-    slot = set.sigHead[bucket];
-    unlinkFree(set, slot);
+    slot = popFree(set, bucket);
     keep = itemsMatch(set, arena, slot, mesh, mats);
-  } else if (set.freeHead >= 0) {
-    slot = set.freeHead;
-    unlinkFree(set, slot);
+  } else if (set.freeCount > 0) {
+    slot = popFree(set, anyFreeBucket(set));
   } else {
     if (set.count >= set.capacity) growInstances(set, set.capacity * 2);
     slot = set.count++;
@@ -656,7 +650,7 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
   tr[to] = 0; tr[to + 1] = 0; tr[to + 2] = 0; tr[to + 3] = 1; tr[to + 4] = 0; tr[to + 5] = 0; tr[to + 6] = 0; tr[to + 7] = 1;
   // Never equal to a transform, so shadow views see the new caster as moved.
-  set.shadowXf[to] = NaN;
+  if (set.trackMoves) set.shadowXf[to] = NaN;
   // 4. Records: in full for new keys; for kept items only the words that can differ, and only if they do.
   const recs = set.records, u32 = set.recordsU32;
   let it = set.firstItem[slot];
