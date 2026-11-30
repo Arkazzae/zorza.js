@@ -17,8 +17,14 @@
 //   const actor = world.add(skeleton, { graph, sink: scene })      // allocates its joints
 //   scene.spawn(mesh, { jointOffset: actor.jointOffset })
 //   engine.start(scene, camera, dt => { world.setParam(actor, speed, 1); world.update(dt) })
+//   world.remove(actor)                                             // gives its joints back
+//
+// Instance ids have the engine's handle shape (src/core/handle.ts): events
+// name instances by id, and get(id) answers null once the instance is removed.
+// A removed instance object is inert: every world call with it is a no-op.
 
 import { fail } from '../core/assert.ts';
+import { INSTANCE_SLOT_BITS, INSTANCE_SLOT_MASK, nextGeneration } from '../core/handle.ts';
 import type { Skeleton } from './skeleton.ts';
 import { copyPose, createPoseIn, restPose, POSE_FLOATS_PER_JOINT, type Pose } from './pose.ts';
 import { computeModel, computeModelRange, writeSkin, writeSkinChanged } from './skinning.ts';
@@ -39,6 +45,8 @@ export interface JointSink {
   readonly joints: Float32Array;
   markJoints(first: number, count: number): void;
   allocateJoints?(count: number): number;
+  /** Gives back joints from allocateJoints (called by remove for joints the world allocated). */
+  freeJoints?(first: number, count: number): void;
 }
 
 export interface AnimInstanceOptions {
@@ -55,7 +63,16 @@ const OP_LOOK = 1;
 const OP_SPRING = 2;
 
 export interface AnimInstance {
+  /** Handle-shaped id (slot and generation), used by events; world.get(id) finds the instance. */
   readonly id: number;
+  /** False once removed. */
+  readonly alive: boolean;
+  /** Bumped whenever `model` is recomputed (attachments to joints watch it). */
+  readonly version: number;
+  /** The world's own change counter: bumped by every update that recomputed any pose. */
+  readonly owner: { readonly version: number };
+  /** The joints came from sink.allocateJoints, so remove gives them back. */
+  readonly ownsJoints: boolean;
   readonly skeleton: Skeleton;
   readonly graph: GraphInstance | null;
   /** Local pose the stages work on: the graph's output, then the procedural edits. */
@@ -138,7 +155,17 @@ export interface AnimWorld {
   readonly events: AnimEventQueue;
   readonly stats: AnimStats;
   trackChanges: boolean;
+  /** Bumped by every update that recomputed any instance's pose. */
+  readonly version: number;
   add(skeleton: Skeleton, options?: AnimInstanceOptions): AnimInstance;
+  /**
+   * Removes an instance: it stops updating, its id stops resolving, and joints
+   * the world allocated for it go back to the sink (freeJoints). O(1); no-op
+   * when already removed. The object is never reused.
+   */
+  remove(inst: AnimInstance): void;
+  /** The live instance with this id, or null. */
+  get(id: number): AnimInstance | null;
   update(dt: number): void;
   setParam(inst: AnimInstance, param: number, value: number): void;
   trigger(inst: AnimInstance, param: number): void;
@@ -153,6 +180,14 @@ export interface AnimWorld {
   rootMotionWorld(inst: AnimInstance, out: Float32Array): void;
 }
 
+/** Mutable view of the fields the world maintains. */
+interface InstanceState {
+  alive: boolean;
+  version: number;
+  /** Position in `instances`. */
+  index: number;
+}
+
 const EASING_CODES: Record<Easing, number> = { linear: EASE_LINEAR, smooth: EASE_SMOOTH, in: EASE_IN, out: EASE_OUT, 'in-out': EASE_IN_OUT };
 const RING = 240;
 
@@ -165,6 +200,11 @@ function timings(): AnimTimings {
 export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   const instances: AnimInstance[] = [];
   const events = createEventQueue(options.eventCapacity ?? 256);
+  // Id slots: the instance per slot, its generation, and freed slots oldest first (a ring).
+  const slots: (AnimInstance | null)[] = [null];
+  const gens: number[] = [0];
+  let freeRing = new Int32Array(16), freeHead = 0, freeCount = 0;
+  const clock = { version: 0 };
   const stats: AnimStats = {
     instances: 0, evaluated: 0, invisible: 0, unchanged: 0, jointsWritten: 0, events: 0, eventsDropped: 0,
     ms: timings(), mean: timings(), updates: 0,
@@ -199,15 +239,55 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     computeModel(skel, pose, model);
     const world = new Float32Array(8);
     world[3] = 1; world[7] = 1;
-    const inst: AnimInstance = {
-      id: instances.length, skeleton: skel, graph: graph ? createGraphInstance(graph, pose) : null,
+    let slot: number;
+    if (freeCount > 0) { slot = freeRing[freeHead]; freeHead = (freeHead + 1) % freeRing.length; freeCount--; }
+    else { slot = slots.length; slots.push(null); gens.push(0); }
+    if (slot > INSTANCE_SLOT_MASK) fail('anim: too many instances');
+    const gen = nextGeneration(gens[slot]);
+    gens[slot] = gen;
+    const inst = {
+      id: (gen << INSTANCE_SLOT_BITS) | slot, alive: true, version: 0, owner: clock, ownsJoints: sink !== null && (opts.jointOffset ?? -1) < 0,
+      index: instances.length,
+      skeleton: skel, graph: graph ? createGraphInstance(graph, pose) : null,
       pose, input, model, world, sink, jointOffset: Math.max(0, jointOffset), visible: opts.visible !== false, dirty: true,
       ik: [], lookAts: [], springs: [], opKind: [], opIndex: [], written: 0,
       dirtyJoints: new Uint8Array(n), wasVisible: false, evaluate: true,
-    };
+    } satisfies AnimInstance & InstanceState;
+    slots[slot] = inst;
     instances.push(inst);
     stats.instances = instances.length;
+    clock.version++;
     return inst;
+  };
+
+  const remove = (instance: AnimInstance): void => {
+    const inst = instance as AnimInstance & InstanceState;
+    if (!inst.alive) return;
+    const slot = inst.id & INSTANCE_SLOT_MASK;
+    if (slots[slot] !== inst) return;
+    inst.alive = false;
+    // Swap-remove from the update list.
+    const last = instances[instances.length - 1] as AnimInstance & InstanceState;
+    instances[inst.index] = last;
+    last.index = inst.index;
+    instances.pop();
+    slots[slot] = null;
+    if (freeCount === freeRing.length) {
+      const ring = new Int32Array(freeRing.length * 2);
+      for (let i = 0; i < freeCount; i++) ring[i] = freeRing[(freeHead + i) % freeRing.length];
+      freeRing = ring; freeHead = 0;
+    }
+    freeRing[(freeHead + freeCount) % freeRing.length] = slot;
+    freeCount++;
+    if (inst.ownsJoints && inst.sink !== null && inst.sink.freeJoints) inst.sink.freeJoints(inst.jointOffset, inst.skeleton.jointCount);
+    stats.instances = instances.length;
+    clock.version++;
+  };
+
+  const get = (id: number): AnimInstance | null => {
+    const slot = id & INSTANCE_SLOT_MASK;
+    const inst = id > 0 && slot < slots.length ? slots[slot] : null;
+    return inst !== null && inst.id === id ? inst : null;
   };
 
   /** True when joint j or an ancestor was edited and its descendants are not refreshed yet. */
@@ -298,9 +378,10 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     }
     const t3 = now();
     for (let i = 0; i < instances.length; i++) {
-      const inst = instances[i];
-      if (inst.evaluate) computeModel(inst.skeleton, inst.pose, inst.model);
+      const inst = instances[i] as AnimInstance & InstanceState;
+      if (inst.evaluate) { computeModel(inst.skeleton, inst.pose, inst.model); inst.version++; }
     }
+    if (evaluated > 0) clock.version++;
     const t4 = now();
     for (let i = 0; i < instances.length; i++) {
       const inst = instances[i];
@@ -351,17 +432,19 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
 
   const world: AnimWorld = {
     instances, events, stats, trackChanges: options.trackChanges === true,
-    add, update,
+    get version() { return clock.version; },
+    add, update, remove, get,
     setParam(inst, param, value) {
       if (!inst.graph) return;
       inst.graph.params[param] = value;
     },
     trigger(inst, param) {
-      if (!inst.graph) return;
+      if (!inst.graph || !inst.alive) return;
       if (inst.graph.graph.paramType[param] !== PARAM_TRIGGER) fail(`anim: parameter ${param} is not a trigger`);
       inst.graph.params[param] = 1;
     },
     crossfade(inst, layer, state, duration, easing = 'smooth') {
+      if (!inst.alive) return;
       if (!inst.graph) fail('anim: instance has no graph');
       const L = inst.graph.graph.layers[layer];
       if (!L || !(state >= 0 && state < L.states.length)) fail(`anim: no state ${state} in layer ${layer}`);
