@@ -196,6 +196,36 @@ test('a removed shadow caster leaves its bounding sphere for the shadow views; a
   assert.equal(set.moved[slot], 1);
 });
 
+test('despawn is O(1) and the flush O(1) per instance: their time per instance does not grow with the scene', (t) => {
+  const { arena, materials } = fakeContent([1, 2]);
+  const { device } = countingDevice();
+  const perOp = (live: number): { despawn: number; flush: number } => {
+    const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, live + 4096, 2 * live + 8192);
+    const att = createAttachments();
+    const hs = new Int32Array(live);
+    for (let i = 0; i < live; i++) hs[i] = set.handles[spawnDynamic(set, arena, materials, i & 1)];
+    let x = 12345, despawn = Infinity, flush = Infinity;
+    for (let round = 0; round < 40; round++) {
+      const picks = new Int32Array(4096);
+      for (let k = 0; k < picks.length; k++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; picks[k] = (x >>> 0) % live; }
+      const t0 = performance.now();
+      for (let k = 0; k < picks.length; k++) despawnDynamic(set, hs[picks[k]]);
+      const t1 = performance.now();
+      flushRemovals(set, arena, att);
+      const t2 = performance.now();
+      for (let k = 0; k < picks.length; k++) if (liveSlot(set, hs[picks[k]]) < 0) hs[picks[k]] = set.handles[spawnDynamic(set, arena, materials, picks[k] & 1)];
+      // The fastest round: the least disturbed by other work on the machine.
+      despawn = Math.min(despawn, (t1 - t0) / picks.length); flush = Math.min(flush, (t2 - t1) / picks.length);
+    }
+    return { despawn: despawn * 1e6, flush: flush * 1e6 };
+  };
+  const small = perOp(10000), large = perOp(200000);
+  t.diagnostic(`ns per instance — despawn: ${small.despawn.toFixed(0)} (10 000 live) vs ${large.despawn.toFixed(0)} (200 000 live); flush: ${small.flush.toFixed(0)} vs ${large.flush.toFixed(0)}`);
+  // Twenty times the instances; the per-instance cost may rise only with cache misses, not with the count.
+  assert.ok(large.despawn < small.despawn * 3 + 50, `despawn ${small.despawn} → ${large.despawn} ns`);
+  assert.ok(large.flush < small.flush * 3 + 100, `flush ${small.flush} → ${large.flush} ns`);
+});
+
 test('steady churn: 50 000 instances, 2 000 despawned and spawned per frame for 600 frames', (t) => {
   const r = spawnSync(process.execPath, ['--expose-gc', probe], { encoding: 'utf8', timeout: 300000 });
   assert.equal(r.status, 0, r.stderr);
