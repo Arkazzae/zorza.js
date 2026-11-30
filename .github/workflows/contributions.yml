@@ -37,3 +37,17 @@ jobs:
             git show -s --format='%B%n%an <%ae>%n%cn <%ce>' "$commit" > "$msg"
             .githooks/commit-msg "$msg"
           done < "$msg.commits"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      - name: Test
+        run: npm test
+      - name: Type check
+        run: |
+          set -eu
+          npm install --global --prefix "$RUNNER_TEMP/typescript" --ignore-scripts --no-audit --no-fund typescript@6.0.3
+          out=$(TSC="$RUNNER_TEMP/typescript/bin/tsc" node tools/typecheck.ts)
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -q '^typecheck: browser code.* TypeScript 6\.0\.3,'
+      - name: Build
+        run: node tools/build.ts
