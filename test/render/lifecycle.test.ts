@@ -1,0 +1,213 @@
+// Instance lifecycle in the dynamic set (ARCHITECTURE §15): handles and the
+// flush point, slot reuse before growth, the sorted list kept consistent
+// under mixed churn (against a fresh rebuild every frame), shadow
+// invalidation records, and the steady-churn acceptance run (churn-probe.ts
+// in a child process with --expose-gc: 50 000 instances, 2 000 despawned and
+// spawned per frame for 600 frames).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  createDynamicSet, despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, REMOVED_SPHERES, setDynamicTint, setDynamicVisible,
+  spawnDynamic, type DynamicSet,
+} from '../../src/render/dynamic-draws.ts';
+import { createAttachments } from '../../src/scene/attachments.ts';
+import { flushRemovals } from '../../src/scene/lifecycle.ts';
+import { createMemory } from '../../src/gpu/resources.ts';
+import { D_GEOMETRY, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS } from '../../src/render/draw-list.ts';
+import { GEN_LIMIT, handleSlot, INSTANCE_SLOT_BITS } from '../../src/core/handle.ts';
+import { countingDevice, fakeContent, frustum } from './fakes.ts';
+
+const probe = fileURLToPath(new URL('./churn-probe.ts', import.meta.url));
+
+test('handles: dead at despawn, slot freed at the flush, reused before storage grows, every dead call a no-op', () => {
+  const { arena, materials } = fakeContent([1, 2]);
+  const { device } = countingDevice();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8);
+  const att = createAttachments();
+  const spawn = (mesh = 0): number => set.handles[spawnDynamic(set, arena, materials, mesh)];
+  const a = spawn(), b = spawn(1), c = spawn();
+  assert.ok(a > 0 && b > 0 && c > 0);
+  assert.notEqual(handleSlot(a), NULL_SLOT);
+  assert.equal(liveSlot(set, 0), -1, '0 is never a live handle');
+  assert.equal(liveSlot(set, handleSlot(a)), -1, 'a bare slot index is not a handle');
+  assert.equal(liveSlot(set, NaN), -1);
+  assert.equal(liveSlot(set, a + 0.5), -1);
+  assert.ok(despawnDynamic(set, b));
+  assert.equal(liveSlot(set, b), -1, 'dead at once');
+  assert.ok(!despawnDynamic(set, b), 'twice: no-op');
+  assert.equal(set.alive, 2);
+  // Before the flush the slot is not free: a spawn takes another one.
+  const d = spawn(1);
+  assert.notEqual(handleSlot(d), handleSlot(b));
+  const capacity = set.capacity;
+  flushRemovals(set, arena, att);
+  assert.equal(set.freeCount, 1);
+  // After it, the same kind reuses b's slot and items (newer generation), before storage grows.
+  const e = spawn(1);
+  assert.equal(handleSlot(e), handleSlot(b));
+  assert.notEqual(e, b);
+  assert.equal(liveSlot(set, b), -1, 'the old handle stays dead');
+  assert.equal(set.capacity, capacity);
+  // Writes through dead handles are no-ops at the scene level (liveSlot < 0); visible state is per slot.
+  setDynamicTint(set, handleSlot(e), 0.5, 0.5, 0.5, 1);
+  assert.equal(set.tint[handleSlot(e) * 4], 0.5);
+  // A reused slot starts like a new one: identity transform, default tint, visible.
+  setDynamicVisible(set, handleSlot(c), false);
+  despawnDynamic(set, c);
+  flushRemovals(set, arena, att);
+  const f = spawn();
+  const s = handleSlot(f), o = s * 8;
+  assert.deepEqual(Array.from(set.transforms.subarray(o, o + 8)), [0, 0, 0, 1, 0, 0, 0, 1]);
+  assert.deepEqual(Array.from(set.tint.subarray(s * 4, s * 4 + 4)), [1, 1, 1, 1]);
+  assert.equal(set.visible[s], 1);
+  // Generations wrap after GEN_LIMIT reuses of one slot, skipping 0; handles stay below 2^30.
+  let h = f;
+  for (let k = 0; k < GEN_LIMIT + 3; k++) {
+    despawnDynamic(set, h);
+    flushRemovals(set, arena, att);
+    h = spawn();
+    assert.ok(h > 0 && h < 2 ** 30 && h >>> INSTANCE_SLOT_BITS >= 1);
+  }
+});
+
+test('the sorted list stays consistent under mixed churn (kinds with several submeshes, blended ones, material overrides): every live item listed once in its key segment, exactly the live items in view drawn', () => {
+  // Six kinds: submesh counts 1, 3, 1, 2, 1, 2; geometry 3 and 9 blended.
+  const { arena, materials } = fakeContent([1, 3, 1, 2, 1, 2], [3, 9]);
+  const { device } = countingDevice();
+  const planes = frustum(30);
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 64, 64);
+  const att = createAttachments();
+  let x = 77;
+  const rand = (n: number): number => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n; };
+  const live: number[] = [];
+  const kind = new Map<number, number>();
+  const override = [{ materials: [1] }, { materials: [0, 1, 0] }];
+  const spawnOne = (): void => {
+    const k = rand(6), over = k === 0 && rand(3) === 0 ? override[0] : k === 1 && rand(3) === 0 ? override[1] : undefined;
+    const slot = spawnDynamic(set, arena, materials, k, over);
+    const t = set.transforms, o = slot * 8;
+    t[o] = rand(40) - 20; t[o + 1] = rand(20) - 10; t[o + 2] = rand(20) - 10;
+    markDirty(set, slot);
+    live.push(set.handles[slot]);
+    kind.set(set.handles[slot], k);
+  };
+  for (let i = 0; i < 300; i++) spawnOne();
+  for (let frame = 0; frame < 300; frame++) {
+    const n = rand(40);
+    for (let k = 0; k < n && live.length > 0; k++) {
+      const i = rand(live.length);
+      despawnDynamic(set, live[i]);
+      live[i] = live[live.length - 1]; live.pop();
+    }
+    const m = rand(45) + (live.length < 200 ? 20 : 0);
+    for (let k = 0; k < m; k++) spawnOne();
+    flushRemovals(set, arena, att);
+    prepareDynamic(device, set, arena, planes, 0, 0, 30);
+    check(set, live.length, planes);
+  }
+  assert.ok(set.rebuilds < 30, `${set.rebuilds} full rebuilds in 300 frames`);
+});
+
+/** Segments sorted and consistent, every live item listed once at its recorded place, and the drawn items exactly the live ones in view. */
+function check(set: DynamicSet, alive: number, planes: Float32Array): void {
+  let prevKey = -1;
+  for (let s = 0; s < set.segCount; s++) {
+    assert.ok(set.segKey[s] > prevKey, 'segment keys ascend');
+    prevKey = set.segKey[s];
+    const start = s === 0 ? 0 : set.segEnd[s - 1];
+    for (let p = start; p < set.segEnd[s]; p++) {
+      const it = set.sortedSolid[p];
+      assert.equal(set.itemKey[it], set.segKey[s], 'item in its key segment');
+      assert.equal(set.itemPos[it], p);
+    }
+  }
+  assert.equal(set.segCount === 0 ? 0 : set.segEnd[set.segCount - 1], set.solidCount);
+  for (let p = 0; p < set.blendCount; p++) assert.equal(set.itemPos[set.blendItems[p]], p);
+  let liveItems = 0, inView = 0;
+  for (let slot = 1; slot < set.count; slot++) {
+    if (set.handles[slot] === 0) continue;
+    // In view: the unit bounding sphere (scale 1) against the five planes, counted independently of the cull loop.
+    const o = slot * 8, x = set.transforms[o], y = set.transforms[o + 1], z = set.transforms[o + 2];
+    let visible = true;
+    for (let p = 0; p < 5; p++) if (planes[p * 4] * x + planes[p * 4 + 1] * y + planes[p * 4 + 2] * z + planes[p * 4 + 3] < -1) visible = false;
+    for (let s = 0; s < set.itemCount[slot]; s++) {
+      const it = itemOf(set, slot, s);
+      assert.equal(set.itemInstance[it], slot);
+      assert.ok(set.itemPos[it] >= 0, 'live items are listed');
+      liveItems++;
+      if (visible) inView++;
+    }
+  }
+  assert.equal(set.visibleItems, inView, 'drawn items = live items in view');
+  assert.equal(set.alive, alive);
+  let holes = 0;
+  for (let it = 0; it < set.itemTotal; it++) if (set.itemPos[it] >= 0 && set.itemInstance[it] === NULL_SLOT) holes++;
+  assert.equal(holes, set.holes, 'hole count');
+  assert.equal(set.solidCount + set.blendCount, liveItems + holes);
+  // Drawn items as (geometry, slot): the same multiset as the live instances in view; runs fully merged.
+  const drawn: string[] = [];
+  const d = set.list.data;
+  for (let i = 0; i < set.list.count; i++) {
+    const o = i * DRAW_FIELDS;
+    for (let k = 0; k < d[o + D_INSTANCE_COUNT]; k++) drawn.push(`${d[o + D_GEOMETRY]}:${set.itemInstance[set.drawOrder[d[o + D_FIRST_INSTANCE] + k]]}`);
+  }
+  assert.equal(drawn.length, set.visibleItems);
+  assert.equal(new Set(drawn).size, drawn.length, 'no item drawn twice');
+  for (const e of drawn) assert.notEqual(Number(e.split(':')[1]), NULL_SLOT, 'no removed item drawn');
+}
+
+test('a removed shadow caster leaves its bounding sphere for the shadow views; a moved one or too many refresh every view', () => {
+  const { arena, materials } = fakeContent([1]);
+  const { device } = countingDevice();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 200, 200);
+  set.trackMoves = true;
+  const att = createAttachments();
+  const hs: number[] = [];
+  for (let i = 0; i < 100; i++) {
+    const slot = spawnDynamic(set, arena, materials, 0);
+    set.transforms[slot * 8] = i; set.transforms[slot * 8 + 3] = 2;
+    hs.push(set.handles[slot]);
+  }
+  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  const epoch = set.epoch;
+  despawnDynamic(set, hs[7]);
+  flushRemovals(set, arena, att);
+  assert.ok(set.epoch > epoch);
+  assert.equal(set.removedCount, 1);
+  assert.deepEqual(Array.from(set.removedSpheres.subarray(0, 4)), [7, 0, 0, 2]);
+  assert.ok(!set.removedOverflow);
+  // Moved in the same frame: its drawn position is unknown, so every view refreshes.
+  set.transforms[liveSlot(set, hs[8]) * 8] = 50;
+  markDirty(set, liveSlot(set, hs[8]));
+  despawnDynamic(set, hs[8]);
+  flushRemovals(set, arena, att);
+  assert.ok(set.removedOverflow);
+  set.removedOverflow = false; set.removedCount = 0;
+  for (let i = 10; i < 10 + REMOVED_SPHERES + 1; i++) despawnDynamic(set, hs[i]);
+  flushRemovals(set, arena, att);
+  assert.ok(set.removedOverflow);
+  // A spawn into a reused slot always counts as moved for the shadow views.
+  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  const slot = spawnDynamic(set, arena, materials, 0);
+  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  assert.equal(set.moved[slot], 1);
+});
+
+test('steady churn: 50 000 instances, 2 000 despawned and spawned per frame for 600 frames', (t) => {
+  const r = spawnSync(process.execPath, ['--expose-gc', probe], { encoding: 'utf8', timeout: 300000 });
+  assert.equal(r.status, 0, r.stderr);
+  const p = JSON.parse(r.stdout.trim().split('\n').pop() as string);
+  t.diagnostic(`${p.bytesPerFrame.toFixed(1)} B per frame, ${p.gcs} GCs; ${p.staleChecked} stale handles checked; generations up to ${p.maxGeneration}; `
+    + `${(p.uploadBytesPerFrame / 1024).toFixed(0)} KiB uploaded in ${p.writesPerFrame.toFixed(0)} writes per frame; ${p.rebuildsDuringRun} rebuilds`);
+  assert.equal(p.grew, false, `storage grew after warm-up: ${p.sizesBefore} → ${p.sizesAfter}`);
+  assert.equal(p.gcs, 0, 'no garbage collection during the run');
+  assert.ok(p.bytesPerFrame < 64, `${p.bytesPerFrame} B per frame`);
+  assert.equal(p.staleAccepted, 0);
+  assert.equal(p.liveRejected, 0);
+  assert.equal(p.mismatches, 0, 'the draw list equals a fresh set holding the live instances');
+  assert.equal(p.draws, p.freshDraws, 'runs merge as well as in a fresh set');
+  assert.equal(p.rebuildsDuringRun, 0, 'steady churn never rebuilds the sorted list');
+});
