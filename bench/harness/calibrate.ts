@@ -92,7 +92,9 @@ export async function calibrate(reps = 5): Promise<Calibration> {
   const r = await rig;
   let gpuMs: number[] | null = null;
   if (r) {
-    await gpuDispatch(r);
+    // GPU warm-up likewise: 60 ms of bursts, so the GPU has reached its working clock.
+    const g0 = performance.now();
+    while (performance.now() - g0 < 60) await gpuDispatch(r);
     gpuMs = [];
     for (let i = 0; i < reps; i++) gpuMs.push(await gpuDispatch(r));
   }
