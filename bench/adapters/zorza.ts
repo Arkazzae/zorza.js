@@ -56,7 +56,7 @@ export function createAdapter(): Adapter {
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
-  let instanceCount = 0;
+  let instanceCount = 0, instanceSlot = 0;
   // Skinning
   let chars = 0, J = 0, jointFirst = 0;
   let parents: Int16Array, rest: Float32Array, invBind: Float32Array;
@@ -121,10 +121,11 @@ export function createAdapter(): Adapter {
         const inst = s.instances;
         for (let i = 0; i < inst.count; i++) {
           const h = es.spawn(inst.mesh[i], { tint: inst.tint.subarray(i * 4, i * 4 + 4) });
-          if (h !== i) throw new Error('zorza adapter: instance handles must start at 0');
+          if (i === 0) instanceSlot = es.slotOf(h);
+          else if (es.slotOf(h) !== instanceSlot + i) throw new Error('zorza adapter: instance slots must be consecutive');
         }
         // The scene update writes the engine's own transform array: same layout, no copy.
-        a.instanceTrs = es.transforms.subarray(0, inst.count * 8);
+        a.instanceTrs = es.transforms.subarray(instanceSlot * 8, (instanceSlot + inst.count) * 8);
       }
       if (s.skinned) {
         const sk = s.skinned;
@@ -143,7 +144,7 @@ export function createAdapter(): Adapter {
     },
     sync(_frame: number, pose: CameraPose) {
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
-      if (instanceCount > 0) es.markMoved(0, instanceCount);
+      if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {
         const p = arrays.lightPositions;
         for (let i = 0; i < lightCount; i++) es.setLightPosition(i, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);

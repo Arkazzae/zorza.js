@@ -8,9 +8,14 @@
 //   const crate  = scene.spawn('crate')                 // dynamic instance
 //   const camera = engine.createCamera()
 //   engine.start(scene, camera, (dt, t) => game.update(dt, t))
+//   scene.despawn(crate)                                // gone at this frame's flush
 //
 // Content comes from src/asset/pack-reader.ts (Pack.content(), placeModel())
 // or from any other producer of SceneContent.
+//
+// Every frame (ARCHITECTURE §15): the game's update → the removal flush →
+// the attachment resolver → the renderer (uploads, culling, passes) → the
+// anchor projection.
 
 import { createGpu, type GpuOptions } from './gpu/gpu.ts';
 import type { Caps } from './gpu/caps.ts';
@@ -18,10 +23,19 @@ import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import { createCamera, type Camera } from './scene/camera.ts';
 import {
-  allocateJoints, createRenderScene, createRenderer, finishFrameStats, markJoints, renderFrame,
+  allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, renderFrame,
   type RenderScene, type Renderer, type SceneOptions,
 } from './render/renderer.ts';
-import { markDirty, markDirtyRange, setDynamicTint, setDynamicVisible, spawnDynamic, type SpawnOptions } from './render/dynamic-draws.ts';
+import {
+  despawnDynamic, liveSlot, markDirty, markDirtyRange, setDynamicTint, setDynamicVisible, spawnDynamic, type SpawnOptions,
+} from './render/dynamic-draws.ts';
+import {
+  attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
+} from './scene/attachments.ts';
+import { flushRemovals } from './scene/lifecycle.ts';
+import {
+  addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors, removeAnchor, setAnchorPosition, type Anchors,
+} from './ui/anchors.ts';
 import { setLightDirection, setLightPosition, writeLight } from './render/lights.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
@@ -41,6 +55,14 @@ export type { SpawnOptions } from './render/dynamic-draws.ts';
 export type { LightKind, ShadowDesc } from './render/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
 export { lookAt, updateCamera } from './scene/camera.ts';
+export type { AttachOptions, Attachments, JointSource } from './scene/attachments.ts';
+export { MAX_ATTACH_DEPTH } from './scene/attachments.ts';
+export type { Anchors, AnchorElement, AnchorElements } from './ui/anchors.ts';
+export {
+  ANCHOR_FIELDS, A_DEPTH, A_VISIBLE, A_X, A_Y, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements, isAnchorAlive,
+  rebindAnchorElement,
+} from './ui/anchors.ts';
+export { handleSlot, INSTANCE_SLOT_BITS } from './core/handle.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
 export { createPostSettings } from './render/post-settings.ts';
 export type { ColorLut } from './render/post-lut.ts';
@@ -57,17 +79,33 @@ export interface EngineOptions {
 }
 
 export interface Scene {
-  /** Spawns a dynamic instance of a mesh (by index or name); storage grows as needed. Returns a handle. */
+  /**
+   * Spawns a dynamic instance of a mesh (by index or name) and returns its handle (slot and
+   * generation, src/core/handle.ts). Reuses the slot of a removed instance when one is free
+   * (allocation-free then); storage grows only when none is.
+   */
   spawn(mesh: number | string, options?: SpawnOptions): number;
+  /**
+   * Removes an instance. The handle is dead from this call on (isAlive is false and every call
+   * with it is a no-op); the instance disappears at this frame's flush, after the update and
+   * before uploads, where its attachments follow their policies. O(1). False for a dead handle.
+   */
+  despawn(handle: number): boolean;
+  isAlive(handle: number): boolean;
+  /** Transform slot of a live handle (for `transforms` and `markMoved`), or −1. */
+  slotOf(handle: number): number;
+  /** Live instances. */
+  readonly instancesAlive: number;
   setTransform(handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setPosition(handle: number, px: number, py: number, pz: number): void;
   /**
-   * Bulk access for many movers: 8 floats per handle, [px, py, pz, scale, qx, qy, qz, qw]
-   * at transforms[handle * 8]. Write them, then call markMoved for the range. The array is
-   * replaced when spawning grows storage, so read it after spawning.
+   * Bulk access for many movers: 8 floats per slot, [px, py, pz, scale, qx, qy, qz, qw]
+   * at transforms[slotOf(handle) * 8]. Write them, then call markMoved for the slot range. The
+   * array is replaced when spawning grows storage, so read it after spawning. Attached children
+   * are written by the resolver; move them through their offset.
    */
   readonly transforms: Float32Array;
-  markMoved(firstHandle: number, count: number): void;
+  markMoved(firstSlot: number, count: number): void;
   setTint(handle: number, r: number, g: number, b: number, a: number): void;
   setVisible(handle: number, visible: boolean): void;
   /** Intensity multiplier of light layer 0–7 (direct and baked light). */
@@ -83,16 +121,40 @@ export interface Scene {
    * 'clustered' or with a light capacity of at least CLUSTER_THRESHOLD.
    */
   lightCulling: LightCulling;
-  /** Reserves `count` joint matrices; returns the first joint index for SpawnOptions.jointOffset. */
+  /** Reserves `count` joint matrices (identity); returns the first joint index for SpawnOptions.jointOffset. Reuses freed ranges first. */
   allocateJoints(count: number): number;
+  /** Gives joints back to the allocator (freeing twice or a range never allocated is ignored). */
+  freeJoints(first: number, count: number): void;
   /** Joint matrices, 12 floats (three rows of a 3×4) per joint. Write, then markJoints. Replaced when allocateJoints grows it. */
   readonly joints: Float32Array;
   markJoints(first: number, count: number): void;
+  /**
+   * Attaches `child` to `parent` (handles) with a local offset, or to a joint of the animated instance
+   * that skins `parent` (options.joint). The resolver then writes the child's transform every frame
+   * its parent moves. False (nothing done) when either handle is dead.
+   */
+  attach(child: number, parent: number, options?: AttachOptions): boolean;
+  /** Detaches a child where it is (its world transform does not change). */
+  detach(child: number): boolean;
+  /** New offset for an attached child: px, py, pz, scale, qx, qy, qz, qw. */
+  setAttachmentOffset(child: number, offset: ArrayLike<number>): boolean;
+  /** Parent handle of an attached child, else 0. */
+  parentOf(child: number): number;
+  /** Anchors for HTML interfaces, projected every frame after rendering (src/ui/anchors.ts): read `anchors.out`. */
+  readonly anchors: Anchors;
+  /** An anchor at a world position; returns its handle. */
+  addAnchor(x: number, y: number, z: number): number;
+  /** An anchor following an instance at (x, y, z) in its local space; invisible once the instance is removed. */
+  addInstanceAnchor(instance: number, x: number, y: number, z: number): number;
+  setAnchorPosition(anchor: number, x: number, y: number, z: number): void;
+  removeAnchor(anchor: number): void;
   exposure: number;
   envIntensity: number;
   meshIndex(name: string): number;
   /** Renderer-internal state (for tools and tests). */
   readonly internal: RenderScene;
+  /** The attachment table (for tools and tests). */
+  readonly attachments: Attachments;
 }
 
 export interface Engine {
@@ -121,35 +183,54 @@ export interface Engine {
 
 function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
   const dyn = internal.dynamic;
+  const att = createAttachments();
+  ensureSlots(att, dyn.capacity);
+  const anchors = createAnchors();
   const scene: Scene = {
-    internal,
+    internal, attachments: att, anchors,
     get joints() { return internal.joints; },
     get transforms() { return dyn.transforms; },
+    get instancesAlive() { return dyn.alive; },
     exposure: 1,
     envIntensity: 1,
     spawn(mesh, options) {
       const index = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
-      return spawnDynamic(dyn, internal.arena, internal.materials, index, options);
+      return dyn.handles[spawnDynamic(dyn, internal.arena, internal.materials, index, options)];
+    },
+    despawn(h) {
+      return despawnDynamic(dyn, h);
+    },
+    isAlive(h) {
+      return liveSlot(dyn, h) >= 0;
+    },
+    slotOf(h) {
+      return liveSlot(dyn, h);
     },
     setTransform(h, px, py, pz, qx, qy, qz, qw, s) {
-      const t = dyn.transforms, o = h * 8;
+      const slot = liveSlot(dyn, h);
+      if (slot < 0) return;
+      const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz; t[o + 3] = s;
       t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-      markDirty(dyn, h);
+      markDirty(dyn, slot);
     },
     setPosition(h, px, py, pz) {
-      const t = dyn.transforms, o = h * 8;
+      const slot = liveSlot(dyn, h);
+      if (slot < 0) return;
+      const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
-      markDirty(dyn, h);
+      markDirty(dyn, slot);
     },
     markMoved(first, count) {
       markDirtyRange(dyn, first, count);
     },
     setTint(h, r, g, b, a) {
-      setDynamicTint(dyn, h, r, g, b, a);
+      const slot = liveSlot(dyn, h);
+      if (slot >= 0) setDynamicTint(dyn, slot, r, g, b, a);
     },
     setVisible(h, v) {
-      setDynamicVisible(dyn, h, v);
+      const slot = liveSlot(dyn, h);
+      if (slot >= 0) setDynamicVisible(dyn, slot, v);
     },
     setLayerIntensity(layer, value) {
       if (layer >= 0 && layer < LIGHT_LAYERS) internal.layers[layer] = value;
@@ -168,8 +249,35 @@ function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
     allocateJoints(count) {
       return allocateJoints(renderer, internal, count);
     },
+    freeJoints(first, count) {
+      freeJoints(internal, first, count);
+    },
     markJoints(first, count) {
       markJoints(internal, first, count);
+    },
+    attach(child, parent, options) {
+      return attach(att, dyn, child, parent, options);
+    },
+    detach(child) {
+      return detach(att, dyn, child);
+    },
+    setAttachmentOffset(child, offset) {
+      return setOffset(att, dyn, child, offset);
+    },
+    parentOf(child) {
+      return parentOf(att, dyn, child);
+    },
+    addAnchor(x, y, z) {
+      return addWorldAnchor(anchors, x, y, z);
+    },
+    addInstanceAnchor(instance, x, y, z) {
+      return addInstanceAnchor(anchors, instance, x, y, z);
+    },
+    setAnchorPosition(anchor, x, y, z) {
+      setAnchorPosition(anchors, anchor, x, y, z);
+    },
+    removeAnchor(anchor) {
+      removeAnchor(anchors, anchor);
     },
     meshIndex(name) {
       const i = internal.arena.names.get(name);
@@ -192,20 +300,37 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
   let loopUpdate: ((dt: number, time: number) => void) | undefined;
   let loopAfter: (() => void) | undefined;
+  // Canvas CSS size from the last resize (anchors are in CSS pixels); the backing store until then.
+  let cssWidth = canvas.width, cssHeight = canvas.height;
 
   const frame = (scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void => {
     tick(clock, now);
     const t0 = performance.now();
     if (update) update(clock.dt, clock.time);
     const t1 = performance.now();
-    const rs = scene.internal;
+    const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
+    // The removal point, then children follow their parents, before anything is uploaded.
+    flushRemovals(dyn, rs.arena, att);
+    resolveAttachments(att, dyn);
+    const t2 = performance.now();
     rs.exposure = scene.exposure;
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
     renderFrame(renderer, rs, camera, time);
-    const t2 = performance.now();
+    const t3 = performance.now();
+    // The camera is final now (renderFrame updated it for the canvas aspect).
+    const anchors = scene.anchors;
+    if (anchors.alive > 0) projectAnchors(anchors, camera, dyn, cssWidth, cssHeight);
+    else anchors.visible = 0;
+    const t4 = performance.now();
     stats.cpuMs.update = t1 - t0;
-    stats.cpuMs.total = t2 - t0;
+    stats.cpuMs.lifecycle = (t2 - t1) + (t4 - t3);
+    stats.cpuMs.total = t4 - t0;
+    stats.attachments = att.count;
+    stats.attachmentsVisited = att.visited;
+    stats.attachmentsResolved = att.resolved;
+    stats.anchors = anchors.alive;
+    stats.anchorsVisible = anchors.visible;
     finishFrameStats(renderer, clock);
   };
 
@@ -230,9 +355,10 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     createCamera(fovY, near) {
       return createCamera(fovY, near);
     },
-    resize(cssWidth, cssHeight, devicePixelRatio) {
+    resize(width, height, devicePixelRatio) {
+      cssWidth = width > 0 ? width : 1; cssHeight = height > 0 ? height : 1;
       const dpr = Math.min(devicePixelRatio || 1, knobs.maxDpr);
-      const w = Math.max(1, Math.round(cssWidth * dpr)), h = Math.max(1, Math.round(cssHeight * dpr));
+      const w = Math.max(1, Math.round(width * dpr)), h = Math.max(1, Math.round(height * dpr));
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
     },

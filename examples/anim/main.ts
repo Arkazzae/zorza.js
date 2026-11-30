@@ -454,7 +454,7 @@ async function main(): Promise<void> {
     const q = world.events;
     for (let i = 0; i < q.count; i++) {
       if (q.kind[i] !== 0) continue;
-      const g = world.instances[q.instance[i]].graph;
+      const g = world.get(q.instance[i])?.graph;
       if (!g) continue;
       const name = g.graph.eventNames[q.id[i]];
       eventCounts[name] = (eventCounts[name] ?? 0) + 1;
