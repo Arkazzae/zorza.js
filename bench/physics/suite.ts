@@ -18,7 +18,7 @@
 //     phase; plus a probe of how each engine's collision shapes differ from the nominal ones;
 //  8. report: bench/results/<name>-physics.json and .md.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
@@ -57,8 +57,12 @@ export interface SuiteOptions {
   engines: string[];
   scenes: string[];
   browser: boolean;
-  /** Phases to run (default all): tune, node, heap, browser, profile. Without tune, tuning.json of this run name is reused if present. */
+  /** Phases to run (default all but seeds): tune, node, heap, browser, profile, settle, seeds. Without tune, tuning.json of this run name is reused if present. */
   phases?: string[];
+  /** Seeds phase: seeds per engine × configuration × scene (default 12), how many of them also get a timing run (default 3), analysis runs in parallel (default 1). */
+  seeds?: number;
+  seedTiming?: number;
+  jobs?: number;
   engineRoot: string;
   benchDir: string;
   outDir: string;
@@ -81,6 +85,27 @@ function nodeRun(o: SuiteOptions, engine: string, scene: string, settings: Recor
     { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
   const line = (r.stdout ?? '').trim().split('\n').pop() ?? '';
   try { return JSON.parse(line); } catch { return { engine, scene, settings, error: `exit ${r.status}: ${(r.stderr ?? '').split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 600)}` }; }
+}
+
+/** nodeRun without blocking, for analysis runs that may run side by side (they measure no time). */
+function nodeRunAsync(o: SuiteOptions, engine: string, scene: string, settings: Record<string, number>, mode: string[]): Promise<Run> {
+  return new Promise(ok => {
+    const child = spawn(process.execPath, ['--expose-gc', join(o.benchDir, 'physics', 'node-run.ts'), '--engine', engine, '--scene', scene, '--settings', JSON.stringify(settings), ...mode], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    child.stdout.on('data', (d: Buffer) => { out += d; });
+    child.stderr.on('data', (d: Buffer) => { err = (err + d).slice(-2000); });
+    child.on('close', status => {
+      const line = out.trim().split('\n').pop() ?? '';
+      try { ok(JSON.parse(line)); } catch { ok({ engine, scene, settings, error: `exit ${status}: ${err.split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 600)}` }); }
+    });
+  });
+}
+
+async function pool<T>(tasks: (() => Promise<T>)[], jobs: number): Promise<T[]> {
+  const out: T[] = new Array(tasks.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.max(1, jobs) }, async () => { while (next < tasks.length) { const i = next++; out[i] = await tasks[i](); } }));
+  return out;
 }
 
 function summarize(r: Run): Record<string, unknown> {
@@ -124,7 +149,8 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   await sizeOf('cannon', 'physics-cannon.js');
   log(`sizes (gzip): ${Object.entries(sizes).map(([k, v]) => `${k} ${(v.totalGzip / 1024).toFixed(0)} KiB`).join(', ')}`);
 
-  const phase = (p: string): boolean => !o.phases || o.phases.includes(p);
+  // Every phase runs by default except seeds (long): ask for it with --physics-phases.
+  const phase = (p: string): boolean => (o.phases ? o.phases.includes(p) : p !== 'seeds');
   // 2. tuning
   let tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }> = {};
   if (!phase('tune')) tuned = JSON.parse(await readFile(join(rawDir, 'tuning.json'), 'utf8').catch(() => '{}'));
@@ -315,7 +341,94 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
     }
   }
 
-  await writeReport(o, runs, tuned, sizes, profiles, settle, geometry);
+  // 8. seeds: the settling piles over many seeds (a settled pile is chaotic at the 0.1 mm level, so
+  // one draw cannot say whether an engine reaches a threshold), default and tuned configurations.
+  const seeded: Record<string, any> = {};
+  if (phase('seeds')) {
+    const N = o.seeds ?? 12, K = Math.min(N, o.seedTiming ?? 3);
+    const scenes = ['pour', 'bin', 'pile1000', 'cylinders200'].filter(sc => o.scenes.includes(sc));
+    const cfgs = (e: string): { config: string; settings: Record<string, number> }[] => {
+      const t = tuned[e]?.settings;
+      return [{ config: 'default', settings: {} }, ...(t && JSON.stringify(t) !== '{}' ? [{ config: 'tuned', settings: t }] : [])];
+    };
+    const tasks: { key: string; e: string; scene: string; c: { config: string; settings: Record<string, number> }; seed: number }[] = [];
+    for (const scene of scenes) for (const e of o.engines) for (const c of cfgs(e)) for (let seed = 1; seed <= N; seed++) tasks.push({ key: `${scene}|${c.config}|${e}`, e, scene, c, seed });
+    log(`seeds: ${tasks.length} analysis runs (${N} seeds), ${o.jobs ?? 1} at a time`);
+    let done = 0;
+    const results = await pool(tasks.map(t => async () => {
+      const r = await nodeRunAsync(o, t.e, t.scene, t.c.settings, ['--analyze', '--seed', String(t.seed)]);
+      done++;
+      if (done % 20 === 0 || done === tasks.length) log(`seeds: ${done}/${tasks.length} analysis runs done`);
+      return r;
+    }), o.jobs ?? 1);
+    // Timing (one process at a time, nothing else of ours running) for the first K seeds.
+    const timing = new Map<string, Run[]>();
+    for (const scene of scenes) for (const e of o.engines) for (const c of cfgs(e)) for (let seed = 1; seed <= K; seed++) {
+      const r = nodeRun(o, e, scene, c.settings, [], ['--seed', String(seed)]);
+      const list = timing.get(`${scene}|${c.config}|${e}`) ?? [];
+      list.push({ seed, stepMs: r.stepMs, hash: r.hash, error: r.error });
+      timing.set(`${scene}|${c.config}|${e}`, list);
+    }
+    for (const key of new Set(tasks.map(t => t.key))) {
+      const idx = tasks.map((t, i) => (t.key === key ? i : -1)).filter(i => i >= 0);
+      const t0 = tasks[idx[0]];
+      seeded[key] = summarizeSeeds(t0.e, t0.scene, t0.c, idx.map(i => results[i]), timing.get(key) ?? [], tuned[t0.e]);
+      const sm = seeded[key];
+      log(`seeds ${key}: deepest overlap median ${sm.deepestMm?.median} mm (worst ${sm.deepestMm?.worst}), ≤0.1 mm in ${sm.fractions?.['overlap≤0.1mm']}, asleep ≤3 s in ${sm.fractions?.['asleep≤3s']}, nothing lost in ${sm.fractions?.nothingLost}`);
+      runs.push({ env: 'seeds', key, summary: sm });
+    }
+    await save();
+  }
+
+  await writeReport(o, runs, tuned, sizes, profiles, settle, geometry, seeded);
+}
+
+const q = (v: number[], p: number): number => round(pct(v, p), 3);
+/** Median, 10th and 90th percentile and worst (largest) over seeds; `null` entries (never) count as worst. */
+function spread(v: (number | null)[], worstIsHigh = true): Record<string, number | string> | null {
+  const finite = v.filter((x): x is number => x !== null && Number.isFinite(x));
+  const never = v.length - finite.length;
+  if (!finite.length) return { median: 'never', p10: 'never', p90: 'never', worst: 'never', never };
+  const filled = [...finite, ...Array(never).fill(Infinity)];
+  return { median: q(filled, 50) === Infinity ? 'never' : q(filled, 50), p10: q(filled, 10) === Infinity ? 'never' : q(filled, 10), p90: q(filled, 90) === Infinity ? 'never' : q(filled, 90), worst: never ? 'never' : worstIsHigh ? round(Math.max(...finite), 3) : round(Math.min(...finite), 3), never };
+}
+
+/** One engine × scene × configuration over its seeds. */
+function summarizeSeeds(engine: string, scene: string, c: { config: string; settings: Record<string, number> }, list: Run[], timing: Run[], tune: { settings: Record<string, number> | null; tried: Run[] } | undefined): Record<string, any> {
+  const ok = list.filter(r => !r.error && r.supported);
+  const base = { engine, scene, config: c.config, settings: c.settings, seeds: list.length, ran: ok.length, errors: list.filter(r => r.error).map(r => String(r.error).slice(0, 200)) };
+  if (!ok.length) return { ...base, supported: false, note: list[0]?.note ?? list[0]?.error };
+  // Does this configuration keep both stacks standing (from the tuning phase's runs of the same settings)?
+  const tried = tune?.tried.find(t => JSON.stringify(t.settings) === JSON.stringify(c.settings));
+  const stacks = tried ? { cylinderstack20: (tried.outcome as any).cylinderstack20?.pass ?? null, boxstack10: (tried.outcome as any).boxstack10?.pass ?? null } : null;
+  const mm = (r: Run, f: string): number => r.overlapsAtEnd[f] * 1000;
+  const sleepAfter = (r: Run, from: number): number | null => (from < 0 ? null : (from - Math.max(0, r.lastImpact)) / 60);
+  const lostOf = (r: Run): number => r.lost.throughFloor + r.lost.throughWall + r.lost.sunkIntoFloor + r.lost.fellOff;
+  const frac = (f: (r: Run) => boolean): string => `${ok.filter(f).length}/${ok.length}`;
+  const active: number[] = [], settled: number[] = [];
+  for (const t of timing) {
+    const a = ok.find(r => r.seed === t.seed);
+    if (!a || t.error || !t.stepMs) continue;
+    for (let s = 0; s < t.stepMs.length; s++) { if (a.allAsleep[s]) settled.push(t.stepMs[s]); else if (s >= Math.max(0, a.firstImpact)) active.push(t.stepMs[s]); }
+  }
+  return {
+    ...base, supported: true, stacks,
+    deepestMm: spread(ok.map(r => mm(r, 'maxDepth'))),
+    flatDeepestMm: spread(ok.map(r => mm(r, 'flatMaxDepth'))),
+    pairsOver01: spread(ok.map(r => r.overlapsAtEnd.over['0.1mm'])),
+    pairsOver1: spread(ok.map(r => r.overlapsAtEnd.over['1mm'])),
+    asleepAfterImpactS: spread(ok.map(r => sleepAfter(r, r.asleepFrom))),
+    restAfterImpactS: spread(ok.map(r => sleepAfter(r, r.restFrom))),
+    awakeAtEnd: spread(ok.map(r => r.awakeAtEnd)),
+    lost: spread(ok.map(lostOf)),
+    overWall: spread(ok.map(r => r.lost.overWall)),
+    fractions: {
+      'overlap≤0.1mm': frac(r => mm(r, 'maxDepth') <= 0.1), 'overlap≤0.5mm': frac(r => mm(r, 'maxDepth') <= 0.5), 'overlap≤1mm': frac(r => mm(r, 'maxDepth') <= 1),
+      'asleep≤3s': frac(r => r.asleepFrom >= 0 && sleepAfter(r, r.asleepFrom)! <= 3), nothingLost: frac(r => lostOf(r) === 0),
+    },
+    timing: { seeds: timing.filter(t => !t.error).length, activeMedian: active.length ? round(med(active), 4) : null, activeP95: active.length ? round(pct(active, 95), 4) : null, settledMedian: settled.length ? round(med(settled), 4) : null },
+    effective: ok[0].effective,
+  };
 }
 
 /** One engine × scene × configuration of the settle phase: analysis outcome plus phase-split step times. */
@@ -354,7 +467,7 @@ function summarizeSettle(engine: string, scene: string, c: { config: string; set
 }
 
 async function writeReport(o: SuiteOptions, runs: Run[], tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }>,
-  sizes: Record<string, Record<string, number>>, profiles: Record<string, Record<string, number>>, settle: Record<string, any> = {}, geometry: Record<string, any> = {}): Promise<void> {
+  sizes: Record<string, Record<string, number>>, profiles: Record<string, Record<string, number>>, settle: Record<string, any> = {}, geometry: Record<string, any> = {}, seeded: Record<string, any> = {}): Promise<void> {
   const agg: Record<string, any> = {};
   const key = (r: Run): string => `${r.env}|${r.scene}|${r.config}|${r.engine}`;
   for (const r of runs.filter(r => r.env === 'node' || r.env === 'browser')) (agg[key(r)] ??= []).push(r);
@@ -385,8 +498,8 @@ async function writeReport(o: SuiteOptions, runs: Run[], tuned: Record<string, {
   const bgs = runs.flatMap(r => [r.background, ...(Array.isArray(r.timing) ? r.timing.map((t: Run) => t.background) : [])]).map(b => b?.loadavg?.[0]).filter(Number.isFinite) as number[];
   const meta = { name: o.name, date: new Date().toISOString(), reps: o.reps, engines: o.engines, scenes: o.scenes, versions, sizes, background: { min: Math.min(...bgs), median: med(bgs), max: Math.max(...bgs) } };
   const resultsDir = join(o.benchDir, 'results');
-  await writeFile(join(resultsDir, `${o.name}-physics.json`), JSON.stringify({ meta, tuned, summary, heap, profiles, settle, geometry, runs }, null, 1));
-  await writeFile(join(resultsDir, `${o.name}-physics.md`), markdown(o, meta, tuned, summary, heap, profiles) + settleMarkdown(settle, geometry));
+  await writeFile(join(resultsDir, `${o.name}-physics.json`), JSON.stringify({ meta, tuned, summary, heap, profiles, settle, geometry, seeded, runs }, null, 1));
+  await writeFile(join(resultsDir, `${o.name}-physics.md`), markdown(o, meta, tuned, summary, heap, profiles) + settleMarkdown(settle, geometry) + seedsMarkdown(seeded, tuned));
   console.log(`physics: wrote ${relative(process.cwd(), join(resultsDir, `${o.name}-physics.json`))} and .md`);
 }
 
@@ -478,5 +591,30 @@ function settleMarkdown(settle: Record<string, any>, geometry: Record<string, an
   L.push(`| engine | ${scenes.join(' | ')} |`, `|---|${scenes.map(() => '---').join('|')}|`);
   for (const e of engines) L.push(`| ${e} | ${scenes.map(sc => { const r = settle[`${sc}|default|${e}`]; return r?.supported && r.settled.median !== null ? `${t(r.settled.median)} ms` : '–'; }).join(' | ')} |`);
   L.push('');
+  return L.join('\n');
+}
+
+function seedsMarkdown(seeded: Record<string, any>, tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }>): string {
+  if (!Object.keys(seeded).length) return '';
+  const L: string[] = ['## Settling piles over many seeds (Node)', ''];
+  const first = Object.values(seeded)[0];
+  L.push(`${first.seeds} seeds per engine, configuration and scene. Seed 1 is the scene as defined; the others draw other start positions and orientations and another creation (drop) order. Each cell: median, 10th–90th percentile and worst over the seeds ("never" where an engine did not get there within the run); the fractions count the seeds that meet the threshold. **lost** = bodies through the floor or a wall, sunk into the floor (centre below its top) or off the floor; **over** = left a walled area above the wall's top (bin: boxes that land on a wall's top edge). Step times: active and settled medians over the first ${first.timing?.seeds ?? '?'} seeds (one timing run each).`, '');
+  L.push('Configurations that keep both stacks standing (tuning runs: 20 thin cylinders and 10 boxes stand, the disc does not tunnel):', '');
+  for (const [e, t] of Object.entries(tuned)) {
+    const pass = t.tried.filter(x => (x.outcome as any)?.cylinderstack20?.pass && (x.outcome as any)?.boxstack10?.pass).map(x => `\`${JSON.stringify(x.settings)}\``);
+    const box = t.tried.filter(x => (x.outcome as any)?.boxstack10?.pass).length;
+    L.push(`- ${e}: ${pass.length ? pass.join(', ') : 'none of the candidates tried'} (box stack stands in ${box} of ${t.tried.length} candidates; the cylinder stack in ${t.tried.filter(x => (x.outcome as any)?.cylinderstack20?.pass).length})`);
+  }
+  L.push('');
+  const cell = (s: any): string => !s ? '–' : `${s.median} (${s.p10}–${s.p90}; worst ${s.worst})`;
+  for (const scene of [...new Set(Object.values(seeded).map((v: any) => v.scene))]) {
+    L.push(`### ${scene}`, '', '| engine | config | stacks stand | deepest overlap mm | flat deepest mm | pairs > 1 mm | ≤ 0.1 / 0.5 / 1 mm | asleep after last impact, s | asleep ≤ 3 s | at rest (speeds) after it, s | awake at end | nothing lost | over | active ms (median / p95) | settled ms |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const r of Object.values(seeded).filter((v: any) => v.scene === scene) as any[]) {
+      if (!r.supported) { L.push(`| ${r.engine} | ${r.config} | not supported (${r.note}) | | | | | | | | | | | | |`); continue; }
+      const st = r.stacks ? `${r.stacks.cylinderstack20 ? 'yes' : 'no'} / ${r.stacks.boxstack10 ? 'yes' : 'no'}` : '?';
+      L.push(`| ${r.engine} | ${r.config}${r.config !== 'default' ? ` \`${JSON.stringify(r.settings)}\`` : ''} | ${st} | ${cell(r.deepestMm)} | ${cell(r.flatDeepestMm)} | ${cell(r.pairsOver1)} | ${r.fractions['overlap≤0.1mm']} / ${r.fractions['overlap≤0.5mm']} / ${r.fractions['overlap≤1mm']} | ${cell(r.asleepAfterImpactS)} | ${r.fractions['asleep≤3s']} | ${cell(r.restAfterImpactS)} | ${cell(r.awakeAtEnd)} | ${r.fractions.nothingLost} | ${cell(r.overWall)} | ${r.timing.activeMedian ?? '–'} / ${r.timing.activeP95 ?? '–'} | ${r.timing.settledMedian ?? 'never all asleep'} |`);
+    }
+    L.push('');
+  }
   return L.join('\n');
 }

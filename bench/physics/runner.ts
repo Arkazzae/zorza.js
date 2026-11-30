@@ -143,8 +143,8 @@ function spawnSchedule(scene: PScene): Map<number, number[]> {
   return m;
 }
 
-export function runScene(a: PhysicsAdapter, sceneName: string, settings: Settings): RunResult {
-  const scene = buildPhysicsScene(sceneName);
+export function runScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1): RunResult {
+  const scene = buildPhysicsScene(sceneName, seed);
   const dynamicBodies = scene.bodies.filter(b => b.dynamic).length;
   const base = { engine: a.id, version: a.version, scene: sceneName, settings, steps: scene.steps, dynamicBodies };
   const unsupported = unsupportedReason(a, scene);
@@ -200,6 +200,7 @@ export const REST_ANGULAR = 0.05;
 export interface SettleResult {
   engine: string;
   scene: string;
+  seed: number;
   settings: Settings;
   /** Settings in force (adapter describe()). */
   effective: Record<string, unknown>;
@@ -267,14 +268,14 @@ function rotationAngle(a: Float64Array, o: number, b: Float64Array): number {
   return 2 * Math.atan2(Math.hypot(x, y, z), Math.abs(w));
 }
 
-export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Settings): SettleResult {
-  const scene = buildPhysicsScene(sceneName);
+export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1): SettleResult {
+  const scene = buildPhysicsScene(sceneName, seed);
   const n = scene.bodies.length, steps = scene.steps;
   const dyn = scene.bodies.map(b => b.dynamic);
   const dynamicBodies = dyn.filter(Boolean).length;
   const lastSpawnStep = Math.max(0, ...scene.bodies.map(b => b.spawnStep ?? 0));
   const res: SettleResult = {
-    engine: a.id, scene: sceneName, settings, effective: {}, supported: true, steps, dynamicBodies, lastSpawnStep,
+    engine: a.id, scene: sceneName, seed, settings, effective: {}, supported: true, steps, dynamicBodies, lastSpawnStep,
     allAsleep: [], awake: [], maxLinear: [], maxAngular: [], maxDv: [], firstImpact: -1, lastImpact: -1, asleepFrom: -1, restFrom: -1,
     awakeAtEnd: 0, finalMaxLinear: 0, finalMaxAngular: 0, lost: { throughFloor: 0, sunkIntoFloor: 0, throughWall: 0, overWall: 0, fellOff: 0 },
     overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: initialOverlaps(scene), hash: '',

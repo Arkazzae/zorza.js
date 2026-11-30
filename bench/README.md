@@ -480,6 +480,25 @@ inner face can land on its top edge and topple out), or off the floor; and the
 residual interpenetration of the final poses. The settled-phase step time is the cost
 of an asleep world (`rest2000` gives it for 2,000 bodies that all sleep).
 
+**Over many seeds** (phase `seeds`, not run by default: `--physics-phases
+tune,seeds --seeds 12 --seed-timing 3 --physics-jobs 4`). A settled pile is
+chaotic at the 0.1 mm level — a start position moved by 1e-12 m can change its
+deepest residual overlap by half — so one draw cannot say whether an engine
+reaches a threshold. `pour`, `bin`, `pile1000` and `cylinders200` take a seed:
+seed 1 is the scene as defined (for `pour` and `bin`, identical to the
+engine's own acceptance scenes); the others draw other start positions and
+orientations from the same rules (`bin`: each box moved up to ±2 cm sideways
+and yawed within the same ±1 rad) and shuffle the creation and drop order.
+Per engine, in its default configuration and in its tuned one, the report
+gives each measure's median, 10th–90th percentile and worst case over the
+seeds, and the fraction of seeds that meet each threshold: deepest overlap
+≤ 0.1, 0.5 and 1 mm, everything asleep within 3 s of the last impact, nothing
+lost. It also says which configurations keep both stacks standing, since a
+configuration that lets the 20-cylinder stack fall is no equal-correctness
+reference. Analysis runs measure no time and may run side by side
+(`--physics-jobs`); the step times come from separate timing runs of the first
+`--seed-timing` seeds, one process at a time.
+
 **Residual interpenetration** (`physics/overlap.ts`) is measured from the
 final poses alone, with one routine for every engine and against the scene's
 nominal shapes: for each pair of bodies whose bounding spheres touch, the

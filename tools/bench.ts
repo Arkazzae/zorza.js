@@ -1079,6 +1079,7 @@ async function main(): Promise<void> {
       probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
       merge: { type: 'string' },
       suite: { type: 'string', default: 'all' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
+      seeds: { type: 'string' }, 'seed-timing': { type: 'string' }, 'physics-jobs': { type: 'string' },
     },
   });
   const quick = values.quick;
@@ -1155,7 +1156,9 @@ async function main(): Promise<void> {
       reps: Number(values.reps ?? (values.quick ? 1 : 3)),
       engines: physicsEngines,
       scenes: values['physics-scenes'] ? values['physics-scenes'].split(',') : PHYSICS_SCENE_LIST,
-      browser: !values['no-browser'], phases: values['physics-phases']?.split(','), engineRoot: ENGINE_ROOT, benchDir: BENCH, outDir: OUT, vendorDir: join(VENDOR, 'node_modules'),
+      browser: !values['no-browser'], phases: values['physics-phases']?.split(','),
+      seeds: values.seeds ? Number(values.seeds) : undefined, seedTiming: values['seed-timing'] ? Number(values['seed-timing']) : undefined, jobs: values['physics-jobs'] ? Number(values['physics-jobs']) : undefined,
+      engineRoot: ENGINE_ROOT, benchDir: BENCH, outDir: OUT, vendorDir: join(VENDOR, 'node_modules'),
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, backgroundLoad },
     });
   };
