@@ -12,11 +12,13 @@
 //   renderAt(frame) → Promise               pause, render that frame again out of order (the
 //                                           scenes are a function of the frame index), flush
 //   health()      → device / context loss and GPU errors so far, frame index
+//   calibrate()   → Promise<{ cpuMs, gpuMs }>  fixed reference workloads (loop paused)
 //   pause(), resume()
 // Nothing in the frame path allocates (the `null` engine measures exactly that).
 
 import { installGpuTimer } from './gpu-timer.ts';
 import { installHealthWatch } from './health.ts';
+import { calibrate } from './calibrate.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
 import { LOAD_CAMERA, LOAD_FRAME } from '../shared/load-scene.ts';
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
@@ -70,6 +72,8 @@ const bench = {
   canvas: { width: 0, height: 0 },
   run, runTo, renderAt, pause, resume,
   health: () => ({ ...health, frame: bench.frame }),
+  /** Reference CPU and GPU workloads (bench/harness/calibrate.ts); call with the loop paused. */
+  calibrate: (): ReturnType<typeof calibrate> => { pause(); return calibrate(); },
   adapterInfo: (): unknown => (adapter ? adapter.info() : null),
   /** Development aid: the adapter's engine objects, for tools/bench.ts --probe. */
   debug: (): unknown => (adapter as unknown as { debug?: unknown })?.debug,

@@ -113,6 +113,144 @@ function backgroundLoad(): { loadavg: number[]; top: { cpu: number; command: str
 }
 
 // ---------------------------------------------------------------------------
+// machine state: is anything else using the CPU or the GPU while we measure?
+
+interface ProcTimes { at: number; procs: Map<number, { sec: number; command: string }> }
+
+/** CPU seconds used so far by every process (ps time: [[dd-]hh:]mm:ss.ss). */
+function procTimes(): ProcTimes {
+  const ps = spawnSync('ps', ['-A', '-o', 'pid=,time=,command='], { encoding: 'utf8' });
+  const procs = new Map<number, { sec: number; command: string }>();
+  for (const line of (ps.stdout ?? '').split('\n')) {
+    const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+    if (!m) continue;
+    const [days, rest] = m[2].includes('-') ? m[2].split('-') : ['0', m[2]];
+    const parts = rest.split(':').map(Number);
+    const sec = Number(days) * 86400 + parts.reduce((a, v) => a * 60 + v, 0);
+    if (Number.isFinite(sec)) procs.set(Number(m[1]), { sec, command: m[3] });
+  }
+  return { at: performance.now(), procs };
+}
+
+/** A readable name: the app bundle's executable (e.g. "Google Chrome Helper (Renderer)") or the command without option flags. */
+function processName(command: string): string {
+  const exe = command.split(' --')[0];
+  const name = /\.app\/Contents\/MacOS\//.test(exe) ? exe.slice(exe.lastIndexOf('/') + 1) : exe.split(' ').map((t, i) => (i === 0 ? t.slice(t.lastIndexOf('/') + 1) : t)).join(' ');
+  return name.slice(0, 60);
+}
+
+/** Our own processes: this driver and the Chrome instance of this launch (its profile path is in every helper's command line). */
+const isOurs = (pid: number, command: string, profile: string): boolean => pid === process.pid || command.includes(profile);
+
+/** Average CPU cores other processes used between two snapshots, with the busiest of them. */
+function foreignCpu(a: ProcTimes, b: ProcTimes, profile: string): { cores: number; top: { command: string; cores: number }[] } {
+  const wall = (b.at - a.at) / 1000;
+  const list: { command: string; cores: number }[] = [];
+  let total = 0;
+  for (const [pid, p] of b.procs) {
+    const q = a.procs.get(pid);
+    if (!q || isOurs(pid, p.command, profile)) continue;
+    const cores = (p.sec - q.sec) / wall;
+    if (cores <= 0) continue;
+    total += cores;
+    list.push({ command: processName(p.command), cores: round(cores, 2) });
+  }
+  list.sort((x, y) => y.cores - x.cores);
+  return { cores: round(total, 2), top: list.slice(0, 5) };
+}
+
+/** GPU utilisation (%) reported by the GPU driver (macOS IOAccelerator statistics), or null where unavailable. */
+function gpuUtilization(): number | null {
+  if (process.platform !== 'darwin') return null;
+  const r = spawnSync('ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator'], { encoding: 'utf8' });
+  const m = /"Device Utilization %"=(\d+)/.exec(r.stdout ?? '');
+  return m ? Number(m[1]) : null;
+}
+
+/** GPU utilisation while none of our browsers runs: median of a few samples, so any of it is someone else's. */
+async function idleGpuSample(): Promise<number | null> {
+  const v: number[] = [];
+  for (let i = 0; i < 4; i++) { const u = gpuUtilization(); if (u !== null) v.push(u); await sleep(120); }
+  return v.length ? median(v) : null;
+}
+
+/** Thermal or power limits the OS reports (macOS pmset), or null when none. */
+function powerLimits(): string | null {
+  if (process.platform !== 'darwin') return null;
+  const t = spawnSync('pmset', ['-g', 'therm'], { encoding: 'utf8' }).stdout ?? '';
+  const b = spawnSync('pmset', ['-g', 'batt'], { encoding: 'utf8' }).stdout ?? '';
+  const g = spawnSync('pmset', ['-g'], { encoding: 'utf8' }).stdout ?? '';
+  const out: string[] = [];
+  const speed = /CPU_Speed_Limit\s*=\s*(\d+)/.exec(t);
+  if (speed && Number(speed[1]) < 100) out.push(`CPU speed limited to ${speed[1]} %`);
+  if (/thermal warning level\s*[:=]\s*[1-9]/i.test(t)) out.push('thermal warning');
+  if (/Battery Power/.test(b)) out.push('on battery');
+  if (/lowpowermode\s+1/.test(g)) out.push('low power mode');
+  return out.length ? out.join(', ') : null;
+}
+
+/**
+ * A launch is clean when, during it, other processes used at most `foreignCores` CPU cores on
+ * average, the GPU was at most `idleGpu` % busy before our browser started, the OS reported no
+ * power or thermal limit, and the reference workloads in the page (bench/harness/calibrate.ts)
+ * ran within `cpu` / `gpu` of the best this run has seen (or of the quiet reference --strict takes).
+ */
+const CLEAN = { foreignCores: 0.5, idleGpu: 10, cpu: 0.10, gpu: 0.15, update: 0.30, updateMinMs: 0.2 };
+
+/**
+ * Best (lowest) reference times seen: the calibration workloads, and per engine, scene and resolution the
+ * shared scene update in uncapped windows. The update is identical code in every engine and runs
+ * on the page's main thread every frame, so it is an in-window probe of how fast that thread ran
+ * (the calibration only sees the moments before and after the windows).
+ */
+interface Best { cpu: number; gpu: number; update: Record<string, number> }
+const newBest = (): Best => ({ cpu: Infinity, gpu: Infinity, update: {} });
+// Per engine: what the engine does on the same thread around the update (caches, memory traffic) changes its cost.
+const updateKey = (r: Run): string => `${r.engine}|${r.scene}|${r.width}x${r.height}`;
+const calMedian = (c: { cpuMs: number[]; gpuMs: number[] | null } | undefined, k: 'cpuMs' | 'gpuMs'): number => (c && c[k] ? median(c[k]!) : NaN);
+
+/** Lowers the reference with this launch's calibration (only the fastest ever seen counts). */
+function updateBest(best: Best, r: Run): void {
+  for (const c of [r.calibrationStart, r.calibrationEnd]) {
+    const cpu = calMedian(c, 'cpuMs'), gpu = calMedian(c, 'gpuMs');
+    if (Number.isFinite(cpu)) best.cpu = Math.min(best.cpu, cpu);
+    if (Number.isFinite(gpu)) best.gpu = Math.min(best.gpu, gpu);
+  }
+  const u = get(r, 'cpu.update.mean');
+  if (r.mode === 'uncapped' && Number.isFinite(u)) best.update[updateKey(r)] = Math.min(best.update[updateKey(r)] ?? Infinity, u);
+}
+
+/** Why a launch is not clean (empty: clean). */
+function dirtyReasons(r: Run, best: Best): string[] {
+  const out: string[] = [];
+  const m = r.machine ?? {};
+  if (m.foreignCpu && m.foreignCpu.cores > CLEAN.foreignCores) out.push(`other processes used ${m.foreignCpu.cores} CPU cores (${m.foreignCpu.top.slice(0, 3).map((t: { command: string; cores: number }) => `${t.command} ${t.cores}`).join(', ')})`);
+  if (m.idleGpuPercent !== null && m.idleGpuPercent !== undefined && m.idleGpuPercent > CLEAN.idleGpu) out.push(`GPU ${m.idleGpuPercent} % busy before the launch`);
+  if (m.limits) out.push(`power: ${m.limits}`);
+  const worst = (k: 'cpuMs' | 'gpuMs'): number => Math.max(calMedian(r.calibrationStart, k), calMedian(r.calibrationEnd, k));
+  const cpu = worst('cpuMs'), gpu = worst('gpuMs');
+  if (Number.isFinite(cpu) && Number.isFinite(best.cpu) && cpu > best.cpu * (1 + CLEAN.cpu)) out.push(`CPU reference ${round((cpu / best.cpu - 1) * 100, 0)} % slow`);
+  if (Number.isFinite(gpu) && Number.isFinite(best.gpu) && gpu > best.gpu * (1 + CLEAN.gpu)) out.push(`GPU reference ${round((gpu / best.gpu - 1) * 100, 0)} % slow`);
+  const u = get(r, 'cpu.update.mean'), bu = best.update[updateKey(r)];
+  if (r.mode === 'uncapped' && Number.isFinite(u) && bu >= CLEAN.updateMinMs && u > bu * (1 + CLEAN.update)) out.push(`shared scene update ${round((u / bu - 1) * 100, 0)} % slower than in this engine's best launch (main thread slowed during the window)`);
+  return out;
+}
+
+/** The machine right now, over `seconds`: every process except this one counts. */
+async function machineNow(seconds: number): Promise<{ quiet: boolean; reasons: string[]; foreignCores: number; top: { command: string; cores: number }[]; idleGpu: number | null; limits: string | null }> {
+  const t0 = procTimes();
+  await sleep(seconds * 1000);
+  const f = foreignCpu(t0, procTimes(), '\0no-profile');
+  const idleGpu = await idleGpuSample();
+  const limits = powerLimits();
+  const reasons: string[] = [];
+  if (f.cores > CLEAN.foreignCores) reasons.push(`other processes use ${f.cores} CPU cores (${f.top.slice(0, 3).map(t => `${t.command} ${t.cores}`).join(', ')})`);
+  if (idleGpu !== null && idleGpu > CLEAN.idleGpu) reasons.push(`the GPU is ${idleGpu} % busy`);
+  if (limits) reasons.push(`power: ${limits}`);
+  return { quiet: reasons.length === 0, reasons, foreignCores: f.cores, top: f.top, idleGpu, limits };
+}
+
+// ---------------------------------------------------------------------------
 // PNG decoding (screenshots are 8-bit RGB/RGBA, non-interlaced)
 
 function decodePng(png: Buffer): { width: number; height: number; rgb: Uint8Array } {
@@ -545,6 +683,10 @@ async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Reco
   const record: Record<string, unknown> = { ...spec, background: bg, startedAt: new Date().toISOString(), ...currentBuild };
   record.straysKilled = killStrays();
   const launch = ++launchCount;
+  // Machine state around the launch: other processes' CPU use over the whole launch, the GPU
+  // utilisation while none of our browsers runs, and OS power limits.
+  const times0 = procTimes();
+  record.machine = { idleGpuPercent: await idleGpuSample(), limits: powerLimits() };
   const b = await launchChrome(spec.width, spec.height, spec.mode === 'uncapped');
   record.chrome = { version: b.version, flags: b.flags };
   const key = `${spec.engine}|${spec.scene}|${spec.width}x${spec.height}`;
@@ -556,6 +698,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Reco
     record.setup = state.setup; record.infoAtStart = state.info; record.canvas = state.canvas;
     record.crossOriginIsolated = state.coi; record.gpuTimer = state.gpuTimer;
     if (state.canvas?.width !== spec.width || state.canvas?.height !== spec.height) throw new Error(`canvas is ${state.canvas?.width}x${state.canvas?.height}, not ${spec.width}x${spec.height}`);
+    record.calibrationStart = await p.evaluate('__bench.calibrate()', 60000);
     // Both modes stop at the same frame index first and photograph it: the state there is a
     // function of the frame index, so the picture must match this engine's earlier launches.
     await p.evaluate(`__bench.runTo(${frames.shot})`);
@@ -615,6 +758,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Reco
       record.endCheck = { meanLuma: end.meanLuma, litFraction: end.litFraction, ...c };
       if (c.corr < AGREE.corr || c.mad > AGREE.mad) throw new InvalidRun('mismatch', `frame ${frames.shot} rendered again after the windows differs from the one before them (corr ${c.corr}, MAD ${c.mad})`);
     }
+    record.calibrationEnd = await p.evaluate('__bench.calibrate()', 60000);
     record.errors = p.errors.slice(0, 20);
     record.ok = true;
     if (!ref && spec.engine !== 'null') referenceThumbs.set(key, start.thumb);
@@ -624,6 +768,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Reco
     record.failure = e instanceof InvalidRun ? e.kind : failureKind(record.error as string);
   } finally {
     await closeChrome(b);
+    (record.machine as Record<string, unknown>).foreignCpu = foreignCpu(times0, procTimes(), b.profile);
   }
   if (!record.ok) {
     // A failed launch is never a figure: whatever it measured moves out of the fields the report reads.
@@ -653,6 +798,18 @@ async function runCell(spec: RunSpec, port: number, frames: Frames, retries: num
   }
   const last = failed[failed.length - 1];
   return { ...last, attempts: failed.length, failedAttempts: failed.map(f => ({ failure: f.failure, error: f.error, startedAt: f.startedAt, discarded: f.discarded })), error: `failed in ${failed.length} launch(es); last: ${last.error}` };
+}
+
+/** Quiet reference for the calibration workloads (--strict): the empty page, three calibrations, the best of them. */
+async function referenceCalibration(port: number): Promise<Best> {
+  const b = await launchChrome(800, 600, false);
+  try {
+    const p = await openPage(b, `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery('null', 'static10k')}&w=800&h=600`, 800, 600);
+    await waitReady(p, 120000);
+    const best: Best = newBest();
+    for (let i = 0; i < 3; i++) updateBest(best, { calibrationStart: await p.evaluate('__bench.calibrate()', 60000) });
+    return best;
+  } finally { await closeChrome(b); }
 }
 
 async function runLoad(engine: string, rep: number, port: number, width: number, height: number, shotFile: string, file: string): Promise<Record<string, unknown>> {
@@ -735,8 +892,13 @@ function aggregate(runs: Run[]): Record<string, any> {
   const out: Record<string, any> = {};
   const key = (r: Run): string => `${r.scene}|${r.width}x${r.height}|${r.engine}`;
   const groups = new Map<string, Run[]>();
-  for (const r of runs) if (r.scene !== 'load') { const k = key(r); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(r); }
-  for (const [k, list] of groups) {
+  for (const r of runs) if (r.scene !== 'load' && !r.superseded) { const k = key(r); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(r); }
+  for (const [k, all] of groups) {
+    // Clean launches only, per mode; a mode with no clean launch keeps its dirty ones and the cell is flagged.
+    const isDirty = (r: Run): boolean => r.ok && Array.isArray(r.dirty) && r.dirty.length > 0;
+    const pick = (mode: string): Run[] => { const m = all.filter(r => r.mode === mode); const clean = m.filter(r => !isDirty(r)); return clean.some(r => r.ok) ? clean : m; };
+    const list = [...pick('capped'), ...pick('uncapped')];
+    const dirtyUsed = list.filter(isDirty);
     // A blank frame in any run of this engine × scene × resolution voids its uncapped numbers too
     // (uncapped launches at the first resolution take no screenshot of their own).
     const blank = list.some(r => /blank frame/.test(String(r.error ?? '')));
@@ -744,6 +906,8 @@ function aggregate(runs: Run[]): Record<string, any> {
     out[k] = {
       runs: list.length, failed: list.filter(r => !r.ok).length + (blank ? list.filter(r => r.mode === 'uncapped' && r.ok).length : 0),
       retriedLaunches: list.reduce((n, r) => n + (Array.isArray(r.failedAttempts) ? r.failedAttempts.length : 0), 0),
+      dirtyLaunchesLeftOut: all.filter(isDirty).length - dirtyUsed.length,
+      dirty: dirtyUsed.length ? [...new Set(dirtyUsed.flatMap(r => r.dirty as string[]))].slice(0, 4) : null,
       sources: [...new Set(list.map(r => r.source).filter(Boolean))],
       cappedCpu: { update: agg(capped, 'cpu.update.mean'), sync: agg(capped, 'cpu.sync.mean'), render: agg(capped, 'cpu.render.mean'), engine: agg(capped, 'cpu.engine.mean'), engineP95: agg(capped, 'cpu.engine.p95') },
       cappedIntervals: { p50: agg(capped, 'intervals.p50'), p95: agg(capped, 'intervals.p95'), p99: agg(capped, 'intervals.p99'), max: agg(capped, 'intervals.max'), dropped: agg(capped, 'intervals.dropped'), fps: agg(capped, 'intervals.fps') },
@@ -820,6 +984,10 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
     }
     L.push('');
   }
+  if (meta.cleanliness) {
+    const c = meta.cleanliness;
+    L.push(`Machine cleanliness: ${c.dirty} of ${c.launches} launches were dirty${c.dirty ? ` (${c.reasons.map(([k, v]: [string, number]) => `${k}: ${v}`).join('; ')})` : ''}; ${c.superseded} were measured again and replaced. A launch is dirty when other processes used over ${CLEAN.foreignCores} CPU cores during it, the GPU was over ${CLEAN.idleGpu} % busy before it, the OS reported a power limit, or the reference workloads in the page ran over ${CLEAN.cpu * 100} % (CPU) / ${CLEAN.gpu * 100} % (GPU) slower than the run's best (CPU ${meta.calibrationBest.cpuMs} ms, GPU ${meta.calibrationBest.gpuMs} ms), or (uncapped) the shared scene update ran over ${CLEAN.update * 100} % slower than its best for that engine, scene and resolution. Tables use clean launches; a cell marked **DIRTY** had none.`, '');
+  }
   if (meta.bundleBytes) L.push(`Competitor bundles (minified, whole library): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
   L.push('Ratios are competitor ÷ Zorza.js for times and Zorza.js ÷ competitor for frame rates, so **> 1× means Zorza.js is better**. Cells are median over repetitions (min–max).', '');
   L.push('Every launch proved it rendered (a lit frame at a fixed index that matches the engine\'s other launches, no lost GPU device or WebGL context, no page error, and the same frame rendered again after the windows); failed launches were retried and a cell that never succeeded counts as failed, with no figures. **near floor** marks an uncapped frame under 2× the empty page\'s (`null`): inspect it before trusting it.', '');
@@ -839,7 +1007,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
         const ref = agg[refKeyFor(agg, prefix, e) ?? ''];
         const gcs = Number.isFinite(a.heap.minorGc.median) ? `${a.heap.minorGc.median}+${a.heap.majorGc.median}` : 'n/a';
         const x = (v: string): string => (refs.has(prefix + e) ? 'ref' : isOwn(e) ? '–' : v);
-        L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.fps, 1)}${a.nearFloor ? ` **near floor (${a.floorRatio}× null)**` : ''} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpu, 2)} | ${x(ratio(a.uncapped.gpu.median, ref?.uncapped.gpu.median))} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
+        L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.fps, 1)}${a.nearFloor ? ` **near floor (${a.floorRatio}× null)**` : ''} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpu, 2)} | ${x(ratio(a.uncapped.gpu.median, ref?.uncapped.gpu.median))} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
       }
       L.push('');
       for (const k of Object.keys(agg).filter(k => k.startsWith(prefix + 'null@'))) {
@@ -852,6 +1020,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
       const cm = agg[`${scene}|${res}|zorza`]?.info?.cpuMean;
       if (cm) L.push(`Zorza's own CPU split (engine stats, mean ms, ${agg[`${scene}|${res}|zorza`].cappedCpu.engine.n ? 'capped run' : 'uncapped run, so not comparable with capped CPU'}): ${Object.entries(cm).filter(([k, v]) => k !== 'total' && k !== 'update' && (v as number) >= 0.005).map(([k, v]) => `${k} ${(v as number).toFixed(3)}`).join(', ')}.`, '');
       if (scene.startsWith('lights')) L.push(`Light paths: ${engines.map(e => `${e}: ${agg[`${scene}|${res}|${e}`].info?.lightPath ?? '?'}`).join('; ')}.`, '');
+      for (const e of engines) { const a = agg[prefix + e]; if (a.dirty) L.push(`- ${e} **DIRTY** (no clean launch; these figures were measured while: ${a.dirty.join('; ')})`); }
       const notes = engines.map(e => ({ e, info: agg[`${scene}|${res}|${e}`].info, errors: agg[`${scene}|${res}|${e}`].errors })).filter(x => x.errors.length);
       for (const n of notes) L.push(`- ${n.e} errors: ${n.errors.map((s: string) => '`' + s.split('\n')[0].slice(0, 200) + '`').join('; ')}`);
       if (notes.length) L.push('');
@@ -884,8 +1053,9 @@ async function main(): Promise<void> {
       scenes: { type: 'string' }, engines: { type: 'string' }, res: { type: 'string' }, reps: { type: 'string' },
       quick: { type: 'boolean', default: false }, 'no-load': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false },
       out: { type: 'string' }, 'load-reps': { type: 'string' }, 'build-only': { type: 'boolean', default: false },
-      'no-heap': { type: 'boolean', default: false }, 'capped-only': { type: 'boolean', default: false },
+      'no-heap': { type: 'boolean', default: false }, 'capped-only': { type: 'boolean', default: false }, 'uncapped-only': { type: 'boolean', default: false },
       retries: { type: 'string', default: '2' }, 'inject-fault': { type: 'string' },
+      strict: { type: 'boolean', default: false }, requeue: { type: 'string', default: '1' }, 'quiet-wait': { type: 'string', default: '300' },
       'all-modes-every-res': { type: 'boolean', default: false },
       probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
       merge: { type: 'string' },
@@ -995,7 +1165,20 @@ async function main(): Promise<void> {
     loadData = await prepareLoadData();
     console.log(`bench: load data ${Object.entries(loadData.bytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
   }
+  // Strict: refuse to start on a machine that is not quiet, and take the quiet calibration reference.
+  const best: Best = newBest();
+  if (values.strict) {
+    const m = await machineNow(3);
+    if (!m.quiet) throw new Error(`--strict: the machine is not quiet, not starting: ${m.reasons.join('; ')}`);
+    console.log(`bench: strict mode: quiet (other processes ${m.foreignCores} cores, GPU ${m.idleGpu ?? '?'} % busy)`);
+  }
   const server = await startBenchServer();
+  if (values.strict) {
+    const ref = await referenceCalibration(server.port);
+    best.cpu = ref.cpu; best.gpu = ref.gpu;
+    console.log(`bench: quiet reference: CPU ${round(ref.cpu, 3)} ms, GPU ${round(ref.gpu, 3)} ms`);
+  }
+  const requeueBudget = Number(values.requeue), quietWait = Number(values['quiet-wait']);
   const runs: Run[] = [];
   const rawDir = join(BENCH, 'results', 'raw', name);
   await mkdir(rawDir, { recursive: true });
@@ -1003,17 +1186,51 @@ async function main(): Promise<void> {
   let perRep = 0;
   for (const scene of frameScenes) for (let ri = 0; ri < resolutions.length; ri++) {
     if (ri > 0 && scene.includes(':')) continue;
-    perRep += engines.length * (values['capped-only'] ? 1 : ri > 0 && !values['all-modes-every-res'] ? 1 : 2);
+    perRep += engines.length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !values['all-modes-every-res'] ? 1 : 2);
   }
-  const total = reps * perRep + (doLoad ? loadReps * loadEngines.length : 0);
+  let total = reps * perRep + (doLoad ? loadReps * loadEngines.length : 0);
   let done = 0;
   const log = (r: Run): void => {
     done++;
     const brief = r.scene === 'load' ? `first frame ${r.firstFrameMs} ms` : r.mode === 'capped'
       ? `cpu ${round(get(r, 'cpu.engine.mean'), 3)} ms, p99 ${get(r, 'intervals.p99')} ms, gpu ${get(r, 'gpu.span.p50')} ms${r.heap ? `, alloc ${get(r, 'heap.allocatedBytesPerFrame')} B/f` : ''}${r.shot ? `, lit ${r.shot.litFraction}` : ''}`
       : `${get(r, 'intervals.fps')} fps, gpu ${get(r, 'gpu.span.p50')} ms`;
+    const cal = (c: any): string => c ? `${round(median(c.cpuMs), 2)}/${c.gpuMs ? round(median(c.gpuMs), 2) : '–'}` : '?';
+    const env = r.scene === 'load' ? '' : ` | cal cpu/gpu ms ${cal(r.calibrationStart)} → ${cal(r.calibrationEnd)}, others ${r.machine?.foreignCpu?.cores ?? '?'} cores, idle GPU ${r.machine?.idleGpuPercent ?? '?'} %`;
     const retried = Array.isArray(r.failedAttempts) && r.ok ? ` (after ${r.failedAttempts.length} failed launch(es))` : '';
-    console.log(`bench: [${done}/${total}] ${r.engine} ${r.scene} ${r.width}x${r.height} ${r.mode ?? ''} rep ${r.rep}: ${r.ok ? brief + retried : `FAILED ${String(r.error ?? r.errors?.[0]).split('\n')[0]}`}`);
+    console.log(`bench: [${done}/${total}] ${r.engine} ${r.scene} ${r.width}x${r.height} ${r.mode ?? ''} rep ${r.rep}: ${r.ok ? brief + retried + env : `FAILED ${String(r.error ?? r.errors?.[0]).split('\n')[0]}`}`);
+  };
+  const requeue: Run[] = [];
+  /** One cell: launch (with retries), judge how clean the machine was, re-queue or (strict) wait and repeat. */
+  const measure = async (spec: RunSpec, mayRequeue = true): Promise<Run> => {
+    const note = (m: string): void => console.log(`bench:   ${spec.engine} ${spec.scene} ${spec.width}x${spec.height} ${spec.mode} rep ${spec.rep}: ${m}`);
+    for (let tries = 0; ; tries++) {
+      const r = await runCell(spec, server.port, frames, retries, note);
+      if (r.ok) updateBest(best, r);
+      r.dirty = r.ok ? dirtyReasons(r, best) : [];
+      runs.push(r);
+      log(r);
+      await writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+      const dirty = r.dirty as string[];
+      if (!dirty.length) return r;
+      note(`DIRTY: ${dirty.join('; ')}`);
+      if (values.strict) {
+        // Strict: never keep a dirty figure. Wait for quiet, then measure the cell again.
+        r.superseded = true;
+        total++;
+        if (tries >= requeueBudget + 1) throw new Error(`--strict: ${spec.engine} ${spec.scene} stayed dirty in ${tries + 1} launches: ${dirty.join('; ')}`);
+        const t0 = Date.now();
+        for (;;) {
+          const m = await machineNow(5);
+          if (m.quiet) break;
+          if ((Date.now() - t0) / 1000 > quietWait) throw new Error(`--strict: the machine did not become quiet within ${quietWait} s: ${m.reasons.join('; ')}`);
+          note(`waiting for quiet: ${m.reasons.join('; ')}`);
+        }
+        continue;
+      }
+      if (mayRequeue && requeueBudget > 0) { requeue.push(r); total++; }
+      return r;
+    }
   };
   try {
     for (let rep = 0; rep < reps; rep++) {
@@ -1025,18 +1242,22 @@ async function main(): Promise<void> {
           // only the uncapped launch runs (throughput and GPU time): the CPU split does not depend on
           // the backing-store size and is measured at the first one.
           if (ri > 0 && scene.includes(':')) continue;
-          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : ri > 0 && !values['all-modes-every-res'] ? ['uncapped'] : ['capped', 'uncapped'];
+          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !values['all-modes-every-res']) ? ['uncapped'] : ['capped', 'uncapped'];
           for (const mode of modes) {
             for (const engine of order) {
               const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
-              const r = await runCell({ engine, scene, width: res.width, height: res.height, mode, rep, heap: mode === 'capped' && ri === 0 && !values['no-heap'], shotFile }, server.port, frames, retries,
-                m => console.log(`bench:   ${engine} ${scene} ${res.width}x${res.height} ${mode} rep ${rep}: ${m}`));
-              runs.push(r);
-              log(r);
-              await writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+              const spec: RunSpec = { engine, scene, width: res.width, height: res.height, mode, rep, heap: mode === 'capped' && ri === 0 && !values['no-heap'], shotFile };
+              await measure(spec);
             }
           }
         }
+      }
+      // Dirty cells of this repetition run once more at its end (--requeue): the clean result replaces the dirty one.
+      const again = requeue.splice(0);
+      for (const old of again) {
+        console.log(`bench:   re-running dirty ${old.engine} ${old.scene} ${old.width}x${old.height} ${old.mode} rep ${old.rep}`);
+        const r = await measure({ engine: old.engine, scene: old.scene, width: old.width, height: old.height, mode: old.mode, rep: old.rep, heap: old.heap === true || typeof old.heap === 'object', shotFile: null }, false);
+        if (r.ok && !(r.dirty as string[]).length) old.superseded = true;
       }
     }
     if (doLoad && loadData) {
@@ -1060,6 +1281,10 @@ async function main(): Promise<void> {
 }
 
 async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[] }): Promise<void> {
+  // Judge every launch against the best calibration of the whole run (the online judgement only knew the launches before it).
+  const best: Best = newBest();
+  for (const r of runs) if (r.ok && r.scene !== 'load') updateBest(best, r);
+  for (const r of runs) if (r.ok && r.scene !== 'load' && (r.calibrationStart || r.machine)) r.dirty = dirtyReasons(r, best);
   const aggregated = aggregate(runs);
   // Visual similarity to zorza's screenshot of the same scene and resolution.
   for (const [k, a] of Object.entries(aggregated)) {
@@ -1098,6 +1323,13 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
     machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version },
     background: { min: round(Math.min(...bgs), 2), median: round(median(bgs), 2), max: round(Math.max(...bgs), 2) },
     loadBytes: Object.keys(loadBytes).length ? loadBytes : null,
+    calibrationBest: { cpuMs: round(best.cpu, 4), gpuMs: round(best.gpu, 4) },
+    cleanliness: {
+      launches: runs.filter(r => r.ok && r.scene !== 'load').length,
+      dirty: runs.filter(r => r.ok && Array.isArray(r.dirty) && r.dirty.length).length,
+      superseded: runs.filter(r => r.superseded).length,
+      reasons: Object.entries(runs.flatMap(r => (Array.isArray(r.dirty) ? r.dirty : []).map((d: string) => d.replace(/[\d.]+ CPU cores \(.*\)$/, 'N CPU cores').replace(/-?\d+ %/, 'N %'))).reduce((m: Record<string, number>, d: string) => { m[d] = (m[d] ?? 0) + 1; return m; }, {})),
+    },
   };
   const resultsDir = join(BENCH, 'results');
   await mkdir(resultsDir, { recursive: true });

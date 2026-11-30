@@ -291,6 +291,52 @@ by default in PlayCanvas 2.x; shadows, cookies and area lights off). For
 silently drops the remaining lights (the first run of this suite showed dark
 holes); 24×4×24 cells, 255 lights per cell.
 
+### Clean and dirty launches
+
+The same cell can measure very differently from one run to the next on a
+shared laptop. On the reference machine (a fanless MacBook Air, M5 with 4
+performance and 6 efficiency cores) the uncapped `instances100k` frame is
+bound by the page's main thread, and how fast that thread runs depends on the
+core it lands on and on the heat: other processes on the performance cores
+push it to an efficiency core, and a hot chip clocks down. A fixed arithmetic
+loop on that thread then takes 3 ms on one launch and 8.6 ms on another, the
+identical shared scene update slows by the same factor, and the frame rate
+follows. Another process rendering on the GPU slows GPU-bound frames the same
+way. So every launch records the state of the machine around it:
+
+- **other processes' CPU**: CPU time every other process used during the
+  launch, from `ps` before and after (cores on average, and the busiest ones);
+- **GPU busy before the launch**: the GPU driver's utilisation while none of
+  our browsers runs (macOS IOAccelerator statistics);
+- **power limits**: a CPU speed limit, a thermal warning, battery power or low
+  power mode reported by the OS;
+- **reference workloads** (`bench/harness/calibrate.ts`): a fixed loop on the
+  page's main thread and a fixed GPU compute burst (timed with timestamp
+  queries), right before and right after the windows, with the loop paused;
+- **the shared scene update** in uncapped windows: identical code in every
+  engine, run on the main thread every frame, so a probe of the thread's speed
+  during the window itself (capped windows are left out: under vsync a lightly
+  loaded CPU clocks down on its own).
+
+A launch is **dirty** when other processes used more than 0.5 cores, the GPU
+was more than 10 % busy before it, the OS reported a limit, a reference
+workload ran more than 10 % (CPU) or 15 % (GPU) slower than the best of the
+run, or (uncapped, where the update costs at least 0.2 ms) the shared update
+ran more than 30 % slower than in the same engine's best launch of that scene
+and resolution (per engine: what an engine does on the same thread changes the
+update's cost through the caches). A dirty cell is measured once more at the end of its repetition
+(`--requeue N`, default 1); a clean result replaces it. The report judges
+every launch against the best reference of the whole run, uses clean launches
+only, marks a cell with no clean launch **DIRTY** together with what was
+wrong, and counts the dirty launches in its header.
+
+`--strict` is for publishable runs: it refuses to start unless the machine is
+quiet for 3 s (the same limits, every other process counted), takes the
+reference from the empty page before the first cell, and never keeps a dirty
+figure: it waits for the machine to become quiet again (`--quiet-wait`
+seconds, default 300) and measures the cell again, and stops the run if that
+does not happen.
+
 ## Reading the numbers
 
 - Ratios in the summary are competitor ÷ Zorza for times and Zorza ÷
