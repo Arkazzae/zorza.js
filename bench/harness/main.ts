@@ -185,9 +185,11 @@ async function renderAt(frame: number): Promise<void> {
   if (!s) throw new Error('renderAt: no frame scene');
   s.camera(frame, pose);
   s.update(frame, arrays);
-  // Twice: an engine may apply part of a frame's state one frame late (three.js's WebGPU
-  // skinning does), which is normal behaviour, not a failure to draw.
+  // Twice, the second time in the next animation frame: an engine may apply part of a frame's
+  // state once per animation frame (three.js's WebGPU skinning does), which is normal behaviour,
+  // not a failure to draw.
   for (let i = 0; i < 2; i++) {
+    if (i > 0) await new Promise(ok => requestAnimationFrame(ok));
     adapter.sync(frame, pose);
     adapter.render(frame, performance.now());
   }
