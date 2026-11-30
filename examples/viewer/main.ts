@@ -231,6 +231,8 @@ async function main(): Promise<void> {
   };
   const after = (): void => {
     harness.frame = engine.clock.frame;
+    // Every pipeline and shader module must exist before the first frame (ARCHITECTURE §1).
+    if (s.lateCompiles > 0 && !harness.error) fail(`${s.lateCompiles} pipeline(s) or shader module(s) created after the first frame`);
     if (abFields.length) {
       const f = engine.clock.frame, on = Math.floor(f / 120) % 2 === 0;
       if (f % 120 === 0) for (let i = 0; i < abFields.length; i++) post[abFields[i]] = on ? abOn[i] : typeof abOn[i] === 'boolean' ? false : 0;

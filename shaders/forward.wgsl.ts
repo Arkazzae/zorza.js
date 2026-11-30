@@ -1,7 +1,9 @@
 // Forward HDR shading. One module, all variants as entry points:
 // vertex {vs_static, vs_skinned} × fragment {fs_opaque, fs_mask, fs_blend}.
 // Per-draw data comes from instances[instance_index]; there are no
-// per-object uniforms.
+// per-object uniforms. The material texture set specialises the fragment
+// stage through pipeline-overridable constants (MAP_*, forward-pipelines.ts
+// TEX_*): a slot without a texture is not sampled and costs nothing.
 
 import common from './common.wgsl.ts';
 import pbr from './pbr.wgsl.ts';
@@ -11,6 +13,12 @@ export default /* wgsl */ `
 ${common}
 ${pbr}
 ${shadowSample}
+
+// Which material textures the pipeline samples (the material's texture set; forward-pipelines.ts).
+override MAP_BASE: bool = true;
+override MAP_NORMAL: bool = true;
+override MAP_ORM: bool = true;
+override MAP_EMISSIVE: bool = true;
 
 struct VsOut {
   @builtin(position) clip: vec4f,
@@ -71,14 +79,18 @@ struct Surface {
 }
 
 // All texture sampling and derivatives happen here, in uniform control flow,
-// before any discard.
+// before any discard. A slot the pipeline does not sample reads as the neutral
+// texel its default texture holds (white), and without a normal map the shading
+// normal is the interpolated one.
 fn sampleSurface(in: VsOut, front: bool) -> Surface {
   let m = materials[in.ids.x];
   let uv = in.uv.xy;
-  let baseTex = textureSample(baseColorTex, materialSampler, uv);
-  let nTex = textureSample(normalTex, materialSampler, uv).xy;
-  let orm = textureSample(ormTex, materialSampler, uv).rgb;
-  let emissiveTexel = textureSample(emissiveTex, materialSampler, uv).rgb;
+  var baseTex = vec4f(1.0);
+  if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uv); }
+  var orm = vec3f(1.0);
+  if (MAP_ORM) { orm = textureSample(ormTex, materialSampler, uv).rgb; }
+  var emissiveTexel = vec3f(1.0);
+  if (MAP_EMISSIVE) { emissiveTexel = textureSample(emissiveTex, materialSampler, uv).rgb; }
 
   var s: Surface;
   let base = baseTex * m.baseColor * in.tint;
@@ -86,15 +98,21 @@ fn sampleSurface(in: VsOut, front: bool) -> Surface {
   s.alpha = base.a;
 
   var ng = normalize(in.normal);
-  var t = in.tangent.xyz;
-  t = normalize(t - ng * dot(ng, t));
-  var b = in.tangent.w * cross(ng, t);
-  if (!front) { ng = -ng; t = -t; b = -b; }
-  // Two-channel normal map (+Y green up, glTF); z reconstructed.
-  var tn = nTex * 2.0 - 1.0;
-  let tz = sqrt(clamp(1.0 - dot(tn, tn), 0.0, 1.0));
-  tn *= m.pbr.z;
-  s.n = normalize(t * tn.x + b * tn.y + ng * tz);
+  if (MAP_NORMAL) {
+    let nTex = textureSample(normalTex, materialSampler, uv).xy;
+    var t = in.tangent.xyz;
+    t = normalize(t - ng * dot(ng, t));
+    var b = in.tangent.w * cross(ng, t);
+    if (!front) { ng = -ng; t = -t; b = -b; }
+    // Two-channel normal map (+Y green up, glTF); z reconstructed.
+    var tn = nTex * 2.0 - 1.0;
+    let tz = sqrt(clamp(1.0 - dot(tn, tn), 0.0, 1.0));
+    tn *= m.pbr.z;
+    s.n = normalize(t * tn.x + b * tn.y + ng * tz);
+  } else {
+    if (!front) { ng = -ng; }
+    s.n = ng;
+  }
   s.ng = ng;
 
   s.roughness = specularAA(ng, clamp(m.pbr.x * orm.g, MIN_ROUGHNESS, 1.0));

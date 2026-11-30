@@ -144,7 +144,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const alpha = materials.alphaOf[material];
       items.push({
         chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0,
-        variant: pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]),
+        variant: pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material]),
         bindGroup: materials.bindGroupOf[material], blend: alpha === ALPHA_BLEND,
         tint: Float32Array.from(tint ?? [1, 1, 1, 1]),
       });

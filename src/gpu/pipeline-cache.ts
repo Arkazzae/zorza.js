@@ -1,7 +1,9 @@
 // Pipelines, shader modules and layouts behind one cache keyed by stable
-// strings. Everything is created during load; freeze() marks the end of load
-// and any creation after it is counted as a late compile (a bug to fix, since
-// it means a hitch during gameplay).
+// strings. Everything is created during load: engine start-up, and each scene
+// build (beginLoad/endLoad), which compiles the variants its materials need
+// and awaits them before the scene exists. freeze() marks the first frame;
+// any creation after it outside a scene build is counted as a late compile
+// (a bug to fix, since it means a hitch during gameplay).
 
 import { EngineError } from '../core/assert.ts';
 
@@ -12,7 +14,9 @@ export interface PipelineCache {
   readonly pipelineLayouts: Map<string, GPUPipelineLayout>;
   readonly renderPipelines: Map<string, Promise<GPURenderPipeline>>;
   frozen: boolean;
-  /** Pipelines or shader modules created after freeze(). */
+  /** Scene builds in progress (beginLoad/endLoad); creation during one is load, not late. */
+  loading: number;
+  /** Pipelines or shader modules created after freeze() outside a scene build. */
   lateCreations: number;
   pipelineCount: number;
 }
@@ -21,7 +25,7 @@ export function createPipelineCache(device: GPUDevice): PipelineCache {
   return {
     device,
     shaderModules: new Map(), bindGroupLayouts: new Map(), pipelineLayouts: new Map(), renderPipelines: new Map(),
-    frozen: false, lateCreations: 0, pipelineCount: 0,
+    frozen: false, loading: 0, lateCreations: 0, pipelineCount: 0,
   };
 }
 
@@ -29,7 +33,7 @@ export function createPipelineCache(device: GPUDevice): PipelineCache {
 export async function shaderModule(cache: PipelineCache, key: string, code: string): Promise<GPUShaderModule> {
   const hit = cache.shaderModules.get(key);
   if (hit) return hit;
-  if (cache.frozen) cache.lateCreations++;
+  if (cache.frozen && cache.loading === 0) cache.lateCreations++;
   const module = cache.device.createShaderModule({ label: key, code });
   cache.shaderModules.set(key, module);
   const info = await module.getCompilationInfo();
@@ -64,7 +68,7 @@ export function pipelineLayout(cache: PipelineCache, key: string, layouts: GPUBi
 export function renderPipeline(cache: PipelineCache, key: string, desc: GPURenderPipelineDescriptor): Promise<GPURenderPipeline> {
   let p = cache.renderPipelines.get(key);
   if (!p) {
-    if (cache.frozen) cache.lateCreations++;
+    if (cache.frozen && cache.loading === 0) cache.lateCreations++;
     cache.pipelineCount++;
     p = cache.device.createRenderPipelineAsync({ ...desc, label: key }).catch((e: unknown) => {
       throw new EngineError(`pipeline ${key}: ${e instanceof Error ? e.message : String(e)}`);
@@ -76,4 +80,13 @@ export function renderPipeline(cache: PipelineCache, key: string, desc: GPURende
 
 export function freeze(cache: PipelineCache): void {
   cache.frozen = true;
+}
+
+/** A scene build starts: what it creates is load work. */
+export function beginLoad(cache: PipelineCache): void {
+  cache.loading++;
+}
+
+export function endLoad(cache: PipelineCache): void {
+  cache.loading--;
 }

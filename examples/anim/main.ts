@@ -463,6 +463,8 @@ async function main(): Promise<void> {
   const s = engine.stats;
   const after = (): void => {
     harness.frame = engine.clock.frame;
+    // Every pipeline and shader module must exist before the first frame (ARCHITECTURE §1).
+    if (s.lateCompiles > 0 && !harness.error) fail(`${s.lateCompiles} pipeline(s) or shader module(s) created after the first frame`);
     if (!harness.ready && engine.clock.frame >= warmup) harness.ready = true;
     if (showHud && engine.clock.frame % 30 === 0) {
       const a = world.stats, m = a.mean;

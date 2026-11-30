@@ -9,9 +9,29 @@ import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { MaterialDesc, TextureDesc } from './content-types.ts';
 import { MATERIAL_FLOATS, M_BASE_COLOR, M_EMISSIVE, M_PBR } from './material-layout.ts';
 
+
 export const ALPHA_OPAQUE = 0;
 export const ALPHA_MASK = 1;
 export const ALPHA_BLEND = 2;
+
+/** Texture set bits: which material slots hold a texture (forward pipelines specialise on them). */
+export const TEX_BASE = 1;
+export const TEX_NORMAL = 2;
+export const TEX_ORM = 4;
+export const TEX_EMISSIVE = 8;
+export const TEX_ALL = 15;
+
+/** The texture set of a material: TEX_* bits of the slots that hold a texture. */
+export function materialTextures(m: MaterialDesc): number {
+  const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
+  return (has(m.baseColorTexture) ? TEX_BASE : 0) | (has(m.normalTexture) ? TEX_NORMAL : 0)
+    | (has(m.ormTexture) ? TEX_ORM : 0) | (has(m.emissiveTexture) ? TEX_EMISSIVE : 0);
+}
+
+/** ALPHA_* class of a material. */
+export function alphaClass(m: MaterialDesc): number {
+  return m.alphaMode === 'blend' ? ALPHA_BLEND : m.alphaMode === 'mask' ? ALPHA_MASK : ALPHA_OPAQUE;
+}
 
 /** Shared resources for every scene: neutral default textures and samplers. */
 export interface MaterialDefaults {
@@ -111,6 +131,8 @@ export interface MaterialSet {
   readonly alphaOf: Uint8Array;
   /** Per material: 1 when double-sided (no culling). */
   readonly doubleSidedOf: Uint8Array;
+  /** Per material: its texture set (forward-pipelines.ts TEX_* bits, the slots that hold a texture). */
+  readonly texturesOf: Uint8Array;
 }
 
 function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
@@ -135,6 +157,7 @@ export function createMaterialSet(
   const bindGroupOf = new Uint16Array(n);
   const alphaOf = new Uint8Array(n);
   const doubleSidedOf = new Uint8Array(n);
+  const texturesOf = new Uint8Array(n);
   const keys = new Map<string, number>();
   const bindGroups: GPUBindGroup[] = [];
   const params = createBufferWithData(device, mem, 'material params', data, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
@@ -158,8 +181,9 @@ export function createMaterialSet(
     data[o + M_PBR + 1] = m.metallicFactor;
     data[o + M_PBR + 2] = m.normalScale;
     data[o + M_PBR + 3] = m.occlusionStrength;
-    alphaOf[i] = m.alphaMode === 'blend' ? ALPHA_BLEND : m.alphaMode === 'mask' ? ALPHA_MASK : ALPHA_OPAQUE;
+    alphaOf[i] = alphaClass(m);
     doubleSidedOf[i] = m.doubleSided ? 1 : 0;
+    texturesOf[i] = materialTextures(m);
     const wrap = m.wrap ?? 'repeat';
     const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${wrap}`;
     let g = keys.get(key);
@@ -182,5 +206,5 @@ export function createMaterialSet(
     bindGroupOf[i] = g;
   }
   device.queue.writeBuffer(params, 0, data);
-  return { params, bindGroups, bindGroupOf, alphaOf, doubleSidedOf };
+  return { params, bindGroups, bindGroupOf, alphaOf, doubleSidedOf, texturesOf };
 }

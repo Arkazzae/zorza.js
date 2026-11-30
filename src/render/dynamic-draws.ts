@@ -22,7 +22,7 @@
 import { fail } from '../core/assert.ts';
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { pipelineVariant } from './forward-pipelines.ts';
+import { baseVariant, pipelineVariant } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_TINT, I_TRANSFORM,
   TRANSFORM_BYTES, TRANSFORM_FLOATS, writeInstanceFloats,
@@ -286,12 +286,13 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
     const material = opts.materials?.[s] ?? arena.geometry.material[geometry];
     if (!(material >= 0 && material < materials.alphaOf.length)) fail(`spawn: material ${material} out of range`);
     const alpha = materials.alphaOf[material];
-    const variant = pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
+    const variant = pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material]);
     set.itemGeometry[it] = geometry;
     set.itemVariant[it] = variant;
     set.itemBindGroup[it] = materials.bindGroupOf[material];
     set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
-    set.itemKey[it] = stateKey(alpha, variant, materials.bindGroupOf[material], geometry);
+    // The texture set is a property of the bind group, so the base variant and the bind group order the full one.
+    set.itemKey[it] = stateKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry);
     set.itemInstance[it] = h;
     const o = it * INSTANCE_FLOATS;
     writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, h * 4);

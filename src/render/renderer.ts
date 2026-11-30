@@ -7,21 +7,24 @@
 //   dynamic draws, MSAA resolve) → post chain (post-chain.ts) → output pass.
 
 import type { Gpu } from '../gpu/gpu.ts';
-import { createPipelineCache, freeze, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { beginLoad, createPipelineCache, endLoad, freeze, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
-import { createForwardPipelines, type ForwardPipelines } from './forward-pipelines.ts';
+import { createForwardPipelines, ensureForwardVariants, pipelineVariant, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
   F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
-import { createMaterialDefaults, createMaterialSet, uploadTextures, ALPHA_BLEND, type MaterialDefaults, type MaterialSet } from './materials.ts';
-import { createMeshArena, type MeshArena } from './meshes.ts';
+import {
+  alphaClass, createMaterialDefaults, createMaterialSet, materialTextures, uploadTextures, ALPHA_BLEND,
+  type MaterialDefaults, type MaterialSet,
+} from './materials.ts';
+import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
 import { createFrameResources, uploadLightmaps, ENV_MIPS, type FrameResources } from './environment.ts';
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld } from './static-world.ts';
 import { createDynamicSet, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
@@ -102,8 +105,8 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     initPostPipelines(cache, mem, post, colorFormat, sampleCount),
   ]);
   const shadowPipelines = knobs.shadowMapSize > 0 ? await createShadowPipelines(cache, forward) : null;
-  // Every pipeline exists now; anything compiled later is a hitch and is counted.
-  freeze(cache);
+  // Scenes add the forward variants their materials need while they load; the cache is frozen at
+  // the first frame (renderFrame), and anything compiled after it is a hitch and is counted.
   const stats = createStats();
   stats.msaa = sampleCount;
   stats.colorFormat = colorFormat;
@@ -183,8 +186,15 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
     if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
     if (!(s.scale > 0)) fail(`static ${i}: scale must be positive`);
   }
+  // Forward variants for every material texture set the content can draw with (any of its
+  // materials on any of its vertex layouts), compiled while the textures decode and upload.
+  const variants = forwardVariantsFor(content);
+  beginLoad(r.cache);
+  const compiling = ensureForwardVariants(r.forward, variants).finally(() => endLoad(r.cache));
+  compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures);
+  await compiling;
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
@@ -263,6 +273,20 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   };
 }
 
+/**
+ * Forward variants a scene's content can draw with: each material's alpha mode, sidedness and
+ * texture set on each vertex layout its meshes use (spawn may put any material on any mesh).
+ */
+export function forwardVariantsFor(content: SceneContent): Set<number> {
+  const layouts = new Set<number>();
+  for (const m of content.meshes) layouts.add(m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC);
+  const out = new Set<number>();
+  for (const m of content.materials) {
+    for (const l of layouts) out.add(pipelineVariant(l, alphaClass(m), m.doubleSided ? 1 : 0, materialTextures(m)));
+  }
+  return out;
+}
+
 /** Allocates `count` joint matrices (identity) for one skinned instance; grows the joint buffer when full. Load time. */
 export function allocateJoints(r: Renderer, scene: RenderScene, count: number): number {
   const first = scene.jointHigh;
@@ -337,6 +361,7 @@ export interface FrameTime {
 export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime): void {
   const device = r.device, stats = r.stats;
   const c0 = performance.now();
+  if (!r.cache.frozen) freeze(r.cache);
   const canvas = r.gpu.canvas;
   const w = canvas.width, h = canvas.height;
   if (w !== r.targets.canvasWidth || h !== r.targets.canvasHeight) {

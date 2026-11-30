@@ -1,8 +1,9 @@
 // Depth-only pipelines for shadow maps, created with the forward pipelines at
 // load (through the same cache) when the tier has shadows:
 //   depth[variant]  indexed like the forward pipelines (forward-pipelines.ts
-//                   pipelineVariant), so the static chunks' forward draw lists
-//                   and the dynamic state order are replayed unchanged. Every
+//                   pipelineVariant; the texture set does not matter here), so
+//                   the static chunks' forward draw lists and the dynamic state
+//                   order are replayed unchanged. Every
 //                   variant draws both faces (thin single-sided geometry must
 //                   still cast) with a slope-scaled bias that pushes occluder
 //                   depth away from the light (negative under reverse-Z).
@@ -15,7 +16,7 @@ import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type Pip
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
-import { DEPTH_FORMAT, PIPELINE_VARIANTS, type ForwardPipelines } from './forward-pipelines.ts';
+import { baseVariant, DEPTH_FORMAT, PIPELINE_VARIANTS, type ForwardPipelines } from './forward-pipelines.ts';
 
 const VERTEX = 1;
 
@@ -49,8 +50,9 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
   const distinct = new Map<string, Promise<GPURenderPipeline>>();
   const jobs: Promise<GPURenderPipeline>[] = [];
   for (let variant = 0; variant < PIPELINE_VARIANTS; variant++) {
-    const vlayout = (variant / 6) | 0;
-    const alpha = ((variant % 6) / 2) | 0;
+    const base = baseVariant(variant);
+    const vlayout = (base / 6) | 0;
+    const alpha = ((base % 6) / 2) | 0;
     const skinned = vlayout === LAYOUT_SKINNED;
     const mask = alpha === ALPHA_MASK;
     const name = `shadow.depth.${skinned ? 'skinned' : 'static'}.${mask ? 'mask' : 'opaque'}`;
