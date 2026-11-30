@@ -125,8 +125,10 @@ rate. So every launch, capped or uncapped:
    every device and context the engine creates; uncaptured WebGPU errors are
    counted and recorded);
 3. after the last window, renders frame 180 again out of order
-   (`__bench.renderAt`) and photographs it: it must match the first picture,
-   so the engine was still drawing the scene when the windows ended.
+   (`__bench.renderAt`, twice in a row, because an engine may apply part of a
+   frame's state one frame late — three.js's WebGPU skinning does) and
+   photographs it: it must match the first picture, so the engine was still
+   drawing the scene when the windows ended.
 
 A launch that fails any of these is retried (`--retries N`, default 2), after
 killing any helper process its browser left behind; the same non-crash

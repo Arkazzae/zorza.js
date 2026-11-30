@@ -10,7 +10,8 @@
 //   run(n, { gpu }) → Promise<RunResult>   record the next n frames
 //   runTo(frame)  → Promise                 run until `frame` has rendered, then pause
 //   renderAt(frame) → Promise               pause, render that frame again out of order (the
-//                                           scenes are a function of the frame index), flush
+//                                           scenes are a function of the frame index; twice, for
+//                                           engines that apply some state a frame late), flush
 //   health()      → device / context loss and GPU errors so far, frame index
 //   calibrate()   → Promise<{ cpuMs, gpuMs }>  fixed reference workloads (loop paused)
 //   pause(), resume()
@@ -184,8 +185,12 @@ async function renderAt(frame: number): Promise<void> {
   if (!s) throw new Error('renderAt: no frame scene');
   s.camera(frame, pose);
   s.update(frame, arrays);
-  adapter.sync(frame, pose);
-  adapter.render(frame, performance.now());
+  // Twice: an engine may apply part of a frame's state one frame late (three.js's WebGPU
+  // skinning does), which is normal behaviour, not a failure to draw.
+  for (let i = 0; i < 2; i++) {
+    adapter.sync(frame, pose);
+    adapter.render(frame, performance.now());
+  }
   await adapter.flush();
 }
 
