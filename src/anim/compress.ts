@@ -120,6 +120,15 @@ function detectFrameRate(clip: ClipData): number {
   return best;
 }
 
+const F32 = new Float32Array(1), F32_BITS = new Uint32Array(F32.buffer);
+
+/** The next float32 above a positive finite one. */
+function nextFloat32(x: number): number {
+  F32[0] = x;
+  F32_BITS[0]++;
+  return F32[0];
+}
+
 /**
  * Rotation angle between two unit quaternions from the chord (|a − b| or |a + b|):
  * 4·asin(chord / 2). Stable for tiny angles, unlike acos of the dot product,
@@ -317,6 +326,12 @@ export function compressClip(skeleton: SkeletonInput | Skeleton, clip: ClipData,
   if (frameCount > 1) {
     // Keep the last frame exactly at the duration with the f32 rate the section stores.
     while ((frameCount - 1) / frameRate > duration + 1e-6 && frameCount > 2) frameCount--;
+    // The runtime clamps time to the duration and takes the frame as time · rate (sampleReduced). That
+    // product must reach the last frame: a step channel shows a key only from its own frame on, so one
+    // that changes on the last frame would never show its last value, and a clip held at its end would
+    // hold the wrong pose. Durations come from f32 key times and the rate is stored as f32, which leaves
+    // the product a hair short about every other time; the rate then goes up by single f32 steps.
+    while (duration * frameRate < frameCount - 1) frameRate = nextFloat32(frameRate);
   }
 
   const src = createSampledClip(skel, clip);
