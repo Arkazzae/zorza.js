@@ -65,6 +65,13 @@ export function formatStats(stats: PackStats): string {
             `(${share}% of this mesh), ${formatBytes(i.tocBytes)} of TOC`,
         );
       }
+      if (m.poseBounds) {
+        const b = m.poseBounds;
+        out.push(
+          `    bounds over ${b.poses} poses of ${b.clips} clips (margin ${metres(b.margin)}): cull radius ` +
+            b.cullRadius.map((r) => `${r.rest.toFixed(3)} → ${r.posed.toFixed(3)} m`).join(', '),
+        );
+      }
       if (a.nodeAnimation && m.layout === 'skinned') {
         out.push(`    node animation: ${m.movingVertices} vertices follow a moving joint, ${m.vertices - m.movingVertices} the root`);
       }

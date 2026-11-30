@@ -428,7 +428,11 @@ export interface TocModel {
   /** Index into skeletons, or −1. */
   skeleton: number;
   clips: number[];
-  /** Model-space AABB (bind pose for skinned meshes). */
+  /**
+   * Model-space AABB at rest (the bind pose for skinned meshes), whatever the
+   * clips do: a game stands the model on the ground with it. What the meshes
+   * reach while clips play is in each mesh's bounds.
+   */
   boundsMin: Vec3;
   boundsMax: Vec3;
 }
@@ -475,7 +479,13 @@ export interface TocMesh {
   uv0Scale: Vec2;
   hasUv0: boolean;
   hasUv1: boolean;
-  /** Tight AABB of this mesh's vertices (may be smaller than the quantisation box). */
+  /**
+   * AABB of this mesh's vertices, tight (it may be smaller than the
+   * quantisation box). For a skinned mesh whose skeleton has clips it covers
+   * the bind pose, the rest pose and every pose of those clips, so it may be
+   * larger than the quantisation box; the reader gives the renderer the two
+   * boxes together to cull with.
+   */
   boundsMin: Vec3;
   boundsMax: Vec3;
   submeshes: TocSubmesh[];

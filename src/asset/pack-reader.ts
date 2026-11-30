@@ -19,6 +19,7 @@ import {
   PackError,
   REDUCED_KIND_CONSTANT,
   REDUCED_KIND_STEP,
+  UNORM16_MAX,
   clipSectionLayout,
   crc32,
   decodePackHeader,
@@ -514,6 +515,18 @@ export class Pack {
       }
     }
     const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
+    const aabbMax = [
+      m.positionOffset[0] + m.positionScale[0],
+      m.positionOffset[1] + m.positionScale[1],
+      m.positionOffset[2] + m.positionScale[2],
+    ];
+    // The mesh's own bounds matter to culling only where they leave the dequantisation box: a skinned
+    // mesh whose clips carry it out of its bind pose. Then the renderer gets the two boxes together.
+    // "Leave" means by more than half a step of the position grid: the bounds of a mesh at rest are
+    // taken before quantisation and can sit a rounding error outside the box that was made from them.
+    const reach = Math.max(m.positionScale[0], m.positionScale[1], m.positionScale[2]) / (2 * UNORM16_MAX);
+    let leaves = false;
+    for (let k = 0; k < 3; k++) if (m.boundsMin[k] < m.positionOffset[k] - reach || m.boundsMax[k] > aabbMax[k] + reach) leaves = true;
     return {
       name: m.name,
       layout: m.layout,
@@ -522,11 +535,11 @@ export class Pack {
       indices,
       indexFormat: m.indexFormat,
       aabbMin: m.positionOffset,
-      aabbMax: [
-        m.positionOffset[0] + m.positionScale[0],
-        m.positionOffset[1] + m.positionScale[1],
-        m.positionOffset[2] + m.positionScale[2],
-      ],
+      aabbMax,
+      ...(leaves ? {
+        boundsMin: [0, 1, 2].map((k) => Math.min(m.boundsMin[k], m.positionOffset[k])),
+        boundsMax: [0, 1, 2].map((k) => Math.max(m.boundsMax[k], aabbMax[k])),
+      } : {}),
       uvMin: m.uv0Offset,
       uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
       submeshes,

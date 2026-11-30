@@ -35,6 +35,17 @@ export interface MeshDesc {
   /** Position dequantisation box: position = aabbMin + unorm16 × (aabbMax − aabbMin). */
   readonly aabbMin: ArrayLike<number>;
   readonly aabbMax: ArrayLike<number>;
+  /**
+   * Box that holds the mesh wherever it can be drawn, when that is more than
+   * the box above: a skinned mesh under its clips (the packer measures every
+   * clip pose, ARCHITECTURE.md §8). Dynamic instances are culled with the
+   * sphere around it; absent, with the sphere around the dequantisation box.
+   * Both or neither. Joints moved beyond the clips (IK, look-at, springs,
+   * blends and layers that reach poses no clip contains) are not known when
+   * packing: a game that does that widens the box before createScene.
+   */
+  readonly boundsMin?: ArrayLike<number>;
+  readonly boundsMax?: ArrayLike<number>;
   /** uv0 range: uv0 = uvMin + unorm16 × (uvMax − uvMin). */
   readonly uvMin: ArrayLike<number>;
   readonly uvMax: ArrayLike<number>;

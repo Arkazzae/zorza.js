@@ -175,8 +175,8 @@ export function sampledSectionToClipData(bytes: Uint8Array, name: string, durati
   };
 }
 
-/** Skeleton section floats of a built skeleton as the compressor's SkeletonInput. */
-function skeletonInput(b: BuiltSkeleton): { names: string[]; parents: number[]; rootMatrix: Float32Array; inverseBind: Float32Array; restTranslation: Float32Array; restRotation: Float32Array; restScale: Float32Array } {
+/** Skeleton section floats of a built skeleton as the runtime's SkeletonInput (the compressor and the pose bounds build a skeleton from it). */
+export function skeletonInput(b: BuiltSkeleton): { names: string[]; parents: number[]; rootMatrix: Float32Array; inverseBind: Float32Array; restTranslation: Float32Array; restRotation: Float32Array; restScale: Float32Array } {
   const l = skeletonSectionLayout(b.jointCount), d = b.data, n = b.jointCount;
   return {
     names: b.names, parents: b.parents,

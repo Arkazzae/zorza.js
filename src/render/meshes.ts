@@ -43,9 +43,9 @@ export interface MeshArena {
   readonly firstGeometry: Uint32Array;
   readonly submeshCount: Uint16Array;
   readonly meshInfo: Float32Array;
-  /** Local bounding sphere per mesh: centre xyz, radius. */
+  /** Local bounding sphere per mesh: centre xyz, radius (around MeshDesc.boundsMin/boundsMax when given). */
   readonly bounds: Float32Array;
-  /** Local AABB per mesh: min xyz, max xyz. */
+  /** Local AABB per mesh: min xyz, max xyz (the dequantisation box; static placement reads it). */
   readonly aabbs: Float32Array;
   /** 1 when the mesh's vertices and indices are on the GPU (0: merged into static geometry only). */
   readonly uploaded: Uint8Array;
@@ -83,6 +83,13 @@ function validateMesh(m: MeshDesc, i: number, materialCount: number): void {
   for (const [k, n] of [['aabbMin', 3], ['aabbMax', 3], ['uvMin', 2], ['uvMax', 2]] as const) {
     const a = m[k];
     if (!a || a.length < n) fail(`${where}: ${k} needs ${n} numbers`);
+  }
+  if (m.boundsMin || m.boundsMax) {
+    const lo = m.boundsMin, hi = m.boundsMax;
+    if (!lo || !hi || lo.length < 3 || hi.length < 3) fail(`${where}: boundsMin and boundsMax need 3 numbers each`);
+    for (let k = 0; k < 3; k++) {
+      if (!(Number.isFinite(lo[k]) && Number.isFinite(hi[k]) && lo[k] <= hi[k])) fail(`${where}: bounds are not a box (axis ${k}: ${lo[k]} to ${hi[k]})`);
+    }
   }
 }
 
@@ -160,11 +167,14 @@ export function createMeshArena(
     meshInfo[o + MI_UV0 + 2] = m.uvMin[0];
     meshInfo[o + MI_UV0 + 3] = m.uvMin[1];
     for (let k = 0; k < 3; k++) { aabbs[i * 6 + k] = m.aabbMin[k]; aabbs[i * 6 + 3 + k] = m.aabbMax[k]; }
-    // AABB-centred bounding sphere; generous but cheap and valid for skinned bind poses.
-    bounds[i * 4] = (m.aabbMin[0] + m.aabbMax[0]) * 0.5;
-    bounds[i * 4 + 1] = (m.aabbMin[1] + m.aabbMax[1]) * 0.5;
-    bounds[i * 4 + 2] = (m.aabbMin[2] + m.aabbMax[2]) * 0.5;
-    bounds[i * 4 + 3] = 0.5 * Math.hypot(m.aabbMax[0] - m.aabbMin[0], m.aabbMax[1] - m.aabbMin[1], m.aabbMax[2] - m.aabbMin[2]);
+    // Box-centred bounding sphere; generous but cheap. The box is the dequantisation box, which holds
+    // a skinned mesh in its bind pose only: one whose clips move it brings the box of every pose
+    // (MeshDesc.boundsMin/boundsMax), so that an instance is not culled while a raised part is in view.
+    const lo = m.boundsMin ?? m.aabbMin, hi = m.boundsMax ?? m.aabbMax;
+    bounds[i * 4] = (lo[0] + hi[0]) * 0.5;
+    bounds[i * 4 + 1] = (lo[1] + hi[1]) * 0.5;
+    bounds[i * 4 + 2] = (lo[2] + hi[2]) * 0.5;
+    bounds[i * 4 + 3] = 0.5 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
     cullRadius[i] = Math.hypot(bounds[i * 4], bounds[i * 4 + 1], bounds[i * 4 + 2]) + bounds[i * 4 + 3];
   }
   const vertexBuffers = vdata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX) : null);

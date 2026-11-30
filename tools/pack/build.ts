@@ -28,6 +28,8 @@ import type { MeshBuildStats, PartInput } from './geometry.ts';
 import { INSTANCING_EXTENSION, MAX_EXPANDED_VERTICES, readNodeInstances } from './instancing.ts';
 import { ImageTable, buildMaterial, textureEntry } from './materials.ts';
 import type { Mat4 } from './math.ts';
+import { cullRadiusOf, poseBounds } from './pose-bounds.ts';
+import type { SkinnedChunk } from './pose-bounds.ts';
 import { extractPrimitive } from './primitives.ts';
 import { bindToJoint, buildRigidSkeleton, findAnimatedNodes } from './rigid.ts';
 import type { RigidSkeleton } from './rigid.ts';
@@ -60,6 +62,11 @@ export interface MeshStatsEntry extends MeshBuildStats {
   instances: number;
   /** Vertex and index bytes of the whole group before compression, which the instanced share is measured against. */
   rawBytes: number;
+  /**
+   * Set for a skinned group whose skeleton has clips: its meshes' bounds cover every clip pose
+   * (pose-bounds.ts). Per GPU mesh, the radius the renderer culls an instance with at rest and now.
+   */
+  poseBounds: { poses: number; clips: number; margin: number; cullRadius: { rest: number; posed: number }[] } | null;
 }
 
 export interface AssetStats {
@@ -312,6 +319,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         nodeAnimation: rigid ? { animatedNodes: rigid.animatedCount, staticNodes: rigid.staticCount } : null,
       };
       const meshIndices: number[] = [];
+      // Skinned GPU meshes, for the bounds over the clips' poses once the clips are built.
+      const skinnedChunks: { mesh: number; rig: number; stats: number; chunk: SkinnedChunk }[] = [];
       const keys = [...groups.keys()].sort((a, b) => a - b);
       const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
       const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -332,6 +341,12 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           const vertices = addSection({ name: `mesh/${chunkName}/vertices`, kind: 'vertices', bytes: chunk.vertexBytes, compressible: true });
           const indices = addSection({ name: `mesh/${chunkName}/indices`, kind: 'indices', bytes: chunk.indexBytes, compressible: true });
           meshIndices.push(meshes.length);
+          if (key >= 0) {
+            skinnedChunks.push({
+              mesh: meshes.length, rig: key, stats: stats.meshes.length,
+              chunk: { vertexBytes: chunk.vertexBytes, vertexCount: chunk.vertexCount, vertexStride: mesh.vertexStride, ranges: mesh.ranges },
+            });
+          }
           meshes.push({
             name: chunkName,
             model: modelIndex,
@@ -381,6 +396,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           instancedNodes: key === unskinnedKey ? instancedNodes : 0,
           instances: key === unskinnedKey ? instanceCount : 0,
           rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),
+          poseBounds: null,
         });
       }
       // Skeletons.
@@ -419,6 +435,28 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         stats.clips.push({ name: c.name, channels: c.channelCount, tracks: c.trackCount, keys: c.keyCount, duration: c.duration });
       }
       stats.joints = rigs.reduce((n, b) => n + b.jointCount, 0);
+
+      // Bounds that hold while the clips play: a skinned mesh is culled with one sphere fixed at load,
+      // and its bind pose says nothing about a raised arm (pose-bounds.ts). Only meshes whose skeleton
+      // has clips are touched; the model's bounds stay those of the rest pose, which place it.
+      for (let k = 0; k < rigs.length; k++) {
+        const rigClips = builtClips.filter((c) => c.skeleton === k);
+        const rigChunks = skinnedChunks.filter((c) => c.rig === k);
+        if (rigClips.length === 0 || rigChunks.length === 0) continue;
+        const posed = poseBounds(rigs[k], rigClips, rigChunks.map((c) => c.chunk));
+        rigChunks.forEach((c, i) => {
+          const toc = meshes[c.mesh];
+          // What the reader culls with: the dequantisation box, grown by the mesh's bounds where they leave it.
+          const boxMax = toc.positionOffset.map((v, a) => v + toc.positionScale[a]);
+          const rest = cullRadiusOf(toc.positionOffset, boxMax);
+          toc.boundsMin = toc.boundsMin.map((v, a) => Math.min(v, posed.bounds[i].min[a])) as Vec3;
+          toc.boundsMax = toc.boundsMax.map((v, a) => Math.max(v, posed.bounds[i].max[a])) as Vec3;
+          const now = cullRadiusOf(toc.boundsMin.map((v, a) => Math.min(v, toc.positionOffset[a])), toc.boundsMax.map((v, a) => Math.max(v, boxMax[a])));
+          const entry = stats.meshes[c.stats];
+          entry.poseBounds ??= { poses: posed.poses, clips: rigClips.length, margin: posed.margin, cullRadius: [] };
+          entry.poseBounds.cullRadius.push({ rest, posed: now });
+        });
+      }
 
       if (meshIndices.length === 0) warn(`${input.file}: no drawable geometry`);
       const materialIndices = [...materialMap.values()].map((m) => m.index).sort((a, b) => a - b);
