@@ -29,8 +29,9 @@ URL parameters after a colon: `babylon-webgpu:snapshot=fast`,
 
 Output: `bench/results/<date>.json` (metadata, aggregated medians and spread,
 every run), `bench/results/<date>.md` (tables), raw per-run records in
-`bench/results/raw/<date>/` and screenshots in `bench/.shots/<date>/` (both
-git-ignored). Needs Node 24+ and Google Chrome (`CHROME=/path` to override);
+`bench/results/raw/<date>/` and screenshots in `bench/.shots/<date>/`. All of
+it is git-ignored; a result meant for publication is added on purpose with
+`git add -f`. Needs Node 24+ and Google Chrome (`CHROME=/path` to override);
 Chrome runs headless on the real GPU.
 
 ## Results

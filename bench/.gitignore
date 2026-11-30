@@ -4,7 +4,11 @@
 .out/
 # Generated load-scene assets (~50 MB GLB and its pack), rebuilt by tools/bench.ts.
 .data/
-# Raw per-run records; the dated summaries in results/ are what gets kept.
+# Raw per-run records.
 results/raw/
+# Result summaries too: a published result is added on purpose (git add -f),
+# never swept in by a stray `git add -A`.
+results/*.json
+results/*.md
 .shots/
 .out-*/
