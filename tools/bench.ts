@@ -37,6 +37,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { inflateSync } from 'node:zlib';
 import { build } from './build.ts';
+import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BENCH = join(ENGINE_ROOT, 'bench');
@@ -44,7 +45,6 @@ const BENCH = join(ENGINE_ROOT, 'bench');
 const OUT = process.env.BENCH_OUT ? resolve(process.env.BENCH_OUT) : join(BENCH, '.out');
 const DATA = join(BENCH, '.data');
 const VENDOR = join(BENCH, '.vendor');
-const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 // `null` is the harness floor and a drift control (same work in every run); Babylon's WebGPU
 // engine runs twice: default rendering and snapshot rendering (its documented WebGPU fast path).
@@ -473,11 +473,12 @@ async function launchChrome(width: number, height: number, uncapped: boolean): P
   const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
   ourProfiles.add(profile);
   const flags = [
-    '--headless=new', `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
+    ...(CHROME_HEADLESS ? ['--headless=new'] : []), `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
     '--enable-webgpu-developer-features',
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
+    ...CHROME_FLAGS,
   ];
   const args = [
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions',
@@ -812,6 +813,24 @@ async function referenceCalibration(port: number): Promise<Best> {
     const best: Best = newBest();
     for (let i = 0; i < 3; i++) updateBest(best, { calibrationStart: await p.evaluate('__bench.calibrate()', 60000) });
     return best;
+  } finally { await closeChrome(b); }
+}
+
+interface GpuAdapter { vendor: string; architecture: string; description: string; fallback: boolean }
+/** The adapter this run measured on (set once, before the first cell). */
+let runGpu: GpuAdapter | null = null;
+
+/**
+ * The adapter the empty page gets, checked once before any cell runs. A software adapter
+ * (SwiftShader, what headless Chrome offers on Linux; tools/chrome.ts) renders every scene on the
+ * CPU, so none of its timings is a result: the run stops here.
+ */
+async function gpuAdapter(port: number): Promise<GpuAdapter | null> {
+  const b = await launchChrome(800, 600, false);
+  try {
+    const p = await openPage(b, `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery('null', 'static10k')}&w=800&h=600`, 800, 600);
+    await waitReady(p, 120000);
+    return await p.evaluate<GpuAdapter | null>(ADAPTER_PROBE, 30000);
   } finally { await closeChrome(b); }
 }
 
@@ -1195,6 +1214,12 @@ async function main(): Promise<void> {
     console.log(`bench: strict mode: quiet (other processes ${m.foreignCores} cores, GPU ${m.idleGpu ?? '?'} % busy)`);
   }
   const server = await startBenchServer();
+  const gpu = runGpu = await gpuAdapter(server.port);
+  if (!gpu) console.log('bench: no WebGPU adapter: only WebGL engines can run');
+  else if (gpu.fallback) {
+    await server.close();
+    throw new Error(`the WebGPU adapter is a software one (${gpu.description || gpu.architecture}): its timings say nothing about this machine. See tools/chrome.ts for the Chrome set-up this platform needs`);
+  } else console.log(`bench: GPU adapter: ${gpu.description || `${gpu.vendor} ${gpu.architecture}`}`);
   if (values.strict) {
     const ref = await referenceCalibration(server.port);
     best.cpu = ref.cpu; best.gpu = ref.gpu;
@@ -1342,7 +1367,7 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
     engineHash: [...new Set(runs.filter(r => String(r.engine).startsWith('zorza')).map(r => r.engineHash))].join(', ') || '?',
     bundleBytes: JSON.parse(await readFile(join(OUT, 'build-info.json'), 'utf8').catch(() => '{}')).bundleBytes ?? null,
     chrome: runs.find(r => r.chrome)?.chrome?.version ?? '?',
-    machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version },
+    machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version, gpu: runGpu },
     background: { min: round(Math.min(...bgs), 2), median: round(median(bgs), 2), max: round(Math.max(...bgs), 2) },
     loadBytes: Object.keys(loadBytes).length ? loadBytes : null,
     calibrationBest: { cpuMs: round(best.cpu, 4), gpuMs: round(best.gpu, 4) },

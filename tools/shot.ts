@@ -11,9 +11,11 @@
 //   globalThis.__zorza = { ready, error, frame, stats }
 // and may add `gpuErrors: string[]` or `stats.gpuErrors: number`.
 //
-// Chrome flags: no GPU flag is needed. Plain --headless=new on Chrome 158 uses
+// Chrome flags: on macOS no GPU flag is needed. Plain --headless=new on Chrome 158 uses
 // the Metal adapter (measured: same adapter with and without --enable-gpu,
-// --use-angle=metal, --ignore-gpu-blocklist). The device pixel ratio is set twice:
+// --use-angle=metal, --ignore-gpu-blocklist). Linux needs CHROME, CHROME_FLAGS and
+// CHROME_HEADLESS=0 (tools/chrome.ts says why); the result's `adapter` names the
+// adapter the page got, and `adapter.fallback` marks a software one. The device pixel ratio is set twice:
 // --force-device-scale-factor (alone it gave the right ratio in a top-level page)
 // and the Emulation metrics override (needed for an exact viewport); cross-origin
 // frames were only measured with both. No vsync or frame-rate flags: frame
@@ -25,10 +27,10 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 // ---- minimal DevTools protocol client over Node's built-in WebSocket ----
 
@@ -200,11 +202,13 @@ async function main(): Promise<number> {
       `--window-size=${width},${height}`,
       `--force-device-scale-factor=${dpr}`,
       '--hide-scrollbars', '--mute-audio',
+      ...CHROME_FLAGS,
     ];
     profile = await mkdtemp(join(tmpdir(), 'zorza-shot-'));
-    chrome = await launchChrome(flags, profile, values.headful);
+    const headful = values.headful || !CHROME_HEADLESS;
+    chrome = await launchChrome(flags, profile, headful);
     const cdp = chrome.cdp;
-    result.chrome = { version: (await cdp.send('Browser.getVersion')).product, flags: [...(values.headful ? [] : ['--headless=new']), ...flags] };
+    result.chrome = { version: (await cdp.send('Browser.getVersion')).product, flags: [...(headful ? [] : ['--headless=new']), ...flags] };
 
     // Every target (page, frames, workers) is attached paused, gets its log
     // domains enabled, and only then runs, so load-time errors are never lost.
@@ -318,6 +322,7 @@ async function main(): Promise<number> {
     }
     result.readyMs = Date.now() - navigated;
     result.devicePixelRatio = await evaluate('devicePixelRatio');
+    result.adapter = await evaluate(ADAPTER_PROBE).catch(() => null);
 
     // ---- run N frames ----
     // The recorder is allocated before the first heap reading and allocates nothing per frame.

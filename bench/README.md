@@ -35,7 +35,18 @@ every run), `bench/results/<date>.md` (tables), raw per-run records in
 `bench/results/raw/<date>/` and screenshots in `bench/.shots/<date>/`. All of
 it is git-ignored; a result meant for publication is added on purpose with
 `git add -f`. Needs Node 24+ and Google Chrome (`CHROME=/path` to override);
-Chrome runs headless on the real GPU.
+Chrome runs headless on the real GPU on macOS. On Linux, headless Chrome has
+only a software WebGPU adapter, so the driver needs the gamescope set-up in
+[CONTRIBUTING.md](../CONTRIBUTING.md) (`CHROME`, `CHROME_HEADLESS=0`,
+`CHROME_FLAGS`). Before the first cell the driver asks the empty page for its
+adapter, prints it, records it as `machine.gpu` in the results and stops when it
+is a software one: such a run would time the CPU rasteriser. With those flags
+(`--use-angle=vulkan`) none of the three WebGL backends can create a context
+(Chrome 148 and 158, NVIDIA), so only the WebGPU engines have been measured on
+Linux. With `--use-angle=gl` instead the WebGL backends start, but in the one
+launch tried Zorza's GPU span in `static10k` rose from 0.21 to 1.09 ms, so the
+two flag sets are not interchangeable and WebGL figures from Linux need their
+own runs.
 
 ## Results
 
