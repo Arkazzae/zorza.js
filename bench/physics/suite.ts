@@ -382,7 +382,7 @@ async function writeReport(o: SuiteOptions, runs: Run[], tuned: Record<string, {
   for (const p of ['@dimforge/rapier3d-compat', '@dimforge/rapier3d-simd-compat', '@babylonjs/havok', 'jolt-physics', 'cannon-es']) {
     versions[p] = JSON.parse(await readFile(join(o.vendorDir, p, 'package.json'), 'utf8')).version;
   }
-  const bgs = runs.map(r => r.background?.loadavg?.[0]).filter(Number.isFinite) as number[];
+  const bgs = runs.flatMap(r => [r.background, ...(Array.isArray(r.timing) ? r.timing.map((t: Run) => t.background) : [])]).map(b => b?.loadavg?.[0]).filter(Number.isFinite) as number[];
   const meta = { name: o.name, date: new Date().toISOString(), reps: o.reps, engines: o.engines, scenes: o.scenes, versions, sizes, background: { min: Math.min(...bgs), median: med(bgs), max: Math.max(...bgs) } };
   const resultsDir = join(o.benchDir, 'results');
   await writeFile(join(resultsDir, `${o.name}-physics.json`), JSON.stringify({ meta, tuned, summary, heap, profiles, settle, geometry, runs }, null, 1));
