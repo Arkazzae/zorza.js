@@ -87,8 +87,11 @@ export function buildEnvironmentData(): Uint16Array[] {
     const size = ENV_SIZE >> level;
     const data = new Uint16Array(size * size * 6 * 4);
     const power = level === 0 ? 0 : 256 / Math.pow(4, level - 1);
-    // d^power by repeated squaring (power is 4^k): a few multiplies instead of Math.pow.
+    // d^power by repeated squaring (power is 4^k): a few multiplies instead of Math.pow. Samples
+    // whose weight would be below 1e-12 are skipped: at least one sample lies within a few degrees
+    // of every direction, so they move no half-float value (the output is checked to be the same).
     const squarings = power > 0 ? Math.round(Math.log2(power)) : 0;
+    const dMin = power > 0 ? Math.pow(1e-12, 1 / power) : 0;
     for (let face = 0; face < 6; face++) {
       for (let ty = 0; ty < size; ty++) {
         for (let tx = 0; tx < size; tx++) {
@@ -102,7 +105,7 @@ export function buildEnvironmentData(): Uint16Array[] {
             const dx = dir[0], dy = dir[1], dz = dir[2];
             for (let i = 0; i < N; i++) {
               const d = samples[i * 3] * dx + samples[i * 3 + 1] * dy + samples[i * 3 + 2] * dz;
-              if (d <= 0) continue;
+              if (d <= dMin) continue;
               let wgt = d;
               for (let k = 0; k < squarings; k++) wgt *= wgt;
               r += sampleRadiance[i * 3] * wgt; g += sampleRadiance[i * 3 + 1] * wgt; b += sampleRadiance[i * 3 + 2] * wgt; wsum += wgt;
