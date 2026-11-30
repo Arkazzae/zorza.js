@@ -200,24 +200,16 @@ fn lightIndex(first: u32, k: u32) -> u32 {
   return clusterLights[first + k];
 }
 
-fn brdf(N: vec3f, V: vec3f, L: vec3f, NoV: f32, NoL: f32, a: f32, f0: vec3f, diffuseColor: vec3f) -> vec3f {
-  let H = normalize(L + V);
-  let NoH = clamp(dot(N, H), 0.0, 1.0);
-  let VoH = clamp(dot(V, H), 0.0, 1.0);
-  let F = F_Schlick(f0, VoH);
-  let spec = F * (D_GGX(NoH, a) * V_SmithGGXCorrelated(NoV, NoL, a));
-  let diff = (vec3f(1.0) - F) * diffuseColor * (1.0 / PI);
-  return (diff + spec) * NoL;
-}
-
 fn shadeSurface(in: VsOut, s: Surface) -> vec3f {
   let P = in.world;
   let V = normalize(frame.camera.xyz - P);
   let N = s.n;
   let NoV = max(dot(N, V), 1e-4);
   let a = s.roughness * s.roughness;
-  let f0 = mix(vec3f(0.04), s.base, s.metallic);
+  let f0 = mix(vec3f(DIELECTRIC_F0), s.base, s.metallic);
   let diffuseColor = s.base * (1.0 - s.metallic);
+  // Multiple-scattering compensation of the specular lobe: depends on the view only, so once per fragment.
+  let ms = energyCompensation(f0, specularAlbedo(NoV, s.roughness));
 
   var direct = vec3f(0.0);
   let range = lightRange(in.clip);
@@ -243,7 +235,7 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {
     spot *= spot;
     var radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
     if (light.info.z != 0u) { radiance *= localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }
-    direct += brdf(N, V, L, NoV, NoL, a, f0, diffuseColor) * radiance;
+    direct += brdf(N, V, L, NoV, NoL, a, f0, diffuseColor, ms) * radiance;
   }
 
   // Directional lights: no range or attenuation; the first one with shadows uses cascades.
@@ -256,7 +248,7 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {
     if (NoL <= 0.0) { continue; }
     var radiance = light.color.rgb * layerIntensity(light.info.y);
     if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, frame.camera.w / in.clip.z); }
-    direct += brdf(N, V, L, NoV, NoL, a, f0, diffuseColor) * radiance;
+    direct += brdf(N, V, L, NoV, NoL, a, f0, diffuseColor, ms) * radiance;
   }
 
   // Indirect: baked per-layer lightmaps when present, else the environment cube. An environment

@@ -693,10 +693,21 @@ report lists them too.
   range and normals and tangents to 16-bit octahedral pairs; the references
   keep the file's floats.
 - Mipmaps: each engine builds its own mip chain.
-- The specular term: three.js multiplies the direct specular term by a
-  multiple-scattering compensation (`PhysicalLightingModel.js`) and Babylon.js
-  has its own (`brdf.useEnergyConservation`, on by default); Zorza's `brdf()`
-  has none. Each engine also has its own roughness widening (above).
+- The multiple-scattering compensation of the specular term. All three
+  multiply the direct specular term by 1 + f0 (1 / E − 1), E the directional
+  albedo of the specular lobe (Turquin 2019), and each gets E its own way:
+  three.js from a 16×16 half-float table (`DFGLUT.js`, used by
+  `PhysicalLightingModel.js`), Babylon.js from a 256×256 8-bit RGBD image
+  (`brdf.useEnergyConservation`, on by default), Zorza from an analytic fit
+  (ARCHITECTURE §7). Measured against E integrated numerically
+  (`tools/brdf-fit.ts`) as the share of uniform light a white metal reflects
+  with each, which is 100 % for an exact E: 88.8–113.0 % with three.js's
+  table read with bilinear filtering (too little at roughness 1 and N·V 1,
+  where it clamps to its last texel centre; at most 100.8 % for N·V ≥ 0.1),
+  98.5–110.6 % with Babylon's decoded as its shader code reads it (at most
+  101.7 % for N·V ≥ 0.1; reconstructed offline, not checked against its
+  pictures), 97.6–99.98 % with Zorza's fit for N·V ≥ 0.003, which is never
+  below E by construction. Each engine also has its own roughness widening (above).
 - The far plane: Zorza's projection has none; the references get the fitted
   far distance.
 - Zorza's culling of chunks and of dynamic instances cannot be switched off
@@ -736,8 +747,8 @@ the least lit picture had 5.9 % of the frame lit.
   the model fills less of it; this one does not.
 - **local**: the highest mean absolute difference of any 32×32 tile. A
   feature that fails on one part of a model moves the mean little and this a
-  lot: `BoxAnimated`, whose animation Zorza ignores, has mean 1.67 and local
-  61.54 against three.js.
+  lot: `MorphStressTest`, whose morph targets Zorza ignores, has mean 2.04 and
+  local 56.94 against three.js.
 - Reported beside them: the shares of covered pixels whose largest channel
   difference exceeds 8, 32 and 96, the largest difference, and over the whole
   frame the mean, the RMS and the PSNR.
@@ -804,7 +815,20 @@ the model is named after.
   255 where three.js's read 84–130 and Babylon.js's 90–134. With Babylon's
   `brdf.useEnergyConservation` switched off
   as an experiment, its picture came within mean 2.27, local 7.07 of Zorza's
-  (60.65 and 93.12 with it on).
+  (60.65 and 93.12 with it on). Zorza had no multiple-scattering compensation
+  then; with it (ARCHITECTURE §7) the model agrees, mean 4.66 and local 8.33
+  against three.js, 1.38 and 5.76 against Babylon.js.
+- Seven models are decided by the roughness widening, which is not equalised:
+  with Zorza's bypassed in the shader, `MetalRoughSpheresNoTextures`,
+  `MetalRoughSpheres`, `BoomBox`, `NormalTangentTest`,
+  `NormalTangentMirrorTest`, `NegativeScaleTest` and `CompareClearcoat` go
+  from `differs` to `agrees` (on `MetalRoughSpheresNoTextures` local 21.07 →
+  13.17 against three.js and 24.73 → 6.94 against Babylon.js, whose widening
+  the adapter switches off). On their smooth curved metal Zorza's highlights
+  are the largest of the three: on the smoothest metal sphere of
+  `MetalRoughSpheresNoTextures` 192 pixels are brighter than 128 in Zorza's
+  picture, 48 in three.js's, 3 in Babylon.js's and 11 with Zorza's widening
+  bypassed (ARCHITECTURE §7).
 - A model can agree although its feature is missing. `CesiumMilkTruck`'s
   wheels turn by node animation, which the packer ignores; the turn moves a
   few bolt holes, a local difference of 5.73, under the tolerance. An `agrees`
