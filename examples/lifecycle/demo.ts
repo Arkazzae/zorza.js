@@ -100,12 +100,15 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
   const handles = new Int32Array(FIELD), born = new Float64Array(FIELD), life = new Float64Array(FIELD);
   const px = new Float64Array(FIELD), pz = new Float64Array(FIELD), spin = new Float64Array(FIELD);
   let fieldAlive = 0, spawned = 0, removed = 0;
-  const staleSamples = new Int32Array(64);
+  // Epochs kept with the handles (scene.handleEpoch): what a game keeping handles for long would store.
+  const epochs = new Int32Array(FIELD);
+  const staleSamples = new Int32Array(64), staleEpochs = new Int32Array(64);
   let staleCount = 0;
   const spawnThing = (t: number): void => {
     for (let i = 0; i < FIELD; i++) {
       if (handles[i] !== 0) continue;
       handles[i] = scene.spawn(kinds[Math.floor(random() * kinds.length)], tints[Math.floor(random() * tints.length)]);
+      epochs[i] = scene.handleEpoch(handles[i]);
       const a = random() * Math.PI * 2, r = 4.5 + random() * 6.5;
       px[i] = Math.cos(a) * r; pz[i] = Math.sin(a) * r; born[i] = t; life[i] = 2.5 + random() * 3; spin[i] = (random() - 0.5) * 4;
       fieldAlive++; spawned++;
@@ -119,7 +122,7 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
       const age = t - born[i];
       if (age >= life[i]) {
         scene.despawn(h);
-        if (staleCount < staleSamples.length) staleSamples[staleCount++] = h;
+        if (staleCount < staleSamples.length) { staleSamples[staleCount] = h; staleEpochs[staleCount++] = epochs[i]; }
         handles[i] = 0; fieldAlive--; removed++;
         continue;
       }
@@ -303,7 +306,8 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
       for (let k = 0; k < 8; k++) if (!(Math.abs(dyn.transforms[s + k] - lampBefore[k]) < 1e-4)) policyLampOk = false;
       lampBefore = null;
     }
-    for (let k = 0; k < staleCount; k++) if (scene.isAlive(staleSamples[k])) staleOk = false;
+    for (let k = 0; k < staleCount; k++) if (scene.isAlive(staleSamples[k]) || scene.isAliveSince(staleSamples[k], staleEpochs[k])) staleOk = false;
+    for (let i = 0; i < FIELD; i++) if (handles[i] !== 0 && !scene.isAliveSince(handles[i], epochs[i])) staleOk = false;
     // Rows: the cart's four, plus the lamp while a walker holds it.
     if (scene.attachments.count !== 4 + (walker !== 0 ? 1 : 0)) rowsOk = false;
     maxAnimInstances = Math.max(maxAnimInstances, world.instances.length);
@@ -317,7 +321,7 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
         { maxErrorCssPx: maxElementError, samples: elementSamples, devicePixelRatio, renderScale: st.renderScale });
       check('demo: anchors agree with an independent projection (within 0.25 CSS px)', maxProjectionError < 0.25 && projectionSamples > 100,
         { maxErrorCssPx: maxProjectionError, samples: projectionSamples, devicePixelRatio, renderScale: st.renderScale });
-      check('demo: removing the cart removed its stack; stale handles stay dead', policyCartOk && staleOk && carts >= 2, { carts, staleSampled: staleCount });
+      check('demo: removing the cart removed its stack; stale handles stay dead, live ones match their epochs', policyCartOk && staleOk && carts >= 2, { carts, staleSampled: staleCount });
       check('demo: removing the walker left the lamp in place, detached; no dangling attachment rows', policyLampOk && rowsOk && walkers >= 3, { walkers });
       check('demo: instance storage, the joint buffer and the animation world do not grow', dyn.capacity === capacityAfterWarmup
         && scene.joints.length === jointsAfterWarmup && scene.internal.jointHigh <= jointHighAfterWarmup && maxAnimInstances <= 1,
