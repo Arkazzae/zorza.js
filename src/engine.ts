@@ -321,11 +321,15 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     if (update) update(clock.dt, clock.time);
     const t1 = performance.now();
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
-    // The removal point, then children follow their parents, before anything is uploaded.
-    // Timed only when there was work: an idle frame reads the clock as often as before lifecycles.
-    const removed = flushRemovals(dyn, rs.arena, att);
-    resolveAttachments(att, dyn);
-    const t2 = removed > 0 || att.count > 0 ? performance.now() : t1;
+    // The removal point, then children follow their parents, before anything is uploaded. A frame
+    // with nothing queued and no attachment rows (nor last frame's resolver state to clear) makes
+    // no call and reads the clock no more often than before lifecycles: four comparisons.
+    let t2 = t1;
+    if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
+      flushRemovals(dyn, rs.arena, att);
+      resolveAttachments(att, dyn);
+      t2 = performance.now();
+    }
     rs.exposure = scene.exposure;
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
