@@ -14,11 +14,14 @@ export interface ForwardPass {
   readonly desc: GPURenderPassDescriptor;
 }
 
+/** Default background of the scene target (linear, scene-referred; Scene.clearColor). */
+export const DEFAULT_CLEAR_COLOR: readonly number[] = [0.012, 0.010, 0.009];
+
 export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | undefined): ForwardPass {
   const color: GPURenderPassColorAttachment = {
     view: undefined as unknown as GPUTextureView,
     resolveTarget: undefined,
-    clearValue: { r: 0.012, g: 0.010, b: 0.009, a: 1 },
+    clearValue: { r: DEFAULT_CLEAR_COLOR[0], g: DEFAULT_CLEAR_COLOR[1], b: DEFAULT_CLEAR_COLOR[2], a: 1 },
     loadOp: 'clear',
     storeOp: 'store',
   };
@@ -54,6 +57,12 @@ export interface ChunkVisibility {
   /** Visible chunks with blended draws, far to near. */
   readonly blend: Int32Array;
   blendCount: number;
+}
+
+/** Sets the colour the scene target is cleared to (allocation-free: the descriptor's own record is written). */
+export function setClearColor(pass: ForwardPass, r: number, g: number, b: number): void {
+  const c = pass.color.clearValue as GPUColorDict;
+  c.r = r; c.g = g; c.b = b;
 }
 
 /** Returns the dynamic triangles drawn (static ones are counted from the visible chunks). */

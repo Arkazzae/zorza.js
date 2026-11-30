@@ -281,7 +281,7 @@ Scene:  spawn(mesh | name, { materials?, tint?, lightMask?, jointOffset?, visibl
         setLayerIntensity(layer, v), setLight(i, LightDesc), setLightPosition(i, x, y, z), setLightDirection(i, x, y, z),
         lightCulling,
         allocateJoints(n) → first, joints (12 floats per joint) + markJoints(first, n),
-        exposure, envIntensity, meshIndex(name), internal
+        exposure, envIntensity, clearColor (linear RGB background, default (0.012, 0.010, 0.009)), meshIndex(name), internal
 Content: pack-reader's Pack.content() and placeModel() produce SceneContent (src/render/content-types.ts)
 Lights: LightDesc.kind 'point' | 'spot' | 'directional', castShadows?, shadow?: ShadowDesc { resolution, normalBias, depthBias,
         near, moveThreshold (spot/point); cascades, distance, split, blend (directional) }; StaticInstanceDesc.castShadows?

@@ -90,6 +90,11 @@ export interface Scene {
   markJoints(first: number, count: number): void;
   exposure: number;
   envIntensity: number;
+  /**
+   * Background where nothing is drawn: linear scene-referred RGB (three numbers; write the
+   * components), exposed and tone-mapped like the scene. Default (0.012, 0.010, 0.009).
+   */
+  readonly clearColor: Float64Array;
   meshIndex(name: string): number;
   /** Renderer-internal state (for tools and tests). */
   readonly internal: RenderScene;
@@ -125,6 +130,7 @@ function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
     internal,
     get joints() { return internal.joints; },
     get transforms() { return dyn.transforms; },
+    clearColor: internal.clearColor,
     exposure: 1,
     envIntensity: 1,
     spawn(mesh, options) {

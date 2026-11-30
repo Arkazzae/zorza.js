@@ -34,7 +34,9 @@ import {
   createPostChain, executePost, initPostPipelines, preparePost, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
-import { executeForwardPass, initForwardPass, resizeForwardPass, type ChunkVisibility, type ForwardPass } from './forward-pass.ts';
+import {
+  DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass,
+} from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
@@ -179,6 +181,8 @@ export interface RenderScene {
   readonly layers: Float32Array;
   exposure: number;
   envIntensity: number;
+  /** Background the scene target is cleared to: linear scene-referred RGB, exposed and tone-mapped like the scene. */
+  readonly clearColor: Float64Array;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -272,7 +276,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
       drawBindGroup: dynamic.bindGroup, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
-    layers, exposure: 1, envIntensity: 1,
+    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR),
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -429,6 +433,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const c3 = performance.now();
 
   const encoder = device.createCommandEncoder();
+  setClearColor(r.fpass, scene.clearColor[0], scene.clearColor[1], scene.clearColor[2]);
   const shadowPasses = encodeShadows(scene.shadows, encoder);
   const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, r.targets);
   executePost(r.post, encoder, r.targets);

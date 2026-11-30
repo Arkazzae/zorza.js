@@ -219,8 +219,8 @@ Where an engine cannot match:
   matches for d ≫ 1 m; its specular is relatively π× dimmer). PlayCanvas also
   raises intensities below 1 to the power 2.2, which the adapter undoes.
   Colours are passed in sRGB because PlayCanvas linearises them.
-- **Background.** Zorza clears its HDR target to a fixed (0.012, 0.010, 0.009)
-  (`src/render/forward-pass.ts`, no public setting), which reads back as about
+- **Background.** Zorza clears its HDR target to (0.012, 0.010, 0.009), its
+  default `Scene.clearColor` (the adapter keeps the default), which reads back as about
   (12, 5, 2) of 255 in the screenshots; the others clear to black. It is the
   whole of the brightness gap in the load scene's screenshots, where 87 % of
   the frame is background (mean luma 17 against 11–12, correlation 1.00).

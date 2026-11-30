@@ -19,6 +19,7 @@
 //   shadowres=f movethreshold=m   ShadowDesc.resolution / moveThreshold for every shadowed light
 //   shadowdebug=live|cache   debug: overlay the shadow atlas pages (read back once, after 1 s)
 //   timestamps=0, hud=0
+//   clear=r,g,b background where nothing is drawn (Scene.clearColor, linear; default 0.012,0.010,0.009)
 // Post chain (Engine.post; each overrides the scene's defaults):
 //   post=0            every effect off (tone mapping and dither stay)
 //   tonemap=neutral|aces|agx|none   bloom=0..1  bloomradius=0..1   vignette=0..1   grain=0..1   dither=LSB
@@ -181,6 +182,8 @@ async function main(): Promise<void> {
   if (params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
   if (params.get('shadows') === '0') demo.content.lights.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
   demo.setup(scene);
+  const clear = params.get('clear')?.split(',').map(Number);
+  if (clear && clear.length === 3 && clear.every(Number.isFinite)) scene.clearColor.set(clear);
   Object.assign(engine.post, demo.post ?? {});
   await applyPostParams(engine);
   // Shot mode repeats exactly: the render scale follows measured GPU time only when asked for
