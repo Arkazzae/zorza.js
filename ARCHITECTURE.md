@@ -1,6 +1,6 @@
 # Zorza.js — architecture contract
 
-> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs and the glTF packer, animation, audio, input, instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), the tools, the example pages and the benchmark suite (`bench/`). Physics (§12) has not landed yet, so the physics comparison in `bench/` measures only the other engines for now, and sections 16 (apart from its anchors) to 19 describe planned modules.
+> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs and the glTF packer, animation, audio, input, instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), the tools, the example pages and the benchmark suite (`bench/`). Physics (§12) has not landed yet, so the physics comparison in `bench/` measures only the other engines for now, and sections 16 (apart from its anchors) to 20 describe planned modules.
 
 This file fixes the conventions every module must share and says how the parts fit. If code needs to deviate, change this file in the same change and say so.
 
@@ -389,7 +389,7 @@ Games are often embedded in a sandboxed iframe with an opaque origin. In such a 
 
 # Planned modules
 
-Sections 16–19 are design contracts for modules that do not exist yet (except the anchors of §16, which have landed, as has §15: both describe what was built). They are written against the renderer described in §5–§7 and will be corrected, in this file, by whoever implements them. Each passed one admission test: at least two unrelated kinds of game would use it unchanged (named in each section). None of them may require compute shaders on its base path (§1).
+Sections 16–20 are design contracts for modules that do not exist yet (except the anchors of §16, which have landed, as has §15: both describe what was built). They are written against the renderer described in §5–§7 and will be corrected, in this file, by whoever implements them. Each passed one admission test: at least two unrelated kinds of game would use it unchanged (named in each section). None of them may require compute shaders on its base path (§1).
 
 Owner decisions (2026-11-30):
 
@@ -399,6 +399,9 @@ Owner decisions (2026-11-30):
 | 2 | Where do glyph images come from? | The browser rasterises them (2D canvas) into an atlas. An own font parser and rasteriser is a later option. | Decided |
 | 3 | Where are labels attached to world positions drawn? | In the UI pass: always sharp, drawn over the scene. Text that is part of the scene (depth-tested, lit) is a later addition. | Decided |
 | 4 | Screen-reader support for engine-drawn UI | None. Known gap. | Decided |
+| 5 | How free are games to write their own shaders? | Fully, on the condition that performance stays first: a ladder of five rungs from hook functions to raw WebGPU access, each naming the guarantees it gives up, with custom materials as the one mechanism and hooks as templates on top of it (§20). Replaces the earlier plan of surface functions. | Decided |
+| 6 | Glass | Real refraction of what is behind it, not an alpha-blend stand-in. It reads the opaque scene colour as custom materials do (§20, frame slots). | Decided |
+| 7 | Networking and multiplayer | Not part of Zorza's specification. | Decided |
 
 ## 15. Instance lifecycle and attachments (`src/core/handle.ts`, `src/render/dynamic-draws.ts`, `src/scene/`, `src/anim/`)
 
@@ -518,7 +521,7 @@ Layout, line breaking, text editing and focus logic are pure and tested under `n
 Used unchanged by: an outdoor shooter, a driving game with day and night, a farming or city-building game with seasons.
 
 - One plain record on the scene, `atmosphere`: sun direction, colour and intensity (it drives the first directional light), sky parameters, fog parameters.
-- **Sky** is a pass that fills pixels left at far depth (0 under reverse-Z) from an analytic model evaluated per pixel; it costs nothing where geometry covers the screen.
+- **Sky** is a pass that fills pixels left at far depth (0 under reverse-Z) from an analytic model evaluated per pixel; it costs nothing where geometry covers the screen. A scene may replace the analytic model with its own background function (the `background` hook of §20); the sky pass, the fog colour and the environment cube then all evaluate that function, so they still match.
 - **Fog** (distance and height) is evaluated in the forward fragment shader from the fragment's own depth, because a scene-depth texture exists only on tiers with depth of field (§7). It takes its colour from the sky model so the horizon matches.
 - **Ambient light** follows the sky: the environment cube is re-rendered from the sky model when the sun has moved past a threshold, one face per frame, never all at once.
 - **The sun moves in steps.** A continuously moving sun would re-fit the shadow cascades and invalidate the static shadow cache every frame (§7). The sun direction is therefore quantised to a step the game chooses; each step costs one refresh of the static cascade depth, and frames between steps cost nothing extra.
@@ -533,13 +536,258 @@ Used unchanged by: a board game (sparks, dust in a light beam), a shooter (muzzl
 - Billboards facing the camera or aligned to velocity; mesh particles later. Additive and premultiplied blending need no sorting; sorted alpha blending is per emitter.
 - Drawn in the main pass after opaque geometry, in HDR, inside the dynamic-resolution sub-rectangle, with fog applied. Soft fading against scene depth is available only on tiers that have a scene-depth texture.
 - Collision is limited to a ground plane or height in the base path. Stateful simulation (collisions with the world, attraction) is an optional compute variant behind a knob.
+- An emitter may shade its billboards with an `unlit` hook (§20) instead of the curve texture; the closed-form motion stays the engine's.
 - Emitter handles follow §15. Stats: live particles, spawned this frame, bytes uploaded, draw calls.
 
 ## 19. Vertex deformation (`src/render/`, `shaders/`)
 
 Used unchanged by: an indoor game (flags, hanging cloth, flames), a driving game (roadside trees), a farming game (plants).
 
-- A **deformer** is a named WGSL function applied in the vertex shader after skinning, in the forward and the shadow passes alike. The engine provides a few (sway by height with a per-instance phase, travelling wave); a game may register its own.
-- Pipelines are a closed list created before the first frame (§1), so deformers are **registered before the scene is built**. A material names a deformer and its parameters, which live in the material parameter block.
+- A **deformer** is a named WGSL function applied in the vertex shader after skinning, in the forward and the shadow passes alike. The engine provides a few (sway by height with a per-instance phase, travelling wave); a game may register its own. A deformer is the `vertex` hook of §20 and has its signature.
+- Pipelines are a closed list created before the first frame (§1), so deformers are **registered before the scene is built**. A material names a deformer and its parameters, which live in the deformer's own parameter array in group 1, indexed by the material slot as the engine's parameter block is (§20: a material with a deformer is a definition composed of the engine's surface and the hook, with pipelines of its own).
 - A deformer declares its **maximum displacement**. Culling bounds are padded by it. Static meshes that use a deformer are not merged, and shadow views containing deformed casters are treated as containing moving casters, so cached static depth stays correct. Deformed geometry does not cast shadows unless the material asks for it.
 - Deformers read time from the frame uniform, so deterministic screenshot runs stay reproducible.
+
+## 20. Custom shaders (`src/render/`, `shaders/`)
+
+Owner decision 5: games get full freedom to write their own shaders, on the condition that performance stays first. The freedom is a **ladder**: each rung down gives more freedom and names the engine guarantees it gives up. Rung 2, a whole custom material, is the one mechanism and is built first; rung 1 is a set of templates that generate rung-2 definitions. This replaces the earlier, narrower plan of surface functions.
+
+| Rung | Used unchanged by |
+| --- | --- |
+| 1 hook | an open-world adventure (terrain blending two tiled texture sets, a painted sky), a stylised platformer (a toon ramp), a farming game (crops swaying, heat haze over the fields) |
+| 2 material | a shooter (energy shields, a dissolve on death that casts the right shadow), a city builder (zone overlays coloured per district), a racing game (tyre marks and light trails as procedural ribbons) |
+| 3 pass | a racing game (rear-view mirror), a real-time strategy game (minimap from above), a tactics or puzzle game (outline of the selection) |
+| 4 compute | a sandbox (falling-sand simulation), a strategy game (flocking of thousands of units), a shooter (particles colliding with the world) |
+| 5 raw | no game by design: it exists so that a technique no rung expresses yet never blocks a game |
+
+### The ladder
+
+| Rung | The game writes | The engine still does | Given up |
+| --- | --- | --- | --- |
+| 1 hook | one function with a fixed signature, spliced into an engine shader | instancing, culling, sorting, lighting where the hook does not replace it, shadows, fog, MSAA, post-processing, on every tier | nothing; the function's own cost is the game's, and it must stay inside the translatable subset |
+| 2 material | vertex and fragment code, its own declared resources, blend, depth and cull state from a closed set, optionally the coverage code of its shadows | compiles it at scene build, culls, sorts, instances, submits, casts its shadows, applies fog, post-processing and tone mapping; its lighting, shadow lookups and fog are callable | the compatibility tier; the quality suite's judgement (no reference engine draws the same thing) |
+| 3 pass | targets sized by rule, full-screen code over scene colour and depth, the scene from another camera, at fixed places | allocation, sizing under dynamic resolution, order, timing | the compatibility tier; the pass's cost is the game's, shown on its own |
+| 4 compute | compute code over its own buffers, at fixed places | dispatch at the slot, timing | the compatibility tier (§1, below) |
+| 5 raw | WebGPU commands at a slot, with the device | nothing | every guarantee: allocation-free frames, `lateCompiles`, validation, the picture |
+
+### Performance rules
+
+Hard rules of this contract, each with its check:
+
+1. **Nothing registered, nothing changed.** With no definition registered, the text of every shader module, the pipeline count and the picture are those of the engine without this feature. Checked by a Node test that hashes the generated WGSL of every module against a fixture taken before the feature, by `stats.pipelines` on the nine viewer scenes, and by comparing their images (0 pixels differ).
+2. **Compiled at load.** Definitions are registered before the first frame; a registration after it throws an `EngineError` naming the definition. A definition's pipelines are compiled by the `createScene` that first uses it and awaited before it returns, as the engine's own variants are (§6). `lateCompiles` stays 0, and the example pages fail otherwise.
+3. **The engine's own materials never pass through generic machinery.** No branch, binding or indirection is added to their shaders or pipeline layouts: groups 0–2 keep their tables, and the engine's forward and shadow modules are generated exactly as before (rule 1's hashes). A hook that reproduces the engine's surface is a separate definition with pipelines of its own; it never turns the engine's path into a generic one.
+4. **Custom materials keep batching.** Their items carry state keys and live in the segments of §7 and §15, read per-instance data through `instance_index` like everything else, and get no per-object uniform buffers. Checked by a test page on which N instances of one definition, with different parameters and user words, are one draw call per segment (`stats.dynamicDraws`).
+5. **Custom passes are paid for visibly.** Each pass and each compute dispatch has its own GPU timer slot and stats entry, and the pipelines of custom definitions are counted on their own (Statistics, below).
+6. **Every rung lands measured.** Each rung lands with a scene in `bench/` that does the same effect in three.js and Babylon.js the way their users would (named in the plan below), and with before/after figures on the existing scenes (interleaved launches, as in §15) showing that the default path did not slow down.
+
+### Registration
+
+`engine.shaders` registers definitions. Each call validates synchronously, generates the WGSL text, creates the shader modules and throws an `EngineError` naming the definition and the field (`shader material 'terrain': texture 'splat' is declared 2d, got cube`). Compilation reports, with line numbers, are awaited by the next `createScene` at the latest (`shaderChecks`, §6); pipelines are compiled at scene build.
+
+```
+engine.shaders.hook(def)       // rung 1: one function of kind 'unlit' | 'surface' | 'light' | 'vertex' | 'background' | 'screen'
+engine.shaders.material(def)   // rung 2 with vertex and fragment code; rung 1 with { hooks: { surface, light, vertex } } or { hooks: { unlit, vertex } }
+engine.shaders.pass(def)       // rung 3
+engine.shaders.compute(def)    // rung 4
+engine.shaders.raw(def)        // rung 5
+```
+
+- **When.** From engine creation until the first `engine.frame`, when the registry is frozen with the pipeline cache. Definitions are code, not content: a game registers every one it will use, and a scene built later compiles those it uses while it loads.
+- **Composition.** A rung-1 material is a definition that names hooks instead of giving code; a kind it leaves out is the engine's own (its texture fetch, its GGX response, no deformation). Each hook declares its own parameters and textures, and a material using the definition gives values for all of them. `background` and `screen` hooks belong to no material: a scene enables them.
+- **Use.** Content uses definitions, written in full or composed of hooks: a `MaterialDesc` may name one (`shader: 'terrain'`) with values for its parameters and its textures by declared name, and resolves at scene build to a bind group, a parameter slot and a pipeline like an engine material. Passes, screen hooks and the background hook change a scene's frame, so a scene enables them (`SceneOptions.passes`, `screen`, `background`).
+- **Checked at registration:** unique names; states from the closed sets; declared tables (field types of `struct-layout.ts`, names that are neither WGSL nor GLSL ES 3.0 reserved words); resource counts within the limits below; required functions (a fragment function; a coverage function for a mask definition that casts; `maxDisplacement`, 0 allowed, whenever there is vertex code); rung-1 code inside the subset; a `compat` field on every rung 2–5 definition.
+- **Checked at scene build:** every material that names a definition names a registered one, gives each declared texture with the declared dimension and colour space, and is used only on meshes of a layout the definition lists; engine materials are never used on procedural meshes.
+
+### Bindings
+
+| Group | Engine materials | Custom definitions |
+| --- | --- | --- |
+| 0 frame | as §5 | the same layout and bind group |
+| 1 material | as §5 | the definition's own: its parameter arrays (`array<Params>`, one block per material using the definition, indexed by the instance's material word: one array for a definition written in full, one per hook for a composed one, the engine's own block where it keeps the engine's surface), then its globals, textures, samplers and buffers |
+| 2 draw | as §5 | the same layout, so the static world's and the dynamic set's bind groups serve both |
+| 3 targets | not in the layout | only in definitions that read `opaqueColor`, `sceneDepth` or a pass target; rebuilt on resize and never recorded into a bundle |
+
+- **Declarations are generated.** A definition lists its resources as rows in the form of `bindings.ts` (name, kind, dimension, sample type, visibility) and its parameters, globals and varyings as `defineStruct` field lists. The same tables produce the bind-group-layout entries, the WGSL declarations and, for rung 1, the GLSL ones. Nobody types a declaration by hand.
+- **Limits** (WebGPU defaults, so layouts never depend on requested limits, §5). The engine uses at most 5 storage buffers per stage (vertex: probes, instances, transforms, joints and draw order; fragment: lights, probes, cluster grid and cluster lights). A definition written in full adds its parameter array (visible to both stages) and at most 2 declared buffers, so neither stage exceeds 8; a composed one adds at most 2 parameter arrays to a stage (surface and light hooks in the fragment stage, the vertex hook's in the vertex stage) and no buffers. Sampled textures: group 0 uses 3 and group 3 at most 3 of 16, so a definition declares at most 10. Samplers: groups 0 and 3 use 3, a definition at most 8. One optional uniform block of globals per definition, written by the game and uploaded when marked. Rung-1 definitions declare at most 8 textures and no storage buffers, which the WebGL2 tier can bind (16 texture units at its minimum, some of them the engine's).
+- **Textures** are either given by the scene's materials, as engine textures are, or **data textures** the scene owns: created at a declared size and format, written by the game through an engine-owned typed array and `markTexture(firstRow, rows)`, and uploaded at the frame's upload point. They are a rung-1 hook's tables (`textureLoad`), since the compatibility tier has textures but no storage buffers. A filtered float texture is `rgba16float`: 32-bit float textures filter only where `caps.floatFilter` holds.
+- **Sharing.** Materials of the same definition that bind the same textures, samplers and override values share a group-1 bind group, and their parameters differ only by slot, so they draw together, exactly as engine materials that share a texture set do. A group-1 bind group belongs to one definition (or to one engine texture set), so the bind group decides the pipeline (Pipelines, below). Engine and custom bind groups share the dynamic sort key's 10-bit range: 1 024 per scene, the limit spawning already checks.
+- **User words.** The instance record's three spare words become the instance's user words: three floats a custom shader reads as `user` (`SpawnOptions.user`, `StaticInstanceDesc.user`, `scene.setUser(h, a, b, c)`). The record stays 112 B, and engine shaders never read them. Writing them marks the record for upload, as a tint does, and for a casting instance bumps `DynamicSet.epoch`, as a tint-alpha change does. Merged statics carry them in their merge key, as tint. Larger per-instance data lives in a declared buffer or data texture that the shader indexes by a user word or by the instance's slot; the game writes it through an engine-owned typed array and `markBuffer(first, count)`, uploaded like transforms.
+- **Accessors, not layouts.** The instance record, the transforms, the frame uniform and the bind-group layout become a public contract only through what the engine generates: the structs below and the functions `toWorld`, `toClip`, `context`, `shade`, `shadowAt`, `applyFog`, `sceneColor`, `sceneDepth`, `opaqueColorAt`, `toneMap` and `linearToSrgb`. Custom code never names `instances`, `transforms`, `frame` or any binding of groups 0, 2 and 3, so the engine may change every layout behind them.
+
+### Vertex input
+
+- **The two layouts.** On `static` and `skinned` meshes the generated entry point fetches, dequantises and skins exactly as the engine does and hands the result to the definition's vertex function. uv1 is the lightmap UV of engine materials; a custom definition may read it as two 16-bit channels of its own (an id, a weight), which packs and procedural meshes already carry.
+- **Procedural geometry.** A mesh may have `layout: 'none'`: an index list and bounds, no vertices, made in code and never found in a pack. Its indices live in the index arena, so `encodeDraws` and the draw lists are unchanged; the vertex function receives `vertexIndex` (the index plus the base vertex, as WGSL defines it for indexed draws) and reads its data from declared buffers: trail samples, ribbon points, star lists, sprite corners. It is never merged.
+- **No third vertex buffer layout.** A layout per custom vertex format would multiply each definition's pipelines, and every layout must be understood by the packer, the mesh arena and the static merge (§5, §8). Per-vertex data beyond the two layouts is either derived (an id in uv1 that indexes a table: recolouring a district rewrites one table entry instead of its vertices) or pulled from a buffer by `vertexIndex`. One optional 4-byte stream per vertex (glTF `COLOR_0` or a custom attribute), held in a storage buffer parallel to the arena and read through `vertexIndex`, is a later step that waits for a game that needs it; meshes that carry it would not be merged.
+- §5's "exactly two layouts exist, so pipelines stay few" therefore keeps holding for vertex buffers; procedural geometry adds pipelines only to definitions that list it.
+
+### Pipelines
+
+- **Engine materials** are unchanged: at most `{static, skinned} × {opaque, mask, blend} × {culled, double-sided} × 16 texture sets` = 192 forward pipelines, of which the 12 of the common texture set are compiled at start-up and the rest by the scenes that need them; 4 shadow depth pipelines and the tile clear; output, mip generation (4, one per texture format), bloom (3), auto exposure, depth of field (3) and depth resolve, as the tier allows.
+- **A custom definition** fixes its blend, depth and cull state, so it compiles one forward pipeline for each layout it is used on in a scene and each combination of its declared boolean override constants used there (at most 8 combinations per definition; a hook composed with the engine's own surface counts the texture sets its materials use instead), plus a depth pipeline for each when it casts. A definition composed of hooks compiles like any other. A full-screen pass compiles 1 pipeline, a camera pass none (it replays the scene's own pipelines and bundles), an instance pass that of its material. Screen hooks give the output pass a pipeline of their own (one per distinct set of enabled hooks, beside the engine's, which stays compiled), and a background hook gives the sky pass of §17 one.
+- **So a scene compiles** P(engine content) + Σ over the definitions d it uses of L(d) × O(d) × (1 + casts(d)) + passes + the hooked output and sky pipelines, with L(d) the layouts and O(d) the override combinations (or texture sets) it is used with.
+- **Cap:** 256 custom forward pipelines per engine, and as many depth pipelines. It bounds load time and will be revised once the compile time of one pipeline is measured on the reference machines (step 1).
+- **Indices.** Custom pipelines take indices from 192 up in the arrays the draw lists index, forward and depth alike, so the shadow replay of §7 is unchanged. The item variant array of the dynamic set widens from 8 to 16 bits. The state key (`sort.ts`: class 2 bits, pipeline 4, bind group 10, geometry 16) keeps its layout: the pipeline field holds the engine's 12 base variants, and three free codes take custom items by layout (12 static, 13 skinned, 14 procedural). Since a bind group belongs to one definition, (code, bind group) decides the full pipeline, as (base variant, bind group) decides the texture set now. Engine keys do not change.
+- **A plausible scene**, an open-world adventure on the high tier with shadows. Engine content on the common texture set and two others: 12 + 2 forward pipelines, 5 shadow, 13 output, mip and post, and §17's sky: 33. Its own look as 10 definitions: terrain (a `surface` hook over two tiled texture sets, casting: 1 + 1 depth); foliage (the engine's surface with a `vertex` hook, masked, double-sided, on two texture sets, casting: 2 + 2); grass cards (rung 2, procedural, not casting: 1); water (rung 2, premultiplied: 1); fire and a portal swirl (`unlit`, additive: 2); spell trails (rung 2, procedural, additive: 1); a dissolve on skinned characters (rung 2, mask, casting: 1 + 1); an energy shield (1); a mirror reading a camera pass's target (1, the camera pass itself none). That is 11 forward and 4 depth pipelines, plus 1 for the background hook's sky and 1 for the output pass with a heat-haze `distort` hook: 50 pipelines in all; the 11 custom forward pipelines count against the cap of 256.
+
+### Blending, depth and sorting
+
+| Blend | Depth | Order | Shadows |
+| --- | --- | --- | --- |
+| `opaque` | test, write | by state key | when the definition casts, from its vertex code |
+| `mask` | test, write | by state key | when it casts: its coverage function, compared with the material's `cutoff` parameter, decides in the main pass and the depth pass alike |
+| `premultiplied` | test or no test, never write | far to near, in the one list with the engine's blended items | never |
+
+Cull mode is `back`, `front` (an inverted hull) or `none`.
+
+- **One blend state.** `premultiplied` is `(one, one-minus-src-alpha)` on colour and alpha, the engine's blend state. A fragment returns the radiance it adds and the fraction of what is behind that it hides. Additive blending is the same state with alpha 0, and an emitting smoke is both at once, so additive needs no pipeline state of its own and sorts correctly against glass and smoke in the one list. Factors that read destination alpha are excluded: `rg11b10ufloat` has none.
+- **No per-material tone mapping.** Tone mapping is one later pass over the HDR scene colour, so a material cannot opt out of it; a glow that must stay saturated is given more radiance.
+- **Non-casting solids.** Opaque and mask items of a definition that does not cast take state-key class 3, which sorts after mask: the main pass draws every solid segment as before, and the dynamic shadow loops stop at the first class-3 segment instead of testing anything per segment. Static chunks record their depth bundles without class-3 items. Blended items never cast, as now.
+- **Moving vertices.** A definition with vertex code declares `maxDisplacement` (metres in model space, scaled by the instance). Culling bounds are padded by it, and §19's rules apply as written: statics that use it are not merged, and when the definition is `animated` (its vertex or coverage code reads time), views holding its casters count as holding moving casters. A coverage function that reads user words (a dissolve) refreshes the views through the epoch bump above.
+- **Group 3 and bundles.** Items whose definition reads group 3 are never recorded into a bundle. Their statics are spawned into the dynamic set at build and drawn from the per-frame path, so a resize rebuilds bind groups and re-records nothing.
+
+### Function signatures
+
+The engine generates these structs; their fields are the contract, their layouts are not. `Params`, `Globals` and `Varyings` are generated from the definition's tables; in a definition composed of hooks, each hook's `p` is its own parameter struct.
+
+```wgsl
+struct InstanceView {
+  position: vec3f, scale: f32, rotation: vec4f,  // world placement, unit quaternion
+  tint: vec4f, user: vec3f,
+  slot: u32,       // transform slot: stable while the instance lives; an index or a seed
+  material: u32,   // slot in the definition's parameter array
+}
+struct VertexIn {
+  local: vec3f, normal: vec3f, tangent: vec4f,   // model space after skinning; zero on procedural meshes
+  uv0: vec2f, uv1: vec2f, vertexIndex: u32, instance: InstanceView,
+}
+struct FragmentContext {
+  world: vec3f, view: vec3f,                     // view: unit, surface → camera
+  local: vec3f,                                  // model-space position: procedural patterns that stay on the object
+  normal: vec3f, tangent: vec4f,                 // interpolated; the normal faces the viewer
+  uv0: vec2f, uv1: vec2f,
+  screenUv: vec2f,                               // [0, 1] over the rendered sub-rectangle, origin top left
+  viewDepth: f32, front: bool, time: f32,
+  tint: vec4f, user: vec3f, material: u32, slot: u32,
+}
+struct Surface {
+  base: vec3f, alpha: f32, normal: vec3f,        // shading normal, world space, unit
+  roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f,
+}
+struct LightSample {
+  direction: vec3f,   // unit, surface → light
+  radiance: vec3f,    // colour × intensity × attenuation × spot × layer intensity × shadow
+  shadow: f32,        // the shadow factor alone, already in radiance
+  kind: u32,          // LIGHT_POINT, LIGHT_SPOT or LIGHT_DIRECTIONAL
+}
+struct Radiance { color: vec3f, alpha: f32 }    // premultiplied: color is added, alpha hides what is behind
+struct Deformed { local: vec3f, normal: vec3f, tangent: vec3f }
+struct ScreenContext { uv: vec2f, pixel: vec2f, time: f32, aspect: f32 }   // canvas space, origin top left
+```
+
+| Hook | Function | Where it runs | It may not |
+| --- | --- | --- | --- |
+| `unlit` | `fn unlit(c: FragmentContext, p: Params) -> Radiance` | fragment; the engine skips its light loops, then applies fog and the mask test or blending | discard (it returns alpha; `mask` discards below the material's cutoff) |
+| `surface` | `fn surface(c: FragmentContext, p: Params) -> Surface` | fragment, in place of the engine's texture fetch and in uniform control flow; the engine clamps roughness and widens it by specular antialiasing, as for its own materials, then lights the surface | discard |
+| `light` | `fn respond(s: Surface, c: FragmentContext, l: LightSample) -> vec3f`, the radiance reflected towards the viewer; optionally `fn ambient(s: Surface, c: FragmentContext, irradiance: vec3f, reflection: vec3f) -> vec3f` | inside both light loops, for each light in range whose channel matches, in place of the GGX term; the walk, the clusters and the shadow lookups stay the engine's. `backLit: true` also passes lights with N·L ≤ 0 (wrap lighting, a soft terminator), which then cost their shadow lookups too | sample with an implicit level or take derivatives (the loops are non-uniform control flow); read other lights |
+| `vertex` | `fn deform(v: VertexIn, p: Params) -> Deformed` | vertex, after skinning, in the forward and depth passes alike (§19) | sample with an implicit level; change anything but its three fields |
+| `background` | `fn background(dir: vec3f, time: f32, p: Params) -> vec3f`, radiance along a unit world direction | the sky pass of §17 for pixels at far depth, the fog colour, and the environment cube when it is re-rendered | depend on screen position, depth or scene colour (the cube and the fog would no longer match the sky) |
+| `screen` | stage `distort`: `fn distort(c: ScreenContext, p: Params) -> vec2f`, the uv to sample the scene at; stage `hdr`: `fn grade(c: ScreenContext, hdr: vec3f, p: Params) -> vec3f`; stage `display`: `fn display(c: ScreenContext, srgb: vec3f, p: Params) -> vec3f` | fused into the output pass: `distort` before every tap (scene, depth of field and bloom move together), `hdr` after the bloom mix and before vignette and exposure, `display` after the LUT and before grain and dither. Hooks of one stage run in registration order; none adds a pass | anything but return its value |
+
+- A mask definition that casts gives `fn coverage(c: FragmentContext, p: Params) -> f32`, which the main pass's mask test and the depth pass both call; in the depth pass the view-dependent fields (`view`, `screenUv`, `viewDepth`) are those of the light's view.
+- Screen hooks read `sceneColor(uv) -> vec3f` (HDR, bilinear, clamped to the rendered sub-rectangle), the targets of passes they name, and, when declared, `sceneDepth(uv) -> f32` in metres. `depth: 'optional'` gives depth where the tier has it and sets the override constant `HAS_SCENE_DEPTH` false elsewhere (chosen when the pipeline is created, never per pixel); `depth: 'required'` turns on what depth of field pays for on every tier that runs the hook (the main pass stores its depth, and under MSAA the nearest-sample resolve runs), and the stats attribute that cost to the hook. A screen hook's parameters are one uniform block, bound into the output group only when a hook is enabled.
+- **Rung 2** code is WGSL around two functions: `fn vertex(v: VertexIn, p: Params) -> Varyings` (it sets `clip`; it may call `toWorld(v.instance, local)` and `toClip(world)`) and `fn fragment(f: Varyings, i: InstanceView, front: bool, p: Params) -> Radiance`. `Varyings` has at most 10 locations; the wrapper uses the rest of the 16 to carry the `InstanceView` to the fragment stage flat. The fragment builds a `FragmentContext` with `context(…)` to call the engine's lighting `shade(s, c) -> vec3f`, its shadow lookup `shadowAt(world, normal, light) -> f32` or `applyFog(r, world) -> Radiance`; the wrapper applies fog by itself unless the definition says `fog: false`. Exposure, bloom, tone mapping and the LUT need nothing: the scene colour is HDR and graded later, so returned radiance gets all of them. `discard` is allowed; a casting mask definition's coverage function must still say what its shadow is.
+
+### The translatable subset (rung 1)
+
+Rung-1 functions are written in a subset of WGSL that translates to GLSL ES 3.0 construct by construct, for the planned WebGL2 tier. A pure validator (`src/render/wgsl-subset.ts`, tested under Node) checks it at registration on every tier, so a hook that works on WebGPU cannot fail on the compatibility tier.
+
+- **Types:** `bool`, `i32`, `u32`, `f32`, vectors of them, `matCxRf` with C and R from 2 to 4, arrays of these of constant length, structs of these declared in the hook. No `f16`, pointers, atomics or runtime-sized arrays.
+- **Declarations:** `fn` with value parameters (no recursion), `let`, function-scope `var`, `const`. No module-scope `var`, `override`, bindings, attributes or entry points; resources are the declared ones.
+- **Statements:** `if`/`else`, `for`, `while`, `loop` with `break` and `continue` (no `continuing`), `switch` on integer constants, `return`. No `discard`: alpha goes through the return value.
+- **Built-ins:** those with a direct GLSL ES 3.0 counterpart: the numeric and geometric functions (`abs` to `trunc`, `atan2`, `inverseSqrt`, `select`), `bitcast` between 32-bit types, `pack2x16float`, `pack2x16unorm`, `pack2x16snorm` and their unpacking, derivatives (`dpdx`, `dpdy`, `fwidth`) in uniform control flow, and `textureSample`, `textureSampleLevel`, `textureSampleGrad`, `textureLoad` and `textureDimensions` on declared textures, each always with the sampler its table row names (GLSL ES binds a sampler to a texture unit). Not allowed, for want of a counterpart: `textureGather`, comparison sampling, storage textures, 4×8 packing, `arrayLength`, workgroup and subgroup operations.
+- **Divergences the translator handles:** float `%` becomes `x − y · trunc(x / y)` (GLSL's `mod` floors); `round` becomes `roundEven`; `fma` is written out; window y is flipped in the generated context, which is why hooks get `screenUv` and no built-in positions. Integer division or remainder by zero is defined in WGSL and not in GLSL; the validator cannot prove its absence, so it is the author's rule.
+- **Names** may not be WGSL or GLSL ES 3.0 reserved words (`input`, `output`, `sample`, `texture`, `smooth`, …).
+
+### Frame slots
+
+The pass list of §7 with the slots added, in frame order:
+
+| Place | Runs there | Readable | Writes |
+| --- | --- | --- | --- |
+| `beforeShadows` | compute, raw | its own buffers | buffers that casters' vertex code reads this frame |
+| shadows | (engine) | | |
+| `beforeScene` | camera, full-screen and instance passes, compute, raw | targets written earlier this frame; last frame's contents of its own targets | its targets, which main-pass materials may read |
+| main pass, part A | (engine) opaque, mask, non-casting solids, the sky | | |
+| `opaqueColor` | (engine, only on frames that need it) | | the resolved colour of part A |
+| main pass, part B | (engine) blended items, refractive ones included | `opaqueColor`; scene depth as a read-only attachment (multisampled under MSAA) where the depth target is readable | |
+| `afterScene` | full-screen and instance passes in HDR, compute, raw | the resolved scene colour (rendered sub-rectangle); scene depth where the tier has it or the pass requires it | its targets, or the scene colour itself |
+| post chain, output | (engine) depth of field, bloom, exposure; the output pass with the screen hooks fused in | | |
+| `overlay` | full-screen or instanced draws into the canvas, display-referred and blended (§16's interface pass also runs here) | its own and other targets | the canvas |
+
+- **The main pass split.** The main pass is one MSAA pass that resolves into the scene colour and discards its samples (§7). A material that shows what is behind it (refraction, the engine's glass of decision 6, lensing) needs the colour of the opaque part first. Only on frames where such an item survives culling (a flag set by the cull, like `needsDepth`), part A stores its MSAA colour and depth and resolves into `opaqueColor`, and part B loads them, draws the blended list and resolves into the scene colour; other frames keep the single pass. On a tile GPU that is a whole-attachment store and load of MSAA colour and depth: at 1920×1080 with 4× MSAA, 2.07 M pixels × (16 B of colour in `rg11b10ufloat` + 16 B of depth) × 2 ≈ 133 MB per frame, 199 MB with `rgba16float` (§7, Shadows, records that one 16 MB page copy was a cost worth avoiding there). The alternatives are part B single-sampled over the resolved colour (blended edges lose MSAA, and part B needs a resolved depth) or last frame's colour (a frame late under motion). **To be measured** before step 4: GPU frame span with and without the split, on the reference tile GPU (Apple M5) and the desktop, on a scene with one refractive object; the owner then chooses between the split and the single-sampled continuation. Refractive items see opaque surfaces only, not blended ones behind them.
+- **Depth on a tier without it.** `depth: 'optional'` runs without it (override constant false). `depth: 'required'` turns on the depth store and, under MSAA, the nearest-sample resolve on every tier that runs the pass; the stats attribute that cost to the pass. Reading the resolved scene colour at `afterScene` costs nothing more than the pass itself: the main pass resolves into it anyway.
+- **Writing the scene colour at `afterScene`** goes to a second scene-colour texture, allocated only when such a pass is enabled; the post chain and the output pass keep a bind group for each of the two textures and use the one the last writer wrote, so enabling or disabling the pass from one frame to the next allocates nothing.
+- **Targets** are sized by rule: `{ relativeTo: 'render', scale }` is allocated at canvas × `maxRenderScale` × scale and drawn into the sub-rectangle, as the scene targets are, so dynamic resolution keeps working without a reallocation; `{ relativeTo: 'canvas', scale }` is reallocated on resize; fixed pixels never change. Formats from a closed list: the scene colour format, `rgba16float`, `rgba8unorm`, `rg16float`, `r8unorm`, each with an optional depth.
+- **Camera passes** render the scene from a camera the game sets each frame into a target of the main pass's colour format and sample count, so they replay the static chunk bundles and the scene's pipelines unchanged. Bundles bake group 0, so the frame uniform is filled for each view by `copyBufferToBuffer` from a per-view copy before its pass, the trick the static shadow cache uses (§7). Each camera pass has its own cull, draw order buffer and draw lists, sized at scene build, as a shadow view has. It uses the main view's shadow maps (cascades are fitted to the main camera, so ground beyond their distance from it is unshadowed) and the flat light walk (clusters are built for the main camera). Projections are perspective reverse-Z (§4), because the forward shader derives view depth as `near / z`; a minimap from above is a long lens from high up. A planar mirror makes the mirror plane its oblique near plane, which also removes the mirror and what lies behind it.
+- **Instance passes** draw a list of instance handles the game gives (`setInstances(handles, count)`), culled with the main camera, with one material definition, into the pass target: a selection mask for an outline, an id buffer for picking.
+
+### Compute (rung 4) and §1
+
+Every WebGPU device runs compute, so a game may dispatch its own at `beforeShadows`, `beforeScene` and `afterScene`, over buffers it declares and shares by name with the materials that read them. §1's rule, that the base path of every feature works without compute, binds the engine's features; a game's compute pass is the game's own feature. The contract asks only that the game says what happens without it: every rung 2–5 definition carries `compat`, the name of a rung-1 definition to use on the compatibility tier or `'omit'`, which draws or runs nothing there. Registration without it fails on every tier, so a game tested on WebGPU learns of the gap on WebGPU, not from a player.
+
+### Raw access (rung 5)
+
+`engine.shaders.raw({ name, slot, init(device), encode(encoder, frame), destroy(), compat })` hands over the `GPUDevice` at registration and, at the named slot, the frame's command encoder (between passes, never inside one) with a read-only record of the frame's targets. No guarantee holds: the engine does not count its pipelines in `lateCompiles`, does not see its allocations and cannot vouch for the picture; its validation errors still reach the error callback and `gpuErrors` (§5). `stats.rawPasses` counts the registered ones and `stats.rawUsed` is 1 on every frame one ran, so every report shows it. It is the stated exception to §10's "games never touch `GPUDevice` directly".
+
+### Lifetime
+
+- Definitions, their shader modules and their pipelines belong to the engine (the pipeline cache) and are shared by every scene until the engine is destroyed.
+- What comes from content and options belongs to the scene: parameter arrays, globals, declared buffers and data textures with their typed arrays, the textures of its materials, group-1 and group-3 bind groups, pass targets and the second scene colour, per-pass draw lists and order buffers, the frame-uniform copies of camera passes. `scene.destroy()` (being built separately) releases them with the scene's other GPU objects. GPU timer slots of passes stay with the engine, sized for the most passes any scene enabled.
+- `engine.destroy()` calls each raw definition's `destroy()` before the device goes; what a raw definition allocated is its own to release.
+
+### Statistics and the test harness
+
+Added to the stats record (preallocated; names fixed at scene build): `customDefinitions`; `customPipelines` (forward and depth pipelines of custom definitions, also counted in `pipelines`); `customDraws` and `customTriangles` (main pass); `opaqueColor` (1 on frames that split the main pass); `screenHooks`; per enabled pass `passNames`, `passGpuMs` and `passGpuMean`; `computeDispatches`; `rawPasses` and `rawUsed`. Timer slots grow at scene build to cover the scene's passes. `examples/shaders/` exercises every rung (`rung=1…5`) and exposes `__zorza` as every page does; the shot run fails on `lateCompiles` as before.
+
+### What the other engines' designs cost, and how this one avoids it
+
+Zorza learns from their architecture and does not inherit it. References are to the vendored three.js 0.187.0 and Babylon.js 9.38.0 (`bench/.vendor/`).
+
+- **Shaders compiled at first use.** three.js compiles a material's program when an object first draws (`renderBufferDirect` → `setProgram` → `getProgram`, `src/renderers/WebGLRenderer.js` lines 1206 and 2569), and its WebGPU renderer creates the pipeline synchronously at first render unless the game calls `compileAsync` (`src/renderers/webgpu/utils/WebGPUPipelineUtils.js` line 262). Babylon's `ShaderMaterial` creates its effect in `isReady` (`Materials/shaderMaterial.pure.js` line 769), which the mesh checks as it renders, skipping the draw until the effect is ready (`Meshes/mesh.pure.js` line 2553). Here: compiled by `createScene`, frozen at the first frame (rule 2).
+- **Custom materials that lose what the engine did.** three.js `ShaderMaterial` defaults to `fog = false` and `lights = false` (`src/materials/ShaderMaterial.js` lines 186 and 195); tone mapping and colour space are chunks the fragment shader must include itself, as the engine's own do (`#include <tonemapping_fragment>`, `src/renderers/shaders/ShaderLib/meshphysical.glsl.js` line 228); instancing is the `instanceMatrix` product of `ShaderChunk/project_vertex.glsl.js` line 12, which a custom vertex shader must repeat; a displaced object casts its undisplaced shadow unless it carries a `customDepthMaterial` (`src/renderers/webgl/WebGLShadowMap.js` line 435). Babylon's `ShaderMaterial` sets `#define INSTANCES` and `#define FOG` (`shaderMaterial.pure.js` lines 591 and 711), and the shader must include the instance and fog chunks itself. Here: the generated wrapper does instancing, fog, the mask rule and the depth pass, and tone mapping is a later pass, so none can be forgotten.
+- **Shaders tied to one backend's language, patched as text.** three.js `onBeforeCompile` hands the shader text to string replacement (`WebGLRenderer.js` line 2272), keyed by the callback's source text (`src/materials/Material.js` line 544); `ShaderMaterial` is GLSL for the WebGL renderer, and the WebGPU renderer wants node materials instead. Babylon material plugins inject code at named points or by regular expression (`_injectCustomCode`, `Materials/materialPluginManager.pure.js` line 288), declare themselves GLSL-only unless they override `isCompatible` (`Materials/materialPluginBase.pure.js` line 32), and GLSL on WebGPU loads glslang and Tint as WebAssembly (`Engines/webgpuEngine.pure.js` line 510). Here: hooks are functions with fixed signatures, not text patches, in one language, WGSL, with a subset that translates construct by construct for the one other tier.
+- **Ad hoc pass composition.** three.js `EffectComposer` runs every pass as a full-screen pass between two ping-pong targets (`examples/jsm/postprocessing/EffectComposer.js` lines 136 and 237); `OutlinePass` re-renders the scene with override materials (`OutlinePass.js` lines 331 and 345), and `Reflector` renders the scene again from its own `onBeforeRender` (`examples/jsm/objects/Reflector.js` line 116). Babylon gives each `PostProcess` render targets of its own (`PostProcesses/postProcess.pure.js` line 523). Here: screen hooks are fused into the existing output pass, so they add no pass; passes run at named slots with targets sized by rule; camera passes replay the scene's bundles.
+
+### What §5, §6 and §10 will say as each rung lands
+
+Nothing is implemented, so those sections are not edited now.
+
+- **Rung 2.** §5: group 1 is the material group of the item's definition, the engine's or a custom one; group 3 exists only in pipelines that read targets and is never in a bundle; the record's spare words are user words; procedural geometry next to the two vertex layouts. §6: the closed list gains the pipelines of registered definitions, by the arithmetic above, with declarations generated from their tables. §10: `engine.shaders`, `MaterialDesc.shader`, `SpawnOptions.user`, `scene.setUser`, `SceneOptions.passes`, `screen`, `background`.
+- **Rung 1.** §6: the hook templates and the subset; §17 and §19 point at them.
+- **Rung 3.** §7: the slots in the pass list, the main pass split and a timer slot per pass.
+- **Rung 4.** §1: a game's compute is its own feature and names its `compat`.
+- **Rung 5.** §10: "Games never touch `GPUDevice` directly" becomes the default, followed by "except through raw access (§20), which the statistics report".
+
+### Plan
+
+Each step stands alone and leaves the engine shippable.
+
+| Step | Adds | Touches | Proven by |
+| --- | --- | --- | --- |
+| 0 | Fixtures and room only: hashes of every generated module; pipeline counts and images of the viewer scenes; the item variant array widened to 16 bits; key codes 12–14 and class 3 reserved; the caster loops bounded by a segment count that equals `segCount` | `dynamic-draws.ts`, `sort.ts`, `shadow-maps.ts`, tests | images and counts unchanged; before/after figures on the bench frame scenes |
+| 1 | Rung 2 on `static` and `skinned`: registration, tables, generated declarations and accessors, user words, materials that name definitions, segments and bundles, the blend list, depth pipelines and coverage, class 3 | new `shader-registry.ts` and `shader-codegen.ts`; `materials.ts`, `forward-pipelines.ts`, `shadow-pipelines.ts`, `static-world.ts`, `static-merge.ts`, `dynamic-draws.ts`, `engine.ts` | Node tests of validation and generation; `examples/shaders/`: one draw per segment, the shadow of a displaced caster and of a dissolving one equal to a reference mesh's; compile time per pipeline measured; bench scene `custom` (10 000 instances on 3 definitions with per-material parameters and user words, half of them premultiplied) against three.js `ShaderMaterial` on `InstancedMesh` with instanced attributes and Babylon `ShaderMaterial` with instance buffers |
+| 2 | Procedural geometry, declared buffers, data textures and globals with engine-owned typed arrays | `meshes.ts`, `draw-list.ts` (buffer table only), codegen | bench scene `ribbons` (5 000 trails of 32 samples rewritten every frame) against three.js `BufferGeometry` updates and Babylon updatable meshes |
+| 3 | Rung 1: the subset validator and the GLSL translator; the `unlit`, `surface`, `light`, `vertex` (the deformers of §19), `background` (with §17's sky pass) and `screen` (output pass) templates | `wgsl-subset.ts`, templates in `shaders/`, `output-pass.ts` | a `surface` hook that reproduces the engine's texture fetch draws the quality suite's models pixel-identical to the engine material; a toon `light` hook; bench scene `hooks` (a lit field with a toon ramp and a screen distortion) against three.js `onBeforeCompile` with a composer `ShaderPass` and a Babylon material plugin with a `PostProcess` |
+| 4 | `opaqueColor` and the main pass split, shared with the engine's glass | `forward-pass.ts`, `renderer.ts`, `targets.ts` | the measurement above; a refraction test page; bench scene `refraction` against three.js transmission and a Babylon refraction texture |
+| 5 | Rung 3: slots, targets by rule, full-screen, camera, instance and overlay passes, per-pass timer slots and stats | `renderer.ts`, `post-chain.ts`, `output-pass.ts`, new `custom-passes.ts` (after the per-view pattern of `shadow-maps.ts`) | mirror, minimap and selection outline on the test page; bench scene `passes` against three.js `Reflector`, `WebGLRenderTarget` and `OutlinePass` and Babylon `MirrorTexture`, `RenderTargetTexture` and `HighlightLayer` |
+| 6 | Rung 4 | `renderer.ts`, the registry | bench scene `compute` (GPU flocking) against three.js compute nodes and Babylon `ComputeShader` |
+| 7 | Rung 5 | the registry, `engine.ts`, stats | a test page that encodes through raw access and reports `rawUsed` |
+
+### Open
+
+- The compile time of one custom pipeline on the reference machines, which sets the cap (measured in step 1).
+- The main pass split against its alternatives (measured before step 4; the owner decides).
+- What `backLit` costs with many shadowed lights, since back-facing lights then look up their shadows (measured in step 3 on `lights500` with a wrap-lighting hook).
+- The per-vertex stream: added when a game needs vertex data that neither uv1 nor a table can carry.
