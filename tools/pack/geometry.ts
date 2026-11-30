@@ -4,6 +4,7 @@
 // whenever every draw range fits.
 
 import {
+  MORPH_WORDS,
   UINT16_MAX_VERTICES,
   VERTEX_OFFSET_COLOR,
   VERTEX_OFFSET_JOINTS,
@@ -13,14 +14,17 @@ import {
   VERTEX_OFFSET_WEIGHTS,
   alignUp,
   decodeBitangentSign,
+  dequantizeMorphDelta,
   dequantizeUnorm16,
   encodeBitangentSign,
   octDecodeSnorm16,
   octEncodeSnorm16,
+  quantizeMorphDelta,
   quantizeUnorm16,
   vertexStrideOf,
 } from '../../src/asset/pack-format.ts';
 import type { TocPart, TocSubmesh, Vec2, Vec3, VertexLayoutName } from '../../src/asset/pack-format.ts';
+import { MORPH_FLOATS } from './primitives.ts';
 import type { SourcePrimitive, VertexStreams } from './primitives.ts';
 import { generateTangents, normalizeSourceTangents } from './tangents.ts';
 import { acmr, optimizeVertexCache, reorderVerticesFirstUse } from './vcache.ts';
@@ -223,12 +227,14 @@ export function weldVertices(
 
 /**
  * Drops triangles that repeat a vertex or have zero area in the quantised
- * position grid (exact integer test).
+ * position grid (exact integer test). With `zeroArea` false only the first
+ * kind goes: a morph target can open a triangle that is flat at rest.
  */
 export function removeDegenerateTriangles(
   vertices: Uint8Array,
   stride: number,
   indices: Uint32Array,
+  zeroArea = true,
 ): { indices: Uint32Array; removed: number } {
   const dv = new DataView(vertices.buffer, vertices.byteOffset, vertices.byteLength);
   const keep: number[] = [];
@@ -236,6 +242,10 @@ export function removeDegenerateTriangles(
   for (let t = 0; t < indices.length; t += 3) {
     const a = indices[t], b = indices[t + 1], c = indices[t + 2];
     if (a === b || b === c || a === c) continue;
+    if (!zeroArea) {
+      keep.push(a, b, c);
+      continue;
+    }
     const ux = p(b, 0) - p(a, 0), uy = p(b, 1) - p(a, 1), uz = p(b, 2) - p(a, 2);
     const vx = p(c, 0) - p(a, 0), vy = p(c, 1) - p(a, 1), vz = p(c, 2) - p(a, 2);
     if (uy * vz - uz * vy === 0 && uz * vx - ux * vz === 0 && ux * vy - uy * vx === 0) continue;
@@ -288,6 +298,27 @@ export interface MeshBuildStats {
   instanced: InstancedShare;
   /** Vertices (after welding) of parts that follow a moving joint of a skeleton made from animated nodes. */
   movingVertices: number;
+  /**
+   * Morph targets: how many, what they store (TocMorph.attributes), the largest position delta error after
+   * quantisation (model units) and the bytes of the deltas sections. null for a mesh without targets.
+   */
+  morph: { targets: number; attributes: number; positionError: number; bytes: number } | null;
+}
+
+/** What TocMorph records about a built mesh's targets besides its section. */
+export interface BuiltMorph {
+  targets: number;
+  attributes: number;
+  /** Three per target: the scale of its position, normal and tangent deltas (shared by every chunk). */
+  scales: number[];
+}
+
+export interface BuildMeshOptions {
+  /**
+   * Two per target: the lowest and highest weight it can be drawn with (default 0 and 1). The bounds of a
+   * mesh with morph targets cover every vertex moved by every target anywhere in its range.
+   */
+  weightRanges?: ArrayLike<number>;
 }
 
 
@@ -298,10 +329,18 @@ export interface BuiltChunk {
   indexBytes: Uint8Array;
   indexCount: number;
   indexFormat: 'uint16' | 'uint32';
+  /** Box of the vertices, and with morph targets of every shape their weight ranges give (submeshes alike). */
   boundsMin: Vec3;
   boundsMax: Vec3;
+  /** Box of the vertices at rest (no morph target applied): boundsMin/boundsMax without morph targets. */
+  restMin: Vec3;
+  restMax: Vec3;
   submeshes: TocSubmesh[];
   parts: TocPart[];
+  /** The 'morph' section (MORPH_WORDS layout, target-major); null without morph targets. */
+  morphBytes: Uint8Array | null;
+  /** Per vertex, the lowest and highest offsets (xyz, xyz) its targets add over their weight ranges; null without. */
+  morphExtents: Float64Array | null;
 }
 
 export interface BuiltMesh {
@@ -313,6 +352,8 @@ export interface BuiltMesh {
   hasUv1: boolean;
   /** A part has COLOR_0: uv.zw holds vertex colours in every vertex (VERTEX_OFFSET_COLOR), and hasUv1 is false. */
   hasColor: boolean;
+  /** The parts' morph targets (every part of a mesh with targets has the same ones); null without. */
+  morph: BuiltMorph | null;
   /**
    * More than one chunk when the group has over 65 535 vertices: parts are
    * split greedily (in material order) so each chunk keeps uint16 indices.
@@ -342,10 +383,112 @@ interface PreparedPart {
   indices: Uint32Array;
   boundsMin: Vec3;
   boundsMax: Vec3;
+  restMin: Vec3;
+  restMax: Vec3;
   instanced: boolean;
+  /** Quantised morph deltas, vertex-major (per vertex, every target's entry); null without targets. */
+  morph: Uint8Array | null;
 }
 
-function assembleChunk(parts: PreparedPart[], stride: number): BuiltChunk {
+/** Morph layout of a group: target count, attributes and bytes of one target's entry for one vertex. */
+interface MorphLayout {
+  targets: number;
+  attributes: number;
+  entry: number;
+  scales: Float64Array;
+  ranges: Float64Array;
+}
+
+/**
+ * Quantises a part's morph deltas into its welding records: per vertex, one MORPH_WORDS entry per target
+ * (snorm16 components, two per word, low half first, as the 'morph' section stores them). Returns the
+ * largest position error through the encoding as well.
+ */
+function quantizeMorph(s: VertexStreams, l: MorphLayout): { bytes: Uint8Array; error: number } {
+  const m = s.morph as NonNullable<VertexStreams['morph']>;
+  const T = l.targets, comps = l.attributes * 3;
+  const out = new Uint8Array(s.count * T * l.entry);
+  const dv = new DataView(out.buffer);
+  let error = 0;
+  for (let v = 0; v < s.count; v++) {
+    for (let t = 0; t < T; t++) {
+      const o = (v * T + t) * l.entry, src = (v * T + t) * MORPH_FLOATS;
+      for (let c = 0; c < comps; c++) {
+        const scale = l.scales[t * 3 + ((c / 3) | 0)];
+        const q = quantizeMorphDelta(m.data[src + c], scale);
+        dv.setInt16(o + c * 2, q, true);
+        if (c < 3) error = Math.max(error, Math.abs(dequantizeMorphDelta(q, scale) - m.data[src + c]));
+      }
+    }
+  }
+  return { bytes: out, error };
+}
+
+/** One record per vertex: `a`'s `sa` bytes then `b`'s `sb` bytes (both multiples of 4, so welding reads words). */
+function joinRecords(a: Uint8Array, sa: number, b: Uint8Array, sb: number, count: number): Uint8Array {
+  const out = new Uint8Array(count * (sa + sb));
+  for (let v = 0; v < count; v++) {
+    out.set(a.subarray(v * sa, v * sa + sa), v * (sa + sb));
+    out.set(b.subarray(v * sb, v * sb + sb), v * (sa + sb) + sa);
+  }
+  return out;
+}
+
+function splitRecords(r: Uint8Array, sa: number, sb: number, count: number): [Uint8Array, Uint8Array] {
+  const a = new Uint8Array(count * sa), b = new Uint8Array(count * sb);
+  for (let v = 0; v < count; v++) {
+    a.set(r.subarray(v * (sa + sb), v * (sa + sb) + sa), v * sa);
+    b.set(r.subarray(v * (sa + sb) + sa, (v + 1) * (sa + sb)), v * sb);
+  }
+  return [a, b];
+}
+
+/**
+ * Per vertex of a 'morph' section, the lowest and highest offset (xyz, then xyz) its targets add, each
+ * target anywhere in its weight range [lo, hi] (2 per target, lo ≤ 0 ≤ hi): Σ min(lo·d, hi·d) and
+ * Σ max(lo·d, hi·d) of the deltas as the vertex shader decodes them.
+ */
+export function morphExtents(
+  section: Uint8Array, vertexCount: number, targets: number, attributes: number, scales: ArrayLike<number>, ranges: ArrayLike<number>,
+): Float64Array {
+  const out = new Float64Array(vertexCount * 6);
+  const dv = new DataView(section.buffer, section.byteOffset, section.byteLength);
+  const entry = MORPH_WORDS[attributes] * 4;
+  for (let t = 0; t < targets; t++) {
+    const lo = ranges[t * 2], hi = ranges[t * 2 + 1], s = scales[t * 3];
+    for (let v = 0; v < vertexCount; v++) {
+      const o = (t * vertexCount + v) * entry;
+      for (let c = 0; c < 3; c++) {
+        const d = dequantizeMorphDelta(dv.getInt16(o + c * 2, true), s);
+        const a = lo * d, b = hi * d;
+        out[v * 6 + c] += a < b ? a : b;
+        out[v * 6 + 3 + c] += a < b ? b : a;
+      }
+    }
+  }
+  return out;
+}
+
+/** morphExtents of a part's source vertices, through the same encoding the section will hold. */
+function sourceMorphExtents(s: VertexStreams, l: MorphLayout): Float64Array {
+  const m = s.morph as NonNullable<VertexStreams['morph']>;
+  const T = l.targets;
+  const out = new Float64Array(s.count * 6);
+  for (let v = 0; v < s.count; v++) {
+    for (let t = 0; t < T; t++) {
+      const lo = l.ranges[t * 2], hi = l.ranges[t * 2 + 1], scale = l.scales[t * 3];
+      for (let c = 0; c < 3; c++) {
+        const d = dequantizeMorphDelta(quantizeMorphDelta(m.data[(v * T + t) * MORPH_FLOATS + c], scale), scale);
+        const a = lo * d, b = hi * d;
+        out[v * 6 + c] += a < b ? a : b;
+        out[v * 6 + 3 + c] += a < b ? b : a;
+      }
+    }
+  }
+  return out;
+}
+
+function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout | null): BuiltChunk {
   const vertexCount = parts.reduce((n, p) => n + p.vertexCount, 0);
   const indexCount = parts.reduce((n, p) => n + p.indices.length, 0);
   const indexFormat: 'uint16' | 'uint32' = vertexCount <= UINT16_MAX_VERTICES ? 'uint16' : 'uint32';
@@ -357,6 +500,8 @@ function assembleChunk(parts: PreparedPart[], stride: number): BuiltChunk {
   const tocParts: TocPart[] = [];
   const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
   const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const restMin: Vec3 = [Infinity, Infinity, Infinity];
+  const restMax: Vec3 = [-Infinity, -Infinity, -Infinity];
   let vertexAt = 0;
   let indexAt = 0;
   for (const p of parts) {
@@ -378,15 +523,36 @@ function assembleChunk(parts: PreparedPart[], stride: number): BuiltChunk {
       sm.boundsMax[c] = Math.max(sm.boundsMax[c], p.boundsMax[c]);
       boundsMin[c] = Math.min(boundsMin[c], p.boundsMin[c]);
       boundsMax[c] = Math.max(boundsMax[c], p.boundsMax[c]);
+      restMin[c] = Math.min(restMin[c], p.restMin[c]);
+      restMax[c] = Math.max(restMax[c], p.restMax[c]);
     }
     vertexAt += p.vertexCount;
     indexAt += p.indices.length;
   }
-  return { vertexBytes, vertexCount, indexBytes, indexCount, indexFormat, boundsMin, boundsMax, submeshes, parts: tocParts };
+  let morphBytes: Uint8Array | null = null;
+  let extents: Float64Array | null = null;
+  if (morph) {
+    // Welding wants each vertex's targets together; the shader wants each target's vertices together.
+    const T = morph.targets, e = morph.entry;
+    morphBytes = new Uint8Array(T * vertexCount * e);
+    let v0 = 0;
+    for (const p of parts) {
+      const src = p.morph as Uint8Array;
+      for (let u = 0; u < p.vertexCount; u++) {
+        for (let t = 0; t < T; t++) morphBytes.set(src.subarray((u * T + t) * e, (u * T + t + 1) * e), (t * vertexCount + v0 + u) * e);
+      }
+      v0 += p.vertexCount;
+    }
+    extents = morphExtents(morphBytes, vertexCount, T, morph.attributes, morph.scales, morph.ranges);
+  }
+  return {
+    vertexBytes, vertexCount, indexBytes, indexCount, indexFormat, boundsMin, boundsMax, restMin, restMax, submeshes, parts: tocParts,
+    morphBytes, morphExtents: extents,
+  };
 }
 
 /** Builds the mesh, or returns null when every triangle was degenerate. */
-export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (m: string) => void): BuiltMesh | null {
+export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (m: string) => void, options: BuildMeshOptions = {}): BuiltMesh | null {
   const stride = vertexStrideOf(layout);
   const stats: MeshBuildStats = {
     parts: 0,
@@ -406,6 +572,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     droppedInfluences: 0,
     instanced: { parts: 0, vertices: 0, triangles: 0, bytes: 0, tocBytes: 0 },
     movingVertices: 0,
+    morph: null,
   };
 
   // 1. Tangents per part.
@@ -459,15 +626,61 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     }
   }
 
-  // 3. Per part: quantise, weld, drop degenerates, cache order, first-use order.
+  // 2b. Morph targets: one scale per target and attribute over the whole group, so its chunks decode alike.
+  let morph: MorphLayout | null = null;
+  if (work.some((w) => w.streams.morph)) {
+    const T = (work.find((w) => w.streams.morph)?.streams.morph as NonNullable<VertexStreams['morph']>).targets;
+    let attributes = 1;
+    for (const w of work) {
+      const m = w.streams.morph;
+      if (!m || m.targets !== T) throw new Error(`part '${w.input.prim.name}' has ${m ? m.targets : 0} morph targets where its mesh has ${T}`);
+      attributes = Math.max(attributes, m.attributes);
+    }
+    const scales = new Float64Array(T * 3);
+    for (const w of work) {
+      const d = (w.streams.morph as NonNullable<VertexStreams['morph']>).data;
+      for (let i = 0; i < d.length; i++) {
+        const k = ((i / MORPH_FLOATS) | 0) % T, a = ((i % MORPH_FLOATS) / 3) | 0;
+        if (a < attributes) scales[k * 3 + a] = Math.max(scales[k * 3 + a], Math.abs(d[i]));
+      }
+    }
+    // Scales are stored in the TOC as JSON numbers; round them to float32 first, so the reader's
+    // float32 copy and the packer's decoding agree.
+    for (let i = 0; i < scales.length; i++) scales[i] = Math.fround(scales[i]);
+    // Tangent (then normal) deltas that are zero in every target cost words and shader work for nothing.
+    const unused = (a: number): boolean => {
+      for (let t = 0; t < T; t++) if (scales[t * 3 + a] !== 0) return false;
+      return true;
+    };
+    while (attributes > 1 && unused(attributes - 1)) attributes--;
+    const ranges = new Float64Array(T * 2);
+    for (let t = 0; t < T; t++) {
+      ranges[t * 2] = Math.min(0, options.weightRanges ? options.weightRanges[t * 2] : 0);
+      ranges[t * 2 + 1] = Math.max(1, options.weightRanges ? options.weightRanges[t * 2 + 1] : 1);
+    }
+    morph = { targets: T, attributes, entry: MORPH_WORDS[attributes] * 4, scales, ranges };
+    stats.morph = { targets: T, attributes, positionError: 0, bytes: 0 };
+  }
+  const morphStride = morph ? morph.targets * morph.entry : 0;
+
+  // 3. Per part: quantise, weld, drop degenerates, cache order, first-use order. With morph targets each
+  //    vertex's deltas travel with it as part of its record: two vertices that agree at rest but move
+  //    apart are never welded, and every reorder carries the deltas along.
   let missesBefore = 0;
   let missesAfter = 0;
   const prepared: PreparedPart[] = [];
   for (const w of work) {
     stats.preWeldVertices += w.streams.count;
     const bytes = quantizeStreams(w.streams, layout, ranges, stats.errors, hasColor);
-    const welded = weldVertices(bytes, stride, w.indices);
-    const clean = removeDegenerateTriangles(welded.vertices, stride, welded.indices);
+    let records = bytes;
+    if (morph) {
+      const q = quantizeMorph(w.streams, morph);
+      (stats.morph as NonNullable<MeshBuildStats['morph']>).positionError = Math.max((stats.morph as NonNullable<MeshBuildStats['morph']>).positionError, q.error);
+      records = joinRecords(bytes, stride, q.bytes, morphStride, w.streams.count);
+    }
+    const recordStride = stride + morphStride;
+    const welded = weldVertices(records, recordStride, w.indices);
+    const clean = removeDegenerateTriangles(welded.vertices, recordStride, welded.indices, morph === null);
     stats.degenerate += clean.removed;
     const tris = clean.indices.length / 3;
     if (tris === 0) {
@@ -477,7 +690,10 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     missesBefore += acmr(clean.indices, welded.vertexCount) * tris;
     const optimized = optimizeVertexCache(clean.indices, welded.vertexCount);
     missesAfter += acmr(optimized, welded.vertexCount) * tris;
-    const ordered = reorderVerticesFirstUse(welded.vertices, stride, optimized);
+    const ordered = reorderVerticesFirstUse(welded.vertices, recordStride, optimized);
+    const [vertices, morphBytes]: [Uint8Array, Uint8Array | null] = morph
+      ? splitRecords(ordered.vertices, stride, morphStride, ordered.vertexCount)
+      : [ordered.vertices, null];
     const p = w.streams.position;
     const bmin: Vec3 = [Infinity, Infinity, Infinity];
     const bmax: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -489,15 +705,33 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
         if (x > bmax[c]) bmax[c] = x;
       }
     }
+    // With morph targets, each vertex anywhere its targets can take it (morphExtents, from the same encoding).
+    let mmin = bmin, mmax = bmax;
+    if (morph) {
+      const reach = sourceMorphExtents(w.streams, morph);
+      mmin = [Infinity, Infinity, Infinity];
+      mmax = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < w.indices.length; i++) {
+        const v = w.indices[i];
+        for (let c = 0; c < 3; c++) {
+          const x = p[v * 3 + c];
+          if (x + reach[v * 6 + c] < mmin[c]) mmin[c] = x + reach[v * 6 + c];
+          if (x + reach[v * 6 + 3 + c] > mmax[c]) mmax[c] = x + reach[v * 6 + 3 + c];
+        }
+      }
+    }
     prepared.push({
       name: w.input.prim.name,
       material: w.input.material,
-      vertices: ordered.vertices,
+      vertices,
       vertexCount: ordered.vertexCount,
       indices: ordered.indices,
-      boundsMin: bmin,
-      boundsMax: bmax,
+      boundsMin: mmin,
+      boundsMax: mmax,
+      restMin: bmin,
+      restMax: bmax,
       instanced: w.input.instanced === true,
+      morph: morphBytes,
     });
     stats.parts++;
     stats.vertices += ordered.vertexCount;
@@ -539,7 +773,8 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     }
   }
 
-  const chunks = groups.map((g) => assembleChunk(g, stride));
+  const chunks = groups.map((g) => assembleChunk(g, stride, morph));
+  if (stats.morph) stats.morph.bytes = chunks.reduce((n, c) => n + (c.morphBytes ? c.morphBytes.length : 0), 0);
 
   // What the expanded instances cost, taken from the chunks as they will be written:
   // the index size is the chunk's, and a part's TOC entry is the JSON the writer stores.
@@ -564,6 +799,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     hasUv0: uv0s.length > 0,
     hasUv1,
     hasColor,
+    morph: morph ? { targets: morph.targets, attributes: morph.attributes, scales: Array.from(morph.scales) } : null,
     chunks,
     stats,
   };

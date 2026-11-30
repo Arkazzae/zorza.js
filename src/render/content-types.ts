@@ -55,12 +55,36 @@ export interface MeshDesc {
    * pipeline variants of its own and cannot take a lightmap (createScene fails on a static that gives one).
    */
   readonly vertexColors?: boolean;
+  /**
+   * Morph targets (glTF primitive targets): per-vertex deltas the vertex shader adds, weighted by the
+   * instance's morph weights, before skinning. A mesh with them draws with pipeline variants of its own
+   * (ARCHITECTURE §6), is never merged, and is culled with boundsMin/boundsMax, which must hold every
+   * shape its weights can give it.
+   */
+  readonly morph?: MorphDesc;
   readonly submeshes: readonly SubmeshDesc[];
   /**
    * Every index is already known to be below vertexCount (the pack reader sets it after its own
    * check in verify mode), so the renderer skips its per-index pass over this mesh at load.
    */
   readonly indicesChecked?: boolean;
+}
+
+/**
+ * Morph targets of a mesh in the pack's form (src/asset/pack-format.ts MORPH_WORDS): for target t and vertex v,
+ * MORPH_WORDS[attributes] little-endian u32 words at word (t · vertexCount + v) · words, holding snorm16
+ * components two per word (position xyz, then normal xyz, then tangent xyz), each × the target's scale.
+ */
+export interface MorphDesc {
+  readonly targetCount: number;
+  /** 1 position; 2 position and normal; 3 position, normal and tangent. */
+  readonly attributes: number;
+  /** targetCount × vertexCount × MORPH_WORDS[attributes] × 4 bytes. */
+  readonly deltas: Uint8Array;
+  /** Three per target: the scale of its position (model units), normal and tangent deltas. */
+  readonly scales: ArrayLike<number>;
+  /** Default weight of each target (absent: 0), used where an instance gives none. */
+  readonly weights?: ArrayLike<number>;
 }
 
 /** What the texture is sampled as; decides the GPU format. */
@@ -182,6 +206,8 @@ export interface StaticInstanceDesc {
   readonly lightMask?: number;
   /** Draws into shadow maps (default true). Blended materials never cast. */
   readonly castShadows?: boolean;
+  /** Morph weights of a mesh with morph targets, one per target (default: MorphDesc.weights). Fixed, as statics are. */
+  readonly morphWeights?: ArrayLike<number>;
 }
 
 /** Point and spot lights have a position and a range; a directional light (a sun) only a direction. */

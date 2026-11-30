@@ -74,6 +74,13 @@ export function formatStats(stats: PackStats): string {
             `(${share}% of this mesh), ${formatBytes(i.tocBytes)} of TOC`,
         );
       }
+      if (m.morph) {
+        const mo = m.morph;
+        out.push(
+          `    morph targets: ${mo.targets} (${['', 'position', 'position and normal', 'position, normal and tangent'][mo.attributes]}), ` +
+            `${formatBytes(mo.bytes)} of deltas before compression, position delta error at most ${metres(mo.positionError)}`,
+        );
+      }
       if (m.poseBounds) {
         const b = m.poseBounds;
         out.push(

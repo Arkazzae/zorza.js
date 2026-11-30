@@ -274,7 +274,10 @@ function clipLookup(clips: ClipSet): (name: string) => AnimClip {
 /** A layer's mask from its entries, or a copy of the per-joint weights it was given. */
 function layerMask(skel: Skeleton, mask: NonNullable<LayerDesc['mask']>, lname: string): Float32Array {
   if (!(mask instanceof Float32Array)) return createMask(skel, mask);
-  if (mask.length !== skel.jointCount) fail(`graph: layer '${lname}' mask has ${mask.length} weights for ${skel.jointCount} joints`);
+  // One entry per joint, then optionally one per morph weight (a mask of joints only leaves the weights alone).
+  if (mask.length !== skel.jointCount && mask.length !== skel.jointCount + skel.weightCount) {
+    fail(`graph: layer '${lname}' mask has ${mask.length} weights for ${skel.jointCount} joints${skel.weightCount ? ` and ${skel.weightCount} morph weights` : ''}`);
+  }
   for (let j = 0; j < mask.length; j++) {
     if (!(mask[j] >= 0 && mask[j] <= 1)) fail(`graph: layer '${lname}' mask weight ${mask[j]} of joint ${j} is not in [0, 1]`);
   }
@@ -311,7 +314,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
   const rootY = desc.rootMotion?.axes === 'xyz';
 
   const leaves: GraphLeaf[] = [];
-  const restReference = createPose(skel.jointCount);
+  const restReference = createPose(skel.jointCount, skel.weightCount);
   restPose(restReference, skel);
   const referenceCache = new Map<string, Pose>();
   const referenceOf = (clip: AnimClip, ref: ClipMotionDesc['reference']): Pose => {
@@ -321,7 +324,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
     const key = `${src.name}@${time}`;
     let p = referenceCache.get(key);
     if (!p) {
-      p = createPose(skel.jointCount);
+      p = createPose(skel.jointCount, skel.weightCount);
       sampleClip(src, new Uint32Array(Math.max(1, src.cursorCount)), time, p, null);
       referenceCache.set(key, p);
     }
@@ -587,16 +590,16 @@ export interface GraphInstance {
 
 /** Per-instance state; `out` becomes slot 0 of the base layer (the instance's local pose). Load time. */
 export function createGraphInstance(graph: AnimGraph, out: Pose): GraphInstance {
-  const n = graph.skeleton.jointCount;
+  const n = graph.skeleton.jointCount, nw = graph.skeleton.weightCount;
   const layers: LayerRuntime[] = graph.layers.map((l, li) => {
     const m = l.maxContributions;
     const slots: Pose[] = [];
-    for (let k = 0; k < m; k++) slots.push(li === 0 && k === 0 ? out : createPose(n));
+    for (let k = 0; k < m; k++) slots.push(li === 0 && k === 0 ? out : createPose(n, nw));
     return {
       // −0: double-represented fields from the start (see GraphInstance.scratch).
       state: l.initial, phase: -0, from: FROM_NONE, fromPhase: -0, elapsed: -0, duration: -0, easing: EASE_LINEAR, interruptible: true,
       weight: 0.5, alpha: 0.5,
-      snapshot: createPose(n),
+      snapshot: createPose(n, nw),
       count: 0, leaf: new Int32Array(m), w: new Float32Array(m), time: new Float32Array(m), slots,
       prevCount: -1, prevWeight: -1, prevLeaf: new Int32Array(m), prevW: new Float32Array(m), prevTime: new Float32Array(m),
     };

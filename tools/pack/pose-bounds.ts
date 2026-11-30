@@ -32,8 +32,9 @@
 // and poses that blending or layering produces and no clip contains. A game
 // that does so widens MeshDesc.boundsMin/boundsMax before it creates the scene.
 
-import { CLIP_ENCODING_REDUCED_Q16, VERTEX_OFFSET_JOINTS, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_WEIGHTS, decodeReducedClipSection, dequantizeUnorm16 } from '../../src/asset/pack-format.ts';
+import { CLIP_ENCODING_REDUCED_Q16, CLIP_PATH_WEIGHTS, VERTEX_OFFSET_JOINTS, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_WEIGHTS, decodeReducedClipSection, dequantizeUnorm16 } from '../../src/asset/pack-format.ts';
 import type { Vec3 } from '../../src/asset/pack-format.ts';
+import type { ClipData } from '../../src/asset/pack-reader.ts';
 import { createClip, createCursors, sampleClip } from '../../src/anim/clip.ts';
 import type { AnimClip } from '../../src/anim/clip.ts';
 import { createPose, restPose } from '../../src/anim/pose.ts';
@@ -51,6 +52,11 @@ export interface SkinnedChunk {
   vertexCount: number;
   vertexStride: number;
   ranges: QuantRanges;
+  /**
+   * Morph targets act before skinning, in bind space: per vertex the lowest and highest offset (xyz, xyz)
+   * they can add (geometry.ts morphExtents). A joint's box then holds its vertices wherever they morph to.
+   */
+  morphExtents?: Float64Array | null;
 }
 
 export interface PoseBounds {
@@ -77,22 +83,25 @@ function jointBoxes(chunk: SkinnedChunk, jointCount: number): Float64Array {
   }
   const dv = new DataView(chunk.vertexBytes.buffer, chunk.vertexBytes.byteOffset, chunk.vertexBytes.byteLength);
   const r = chunk.ranges;
+  const reach = chunk.morphExtents ?? null;
   for (let v = 0; v < chunk.vertexCount; v++) {
     const o = v * chunk.vertexStride;
     // The position the vertex shader will reconstruct, not the one it was quantised from.
     const x = dequantizeUnorm16(dv.getUint16(o + VERTEX_OFFSET_POSITION, true), r.positionOffset[0], r.positionScale[0]);
     const y = dequantizeUnorm16(dv.getUint16(o + VERTEX_OFFSET_POSITION + 2, true), r.positionOffset[1], r.positionScale[1]);
     const z = dequantizeUnorm16(dv.getUint16(o + VERTEX_OFFSET_POSITION + 4, true), r.positionOffset[2], r.positionScale[2]);
+    const x0 = reach ? x + reach[v * 6] : x, y0 = reach ? y + reach[v * 6 + 1] : y, z0 = reach ? z + reach[v * 6 + 2] : z;
+    const x1 = reach ? x + reach[v * 6 + 3] : x, y1 = reach ? y + reach[v * 6 + 4] : y, z1 = reach ? z + reach[v * 6 + 5] : z;
     for (let k = 0; k < 4; k++) {
       // A slot without weight names joint 0 only because something must be there.
       if (chunk.vertexBytes[o + VERTEX_OFFSET_WEIGHTS + k] === 0) continue;
       const b = chunk.vertexBytes[o + VERTEX_OFFSET_JOINTS + k] * 6;
-      if (x < boxes[b]) boxes[b] = x;
-      if (y < boxes[b + 1]) boxes[b + 1] = y;
-      if (z < boxes[b + 2]) boxes[b + 2] = z;
-      if (x > boxes[b + 3]) boxes[b + 3] = x;
-      if (y > boxes[b + 4]) boxes[b + 4] = y;
-      if (z > boxes[b + 5]) boxes[b + 5] = z;
+      if (x0 < boxes[b]) boxes[b] = x0;
+      if (y0 < boxes[b + 1]) boxes[b + 1] = y0;
+      if (z0 < boxes[b + 2]) boxes[b + 2] = z0;
+      if (x1 > boxes[b + 3]) boxes[b + 3] = x1;
+      if (y1 > boxes[b + 4]) boxes[b + 4] = y1;
+      if (z1 > boxes[b + 5]) boxes[b + 5] = z1;
     }
   }
   return boxes;
@@ -128,12 +137,31 @@ function sagitta(a: Float64Array, m: Float64Array, b: Float64Array, o: number): 
   return Math.hypot(px - u * dx, py - u * dy, pz - u * dz);
 }
 
-/** The clip as the runtime will play it, whichever way its section is encoded. */
+/**
+ * The clip as the runtime will play it, whichever way its section is encoded. Its morph-weight channels
+ * move no joint and are left out: the joint boxes already hold every shape the weights can give
+ * (SkinnedChunk.morphExtents).
+ */
 function runtimeClip(skeleton: ReturnType<typeof createSkeleton>, clip: BuiltClip): AnimClip {
   if (clip.encoding === CLIP_ENCODING_REDUCED_Q16) {
     return createClip(skeleton, { ...decodeReducedClipSection(clip.data, skeleton.jointCount, `clip '${clip.name}'`), name: clip.name, skeleton: 0, duration: clip.duration });
   }
-  return createClip(skeleton, sampledSectionToClipData(clip.data, clip.name, clip.duration));
+  return createClip(skeleton, withoutWeightChannels(sampledSectionToClipData(clip.data, clip.name, clip.duration)));
+}
+
+function withoutWeightChannels(c: ClipData): ClipData {
+  const keep: number[] = [];
+  for (let k = 0; k < c.channelPath.length; k++) if (c.channelPath[k] !== CLIP_PATH_WEIGHTS) keep.push(k);
+  if (keep.length === c.channelPath.length) return c;
+  return {
+    name: c.name, skeleton: c.skeleton, duration: c.duration, trackKeyCount: c.trackKeyCount, trackFirstTime: c.trackFirstTime,
+    channelJoint: Uint16Array.from(keep, (k) => c.channelJoint[k]),
+    channelPath: Uint8Array.from(keep, (k) => c.channelPath[k]),
+    channelInterpolation: Uint8Array.from(keep, (k) => c.channelInterpolation[k]),
+    channelTrack: Uint32Array.from(keep, (k) => c.channelTrack[k]),
+    channelFirstValue: Uint32Array.from(keep, (k) => c.channelFirstValue[k]),
+    data: c.data,
+  };
 }
 
 /** The pose grid and every key time, ascending and unique. */

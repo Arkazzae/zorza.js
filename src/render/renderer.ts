@@ -14,7 +14,9 @@ import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '.
 import { fail } from '../core/assert.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
-import { createForwardPipelines, ensureForwardVariants, pipelineVariant, type ForwardPipelines } from './forward-pipelines.ts';
+import {
+  createForwardPipelines, ensureForwardVariants, ensureMorphLayouts, morphVariant, pipelineVariant, type ForwardPipelines,
+} from './forward-pipelines.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
   F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
@@ -27,7 +29,8 @@ import {
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, ENV_MIPS, type FrameResources } from './environment.ts';
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld } from './static-world.ts';
-import { createDynamicSet, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
+import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
 import {
@@ -42,7 +45,7 @@ import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } 
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
-import { createShadowPipelines, type ShadowPipelines } from './shadow-pipelines.ts';
+import { createShadowPipelines, ensureShadowMorph, fillShadowMorph, type ShadowPipelines } from './shadow-pipelines.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
@@ -228,12 +231,19 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     if (s.lightmap && mesh.vertexColors === true) {
       fail(`static ${i}: mesh ${s.mesh} (${mesh.name}) has vertex colours in uv.zw, where a lightmap UV would be, so it cannot take a lightmap`);
     }
+    if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
   }
   // Forward variants for every material texture set the content can draw with (any of its
   // materials on any of its vertex layouts), compiled while the textures decode and upload.
-  const variants = forwardVariantsFor(content);
+  const variants = forwardVariantsFor(content, r.forward);
+  // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
+  // first such scene); content without them creates nothing more.
+  const morphed = content.meshes.some(m => m.morph !== undefined);
   beginLoad(r.cache);
-  const compiling = ensureForwardVariants(r.forward, variants).finally(() => endLoad(r.cache));
+  if (morphed) ensureMorphLayouts(r.forward);
+  const jobs = [ensureForwardVariants(r.forward, variants)];
+  if (morphed && r.shadowPipelines !== null) jobs.push(ensureShadowMorph(r.shadowPipelines));
+  const compiling = Promise.all(jobs).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures);
@@ -251,6 +261,8 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
   await compiling;
+  // The depth pipelines of every morph variant numbered so far (this scene's among them).
+  if (morphed && r.shadowPipelines !== null) fillShadowMorph(r.shadowPipelines);
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
@@ -266,6 +278,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     for (let i = 0; i < content.meshes.length; i++) skip[i] = merged[i] && !used[i] ? 1 : 0;
   }
   const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip);
+  const morph = morphed ? createMorphMeshes(device, mem, allMeshes, arena) : null;
 
   const lights = createLightList(device, mem, Math.max(opts.maxLights ?? 64, content.lights.length));
   content.lights.forEach((l, i) => writeLight(lights, i, l));
@@ -299,7 +312,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
 
   const world = buildStaticWorld({
     device, mem, forward: r.forward, arena, materials, frameBindGroup, jointBuffer: staticJoints,
-    statics: content.statics, plan, mergedMeshBase: content.meshes.length,
+    statics: content.statics, plan, mergedMeshBase: content.meshes.length, morph, morphLayout: r.forward.morphDrawLayout,
   });
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
   if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
@@ -310,6 +323,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
 
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
   const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances);
+  if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!, r.forward.morphVariants!);
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!);
   bindShadowScene(shadows, world, dynamic, arena, materials.bindGroups, r.forward.drawLayout);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
@@ -320,7 +334,8 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     dynamic, lights, shadows, clusters, frameBindGroup,
     dynamicResources: {
       pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
-      drawBindGroup: dynamic.bindGroup, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+      drawBindGroup: dynamic.bindGroup, morphDrawBindGroup: dynamic.morphBindGroup,
+      geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
@@ -337,13 +352,20 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
  * texture set on each vertex layout its meshes use, with vertex colours where meshes of that layout
  * have them (spawn may put any material on any mesh; merged statics keep their sources' colours).
  */
-export function forwardVariantsFor(content: SceneContent): Set<number> {
-  // Layout × vertex colours, as present: 2 · colours + layout.
+export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines | null = null): Set<number> {
+  // Layout × vertex colours × morph targets, as present: 4 · morph + 2 · colours + layout.
   const kinds = new Set<number>();
-  for (const m of content.meshes) kinds.add((m.vertexColors === true ? 2 : 0) + (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
+  for (const m of content.meshes) {
+    kinds.add((m.morph !== undefined ? 4 : 0) + (m.vertexColors === true ? 2 : 0) + (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
+  }
   const out = new Set<number>();
   for (const m of content.materials) {
-    for (const k of kinds) out.add(pipelineVariant(k & 1, alphaClass(m), m.doubleSided ? 1 : 0, materialTextures(m), k >> 1));
+    for (const k of kinds) {
+      const v = pipelineVariant(k & 1, alphaClass(m), m.doubleSided ? 1 : 0, materialTextures(m), (k >> 1) & 1);
+      // A mesh with morph targets draws with the variant's morph twin, numbered by the engine's table (load time).
+      if (k >> 2) out.add(fp !== null ? morphVariant(fp, v) : fail('forwardVariantsFor: content with morph targets needs the forward pipelines'));
+      else out.add(v);
+    }
   }
   return out;
 }
@@ -533,6 +555,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const dyn = scene.dynamic;
   prepareDynamic(device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
   scene.dynamicResources.drawBindGroup = dyn.bindGroup; // replaced when the dynamic set grows
+  scene.dynamicResources.morphDrawBindGroup = dyn.morphBindGroup;
   const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
   let uploadBytes = dyn.uploadBytes;
   if (scene.jointDirtyEnd > scene.jointDirtyFirst) {

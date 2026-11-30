@@ -278,7 +278,7 @@ function skinnedFixture(): Uint8Array {
 test('skinned round trip: parents-first joints, remapped influences, inverse binds, rest pose and clips', async () => {
   const r = buildPack([{ file: 'rig.glb', bytes: skinnedFixture() }]);
   assert.ok(r.warnings.some((w) => /reordered parents-first/.test(w)));
-  assert.ok(r.warnings.some((w) => /morph-weight channels; ignored/.test(w)));
+  assert.ok(r.warnings.some((w) => /animates the morph weights of 1 nodes whose meshes have no morph targets; skipped/.test(w)));
   const pack = await openPack(r.bytes);
   const toc = pack.toc;
   assert.equal(toc.skeletons.length, 1);

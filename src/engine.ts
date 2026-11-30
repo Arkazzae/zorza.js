@@ -36,8 +36,8 @@ import {
   renderFrame, type RenderScene, type Renderer, type SceneOptions,
 } from './render/renderer.ts';
 import {
-  despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, setDynamicTint, setDynamicVisible, spawnDynamic,
-  type DynamicSet, type SpawnOptions,
+  despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, setDynamicMorphWeights, setDynamicTint, setDynamicVisible,
+  spawnDynamic, type DynamicSet, type SpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -56,7 +56,9 @@ import type { PostSettings } from './render/post-settings.ts';
 import { setColorLut } from './render/post-chain.ts';
 import type { ColorLut } from './render/post-lut.ts';
 
-export type { SceneContent, MeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc } from './render/content-types.ts';
+export type {
+  SceneContent, MeshDesc, MorphDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
+} from './render/content-types.ts';
 export type { Camera } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
@@ -143,6 +145,13 @@ export interface Scene {
    * it, and showing one refreshes the views that hold it then.
    */
   setVisible(handle: number, visible: boolean): void;
+  /**
+   * Morph weights of an instance of a mesh with morph targets: weights[offset …], one per target (fewer when
+   * `weights` ends sooner; the rest keep theirs). Only a weight that changed is uploaded, at the next frame.
+   * An animation world bound to the instance (AnimWorld.bindMorph) calls it with its pose's weights. No-op for
+   * a dead handle or a mesh without targets. Allocation-free.
+   */
+  setMorphWeights(handle: number, weights: ArrayLike<number>, offset?: number): void;
   /** Intensity multiplier of light layer 0–7 (direct and baked light). */
   setLayerIntensity(layer: number, value: number): void;
   /** Adds or replaces light i (0 ≤ i < SceneOptions.maxLights). */
@@ -339,6 +348,11 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
       if (slot >= 0) setDynamicVisible(st.dyn, st.internal.arena, slot, v);
+    },
+    setMorphWeights(h, weights, offset = 0) {
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicMorphWeights(st.dyn, slot, weights, offset);
     },
     setLayerIntensity(layer, value) {
       if (st !== null && layer >= 0 && layer < LIGHT_LAYERS) st.internal.layers[layer] = value;

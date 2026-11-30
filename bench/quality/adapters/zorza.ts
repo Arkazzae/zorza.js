@@ -46,18 +46,25 @@ export function createAdapter(): QualityAdapter {
       const pc = await pack.content();
       warnings.push(...pc.warnings);
       const statics: StaticInstanceDesc[] = [];
-      // Skinned meshes are spawned, not placed; each names its skeleton in the pack's table of contents.
-      const skinned: { mesh: number; skeleton: number }[] = [];
+      // Skinned meshes are spawned, not placed; each names its skeleton in the pack's table of contents. So are
+      // meshes whose morph weights a skeleton's clips animate (TocMorph.skeleton): their weights follow the pose.
+      const skinned: { mesh: number; skeleton: number; morphSkeleton: number; firstWeight: number }[] = [];
       for (const [name, entry] of pc.models) {
-        statics.push(...placeModel(pc, name, [0, 0, 0]));
         const toc = pack.toc.models[pack.modelIndex(name)];
+        const animatedMorph = new Set<number>();
         entry.meshes.forEach((mesh, k) => {
-          if (pc.meshes[mesh].layout === 'skinned') skinned.push({ mesh, skeleton: pack.toc.meshes[toc.meshes[k]].skeleton });
+          const tm = pack.toc.meshes[toc.meshes[k]];
+          const morph = tm.morph && tm.morph.skeleton >= 0 ? tm.morph : null;
+          if (morph) animatedMorph.add(mesh);
+          if (pc.meshes[mesh].layout === 'skinned' || morph) {
+            skinned.push({ mesh, skeleton: tm.skeleton, morphSkeleton: morph ? morph.skeleton : -1, firstWeight: morph ? morph.firstWeight : 0 });
+          }
         });
+        statics.push(...placeModel(pc, name, [0, 0, 0]).filter((s) => !animatedMorph.has(s.mesh)));
       }
       const lights: LightDesc[] = spec.lights.map((l) => ({ kind: 'point', position: l.position, color: l.color, intensity: l.intensity, range: l.range, layer: 0 }));
       const content: SceneContent = { meshes: pc.meshes, textures: pc.textures, materials: pc.materials, statics, lights };
-      const skeletonIds = [...new Set(skinned.map((s) => s.skeleton))];
+      const skeletonIds = [...new Set(skinned.flatMap((s) => [s.skeleton, s.morphSkeleton]).filter((s) => s >= 0))];
       const joints = skeletonIds.reduce((n, s) => n + pack.toc.skeletons[s].jointCount, 0);
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, skinned.length), jointCapacity: Math.max(1, joints), maxLights: Math.max(1, lights.length),
@@ -93,7 +100,14 @@ export function createAdapter(): QualityAdapter {
         const graph = clips.length > 0 ? compileGraph({ layers }, skeleton, set) : null;
         if (clips.length > 1) notes.push(`${clips.length} clips on skeleton '${skeleton.name}': one graph layer each, every layer after the first masked to the joints its clip moves (clipMask)`);
         const instance = world!.add(skeleton, { graph, sink: es });
-        for (const s of skinned) if (s.skeleton === id) es.spawn(s.mesh, { jointOffset: instance.jointOffset });
+        for (const s of skinned) {
+          if (s.skeleton !== id && s.morphSkeleton !== id) continue;
+          // A skinned mesh follows its skeleton's joints; a morphed one takes its weights from the pose of the
+          // skeleton whose clips animate them (the same one when the mesh has both).
+          const handle = es.spawn(s.mesh, s.skeleton === id ? { jointOffset: instance.jointOffset } : {});
+          if (s.morphSkeleton === id) world!.bindMorph(instance, handle, s.firstWeight);
+        }
+        if (skeleton.weightCount > 0) notes.push(`skeleton '${skeleton.name}': ${skeleton.weightCount} morph weights, sampled with its clips and written with Scene.setMorphWeights (AnimWorld.bindMorph)`);
       }
       if (spec.animation) {
         extra.animation = { wanted: names, clips: played };

@@ -169,6 +169,8 @@ export interface ShadowSystem {
   dynRecords: GPUBuffer | null;
   dynTransforms: GPUBuffer | null;
   dynJoints: GPUBuffer | null;
+  /** The dynamic morph blocks the morph group was made with (scenes with morph targets). */
+  dynMorph: GPUBuffer | null;
   epochSeen: number;
   // Scene bindings (bindShadowScene).
   world: StaticWorld | null;
@@ -338,7 +340,7 @@ export function createShadowSystem(
     viewDirtyFirst: 0, viewDirtyEnd: 0,
     chunkList: new Int32Array(1), chunkCount: new Int32Array(Math.max(1, V)), chunkScratch: new Int32Array(1),
     itemCapacity: 0, order: new Uint32Array(1), orderBuffer: null, lists: [], resources: [],
-    dynGroup: null, dynRecords: null, dynTransforms: null, dynJoints: null, epochSeen: -1,
+    dynGroup: null, dynRecords: null, dynTransforms: null, dynJoints: null, dynMorph: null, epochSeen: -1,
     world: null, dyn: null, arena: null, drawLayout: null,
     tsBegin, tsEnd, tsBoth: timestampWrites,
     cacheEnabled: true, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
@@ -361,7 +363,7 @@ export function bindShadowScene(
   for (let v = 0; v < sys.viewCount; v++) {
     sys.resources.push({
       pipelines: sys.pipelines!.depth, materialBindGroups, frameBindGroup: sys.slotGroups[v], drawBindGroup: null as unknown as GPUBindGroup,
-      geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+      morphDrawBindGroup: null, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
     });
   }
   ensureCasterCapacity(sys);
@@ -379,8 +381,10 @@ function ensureCasterCapacity(sys: ShadowSystem): void {
     sys.dynGroup = null;
     for (let v = 0; v < V; v++) sys.liveValid[v] = 0;
   }
-  if (sys.dynGroup === null || dyn.recordBuffer !== sys.dynRecords || dyn.transformBuffer !== sys.dynTransforms || dyn.jointBuffer !== sys.dynJoints) {
-    sys.dynRecords = dyn.recordBuffer; sys.dynTransforms = dyn.transformBuffer; sys.dynJoints = dyn.jointBuffer;
+  const morph = dyn.morph !== null ? dyn.morph.buffer : null;
+  if (sys.dynGroup === null || dyn.recordBuffer !== sys.dynRecords || dyn.transformBuffer !== sys.dynTransforms || dyn.jointBuffer !== sys.dynJoints
+    || morph !== sys.dynMorph) {
+    sys.dynRecords = dyn.recordBuffer; sys.dynTransforms = dyn.transformBuffer; sys.dynJoints = dyn.jointBuffer; sys.dynMorph = morph;
     sys.dynGroup = sys.device.createBindGroup({
       label: 'draw.shadow', layout: sys.drawLayout!,
       entries: [
@@ -390,7 +394,19 @@ function ensureCasterCapacity(sys: ShadowSystem): void {
         { binding: 3, resource: { buffer: sys.orderBuffer! } },
       ],
     });
-    for (let v = 0; v < V; v++) sys.resources[v].drawBindGroup = sys.dynGroup;
+    // Casters with morph targets: the same buffers and the morph ones, for the morph depth pipelines.
+    const morphGroup = morph === null ? null : sys.device.createBindGroup({
+      label: 'draw.shadow.morph', layout: dyn.morphLayout!,
+      entries: [
+        { binding: 0, resource: { buffer: dyn.recordBuffer } },
+        { binding: 1, resource: { buffer: dyn.transformBuffer } },
+        { binding: 2, resource: { buffer: dyn.jointBuffer } },
+        { binding: 3, resource: { buffer: sys.orderBuffer! } },
+        { binding: 4, resource: { buffer: dyn.morphDeltas! } },
+        { binding: 5, resource: { buffer: morph } },
+      ],
+    });
+    for (let v = 0; v < V; v++) { sys.resources[v].drawBindGroup = sys.dynGroup; sys.resources[v].morphDrawBindGroup = morphGroup; }
   }
 }
 

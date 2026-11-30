@@ -174,9 +174,53 @@ interface AccessorInfo {
   view: DataView | null;
   byteOffset: number;
   stride: number;
+  /** Elements the accessor's sparse storage replaces, ascending, and their values (tightly packed); null without. */
+  sparse: { indices: Uint32Array; values: DataView; valuesOffset: number } | null;
 }
 
-function accessorInfo(glb: Glb, index: unknown, what: string): AccessorInfo {
+export interface AccessorReadOptions {
+  /**
+   * Accept an accessor without bufferView and without sparse storage as all zeros. Only where its count is
+   * checked against a real vertex count right after (morph targets), so a tiny file cannot ask for a huge array.
+   */
+  implicitZeros?: boolean;
+}
+
+/** glTF sparse storage: `count` elements whose indices and values come from their own buffer views. */
+function sparseInfo(glb: Glb, a: any, where: string, count: number, elementSize: number): AccessorInfo['sparse'] {
+  const s = a.sparse;
+  if (typeof s !== 'object' || s === null) glbFail(glb, `${where} has a sparse property that is not an object`);
+  const n = s.count;
+  if (!Number.isInteger(n) || n < 1 || n > count) glbFail(glb, `${where} has sparse count ${n} for ${count} elements`);
+  const idx = s.indices, val = s.values;
+  if (typeof idx !== 'object' || idx === null || typeof val !== 'object' || val === null) {
+    glbFail(glb, `${where} sparse storage needs indices and values`);
+  }
+  const indexSize = idx.componentType === 5121 ? 1 : idx.componentType === 5123 ? 2 : idx.componentType === 5125 ? 4 : 0;
+  if (indexSize === 0) glbFail(glb, `${where} sparse indices have componentType ${idx.componentType}; glTF allows unsigned byte, short or int`);
+  const indexBytes = bufferViewBytes(glb, idx.bufferView, `${where} sparse indices`);
+  const indexOffset = idx.byteOffset ?? 0;
+  if (!Number.isInteger(indexOffset) || indexOffset < 0 || indexOffset + n * indexSize > indexBytes.length) {
+    glbFail(glb, `${where} sparse indices need ${n * indexSize} bytes at offset ${indexOffset} of a ${indexBytes.length}-byte bufferView`);
+  }
+  const iv = new DataView(indexBytes.buffer, indexBytes.byteOffset, indexBytes.byteLength);
+  const indices = new Uint32Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = indexOffset + i * indexSize;
+    const k = indexSize === 1 ? iv.getUint8(p) : indexSize === 2 ? iv.getUint16(p, true) : iv.getUint32(p, true);
+    if (k >= count) glbFail(glb, `${where} sparse index ${k} at ${i} is out of range (${count} elements)`);
+    if (i > 0 && k <= indices[i - 1]) glbFail(glb, `${where} sparse indices do not strictly increase at ${i}`);
+    indices[i] = k;
+  }
+  const valueBytes = bufferViewBytes(glb, val.bufferView, `${where} sparse values`);
+  const valuesOffset = val.byteOffset ?? 0;
+  if (!Number.isInteger(valuesOffset) || valuesOffset < 0 || valuesOffset + n * elementSize > valueBytes.length) {
+    glbFail(glb, `${where} sparse values need ${n * elementSize} bytes at offset ${valuesOffset} of a ${valueBytes.length}-byte bufferView`);
+  }
+  return { indices, values: new DataView(valueBytes.buffer, valueBytes.byteOffset, valueBytes.byteLength), valuesOffset };
+}
+
+function accessorInfo(glb: Glb, index: unknown, what: string, options: AccessorReadOptions = {}): AccessorInfo {
   const accessors: any[] = glb.json.accessors ?? [];
   if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= accessors.length) {
     glbFail(glb, `${what} refers to missing accessor ${String(index)}`);
@@ -184,7 +228,6 @@ function accessorInfo(glb: Glb, index: unknown, what: string): AccessorInfo {
   const a = accessors[index as number];
   const where = `accessors[${index}] (${what})`;
   if (typeof a !== 'object' || a === null) glbFail(glb, `${where} is not an object`);
-  if (a.sparse !== undefined) glbFail(glb, `${where} uses sparse storage, which the packer does not support`);
   const size = COMPONENT_SIZE[a.componentType];
   if (!size) glbFail(glb, `${where} has unknown componentType ${a.componentType}`);
   const components = TYPE_COMPONENTS[a.type];
@@ -199,9 +242,12 @@ function accessorInfo(glb: Glb, index: unknown, what: string): AccessorInfo {
     glbFail(glb, `${where} is normalized with componentType ${a.componentType}, which glTF forbids`);
   }
   const elementSize = size * components;
+  const sparse = a.sparse === undefined ? null : sparseInfo(glb, a, where, count, elementSize);
   if (a.bufferView === undefined) {
-    // Implicit zeros are only useful as a sparse base, and would let a tiny file request a huge allocation.
-    glbFail(glb, `${where} has no bufferView (implicit zeros), which the packer does not support`);
+    // Implicit zeros are a sparse base or a morph target's unmoved attribute; anywhere else they would only
+    // let a tiny file request a huge allocation.
+    if (!sparse && !options.implicitZeros) glbFail(glb, `${where} has no bufferView (implicit zeros), which the packer does not support`);
+    return { componentType: a.componentType, components, count, normalized, view: null, byteOffset: 0, stride: elementSize, sparse };
   }
   const bytes = bufferViewBytes(glb, a.bufferView, where);
   const bv = glb.json.bufferViews[a.bufferView];
@@ -226,6 +272,7 @@ function accessorInfo(glb: Glb, index: unknown, what: string): AccessorInfo {
     view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
     byteOffset: off,
     stride,
+    sparse,
   };
 }
 
@@ -262,22 +309,23 @@ export interface FloatAccessor {
  * `types` lists the accepted accessor types. Always returns a fresh array, so
  * accessors shared between primitives are never mutated through each other.
  */
-export function readFloatAccessor(glb: Glb, index: unknown, what: string, types: readonly string[]): FloatAccessor {
-  const info = accessorInfo(glb, index, what);
+export function readFloatAccessor(glb: Glb, index: unknown, what: string, types: readonly string[], options: AccessorReadOptions = {}): FloatAccessor {
+  const info = accessorInfo(glb, index, what, options);
   const type = glb.json.accessors[index as number].type;
   if (!types.includes(type)) glbFail(glb, `accessors[${index}] (${what}) is ${type}, expected ${types.join(' or ')}`);
   const n = info.components;
   const out = new Float32Array(info.count * n);
-  if (!info.view) return { data: out, count: info.count, components: n };
   const size = COMPONENT_SIZE[info.componentType];
-  for (let i = 0; i < info.count; i++) {
-    const base = info.byteOffset + i * info.stride;
+  const read = (view: DataView, base: number, at: number): void => {
     for (let c = 0; c < n; c++) {
-      let v = readComponent(info.view, base + c * size, info.componentType);
+      let v = readComponent(view, base + c * size, info.componentType);
       if (info.normalized) v = normalizeComponent(v, info.componentType);
-      out[i * n + c] = v;
+      out[at + c] = v;
     }
-  }
+  };
+  if (info.view) for (let i = 0; i < info.count; i++) read(info.view, info.byteOffset + i * info.stride, i * n);
+  const sp = info.sparse;
+  if (sp) for (let i = 0; i < sp.indices.length; i++) read(sp.values, sp.valuesOffset + i * n * size, sp.indices[i] * n);
   return { data: out, count: info.count, components: n };
 }
 
@@ -292,13 +340,26 @@ export function readUintAccessor(glb: Glb, index: unknown, what: string, types: 
   if (info.normalized) glbFail(glb, `accessors[${index}] (${what}) must not be normalized`);
   const n = info.components;
   const out = new Uint32Array(info.count * n);
-  if (!info.view) return { data: out, count: info.count, components: n };
   const size = COMPONENT_SIZE[info.componentType];
-  for (let i = 0; i < info.count; i++) {
-    const base = info.byteOffset + i * info.stride;
-    for (let c = 0; c < n; c++) out[i * n + c] = readComponent(info.view, base + c * size, info.componentType);
+  if (info.view) {
+    for (let i = 0; i < info.count; i++) {
+      const base = info.byteOffset + i * info.stride;
+      for (let c = 0; c < n; c++) out[i * n + c] = readComponent(info.view, base + c * size, info.componentType);
+    }
+  }
+  const sp = info.sparse;
+  if (sp) {
+    for (let i = 0; i < sp.indices.length; i++) {
+      for (let c = 0; c < n; c++) out[sp.indices[i] * n + c] = readComponent(sp.values, sp.valuesOffset + (i * n + c) * size, info.componentType);
+    }
   }
   return { data: out, count: info.count, components: n };
+}
+
+/** componentType and normalized flag of an accessor (validated by the readers above). */
+export function accessorFormat(glb: Glb, index: number): { componentType: number; normalized: boolean } {
+  const a = glb.json.accessors[index];
+  return { componentType: a.componentType, normalized: a.normalized === true };
 }
 
 // ---------------------------------------------------------------------------

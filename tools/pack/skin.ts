@@ -7,6 +7,7 @@
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
+  CLIP_PATH_WEIGHTS,
   clipSectionLayout,
   skeletonSectionLayout,
 } from '../../src/asset/pack-format.ts';
@@ -31,6 +32,32 @@ export interface BuiltSkeleton {
   slotToJoint: Int32Array;
   /** glTF node index → packed joint index. */
   nodeToJoint: Map<number, number>;
+  /**
+   * Morph weights its clips animate besides the joints (TocSkeleton.morphWeights): their rest values, and
+   * per glTF node with a morphed mesh the first of them and how many. Set by build.ts; absent when none.
+   */
+  morphWeights?: number[];
+  weightsOf?: Map<number, { first: number; count: number }>;
+}
+
+export const WEIGHTS_SKELETON_NAME = 'weights';
+
+/**
+ * The skeleton of a model whose clips animate morph weights and nothing else that has joints: one root joint
+ * that never moves (identity everywhere), so that its clips are ordinary clips of a skeleton. Its meshes stay
+ * static: no vertex follows it.
+ */
+export function weightsSkeleton(): BuiltSkeleton {
+  const layout = skeletonSectionLayout(1);
+  const data = new Float32Array(layout.floatCount);
+  data.set(mat4Identity(), layout.rootMatrix);
+  data.set(mat4Identity(), layout.inverseBind);
+  data.set([0, 0, 0, 1], layout.restRotation);
+  data.set([1, 1, 1], layout.restScale);
+  return {
+    skin: -1, name: WEIGHTS_SKELETON_NAME, jointCount: 1, names: ['(root)'], parents: [-1], data,
+    slotToJoint: new Int32Array(0), nodeToJoint: new Map(), morphWeights: [], weightsOf: new Map(),
+  };
 }
 
 function globalMatrix(nodes: NodeInfo, node: number): Mat4 {
@@ -162,16 +189,19 @@ export function sampledSectionToClipData(bytes: Uint8Array, name: string, durati
   const data = new Float32Array((bytes.length - l.dataByteOffset) / 4);
   for (let i = 0; i < data.length; i++) data[i] = dv.getFloat32(l.dataByteOffset + i * 4, true);
   const word = (w: number): number => dv.getUint32(w * 4, true);
+  const channelPath = Uint8Array.from({ length: channelCount }, (_, k) => word(l.channels + k * 4 + 1) & 0xff);
+  const weights = channelPath.includes(CLIP_PATH_WEIGHTS);
   return {
     name, skeleton: 0, duration,
     trackKeyCount: Uint32Array.from({ length: trackCount }, (_, t) => word(l.tracks + t * 2)),
     trackFirstTime: Uint32Array.from({ length: trackCount }, (_, t) => word(l.tracks + t * 2 + 1)),
     channelJoint: Uint16Array.from({ length: channelCount }, (_, k) => word(l.channels + k * 4)),
-    channelPath: Uint8Array.from({ length: channelCount }, (_, k) => word(l.channels + k * 4 + 1) & 0xff),
+    channelPath,
     channelInterpolation: Uint8Array.from({ length: channelCount }, (_, k) => (word(l.channels + k * 4 + 1) >>> 8) & 0xff),
     channelTrack: Uint32Array.from({ length: channelCount }, (_, k) => word(l.channels + k * 4 + 2)),
     channelFirstValue: Uint32Array.from({ length: channelCount }, (_, k) => word(l.channels + k * 4 + 3)),
     data,
+    ...(weights ? { channelWeights: Uint16Array.from({ length: channelCount }, (_, k) => (channelPath[k] === CLIP_PATH_WEIGHTS ? word(l.channels + k * 4 + 1) >>> 16 : 0)) } : {}),
   };
 }
 
@@ -220,11 +250,14 @@ const PATHS: Record<string, number> = { translation: 0, rotation: 1, scale: 2 };
 const INTERPOLATIONS: Record<string, number> = { STEP: 0, LINEAR: 1, CUBICSPLINE: 2 };
 
 interface PendingChannel {
+  /** Joint, or the first morph weight for a weights channel. */
   joint: number;
   path: number;
   interpolation: number;
   input: number;
   output: number;
+  /** Morph weights a weights channel drives (0 for a joint channel). */
+  count: number;
 }
 
 export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: string) => void, options: ClipBuildOptions = {}): BuiltClip[] {
@@ -240,7 +273,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
     const channels: any[] = Array.isArray(anim.channels) ? anim.channels : fail('has no channels array');
     const samplers: any[] = Array.isArray(anim.samplers) ? anim.samplers : fail('has no samplers array');
     const perSkeleton = new Map<number, PendingChannel[]>();
-    let weightChannels = 0;
+    let unmorphed = 0;
     let nonJoint = 0;
     for (let ci = 0; ci < channels.length; ci++) {
       const ch = channels[ci];
@@ -249,11 +282,8 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         warn(`${glb.file}: ${where} channel ${ci} has no target node; skipped`);
         continue;
       }
-      if (target.path === 'weights') {
-        weightChannels++;
-        continue;
-      }
-      const path = PATHS[target.path];
+      const weights = target.path === 'weights';
+      const path = weights ? CLIP_PATH_WEIGHTS : PATHS[target.path];
       if (path === undefined) fail(`channel ${ci} has unknown path ${target.path}`);
       const si = ch.sampler;
       if (!Number.isInteger(si) || si < 0 || si >= samplers.length) fail(`channel ${ci} refers to missing sampler ${si}`);
@@ -262,25 +292,30 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       if (interpolation === undefined) fail(`sampler ${si} has unknown interpolation ${sampler.interpolation}`);
       let found = -1;
       for (let s = 0; s < skeletons.length && found < 0; s++) {
-        const j = skeletons[s].nodeToJoint.get(target.node);
+        // A weights channel goes to the skeleton that carries that node's morph weights (build.ts).
+        const range = weights ? skeletons[s].weightsOf?.get(target.node) : undefined;
+        const j = weights ? range?.first : skeletons[s].nodeToJoint.get(target.node);
         if (j !== undefined) {
           found = s;
           const list = perSkeleton.get(s) ?? [];
           if (list.some((c) => c.joint === j && c.path === path)) {
-            warn(`${glb.file}: ${where} animates ${target.path} of joint ${j} twice; kept the first`);
+            warn(`${glb.file}: ${where} animates ${target.path} of ${weights ? `node ${target.node}` : `joint ${j}`} twice; kept the first`);
           } else {
-            list.push({ joint: j, path, interpolation, input: sampler.input, output: sampler.output });
+            list.push({ joint: j, path, interpolation, input: sampler.input, output: sampler.output, count: range ? range.count : 0 });
           }
           perSkeleton.set(s, list);
         }
       }
-      if (found < 0) nonJoint++;
+      if (found < 0 && weights) unmorphed++;
+      else if (found < 0) nonJoint++;
     }
-    if (weightChannels > 0) warn(`${glb.file}: ${where} has ${weightChannels} morph-weight channels; ignored (morph targets not supported yet)`);
+    if (unmorphed > 0) warn(`${glb.file}: ${where} animates the morph weights of ${unmorphed} nodes whose meshes have no morph targets; skipped`);
     if (nonJoint > 0) warn(`${glb.file}: ${where} animates ${nonJoint} channels of nodes that are not joints; ignored`);
 
     for (const [s, list] of [...perSkeleton.entries()].sort((a, b) => a[0] - b[0])) {
-      list.sort((a, b) => a.joint - b.joint || a.path - b.path);
+      // Joint channels in the order they always had, then weights channels.
+      const isWeights = (c: PendingChannel): number => (c.path === CLIP_PATH_WEIGHTS ? 1 : 0);
+      list.sort((a, b) => isWeights(a) - isWeights(b) || a.joint - b.joint || a.path - b.path);
       const trackOf = new Map<number, number>();
       const times: Float32Array[] = [];
       for (const c of list) {
@@ -297,9 +332,10 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       let keyCount = 0;
       for (const c of list) {
         const keys = times[trackOf.get(c.input) as number].length;
-        const type = c.path === 1 ? 'VEC4' : 'VEC3';
+        const type = c.path === CLIP_PATH_WEIGHTS ? 'SCALAR' : c.path === 1 ? 'VEC4' : 'VEC3';
         const out = readFloatAccessor(glb, c.output, `${where} sampler output`, [type]);
-        const expected = keys * (c.interpolation === 2 ? 3 : 1);
+        // A weights channel has one value per target per key (glTF: per key, in-tangents, values, out-tangents).
+        const expected = keys * (c.interpolation === 2 ? 3 : 1) * (c.path === CLIP_PATH_WEIGHTS ? c.count : 1);
         if (out.count !== expected) fail(`sampler output accessor ${c.output} has ${out.count} values, expected ${expected}`);
         for (let i = 0; i < out.data.length; i++) {
           if (!Number.isFinite(out.data[i])) fail(`sampler output accessor ${c.output} has a non-finite value`);
@@ -330,7 +366,8 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       list.forEach((c, k) => {
         const w = (layout.channels + k * 4) * 4;
         dv.setUint32(w, c.joint, true);
-        dv.setUint32(w + 4, c.path | (c.interpolation << 8), true);
+        // Bits 16–31 are the weights count of a weights channel (CLIP_PATH_WEIGHTS), 0 for a joint channel.
+        dv.setUint32(w + 4, (c.path | (c.interpolation << 8) | (c.count << 16)) >>> 0, true);
         dv.setUint32(w + 8, trackOf.get(c.input) as number, true);
         dv.setUint32(w + 12, f, true);
         writeFloats(values[k]);
@@ -346,7 +383,8 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         trackCount,
         keyCount,
       };
-      const compress = options.compress;
+      // The compressor knows joints only: a clip that animates morph weights stays sampled.
+      const compress = list.some((c) => c.path === CLIP_PATH_WEIGHTS) ? undefined : options.compress;
       clips.push(compress ? compressBuiltClip(built, skeletons[s], compress === true ? {} : compress, warn) : built);
     }
   }

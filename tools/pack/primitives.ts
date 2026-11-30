@@ -3,7 +3,7 @@
 // mesh (bind) space as glTF requires. Also: triangle-list conversion, flat
 // normals when NORMAL is missing, top-4 skin influences renormalised to 255.
 
-import { GlbError, readFloatAccessor, readUintAccessor } from './glb.ts';
+import { GlbError, accessorFormat, readFloatAccessor, readUintAccessor } from './glb.ts';
 import type { Glb } from './glb.ts';
 import { mat4Det3, normalMatrix, normalize3, transform3, transformPoint, transformVector } from './math.ts';
 import type { Mat4 } from './math.ts';
@@ -22,6 +22,19 @@ export interface VertexStreams {
   joints: Uint8Array | null;
   /** 4 weights per vertex summing to exactly 255. */
   weights: Uint8Array | null;
+  /** Morph target deltas (glTF primitive targets) in the same space as the other streams; absent without targets. */
+  morph?: MorphStreams | null;
+}
+
+/** Floats per vertex and target in MorphStreams.data: position, normal and tangent deltas, xyz each. */
+export const MORPH_FLOATS = 9;
+
+export interface MorphStreams {
+  targets: number;
+  /** What the deltas hold: 1 position; 2 position and normal; 3 position, normal and tangent (the rest is 0). */
+  attributes: number;
+  /** count × targets × MORPH_FLOATS, vertex-major: vertex v, target t at (v · targets + t) · 9. */
+  data: Float32Array;
 }
 
 export type TangentSource = 'source' | 'generated' | 'arbitrary';
@@ -158,9 +171,6 @@ export function extractPrimitive(
     opts.warn(`${glb.file}: ${where} has no POSITION; skipped`);
     return null;
   }
-  if (Array.isArray(prim.targets) && prim.targets.length > 0) {
-    opts.warn(`${glb.file}: ${where} has ${prim.targets.length} morph targets; ignored (not supported yet)`);
-  }
   for (const key of Object.keys(attrs)) {
     if (/^(POSITION|NORMAL|TANGENT|TEXCOORD_[01]|COLOR_0|JOINTS_\d+|WEIGHTS_\d+)$/.test(key)) continue;
     opts.warn(`${glb.file}: ${where} attribute ${key} is ignored`);
@@ -280,7 +290,11 @@ export function extractPrimitive(
     }
   }
 
-  let streams: VertexStreams = { count, position, normal: normal ?? new Float32Array(0), tangent, uv0, uv1, color, joints, weights };
+  const morph = Array.isArray(prim.targets) && prim.targets.length > 0
+    ? readTargets(glb, prim.targets, count, where, normal !== null, tangent !== null, opts.warn)
+    : null;
+
+  let streams: VertexStreams = { count, position, normal: normal ?? new Float32Array(0), tangent, uv0, uv1, color, joints, weights, ...(morph ? { morph } : {}) };
   let flatNormals = false;
   if (!normal) {
     // glTF: without NORMAL the client must use flat normals, which needs unshared vertices.
@@ -316,6 +330,63 @@ export function extractPrimitive(
   };
 }
 
+/**
+ * Morph targets of one primitive as deltas in the file's space (the caller bakes them with the rest).
+ * POSITION may be float or (KHR_mesh_quantization) byte or short, normalised or not; NORMAL and TANGENT
+ * float or normalised byte or short; TANGENT targets are VEC3 (no handedness). Any of them may be sparse
+ * or left out (zeros). Normal deltas need the primitive's NORMAL and tangent deltas its TANGENT: without
+ * NORMAL the normals are flat, computed from the rest pose, and without TANGENT the tangents are generated
+ * from it, so neither has a delta that could follow the shape; those deltas are dropped with a warning.
+ */
+function readTargets(
+  glb: Glb, targets: unknown[], count: number, where: string, hasNormal: boolean, hasTangent: boolean, warn: (m: string) => void,
+): MorphStreams {
+  const T = targets.length;
+  const data = new Float32Array(count * T * MORPH_FLOATS);
+  let normals = false, tangents = false;
+  const ignored = new Set<string>();
+  const allowed: Record<string, (ct: number, normalized: boolean) => boolean> = {
+    POSITION: (ct) => ct === 5126 || ct === 5120 || ct === 5122,
+    NORMAL: (ct, n) => ct === 5126 || ((ct === 5120 || ct === 5122) && n),
+    TANGENT: (ct, n) => ct === 5126 || ((ct === 5120 || ct === 5122) && n),
+  };
+  for (let t = 0; t < T; t++) {
+    const target = targets[t] as Record<string, unknown>;
+    if (typeof target !== 'object' || target === null) fail(glb, `${where} targets[${t}] is not an object`);
+    for (const key of Object.keys(target)) {
+      if (!(key in allowed)) { ignored.add(key); continue; }
+      if (key === 'NORMAL' && !hasNormal) continue;
+      if (key === 'TANGENT' && !hasTangent) continue;
+      const what = `${where} targets[${t}].${key}`;
+      const acc = readFloatAccessor(glb, target[key], what, ['VEC3'], { implicitZeros: true });
+      const f = accessorFormat(glb, target[key] as number);
+      if (!allowed[key](f.componentType, f.normalized)) {
+        fail(glb, `${what} has componentType ${f.componentType}${f.normalized ? ' normalized' : ''}, which glTF does not allow for a morph target ${key}`);
+      }
+      if (acc.count !== count) fail(glb, `${what} has ${acc.count} elements but POSITION has ${count}`);
+      const at = key === 'POSITION' ? 0 : key === 'NORMAL' ? 3 : 6;
+      for (let v = 0; v < count; v++) {
+        for (let c = 0; c < 3; c++) {
+          const value = acc.data[v * 3 + c];
+          if (!Number.isFinite(value)) fail(glb, `${what} has a non-finite value at vertex ${v}`);
+          data[(v * T + t) * MORPH_FLOATS + at + c] = value;
+        }
+      }
+      if (key === 'NORMAL') normals = true;
+      if (key === 'TANGENT') tangents = true;
+    }
+  }
+  const has = (key: string): boolean => targets.some((x) => typeof x === 'object' && x !== null && key in x);
+  if (!hasNormal && has('NORMAL')) {
+    warn(`${glb.file}: ${where} has morph target NORMAL deltas but no NORMAL; they are dropped (its normals are flat, from the rest pose)`);
+  }
+  if (!hasTangent && has('TANGENT')) {
+    warn(`${glb.file}: ${where} has morph target TANGENT deltas but no TANGENT; they are dropped (its tangents are generated from the rest pose)`);
+  }
+  if (ignored.size > 0) warn(`${glb.file}: ${where} morph target attributes ${[...ignored].join(', ')} are ignored (only POSITION, NORMAL and TANGENT morph)`);
+  return { targets: T, attributes: tangents ? 3 : normals ? 2 : 1, data };
+}
+
 function sequential(n: number): Uint32Array {
   const out = new Uint32Array(n);
   for (let i = 0; i < n; i++) out[i] = i;
@@ -336,6 +407,7 @@ export function gatherStreams(s: VertexStreams, sourceIndex: ArrayLike<number>):
   };
   const f32 = (len: number) => new Float32Array(len);
   const u8 = (len: number) => new Uint8Array(len);
+  const m = s.morph;
   return {
     count: n,
     position: pick(s.position, 3, f32) as Float32Array,
@@ -346,6 +418,7 @@ export function gatherStreams(s: VertexStreams, sourceIndex: ArrayLike<number>):
     color: pick(s.color, 4, f32),
     joints: pick(s.joints, 4, u8),
     weights: pick(s.weights, 4, u8),
+    ...(m ? { morph: { targets: m.targets, attributes: m.attributes, data: pick(m.data, m.targets * MORPH_FLOATS, f32) as Float32Array } } : {}),
   };
 }
 
@@ -395,6 +468,7 @@ function bakeTransform(s: VertexStreams, m: Mat4): boolean {
     s.position[i * 3 + 1] = p[1];
     s.position[i * 3 + 2] = p[2];
   }
+  if (s.morph) bakeMorph(s, m, nm);
   if (!nm) return det < 0; // singular transform: normals are fixed up from faces afterwards
   for (let i = 0; i < s.count; i++) {
     const nx = s.normal[i * 3], ny = s.normal[i * 3 + 1], nz = s.normal[i * 3 + 2];
@@ -419,6 +493,49 @@ function bakeTransform(s: VertexStreams, m: Mat4): boolean {
     s.normal[i * 3 + 2] = n[2];
   }
   return det < 0;
+}
+
+/**
+ * Bakes the transform into the morph deltas, before the streams' own normals and tangents are baked (it
+ * reads them as the file gives them). A position delta is a vector: the linear part. The shader adds a
+ * normal delta to the stored unit normal and normalises the sum, while the file means normalize(n + w·dn)
+ * under the transform: the normal matrix N maps that to normalize(N·n + w·N·dn), and dividing both terms
+ * by |N·n| turns its first term into the stored unit normal without changing the direction. So the baked
+ * delta is N·dn / |N·n|, per vertex, and likewise M·dt / |M·t| for a tangent. A singular transform has no
+ * normal matrix: normals are rebuilt from faces then, and their deltas are dropped.
+ */
+function bakeMorph(s: VertexStreams, m: Mat4, nm: Float64Array | null): void {
+  const morph = s.morph as MorphStreams;
+  const T = morph.targets, d = morph.data;
+  const v3 = [0, 0, 0], base = [0, 0, 0];
+  for (let i = 0; i < s.count; i++) {
+    let nl = 0, tl = 0;
+    if (nm && s.normal.length) {
+      transform3(nm, s.normal[i * 3], s.normal[i * 3 + 1], s.normal[i * 3 + 2], base);
+      nl = Math.hypot(base[0], base[1], base[2]);
+    }
+    if (s.tangent) {
+      transformVector(m, s.tangent[i * 4], s.tangent[i * 4 + 1], s.tangent[i * 4 + 2], base);
+      tl = Math.hypot(base[0], base[1], base[2]);
+    }
+    for (let k = 0; k < T; k++) {
+      const o = (i * T + k) * MORPH_FLOATS;
+      transformVector(m, d[o], d[o + 1], d[o + 2], v3);
+      d[o] = v3[0]; d[o + 1] = v3[1]; d[o + 2] = v3[2];
+      if (nm && nl > 1e-30) {
+        transform3(nm, d[o + 3], d[o + 4], d[o + 5], v3);
+        d[o + 3] = v3[0] / nl; d[o + 4] = v3[1] / nl; d[o + 5] = v3[2] / nl;
+      } else {
+        d[o + 3] = d[o + 4] = d[o + 5] = 0;
+      }
+      if (tl > 1e-30) {
+        transformVector(m, d[o + 6], d[o + 7], d[o + 8], v3);
+        d[o + 6] = v3[0] / tl; d[o + 7] = v3[1] / tl; d[o + 8] = v3[2] / tl;
+      } else {
+        d[o + 6] = d[o + 7] = d[o + 8] = 0;
+      }
+    }
+  }
 }
 
 /**

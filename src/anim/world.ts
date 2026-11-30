@@ -47,6 +47,11 @@ export interface JointSink {
   allocateJoints?(count: number): number;
   /** Gives back joints from allocateJoints (called by remove for joints the world allocated). */
   freeJoints?(first: number, count: number): void;
+  /**
+   * Morph weights of a scene instance (the engine's Scene.setMorphWeights): weights[offset …], one per morph target
+   * of its mesh. Called by the output stage for the instances bound with AnimWorld.bindMorph.
+   */
+  setMorphWeights?(handle: number, weights: ArrayLike<number>, offset: number): void;
 }
 
 export interface AnimInstanceOptions {
@@ -102,6 +107,11 @@ export interface AnimInstance {
   /** Procedural ops in order: kind (OP_*) and index into the lists above. */
   readonly opKind: number[];
   readonly opIndex: number[];
+  /**
+   * Scene instances whose morph weights this pose drives (bindMorph), as pairs: the instance's handle, then the
+   * first of the skeleton's morph weights that are its mesh's (TocMorph.firstWeight).
+   */
+  readonly morphTargets: number[];
   /** Joints written on the last update (0 when skipped). */
   written: number;
   /** Scratch flags for subtree refresh after procedural edits. */
@@ -178,6 +188,12 @@ export interface AnimWorld {
   addSpringChain(inst: AnimInstance, desc: SpringChainDesc): SpringChain;
   /** Root motion of the last update rotated and scaled into world space (x, y, z) into out. */
   rootMotionWorld(inst: AnimInstance, out: Float32Array): void;
+  /**
+   * Makes the instance's morph weights drive a scene instance (`handle`, spawned from a mesh whose morph targets
+   * are the skeleton's weights from `firstWeight` on: TocMorph.skeleton and firstWeight). From the next update
+   * on, each update that evaluates the pose calls sink.setMorphWeights(handle, pose.w, firstWeight). Load time.
+   */
+  bindMorph(inst: AnimInstance, handle: number, firstWeight: number): void;
 }
 
 /** Mutable view of the fields the world maintains. */
@@ -229,11 +245,12 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       if (!sink.allocateJoints) fail('anim: give jointOffset or a sink that can allocate joints');
       jointOffset = sink.allocateJoints(n);
     }
-    // One block per instance for the local pose(s) (arrays stay contiguous).
-    const block = new Float32Array(n * POSE_FLOATS_PER_JOINT * (graph ? 1 : 2));
-    const pose = createPoseIn(block, 0, n);
+    // One block per instance for the local pose(s) (arrays stay contiguous), morph weights after the joints.
+    const size = n * POSE_FLOATS_PER_JOINT + skel.weightCount;
+    const block = new Float32Array(size * (graph ? 1 : 2));
+    const pose = createPoseIn(block, 0, n, skel.weightCount);
     restPose(pose, skel);
-    const input = graph ? pose : createPoseIn(block, n * POSE_FLOATS_PER_JOINT, n);
+    const input = graph ? pose : createPoseIn(block, size, n, skel.weightCount);
     if (input !== pose) restPose(input, skel);
     const model = new Float64Array(n * 12);
     computeModel(skel, pose, model);
@@ -250,7 +267,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       index: instances.length,
       skeleton: skel, graph: graph ? createGraphInstance(graph, pose) : null,
       pose, input, model, world, sink, jointOffset: Math.max(0, jointOffset), visible: opts.visible !== false, dirty: true,
-      ik: [], lookAts: [], springs: [], opKind: [], opIndex: [], written: 0,
+      ik: [], lookAts: [], springs: [], opKind: [], opIndex: [], morphTargets: [], written: 0,
       dirtyJoints: new Uint8Array(n), wasVisible: false, evaluate: true,
     } satisfies AnimInstance & InstanceState;
     slots[slot] = inst;
@@ -407,6 +424,11 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
         inst.written = inst.skeleton.jointCount;
       }
       written += inst.written;
+      // Morph weights of the bound scene instances; the scene uploads only those that changed.
+      const mt = inst.morphTargets;
+      if (mt.length !== 0 && sink.setMorphWeights !== undefined) {
+        for (let k = 0; k < mt.length; k += 2) sink.setMorphWeights(mt[k], inst.pose.w, mt[k + 1]);
+      }
     }
     const t6 = now();
     // Explicit fields, no keyed access: a generic load of a double field boxes it.
@@ -474,6 +496,14 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       inst.springs.push(sc);
       inst.opKind.push(OP_SPRING); inst.opIndex.push(inst.springs.length - 1);
       return sc;
+    },
+    bindMorph(inst, handle, firstWeight) {
+      if (!inst.alive) return;
+      if (!(Number.isInteger(firstWeight) && firstWeight >= 0 && firstWeight < inst.skeleton.weightCount)) {
+        fail(`anim: skeleton '${inst.skeleton.name}' has no morph weight ${firstWeight} (it has ${inst.skeleton.weightCount})`);
+      }
+      inst.morphTargets.push(handle, firstWeight);
+      inst.dirty = true;
     },
     rootMotionWorld(inst, out) {
       const w = inst.world;

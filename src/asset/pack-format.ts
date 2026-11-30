@@ -108,6 +108,30 @@ export function vertexStrideOf(layout: VertexLayoutName): number {
 export const UINT16_MAX_VERTICES = 65535;
 
 // ---------------------------------------------------------------------------
+// Morph targets (ARCHITECTURE.md §5, §8). A 'morph' section holds the deltas of
+// one mesh: for target t and vertex v, MORPH_WORDS[attributes] little-endian u32
+// words at word (t · vertexCount + v) · words. The words hold snorm16 components
+// two per word, low half first, in the order px py pz, then nx ny nz when
+// attributes ≥ 2, then tx ty tz when attributes = 3, the last half-word 0 when
+// the count is odd. A component decodes as snorm16ToFloat(q) × the target's scale
+// for that attribute (TocMorph.scales), which is what WGSL's unpack2x16snorm and
+// one multiply compute.
+
+/** u32 words per target and vertex, indexed by TocMorph.attributes (1 position; 2 + normal; 3 + tangent). */
+export const MORPH_WORDS: readonly number[] = [0, 2, 3, 5];
+
+/** A delta component → snorm16 over ±scale (0 when the scale is 0), rounded to nearest. */
+export function quantizeMorphDelta(value: number, scale: number): number {
+  if (!(scale > 0) || !Number.isFinite(scale)) return 0;
+  return floatToSnorm16(value / scale);
+}
+
+/** What the vertex shader computes from a stored component: max(q / 32767, −1) × scale. */
+export function dequantizeMorphDelta(q: number, scale: number): number {
+  return snorm16ToFloat(q) * scale;
+}
+
+// ---------------------------------------------------------------------------
 // Quantisation. These are the exact inverse of what the GPU does when it
 // fetches unorm16/snorm16 attributes, so tools and tests can measure error.
 
@@ -406,7 +430,7 @@ export type Vec3 = [number, number, number];
 export type Vec4 = [number, number, number, number];
 
 export type SectionCodec = 'raw' | 'deflate-raw';
-export type SectionKind = 'vertices' | 'indices' | 'image' | 'skeleton' | 'clip';
+export type SectionKind = 'vertices' | 'indices' | 'image' | 'skeleton' | 'clip' | 'morph';
 
 export interface TocSection {
   /** Debug name, e.g. 'mesh/tankard/vertices'. */
@@ -503,6 +527,32 @@ export interface TocMesh {
   parts: TocPart[];
   /** Index into skeletons for the skinned layout, −1 for static. */
   skeleton: number;
+  /**
+   * Morph targets of the mesh (glTF primitive targets), present only on a mesh that has them, so packs
+   * without morph targets are unchanged. A mesh with targets holds the primitives of one glTF mesh on one
+   * node (they share its weights) and nothing else. boundsMin/boundsMax then cover every shape the
+   * weights can give it (MorphBounds in tools/pack/geometry.ts).
+   */
+  morph?: TocMorph;
+}
+
+/** Morph targets of one pack mesh (ARCHITECTURE.md §8). */
+export interface TocMorph {
+  /** Number of targets: the glTF mesh's, in its order. */
+  targets: number;
+  /** Section of kind 'morph' with the deltas (MORPH_WORDS). */
+  section: number;
+  /** What each target stores per vertex: 1 position; 2 position and normal; 3 position, normal and tangent. */
+  attributes: number;
+  /** Three per target: the scale of its position, normal and tangent deltas (dequantizeMorphDelta); 0 where none. */
+  scales: number[];
+  /** Default weight of each target: the node's weights, else the mesh's, else 0. */
+  weights: number[];
+  /** Target names when the file gives them (mesh.extras.targetNames). */
+  names?: string[];
+  /** Skeleton whose clips animate these weights, or −1; the weights are its morph weights firstWeight … firstWeight + targets − 1. */
+  skeleton: number;
+  firstWeight: number;
 }
 
 export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive';
@@ -610,6 +660,11 @@ export interface TocSkeleton {
   parents: number[];
   /** Section holding the float data described by skeletonSectionLayout. */
   section: number;
+  /**
+   * Morph weights its clips animate, besides its joints: the rest value of each (the default weights of the
+   * meshes that name this skeleton in TocMorph.skeleton, at their firstWeight). Present only when there are any.
+   */
+  morphWeights?: number[];
 }
 
 /**
@@ -636,6 +691,14 @@ export function skeletonSectionLayout(jointCount: number): {
 export type ClipPath = 'translation' | 'rotation' | 'scale';
 export type ClipInterpolation = 'step' | 'linear' | 'cubicspline';
 export const CLIP_PATH_CODES: readonly ClipPath[] = ['translation', 'rotation', 'scale'];
+/**
+ * Path code of a morph-weight channel in a 'sampled-f32' clip (glTF path "weights"). Its `joint` word is the
+ * first morph weight of the skeleton it drives (TocSkeleton.morphWeights), and bits 16–31 of its path word
+ * hold how many consecutive weights it drives (n ≥ 1): every key has n values (3n for cubicspline: n
+ * in-tangents, n values, n out-tangents, as glTF orders them). Only clips of skeletons with morph weights
+ * have such channels, and they are never 'reduced-q16'.
+ */
+export const CLIP_PATH_WEIGHTS = 3;
 export const CLIP_INTERPOLATION_CODES: readonly ClipInterpolation[] = ['step', 'linear', 'cubicspline'];
 export const CLIP_ENCODING_SAMPLED_F32 = 'sampled-f32';
 
@@ -665,7 +728,9 @@ export interface TocClip {
  *   data     f32 times of every track, then values of every channel
  * firstTime / firstValue index floats in `data`. A channel has keyCount
  * values of 3 (translation, scale) or 4 (rotation) floats, three times that
- * for cubicspline (in-tangent, value, out-tangent per key).
+ * for cubicspline (in-tangent, value, out-tangent per key). A morph-weight
+ * channel (CLIP_PATH_WEIGHTS) has path | interpolation << 8 | n << 16 and n
+ * floats per value.
  */
 export function clipSectionLayout(trackCount: number, channelCount: number): {
   tracks: number;
@@ -992,7 +1057,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
   str(toc.generator, 'generator');
 
   const sections = arr(toc.sections, 'sections');
-  const kinds: readonly SectionKind[] = ['vertices', 'indices', 'image', 'skeleton', 'clip'];
+  const kinds: readonly SectionKind[] = ['vertices', 'indices', 'image', 'skeleton', 'clip', 'morph'];
   let previousEnd = tocEnd;
   for (let i = 0; i < sections.length; i++) {
     const p = `sections[${i}]`;
@@ -1096,6 +1161,31 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       const first = int(part.firstIndex, `${pp}.firstIndex`, sm.firstIndex, sm.firstIndex + sm.indexCount);
       int(part.indexCount, `${pp}.indexCount`, 0, sm.firstIndex + sm.indexCount - first);
     }
+    if (m.morph !== undefined) {
+      const mp = `${p}.morph`;
+      const mo = obj(m.morph, mp);
+      const targets = int(mo.targets, `${mp}.targets`, 1, 1 << 16);
+      const attributes = int(mo.attributes, `${mp}.attributes`, 1, 3);
+      const sec = sectionKind(mo.section, `${mp}.section`, 'morph');
+      const expected = targets * vertexCount * MORPH_WORDS[attributes] * 4;
+      if (sec.rawLength !== expected) fail(`${mp}.section`, `holds ${sec.rawLength} bytes, expected ${targets} × ${vertexCount} × ${MORPH_WORDS[attributes]} words`);
+      vec(mo.scales, `${mp}.scales`, 3 * targets);
+      vec(mo.weights, `${mp}.weights`, targets);
+      if (mo.names !== undefined) {
+        const names = arr(mo.names, `${mp}.names`);
+        if (names.length !== targets) fail(`${mp}.names`, `has ${names.length} names for ${targets} targets`);
+        names.forEach((n, j) => str(n, `${mp}.names[${j}]`));
+      }
+      const sk = int(mo.skeleton, `${mp}.skeleton`, -1, skeletons.length - 1);
+      if (sk >= 0) {
+        const weights = (skeletons[sk] as { morphWeights?: unknown }).morphWeights;
+        const count = Array.isArray(weights) ? weights.length : 0;
+        if (count < targets) fail(`${mp}.skeleton`, `skeleton ${sk} has ${count} morph weights for ${targets} targets`);
+        int(mo.firstWeight, `${mp}.firstWeight`, 0, count - targets);
+      } else {
+        int(mo.firstWeight, `${mp}.firstWeight`, 0, 0);
+      }
+    }
   }
 
   for (let i = 0; i < textures.length; i++) {
@@ -1156,6 +1246,11 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     const sec = sectionKind(s.section, `${p}.section`, 'skeleton');
     if (sec.rawLength !== skeletonSectionLayout(jointCount).floatCount * 4) {
       fail(`${p}.section`, `holds ${sec.rawLength} bytes, expected ${skeletonSectionLayout(jointCount).floatCount * 4}`);
+    }
+    if (s.morphWeights !== undefined) {
+      const w = arr(s.morphWeights, `${p}.morphWeights`);
+      if (w.length < 1 || w.length > 1 << 16) fail(`${p}.morphWeights`, `has ${w.length} weights`);
+      vec(w, `${p}.morphWeights`, w.length);
     }
   }
 

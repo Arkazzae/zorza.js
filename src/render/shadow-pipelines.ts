@@ -11,12 +11,14 @@
 //                   Blend variants are never used (blended surfaces do not cast).
 //   clear           a tile back to depth 0 (reverse-Z far) under a viewport.
 
-import { shadowDepthWgsl, shadowTileWgsl } from '../../shaders/shadow.wgsl.ts';
+import { shadowDepthMorphWgsl, shadowDepthWgsl, shadowTileWgsl } from '../../shaders/shadow.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
-import { baseVariant, DEPTH_FORMAT, PIPELINE_VARIANTS, type ForwardPipelines } from './forward-pipelines.ts';
+import {
+  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, MORPH_VARIANT_END, MORPH_VARIANT_FIRST, PIPELINE_VARIANTS, type ForwardPipelines,
+} from './forward-pipelines.ts';
 
 const VERTEX = 1;
 
@@ -31,8 +33,55 @@ export const SHADOW_CONSTANT_BIAS = 0;
 export interface ShadowPipelines {
   /** Group 0 of the depth pipelines: one uniform view matrix. */
   readonly viewLayout: GPUBindGroupLayout;
+  /** Indexed by forward variant; the morph variants are set by fillShadowMorph. */
   readonly depth: GPURenderPipeline[];
   readonly clear: GPURenderPipeline;
+  readonly cache: PipelineCache;
+  readonly forward: ForwardPipelines;
+  /** Settles when the four morph depth pipelines exist; null until a scene with morph targets asks. */
+  morphReady: Promise<void> | null;
+  /** The morph depth pipelines by base variant (12), once morphReady has settled. */
+  readonly morphDepth: GPURenderPipeline[];
+}
+
+const DEPTH_STATE: GPUDepthStencilState = {
+  format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'greater-equal',
+  depthBias: SHADOW_CONSTANT_BIAS, depthBiasSlopeScale: SHADOW_SLOPE_BIAS, depthBiasClamp: 0,
+};
+
+/**
+ * The depth pipeline of every variant in [from, to): four distinct ones, {static, skinned} × {opaque, mask}, from
+ * `module` (entry points named with `suffix`) under `layout`.
+ */
+function depthJobs(
+  cache: PipelineCache, module: GPUShaderModule, layout: GPUPipelineLayout, suffix: string, from: number, to: number,
+): Promise<GPURenderPipeline>[] {
+  const distinct = new Map<string, Promise<GPURenderPipeline>>();
+  const jobs: Promise<GPURenderPipeline>[] = [];
+  for (let variant = from; variant < to; variant++) {
+    const base = baseVariant(variant);
+    const vlayout = (base / 6) | 0;
+    const alpha = ((base % 6) / 2) | 0;
+    const skinned = vlayout === LAYOUT_SKINNED;
+    const mask = alpha === ALPHA_MASK;
+    const name = `shadow.depth.${skinned ? 'skinned' : 'static'}.${mask ? 'mask' : 'opaque'}${suffix ? `.${suffix}` : ''}`;
+    let job = distinct.get(name);
+    if (!job) {
+      job = renderPipeline(cache, name, {
+        layout,
+        vertex: {
+          module, entryPoint: (skinned ? 'vs_depth_skinned' : 'vs_depth_static') + (suffix ? `_${suffix}` : ''),
+          buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')],
+        },
+        fragment: mask ? { module, entryPoint: 'fs_depth_mask', targets: [] } : undefined,
+        primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: 'none' },
+        depthStencil: DEPTH_STATE,
+      });
+      distinct.set(name, job);
+    }
+    jobs.push(job);
+  }
+  return jobs;
 }
 
 export async function createShadowPipelines(cache: PipelineCache, forward: ForwardPipelines): Promise<ShadowPipelines> {
@@ -40,33 +89,9 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
   const tileModule = shaderModule(cache, 'shadow.tile', shadowTileWgsl);
   const viewLayout = bindGroupLayout(cache, 'shadow.view', [{ binding: 0, visibility: VERTEX, buffer: { type: 'uniform' } }]);
   const layout = pipelineLayout(cache, 'shadow.depth', [viewLayout, forward.materialLayout, forward.drawLayout]);
-  const depthState: GPUDepthStencilState = {
-    format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'greater-equal',
-    depthBias: SHADOW_CONSTANT_BIAS, depthBiasSlopeScale: SHADOW_SLOPE_BIAS, depthBiasClamp: 0,
-  };
-  // Four distinct pipelines: {static, skinned} × {opaque, mask}; variants map onto them.
-  const distinct = new Map<string, Promise<GPURenderPipeline>>();
-  const jobs: Promise<GPURenderPipeline>[] = [];
-  for (let variant = 0; variant < PIPELINE_VARIANTS; variant++) {
-    const base = baseVariant(variant);
-    const vlayout = (base / 6) | 0;
-    const alpha = ((base % 6) / 2) | 0;
-    const skinned = vlayout === LAYOUT_SKINNED;
-    const mask = alpha === ALPHA_MASK;
-    const name = `shadow.depth.${skinned ? 'skinned' : 'static'}.${mask ? 'mask' : 'opaque'}`;
-    let job = distinct.get(name);
-    if (!job) {
-      job = renderPipeline(cache, name, {
-        layout,
-        vertex: { module: depthModule, entryPoint: skinned ? 'vs_depth_skinned' : 'vs_depth_static', buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')] },
-        fragment: mask ? { module: depthModule, entryPoint: 'fs_depth_mask', targets: [] } : undefined,
-        primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: 'none' },
-        depthStencil: depthState,
-      });
-      distinct.set(name, job);
-    }
-    jobs.push(job);
-  }
+  // Four distinct pipelines: {static, skinned} × {opaque, mask}; variants map onto them. Variants of meshes with
+  // morph targets get theirs from ensureShadowMorph and fillShadowMorph, only once a scene has such a mesh.
+  const jobs = depthJobs(cache, depthModule, layout, '', 0, PIPELINE_VARIANTS);
   const tileState: GPUDepthStencilState = { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' };
   const [clear, ...depth] = await Promise.all([
     renderPipeline(cache, 'shadow.clear', {
@@ -77,5 +102,35 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
     }),
     ...jobs,
   ]);
-  return { viewLayout, depth, clear };
+  return { viewLayout, depth, clear, cache, forward, morphReady: null, morphDepth: [] };
+}
+
+/**
+ * The depth pipelines of the variants of meshes with morph targets (4 more: shadows/morph module, the forward
+ * morph draw group), made once by the first scene with such a mesh, while it loads.
+ */
+export function ensureShadowMorph(sp: ShadowPipelines): Promise<void> {
+  if (sp.morphReady === null) {
+    const module = shaderModule(sp.cache, 'shadow.depth.morph', shadowDepthMorphWgsl);
+    const drawLayout = ensureMorphLayouts(sp.forward);
+    const layout = pipelineLayout(sp.cache, 'shadow.depth.morph', [sp.viewLayout, sp.forward.materialLayout, drawLayout]);
+    // One per base variant; four distinct pipelines.
+    const jobs = depthJobs(sp.cache, module, layout, 'morph', 0, BASE_VARIANTS);
+    sp.morphReady = Promise.all(jobs).then(pipelines => { for (let b = 0; b < BASE_VARIANTS; b++) sp.morphDepth[b] = pipelines[b]; });
+  }
+  return sp.morphReady;
+}
+
+/**
+ * Points every morph variant numbered so far (forward-pipelines.ts morphVariant) at its depth pipeline, so the
+ * shadow views replay the morph draws of the forward lists. After ensureShadowMorph has settled; load time.
+ */
+export function fillShadowMorph(sp: ShadowPipelines): void {
+  const table = sp.forward.morphVariants;
+  if (table === null || sp.morphDepth.length === 0) return;
+  // As the forward array: its length set first keeps it in fast elements.
+  if (sp.depth.length < MORPH_VARIANT_END) sp.depth.length = MORPH_VARIANT_END;
+  for (let i = 0; i < table.count; i++) {
+    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth[MORPH_VARIANT_FIRST + i * BASE_VARIANTS + b] = sp.morphDepth[b];
+  }
 }

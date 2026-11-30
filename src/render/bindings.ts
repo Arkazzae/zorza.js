@@ -57,6 +57,22 @@ export const DRAW_GROUP: readonly BindingDef[] = [
   { binding: 3, wgsl: 'var<storage, read> drawOrder: array<u32>', visibility: VERTEX, entry: { buffer: { type: 'read-only-storage' } } },
 ];
 
+/**
+ * The two bindings a draw group adds for meshes with morph targets (morph.ts), in a layout of its own
+ * (MORPH_DRAW_GROUP) that only the morph pipelines of a scene with such meshes use: DRAW_GROUP and every
+ * module generated from it stay as they are. The vertex stage then reads 7 storage buffers of the 8 the
+ * default device limit allows.
+ */
+export const MORPH_BINDINGS: readonly BindingDef[] = [
+  // Deltas of every mesh with targets: snorm16 pairs, MORPH_WORDS per target and vertex (src/asset/pack-format.ts).
+  { binding: 4, wgsl: 'var<storage, read> morphDeltas: array<u32>', visibility: VERTEX, entry: { buffer: { type: 'read-only-storage' } } },
+  // Per instance: a header and the targets whose weight is not 0, found through the record's posScale.w.
+  { binding: 5, wgsl: 'var<storage, read> morphBlocks: array<vec4u>', visibility: VERTEX, entry: { buffer: { type: 'read-only-storage' } } },
+];
+
+/** Group 2 of the morph pipelines: DRAW_GROUP and the morph bindings. */
+export const MORPH_DRAW_GROUP: readonly BindingDef[] = [...DRAW_GROUP, ...MORPH_BINDINGS];
+
 export function layoutEntries(defs: readonly BindingDef[]): GPUBindGroupLayoutEntry[] {
   return defs.map(d => ({ binding: d.binding, visibility: d.visibility, ...d.entry }) as GPUBindGroupLayoutEntry);
 }

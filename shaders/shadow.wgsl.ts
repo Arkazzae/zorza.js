@@ -8,8 +8,12 @@
 // shadowTileWgsl — vs_tile, one triangle at depth 0 under a viewport and
 // scissor: clears a single tile of a page (reverse-Z far) without clearing
 // the page.
+//
+// shadowDepthMorphWgsl — the depth module plus entry points for casters with
+// morph targets, created only by a scene that has such a mesh.
 
 import { MATERIAL_DRAW_WGSL, VERTEX_FETCH_WGSL } from './common.wgsl.ts';
+import { MORPH_DECLARATIONS_WGSL, MORPH_POSITION_WGSL } from './morph.wgsl.ts';
 
 export const shadowDepthWgsl = /* wgsl */ `
 ${MATERIAL_DRAW_WGSL}
@@ -60,6 +64,33 @@ fn fs_depth_mask(in: DepthOut) {
   if (a < m.emissive.w) { discard; }
 }
 `;
+
+// Casters with morph targets (shaders/morph.wgsl.ts): the depth module plus two vertex entry points that move
+// the bind-space position by the instance's active targets, before skinning. Only a scene with such a mesh
+// creates this module (shadow.depth.morph); fs_depth_mask serves it unchanged.
+const SHADOW_MORPH_PIECE = /* wgsl */ `
+${MORPH_DECLARATIONS_WGSL}
+${MORPH_POSITION_WGSL}
+@vertex
+fn vs_depth_static_morph(v: StaticIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> DepthOut {
+  let f = fetchInstance(ii);
+  return depthVertex(f, morphPosition(f, vi, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz), v.uv);
+}
+
+@vertex
+fn vs_depth_skinned_morph(v: SkinnedIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> DepthOut {
+  let f = fetchInstance(ii);
+  let s = skinRows(f, v.joints, v.weights);
+  let bind = vec4f(morphPosition(f, vi, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz), 1.0);
+  return depthVertex(f, vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), v.uv);
+}
+`;
+
+/** The piece the morph depth module adds, for the test that it is the depth text with this appended. */
+export const SHADOW_MORPH_PIECE_TEXT: string = SHADOW_MORPH_PIECE;
+
+/** The depth module plus the morph target entry points (vs_depth_static_morph, vs_depth_skinned_morph). */
+export const shadowDepthMorphWgsl: string = shadowDepthWgsl + SHADOW_MORPH_PIECE;
 
 export const shadowTileWgsl = /* wgsl */ `
 @vertex

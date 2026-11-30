@@ -3,7 +3,8 @@
 // concatenated with every other such submesh in the same spatial chunk that
 // shares material, tint, lightmap atlas, light mask and vertex colours or their absence. The renderer then draws each group with one
 // call instead of one call per placed mesh, so statics live in a few big
-// buffers. Meshes placed more than once stay instanced, and so do meshes of
+// buffers. Meshes placed more than once stay instanced, so do meshes with
+// morph targets (their vertices move by per-instance weights), and so do meshes of
 // more than MERGE_MAX_VERTICES vertices: merging saves one draw call per mesh,
 // which matters for many small meshes and not next to the vertex work of a big
 // one, while decoding and re-encoding its vertices costs load time (eight
@@ -79,7 +80,8 @@ export function mergeStatics(input: MergeInput): MergeResult {
     const s = statics[si];
     const m = meshes[s.mesh];
     const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
-    const ok = uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices
+    // A mesh with morph targets is drawn by the morph variants from its own vertices and deltas: never merged.
+    const ok = uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined
       && m.submeshes.every((_, k) => input.mergeableMaterial(materialOf(k)));
     if (!ok) { instanced.push(si); continue; }
     const indices = readIndices(m);

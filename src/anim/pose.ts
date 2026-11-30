@@ -10,6 +10,12 @@
 // The blend functions take an optional joint list: when given, only those
 // joints are touched (a masked layer, or the joints an additive clip moves),
 // so cost follows what a layer can change rather than the skeleton size.
+//
+// Morph weights (glTF "weights" channels; skeleton.ts weightCount) ride along
+// in `w`: they blend, accumulate and add linearly, as translations do. A mask
+// weighs weight i with its entry jointCount + i, or 0 when it has none (a mask
+// of joints leaves the weights to the layers below). A skeleton without morph
+// weights has an empty `w`, and every weights loop below runs zero times.
 
 import type { Skeleton } from './skeleton.ts';
 
@@ -18,21 +24,24 @@ export interface Pose {
   readonly t: Float32Array;
   readonly r: Float32Array;
   readonly s: Float32Array;
+  /** Morph weights (Skeleton.weightCount of them; empty for most skeletons). */
+  readonly w: Float32Array;
 }
 
-export function createPose(jointCount: number): Pose {
+export function createPose(jointCount: number, weightCount = 0): Pose {
   const r = new Float32Array(jointCount * 4);
   for (let j = 0; j < jointCount; j++) r[j * 4 + 3] = 1;
   const s = new Float32Array(jointCount * 3).fill(1);
-  return { jointCount, t: new Float32Array(jointCount * 3), r, s };
+  return { jointCount, t: new Float32Array(jointCount * 3), r, s, w: new Float32Array(weightCount) };
 }
 
-/** A pose whose arrays are views into `buffer` at `offset` (10 floats per joint). Load time. */
-export function createPoseIn(buffer: Float32Array, offset: number, jointCount: number): Pose {
+/** A pose whose arrays are views into `buffer` at `offset` (10 floats per joint, then the weights). Load time. */
+export function createPoseIn(buffer: Float32Array, offset: number, jointCount: number, weightCount = 0): Pose {
   const t = buffer.subarray(offset, offset + jointCount * 3);
   const r = buffer.subarray(offset + jointCount * 3, offset + jointCount * 7);
   const s = buffer.subarray(offset + jointCount * 7, offset + jointCount * 10);
-  return { jointCount, t, r, s };
+  const w = buffer.subarray(offset + jointCount * 10, offset + jointCount * 10 + weightCount);
+  return { jointCount, t, r, s, w };
 }
 
 export const POSE_FLOATS_PER_JOINT = 10;
@@ -44,10 +53,24 @@ const W = new Float64Array(1);
 
 export function copyPose(out: Pose, a: Pose): void {
   out.t.set(a.t); out.r.set(a.r); out.s.set(a.s);
+  if (out.w.length !== 0) out.w.set(a.w);
 }
 
 export function restPose(out: Pose, skel: Skeleton): void {
   out.t.set(skel.restT); out.r.set(skel.restR); out.s.set(skel.restS);
+  if (out.w.length !== 0) out.w.set(skel.restW);
+}
+
+/**
+ * out.w = a.w + (b.w − a.w) · k (blendPoseAt's weights), k = ws[wi] times the weight's mask entry (jointCount + i;
+ * 0 when the mask has none), or ws[wi] without a mask. The weight comes through the array, as in the joint loops.
+ */
+function blendWeights(out: Pose, a: Pose, b: Pose, ws: ArrayLike<number>, wi: number, mask: Float32Array | null): void {
+  const ow = out.w, aw = a.w, bw = b.w, first = out.jointCount, w = ws[wi];
+  for (let i = 0; i < ow.length; i++) {
+    const m = mask === null ? w : first + i < mask.length ? w * mask[first + i] : 0;
+    ow[i] = m <= 0 ? aw[i] : aw[i] + (bw[i] - aw[i]) * m;
+  }
 }
 
 /**
@@ -92,6 +115,7 @@ export function blendPoseAt(out: Pose, a: Pose, b: Pose, ws: ArrayLike<number>, 
     const il = l > 0 ? 1 / Math.sqrt(l) : 0;
     or[r4] = x * il; or[r4 + 1] = y * il; or[r4 + 2] = z * il; or[r4 + 3] = ww * il;
   }
+  if (out.w.length !== 0) blendWeights(out, a, b, ws, wi, mask);
 }
 
 /**
@@ -130,6 +154,8 @@ export function accumulatePoseAt(acc: Pose, b: Pose, ws: ArrayLike<number>, wi: 
     const kb = ax * bx + ay * by + az * bz + aw * bw < 0 ? -w : w;
     ar[r4] = ax * ka + bx * kb; ar[r4 + 1] = ay * ka + by * kb; ar[r4 + 2] = az * ka + bz * kb; ar[r4 + 3] = aw * ka + bw * kb;
   }
+  const aw = acc.w, bw = b.w;
+  for (let i = 0; i < aw.length; i++) aw[i] = aw[i] * ka + bw[i] * w;
 }
 
 export function normalizePose(p: Pose, joints: Uint16Array | null = null): void {
@@ -174,6 +200,8 @@ export function additiveDelta(out: Pose, pose: Pose, reference: Pose, joints: Ui
     if (w < 0) { x = -x; y = -y; z = -z; w = -w; }
     or[r4] = x; or[r4 + 1] = y; or[r4 + 2] = z; or[r4 + 3] = w;
   }
+  const ow = out.w, pw = pose.w, fw = reference.w;
+  for (let i = 0; i < ow.length; i++) ow[i] = pw[i] - fw[i];
 }
 
 /**
@@ -222,6 +250,16 @@ export function applyAdditiveAt(out: Pose, base: Pose, delta: Pose, ws: ArrayLik
     x *= il; y *= il; z *= il; ww *= il;
     or[r4] = x; or[r4 + 1] = y; or[r4 + 2] = z; or[r4 + 3] = ww;
   }
+  if (out.w.length !== 0) addWeights(out, base, delta, ws, wi, mask);
+}
+
+/** out.w = base.w + delta.w · k (applyAdditiveAt's weights), k as in blendWeights. */
+function addWeights(out: Pose, base: Pose, delta: Pose, ws: ArrayLike<number>, wi: number, mask: Float32Array | null): void {
+  const ow = out.w, bw = base.w, dw = delta.w, first = out.jointCount, w = ws[wi];
+  for (let i = 0; i < ow.length; i++) {
+    const m = mask === null ? w : first + i < mask.length ? w * mask[first + i] : 0;
+    ow[i] = m <= 0 ? bw[i] : bw[i] + dw[i] * m;
+  }
 }
 
 /** Largest per-joint difference between two poses (translation/scale units and quaternion distance 1 − |dot|). */
@@ -234,5 +272,6 @@ export function poseDistance(a: Pose, b: Pose): number {
     const dot = a.r[r4] * b.r[r4] + a.r[r4 + 1] * b.r[r4 + 1] + a.r[r4 + 2] * b.r[r4 + 2] + a.r[r4 + 3] * b.r[r4 + 3];
     d = Math.max(d, 1 - Math.abs(dot));
   }
+  for (let i = 0; i < a.w.length; i++) d = Math.max(d, Math.abs(a.w[i] - b.w[i]));
   return d;
 }

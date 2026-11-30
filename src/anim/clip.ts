@@ -22,6 +22,8 @@ import type { Pose } from './pose.ts';
 export const PATH_TRANSLATION = 0;
 export const PATH_ROTATION = 1;
 export const PATH_SCALE = 2;
+/** Morph weights (glTF "weights"; pack-format CLIP_PATH_WEIGHTS): the channel's joint field is its first weight. */
+export const PATH_WEIGHTS = 3;
 export const INTERP_STEP = 0;
 export const INTERP_LINEAR = 1;
 export const INTERP_CUBIC = 2;
@@ -87,6 +89,21 @@ export interface AnimClip {
   readonly nlerp: boolean;
   /** Mutable scratch for single-channel sampling. */
   readonly scratch: Float64Array;
+  /**
+   * Morph weights (sampled clips of skeletons with weights; Skeleton.weightCount): the rest weights with every
+   * constant weights channel folded in, and the animated weights channels, kept apart from the joint channels
+   * so that a clip without them samples exactly as before. A channel drives wCount consecutive weights from
+   * wWeight, with wCount values per key (×3 for cubicspline) from data[wFirst], on time track wTrack.
+   */
+  readonly baseW: Float32Array;
+  readonly weightChannelCount: number;
+  readonly wWeight: Uint16Array;
+  readonly wCount: Uint16Array;
+  readonly wInterp: Uint8Array;
+  readonly wTrack: Uint32Array;
+  readonly wFirst: Uint32Array;
+  /** 1 for weights an animated channel drives. */
+  readonly weightAnimated: Uint8Array;
 }
 
 function valueSize(path: number): number {
@@ -108,6 +125,7 @@ function baseArray(clip: { baseT: Float32Array; baseR: Float32Array; baseS: Floa
   return path === PATH_TRANSLATION ? clip.baseT : path === PATH_ROTATION ? clip.baseR : clip.baseS;
 }
 
+const EMPTY_U8 = new Uint8Array(0);
 const EMPTY_U16 = new Uint16Array(0);
 const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_F32 = new Float32Array(0);
@@ -117,19 +135,71 @@ export function createClip(skel: Skeleton, data: ClipData | ReducedClipData): An
   return 'keyFrames' in data ? createReducedClip(skel, data) : createSampledClip(skel, data);
 }
 
-function checkJoints(skel: Skeleton, name: string, joints: ArrayLike<number>): void {
+function checkJoints(skel: Skeleton, name: string, joints: ArrayLike<number>, paths?: ArrayLike<number>, counts?: ArrayLike<number>): void {
   for (let c = 0; c < joints.length; c++) {
+    if (paths !== undefined && paths[c] === PATH_WEIGHTS) {
+      const count = counts !== undefined ? counts[c] : 0;
+      if (!(count >= 1 && joints[c] + count <= skel.weightCount)) {
+        fail(`clip '${name}': channel ${c} drives morph weights ${joints[c]}…${joints[c] + count - 1} of ${skel.weightCount}`);
+      }
+      continue;
+    }
     if (joints[c] >= skel.jointCount) fail(`clip '${name}': channel ${c} targets joint ${joints[c]} of ${skel.jointCount}`);
   }
 }
 
+/** The weights channels of a sampled clip: constant ones folded into baseW, animated ones listed (load time). */
+function weightChannels(skel: Skeleton, data: ClipData, baseW: Float32Array, tracks: Set<number>): {
+  wWeight: Uint16Array; wCount: Uint16Array; wInterp: Uint8Array; wTrack: Uint32Array; wFirst: Uint32Array; weightAnimated: Uint8Array;
+} {
+  const d = data.data, counts = data.channelWeights;
+  const list: number[] = [];
+  const weightAnimated = new Uint8Array(skel.weightCount);
+  if (counts !== undefined) {
+    for (let c = 0; c < data.channelJoint.length; c++) {
+      if (data.channelPath[c] !== PATH_WEIGHTS) continue;
+      const count = counts[c], interp = data.channelInterpolation[c], track = data.channelTrack[c];
+      const keys = data.trackKeyCount[track], first = data.channelFirstValue[c];
+      const stride = interp === INTERP_CUBIC ? count * 3 : count, at = interp === INTERP_CUBIC ? count : 0;
+      if (keys === 0) continue;
+      let constant = true;
+      for (let k = 1; k < keys && constant; k++) {
+        for (let i = 0; i < count && constant; i++) if (differs(d[first + at + i], d[first + k * stride + at + i])) constant = false;
+      }
+      if (constant && interp === INTERP_CUBIC) {
+        for (let k = 0; k < keys && constant; k++) {
+          for (let i = 0; i < count; i++) if (Math.abs(d[first + k * stride + i]) > 1e-9 || Math.abs(d[first + k * stride + 2 * count + i]) > 1e-9) constant = false;
+        }
+      }
+      if (constant) { for (let i = 0; i < count; i++) baseW[data.channelJoint[c] + i] = d[first + at + i]; continue; }
+      list.push(c);
+      tracks.add(track);
+      for (let i = 0; i < count; i++) weightAnimated[data.channelJoint[c] + i] = 1;
+    }
+  }
+  const m = list.length;
+  const out = {
+    wWeight: new Uint16Array(m), wCount: new Uint16Array(m), wInterp: new Uint8Array(m), wTrack: new Uint32Array(m), wFirst: new Uint32Array(m),
+    weightAnimated,
+  };
+  list.forEach((c, i) => {
+    out.wWeight[i] = data.channelJoint[c];
+    out.wCount[i] = counts![c];
+    out.wInterp[i] = data.channelInterpolation[c];
+    out.wTrack[i] = data.channelTrack[c];
+    out.wFirst[i] = data.channelFirstValue[c];
+  });
+  return out;
+}
+
 export function createSampledClip(skel: Skeleton, data: ClipData): AnimClip {
   const n = skel.jointCount;
-  checkJoints(skel, data.name, data.channelJoint);
+  checkJoints(skel, data.name, data.channelJoint, data.channelPath, data.channelWeights);
   const baseT = Float32Array.from(skel.restT), baseR = Float32Array.from(skel.restR), baseS = Float32Array.from(skel.restS);
   const animatedList: number[] = [];
   const d = data.data;
   for (let c = 0; c < data.channelJoint.length; c++) {
+    if (data.channelPath[c] === PATH_WEIGHTS) continue;
     const path = data.channelPath[c], interp = data.channelInterpolation[c], size = valueSize(path);
     const track = data.channelTrack[c], keys = data.trackKeyCount[track], first = data.channelFirstValue[c];
     const stride = interp === INTERP_CUBIC ? size * 3 : size;
@@ -170,6 +240,8 @@ export function createSampledClip(skel: Skeleton, data: ClipData): AnimClip {
     animated[chJoint[i]] = 1;
     tracks.add(data.channelTrack[c]);
   });
+  const baseW = Float32Array.from(skel.restW);
+  const w = weightChannels(skel, data, baseW, tracks);
   const trackCount = data.trackKeyCount.length;
   let duration = data.duration;
   if (!(duration >= 0)) duration = 0;
@@ -183,6 +255,7 @@ export function createSampledClip(skel: Skeleton, data: ClipData): AnimClip {
     trackK: new Int32Array(trackCount), trackA: new Float64Array(trackCount), trackD: new Float64Array(trackCount),
     frameRate: 0, frameCount: 0, keyFrames: EMPTY_U16, keyValues: EMPTY_U16, ranges: EMPTY_F32,
     animated, scratch: new Float64Array(12), nlerp: data.rotationNlerp === true,
+    baseW, weightChannelCount: w.wWeight.length, ...w,
   };
 }
 
@@ -226,6 +299,9 @@ export function createReducedClip(skel: Skeleton, data: ReducedClipData): AnimCl
     trackK: new Int32Array(0), trackA: new Float64Array(0), trackD: new Float64Array(0),
     frameRate: data.frameRate, frameCount: data.frameCount, keyFrames: data.keyFrames, keyValues: data.keyValues, ranges,
     animated, scratch: new Float64Array(12), nlerp: true,
+    // 'reduced-q16' clips never carry weights channels (pack-format CLIP_PATH_WEIGHTS).
+    baseW: Float32Array.from(skel.restW), weightChannelCount: 0, wWeight: EMPTY_U16, wCount: EMPTY_U16, wInterp: EMPTY_U8,
+    wTrack: EMPTY_U32, wFirst: EMPTY_U32, weightAnimated: new Uint8Array(skel.weightCount),
   };
 }
 
@@ -261,10 +337,12 @@ export function decodeKey(
  * own exactly the joints its clip animates, so several clips play on one
  * skeleton at once. Load time.
  */
-export function clipMask(skel: Skeleton, clip: AnimClip, out: Float32Array = new Float32Array(skel.jointCount)): Float32Array {
+export function clipMask(skel: Skeleton, clip: AnimClip, out: Float32Array = new Float32Array(skel.jointCount + skel.weightCount)): Float32Array {
   const n = skel.jointCount;
   if (clip.jointCount !== n) fail(`clipMask: clip '${clip.name}' was built for another skeleton (${clip.jointCount} joints, not ${n})`);
-  if (out.length !== n) fail(`clipMask: the mask has ${out.length} entries for ${n} joints`);
+  if (out.length !== n + skel.weightCount) fail(`clipMask: the mask has ${out.length} entries for ${n} joints and ${skel.weightCount} morph weights`);
+  // Morph weights after the joints: those a channel animates or a constant one holds away from rest.
+  for (let i = 0; i < skel.weightCount; i++) if (clip.weightAnimated[i] === 1 || differs(clip.baseW[i], skel.restW[i])) out[n + i] = 1;
   const bt = clip.baseT, br = clip.baseR, bs = clip.baseS, rt = skel.restT, rr = skel.restR, rs = skel.restS;
   for (let j = 0; j < n; j++) {
     let moves = clip.animated[j] === 1;
@@ -388,11 +466,43 @@ export function sampleClipAt(clip: AnimClip, cursors: Uint32Array, times: ArrayL
   out.t.set(clip.baseT);
   out.r.set(clip.baseR);
   out.s.set(clip.baseS);
-  if (clip.channelCount === 0) return;
+  if (out.w.length !== 0) out.w.set(clip.baseW);
+  if (clip.channelCount === 0 && clip.weightChannelCount === 0) return;
   const time = times[ti];
   NOW[0] = time < 0 ? 0 : time > clip.duration ? clip.duration : time;
   if (clip.encoding === ENCODING_REDUCED) sampleReduced(clip, cursors, out, mask);
-  else sampleSampled(clip, cursors, out, mask);
+  else {
+    sampleSampled(clip, cursors, out, mask);
+    if (clip.weightChannelCount !== 0) sampleWeights(clip, out, mask);
+  }
+}
+
+/**
+ * The animated weights channels into out.w, from the key and factor sampleSampled found for their tracks; a
+ * weight whose mask entry (jointCount + weight) is 0 or missing keeps the base. Step, linear, and cubic-spline
+ * (Hermite with the key interval, as glTF defines) interpolation, as for translations.
+ */
+function sampleWeights(clip: AnimClip, out: Pose, mask: Float32Array | null): void {
+  const d = clip.data, ow = out.w, first = clip.jointCount, trackK = clip.trackK, trackA = clip.trackA, trackD = clip.trackD;
+  for (let c = 0, m = clip.weightChannelCount; c < m; c++) {
+    const tr = clip.wTrack[c], n = clip.wCount[c], w0 = clip.wWeight[c], interp = clip.wInterp[c];
+    const k = trackK[tr], a = trackA[tr];
+    for (let i = 0; i < n; i++) {
+      const wi = w0 + i;
+      if (mask !== null && !(first + wi < mask.length && mask[first + wi] > 0)) continue;
+      if (interp === INTERP_CUBIC) {
+        // Key layout: n in-tangents, n values, n out-tangents.
+        const k0 = clip.wFirst[c] + k * 3 * n, k1 = k0 + 3 * n;
+        const td = trackD[tr], s2 = a * a, s3 = s2 * a;
+        const h00 = 2 * s3 - 3 * s2 + 1, h10 = (s3 - 2 * s2 + a) * td, h01 = -2 * s3 + 3 * s2, h11 = (s3 - s2) * td;
+        ow[wi] = h00 * d[k0 + n + i] + h10 * d[k0 + 2 * n + i] + h01 * d[k1 + n + i] + h11 * d[k1 + i];
+        continue;
+      }
+      const k0 = clip.wFirst[c] + k * n + i;
+      if (interp === INTERP_STEP) { ow[wi] = a >= 1 ? d[k0 + n] : d[k0]; continue; }
+      ow[wi] = d[k0] + (d[k0 + n] - d[k0]) * a;
+    }
+  }
 }
 
 function sampleSampled(clip: AnimClip, cursors: Uint32Array, out: Pose, mask: Float32Array | null): void {

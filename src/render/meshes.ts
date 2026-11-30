@@ -6,6 +6,7 @@
 import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
+import { MORPH_WORDS } from './morph.ts';
 import { strideOf } from './vertex-layout.ts';
 
 export const LAYOUT_STATIC = 0;
@@ -28,6 +29,8 @@ export interface GeometryTable {
   readonly material: Uint32Array;
   /** 1 when the mesh carries vertex colours in uv.zw (MeshDesc.vertexColors): the forward variant reads them. */
   readonly colors: Uint8Array;
+  /** 1 when the mesh has morph targets (MeshDesc.morph): it draws with the morph variants. */
+  readonly morph: Uint8Array;
 }
 
 /** Per-mesh dequantisation, 12 floats per mesh. */
@@ -47,8 +50,13 @@ export interface MeshArena {
   readonly meshInfo: Float32Array;
   /** Local bounding sphere per mesh: centre xyz, radius (around MeshDesc.boundsMin/boundsMax when given). */
   readonly bounds: Float32Array;
-  /** Local AABB per mesh: min xyz, max xyz (the dequantisation box; static placement reads it). */
+  /**
+   * Local AABB per mesh: min xyz, max xyz (the dequantisation box; static placement reads it). For a mesh with
+   * morph targets, the box around it and MeshDesc.boundsMin/boundsMax, so a static chunk holds every shape.
+   */
   readonly aabbs: Float32Array;
+  /** First vertex of each uploaded mesh in its layout's vertex buffer (what vertex_index counts from). */
+  readonly firstVertex: Uint32Array;
   /** 1 when the mesh's vertices and indices are on the GPU (0: merged into static geometry only). */
   readonly uploaded: Uint8Array;
   /**
@@ -93,6 +101,21 @@ function validateMesh(m: MeshDesc, i: number, materialCount: number): void {
       if (!(Number.isFinite(lo[k]) && Number.isFinite(hi[k]) && lo[k] <= hi[k])) fail(`${where}: bounds are not a box (axis ${k}: ${lo[k]} to ${hi[k]})`);
     }
   }
+  if (m.morph) validateMorph(m, where);
+}
+
+function validateMorph(m: MeshDesc, where: string): void {
+  const mo = m.morph!;
+  if (!(Number.isInteger(mo.targetCount) && mo.targetCount >= 1 && mo.targetCount <= 1 << 16)) fail(`${where}: morph targetCount ${mo.targetCount} is not in [1, 65536]`);
+  if (!(mo.attributes === 1 || mo.attributes === 2 || mo.attributes === 3)) fail(`${where}: morph attributes ${mo.attributes} is not 1, 2 or 3`);
+  const bytes = mo.targetCount * m.vertexCount * MORPH_WORDS[mo.attributes] * 4;
+  if (mo.deltas.byteLength !== bytes) fail(`${where}: ${mo.deltas.byteLength} morph delta bytes, expected ${mo.targetCount} targets × ${m.vertexCount} vertices × ${MORPH_WORDS[mo.attributes]} words`);
+  if (mo.scales.length < mo.targetCount * 3) fail(`${where}: morph scales need 3 numbers per target`);
+  for (let k = 0; k < mo.targetCount * 3; k++) if (!(Number.isFinite(mo.scales[k]) && mo.scales[k] >= 0)) fail(`${where}: morph scale ${k} is ${mo.scales[k]}`);
+  if (mo.weights) {
+    if (mo.weights.length !== mo.targetCount) fail(`${where}: ${mo.weights.length} default morph weights for ${mo.targetCount} targets`);
+    for (let k = 0; k < mo.targetCount; k++) if (!Number.isFinite(mo.weights[k])) fail(`${where}: default morph weight ${k} is ${mo.weights[k]}`);
+  }
 }
 
 /** `skip[i] = 1` keeps mesh i out of the GPU buffers (its geometry rows still exist for bookkeeping). */
@@ -118,9 +141,10 @@ export function createMeshArena(
     count: submeshTotal,
     mesh: new Uint32Array(submeshTotal), layout: new Uint8Array(submeshTotal), indexFormat: new Uint8Array(submeshTotal),
     firstIndex: new Uint32Array(submeshTotal), indexCount: new Uint32Array(submeshTotal), baseVertex: new Int32Array(submeshTotal),
-    material: new Uint32Array(submeshTotal), colors: new Uint8Array(submeshTotal),
+    material: new Uint32Array(submeshTotal), colors: new Uint8Array(submeshTotal), morph: new Uint8Array(submeshTotal),
   };
   const firstGeometry = new Uint32Array(meshes.length);
+  const firstVertex = new Uint32Array(meshes.length);
   const submeshCount = new Uint16Array(meshes.length);
   const meshInfo = new Float32Array(meshes.length * MESH_FLOATS);
   const bounds = new Float32Array(meshes.length * 4);
@@ -146,6 +170,7 @@ export function createMeshArena(
       uploaded[i] = 1;
     }
     firstGeometry[i] = g;
+    firstVertex[i] = vbase;
     submeshCount[i] = m.submeshes.length;
     meshLayout[i] = layout;
     if (!names.has(m.name)) names.set(m.name, i);
@@ -158,6 +183,7 @@ export function createMeshArena(
       geometry.baseVertex[g] = vbase + (sm.baseVertex ?? 0);
       geometry.material[g] = sm.material;
       geometry.colors[g] = m.vertexColors === true ? 1 : 0;
+      geometry.morph[g] = m.morph ? 1 : 0;
       g++;
     }
     const o = i * MESH_FLOATS;
@@ -170,6 +196,13 @@ export function createMeshArena(
     meshInfo[o + MI_UV0 + 2] = m.uvMin[0];
     meshInfo[o + MI_UV0 + 3] = m.uvMin[1];
     for (let k = 0; k < 3; k++) { aabbs[i * 6 + k] = m.aabbMin[k]; aabbs[i * 6 + 3 + k] = m.aabbMax[k]; }
+    // A static placement of a morphed mesh is drawn with its weights, so its chunk must hold every shape they give.
+    if (m.morph && m.boundsMin && m.boundsMax) {
+      for (let k = 0; k < 3; k++) {
+        aabbs[i * 6 + k] = Math.min(aabbs[i * 6 + k], m.boundsMin[k]);
+        aabbs[i * 6 + 3 + k] = Math.max(aabbs[i * 6 + 3 + k], m.boundsMax[k]);
+      }
+    }
     // Box-centred bounding sphere; generous but cheap. The box is the dequantisation box, which holds
     // a skinned mesh in its bind pose only: one whose clips move it brings the box of every pose
     // (MeshDesc.boundsMin/boundsMax), so that an instance is not culled while a raised part is in view.
@@ -182,5 +215,5 @@ export function createMeshArena(
   }
   const vertexBuffers = vdata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX) : null);
   const indexBuffers = idata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'indices.u32' : 'indices.u16', d, GPUBufferUsage.INDEX) : null);
-  return { vertexBuffers, indexBuffers, geometry, firstGeometry, submeshCount, meshInfo, bounds, aabbs, cullRadius, uploaded, meshLayout, names };
+  return { vertexBuffers, indexBuffers, geometry, firstGeometry, firstVertex, submeshCount, meshInfo, bounds, aabbs, cullRadius, uploaded, meshLayout, names };
 }

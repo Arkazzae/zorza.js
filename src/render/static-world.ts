@@ -17,13 +17,14 @@ import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
-import { DEPTH_FORMAT, pipelineVariant, type ForwardPipelines } from './forward-pipelines.ts';
+import { DEPTH_FORMAT, morphVariantOf, pipelineVariant, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
-  I_TRANSFORM, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeTransform,
+  I_POS_SCALE, I_TRANSFORM, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
+import { checkMorphWeights, createStaticMorphBlocks, type MorphMeshes } from './morph.ts';
 import { mergeStatics, type MergedStatic } from './static-merge.ts';
 
 export interface StaticWorld {
@@ -106,6 +107,8 @@ interface Item {
   tint: Float32Array;
   lightmap: { atlas: number; scale: ArrayLike<number>; offset: ArrayLike<number> } | null;
   lightMask: number;
+  /** Header vec4 of the instance's morph block (morph.ts), 0 for a mesh without targets. */
+  morph: number;
 }
 
 export interface StaticWorldInput {
@@ -121,6 +124,9 @@ export interface StaticWorldInput {
   plan: StaticPlan;
   /** Arena mesh index of merged mesh 0. */
   mergedMeshBase: number;
+  /** The scene's morph target deltas and the morph variants' group 2 (null without morph targets). */
+  morph: MorphMeshes | null;
+  morphLayout: GPUBindGroupLayout | null;
 }
 
 const ONE2 = [1, 1];
@@ -135,34 +141,52 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   writeTransform(transforms, 0, 0, 0, 0, 0, 0, 0, 1, 1);
   let nextSlot = 1;
   const add = (chunk: number, mesh: number, transform: number, tint: ArrayLike<number> | undefined,
-    lightmap: Item['lightmap'], lightMask: number, overrides: readonly number[] | undefined): void => {
+    lightmap: Item['lightmap'], lightMask: number, overrides: readonly number[] | undefined, morph: number): void => {
     const first = arena.firstGeometry[mesh];
     for (let s = 0; s < arena.submeshCount[mesh]; s++) {
       const geometry = first + s;
       const material = overrides?.[s] ?? arena.geometry.material[geometry];
       if (!(material >= 0 && material < materials.alphaOf.length)) fail(`static mesh ${mesh}: material ${material} out of range`);
       const alpha = materials.alphaOf[material];
+      const variant = pipelineVariant(
+        arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
+      );
       items.push({
-        chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0,
-        variant: pipelineVariant(
-          arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
-        ),
+        chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph,
+        variant: arena.geometry.morph[geometry] !== 0 ? morphVariantOf(forward.morphVariants!, variant) : variant,
         bindGroup: materials.bindGroupOf[material], blend: alpha === ALPHA_BLEND,
         tint: Float32Array.from(tint ?? [1, 1, 1, 1]),
       });
     }
   };
+  // Morph targets: one block per instanced static of a mesh with targets, written once from its weights.
+  const mm = input.morph;
+  const morphOf = new Int32Array(input.statics.length).fill(-1);
+  const morphMeshes: number[] = [], morphWeights: (ArrayLike<number> | undefined)[] = [];
+  for (const si of plan.instanced) {
+    const s = input.statics[si];
+    if (mm === null || mm.targets[s.mesh] === 0) {
+      if (s.morphWeights !== undefined) fail(`static ${si}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
+      continue;
+    }
+    checkMorphWeights(mm, s.mesh, s.morphWeights, `static ${si}`);
+    morphOf[si] = morphMeshes.length;
+    morphMeshes.push(s.mesh);
+    morphWeights.push(s.morphWeights);
+  }
+  const morphBlocks = mm !== null && morphMeshes.length > 0 ? createStaticMorphBlocks(device, mem, mm, morphMeshes, morphWeights) : null;
   for (const si of plan.instanced) {
     const s = input.statics[si];
     if (s.lightmap && !(s.lightmap.atlas >= 0 && s.lightmap.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
     const slot = nextSlot++;
     writeTransform(transforms, slot, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], s.scale);
-    add(plan.chunkOfStatic[si], s.mesh, slot, s.tint, s.lightmap ?? null, s.lightMask ?? ALL_CHANNELS, s.materials);
+    const morph = morphOf[si] >= 0 ? morphBlocks!.header[morphOf[si]] : 0;
+    add(plan.chunkOfStatic[si], s.mesh, slot, s.tint, s.lightmap ?? null, s.lightMask ?? ALL_CHANNELS, s.materials, morph);
   }
   for (const m of plan.merged) {
     // uv1 of merged meshes already holds atlas coordinates: identity placement, atlas kept for the flag.
     const lightmap = m.atlas >= 0 ? { atlas: m.atlas, scale: ONE2, offset: ZERO2 } : null;
-    add(m.chunk, input.mergedMeshBase + m.mesh, 0, m.tint, lightmap, m.lightMask, [m.material]);
+    add(m.chunk, input.mergedMeshBase + m.mesh, 0, m.tint, lightmap, m.lightMask, [m.material], 0);
   }
 
   // Chunk-major order; inside a chunk, solid by state then blend by state.
@@ -196,6 +220,8 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     u[o + I_MATERIAL] = it.material;
     u[o + I_FLAGS] = lm ? INSTANCE_FLAG_LIGHTMAP | (lm.atlas << INSTANCE_FLAG_ATLAS_SHIFT) : 0;
     u[o + I_LIGHT_MASK] = it.lightMask;
+    // posScale.w, read by the morph variants only, names the instance's morph block.
+    if (it.morph !== 0) u[o + I_POS_SCALE + 3] = it.morph;
     // chunk bounds
     const to = it.transform * TRANSFORM_FLOATS;
     mat34.writeTRS(m34, 0, transforms[to], transforms[to + 1], transforms[to + 2], transforms[to + 4], transforms[to + 5], transforms[to + 6], transforms[to + 7], transforms[to + 3]);
@@ -228,9 +254,22 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       { binding: 3, resource: { buffer: orderBuffer } },
     ],
   });
+  // The morph variants' group 2: the same buffers and the deltas and blocks (bundles capture it; the blocks never change).
+  const morphBindGroup = mm === null ? null : device.createBindGroup({
+    label: 'draw.static.morph', layout: input.morphLayout!,
+    entries: [
+      { binding: 0, resource: { buffer: records } },
+      { binding: 1, resource: { buffer: transformBuffer } },
+      { binding: 2, resource: { buffer: input.jointBuffer } },
+      { binding: 3, resource: { buffer: orderBuffer } },
+      { binding: 4, resource: { buffer: mm.buffer } },
+      { binding: 5, resource: { buffer: morphBlocks !== null ? morphBlocks.buffer : createStaticMorphBlocks(device, mem, mm, [], []).buffer } },
+    ],
+  });
   const resources: DrawResources = {
     pipelines: forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup: input.frameBindGroup,
-    drawBindGroup: bindGroup, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+    drawBindGroup: bindGroup, morphDrawBindGroup: morphBindGroup,
+    geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
   };
   const record = (list: DrawList, label: string): GPURenderBundle[] | null => {
     if (list.count === 0) return null;

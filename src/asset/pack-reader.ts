@@ -15,6 +15,7 @@
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
+  CLIP_PATH_WEIGHTS,
   PACK_HEADER_BYTES,
   PackError,
   REDUCED_KIND_CONSTANT,
@@ -324,6 +325,8 @@ export interface SkeletonData {
   readonly restTranslation: Float32Array;
   readonly restRotation: Float32Array;
   readonly restScale: Float32Array;
+  /** Rest value of each morph weight its clips animate (TocSkeleton.morphWeights); absent when there are none. */
+  readonly morphWeights?: Float32Array;
 }
 
 /**
@@ -337,7 +340,11 @@ export interface ClipData {
   /** Per track: key count and first time (float index into `data`). */
   readonly trackKeyCount: Uint32Array;
   readonly trackFirstTime: Uint32Array;
-  /** Per channel. path: 0 translation, 1 rotation, 2 scale; interpolation: 0 step, 1 linear, 2 cubicspline. */
+  /**
+   * Per channel. path: 0 translation, 1 rotation, 2 scale, 3 morph weights (CLIP_PATH_WEIGHTS: channelJoint is
+   * then the first morph weight of the skeleton and channelWeights[k] how many it drives); interpolation: 0 step,
+   * 1 linear, 2 cubicspline.
+   */
   readonly channelJoint: Uint16Array;
   readonly channelPath: Uint8Array;
   readonly channelInterpolation: Uint8Array;
@@ -345,6 +352,8 @@ export interface ClipData {
   readonly channelFirstValue: Uint32Array;
   /** Times and values. */
   readonly data: Float32Array;
+  /** Per channel, the number of morph weights a weights channel drives (0 for joint channels); absent when the clip has none. */
+  readonly channelWeights?: Uint16Array;
   /**
    * Linear rotations interpolate with nlerp instead of slerp: set on clips
    * dequantised from 'reduced-q16', whose error was measured with nlerp.
@@ -504,7 +513,9 @@ export class Pack {
     const index = typeof ref === 'string' ? this.meshIndex(ref) : ref;
     const m = this.toc.meshes[index];
     if (!m) throw new PackError(`pack: no mesh ${ref}`);
-    const [vertices, indices] = await Promise.all([this.section(m.vertices), this.section(m.indices)]);
+    const [vertices, indices, deltas] = await Promise.all([
+      this.section(m.vertices), this.section(m.indices), m.morph ? this.section(m.morph.section) : null,
+    ]);
     if (this.verify) {
       const n = m.indexCount;
       const view = m.indexFormat === 'uint16'
@@ -545,6 +556,10 @@ export class Pack {
       uvMin: m.uv0Offset,
       uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
       ...(m.vertexColors ? { vertexColors: true } : {}),
+      // The deltas as the GPU reads them (the TOC check made sure the section has targets × vertices entries).
+      ...(m.morph && deltas ? {
+        morph: { targetCount: m.morph.targets, attributes: m.morph.attributes, deltas, scales: m.morph.scales, weights: m.morph.weights },
+      } : {}),
       submeshes,
       ...(this.verify ? { indicesChecked: true } : {}),
     };
@@ -569,6 +584,7 @@ export class Pack {
       restTranslation: all.subarray(l.restTranslation, l.restTranslation + 3 * s.jointCount),
       restRotation: all.subarray(l.restRotation, l.restRotation + 4 * s.jointCount),
       restScale: all.subarray(l.restScale, l.restScale + 3 * s.jointCount),
+      ...(s.morphWeights ? { morphWeights: Float32Array.from(s.morphWeights) } : {}),
     };
   }
 
@@ -612,6 +628,7 @@ export class Pack {
     if (bytes.length < l.dataByteOffset || (bytes.length - l.dataByteOffset) % 4 !== 0) fail('section length does not fit its tables');
     const data = f32View(bytes, l.dataByteOffset, (bytes.length - l.dataByteOffset) / 4);
     const jointCount = this.toc.skeletons[c.skeleton].jointCount;
+    const weightCount = this.toc.skeletons[c.skeleton].morphWeights?.length ?? 0;
     const trackKeyCount = new Uint32Array(trackCount);
     const trackFirstTime = new Uint32Array(trackCount);
     for (let t = 0; t < trackCount; t++) {
@@ -627,17 +644,27 @@ export class Pack {
     const channelInterpolation = new Uint8Array(channelCount);
     const channelTrack = new Uint32Array(channelCount);
     const channelFirstValue = new Uint32Array(channelCount);
+    // Morph-weight channels (CLIP_PATH_WEIGHTS) carry their weight count in bits 16–31 of the path word.
+    let channelWeights: Uint16Array | null = null;
     for (let k = 0; k < channelCount; k++) {
       const w = l.channels + k * 4;
       const joint = words[w];
       const path = words[w + 1] & 0xff;
       const interp = (words[w + 1] >>> 8) & 0xff;
+      const n = words[w + 1] >>> 16;
       const track = words[w + 2];
       const first = words[w + 3];
-      if (joint >= jointCount) fail(`channel ${k} targets joint ${joint} of ${jointCount}`);
-      if (path > 2 || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
+      if (path > CLIP_PATH_WEIGHTS || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
+      if (path === CLIP_PATH_WEIGHTS) {
+        if (n < 1 || joint + n > weightCount) fail(`channel ${k} drives morph weights ${joint} to ${joint + n - 1} of ${weightCount}`);
+        channelWeights ??= new Uint16Array(channelCount);
+        channelWeights[k] = n;
+      } else {
+        if (joint >= jointCount) fail(`channel ${k} targets joint ${joint} of ${jointCount}`);
+        if (n !== 0) fail(`channel ${k} has an invalid path word`);
+      }
       if (track >= trackCount) fail(`channel ${k} refers to missing track ${track}`);
-      const count = trackKeyCount[track] * (path === 1 ? 4 : 3) * (interp === 2 ? 3 : 1);
+      const count = trackKeyCount[track] * (path === CLIP_PATH_WEIGHTS ? n : path === 1 ? 4 : 3) * (interp === 2 ? 3 : 1);
       if (first + count > data.length) fail(`channel ${k} values run past the data`);
       channelJoint[k] = joint;
       channelPath[k] = path;
@@ -658,6 +685,7 @@ export class Pack {
       channelTrack,
       channelFirstValue,
       data,
+      ...(channelWeights ? { channelWeights } : {}),
     };
   }
 

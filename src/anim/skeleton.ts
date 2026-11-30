@@ -19,6 +19,8 @@ export interface SkeletonInput {
   readonly restTranslation: ArrayLike<number>;
   readonly restRotation: ArrayLike<number>;
   readonly restScale: ArrayLike<number>;
+  /** Rest value of each morph weight the skeleton's clips animate (absent: none). */
+  readonly morphWeights?: ArrayLike<number>;
 }
 
 export interface Skeleton {
@@ -43,6 +45,12 @@ export interface Skeleton {
   /** Rest-pose length from each joint to its farthest descendant (0 for leaves). */
   readonly reach: Float32Array;
   readonly index: ReadonlyMap<string, number>;
+  /**
+   * Morph weights its clips animate besides the joints (pose.ts Pose.w), and their rest values: 0 and empty for
+   * a skeleton without them, whose poses then carry no weights and whose pose functions loop over none.
+   */
+  readonly weightCount: number;
+  readonly restW: Float32Array;
 }
 
 /** Writes the 3×4 rows of a column-major 4×4. */
@@ -200,9 +208,11 @@ export function createSkeleton(input: SkeletonInput): Skeleton {
 
   const index = new Map<string, number>();
   input.names.forEach((name, j) => { if (!index.has(name)) index.set(name, j); });
+  const restW = Float32Array.from(input.morphWeights ?? []);
+  for (let i = 0; i < restW.length; i++) if (!Number.isFinite(restW[i])) fail(`skeleton: morph weight ${i} is ${restW[i]}`);
   return {
     name: input.name ?? 'skeleton', jointCount: n, names: input.names.slice(), parents, depth, root, inverseBind,
-    restT, restR, restS, restModel, restModelR, reach, index,
+    restT, restR, restS, restModel, restModelR, reach, index, weightCount: restW.length, restW,
   };
 }
 
@@ -239,10 +249,12 @@ export interface MaskEntry {
  * Per-joint weights in [0, 1] for layers. Entries apply in order, so a later
  * entry overrides an earlier one on its joints: `[{ joint: 'Spine' }, { joint:
  * 'Clavicle.L', weight: 0 }]` is the upper body without the left arm. A plain
- * string means `{ joint, weight: 1, subtree: true }`.
+ * string means `{ joint, weight: 1, subtree: true }`. A skeleton with morph
+ * weights has one entry per weight after the joints, set to `base`: entries
+ * name joints only, so a mask of joints leaves the weights to the layers below.
  */
 export function createMask(skel: Skeleton, entries: readonly (string | MaskEntry)[], base = 0): Float32Array {
-  const mask = new Float32Array(skel.jointCount).fill(base);
+  const mask = new Float32Array(skel.jointCount + skel.weightCount).fill(base);
   for (const e of entries) {
     const entry: MaskEntry = typeof e === 'string' ? { joint: e } : e;
     const root = jointIndex(skel, entry.joint);

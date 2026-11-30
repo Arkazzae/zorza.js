@@ -21,8 +21,8 @@ import type {
   Vec3,
   VertexLayoutName,
 } from '../../src/asset/pack-format.ts';
-import { GlbError, parseGlb, readNodes } from './glb.ts';
-import type { NodeInfo } from './glb.ts';
+import { GlbError, parseGlb, readFloatAccessor, readNodes } from './glb.ts';
+import type { Glb, NodeInfo } from './glb.ts';
 import { buildMesh } from './geometry.ts';
 import type { MeshBuildStats, PartInput } from './geometry.ts';
 import { INSTANCING_EXTENSION, MAX_EXPANDED_VERTICES, readNodeInstances } from './instancing.ts';
@@ -34,7 +34,7 @@ import type { SkinnedChunk } from './pose-bounds.ts';
 import { extractPrimitive } from './primitives.ts';
 import { bindToJoint, buildRigidSkeleton, findAnimatedNodes } from './rigid.ts';
 import type { RigidSkeleton } from './rigid.ts';
-import { buildClips, buildSkeleton } from './skin.ts';
+import { buildClips, buildSkeleton, weightsSkeleton } from './skin.ts';
 import type { BuiltSkeleton } from './skin.ts';
 import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
@@ -146,6 +146,92 @@ function modelNameOf(json: any, file: string): string {
   return base.replace(/\.glb$/i, '');
 }
 
+/**
+ * Morph targets of a glTF mesh: how many each of its primitives has. glTF requires the same number in every
+ * primitive (they share the mesh's weights); a mesh that breaks that is refused.
+ */
+function targetCountOf(file: string, meshDefs: any[], meshIndex: number): number {
+  const mesh = meshDefs[meshIndex];
+  if (!Array.isArray(mesh?.primitives)) return 0;
+  const counts = mesh.primitives.map((p: any) => (Array.isArray(p?.targets) ? p.targets.length : 0));
+  if (counts.some((c: number) => c !== counts[0])) {
+    throw new GlbError(
+      `${file}: meshes[${meshIndex}]${typeof mesh.name === 'string' ? ` ('${mesh.name}')` : ''}: its primitives have different numbers of morph targets ` +
+        `(${counts.join(', ')}); glTF requires the same number in every primitive of a mesh`,
+    );
+  }
+  return counts[0] ?? 0;
+}
+
+/** Hermite basis functions h10 and h11 reach at most 4/27 in magnitude on [0, 1]. */
+const HERMITE_TANGENT_REACH = 4 / 27;
+
+/**
+ * The weights clips give each morphed node's targets: per node, two per target, the lowest and highest
+ * value any 'weights' channel reaches (+∞ and −∞ for a target no channel animates). Step and linear
+ * channels reach their key values; a cubic-spline segment stays within its end values widened by 4/27 of
+ * each end's tangent times the segment's length. Malformed channels are skipped here: buildClips reports them.
+ */
+function scanWeightKeys(glb: Glb, morphTargets: ReadonlyMap<number, number>): Map<number, Float64Array> {
+  const out = new Map<number, Float64Array>();
+  for (const anim of glb.json.animations ?? []) {
+    if (!Array.isArray(anim?.channels) || !Array.isArray(anim.samplers)) continue;
+    for (const ch of anim.channels) {
+      const node = ch?.target?.node;
+      const T = morphTargets.get(node);
+      if (ch?.target?.path !== 'weights' || T === undefined) continue;
+      let range = out.get(node);
+      if (!range) {
+        range = new Float64Array(T * 2);
+        for (let t = 0; t < T; t++) { range[t * 2] = Infinity; range[t * 2 + 1] = -Infinity; }
+        out.set(node, range);
+      }
+      const sampler = anim.samplers[ch.sampler];
+      let times: Float32Array, values: Float32Array;
+      try {
+        times = readFloatAccessor(glb, sampler?.input, 'weights input', ['SCALAR']).data;
+        values = readFloatAccessor(glb, sampler?.output, 'weights output', ['SCALAR']).data;
+      } catch {
+        continue;
+      }
+      const keys = times.length;
+      const r = range;
+      const reach = (t: number, lo: number, hi: number): void => {
+        if (lo < r[t * 2]) r[t * 2] = lo;
+        if (hi > r[t * 2 + 1]) r[t * 2 + 1] = hi;
+      };
+      if (sampler.interpolation === 'CUBICSPLINE') {
+        if (values.length !== keys * 3 * T) continue;
+        for (let k = 0; k < keys; k++) {
+          for (let t = 0; t < T; t++) {
+            const v = values[(k * 3 + 1) * T + t];
+            reach(t, v, v);
+            if (k + 1 === keys) continue;
+            const dt = times[k + 1] - times[k];
+            const p1 = values[((k + 1) * 3 + 1) * T + t];
+            const m = HERMITE_TANGENT_REACH * (Math.abs(values[(k * 3 + 2) * T + t] * dt) + Math.abs(values[((k + 1) * 3) * T + t] * dt));
+            reach(t, Math.min(v, p1) - m, Math.max(v, p1) + m);
+          }
+        }
+      } else {
+        if (values.length !== keys * T) continue;
+        for (let i = 0; i < values.length; i++) reach(i % T, values[i], values[i]);
+      }
+    }
+  }
+  return out;
+}
+
+/** Two per target: [min(0, default, what clips reach), max(1, default, what clips reach)]. */
+function weightRangesOf(defaults: readonly number[], keys: Float64Array | undefined): Float64Array {
+  const r = new Float64Array(defaults.length * 2);
+  for (let t = 0; t < defaults.length; t++) {
+    r[t * 2] = Math.min(0, defaults[t], keys ? keys[t * 2] : 0);
+    r[t * 2 + 1] = Math.max(1, defaults[t], keys ? keys[t * 2 + 1] : 1);
+  }
+  return r;
+}
+
 function isUnderJoint(nodes: NodeInfo, node: number, skeletons: BuiltSkeleton[]): boolean {
   for (let p = nodes.parent[node]; p !== -1; p = nodes.parent[p]) {
     if (skeletons.some((s) => s.nodeToJoint.has(p))) return true;
@@ -229,8 +315,54 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           rigid = buildRigidSkeleton(glb, nodes, animatedNodes, warn);
         }
       }
-      // The skeletons the model is written with: its skins, or the one made from its animated nodes.
-      const rigs: BuiltSkeleton[] = rigid ? [rigid] : built;
+      // Morph targets: every node whose mesh has them is a mesh of its own (its primitives share the node's
+      // weights, which nothing else does), with the weights its clips animate on one of the model's skeletons.
+      const morphTargets = new Map<number, number>();
+      for (const i of nodes.order) {
+        const n = nodeDefs[i];
+        if (n.mesh === undefined) continue;
+        const count = targetCountOf(input.file, meshDefs, n.mesh);
+        if (count > 0) morphTargets.set(i, count);
+      }
+      const weightKeys = scanWeightKeys(glb, morphTargets);
+
+      // The skeletons the model is written with: its skins, or the one made from its animated nodes; and when
+      // clips animate the weights of a mesh no skeleton moves, one that carries those weights only.
+      const rigs: BuiltSkeleton[] = rigid ? [rigid] : [...built];
+      if (rigs.length === 0 && [...weightKeys.keys()].some((i) => nodeDefs[i].skin === undefined)) rigs.push(weightsSkeleton());
+      // Per morphed node: its default weights, and the skeleton (index into rigs) and first weight its clips drive.
+      const morphOf = new Map<number, { defaults: number[]; names: string[] | null; rig: number; first: number }>();
+      for (const [i, count] of morphTargets) {
+        const n = nodeDefs[i];
+        const mesh = meshDefs[n.mesh];
+        const where = `node '${n.name ?? i}'`;
+        const given = Array.isArray(n.weights) ? n.weights : Array.isArray(mesh.weights) ? mesh.weights : null;
+        const defaults: number[] = [];
+        for (let t = 0; t < count; t++) {
+          const w = given?.[t];
+          defaults.push(typeof w === 'number' && Number.isFinite(w) ? Math.fround(w) : 0);
+        }
+        if (given && given.length !== count) {
+          warn(`${input.file}: ${where} gives ${given.length} morph weights for ${count} targets; ${given.length > count ? 'the extra ones are ignored' : 'the missing ones are 0'}`);
+        }
+        const names = mesh.extras?.targetNames;
+        let rig = -1, first = 0;
+        if (weightKeys.has(i)) {
+          rig = n.skin !== undefined && !rigid ? (skinToLocal.get(n.skin) as number) : 0;
+          const r = rigs[rig];
+          r.morphWeights ??= [];
+          r.weightsOf ??= new Map();
+          first = r.morphWeights.length;
+          r.morphWeights.push(...defaults);
+          r.weightsOf.set(i, { first, count });
+        }
+        morphOf.set(i, {
+          defaults,
+          names: Array.isArray(names) && names.length === count && names.every((s) => typeof s === 'string') ? names : null,
+          rig,
+          first,
+        });
+      }
 
       // Materials, in order of first use.
       const imageIndex = new Map<number, number>();
@@ -250,6 +382,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
 
       // Primitive instances grouped by layout: key −1 static, else asset-local skeleton.
       const groups = new Map<number, PartInput[]>();
+      // Nodes with morph targets, each a group of its own with the layout key it would have had.
+      const morphGroups = new Map<number, { key: number; parts: PartInput[]; baseName: string }>();
       // Where geometry without a skin goes: the static group, or the one mesh of a rigidly animated model.
       const unskinnedKey = rigid ? 0 : -1;
       // EXT_mesh_gpu_instancing: nodes and instances expanded (never skinned, so all in that group), for the report.
@@ -337,9 +471,16 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
                   `which three.js and Babylon.js do not`,
               );
             }
-            const list = groups.get(key) ?? [];
-            list.push({ prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 });
-            groups.set(key, list);
+            const part: PartInput = { prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 };
+            if (morphTargets.has(i)) {
+              const g = morphGroups.get(i) ?? { key, parts: [] as PartInput[], baseName };
+              g.parts.push(part);
+              morphGroups.set(i, g);
+            } else {
+              const list = groups.get(key) ?? [];
+              list.push(part);
+              groups.set(key, list);
+            }
           }
           // Whether a primitive can be used does not depend on where it is placed: a mesh that gives
           // nothing for one instance gives nothing for the rest, however many the file claims.
@@ -375,10 +516,23 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const keys = [...groups.keys()].sort((a, b) => a - b);
       const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
       const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
-      for (const key of keys) {
+      // The groups in the order their meshes are written: by layout key, then one per morphed node in node order.
+      const groupCount = keys.length + morphGroups.size;
+      const plan: { key: number; meshName: string; parts: PartInput[]; node: number }[] = keys.map((key) => ({
+        key,
+        meshName: groupCount === 1 ? name : key < 0 ? `${name}#static` : `${name}#${rigs[key].name}`,
+        parts: groups.get(key) as PartInput[],
+        node: -1,
+      }));
+      for (const [node, g] of morphGroups) {
+        let meshName = groupCount === 1 ? name : `${name}#morph:${g.baseName}`;
+        if (plan.some((p) => p.meshName === meshName)) meshName = `${meshName}#${node}`;
+        plan.push({ key: g.key, meshName, parts: g.parts, node });
+      }
+      for (const { key, meshName, parts, node } of plan) {
         const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
-        const meshName = keys.length === 1 ? name : key < 0 ? `${name}#static` : `${name}#${rigs[key].name}`;
-        const mesh = buildMesh(layout, groups.get(key) as PartInput[], (m) => warn(`${input.file}: mesh '${meshName}': ${m}`));
+        const mo = node >= 0 ? (morphOf.get(node) as NonNullable<ReturnType<typeof morphOf.get>>) : null;
+        const mesh = buildMesh(layout, parts, (m) => warn(`${input.file}: mesh '${meshName}': ${m}`), mo ? { weightRanges: weightRangesOf(mo.defaults, weightKeys.get(node)) } : {});
         if (!mesh) {
           warn(`${input.file}: mesh '${meshName}' has no triangles left; skipped`);
           continue;
@@ -393,11 +547,15 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           const chunkName = chunkNames[k];
           const vertices = addSection({ name: `mesh/${chunkName}/vertices`, kind: 'vertices', bytes: chunk.vertexBytes, compressible: true });
           const indices = addSection({ name: `mesh/${chunkName}/indices`, kind: 'indices', bytes: chunk.indexBytes, compressible: true });
+          const morphSection = chunk.morphBytes ? addSection({ name: `mesh/${chunkName}/morph`, kind: 'morph', bytes: chunk.morphBytes, compressible: true }) : -1;
           meshIndices.push(meshes.length);
           if (key >= 0) {
             skinnedChunks.push({
               mesh: meshes.length, rig: key, stats: stats.meshes.length,
-              chunk: { vertexBytes: chunk.vertexBytes, vertexCount: chunk.vertexCount, vertexStride: mesh.vertexStride, ranges: mesh.ranges },
+              chunk: {
+                vertexBytes: chunk.vertexBytes, vertexCount: chunk.vertexCount, vertexStride: mesh.vertexStride, ranges: mesh.ranges,
+                morphExtents: chunk.morphExtents,
+              },
             });
           }
           meshes.push({
@@ -423,10 +581,24 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             submeshes: chunk.submeshes,
             parts: chunk.parts,
             skeleton: key < 0 ? -1 : skeletonBase + key,
+            // Only on a mesh with morph targets, so other packs keep their bytes.
+            ...(mo && mesh.morph ? {
+              morph: {
+                targets: mesh.morph.targets,
+                section: morphSection,
+                attributes: mesh.morph.attributes,
+                scales: mesh.morph.scales,
+                weights: mo.defaults,
+                ...(mo.names ? { names: mo.names } : {}),
+                skeleton: mo.rig < 0 ? -1 : skeletonBase + mo.rig,
+                firstWeight: mo.first,
+              },
+            } : {}),
           });
+          // The model's box is the rest pose's: a game stands the model with it.
           for (let c = 0; c < 3; c++) {
-            boundsMin[c] = Math.min(boundsMin[c], chunk.boundsMin[c]);
-            boundsMax[c] = Math.max(boundsMax[c], chunk.boundsMax[c]);
+            boundsMin[c] = Math.min(boundsMin[c], chunk.restMin[c]);
+            boundsMax[c] = Math.max(boundsMax[c], chunk.restMax[c]);
           }
           for (const sm of chunk.submeshes) {
             const mat = materials[sm.material];
@@ -469,8 +641,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           hasUv1: mesh.hasUv1,
           hasColor: mesh.hasColor,
           uv0ErrorTexels: texelError,
-          instancedNodes: key === unskinnedKey ? instancedNodes : 0,
-          instances: key === unskinnedKey ? instanceCount : 0,
+          instancedNodes: key === unskinnedKey && node < 0 ? instancedNodes : 0,
+          instances: key === unskinnedKey && node < 0 ? instanceCount : 0,
           rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),
           poseBounds: null,
         });
@@ -498,7 +670,11 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           bytes: new Uint8Array(b.data.buffer, b.data.byteOffset, b.data.byteLength),
           compressible: true,
         });
-        skeletons.push({ name: b.name, model: modelIndex, jointCount: b.jointCount, names: b.names, parents: b.parents, section });
+        skeletons.push({
+          name: b.name, model: modelIndex, jointCount: b.jointCount, names: b.names, parents: b.parents, section,
+          // Only when its clips animate morph weights, so other packs keep their bytes.
+          ...(b.morphWeights && b.morphWeights.length > 0 ? { morphWeights: b.morphWeights } : {}),
+        });
       }
 
       // Images first used by this input.
@@ -592,6 +768,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   for (const m of meshes) {
     m.vertices = finalIndex[m.vertices];
     m.indices = finalIndex[m.indices];
+    if (m.morph) m.morph.section = finalIndex[m.morph.section];
   }
   for (const s of skeletons) s.section = finalIndex[s.section];
   for (const c of clips) c.section = finalIndex[c.section];

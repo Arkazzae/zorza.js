@@ -63,7 +63,7 @@ test('container errors are reported clearly', () => {
   assert.throws(() => parseGlb(badJson, 'json.glb'), /JSON chunk is not valid/);
 });
 
-test('unsupported features fail with the file and feature named; morph targets only warn', () => {
+test('unsupported features fail with the file and feature named; sparse accessors and morph targets are read', () => {
   const withExt = (required: string[]) => {
     const g = new GltfBuilder();
     g.json.extensionsUsed = required;
@@ -78,13 +78,19 @@ test('unsupported features fail with the file and feature named; morph targets o
   const ok = parseGlb(withExt(['EXT_texture_webp', 'KHR_texture_transform', 'KHR_mesh_quantization', 'EXT_mesh_gpu_instancing']), 'ok.glb');
   assert.deepEqual(ok.warnings, []);
 
-  // Sparse accessor: rejected when read.
-  const g = new GltfBuilder();
-  const pos = g.accessor(TRI.positions, 'VEC3');
-  g.json.accessors[pos].sparse = { count: 1, indices: { bufferView: 0, componentType: 5123 }, values: { bufferView: 0 } };
-  const mesh = g.mesh({ primitives: [{ attributes: { POSITION: pos } }] });
-  g.scene([g.node({ mesh })]);
-  assert.throws(() => buildPack([{ file: 's.glb', bytes: g.glb() }]), /s\.glb: accessors\[0\] .* uses sparse storage/);
+  // Sparse accessor: its elements replace the base's; an index out of range is refused, naming the accessor.
+  const sparseGlb = (index: number): Uint8Array => {
+    const g = new GltfBuilder();
+    const pos = g.accessor(TRI.positions, 'VEC3');
+    const idx = g.bufferView(new Uint8Array(new Uint16Array([index, 0]).buffer));
+    const val = g.bufferView(new Uint8Array(new Float32Array([0.5, 0.5, 2]).buffer));
+    g.json.accessors[pos].sparse = { count: 1, indices: { bufferView: idx, componentType: 5123 }, values: { bufferView: val } };
+    const mesh = g.mesh({ primitives: [{ attributes: { POSITION: pos } }] });
+    g.scene([g.node({ mesh })]);
+    return g.glb();
+  };
+  assert.deepEqual([...readFloatAccessor(parseGlb(sparseGlb(2), 's.glb'), 0, 'p', ['VEC3']).data], [0, 0, 0, 1, 0, 0, 0.5, 0.5, 2]);
+  assert.throws(() => buildPack([{ file: 's.glb', bytes: sparseGlb(7) }]), /s\.glb: accessors\[0\] .* sparse index 7 at 0 is out of range \(3 elements\)/);
 
   // External URIs.
   const ext = new GltfBuilder();
@@ -93,7 +99,7 @@ test('unsupported features fail with the file and feature named; morph targets o
   const extBytes = ext.glb();
   assert.throws(() => parseGlb(extBytes, 'e.glb'), /external and data URIs are not supported/);
 
-  // Morph targets with sparse deltas: warning, geometry still packed.
+  // Morph targets with sparse deltas: packed with the geometry (test/pack/morph.test.ts has the details).
   const mt = new GltfBuilder();
   const p = mt.accessor(TRI.positions, 'VEC3');
   const nn = mt.accessor(TRI.normals, 'VEC3');
@@ -102,8 +108,9 @@ test('unsupported features fail with the file and feature named; morph targets o
   const m2 = mt.mesh({ primitives: [{ attributes: { POSITION: p, NORMAL: nn }, targets: [{ POSITION: delta }] }] });
   mt.scene([mt.node({ mesh: m2, name: 'face' })]);
   const r = buildPack([{ file: 'morph.glb', bytes: mt.glb() }]);
-  assert.ok(r.warnings.some((w) => /morph targets; ignored/.test(w)));
+  assert.ok(!r.warnings.some((w) => /morph/.test(w)), r.warnings.join('\n'));
   assert.equal(r.toc.meshes[0].indexCount, 3);
+  assert.equal(r.toc.meshes[0].morph?.targets, 1);
 });
 
 test('node hierarchy: TRS and matrix nodes compose; cycles and double parents are rejected', () => {

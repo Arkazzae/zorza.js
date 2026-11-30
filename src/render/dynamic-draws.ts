@@ -53,13 +53,16 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { baseVariant, pipelineVariant } from './forward-pipelines.ts';
+import { baseVariant, morphVariantOf, pipelineVariant, type MorphVariants } from './forward-pipelines.ts';
 import {
-  ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_TINT, I_TRANSFORM,
+  ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM,
   TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, checkMaterialOverride, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
+import {
+  createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
+} from './morph.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { blendKey, createKeySorter, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, sortKeys, stateKey, type KeySorter } from './sort.ts';
 
@@ -194,7 +197,7 @@ export interface DynamicSet {
   itemCapacity: number;
   itemTotal: number;
   itemGeometry: Uint32Array;
-  /** forward-pipelines.ts pipelineVariant: up to PIPELINE_VARIANTS (6 144), so 16 bits. */
+  /** forward-pipelines.ts pipelineVariant (below PIPELINE_VARIANTS, 6 144) or its morph twin (below MORPH_VARIANT_END, 65 280): 16 bits. */
   itemVariant: Uint16Array;
   itemBindGroup: Uint16Array;
   itemBlend: Uint8Array;
@@ -237,6 +240,16 @@ export interface DynamicSet {
   transformBuffer: GPUBuffer;
   orderBuffer: GPUBuffer;
   bindGroup: GPUBindGroup;
+  /**
+   * Morph target blocks (morph.ts) and group 2 of the morph variants (the same buffers and the morph ones), in a
+   * scene with morph targets (enableDynamicMorph); null otherwise.
+   */
+  morph: DynamicMorph | null;
+  /** The engine's morph variant table (forward-pipelines.ts morphVariant). */
+  morphVariants: MorphVariants | null;
+  morphLayout: GPUBindGroupLayout | null;
+  morphDeltas: GPUBuffer | null;
+  morphBindGroup: GPUBindGroup | null;
   // Per-frame results
   visibleItems: number;
   culled: number;
@@ -296,6 +309,7 @@ function identityTransforms(t: Float32Array, from: number, to: number): void {
 }
 
 function makeBindGroup(set: DynamicSet): GPUBindGroup {
+  if (set.morph !== null) set.morphBindGroup = makeMorphBindGroup(set);
   return set.device.createBindGroup({
     label: 'draw.dynamic', layout: set.layout,
     entries: [
@@ -305,6 +319,34 @@ function makeBindGroup(set: DynamicSet): GPUBindGroup {
       { binding: 3, resource: { buffer: set.orderBuffer } },
     ],
   });
+}
+
+function makeMorphBindGroup(set: DynamicSet): GPUBindGroup {
+  set.morph!.replaced = false;
+  return set.device.createBindGroup({
+    label: 'draw.dynamic.morph', layout: set.morphLayout!,
+    entries: [
+      { binding: 0, resource: { buffer: set.recordBuffer } },
+      { binding: 1, resource: { buffer: set.transformBuffer } },
+      { binding: 2, resource: { buffer: set.jointBuffer } },
+      { binding: 3, resource: { buffer: set.orderBuffer } },
+      { binding: 4, resource: { buffer: set.morphDeltas! } },
+      { binding: 5, resource: { buffer: set.morph!.buffer } },
+    ],
+  });
+}
+
+/**
+ * Gives the set morph target blocks (a scene with morph targets, at build): `layout` is the morph variants'
+ * group 2 (forward-pipelines.ts ensureMorphLayouts), `mm` the scene's deltas and `variants` the engine's morph
+ * variant table, which already numbers every variant the scene's content can draw. Load time.
+ */
+export function enableDynamicMorph(set: DynamicSet, mm: MorphMeshes, layout: GPUBindGroupLayout, variants: MorphVariants): void {
+  set.morph = createDynamicMorph(set.device, set.mem, mm, set.capacity, 16);
+  set.morphVariants = variants;
+  set.morphLayout = layout;
+  set.morphDeltas = mm.buffer;
+  set.morphBindGroup = makeMorphBindGroup(set);
 }
 
 /**
@@ -350,6 +392,7 @@ export function createDynamicSet(
     transformBuffer: createBuffer(device, mem, 'dynamic transforms', n * TRANSFORM_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     orderBuffer: createBuffer(device, mem, 'dynamic draw order', ic * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     bindGroup: null as unknown as GPUBindGroup,
+    morph: null, morphVariants: null, morphLayout: null, morphDeltas: null, morphBindGroup: null,
     visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
@@ -388,6 +431,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   set.changed = grownU8(set.changed, capacity);
   const cl = new Int32Array(capacity); cl.set(set.changedList.subarray(0, set.changedCount)); set.changedList = cl;
   set.uploadSorter = createKeySorter(Math.max(capacity, set.itemCapacity));
+  if (set.morph !== null) growMorphSlots(set.morph, capacity);
   set.transformBuffer = replaceBuffer(set.device, set.mem, set.transformBuffer, 'dynamic transforms', capacity * TRANSFORM_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   set.device.queue.writeBuffer(set.transformBuffer, 0, set.transforms.buffer, 0, set.count * TRANSFORM_BYTES);
   set.bindGroup = makeBindGroup(set);
@@ -437,6 +481,8 @@ export interface SpawnOptions {
   visible?: boolean;
   /** Draw into shadow maps (default true; blended materials never cast). */
   castShadows?: boolean;
+  /** Morph weights of a mesh with morph targets, one per target (default: MorphDesc.weights); later ones: setMorphWeights. */
+  morphWeights?: ArrayLike<number>;
 }
 
 /** Queues item `it`'s record for upload. */
@@ -587,6 +633,13 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   tr[to] = 0; tr[to + 1] = 0; tr[to + 2] = 0; tr[to + 3] = 1; tr[to + 4] = 0; tr[to + 5] = 0; tr[to + 6] = 0; tr[to + 7] = 1;
   // Never equal to a transform, so shadow views see the new caster as moved.
   if (set.trackMoves) set.shadowXf[to] = NaN;
+  // The slot's morph block (given the first time it holds a mesh with targets), from the weights given or the mesh's.
+  if (set.morph !== null) {
+    const w = opts.morphWeights;
+    if (w !== undefined && w.length !== set.morph.meshes.targets[mesh]) fail(`spawn: ${w.length} morph weights for mesh ${mesh}, which has ${set.morph.meshes.targets[mesh]} targets`);
+    initMorph(set.device, set.mem, set.morph, slot, mesh, w);
+    if (set.morph.replaced) set.morphBindGroup = makeMorphBindGroup(set);
+  } else if (opts.morphWeights !== undefined) fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
 }
 
 /** Item `it` becomes submesh `s` of `mesh` on `slot`: its sort key, pipeline and texture set, and its whole record. */
@@ -596,9 +649,11 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   const geometry = arena.firstGeometry[mesh] + s, o = it * INSTANCE_FLOATS, u32 = set.recordsU32;
   const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[geometry];
   const alpha = materials.alphaOf[material];
-  const variant = pipelineVariant(
+  let variant = pipelineVariant(
     arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
   );
+  // A mesh with morph targets draws with the variant's morph twin (numbered when the scene was built).
+  if (arena.geometry.morph[geometry] !== 0) variant = morphVariantOf(set.morphVariants!, variant);
   set.itemGeometry[it] = geometry;
   set.itemVariant[it] = variant;
   set.itemBindGroup[it] = materials.bindGroupOf[material];
@@ -614,6 +669,8 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   u32[o + I_MATERIAL] = material;
   u32[o + I_FLAGS] = 0;
   u32[o + I_LIGHT_MASK] = lightMask;
+  // A mesh with morph targets: posScale.w (written 0 above, read by no other shader) names the slot's block.
+  if (set.morph !== null && arena.geometry.morph[geometry] !== 0) u32[o + I_POS_SCALE + 3] = set.morph.blockOf[slot];
 }
 
 /** Gives slot exactly `subs` items: its own first ones, then free or new ones; extra ones become free. */
@@ -995,6 +1052,18 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
 }
 
 /**
+ * Sets the morph weights of instance h (a mesh with morph targets) from weights[offset …], one per target. Only a
+ * changed weight rewrites its block and queues it for upload, and a caster whose weights changed refreshes the
+ * shadow views that keep it, as one that moved would. Allocation-free; a no-op for a mesh without targets.
+ */
+export function setDynamicMorphWeights(set: DynamicSet, h: number, weights: ArrayLike<number>, offset: number): void {
+  if (set.morph === null || set.morph.meshes.targets[set.mesh[h]] === 0) return;
+  if (setMorphWeights(set.morph, h, set.mesh[h], weights, offset) && set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) {
+    markChanged(set, h);
+  }
+}
+
+/**
  * Shows or hides instance h (allocation-free). Hiding a shadow caster is recorded like a removal,
  * so a cached shadow view that held it is refreshed even when another caster appears in it in the
  * same frame (its caster count would not change). Showing one marks it changed, so the view that
@@ -1244,6 +1313,11 @@ export function prepareDynamic(
     uploadBytes += uploadRuns(set, device, set.recordBuffer, set.records.buffer, INSTANCE_BYTES, set.coldList, set.coldCount, 0, 0, RECORD_GAP);
     for (let k = 0; k < set.coldCount; k++) set.coldMark[set.coldList[k]] = 0;
     set.coldCount = 0;
+  }
+  // Morph blocks whose weights changed (only in a scene with morph targets).
+  if (set.morph !== null && set.morph.dirtyCount > 0) {
+    set.uploadWrites += set.morph.dirtyCount;
+    uploadBytes += uploadMorph(device, set.morph);
   }
   if (set.orderDirty) rebuildOrder(set);
   set.listOps = 0;

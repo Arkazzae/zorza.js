@@ -15,13 +15,16 @@
 // (test/render/texture-placement.test.ts). forwardExtendedWgsl(placed) is
 // either of the two plus the code for unlit materials and for meshes with
 // vertex colours (UNLIT, VERTEX_COLOR), created likewise only by a scene that
-// has one (test/render/unlit-colors.test.ts).
+// has one (test/render/unlit-colors.test.ts). forwardMorphWgsl(placed) is the
+// extended text plus vertex entry points for meshes with morph targets, created
+// only by a scene that has such a mesh (test/render/morph.test.ts).
 
 import {
   MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR,
   MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, materialFloatsWgsl,
 } from '../src/render/material-layout.ts';
 import common from './common.wgsl.ts';
+import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
 import pbr from './pbr.wgsl.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 
@@ -347,4 +350,42 @@ const extendedText: (string | null)[] = [null, null];
 export function forwardExtendedWgsl(placed: boolean): string {
   const k = placed ? 1 : 0;
   return extendedText[k] ??= forwardWgsl(placed, true);
+}
+
+// Meshes with morph targets (shaders/morph.wgsl.ts): two more vertex entry points that move the bind-space
+// vertex by the instance's active targets before the instance transform, or before skinning (glTF order: morph,
+// then skin), and the same fragment entry points. Appended to the extended text, so every material and vertex
+// colour variant has a morph twin; only a scene with such a mesh creates the module (test/render/morph.test.ts).
+const MORPH_PIECE = /* wgsl */ `
+// Morph targets (ARCHITECTURE §6): only in the modules of scenes with morphed meshes.
+${MORPH_DECLARATIONS_WGSL}
+${MORPH_VERTEX_WGSL}
+@vertex
+fn vs_static_morph(v: StaticIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {
+  let f = fetchInstance(ii);
+  let m = morphVertex(f, vi, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, octDecode(v.normalTangent.xy), octDecode(v.normalTangent.zw));
+  return finishVertex(f, m.position, m.normal, m.tangent, select(-1.0, 1.0, v.position.w > 0.5), v.uv);
+}
+
+@vertex
+fn vs_skinned_morph(v: SkinnedIn, @builtin(instance_index) ii: u32, @builtin(vertex_index) vi: u32) -> VsOut {
+  let f = fetchInstance(ii);
+  let m = morphVertex(f, vi, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, octDecode(v.normalTangent.xy), octDecode(v.normalTangent.zw));
+  let s = skinRows(f, v.joints, v.weights);
+  let bind = vec4f(m.position, 1.0);
+  let local = vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind));
+  let s3 = mat3x3f(s.r0.xyz, s.r1.xyz, s.r2.xyz);
+  return finishVertex(f, local, m.normal * s3, m.tangent * s3, select(-1.0, 1.0, v.position.w > 0.5), v.uv);
+}
+`;
+
+/** The piece the morph module adds, for the test that it is the extended text with this appended. */
+export const FORWARD_MORPH_PIECE: string = MORPH_PIECE;
+
+const morphText: (string | null)[] = [null, null];
+
+/** The extended module (placed or not) plus the morph target vertex entry points; built when first asked for. */
+export function forwardMorphWgsl(placed: boolean): string {
+  const k = placed ? 1 : 0;
+  return morphText[k] ??= forwardExtendedWgsl(placed) + MORPH_PIECE;
 }
