@@ -1,0 +1,151 @@
+// The dynamic path against a fake device that records writeBuffer calls:
+// dirty-only uploads (sparse writes vs one range), culling, sorting, draw-run
+// merging, draw order and growth on spawn.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createDynamicSet, markDirty, markDirtyRange, prepareDynamic, setDynamicTint, spawnDynamic,
+} from '../../src/render/dynamic-draws.ts';
+import { INSTANCE_BYTES, INSTANCE_FLOATS, I_TINT, I_TRANSFORM, TRANSFORM_BYTES } from '../../src/render/instance-layout.ts';
+import { createMemory } from '../../src/gpu/resources.ts';
+import { D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, DRAW_FIELDS } from '../../src/render/draw-list.ts';
+import type { MeshArena } from '../../src/render/meshes.ts';
+import type { MaterialSet } from '../../src/render/materials.ts';
+import * as mat4 from '../../src/core/math/mat4.ts';
+
+const g = globalThis as Record<string, unknown>;
+g.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
+
+interface Write { buffer: { label: string }; offset: number; size: number }
+
+function fakeDevice() {
+  const writes: Write[] = [];
+  const device = {
+    createBuffer: (d: { label: string; size: number }) => ({ label: d.label, size: d.size, destroy() {} }),
+    createBindGroup: () => ({}),
+    queue: { writeBuffer: (buffer: { label: string }, offset: number, _data: unknown, _dataOffset: number, size: number) => { writes.push({ buffer, offset, size }); } },
+  };
+  return { device: device as unknown as GPUDevice, writes };
+}
+
+/** Two meshes: mesh 0 has one submesh, mesh 1 two (one blended). Unit bounding spheres at the origin. */
+function fakeContent(): { arena: MeshArena; materials: MaterialSet } {
+  const arena = {
+    submeshCount: new Uint16Array([1, 2]),
+    firstGeometry: new Uint32Array([0, 1]),
+    geometry: { count: 3, material: new Uint32Array([0, 0, 1]), layout: new Uint8Array(3), indexCount: new Uint32Array([36, 60, 30]) },
+    meshInfo: new Float32Array(24).fill(1),
+    bounds: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]),
+    cullRadius: new Float32Array([1, 1]),
+    uploaded: new Uint8Array([1, 1]),
+  } as unknown as MeshArena;
+  const materials = {
+    alphaOf: new Uint8Array([0, 2]), doubleSidedOf: new Uint8Array(2), bindGroupOf: new Uint16Array([0, 1]), bindGroups: [{}, {}],
+  } as unknown as MaterialSet;
+  return { arena, materials };
+}
+
+function frustum(): Float32Array {
+  const view = mat4.lookAt(mat4.create(), [0, 0, 10], [0, 0, 0], [0, 1, 0]);
+  const proj = mat4.perspectiveReverseZ(mat4.create(), Math.PI / 2, 1, 0.1);
+  return mat4.frustumPlanes(new Float32Array(24), mat4.mul(mat4.create(), proj, view));
+}
+
+test('dynamic set: sparse dirty transforms are uploaded one by one, bulk moves as one range', () => {
+  const { device, writes } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 300, 300);
+  for (let i = 0; i < 300; i++) spawnDynamic(set, arena, materials, 0);
+  const planes = frustum();
+  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  // first frame: everything spawned is dirty → one transform range + one record range + draw order
+  const t0 = writes.filter(w => w.buffer.label === 'dynamic transforms');
+  assert.equal(t0.length, 1);
+  assert.equal(t0[0].size, 300 * TRANSFORM_BYTES);
+  assert.equal(writes.filter(w => w.buffer.label === 'dynamic records')[0].size, 300 * INSTANCE_BYTES);
+  writes.length = 0;
+  // nothing changed: no transform or record upload, only the draw order
+  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  assert.deepEqual(writes.map(w => w.buffer.label), ['dynamic draw order']);
+  assert.equal(set.transformsUploaded, 0);
+  writes.length = 0;
+  // three moved: three 32-byte writes at their slots
+  for (const h of [5, 150, 7]) { set.transforms[h * 8] = 0.5; markDirty(set, h); }
+  markDirty(set, 5); // duplicate marks are ignored
+  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  const t1 = writes.filter(w => w.buffer.label === 'dynamic transforms');
+  assert.deepEqual(t1.map(w => [w.offset / TRANSFORM_BYTES, w.size]), [[5, 32], [150, 32], [7, 32]]);
+  assert.equal(set.transformsUploaded, 3);
+  writes.length = 0;
+  // bulk: one range for [10, 210)
+  markDirtyRange(set, 10, 200);
+  markDirty(set, 250);
+  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  const t2 = writes.filter(w => w.buffer.label === 'dynamic transforms');
+  assert.equal(t2.length, 1);
+  assert.equal(t2[0].offset, 10 * TRANSFORM_BYTES);
+  assert.equal(t2[0].size, 241 * TRANSFORM_BYTES);
+  assert.equal(set.transformsUploaded, 201);
+});
+
+test('dynamic set: culling, state sort, run merging into instanced draws, draw order', () => {
+  const { device } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 2, 2);
+  const a = spawnDynamic(set, arena, materials, 1); // two submeshes: opaque + blend
+  const b = spawnDynamic(set, arena, materials, 0);
+  const c = spawnDynamic(set, arena, materials, 1);
+  const hidden = spawnDynamic(set, arena, materials, 0);
+  const behind = spawnDynamic(set, arena, materials, 0);
+  set.transforms[a * 8] = -2; set.transforms[c * 8] = 2; set.transforms[c * 8 + 2] = -5;
+  set.transforms[behind * 8 + 2] = 40; // behind the camera at z = 10
+  set.visible[hidden] = 0;
+  for (const h of [a, b, c, hidden, behind]) markDirty(set, h);
+  assert.ok(set.capacity >= 5 && set.itemCapacity >= 7, 'grew on spawn');
+  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  assert.equal(set.culled, 1);
+  // visible items: a(2), b(1), c(2) = 5; opaque geometry 0 (b), opaque geometry 1 (a, c) merged,
+  // blend geometry 2 (c far first, then a): adjacent equal state, so one instanced draw in back-to-front order
+  assert.equal(set.visibleItems, 5);
+  const draws = [];
+  for (let i = 0; i < set.list.count; i++) {
+    const o = i * DRAW_FIELDS;
+    draws.push([set.list.data[o + D_GEOMETRY], set.list.data[o + D_FIRST_INSTANCE], set.list.data[o + D_INSTANCE_COUNT]]);
+  }
+  assert.deepEqual(draws, [[0, 0, 1], [1, 1, 2], [2, 3, 2]]);
+  assert.equal(set.opaqueEnd, 2);
+  // draw order maps instance_index → record; the blended item of c (farther) comes before a's
+  const recordOf = (h: number, sub: number): number => set.firstItem[h] + sub;
+  assert.equal(set.drawOrder[3], recordOf(c, 1));
+  assert.equal(set.drawOrder[4], recordOf(a, 1));
+  // records point at their instance's transform slot
+  for (const h of [a, b, c]) for (let s = 0; s < set.itemCount[h]; s++) assert.equal(set.recordsU32[recordOf(h, s) * INSTANCE_FLOATS + I_TRANSFORM], h);
+  assert.equal(set.triangles, 12 + 20 * 2 + 10 * 2);
+});
+
+test('dynamic set: tint updates every record of the instance and uploads only that range', () => {
+  const { device, writes } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 8, 8);
+  spawnDynamic(set, arena, materials, 0);
+  const h = spawnDynamic(set, arena, materials, 1);
+  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  writes.length = 0;
+  setDynamicTint(set, h, 0.25, 0.5, 0.75, 1);
+  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  const r = writes.filter(w => w.buffer.label === 'dynamic records');
+  assert.deepEqual(r.map(w => [w.offset / INSTANCE_BYTES, w.size / INSTANCE_BYTES]), [[1, 2]]);
+  for (let s = 0; s < 2; s++) assert.deepEqual(Array.from(set.records.subarray((1 + s) * INSTANCE_FLOATS + I_TINT, (1 + s) * INSTANCE_FLOATS + I_TINT + 4)), [0.25, 0.5, 0.75, 1]);
+});
+
+test('spawn fails at load for meshes that were merged away or have too many submeshes', () => {
+  const { device } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 4);
+  (arena.uploaded as Uint8Array)[1] = 0;
+  assert.throws(() => spawnDynamic(set, arena, materials, 1), /merged into static geometry/);
+  (arena.uploaded as Uint8Array)[1] = 1;
+  (arena.submeshCount as Uint16Array)[1] = 300;
+  assert.throws(() => spawnDynamic(set, arena, materials, 1), /255/);
+});

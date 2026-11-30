@@ -1,0 +1,493 @@
+// The forward HDR renderer. createRenderer compiles every pipeline the engine
+// will ever use; createRenderScene uploads content and records one pair of
+// render bundles per static chunk; renderFrame is the allocation-free
+// per-frame path:
+//   camera + frame uniforms → lights → static chunk culling → dynamic
+//   transforms/cull/sort/draw order → joints → forward pass (visible bundles +
+//   dynamic draws, MSAA resolve) → post chain (post-chain.ts) → output pass.
+
+import type { Gpu } from '../gpu/gpu.ts';
+import { createPipelineCache, freeze, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { createMemory, createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
+import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
+import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
+import { fail } from '../core/assert.ts';
+import { updateCamera, type Camera } from '../scene/camera.ts';
+import type { SceneContent } from './content-types.ts';
+import { createForwardPipelines, type ForwardPipelines } from './forward-pipelines.ts';
+import {
+  createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
+  F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT, LIGHT_LAYERS, type FrameUniforms,
+} from './frame-uniforms.ts';
+import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
+import { createMaterialDefaults, createMaterialSet, uploadTextures, ALPHA_BLEND, type MaterialDefaults, type MaterialSet } from './materials.ts';
+import { createMeshArena, type MeshArena } from './meshes.ts';
+import { createFrameResources, uploadLightmaps, ENV_MIPS, type FrameResources } from './environment.ts';
+import { buildStaticWorld, cullChunks, planStatics, type StaticWorld } from './static-world.ts';
+import { createDynamicSet, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
+import type { DrawResources } from './draw-list.ts';
+import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
+import {
+  createPostChain, executePost, initPostPipelines, preparePost, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, type PostChain,
+} from './post-chain.ts';
+import { toneMapperId } from './post-settings.ts';
+import { executeForwardPass, initForwardPass, resizeForwardPass, type ChunkVisibility, type ForwardPass } from './forward-pass.ts';
+import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
+import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
+import type { QualityKnobs } from './quality.ts';
+import { F_DIRECTIONAL } from './frame-uniforms.ts';
+import { createShadowPipelines, type ShadowPipelines } from './shadow-pipelines.ts';
+import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
+import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
+import { recordShadowBundles } from './static-world.ts';
+
+/** Joints 0..255 stay identity: unrigged skinned instances use them (uint8 joint indices). */
+export const IDENTITY_JOINTS = 256;
+export const JOINT_FLOATS = 12;
+/** Default static chunk edge in metres. */
+export const DEFAULT_CHUNK_SIZE = 16;
+
+export const PASS_MAIN = 0;
+export const PASS_OUTPUT = 1;
+/** All shadow passes of a frame: first begin → last end (shadow-maps.ts). */
+export const PASS_SHADOW = 2;
+
+export interface RendererOptions {
+  timestamps?: boolean;
+}
+
+export interface Renderer {
+  readonly gpu: Gpu;
+  readonly device: GPUDevice;
+  readonly cache: PipelineCache;
+  readonly mem: GpuMemory;
+  readonly knobs: QualityKnobs;
+  readonly colorFormat: GPUTextureFormat;
+  readonly forward: ForwardPipelines;
+  /** Depth-only shadow pipelines (null when the tier has no shadow maps). */
+  readonly shadowPipelines: ShadowPipelines | null;
+  readonly output: OutputPass;
+  /** Post chain: dynamic resolution, bloom, depth of field, auto exposure, the post settings and LUT. */
+  readonly post: PostChain;
+  readonly mips: MipGenerator;
+  readonly frame: FrameUniforms;
+  readonly res: FrameResources;
+  readonly defaults: MaterialDefaults;
+  readonly targets: RenderTargets;
+  readonly fpass: ForwardPass;
+  readonly timer: GpuTimer;
+  readonly stats: Stats;
+  readonly history: StatsHistory;
+  readonly canvasTextures: (GPUTexture | null)[];
+  readonly canvasViews: (GPUTextureView | null)[];
+  canvasSlot: number;
+  readonly submitList: GPUCommandBuffer[];
+}
+
+export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: RendererOptions = {}): Promise<Renderer> {
+  const device = gpu.device;
+  const cache = createPipelineCache(device);
+  const mem = createMemory();
+  const colorFormat: GPUTextureFormat = gpu.caps.hdrCompact ? 'rg11b10ufloat' : 'rgba16float';
+  const sampleCount = knobs.msaa;
+  const timer = createGpuTimer(device, gpu.caps.timestampQuery && opts.timestamps !== false, PASS_COUNT);
+  const frame = createFrameUniforms(device);
+  mem.bufferBytes += frame.f32.byteLength;
+  const res = createFrameResources(device, mem);
+  const post = createPostChain(device, mem, knobs, res.black.createView(), timer);
+  const [forward, output, mips] = await Promise.all([
+    createForwardPipelines(cache, colorFormat, sampleCount),
+    initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT]),
+    createMipGenerator(cache),
+    initPostPipelines(cache, mem, post, colorFormat, sampleCount),
+  ]);
+  const shadowPipelines = knobs.shadowMapSize > 0 ? await createShadowPipelines(cache, forward) : null;
+  // Every pipeline exists now; anything compiled later is a hitch and is counted.
+  freeze(cache);
+  const stats = createStats();
+  stats.msaa = sampleCount;
+  stats.colorFormat = colorFormat;
+  stats.timestampQuery = timer.enabled;
+  return {
+    gpu, device, cache, mem, knobs, colorFormat, forward, shadowPipelines, output, post, mips, frame, res,
+    defaults: createMaterialDefaults(device, mem, knobs.anisotropy),
+    targets: createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField),
+    fpass: initForwardPass(timer.writes[PASS_MAIN]),
+    timer, stats, history: createStatsHistory(),
+    canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0,
+    submitList: [null as unknown as GPUCommandBuffer],
+  };
+}
+
+export interface SceneOptions {
+  /** Initial dynamic instance capacity (grows on spawn; default 1024). */
+  dynamicCapacity?: number;
+  /** Initial joint capacity beyond the identity block (grows on allocateJoints; default 1024). */
+  jointCapacity?: number;
+  /** Light list capacity (default max(64, content lights)). */
+  maxLights?: number;
+  /** Merge singleton static meshes per chunk and material (default true). */
+  mergeStatics?: boolean;
+  /** Edge of the static chunk grid in metres (default 16). Chunks are culled and drawn as units. */
+  chunkSize?: number;
+  /**
+   * Keep meshes on the GPU even when every placement of them was merged into static geometry
+   * (default false: they are not uploaded twice; spawning one then fails at load).
+   */
+  keepMergedSources?: boolean;
+  /**
+   * How fragments find their local lights: 'flat' walks the whole light list, 'clustered' a froxel
+   * grid built on the CPU each frame, 'auto' (default) picks clusters from CLUSTER_THRESHOLD local lights.
+   */
+  lightCulling?: LightCulling;
+}
+
+export interface RenderScene {
+  readonly arena: MeshArena;
+  readonly materials: MaterialSet;
+  readonly textures: GPUTexture[];
+  readonly world: StaticWorld;
+  readonly vis: ChunkVisibility;
+  /** Per chunk: centre, for ordering blend chunks. */
+  readonly chunkCenter: Float32Array;
+  readonly blendDistance: Float32Array;
+  readonly dynamic: DynamicSet;
+  readonly lights: LightList;
+  /** Shadow views, atlases and their per-frame state. */
+  readonly shadows: ShadowSystem;
+  /** Light clusters (group 0 bindings 8 and 9). */
+  readonly clusters: ClusterLights;
+  readonly frameBindGroup: GPUBindGroup;
+  readonly dynamicResources: DrawResources;
+  joints: Float32Array;
+  jointBuffer: GPUBuffer;
+  jointHigh: number;
+  /** Joint range to upload this frame: [jointDirtyFirst, jointDirtyEnd). */
+  jointDirtyFirst: number;
+  jointDirtyEnd: number;
+  /** Light-layer intensities written to the frame uniform. */
+  readonly layers: Float32Array;
+  exposure: number;
+  envIntensity: number;
+  readonly lightmapLayers: number;
+  readonly meshCount: number;
+  readonly staticInstanceCount: number;
+  readonly buildMs: number;
+}
+
+export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
+  const t0 = performance.now();
+  const device = r.device, mem = r.mem;
+  // Validate statics up front so planning and upload never see bad references.
+  for (const [i, s] of content.statics.entries()) {
+    if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
+    if (!(s.scale > 0)) fail(`static ${i}: scale must be positive`);
+  }
+  const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
+  const materials = createMaterialSet(device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures);
+
+  const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
+  if (!(chunkSize > 0)) fail('chunkSize must be positive');
+  const plan = planStatics(content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND);
+  // Meshes whose every placement was merged need no GPU copy of their own.
+  const allMeshes = [...content.meshes, ...plan.mergedMeshes];
+  const skip = new Uint8Array(allMeshes.length);
+  if (!opts.keepMergedSources && plan.merged.length > 0) {
+    const used = new Uint8Array(content.meshes.length);
+    for (const si of plan.instanced) used[content.statics[si].mesh] = 1;
+    const merged = new Uint8Array(content.meshes.length);
+    for (const g of plan.merged) for (const si of g.sources) merged[content.statics[si].mesh] = 1;
+    for (let i = 0; i < content.meshes.length; i++) skip[i] = merged[i] && !used[i] ? 1 : 0;
+  }
+  const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip);
+
+  const lights = createLightList(device, mem, Math.max(opts.maxLights ?? 64, content.lights.length));
+  content.lights.forEach((l, i) => writeLight(lights, i, l));
+  // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
+  const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
+  const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
+  const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
+
+  const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
+  const joints = new Float32Array(jointCount * JOINT_FLOATS);
+  for (let j = 0; j < jointCount; j++) joints[j * 12] = joints[j * 12 + 5] = joints[j * 12 + 10] = 1;
+  const jointBuffer = createBufferWithData(device, mem, 'joints', joints, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+  // Static skinned meshes draw in bind pose from a separate, never-reallocated identity block.
+  const staticJoints = createBufferWithData(device, mem, 'joints.static', joints.subarray(0, IDENTITY_JOINTS * JOINT_FLOATS), GPUBufferUsage.STORAGE);
+
+  const frameBindGroup = device.createBindGroup({
+    label: 'frame', layout: r.forward.frameLayout,
+    entries: [
+      { binding: 0, resource: { buffer: r.frame.buffer } },
+      { binding: 1, resource: { buffer: lights.buffer } },
+      { binding: 2, resource: shadows.atlasView },
+      { binding: 3, resource: r.res.shadowSampler },
+      { binding: 4, resource: r.res.envView },
+      { binding: 5, resource: r.res.envSampler },
+      { binding: 6, resource: lightmaps.createView({ dimension: '2d-array' }) },
+      { binding: 7, resource: { buffer: r.res.emptyProbes } },
+      { binding: 8, resource: { buffer: clusters.gridBuffer } },
+      { binding: 9, resource: { buffer: clusters.listBuffer } },
+    ],
+  });
+
+  const world = buildStaticWorld({
+    device, mem, forward: r.forward, arena, materials, frameBindGroup, jointBuffer: staticJoints,
+    statics: content.statics, plan, mergedMeshBase: content.meshes.length,
+  });
+  const chunkCenter = new Float32Array(world.chunkCount * 3);
+  for (let c = 0; c < world.chunkCount; c++) for (let k = 0; k < 3; k++) {
+    chunkCenter[c * 3 + k] = (world.chunkAabb[c * 6 + k] + world.chunkAabb[c * 6 + 3 + k]) * 0.5;
+  }
+
+  const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
+  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity);
+  if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!);
+  bindShadowScene(shadows, world, dynamic, arena, materials.bindGroups, r.forward.drawLayout);
+  const layers = new Float32Array(LIGHT_LAYERS).fill(1);
+  return {
+    arena, materials, textures, world, chunkCenter,
+    vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
+    blendDistance: new Float32Array(world.chunkCount),
+    dynamic, lights, shadows, clusters, frameBindGroup,
+    dynamicResources: {
+      pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
+      drawBindGroup: dynamic.bindGroup, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+    },
+    joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
+    layers, exposure: 1, envIntensity: 1,
+    lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
+    meshCount: content.meshes.length,
+    staticInstanceCount: content.statics.length,
+    buildMs: performance.now() - t0,
+  };
+}
+
+/** Allocates `count` joint matrices (identity) for one skinned instance; grows the joint buffer when full. Load time. */
+export function allocateJoints(r: Renderer, scene: RenderScene, count: number): number {
+  const first = scene.jointHigh;
+  const capacity = scene.joints.length / JOINT_FLOATS;
+  if (first + count > capacity) {
+    const next = Math.max(capacity * 2, first + count);
+    const joints = new Float32Array(next * JOINT_FLOATS);
+    joints.set(scene.joints);
+    for (let j = capacity; j < next; j++) joints[j * 12] = joints[j * 12 + 5] = joints[j * 12 + 10] = 1;
+    scene.joints = joints;
+    scene.jointBuffer.destroy();
+    r.mem.bufferBytes += (next - capacity) * JOINT_FLOATS * 4;
+    scene.jointBuffer = r.device.createBuffer({ label: 'joints', size: joints.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    r.device.queue.writeBuffer(scene.jointBuffer, 0, joints);
+    setDynamicJointBuffer(scene.dynamic, scene.jointBuffer);
+  }
+  scene.jointHigh += count;
+  return first;
+}
+
+/** Marks joints [first, first + count) for upload this frame. */
+export function markJoints(scene: RenderScene, first: number, count: number): void {
+  if (scene.jointDirtyEnd <= scene.jointDirtyFirst) { scene.jointDirtyFirst = first; scene.jointDirtyEnd = first + count; return; }
+  if (first < scene.jointDirtyFirst) scene.jointDirtyFirst = first;
+  if (first + count > scene.jointDirtyEnd) scene.jointDirtyEnd = first + count;
+}
+
+/** Canvas texture views are cached per swap-chain texture object. */
+function canvasView(r: Renderer): GPUTextureView {
+  const tex = r.gpu.context.getCurrentTexture();
+  for (let k = 0; k < 3; k++) if (r.canvasTextures[k] === tex) return r.canvasViews[k]!;
+  const view = tex.createView();
+  const s = r.canvasSlot;
+  r.canvasTextures[s] = tex;
+  r.canvasViews[s] = view;
+  r.canvasSlot = (s + 1) % 3;
+  return view;
+}
+
+/**
+ * Culls static chunks, accumulates the visible static draws/triangles and
+ * orders the visible blend chunks far to near (insertion sort: few chunks).
+ */
+function cullStatic(scene: RenderScene, camera: Camera): void {
+  const world = scene.world, vis = scene.vis;
+  vis.visibleCount = cullChunks(world, camera.planes, vis.visible);
+  vis.blendCount = 0;
+  const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
+  for (let i = 0; i < vis.visibleCount; i++) {
+    const c = vis.visible[i];
+    if (world.blendBundles[c] === null) continue;
+    const dx = scene.chunkCenter[c * 3] - ex, dy = scene.chunkCenter[c * 3 + 1] - ey, dz = scene.chunkCenter[c * 3 + 2] - ez;
+    const d = dx * dx + dy * dy + dz * dz;
+    let j = vis.blendCount++;
+    while (j > 0 && scene.blendDistance[j - 1] < d) {
+      vis.blend[j] = vis.blend[j - 1];
+      scene.blendDistance[j] = scene.blendDistance[j - 1];
+      j--;
+    }
+    vis.blend[j] = c;
+    scene.blendDistance[j] = d;
+  }
+}
+
+export interface FrameTime {
+  time: number;
+  dt: number;
+  frame: number;
+}
+
+/** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
+export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime): void {
+  const device = r.device, stats = r.stats;
+  const c0 = performance.now();
+  const canvas = r.gpu.canvas;
+  const w = canvas.width, h = canvas.height;
+  if (w !== r.targets.canvasWidth || h !== r.targets.canvasHeight) {
+    resizeTargets(device, r.mem, r.targets, w, h);
+    resizeForwardPass(r.fpass, r.targets);
+    r.post.outputDirty = true;
+  }
+  // Render scale (dynamic resolution), lazily allocated post targets, post uniform.
+  preparePost(device, r.mem, r.post, r.targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs);
+  if (r.post.outputDirty) {
+    resizeOutputPass(device, r.output, r.targets, r.post.inputs);
+    r.post.outputDirty = false;
+  }
+  // The main pass keeps its depth only on frames something reads the scene depth.
+  r.fpass.depth.depthStoreOp = r.post.needsDepth ? 'store' : 'discard';
+  const rw = r.targets.renderWidth, rh = r.targets.renderHeight;
+  updateCamera(camera, w / h);
+
+  const f = r.frame.f32, u = r.frame.u32;
+  f.set(camera.viewProj, F_VIEW_PROJ);
+  f.set(camera.view, F_VIEW);
+  f.set(camera.proj, F_PROJ);
+  f.set(camera.invViewProj, F_INV_VIEW_PROJ);
+  f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
+  f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = 0;
+  f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
+  f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
+  for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
+  f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = ENV_MIPS - 1; f[F_EXPOSURE + 3] = r.post.scale;
+  const ps = r.post.settings;
+  f[F_POST] = ps.bloom; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapperId(ps.toneMapper);
+  u[F_COUNTS] = scene.lights.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = 0;
+  const sl = scene.lights;
+  let directional = 0;
+  for (let k = 0; k < sl.directionalCount; k++) if (sl.directional[k] < sl.count) u[F_DIRECTIONAL + 1 + directional++] = sl.directional[k];
+  u[F_DIRECTIONAL] = directional;
+  uploadLights(device, scene.lights);
+  // The frame uniform is uploaded once shadows and clusters have written their fields (below).
+  const c1 = performance.now();
+  cullStatic(scene, camera);
+  const c2 = performance.now();
+
+  const dyn = scene.dynamic;
+  prepareDynamic(device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
+  scene.dynamicResources.drawBindGroup = dyn.bindGroup; // replaced when the dynamic set grows
+  const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
+  let uploadBytes = dyn.uploadBytes;
+  if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
+    const first = scene.jointDirtyFirst * JOINT_FLOATS * 4, bytes = (scene.jointDirtyEnd - scene.jointDirtyFirst) * JOINT_FLOATS * 4;
+    device.queue.writeBuffer(scene.jointBuffer, first, scene.joints.buffer, first, bytes);
+    uploadBytes += bytes;
+    scene.jointDirtyFirst = 0; scene.jointDirtyEnd = 0;
+  }
+  // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
+  prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
+  updateClusters(device, scene.clusters, scene.lights, camera, f, u);
+  uploadFrameUniforms(device, r.frame);
+  const c3 = performance.now();
+
+  const encoder = device.createCommandEncoder();
+  const shadowPasses = encodeShadows(scene.shadows, encoder);
+  const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, r.targets);
+  executePost(r.post, encoder, r.targets);
+  executeOutputPass(r.output, encoder, canvasView(r));
+  // Timer slots written this frame; a pass that did not run must not feed the span.
+  r.timer.frameMask = (1 << PASS_MAIN) | (1 << PASS_OUTPUT) | r.post.passMask | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0);
+  resolveTimer(r.timer, encoder);
+  r.submitList[0] = encoder.finish();
+  device.queue.submit(r.submitList);
+  afterSubmitTimer(r.timer);
+  const c4 = performance.now();
+
+  let staticDraws = 0, staticTriangles = 0;
+  for (let i = 0; i < scene.vis.visibleCount; i++) {
+    const c = scene.vis.visible[i];
+    staticDraws += scene.world.chunkDraws[c];
+    staticTriangles += scene.world.chunkTriangles[c];
+  }
+  const cpu = stats.cpuMs;
+  cpu.frame = c1 - c0;
+  cpu.transforms = dyn.msTransforms;
+  cpu.cull = (c2 - c1) + dyn.msCull;
+  cpu.sort = dyn.msSort;
+  cpu.drawList = dyn.msWrite;
+  cpu.encode = c4 - c3;
+  cpu.render = c4 - c0;
+  stats.uploadBytes = uploadBytes + 0;
+  stats.width = w; stats.height = h;
+  stats.chunks = scene.world.chunkCount;
+  stats.chunksVisible = scene.vis.visibleCount;
+  stats.staticDraws = staticDraws;
+  stats.staticDrawsTotal = scene.world.totalDraws;
+  stats.dynamicDraws = dyn.list.count;
+  stats.drawCalls = staticDraws + dyn.list.count;
+  stats.bundlesExecuted = scene.vis.visibleCount + scene.vis.blendCount;
+  stats.staticTriangles = staticTriangles;
+  stats.staticTrianglesTotal = scene.world.totalTriangles;
+  stats.dynamicTriangles = dynTriangles;
+  stats.triangles = staticTriangles + dynTriangles;
+  stats.staticInstances = scene.world.records;
+  stats.dynamicInstances = dyn.count;
+  stats.dynamicVisible = dyn.visibleItems;
+  stats.dynamicMoved = dyn.transformsUploaded;
+  stats.culled = dyn.culled;
+  stats.instances = scene.world.records + dyn.visibleItems;
+  stats.staticMeshesMerged = scene.world.mergedStatics;
+  stats.lights = scene.lights.count;
+  stats.textureBytes = r.mem.textureBytes;
+  stats.targetBytes = r.mem.targetBytes;
+  stats.bufferBytes = r.mem.bufferBytes;
+  stats.pipelines = r.cache.pipelineCount;
+  stats.lateCompiles = r.cache.lateCreations;
+  stats.gpuErrors = r.gpu.errorCount;
+  stats.gpuMs.main = r.timer.ms[PASS_MAIN];
+  stats.gpuMs.output = r.timer.ms[PASS_OUTPUT];
+  stats.gpuMs.bloom = r.timer.ms[PASS_BLOOM];
+  stats.gpuMs.dof = r.timer.ms[PASS_DOF];
+  stats.gpuMs.depth = r.timer.ms[PASS_DEPTH];
+  stats.gpuMs.shadow = r.timer.ms[PASS_SHADOW];
+  const sh = scene.shadows, cl = scene.clusters;
+  cpu.shadow = sh.ms;
+  cpu.cluster = cl.ms;
+  stats.shadowViews = sh.viewCount;
+  stats.shadowViewsUpdated = sh.updated;
+  stats.shadowStaticRenders = sh.staticRenders;
+  stats.shadowDraws = sh.draws;
+  stats.shadowPasses = sh.passes;
+  stats.shadowCacheHits = sh.hits;
+  stats.shadowCacheMisses = sh.misses;
+  stats.shadowViewsIdle = sh.idleTotal;
+  stats.shadowCacheHitRate = sh.hits + sh.misses > 0 ? sh.hits / (sh.hits + sh.misses) : 0;
+  stats.shadowBytes = sh.bytes;
+  stats.clustered = cl.used ? 1 : 0;
+  stats.clusterEntries = cl.entries;
+  stats.clusterOverflow = cl.overflow;
+  stats.clusterUploadBytes = cl.uploadBytes;
+  stats.gpuMs.total = r.timer.spanMs;
+  stats.renderScale = r.post.scale;
+  stats.renderWidth = rw; stats.renderHeight = rh;
+  stats.renderScaleMin = r.post.dynres.minSeen;
+  stats.renderScaleChanges = r.post.dynres.changes;
+  stats.gpuSamples = r.timer.samples;
+}
+
+/**
+ * Closes the frame's stats after the caller has filled update/total CPU time.
+ * Takes the clock object rather than two numbers: doubles passed as call
+ * arguments are boxed when V8 does not inline the call.
+ */
+export function finishFrameStats(r: Renderer, clock: { frame: number; frameMs: number }): void {
+  r.stats.frame = clock.frame;
+  r.stats.frameMs = clock.frameMs;
+  recordFrame(r.stats, r.history);
+}

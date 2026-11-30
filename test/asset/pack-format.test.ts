@@ -18,6 +18,7 @@ import {
   quantizeUnorm16,
 } from '../../src/asset/pack-format.ts';
 import { encodeSnorm16 as rendererOctEncode, decode as rendererOctDecode, fromSnorm16 } from '../../src/core/math/octahedral.ts';
+import { vertexBufferLayout } from '../../src/render/vertex-layout.ts';
 import { mulberry32, randomUnit } from '../pack/fixtures.ts';
 
 const DEG = 180 / Math.PI;
@@ -68,6 +69,22 @@ test('header round-trips and rejects corruption with clear errors', () => {
   assert.throws(() => decodePackHeader(reencode({ flags: 1 })), /unknown header flags/);
   assert.throws(() => decodePackHeader(reencode({ tocOffset: 40 })), /must be 32/);
   assert.throws(() => decodePackHeader(reencode({ tocLength: 0 })), /TOC length 0/);
+});
+
+test('vertex layout constants match the renderer bit for bit', () => {
+  assert.equal(STATIC_VERTEX_STRIDE, 24);
+  assert.equal(SKINNED_VERTEX_STRIDE, 32);
+  for (const name of ['static', 'skinned'] as const) {
+    const gpu = vertexBufferLayout(name);
+    const ours = VERTEX_LAYOUTS[name];
+    assert.equal(gpu.arrayStride, ours.stride);
+    const attrs = [...gpu.attributes].map((a) => ({ format: a.format, offset: a.offset, shaderLocation: a.shaderLocation }));
+    assert.deepEqual(attrs, ours.attributes.map((a) => ({ format: a.format, offset: a.offset, shaderLocation: a.shaderLocation })));
+  }
+  assert.equal(encodeBitangentSign(-1), 0);
+  assert.equal(encodeBitangentSign(1), 65535);
+  assert.equal(decodeBitangentSign(0), -1);
+  assert.equal(decodeBitangentSign(65535), 1);
 });
 
 test('octahedral snorm16 error stays below 0.005° on random and adversarial normals', () => {

@@ -1,0 +1,305 @@
+// Static world: static placements are grouped into spatial chunks (a uniform
+// 3D grid). Each chunk owns its records, its AABB and its own render bundles
+// (opaque + mask, and blend), recorded once at scene build. Each frame the
+// renderer culls chunk AABBs against the frustum in one loop over typed
+// arrays and executes only the visible chunks' bundles. Nothing assumes a
+// camera; draw order inside a chunk is by GPU state.
+//
+// Shadows: each chunk also records one depth bundle of its opaque and mask
+// casters (recordShadowBundles). It binds the shadow system's "current view"
+// uniform, which an encoder copy fills before each shadow pass, so one bundle
+// per chunk serves every light. Statics with castShadows: false are put in
+// chunks of their own and get no depth bundle.
+
+import * as mat34 from '../core/math/mat34.ts';
+import * as aabb from '../core/math/aabb.ts';
+import { fail } from '../core/assert.ts';
+import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
+import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
+import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
+import { DEPTH_FORMAT, pipelineVariant, type ForwardPipelines } from './forward-pipelines.ts';
+import {
+  ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
+  I_TRANSFORM, TRANSFORM_FLOATS, writeInstanceFloats, writeTransform,
+} from './instance-layout.ts';
+import { ALPHA_BLEND, type MaterialSet } from './materials.ts';
+import { MESH_FLOATS, type MeshArena } from './meshes.ts';
+import { mergeStatics, type MergedStatic } from './static-merge.ts';
+
+export interface StaticWorld {
+  readonly chunkCount: number;
+  /** Per chunk: world AABB (min xyz, max xyz). */
+  readonly chunkAabb: Float32Array;
+  /** Per chunk: single-element bundle arrays (preallocated for executeBundles), or null when empty. */
+  readonly opaqueBundles: (GPURenderBundle[] | null)[];
+  readonly blendBundles: (GPURenderBundle[] | null)[];
+  /** Per chunk: draw calls inside its bundles (opaque + blend) and triangles. */
+  readonly chunkDraws: Uint32Array;
+  /** Per chunk: opaque + mask draw list (state order), replayed by the depth bundles. */
+  readonly casterLists: readonly DrawList[];
+  /** Per chunk: 1 when its statics cast shadows. */
+  readonly chunkCasts: Uint8Array;
+  /** Per chunk: depth bundle (single-element array) or null; filled by recordShadowBundles. */
+  readonly shadowBundles: (GPURenderBundle[] | null)[];
+  /** Per chunk: draw calls in its depth bundle. */
+  readonly shadowDraws: Uint32Array;
+  /** Union of the chunk bounds. */
+  readonly bounds: Float32Array;
+  readonly chunkTriangles: Float64Array;
+  readonly totalDraws: number;
+  readonly totalTriangles: number;
+  readonly records: number;
+  readonly mergedStatics: number;
+  readonly bindGroup: GPUBindGroup;
+  /** What the chunk bundles were recorded with. */
+  readonly resources: DrawResources;
+}
+
+/** Load-time planning, pure: chunk assignment and merge (tested in Node). */
+export interface StaticPlan {
+  chunkCount: number;
+  chunkOfStatic: Int32Array;
+  /** Per chunk: 1 when its statics cast shadows. */
+  chunkCasts: Uint8Array;
+  instanced: number[];
+  merged: MergedStatic[];
+  mergedMeshes: MeshDesc[];
+}
+
+export function planStatics(
+  meshes: readonly MeshDesc[], statics: readonly StaticInstanceDesc[], chunkSize: number, merge: boolean,
+  mergeableMaterial: (material: number) => boolean,
+): StaticPlan {
+  const chunkOfStatic = new Int32Array(statics.length);
+  const cells = new Map<string, number>();
+  const casts: number[] = [];
+  const m34 = mat34.create(), box = aabb.create(), local = aabb.create();
+  for (let i = 0; i < statics.length; i++) {
+    const s = statics[i];
+    const m = meshes[s.mesh];
+    aabb.set(local, m.aabbMin[0], m.aabbMin[1], m.aabbMin[2], m.aabbMax[0], m.aabbMax[1], m.aabbMax[2]);
+    mat34.writeTRS(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], s.scale);
+    aabb.transformMat34(box, local, m34);
+    const noCast = s.castShadows === false;
+    const key = `${Math.floor((box[0] + box[3]) * 0.5 / chunkSize)},${Math.floor((box[1] + box[4]) * 0.5 / chunkSize)},${Math.floor((box[2] + box[5]) * 0.5 / chunkSize)}${noCast ? ',n' : ''}`;
+    let c = cells.get(key);
+    if (c === undefined) { c = cells.size; cells.set(key, c); casts.push(noCast ? 0 : 1); }
+    chunkOfStatic[i] = c;
+  }
+  const result = merge
+    ? mergeStatics({ meshes, statics, mergeableMaterial, chunkOf: i => chunkOfStatic[i] })
+    : { instanced: statics.map((_, i) => i), meshes: [], merged: [] };
+  const chunkCasts = new Uint8Array(Math.max(1, cells.size));
+  chunkCasts.set(casts);
+  return { chunkCount: Math.max(1, cells.size), chunkOfStatic, chunkCasts, instanced: result.instanced, merged: result.merged, mergedMeshes: result.meshes };
+}
+
+interface Item {
+  chunk: number;
+  geometry: number;
+  material: number;
+  variant: number;
+  bindGroup: number;
+  blend: boolean;
+  transform: number;
+  mesh: number;
+  tint: Float32Array;
+  lightmap: { atlas: number; scale: ArrayLike<number>; offset: ArrayLike<number> } | null;
+  lightMask: number;
+}
+
+export interface StaticWorldInput {
+  device: GPUDevice;
+  mem: GpuMemory;
+  forward: ForwardPipelines;
+  arena: MeshArena;
+  materials: MaterialSet;
+  frameBindGroup: GPUBindGroup;
+  /** Identity joints for static skinned meshes (never reallocated, so bundles stay valid). */
+  jointBuffer: GPUBuffer;
+  statics: readonly StaticInstanceDesc[];
+  plan: StaticPlan;
+  /** Arena mesh index of merged mesh 0. */
+  mergedMeshBase: number;
+}
+
+const ONE2 = [1, 1];
+const ZERO2 = [0, 0];
+
+export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
+  const { device, mem, forward, arena, materials, plan } = input;
+  const items: Item[] = [];
+  // Transform slot 0 is the identity, used by merged (world-space) meshes.
+  const instancedCount = plan.instanced.length;
+  const transforms = new Float32Array((instancedCount + 1) * TRANSFORM_FLOATS);
+  writeTransform(transforms, 0, 0, 0, 0, 0, 0, 0, 1, 1);
+  let nextSlot = 1;
+  const add = (chunk: number, mesh: number, transform: number, tint: ArrayLike<number> | undefined,
+    lightmap: Item['lightmap'], lightMask: number, overrides: readonly number[] | undefined): void => {
+    const first = arena.firstGeometry[mesh];
+    for (let s = 0; s < arena.submeshCount[mesh]; s++) {
+      const geometry = first + s;
+      const material = overrides?.[s] ?? arena.geometry.material[geometry];
+      if (!(material >= 0 && material < materials.alphaOf.length)) fail(`static mesh ${mesh}: material ${material} out of range`);
+      const alpha = materials.alphaOf[material];
+      items.push({
+        chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0,
+        variant: pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]),
+        bindGroup: materials.bindGroupOf[material], blend: alpha === ALPHA_BLEND,
+        tint: Float32Array.from(tint ?? [1, 1, 1, 1]),
+      });
+    }
+  };
+  for (const si of plan.instanced) {
+    const s = input.statics[si];
+    if (s.lightmap && !(s.lightmap.atlas >= 0 && s.lightmap.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
+    const slot = nextSlot++;
+    writeTransform(transforms, slot, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], s.scale);
+    add(plan.chunkOfStatic[si], s.mesh, slot, s.tint, s.lightmap ?? null, s.lightMask ?? ALL_CHANNELS, s.materials);
+  }
+  for (const m of plan.merged) {
+    // uv1 of merged meshes already holds atlas coordinates: identity placement, atlas kept for the flag.
+    const lightmap = m.atlas >= 0 ? { atlas: m.atlas, scale: ONE2, offset: ZERO2 } : null;
+    add(m.chunk, input.mergedMeshBase + m.mesh, 0, m.tint, lightmap, m.lightMask, [m.material]);
+  }
+
+  // Chunk-major order; inside a chunk, solid by state then blend by state.
+  items.sort((a, b) => a.chunk - b.chunk || Number(a.blend) - Number(b.blend)
+    || a.variant - b.variant || a.bindGroup - b.bindGroup || a.geometry - b.geometry);
+  const n = Math.max(1, items.length);
+  const f = new Float32Array(n * INSTANCE_FLOATS);
+  const u = new Uint32Array(f.buffer);
+  const order = new Uint32Array(n);
+  const chunkCount = plan.chunkCount;
+  const chunkAabb = new Float32Array(chunkCount * 6);
+  for (let c = 0; c < chunkCount; c++) aabb.empty(chunkAabb.subarray(c * 6, c * 6 + 6));
+  const counts = new Uint32Array(chunkCount * 2);
+  for (const it of items) counts[it.chunk * 2 + (it.blend ? 1 : 0)]++;
+  const opaqueLists: DrawList[] = [], blendLists: DrawList[] = [];
+  for (let c = 0; c < chunkCount; c++) { opaqueLists.push(createDrawList(counts[c * 2])); blendLists.push(createDrawList(counts[c * 2 + 1])); }
+  const chunkTriangles = new Float64Array(chunkCount);
+  const local = aabb.create(), world = aabb.create(), m34 = mat34.create();
+  let totalTriangles = 0;
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k];
+    const o = k * INSTANCE_FLOATS;
+    order[k] = k;
+    const lm = it.lightmap;
+    writeInstanceFloats(f, o, arena.meshInfo, it.mesh * MESH_FLOATS,
+      lm ? lm.scale[0] : 1, lm ? lm.scale[1] : 1, lm ? lm.offset[0] : 0, lm ? lm.offset[1] : 0, it.tint, 0);
+    u[o + I_TRANSFORM] = it.transform;
+    u[o + I_JOINT_OFFSET] = 0;
+    u[o + I_MATERIAL] = it.material;
+    u[o + I_FLAGS] = lm ? INSTANCE_FLAG_LIGHTMAP | (lm.atlas << INSTANCE_FLAG_ATLAS_SHIFT) : 0;
+    u[o + I_LIGHT_MASK] = it.lightMask;
+    // chunk bounds
+    const to = it.transform * TRANSFORM_FLOATS;
+    mat34.writeTRS(m34, 0, transforms[to], transforms[to + 1], transforms[to + 2], transforms[to + 4], transforms[to + 5], transforms[to + 6], transforms[to + 7], transforms[to + 3]);
+    const a = arena.aabbs, mo = it.mesh * 6;
+    aabb.set(local, a[mo], a[mo + 1], a[mo + 2], a[mo + 3], a[mo + 4], a[mo + 5]);
+    aabb.transformMat34(world, local, m34);
+    const cb = chunkAabb.subarray(it.chunk * 6, it.chunk * 6 + 6);
+    aabb.union(cb, cb, world);
+    const list = it.blend ? blendLists[it.chunk] : opaqueLists[it.chunk];
+    const last = (list.count - 1) * 5;
+    if (list.count > 0 && list.data[last] === it.variant && list.data[last + 1] === it.bindGroup && list.data[last + 2] === it.geometry
+      && list.data[last + 3] + list.data[last + 4] === k) {
+      list.data[last + 4]++;
+    } else {
+      pushDraw(list, it.variant, it.bindGroup, it.geometry, k, 1);
+    }
+    const tris = arena.geometry.indexCount[it.geometry] / 3;
+    chunkTriangles[it.chunk] += tris;
+    totalTriangles += tris;
+  }
+  const records = createBufferWithData(device, mem, 'static instances', f, GPUBufferUsage.STORAGE);
+  const transformBuffer = createBufferWithData(device, mem, 'static transforms', transforms, GPUBufferUsage.STORAGE);
+  const orderBuffer = createBufferWithData(device, mem, 'static draw order', order, GPUBufferUsage.STORAGE);
+  const bindGroup = device.createBindGroup({
+    label: 'draw.static', layout: forward.drawLayout,
+    entries: [
+      { binding: 0, resource: { buffer: records } },
+      { binding: 1, resource: { buffer: transformBuffer } },
+      { binding: 2, resource: { buffer: input.jointBuffer } },
+      { binding: 3, resource: { buffer: orderBuffer } },
+    ],
+  });
+  const resources: DrawResources = {
+    pipelines: forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup: input.frameBindGroup,
+    drawBindGroup: bindGroup, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+  };
+  const record = (list: DrawList, label: string): GPURenderBundle[] | null => {
+    if (list.count === 0) return null;
+    const enc = device.createRenderBundleEncoder({ label, colorFormats: [forward.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount });
+    encodeDraws(enc, list, 0, list.count, resources);
+    return [enc.finish({ label })];
+  };
+  const chunkDraws = new Uint32Array(chunkCount);
+  let totalDraws = 0;
+  const opaqueBundles: (GPURenderBundle[] | null)[] = [], blendBundles: (GPURenderBundle[] | null)[] = [];
+  for (let c = 0; c < chunkCount; c++) {
+    opaqueBundles.push(record(opaqueLists[c], `static.chunk${c}.opaque`));
+    blendBundles.push(record(blendLists[c], `static.chunk${c}.blend`));
+    chunkDraws[c] = opaqueLists[c].count + blendLists[c].count;
+    totalDraws += chunkDraws[c];
+  }
+  const bounds = aabb.create();
+  for (let c = 0; c < chunkCount; c++) if (!aabb.isEmpty(chunkAabb.subarray(c * 6, c * 6 + 6))) aabb.union(bounds, bounds, chunkAabb.subarray(c * 6, c * 6 + 6));
+  return {
+    chunkCount, chunkAabb, opaqueBundles, blendBundles, chunkDraws, chunkTriangles, totalDraws, totalTriangles,
+    records: items.length, mergedStatics: input.statics.length - plan.instanced.length, bindGroup,
+    casterLists: opaqueLists, chunkCasts: plan.chunkCasts, shadowBundles: new Array<GPURenderBundle[] | null>(chunkCount).fill(null),
+    shadowDraws: new Uint32Array(chunkCount), bounds, resources,
+  };
+}
+
+/**
+ * Records every casting chunk's depth bundle (load time). `depthPipelines`
+ * is indexed by forward variant; `viewGroup` binds the shadow system's
+ * current-view uniform as group 0.
+ */
+export function recordShadowBundles(world: StaticWorld, device: GPUDevice, depthPipelines: GPURenderPipeline[], viewGroup: GPUBindGroup): void {
+  const resources: DrawResources = { ...world.resources, pipelines: depthPipelines, frameBindGroup: viewGroup };
+  for (let c = 0; c < world.chunkCount; c++) {
+    const list = world.casterLists[c];
+    if (list.count === 0 || world.chunkCasts[c] === 0) continue;
+    const enc = device.createRenderBundleEncoder({ label: `static.chunk${c}.depth`, colorFormats: [], depthStencilFormat: DEPTH_FORMAT, sampleCount: 1 });
+    encodeDraws(enc, list, 0, list.count, resources);
+    world.shadowBundles[c] = [enc.finish({ label: `static.chunk${c}.depth` })];
+    world.shadowDraws[c] = list.count;
+  }
+}
+
+/**
+ * Frustum test of every chunk AABB (positive-vertex test, far plane skipped:
+ * the projection has none). Writes visible chunk indices to `out` and returns
+ * their count. Plane coefficients and each plane's positive-vertex offsets
+ * are hoisted into locals so the loop does only loads, multiplies and
+ * compares (no boxing). Allocation-free.
+ */
+export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32Array): number {
+  const b = world.chunkAabb;
+  const a0 = planes[0], b0 = planes[1], c0 = planes[2], d0 = planes[3];
+  const a1 = planes[4], b1 = planes[5], c1 = planes[6], d1 = planes[7];
+  const a2 = planes[8], b2 = planes[9], c2 = planes[10], d2 = planes[11];
+  const a3 = planes[12], b3 = planes[13], c3 = planes[14], d3 = planes[15];
+  const a4 = planes[16], b4 = planes[17], c4 = planes[18], d4 = planes[19];
+  // Offset of the AABB corner furthest along each plane normal: max (3..5) where the coefficient is ≥ 0.
+  const x0 = a0 >= 0 ? 3 : 0, y0 = b0 >= 0 ? 4 : 1, z0 = c0 >= 0 ? 5 : 2;
+  const x1 = a1 >= 0 ? 3 : 0, y1 = b1 >= 0 ? 4 : 1, z1 = c1 >= 0 ? 5 : 2;
+  const x2 = a2 >= 0 ? 3 : 0, y2 = b2 >= 0 ? 4 : 1, z2 = c2 >= 0 ? 5 : 2;
+  const x3 = a3 >= 0 ? 3 : 0, y3 = b3 >= 0 ? 4 : 1, z3 = c3 >= 0 ? 5 : 2;
+  const x4 = a4 >= 0 ? 3 : 0, y4 = b4 >= 0 ? 4 : 1, z4 = c4 >= 0 ? 5 : 2;
+  const count = world.chunkCount;
+  let n = 0;
+  for (let c = 0; c < count; c++) {
+    const o = c * 6;
+    if (a0 * b[o + x0] + b0 * b[o + y0] + c0 * b[o + z0] + d0 < 0) continue;
+    if (a1 * b[o + x1] + b1 * b[o + y1] + c1 * b[o + z1] + d1 < 0) continue;
+    if (a2 * b[o + x2] + b2 * b[o + y2] + c2 * b[o + z2] + d2 < 0) continue;
+    if (a3 * b[o + x3] + b3 * b[o + y3] + c3 * b[o + z3] + d3 < 0) continue;
+    if (a4 * b[o + x4] + b4 * b[o + y4] + c4 * b[o + z4] + d4 < 0) continue;
+    out[n++] = c;
+  }
+  return n;
+}

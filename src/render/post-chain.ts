@@ -1,0 +1,291 @@
+// The post chain between the main pass and the output pass: dynamic
+// resolution, the shared scene depth resolve, depth of field, bloom and auto
+// exposure, plus the post uniform and the colour LUT the output pass reads.
+// renderer.ts calls three things: initPostChain (load: every pipeline),
+// preparePost (per frame, before encoding: scale, lazy allocation, uniforms)
+// and executePost (per frame, after the main pass). Per-frame work allocates
+// nothing; textures are allocated the first frame an effect is on, and on
+// resize.
+
+import type { PipelineCache } from '../gpu/pipeline-cache.ts';
+import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import type { GpuTimer } from '../gpu/timestamps.ts';
+import { fail } from '../core/assert.ts';
+import type { QualityKnobs } from './quality.ts';
+import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
+import type { OutputInputs } from './output-pass.ts';
+import {
+  createPostFrame, createPostSettings, settingsFlags, writePostUniforms, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DOF, FLAG_LUT,
+  PostStruct, POST_FLOATS, type PostFrame, type PostSettings,
+} from './post-settings.ts';
+import { lutIndex, neutralLut, LUT_DEFAULT_SIZE, type ColorLut } from './post-lut.ts';
+import { clampDynRes, createDynRes, dynResFrame, dynResSample, type DynResConfig, type DynResState } from './post-dynres.ts';
+import { executeBloomDown, executeBloomUp, initBloomPass, lastBloomDesc, resizeBloomPass, type BloomPass } from './bloom-pass.ts';
+import { bindExposurePass, createExposureState, executeExposurePass, initExposurePass, type ExposurePass } from './post-exposure-pass.ts';
+import { bindDepthResolve, executeDepthResolve, initDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
+import { executeDofPass, initDofPass, resizeDofPass, type DofPass } from './post-dof-pass.ts';
+
+/**
+ * GPU timer slots of the post passes. 0 main and 1 output (renderer.ts) and 2 shadows (the shadow
+ * passes) come first; renderer.ts sizes the timer with PASS_COUNT.
+ */
+export const PASS_BLOOM = 3;
+export const PASS_DOF = 4;
+export const PASS_DEPTH = 5;
+export const PASS_COUNT = 6;
+
+/** Smallest fixed render scale a game may request with dynamic resolution off. */
+export const MIN_FIXED_SCALE = 0.25;
+
+interface PassTimestamps {
+  begin: GPURenderPassTimestampWrites;
+  end: GPURenderPassTimestampWrites;
+  both: GPURenderPassTimestampWrites;
+}
+
+export interface PostChain {
+  readonly settings: PostSettings;
+  readonly knobs: QualityKnobs;
+  readonly buffer: GPUBuffer;
+  readonly f32: Float32Array;
+  readonly u32: Uint32Array;
+  readonly frame: PostFrame;
+  readonly exposureState: GPUBuffer;
+  readonly black: GPUTextureView;
+  readonly dynres: DynResState;
+  readonly dynresConfig: DynResConfig;
+  bloom: BloomPass | null;
+  exposure: ExposurePass | null;
+  depth: DepthResolvePass | null;
+  dof: DofPass | null;
+  lut: GPUTexture;
+  lutDesc: GPUTextureDescriptor;
+  lutView: GPUTextureView;
+  lutSize: number;
+  lutNeutral: boolean;
+  /** What the output pass binds now; outputDirty asks the renderer to rebuild its bind group. */
+  readonly inputs: { postBuffer: GPUBuffer; bloomView: GPUTextureView; lutView: GPUTextureView; dofView: GPUTextureView; exposureState: GPUBuffer };
+  outputDirty: boolean;
+  /** Resolved for this frame by preparePost. */
+  scale: number;
+  flags: number;
+  /** The main pass must store its depth this frame (a consumer reads the scene depth). */
+  needsDepth: boolean;
+  dynresOn: boolean;
+  exposureOn: boolean;
+  timerSamples: number;
+  /** Timer bits of the post passes that ran this frame (the renderer ORs in its own passes). */
+  passMask: number;
+  readonly ts: { bloom: PassTimestamps; dof: PassTimestamps; depth: PassTimestamps } | null;
+}
+
+/** Synchronous part: buffers, the neutral LUT, controller state. */
+export function createPostChain(
+  device: GPUDevice, mem: GpuMemory, knobs: QualityKnobs, black: GPUTextureView, timer: GpuTimer,
+): PostChain {
+  const buffer = device.createBuffer({ label: 'post', size: PostStruct.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  mem.bufferBytes += PostStruct.size;
+  const f32 = new Float32Array(POST_FLOATS);
+  const exposureState = createExposureState(device, mem);
+  const lutDesc = lutDescriptor(LUT_DEFAULT_SIZE);
+  const lut = createTexture(device, mem, lutDesc);
+  const lutView = lut.createView({ dimension: '3d' });
+  const neutral = neutralLut(LUT_DEFAULT_SIZE);
+  device.queue.writeTexture({ texture: lut }, neutral.data, { bytesPerRow: LUT_DEFAULT_SIZE * 4, rowsPerImage: LUT_DEFAULT_SIZE }, [LUT_DEFAULT_SIZE, LUT_DEFAULT_SIZE, LUT_DEFAULT_SIZE]);
+  const writes = (pass: number): PassTimestamps => ({
+    begin: { querySet: timer.querySet!, beginningOfPassWriteIndex: pass * 2 },
+    end: { querySet: timer.querySet!, endOfPassWriteIndex: pass * 2 + 1 },
+    both: { querySet: timer.querySet!, beginningOfPassWriteIndex: pass * 2, endOfPassWriteIndex: pass * 2 + 1 },
+  });
+  const maxScale = Math.min(1, knobs.maxRenderScale);
+  return {
+    settings: createPostSettings(), knobs, buffer, f32, u32: new Uint32Array(f32.buffer), frame: createPostFrame(), exposureState, black,
+    dynres: createDynRes(maxScale),
+    dynresConfig: { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 },
+    bloom: null, exposure: null, depth: null, dof: null,
+    lut, lutDesc, lutView, lutSize: LUT_DEFAULT_SIZE, lutNeutral: true,
+    inputs: { postBuffer: buffer, bloomView: black, lutView, dofView: black, exposureState },
+    outputDirty: true, scale: maxScale, flags: 0, needsDepth: false, dynresOn: false, exposureOn: false, timerSamples: 0,
+    passMask: 0,
+    ts: timer.enabled ? { bloom: writes(PASS_BLOOM), dof: writes(PASS_DOF), depth: writes(PASS_DEPTH) } : null,
+  };
+}
+
+function lutDescriptor(size: number): GPUTextureDescriptor {
+  return {
+    label: 'colour lut', size: [size, size, size], dimension: '3d', format: 'rgba8unorm',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  };
+}
+
+/** Compiles every post pipeline the knobs allow. Load time. */
+export async function initPostPipelines(
+  cache: PipelineCache, mem: GpuMemory, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number,
+): Promise<void> {
+  const k = chain.knobs;
+  const [bloom, dof, depth] = await Promise.all([
+    initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer),
+    k.depthOfField ? initDofPass(cache, chain.buffer) : Promise.resolve(null),
+    k.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
+  ]);
+  chain.bloom = bloom;
+  chain.exposure = bloom ? await initExposurePass(cache, mem) : null;
+  chain.dof = dof;
+  chain.depth = depth;
+}
+
+/** Replaces the colour LUT (null = neutral). Not for the frame loop: it uploads, and may reallocate. */
+export function setColorLut(device: GPUDevice, mem: GpuMemory, chain: PostChain, lut: ColorLut | null): void {
+  const data = lut ?? neutralLut(chain.lutSize);
+  const n = data.size;
+  if (!(Number.isInteger(n) && n >= 2 && n <= 64)) fail('LUT size must be an integer in 2–64');
+  if (data.data.length !== lutIndex(n, 0, 0, n)) fail(`LUT data must be size³ × 4 = ${n * n * n * 4} bytes`);
+  if (n !== chain.lutSize) {
+    releaseTexture(mem, chain.lut, chain.lutDesc);
+    chain.lutDesc = lutDescriptor(n);
+    chain.lut = createTexture(device, mem, chain.lutDesc);
+    chain.lutView = chain.lut.createView({ dimension: '3d' });
+    chain.lutSize = n;
+    chain.inputs.lutView = chain.lutView;
+    chain.outputDirty = true;
+  }
+  device.queue.writeTexture({ texture: chain.lut }, data.data, { bytesPerRow: n * 4, rowsPerImage: n }, [n, n, n]);
+  chain.lutNeutral = lut === null;
+}
+
+/**
+ * Per frame, before encoding: chooses the render scale (dynamic resolution), sets the rendered
+ * sub-rectangle, allocates what newly enabled effects need, and uploads the post uniform.
+ * `frameMs` is the last wall-clock frame interval (fallback controller input).
+ */
+export function preparePost(
+  device: GPUDevice, mem: GpuMemory, chain: PostChain, t: RenderTargets, timer: GpuTimer,
+  fovY: number, near: number, dt: number, frameIndex: number, frameMs: number,
+): void {
+  const s = chain.settings, cfg = chain.dynresConfig, st = chain.dynres;
+  const canvasW = t.canvasWidth, canvasH = t.canvasHeight;
+
+  // Render scale.
+  cfg.targetMs = s.targetGpuMs > 0 ? s.targetGpuMs : 14;
+  if (s.dynamicResolution) {
+    if (!chain.dynresOn) {
+      chain.dynresOn = true;
+      st.scale = chain.scale;
+      clampDynRes(st, cfg);
+      chain.timerSamples = timer.samples;
+    }
+    if (timer.enabled) {
+      if (timer.samples !== chain.timerSamples) {
+        chain.timerSamples = timer.samples;
+        dynResSample(st, cfg, timer.spanMs, timer.sampleTag);
+      }
+    } else {
+      dynResFrame(st, cfg, frameMs);
+    }
+    chain.scale = st.scale;
+  } else {
+    chain.dynresOn = false;
+    const fixed = s.renderScale > 0 ? s.renderScale : 1;
+    chain.scale = Math.min(cfg.maxScale, Math.max(MIN_FIXED_SCALE, fixed));
+  }
+  const scale = chain.scale;
+  if (scale < st.minSeen) st.minSeen = scale;
+  setRenderSize(t, scale >= 1 ? canvasW : Math.round(canvasW * scale), scale >= 1 ? canvasH : Math.round(canvasH * scale));
+  timer.frameTag = scale;
+
+  // Effects that can run: requested ∧ allowed by the knobs ∧ resources.
+  let flags = settingsFlags(s, t.renderWidth < canvasW || t.renderHeight < canvasH);
+  if (chain.lutNeutral) flags &= ~FLAG_LUT;
+  if (!chain.bloom) flags &= ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE);
+  if (!chain.dof || !t.depthReadable) flags &= ~FLAG_DOF;
+
+  if ((flags & (FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) !== 0) {
+    const bloom = chain.bloom!;
+    if (resizeBloomPass(device, mem, bloom, canvasW, canvasH, t.sceneView!)) {
+      chain.inputs.bloomView = bloom.views[0];
+      chain.outputDirty = true;
+    }
+    bindExposurePass(device, chain.exposure!, bloom.views[bloom.mips - 1], chain.buffer, chain.exposureState);
+  }
+  chain.needsDepth = (flags & FLAG_DOF) !== 0;
+  t.sceneDepthValid = false;
+  if (chain.needsDepth) {
+    ensureSceneDepth(device, mem, t);
+    if (chain.depth) bindDepthResolve(device, chain.depth, t);
+    if (resizeDofPass(device, mem, chain.dof!, canvasW, canvasH, t.sceneView!, t.sceneDepthView!)) {
+      chain.inputs.dofView = chain.dof!.resultView!;
+      chain.outputDirty = true;
+    }
+  }
+  const exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0;
+  chain.flags = flags;
+
+  const p = chain.frame;
+  p.canvasWidth = canvasW; p.canvasHeight = canvasH;
+  p.allocWidth = t.width; p.allocHeight = t.height;
+  p.renderWidth = t.renderWidth; p.renderHeight = t.renderHeight;
+  p.flags = flags;
+  p.bloomWidth = chain.bloom ? chain.bloom.width : 0;
+  p.bloomHeight = chain.bloom ? chain.bloom.height : 0;
+  p.lutSize = chain.lutSize;
+  p.frame = frameIndex; p.dt = dt; p.fovY = fovY; p.near = near;
+  p.dofSamples = chain.knobs.dofSamples;
+  p.exposureReset = exposureOn && !chain.exposureOn;
+  chain.exposureOn = exposureOn;
+  writePostUniforms(chain.f32, chain.u32, s, p);
+  device.queue.writeBuffer(chain.buffer, 0, chain.f32.buffer, 0, PostStruct.size);
+}
+
+/** The output pass's inputs (for resizeOutputPass). */
+export function outputInputs(chain: PostChain): OutputInputs {
+  return chain.inputs;
+}
+
+/**
+ * Per frame, after the main pass and before the output pass. With PostSettings.passRepeat > 1
+ * (a benchmarking aid) every post pass is encoded that many times, with identical results; only
+ * the last repetition writes timestamps.
+ */
+export function executePost(chain: PostChain, encoder: GPUCommandEncoder, t: RenderTargets): void {
+  const flags = chain.flags, ts = chain.ts;
+  const reps = Math.max(1, Math.min(64, chain.settings.passRepeat | 0));
+  let mask = 0;
+  if (chain.needsDepth) {
+    const dof = chain.dof!;
+    for (let r = 0; r < reps; r++) {
+      const timed = ts !== null && r === reps - 1;
+      if (chain.depth) {
+        chain.depth.desc.timestampWrites = timed ? ts.depth.both : undefined;
+        executeDepthResolve(chain.depth, encoder, t);
+      }
+      dof.passes[0].timestampWrites = timed ? ts.dof.begin : undefined;
+      dof.passes[2].timestampWrites = timed ? ts.dof.end : undefined;
+      executeDofPass(dof, encoder);
+    }
+    if (chain.depth) mask |= 1 << PASS_DEPTH;
+    t.sceneDepthValid = true;
+    mask |= 1 << PASS_DOF;
+  }
+  const bloomOn = (flags & FLAG_BLOOM) !== 0, exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0;
+  if (bloomOn || exposureOn) {
+    const bloom = chain.bloom!, exposure = chain.exposure!;
+    const upsample = bloomOn && bloom.mips > 1;
+    const first = bloom.downDescs[0];
+    const last = exposureOn && !upsample ? exposure.desc : lastBloomDesc(bloom, upsample);
+    for (let r = 0; r < reps; r++) {
+      if (ts) {
+        for (let i = 0; i < bloom.mips; i++) { bloom.downDescs[i].timestampWrites = undefined; bloom.upDescs[i].timestampWrites = undefined; }
+        exposure.desc.timestampWrites = undefined;
+        if (r === reps - 1) {
+          if (last === first) first.timestampWrites = ts.bloom.both;
+          else { first.timestampWrites = ts.bloom.begin; last.timestampWrites = ts.bloom.end; }
+        }
+      }
+      executeBloomDown(bloom, encoder);
+      if (exposureOn) executeExposurePass(exposure, encoder);
+      if (bloomOn) executeBloomUp(bloom, encoder, Math.min(1, Math.max(0, chain.settings.bloomRadius)));
+    }
+    mask |= 1 << PASS_BLOOM;
+  }
+  chain.passMask = mask >>> 0;
+}
