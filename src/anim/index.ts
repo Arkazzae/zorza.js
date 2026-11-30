@@ -1,7 +1,8 @@
 // Public surface of the animation system (ARCHITECTURE §3: src/anim).
 //
 //   skeleton   createSkeleton(pack.skeleton(i)), joint lookup, masks
-//   clips      createClip(skeleton, pack.clip(i) | pack.reducedClip(i)), sampleClip with cursors
+//   clips      createClip(skeleton, pack.clip(i) | pack.reducedClip(i)), sampleClip with cursors,
+//              clipMask (the joints a clip moves, as a layer mask)
 //   poses      SoA local poses; blend, accumulate, additive delta/apply
 //   graph      compileGraph(desc, skeleton, clips): layered state machines and blend trees
 //   world      createAnimWorld(): instances, batched update, procedural layers, joint output

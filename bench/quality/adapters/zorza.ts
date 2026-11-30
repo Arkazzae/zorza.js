@@ -9,15 +9,9 @@
 import { createEngine, lookAt, type Engine, type Scene as EngineScene, type Camera } from '../../../src/engine.ts';
 import type { LightDesc, SceneContent, StaticInstanceDesc } from '../../../src/render/content-types.ts';
 import { fetchPackStream, placeModel } from '../../../src/asset/pack-reader.ts';
-import { createAnimWorld, createClip, createCursors, createSkeleton, sampleClip, type AnimClip, type AnimInstance, type AnimWorld } from '../../../src/anim/index.ts';
+import { clipMask, compileGraph, createAnimWorld, createClip, createSkeleton, type AnimClip, type AnimWorld, type LayerDesc } from '../../../src/anim/index.ts';
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
-
-interface Rig {
-  instance: AnimInstance;
-  /** The clips of the scene's animation that drive this skeleton. */
-  clips: { clip: AnimClip; cursors: Uint32Array }[];
-}
 
 export function createAdapter(): QualityAdapter {
   let engine: Engine;
@@ -25,7 +19,8 @@ export function createAdapter(): QualityAdapter {
   let camera: Camera;
   let device: GPUDevice;
   let world: AnimWorld | null = null;
-  const rigs: Rig[] = [];
+  /** Animation time the world has been advanced to. */
+  let shown = 0;
   const warnings: string[] = [];
   const notes: string[] = [];
   const extra: Record<string, unknown> = {};
@@ -79,17 +74,25 @@ export function createAdapter(): QualityAdapter {
       if (skeletonIds.length > 0) world = createAnimWorld();
       for (const id of skeletonIds) {
         const skeleton = createSkeleton(await pack.skeleton(id));
-        const instance = world!.add(skeleton, { sink: es });
-        const rig: Rig = { instance, clips: [] };
+        const clips: AnimClip[] = [];
         for (let ci = 0; ci < pack.toc.clips.length; ci++) {
           const c = pack.toc.clips[ci];
           // tools/pack.ts names a clip after its glTF animation, with '/<skeleton>' added when the animation drives several.
           if (c.skeleton !== id || !names.some((n) => c.name === n || c.name.startsWith(`${n}/`))) continue;
-          const clip = createClip(skeleton, c.encoding === 'reduced-q16' ? await pack.reducedClip(ci) : await pack.clip(ci));
-          rig.clips.push({ clip, cursors: createCursors(clip) });
+          clips.push(createClip(skeleton, c.encoding === 'reduced-q16' ? await pack.reducedClip(ci) : await pack.clip(ci)));
           played.push(c.name);
         }
-        rigs.push(rig);
+        // The clips play together, one graph layer each: the first is the base, every other an override that
+        // owns the joints its clip moves (clipMask), so each glTF animation drives the nodes it targets. States
+        // hold their last frame past a clip's end. Clips are keyed by position, so equal names stay apart.
+        const set: Record<string, AnimClip> = {};
+        const layers: LayerDesc[] = clips.map((clip, i) => {
+          set[`clip${i}`] = clip;
+          return { ...(i > 0 ? { mask: clipMask(skeleton, clip) } : {}), states: { play: { motion: `clip${i}`, loop: false } } };
+        });
+        const graph = clips.length > 0 ? compileGraph({ layers }, skeleton, set) : null;
+        if (clips.length > 1) notes.push(`${clips.length} clips on skeleton '${skeleton.name}': one graph layer each, every layer after the first masked to the joints its clip moves (clipMask)`);
+        const instance = world!.add(skeleton, { graph, sink: es });
         for (const s of skinned) if (s.skeleton === id) es.spawn(s.mesh, { jointOffset: instance.jointOffset });
       }
       if (spec.animation) {
@@ -103,13 +106,9 @@ export function createAdapter(): QualityAdapter {
     },
     render(time: number) {
       if (world) {
-        for (const rig of rigs) {
-          // No graph: the suite writes the pose, the world turns it into joint matrices. A second
-          // clip on the same skeleton would replace the first; no model of the set has one.
-          for (const c of rig.clips) sampleClip(c.clip, c.cursors, time, rig.instance.input, null);
-          rig.instance.dirty = true;
-        }
-        world.update(0);
+        // Every graph starts at time 0; advancing by the difference puts all its clips at `time`.
+        world.update(time - shown);
+        shown = time;
       }
       engine.frame(es, camera, performance.now());
     },

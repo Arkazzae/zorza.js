@@ -653,7 +653,9 @@ engine's own idea of the model moves the camera.
   length (not a round fraction, where key frames tend to sit), with the same
   seconds given to every engine: three.js through `AnimationMixer.setTime`,
   Babylon.js through a paused animation group and `goToFrame`, Zorza by
-  sampling the pack's clip into the pose. Babylon's loader would otherwise
+  advancing an animation graph with one layer per clip, each after the first
+  masked to the joints its clip moves (`clipMask`), so a file that animates
+  each object on its own plays all of them. Babylon's loader would otherwise
   start the first animation on its own clock; that is switched off.
 - Culling is off in the references, so a pose that leaves its rest bounds is
   still drawn.

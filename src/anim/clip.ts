@@ -252,6 +252,42 @@ export function decodeKey(
   }
 }
 
+/**
+ * Sets out[j] = 1 for every joint `clip` moves and leaves the other entries,
+ * so one array can collect several clips: joints with an animated channel,
+ * and joints a constant channel holds away from the rest pose. A channel that
+ * never leaves the rest pose does not count (the packer drops those from
+ * reduced clips). As a graph layer's mask (LayerDesc.mask) it makes the layer
+ * own exactly the joints its clip animates, so several clips play on one
+ * skeleton at once. Load time.
+ */
+export function clipMask(skel: Skeleton, clip: AnimClip, out: Float32Array = new Float32Array(skel.jointCount)): Float32Array {
+  const n = skel.jointCount;
+  if (clip.jointCount !== n) fail(`clipMask: clip '${clip.name}' was built for another skeleton (${clip.jointCount} joints, not ${n})`);
+  if (out.length !== n) fail(`clipMask: the mask has ${out.length} entries for ${n} joints`);
+  const bt = clip.baseT, br = clip.baseR, bs = clip.baseS, rt = skel.restT, rr = skel.restR, rs = skel.restS;
+  for (let j = 0; j < n; j++) {
+    let moves = clip.animated[j] === 1;
+    for (let i = j * 3; i < j * 3 + 3 && !moves; i++) moves = differs(bt[i], rt[i]) || differs(bs[i], rs[i]);
+    if (!moves) {
+      // q and −q are the same rotation.
+      let same = true, flipped = true;
+      for (let i = j * 4; i < j * 4 + 4; i++) {
+        if (differs(br[i], rr[i])) same = false;
+        if (differs(br[i], -rr[i])) flipped = false;
+      }
+      moves = !same && !flipped;
+    }
+    if (moves) out[j] = 1;
+  }
+  return out;
+}
+
+/** Further apart than the constant-channel tolerance (relative above 1). */
+function differs(a: number, b: number): boolean {
+  return Math.abs(a - b) > CONSTANT_EPS * (Math.abs(a) > 1 ? Math.abs(a) : 1);
+}
+
 /** One cursor per time track (sampled) or animated channel (reduced), all at key 0. */
 export function createCursors(clip: AnimClip): Uint32Array {
   return new Uint32Array(Math.max(1, clip.cursorCount));

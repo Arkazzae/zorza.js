@@ -31,6 +31,13 @@
 // A state's leaves share one normalised phase, so blend-tree children stay in
 // step (walk/run sync); the phase advances by dt · speed / Σ wᵢ·durationᵢ.
 // An interrupted transition continues from a snapshot of the blended pose.
+//
+// Several clips at once on one skeleton (a file with one animation per object):
+// one layer per clip, each after the first an override masked with
+// clipMask(skeleton, clip), so every layer owns the joints its clip animates.
+// Masks are per joint: where two clips animate one joint, the later layer sets
+// all of it (translation, rotation and scale), even a path only the earlier
+// clip animates.
 
 import { fail } from '../core/assert.ts';
 import { sampleClip, sampleClipAt, sampleJointChannel, sampleJointChannelAt, PATH_TRANSLATION, type AnimClip } from './clip.ts';
@@ -107,8 +114,11 @@ export interface LayerDesc {
   blend?: 'override' | 'additive';
   /** 0..1, a number or a float parameter name (default 1). */
   weight?: number | string;
-  /** Joints the layer affects (createMask entries); default all. */
-  mask?: readonly (string | MaskEntry)[];
+  /**
+   * Joints the layer affects: createMask entries, or per-joint weights in
+   * [0, 1] such as createMask and clipMask return; default all.
+   */
+  mask?: readonly (string | MaskEntry)[] | Float32Array;
   /** Default: the first state. */
   initial?: string;
   states: Record<string, StateDesc | MotionDesc>;
@@ -259,6 +269,16 @@ function clipLookup(clips: ClipSet): (name: string) => AnimClip {
     if (!c) fail(`graph: no clip named '${name}' (have ${[...map.keys()].join(', ')})`);
     return c;
   };
+}
+
+/** A layer's mask from its entries, or a copy of the per-joint weights it was given. */
+function layerMask(skel: Skeleton, mask: NonNullable<LayerDesc['mask']>, lname: string): Float32Array {
+  if (!(mask instanceof Float32Array)) return createMask(skel, mask);
+  if (mask.length !== skel.jointCount) fail(`graph: layer '${lname}' mask has ${mask.length} weights for ${skel.jointCount} joints`);
+  for (let j = 0; j < mask.length; j++) {
+    if (!(mask[j] >= 0 && mask[j] <= 1)) fail(`graph: layer '${lname}' mask weight ${mask[j]} of joint ${j} is not in [0, 1]`);
+  }
+  return Float32Array.from(mask);
 }
 
 export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): AnimGraph {
@@ -447,7 +467,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
     const hasTransitions = transitions.length > 0;
     let weightParam = -1;
     if (typeof ld.weight === 'string') weightParam = paramIndex(ld.weight, `layer '${lname}' weight`);
-    const mask = li > 0 && ld.mask ? createMask(skel, ld.mask) : null;
+    const mask = li > 0 && ld.mask ? layerMask(skel, ld.mask, lname) : null;
     let joints: Uint16Array | null = null;
     if (li > 0) {
       const use = new Uint8Array(skel.jointCount);
