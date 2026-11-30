@@ -19,7 +19,7 @@ const GPU_LOOP = 4096;
 const GPU_BURST = 12;
 
 export interface Calibration {
-  /** CPU loop, ms per repetition (the first, JIT-cold one dropped). */
+  /** CPU loop, ms per repetition, after a 60 ms warm-up. */
   cpuMs: number[];
   /** GPU dispatch, ms per dispatch (from a burst of back-to-back dispatches) per repetition, from timestamp queries; null without WebGPU timestamps. */
   gpuMs: number[] | null;
@@ -82,7 +82,10 @@ async function gpuDispatch(r: GpuRig): Promise<number> {
 }
 
 export async function calibrate(reps = 5): Promise<Calibration> {
-  cpuLoop();
+  // Warm-up: keep the thread busy for 60 ms first, so the OS has raised the core's clock (and moved
+  // the thread to a fast core if it is going to): what remains slow then is contention or heat.
+  const w0 = performance.now();
+  while (performance.now() - w0 < 60) cpuLoop();
   const cpuMs: number[] = [];
   for (let i = 0; i < reps; i++) cpuMs.push(cpuLoop());
   rig ??= makeRig().catch(() => null);
