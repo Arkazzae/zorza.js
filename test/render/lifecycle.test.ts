@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  createDynamicSet, despawnDynamic, handleEpoch, isAliveSince, itemOf, liveSlot, markDirty, MAX_GENERATION, NULL_SLOT, prepareDynamic,
+  BLEND_MOVES, createDynamicSet, despawnDynamic, handleEpoch, isAliveSince, itemOf, liveSlot, markDirty, MAX_GENERATION, NULL_SLOT, prepareDynamic,
   REMOVED_SPHERES, rewriteDynamic, S_GEN, S_STATE, setDynamicTint, setDynamicVisible, SLOT_INFO, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
@@ -534,6 +534,21 @@ for (const capacity of [16, 70000]) test(`blended items at one distance draw in 
   }
   if (capacity === 16) assert.ok(set.capacity > capacity + 1, `instance storage grew: ${set.capacity} slots`);
   assert.ok(set.rebuilds > rebuilds, `the list was rebuilt (${set.rebuilds - rebuilds} times)`);
+
+  // Many blended items out of order in one frame: up to BLEND_MOVES are merged back one by one, more sort the whole list.
+  const many: number[] = [];
+  for (let k = 0; k < BLEND_MOVES + 30; k++) many.push(spawnDynamic(set, arena, materials, 0));
+  frame('many more instances of one blended submesh');
+  for (const n of [BLEND_MOVES - 20, BLEND_MOVES + 30]) {
+    const some = many.slice(0, n);
+    // Made opaque in place: each leaves the blend list, its last item moving into its place.
+    for (const s of some) rewriteDynamic(set, arena, materials, s, { materials: [0] });
+    frame(`${n} blended items made opaque`);
+    // Blended again, the last slot first: each is listed after a later slot's.
+    for (const s of some.reverse()) rewriteDynamic(set, arena, materials, s, { materials: [1] });
+    assert.equal(set.blendMoveCount > BLEND_MOVES, n > BLEND_MOVES, `${n} items out of order: ${n > BLEND_MOVES ? 'sorted' : 'merged back'}`);
+    frame(`${n} items blended again in reverse slot order`);
+  }
 });
 
 test('a removed shadow caster leaves its bounding sphere for the shadow views; a moved one or too many refresh every view', () => {

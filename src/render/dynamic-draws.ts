@@ -101,6 +101,13 @@ const MIN_HOLES = 4096;
 const HOLE_SHARE = 4;
 /** Incremental list moves allowed per frame beyond the item count before a rebuild is cheaper. */
 const LIST_SLACK = 4096;
+/**
+ * Blended items that may stand out of (slot, submesh) order and are merged back into the blend list
+ * one by one; more of them between two prepares (or a rebuild) and the whole list is sorted instead.
+ */
+export const BLEND_MOVES = 128;
+/** A blend list place emptied while the list is put back in order (no item has this index). */
+const NO_ITEM = 0xffffffff;
 const MAX_SUBMESHES = 255;
 const NO_OPTIONS: SpawnOptions = {};
 
@@ -203,6 +210,14 @@ export interface DynamicSet {
    * sort, which is stable, so that order decides between items at the same distance.
    */
   blendOrderDirty: boolean;
+  /**
+   * While the blend list is out of order: the items that may stand out of it (one moved into a
+   * removed item's place, or listed after a later one), the rest being in order; prepareDynamic
+   * merges them back. A count above BLEND_MOVES (and a rebuild) sorts the whole list instead.
+   * Entries can repeat, or name an item unlisted since.
+   */
+  blendMoves: Uint32Array;
+  blendMoveCount: number;
   orderDirty: boolean;
   records: Float32Array;
   recordsU32: Uint32Array;
@@ -326,7 +341,8 @@ export function createDynamicSet(
     itemCapacity: ic, itemTotal: 0,
     itemGeometry: new Uint32Array(ic), itemVariant: new Uint16Array(ic), itemBindGroup: new Uint16Array(ic),
     itemBlend: new Uint8Array(ic), itemKey: new Uint32Array(ic), itemInstance: new Uint32Array(ic),
-    sortedSolid: new Uint32Array(ic), solidCount: 0, blendItems: new Uint32Array(ic), blendCount: 0, blendOrderDirty: false, orderDirty: false,
+    sortedSolid: new Uint32Array(ic), solidCount: 0, blendItems: new Uint32Array(ic), blendCount: 0, blendOrderDirty: false,
+    blendMoves: new Uint32Array(BLEND_MOVES), blendMoveCount: 0, orderDirty: false,
     records, recordsU32: new Uint32Array(records.buffer), coldMark: new Uint8Array(ic), coldList: new Int32Array(ic), coldCount: 0,
     drawOrder: new Uint32Array(ic), sorter: createKeySorter(ic), uploadSorter: createKeySorter(Math.max(n, ic)),
     list: createDrawList(ic), opaqueEnd: 0,
@@ -647,7 +663,7 @@ function unlistItem(set: DynamicSet, it: number): void {
   if (set.itemInstance[it] === NULL_SLOT) set.holes--;
   if (set.itemBlend[it] !== 0) {
     const lastPos = --set.blendCount;
-    if (p !== lastPos) { const last = set.blendItems[lastPos]; set.blendItems[p] = last; set.itemPos[last] = p; set.blendOrderDirty = true; }
+    if (p !== lastPos) { const last = set.blendItems[lastPos]; set.blendItems[p] = last; set.itemPos[last] = p; blendMoved(set, last); }
     return;
   }
   const order = set.sortedSolid, pos = set.itemPos, end = set.segEnd, sc = set.segCount;
@@ -674,15 +690,32 @@ function ownerOf(set: DynamicSet, it: number): number {
   return set.recordsU32[it * INSTANCE_FLOATS + I_TRANSFORM];
 }
 
+/** Item `it`'s place in the blend list's order: slot, then geometry (below 2^16, spawn checks it), exact as a double. */
+function blendOrderOf(set: DynamicSet, it: number): number {
+  return ownerOf(set, it) * 0x10000 + set.itemGeometry[it];
+}
+
+/** Item `it` may stand out of the blend list's order: the next prepare puts it back (allocation-free). */
+function blendMoved(set: DynamicSet, it: number): void {
+  set.blendOrderDirty = true;
+  const c = set.blendMoveCount;
+  if (c < BLEND_MOVES) set.blendMoves[c] = it;
+  if (c <= BLEND_MOVES) set.blendMoveCount = c + 1;
+}
+
 /** Puts item `it` (keys written) into its key's segment, or at the end of the blend list. */
 function listItem(set: DynamicSet, it: number): void {
   if (set.itemBlend[it] !== 0) {
     const p = set.blendCount++;
     set.blendItems[p] = it; set.itemPos[it] = p;
-    // Appended after an item of a lower slot, or of the same slot and a lower submesh, it is in order already.
+    // Appended to a list in order after an item of a lower slot, or of the same slot and a lower
+    // submesh, it is in order already. After an item that may itself be out of place, it may not be.
     if (p > 0) {
-      const prev = set.blendItems[p - 1], hp = ownerOf(set, prev), h = ownerOf(set, it);
-      if (hp > h || (hp === h && set.itemGeometry[prev] > set.itemGeometry[it])) set.blendOrderDirty = true;
+      if (set.blendOrderDirty) blendMoved(set, it);
+      else {
+        const prev = set.blendItems[p - 1], hp = ownerOf(set, prev), h = ownerOf(set, it);
+        if (hp > h || (hp === h && set.itemGeometry[prev] > set.itemGeometry[it])) blendMoved(set, it);
+      }
     }
     return;
   }
@@ -1007,6 +1040,52 @@ function sortBlendItems(set: DynamicSet): void {
   }
   for (let k = 0; k < n; k++) { const it = values[k]; list[k] = it; set.itemPos[it] = k; }
   set.blendOrderDirty = false;
+  set.blendMoveCount = 0;
+}
+
+/**
+ * Puts the blend list back in (slot, submesh) order when only the items in blendMoves may stand
+ * out of it: takes them out (the others keep their order, closed up), sorts them, and inserts each
+ * at its place found by binary search, the last first, shifting the items after it up by the ones
+ * still to come. Linear moves and position writes from the first place that changed, and record
+ * reads only for the moved items and their searches, where sortBlendItems reads a record per item
+ * and sorts them all. Allocation-free.
+ */
+function mergeBlendItems(set: DynamicSet): void {
+  const list = set.blendItems, pos = set.itemPos, moves = set.blendMoves, n = set.blendCount;
+  // 1. Each listed one out, once (an entry is stale when its item was unlisted, or listed elsewhere, since).
+  let k = 0, from = n;
+  for (let i = 0, c = set.blendMoveCount; i < c; i++) {
+    const it = moves[i], p = pos[it];
+    if (p < 0 || p >= n || list[p] !== it) continue;
+    list[p] = NO_ITEM;
+    if (p < from) from = p;
+    moves[k++] = it;
+  }
+  set.blendOrderDirty = false;
+  set.blendMoveCount = 0;
+  if (k === 0) return;
+  let w = from;
+  for (let r = from; r < n; r++) { const it = list[r]; if (it !== NO_ITEM) list[w++] = it; }
+  // 2. Them in order (insertion sort: a few).
+  for (let i = 1; i < k; i++) {
+    const it = moves[i], key = blendOrderOf(set, it);
+    let j = i - 1;
+    for (; j >= 0 && blendOrderOf(set, moves[j]) > key; j--) moves[j + 1] = moves[j];
+    moves[j + 1] = it;
+  }
+  // 3. Each into place, the last first: [lo, hi) of the closed-up list moves up by the j + 1 still to insert.
+  let hi = n - k;
+  for (let j = k - 1; j >= 0; j--) {
+    const it = moves[j], key = blendOrderOf(set, it);
+    let lo = 0, h = hi;
+    while (lo < h) { const mid = (lo + h) >>> 1; if (blendOrderOf(set, list[mid]) < key) lo = mid + 1; else h = mid; }
+    if (hi > lo) list.copyWithin(lo + j + 1, lo, hi);
+    list[lo + j] = it;
+    hi = lo;
+  }
+  // 4. Positions from the first place that changed.
+  for (let p = Math.min(from, hi); p < n; p++) pos[list[p]] = p;
 }
 
 /** Sorts the opaque/mask items of live instances by state key into segments and lists the blended ones (lazily). */
@@ -1041,8 +1120,9 @@ function rebuildOrder(set: DynamicSet): void {
   set.holes = 0;
   set.rebuilds++;
   set.orderDirty = false;
-  // Listed in item order, which follows the order of spawns, not of slots.
+  // Listed in item order, which follows the order of spawns, not of slots: sorted in full.
   set.blendOrderDirty = true;
+  set.blendMoveCount = BLEND_MOVES + 1;
 }
 
 // The sign scratch (sign-bits.ts) as constants of this module, not used through the imported
@@ -1214,7 +1294,7 @@ export function prepareDynamic(
   const t2 = performance.now();
 
   // 4. Blended: cull, key by distance, sort far to near, append. Equal distances keep the blend list's order.
-  if (set.blendOrderDirty) sortBlendItems(set);
+  if (set.blendOrderDirty) { if (set.blendMoveCount > BLEND_MOVES) sortBlendItems(set); else mergeBlendItems(set); }
   const keys = set.sorter.keys, values = set.sorter.values;
   let m = 0;
   for (let k = 0; k < set.blendCount; k++) {
