@@ -108,7 +108,7 @@ describe('build', () => {
   const exists = (rel: string): Promise<boolean> => stat(join(root, rel)).then(() => true, () => false);
 
   before(async () => {
-    root = await mkdtemp(join(tmpdir(), 'sep-build-test-'));
+    root = await mkdtemp(join(tmpdir(), 'zorza-build-test-'));
     await write('src/math.ts', `export const scale = (v: number, s: number): number => v * s;\n`);
     await write('src/index.ts', `import { scale } from './math.ts';\nimport type { Shader } from '../shaders/types.ts';\nexport { scale };\nexport * from './math.ts';\n`);
     await write('shaders/types.ts', `export type Shader = string;\n`);
