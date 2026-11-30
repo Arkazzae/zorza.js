@@ -1,0 +1,190 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as vec3 from '../../src/core/math/vec3.ts';
+import * as vec4 from '../../src/core/math/vec4.ts';
+import * as quat from '../../src/core/math/quat.ts';
+import * as mat4 from '../../src/core/math/mat4.ts';
+import * as mat34 from '../../src/core/math/mat34.ts';
+import * as aabb from '../../src/core/math/aabb.ts';
+import * as ray from '../../src/core/math/ray.ts';
+import { createRng, hash01 } from '../../src/core/math/scalar.ts';
+
+const close = (a: number, b: number, eps = 1e-5, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} ≉ ${b}`);
+const closeArr = (a: ArrayLike<number>, b: ArrayLike<number>, eps = 1e-5): void => {
+  assert.equal(a.length, b.length);
+  for (let i = 0; i < a.length; i++) close(a[i], b[i], eps, `[${i}]`);
+};
+
+function randomQuat(rng: () => number): Float32Array {
+  const q = quat.set(quat.create(), rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1);
+  return quat.normalize(q, q);
+}
+
+test('vec3: cross, normalize, zero vector', () => {
+  const x = vec3.create(1, 0, 0), y = vec3.create(0, 1, 0);
+  closeArr(vec3.cross(vec3.create(), x, y), [0, 0, 1]);
+  closeArr(vec3.normalize(vec3.create(), vec3.create(3, 0, 4)), [0.6, 0, 0.8]);
+  closeArr(vec3.normalize(vec3.create(), vec3.create()), [0, 0, 0]);
+  close(vec3.length(vec3.create(2, 3, 6)), 7);
+  close(vec3.distance(vec3.create(1, 1, 1), vec3.create(1, 4, 5)), 5);
+});
+
+test('quat: axis-angle rotation, composition, conjugate', () => {
+  const q = quat.fromAxisAngle(quat.create(), [0, 0, 1], Math.PI / 2);
+  closeArr(vec3.transformQuat(vec3.create(), [1, 0, 0], q), [0, 1, 0]);
+  const a = quat.fromAxisAngle(quat.create(), [0, 1, 0], 0.3);
+  const b = quat.fromAxisAngle(quat.create(), [1, 0, 0], 0.7);
+  const ab = quat.mul(quat.create(), a, b);
+  const v = vec3.create(0.2, -0.5, 0.9);
+  const viaAb = vec3.transformQuat(vec3.create(), v, ab);
+  const viaSteps = vec3.transformQuat(vec3.create(), vec3.transformQuat(vec3.create(), v, b), a);
+  closeArr(viaAb, viaSteps);
+  const back = vec3.transformQuat(vec3.create(), viaAb, quat.conjugate(quat.create(), ab));
+  closeArr(back, v);
+  // rotateY equals multiplying by an axis-angle quaternion
+  closeArr(quat.rotateY(quat.create(), b, 0.4), quat.mul(quat.create(), b, quat.fromAxisAngle(quat.create(), [0, 1, 0], 0.4)));
+});
+
+test('quat: slerp endpoints, midpoint, shortest path', () => {
+  const a = quat.create();
+  const b = quat.fromAxisAngle(quat.create(), [0, 1, 0], 1.2);
+  closeArr(quat.slerp(quat.create(), a, b, 0), a);
+  closeArr(quat.slerp(quat.create(), a, b, 1), b);
+  closeArr(quat.slerp(quat.create(), a, b, 0.5), quat.fromAxisAngle(quat.create(), [0, 1, 0], 0.6));
+  const negB = quat.set(quat.create(), -b[0], -b[1], -b[2], -b[3]);
+  const m = quat.slerp(quat.create(), a, negB, 0.5);
+  close(Math.abs(quat.dot(m, quat.fromAxisAngle(quat.create(), [0, 1, 0], 0.6))), 1);
+  // nearly identical inputs take the normalised-lerp branch and stay unit length
+  close(quat.length(quat.slerp(quat.create(), a, quat.fromAxisAngle(quat.create(), [1, 0, 0], 1e-5), 0.5)), 1);
+});
+
+test('mat4: mul, invert, transpose, singular', () => {
+  const rng = createRng(7);
+  for (let k = 0; k < 20; k++) {
+    const m = mat4.fromTRS(mat4.create(), [rng() * 10 - 5, rng() * 10 - 5, rng() * 10 - 5], randomQuat(rng), 0.2 + rng() * 3);
+    const inv = mat4.create();
+    assert.ok(mat4.invert(inv, m));
+    closeArr(mat4.mul(mat4.create(), m, inv), mat4.create(), 1e-4);
+    closeArr(mat4.transpose(mat4.create(), mat4.transpose(mat4.create(), m)), m);
+  }
+  const singular = new Float32Array(16);
+  const out = mat4.create();
+  assert.equal(mat4.invert(out, singular), false);
+  closeArr(out, mat4.create());
+  // in-place transpose
+  const t = mat4.fromTranslation(mat4.create(), [1, 2, 3]);
+  mat4.transpose(t, t);
+  closeArr([t[3], t[7], t[11]], [1, 2, 3]);
+});
+
+test('mat4: fromTRS matches quaternion rotation of points', () => {
+  const rng = createRng(11);
+  const q = randomQuat(rng);
+  const m = mat4.fromTRS(mat4.create(), [1, 2, 3], q, 2);
+  const p = vec3.create(0.3, -0.7, 0.5);
+  const expected = vec3.add(vec3.create(), vec3.scale(vec3.create(), vec3.transformQuat(vec3.create(), p, q), 2), [1, 2, 3]);
+  closeArr(vec3.transformMat4(vec3.create(), p, m), expected);
+});
+
+test('mat4: lookAt is right-handed, camera looks down −Z', () => {
+  const v = mat4.lookAt(mat4.create(), [3, 2, 5], [3, 2, 0], [0, 1, 0]);
+  closeArr(vec3.transformMat4(vec3.create(), [3, 2, 5], v), [0, 0, 0]);
+  closeArr(vec3.transformMat4(vec3.create(), [3, 2, 0], v), [0, 0, -5]);
+  closeArr(vec3.transformMat4(vec3.create(), [4, 2, 5], v), [1, 0, 0]); // +X world is camera right
+  closeArr(vec3.transformMat4(vec3.create(), [3, 3, 5], v), [0, 1, 0]);
+  // degenerate up (looking straight down) still yields an orthonormal basis
+  const d = mat4.lookAt(mat4.create(), [0, 5, 0], [0, 0, 0], [0, 1, 0]);
+  closeArr(vec3.transformMat4(vec3.create(), [0, 0, 0], d), [0, 0, -5]);
+  assert.ok(d.every(Number.isFinite));
+});
+
+test('mat4: perspectiveReverseZ maps near to 1 and infinity to 0', () => {
+  const near = 0.1, fov = Math.PI / 3, aspect = 16 / 9;
+  const p = mat4.perspectiveReverseZ(mat4.create(), fov, aspect, near);
+  const clip = vec4.create();
+  const depthAt = (z: number): number => { vec4.transformMat4(clip, [0, 0, z, 1], p); return clip[2] / clip[3]; };
+  close(depthAt(-near), 1, 1e-6);
+  close(depthAt(-near * 2), 0.5, 1e-6);
+  assert.ok(depthAt(-1e6) > 0 && depthAt(-1e6) < 1e-6);
+  let prev = 2;
+  for (const z of [-0.1, -0.5, -1, -10, -100, -1000]) { const d = depthAt(z); assert.ok(d < prev && d > 0); prev = d; }
+  // a point on the top edge of the vertical field of view lands at ndc y = 1
+  const y = Math.tan(fov / 2) * 5;
+  vec4.transformMat4(clip, [0, y, -5, 1], p);
+  close(clip[1] / clip[3], 1, 1e-5);
+  vec4.transformMat4(clip, [y * aspect, 0, -5, 1], p);
+  close(clip[0] / clip[3], 1, 1e-5);
+});
+
+test('mat4: frustum planes accept inside points and reject outside ones', () => {
+  const view = mat4.lookAt(mat4.create(), [0, 0, 0], [0, 0, -1], [0, 1, 0]);
+  const proj = mat4.perspectiveReverseZ(mat4.create(), Math.PI / 2, 1, 0.1);
+  const vp = mat4.mul(mat4.create(), proj, view);
+  const planes = mat4.frustumPlanes(new Float32Array(24), vp);
+  const inside = (x: number, y: number, z: number, r = 0): boolean => {
+    for (let i = 0; i < 6; i++) if (planes[i * 4] * x + planes[i * 4 + 1] * y + planes[i * 4 + 2] * z + planes[i * 4 + 3] < -r) return false;
+    return true;
+  };
+  assert.ok(inside(0, 0, -5));
+  assert.ok(inside(0, 0, -1e5)); // infinite far plane
+  assert.ok(!inside(0, 0, 5)); // behind
+  assert.ok(!inside(-10, 0, -5)); // left of a 90° frustum
+  assert.ok(!inside(0, 10, -5));
+  assert.ok(inside(-5.5, 0, -5, 1)); // sphere straddling the left plane
+  assert.ok(!inside(0, 0, -0.05)); // in front of the near plane
+});
+
+test('mat34: writeTRS / writeTRSFrom / mul agree with mat4', () => {
+  const rng = createRng(3);
+  const q = randomQuat(rng);
+  const m4 = mat4.fromTRS(mat4.create(), [1, -2, 3], q, 1.5);
+  const a = new Float32Array(12);
+  mat34.writeTRS(a, 0, 1, -2, 3, q[0], q[1], q[2], q[3], 1.5);
+  closeArr(a, mat34.fromMat4(mat34.create(), m4));
+  const b = new Float32Array(24);
+  mat34.writeTRSFrom(b, 12, new Float32Array([9, 1, -2, 3]), 1, new Float32Array([0, ...q]), 1, new Float32Array([0, 0, 1.5]), 2);
+  closeArr(b.subarray(12), a);
+  const q2 = randomQuat(rng);
+  const n4 = mat4.fromTRS(mat4.create(), [0.5, 0, -1], q2, 0.7);
+  const ab = mat34.mul(mat34.create(), a, mat34.fromMat4(mat34.create(), n4));
+  closeArr(ab, mat34.fromMat4(mat34.create(), mat4.mul(mat4.create(), m4, n4)), 1e-5);
+  closeArr(mat34.toMat4(new Float32Array(16), a), m4);
+  close(mat34.uniformScale(a), 1.5);
+});
+
+test('aabb: transform contains transformed corners; ray hits', () => {
+  const box = aabb.set(aabb.create(), -1, -2, -3, 1, 2, 3);
+  const m = mat34.create();
+  const q = quat.fromAxisAngle(quat.create(), vec3.normalize(vec3.create(), [1, 1, 0]), 0.8);
+  mat34.writeTRS(m, 0, 5, 0, 0, q[0], q[1], q[2], q[3], 2);
+  const out = aabb.transformMat34(aabb.create(), box, m);
+  const p = vec3.create();
+  for (let i = 0; i < 8; i++) {
+    mat34.transformPoint(p, m, [i & 1 ? 1 : -1, i & 2 ? 2 : -2, i & 4 ? 3 : -3]);
+    assert.ok(aabb.containsPoint(out, p[0], p[1], p[2]));
+  }
+  assert.ok(aabb.isEmpty(aabb.create()));
+  const r = ray.set(ray.create(), -10, 0, 0, 1, 0, 0);
+  close(ray.intersectAabb(r, box), 9);
+  close(ray.intersectSphere(r, 0, 0, 0, 2), 8);
+  close(ray.intersectPlane(r, 1, 0, 0, -4), 14);
+  assert.equal(ray.intersectAabb(ray.set(ray.create(), -10, 5, 0, 1, 0, 0), box), -1);
+  close(ray.intersectAabb(ray.set(ray.create(), 0, 0, 0, 1, 0, 0), box), 0); // inside
+});
+
+test('ray: fromNdc through the centre follows the camera forward axis', () => {
+  const view = mat4.lookAt(mat4.create(), [1, 2, 3], [1, 2, -7], [0, 1, 0]);
+  const proj = mat4.perspectiveReverseZ(mat4.create(), 1, 1.5, 0.1);
+  const inv = mat4.create();
+  mat4.invert(inv, mat4.mul(mat4.create(), proj, view));
+  const r = ray.fromNdc(ray.create(), inv, 0, 0);
+  closeArr([r[3], r[4], r[5]], [0, 0, -1], 1e-4);
+  closeArr([r[0], r[1], r[2]], [1, 2, 2.9], 1e-3);
+});
+
+test('scalar: deterministic hash and rng', () => {
+  for (let i = 0; i < 1000; i++) { const h = hash01(i); assert.ok(h >= 0 && h < 1); }
+  assert.equal(hash01(42), hash01(42));
+  const a = createRng(5), b = createRng(5);
+  for (let i = 0; i < 10; i++) assert.equal(a(), b());
+});
