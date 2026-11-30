@@ -75,7 +75,8 @@ test('unsupported features fail with the file and feature named; morph targets o
   assert.throws(() => parseGlb(withExt(['EXT_meshopt_compression']), 'm.glb'), /meshopt/);
   assert.throws(() => parseGlb(withExt(['KHR_texture_basisu']), 'b.glb'), /KTX2/);
   assert.throws(() => parseGlb(withExt(['VENDOR_thing']), 'v.glb'), /requires extension VENDOR_thing/);
-  assert.doesNotThrow(() => parseGlb(withExt(['EXT_texture_webp', 'KHR_texture_transform', 'KHR_mesh_quantization']), 'ok.glb'));
+  const ok = parseGlb(withExt(['EXT_texture_webp', 'KHR_texture_transform', 'KHR_mesh_quantization', 'EXT_mesh_gpu_instancing']), 'ok.glb');
+  assert.deepEqual(ok.warnings, []);
 
   // Sparse accessor: rejected when read.
   const g = new GltfBuilder();

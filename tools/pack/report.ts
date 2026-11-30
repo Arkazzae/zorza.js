@@ -48,6 +48,16 @@ export function formatStats(stats: PackStats): string {
         `    max error: position ${metres(e.position)}, normal ${e.normalDeg.toFixed(4)}°, tangent ${e.tangentDeg.toFixed(4)}°, ` +
           `uv0 ${e.uv0.toExponential(2)} (${m.uv0ErrorTexels.toFixed(3)} texel), uv1 ${m.hasUv1 ? e.uv1.toExponential(2) : 'none'}`,
       );
+      if (m.instances > 0) {
+        // The share is of raw bytes: a deflated section cannot be split between its parts.
+        const i = m.instanced;
+        const share = m.rawBytes ? ((i.bytes / m.rawBytes) * 100).toFixed(1) : '0.0';
+        out.push(
+          `    instancing: ${m.instances} instances of ${m.instancedNodes} nodes expanded into ${i.parts} parts: ` +
+            `${i.triangles} triangles, ${i.vertices} vertices, ${formatBytes(i.bytes)} of vertex and index data before compression ` +
+            `(${share}% of this mesh), ${formatBytes(i.tocBytes)} of TOC`,
+        );
+      }
       const extra: string[] = [];
       if (m.flatNormalParts) extra.push(`${m.flatNormalParts} parts got flat normals`);
       if (m.fixedNormals) extra.push(`${m.fixedNormals} zero normals fixed`);

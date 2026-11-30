@@ -49,6 +49,18 @@ export function mat4FromTRS(t: readonly number[], q: readonly number[], s: reado
   return m;
 }
 
+/**
+ * The unit quaternion along `q`, or null when `q` has no length. glTF asks for
+ * unit quaternions but files carry them rounded (float32, normalised integers).
+ * Node rotations and instance rotations both go through here, so the same TRS
+ * gives the same matrix whichever way a file states it.
+ */
+export function quatNormalized(q: readonly number[]): number[] | null {
+  const l = Math.hypot(q[0], q[1], q[2], q[3]);
+  if (!(l > 0)) return null;
+  return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+}
+
 /** Determinant of the upper-left 3×3 block. */
 export function mat4Det3(m: Mat4): number {
   return (

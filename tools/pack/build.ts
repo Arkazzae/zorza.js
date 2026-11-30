@@ -1,6 +1,7 @@
 // Turns prepared GLBs into one pack. Each input becomes a model with its
 // meshes (one per vertex layout and skin), materials, skeleton and clips;
-// images are shared pack-wide by content hash.
+// images are shared pack-wide by content hash. Instanced nodes
+// (EXT_mesh_gpu_instancing) are expanded into one baked placement per instance.
 //
 // Section order is loading priority (ARCHITECTURE.md §8), since the reader
 // hands sections out as a sequential stream delivers them:
@@ -23,7 +24,9 @@ import { GlbError, parseGlb, readNodes } from './glb.ts';
 import type { NodeInfo } from './glb.ts';
 import { buildMesh } from './geometry.ts';
 import type { MeshBuildStats, PartInput } from './geometry.ts';
+import { INSTANCING_EXTENSION, MAX_EXPANDED_VERTICES, readNodeInstances } from './instancing.ts';
 import { ImageTable, buildMaterial, textureEntry } from './materials.ts';
+import type { Mat4 } from './math.ts';
 import { extractPrimitive } from './primitives.ts';
 import { buildClips, buildSkeleton } from './skin.ts';
 import type { BuiltSkeleton } from './skin.ts';
@@ -49,6 +52,11 @@ export interface MeshStatsEntry extends MeshBuildStats {
   hasUv1: boolean;
   /** uv0 error × the largest texture dimension sampled with uv0 (0 when untextured). */
   uv0ErrorTexels: number;
+  /** EXT_mesh_gpu_instancing nodes baked into this group and the instances they were expanded to; `instanced` has their cost. */
+  instancedNodes: number;
+  instances: number;
+  /** Vertex and index bytes of the whole group before compression, which the instanced share is measured against. */
+  rawBytes: number;
 }
 
 export interface AssetStats {
@@ -172,9 +180,19 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
 
       // Primitive instances grouped by layout: key −1 static, else asset-local skeleton.
       const groups = new Map<number, PartInput[]>();
+      // EXT_mesh_gpu_instancing: nodes and instances expanded (always into the static group), for the report.
+      let instancedNodes = 0;
+      let instanceCount = 0;
+      let expandedVertices = 0;
+      const customInstanceAttributes: string[] = [];
       for (const i of nodes.order) {
         const n = nodeDefs[i];
-        if (n.mesh === undefined) continue;
+        if (n.mesh === undefined) {
+          if (n.extensions?.[INSTANCING_EXTENSION] !== undefined) {
+            warn(`${input.file}: node '${n.name ?? i}' has ${INSTANCING_EXTENSION} but no mesh; ignored (the extension defines nothing for such a node)`);
+          }
+          continue;
+        }
         const mesh = meshDefs[n.mesh];
         if (!Array.isArray(mesh.primitives)) throw new GlbError(`${input.file}: meshes[${n.mesh}] has no primitives array`);
         const skinned = n.skin !== undefined;
@@ -183,19 +201,57 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           warn(`${input.file}: static mesh node '${n.name ?? i}' is parented to a joint; baked at its rest position (it will not follow animation)`);
         }
         const baseName = typeof n.name === 'string' && n.name ? n.name : typeof mesh.name === 'string' && mesh.name ? mesh.name : `node${i}`;
-        for (let p = 0; p < mesh.primitives.length; p++) {
-          const primName = mesh.primitives.length > 1 ? `${baseName}#${p}` : baseName;
-          const prim = extractPrimitive(glb, n.mesh, p, primName, {
-            world: skinned ? null : nodes.world[i],
-            jointRemap: skinned ? built[key].slotToJoint : null,
-            warn,
-          });
-          if (!prim) continue;
-          const m = materialOf(prim.material);
-          const list = groups.get(key) ?? [];
-          list.push({ prim, material: m.index, normalMapped: m.normalMapped });
-          groups.set(key, list);
+        // An instanced node is its mesh placed once per instance and not once more at the node itself
+        // (instancing.ts); an ordinary node is the same loop with its one placement.
+        const instances = readNodeInstances(glb, i, nodes.world[i] as Mat4);
+        const placements = instances ? instances.count : 1;
+        if (instances) {
+          instancedNodes++;
+          instanceCount += placements;
+          for (const name of instances.custom) if (!customInstanceAttributes.includes(name)) customInstanceAttributes.push(name);
         }
+        for (let k = 0; k < placements; k++) {
+          const world = instances ? instances.world(k) : skinned ? null : nodes.world[i];
+          let extracted = 0;
+          for (let p = 0; p < mesh.primitives.length; p++) {
+            // Warnings name the node, not the instance: one line for a problem every instance shares.
+            const primName = mesh.primitives.length > 1 ? `${baseName}#${p}` : baseName;
+            const prim = extractPrimitive(glb, n.mesh, p, primName, {
+              world,
+              jointRemap: skinned ? built[key].slotToJoint : null,
+              warn,
+            });
+            if (!prim) continue;
+            extracted++;
+            if (instances) {
+              // Each instance is its own part, named like the node it stands for, so a game can hide one
+              // and the split into uint16 meshes can fall between two instances.
+              prim.name = mesh.primitives.length > 1 ? `${baseName}[${k}]#${p}` : `${baseName}[${k}]`;
+              if (k === 0) {
+                expandedVertices += prim.streams.count * placements;
+                if (expandedVertices > MAX_EXPANDED_VERTICES) {
+                  throw new GlbError(
+                    `${input.file}: ${INSTANCING_EXTENSION} expands to over ${MAX_EXPANDED_VERTICES} vertices ` +
+                      `(reached at node '${n.name ?? i}' with ${placements} instances); the packer bakes every instance into the mesh`,
+                  );
+                }
+              }
+            }
+            const m = materialOf(prim.material);
+            const list = groups.get(key) ?? [];
+            list.push({ prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null });
+            groups.set(key, list);
+          }
+          // Whether a primitive can be used does not depend on where it is placed: a mesh that gives
+          // nothing for one instance gives nothing for the rest, however many the file claims.
+          if (extracted === 0) break;
+        }
+      }
+      if (customInstanceAttributes.length > 0) {
+        warn(
+          `${input.file}: ${INSTANCING_EXTENSION} per-instance attributes ${customInstanceAttributes.join(', ')} are ignored ` +
+            `(only TRANSLATION, ROTATION and SCALE are baked)`,
+        );
       }
 
       // Meshes (their sections come first in the file so geometry streams before textures).
@@ -268,6 +324,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           submeshes: submeshCount,
           hasUv1: mesh.hasUv1,
           uv0ErrorTexels: mesh.stats.errors.uv0 * texels,
+          // Instanced nodes are never skinned, so all of them are in the static group.
+          instancedNodes: key < 0 ? instancedNodes : 0,
+          instances: key < 0 ? instanceCount : 0,
+          rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),
         });
       }
       // Skeletons.

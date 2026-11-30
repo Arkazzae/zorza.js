@@ -2,7 +2,7 @@
 // view and accessor ranges are bounds-checked before any byte is read, and
 // unsupported features fail with an error naming the file and the feature.
 
-import { mat4FromArray, mat4FromTRS, mat4Mul } from './math.ts';
+import { mat4FromArray, mat4FromTRS, mat4Mul, quatNormalized } from './math.ts';
 import type { Mat4 } from './math.ts';
 
 /** Loosely typed glTF JSON; fields are validated where they are read. */
@@ -34,6 +34,8 @@ const SUPPORTED_EXTENSIONS = new Set([
   'KHR_materials_unlit',
   'KHR_mesh_quantization',
   'EXT_texture_webp',
+  // Expanded into baked placements when packing (instancing.ts).
+  'EXT_mesh_gpu_instancing',
 ]);
 
 const REJECTED_EXTENSIONS: Record<string, string> = {
@@ -41,7 +43,6 @@ const REJECTED_EXTENSIONS: Record<string, string> = {
   EXT_meshopt_compression: 'meshopt buffer compression',
   KHR_meshopt_compression: 'meshopt buffer compression',
   KHR_texture_basisu: 'KTX2/Basis Universal textures',
-  EXT_mesh_gpu_instancing: 'GPU instancing',
 };
 
 export function parseGlb(bytes: Uint8Array, file: string): Glb {
@@ -348,9 +349,8 @@ export function readNodes(glb: Glb): NodeInfo {
       if (!finiteArray(t, 3)) glbFail(glb, `nodes[${i}].translation is not 3 finite numbers`);
       if (!finiteArray(r, 4)) glbFail(glb, `nodes[${i}].rotation is not 4 finite numbers`);
       if (!finiteArray(s, 3)) glbFail(glb, `nodes[${i}].scale is not 3 finite numbers`);
-      const ql = Math.hypot(r[0], r[1], r[2], r[3]);
-      if (!(ql > 0)) glbFail(glb, `nodes[${i}].rotation is a zero quaternion`);
-      const rn = [r[0] / ql, r[1] / ql, r[2] / ql, r[3] / ql];
+      const rn = quatNormalized(r);
+      if (!rn) glbFail(glb, `nodes[${i}].rotation is a zero quaternion`);
       local.push(mat4FromTRS(t, rn, s));
       trs.push({ t: [...t], r: rn, s: [...s] });
     }

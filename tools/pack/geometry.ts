@@ -219,6 +219,20 @@ export interface PartInput {
   material: number;
   /** The material samples a normal map, so the tangent basis matters. */
   normalMapped: boolean;
+  /** The part is one expanded EXT_mesh_gpu_instancing instance; only counted, never treated differently. */
+  instanced?: boolean;
+}
+
+/** What the expanded instances of a mesh add to the pack, measured on the bytes that are written. */
+export interface InstancedShare {
+  /** Parts kept (an instance whose triangles all collapsed leaves none). */
+  parts: number;
+  vertices: number;
+  triangles: number;
+  /** Vertex and index bytes before compression. */
+  bytes: number;
+  /** Bytes of their `parts` entries in the TOC JSON, which is stored uncompressed. */
+  tocBytes: number;
 }
 
 export interface MeshBuildStats {
@@ -238,6 +252,7 @@ export interface MeshBuildStats {
   fixedNormals: number;
   unweightedVertices: number;
   droppedInfluences: number;
+  instanced: InstancedShare;
 }
 
 
@@ -290,6 +305,7 @@ interface PreparedPart {
   indices: Uint32Array;
   boundsMin: Vec3;
   boundsMax: Vec3;
+  instanced: boolean;
 }
 
 function assembleChunk(parts: PreparedPart[], stride: number): BuiltChunk {
@@ -351,6 +367,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     fixedNormals: 0,
     unweightedVertices: 0,
     droppedInfluences: 0,
+    instanced: { parts: 0, vertices: 0, triangles: 0, bytes: 0, tocBytes: 0 },
   };
 
   // 1. Tangents per part.
@@ -429,6 +446,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
       indices: ordered.indices,
       boundsMin: bmin,
       boundsMax: bmax,
+      instanced: w.input.instanced === true,
     });
     stats.parts++;
     stats.vertices += ordered.vertexCount;
@@ -466,13 +484,31 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     }
   }
 
+  const chunks = groups.map((g) => assembleChunk(g, stride));
+
+  // What the expanded instances cost, taken from the chunks as they will be written:
+  // the index size is the chunk's, and a part's TOC entry is the JSON the writer stores.
+  const utf8 = new TextEncoder();
+  groups.forEach((g, k) => {
+    const indexSize = chunks[k].indexFormat === 'uint16' ? 2 : 4;
+    g.forEach((p, j) => {
+      if (!p.instanced) return;
+      stats.instanced.parts++;
+      stats.instanced.vertices += p.vertexCount;
+      stats.instanced.triangles += p.indices.length / 3;
+      stats.instanced.bytes += p.vertexCount * stride + p.indices.length * indexSize;
+      // One entry of the parts array and the comma that separates it from the next.
+      stats.instanced.tocBytes += utf8.encode(JSON.stringify(chunks[k].parts[j])).length + 1;
+    });
+  });
+
   return {
     layout,
     vertexStride: stride,
     ranges,
     hasUv0: uv0s.length > 0,
     hasUv1,
-    chunks: groups.map((g) => assembleChunk(g, stride)),
+    chunks,
     stats,
   };
 }
