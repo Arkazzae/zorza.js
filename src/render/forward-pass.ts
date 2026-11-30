@@ -12,6 +12,13 @@ export interface ForwardPass {
   readonly color: GPURenderPassColorAttachment;
   readonly depth: GPURenderPassDepthStencilAttachment;
   readonly desc: GPURenderPassDescriptor;
+  /**
+   * Bundle arrays of 1, 2, 4, … entries (index k holds 2^k): n visible chunk bundles run in as many
+   * executeBundles calls as n has set bits, without allocating an array per frame.
+   */
+  readonly batches: GPURenderBundle[][];
+  /** The bundles to run this frame, in order (scratch, grown at resize-free points: scene build). */
+  pending: GPURenderBundle[];
 }
 
 /** Default background of the scene target (linear, scene-referred; Scene.clearColor). */
@@ -33,7 +40,28 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
   };
   const desc: GPURenderPassDescriptor = { label: 'forward', colorAttachments: [color], depthStencilAttachment: depth };
   if (timestampWrites) desc.timestampWrites = timestampWrites;
-  return { color, depth, desc };
+  return { color, depth, desc, batches: [], pending: [] };
+}
+
+/**
+ * Sizes the bundle batches for a world of `chunks` chunks (scene build). `filler` fills the slots
+ * so the arrays hold only bundles from the start.
+ */
+export function prepareBundleBatches(pass: ForwardPass, chunks: number, filler: GPURenderBundle): void {
+  while (pass.pending.length < chunks) pass.pending.push(filler);
+  for (let k = pass.batches.length; (1 << k) <= chunks; k++) pass.batches.push(new Array<GPURenderBundle>(1 << k).fill(filler));
+}
+
+/** Runs pending[0, n) in order, in one executeBundles call per set bit of n. Allocation-free. */
+function executeBatched(p: GPURenderPassEncoder, pass: ForwardPass, n: number): void {
+  let at = 0;
+  for (let k = pass.batches.length - 1; k >= 0; k--) {
+    const size = 1 << k;
+    if ((n & size) === 0) continue;
+    const list = pass.batches[k];
+    for (let j = 0; j < size; j++) list[j] = pass.pending[at++];
+    p.executeBundles(list);
+  }
 }
 
 export function resizeForwardPass(pass: ForwardPass, t: RenderTargets): void {
@@ -72,12 +100,16 @@ export function executeForwardPass(
 ): number {
   const p = encoder.beginRenderPass(pass.desc);
   setSceneViewport(p, t); // dynamic resolution: draw into the rendered sub-rectangle (targets.ts)
+  const pending = pass.pending;
+  let n = 0;
   for (let i = 0; i < vis.visibleCount; i++) {
     const bundles = world.opaqueBundles[vis.visible[i]];
-    if (bundles !== null) p.executeBundles(bundles);
+    if (bundles !== null) pending[n++] = bundles[0];
   }
+  executeBatched(p, pass, n);
   let triangles = encodeDraws(p, dyn.list, 0, dyn.opaqueEnd, dynResources);
-  for (let i = 0; i < vis.blendCount; i++) p.executeBundles(world.blendBundles[vis.blend[i]]!);
+  for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
+  executeBatched(p, pass, vis.blendCount);
   triangles += encodeDraws(p, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources);
   p.end();
   return triangles;

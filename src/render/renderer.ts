@@ -35,7 +35,8 @@ import {
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
 import {
-  DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass,
+  DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, resizeForwardPass, setClearColor,
+  type ChunkVisibility, type ForwardPass,
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
@@ -256,6 +257,8 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
     device, mem, forward: r.forward, arena, materials, frameBindGroup, jointBuffer: staticJoints,
     statics: content.statics, plan, mergedMeshBase: content.meshes.length,
   });
+  const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
+  if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
   const chunkCenter = new Float32Array(world.chunkCount * 3);
   for (let c = 0; c < world.chunkCount; c++) for (let k = 0; k < 3; k++) {
     chunkCenter[c * 3 + k] = (world.chunkAabb[c * 6 + k] + world.chunkAabb[c * 6 + 3 + k]) * 0.5;
