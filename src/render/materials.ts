@@ -1,13 +1,14 @@
 // Material system: uploads TextureDescs, writes one parameter block per
 // material into a storage array, and creates one group-1 bind group per
-// distinct texture set. A material resolves to (bind group, parameter slot,
-// pipeline variant); instances carry the slot, draws carry the bind group.
+// distinct texture set and sampler state (one sampler per state, kept by the
+// engine). A material resolves to (bind group, parameter slot, pipeline
+// variant); instances carry the slot, draws carry the bind group.
 
 import { fail } from '../core/assert.ts';
 import { isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
-import type { MaterialDesc, TextureDesc } from './content-types.ts';
+import type { MaterialDesc, MaterialSampler, TextureDesc } from './content-types.ts';
 import {
   MATERIAL_FLOATS, MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET,
   MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, M_BASE_COLOR, M_EMISSIVE, M_PBR,
@@ -54,6 +55,70 @@ export function alphaClass(m: MaterialDesc): number {
   return m.alphaMode === 'blend' ? ALPHA_BLEND : m.alphaMode === 'mask' ? ALPHA_MASK : ALPHA_OPAQUE;
 }
 
+/** A material's sampler state with every field resolved (MaterialDesc.sampler over MaterialDesc.wrap over the defaults). */
+export interface SamplerState {
+  readonly addressModeU: 'repeat' | 'clamp-to-edge' | 'mirror-repeat';
+  readonly addressModeV: 'repeat' | 'clamp-to-edge' | 'mirror-repeat';
+  readonly magFilter: 'linear' | 'nearest';
+  readonly minFilter: 'linear' | 'nearest';
+  readonly mipmapFilter: 'linear' | 'nearest' | 'none';
+}
+
+const ADDRESS_MODES: readonly string[] = ['repeat', 'clamp-to-edge', 'mirror-repeat'];
+const FILTERS: readonly string[] = ['linear', 'nearest'];
+const MIPMAP_FILTERS: readonly string[] = ['linear', 'nearest', 'none'];
+
+/** Key of the sampler state every material without `sampler` or `wrap` has: the engine's sampler of before. */
+export const DEFAULT_SAMPLER_KEY = 'repeat|repeat|linear|linear|linear';
+/** Key of `wrap: 'clamp'` without `sampler`. */
+export const CLAMP_SAMPLER_KEY = 'clamp-to-edge|clamp-to-edge|linear|linear|linear';
+
+/** The resolved sampler state of a material; fails, naming it, on a value that is not a sampler state. */
+export function materialSamplerState(m: MaterialDesc, where = `material ${m.name}`): SamplerState {
+  if (m.wrap !== undefined && m.wrap !== 'repeat' && m.wrap !== 'clamp') fail(`${where}: bad wrap ${String(m.wrap)}`);
+  const wrap = m.wrap === 'clamp' ? 'clamp-to-edge' : 'repeat';
+  const s = m.sampler ?? {};
+  const pick = <T extends string>(key: keyof MaterialSampler, options: readonly string[], fallback: T): T => {
+    const v = s[key];
+    if (v === undefined) return fallback;
+    if (!options.includes(v)) fail(`${where}: bad sampler.${key} ${String(v)}`);
+    return v as T;
+  };
+  return {
+    addressModeU: pick('addressModeU', ADDRESS_MODES, wrap),
+    addressModeV: pick('addressModeV', ADDRESS_MODES, wrap),
+    magFilter: pick('magFilter', FILTERS, 'linear'),
+    minFilter: pick('minFilter', FILTERS, 'linear'),
+    mipmapFilter: pick('mipmapFilter', MIPMAP_FILTERS, 'linear'),
+  };
+}
+
+/** One string per distinct sampler state: materials with equal keys use one GPUSampler. */
+export function samplerKey(s: SamplerState): string {
+  return `${s.addressModeU}|${s.addressModeV}|${s.magFilter}|${s.minFilter}|${s.mipmapFilter}`;
+}
+
+/**
+ * The GPUSamplerDescriptor of a sampler state. Anisotropic filtering (the tier's `anisotropy`) is kept
+ * only where WebGPU allows it, with every filter linear. 'none' between mip levels clamps the level of
+ * detail instead of asking for a texture without mips, because one image may feed a material that
+ * mipmaps and one that does not: with equal linear filters the clamp is 0; with a nearest filter it
+ * is 0.25 under a nearest mipmap filter, which still picks the full-size level, because at a clamp
+ * of 0 a minified texture was filtered with the magnification filter (measured on Vulkan, ARCHITECTURE §8).
+ */
+export function samplerDescriptor(s: SamplerState, anisotropy: number, label: string): GPUSamplerDescriptor {
+  const linear = s.magFilter === 'linear' && s.minFilter === 'linear';
+  const mipmapFilter = s.mipmapFilter === 'none' ? (linear ? 'linear' : 'nearest') : s.mipmapFilter;
+  const d: GPUSamplerDescriptor = {
+    label,
+    addressModeU: s.addressModeU, addressModeV: s.addressModeV,
+    magFilter: s.magFilter, minFilter: s.minFilter, mipmapFilter,
+    maxAnisotropy: linear && mipmapFilter === 'linear' ? Math.max(1, Math.min(16, anisotropy | 0)) : 1,
+  };
+  if (s.mipmapFilter === 'none') d.lodMaxClamp = linear ? 0 : 0.25;
+  return d;
+}
+
 /** Shared resources for every scene: neutral default textures and samplers. */
 export interface MaterialDefaults {
   /** 1×1 white sRGB (base colour, emissive). */
@@ -64,6 +129,10 @@ export interface MaterialDefaults {
   whiteLinear: GPUTexture;
   repeatSampler: GPUSampler;
   clampSampler: GPUSampler;
+  /** Material samplers by samplerKey: the two above from the start, others made at scene build as content asks for them. */
+  readonly samplers: Map<string, GPUSampler>;
+  /** The tier's anisotropy, for samplers made later. */
+  readonly anisotropy: number;
 }
 
 export function createMaterialDefaults(device: GPUDevice, mem: GpuMemory, anisotropy: number): MaterialDefaults {
@@ -72,19 +141,30 @@ export function createMaterialDefaults(device: GPUDevice, mem: GpuMemory, anisot
     device.queue.writeTexture({ texture }, new Uint8Array(bytes), { bytesPerRow: 256 }, [1, 1]);
     return texture;
   };
-  const sampler = (mode: GPUAddressMode): GPUSampler => device.createSampler({
-    label: `material.${mode}`,
-    addressModeU: mode, addressModeV: mode,
-    magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
-    maxAnisotropy: Math.max(1, Math.min(16, anisotropy | 0)),
-  });
+  const sampler = (mode: 'repeat' | 'clamp-to-edge'): GPUSampler => device.createSampler(samplerDescriptor(
+    { addressModeU: mode, addressModeV: mode, magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }, anisotropy, `material.${mode}`,
+  ));
+  const repeatSampler = sampler('repeat'), clampSampler = sampler('clamp-to-edge');
   return {
     white: solid('default.white', 'rgba8unorm-srgb', [255, 255, 255, 255]),
     flatNormal: solid('default.normal', 'rg8unorm', [128, 128]),
     whiteLinear: solid('default.orm', 'rgba8unorm', [255, 255, 255, 255]),
-    repeatSampler: sampler('repeat'),
-    clampSampler: sampler('clamp-to-edge'),
+    repeatSampler,
+    clampSampler,
+    samplers: new Map([[DEFAULT_SAMPLER_KEY, repeatSampler], [CLAMP_SAMPLER_KEY, clampSampler]]),
+    anisotropy,
   };
+}
+
+/** The engine's sampler for a state: one per distinct state, made the first time a scene build asks (never in a frame). */
+export function materialSampler(device: GPUDevice, defaults: MaterialDefaults, s: SamplerState): GPUSampler {
+  const key = samplerKey(s);
+  let sampler = defaults.samplers.get(key);
+  if (sampler === undefined) {
+    sampler = device.createSampler(samplerDescriptor(s, defaults.anisotropy, `material.${key}`));
+    defaults.samplers.set(key, sampler);
+  }
+  return sampler;
 }
 
 function formatFor(t: TextureDesc): GPUTextureFormat {
@@ -200,6 +280,7 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
     if (a.length < n) fail(`${where}: ${key} needs ${n} numbers`);
     for (let k = 0; k < n; k++) if (!Number.isFinite(a[k])) fail(`${where}: ${key} has a non-finite number`);
   }
+  materialSamplerState(m, where);
 }
 
 const IDENTITY_UV = [1, 0, 0, 1, 0, 0];
@@ -308,9 +389,10 @@ export function createMaterialSet(
   };
   for (let i = 0; i < n; i++) {
     const m = descs[i];
-    const wrap = m.wrap ?? 'repeat';
+    const sampler = materialSamplerState(m);
     // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
-    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${wrap}|${texturesOf[i] >> UVX_SHIFT}`;
+    // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
+    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${texturesOf[i] >> UVX_SHIFT}`;
     let g = keys.get(key);
     if (g === undefined) {
       g = bindGroups.length;
@@ -320,7 +402,7 @@ export function createMaterialSet(
         layout,
         entries: [
           { binding: 0, resource: { buffer: params } },
-          { binding: 1, resource: wrap === 'clamp' ? defaults.clampSampler : defaults.repeatSampler },
+          { binding: 1, resource: materialSampler(device, defaults, sampler) },
           { binding: 2, resource: pick(m.baseColorTexture, 'baseColor', defaults.white).createView() },
           { binding: 3, resource: pick(m.normalTexture, 'normal', defaults.flatNormal).createView() },
           { binding: 4, resource: pick(m.ormTexture, 'orm', defaults.whiteLinear).createView() },

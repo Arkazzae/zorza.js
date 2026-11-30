@@ -20,6 +20,7 @@ import type {
   Vec4,
 } from '../../src/asset/pack-format.ts';
 import { bakeFor, placeMaterialUv } from '../../src/asset/texture-transform.ts';
+import { placeMaterialSampler } from '../../src/asset/texture-sampler.ts';
 import type { UvPlacement } from '../../src/asset/texture-transform.ts';
 import { GlbError, bufferViewBytes } from './glb.ts';
 import type { Glb } from './glb.ts';
@@ -150,7 +151,11 @@ export function sniffImage(b: Uint8Array): { mimeType: TextureMimeType; width: n
 
 const WRAP: Record<number, AddressMode> = { 33071: 'clamp-to-edge', 33648: 'mirror-repeat', 10497: 'repeat' };
 
-function samplerOf(glb: Glb, index: unknown, where: string): TocSampler {
+/**
+ * The sampler of a glTF texture as the TOC keeps it, per texture reference. A value glTF does not define
+ * is read as the default of its field (repeat, linear, linear between mip levels), with a warning.
+ */
+function samplerOf(glb: Glb, index: unknown, where: string, warn: (m: string) => void): TocSampler {
   const s: TocSampler = {
     addressModeU: 'repeat',
     addressModeV: 'repeat',
@@ -165,9 +170,17 @@ function samplerOf(glb: Glb, index: unknown, where: string): TocSampler {
     throw new GlbError(`${glb.file}: ${where} refers to missing sampler ${String(index)}`);
   }
   const d = samplers[index as number];
-  if (d.wrapS !== undefined) s.addressModeU = WRAP[d.wrapS] ?? 'repeat';
-  if (d.wrapT !== undefined) s.addressModeV = WRAP[d.wrapT] ?? 'repeat';
+  const unknown = (key: string, fallback: string): void => {
+    warn(`${glb.file}: samplers[${String(index)}] has ${key} ${JSON.stringify(d[key])}, which glTF does not define; read as ${fallback}`);
+  };
+  for (const [key, axis] of [['wrapS', 'addressModeU'], ['wrapT', 'addressModeV']] as const) {
+    if (d[key] === undefined) continue;
+    const mode = WRAP[d[key]];
+    if (mode) s[axis] = mode;
+    else unknown(key, 'repeat');
+  }
   if (d.magFilter === 9728) s.magFilter = 'nearest';
+  else if (d.magFilter !== undefined && d.magFilter !== 9729) unknown('magFilter', 'linear');
   const min: number | undefined = d.minFilter;
   if (min !== undefined) {
     switch (min) {
@@ -176,7 +189,8 @@ function samplerOf(glb: Glb, index: unknown, where: string): TocSampler {
       case 9984: s.minFilter = 'nearest'; s.mipmapFilter = 'nearest'; break;
       case 9985: s.minFilter = 'linear'; s.mipmapFilter = 'nearest'; break;
       case 9986: s.minFilter = 'nearest'; s.mipmapFilter = 'linear'; break;
-      default: break;
+      case 9987: break;
+      default: unknown('minFilter', 'linear, linear between mip levels'); break;
     }
   }
   return s;
@@ -244,7 +258,7 @@ function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where:
     }
   }
   if (texCoord !== 0 && texCoord !== 1) fail(`uses TEXCOORD_${texCoord}; packs store uv0 and uv1 only`);
-  return { texture: packIndex, texCoord, sampler: samplerOf(glb, tex.sampler, `textures[${ti}]`), transform };
+  return { texture: packIndex, texCoord, sampler: samplerOf(glb, tex.sampler, `textures[${ti}]`, ctx.warn), transform };
 }
 
 function withChannel(ref: TocTextureRef | null, channel: ColorChannel): TocChannelRef | null {
@@ -372,5 +386,7 @@ export function buildMaterial(
   if (bake) material.uvBake = bake;
   const uv = placeMaterialUv(material);
   for (const note of uv.notes) warn(`${glb.file}: ${where}: ${note}`);
+  // Samplers are kept per texture as the file gives them; the renderer binds one per material (the reader says it again at load).
+  for (const note of placeMaterialSampler(material).notes) warn(`${glb.file}: ${where}: ${note}`);
   return { material, normalMapped: normalTexture !== null, uv };
 }

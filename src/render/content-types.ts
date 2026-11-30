@@ -77,6 +77,23 @@ export interface TextureDesc {
 
 export type AlphaMode = 'opaque' | 'mask' | 'blend';
 
+/**
+ * How a material's textures are sampled (field names as in GPUSamplerDescriptor). Every field is
+ * optional; what is left out is the engine's default: repeat, linear filters, linear between mip levels.
+ * One sampler serves all of a material's textures and the shadow pass's alpha test of its base colour.
+ */
+export interface MaterialSampler {
+  /** Addressing outside [0, 1] along U and V (default MaterialDesc.wrap, else 'repeat'). */
+  readonly addressModeU?: 'repeat' | 'clamp-to-edge' | 'mirror-repeat';
+  readonly addressModeV?: 'repeat' | 'clamp-to-edge' | 'mirror-repeat';
+  /** Filter where the texture is magnified (default 'linear'). */
+  readonly magFilter?: 'linear' | 'nearest';
+  /** Filter inside a mip level where the texture is minified (default 'linear'). */
+  readonly minFilter?: 'linear' | 'nearest';
+  /** Between mip levels (default 'linear'); 'none' samples the full-size level only (glTF's NEAREST and LINEAR min filters). */
+  readonly mipmapFilter?: 'linear' | 'nearest' | 'none';
+}
+
 export interface MaterialDesc {
   readonly name: string;
   /** Linear RGBA; multiplies the base colour texture. */
@@ -97,8 +114,14 @@ export interface MaterialDesc {
   /** R occlusion, G roughness, B metallic. */
   readonly ormTexture?: number;
   readonly emissiveTexture?: number;
-  /** Texture addressing for all of the material's textures (default 'repeat'). */
+  /** Texture addressing for all of the material's textures (default 'repeat'); `sampler` sets each axis on its own. */
   readonly wrap?: 'repeat' | 'clamp';
+  /**
+   * Addressing and filters for all of the material's textures (default: `wrap`, linear filters, mipmapped).
+   * Materials whose textures and sampler state are equal share a bind group; samplers are made once per
+   * distinct state, at scene build.
+   */
+  readonly sampler?: MaterialSampler;
   /**
    * Placement of the material's textures on uv0: [scaleU, scaleV, offsetU, offsetV], uv = uv0 × scale + offset
    * (default [1, 1, 0, 0]). Composed with the mesh's uv0 range when an instance record is written, so tiling a

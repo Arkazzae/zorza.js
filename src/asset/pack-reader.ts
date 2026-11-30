@@ -33,6 +33,7 @@ import {
 } from './pack-format.ts';
 import type { PackHeader, PackToc, ReducedClipFields, TocMaterial, TocSection, TocTextureRef } from './pack-format.ts';
 import { placeMaterialUv } from './texture-transform.ts';
+import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
   ColorSpace,
   MaterialDesc,
@@ -684,6 +685,9 @@ export class Pack {
         i = textureJobs.length;
         textureJobs.push({ pack: ref.texture, usage, colorSpace, mipmaps: ref.sampler.mipmaps });
         textureOf.set(key, i);
+      } else if (ref.sampler.mipmaps) {
+        // Mipmapped when any of its references asks; one that does not samples the full-size level through its sampler.
+        textureJobs[i].mipmaps = true;
       }
       return i;
     };
@@ -732,11 +736,12 @@ export class Pack {
 /**
  * Maps a pack material onto the renderer's MaterialDesc. MaterialDesc has one
  * ORM slot read as R occlusion, G roughness, B metallic, one UV set and one
- * wrap mode, so some glTF features degrade; each degradation is reported.
+ * sampler, so some glTF features degrade; each degradation is reported.
  * Texture transforms (KHR_texture_transform) are placed by placeMaterialUv:
  * what the packer baked is in uv0, a scale and offset go to the instance
  * record, and a texture placed differently from the first one gets a
- * transform of its own in the shader.
+ * transform of its own in the shader. The sampler is that of the first
+ * textured slot (placeMaterialSampler), left out when it is the default.
  */
 function toMaterialDesc(
   m: TocMaterial,
@@ -757,15 +762,11 @@ function toMaterialDesc(
     occlusionStrength = 0;
     warn('occlusion and metallic-roughness are separate images; bound metallic-roughness as ORM, occlusion dropped');
   }
-  const refs = [m.baseColorTexture, m.normalTexture, m.emissiveTexture, orm].filter((r): r is TocTextureRef => r !== null);
   const uv = placeMaterialUv(m);
   for (const note of uv.notes) warn(note);
   if (m.unlit) warn('KHR_materials_unlit is not supported by the renderer; shaded as PBR');
-  const modes = refs.flatMap((r) => [r.sampler.addressModeU, r.sampler.addressModeV]);
-  let wrap: 'repeat' | 'clamp' | undefined;
-  if (modes.length > 0) wrap = modes.every((x) => x === 'clamp-to-edge') ? 'clamp' : 'repeat';
-  if (modes.includes('mirror-repeat')) warn('mirror-repeat wrapping is shown as repeat');
-  if (modes.includes('clamp-to-edge') && wrap === 'repeat') warn('textures mix clamp and repeat; all repeat');
+  const sampler = placeMaterialSampler(m);
+  for (const note of sampler.notes) warn(note);
   const s = m.emissiveStrength;
   return {
     name: m.name,
@@ -782,7 +783,7 @@ function toMaterialDesc(
     ...(m.normalTexture ? { normalTexture: textureIndex(m.normalTexture, 'normal') } : {}),
     ...(orm ? { ormTexture: textureIndex(orm, 'orm') } : {}),
     ...(m.emissiveTexture ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
-    ...(wrap ? { wrap } : {}),
+    ...(sampler.state && !isDefaultSampler(sampler.state) ? { sampler: sampler.state } : {}),
     ...(uv.fold ? { uvScaleOffset: uv.fold } : {}),
     ...(uv.residual.normal ? { normalUv: uv.residual.normal } : {}),
     ...(uv.residual.orm && orm ? { ormUv: uv.residual.orm } : {}),

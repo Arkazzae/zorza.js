@@ -226,7 +226,7 @@ export function installFakeWebGpu(options: { timestamps?: boolean; width?: numbe
         const pipeline = { label: d.label };
         return options.slowPipelines ? new Promise((resolve) => setTimeout(() => resolve(pipeline), 0)) : Promise.resolve(pipeline);
       },
-      createSampler(d: { label?: string } = {}) { alive('createSampler'); bump(created, 'sampler'); return { kind: 'sampler', label: d.label }; },
+      createSampler(d: { label?: string } = {}) { alive('createSampler'); bump(created, 'sampler'); return { kind: 'sampler', label: d.label, descriptor: { ...d } }; },
       createBuffer(d: { label?: string; size: number; usage: number; mappedAtCreation?: boolean }) {
         alive('createBuffer');
         const b = resource('buffer', d.label ?? '', {

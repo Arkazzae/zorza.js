@@ -56,7 +56,7 @@ import type { PostSettings } from './render/post-settings.ts';
 import { setColorLut } from './render/post-chain.ts';
 import type { ColorLut } from './render/post-lut.ts';
 
-export type { SceneContent, MeshDesc, TextureDesc, MaterialDesc, StaticInstanceDesc, LightDesc, LightmapSetDesc } from './render/content-types.ts';
+export type { SceneContent, MeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc } from './render/content-types.ts';
 export type { Camera } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
