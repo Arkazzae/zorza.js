@@ -15,7 +15,7 @@ export interface Harness {
   stats: Record<string, unknown>;
 }
 
-export const harness: Harness = { ready: false, error: null, frame: 0, stats: {} };
+export const harness: Harness = { ready: false, error: null, frame: 0, stats: { checksDone: false } };
 (globalThis as unknown as { __zorza: Harness }).__zorza = harness;
 export const checks: Check[] = [];
 
@@ -35,6 +35,7 @@ export function check(name: string, pass: boolean, measured: Check['measured']):
 /** Sets __zorza.error when any check failed (tools/shot.ts then exits non-zero). */
 export function finishChecks(): void {
   const failed = checks.filter((c) => !c.pass);
+  harness.stats.checksDone = true;
   harness.stats.passed = checks.length - failed.length;
   harness.stats.failed = failed.length;
   if (failed.length > 0) fail(failed.map((c) => `check failed: ${c.name} ${JSON.stringify(c.measured)}`).join('\n'));

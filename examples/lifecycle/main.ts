@@ -17,7 +17,10 @@
 //   scale=0.7      fixed internal render scale (dynamic resolution off)
 //   tier=…, hud=0
 // globalThis.__zorza = { ready, error, frame, stats }; stats.checks lists every
-// check ({ name, pass, measured }); a failed check sets __zorza.error.
+// check ({ name, pass, measured }); a failed check sets __zorza.error, and
+// stats.checksDone turns true once they are all reported. They need enough
+// frames: tools/shot.ts --frames 1600 for demo, 2400 for churn, 200 for shadow
+// and anchors (the default 300 ends a demo or churn run before its checks).
 
 import { createEngine, type Engine } from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';
@@ -38,7 +41,7 @@ async function main(): Promise<void> {
   const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
   resize();
   new ResizeObserver(resize).observe(canvas);
-  harness.stats = { mode, checks, engine: engine.stats };
+  harness.stats = { mode, checks, checksDone: false, engine: engine.stats };
   switch (mode) {
     case 'demo': await runDemo(engine, canvas, params); break;
     case 'churn': await runChurn(engine, canvas, params); break;
