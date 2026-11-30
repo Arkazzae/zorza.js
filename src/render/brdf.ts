@@ -27,11 +27,71 @@ export const ALBEDO_FIT: readonly (readonly number[])[] = [
   [6.670011, -18.10885, 76.38844, -127.8671, 65.85739],
 ];
 
+/**
+ * Specular anti-aliasing: the distribution is averaged over the normals one pixel holds, with the
+ * paraboloid kernel 2 / (π k) · (1 − r² / k) of squared radius k in slope space. k is this
+ * constant times the larger of |∂n/∂x|² and |∂n/∂y|² (n the geometric normal): (j / 2π)², j the
+ * first zero of the Bessel function J₂, which puts the first zero of the kernel's spectrum on
+ * the pixel grid's fundamental frequency, so the light a highlight smaller than a pixel sends to
+ * the pixels around it depends least on where between their centres it lies.
+ */
+export const FOOTPRINT_KERNEL = (5.135622301840684 / (2 * Math.PI)) ** 2;
+/** Largest squared change of the normal across a pixel the kernel follows (0.42² rad², 24°): beyond it slope space stops being flat. */
+export const FOOTPRINT_MAX = 0.18;
+/**
+ * Squared distance from the half-vector, in kernel radii, beyond which the average is taken to be the
+ * distribution itself: out there the two differ by 4 k / (3 d²) to first order, 0.33 % at 20 radii.
+ */
+export const FOOTPRINT_REACH = 400;
+
 /** GGX normal distribution D(h), α = `a`. */
 export function distributionGgx(NoH: number, a: number): number {
   const a2 = a * a;
   const f = (NoH * a2 - NoH) * NoH + 1;
   return a2 / (Math.PI * f * f);
+}
+
+/** Squared radius k of the pixel's kernel from `d2`, the larger of |∂n/∂x|² and |∂n/∂y|². */
+export function footprintKernel(d2: number): number {
+  return FOOTPRINT_KERNEL * Math.min(d2, FOOTPRINT_MAX);
+}
+
+/**
+ * GGX averaged over the pixel: D convolved in slope space with the paraboloid kernel of squared
+ * radius `k`, in closed form. With d = tan θ_h and T = √((d² − k)² + α² (2 (d² + k) + α²)) it is
+ * 2 α² (z − ln(1 + z)) / (π k² cos⁴ θ_h), z = (k − d² − α² + T) / (2 α²), written here so that
+ * no difference of nearly equal numbers is taken: n is 2 z / (k cos² θ_h). Far from the
+ * half-vector the average and the distribution agree, because the kernel has no tail, so beyond
+ * √FOOTPRINT_REACH kernel radii, and everywhere on a flat surface (k = 0), this is
+ * distributionGgx: most lights of most pixels cost what they cost without the kernel.
+ */
+export function distributionGgxFiltered(NoH: number, a: number, k: number): number {
+  const a2 = a * a;
+  const c2 = NoH * NoH;
+  const s2 = 1 - c2;
+  const kc = k * c2;
+  const ac = a2 * c2;
+  if (s2 > FOOTPRINT_REACH * kc) { const f = s2 + ac; return a2 / (Math.PI * f * f); }
+  const p = s2 - kc;
+  const t = Math.sqrt(p * p + ac * (2 * (s2 + kc) + ac));
+  const e = ac - p;
+  let num = e + t + 2 * ac;
+  let den = ac * (t + s2 + ac);
+  if (e < 0) { num = 2 * (t - e + 2 * s2); den = (t - e) * (t + s2 + ac); }
+  const n = num / den;
+  const z = 0.5 * kc * n;
+  // z − ln(1 + z) loses its digits for small z: its series there, to z⁸.
+  if (z < 0.25) { return a2 * n * n * (0.5 + z * (-1 / 3 + z * (0.25 + z * (-0.2 + z * (1 / 6 + z * (-1 / 7 + z * 0.125)))))) * (0.5 / Math.PI); }
+  return a2 * n * n * (z - Math.log(1 + z)) / (2 * Math.PI * z * z);
+}
+
+/**
+ * Roughness of the prefiltered environment lookup for a pixel of kernel `k`: α² widened by the
+ * (capped) squared change of the normal across the pixel, k / FOOTPRINT_KERNEL. A prefiltered
+ * cube can only be asked for a roughness, so this term keeps a widening (Tokuyoshi and Kaplanyan 2019).
+ */
+export function footprintRoughness(a: number, k: number): number {
+  return Math.sqrt(Math.sqrt(Math.min(a * a + k * (1 / FOOTPRINT_KERNEL), 1)));
 }
 
 /** Height-correlated Smith visibility G / (4 N·L N·V). */
@@ -72,11 +132,13 @@ export function energyCompensation(f0: number, albedo: number): number {
  * One channel of f · N·L for one light: specular F D V · `ms` plus Lambert diffuse
  * weighted by the dielectric Fresnel (glTF's fresnel_mix). `diffuseColor` is
  * base colour × (1 − metallic); `f0` mixes DIELECTRIC_F0 and the base colour by metallic.
+ * D is averaged over the pixel's kernel `k` (0: the plain distribution); V and `ms` are not,
+ * they hardly change across a pixel.
  */
-export function brdfTerms(NoV: number, NoL: number, NoH: number, VoH: number, a: number, f0: number, diffuseColor: number, ms: number): number {
+export function brdfTerms(NoV: number, NoL: number, NoH: number, VoH: number, a: number, k: number, f0: number, diffuseColor: number, ms: number): number {
   const w = schlickWeight(VoH);
   const F = f0 + (1 - f0) * w;
-  const spec = F * (distributionGgx(NoH, a) * visibilitySmithGgxCorrelated(NoV, NoL, a)) * ms;
+  const spec = F * (distributionGgxFiltered(NoH, a, k) * visibilitySmithGgxCorrelated(NoV, NoL, a)) * ms;
   const diff = (1 - DIELECTRIC_F0) * (1 - w) * diffuseColor * (1 / Math.PI);
   return (diff + spec) * NoL;
 }

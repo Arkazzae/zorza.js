@@ -673,7 +673,9 @@ Two settings were found by running the suite, not known beforehand:
 - **Babylon's specular anti-aliasing.** Its glTF loader turns on
   `enableSpecularAntiAliasing` for every material, which widens highlights
   where the normal-mapped normal varies within a pixel. three.js widens by the
-  geometry normal only, Zorza by the geometric normal with another formula.
+  geometry normal only. Zorza widened by the geometric normal with another
+  formula when this was measured; it now averages the distribution over the
+  pixel and leaves roughness alone (ARCHITECTURE §7).
   With it on, the references differed on the twelve calibration models by up
   to mean 6.84 and local 32.61 (`NormalTangentTest` 32.61,
   `NormalTangentMirrorTest` 25.84), and Babylon lit a red triangle of the base
@@ -707,7 +709,12 @@ report lists them too.
   98.5–110.6 % with Babylon's decoded as its shader code reads it (at most
   101.7 % for N·V ≥ 0.1; reconstructed offline, not checked against its
   pictures), 97.6–99.98 % with Zorza's fit for N·V ≥ 0.003, which is never
-  below E by construction. Each engine also has its own roughness widening (above).
+  below E by construction.
+- Highlights narrower than a pixel. three.js widens roughness where the
+  geometry normal varies within a pixel, Babylon.js does where the
+  normal-mapped normal does (switched off, above), Zorza averages the GGX
+  distribution over the normals the pixel holds, from the geometric normal
+  (ARCHITECTURE §7).
 - The far plane: Zorza's projection has none; the references get the fitted
   far distance.
 - Zorza's culling of chunks and of dynamic instances cannot be switched off
@@ -763,9 +770,10 @@ between themselves is what two correct renderers have. (The twelve pairs of
 pictures of the first run were looked at: the two references show the same
 result for the feature on every one. Where they differ visibly is the size of
 highlights on smooth metal: on a metal sphere of `NormalTangentTest` Babylon.js
-has 2 pixels brighter than 128, three.js 194 and Zorza 304, and `BoomBox`'s
-aerial, a thin metal rod, is a bright line in three.js and Zorza and all but
-invisible in Babylon.js.) The tolerance is the
+has 2 pixels brighter than 128, three.js 194 and Zorza, which widened
+roughness then (ARCHITECTURE §7), 304, and `BoomBox`'s aerial, a thin metal
+rod, is a bright line in three.js and Zorza and all but invisible in
+Babylon.js.) The tolerance is the
 largest value in that sample, measure by measure, with nothing added
 (`quality/verdict.ts`). A run with fewer than five calibration models has no
 tolerance of its own and takes one from an earlier run (`--tolerance-from`).
@@ -789,7 +797,9 @@ three 0.187.0, Babylon 9.38.0), three.js against Babylon.js:
 
 So a pair agrees when its mean is at most 6.17 and its local at most 18.46.
 The pictures are deterministic: a second run gave identical numbers for all
-118 pairs of pictures. Per model and reference:
+118 pairs of pictures (one model's reference picture has since been seen to
+change between runs: `CompareIor`, under Reading a report). Per model and
+reference:
 
 - **agrees**: the references agree with each other and Zorza is within the
   tolerance of this reference; the model as a whole agrees when that holds
@@ -818,17 +828,28 @@ the model is named after.
   (60.65 and 93.12 with it on). Zorza had no multiple-scattering compensation
   then; with it (ARCHITECTURE §7) the model agrees, mean 4.66 and local 8.33
   against three.js, 1.38 and 5.76 against Babylon.js.
-- Seven models are decided by the roughness widening, which is not equalised:
-  with Zorza's bypassed in the shader, `MetalRoughSpheresNoTextures`,
-  `MetalRoughSpheres`, `BoomBox`, `NormalTangentTest`,
-  `NormalTangentMirrorTest`, `NegativeScaleTest` and `CompareClearcoat` go
-  from `differs` to `agrees` (on `MetalRoughSpheresNoTextures` local 21.07 →
-  13.17 against three.js and 24.73 → 6.94 against Babylon.js, whose widening
-  the adapter switches off). On their smooth curved metal Zorza's highlights
-  are the largest of the three: on the smoothest metal sphere of
-  `MetalRoughSpheresNoTextures` 192 pixels are brighter than 128 in Zorza's
-  picture, 48 in three.js's, 3 in Babylon.js's and 11 with Zorza's widening
-  bypassed (ARCHITECTURE §7).
+- Eight models were decided by how Zorza treats a highlight narrower than a
+  pixel, which is not equalised. While it widened roughness (until
+  2026-11-30), `MetalRoughSpheresNoTextures`, `MetalRoughSpheres`,
+  `DamagedHelmet`, `BoomBox`, `NormalTangentTest`, `NormalTangentMirrorTest`,
+  `NegativeScaleTest` and `CompareClearcoat` differed: on their smooth curved
+  metal its highlights were the largest of the three, 192 pixels brighter
+  than 128 on the smoothest metal sphere of `MetalRoughSpheresNoTextures`
+  against 48 in three.js's picture and 3 in Babylon.js's (11 with Zorza's
+  widening bypassed in the shader, which made seven of the eight agree and
+  left small highlights to flicker). Since it averages the distribution over
+  the pixel instead (ARCHITECTURE §7) that sphere has 28 and all eight agree:
+  on `MetalRoughSpheresNoTextures` local 21.07 → 11.68 against three.js and
+  24.73 → 6.94 against Babylon.js, whose widening the adapter switches off.
+  The two runs, before and after on one machine, gave 17 agree, 20 differ,
+  3 reference disagreement and 1 not packed, then 25, 11, 4 and 1; no model
+  that agreed differs.
+- The references' pictures are not always the same from run to run. In those
+  two runs every pair of reference pictures gave the same numbers but
+  `CompareIor`'s: Babylon.js's picture changed (mean luminance 14.16 and
+  14.12), the references were local 13.77 apart in one run and 23.88 in the
+  other, and the verdict went from `differs` to `reference disagreement` with
+  Zorza's own distance unchanged (local 205).
 - A model can agree although its feature is missing. `CesiumMilkTruck`'s
   wheels turn by node animation, which the packer ignores; the turn moves a
   few bolt holes, a local difference of 5.73, under the tolerance. An `agrees`
@@ -837,9 +858,9 @@ the model is named after.
 - The tolerance is as wide as the references' own differences, and the widest
   of those are highlights on smooth metal under point lights. A missing effect
   that is only a highlight a few pixels wide (the coat of `ClearCoatTest`,
-  local 12.87 and 14.96) stays under it.
+  local 10.41 and 8.31) stays under it.
 - On the four transmission, volume and ior models that have a backdrop, the
   references differ from each other by local 22.85–25.62, just over the
   tolerance, so the verdict is `reference disagreement`; Zorza, which draws
-  those surfaces opaque, differs from each by local 59–205. The note in the
+  those surfaces opaque, differs from each by local 54–205. The note in the
   row gives both.

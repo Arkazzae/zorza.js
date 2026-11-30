@@ -155,6 +155,8 @@ struct Surface {
   alpha: f32,
   n: vec3f,
   roughness: f32,
+  // squared radius of the pixel's specular kernel (pbr: specularFootprint)
+  footprint: f32,
   // geometric normal, facing the viewer (shadow normal offset)
   ng: vec3f,
   metallic: f32,
@@ -199,7 +201,8 @@ fn sampleSurface(in: VsOut, front: bool) -> Surface {
   }
   s.ng = ng;
 
-  s.roughness = specularAA(ng, clamp(m.pbr.x * orm.g, MIN_ROUGHNESS, 1.0));
+  s.roughness = clamp(m.pbr.x * orm.g, MIN_ROUGHNESS, 1.0);
+  s.footprint = specularFootprint(ng);
   s.metallic = clamp(m.pbr.y * orm.b, 0.0, 1.0);
   s.occlusion = 1.0 + m.pbr.w * (orm.r - 1.0);
   s.emissive = m.emissive.rgb * emissiveTexel;
@@ -259,7 +262,7 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
     spot *= spot;
     var radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
     if (light.info.z != 0u) { radiance *= localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }
-    direct += brdf(N, V, L, NoV, NoL, a, f0, diffuseColor, ms) * radiance;
+    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 
   // Directional lights: no range or attenuation; the first one with shadows uses cascades.
@@ -272,7 +275,7 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
     if (NoL <= 0.0) { continue; }
     var radiance = light.color.rgb * layerIntensity(light.info.y);
     if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, frame.camera.w / in.clip.z); }
-    direct += brdf(N, V, L, NoV, NoL, a, f0, diffuseColor, ms) * radiance;
+    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 
   // Indirect: baked per-layer lightmaps when present, else the environment cube. An environment
@@ -296,7 +299,7 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
   var prefiltered = vec3f(0.0);
   if (envOn) {
     let R = reflect(-V, N);
-    prefiltered = textureSampleLevel(envCube, envSampler, R, s.roughness * maxMip).rgb * frame.exposure.y;
+    prefiltered = textureSampleLevel(envCube, envSampler, R, footprintRoughness(a, s.footprint) * maxMip).rgb * frame.exposure.y;
   }
   let indirect = (diffuseColor * indirectDiffuse + prefiltered * envBRDFApprox(f0, s.roughness, NoV)) * s.occlusion;
 

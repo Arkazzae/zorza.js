@@ -98,7 +98,7 @@ export const NOT_EQUALISED: readonly string[] = [
   'Vertex data: Zorza quantises positions and UVs to 16 bits of the mesh\'s range and normals and tangents to 16-bit octahedral pairs; the references keep the file\'s floats.',
   'Mipmaps: each engine builds its own mip chain. It acts on minified textures.',
   'Multiple-scattering compensation of the specular term: all three engines multiply it by 1 + f0 (1 / E − 1), E the directional albedo of the specular lobe; three.js reads E from a 16×16 half-float table, Babylon.js from a 256×256 8-bit one, Zorza from an analytic fit; with them a white metal reflects 88.8–113.0 %, 98.5–110.6 % and 97.6–99.98 % of uniform light (bench/README.md, computed offline). It acts on rough metals most.',
-  'Roughness widening where the normal varies within a pixel: three.js adds one from the geometry normal, Zorza one of another form from the geometric normal; Babylon.js\'s works on the normal-mapped normal and is switched off. It acts on highlights.',
+  'Highlights narrower than a pixel, where the normal varies within it: three.js widens roughness by the geometry normal\'s change across the pixel; Babylon.js\'s widening works on the normal-mapped normal and is switched off; Zorza averages the GGX distribution over the normals the pixel holds, from the geometric normal, and leaves roughness alone (ARCHITECTURE §7). It acts on highlights.',
   'Far plane: Zorza\'s projection has none; the references get the fitted far distance.',
   'Culling: off in the references; Zorza\'s chunk and bounding-sphere culling cannot be switched off through its public API.',
   'Blend order: each engine sorts blended surfaces by its own rule.',
