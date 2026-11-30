@@ -27,16 +27,16 @@ Hosts may not honour HTTP range requests (see [restrictive embeds](../guides/res
 | --- | --- |
 | `sections` | Name, kind, offset, stored and raw length, codec and CRC-32 of every byte range. Offsets are 8-aligned and ascending. |
 | `models` | One per prepared GLB: its meshes, materials, skeleton, clips and bounds. A game spawns the meshes of a model. |
-| `meshes` | One vertex section and one index section, with absolute indices; `submeshes` (one draw range per material); `parts` (the source primitives inside them, so a game can hide one); the position and uv0 dequantisation ranges; tight `boundsMin`/`boundsMax`; `vertexColors` when `COLOR_0` was packed. A group over 65 535 vertices is split into several meshes that share one quantisation box. |
-| `materials` | The material model of the [materials guide](../guides/materials-and-textures.md), plus per-texture samplers and texture transforms as the file gave them. |
+| `meshes` | One vertex section and one index section, with absolute indices; `submeshes` (one draw range per material); `parts` (the source primitives inside them, so a game can hide one); the position and uv0 dequantisation ranges; tight `boundsMin`/`boundsMax`; `vertexColors` when `COLOR_0` was packed; `morph` when the mesh has morph targets (`targets`, its `morph` section of snorm16 deltas, `attributes`, `scales`, default `weights`, `names`, and the `skeleton` and `firstWeight` of the clips that drive them). A group over 65 535 vertices is split into several meshes that share one quantisation box. |
+| `materials` | The material model of the [materials guide](../guides/materials-and-textures.md), plus per-texture samplers and texture transforms as the file gave them, and `specular` for `KHR_materials_specular`. |
 | `textures` | Encoded images (PNG, JPEG or WebP), stored once per pack by content hash, tagged with their usages (base colour and emissive are sRGB; normal and occlusion-roughness-metallic data are linear). |
-| `skeletons`, `clips` | Joint tables and animation tracks. Each clip names its encoding: `sampled-f32` (the tracks as they are) or `reduced-q16` (keyframe-reduced within a model-space tolerance, rotations in 48 bits). |
+| `skeletons`, `clips` | Joint tables and animation tracks. Each clip names its encoding: `sampled-f32` (the tracks as they are) or `reduced-q16` (keyframe-reduced within a model-space tolerance, rotations in 48 bits). A clip that animates morph weights is `sampled-f32` and has channels of path 3 (weights); the skeleton lists the rest weights its clips drive. |
 
 The byte layouts of the two vertex formats are fixed by the renderer ([ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts)): 24 bytes per vertex for static meshes, 32 for skinned ones. Section layouts for skeletons and clips are given by `skeletonSectionLayout`, `clipSectionLayout` and `reducedClipSectionLayout` in `src/asset/pack-format.ts`.
 
 ## Compatibility
 
-A field is added to the TOC only when it is true or present, so a pack that does not use a feature keeps its bytes and older packs read as before. Examples recorded in ARCHITECTURE.md: `vertexColors` on a mesh, `unlit` on a material, the texture sampler and transform entries. The packer writes `GENERATOR` into the TOC (`Zorza.js tools/pack.ts v1`), which `--inspect` prints.
+A field is added to the TOC only when it is true or present, so a pack that does not use a feature keeps its bytes and older packs read as before. Examples recorded in ARCHITECTURE.md: `vertexColors` and `morph` on a mesh, `unlit` and `specular` on a material, the texture sampler and transform entries. The packer writes `GENERATOR` into the TOC (`Zorza.js tools/pack.ts v1`), which `--inspect` prints.
 
 ## Inspecting
 

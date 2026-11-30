@@ -12,7 +12,7 @@ The animation module is `src/anim/index.ts`. It depends on the renderer only thr
 | Clip | `createClip(skeleton, data)` | Sampled or reduced tracks of one animation. |
 | Graph | `compileGraph(desc, skeleton, clips)` | Layered state machines and blend trees described as plain data and compiled once at load. Shared by every instance. |
 | World | `createAnimWorld()` | Every animated instance, updated together in stages. |
-| Instance | `world.add(skeleton, { graph, sink: scene })` | One animated character: its graph state, its local pose, its model-space matrices, its joints in the scene's joint buffer. |
+| Instance | `world.add(skeleton, { graph, sink: scene })` | One animated character: its graph state, its local pose (joints, and morph weights when the skeleton has them), its model-space matrices, its joints in the scene's joint buffer. |
 
 ## From a pack to a walking character
 
@@ -130,6 +130,37 @@ const together = compileGraph({
 ```
 
 The masks are computed at load; the frame's path is the graph's ordinary one. Masks are per joint: where two clips animate the same joint, the later layer sets all of it, including a path (translation, rotation or scale) that only the earlier clip animates. A renderer that binds every animated property separately would combine the two.
+
+## Morph targets
+
+A clip can animate morph weights as well as joints. The packer stores a glTF `weights` channel as a clip channel on the skeleton that carries the node's weights ([assets guide](assets-and-packs.md#morph-targets)), and the animation pose carries them after the joints: `Skeleton.weightCount` weights, `Pose.w`. They sample with step, linear or cubic-spline interpolation, blend and accumulate linearly like translations, and add in additive layers. A skeleton without weights has an empty `Pose.w`, and nothing about its clips, blends or masks changes.
+
+To drive a spawned instance from a clip, bind it:
+
+```ts
+const tocModel = pack.toc.models[pack.modelIndex('face')];
+const entry = content.models.get('face')!;                       // content = await pack.content()
+const k = 0;                                                     // the mesh to animate
+const morph = pack.toc.meshes[tocModel.meshes[k]].morph;        // TocMorph: targets, weights, skeleton, firstWeight
+if (morph !== undefined && morph.skeleton >= 0) {
+  const skeleton = createSkeleton(await pack.skeleton(morph.skeleton));
+  const clips = await Promise.all(tocModel.clips
+    .filter((i) => pack.toc.clips[i].skeleton === morph.skeleton)
+    .map(async (i) => createClip(skeleton, await pack.clip(i))));
+  const graph = compileGraph({ layers: [{ states: { play: clips[0].name } }] }, skeleton, clips);
+  const inst = world.add(skeleton, { graph, sink: scene });
+  const handle = scene.spawn(entry.meshes[k]);                   // add jointOffset: inst.jointOffset when the mesh is also skinned
+  world.bindMorph(inst, handle, morph.firstWeight);
+}
+```
+
+`world.bindMorph(instance, handle, firstWeight)` (load time) makes each update that evaluates the pose call `scene.setMorphWeights(handle, pose.w, firstWeight)`; `firstWeight` is where this mesh's weights start in the skeleton's weights (`TocMorph.firstWeight`), since one skeleton can carry the weights of several morphed nodes. `bindMorph` fails when `firstWeight` is not one of the skeleton's weights. The scene uploads only a weight that changed, so a held pose uploads nothing. A mesh that is both skinned and morphed is morphed first and skinned after, as glTF says.
+
+Masks: `createMask` and `clipMask` return one entry per joint and then one per weight. `createMask` sets the weights' entries to its `base` (0 by default), `clipMask` sets 1 on the weights its clip drives, and a mask of joints only (a `Float32Array` of `jointCount` entries, or named joints) leaves the weights to the layers below. When you play several clips as layers ([above](#several-clips-on-one-skeleton)), use `clipMask` so each layer owns the weights of its clip.
+
+To set weights from code without a clip, call `scene.setMorphWeights` ([scenes guide](scenes-and-instances.md#morph-targets)).
+
+Limits: the targets are summed independently in the culling bounds, which the packer measures for the weights the file and its clips reach; weights beyond that range can leave them.
 
 ## Inverse kinematics, look-at and spring bones
 

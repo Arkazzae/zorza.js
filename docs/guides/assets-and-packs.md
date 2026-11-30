@@ -45,8 +45,8 @@ All flags and the output are in [tools](../reference/tools.md#packts). A pack ab
 | Mesh primitives (triangles) | Quantised into one of the two vertex layouts, 24 bytes per vertex (static) or 32 (skinned). Static meshes are baked into model space. Non-triangle primitives and primitives without `POSITION` are skipped with a warning. |
 | Vertices over 65 535 in one group | Split into several meshes that share one quantisation box, so every mesh keeps 16-bit indices and seams stay exact. Names get `/0`, `/1`, and so on. |
 | Skins | A skeleton (parents-first, up to 256 joints) and the clips that animate it. A skeleton with more joints fails. |
-| Animations | Joint clips, either `sampled-f32` or `reduced-q16` (keyframes reduced within a tolerance; a warning names a clip that exceeds it or is kept uncompressed). Channels that morph weights or animate nodes that are not joints are ignored with a warning. |
-| `COLOR_0`, `KHR_materials_unlit`, `KHR_texture_transform`, samplers, `EXT_mesh_gpu_instancing`, node animation | See the [materials guide](materials-and-textures.md) and below. |
+| Animations | Joint clips, either `sampled-f32` or `reduced-q16` (keyframes reduced within a tolerance; a warning names a clip that exceeds it or is kept uncompressed). Channels that animate morph weights are kept as clip tracks ([morph targets](#morph-targets)); channels of nodes that are not joints are ignored with a warning. |
+| `COLOR_0`, `KHR_materials_unlit`, `KHR_materials_specular`, `KHR_texture_transform`, samplers, `EXT_mesh_gpu_instancing`, node animation, morph targets | See the [materials guide](materials-and-textures.md) and below. |
 | Materials | See [what the packer does with glTF materials](materials-and-textures.md#what-the-packer-does-with-gltf-materials). |
 | External buffers or images, data URIs, Draco, meshopt, KTX2 or Basis textures | Packing fails, naming the file and the feature. |
 
@@ -55,6 +55,19 @@ Warnings are printed on standard error as `warning: ...`. **Read them.** A model
 ### Instancing
 
 `EXT_mesh_gpu_instancing` nodes are expanded when packing: each instance becomes one more placement of the node's mesh, baked into model space, exactly as if the file had one node per instance. Each is a part of its own, named `<node>[k]` (`<node>[k]#p` per primitive when the mesh has several). The pack format has no notion of instancing, so the geometry is repeated; `--stats` prints how many instances of how many nodes became how many parts and what that adds. Packing fails on a skinned node with the extension, on accessors the extension does not allow, and when one model's instances expand to more than 2^26 vertices. Custom per-instance attributes (names starting with `_`) are not packed.
+
+### Morph targets
+
+glTF primitive `targets` are packed and drawn. What the packer does:
+
+- **One pack mesh per morphed node**, its primitives one submesh each, because the primitives of a mesh share the node's weights. The mesh is named for the model when it is the model's only mesh, otherwise `<model>#morph:<node>`. A glTF mesh whose primitives have different numbers of targets is refused.
+- **Deltas** for POSITION, NORMAL and TANGENT are read in every form glTF allows (float, or normalised or plain byte and short; sparse accessors; accessors without a buffer view, which are zeros), baked with the node's transform, and stored as snorm16 pairs scaled per target by the largest component of each attribute: 8 bytes per vertex and target for position, 12 with normals, 20 with tangents. `--stats` prints the largest position-delta error per mesh.
+- **Dropped, with a warning:** NORMAL deltas on a primitive without NORMAL, TANGENT deltas on one without TANGENT, and target attributes other than POSITION, NORMAL and TANGENT. An attribute that is zero in every target is dropped silently. A mesh with normal or tangent deltas missing keeps a valid frame at run time (the normal is renormalised and the tangent orthogonalised against it), but its shading does not follow the file's normals as the shape morphs.
+- **Default weights** come from the node, else the mesh, else 0; a count that disagrees with the number of targets draws a warning. Target names come from `extras.targetNames`.
+- **Bounds.** The mesh's `boundsMin` and `boundsMax` cover every shape its weights can give it: the weight range of each target is from the smaller of 0, its default and what the clips reach to the larger of 1, its default and what the clips reach. The targets are summed independently, so the box holds any combination inside those ranges. Weights you set outside them, or additive layers that push past them, can leave the box; widen it as for [skinned meshes](#culling-bounds-of-skinned-meshes).
+- **Animated weights.** A glTF `weights` channel becomes a clip channel on the skeleton that carries the node's weights: the node's skin, else the node-animation skeleton, else the model's first skin, else a skeleton named `weights` with one identity joint made for it. A clip with such channels stays `sampled-f32`.
+
+At run time (see [animation](animation.md#morph-targets)): a mesh with morph targets is never merged into static geometry. Place it with `placeModel` for fixed default weights (or give `StaticInstanceDesc.morphWeights`), or spawn it to change weights. A mesh whose weights a clip animates is spawned and bound to the animation world. `pack.toc.meshes[i].morph` gives `targets`, `names`, the default `weights`, and the `skeleton` and `firstWeight` of the clips that drive it (`skeleton` is -1 when none does). A morph mesh draws with pipelines of its own, made by the first scene whose content has one; other content is unchanged.
 
 ### Node animation
 
@@ -146,7 +159,7 @@ Put pack content before meshes of your own, as the example pages do, so the pack
 
 ## Culling bounds of skinned meshes
 
-A dynamic instance is culled with a sphere around its mesh's box. For a skinned mesh the packer widens that box to hold the bind pose, the rest pose and every clip played alone, sampled at 60 Hz through the runtime's own code. Joints that you move from code (IK, look-at, springs), blends and layers can leave the box. Widen it before `createScene`: give both `boundsMin` and `boundsMax`, and they must contain the mesh's dequantisation box (`aabbMin` to `aabbMax`).
+A dynamic instance is culled with a sphere around its mesh's box. For a skinned mesh the packer widens that box to hold the bind pose, the rest pose and every clip played alone, sampled at 60 Hz through the runtime's own code. Joints that you move from code (IK, look-at, springs), blends and layers can leave the box, and so can morph weights outside the range the pack was measured for. Widen it before `createScene`: give both `boundsMin` and `boundsMax`, and they must contain the mesh's dequantisation box (`aabbMin` to `aabbMax`).
 
 ```ts
 const grow = (v: ArrayLike<number>, d: number): number[] => [v[0] + d, v[1] + d, v[2] + d];

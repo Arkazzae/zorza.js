@@ -13,7 +13,7 @@ Install nothing, run the viewer, write a first game.
 
 | Guide | Scope |
 | --- | --- |
-| [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 13 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
+| [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 15 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
 | [Requirements](start/requirements.md) | WebGPU and the other browser features used, where 0.1.0 and 0.2.0 were tested, Node 24 and `ffmpeg`, the planned WebGL 2 tier and transparent canvas, planned modules, restrictive embeds in brief, the design budgets |
 
 ## Guides
@@ -22,12 +22,12 @@ How to do things, built only from what exists in the code today.
 
 | Guide | Scope |
 | --- | --- |
-| [Scenes and instances](guides/scenes-and-instances.md) | Statics and dynamic instances, `spawn` and its options, handles and the `generationLimit` of 16 383, `handleEpoch` and `isAliveSince`, the `transforms` array and `markMoved`, `despawn` and the frame's flush, `attach` and its policies, anchors and `applyAnchorElements`, teardown |
-| [Materials and textures](guides/materials-and-textures.md) | The PBR model, every `MaterialDesc` field, alpha modes, `MaterialSampler`, texture transforms, unlit and vertex colours, what the packer does with each glTF extension and which it refuses |
+| [Scenes and instances](guides/scenes-and-instances.md) | Statics and dynamic instances, `spawn` and its options, handles and the `generationLimit` of 16 383, `handleEpoch` and `isAliveSince`, the `transforms` array and `markMoved`, `setMorphWeights`, `despawn` and the frame's flush, `attach` and its policies, anchors and `applyAnchorElements`, teardown |
+| [Materials and textures](guides/materials-and-textures.md) | The PBR model, every `MaterialDesc` field, alpha modes, `MaterialSampler`, texture transforms, unlit and vertex colours, `KHR_materials_specular`, what the packer does with each glTF extension and which it refuses |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot and directional lights, the 8 light layers and channel masks, `ShadowDesc` fields and defaults, shadow views per tier, the static shadow cache and `moveThreshold`, clustered lighting from 12 lights |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Every `PostSettings` field with its default, tone mappers, bloom, depth of field, auto exposure, colour LUTs (`generateLut`, `lutFromStrip`), dynamic resolution and `targetGpuMs`, the four tiers' knobs |
-| [Assets and packs](guides/assets-and-packs.md) | `tools/pack.ts` flags, `--group`, what is baked, instancing expansion, node animation, warnings, `fetchPackStream`, `openPack`, `openPackStream`, `PackContent`, merging several packs, culling bounds, no HTTP ranges |
-| [Animation](guides/animation.md) | `createSkeleton`, `createClip`, `compileGraph` (params, layers, masks, transitions, events), `createAnimWorld`, several clips on one skeleton with `clipMask`, two-bone IK, look-at, spring bones, attaching to joints |
+| [Assets and packs](guides/assets-and-packs.md) | `tools/pack.ts` flags, `--group`, what is baked, instancing expansion, morph targets, node animation, warnings, `fetchPackStream`, `openPack`, `openPackStream`, `PackContent`, merging several packs, culling bounds, no HTTP ranges |
+| [Animation](guides/animation.md) | `createSkeleton`, `createClip`, `compileGraph` (params, layers, masks, transitions, events), `createAnimWorld`, several clips on one skeleton with `clipMask`, morph weights and `bindMorph`, two-bone IK, look-at, spring bones, attaching to joints |
 | [Audio](guides/audio.md) | `createAudio`, `define` and `SoundDef`, sprites and libraries, voices and handles, buses, ducking, snapshots, reverb presets, spatial audio, `music` and `dialogue`, languages, the audio tools |
 | [Input](guides/input.md) | `createInput` and `beginFrame`, action maps and binding specs (`2d(KeyW,KeyS,KeyA,KeyD)`), contexts, rebinding, `createLook`, touch controls, gestures, picking with `createPickList`, recording and replay |
 | [Running in restrictive embeds](guides/restrictive-embeds.md) | The opaque-origin frame (no storage, workers from `blob:` only, no ranges, strict CSP), what the engine does about it, what a game must do, `tools/serve.ts --mode opaque` and `--mode origin` |

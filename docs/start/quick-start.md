@@ -15,7 +15,7 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials`. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, and `pack`, which draws the pack at `file=<url>`. Add `tier=low|medium|high|ultra` to change the [quality tier](../guides/post-processing-and-quality.md#quality-tiers). Drag to orbit, wheel to zoom.
+Open `http://localhost:4180/examples/viewer/index.html?scene=materials`. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, and `pack`, which draws the pack at `file=<url>`. Add `tier=low|medium|high|ultra` to change the [quality tier](../guides/post-processing-and-quality.md#quality-tiers). Drag to orbit, wheel to zoom.
 
 `--mode plain` serves `dist/` directly. Without it the server runs in `opaque` mode, which puts the page in a sandboxed frame like a restrictive host does ([guide](../guides/restrictive-embeds.md)); its address is `http://localhost:4180/?page=examples/viewer/index.html&scene=materials`, and `http://localhost:4180/` lists the pages.
 

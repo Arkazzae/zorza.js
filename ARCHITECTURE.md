@@ -336,16 +336,22 @@ Little-endian. A fixed header, a JSON table of contents, then bulk sections in l
 | `node tools/check-architecture.ts [--root <dir>] [--exceptions]` | Reads the sources and fails, naming file, line and rule, on: an import between modules that its table does not allow (the table encodes §3), a runtime import where the table allows `import type` only, a cycle of runtime imports between files or of the table itself, a `node:` import in `src/`, `shaders/` or `examples/`, a package outside `bench/`, a browser-only global in `tools/` or in a module `tools/` reaches, TypeScript that type stripping cannot erase or a decorator, a relative import that does not end in `.ts`, and, in the code it lists as deterministic (§12: `src/physics/`, and `src/asset/pack-format.ts`, whose quantisers the packer and every reader share), Math functions other than `sqrt` and those ECMA-262 specifies exactly, `**`, `Date`, `performance` and `crypto`. Runtime imports are what survives Node's type stripping. `--exceptions` lists the edges the table accepts beyond or against §3, each with its reason. |
 | `node tools/brdf-fit.ts` | Refits the constants of the analytic fit of the single-scattering directional albedo in `src/render/brdf.ts` (§7, Multiple scattering) against numerical integrals over the hemisphere, and prints them with their measured bounds. Takes about a minute. |
 
+The full flag lists of every tool, including the audio tools in `tools/audio/`, are in [docs/reference/tools.md](docs/reference/tools.md).
+
 ## 10. Public API shape
 
 Small and explicit. Indicative; `src/engine.ts` owns the final names (listed below):
 
 ```
-const engine = await createEngine(canvas, { tier })
-const pack   = await engine.loadPack(url, onProgress)
-const scene  = engine.createScene(pack)        // static world recorded into bundles
-const actor  = scene.spawn('character')        // dynamic or skinned instance
-engine.start(dt => { game.update(dt) })        // or engine.render(scene) from the game's own loop
+const engine  = await createEngine(canvas, { tier })
+const pack    = await fetchPackStream(url, { onProgress })        // src/asset/pack-reader.ts
+const content = await pack.content()                              // meshes, textures, materials; models by name
+const scene   = await engine.createScene({                        // createScene(content: SceneContent, options?): Promise<Scene>
+  meshes: content.meshes, textures: content.textures, materials: content.materials,
+  statics: placeModel(content, 'level', [0, 0, 0]), lights,       // static world recorded into bundles
+})
+const actor   = scene.spawn(content.models.get('character')!.meshes[0])   // dynamic or skinned instance, by mesh index or mesh name
+engine.start(scene, camera, (dt, time) => { game.update(dt) })    // start(scene, camera, update?, after?); or engine.frame(scene, camera, now, update?) from the game's own loop
 ```
 
 Games never touch `GPUDevice` directly. Anything a game needs per frame is a method that writes into engine-owned typed arrays.

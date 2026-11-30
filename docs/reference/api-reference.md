@@ -92,6 +92,7 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `markMoved` | `(firstSlot, count) => void` | Marks slots written directly through `transforms`. |
 | `setTint` | `(handle, r, g, b, a) => void` | Linear RGBA multiplied into the base colour and alpha. |
 | `setVisible` | `(handle, visible) => void` | |
+| `setMorphWeights` | `(handle, weights: ArrayLike<number>, offset = 0) => void` | Morph weights of an instance of a mesh with morph targets: `weights[offset ...]`, one per target; when the array ends sooner the rest keep theirs. Only a changed weight is uploaded. A no-op for a dead handle or a mesh without targets. Allocation-free. |
 | `setLayerIntensity` | `(layer, value) => void` | Intensity multiplier of light layer 0 to 7 (direct and baked light). |
 | `setLight` | `(index, light: LightDesc) => void` | Adds or replaces light `index` (below `SceneOptions.maxLights`). A light cannot gain shadows after build or change kind while shadowed. |
 | `setLightPosition`, `setLightDirection` | `(light, x, y, z) => void` | Move a light, or point a spot light or the sun (normalised). |
@@ -122,6 +123,7 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `jointOffset` | none | First joint of this instance in the scene's joint buffer (skinned meshes). |
 | `visible` | `true` | |
 | `castShadows` | `true` | Blended materials never cast. |
+| `morphWeights` | the mesh's defaults | One weight per morph target. A length other than the number of targets fails, and so does giving them for a mesh without targets. |
 
 `AttachOptions`:
 
@@ -203,9 +205,11 @@ interface SceneContent {
 }
 ```
 
-`StaticInstanceDesc`: `mesh`, `position`, `rotation` (unit quaternion), `scale` (uniform), and optionally `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`. Statics never move after `createScene`.
+`StaticInstanceDesc`: `mesh`, `position`, `rotation` (unit quaternion), `scale` (uniform), and optionally `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights` (fixed, for a mesh with morph targets). Statics never move after `createScene`.
 
-`MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it; build one by hand only through a generator such as `examples/shared/mesh-gen.ts`.
+`MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it; build one by hand only through a generator such as `examples/shared/mesh-gen.ts`. `MeshDesc.morph` (a `MorphDesc`) holds morph targets: `targetCount`, `attributes` (1 position; 2 with normal; 3 with tangent), `deltas` (snorm16 pairs, `targetCount × vertexCount × words × 4` bytes), `scales` (three per target) and default `weights`. A mesh with it is never merged, draws with pipeline variants of its own, and is culled with `boundsMin`/`boundsMax`, which must hold every shape its weights can give it.
+
+`MaterialDesc.specular` (a `MaterialSpecular`: `factor`, `colorFactor`, `texture`, `colorTexture`, `uv`; the type lives in `src/render/content-types.ts` and is not re-exported from `src/engine.ts`) is `KHR_materials_specular`; see the [materials guide](../guides/materials-and-textures.md#specular-khr_materials_specular). `TextureDesc.usage` is `'baseColor'`, `'emissive'`, `'normal'`, `'orm'` or `'specular'` (sRGB: colour in RGB, weight in A).
 
 `LightDesc`:
 
@@ -255,7 +259,7 @@ These are not re-exported from `src/engine.ts`. Each has an entry file and a gui
 
 | Module | Entry | Main exports | Guide |
 | --- | --- | --- | --- |
-| Animation | `src/anim/index.ts` | `createSkeleton`, `createClip`, `clipMask`, `compileGraph`, `createAnimWorld`, `createTwoBoneIK`, `createLookAt`, `createSpringChain`, `createMask` | [Animation](../guides/animation.md) |
+| Animation | `src/anim/index.ts` | `createSkeleton`, `createClip`, `clipMask`, `compileGraph`, `createAnimWorld` (with `AnimWorld.bindMorph`), `createTwoBoneIK`, `createLookAt`, `createSpringChain`, `createMask` | [Animation](../guides/animation.md) |
 | Audio | `src/audio/index.ts` | `createAudio`, `ZorzaAudio` (with `music` and `dialogue`), `scanLibrary`, `generateImpulse`, `dbToGain`, `gainToDb` | [Audio](../guides/audio.md) |
 | Input | `src/input/index.ts` | `createInput`, `createActionMap`, `createLook`, `createTouchControls`, `createGestures`, the picking helpers, `Key` | [Input](../guides/input.md) |
 | Math | `src/core/math/` | `vec3`, `quat`, `mat4`, `color` and others, as namespaced modules that write into an `out` argument | [Conventions](../../ARCHITECTURE.md#2-conventions) |

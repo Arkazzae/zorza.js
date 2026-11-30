@@ -38,7 +38,7 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, and `pack`, which draws the pack given by `file=<url>`. The animation, audio, input and lifecycle pages are under `examples/`.
+Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, and `pack`, which draws the pack given by `file=<url>`. The animation, audio, input and lifecycle pages are under `examples/`.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) lists the test, type-check and pack commands.
 

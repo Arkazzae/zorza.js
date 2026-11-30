@@ -26,7 +26,7 @@ scene.setVisible(crate, false);
 
 `spawn` takes a mesh index or a mesh name and optional `SpawnOptions` (`materials`, `tint`, `lightMask`, `jointOffset`, `visible`, `castShadows`; see the [reference](../reference/api-reference.md#scene)). It reuses the slot of a removed instance when one is free, which allocates nothing; storage grows only when none is. Size `SceneOptions.dynamicCapacity` (default 1024) for the number of instances you expect so that growth stays a load-time event.
 
-Mesh names come from the content. For a pack, a model that is a single mesh has the model's name; a model with several meshes has `<model>#static`, `<model>#<rig>`, or `<mesh>/<k>` for a group split at 65 535 vertices. Spawning by index (`content.models.get('truck')!.meshes[i]`) always works.
+Mesh names come from the content. For a pack, a model that is a single mesh has the model's name; a model with several meshes has `<model>#static`, `<model>#<rig>`, `<model>#morph:<node>` for a node with morph targets, or `<mesh>/<k>` for a group split at 65 535 vertices. Spawning by index (`content.models.get('truck')!.meshes[i]`) always works.
 
 Units are metres, +Y is up, -Z is forward, quaternions are `[x, y, z, w]` ([conventions](../../ARCHITECTURE.md#2-conventions)).
 
@@ -63,6 +63,23 @@ scene.markMoved(scene.slotOf(handle), 1);   // slots [first, first + count)
 ```
 
 In a fresh scene consecutive spawns get consecutive slots starting at 1, so one `markMoved(firstSlot, count)` can cover a run; after removals there is no such guarantee. Only marked slots are uploaded, so a frame in which nothing moved uploads no transforms. An attached child is written by the attachment resolver; move it through its offset.
+
+## Morph targets
+
+A mesh with morph targets (`MeshDesc.morph`, from a pack or built by hand) has one weight per target. Weights start from the mesh's defaults, or from `SpawnOptions.morphWeights` (`StaticInstanceDesc.morphWeights` for a static, which is fixed). Change them on a dynamic instance with `setMorphWeights`:
+
+```ts
+const face = scene.spawn('face', { morphWeights: [0, 0.4] });      // one per target; a wrong length fails
+const weights = new Float32Array(2);                              // allocated once, at load
+// every frame:
+weights[0] = 0.5 + 0.5 * Math.sin(time * 2);
+weights[1] = 0.25;
+scene.setMorphWeights(face, weights);                             // (handle, weights, offset = 0)
+```
+
+`setMorphWeights(handle, weights, offset?)` reads `weights[offset ...]`, one per target; when the array ends sooner the rest keep theirs. It does nothing for a dead handle or a mesh without targets, and allocates nothing. It compares the weights with the ones last written and rewrites only a changed block, which is uploaded at the frame's upload point, so an instance whose weights did not change costs no upload. Spawning with `morphWeights` on a mesh without targets fails. A static placement of a morphed mesh is never merged and keeps its weights for the scene's life. A morphed shadow caster whose weights change refreshes the shadow views that hold it, like a caster that moved. To drive weights from clips, [bind the instance](animation.md#morph-targets).
+
+Limits: a morph mesh draws with the morph twin of the pipeline its material would have; one engine can give out 1 344 such source variants over its life, and a scene build past that fails and says so. The vertex stage of a morph variant reads 7 of the 8 storage buffers WebGPU guarantees by default, so the planned custom shaders written in full do not fit a mesh with morph targets as the limits stand ([ARCHITECTURE.md §20, Limits](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders)). Tangent deltas, and normal deltas the file lacks, are covered in the [assets guide](assets-and-packs.md#morph-targets).
 
 ## Removing
 
