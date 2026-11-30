@@ -1,0 +1,233 @@
+// The quality suite's result record and its Markdown form. Pure: suite.ts
+// fills the record, this turns it into text (test/bench/quality-report.test.ts).
+
+import { BEYOND, DIFFERENCE_GAIN, LIT_LUMA, TILE, type Difference } from './metrics.ts';
+import type { SceneSpec } from './fit.ts';
+import { MIN_SAMPLE, QUALIFIED_MARK, VERDICTS, type FeatureSummary, type Judgement, type Tolerance } from './verdict.ts';
+
+export interface EngineOutcome {
+  /** The launch gave a valid picture. */
+  ok: boolean;
+  /** Why not: the kind of failure (page-error, device-lost, blank, unstable, timeout, browser-crash, no-pack) and its text. */
+  failure?: string;
+  error?: string;
+  /** Screenshot, as a path from the repository root. */
+  shot?: string;
+  meanLuma?: number;
+  litFraction?: number;
+  version?: string;
+  /** What the engine or its loader said about the model (Zorza: the pack reader's warnings). */
+  warnings: string[];
+  /** The adapter's own record of the settings it made. */
+  notes: string[];
+  /** Launches it took; 1 without a retry. */
+  attempts: number;
+  info?: Record<string, unknown>;
+}
+
+export interface Comparison extends Difference {
+  /** Difference image, as a path from the repository root. */
+  image: string;
+}
+
+export interface Licence {
+  spdx: string;
+  artist?: string;
+  owner?: string;
+  what?: string;
+}
+
+export interface ModelResult {
+  name: string;
+  feature: string;
+  reason: string;
+  calibration: boolean;
+  licences: Licence[];
+  pack: { ok: boolean; error?: string; warnings: string[]; bytes?: number };
+  /** null when no camera could be fitted (`sceneError` says why); the model is then not drawn. */
+  scene: SceneSpec | null;
+  sceneError?: string;
+  engines: Record<string, EngineOutcome>;
+  /** Keyed 'a~b' by engine ids: Zorza against each reference, and the references against each other. */
+  comparisons: Record<string, Comparison>;
+  verdict: Judgement;
+}
+
+export interface QualityMeta {
+  date: string;
+  name: string;
+  machine: { cpu: string; cores: number; memory: number; platform: string; node: string; gpu: { vendor: string; architecture: string; description: string; fallback: boolean } | null };
+  chrome: string;
+  chromeFlags: string[];
+  /** Hash of src/, shaders/ and tools/pack/: the renderer and the packer are both under test. */
+  engineHash: string;
+  versions: Record<string, string>;
+  assets: { repo: string; commit: string };
+  size: { width: number; height: number };
+  /** Zorza first, then the references. */
+  engines: string[];
+  /** Where this file lies, from the repository root, so its links to the pictures can be relative. */
+  reportDir: string;
+}
+
+export interface QualityResult {
+  meta: QualityMeta;
+  tolerance: Tolerance | null;
+  models: ModelResult[];
+  summary: FeatureSummary[];
+}
+
+/** What every engine is given the same. */
+export const CONDITIONS: readonly string[] = [
+  'the same file: the GLB for the references, the pack tools/pack.ts makes of that GLB for Zorza',
+  'camera: fitted in Node to the box of the file\'s POSITION bounds (bench/quality/fit.ts), 30° vertical field of view, the same eye, target and near plane in every engine',
+  'lights: three point lights placed relative to the camera, four bounding radii from the model and never nearer than 1 unit, intensity I / d² · (1 − (d / range)⁴)², Lambert diffuse; no environment, no ambient light, no shadows; lights and cameras stored in a file are left out',
+  'tone mapping Khronos PBR Neutral at exposure 1, sRGB output, black background, 4× MSAA, device pixel ratio 1, anisotropy 8',
+  'animated models: the same animation at the same time in seconds, drawn twice across an animation frame before the picture is taken',
+  'Zorza: Scene.clearColor black and output dither off (the benchmark keeps both at their defaults and records them)',
+];
+
+/**
+ * What the suite could not make the same, and the part of a picture each acts on. Their combined
+ * effect is what the two references show between themselves, the tolerance; bench/README.md has
+ * the ones measured on their own.
+ */
+export const NOT_EQUALISED: readonly string[] = [
+  'MSAA resolve: Zorza and three.js resolve the HDR samples and tone-map the result; Babylon.js tone-maps every sample in the material and resolves display values. It acts on edge pixels.',
+  'Scene colour: Zorza renders into rg11b10ufloat (where the adapter can), three.js into half floats, Babylon.js straight into the 8-bit canvas.',
+  'Vertex data: Zorza quantises positions and UVs to 16 bits of the mesh\'s range and normals and tangents to 16-bit octahedral pairs; the references keep the file\'s floats.',
+  'Mipmaps: each engine builds its own mip chain. It acts on minified textures.',
+  'Specular term: each engine has its own. three.js and Babylon.js multiply it by a multiple-scattering energy compensation, each in its own form; Zorza has none. It acts on rough metals most.',
+  'Roughness widening where the normal varies within a pixel: three.js adds one from the geometry normal, Zorza one of another form from the geometric normal; Babylon.js\'s works on the normal-mapped normal and is switched off. It acts on highlights.',
+  'Far plane: Zorza\'s projection has none; the references get the fitted far distance.',
+  'Culling: off in the references; Zorza\'s chunk and bounding-sphere culling cannot be switched off through its public API.',
+  'Blend order: each engine sorts blended surfaces by its own rule.',
+  'Animation: each engine samples key frames and skins with its own code, Zorza through src/anim.',
+  'Environment: none in any engine, so a material feature that shows mostly in reflections is tested only by what three point lights reveal of it.',
+];
+
+const f = (v: number, d = 2): string => (Number.isFinite(v) ? v.toFixed(d) : v === Infinity ? '∞' : 'n/a');
+const pct = (v: number): string => `${(v * 100).toFixed(1)} %`;
+const bytes = (v: number): string => (v >= 1 << 20 ? `${(v / (1 << 20)).toFixed(1)} MiB` : v >= 1024 ? `${(v / 1024).toFixed(1)} KiB` : `${v} B`);
+/** Table cells must not break the row. */
+const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+
+/**
+ * Collapses warnings that differ only in which material, node or index they name, keeping the
+ * first-seen order: 29 materials that ignore the same extension are one line with a count.
+ */
+export function groupWarnings(list: readonly string[]): { text: string; count: number }[] {
+  const groups = new Map<string, number>();
+  for (const w of list) {
+    const key = w.replace(/^\S+\.glb: /, '').replace(/ \('[^']*'\)/g, '').replace(/'[^']*'/g, '\'…\'').replace(/\[\d+\]/g, '[N]');
+    groups.set(key, (groups.get(key) ?? 0) + 1);
+  }
+  return [...groups].map(([text, count]) => ({ text, count }));
+}
+
+const warningLines = (list: readonly string[]): string[] => groupWarnings(list).map((g) => (g.count > 1 ? `${g.text} ×${g.count}` : g.text));
+
+export const pairKey = (a: string, b: string): string => `${a}~${b}`;
+
+export function formatReport(r: QualityResult): string {
+  const { meta } = r;
+  const [zorza, ...references] = meta.engines;
+  const up = meta.reportDir.split('/').filter(Boolean).map(() => '..').join('/');
+  const link = (label: string, path: string | undefined): string => (path ? `[${label}](${up}/${path})` : `${label}: none`);
+  const short = (id: string): string => id.replace(/-webgpu$/, '');
+  const L: string[] = [];
+
+  L.push(`# Quality reference results ${meta.date}`, '');
+  const gpu = meta.machine.gpu;
+  L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytes(meta.machine.memory)}), ${meta.machine.platform}, Node ${meta.machine.node}. GPU adapter: ${gpu ? `${gpu.description || `${gpu.vendor} ${gpu.architecture}`}${gpu.fallback ? ' (a software adapter)' : ''}` : 'none reported'}. Browser: ${meta.chrome}${meta.chromeFlags.length ? ` with ${meta.chromeFlags.join(' ')}` : ''}.`, '');
+  L.push(`Engine tree hash ${meta.engineHash} (src/ + shaders/ + tools/pack/). Versions: ${Object.entries(meta.versions).map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
+  L.push(`Models: Khronos glTF Sample Assets, ${meta.assets.repo} at commit ${meta.assets.commit}; each model's licence is listed at the end. Pictures: ${meta.size.width}×${meta.size.height}.`, '');
+  L.push('Every launch proved it rendered: no lost GPU device, no page error, a lit frame, and the same picture when the moment was drawn and photographed a second time. A launch that failed is retried; a model with a picture missing is never compared as if it had one.', '');
+
+  L.push('## Conditions', '');
+  for (const c of CONDITIONS) L.push(`- ${c}`);
+  L.push('', 'Not equalised:', '');
+  for (const c of NOT_EQUALISED) L.push(`- ${c}`);
+  L.push('');
+
+  L.push('## Measures and tolerance', '');
+  L.push(`All differences are in display values, 0–255 per channel. **mean**: mean absolute channel difference over the covered pixels (lit, luminance over ${LIT_LUMA}, in at least one of the two pictures). **local**: the highest mean absolute difference of any ${TILE}×${TILE} tile. **>${BEYOND[0]}**, **>${BEYOND[1]}**, **>${BEYOND[2]}**: share of the covered pixels whose largest channel difference exceeds that. **PSNR**: over the whole frame.`, '');
+  const t = r.tolerance;
+  if (t) {
+    L.push(`A pair agrees when its mean is at most **${f(t.mean)}** and its local at most **${f(t.local)}**. These are the largest values the two references (${references.map(short).join(' and ')}) showed between themselves on the calibration models${t.source === 'this run' ? '' : ` of run ${t.source}`}: static models that use only core glTF features, on which both references are right, so that much difference is what two correct renderers have. Nothing is added to them.`, '');
+    L.push(`| calibration model | ${references.map(short).join(' vs ')} mean | local |`, '|---|---:|---:|');
+    for (const s of t.sample) L.push(`| ${s.model} | ${f(s.mean)}${s.mean === t.mean ? ' (limit)' : ''} | ${f(s.local)}${s.local === t.local ? ' (limit)' : ''} |`);
+    L.push('');
+  } else {
+    L.push(`No tolerance: the run has fewer than ${MIN_SAMPLE} calibration models with both reference pictures, and none was taken from an earlier run (\`--tolerance-from\`). Models are measured but not judged.`, '');
+  }
+  L.push(`Verdicts: **agrees** (the references agree with each other and Zorza is within the tolerance of both), **differs** (they agree with each other and Zorza is not), **reference disagreement** (they differ from each other by more than the tolerance, so the model cannot judge), **not packed** (tools/pack.ts rejected the file), **no picture** (a launch gave no valid picture), **not judged** (the run has no tolerance).`, '');
+
+  const counts = VERDICTS.map((v) => ({ v, n: r.models.filter((m) => m.verdict.overall === v).length })).filter((c) => c.n > 0);
+  L.push('## Results', '');
+  L.push(`${r.models.length} models: ${counts.map((c) => `${c.n} ${c.v}`).join(', ')}.`, '');
+  const pairs: [string, string][] = [...references.map((ref): [string, string] => [zorza, ref]), ...(references.length === 2 ? [[references[0], references[1]] as [string, string]] : [])];
+  L.push(`| model | feature | packer | ${pairs.map(([a, b]) => `${short(a)} vs ${short(b)}: mean | local | >${BEYOND[1]} | PSNR`).join(' | ')} | ${references.map((ref) => `against ${short(ref)}`).join(' | ')} | verdict | pictures | differences ×${DIFFERENCE_GAIN} |`);
+  L.push(`|---|---|---|${pairs.map(() => '---:|---:|---:|---:|').join('')}${references.map(() => '---|').join('')}---|---|---|`);
+  for (const m of r.models) {
+    const packer = m.pack.ok
+      ? [`packed${m.pack.bytes !== undefined ? ` (${bytes(m.pack.bytes)})` : ''}`, ...warningLines(m.pack.warnings), ...warningLines(m.engines[zorza]?.warnings ?? []).map((w) => `reader: ${w}`)]
+      : [`rejected: ${m.pack.error ?? 'no reason given'}`, ...warningLines(m.pack.warnings)];
+    const metrics = pairs.map(([a, b]) => {
+      const c = m.comparisons[pairKey(a, b)];
+      return c ? `${f(c.coveredMad)} | ${f(c.worstTile)} | ${pct(c.beyond[1])} | ${f(c.psnr, 1)}` : '– | – | – | –';
+    });
+    const shots = meta.engines.map((e) => link(short(e), m.engines[e]?.shot)).join(' ');
+    const diffs = pairs.map(([a, b]) => link(`${short(a)}−${short(b)}`, m.comparisons[pairKey(a, b)]?.image)).join(' ');
+    L.push(`| ${m.name} | ${m.feature} | ${cell(packer.join('<br>'))} | ${metrics.join(' | ')} | ${references.map((ref) => m.verdict.perReference[ref] ?? '–').join(' | ')} | **${m.verdict.overall}**${m.verdict.qualified ? QUALIFIED_MARK : ''}${m.verdict.note ? `: ${cell(m.verdict.note)}` : ''} | ${shots} | ${diffs} |`);
+  }
+  L.push('');
+
+  L.push('## By feature', '');
+  const used = VERDICTS.filter((v) => r.summary.some((s) => s.counts[v] > 0));
+  L.push(`| feature | models | ${used.join(' | ')} |`, `|---|---:|${used.map(() => '---|').join('')}`);
+  for (const s of r.summary) {
+    L.push(`| ${s.feature} | ${s.models} | ${used.map((v) => (s.counts[v] ? `${s.counts[v]}: ${s.names[v].join(', ')}` : '–')).join(' | ')} |`);
+  }
+  L.push('');
+  if (r.models.some((m) => m.verdict.qualified)) {
+    L.push(`${QUALIFIED_MARK} within the tolerance, with warnings from the packer or the reader about the file. Read them: where a warning says a feature was ignored, the picture does not show the omission beyond the tolerance, and the model is no evidence that the feature works.`, '');
+  }
+
+  L.push('## Models', '');
+  for (const m of r.models) {
+    L.push(`### ${m.name}: ${m.verdict.overall}`, '');
+    L.push(`${m.feature}${m.calibration ? ' (calibration model)' : ''}: ${m.reason}.`, '');
+    if (m.sceneError) L.push(`No camera could be fitted: ${m.sceneError}`, '');
+    if (m.scene?.animation) L.push(`Animation ${m.scene.animation.names.map((n) => `'${n}'`).join(', ')} at ${f(m.scene.animation.time, 3)} s of ${f(m.scene.animation.duration, 3)} s.`, '');
+    L.push(m.pack.ok ? `Packer: packed${m.pack.bytes !== undefined ? `, ${bytes(m.pack.bytes)}` : ''}, ${m.pack.warnings.length} warning(s).` : `Packer: rejected. ${m.pack.error ?? ''}`, '');
+    for (const w of warningLines(m.pack.warnings)) L.push(`- ${w}`);
+    if (m.pack.warnings.length) L.push('');
+    for (const e of meta.engines) {
+      const o = m.engines[e];
+      if (!o) continue;
+      const state = o.ok ? `picture ${link(o.shot ?? '', o.shot)}, mean luminance ${f(o.meanLuma ?? NaN, 1)}, ${pct(o.litFraction ?? NaN)} lit${o.attempts > 1 ? `, after ${o.attempts - 1} failed launch(es)` : ''}` : `no picture (${o.failure ?? 'error'}): ${o.error ?? ''}`;
+      L.push(`- ${e}: ${state}`);
+      for (const w of warningLines(o.warnings)) L.push(`  - ${w}`);
+    }
+    L.push('');
+    const rows = pairs.filter(([a, b]) => m.comparisons[pairKey(a, b)]);
+    if (rows.length) {
+      L.push(`| pair | mean | local | at | >${BEYOND[0]} | >${BEYOND[1]} | >${BEYOND[2]} | max | frame mean | RMS | PSNR dB | covered | difference ×${DIFFERENCE_GAIN} |`, '|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|');
+      for (const [a, b] of rows) {
+        const c = m.comparisons[pairKey(a, b)];
+        L.push(`| ${short(a)} vs ${short(b)} | ${f(c.coveredMad)} | ${f(c.worstTile)} | ${c.worstTileAt.join(', ')} | ${pct(c.beyond[0])} | ${pct(c.beyond[1])} | ${pct(c.beyond[2])} | ${c.max} | ${f(c.mad)} | ${f(c.rmse)} | ${f(c.psnr, 1)} | ${pct(c.covered)} | ${link(c.image, c.image)} |`);
+      }
+      L.push('');
+    }
+    if (m.verdict.note) L.push(`Verdict: ${m.verdict.overall} (${m.verdict.note}).`, '');
+  }
+
+  L.push('## Licences', '');
+  L.push('The models are not part of this repository; `bench/fetch-models.sh` downloads them. As declared in each model\'s `metadata.json` at the pinned commit:', '');
+  for (const m of r.models) {
+    L.push(`- ${m.name}: ${m.licences.length ? m.licences.map((l) => `${l.spdx}${l.owner || l.artist ? ` (${l.owner ?? l.artist}${l.what ? `, ${l.what}` : ''})` : ''}`).join('; ') : 'no licence recorded'}`);
+  }
+  L.push('');
+  return L.join('\n');
+}

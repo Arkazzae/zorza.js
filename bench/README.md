@@ -13,6 +13,7 @@ node tools/bench.ts                       # everything (≈4 h on a loaded machi
 node tools/bench.ts --suite render        # rendering only (≈2.5 h); --suite physics for physics only
 node tools/bench.ts --quick               # 1 rep, 1920×1080, shorter windows
 node tools/bench.ts --scenes instances100k,load --engines zorza,three-webgpu --reps 5
+node tools/bench.ts --suite quality       # pictures, not timings (≈10 min): see "Quality suite" below; not part of the default
 ```
 
 Options: `--scenes a,b` (`static10k,instances100k,skinned200,lights500,static10k:merge=0,load`),
@@ -552,3 +553,263 @@ spawns some cylinders of a batch inside each other (46 pairs deeper than
 0.1 mm, up to 19 mm) and `bin` places the outermost boxes of the shifted
 layers up to 5 cm into a wall (41 pairs). Every engine starts from the same
 state and has to resolve them; the report prints these initial overlaps.
+
+# Quality suite (`bench/quality/`)
+
+The benchmark measures speed; this suite measures the picture. A set of public
+glTF test models, each chosen because it isolates one feature, is drawn by
+Zorza and by two reference engines under the same camera, lights and tone
+mapping, and the pictures are compared pixel by pixel. Its job is to show
+where Zorza's picture differs from the references', feature by feature;
+nothing in it is timed, so machine load only makes a run slower.
+
+```
+sh bench/fetch-models.sh                               # once: the models into bench/.models (git-ignored, 48 MB)
+node tools/bench.ts --suite quality                    # all 40 models × 3 engines, ≈10 min
+node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-from <run>
+```
+
+Options: `--models a,b` (names from `quality/models.ts`; default all),
+`--res WxH` (default 1280x960), `--out <name>`, `--retries N` (failed launches,
+default 2), `--skip-build`, `--tolerance-from <run>` (judge by the tolerance an
+earlier run of the same size derived, for a run with fewer than five
+calibration models), `--launch-when '<shell command>'` (every browser launch
+waits until the command exits 0, for a GPU that other work shares). Output:
+`bench/results/<name>-quality.json` and `.md`, the three screenshots and three
+difference images of every model in `bench/.shots/<name>-quality/<model>/`,
+and the per-model records as they are made in
+`bench/results/raw/<name>-quality/models.json`. The suite is not part of
+`--suite all`, which is the timing suites. The header of every report records
+the machine, the GPU adapter, the browser and its flags, the hash of `src/`,
+`shaders/` and `tools/pack/`, the vendor versions and the models' commit. A
+software adapter is reported and warned about, not refused: all three engines
+draw on the same adapter, so the pictures still compare, but they are not this
+machine's GPU.
+
+| Path | Role |
+| --- | --- |
+| `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, and which models calibrate the tolerance; the pinned commit. |
+| `fetch-models.sh` | Downloads the listed models, each with its `LICENSE.md` and `metadata.json`, at that commit. |
+| `quality/fit.ts` | Camera, lights and animation moment, computed in Node from the GLB itself (tested in `test/bench/quality-fit.test.ts`). |
+| `quality/adapters/*.ts`, `quality/entries/*.ts` | One adapter per engine and one bundle entry per reference. |
+| `quality/page.ts`, `pages/quality.html` | The page: one engine, one model, one still picture. |
+| `quality/metrics.ts`, `quality/verdict.ts`, `quality/report.ts` | Picture comparison, tolerance and verdicts, the report (tested in `test/bench/quality-*.test.ts`). |
+| `quality/suite.ts` | The driver: pack, launch, photograph, compare, judge, write. |
+
+**Models.** The Khronos glTF Sample Assets
+(https://github.com/KhronosGroup/glTF-Sample-Assets) at the commit pinned in
+`quality/models.ts`. Nothing of them is committed: each model has its own
+licence (CC0-1.0, CC-BY-4.0, one part of one model CC-BY-NC-4.0, some with
+Khronos or Cesium trademarks), which the report lists per model from the
+model's `metadata.json`. Only the binary variant is used, because
+`tools/pack.ts` reads GLB and all three engines must get the same file; a
+model that exists only as `.gltf` would be rejected for its container, which
+says nothing about its feature. The 40 models cover plain metallic-roughness
+PBR, normal maps and tangent handedness, texture coordinates and sampler
+settings, alpha modes, emissive strength, unlit, texture transform, vertex
+colours, clearcoat, transmission, volume, ior, specular, negative scale and
+orientation, node animation, skinning, morph targets, a second UV set,
+`EXT_mesh_gpu_instancing`, and one file that lists material extensions as
+required. Models Zorza is expected to fail are in the set on purpose.
+
+**Engines.** Zorza through `tools/pack.ts` and its public API (the pack reader,
+`createScene`, `src/anim` for skinned models), as `adapters/zorza.ts` of the
+benchmark uses it. The pack is made again in every run, by running
+`tools/pack.ts` as a user does, and its warnings, the pack reader's warnings
+and, when it refuses a file, its error are part of the result. The references
+are three.js (`WebGPURenderer`, `GLTFLoader`) and Babylon.js (`WebGPUEngine`,
+its glTF loader with every extension registered) on the GLB. Two references on
+purpose: where they agree with each other and Zorza is further from them than
+they are from each other, the difference is Zorza's; where they disagree with
+each other, the model cannot judge.
+
+**Equal conditions.** Everything an engine is given is computed once in Node
+from the GLB (`quality/fit.ts`) and handed to the three pages as numbers, so no
+engine's own idea of the model moves the camera.
+
+- Camera: the nearest one that holds the eight corners of the box of the
+  file's `POSITION` bounds (through node transforms, instances and joints),
+  moved back by 12 %; 30° vertical field of view; the direction is per model
+  (head-on for flat test cards, three quarters otherwise). Near and far planes
+  one bounding-sphere diameter before and behind the centre.
+- Lights: three point lights placed relative to the camera (a warm key from
+  the upper right, a cool fill from the left, a white rim from behind), with
+  the falloff of the benchmark's equalised settings, I / d² · (1 − (d/r)⁴)²,
+  and Lambert diffuse. They stand four bounding radii from the centre, with
+  intensity ∝ distance², so a model of any size gets the same irradiance at
+  its centre. No environment, no ambient light, no shadows. Lights and
+  cameras stored in a file are left out.
+- Tone mapping Khronos PBR Neutral at exposure 1, sRGB output, black
+  background, 1280×960 at device pixel ratio 1, 4× MSAA, anisotropy 8
+  (`GLTFLoader` leaves textures at 1 and Babylon's loader at 4; the adapters
+  set 8).
+- The two differences the benchmark only records are removed: Zorza's
+  background is set to black (`Scene.clearColor`) and its output dither is off.
+- Animated models are photographed at one fixed time, 35 % of the animation's
+  length (not a round fraction, where key frames tend to sit), with the same
+  seconds given to every engine: three.js through `AnimationMixer.setTime`,
+  Babylon.js through a paused animation group and `goToFrame`, Zorza by
+  sampling the pack's clip into the pose. Babylon's loader would otherwise
+  start the first animation on its own clock; that is switched off.
+- Culling is off in the references, so a pose that leaves its rest bounds is
+  still drawn.
+
+Two settings were found by running the suite, not known beforehand:
+
+- **Light distance.** Every engine stops the inverse-square falloff from
+  growing below some distance, and not the same one: three.js below 0.1 units
+  (`LightUtils.js` clamps d² at 0.01), Zorza below 0.01 (`forward.wgsl.ts`
+  clamps d² at 1e-4). `MetalRoughSpheresNoTextures` and `BoomBox` are a few
+  centimetres across; with lights four radii away, three.js's pictures had
+  6.1 % and 5.8 % of the frame lit against 26.1 % and 7.8 % in Babylon.js, and
+  the two references differed by a mean of 79.72 and 30.72. No light now stands
+  nearer than 1 unit, and they differ by 3.87 and 4.22.
+- **Babylon's specular anti-aliasing.** Its glTF loader turns on
+  `enableSpecularAntiAliasing` for every material, which widens highlights
+  where the normal-mapped normal varies within a pixel. three.js widens by the
+  geometry normal only, Zorza by the geometric normal with another formula.
+  With it on, the references differed on the twelve calibration models by up
+  to mean 6.84 and local 32.61 (`NormalTangentTest` 32.61,
+  `NormalTangentMirrorTest` 25.84), and Babylon lit a red triangle of the base
+  colour on `DamagedHelmet`'s visor that three.js and Zorza leave dark. With
+  it off they differ by up to 6.17 and 18.46 (those two models: 13.30 and
+  12.02) and the triangle is dark in all three. The adapter switches it off.
+
+**What could not be equalised.** Each of these stays as the engine has it; the
+report lists them too.
+
+- Where MSAA is resolved: Zorza and three.js resolve the HDR samples and
+  tone-map the result; Babylon.js tone-maps every sample in the material and
+  resolves display values. It acts on edge pixels.
+- Scene colour: Zorza renders into `rg11b10ufloat`, three.js into half
+  floats, Babylon.js straight into the 8-bit canvas.
+- Vertex data: Zorza quantises positions and UVs to 16 bits of the mesh's
+  range and normals and tangents to 16-bit octahedral pairs; the references
+  keep the file's floats.
+- Mipmaps: each engine builds its own mip chain.
+- The specular term: three.js multiplies the direct specular term by a
+  multiple-scattering compensation (`PhysicalLightingModel.js`) and Babylon.js
+  has its own (`brdf.useEnergyConservation`, on by default); Zorza's `brdf()`
+  has none. Each engine also has its own roughness widening (above).
+- The far plane: Zorza's projection has none; the references get the fitted
+  far distance.
+- Zorza's culling of chunks and of dynamic instances cannot be switched off
+  through its public API.
+- Blend order: each engine sorts blended surfaces by its own rule.
+- Animation sampling and skinning are each engine's own code.
+- No engine has an environment. A material feature that shows mostly in
+  reflections (clearcoat, a smooth metal) is tested only by what three point
+  lights reveal of it; most of `DamagedHelmet` is black in all three pictures.
+
+They were not measured one by one. Their combined effect between the two
+references is the noise floor below. One was seen on its own: on
+`DamagedHelmet`'s dark visor Babylon.js reads 6–9 of 255 where three.js and
+Zorza read 1–3 (green and blue of two sampled patches), while on three lit
+patches of `CesiumMan`, a non-metal, the three engines read within 2.1 of 255
+of each other.
+
+**Every launch proves it rendered.** One Chrome launch per model and engine.
+A launch gives a picture only when the page reported no error, no WebGPU
+device was lost (`harness/health.ts`), the frame has at least 0.2 % lit
+pixels, and the same moment drawn and photographed again gives the same
+picture (no channel of any pixel more than 2 of 255 apart; up to four
+pictures are taken, which a texture that uploads late would need). Each
+picture is drawn twice across an animation frame first, for the reason the
+benchmark's end check does it. A failed launch is retried (`--retries`), the
+same failure twice in a row is taken as the engine's answer, and a model with
+a picture missing is never compared as if it had one: its verdict is `no
+picture`. In the first full runs (119 launches each) no launch failed, and
+the least lit picture had 5.9 % of the frame lit.
+
+**Measures.** All in display values, 0–255 per channel, at full resolution
+(`quality/metrics.ts`). A pixel is *covered* when it is lit (luminance over
+12, the benchmark's measure) in at least one of the two pictures.
+
+- **mean**: mean absolute channel difference over the covered pixels. The
+  background is black in every engine, so a mean over the whole frame falls as
+  the model fills less of it; this one does not.
+- **local**: the highest mean absolute difference of any 32×32 tile. A
+  feature that fails on one part of a model moves the mean little and this a
+  lot: `BoxAnimated`, whose animation Zorza ignores, has mean 1.67 and local
+  61.54 against three.js.
+- Reported beside them: the shares of covered pixels whose largest channel
+  difference exceeds 8, 32 and 96, the largest difference, and over the whole
+  frame the mean, the RMS and the PSNR.
+- A difference image per pair: |a − b| per channel, times 4.
+
+**Tolerance and verdicts.** Twelve models are marked as calibration models in
+`quality/models.ts`, by feature and before any picture existed: static models
+that use only core glTF 2.0 features, which both reference loaders implement
+(the metallic-roughness, normal-map, texture-coordinate, sampler and
+alpha-mode models). On those both references are right, so what they show
+between themselves is what two correct renderers have. (The twelve pairs of
+pictures of the first run were looked at: the two references show the same
+result for the feature on every one. Where they differ visibly is the size of
+highlights on smooth metal: on a metal sphere of `NormalTangentTest` Babylon.js
+has 2 pixels brighter than 128, three.js 194 and Zorza 304, and `BoomBox`'s
+aerial, a thin metal rod, is a bright line in three.js and Zorza and all but
+invisible in Babylon.js.) The tolerance is the
+largest value in that sample, measure by measure, with nothing added
+(`quality/verdict.ts`). A run with fewer than five calibration models has no
+tolerance of its own and takes one from an earlier run (`--tolerance-from`).
+First full run (2026-11-30, i7-12700K, RTX 4070 SUPER, Chrome 158 on Linux,
+three 0.187.0, Babylon 9.38.0), three.js against Babylon.js:
+
+| calibration model | mean | local |
+| --- | ---: | ---: |
+| MetalRoughSpheresNoTextures | 3.87 | 12.26 |
+| MetalRoughSpheres | 3.47 | 9.86 |
+| DamagedHelmet | 6.17 (limit) | 16.61 |
+| BoomBox | 4.22 | 18.46 (limit) |
+| NormalTangentTest | 2.24 | 13.30 |
+| NormalTangentMirrorTest | 2.09 | 12.02 |
+| CompareNormal | 2.04 | 7.64 |
+| TextureCoordinateTest | 3.17 | 4.85 |
+| TextureSettingsTest | 2.49 | 5.48 |
+| TextureLinearInterpolationTest | 0.49 | 3.71 |
+| TextureEncodingTest | 1.79 | 7.85 |
+| AlphaBlendModeTest | 1.91 | 6.19 |
+
+So a pair agrees when its mean is at most 6.17 and its local at most 18.46.
+The pictures are deterministic: a second run gave identical numbers for all
+118 pairs of pictures. Per model and reference:
+
+- **agrees**: the references agree with each other and Zorza is within the
+  tolerance of this reference; the model as a whole agrees when that holds
+  for both.
+- **differs**: the references agree with each other and Zorza is not within
+  the tolerance.
+- **reference disagreement**: the references differ from each other by more
+  than the tolerance. The model cannot judge; the note gives both distances.
+- **not packed**: `tools/pack.ts` refused the file; its error is in the row.
+- **no picture**: one of the three launches gave no valid picture. With one
+  reference missing, the pair that exists is still measured and reported, but
+  one reference alone cannot say whose a difference is.
+- **not judged**: the run has no tolerance (fewer than five calibration
+  models, and none taken from an earlier run).
+
+**Reading a report.** A verdict is about the picture, not about the feature
+the model is named after.
+
+- A model can differ for a reason other than its feature. In the first run
+  `SimpleInstancing` differed although every instance stood where the
+  references put it: the file has no material, glTF's default is a rough
+  white metal, and on three sampled patches Zorza's red channel read 31–72 of
+  255 where three.js's read 84–130 and Babylon.js's 90–134. With Babylon's
+  `brdf.useEnergyConservation` switched off
+  as an experiment, its picture came within mean 2.27, local 7.07 of Zorza's
+  (60.65 and 93.12 with it on).
+- A model can agree although its feature is missing. `CesiumMilkTruck`'s
+  wheels turn by node animation, which the packer ignores; the turn moves a
+  few bolt holes, a local difference of 5.73, under the tolerance. An `agrees`
+  on a file the packer or the reader warned about is marked `*` in the report:
+  read the warnings before counting it.
+- The tolerance is as wide as the references' own differences, and the widest
+  of those are highlights on smooth metal under point lights. A missing effect
+  that is only a highlight a few pixels wide (the coat of `ClearCoatTest`,
+  local 12.87 and 14.96) stays under it.
+- On the four transmission, volume and ior models that have a backdrop, the
+  references differ from each other by local 22.85–25.62, just over the
+  tolerance, so the verdict is `reference disagreement`; Zorza, which draws
+  those surfaces opaque, differs from each by local 59–205. The note in the
+  row gives both.

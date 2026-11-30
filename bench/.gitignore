@@ -1,9 +1,15 @@
 # Third-party engines and the bundler (bench/fetch-vendors.sh), never committed.
-.vendor/
+# No trailing slash: a worktree may link to another checkout's folder, and a
+# pattern that ends in a slash does not match a symbolic link.
+.vendor
 # Build output of tools/bench.ts (type-stripped bench + bundled adapters).
 .out/
-# Generated load-scene assets (~50 MB GLB and its pack), rebuilt by tools/bench.ts.
+# Generated load-scene assets (~50 MB GLB and its pack) and the quality suite's
+# packs, rebuilt by tools/bench.ts.
 .data/
+# Reference models of the quality suite (bench/fetch-models.sh), never committed:
+# each carries its own licence.
+.models/
 # Raw per-run records.
 results/raw/
 # Result summaries too: a published result is added on purpose (git add -f),

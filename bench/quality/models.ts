@@ -1,0 +1,108 @@
+// The reference models of the quality suite: Khronos glTF Sample Assets at one
+// pinned commit, each chosen because it isolates a feature. Pure data, read by
+// bench/fetch-models.sh (what to download) and by suite.ts (what to run).
+//
+// Only the binary variant (glTF-Binary/<name>.glb) is used: tools/pack.ts reads
+// GLB and nothing else, and all three engines must get the same file. A model
+// that exists only as .gltf would be rejected for its container, which says
+// nothing about the feature it tests, so such models are left out.
+
+export const ASSETS_REPO = 'https://github.com/KhronosGroup/glTF-Sample-Assets';
+/** The commit every file is fetched at; change it here and run bench/fetch-models.sh again. */
+export const ASSETS_COMMIT = 'e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea';
+
+export type Feature =
+  | 'metallic-roughness' | 'normal maps' | 'texture coordinates and samplers' | 'alpha modes' | 'emissive strength'
+  | 'unlit' | 'texture transform' | 'vertex colours' | 'clearcoat' | 'transmission' | 'volume' | 'ior' | 'specular'
+  | 'scale and orientation' | 'node animation' | 'skinning' | 'morph targets' | 'multiple UV sets' | 'instancing'
+  | 'required extensions';
+
+export interface ModelSpec {
+  /** Folder and file name in the repository: Models/<name>/glTF-Binary/<name>.glb. */
+  readonly name: string;
+  /** The feature it tests; the report's summary groups by it. */
+  readonly feature: Feature;
+  /** Why it is in the set. */
+  readonly reason: string;
+  /**
+   * Part of the noise-floor sample (verdict.ts): a static model that uses only core glTF 2.0
+   * features which both reference loaders implement, so a difference between the two references
+   * on it is what two correct renderers show between themselves. Marked by feature, before any
+   * picture existed; a model is taken out again only with the reason written next to it.
+   */
+  readonly calibration?: boolean;
+  /** Camera direction from the model's centre, degrees: yaw around +Y from +Z, pitch above the horizon. Default 25, 12. */
+  readonly view?: readonly [number, number];
+  /**
+   * Animated models: the glTF animation that plays (default 0; 'all' for files that give every
+   * object an animation of its own) and the moment photographed, as a fraction of its length
+   * (default fit.ts DEFAULT_TIME).
+   */
+  readonly animation?: number | 'all';
+  readonly time?: number;
+}
+
+/** Flat test cards face +Z: seen head-on, every label reads. */
+const FRONT: readonly [number, number] = [0, 0];
+
+export const MODELS: readonly ModelSpec[] = [
+  // Plain metallic-roughness PBR.
+  { name: 'MetalRoughSpheresNoTextures', feature: 'metallic-roughness', calibration: true, view: FRONT, reason: 'metallic and roughness factors over their whole range, no textures: the BRDF alone' },
+  { name: 'MetalRoughSpheres', feature: 'metallic-roughness', calibration: true, view: FRONT, reason: 'the same grid driven by a metallic-roughness texture' },
+  { name: 'DamagedHelmet', feature: 'metallic-roughness', calibration: true, reason: 'one mesh with all five core maps (base colour, normal, metallic-roughness, occlusion, emissive)' },
+  { name: 'BoomBox', feature: 'metallic-roughness', calibration: true, reason: 'core maps with an emissive texture, at a scale of centimetres' },
+
+  // Normal maps and tangent handedness.
+  { name: 'NormalTangentTest', feature: 'normal maps', calibration: true, view: FRONT, reason: 'normal map without supplied tangents: the engine must generate them (MikkTSpace)' },
+  { name: 'NormalTangentMirrorTest', feature: 'normal maps', calibration: true, view: FRONT, reason: 'supplied tangents with mirrored UVs: the bitangent sign' },
+  { name: 'CompareNormal', feature: 'normal maps', calibration: true, reason: 'the same surface with and without a normal map, side by side' },
+
+  // Texture coordinates and sampler settings.
+  { name: 'TextureCoordinateTest', feature: 'texture coordinates and samplers', calibration: true, view: FRONT, reason: 'UV origin and direction: a flipped V shows as wrong labels' },
+  { name: 'TextureSettingsTest', feature: 'texture coordinates and samplers', calibration: true, view: FRONT, reason: 'wrap modes (repeat, mirror, clamp), filters and double-sided per sampler' },
+  { name: 'TextureLinearInterpolationTest', feature: 'texture coordinates and samplers', calibration: true, view: FRONT, reason: 'sRGB textures must be filtered in linear light' },
+  { name: 'TextureEncodingTest', feature: 'texture coordinates and samplers', calibration: true, view: FRONT, reason: 'which textures are decoded as sRGB and which as linear data' },
+
+  // Alpha modes.
+  { name: 'AlphaBlendModeTest', feature: 'alpha modes', calibration: true, view: FRONT, reason: 'opaque, blend and mask with several cutoffs on one card' },
+  { name: 'CompareAlphaCoverage', feature: 'alpha modes', reason: 'mask against blend on a fine pattern (coverage at edges); not in the noise floor because blended layers depend on each engine\'s sort' },
+
+  // Material extensions the packer keeps.
+  { name: 'EmissiveStrengthTest', feature: 'emissive strength', view: FRONT, reason: 'KHR_materials_emissive_strength from 1 to 16 through the tone mapper' },
+  { name: 'UnlitTest', feature: 'unlit', view: FRONT, reason: 'KHR_materials_unlit: colour that ignores the lights' },
+  { name: 'TextureTransformMultiTest', feature: 'texture transform', view: FRONT, reason: 'KHR_texture_transform on every texture slot; the pack stores it and the renderer ignores it' },
+
+  // What the packer drops today.
+  { name: 'VertexColorTest', feature: 'vertex colours', view: FRONT, reason: 'COLOR_0 multiplied into the base colour, next to a version without it' },
+  { name: 'BoxVertexColors', feature: 'vertex colours', reason: 'COLOR_0 on a plain box, no texture involved' },
+  { name: 'ClearCoatTest', feature: 'clearcoat', view: FRONT, reason: 'KHR_materials_clearcoat: factor, roughness and normal of the coat' },
+  { name: 'CompareClearcoat', feature: 'clearcoat', reason: 'the same sphere with and without a coat' },
+  { name: 'TransmissionTest', feature: 'transmission', view: FRONT, reason: 'KHR_materials_transmission against an opaque backdrop' },
+  { name: 'CompareTransmission', feature: 'transmission', reason: 'the same sphere opaque and transmissive' },
+  { name: 'CompareVolume', feature: 'volume', reason: 'KHR_materials_volume: thickness and attenuation next to thin transmission' },
+  { name: 'AttenuationTest', feature: 'volume', view: FRONT, reason: 'attenuation colour and distance over a range of thicknesses' },
+  { name: 'CompareIor', feature: 'ior', reason: 'KHR_materials_ior: the same sphere at two indices of refraction' },
+  { name: 'CompareSpecular', feature: 'specular', reason: 'KHR_materials_specular, which Blender writes for every Principled material' },
+
+  // Transforms.
+  { name: 'NegativeScaleTest', feature: 'scale and orientation', view: FRONT, reason: 'mirrored nodes: winding and normals must flip together' },
+  { name: 'OrientationTest', feature: 'scale and orientation', reason: 'node rotations, matrices and scales that must land arrows on their targets' },
+
+  // Animation: each is photographed at a fixed time away from the rest pose.
+  { name: 'BoxAnimated', feature: 'node animation', reason: 'rigid translation and rotation of a node' },
+  { name: 'InterpolationTest', feature: 'node animation', view: FRONT, animation: 'all', reason: 'step, linear and cubic-spline interpolation of node transforms, one animation per cube' },
+  { name: 'CesiumMilkTruck', feature: 'node animation', view: [80, 5], reason: 'a textured model whose wheels turn by node animation; seen from the side, where a wheel\'s turn shows' },
+  { name: 'RiggedSimple', feature: 'skinning', reason: 'two joints bending a cylinder: the smallest skin' },
+  { name: 'CesiumMan', feature: 'skinning', reason: 'a textured walking figure whose skeleton sits under a rotated node' },
+  { name: 'Fox', feature: 'skinning', reason: 'three clips, a model 100 units tall, joint scales' },
+  { name: 'AnimatedMorphCube', feature: 'morph targets', reason: 'two morph targets driven by a weights animation' },
+  { name: 'MorphPrimitivesTest', feature: 'morph targets', reason: 'a morph target on a mesh of several primitives, with default weights' },
+  { name: 'MorphStressTest', feature: 'morph targets', view: FRONT, reason: 'eight targets at once, with morphed normals' },
+
+  // Geometry features.
+  { name: 'MultiUVTest', feature: 'multiple UV sets', reason: 'a second UV set used by one of the textures' },
+  { name: 'SimpleInstancing', feature: 'instancing', reason: 'EXT_mesh_gpu_instancing: 125 instances of one box' },
+
+  // A file may demand what the packer only tolerates when it is optional.
+  { name: 'PotOfCoalsAnimationPointer', feature: 'required extensions', reason: 'lists KHR_materials_transmission, volume and specular as required, which the packer accepts with a warning only when they are merely used' },
+];

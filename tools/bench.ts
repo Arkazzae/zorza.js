@@ -24,6 +24,11 @@
 // and renders the photographed frame again at the end (it must match). A failed
 // launch is retried (--retries, default 2); a cell that never succeeds is
 // recorded as failed and its numbers are never used.
+//
+// Two more suites share the build, the server and the Chrome driver, each with
+// its own module: --suite physics (bench/physics/suite.ts) and --suite quality
+// (bench/quality/suite.ts: pictures of reference glTF models against three.js
+// and Babylon.js, no timings; not part of the default `all`).
 // See bench/README.md for the methodology and every fairness decision.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -35,9 +40,9 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { inflateSync } from 'node:zlib';
 import { build } from './build.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
+import { decodePng, encodePng } from './png.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BENCH = join(ENGINE_ROOT, 'bench');
@@ -45,6 +50,8 @@ const BENCH = join(ENGINE_ROOT, 'bench');
 const OUT = process.env.BENCH_OUT ? resolve(process.env.BENCH_OUT) : join(BENCH, '.out');
 const DATA = join(BENCH, '.data');
 const VENDOR = join(BENCH, '.vendor');
+/** The quality suite's reference models (bench/fetch-models.sh). */
+const MODELS = join(BENCH, '.models');
 
 // `null` is the harness floor and a drift control (same work in every run); Babylon's WebGPU
 // engine runs twice: default rendering and snapshot rendering (its documented WebGPU fast path).
@@ -52,6 +59,8 @@ const ALL_ENGINES = ['null', 'zorza', 'three-webgpu', 'three-webgl', 'babylon-we
 const BUNDLES = ['three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
 /** Physics bundles (bench/physics/entries): competitors for the browser runs, and the engine module for its size. */
 const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'engine-size'];
+/** Quality bundles (bench/quality/entries): the two reference engines with their glTF loaders. */
+const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu'];
 const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'];
 
 /**
@@ -251,37 +260,7 @@ async function machineNow(seconds: number): Promise<{ quiet: boolean; reasons: s
 }
 
 // ---------------------------------------------------------------------------
-// PNG decoding (screenshots are 8-bit RGB/RGBA, non-interlaced)
-
-function decodePng(png: Buffer): { width: number; height: number; rgb: Uint8Array } {
-  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-  const depth = png[24], type = png[25];
-  if (depth !== 8 || (type !== 2 && type !== 6)) throw new Error(`png: unsupported depth ${depth} type ${type}`);
-  const bpp = type === 6 ? 4 : 3;
-  const idat: Buffer[] = [];
-  for (let o = 8; o < png.length;) {
-    const len = png.readUInt32BE(o), name = png.toString('latin1', o + 4, o + 8);
-    if (name === 'IDAT') idat.push(png.subarray(o + 8, o + 8 + len));
-    o += 12 + len;
-  }
-  const raw = inflateSync(Buffer.concat(idat));
-  const stride = width * bpp;
-  const cur = new Uint8Array(stride), prev = new Uint8Array(stride);
-  const rgb = new Uint8Array(width * height * 3);
-  for (let y = 0; y < height; y++) {
-    const f = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
-    for (let i = 0; i < stride; i++) {
-      const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
-      let v = row[i];
-      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
-      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
-      cur[i] = v & 255;
-    }
-    for (let x = 0; x < width; x++) for (let k = 0; k < 3; k++) rgb[(y * width + x) * 3 + k] = cur[x * bpp + k];
-    prev.set(cur);
-  }
-  return { width, height, rgb };
-}
+// screenshot statistics (PNG decoding: tools/png.ts)
 
 interface ShotStats { meanLuma: number; litFraction: number; thumb: number[] }
 
@@ -323,7 +302,7 @@ async function vendorVersions(): Promise<Record<string, string>> {
   return out;
 }
 
-async function buildSuite(parts: { render: boolean; physics: boolean } = { render: true, physics: true }): Promise<{ ms: number; warnings: string[]; bundleBytes: Record<string, number> }> {
+async function buildSuite(parts: { render: boolean; physics: boolean; quality?: boolean } = { render: true, physics: true }): Promise<{ ms: number; warnings: string[]; bundleBytes: Record<string, number> }> {
   const t0 = performance.now();
   if (!(await stat(join(VENDOR, 'node_modules')).catch(() => null))) throw new Error('bench/.vendor is missing: run sh bench/fetch-vendors.sh');
   // build() prunes everything in outDir it did not emit, so bundles are written after it.
@@ -336,6 +315,7 @@ async function buildSuite(parts: { render: boolean; physics: boolean } = { rende
   const jobs = [
     ...(parts.render ? BUNDLES : []).map(id => ({ id, entry: join(OUT, 'bench', 'adapters', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `${id}.js`) })),
     ...(parts.physics ? PHYSICS_BUNDLES : []).map(id => ({ id: `physics-${id}`, entry: join(OUT, 'bench', 'physics', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `physics-${id}.js`) })),
+    ...(parts.quality ? QUALITY_BUNDLES : []).map(id => ({ id: `quality-${id}`, entry: join(OUT, 'bench', 'quality', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `quality-${id}.js`) })),
   ];
   for (const { id, entry, outfile } of jobs) {
     // Resolve the engines from bench/.vendor only. For three's WebGPU build, bare 'three'
@@ -345,7 +325,7 @@ async function buildSuite(parts: { render: boolean; physics: boolean } = { rende
       setup(b: { onResolve(o: { filter: RegExp }, cb: (args: { path: string; kind: string; pluginData?: unknown }) => unknown): void; resolve(p: string, o: Record<string, unknown>): Promise<unknown> }) {
         b.onResolve({ filter: /^(three|@babylonjs\/|playcanvas|@dimforge\/|cannon-es|jolt-physics)/ }, async args => {
           if (args.pluginData === 'vendor') return undefined; // our own b.resolve below: let esbuild resolve it
-          const path = id === 'three-webgpu' && args.path === 'three' ? 'three/webgpu' : args.path;
+          const path = id.endsWith('three-webgpu') && args.path === 'three' ? 'three/webgpu' : args.path;
           return b.resolve(path, { resolveDir: VENDOR, kind: args.kind, pluginData: 'vendor' });
         });
       },
@@ -370,7 +350,7 @@ async function buildSuite(parts: { render: boolean; physics: boolean } = { rende
 }
 
 // ---------------------------------------------------------------------------
-// server: bench/.out at /, bench/.data at /data/, cross-origin isolated, no caching
+// server: bench/.out at /, bench/.data at /data/, bench/.models at /models/, cross-origin isolated, no caching
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png',
@@ -383,7 +363,7 @@ async function startBenchServer(): Promise<{ port: number; close(): Promise<void
     const url = new URL(req.url ?? '/', 'http://x');
     let path: string;
     try { path = decodeURIComponent(url.pathname); } catch { path = url.pathname; }
-    const [root, rel] = path.startsWith('/data/') ? [DATA, path.slice(6)] : [OUT, path.slice(1)];
+    const [root, rel] = path.startsWith('/data/') ? [DATA, path.slice(6)] : path.startsWith('/models/') ? [MODELS, path.slice(8)] : [OUT, path.slice(1)];
     const file = resolve(root, rel);
     const info = file.startsWith(root + sep) ? await stat(file).catch(() => null) : null;
     if (!info?.isFile()) { res.writeHead(path === '/favicon.ico' ? 204 : 404); res.end(); return; }
@@ -1099,6 +1079,7 @@ async function main(): Promise<void> {
       merge: { type: 'string' },
       suite: { type: 'string', default: 'all' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
       seeds: { type: 'string' }, 'seed-timing': { type: 'string' }, 'physics-jobs': { type: 'string' },
+      models: { type: 'string' }, 'tolerance-from': { type: 'string' }, 'launch-when': { type: 'string' },
     },
   });
   const quick = values.quick;
@@ -1141,9 +1122,9 @@ async function main(): Promise<void> {
     return;
   }
   const suite = values.suite;
-  if (suite !== 'render' && suite !== 'physics' && suite !== 'all') throw new Error('--suite must be render, physics or all');
-  // Each suite prints its own plan: the physics suite prints its engines and scenes when it starts.
-  if (suite !== 'physics') console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
+  if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
+  // Each suite prints its own plan: the physics and quality suites print theirs when they start.
+  if (suite !== 'physics' && suite !== 'quality') console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
   // The engine is built once per suite run; the hash names the src/ + shaders/ that were measured.
   let engineHash = await hashTree(['src', 'shaders']);
   let builtAt = new Date().toISOString();
@@ -1153,7 +1134,7 @@ async function main(): Promise<void> {
     builtAt = info.builtAt ?? '?';
   } else {
     // Only the bundles the chosen suite needs (the type-stripped tree is always built).
-    const b = await buildSuite({ render: suite !== 'physics', physics: suite !== 'render' });
+    const b = await buildSuite(suite === 'quality' ? { render: false, physics: false, quality: true } : { render: suite !== 'physics', physics: suite !== 'render' });
     await writeFile(join(OUT, 'build-info.json'), JSON.stringify({ engineHash, builtAt, bundleBytes: b.bundleBytes }));
     for (const w of b.warnings) console.warn(`bench: build warning: ${w}`);
     console.log(`bench: built in ${b.ms} ms; bundles ${Object.entries(b.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
@@ -1182,6 +1163,21 @@ async function main(): Promise<void> {
     });
   };
   if (suite === 'physics') { await physics(); return; }
+  if (suite === 'quality') {
+    // Pictures, not timings (bench/quality/suite.ts); not part of `all`, which is the timing suites.
+    const { runQualitySuite } = await import(pathToFileURL(join(BENCH, 'quality', 'suite.ts')).href);
+    // The packer is under test here too, so its sources are part of the hash; it always runs from the tree.
+    const tree = await hashTree(['src', 'shaders', 'tools/pack']);
+    await runQualitySuite({
+      name, models: values.models?.split(','), retries,
+      ...(values.res ? resolutions[0] : { width: 1280, height: 960 }),
+      toleranceFrom: values['tolerance-from'], launchWhen: values['launch-when'],
+      engineHash: values['skip-build'] ? `unknown (browser code reused from an earlier build; current tree ${tree})` : tree,
+      engineRoot: ENGINE_ROOT, benchDir: BENCH,
+      helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, decodePng, encodePng, vendorVersions, adapterProbe: ADAPTER_PROBE },
+    });
+    return;
+  }
 
   if (values.probe) {
     // Development aid: open one engine × scene, render a few frames, evaluate expressions in the page.

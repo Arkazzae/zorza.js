@@ -1,0 +1,69 @@
+// PNG without dependencies, for the benchmark driver: it reads the screenshots
+// Chrome returns and writes the difference images of the quality suite.
+// Only what those two need: 8-bit RGB and RGBA, non-interlaced, in; 8-bit RGB out.
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
+
+export interface Rgb8 {
+  width: number;
+  height: number;
+  /** 3 bytes per pixel, rows top to bottom. */
+  rgb: Uint8Array;
+}
+
+export function decodePng(png: Buffer): Rgb8 {
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  const depth = png[24], type = png[25];
+  if (depth !== 8 || (type !== 2 && type !== 6)) throw new Error(`png: unsupported depth ${depth} type ${type}`);
+  const bpp = type === 6 ? 4 : 3;
+  const idat: Buffer[] = [];
+  for (let o = 8; o < png.length;) {
+    const len = png.readUInt32BE(o), name = png.toString('latin1', o + 4, o + 8);
+    if (name === 'IDAT') idat.push(png.subarray(o + 8, o + 8 + len));
+    o += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * bpp;
+  const cur = new Uint8Array(stride), prev = new Uint8Array(stride);
+  const rgb = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      let v = row[i];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      cur[i] = v & 255;
+    }
+    for (let x = 0; x < width; x++) for (let k = 0; k < 3; k++) rgb[(y * width + x) * 3 + k] = cur[x * bpp + k];
+    prev.set(cur);
+  }
+  return { width, height, rgb };
+}
+
+function chunk(name: string, data: Uint8Array): Buffer {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(name, 4, 'latin1');
+  out.set(data, 8);
+  // The checksum covers the chunk name and its data, not the length.
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+  return out;
+}
+
+/** 8-bit RGB, every row with filter 0: the deflate pass does the compressing, and nothing here needs a smaller file. */
+export function encodePng(image: Rgb8): Buffer {
+  const { width, height, rgb } = image;
+  if (rgb.length !== width * height * 3) throw new Error(`png: ${rgb.length} bytes for ${width}x${height} RGB`);
+  const stride = width * 3;
+  const raw = new Uint8Array((stride + 1) * height);
+  for (let y = 0; y < height; y++) raw.set(rgb.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // colour type: RGB
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array(0)),
+  ]);
+}
