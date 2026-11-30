@@ -123,13 +123,15 @@ export async function initPostPipelines(
   cache: PipelineCache, mem: GpuMemory, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number,
 ): Promise<void> {
   const k = chain.knobs;
-  const [bloom, dof, depth] = await Promise.all([
+  const [bloom, exposure, dof, depth] = await Promise.all([
     initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer),
+    // Auto exposure meters the smallest bloom level, so it exists only with the bloom chain.
+    k.bloomMips > 0 ? initExposurePass(cache, mem) : Promise.resolve(null),
     k.depthOfField ? initDofPass(cache, chain.buffer) : Promise.resolve(null),
     k.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
   ]);
   chain.bloom = bloom;
-  chain.exposure = bloom ? await initExposurePass(cache, mem) : null;
+  chain.exposure = bloom ? exposure : null;
   chain.dof = dof;
   chain.depth = depth;
 }

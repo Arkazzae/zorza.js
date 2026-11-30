@@ -70,20 +70,25 @@ function radiance(out: Float64Array, x: number, y: number, z: number): void {
  * CPU-prefiltered placeholder cube: level k is a cosine-power average whose
  * width grows with k, standing in for GGX prefiltering by roughness.
  */
-function buildEnvironmentData(): Uint16Array[] {
+export function buildEnvironmentData(): Uint16Array[] {
   const levels: Uint16Array[] = [];
-  const dir = new Float64Array(3), sdir = new Float64Array(3), c = new Float64Array(3);
-  // Fixed sample set: Fibonacci sphere.
+  const dir = new Float64Array(3), c = new Float64Array(3);
+  // Fixed sample set: Fibonacci sphere, with each sample's radiance evaluated once (it runs at
+  // engine start-up on the main thread; per texel and sample it took most of a 0.25 s start).
   const N = 384;
-  const samples = new Float64Array(N * 3);
+  const samples = new Float64Array(N * 3), sampleRadiance = new Float64Array(N * 3);
   for (let i = 0; i < N; i++) {
     const yy = 1 - (2 * (i + 0.5)) / N, rr = Math.sqrt(1 - yy * yy), phi = i * 2.399963229728653;
     samples[i * 3] = Math.cos(phi) * rr; samples[i * 3 + 1] = yy; samples[i * 3 + 2] = Math.sin(phi) * rr;
+    radiance(c, samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]);
+    sampleRadiance[i * 3] = c[0]; sampleRadiance[i * 3 + 1] = c[1]; sampleRadiance[i * 3 + 2] = c[2];
   }
   for (let level = 0; level < ENV_MIPS; level++) {
     const size = ENV_SIZE >> level;
     const data = new Uint16Array(size * size * 6 * 4);
     const power = level === 0 ? 0 : 256 / Math.pow(4, level - 1);
+    // d^power by repeated squaring (power is 4^k): a few multiplies instead of Math.pow.
+    const squarings = power > 0 ? Math.round(Math.log2(power)) : 0;
     for (let face = 0; face < 6; face++) {
       for (let ty = 0; ty < size; ty++) {
         for (let tx = 0; tx < size; tx++) {
@@ -94,13 +99,13 @@ function buildEnvironmentData(): Uint16Array[] {
             r = c[0]; g = c[1]; b = c[2];
           } else {
             let wsum = 0;
+            const dx = dir[0], dy = dir[1], dz = dir[2];
             for (let i = 0; i < N; i++) {
-              sdir[0] = samples[i * 3]; sdir[1] = samples[i * 3 + 1]; sdir[2] = samples[i * 3 + 2];
-              const d = sdir[0] * dir[0] + sdir[1] * dir[1] + sdir[2] * dir[2];
+              const d = samples[i * 3] * dx + samples[i * 3 + 1] * dy + samples[i * 3 + 2] * dz;
               if (d <= 0) continue;
-              const wgt = Math.pow(d, power);
-              radiance(c, sdir[0], sdir[1], sdir[2]);
-              r += c[0] * wgt; g += c[1] * wgt; b += c[2] * wgt; wsum += wgt;
+              let wgt = d;
+              for (let k = 0; k < squarings; k++) wgt *= wgt;
+              r += sampleRadiance[i * 3] * wgt; g += sampleRadiance[i * 3 + 1] * wgt; b += sampleRadiance[i * 3 + 2] * wgt; wsum += wgt;
             }
             if (wsum > 0) { r /= wsum; g /= wsum; b /= wsum; }
             else { radiance(c, dir[0], dir[1], dir[2]); r = c[0]; g = c[1]; b = c[2]; }
@@ -115,16 +120,21 @@ function buildEnvironmentData(): Uint16Array[] {
   return levels;
 }
 
+/** Fills the environment cube (start-up; CPU work, so it runs while the pipelines compile). */
+export function writeEnvironment(device: GPUDevice, res: FrameResources): void {
+  const levels = buildEnvironmentData();
+  for (let level = 0; level < ENV_MIPS; level++) {
+    const size = ENV_SIZE >> level;
+    device.queue.writeTexture({ texture: res.env, mipLevel: level }, levels[level], { bytesPerRow: size * 8, rowsPerImage: size }, [size, size, 6]);
+  }
+}
+
+/** Group 0 resources; the environment cube is created empty and filled by writeEnvironment. */
 export function createFrameResources(device: GPUDevice, mem: GpuMemory): FrameResources {
   const env = createTexture(device, mem, {
     label: 'environment', size: [ENV_SIZE, ENV_SIZE, 6], format: 'rgba16float', mipLevelCount: ENV_MIPS,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   });
-  const levels = buildEnvironmentData();
-  for (let level = 0; level < ENV_MIPS; level++) {
-    const size = ENV_SIZE >> level;
-    device.queue.writeTexture({ texture: env, mipLevel: level }, levels[level], { bytesPerRow: size * 8, rowsPerImage: size }, [size, size, 6]);
-  }
   const shadowAtlas = createTexture(device, mem, { label: 'shadow atlas (dummy)', size: [1, 1], format: 'depth32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
   const emptyLightmaps = createTexture(device, mem, { label: 'lightmaps (empty)', size: [1, 1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
   const black = createTexture(device, mem, { label: 'black', size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });

@@ -20,7 +20,7 @@ export interface DepthResolvePass {
 }
 
 export async function initDepthResolve(cache: PipelineCache): Promise<DepthResolvePass> {
-  const module = await shaderModule(cache, 'post.depth', depthWgsl);
+  const module = shaderModule(cache, 'post.depth', depthWgsl);
   const layout = bindGroupLayout(cache, 'post.depth.group0', [
     { binding: 0, visibility: FRAGMENT, texture: { sampleType: 'depth', viewDimension: '2d', multisampled: true } },
   ]);

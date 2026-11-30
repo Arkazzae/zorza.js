@@ -33,7 +33,7 @@ export async function initOutputPass(
   timestampWrites: GPURenderPassTimestampWrites | undefined,
 ): Promise<OutputPass> {
   const device = cache.device;
-  const module = await shaderModule(cache, 'output', outputWgsl);
+  const module = shaderModule(cache, 'output', outputWgsl);
   const layout = bindGroupLayout(cache, 'output.group0', layoutEntries(OUTPUT_GROUP));
   const pipeline = await renderPipeline(cache, `output.${canvasFormat}`, {
     layout: pipelineLayout(cache, 'output', [layout]),

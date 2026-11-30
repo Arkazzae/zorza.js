@@ -36,10 +36,8 @@ export interface ShadowPipelines {
 }
 
 export async function createShadowPipelines(cache: PipelineCache, forward: ForwardPipelines): Promise<ShadowPipelines> {
-  const [depthModule, tileModule] = await Promise.all([
-    shaderModule(cache, 'shadow.depth', shadowDepthWgsl),
-    shaderModule(cache, 'shadow.tile', shadowTileWgsl),
-  ]);
+  const depthModule = shaderModule(cache, 'shadow.depth', shadowDepthWgsl);
+  const tileModule = shaderModule(cache, 'shadow.tile', shadowTileWgsl);
   const viewLayout = bindGroupLayout(cache, 'shadow.view', [{ binding: 0, visibility: VERTEX, buffer: { type: 'uniform' } }]);
   const layout = pipelineLayout(cache, 'shadow.depth', [viewLayout, forward.materialLayout, forward.drawLayout]);
   const depthState: GPUDepthStencilState = {

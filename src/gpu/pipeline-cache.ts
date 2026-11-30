@@ -19,31 +19,45 @@ export interface PipelineCache {
   /** Pipelines or shader modules created after freeze() outside a scene build. */
   lateCreations: number;
   pipelineCount: number;
+  /** Compilation reports not yet awaited (shaderChecks). */
+  readonly checks: Promise<void>[];
 }
 
 export function createPipelineCache(device: GPUDevice): PipelineCache {
   return {
     device,
     shaderModules: new Map(), bindGroupLayouts: new Map(), pipelineLayouts: new Map(), renderPipelines: new Map(),
-    frozen: false, loading: 0, lateCreations: 0, pipelineCount: 0,
+    frozen: false, loading: 0, lateCreations: 0, pipelineCount: 0, checks: [],
   };
 }
 
-/** Compiles WGSL and fails loudly on errors (with line numbers) at load time. */
-export async function shaderModule(cache: PipelineCache, key: string, code: string): Promise<GPUShaderModule> {
+/**
+ * Creates a shader module. Pipelines can be created from it at once, so their compilation is not
+ * held up by the compilation report; the report is checked by shaderChecks, which fails loudly on
+ * errors (with line numbers) at load time.
+ */
+export function shaderModule(cache: PipelineCache, key: string, code: string): GPUShaderModule {
   const hit = cache.shaderModules.get(key);
   if (hit) return hit;
   if (cache.frozen && cache.loading === 0) cache.lateCreations++;
   const module = cache.device.createShaderModule({ label: key, code });
   cache.shaderModules.set(key, module);
-  const info = await module.getCompilationInfo();
-  const errors = info.messages.filter(m => m.type === 'error');
-  if (errors.length > 0) {
-    const lines = code.split('\n');
-    const text = errors.map(m => `${key}:${m.lineNum}:${m.linePos} ${m.message}\n  ${lines[m.lineNum - 1] ?? ''}`).join('\n');
-    throw new EngineError(`WGSL compilation failed:\n${text}`);
-  }
+  const check = module.getCompilationInfo().then(info => {
+    const errors = info.messages.filter(m => m.type === 'error');
+    if (errors.length > 0) {
+      const lines = code.split('\n');
+      const text = errors.map(m => `${key}:${m.lineNum}:${m.linePos} ${m.message}\n  ${lines[m.lineNum - 1] ?? ''}`).join('\n');
+      throw new EngineError(`WGSL compilation failed:\n${text}`);
+    }
+  });
+  check.catch(() => {}); // reported by shaderChecks
+  cache.checks.push(check);
   return module;
+}
+
+/** Waits for the compilation reports of the modules created so far; throws the first module's errors. Load time. */
+export async function shaderChecks(cache: PipelineCache): Promise<void> {
+  await Promise.all(cache.checks.splice(0));
 }
 
 export function bindGroupLayout(cache: PipelineCache, key: string, entries: GPUBindGroupLayoutEntry[]): GPUBindGroupLayout {

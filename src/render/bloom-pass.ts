@@ -65,7 +65,7 @@ export async function initBloomPass(
 ): Promise<BloomPass | null> {
   if (maxMips <= 0) return null;
   const device = cache.device;
-  const module = await shaderModule(cache, 'bloom', bloomWgsl);
+  const module = shaderModule(cache, 'bloom', bloomWgsl);
   const layout = bindGroupLayout(cache, 'bloom.group0', bloomLayoutEntries());
   const plLayout = pipelineLayout(cache, 'bloom', [layout]);
   const blendUp: GPUBlendState = {

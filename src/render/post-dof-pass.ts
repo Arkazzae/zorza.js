@@ -38,7 +38,7 @@ export interface DofPass {
 
 export async function initDofPass(cache: PipelineCache, postBuffer: GPUBuffer): Promise<DofPass> {
   const device = cache.device;
-  const module = await shaderModule(cache, 'post.dof', dofWgsl);
+  const module = shaderModule(cache, 'post.dof', dofWgsl);
   const uniform: GPUBindGroupLayoutEntry = { binding: 0, visibility: FRAGMENT, buffer: { type: 'uniform' } };
   const float = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } });
   const unfilterable = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: FRAGMENT, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } });

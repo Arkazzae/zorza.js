@@ -27,7 +27,7 @@ export function createExposureState(device: GPUDevice, mem: GpuMemory): GPUBuffe
 
 export async function initExposurePass(cache: PipelineCache, mem: GpuMemory): Promise<ExposurePass> {
   const device = cache.device;
-  const module = await shaderModule(cache, 'post.exposure', exposureWgsl);
+  const module = shaderModule(cache, 'post.exposure', exposureWgsl);
   const layout = bindGroupLayout(cache, 'post.exposure.group0', [
     { binding: 0, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
     { binding: 1, visibility: FRAGMENT, sampler: { type: 'filtering' } },

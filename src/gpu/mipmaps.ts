@@ -16,7 +16,7 @@ export interface MipGenerator {
 
 export async function createMipGenerator(cache: PipelineCache): Promise<MipGenerator> {
   const device = cache.device;
-  const module = await shaderModule(cache, 'mipmap', mipmapWgsl);
+  const module = shaderModule(cache, 'mipmap', mipmapWgsl);
   const layout = bindGroupLayout(cache, 'mipmap.group0', [
     { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
     { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },

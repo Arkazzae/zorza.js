@@ -96,10 +96,14 @@ export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iter
   await Promise.all(jobs);
 }
 
-export async function createForwardPipelines(
+/**
+ * The forward pipeline set: module and layouts at once, and the base variants of the common
+ * texture set (TEX_DEFAULT) issued for compilation; `ready` settles when they exist.
+ */
+export function createForwardPipelines(
   cache: PipelineCache, colorFormat: GPUTextureFormat, sampleCount: number,
-): Promise<ForwardPipelines> {
-  const module = await shaderModule(cache, 'forward', forwardWgsl);
+): { forward: ForwardPipelines; ready: Promise<void> } {
+  const module = shaderModule(cache, 'forward', forwardWgsl);
   const frameLayout = bindGroupLayout(cache, 'forward.frame', layoutEntries(FRAME_GROUP));
   const materialLayout = bindGroupLayout(cache, 'forward.material', layoutEntries(MATERIAL_GROUP));
   const drawLayout = bindGroupLayout(cache, 'forward.draw', layoutEntries(DRAW_GROUP));
@@ -110,6 +114,5 @@ export async function createForwardPipelines(
   };
   const initial: number[] = [];
   for (let base = 0; base < BASE_VARIANTS; base++) initial.push(TEX_DEFAULT * BASE_VARIANTS + base);
-  await ensureForwardVariants(forward, initial);
-  return forward;
+  return { forward, ready: ensureForwardVariants(forward, initial) };
 }

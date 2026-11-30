@@ -7,7 +7,7 @@
 //   dynamic draws, MSAA resolve) → post chain (post-chain.ts) → output pass.
 
 import type { Gpu } from '../gpu/gpu.ts';
-import { beginLoad, createPipelineCache, endLoad, freeze, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createMemory, createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
@@ -25,7 +25,7 @@ import {
   type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
-import { createFrameResources, uploadLightmaps, ENV_MIPS, type FrameResources } from './environment.ts';
+import { createFrameResources, uploadLightmaps, writeEnvironment, ENV_MIPS, type FrameResources } from './environment.ts';
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld } from './static-world.ts';
 import { createDynamicSet, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
 import type { DrawResources } from './draw-list.ts';
@@ -98,13 +98,20 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   mem.bufferBytes += frame.f32.byteLength;
   const res = createFrameResources(device, mem);
   const post = createPostChain(device, mem, knobs, res.black.createView(), timer);
-  const [forward, output, mips] = await Promise.all([
-    createForwardPipelines(cache, colorFormat, sampleCount),
+  // Every pipeline is issued before any await, so the driver compiles them all at once while this
+  // thread fills the environment cube; then their compilation reports and results are awaited.
+  const { forward, ready: forwardReady } = createForwardPipelines(cache, colorFormat, sampleCount);
+  const compiled = Promise.all([
+    forwardReady,
     initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT]),
     createMipGenerator(cache),
     initPostPipelines(cache, mem, post, colorFormat, sampleCount),
+    knobs.shadowMapSize > 0 ? createShadowPipelines(cache, forward) : Promise.resolve(null),
   ]);
-  const shadowPipelines = knobs.shadowMapSize > 0 ? await createShadowPipelines(cache, forward) : null;
+  compiled.catch(() => {}); // awaited below, after the compilation reports (clearer errors)
+  writeEnvironment(device, res);
+  await shaderChecks(cache);
+  const [, output, mips, , shadowPipelines] = await compiled;
   // Scenes add the forward variants their materials need while they load; the cache is frozen at
   // the first frame (renderFrame), and anything compiled after it is a hitch and is counted.
   const stats = createStats();
