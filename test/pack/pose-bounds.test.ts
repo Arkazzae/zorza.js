@@ -50,6 +50,8 @@ function fakeDevice(): GPUDevice {
 function plainMaterials(count: number): MaterialSet {
   return {
     alphaOf: new Uint8Array(count), doubleSidedOf: new Uint8Array(count), texturesOf: new Uint8Array(count), bindGroupOf: new Uint16Array(count), bindGroups: [{}],
+    uvFold: new Uint8Array(count), uv: new Float32Array(count * 4).map((_, i) => (i % 4 < 2 ? 1 : 0)), uvBakeOf: new Uint16Array(count),
+    names: Array.from({ length: count }, (_, i) => `m${i}`),
   } as unknown as MaterialSet;
 }
 

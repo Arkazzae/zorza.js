@@ -45,6 +45,8 @@ export interface QuantErrors {
   tangentDeg: number;
   /** Max per-component uv0 error, UV units. */
   uv0: number;
+  /** The same per axis, [u, v]: a texture tiled along one axis multiplies only that one. */
+  uv0Axis: [number, number];
   /** Max per-component uv1 error, UV units (includes clamping to [0, 1]). */
   uv1: number;
   /** uv1 components outside [0, 1], clamped. */
@@ -52,7 +54,7 @@ export interface QuantErrors {
 }
 
 export function emptyErrors(): QuantErrors {
-  return { position: 0, normalDeg: 0, tangentDeg: 0, uv0: 0, uv1: 0, uv1Clamped: 0 };
+  return { position: 0, normalDeg: 0, tangentDeg: 0, uv0: 0, uv0Axis: [0, 0], uv1: 0, uv1Clamped: 0 };
 }
 
 const DEG = 180 / Math.PI;
@@ -119,6 +121,7 @@ export function quantizeStreams(
         dv.setUint16(o + VERTEX_OFFSET_UV + at + c * 2, q, true);
         const e = Math.abs(dequantizeUnorm16(q, off[c], scale[c]) - value);
         if (e > errors[key]) errors[key] = e;
+        if (key === 'uv0' && e > errors.uv0Axis[c]) errors.uv0Axis[c] = e;
       }
     }
     if (layout === 'skinned') {

@@ -56,9 +56,9 @@ import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList 
 import { baseVariant, pipelineVariant } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_TINT, I_TRANSFORM,
-  TRANSFORM_BYTES, TRANSFORM_FLOATS, writeInstanceFloats,
+  TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, checkMaterialOverride, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { blendKey, createKeySorter, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, sortKeys, stateKey, type KeySorter } from './sort.ts';
@@ -187,7 +187,8 @@ export interface DynamicSet {
   itemCapacity: number;
   itemTotal: number;
   itemGeometry: Uint32Array;
-  itemVariant: Uint8Array;
+  /** forward-pipelines.ts pipelineVariant: up to PIPELINE_VARIANTS (1 536), so 16 bits. */
+  itemVariant: Uint16Array;
   itemBindGroup: Uint16Array;
   itemBlend: Uint8Array;
   itemKey: Uint32Array;
@@ -323,7 +324,7 @@ export function createDynamicSet(
     itemPos: new Int32Array(ic).fill(-1), segKey: new Uint32Array(16), segEnd: new Int32Array(16), segCount: 0, listOps: 0,
     holes: 0, rebuilds: 0, parentMark: new Uint8Array(n), parentMoves: 0,
     itemCapacity: ic, itemTotal: 0,
-    itemGeometry: new Uint32Array(ic), itemVariant: new Uint8Array(ic), itemBindGroup: new Uint16Array(ic),
+    itemGeometry: new Uint32Array(ic), itemVariant: new Uint16Array(ic), itemBindGroup: new Uint16Array(ic),
     itemBlend: new Uint8Array(ic), itemKey: new Uint32Array(ic), itemInstance: new Uint32Array(ic),
     sortedSolid: new Uint32Array(ic), solidCount: 0, blendItems: new Uint32Array(ic), blendCount: 0, blendOrderDirty: false, orderDirty: false,
     records, recordsU32: new Uint32Array(records.buffer), coldMark: new Uint8Array(ic), coldList: new Int32Array(ic), coldCount: 0,
@@ -379,7 +380,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
 function growItems(set: DynamicSet, capacity: number): void {
   set.itemCapacity = capacity;
   set.itemGeometry = grownU32(set.itemGeometry, capacity);
-  set.itemVariant = grownU8(set.itemVariant, capacity);
+  const v = new Uint16Array(capacity); v.set(set.itemVariant); set.itemVariant = v;
   const b = new Uint16Array(capacity); b.set(set.itemBindGroup); set.itemBindGroup = b;
   set.itemBlend = grownU8(set.itemBlend, capacity);
   set.itemKey = grownU32(set.itemKey, capacity);
@@ -587,6 +588,8 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // The texture set is a property of the bind group, so the base variant and the bind group order the full one.
   set.itemKey[it] = stateKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
+  // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
+  if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
   u32[o + I_TRANSFORM] = slot;
   u32[o + I_JOINT_OFFSET] = jointOffset;
   u32[o + I_MATERIAL] = material;
@@ -722,6 +725,7 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
   for (let s = 0; s < subs; s++) {
     const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[g0 + s];
     if (!(material >= 0 && material < materials.alphaOf.length)) fail(`spawn: material ${material} out of range`);
+    if (mats !== undefined) checkMaterialOverride(materials, arena.geometry.material[g0 + s], material, `spawn: mesh ${mesh} submesh ${s}`);
   }
   const bucket = bucketOf(set, signatureOf(arena, mesh, mats));
   if (mats === undefined) {

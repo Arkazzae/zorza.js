@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { knobsFor, TIERS } from '../../src/render/quality.ts';
 import { baseVariant, BASE_VARIANTS, pipelineVariant, PIPELINE_VARIANTS, variantTextures } from '../../src/render/forward-pipelines.ts';
-import { materialTextures, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM } from '../../src/render/materials.ts';
+import { materialTextures, TEXTURE_SETS, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM } from '../../src/render/materials.ts';
 
 test('quality tiers: every tier has every knob; MSAA 4× except low', () => {
   const keys = Object.keys(TIERS.high).sort();
@@ -16,7 +16,8 @@ test('quality tiers: every tier has every knob; MSAA 4× except low', () => {
 
 test('pipeline variants are a dense closed list', () => {
   const seen = new Set<number>();
-  for (let tex = 0; tex < 16; tex++) {
+  // A texture set is the 4 texture bits and the 3 bits of the textures placed on their own.
+  for (let tex = 0; tex < TEXTURE_SETS; tex++) {
     for (let layout = 0; layout < 2; layout++) for (let alpha = 0; alpha < 3; alpha++) for (let ds = 0; ds < 2; ds++) {
       const v = pipelineVariant(layout, alpha, ds, tex);
       seen.add(v);

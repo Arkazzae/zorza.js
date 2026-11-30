@@ -4,12 +4,72 @@
 // per-object uniforms. The material texture set specialises the fragment
 // stage through pipeline-overridable constants (MAP_*, forward-pipelines.ts
 // TEX_*): a slot without a texture is not sampled and costs nothing.
+//
+// Two module texts come from this one source. The default export is the
+// forward shader. forwardPlacedWgsl() is the same text plus the code that
+// samples the normal, ORM or emissive texture at a placement of its own
+// (MaterialDesc.normalUv, ormUv, emissiveUv; materials.ts UVX_*), again
+// selected per pipeline through overridable constants. Only a scene with such
+// a material creates that module, so everything else compiles and runs the
+// default text, which the placement code does not touch
+// (test/render/texture-placement.test.ts).
 
+import {
+  MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR,
+  MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, materialFloatsWgsl,
+} from '../src/render/material-layout.ts';
 import common from './common.wgsl.ts';
 import pbr from './pbr.wgsl.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 
-export default /* wgsl */ `
+// The three pieces the placed module adds. Each starts with a line break and is spliced in at the
+// end of a line, so leaving them out gives back the default text byte for byte.
+const PLACED_DECLARATIONS = /* wgsl */ `
+
+// Which textures are sampled at a placement of their own (materials.ts UVX_*). The placements are two
+// more blocks per material behind the parameter blocks (material-layout.ts), read through MaterialParams.
+override UVX_NORMAL: bool = false;
+override UVX_ORM: bool = false;
+override UVX_EMISSIVE: bool = false;
+
+fn placeUv(linear: vec4f, offset: vec2f, uv: vec2f) -> vec2f {
+  return vec2f(dot(linear.xy, uv), dot(linear.zw, uv)) + offset;
+}`;
+
+const PLACED_COORDINATES = /* wgsl */ `
+  // Placement blocks of this material: N + slot and 2·N + slot of the array's ${MATERIAL_PLACEMENT_BLOCKS}·N blocks.
+  let blocks = arrayLength(&materials) / ${MATERIAL_PLACEMENT_BLOCKS}u;
+  var uvNormal = uv;
+  var uvOrm = uv;
+  var uvEmissive = uv;
+  if (UVX_NORMAL) {
+    let p = materials[blocks + in.ids.x];
+    uvNormal = placeUv(${materialFloatsWgsl('p', MA_NORMAL_LINEAR, 4)}, ${materialFloatsWgsl('p', MA_NORMAL_OFFSET, 2)}, uv);
+  }
+  if (UVX_ORM) {
+    let p = materials[blocks + in.ids.x];
+    uvOrm = placeUv(${materialFloatsWgsl('p', MA_ORM_LINEAR, 4)}, ${materialFloatsWgsl('p', MA_ORM_OFFSET, 2)}, uv);
+  }
+  if (UVX_EMISSIVE) {
+    let p = materials[2u * blocks + in.ids.x];
+    uvEmissive = placeUv(${materialFloatsWgsl('p', MB_EMISSIVE_LINEAR, 4)}, ${materialFloatsWgsl('p', MB_EMISSIVE_OFFSET, 2)}, uv);
+  }`;
+
+const PLACED_FRAME = /* wgsl */ `
+    if (UVX_NORMAL) {
+      // The normal map's own U direction on the surface and its handedness: a placement that turns or
+      // mirrors the map turns or mirrors the frame its texels are expressed in.
+      let p = materials[2u * blocks + in.ids.x];
+      let frame = ${materialFloatsWgsl('p', MB_NORMAL_FRAME, 2)};
+      t = frame.x * t + frame.y * b;
+      b = in.tangent.w * ${materialFloatsWgsl('p', MB_NORMAL_HANDED, 1)} * cross(ng, t);
+    }`;
+
+/** The pieces, for the test that the default text is the placed text without them. */
+export const FORWARD_PLACED_PIECES: readonly string[] = [PLACED_DECLARATIONS, PLACED_COORDINATES, PLACED_FRAME];
+
+function forwardWgsl(placed: boolean): string {
+  return /* wgsl */ `
 ${common}
 ${pbr}
 ${shadowSample}
@@ -18,7 +78,7 @@ ${shadowSample}
 override MAP_BASE: bool = true;
 override MAP_NORMAL: bool = true;
 override MAP_ORM: bool = true;
-override MAP_EMISSIVE: bool = true;
+override MAP_EMISSIVE: bool = true;${placed ? PLACED_DECLARATIONS : ''}
 
 struct VsOut {
   @builtin(position) clip: vec4f,
@@ -84,13 +144,13 @@ struct Surface {
 // normal is the interpolated one.
 fn sampleSurface(in: VsOut, front: bool) -> Surface {
   let m = materials[in.ids.x];
-  let uv = in.uv.xy;
+  let uv = in.uv.xy;${placed ? PLACED_COORDINATES : ''}
   var baseTex = vec4f(1.0);
   if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uv); }
   var orm = vec3f(1.0);
-  if (MAP_ORM) { orm = textureSample(ormTex, materialSampler, uv).rgb; }
+  if (MAP_ORM) { orm = textureSample(ormTex, materialSampler, ${placed ? 'uvOrm' : 'uv'}).rgb; }
   var emissiveTexel = vec3f(1.0);
-  if (MAP_EMISSIVE) { emissiveTexel = textureSample(emissiveTex, materialSampler, uv).rgb; }
+  if (MAP_EMISSIVE) { emissiveTexel = textureSample(emissiveTex, materialSampler, ${placed ? 'uvEmissive' : 'uv'}).rgb; }
 
   var s: Surface;
   let base = baseTex * m.baseColor * in.tint;
@@ -99,10 +159,10 @@ fn sampleSurface(in: VsOut, front: bool) -> Surface {
 
   var ng = normalize(in.normal);
   if (MAP_NORMAL) {
-    let nTex = textureSample(normalTex, materialSampler, uv).xy;
+    let nTex = textureSample(normalTex, materialSampler, ${placed ? 'uvNormal' : 'uv'}).xy;
     var t = in.tangent.xyz;
     t = normalize(t - ng * dot(ng, t));
-    var b = in.tangent.w * cross(ng, t);
+    var b = in.tangent.w * cross(ng, t);${placed ? PLACED_FRAME : ''}
     if (!front) { ng = -ng; t = -t; b = -b; }
     // Two-channel normal map (+Y green up, glTF); z reconstructed.
     var tn = nTex * 2.0 - 1.0;
@@ -247,3 +307,14 @@ fn fs_blend(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f
   return vec4f(shadeSurface(in, s) * s.alpha, s.alpha);
 }
 `;
+}
+
+export default forwardWgsl(false);
+
+let placedText: string | null = null;
+
+/** The forward module for materials that place a texture on its own; built when first asked for. */
+export function forwardPlacedWgsl(): string {
+  if (placedText === null) placedText = forwardWgsl(true);
+  return placedText;
+}

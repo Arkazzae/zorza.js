@@ -5,7 +5,10 @@
 // Only the binary variant (glTF-Binary/<name>.glb) is used: tools/pack.ts reads
 // GLB and nothing else, and all three engines must get the same file. A model
 // that exists only as .gltf would be rejected for its container, which says
-// nothing about the feature it tests, so such models are left out.
+// nothing about the feature it tests, so such a model is in the list only with
+// `container: 'gltf'`: fetch-models.sh then downloads the .gltf and its files
+// and assembles a GLB from them byte for byte (glb-from-gltf.ts), and all three
+// engines get that GLB.
 
 export const ASSETS_REPO = 'https://github.com/KhronosGroup/glTF-Sample-Assets';
 /** The commit every file is fetched at; change it here and run bench/fetch-models.sh again. */
@@ -40,6 +43,8 @@ export interface ModelSpec {
    */
   readonly animation?: number | 'all';
   readonly time?: number;
+  /** 'gltf': the repository has no glTF-Binary variant; the GLB is assembled from Models/<name>/glTF/ when fetching. */
+  readonly container?: 'gltf';
 }
 
 /** Flat test cards face +Z: seen head-on, every label reads. */
@@ -70,7 +75,8 @@ export const MODELS: readonly ModelSpec[] = [
   // Material extensions the packer keeps.
   { name: 'EmissiveStrengthTest', feature: 'emissive strength', view: FRONT, reason: 'KHR_materials_emissive_strength from 1 to 16 through the tone mapper' },
   { name: 'UnlitTest', feature: 'unlit', view: FRONT, reason: 'KHR_materials_unlit: colour that ignores the lights' },
-  { name: 'TextureTransformMultiTest', feature: 'texture transform', view: FRONT, reason: 'KHR_texture_transform on every texture slot; the pack stores it and the renderer ignores it' },
+  { name: 'TextureTransformMultiTest', feature: 'texture transform', view: FRONT, reason: 'KHR_texture_transform on every texture slot, on TEXCOORD_0 and through its texCoord on TEXCOORD_1, next to the untransformed sample' },
+  { name: 'TextureTransformTest', feature: 'texture transform', view: FRONT, container: 'gltf', reason: 'KHR_texture_transform alone on base colour: offset, rotation by angles other than a quarter turn, scale and all three, under a clamping sampler, with markers where the arrows must point' },
 
   // What the packer drops today.
   { name: 'VertexColorTest', feature: 'vertex colours', view: FRONT, reason: 'COLOR_0 multiplied into the base colour, next to a version without it' },

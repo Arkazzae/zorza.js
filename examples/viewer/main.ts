@@ -11,6 +11,8 @@
 //   disable=a,b debug: leave these optional GPU features off (e.g. rg11b10ufloat-renderable,timestamp-query)
 //   lights=N    debug: use only the first N lights
 //   scene=shadows|sun|lights500   shadow maps (spot, point), cascaded sun, 500 moving lights
+//   scene=placement placed=0 layers=N   texture placement per material; placed=0 leaves the per-texture placements out,
+//               layers=N draws N blended full-view copies of the most placed material (to measure its cost)
 //   cluster=flat|clustered|auto (or 0|1)   local light walk (SceneOptions.lightCulling)
 //   shadowcache=0   debug: re-render static shadow casters every frame (measures the cache)
 //   shadows=0       turn every light's shadows off (A/B of the whole shadow cost)
@@ -53,6 +55,7 @@ import { buildDynresScene } from '../shared/scene-dynres.ts';
 import { buildShadowsScene } from '../shared/scene-shadows.ts';
 import { buildSunScene } from '../shared/scene-sun.ts';
 import { buildLights500Scene } from '../shared/scene-lights500.ts';
+import { buildPlacementScene } from '../shared/scene-placement.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -164,6 +167,7 @@ async function main(): Promise<void> {
     ['shadows', buildShadowsScene],
     ['sun', buildSunScene],
     ['lights500', buildLights500Scene],
+    ['placement', () => buildPlacementScene(params.get('placed') !== '0', Number(params.get('layers') ?? 0))],
   ]);
   const build = builders.get(sceneName);
   if (!build) throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);

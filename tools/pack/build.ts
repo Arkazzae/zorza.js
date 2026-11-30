@@ -27,6 +27,7 @@ import { buildMesh } from './geometry.ts';
 import type { MeshBuildStats, PartInput } from './geometry.ts';
 import { INSTANCING_EXTENSION, MAX_EXPANDED_VERTICES, readNodeInstances } from './instancing.ts';
 import { ImageTable, buildMaterial, textureEntry } from './materials.ts';
+import type { BuiltMaterial } from './materials.ts';
 import type { Mat4 } from './math.ts';
 import { cullRadiusOf, poseBounds } from './pose-bounds.ts';
 import type { SkinnedChunk } from './pose-bounds.ts';
@@ -35,6 +36,9 @@ import { bindToJoint, buildRigidSkeleton, findAnimatedNodes } from './rigid.ts';
 import type { RigidSkeleton } from './rigid.ts';
 import { buildClips, buildSkeleton } from './skin.ts';
 import type { BuiltSkeleton } from './skin.ts';
+import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
+import { bakeUv } from './uv.ts';
+import { normalFrameTurns } from '../../src/asset/texture-transform.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
 
@@ -55,7 +59,11 @@ export interface MeshStatsEntry extends MeshBuildStats {
   /** Draw calls for the whole group (submeshes over all chunks). */
   submeshes: number;
   hasUv1: boolean;
-  /** uv0 error × the largest texture dimension sampled with uv0 (0 when untextured). */
+  /**
+   * uv0 error in texels of the texture it shows worst in (0 when untextured): the error × the texture's larger
+   * dimension, and for a texture with a transform the error of each axis through that transform × the texture's
+   * size along it, so a texture tiled N times along U sees N times the error of U.
+   */
   uv0ErrorTexels: number;
   /** EXT_mesh_gpu_instancing nodes baked into this group and the instances they were expanded to; `instanced` has their cost. */
   instancedNodes: number;
@@ -81,7 +89,18 @@ export interface AssetStats {
    * many never-animated nodes above them had to become joints too. With the root they add up to `joints`.
    */
   nodeAnimation: { animatedNodes: number; staticNodes: number } | null;
+  /**
+   * Materials with a texture transform or a TEXCOORD_1 texture, by where it is applied (one material can
+   * count in several): `baked` into the UVs here, `folded` into the instance record at load, `shader` for a
+   * texture placed differently from the material's first one, `refused` when something is not shown as the file asks.
+   * `worstTexels` is the largest uv0 quantisation error, in texels, of a texture sampled through a transform
+   * (its scale multiplies the error), and `worstMaterial` the material it belongs to ('' when there is none).
+   */
+  textureTransforms: { baked: number; folded: number; shader: number; refused: number; worstTexels: number; worstMaterial: string };
 }
+
+/** uv0 quantisation error, in texels, above which a texture transform's tiling is reported (warning when packing). */
+export const UV_TEXEL_LIMIT = 0.5;
 
 export interface PackStats {
   assets: AssetStats[];
@@ -149,6 +168,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const models: TocModel[] = [];
   const meshes: TocMesh[] = [];
   const materials: TocMaterial[] = [];
+  /** Per pack material, what its build decided (texture placement). */
+  const builtMaterials: BuiltMaterial[] = [];
   const skeletons: TocSkeleton[] = [];
   const clips: TocClip[] = [];
   const assets: AssetStats[] = [];
@@ -219,6 +240,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           const b = buildMaterial(glb, gltfIndex, modelIndex, images, imageIndex, warn);
           m = { index: materials.length, normalMapped: b.normalMapped };
           materials.push(b.material);
+          builtMaterials.push(b);
           materialMap.set(gltfIndex, m);
         }
         return m;
@@ -296,6 +318,23 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             }
             if (joint >= 0) bindToJoint(prim.streams, joint);
             const m = materialOf(prim.material);
+            // The share of the material's texture placement that only the UVs can carry (uv.ts).
+            const bake = materials[m.index].uvBake;
+            if (bake && !bakeUv(prim.streams, bake)) {
+              warn(
+                `${input.file}: part '${primName}' has no TEXCOORD_${bake.texCoord}, which the textures of material ` +
+                  `'${materials[m.index].name}' are placed with; they show a single texel on it`,
+              );
+            }
+            // three.js and Babylon.js light a normal map with the file's tangents as given, whatever its
+            // transform; the shader's turn for a normal map placed on its own applies to them as well.
+            if (k === 0 && prim.streams.tangent && normalFrameTurns(builtMaterials[m.index].uv)) {
+              warn(
+                `${input.file}: part '${primName}' has tangents from the file, and material '${materials[m.index].name}' ` +
+                  `places its normal map turned against its other textures: the shader turns those tangents with it, ` +
+                  `which three.js and Babylon.js do not`,
+              );
+            }
             const list = groups.get(key) ?? [];
             list.push({ prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 });
             groups.set(key, list);
@@ -317,7 +356,17 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const stats: AssetStats = {
         name, source: input.file, meshes: [], materials: materialMap.size, joints: 0, clips: [],
         nodeAnimation: rigid ? { animatedNodes: rigid.animatedCount, staticNodes: rigid.staticCount } : null,
+        textureTransforms: { baked: 0, folded: 0, shader: 0, refused: 0, worstTexels: 0, worstMaterial: '' },
       };
+      // Per pack material sampled through a transform: its worst uv0 error in texels, and that texture's without the transform.
+      const placedErrors = new Map<number, { texels: number; plain: number; slot: string }>();
+      for (const m of materialMap.values()) {
+        const uv = builtMaterials[m.index].uv, tt = stats.textureTransforms;
+        if (materials[m.index].uvBake) tt.baked++;
+        if (uv.fold) tt.folded++;
+        if (uv.residual.normal || uv.residual.orm || uv.residual.emissive) tt.shader++;
+        if (uv.notes.length > 0) tt.refused++;
+      }
       const meshIndices: number[] = [];
       // Skinned GPU meshes, for the bounds over the clips' poses once the clips are built.
       const skinnedChunks: { mesh: number; rig: number; stats: number; chunk: SkinnedChunk }[] = [];
@@ -333,7 +382,9 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           continue;
         }
         const chunkNames = mesh.chunks.length === 1 ? [meshName] : mesh.chunks.map((_, k) => `${meshName}/${k}`);
-        let texels = 0;
+        // uv0 error in texels, worst texture: see MeshStatsEntry.uv0ErrorTexels.
+        let texelError = 0;
+        const uvError = mesh.stats.errors;
         const formats: string[] = [];
         let submeshCount = 0;
         mesh.chunks.forEach((chunk, k) => {
@@ -375,10 +426,30 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           }
           for (const sm of chunk.submeshes) {
             const mat = materials[sm.material];
-            for (const ref of [mat.baseColorTexture, mat.normalTexture, mat.emissiveTexture, mat.occlusion, mat.roughness]) {
-              if (!ref || ref.texCoord !== 0) continue;
+            const total = builtMaterials[sm.material].uv.total;
+            const set = mat.uvBake ? mat.uvBake.texCoord : 0;
+            // Each texture with the map from the stored uv0 to the UV it is sampled with (occlusion shares the ORM slot's).
+            const refs = [
+              [mat.baseColorTexture, total.baseColor, 'baseColorTexture'], [mat.normalTexture, total.normal, 'normalTexture'],
+              [mat.emissiveTexture, total.emissive, 'emissiveTexture'], [mat.occlusion, total.orm, 'occlusionTexture'],
+              [mat.roughness, total.orm, 'metallicRoughnessTexture'],
+            ] as const;
+            for (const [ref, map, slot] of refs) {
+              if (!ref || ref.texCoord !== set) continue;
               const img = images.images[ref.texture];
-              texels = Math.max(texels, img.width, img.height);
+              const plain = uvError.uv0 * Math.max(img.width, img.height);
+              if (!map || isIdentityUv(map)) {
+                texelError = Math.max(texelError, plain);
+              } else {
+                const [eu, ev] = uvError.uv0Axis;
+                const texels = Math.max(
+                  (Math.abs(map[0]) * eu + Math.abs(map[1]) * ev) * img.width,
+                  (Math.abs(map[2]) * eu + Math.abs(map[3]) * ev) * img.height,
+                );
+                texelError = Math.max(texelError, texels);
+                const e = placedErrors.get(sm.material);
+                if (!e || texels > e.texels) placedErrors.set(sm.material, { texels, plain, slot });
+              }
             }
           }
           formats.push(chunk.indexFormat);
@@ -392,13 +463,28 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           indexFormats: formats,
           submeshes: submeshCount,
           hasUv1: mesh.hasUv1,
-          uv0ErrorTexels: mesh.stats.errors.uv0 * texels,
+          uv0ErrorTexels: texelError,
           instancedNodes: key === unskinnedKey ? instancedNodes : 0,
           instances: key === unskinnedKey ? instanceCount : 0,
           rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),
           poseBounds: null,
         });
       }
+      // The 16-bit uv0 grid spans the mesh's UV range, and a texture tiled N times sees N times its error.
+      // Half a texel is where a vertex can land on the neighbouring texel: past it, and only where the
+      // transform is what took it there, the packer says so.
+      for (const [index, e] of placedErrors) {
+        const tt = stats.textureTransforms;
+        if (e.texels > tt.worstTexels) { tt.worstTexels = e.texels; tt.worstMaterial = materials[index].name; }
+        if (e.texels > UV_TEXEL_LIMIT && e.texels > e.plain) {
+          warn(
+            `${input.file}: material '${materials[index].name}': its texture transform puts the uv0 quantisation error at ` +
+              `${e.texels.toFixed(2)} texel of its ${e.slot} (${e.plain.toFixed(2)} without the transform); the 16-bit uv0 grid ` +
+              `spans the mesh's UV range, so a texture tiled N times sees N times its error`,
+          );
+        }
+      }
+
       // Skeletons.
       for (const b of rigs) {
         const section = addSection({

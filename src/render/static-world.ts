@@ -20,7 +20,7 @@ import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResource
 import { DEPTH_FORMAT, pipelineVariant, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
-  I_TRANSFORM, TRANSFORM_FLOATS, writeInstanceFloats, writeTransform,
+  I_TRANSFORM, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
@@ -187,6 +187,8 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     const lm = it.lightmap;
     writeInstanceFloats(f, o, arena.meshInfo, it.mesh * MESH_FLOATS,
       lm ? lm.scale[0] : 1, lm ? lm.scale[1] : 1, lm ? lm.offset[0] : 0, lm ? lm.offset[1] : 0, it.tint, 0);
+    // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
+    if (materials.uvFold[it.material] !== 0) foldUv(f, o, materials.uv, it.material * 4);
     u[o + I_TRANSFORM] = it.transform;
     u[o + I_JOINT_OFFSET] = 0;
     u[o + I_MATERIAL] = it.material;

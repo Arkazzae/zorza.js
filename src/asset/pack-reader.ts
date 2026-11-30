@@ -32,6 +32,7 @@ import {
   tocEndOf,
 } from './pack-format.ts';
 import type { PackHeader, PackToc, ReducedClipFields, TocMaterial, TocSection, TocTextureRef } from './pack-format.ts';
+import { placeMaterialUv } from './texture-transform.ts';
 import type {
   ColorSpace,
   MaterialDesc,
@@ -730,8 +731,12 @@ export class Pack {
 
 /**
  * Maps a pack material onto the renderer's MaterialDesc. MaterialDesc has one
- * ORM slot read as R occlusion, G roughness, B metallic, all with uv0 and one
+ * ORM slot read as R occlusion, G roughness, B metallic, one UV set and one
  * wrap mode, so some glTF features degrade; each degradation is reported.
+ * Texture transforms (KHR_texture_transform) are placed by placeMaterialUv:
+ * what the packer baked is in uv0, a scale and offset go to the instance
+ * record, and a texture placed differently from the first one gets a
+ * transform of its own in the shader.
  */
 function toMaterialDesc(
   m: TocMaterial,
@@ -753,10 +758,8 @@ function toMaterialDesc(
     warn('occlusion and metallic-roughness are separate images; bound metallic-roughness as ORM, occlusion dropped');
   }
   const refs = [m.baseColorTexture, m.normalTexture, m.emissiveTexture, orm].filter((r): r is TocTextureRef => r !== null);
-  for (const r of refs) {
-    if (r.texCoord !== 0) warn(`a texture uses TEXCOORD_${r.texCoord}; the renderer samples uv0`);
-    if (r.transform) warn('KHR_texture_transform is ignored by the renderer');
-  }
+  const uv = placeMaterialUv(m);
+  for (const note of uv.notes) warn(note);
   if (m.unlit) warn('KHR_materials_unlit is not supported by the renderer; shaded as PBR');
   const modes = refs.flatMap((r) => [r.sampler.addressModeU, r.sampler.addressModeV]);
   let wrap: 'repeat' | 'clamp' | undefined;
@@ -780,6 +783,11 @@ function toMaterialDesc(
     ...(orm ? { ormTexture: textureIndex(orm, 'orm') } : {}),
     ...(m.emissiveTexture ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
     ...(wrap ? { wrap } : {}),
+    ...(uv.fold ? { uvScaleOffset: uv.fold } : {}),
+    ...(uv.residual.normal ? { normalUv: uv.residual.normal } : {}),
+    ...(uv.residual.orm && orm ? { ormUv: uv.residual.orm } : {}),
+    ...(uv.residual.emissive ? { emissiveUv: uv.residual.emissive } : {}),
+    ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),
   };
 }
 

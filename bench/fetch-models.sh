@@ -20,7 +20,7 @@ import { pathToFileURL } from "node:url";
 const { ASSETS_REPO, ASSETS_COMMIT, MODELS } = await import(pathToFileURL(process.argv[1]).href);
 console.log(ASSETS_REPO);
 console.log(ASSETS_COMMIT);
-for (const m of MODELS) console.log(m.name);
+for (const m of MODELS) console.log(m.container === "gltf" ? `${m.name}:gltf` : m.name);
 ' "$here/quality/models.ts")"
 repo="$(printf '%s\n' "$list" | sed -n 1p)"
 commit="$(printf '%s\n' "$list" | sed -n 2p)"
@@ -42,9 +42,27 @@ fetch() {
 }
 
 count=0
-for name in $names; do
+for entry in $names; do
+  name="${entry%%:*}"
   mkdir -p "$models/$name"
-  fetch "$raw/$name/glTF-Binary/$name.glb" "$models/$name/$name.glb"
+  if [ "$entry" = "$name:gltf" ]; then
+    # Only the .gltf variant exists: fetch it and the files it names, then assemble the GLB the engines read.
+    if [ ! -s "$models/$name/$name.glb" ]; then
+      mkdir -p "$models/$name/gltf"
+      fetch "$raw/$name/glTF/$name.gltf" "$models/$name/gltf/$name.gltf"
+      for uri in $(node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const j = JSON.parse(readFileSync(process.argv[1], "utf8"));
+for (const x of [...(j.buffers ?? []), ...(j.images ?? [])]) if (x.uri) console.log(x.uri);
+' "$models/$name/gltf/$name.gltf"); do
+        fetch "$raw/$name/glTF/$uri" "$models/$name/gltf/$uri"
+      done
+      node "$here/quality/glb-from-gltf.ts" "$models/$name/gltf" "$name"
+      mv "$models/$name/gltf/$name.glb" "$models/$name/$name.glb"
+    fi
+  else
+    fetch "$raw/$name/glTF-Binary/$name.glb" "$models/$name/$name.glb"
+  fi
   fetch "$raw/$name/LICENSE.md" "$models/$name/LICENSE.md"
   fetch "$raw/$name/metadata.json" "$models/$name/metadata.json"
   count=$((count + 1))

@@ -21,7 +21,7 @@ import {
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
-  alphaClass, createMaterialDefaults, createMaterialSet, materialTextures, uploadTextures, ALPHA_BLEND,
+  alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, materialTextures, uploadTextures, ALPHA_BLEND,
   type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
@@ -232,6 +232,19 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures);
+  // A static's material override must fit the UVs its mesh was packed with; checked here because merging
+  // hides which material a mesh came with. Overrides out of range are reported by the static world.
+  for (const [i, s] of content.statics.entries()) {
+    if (!s.materials) continue;
+    const subs = content.meshes[s.mesh].submeshes;
+    const count = content.materials.length;
+    for (let k = 0; k < subs.length; k++) {
+      const m = s.materials[k], own = subs[k].material;
+      if (m >= 0 && m < count && own >= 0 && own < count) checkMaterialOverride(materials, own, m, `static ${i}: submesh ${k}`);
+    }
+  }
+  // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
+  await shaderChecks(r.cache);
   await compiling;
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;

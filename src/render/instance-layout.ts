@@ -96,6 +96,20 @@ export function writeInstanceFloats(
   f[o + I_TINT] = tint[ti]; f[o + I_TINT + 1] = tint[ti + 1]; f[o + I_TINT + 2] = tint[ti + 2]; f[o + I_TINT + 3] = tint[ti + 3];
 }
 
+/**
+ * Composes a material's texture placement (`uv`: scale xy, offset zw at `ui`, MaterialSet.uv) with the
+ * uv0 range the record at `o` already holds: the vertex shader's one multiply-add then dequantises uv0
+ * and places the material's textures at once, in the forward pass and in shadow depth alike. Called
+ * where a record is written, for materials that have a placement. Allocation-free.
+ */
+export function foldUv(f: Float32Array, o: number, uv: Float32Array, ui: number): void {
+  const su = uv[ui], sv = uv[ui + 1];
+  f[o + I_UV0 + 2] = f[o + I_UV0 + 2] * su + uv[ui + 2];
+  f[o + I_UV0 + 3] = f[o + I_UV0 + 3] * sv + uv[ui + 3];
+  f[o + I_UV0] *= su;
+  f[o + I_UV0 + 1] *= sv;
+}
+
 export const INSTANCE_FLAGS_WGSL = /* wgsl */ `
 const INSTANCE_FLAG_LIGHTMAP: u32 = ${INSTANCE_FLAG_LIGHTMAP}u;
 const INSTANCE_FLAG_ATLAS_SHIFT: u32 = ${INSTANCE_FLAG_ATLAS_SHIFT}u;

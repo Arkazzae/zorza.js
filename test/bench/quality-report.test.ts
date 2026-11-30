@@ -152,7 +152,7 @@ test('an animated model\'s section names the clip and the moment', () => {
 
 test('the model list keeps its own rules', () => {
   assert.match(ASSETS_COMMIT, /^[0-9a-f]{40}$/);
-  assert.ok(MODELS.length >= 25 && MODELS.length <= 40, `${MODELS.length} models`);
+  assert.ok(MODELS.length >= 25 && MODELS.length <= 45, `${MODELS.length} models`);
   assert.equal(new Set(MODELS.map((m) => m.name)).size, MODELS.length, 'names are unique');
   for (const m of MODELS) {
     // A name is a folder, a file and part of a URL and of shell words in bench/fetch-models.sh.
@@ -160,6 +160,8 @@ test('the model list keeps its own rules', () => {
     assert.ok(m.reason.length > 20, `${m.name} says why it is in the set`);
     // The noise floor is read from still pictures only: an animation adds each engine's sampler to the difference.
     if (m.calibration) assert.ok(m.animation === undefined && m.time === undefined, `${m.name} is a calibration model with an animation`);
+    // A GLB assembled from a .gltf is the one other container fetch-models.sh knows.
+    assert.ok(m.container === undefined || m.container === 'gltf', `${m.name}: container ${m.container}`);
   }
   assert.ok(MODELS.filter((m) => m.calibration).length >= MIN_SAMPLE, 'enough calibration models for a tolerance');
   const features = new Set(MODELS.map((m) => m.feature));

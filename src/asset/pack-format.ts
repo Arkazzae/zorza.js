@@ -527,7 +527,10 @@ export interface TocSampler {
   mipmaps: boolean;
 }
 
-/** KHR_texture_transform: uv' = T(offset) · R(rotation) · S(scale) · uv. */
+/**
+ * KHR_texture_transform as the file gives it: uv' = T(offset) · R(rotation) · S(scale) · uv
+ * (the matrix: affineOfTransform in texture-transform.ts). Where it is applied: TocMaterial.uvBake.
+ */
 export interface TocTextureTransform {
   offset: Vec2;
   rotation: number;
@@ -576,6 +579,14 @@ export interface TocMaterial {
    * texCoord and transform at R/G/B, so it can be bound directly as the ORM slot.
    */
   ormPacked: boolean;
+  /**
+   * What the packer already applied to the uv0 of every part it packed with this material:
+   * uv0 = matrix · TEXCOORD_<texCoord>, matrix = [a, b, c, d] (u' = a·u + b·v, v' = c·u + d·v).
+   * Present only when the material's first textured slot (base colour, then normal, ORM, emissive)
+   * has a transform that rotates or mirrors, or uses TEXCOORD_1; the rest of every transform is left
+   * to the reader (placeMaterialUv in texture-transform.ts). Absent: uv0 is TEXCOORD_0 untouched.
+   */
+  uvBake?: { texCoord: number; matrix: [number, number, number, number] };
 }
 
 export interface TocSkeleton {
@@ -1109,6 +1120,11 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     validateTextureRef(m.roughness, `${p}.roughness`, textures.length, true);
     validateTextureRef(m.metallic, `${p}.metallic`, textures.length, true);
     bool(m.ormPacked, `${p}.ormPacked`);
+    if (m.uvBake !== undefined) {
+      const b = obj(m.uvBake, `${p}.uvBake`);
+      int(b.texCoord, `${p}.uvBake.texCoord`, 0, 1);
+      vec(b.matrix, `${p}.uvBake.matrix`, 4);
+    }
   }
 
   for (let i = 0; i < skeletons.length; i++) {

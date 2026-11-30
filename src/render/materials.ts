@@ -4,10 +4,14 @@
 // pipeline variant); instances carry the slot, draws carry the bind group.
 
 import { fail } from '../core/assert.ts';
+import { isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { MaterialDesc, TextureDesc } from './content-types.ts';
-import { MATERIAL_FLOATS, M_BASE_COLOR, M_EMISSIVE, M_PBR } from './material-layout.ts';
+import {
+  MATERIAL_FLOATS, MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET,
+  MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, M_BASE_COLOR, M_EMISSIVE, M_PBR,
+} from './material-layout.ts';
 
 
 export const ALPHA_OPAQUE = 0;
@@ -20,12 +24,29 @@ export const TEX_NORMAL = 2;
 export const TEX_ORM = 4;
 export const TEX_EMISSIVE = 8;
 export const TEX_ALL = 15;
+/**
+ * Placement bits, above the texture bits: the slot's texture is sampled at its own transform of uv0
+ * (MaterialDesc.normalUv, ormUv, emissiveUv). A material with any of them draws with the forward
+ * module that has the placement code; the base colour texture always samples uv0 itself.
+ */
+export const UVX_NORMAL = 16;
+export const UVX_ORM = 32;
+export const UVX_EMISSIVE = 64;
+export const UVX_SHIFT = 4;
+/** Values a texture set can take: 4 texture bits and 3 placement bits. */
+export const TEXTURE_SETS = 128;
 
-/** The texture set of a material: TEX_* bits of the slots that hold a texture. */
+/**
+ * The texture set of a material: TEX_* bits of the slots that hold a texture, and UVX_* bits of
+ * those among them that are placed by a transform of their own (an identity one does not count).
+ */
 export function materialTextures(m: MaterialDesc): number {
   const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
+  const placed = (t: number | undefined | null, uv: ArrayLike<number> | undefined): boolean => has(t) && uv !== undefined && !isIdentityUv(uv);
   return (has(m.baseColorTexture) ? TEX_BASE : 0) | (has(m.normalTexture) ? TEX_NORMAL : 0)
-    | (has(m.ormTexture) ? TEX_ORM : 0) | (has(m.emissiveTexture) ? TEX_EMISSIVE : 0);
+    | (has(m.ormTexture) ? TEX_ORM : 0) | (has(m.emissiveTexture) ? TEX_EMISSIVE : 0)
+    | (placed(m.normalTexture, m.normalUv) ? UVX_NORMAL : 0) | (placed(m.ormTexture, m.ormUv) ? UVX_ORM : 0)
+    | (placed(m.emissiveTexture, m.emissiveUv) ? UVX_EMISSIVE : 0);
 }
 
 /** ALPHA_* class of a material. */
@@ -134,8 +155,34 @@ export interface MaterialSet {
   readonly alphaOf: Uint8Array;
   /** Per material: 1 when double-sided (no culling). */
   readonly doubleSidedOf: Uint8Array;
-  /** Per material: its texture set (forward-pipelines.ts TEX_* bits, the slots that hold a texture). */
+  /** Per material: its texture set (materialTextures: TEX_* bits of the slots that hold a texture, UVX_* bits of those placed on their own). */
   readonly texturesOf: Uint8Array;
+  /** Per material: 1 when it places its textures with a scale and offset (`uv`), which the record writers fold into uv0. */
+  readonly uvFold: Uint8Array;
+  /** Per material: uv0 scale xy and offset zw (MaterialDesc.uvScaleOffset; 1, 1, 0, 0 without one). */
+  readonly uv: Float32Array;
+  /** Per material: which UV transform its geometry was packed with (MaterialDesc.uvBaked): 0 none, equal numbers equal transforms. */
+  readonly uvBakeOf: Uint16Array;
+  /** Per material: its name, for messages. */
+  readonly names: readonly string[];
+}
+
+/** Everything of a MaterialSet that needs no GPU: the parameter data and the per-material tables. */
+export interface MaterialTables {
+  /**
+   * Parameter blocks, one per material; when `placed`, two placement blocks per material follow them
+   * (material-layout.ts), so the array is MATERIAL_PLACEMENT_BLOCKS times as long.
+   */
+  readonly data: Float32Array;
+  /** A material places a texture on its own, so the placement blocks exist. */
+  readonly placed: boolean;
+  readonly alphaOf: Uint8Array;
+  readonly doubleSidedOf: Uint8Array;
+  readonly texturesOf: Uint8Array;
+  readonly uvFold: Uint8Array;
+  readonly uv: Float32Array;
+  readonly uvBakeOf: Uint16Array;
+  readonly names: readonly string[];
 }
 
 function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
@@ -147,20 +194,106 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
     const t = m[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${key} ${t} out of range`);
   }
+  for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5]] as const) {
+    const a = m[key];
+    if (a === undefined) continue;
+    if (a.length < n) fail(`${where}: ${key} needs ${n} numbers`);
+    for (let k = 0; k < n; k++) if (!Number.isFinite(a[k])) fail(`${where}: ${key} has a non-finite number`);
+  }
+}
+
+const IDENTITY_UV = [1, 0, 0, 1, 0, 0];
+
+/** Validates the materials and builds their parameter data and tables (pure; createMaterialSet uploads them). */
+export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount: number): MaterialTables {
+  const n = descs.length;
+  if (n === 0) fail('scene has no materials');
+  if (n > 65535) fail('too many materials');
+  const texturesOf = new Uint8Array(n);
+  let placed = false;
+  for (let i = 0; i < n; i++) {
+    validateMaterial(descs[i], i, textureCount);
+    texturesOf[i] = materialTextures(descs[i]);
+    if (texturesOf[i] >> UVX_SHIFT) placed = true;
+  }
+  const data = new Float32Array(MATERIAL_FLOATS * n * (placed ? MATERIAL_PLACEMENT_BLOCKS : 1));
+  const alphaOf = new Uint8Array(n);
+  const doubleSidedOf = new Uint8Array(n);
+  const uvFold = new Uint8Array(n);
+  const uv = new Float32Array(n * 4);
+  const uvBakeOf = new Uint16Array(n);
+  const bakes = new Map<string, number>();
+  const frame = [1, 0, 1];
+  const place = (linear: number, offset: number, t: ArrayLike<number>): void => {
+    for (let k = 0; k < 4; k++) data[linear + k] = t[k];
+    data[offset] = t[4]; data[offset + 1] = t[5];
+  };
+  for (let i = 0; i < n; i++) {
+    const m = descs[i];
+    const o = i * MATERIAL_FLOATS;
+    for (let k = 0; k < 4; k++) data[o + M_BASE_COLOR + k] = m.baseColorFactor[k];
+    for (let k = 0; k < 3; k++) data[o + M_EMISSIVE + k] = m.emissiveFactor[k];
+    data[o + M_EMISSIVE + 3] = m.alphaMode === 'mask' ? m.alphaCutoff : 0;
+    data[o + M_PBR] = m.roughnessFactor;
+    data[o + M_PBR + 1] = m.metallicFactor;
+    data[o + M_PBR + 2] = m.normalScale;
+    data[o + M_PBR + 3] = m.occlusionStrength;
+    alphaOf[i] = alphaClass(m);
+    doubleSidedOf[i] = m.doubleSided ? 1 : 0;
+    const so = m.uvScaleOffset;
+    uv[i * 4] = 1; uv[i * 4 + 1] = 1;
+    // An identity placement is no placement: such a material's records are written exactly as without one.
+    if (so !== undefined && !(so[0] === 1 && so[1] === 1 && so[2] === 0 && so[3] === 0)) {
+      uvFold[i] = 1;
+      for (let k = 0; k < 4; k++) uv[i * 4 + k] = so[k];
+    }
+    if (m.uvBaked !== undefined) {
+      const key = Array.prototype.slice.call(m.uvBaked, 0, 5).join(',');
+      let id = bakes.get(key);
+      if (id === undefined) { id = bakes.size + 1; bakes.set(key, id); }
+      uvBakeOf[i] = id;
+    }
+    if (placed) {
+      // A slot without a placement of its own keeps the identity, whatever the pipeline reads.
+      const a = (n + i) * MATERIAL_FLOATS, b = (2 * n + i) * MATERIAL_FLOATS, set = texturesOf[i];
+      const normalUv = set & UVX_NORMAL ? m.normalUv as ArrayLike<number> : IDENTITY_UV;
+      place(a + MA_NORMAL_LINEAR, a + MA_NORMAL_OFFSET, normalUv);
+      place(a + MA_ORM_LINEAR, a + MA_ORM_OFFSET, set & UVX_ORM ? m.ormUv as ArrayLike<number> : IDENTITY_UV);
+      place(b + MB_EMISSIVE_LINEAR, b + MB_EMISSIVE_OFFSET, set & UVX_EMISSIVE ? m.emissiveUv as ArrayLike<number> : IDENTITY_UV);
+      // The vertex tangents belong to the stored uv0, before the scale this material folds into the record:
+      // the frame is that of the whole map from the stored uv0 to the normal map's UV (placement · fold).
+      const su = uv[i * 4], sv = uv[i * 4 + 1];
+      tangentFrame(frame, [normalUv[0] * su, normalUv[1] * sv, normalUv[2] * su, normalUv[3] * sv]);
+      data[b + MB_NORMAL_FRAME] = frame[0]; data[b + MB_NORMAL_FRAME + 1] = frame[1];
+      data[b + MB_NORMAL_HANDED] = frame[2];
+    }
+  }
+  return { data, placed, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name) };
+}
+
+/**
+ * A material may be drawn on geometry packed for another one (a spawn or static `materials` override)
+ * only when its textures expect the UVs that geometry has: the packer wrote a transform that rotates or
+ * mirrors, or TEXCOORD_1, into the UVs of the parts of the material that asked for it. Untextured
+ * materials fit anywhere. Fails at load, naming both.
+ */
+export function checkMaterialOverride(t: Pick<MaterialTables, 'uvBakeOf' | 'texturesOf' | 'names'>, own: number, material: number, where: string): void {
+  if (material === own || t.texturesOf[material] === 0 || t.uvBakeOf[material] === t.uvBakeOf[own]) return;
+  fail(
+    `${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): `
+    + `${t.uvBakeOf[material] ? 'its texture transform was written into the UVs of its own geometry when packing' : 'the geometry was packed with the texture transform of its own material in its UVs'}, `
+    + 'so its textures would be misplaced here',
+  );
 }
 
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly MaterialDesc[], textureDescs: readonly TextureDesc[], textures: readonly GPUTexture[],
 ): MaterialSet {
+  const tables = buildMaterialTables(descs, textures.length);
+  const { data, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names } = tables;
   const n = descs.length;
-  if (n === 0) fail('scene has no materials');
-  if (n > 65535) fail('too many materials');
-  const data = new Float32Array(MATERIAL_FLOATS * n);
   const bindGroupOf = new Uint16Array(n);
-  const alphaOf = new Uint8Array(n);
-  const doubleSidedOf = new Uint8Array(n);
-  const texturesOf = new Uint8Array(n);
   const keys = new Map<string, number>();
   const bindGroups: GPUBindGroup[] = [];
   const params = createBufferWithData(device, mem, 'material params', data, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
@@ -175,20 +308,9 @@ export function createMaterialSet(
   };
   for (let i = 0; i < n; i++) {
     const m = descs[i];
-    validateMaterial(m, i, textures.length);
-    const o = i * MATERIAL_FLOATS;
-    for (let k = 0; k < 4; k++) data[o + M_BASE_COLOR + k] = m.baseColorFactor[k];
-    for (let k = 0; k < 3; k++) data[o + M_EMISSIVE + k] = m.emissiveFactor[k];
-    data[o + M_EMISSIVE + 3] = m.alphaMode === 'mask' ? m.alphaCutoff : 0;
-    data[o + M_PBR] = m.roughnessFactor;
-    data[o + M_PBR + 1] = m.metallicFactor;
-    data[o + M_PBR + 2] = m.normalScale;
-    data[o + M_PBR + 3] = m.occlusionStrength;
-    alphaOf[i] = alphaClass(m);
-    doubleSidedOf[i] = m.doubleSided ? 1 : 0;
-    texturesOf[i] = materialTextures(m);
     const wrap = m.wrap ?? 'repeat';
-    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${wrap}`;
+    // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
+    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${wrap}|${texturesOf[i] >> UVX_SHIFT}`;
     let g = keys.get(key);
     if (g === undefined) {
       g = bindGroups.length;
@@ -209,5 +331,5 @@ export function createMaterialSet(
     bindGroupOf[i] = g;
   }
   device.queue.writeBuffer(params, 0, data);
-  return { params, bindGroups, bindGroupOf, alphaOf, doubleSidedOf, texturesOf };
+  return { params, bindGroups, bindGroupOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names };
 }

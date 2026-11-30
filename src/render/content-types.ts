@@ -99,6 +99,27 @@ export interface MaterialDesc {
   readonly emissiveTexture?: number;
   /** Texture addressing for all of the material's textures (default 'repeat'). */
   readonly wrap?: 'repeat' | 'clamp';
+  /**
+   * Placement of the material's textures on uv0: [scaleU, scaleV, offsetU, offsetV], uv = uv0 × scale + offset
+   * (default [1, 1, 0, 0]). Composed with the mesh's uv0 range when an instance record is written, so tiling a
+   * texture costs nothing per frame and no shader knows about it; shadow depth sees the same UVs.
+   */
+  readonly uvScaleOffset?: ArrayLike<number>;
+  /**
+   * Placement of one texture relative to the others, applied to the placed uv0 in the fragment shader:
+   * [a, b, c, d, tx, ty], u' = a·u + b·v + tx, v' = c·u + d·v + ty. A material that sets one is drawn with a
+   * pipeline variant compiled for it (ARCHITECTURE §6); the base colour texture always samples uv0 itself.
+   * Ignored for a slot without a texture.
+   */
+  readonly normalUv?: ArrayLike<number>;
+  readonly ormUv?: ArrayLike<number>;
+  readonly emissiveUv?: ArrayLike<number>;
+  /**
+   * Set by the pack reader: [a, b, c, d, texCoord], the UV transform the packer wrote into the geometry it
+   * packed with this material (its textures expect such UVs). A textured material may replace another on a mesh
+   * only when both were packed with the same one; the scene build and spawn check it.
+   */
+  readonly uvBaked?: ArrayLike<number>;
 }
 
 export interface LightmapPlacement {

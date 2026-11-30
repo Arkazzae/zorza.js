@@ -201,7 +201,14 @@ test('static round trip: baked transforms, mirrored winding, tangents and UVs wi
   assert.equal(tex(mat.ormTexture).usage, 'orm');
   assert.equal(tex(mat.ormTexture).mipmaps, false);
   assert.equal(tex(mat.ormTexture).mime, 'image/png');
-  assert.ok(content.warnings.some((w) => /KHR_texture_transform/.test(w)));
+  // The base colour's transform (scale 2) is folded into the instance record; the normal and ORM textures,
+  // which have none, are placed back by the shader. Nothing is refused, so nothing is reported.
+  assert.deepEqual(mat.uvScaleOffset, [2, 2, 0, 0]);
+  assert.deepEqual(Array.from(mat.normalUv as number[]), [0.5, 0, 0, 0.5, 0, 0]);
+  assert.deepEqual(Array.from(mat.ormUv as number[]), [0.5, 0, 0, 0.5, 0, 0]);
+  assert.equal(mat.emissiveUv, undefined);
+  assert.equal(mat.uvBaked, undefined);
+  assert.ok(!content.warnings.some((w) => /transform|TEXCOORD/.test(w)), content.warnings.join('; '));
   const toc = pack.toc.materials[0];
   assert.ok(toc.ormPacked);
   assert.deepEqual([toc.occlusion?.channel, toc.roughness?.channel, toc.metallic?.channel], ['r', 'g', 'b']);

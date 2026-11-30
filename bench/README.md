@@ -565,7 +565,7 @@ nothing in it is timed, so machine load only makes a run slower.
 
 ```
 sh bench/fetch-models.sh                               # once: the models into bench/.models (git-ignored, 48 MB)
-node tools/bench.ts --suite quality                    # all 40 models × 3 engines, ≈10 min
+node tools/bench.ts --suite quality                    # all 41 models × 3 engines, ≈10 min
 node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-from <run>
 ```
 
@@ -589,7 +589,7 @@ machine's GPU.
 | Path | Role |
 | --- | --- |
 | `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, and which models calibrate the tolerance; the pinned commit. |
-| `fetch-models.sh` | Downloads the listed models, each with its `LICENSE.md` and `metadata.json`, at that commit. |
+| `fetch-models.sh`, `quality/glb-from-gltf.ts` | Downloads the listed models, each with its `LICENSE.md` and `metadata.json`, at that commit; assembles the GLB of a model that exists only as `.gltf` (tested in `test/bench/quality-glb-from-gltf.test.ts`). |
 | `quality/fit.ts` | Camera, lights and animation moment, computed in Node from the GLB itself (tested in `test/bench/quality-fit.test.ts`). |
 | `quality/adapters/*.ts`, `quality/entries/*.ts` | One adapter per engine and one bundle entry per reference. |
 | `quality/page.ts`, `pages/quality.html` | The page: one engine, one model, one still picture. |
@@ -604,7 +604,11 @@ Khronos or Cesium trademarks), which the report lists per model from the
 model's `metadata.json`. Only the binary variant is used, because
 `tools/pack.ts` reads GLB and all three engines must get the same file; a
 model that exists only as `.gltf` would be rejected for its container, which
-says nothing about its feature. The 40 models cover plain metallic-roughness
+says nothing about its feature. One such model is in the set,
+`TextureTransformTest` (`container: 'gltf'` in `quality/models.ts`):
+`fetch-models.sh` downloads its `.gltf` and the files it names and assembles a
+GLB from them byte for byte (`quality/glb-from-gltf.ts`), and all three
+engines get that GLB. The 41 models cover plain metallic-roughness
 PBR, normal maps and tangent handedness, texture coordinates and sampler
 settings, alpha modes, emissive strength, unlit, texture transform, vertex
 colours, clearcoat, transmission, volume, ior, specular, negative scale and

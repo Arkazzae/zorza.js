@@ -19,6 +19,8 @@ import type {
   Vec3,
   Vec4,
 } from '../../src/asset/pack-format.ts';
+import { bakeFor, placeMaterialUv } from '../../src/asset/texture-transform.ts';
+import type { UvPlacement } from '../../src/asset/texture-transform.ts';
 import { GlbError, bufferViewBytes } from './glb.ts';
 import type { Glb } from './glb.ts';
 
@@ -256,6 +258,8 @@ function sameSource(a: TocTextureRef, b: TocTextureRef): boolean {
 export interface BuiltMaterial {
   material: TocMaterial;
   normalMapped: boolean;
+  /** Where the material's texture transforms end up; the packer's own share is material.uvBake. */
+  uv: UvPlacement;
 }
 
 export function defaultMaterial(model: number): TocMaterial {
@@ -291,7 +295,10 @@ export function buildMaterial(
   imageIndex: Map<number, number>,
   warn: (m: string) => void,
 ): BuiltMaterial {
-  if (index < 0) return { material: defaultMaterial(model), normalMapped: false };
+  if (index < 0) {
+    const material = defaultMaterial(model);
+    return { material, normalMapped: false, uv: placeMaterialUv(material) };
+  }
   const mats: any[] = glb.json.materials ?? [];
   if (index >= mats.length) throw new GlbError(`${glb.file}: a primitive refers to missing material ${index}`);
   const m = mats[index];
@@ -359,5 +366,11 @@ export function buildMaterial(
     metallic,
     ormPacked,
   };
-  return { material, normalMapped: normalTexture !== null };
+  // Texture transforms: the packer bakes what a scale and an offset cannot express, and says here
+  // what the renderer will not show as the file asks (the reader says it again at load).
+  const bake = bakeFor(material);
+  if (bake) material.uvBake = bake;
+  const uv = placeMaterialUv(material);
+  for (const note of uv.notes) warn(`${glb.file}: ${where}: ${note}`);
+  return { material, normalMapped: normalTexture !== null, uv };
 }

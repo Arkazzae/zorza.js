@@ -36,6 +36,14 @@ export function formatStats(stats: PackStats): string {
           `${n.staticNodes} transformed nodes above them, and a root that never moves`,
       );
     }
+    const tt = a.textureTransforms;
+    if (tt.baked + tt.folded + tt.shader + tt.refused > 0) {
+      out.push(
+        `  texture placement: ${tt.folded} materials with a scale and offset for the instance record, ${tt.baked} baked into the UVs, ` +
+          `${tt.shader} with a texture placed in the shader, ${tt.refused} not shown as the file asks (see the warnings)` +
+          (tt.worstMaterial ? `; uv0 error through a transform at most ${tt.worstTexels.toFixed(3)} texel ('${tt.worstMaterial}')` : ''),
+      );
+    }
     for (const m of a.meshes) {
       out.push(
         `  mesh '${m.name}'  ${m.layout}  parts ${m.parts}  draws ${m.submeshes}  ` +
