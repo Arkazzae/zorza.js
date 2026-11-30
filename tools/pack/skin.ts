@@ -277,7 +277,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       if (found < 0) nonJoint++;
     }
     if (weightChannels > 0) warn(`${glb.file}: ${where} has ${weightChannels} morph-weight channels; ignored (morph targets not supported yet)`);
-    if (nonJoint > 0) warn(`${glb.file}: ${where} animates ${nonJoint} channels of non-joint nodes; ignored (rigid node animation not supported yet)`);
+    if (nonJoint > 0) warn(`${glb.file}: ${where} animates ${nonJoint} channels of nodes that are not joints; ignored`);
 
     for (const [s, list] of [...perSkeleton.entries()].sort((a, b) => a[0] - b[0])) {
       list.sort((a, b) => a.joint - b.joint || a.path - b.path);

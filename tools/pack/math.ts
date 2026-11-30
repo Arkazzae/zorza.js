@@ -70,6 +70,28 @@ export function mat4Det3(m: Mat4): number {
   );
 }
 
+/** Inverse of an affine matrix (last row 0 0 0 1), or null when its 3×3 block is singular. */
+export function mat4InvertAffine(m: Mat4): Mat4 | null {
+  // Rows of the 3×3 block: (a b c), (d e f), (g h i).
+  const a = m[0], b = m[4], c = m[8];
+  const d = m[1], e = m[5], f = m[9];
+  const g = m[2], h = m[6], i = m[10];
+  const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (!(Math.abs(det) > 1e-30)) return null;
+  const id = 1 / det;
+  const r00 = A * id, r01 = (c * h - b * i) * id, r02 = (b * f - c * e) * id;
+  const r10 = B * id, r11 = (a * i - c * g) * id, r12 = (c * d - a * f) * id;
+  const r20 = C * id, r21 = (b * g - a * h) * id, r22 = (a * e - b * d) * id;
+  const tx = m[12], ty = m[13], tz = m[14];
+  const out = new Float64Array(16);
+  out[0] = r00; out[4] = r01; out[8] = r02; out[12] = -(r00 * tx + r01 * ty + r02 * tz);
+  out[1] = r10; out[5] = r11; out[9] = r12; out[13] = -(r10 * tx + r11 * ty + r12 * tz);
+  out[2] = r20; out[6] = r21; out[10] = r22; out[14] = -(r20 * tx + r21 * ty + r22 * tz);
+  out[15] = 1;
+  return out;
+}
+
 /** Inverse-transpose of the upper-left 3×3 block, as a column-major 3×3 array, or null if singular. */
 export function normalMatrix(m: Mat4): Float64Array | null {
   const a00 = m[0], a01 = m[1], a02 = m[2];

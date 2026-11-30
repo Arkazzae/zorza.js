@@ -1,8 +1,12 @@
 // Pack builder CLI (ARCHITECTURE.md §8, §9).
 //
-//   node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input]
+//   node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
 //   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats]
 //   node tools/pack.ts --inspect <file.bin>
+//
+// --no-node-animation packs models whose clips move plain nodes (wheels, an arm) at
+// their rest pose as static geometry, for use as scenery; by default they become
+// one skinned mesh that the clips animate.
 //
 // --group splits the output into one pack per asset group (<dir>/<name>.bin),
 // so a game can fetch them in priority order. Each pack is standalone, so an
@@ -17,8 +21,8 @@ import { formatBytes, formatStats, inspectPack } from './pack/report.ts';
 const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 
 const USAGE = `usage:
-  node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input]
-  node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input]
+  node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
+  node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
   node tools/pack.ts --inspect <file.bin>`;
 
 interface Group {
@@ -33,6 +37,7 @@ async function main(argv: string[]): Promise<number> {
   let outDir: string | null = null;
   let inspect: string | null = null;
   let stats = false;
+  let nodeAnimation = true;
   let order: SectionOrder = 'priority';
   const usage = (msg: string): number => {
     console.error(`pack: ${msg}\n${USAGE}`);
@@ -44,6 +49,7 @@ async function main(argv: string[]): Promise<number> {
     else if (a === '--out-dir') outDir = argv[++i] ?? null;
     else if (a === '--inspect') inspect = argv[++i] ?? null;
     else if (a === '--stats') stats = true;
+    else if (a === '--no-node-animation') nodeAnimation = false;
     else if (a === '--order') {
       const v = argv[++i];
       if (v !== 'priority' && v !== 'input') return usage(`--order must be priority or input, got ${v}`);
@@ -85,7 +91,7 @@ async function main(argv: string[]): Promise<number> {
     // Basenames only: the pack must not depend on where the inputs live.
     const result = buildPack(
       job.files.map((f) => ({ file: basename(f), bytes: new Uint8Array(readFileSync(f)) })),
-      { order },
+      { order, nodeAnimation },
     );
     mkdirSync(dirname(job.path), { recursive: true });
     writeFileSync(job.path, result.bytes);

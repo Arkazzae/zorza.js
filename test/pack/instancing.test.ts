@@ -12,38 +12,12 @@ import { buildPack } from '../../tools/pack/build.ts';
 import type { PackResult } from '../../tools/pack/build.ts';
 import { parseGlb } from '../../tools/pack/glb.ts';
 import { formatStats } from '../../tools/pack/report.ts';
-import { GltfBuilder, grid } from './fixtures.ts';
+import { GltfBuilder, TETRA_CORNERS as CORNERS, TETRA_FACES as FACES, TETRA_FACE_NORMALS as FACE_NORMALS, applyNormal, applyPoint, grid, tetra } from './fixtures.ts';
+import type { Trs, V3 } from './fixtures.ts';
 
 const EXT = 'EXT_mesh_gpu_instancing';
 const DEG = 180 / Math.PI;
 const FLOAT = 5126, BYTE = 5120, SHORT = 5122;
-type V3 = [number, number, number];
-
-interface Trs {
-  t?: number[];
-  r?: number[];
-  s?: number[];
-}
-
-// A tetrahedron with three different edge lengths and unshared vertices, so no
-// rotation or mirror maps it onto itself and every face has its own normal.
-// Faces are counter-clockwise seen from outside.
-const CORNERS: V3[] = [[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]];
-const FACES = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
-const FACE_NORMALS: V3[] = [[0, 0, -1], [0, -1, 0], [-1, 0, 0], [6 / 7, 3 / 7, 2 / 7]];
-
-function tetra(faces: number[]): { positions: number[]; normals: number[]; uvs: number[]; indices: number[] } {
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
-  for (const f of faces) {
-    for (let k = 0; k < 3; k++) {
-      indices.push(positions.length / 3);
-      positions.push(...CORNERS[FACES[f][k]]);
-      normals.push(...FACE_NORMALS[f]);
-      uvs.push((f * 3 + k) / 11, ((f * 3 + k) * 5 % 12) / 11);
-    }
-  }
-  return { positions, normals, uvs, indices };
-}
 
 /** The value a reader gets back from one stored component (float32, or a normalised signed integer). */
 function stored(v: number, componentType: number): { raw: number; value: number } {
@@ -136,30 +110,6 @@ function sceneGlb(spec: SceneSpec, mode: 'instanced' | 'plain', edit?: (g: GltfB
   edit?.(g, g.json.nodes[node]);
   g.scene([spec.parent ? g.node({ name: 'frame', children: [node], ...nodeTrs(spec.parent) }) : node]);
   return g.glb();
-}
-
-// The specification, applied to points one transform at a time (no matrices,
-// so this shares no code and no formula with the packer).
-
-function rotate(q: number[], v: number[]): V3 {
-  const l = Math.hypot(q[0], q[1], q[2], q[3]);
-  const [x, y, z, w] = q.map((c) => c / l);
-  const cx = y * v[2] - z * v[1], cy = z * v[0] - x * v[2], cz = x * v[1] - y * v[0];
-  const dx = y * cz - z * cy, dy = z * cx - x * cz, dz = x * cy - y * cx;
-  return [v[0] + 2 * (w * cx + dx), v[1] + 2 * (w * cy + dy), v[2] + 2 * (w * cz + dz)];
-}
-
-/** T · R · S on a point. */
-function applyPoint(trs: Trs, p: number[]): V3 {
-  const s = trs.s ?? [1, 1, 1], t = trs.t ?? [0, 0, 0];
-  const r = rotate(trs.r ?? [0, 0, 0, 1], [p[0] * s[0], p[1] * s[1], p[2] * s[2]]);
-  return [r[0] + t[0], r[1] + t[1], r[2] + t[2]];
-}
-
-/** The inverse transpose of R · S on a normal (not normalised). */
-function applyNormal(trs: Trs, n: number[]): V3 {
-  const s = trs.s ?? [1, 1, 1];
-  return rotate(trs.r ?? [0, 0, 0, 1], [n[0] / s[0], n[1] / s[1], n[2] / s[2]]);
 }
 
 interface Triangle {

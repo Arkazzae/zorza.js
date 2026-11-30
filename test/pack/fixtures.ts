@@ -263,3 +263,59 @@ export function simpleGlb(opts: {
   g.scene([g.node({ mesh, name: opts.name ?? 'node' })]);
   return g.glb();
 }
+
+export type V3 = [number, number, number];
+
+/** A node or instance transform; a missing part is identity. */
+export interface Trs {
+  t?: number[];
+  r?: number[];
+  s?: number[];
+}
+
+// A tetrahedron with three different edge lengths and unshared vertices, so no
+// rotation or mirror maps it onto itself and every face has its own normal.
+// Faces are counter-clockwise seen from outside.
+export const TETRA_CORNERS: V3[] = [[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]];
+export const TETRA_FACES = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
+export const TETRA_FACE_NORMALS: V3[] = [[0, 0, -1], [0, -1, 0], [-1, 0, 0], [6 / 7, 3 / 7, 2 / 7]];
+
+/** The given faces of that tetrahedron as vertex arrays (three vertices per face). */
+export function tetra(faces: number[]): { positions: number[]; normals: number[]; uvs: number[]; indices: number[] } {
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
+  for (const f of faces) {
+    for (let k = 0; k < 3; k++) {
+      indices.push(positions.length / 3);
+      positions.push(...TETRA_CORNERS[TETRA_FACES[f][k]]);
+      normals.push(...TETRA_FACE_NORMALS[f]);
+      uvs.push((f * 3 + k) / 11, ((f * 3 + k) * 5 % 12) / 11);
+    }
+  }
+  return { positions, normals, uvs, indices };
+}
+
+// glTF transforms applied to points one at a time, without matrices: tests
+// compare the packer's output with these, so they share no code and no
+// formula with the packer or the runtime.
+
+/** `v` turned by the quaternion `q` (normalised here). */
+export function rotatePoint(q: number[], v: number[]): V3 {
+  const l = Math.hypot(q[0], q[1], q[2], q[3]);
+  const [x, y, z, w] = q.map((c) => c / l);
+  const cx = y * v[2] - z * v[1], cy = z * v[0] - x * v[2], cz = x * v[1] - y * v[0];
+  const dx = y * cz - z * cy, dy = z * cx - x * cz, dz = x * cy - y * cx;
+  return [v[0] + 2 * (w * cx + dx), v[1] + 2 * (w * cy + dy), v[2] + 2 * (w * cz + dz)];
+}
+
+/** T · R · S on a point. */
+export function applyPoint(trs: Trs, p: number[]): V3 {
+  const s = trs.s ?? [1, 1, 1], t = trs.t ?? [0, 0, 0];
+  const r = rotatePoint(trs.r ?? [0, 0, 0, 1], [p[0] * s[0], p[1] * s[1], p[2] * s[2]]);
+  return [r[0] + t[0], r[1] + t[1], r[2] + t[2]];
+}
+
+/** The inverse transpose of R · S on a normal (not normalised). */
+export function applyNormal(trs: Trs, n: number[]): V3 {
+  const s = trs.s ?? [1, 1, 1];
+  return rotatePoint(trs.r ?? [0, 0, 0, 1], [n[0] / s[0], n[1] / s[1], n[2] / s[2]]);
+}

@@ -221,6 +221,8 @@ export interface PartInput {
   normalMapped: boolean;
   /** The part is one expanded EXT_mesh_gpu_instancing instance; only counted, never treated differently. */
   instanced?: boolean;
+  /** The part follows a joint that clips move (rigid node animation); only counted. */
+  moving?: boolean;
 }
 
 /** What the expanded instances of a mesh add to the pack, measured on the bytes that are written. */
@@ -253,6 +255,8 @@ export interface MeshBuildStats {
   unweightedVertices: number;
   droppedInfluences: number;
   instanced: InstancedShare;
+  /** Vertices (after welding) of parts that follow a moving joint of a skeleton made from animated nodes. */
+  movingVertices: number;
 }
 
 
@@ -368,6 +372,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     unweightedVertices: 0,
     droppedInfluences: 0,
     instanced: { parts: 0, vertices: 0, triangles: 0, bytes: 0, tocBytes: 0 },
+    movingVertices: 0,
   };
 
   // 1. Tangents per part.
@@ -450,6 +455,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     });
     stats.parts++;
     stats.vertices += ordered.vertexCount;
+    if (w.input.moving) stats.movingVertices += ordered.vertexCount;
     stats.triangles += tris;
   }
   if (prepared.length === 0) return null;

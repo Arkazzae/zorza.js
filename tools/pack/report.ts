@@ -29,6 +29,13 @@ export function formatStats(stats: PackStats): string {
   const out: string[] = [];
   for (const a of stats.assets) {
     out.push(`${a.name}  (${a.source})  materials ${a.materials}  joints ${a.joints}  clips ${a.clips.length}`);
+    if (a.nodeAnimation) {
+      const n = a.nodeAnimation;
+      out.push(
+        `  node animation: the skeleton is made from the animated nodes: ${n.animatedNodes} animated nodes, ` +
+          `${n.staticNodes} transformed nodes above them, and a root that never moves`,
+      );
+    }
     for (const m of a.meshes) {
       out.push(
         `  mesh '${m.name}'  ${m.layout}  parts ${m.parts}  draws ${m.submeshes}  ` +
@@ -57,6 +64,9 @@ export function formatStats(stats: PackStats): string {
             `${i.triangles} triangles, ${i.vertices} vertices, ${formatBytes(i.bytes)} of vertex and index data before compression ` +
             `(${share}% of this mesh), ${formatBytes(i.tocBytes)} of TOC`,
         );
+      }
+      if (a.nodeAnimation && m.layout === 'skinned') {
+        out.push(`    node animation: ${m.movingVertices} vertices follow a moving joint, ${m.vertices - m.movingVertices} the root`);
       }
       const extra: string[] = [];
       if (m.flatNormalParts) extra.push(`${m.flatNormalParts} parts got flat normals`);

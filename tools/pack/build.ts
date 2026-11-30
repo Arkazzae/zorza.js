@@ -2,6 +2,7 @@
 // meshes (one per vertex layout and skin), materials, skeleton and clips;
 // images are shared pack-wide by content hash. Instanced nodes
 // (EXT_mesh_gpu_instancing) are expanded into one baked placement per instance.
+// A model whose clips move plain nodes gets a skeleton made from those nodes.
 //
 // Section order is loading priority (ARCHITECTURE.md §8), since the reader
 // hands sections out as a sequential stream delivers them:
@@ -28,6 +29,8 @@ import { INSTANCING_EXTENSION, MAX_EXPANDED_VERTICES, readNodeInstances } from '
 import { ImageTable, buildMaterial, textureEntry } from './materials.ts';
 import type { Mat4 } from './math.ts';
 import { extractPrimitive } from './primitives.ts';
+import { bindToJoint, buildRigidSkeleton, findAnimatedNodes } from './rigid.ts';
+import type { RigidSkeleton } from './rigid.ts';
 import { buildClips, buildSkeleton } from './skin.ts';
 import type { BuiltSkeleton } from './skin.ts';
 import { writePack } from './writer.ts';
@@ -66,6 +69,11 @@ export interface AssetStats {
   materials: number;
   joints: number;
   clips: { name: string; channels: number; tracks: number; keys: number; duration: number }[];
+  /**
+   * Set when the skeleton was made from animated nodes (rigid.ts): how many nodes clips move, and how
+   * many never-animated nodes above them had to become joints too. With the root they add up to `joints`.
+   */
+  nodeAnimation: { animatedNodes: number; staticNodes: number } | null;
 }
 
 export interface PackStats {
@@ -81,6 +89,12 @@ export interface BuildOptions {
   order?: SectionOrder;
   /** Images up to this many bytes count as small and load with the geometry (default 256 KiB). */
   smallImageBytes?: number;
+  /**
+   * False packs a model whose clips move plain nodes at its rest pose, as static geometry without a
+   * skeleton (what a game wants for parked machinery: static meshes are merged and cost 24 bytes a
+   * vertex). Default true: such a model becomes one skinned mesh that its clips animate.
+   */
+  nodeAnimation?: boolean;
 }
 
 interface PendingSection {
@@ -163,6 +177,31 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const skinToLocal = new Map<number, number>();
       built.forEach((b, k) => skinToLocal.set(b.skin, k));
 
+      // Rigid node animation: clips that move plain nodes with static meshes below them. Such a model
+      // is packed as one skinned mesh on a skeleton made from those nodes (rigid.ts). A model without
+      // any goes through none of this and is packed as it always was.
+      const skinJoints = new Set<number>();
+      for (const b of built) for (const node of b.nodeToJoint.keys()) skinJoints.add(node);
+      const animatedNodes = findAnimatedNodes(glb, nodes, skinJoints);
+      let rigid: RigidSkeleton | null = null;
+      if (animatedNodes.nodes.length > 0) {
+        const count = animatedNodes.nodes.length;
+        const some = animatedNodes.nodes.slice(0, 3).map((i) => `'${nodeDefs[i].name ?? i}'`).join(', ') + (count > 3 ? ', …' : '');
+        if (options.nodeAnimation === false) {
+          warn(`${input.file}: node animation is switched off: ${count} animated nodes (${some}) are packed at rest, as static geometry`);
+        } else if (built.length > 0) {
+          // One mesh cannot follow a skin and a second skeleton made from nodes, and a model lists one skeleton.
+          throw new GlbError(
+            `${input.file}: animates ${count} nodes that carry static meshes (${some}) in a model that also has a skin; ` +
+              `rigid node animation and a skin in one model are not supported`,
+          );
+        } else {
+          rigid = buildRigidSkeleton(glb, nodes, animatedNodes, warn);
+        }
+      }
+      // The skeletons the model is written with: its skins, or the one made from its animated nodes.
+      const rigs: BuiltSkeleton[] = rigid ? [rigid] : built;
+
       // Materials, in order of first use.
       const imageIndex = new Map<number, number>();
       const materialMap = new Map<number, { index: number; normalMapped: boolean }>();
@@ -180,7 +219,9 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
 
       // Primitive instances grouped by layout: key −1 static, else asset-local skeleton.
       const groups = new Map<number, PartInput[]>();
-      // EXT_mesh_gpu_instancing: nodes and instances expanded (always into the static group), for the report.
+      // Where geometry without a skin goes: the static group, or the one mesh of a rigidly animated model.
+      const unskinnedKey = rigid ? 0 : -1;
+      // EXT_mesh_gpu_instancing: nodes and instances expanded (never skinned, so all in that group), for the report.
       let instancedNodes = 0;
       let instanceCount = 0;
       let expandedVertices = 0;
@@ -196,7 +237,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const mesh = meshDefs[n.mesh];
         if (!Array.isArray(mesh.primitives)) throw new GlbError(`${input.file}: meshes[${n.mesh}] has no primitives array`);
         const skinned = n.skin !== undefined;
-        const key = skinned ? (skinToLocal.get(n.skin) as number) : -1;
+        const key = skinned ? (skinToLocal.get(n.skin) as number) : unskinnedKey;
         if (!skinned && isUnderJoint(nodes, i, built)) {
           warn(`${input.file}: static mesh node '${n.name ?? i}' is parented to a joint; baked at its rest position (it will not follow animation)`);
         }
@@ -206,10 +247,19 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const instances = readNodeInstances(glb, i, nodes.world[i] as Mat4);
         const placements = instances ? instances.count : 1;
         if (instances) {
+          if (rigid && rigid.animated[i]) {
+            throw new GlbError(
+              `${input.file}: node '${n.name ?? i}' is animated and uses ${INSTANCING_EXTENSION}; an animated node that is itself instanced is not supported ` +
+                `(instanced nodes below an animated node are)`,
+            );
+          }
           instancedNodes++;
           instanceCount += placements;
           for (const name of instances.custom) if (!customInstanceAttributes.includes(name)) customInstanceAttributes.push(name);
         }
+        // In a rigidly animated model every placement is baked at the rest pose like static geometry and
+        // then follows one joint: that of the node's nearest animated ancestor (or the node itself), else the root.
+        const joint = rigid ? rigid.follows[i] : -1;
         for (let k = 0; k < placements; k++) {
           const world = instances ? instances.world(k) : skinned ? null : nodes.world[i];
           let extracted = 0;
@@ -237,9 +287,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
                 }
               }
             }
+            if (joint >= 0) bindToJoint(prim.streams, joint);
             const m = materialOf(prim.material);
             const list = groups.get(key) ?? [];
-            list.push({ prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null });
+            list.push({ prim, material: m.index, normalMapped: m.normalMapped, instanced: instances !== null, moving: joint > 0 });
             groups.set(key, list);
           }
           // Whether a primitive can be used does not depend on where it is placed: a mesh that gives
@@ -256,14 +307,17 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
 
       // Meshes (their sections come first in the file so geometry streams before textures).
       const skeletonBase = skeletons.length;
-      const stats: AssetStats = { name, source: input.file, meshes: [], materials: materialMap.size, joints: 0, clips: [] };
+      const stats: AssetStats = {
+        name, source: input.file, meshes: [], materials: materialMap.size, joints: 0, clips: [],
+        nodeAnimation: rigid ? { animatedNodes: rigid.animatedCount, staticNodes: rigid.staticCount } : null,
+      };
       const meshIndices: number[] = [];
       const keys = [...groups.keys()].sort((a, b) => a - b);
       const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
       const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
       for (const key of keys) {
         const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
-        const meshName = keys.length === 1 ? name : key < 0 ? `${name}#static` : `${name}#${built[key].name}`;
+        const meshName = keys.length === 1 ? name : key < 0 ? `${name}#static` : `${name}#${rigs[key].name}`;
         const mesh = buildMesh(layout, groups.get(key) as PartInput[], (m) => warn(`${input.file}: mesh '${meshName}': ${m}`));
         if (!mesh) {
           warn(`${input.file}: mesh '${meshName}' has no triangles left; skipped`);
@@ -324,14 +378,13 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           submeshes: submeshCount,
           hasUv1: mesh.hasUv1,
           uv0ErrorTexels: mesh.stats.errors.uv0 * texels,
-          // Instanced nodes are never skinned, so all of them are in the static group.
-          instancedNodes: key < 0 ? instancedNodes : 0,
-          instances: key < 0 ? instanceCount : 0,
+          instancedNodes: key === unskinnedKey ? instancedNodes : 0,
+          instances: key === unskinnedKey ? instanceCount : 0,
           rawBytes: mesh.chunks.reduce((n, c) => n + c.vertexBytes.length + c.indexBytes.length, 0),
         });
       }
       // Skeletons.
-      for (const b of built) {
+      for (const b of rigs) {
         const section = addSection({
           name: `skeleton/${name}/${b.name}`,
           kind: 'skeleton',
@@ -348,7 +401,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       }
 
       // Clips.
-      const builtClips = buildClips(glb, built, warn);
+      const builtClips = buildClips(glb, rigs, warn);
       const clipIndices: number[] = [];
       for (const c of builtClips) {
         const section = addSection({ name: `clip/${name}/${c.name}`, kind: 'clip', bytes: c.data, compressible: true });
@@ -365,7 +418,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         });
         stats.clips.push({ name: c.name, channels: c.channelCount, tracks: c.trackCount, keys: c.keyCount, duration: c.duration });
       }
-      stats.joints = built.reduce((n, b) => n + b.jointCount, 0);
+      stats.joints = rigs.reduce((n, b) => n + b.jointCount, 0);
 
       if (meshIndices.length === 0) warn(`${input.file}: no drawable geometry`);
       const materialIndices = [...materialMap.values()].map((m) => m.index).sort((a, b) => a - b);
@@ -374,7 +427,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         source: input.file,
         meshes: meshIndices,
         materials: materialIndices,
-        skeleton: built.length > 0 ? skeletonBase : -1,
+        skeleton: rigs.length > 0 ? skeletonBase : -1,
         clips: clipIndices,
         boundsMin: meshIndices.length ? boundsMin : [0, 0, 0],
         boundsMax: meshIndices.length ? boundsMax : [0, 0, 0],
