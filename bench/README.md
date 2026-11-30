@@ -18,7 +18,10 @@ node tools/bench.ts --scenes instances100k,load --engines zorza,three-webgpu --r
 Options: `--scenes a,b` (`static10k,instances100k,skinned200,lights500,static10k:merge=0,load`),
 `--engines a,b` (`null,zorza,three-webgpu,three-webgl,babylon-webgpu,babylon-webgpu:snapshot=fast,babylon-webgl,playcanvas-webgpu,playcanvas-webgl`),
 `--res 1920x1080,2560x1664`, `--reps N`, `--load-reps N`, `--quick`,
-`--no-load`, `--no-heap`, `--capped-only`, `--all-modes-every-res`,
+`--no-load`, `--no-heap`, `--capped-only`, `--uncapped-only`, `--all-modes-every-res`,
+`--retries N` (failed launches, default 2), `--requeue N` (dirty cells, default 1),
+`--strict` and `--quiet-wait S` (see *Clean and dirty launches*),
+`--inject-fault kill-browser@N,kill-gpu@M` (tests the harness),
 `--skip-build` (reuse `bench/.out` and the engine hash recorded when it was
 built), `--out <name>`, `--merge a,b --out c` (one report from earlier raw
 runs; for each engine the last listed source that has it wins, so a later
@@ -375,7 +378,7 @@ JavaScript). The engine's module is not in this repository yet; until it lands,
 the suite says so and measures the competitors only. Same entry point:
 
 ```
-node tools/bench.ts --suite physics [--physics-engines a,b] [--physics-scenes a,b] [--reps 3] [--no-browser]
+node tools/bench.ts --suite physics [--physics-engines a,b] [--physics-scenes a,b] [--physics-phases tune,node,heap,browser,profile,settle] [--reps 3] [--no-browser]
 node tools/bench.ts --suite all          # rendering, then physics (the default)
 node tools/bench.ts --suite render       # rendering only
 ```
