@@ -47,3 +47,7 @@ The package currently only reserves the name. The first usable version will be `
 ## Name
 
 *Zorza* is Polish for aurora.
+
+## License
+
+[MIT](LICENSE)
