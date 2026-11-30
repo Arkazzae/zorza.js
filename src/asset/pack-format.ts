@@ -271,23 +271,49 @@ function getCrcTables(): Uint32Array {
   return t;
 }
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 export function crc32(bytes: Uint8Array, start = 0, end = bytes.length): number {
   const t = getCrcTables();
   let crc = 0xffffffff;
   let i = start;
-  const end8 = start + ((end - start) & ~7);
-  while (i < end8) {
-    const a = (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24)) ^ crc;
-    crc =
-      t[1792 + (a & 0xff)] ^
-      t[1536 + ((a >>> 8) & 0xff)] ^
-      t[1280 + ((a >>> 16) & 0xff)] ^
-      t[1024 + (a >>> 24)] ^
-      t[768 + bytes[i + 4]] ^
-      t[512 + bytes[i + 5]] ^
-      t[256 + bytes[i + 6]] ^
-      t[bytes[i + 7]];
-    i += 8;
+  if (LITTLE_ENDIAN) {
+    // Bytes up to a 4-byte boundary, then 8 bytes per step read as two little-endian words: two
+    // loads instead of eight (the pack reader checks every section on the main thread while the
+    // pack streams in; byte loads made that 2–3 ms per MiB in the browser).
+    while (i < end && ((bytes.byteOffset + i) & 3) !== 0) crc = t[(crc ^ bytes[i++]) & 0xff] ^ (crc >>> 8);
+    const pairs = (end - i) >> 3;
+    if (pairs > 0) {
+      const w = new Uint32Array(bytes.buffer, bytes.byteOffset + i, pairs * 2);
+      for (let k = 0; k < w.length; k += 2) {
+        const a = w[k] ^ crc, b = w[k + 1];
+        crc =
+          t[1792 + (a & 0xff)] ^
+          t[1536 + ((a >>> 8) & 0xff)] ^
+          t[1280 + ((a >>> 16) & 0xff)] ^
+          t[1024 + (a >>> 24)] ^
+          t[768 + (b & 0xff)] ^
+          t[512 + ((b >>> 8) & 0xff)] ^
+          t[256 + ((b >>> 16) & 0xff)] ^
+          t[b >>> 24];
+      }
+      i += pairs * 8;
+    }
+  } else {
+    const end8 = start + ((end - start) & ~7);
+    while (i < end8) {
+      const a = (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24)) ^ crc;
+      crc =
+        t[1792 + (a & 0xff)] ^
+        t[1536 + ((a >>> 8) & 0xff)] ^
+        t[1280 + ((a >>> 16) & 0xff)] ^
+        t[1024 + (a >>> 24)] ^
+        t[768 + bytes[i + 4]] ^
+        t[512 + bytes[i + 5]] ^
+        t[256 + bytes[i + 6]] ^
+        t[bytes[i + 7]];
+      i += 8;
+    }
   }
   while (i < end) crc = t[(crc ^ bytes[i++]) & 0xff] ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
