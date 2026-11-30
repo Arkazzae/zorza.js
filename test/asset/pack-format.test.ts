@@ -48,6 +48,13 @@ test('crc32 matches the IEEE check values', () => {
   }
   assert.equal(crc32(data), (ref ^ 0xffffffff) >>> 0);
   assert.equal(crc32(data, 5, 900), crc32(data.subarray(5, 900)));
+  // Every alignment of the word path agrees with the reference.
+  for (let off = 0; off < 8; off++) {
+    const view = data.subarray(off);
+    let r = 0xffffffff;
+    for (const b of view) { r ^= b; for (let k = 0; k < 8; k++) r = r & 1 ? 0xedb88320 ^ (r >>> 1) : r >>> 1; }
+    assert.equal(crc32(view), (r ^ 0xffffffff) >>> 0, `offset ${off}`);
+  }
 });
 
 test('header round-trips and rejects corruption with clear errors', () => {
