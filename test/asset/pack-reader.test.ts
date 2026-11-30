@@ -66,7 +66,10 @@ test('buffer mode returns the renderer descriptors with exact GPU bytes', async 
   assert.equal(pack.byteLength, bytes.length);
   assert.deepEqual(pack.toc.models.map((m) => m.name), ['crate', 'mug']);
   const mesh = await pack.mesh('crate');
-  assert.deepEqual(Object.keys(mesh).sort(), ['aabbMax', 'aabbMin', 'indexFormat', 'indices', 'layout', 'name', 'submeshes', 'uvMax', 'uvMin', 'vertexCount', 'vertices']);
+  assert.deepEqual(Object.keys(mesh).sort(), ['aabbMax', 'aabbMin', 'indexFormat', 'indices', 'indicesChecked', 'layout', 'name', 'submeshes', 'uvMax', 'uvMin', 'vertexCount', 'vertices']);
+  assert.equal(mesh.indicesChecked, true, 'verify mode checked every index, so the renderer need not');
+  const unverified = await (await openPack(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, { verify: false })).mesh('crate');
+  assert.equal(unverified.indicesChecked, undefined);
   assert.equal(mesh.vertices.length, mesh.vertexCount * 24);
   assert.equal(mesh.indices.length % 4, 0, 'index bytes are padded for writeBuffer');
   assert.equal(mesh.indexFormat, 'uint16');

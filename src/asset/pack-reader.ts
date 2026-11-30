@@ -530,6 +530,7 @@ export class Pack {
       uvMin: m.uv0Offset,
       uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
       submeshes,
+      ...(this.verify ? { indicesChecked: true } : {}),
     };
   }
 

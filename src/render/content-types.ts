@@ -39,6 +39,11 @@ export interface MeshDesc {
   readonly uvMin: ArrayLike<number>;
   readonly uvMax: ArrayLike<number>;
   readonly submeshes: readonly SubmeshDesc[];
+  /**
+   * Every index is already known to be below vertexCount (the pack reader sets it after its own
+   * check in verify mode), so the renderer skips its per-index pass over this mesh at load.
+   */
+  readonly indicesChecked?: boolean;
 }
 
 /** What the texture is sampled as; decides the GPU format. */

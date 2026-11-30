@@ -75,6 +75,7 @@ function validateMesh(m: MeshDesc, i: number, materialCount: number): void {
     if (sm.indexCount % 3 !== 0) fail(`${where} submesh ${s}: indexCount not a multiple of 3`);
     if (sm.firstIndex < 0 || sm.firstIndex + sm.indexCount > indexTotal) fail(`${where} submesh ${s}: index range out of bounds`);
     if (!(sm.material >= 0 && sm.material < materialCount)) fail(`${where} submesh ${s}: material ${sm.material} out of range`);
+    if (m.indicesChecked && base === 0) continue;
     for (let k = sm.firstIndex, e = sm.firstIndex + sm.indexCount; k < e; k++) {
       if (view[k] + base >= m.vertexCount) fail(`${where} submesh ${s}: index ${view[k]} + ${base} ≥ vertexCount ${m.vertexCount}`);
     }
