@@ -331,11 +331,12 @@ function summarizeSettle(engine: string, scene: string, c: { config: string; set
     hashes.add(t.hash);
     for (let s = 0; s < t.stepMs.length; s++) {
       if (a.allAsleep[s]) settled.push(t.stepMs[s]);
-      else if (a.firstImpact >= 0 && s >= a.firstImpact) active.push(t.stepMs[s]);
+      else if (s >= Math.max(0, a.firstImpact)) active.push(t.stepMs[s]);
     }
   }
   const sec = (s: number): number | null => (s < 0 ? null : round(s / 60, 3));
-  const after = (from: number): number | null => (from < 0 ? null : round(Math.max(0, from - a.lastImpact) / 60, 3));
+  // Without any impact (bodies placed at rest) the times count from the start.
+  const after = (from: number): number | null => (from < 0 ? null : round(Math.max(0, from - Math.max(0, a.lastImpact)) / 60, 3));
   const o = a.overlapsAtEnd, o0 = a.overlapsAtStart;
   return {
     ...base, supported: true, steps: a.steps, dynamicBodies: a.dynamicBodies, effective: a.effective,
@@ -427,7 +428,8 @@ function markdown(o: SuiteOptions, meta: Record<string, any>, tuned: Record<stri
       L.push('');
     }
   }
-  L.push('## Correctness (Node, first repetition)', '', '| engine | config | cylinder stack (20) | box stack (10) | disc, CCD off | disc, CCD on | chain: max joint gap |', '|---|---|---|---|---|---|---|');
+  const anyCorrectness = Object.keys(summary).some(k => k.startsWith('node|cylinderstack20|'));
+  if (anyCorrectness) L.push('## Correctness (Node, first repetition)', '', '| engine | config | cylinder stack (20) | box stack (10) | disc, CCD off | disc, CCD on | chain: max joint gap |', '|---|---|---|---|---|---|---|');
   const cell = (c: any): string => !c ? 'n/a' : c.stands !== undefined ? `${c.stands ? 'stands' : '**falls**'}: top ${c.topDriftMm} mm sideways, sag ${c.maxSagMm} mm, tilt ${c.maxTiltDeg}°, ${c.asleep ? 'asleep' : 'awake'}` : c.tunnelled !== undefined ? (c.tunnelled ? '**tunnels**' : `stops (x = ${c.discX} m)`) : c.maxJointGapMm !== undefined ? `${c.maxJointGapMm} mm` : '–';
   for (const e of o.engines) for (const config of ['default', 'tuned']) {
     const g = (s: string): any => summary[`node|${s}|${config}|${e}`];
@@ -435,9 +437,9 @@ function markdown(o: SuiteOptions, meta: Record<string, any>, tuned: Record<stri
     const un = (s: string): string => (g(s) && !g(s).supported ? `not supported` : cell(g(s)?.checks));
     L.push(`| ${e} | ${config} | ${un('cylinderstack20')} | ${un('boxstack10')} | ${un('disc')} | ${un('disc-ccd')} | ${un('chain20')} |`);
   }
-  L.push('');
-  L.push('## JS heap over 2,000 steps of pile1000 (Node, after 300 warm-up steps, forced GC before and after)', '', 'WebAssembly memory is not part of the JS heap; process RSS growth is shown for it (noisier: it includes everything the process maps).', '', '| engine | JS heap growth | heap allocated in the window (no GC) | RSS growth |', '|---|---|---|---|');
-  for (const [e, h] of Object.entries(heap)) L.push(`| ${e} | ${ms(h.heapGrowth, 0)} B | ${ms(h.heapPeakDelta, 0)} B | ${ms(h.rssGrowth, 0)} B |`);
+  if (anyCorrectness) L.push('');
+  if (Object.values(heap).some((h: any) => h.heapGrowth.n > 0)) L.push('## JS heap over 2,000 steps of pile1000 (Node, after 300 warm-up steps, forced GC before and after)', '', 'WebAssembly memory is not part of the JS heap; process RSS growth is shown for it (noisier: it includes everything the process maps).', '', '| engine | JS heap growth | heap allocated in the window (no GC) | RSS growth |', '|---|---|---|---|');
+  for (const [e, h] of Object.entries(heap)) if (h.heapGrowth.n > 0) L.push(`| ${e} | ${ms(h.heapGrowth, 0)} B | ${ms(h.heapPeakDelta, 0)} B | ${ms(h.rssGrowth, 0)} B |`);
   L.push('');
   if (Object.keys(profiles).length) {
     L.push('## Where the engine spends its step (V8 CPU profile, % of self time in the run, default settings)', '');
@@ -450,7 +452,7 @@ function markdown(o: SuiteOptions, meta: Record<string, any>, tuned: Record<stri
 function settleMarkdown(settle: Record<string, any>, geometry: Record<string, any>): string {
   if (!Object.keys(settle).length) return '';
   const L: string[] = ['## Settling piles (Node)', ''];
-  L.push(`Per engine in its default configuration and in its tuned one (the cheapest candidate that passed the tuning above) or, where none passed, the strongest candidate tried (\`strongest\`); on the box scenes a configuration that sets a small-object tolerance (Rapier's \`lengthUnit\`, which also scales its sleep threshold, or Jolt's \`slop\`) runs once more without it (\`-unscaled\`). One analysis run reads every body's pose after every step (outside any timing); ${'`'}reps${'`'} separate timing runs give the step times, split by the analysis run's per-step state: **active** = from the first impact until every body sleeps, **settled** = every body asleep (the engine's own sleep state). An **impact** is a body's velocity changing by more than ${IMPACT_DV} m/s in one step (free fall changes it by 0.16 m/s). **asleep** = time from the last impact until every body is asleep for good by the engine's own state; **at rest** = the same by speeds alone (every body under ${REST_LINEAR * 1000} mm/s and ${REST_ANGULAR} rad/s from then to the end, from pose differences). **lost** = ended below the floor's top inside its footprint / past a wall's inner face / off the floor. **Overlap** = residual interpenetration of the final poses against the nominal shapes, measured by bench/physics/overlap.ts for every engine alike (exact for box pairs, numerical within 0.001 mm otherwise): deepest pair, and pairs deeper than 0.1 / 0.5 / 1 mm; **flat** = the same over face-on-face contacts only, where an engine's rounded collision shapes play no part.`, '');
+  L.push(`Per engine in its default configuration and in its tuned one (the cheapest candidate that passed the tuning above) or, where none passed, the strongest candidate tried (\`strongest\`); on the box scenes a configuration that sets a small-object tolerance (Rapier's \`lengthUnit\`, which also scales its sleep threshold, or Jolt's \`slop\`) runs once more without it (\`-unscaled\`). One analysis run reads every body's pose after every step (outside any timing); ${'`'}reps${'`'} separate timing runs give the step times, split by the analysis run's per-step state: **active** = from the first impact until every body sleeps, **settled** = every body asleep (the engine's own sleep state). An **impact** is a body's velocity changing by more than ${IMPACT_DV} m/s in one step (free fall changes it by 0.16 m/s). **asleep** = time from the last impact until every body is asleep for good by the engine's own state; **at rest** = the same by speeds alone (every body under ${REST_LINEAR * 1000} mm/s and ${REST_ANGULAR} rad/s from then to the end, from pose differences). **lost** = ended entirely below the floor's top (through it) / past a wall's inner face after crossing it below the wall's top (through it); **sunk** = centre below the floor's top; **over** = left the walled area above the wall's top (toppled off its top edge or thrown out); **off** = off the floor. **Overlap** = residual interpenetration of the final poses against the nominal shapes, measured by bench/physics/overlap.ts for every engine alike (exact for box pairs, numerical within 0.001 mm otherwise): deepest pair, and pairs deeper than 0.1 / 0.5 / 1 mm; **flat** = the same over face-on-face contacts only, where an engine's rounded collision shapes play no part.`, '');
   if (Object.keys(geometry).length) {
     L.push('How far a resting contact sinks below the nominal shapes: a plate resting flat on three box faces (the solver\'s penetration tolerance alone), on three upward box corners and on three upward thin-cylinder rims (tolerance plus any rounding of the collision shape); 0 = exactly on the nominal shape:', '', '| engine | config | box face | box corner | thin-cylinder rim |', '|---|---|---|---|---|');
     for (const [k, g] of Object.entries(geometry)) { const [e, c] = k.split('|'); L.push(`| ${e} | ${c} | ${g.error ? 'error' : `${g.boxFaceBelowMm} mm`} | ${g.error ? '' : `${g.boxCornerBelowMm} mm`} | ${g.error ? '' : `${g.cylinderRimBelowMm} mm`} |`); }
@@ -463,11 +465,11 @@ function settleMarkdown(settle: Record<string, any>, geometry: Record<string, an
     const first = rows.find(r => r.supported);
     L.push(`### ${scene}`, '');
     if (first) L.push(`${first.dynamicBodies} dynamic bodies, ${first.steps} steps. The scene as defined starts with ${first.overlapAtStart.over['0.1mm']} overlapping pairs deeper than 0.1 mm (deepest ${first.overlapAtStart.maxMm} mm), the same for every engine.`, '');
-    L.push('| engine | config | active ms median / p95 | settled ms median / p95 | last impact | asleep after it (engine) | at rest after it (speeds) | awake at end | lost floor / wall / off | overlap max | pairs > 0.1 / 0.5 / 1 mm | flat max | flat > 0.1 mm | deterministic |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    L.push('| engine | config | active ms median / p95 | settled ms median / p95 | last impact | asleep after it (engine) | at rest after it (speeds) | awake at end | through floor / wall | sunk | over / off | overlap max | pairs > 0.1 / 0.5 / 1 mm | flat max | flat > 0.1 mm | deterministic |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const r of rows) {
-      if (!r.supported) { L.push(`| ${r.engine} | ${r.config} | ${r.error ? `error: ${String(r.error).split('\n')[0].slice(0, 80)}` : `not supported (${r.note})`} | | | | | | | | | | | |`); continue; }
+      if (!r.supported) { L.push(`| ${r.engine} | ${r.config} | ${r.error ? `error: ${String(r.error).split('\n')[0].slice(0, 80)}` : `not supported (${r.note})`} | | | | | | | | | | | | | |`); continue; }
       const tol = r.effective?.allowedPenetration ?? r.effective?.penetrationSlop;
-      L.push(`| ${r.engine} | ${r.config}${r.config !== 'default' ? ` \`${JSON.stringify(r.settings)}\`` : ''}${tol !== undefined ? ` (allowed penetration ${round(tol * 1000, 2)} mm)` : ''} | ${t(r.active.median)} / ${t(r.active.p95)} | ${r.settled.median === null ? 'never all asleep' : `${t(r.settled.median)} / ${t(r.settled.p95)}`} | ${r.lastImpactS === null ? '–' : `${r.lastImpactS} s`} | ${r.asleepAfterImpactS === null ? '**never**' : `${r.asleepAfterImpactS} s`} | ${r.restAfterImpactS === null ? '**never**' : `${r.restAfterImpactS} s`} | ${r.awakeAtEnd}/${r.dynamicBodies} | ${r.lost.throughFloor} / ${r.lost.throughWall} / ${r.lost.fellOff} | ${r.overlap.maxMm} mm | ${r.overlap.over['0.1mm']} / ${r.overlap.over['0.5mm']} / ${r.overlap.over['1mm']} | ${r.overlap.flatMaxMm} mm | ${r.overlap.flatOver['0.1mm']} | ${r.deterministic ? 'yes' : `no (${r.hashes.length})`} |`);
+      L.push(`| ${r.engine} | ${r.config}${r.config !== 'default' ? ` \`${JSON.stringify(r.settings)}\`` : ''}${tol !== undefined ? ` (allowed penetration ${round(tol * 1000, 2)} mm)` : ''} | ${t(r.active.median)} / ${t(r.active.p95)} | ${r.settled.median === null ? 'never all asleep' : `${t(r.settled.median)} / ${t(r.settled.p95)}`} | ${r.lastImpactS === null ? 'none' : `${r.lastImpactS} s`} | ${r.asleepAfterImpactS === null ? '**never**' : `${r.asleepAfterImpactS} s`} | ${r.restAfterImpactS === null ? '**never**' : `${r.restAfterImpactS} s`} | ${r.awakeAtEnd}/${r.dynamicBodies} | ${r.lost.throughFloor} / ${r.lost.throughWall} | ${r.lost.sunkIntoFloor} | ${r.lost.overWall} / ${r.lost.fellOff} | ${r.overlap.maxMm} mm | ${r.overlap.over['0.1mm']} / ${r.overlap.over['0.5mm']} / ${r.overlap.over['1mm']} | ${r.overlap.flatMaxMm} mm | ${r.overlap.flatOver['0.1mm']} | ${r.deterministic ? 'yes' : `no (${r.hashes.length})`} |`);
     }
     L.push('');
   }

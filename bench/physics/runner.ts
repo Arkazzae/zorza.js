@@ -226,8 +226,13 @@ export interface SettleResult {
   awakeAtEnd: number;
   finalMaxLinear: number;
   finalMaxAngular: number;
-  /** Bodies that ended below the floor's top inside its footprint, past a wall's inner face, or off the floor. */
-  lost: { throughFloor: number; throughWall: number; fellOff: number };
+  /**
+   * Where bodies ended up that are not resting inside the container: entirely below the floor's top
+   * (through it), with the centre below the floor's top (sunk into it), past a wall's inner face after
+   * crossing it below the wall's top (through it), outside after crossing above the wall's top (over
+   * it, e.g. toppled off the wall's top edge), or off the floor altogether.
+   */
+  lost: { throughFloor: number; sunkIntoFloor: number; throughWall: number; overWall: number; fellOff: number };
   overlapsAtEnd: OverlapSummary;
   overlapsAtStart: OverlapSummary;
   hash: string;
@@ -271,7 +276,7 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   const res: SettleResult = {
     engine: a.id, scene: sceneName, settings, effective: {}, supported: true, steps, dynamicBodies, lastSpawnStep,
     allAsleep: [], awake: [], maxLinear: [], maxAngular: [], maxDv: [], firstImpact: -1, lastImpact: -1, asleepFrom: -1, restFrom: -1,
-    awakeAtEnd: 0, finalMaxLinear: 0, finalMaxAngular: 0, lost: { throughFloor: 0, throughWall: 0, fellOff: 0 },
+    awakeAtEnd: 0, finalMaxLinear: 0, finalMaxAngular: 0, lost: { throughFloor: 0, sunkIntoFloor: 0, throughWall: 0, overWall: 0, fellOff: 0 },
     overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: initialOverlaps(scene), hash: '',
   };
   const why = unsupportedReason(a, scene);
@@ -284,6 +289,9 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   const P = new Float64Array(n * 3), Q = new Float64Array(n * 4), V = new Float64Array(n * 3);
   const pose = new Float64Array(7);
   const dt = 1 / 60;
+  // Height at which each body first left the walled area (NaN: never), to tell "through" from "over".
+  const c = scene.container;
+  const crossY = new Float64Array(n).fill(NaN);
   for (let s = 0; s < steps; s++) {
     for (const i of spawns.get(s) ?? []) { a.spawn!(i); alive[i] = true; }
     a.step();
@@ -299,6 +307,7 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
         if (seen[i] > 1) maxDv = Math.max(maxDv, Math.hypot(vx - V[3 * i], vy - V[3 * i + 1], vz - V[3 * i + 2]));
         V[3 * i] = vx; V[3 * i + 1] = vy; V[3 * i + 2] = vz;
       }
+      if (c?.innerHalf !== undefined && Number.isNaN(crossY[i]) && (Math.abs(pose[0]) > c.innerHalf || Math.abs(pose[2]) > c.innerHalf)) crossY[i] = pose[1];
       P[3 * i] = pose[0]; P[3 * i + 1] = pose[1]; P[3 * i + 2] = pose[2];
       Q[4 * i] = pose[3]; Q[4 * i + 1] = pose[4]; Q[4 * i + 2] = pose[5]; Q[4 * i + 3] = pose[6];
       seen[i]++;
@@ -320,14 +329,16 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
     a.pose(i, pose);
     return solidOf(b.shape, pose);
   });
-  const c = scene.container;
   if (c) {
     for (let i = 0; i < n; i++) {
       if (!dyn[i]) continue;
       const [x, y, z] = solids[i].c;
+      const outside = c.innerHalf !== undefined && (Math.abs(x) > c.innerHalf || Math.abs(z) > c.innerHalf);
       if (Math.abs(x) > c.floorHalf || Math.abs(z) > c.floorHalf) res.lost.fellOff++;
-      else if (y < c.floorTop) res.lost.throughFloor++;
-      else if (c.innerHalf !== undefined && y < (c.wallTop ?? Infinity) && (Math.abs(x) > c.innerHalf || Math.abs(z) > c.innerHalf)) res.lost.throughWall++;
+      else if (y < c.floorTop - solids[i].bound) res.lost.throughFloor++;
+      else if (outside && crossY[i] >= (c.wallTop ?? Infinity)) res.lost.overWall++;
+      else if (outside) res.lost.throughWall++;
+      else if (y < c.floorTop) res.lost.sunkIntoFloor++;
     }
   }
   res.overlapsAtEnd = measureOverlaps(solids, dyn);

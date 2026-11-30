@@ -470,9 +470,13 @@ also reports: the last impact (a body's velocity changing by more than 0.3 m/s
 in one step; free fall changes it by 0.16 m/s); how long after it every body is
 asleep for good by the engine's own sleep state, and, independently of the
 engine, by speed alone (every body under 5 mm/s and 0.05 rad/s from then on,
-from pose differences between steps); bodies awake at the end; bodies lost
-below the floor, past a wall's inner face or off the floor; and the residual
-interpenetration of the final poses. The settled-phase step time is the cost
+from pose differences between steps); bodies awake at the end; where bodies
+ended that are not resting inside: entirely below the floor's top (through
+it), with the centre below it (sunk into it), past a wall after crossing it
+below the wall's top (through it), outside after crossing above the wall's top
+(over it — in `bin`, boxes of the top layers that start overhanging a wall's
+inner face can land on its top edge and topple out), or off the floor; and the
+residual interpenetration of the final poses. The settled-phase step time is the cost
 of an asleep world (`rest2000` gives it for 2,000 bodies that all sleep).
 
 **Residual interpenetration** (`physics/overlap.ts`) is measured from the
