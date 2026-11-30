@@ -8,7 +8,7 @@
 // resize.
 
 import type { PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
 import type { QualityKnobs } from './quality.ts';
@@ -83,8 +83,7 @@ export interface PostChain {
 export function createPostChain(
   device: GPUDevice, mem: GpuMemory, knobs: QualityKnobs, black: GPUTextureView, timer: GpuTimer,
 ): PostChain {
-  const buffer = device.createBuffer({ label: 'post', size: PostStruct.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  mem.bufferBytes += PostStruct.size;
+  const buffer = createBuffer(device, mem, 'post', PostStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   const f32 = new Float32Array(POST_FLOATS);
   const exposureState = createExposureState(device, mem);
   const lutDesc = lutDescriptor(LUT_DEFAULT_SIZE);
@@ -143,7 +142,7 @@ export function setColorLut(device: GPUDevice, mem: GpuMemory, chain: PostChain,
   if (!(Number.isInteger(n) && n >= 2 && n <= 64)) fail('LUT size must be an integer in 2–64');
   if (data.data.length !== lutIndex(n, 0, 0, n)) fail(`LUT data must be size³ × 4 = ${n * n * n * 4} bytes`);
   if (n !== chain.lutSize) {
-    releaseTexture(mem, chain.lut, chain.lutDesc);
+    releaseTexture(mem, chain.lut);
     chain.lutDesc = lutDescriptor(n);
     chain.lut = createTexture(device, mem, chain.lutDesc);
     chain.lutView = chain.lut.createView({ dimension: '3d' });

@@ -93,7 +93,7 @@ export function resizeBloomPass(device: GPUDevice, mem: GpuMemory, pass: BloomPa
   const sizeChanged = canvasWidth !== pass.canvasWidth || canvasHeight !== pass.canvasHeight || pass.texture === null;
   if (!sizeChanged && sceneView === pass.sceneView) return false;
   if (sizeChanged) {
-    releaseTexture(mem, pass.texture, pass.desc, true);
+    releaseTexture(mem, pass.texture);
     const sizes = bloomMipSizes(canvasWidth, canvasHeight, pass.divisor, pass.maxMips);
     pass.canvasWidth = canvasWidth; pass.canvasHeight = canvasHeight;
     pass.width = sizes[0][0]; pass.height = sizes[0][1]; pass.mips = sizes.length;

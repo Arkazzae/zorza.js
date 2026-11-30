@@ -8,7 +8,7 @@
 
 import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createMemory, createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
+import { createMemory, createBufferWithData, releaseScope, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
@@ -35,7 +35,7 @@ import {
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
 import {
-  DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, resizeForwardPass, setClearColor,
+  DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, releaseBundleBatches, resizeForwardPass, setClearColor,
   type ChunkVisibility, type ForwardPass,
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
@@ -96,9 +96,8 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   const mem = createMemory();
   const colorFormat: GPUTextureFormat = gpu.caps.hdrCompact ? 'rg11b10ufloat' : 'rgba16float';
   const sampleCount = knobs.msaa;
-  const timer = createGpuTimer(device, gpu.caps.timestampQuery && opts.timestamps !== false, PASS_COUNT);
-  const frame = createFrameUniforms(device);
-  mem.bufferBytes += frame.f32.byteLength;
+  const timer = createGpuTimer(device, mem, gpu.caps.timestampQuery && opts.timestamps !== false, PASS_COUNT);
+  const frame = createFrameUniforms(device, mem);
   const res = createFrameResources(device, mem);
   const post = createPostChain(device, mem, knobs, res.black.createView(), timer);
   // Every pipeline is issued before any await, so the driver compiles them all at once while this
@@ -163,6 +162,8 @@ export interface SceneOptions {
 }
 
 export interface RenderScene {
+  /** The scene's GPU memory scope (a child of the renderer's): everything the scene created, released by releaseRenderScene. */
+  readonly mem: GpuMemory;
   readonly arena: MeshArena;
   readonly materials: MaterialSet;
   readonly textures: GPUTexture[];
@@ -205,8 +206,19 @@ export interface RenderScene {
 }
 
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
+  // A build that fails part-way releases what it created.
+  const mem = createMemory(r.mem);
+  try {
+    return await buildRenderScene(r, content, opts, mem);
+  } catch (e) {
+    releaseScope(mem);
+    throw e;
+  }
+}
+
+async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions, mem: GpuMemory): Promise<RenderScene> {
   const t0 = performance.now();
-  const device = r.device, mem = r.mem;
+  const device = r.device;
   // Validate statics up front so planning and upload never see bad references.
   for (const [i, s] of content.statics.entries()) {
     if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
@@ -284,7 +296,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   bindShadowScene(shadows, world, dynamic, arena, materials.bindGroups, r.forward.drawLayout);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   return {
-    arena, materials, textures, world, chunkCenter,
+    mem, arena, materials, textures, world, chunkCenter,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, frameBindGroup,
@@ -346,9 +358,7 @@ export function allocateJoints(r: Renderer, scene: RenderScene, count: number): 
     joints.set(scene.joints);
     for (let j = capacity; j < next; j++) joints[j * 12] = joints[j * 12 + 5] = joints[j * 12 + 10] = 1;
     scene.joints = joints;
-    scene.jointBuffer.destroy();
-    r.mem.bufferBytes += (next - capacity) * JOINT_FLOATS * 4;
-    scene.jointBuffer = r.device.createBuffer({ label: 'joints', size: joints.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    scene.jointBuffer = replaceBuffer(r.device, scene.mem, scene.jointBuffer, 'joints', joints.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     r.device.queue.writeBuffer(scene.jointBuffer, 0, joints);
     setDynamicJointBuffer(scene.dynamic, scene.jointBuffer);
   }
@@ -620,4 +630,26 @@ export function finishFrameStats(r: Renderer, clock: { frame: number; frameMs: n
   r.stats.frame = clock.frame;
   r.stats.frameMs = clock.frameMs;
   recordFrame(r.stats, r.history);
+}
+
+/**
+ * Releases what a scene owns (its scope: every buffer and texture it created, grown ones included)
+ * and drops the references the renderer kept to its bundles and to the last command buffer, which
+ * may have drawn it. Shared objects (pipelines, layouts, the frame uniform, the environment and the
+ * stand-ins) are the renderer's and stay.
+ */
+export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
+  releaseBundleBatches(r.fpass);
+  r.submitList[0] = null as unknown as GPUCommandBuffer;
+  releaseScope(scene.mem);
+}
+
+/** Releases everything the renderer owns (its scope, the canvas views it cached). Release its scenes first. */
+export function releaseRenderer(r: Renderer): void {
+  r.timer.released = true;
+  releaseBundleBatches(r.fpass);
+  r.submitList[0] = null as unknown as GPUCommandBuffer;
+  r.canvasTextures.fill(null);
+  r.canvasViews.fill(null);
+  releaseScope(r.mem);
 }

@@ -23,6 +23,8 @@ export interface Gpu {
   errorCount: number;
   lastError: string;
   lost: boolean;
+  /** The device's uncapturederror listener (removed by destroyGpu). */
+  readonly onUncapturedError: (e: Event) => void;
 }
 
 export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}): Promise<Gpu> {
@@ -43,25 +45,35 @@ export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, opt
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
 
-  const gpu: Gpu = {
-    adapter, device, context, canvas, format,
-    caps: capsFromDevice(device, adapter),
-    errorCount: 0, lastError: '', lost: false,
-  };
   const report = (message: string): void => {
     gpu.errorCount++;
     gpu.lastError = message;
     if (options.onError) options.onError(message);
     else console.error('[zorza gpu]', message);
   };
-  device.addEventListener('uncapturederror', (e: Event) => {
-    report((e as GPUUncapturedErrorEvent).error.message);
-  });
+  const gpu: Gpu = {
+    adapter, device, context, canvas, format,
+    caps: capsFromDevice(device, adapter),
+    errorCount: 0, lastError: '', lost: false,
+    onUncapturedError: (e: Event) => report((e as GPUUncapturedErrorEvent).error.message),
+  };
+  device.addEventListener('uncapturederror', gpu.onUncapturedError);
   device.lost.then(info => {
     gpu.lost = true;
     if (info.reason !== 'destroyed') report(`GPU device lost (${info.reason}): ${info.message}`);
   });
   return gpu;
+}
+
+/**
+ * Lets go of the device the engine created: removes its listener, unconfigures the canvas (which
+ * drops the context's reference to the device and its swap-chain textures) and destroys the device,
+ * which frees whatever it still holds. Device loss through destroy() is not reported as an error.
+ */
+export function destroyGpu(gpu: Gpu): void {
+  gpu.device.removeEventListener('uncapturederror', gpu.onUncapturedError);
+  gpu.context.unconfigure();
+  gpu.device.destroy();
 }
 
 /**

@@ -80,7 +80,7 @@ export function resizeDofPass(
   const sizeChanged = canvasWidth !== pass.canvasWidth || canvasHeight !== pass.canvasHeight || pass.textures[0] === null;
   if (!sizeChanged && sceneView === pass.sceneView && depthView === pass.depthView) return false;
   if (sizeChanged) {
-    for (let i = 0; i < 3; i++) releaseTexture(mem, pass.textures[i], pass.descs[i], true);
+    for (let i = 0; i < 3; i++) releaseTexture(mem, pass.textures[i]);
     const { half, tiles } = dofSizes(canvasWidth, canvasHeight);
     const usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
     pass.descs = [

@@ -65,10 +65,10 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   canvasWidth = Math.max(1, canvasWidth | 0); canvasHeight = Math.max(1, canvasHeight | 0);
   if (canvasWidth === t.canvasWidth && canvasHeight === t.canvasHeight) return;
   const hadResolvedDepth = t.sceneDepth !== null && t.sceneDepth !== t.depth;
-  releaseTexture(mem, t.msaa, t.descs[0], true);
-  releaseTexture(mem, t.depth, t.descs[1], true);
-  releaseTexture(mem, t.scene, t.descs[2], true);
-  if (hadResolvedDepth) releaseTexture(mem, t.sceneDepth, t.descs[3], true);
+  releaseTexture(mem, t.msaa);
+  releaseTexture(mem, t.depth);
+  releaseTexture(mem, t.scene);
+  if (hadResolvedDepth) releaseTexture(mem, t.sceneDepth);
   t.sceneDepth = null; t.sceneDepthView = null; t.sceneDepthValid = false;
   t.canvasWidth = canvasWidth; t.canvasHeight = canvasHeight;
   const width = allocatedSize(canvasWidth, t.maxScale), height = allocatedSize(canvasHeight, t.maxScale);

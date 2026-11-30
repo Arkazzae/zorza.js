@@ -1,0 +1,512 @@
+// Teardown (ARCHITECTURE §5, §10): scene.destroy() releases exactly what the
+// scene owns and engine.destroy() the rest, under a fake WebGPU that keeps a
+// census of every buffer, texture and query set and throws on any use of a
+// destroyed object or device. Also: the memory ledger itself, the rule that
+// keeps every creation inside it, the behaviour of a destroyed scene and
+// engine, destruction at the defined points of a frame and of the loop,
+// failed and interrupted builds, and create/destroy loops that leave nothing
+// behind (pipelines, counters, live objects, reachable JS objects).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.ts';
+import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import { createBuffer, createMemory, createTexture, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
+import { EngineError } from '../../src/core/assert.ts';
+import { isAnchorAlive } from '../../src/ui/anchors.ts';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+setFlagsFromString('--expose-gc');
+const gc = runInNewContext('gc') as () => void;
+
+// ---- content: every kind of GPU object a scene can own ----
+
+function mesh(name: string, layout: 'static' | 'skinned', material: number, size = 1): MeshDesc {
+  const stride = layout === 'skinned' ? 32 : 24;
+  return {
+    name, layout, vertexCount: 4, vertices: new Uint8Array(4 * stride),
+    indices: new Uint8Array(new Uint16Array([0, 1, 2, 0, 2, 3]).buffer), indexFormat: 'uint16',
+    aabbMin: [-size, 0, -size], aabbMax: [size, size, size], uvMin: [0, 0], uvMax: [1, 1],
+    submeshes: [{ firstIndex: 0, indexCount: 6, material }],
+  };
+}
+
+function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
+  return {
+    name, baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0,
+    normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, ...m,
+  };
+}
+
+const image = (): ImageBitmap => ({ width: 8, height: 8, close() {} }) as unknown as ImageBitmap;
+
+/**
+ * Textures (mipped), a material parameter buffer, static meshes merged and instanced, a blended and a
+ * skinned mesh, lightmaps, shadowed spot, point and directional lights (atlases, view buffers, depth
+ * bundles) and enough lights for clusters. `extra` adds materials (other pipeline variants).
+ */
+function content(extra: MaterialDesc[] = []): SceneContent {
+  const lights: SceneContent['lights'][number][] = [
+    { kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, castShadows: true },
+    { kind: 'point', position: [2, 3, 0], color: [1, 0.8, 0.6], intensity: 20, range: 10, layer: 0, castShadows: true },
+    { kind: 'directional', position: [0, 0, 0], direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, range: 0, layer: 0, castShadows: true },
+  ];
+  for (let i = 0; i < 12; i++) lights.push({ kind: 'point', position: [i - 6, 1, -3], color: [1, 1, 1], intensity: 2, range: 4, layer: 0 });
+  return {
+    meshes: [mesh('floor', 'static', 0, 8), mesh('crate', 'static', 1), mesh('glass', 'static', 2), mesh('figure', 'skinned', 3), mesh('rock', 'static', 1, 2)],
+    textures: [
+      { name: 'albedo', usage: 'baseColor', colorSpace: 'srgb', image: image() },
+      { name: 'normal', usage: 'normal', colorSpace: 'linear', image: image() },
+      { name: 'orm', usage: 'orm', colorSpace: 'linear', image: image() },
+    ],
+    materials: [
+      material('floor', { baseColorTexture: 0, normalTexture: 1, ormTexture: 2 }),
+      material('crate'),
+      material('glass', { alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }),
+      material('cloth', { alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }),
+      ...extra,
+    ],
+    statics: [
+      { mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1, lightmap: { atlas: 0, scale: [1, 1], offset: [0, 0] } },
+      { mesh: 1, position: [-2, 0, 0], rotation: [0, 0, 0, 1], scale: 1 },
+      { mesh: 1, position: [2, 0, 0], rotation: [0, 0, 0, 1], scale: 1 },
+      { mesh: 1, position: [0, 0, 30], rotation: [0, 0, 0, 1], scale: 1 },
+      { mesh: 2, position: [0, 1, 1], rotation: [0, 0, 0, 1], scale: 1 },
+      { mesh: 4, position: [4, 0, -4], rotation: [0, 0, 0, 1], scale: 1, castShadows: false },
+    ],
+    lights,
+    lightmaps: { width: 4, height: 4, layersPerAtlas: 1, atlasCount: 1, data: new Uint16Array(4 * 4 * 4) },
+  };
+}
+
+interface Rig { fake: FakeWebGpu; engine: Engine; camera: Camera }
+
+async function rig(options: Parameters<typeof installFakeWebGpu>[0] = {}): Promise<Rig> {
+  const fake = installFakeWebGpu(options);
+  const errors: string[] = [];
+  const engine = await createEngine(fake.canvas, { tier: 'high', onError: (m) => errors.push(m) });
+  // The post passes that allocate lazily, so the engine's own objects are all exercised.
+  engine.post.bloom = 0.2;
+  engine.post.depthOfField = true;
+  engine.post.autoExposure = true;
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 4, 9, 0, 0, 0);
+  return { fake, engine, camera };
+}
+
+let now = 0;
+function frames(r: Rig, scene: Scene, n: number, update?: (k: number) => void): void {
+  for (let k = 0; k < n; k++) r.engine.frame(scene, r.camera, (now += 16.7), update ? () => update(k) : undefined);
+}
+
+/** Spawns past every initial capacity (instances, items, joints, shadow caster lists), moves things, removes some. */
+function exercise(r: Rig, scene: Scene): void {
+  const handles: number[] = [];
+  for (let i = 0; i < 40; i++) {
+    const h = scene.spawn(i % 3 === 0 ? 'glass' : 'crate');
+    scene.setPosition(h, (i % 8) - 4, 0.5, -Math.floor(i / 8));
+    handles.push(h);
+  }
+  const first = scene.allocateJoints(600);
+  const fig = scene.spawn('figure', { jointOffset: first });
+  scene.setPosition(fig, 0, 0, 1);
+  scene.attach(handles[1], fig, { offset: [0, 1, 0, 1, 0, 0, 0, 1] });
+  scene.addInstanceAnchor(fig, 0, 2, 0);
+  frames(r, scene, 3);
+  for (let i = 0; i < 40; i += 3) scene.despawn(handles[i]);
+  frames(r, scene, 2, (k) => { if (k === 0) scene.setPosition(fig, 0.5, 0, 1); });
+}
+
+const memory = (e: Engine): number[] => [e.stats.bufferBytes, e.stats.textureBytes, e.stats.targetBytes];
+
+function sameMembers(a: Set<FakeResource>, b: Set<FakeResource>): { missing: string[]; extra: string[] } {
+  const missing = [...b].filter((x) => !a.has(x)).map((x) => `${x.kind} ${x.label}`);
+  const extra = [...a].filter((x) => !b.has(x)).map((x) => `${x.kind} ${x.label}`);
+  return { missing, extra };
+}
+
+async function collect(): Promise<void> {
+  // WeakRef targets stay alive to the end of the job that created or read them.
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    gc();
+  }
+}
+
+// ---- the ledger ----
+
+test('the ledger: a child scope counts in its parent, release takes back exactly what was added', () => {
+  const { device } = countingFree();
+  const root = createMemory();
+  const a = createBuffer(device, root, 'a', 10, 0); // 16 bytes (the minimum)
+  const scene = createMemory(root);
+  const b = createBuffer(device, scene, 'b', 100, 0);
+  createTexture(device, scene, { size: [4, 4], format: 'rgba8unorm', usage: 0, mipLevelCount: 3 });
+  createTexture(device, scene, { size: [8, 8], format: 'rgba16float', usage: 0 }, true);
+  assert.deepEqual([root.bufferBytes, root.textureBytes, root.targetBytes], [16 + 100, 64 + 16 + 4, 512]);
+  const grown = replaceBuffer(device, scene, b, 'b', 1001, 0);
+  assert.ok((b as unknown as { destroyed: boolean }).destroyed);
+  assert.equal(scene.bufferBytes, 1004);
+  assert.equal(root.bufferBytes, 16 + 1004);
+  release(scene, grown);
+  release(scene, grown); // twice: nothing
+  release(scene, a); // not the scene's: nothing
+  assert.equal(root.bufferBytes, 16);
+  releaseScope(scene);
+  assert.deepEqual([root.bufferBytes, root.textureBytes, root.targetBytes], [16, 0, 0]);
+  assert.equal(scene.owned.size, 0);
+  releaseScope(scene); // twice: nothing
+  assert.throws(() => createBuffer(device, scene, 'late', 4, 0), (e: unknown) => e instanceof EngineError && /destroyed/.test(e.message));
+  assert.equal((a as unknown as { destroyed: boolean }).destroyed, false);
+});
+
+function countingFree(): { device: GPUDevice } {
+  const make = (label: string) => { const r = { label, destroyed: false, destroy() { r.destroyed = true; } }; return r; };
+  return { device: { createBuffer: (d: { label: string }) => make(d.label), createTexture: (d: { label?: string }) => make(d.label ?? '') } as unknown as GPUDevice };
+}
+
+test('every buffer, texture and query set is created through the ledger (src/gpu/resources.ts)', () => {
+  // A direct device.createBuffer elsewhere would be an object no scope records, so no destroy() would free it.
+  // src/audio is excluded: AudioContext.createBuffer is Web Audio, not WebGPU.
+  const offenders: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) { if (path !== join(ROOT, 'src', 'audio')) walk(path); continue; }
+      if (!entry.name.endsWith('.ts') || path === join(ROOT, 'src', 'gpu', 'resources.ts')) continue;
+      readFileSync(path, 'utf8').split('\n').forEach((line, i) => {
+        if (/\.(createBuffer|createTexture|createQuerySet)\s*\(/.test(line)) offenders.push(`${relative(ROOT, path)}:${i + 1}: ${line.trim()}`);
+        if (/\.requestDevice\s*\(/.test(line) && !path.endsWith(join('gpu', 'gpu.ts'))) offenders.push(`${relative(ROOT, path)}:${i + 1}: ${line.trim()}`);
+      });
+    }
+  };
+  walk(join(ROOT, 'src'));
+  assert.deepEqual(offenders, []);
+});
+
+// ---- scene.destroy ----
+
+test('scene.destroy releases what the scene owns, grown storage included, to the byte; another live scene keeps drawing', async () => {
+  const r = await rig();
+  try {
+    const keep = await r.engine.createScene(content());
+    frames(r, keep, 2); // render targets, bloom chain, depth of field: the engine's own, allocated by the first frame
+    const before = new Set(r.fake.live), bytes = memory(r.engine);
+    const createdBefore = { ...r.fake.created }, destroyedBefore = { ...r.fake.destroyed };
+
+    const scene = await r.engine.createScene(content(), { dynamicCapacity: 2, jointCapacity: 4 });
+    exercise(r, scene);
+    const grown = memory(r.engine);
+    assert.ok(grown[0] > bytes[0] && grown[1] > bytes[1] && grown[2] > bytes[2], `${grown} > ${bytes}`);
+    assert.ok(r.fake.destroyed.buffer > (destroyedBefore.buffer ?? 0), 'growth replaced buffers');
+
+    scene.destroy();
+    assert.deepEqual(memory(r.engine), bytes);
+    assert.deepEqual(sameMembers(r.fake.live, before), { missing: [], extra: [] });
+    // Everything created while the scene lived was destroyed with it (or replaced by it as it grew).
+    for (const kind of ['buffer', 'texture']) {
+      assert.equal((r.fake.created[kind] ?? 0) - (createdBefore[kind] ?? 0), (r.fake.destroyed[kind] ?? 0) - (destroyedBefore[kind] ?? 0), kind);
+    }
+    const submits = r.fake.submits;
+    frames(r, keep, 3);
+    assert.equal(r.fake.submits, submits + 3);
+    assert.deepEqual(r.fake.misuse, []);
+    scene.destroy(); // twice: nothing
+    assert.deepEqual(memory(r.engine), bytes);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('a destroyed scene: every handle dead, every call a no-op or an EngineError at the call, nothing reaches the GPU', async () => {
+  const r = await rig();
+  try {
+    const scene = await r.engine.createScene(content());
+    const h = scene.spawn('crate'), anchor = scene.addAnchor(0, 1, 0);
+    frames(r, scene, 1);
+    scene.destroy();
+    const submits = r.fake.submits;
+    const dead = (e: unknown): boolean => e instanceof EngineError && /destroyed/.test(e.message);
+    // Every own property of a Scene is listed here: a new method must say what it does on a destroyed scene.
+    type Expect = { returns: unknown } | { throws: true } | { check: (v: unknown) => boolean };
+    const expect: Record<string, [unknown[], Expect]> = {
+      destroyed: [[], { returns: true }], instancesAlive: [[], { returns: 0 }],
+      joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
+      anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
+      internal: [[], { throws: true }], attachments: [[], { throws: true }],
+      clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
+      generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
+      lightCulling: [[], { returns: 'auto' }],
+      spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }], addAnchor: [[0, 0, 0], { throws: true }],
+      addInstanceAnchor: [[h, 0, 0, 0], { throws: true }], meshIndex: [['crate'], { throws: true }],
+      despawn: [[h], { returns: false }], isAlive: [[h], { returns: false }], handleEpoch: [[h], { returns: -1 }],
+      isAliveSince: [[h, 0], { returns: false }], slotOf: [[h], { returns: -1 }], parentOf: [[h], { returns: 0 }],
+      attach: [[h, h], { returns: false }], detach: [[h], { returns: false }], setAttachmentOffset: [[h, [0, 0, 0, 1, 0, 0, 0, 1]], { returns: false }],
+      setTransform: [[h, 1, 2, 3, 0, 0, 0, 1, 1], { returns: undefined }], setPosition: [[h, 1, 2, 3], { returns: undefined }],
+      markMoved: [[1, 1], { returns: undefined }], setTint: [[h, 1, 0, 0, 1], { returns: undefined }], setVisible: [[h, false], { returns: undefined }],
+      setLayerIntensity: [[0, 2], { returns: undefined }], setLight: [[0, content().lights[0]], { returns: undefined }],
+      setLightPosition: [[0, 1, 1, 1], { returns: undefined }], setLightDirection: [[0, 0, -1, 0], { returns: undefined }],
+      freeJoints: [[256, 4], { returns: undefined }], markJoints: [[256, 4], { returns: undefined }],
+      setAnchorPosition: [[anchor, 1, 1, 1], { returns: undefined }], removeAnchor: [[anchor], { returns: undefined }],
+      destroy: [[], { returns: undefined }],
+    };
+    assert.deepEqual(Object.keys(scene).filter((k) => !(k in expect)), [], 'Scene properties without a stated behaviour after destroy');
+    for (const [key, [args, e]] of Object.entries(expect)) {
+      const d = Object.getOwnPropertyDescriptor(scene, key)!;
+      const run = (): unknown => (typeof d.value === 'function' ? (d.value as (...a: unknown[]) => unknown).apply(scene, args) : (scene as unknown as Record<string, unknown>)[key]);
+      if ('throws' in e) assert.throws(run, dead, key);
+      else if ('returns' in e) assert.deepEqual(run(), e.returns, key);
+      else assert.ok(e.check(run()), key);
+    }
+    scene.lightCulling = 'flat'; // a write: no-op
+    assert.throws(() => r.engine.frame(scene, r.camera, (now += 16)), dead);
+    assert.throws(() => r.engine.start(scene, r.camera), dead);
+    assert.equal(r.fake.submits, submits);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('destroyed inside the update of its own frame: the frame ends after the update, nothing is encoded', async () => {
+  const r = await rig();
+  try {
+    const keep = await r.engine.createScene(content());
+    frames(r, keep, 1);
+    const bytes = memory(r.engine), before = new Set(r.fake.live);
+    const scene = await r.engine.createScene(content());
+    exercise(r, scene);
+    const submits = r.fake.submits;
+    r.engine.frame(scene, r.camera, (now += 16), () => {
+      scene.spawn('crate');
+      scene.destroy();
+      scene.setPosition(1, 0, 0, 0); // after destroy, in the same update: a no-op
+    });
+    assert.equal(r.fake.submits, submits);
+    assert.deepEqual(memory(r.engine), bytes);
+    assert.deepEqual(sameMembers(r.fake.live, before), { missing: [], extra: [] });
+    frames(r, keep, 1);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('the loop stops before its next frame when its scene is destroyed, between frames or in its update; start resumes it', async () => {
+  const r = await rig();
+  try {
+    const a = await r.engine.createScene(content());
+    r.engine.start(a, r.camera);
+    let submits = r.fake.submits;
+    assert.equal(r.fake.stepFrame(16), 1);
+    assert.equal(r.fake.submits, submits + 1);
+    a.destroy();
+    submits = r.fake.submits;
+    r.fake.stepFrame(32);
+    assert.equal(r.fake.submits, submits);
+    assert.equal(r.fake.pendingFrames(), 0, 'no frame requested after the loop stopped');
+
+    const b = await r.engine.createScene(content());
+    let k = 0, after = 0;
+    r.engine.start(b, r.camera, () => { if (++k === 2) b.destroy(); }, () => { after++; });
+    submits = r.fake.submits;
+    for (let i = 0; i < 4; i++) r.fake.stepFrame(48 + i * 16);
+    assert.equal(r.fake.submits, submits + 1, 'only the frame before the one that destroyed it was drawn');
+    assert.equal(after, 1);
+    assert.equal(r.fake.pendingFrames(), 0);
+
+    const c = await r.engine.createScene(content());
+    r.engine.start(c, r.camera);
+    submits = r.fake.submits;
+    r.fake.stepFrame(200);
+    assert.equal(r.fake.submits, submits + 1);
+    r.engine.stop();
+    assert.equal(r.fake.pendingFrames(), 0);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('a scene build that fails part-way keeps nothing it created', async () => {
+  const r = await rig();
+  try {
+    const keep = await r.engine.createScene(content());
+    frames(r, keep, 1);
+    const bytes = memory(r.engine), before = new Set(r.fake.live), createdTextures = r.fake.created.texture;
+    // The normal map slot names an sRGB base-colour texture: material creation fails after the textures were uploaded.
+    const bad = content([material('wrong', { normalTexture: 0 })]);
+    await assert.rejects(r.engine.createScene(bad), /cannot be used as normal/);
+    assert.ok(r.fake.created.texture > createdTextures, 'the build had uploaded textures');
+    assert.deepEqual(memory(r.engine), bytes);
+    assert.deepEqual(sameMembers(r.fake.live, before), { missing: [], extra: [] });
+    frames(r, keep, 1);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('scenes created and destroyed in a loop: no pipeline, counter, live object or reachable scene state is left behind', async () => {
+  const r = await rig();
+  try {
+    const cycle = async (): Promise<Scene> => {
+      const scene = await r.engine.createScene(content(), { dynamicCapacity: 2, jointCapacity: 4 });
+      exercise(r, scene);
+      return scene;
+    };
+    (await cycle()).destroy(); // warm-up: the engine's lazy objects and the scene's pipeline variants
+    const pipelines = r.fake.created.pipeline, modules = r.fake.created.shaderModule;
+    const bytes = memory(r.engine), live = new Set(r.fake.live);
+    const kept: Scene[] = []; // the game may keep dead Scene objects: they must hold nothing
+    const refs: WeakRef<object>[] = [];
+    // In a function of its own, so no temporary of this async function's frame holds what it reads.
+    const track = (scene: Scene): void => {
+      const rs = scene.internal;
+      refs.push(new WeakRef(rs), new WeakRef(rs.frameBindGroup), new WeakRef(rs.world.opaqueBundles.find((b) => b !== null)![0]), new WeakRef(rs.dynamic.recordBuffer));
+    };
+    for (let i = 0; i < 20; i++) {
+      const scene = await cycle();
+      track(scene);
+      scene.destroy();
+      kept.push(scene);
+      assert.deepEqual(memory(r.engine), bytes, `cycle ${i}`);
+      assert.equal(r.fake.live.size, live.size, `cycle ${i}`);
+    }
+    assert.equal(r.fake.created.pipeline, pipelines, 'no pipeline created after the first scene');
+    assert.equal(r.fake.created.shaderModule, modules);
+    assert.equal(r.engine.stats.lateCompiles, 0);
+    assert.deepEqual(sameMembers(r.fake.live, live), { missing: [], extra: [] });
+    await collect();
+    assert.deepEqual(refs.map((w, i) => (w.deref() === undefined ? -1 : i)).filter((i) => i >= 0), [], 'scene state still reachable');
+    assert.equal(kept.length, 20);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('a scene with new materials compiles only its own variants, while it is built', async () => {
+  const r = await rig();
+  try {
+    const first = await r.engine.createScene(content());
+    frames(r, first, 1);
+    first.destroy();
+    let pipelines = r.fake.created.pipeline;
+    const same = await r.engine.createScene(content());
+    assert.equal(r.fake.created.pipeline, pipelines, 'the same content needs nothing new');
+    frames(r, same, 1);
+    same.destroy();
+    const other = r.engine.createScene(content([material('glow', { emissiveTexture: 0 })]));
+    const during = r.fake.created.pipeline;
+    const scene = await other;
+    pipelines = r.fake.created.pipeline;
+    assert.ok(during > 0 && pipelines > 0);
+    frames(r, scene, 2);
+    assert.equal(r.fake.created.pipeline, pipelines, 'nothing compiled by its frames');
+    assert.equal(r.engine.stats.lateCompiles, 0);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+// ---- engine.destroy ----
+
+/**
+ * Checks the device's listeners (and that it is destroyed) and returns a weak reference to it. Sync
+ * and separate, so no temporary of the async test's frame keeps the device alive.
+ */
+function weakDevice(fake: FakeWebGpu, listeners: number, destroyed = false): WeakRef<object> {
+  const device = fake.device()!;
+  assert.equal(device.listeners('uncapturederror'), listeners);
+  assert.equal(device.destroyed, destroyed);
+  return new WeakRef(device as object);
+}
+
+test('engine.destroy releases everything, stops the loop, removes its listener, unconfigures the canvas; nothing stays reachable', async () => {
+  const r = await rig();
+  const a = await r.engine.createScene(content()), b = await r.engine.createScene(content());
+  exercise(r, b);
+  r.engine.start(a, r.camera);
+  r.fake.stepFrame(16);
+  const deviceRef = weakDevice(r.fake, 1);
+  r.engine.destroy();
+  try {
+    assert.equal(r.fake.live.size, 0, [...r.fake.live].map((x) => `${x.kind} ${x.label}`).join(', '));
+    weakDevice(r.fake, 0, true);
+    assert.equal(r.fake.contextConfigured(), false);
+    assert.equal(r.fake.pendingFrames(), 0);
+    assert.deepEqual(memory(r.engine), [0, 0, 0]);
+    assert.ok(a.destroyed && b.destroyed && r.engine.destroyed);
+    const dead = (e: unknown): boolean => e instanceof EngineError && /destroyed/.test(e.message);
+    assert.throws(() => r.engine.frame(a, r.camera, 100), dead);
+    assert.throws(() => r.engine.start(a, r.camera), dead);
+    await assert.rejects(r.engine.createScene(content()), dead);
+    r.engine.stop();
+    r.engine.resize(10, 10, 1);
+    r.engine.setColorLut(null);
+    r.engine.createCamera();
+    r.engine.destroy(); // twice: nothing
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.fake.restore();
+  }
+  // The test still holds the engine, both scenes, the camera and the canvas, as a game might.
+  await collect();
+  assert.equal(deviceRef.deref(), undefined, 'the device is still reachable');
+  assert.ok(r.engine && a && b && r.camera && r.fake.canvas);
+});
+
+for (const lostDeviceNoOps of [false, true]) {
+  for (const when of ['at once', 'after the build uploaded its textures'] as const) {
+    test(`engine.destroy while a scene loads (${when}; a destroyed device ${lostDeviceNoOps ? 'no-ops, as in a browser' : 'throws'}): createScene rejects, nothing of the scene stays`, async () => {
+      const r = await rig({ lostDeviceNoOps, slowPipelines: true });
+      try {
+        // A material on a texture set the engine has not compiled: the build awaits new pipelines after its uploads.
+        const loading = r.engine.createScene(content([material('glow', { emissiveTexture: 0 })]));
+        const textures = r.fake.created.texture;
+        if (when !== 'at once') for (let k = 0; k < 100 && r.fake.created.texture === textures; k++) await Promise.resolve();
+        assert.ok(when === 'at once' ? r.fake.created.texture === textures : r.fake.created.texture > textures, when);
+        r.engine.destroy();
+        const buffers = r.fake.created.buffer;
+        await assert.rejects(loading, (e: unknown) => e instanceof EngineError && /destroyed while the scene was loading/.test(e.message));
+        assert.equal(r.fake.live.size, 0, [...r.fake.live].map((x) => `${x.kind} ${x.label}`).join(', '));
+        assert.deepEqual(memory(r.engine), [0, 0, 0]);
+        // With a no-op device the build ran to its end on it, creating buffers after the destroy, and was released after it.
+        if (lostDeviceNoOps) assert.ok(r.fake.created.buffer > buffers, `${r.fake.created.buffer} > ${buffers}`);
+      } finally {
+        r.fake.restore();
+      }
+    });
+  }
+}
+
+test('engine.destroy inside an update ends that frame; the loop does not run again', async () => {
+  const r = await rig();
+  try {
+    const scene = await r.engine.createScene(content());
+    const submits = r.fake.submits;
+    r.engine.start(scene, r.camera, () => r.engine.destroy());
+    r.fake.stepFrame(16);
+    assert.equal(r.fake.submits, submits);
+    assert.equal(r.fake.pendingFrames(), 0);
+    assert.equal(r.fake.live.size, 0);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.fake.restore();
+  }
+});

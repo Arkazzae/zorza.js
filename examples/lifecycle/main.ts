@@ -13,6 +13,9 @@
 //                  spot light, compared with a scene where it never existed
 //   mode=anchors   anchors against an independent projection and against the
 //                  rendered image (bright markers)
+//   mode=teardown  scenes built, drawn and destroyed again and again: memory
+//                  counters back to the byte, no new pipeline, the same image;
+//                  and a second engine destroyed (teardown.ts)
 //   shot=1         deterministic: fixed dt
 //   scale=0.7      fixed internal render scale (dynamic resolution off)
 //   tier=…, hud=0
@@ -31,6 +34,7 @@ import { runChurn } from './churn.ts';
 import { runDemo } from './demo.ts';
 import { runShadowCheck } from './shadow-check.ts';
 import { runAnchorCheck } from './anchor-check.ts';
+import { runTeardown } from './teardown.ts';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'demo';
@@ -49,7 +53,8 @@ async function main(): Promise<void> {
     case 'churn': await runChurn(engine, canvas, params); break;
     case 'shadow': await runShadowCheck(engine, canvas); break;
     case 'anchors': await runAnchorCheck(engine, canvas); break;
-    default: throw new Error(`unknown mode '${mode}' (demo, churn, shadow, anchors)`);
+    case 'teardown': await runTeardown(engine, canvas); break;
+    default: throw new Error(`unknown mode '${mode}' (demo, churn, shadow, anchors, teardown)`);
   }
 }
 

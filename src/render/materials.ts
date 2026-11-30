@@ -99,8 +99,9 @@ export async function uploadTextures(
     else return fail(`texture ${t.name}: needs image or bytes + mime`);
     const longest = Math.max(bmp.width, bmp.height);
     if (longest > maxSize) {
-      const s = maxSize / longest;
+      const s = maxSize / longest, source = bmp;
       bmp = await createImageBitmap(bmp, { ...decode, resizeWidth: Math.max(1, Math.round(bmp.width * s)), resizeHeight: Math.max(1, Math.round(bmp.height * s)), resizeQuality: 'high' });
+      if (source !== t.image) source.close();
     }
     return bmp;
   }));
@@ -118,6 +119,8 @@ export async function uploadTextures(
     return texture;
   });
   device.queue.submit([encoder.finish()]);
+  // Bitmaps decoded or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.
+  for (let i = 0; i < descs.length; i++) if (bitmaps[i] !== descs[i].image) bitmaps[i].close();
   return textures;
 }
 

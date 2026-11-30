@@ -85,6 +85,7 @@ Rules:
 - Request every optional feature the adapter offers from the table; never require one.
 - Pipelines and bind-group layouts go through a cache keyed by a stable string; creation is async and finishes before the first frame.
 - Uncaptured GPU errors are reported through one engine-level error callback and counted in stats; they are never swallowed.
+- **Ownership.** Every buffer, texture and query set is created through `src/gpu/resources.ts` into a memory scope that records it with the bytes it added (a test fails on `createBuffer`, `createTexture` or `createQuerySet` called anywhere else). The engine's scope holds what all scenes share: the frame and post uniforms, the environment cube, the 1×1 stand-ins and empty buffers a scene binds when it has no shadows, clusters, lightmaps or probes, the default material textures, the render targets, the bloom and depth-of-field chains, the colour LUT, the auto-exposure state and the timestamp queries. Each scene has a child scope, whose bytes also count in the engine's: its material textures and parameter buffer, mesh buffers, light list, shadow atlases, view and caster-order buffers, cluster buffers, lightmaps, joint buffers and static and dynamic instance buffers, storage that grew included. Shader modules, bind-group and pipeline layouts and pipelines stay in the engine's cache, shared by every scene. Samplers, views, bind groups and bundles have no `destroy()`: they are collected once nothing references them, and when a scene is released the renderer drops the references it held to the scene's bundles and last command buffer. Releasing a scope destroys what it still holds and takes exactly its bytes out of the counters (§10, teardown).
 
 ### Bind groups
 
@@ -276,7 +277,7 @@ Current surface of `src/engine.ts`:
 createEngine(canvas, { tier?, fixedDt?, timestamps?, onError?, gpu? }) → Engine
 Engine: stats, knobs, caps, clock, post (PostSettings, §7), setColorLut(ColorLut | null),
         createScene(content, options?), createCamera(fovY?, near?),
-        resize(cssW, cssH, dpr), frame(scene, camera, now, update?), start(scene, camera, update?, after?), stop()
+        resize(cssW, cssH, dpr), frame(scene, camera, now, update?), start(scene, camera, update?, after?), stop(), destroy(), destroyed
 Post:   createPostSettings(), generateLut(size, fn), lutFromStrip(pixels, w, h), lutFromImage(bitmap), neutralLut(size?), neutralStrip(size?)
 SceneOptions: dynamicCapacity, maxInstances, jointCapacity, maxLights, mergeStatics, chunkSize, keepMergedSources, lightCulling ('auto' | 'flat' | 'clustered')
 Scene:  spawn(mesh | name, { materials?, tint?, lightMask?, jointOffset?, visible?, castShadows? }) → handle (§15)
@@ -291,7 +292,8 @@ Scene:  spawn(mesh | name, { materials?, tint?, lightMask?, jointOffset?, visibl
         attach(child, parent, { offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }) → bool,
         detach(child) → bool, setAttachmentOffset(child, offset) → bool, parentOf(child) → handle | 0,
         anchors, addAnchor(x, y, z), addInstanceAnchor(h, x, y, z), setAnchorPosition(a, x, y, z), removeAnchor(a),
-        exposure, envIntensity, clearColor (linear RGB background, default (0.012, 0.010, 0.009)), meshIndex(name), internal, attachments
+        exposure, envIntensity, clearColor (linear RGB background, default (0.012, 0.010, 0.009)), meshIndex(name), internal, attachments,
+        destroy(), destroyed
 Anchors (§16): ANCHOR_FIELDS, A_X, A_Y, A_DEPTH, A_VISIBLE, anchorOffset(anchors, a), isAnchorAlive(anchors, a),
         createAnchorElements(anchors, capacity?, threshold?), bindAnchorElement(e, a, element), rebindAnchorElement(e, i, a),
         applyAnchorElements(e) → style writes
@@ -301,6 +303,8 @@ Content: pack-reader's Pack.content() and placeModel() produce SceneContent (src
 Lights: LightDesc.kind 'point' | 'spot' | 'directional', castShadows?, shadow?: ShadowDesc { resolution, normalBias, depthBias,
         near, moveThreshold (spot/point); cascades, distance, split, blend (directional) }; StaticInstanceDesc.castShadows?
 ```
+
+**Teardown: one call each.** `scene.destroy()` releases what the scene owns (§5, ownership) and nothing shared. Afterwards the texture, render-target and buffer bytes in `stats` equal their values before `createScene`, to the byte, when the engine allocated nothing of its own in between (frames allocate the render targets on the first frame and on resize, and the bloom and depth-of-field chains when those are switched on); a scene built later compiles only the variants its own content adds (§6). Every handle of a destroyed scene is dead: queries and writes are no-ops with the dead-handle answer (`isAlive` false, `slotOf` −1, `despawn` false, empty `joints` and `transforms`); `spawn`, `allocateJoints`, `addAnchor`, `addInstanceAnchor`, `meshIndex`, `internal`, `attachments`, and `engine.frame` or `start` with the scene throw an `EngineError` at the call; the Scene object keeps no reference to what the scene held. Destroyed inside the update of a frame that renders it, that frame ends when the update returns: nothing is encoded and the canvas keeps the previous image. The `start` loop stops before its next frame when its scene is destroyed. `engine.destroy()` stops the loop, destroys the scenes still alive, releases the engine's scope, removes its device listener, unconfigures the canvas and destroys the `GPUDevice`; afterwards `createScene` rejects, `frame` and `start` throw, `stop`, `resize`, `setColorLut` and `createCamera` do nothing that reaches the GPU, the byte counters read 0, and nothing of the engine is reachable through the Engine or Scene objects a game still holds. A scene build that fails part-way, or that `engine.destroy()` interrupts, releases what it created. A second call of either does nothing. The engine holds every scene it created until one of the two calls, so a scene a game forgets stays in the counters. Verified under Node against a fake device that keeps a census of every buffer, texture and query set and throws on any use of a destroyed object or device (`test/render/teardown.test.ts`), and in Chrome 148 on an NVIDIA RTX 4070 SUPER with `examples/lifecycle` `mode=teardown`: 367 scenes with every kind of scene-owned object built, drawn and destroyed in one run, counters back to the byte after each, 36 pipelines and 0 late compiles throughout, every cycle's last frame identical to the first's, JS heap growth 0.69 MB over a run of 123 cycles and 0.80 MB over one of 361 (under Node, the heap stays between 8.8 and 9.0 MiB from cycle 400 to cycle 3 200, with no trend).
 
 ## 11. Verification rules
 

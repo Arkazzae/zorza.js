@@ -51,7 +51,7 @@
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
-import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { baseVariant, pipelineVariant } from './forward-pipelines.ts';
 import {
@@ -371,15 +371,12 @@ function growInstances(set: DynamicSet, capacity: number): void {
   set.changed = grownU8(set.changed, capacity);
   const cl = new Int32Array(capacity); cl.set(set.changedList.subarray(0, set.changedCount)); set.changedList = cl;
   set.uploadSorter = createKeySorter(Math.max(capacity, set.itemCapacity));
-  set.mem.bufferBytes += (capacity - old) * TRANSFORM_BYTES;
-  set.transformBuffer.destroy();
-  set.transformBuffer = set.device.createBuffer({ label: 'dynamic transforms', size: capacity * TRANSFORM_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  set.transformBuffer = replaceBuffer(set.device, set.mem, set.transformBuffer, 'dynamic transforms', capacity * TRANSFORM_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   set.device.queue.writeBuffer(set.transformBuffer, 0, set.transforms.buffer, 0, set.count * TRANSFORM_BYTES);
   set.bindGroup = makeBindGroup(set);
 }
 
 function growItems(set: DynamicSet, capacity: number): void {
-  const old = set.itemCapacity;
   set.itemCapacity = capacity;
   set.itemGeometry = grownU32(set.itemGeometry, capacity);
   set.itemVariant = grownU8(set.itemVariant, capacity);
@@ -400,11 +397,8 @@ function growItems(set: DynamicSet, capacity: number): void {
   set.sorter = createKeySorter(capacity);
   set.uploadSorter = createKeySorter(Math.max(set.capacity, capacity));
   set.list = createDrawList(capacity);
-  set.mem.bufferBytes += (capacity - old) * (INSTANCE_BYTES + 4);
-  set.recordBuffer.destroy();
-  set.orderBuffer.destroy();
-  set.recordBuffer = set.device.createBuffer({ label: 'dynamic records', size: capacity * INSTANCE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  set.orderBuffer = set.device.createBuffer({ label: 'dynamic draw order', size: capacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  set.recordBuffer = replaceBuffer(set.device, set.mem, set.recordBuffer, 'dynamic records', capacity * INSTANCE_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+  set.orderBuffer = replaceBuffer(set.device, set.mem, set.orderBuffer, 'dynamic draw order', capacity * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   set.device.queue.writeBuffer(set.recordBuffer, 0, set.records.buffer, 0, set.itemTotal * INSTANCE_BYTES);
   set.bindGroup = makeBindGroup(set);
 }

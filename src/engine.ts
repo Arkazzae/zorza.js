@@ -9,6 +9,8 @@
 //   const camera = engine.createCamera()
 //   engine.start(scene, camera, (dt, t) => game.update(dt, t))
 //   scene.despawn(crate)                                // gone at this frame's flush
+//   scene.destroy()                                     // the level ends: everything it owns is released
+//   engine.destroy()                                    // the page drops the canvas: nothing of the engine stays
 //
 // Content comes from src/asset/pack-reader.ts (Pack.content(), placeModel())
 // or from any other producer of SceneContent.
@@ -16,19 +18,26 @@
 // Every frame (ARCHITECTURE §15): the game's update → the removal flush →
 // the attachment resolver → the renderer (uploads, culling, passes) → the
 // anchor projection.
+//
+// Ownership (ARCHITECTURE §5, §10): a scene creates its GPU objects into a
+// memory scope of its own, a child of the engine's (src/gpu/resources.ts), so
+// scene.destroy() releases exactly what the scene owns and engine.destroy()
+// the rest. A destroyed scene's or engine's object keeps no reference to what
+// it held: every method reaches the state through one variable that destroy
+// sets to null.
 
-import { createGpu, type GpuOptions } from './gpu/gpu.ts';
+import { createGpu, destroyGpu, type Gpu, type GpuOptions } from './gpu/gpu.ts';
 import type { Caps } from './gpu/caps.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import { createCamera, type Camera } from './scene/camera.ts';
 import {
-  allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, renderFrame,
-  type RenderScene, type Renderer, type SceneOptions,
+  allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
+  renderFrame, type RenderScene, type Renderer, type SceneOptions,
 } from './render/renderer.ts';
 import {
   despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, setDynamicTint, setDynamicVisible, spawnDynamic,
-  type SpawnOptions,
+  type DynamicSet, type SpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -182,10 +191,28 @@ export interface Scene {
    */
   readonly clearColor: Float64Array;
   meshIndex(name: string): number;
-  /** Renderer-internal state (for tools and tests). */
+  /** Renderer-internal state (for tools and tests). Throws once the scene is destroyed. */
   readonly internal: RenderScene;
-  /** The attachment table (for tools and tests). */
+  /** The attachment table (for tools and tests). Throws once the scene is destroyed. */
   readonly attachments: Attachments;
+  /**
+   * Releases everything the scene owns, in one call: its GPU buffers and textures (grown ones
+   * included), so the memory counters in engine.stats are back to what they were before
+   * createScene, to the byte, unless the engine allocated objects of its own in between (frames
+   * allocate render targets on the first frame and on resize, and the bloom and depth-of-field
+   * chains when they are switched on); its instances, lights, joints, attachments and anchors. What the engine shares
+   * between scenes (pipelines, layouts, the environment) stays. Afterwards every handle of the scene
+   * is dead: calls that query or write are no-ops with the dead-handle answer (isAlive false, slotOf
+   * −1, despawn false, joints and transforms empty), calls that create something (spawn,
+   * allocateJoints, addAnchor, addInstanceAnchor, meshIndex) and `internal`/`attachments` throw an
+   * EngineError, and so does engine.frame with the scene. Called inside the update of the frame that
+   * renders this scene, that frame ends when the update returns: nothing of it is drawn and the
+   * canvas keeps the previous image; engine.start's loop stops before its next frame. A second call
+   * does nothing.
+   */
+  destroy(): void;
+  /** True once destroy() was called, by the game or by engine.destroy(). */
+  readonly destroyed: boolean;
 }
 
 export interface Engine {
@@ -207,47 +234,85 @@ export interface Engine {
   resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void;
   /** Advances the clock and renders one frame (for games that own their loop). */
   frame(scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void;
-  /** Runs the requestAnimationFrame loop. `after` runs once the frame is submitted. */
+  /**
+   * Runs the requestAnimationFrame loop. `after` runs once the frame is submitted. The loop stops
+   * by itself before its next frame when its scene is destroyed; start it again with another scene.
+   */
   start(scene: Scene, camera: Camera, update?: (dt: number, time: number) => void, after?: () => void): void;
   stop(): void;
+  /**
+   * Releases the engine, in one call: stops the loop, destroys every scene not yet destroyed,
+   * releases the engine's own GPU objects, removes the listener it put on the device, unconfigures
+   * the canvas and destroys the GPUDevice it created. Afterwards createScene rejects and frame and
+   * start throw an EngineError; stop, resize, setColorLut and createCamera do nothing that reaches
+   * the GPU; stats keeps its last values with the memory counters at 0. Called inside an update,
+   * that frame ends when the update returns. A second call does nothing.
+   */
+  destroy(): void;
+  /** True once destroy() was called. */
+  readonly destroyed: boolean;
 }
 
-function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
-  const dyn = internal.dynamic;
+/** What a live scene's methods reach; destroy() sets it to null, so a destroyed Scene object holds none of it. */
+interface SceneState {
+  readonly renderer: Renderer;
+  readonly internal: RenderScene;
+  readonly dyn: DynamicSet;
+  readonly att: Attachments;
+  readonly anchors: Anchors;
+}
+
+/** The joints and transforms of a destroyed scene: writes land nowhere. */
+const NO_FLOATS = new Float32Array(0);
+/** The anchors of a destroyed scene: none alive (shared, never written). */
+let noAnchors: Anchors | null = null;
+
+function destroyedScene(what: string): never {
+  return fail(`${what}: the scene was destroyed`);
+}
+
+/** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
+function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: Scene, internal: RenderScene) => void): Scene {
   const att = createAttachments();
-  ensureSlots(att, dyn.capacity);
-  const anchors = createAnchors();
+  ensureSlots(att, internal.dynamic.capacity);
+  let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors() };
+  let lightCulling: LightCulling = internal.clusters.mode;
   const scene: Scene = {
-    internal, attachments: att, anchors,
-    get joints() { return internal.joints; },
-    get transforms() { return dyn.transforms; },
+    get destroyed() { return st === null; },
+    get internal() { return (st ?? destroyedScene('internal')).internal; },
+    get attachments() { return (st ?? destroyedScene('attachments')).att; },
+    get anchors() { return st !== null ? st.anchors : (noAnchors ??= createAnchors(0)); },
+    get joints() { return st !== null ? st.internal.joints : NO_FLOATS; },
+    get transforms() { return st !== null ? st.dyn.transforms : NO_FLOATS; },
     clearColor: internal.clearColor,
-    get instancesAlive() { return dyn.alive; },
-    maxInstances: dyn.maxSlots - 1,
-    generationLimit: dyn.genLimit,
+    get instancesAlive() { return st !== null ? st.dyn.alive : 0; },
+    maxInstances: internal.dynamic.maxSlots - 1,
+    generationLimit: internal.dynamic.genLimit,
     exposure: 1,
     envIntensity: 1,
     spawn(mesh, options) {
+      const s = st ?? destroyedScene('spawn');
       const index = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
-      return dyn.handles[spawnDynamic(dyn, internal.arena, internal.materials, index, options)];
+      return s.dyn.handles[spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, options)];
     },
     despawn(h) {
-      return despawnDynamic(dyn, h);
+      return st !== null && despawnDynamic(st.dyn, h);
     },
     isAlive(h) {
-      return liveSlot(dyn, h) >= 0;
+      return st !== null && liveSlot(st.dyn, h) >= 0;
     },
     handleEpoch(h) {
-      return handleEpoch(dyn, h);
+      return st !== null ? handleEpoch(st.dyn, h) : -1;
     },
     isAliveSince(h, epoch) {
-      return isAliveSince(dyn, h, epoch);
+      return st !== null && isAliveSince(st.dyn, h, epoch);
     },
     slotOf(h) {
-      return liveSlot(dyn, h);
+      return st !== null ? liveSlot(st.dyn, h) : -1;
     },
     setTransform(h, px, py, pz, qx, qy, qz, qw, s) {
-      const slot = liveSlot(dyn, h);
+      if (st === null) return;
+      const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz; t[o + 3] = s;
@@ -255,87 +320,118 @@ function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
       markDirty(dyn, slot);
     },
     setPosition(h, px, py, pz) {
-      const slot = liveSlot(dyn, h);
+      if (st === null) return;
+      const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
       markDirty(dyn, slot);
     },
     markMoved(first, count) {
-      markDirtyRange(dyn, first, count);
+      if (st !== null) markDirtyRange(st.dyn, first, count);
     },
     setTint(h, r, g, b, a) {
-      const slot = liveSlot(dyn, h);
-      if (slot >= 0) setDynamicTint(dyn, slot, r, g, b, a);
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicTint(st.dyn, slot, r, g, b, a);
     },
     setVisible(h, v) {
-      const slot = liveSlot(dyn, h);
-      if (slot >= 0) setDynamicVisible(dyn, internal.arena, slot, v);
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicVisible(st.dyn, st.internal.arena, slot, v);
     },
     setLayerIntensity(layer, value) {
-      if (layer >= 0 && layer < LIGHT_LAYERS) internal.layers[layer] = value;
+      if (st !== null && layer >= 0 && layer < LIGHT_LAYERS) st.internal.layers[layer] = value;
     },
     setLight(index, light) {
-      writeLight(internal.lights, index, light);
+      if (st !== null) writeLight(st.internal.lights, index, light);
     },
     setLightPosition(light, x, y, z) {
-      setLightPosition(internal.lights, light, x, y, z);
+      if (st !== null) setLightPosition(st.internal.lights, light, x, y, z);
     },
     setLightDirection(light, x, y, z) {
-      setLightDirection(internal.lights, light, x, y, z);
+      if (st !== null) setLightDirection(st.internal.lights, light, x, y, z);
     },
-    get lightCulling() { return internal.clusters.mode; },
-    set lightCulling(mode: LightCulling) { internal.clusters.mode = mode; },
+    get lightCulling() { return st !== null ? st.internal.clusters.mode : lightCulling; },
+    set lightCulling(mode: LightCulling) { if (st !== null) st.internal.clusters.mode = mode; },
     allocateJoints(count) {
-      return allocateJoints(renderer, internal, count);
+      const s = st ?? destroyedScene('allocateJoints');
+      return allocateJoints(s.renderer, s.internal, count);
     },
     freeJoints(first, count) {
-      freeJoints(internal, first, count);
+      if (st !== null) freeJoints(st.internal, first, count);
     },
     markJoints(first, count) {
-      markJoints(internal, first, count);
+      if (st !== null) markJoints(st.internal, first, count);
     },
     attach(child, parent, options) {
-      return attach(att, dyn, child, parent, options);
+      return st !== null && attach(st.att, st.dyn, child, parent, options);
     },
     detach(child) {
-      return detach(att, dyn, child);
+      return st !== null && detach(st.att, st.dyn, child);
     },
     setAttachmentOffset(child, offset) {
-      return setOffset(att, dyn, child, offset);
+      return st !== null && setOffset(st.att, st.dyn, child, offset);
     },
     parentOf(child) {
-      return parentOf(att, dyn, child);
+      return st !== null ? parentOf(st.att, st.dyn, child) : 0;
     },
     addAnchor(x, y, z) {
-      return addWorldAnchor(anchors, x, y, z);
+      return addWorldAnchor((st ?? destroyedScene('addAnchor')).anchors, x, y, z);
     },
     addInstanceAnchor(instance, x, y, z) {
-      return addInstanceAnchor(anchors, instance, x, y, z);
+      return addInstanceAnchor((st ?? destroyedScene('addInstanceAnchor')).anchors, instance, x, y, z);
     },
     setAnchorPosition(anchor, x, y, z) {
-      setAnchorPosition(anchors, anchor, x, y, z);
+      if (st !== null) setAnchorPosition(st.anchors, anchor, x, y, z);
     },
     removeAnchor(anchor) {
-      removeAnchor(anchors, anchor);
+      if (st !== null) removeAnchor(st.anchors, anchor);
     },
     meshIndex(name) {
-      const i = internal.arena.names.get(name);
+      const i = (st ?? destroyedScene('meshIndex')).internal.arena.names.get(name);
       if (i === undefined) fail(`no mesh named ${name}`);
       return i;
+    },
+    destroy() {
+      const s = st;
+      if (s === null) return;
+      lightCulling = s.internal.clusters.mode;
+      st = null;
+      release(scene, s.internal);
     },
   };
   return scene;
 }
 
+/** What a live engine's methods reach; destroy() sets it to null. */
+interface EngineState {
+  readonly gpu: Gpu;
+  readonly renderer: Renderer;
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas;
+}
+
+function destroyedEngine(what: string): never {
+  return fail(`${what}: the engine was destroyed`);
+}
+
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
   const knobs = knobsFor(options.tier);
   const gpu = await createGpu(canvas, { ...options.gpu, onError: options.onError });
-  const renderer: Renderer = await createRenderer(gpu, knobs, { timestamps: options.timestamps });
+  let renderer: Renderer;
+  try {
+    renderer = await createRenderer(gpu, knobs, { timestamps: options.timestamps });
+  } catch (e) {
+    destroyGpu(gpu); // a failed start-up keeps no device
+    throw e;
+  }
   const stats = renderer.stats;
   stats.tier = options.tier ?? 'high';
   const clock = createClock(options.fixedDt ?? 0);
   const time = { time: 0, dt: 0, frame: 0 };
+  let st: EngineState | null = { gpu, renderer, canvas };
+  /** Scenes created and not destroyed: the engine releases them with itself. */
+  const scenes = new Set<Scene>();
   let running = false, raf = 0;
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
   let loopUpdate: ((dt: number, time: number) => void) | undefined;
@@ -343,10 +439,33 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   // Canvas CSS size from the last resize (anchors are in CSS pixels); the backing store until then.
   let cssWidth = canvas.width, cssHeight = canvas.height;
 
+  /** The byte counters in stats are otherwise written by frames: a scene made or released between them shows at once. */
+  const syncMemory = (r: Renderer): void => {
+    stats.textureBytes = r.mem.textureBytes;
+    stats.targetBytes = r.mem.targetBytes;
+    stats.bufferBytes = r.mem.bufferBytes;
+  };
+
+  syncMemory(renderer);
+
+  const releaseScene = (scene: Scene, internal: RenderScene): void => {
+    scenes.delete(scene);
+    if (st === null) return;
+    releaseRenderScene(st.renderer, internal);
+    syncMemory(st.renderer);
+  };
+
   const frame = (scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void => {
+    if (st === null) destroyedEngine('frame');
+    if (scene.destroyed) destroyedScene('frame');
+    const r = st.renderer;
     tick(clock, now);
     const t0 = performance.now();
-    if (update) update(clock.dt, clock.time);
+    if (update) {
+      update(clock.dt, clock.time);
+      // The update may have destroyed the scene or the engine: the frame ends here, before anything reads them.
+      if (st === null || scene.destroyed) return;
+    }
     const t1 = performance.now();
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     // The removal point, then children follow their parents, before anything is uploaded. A frame
@@ -361,7 +480,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     rs.exposure = scene.exposure;
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
-    renderFrame(renderer, rs, camera, time);
+    renderFrame(r, rs, camera, time);
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;
@@ -378,39 +497,73 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     stats.attachmentsResolved = att.resolved;
     stats.anchors = anchors.alive;
     stats.anchorsVisible = anchors.visible;
-    finishFrameStats(renderer, clock);
+    finishFrameStats(r, clock);
+  };
+
+  const stopLoop = (): void => {
+    running = false;
+    if (raf !== 0) cancelAnimationFrame(raf);
+    raf = 0;
+    loopScene = null; loopCamera = null; loopUpdate = undefined; loopAfter = undefined;
   };
 
   const loop = (now: number): void => {
     if (!running) return;
+    const scene = loopScene!;
+    if (scene.destroyed) { stopLoop(); return; }
     raf = requestAnimationFrame(loop);
-    frame(loopScene!, loopCamera!, now, loopUpdate);
+    frame(scene, loopCamera!, now, loopUpdate);
+    // Destroyed in the update, the engine or the scene ended the frame early: nothing was submitted.
+    if (st === null) return;
+    if (scene.destroyed) { if (loopScene === scene) stopLoop(); return; }
     if (loopAfter) loopAfter();
   };
 
-  return {
+  const engine: Engine = {
     stats, knobs, caps: gpu.caps, clock,
     post: renderer.post.settings,
+    get destroyed() { return st === null; },
     setColorLut(lut) {
-      setColorLut(renderer.device, renderer.mem, renderer.post, lut);
+      if (st !== null) setColorLut(st.renderer.device, st.renderer.mem, st.renderer.post, lut);
     },
     async createScene(content, sceneOptions) {
-      const internal = await createRenderScene(renderer, content, sceneOptions);
+      const e = st ?? destroyedEngine('createScene');
+      let internal: RenderScene;
+      try {
+        internal = await createRenderScene(e.renderer, content, sceneOptions);
+      } catch (err) {
+        // The build released its own objects; the counters engine.destroy() synced may have included them.
+        if (st === null) { syncMemory(e.renderer); fail('createScene: the engine was destroyed while the scene was loading'); }
+        throw err;
+      }
+      if (st === null) {
+        // Destroyed while this scene loaded (a destroyed device turns the rest of the build into no-ops): nothing of it may stay.
+        releaseRenderScene(e.renderer, internal);
+        syncMemory(e.renderer);
+        fail('createScene: the engine was destroyed while the scene was loading');
+      }
       stats.sceneBuildMs = internal.buildMs;
-      return wrapScene(renderer, internal);
+      const scene = wrapScene(e.renderer, internal, releaseScene);
+      scenes.add(scene);
+      syncMemory(e.renderer);
+      return scene;
     },
     createCamera(fovY, near) {
       return createCamera(fovY, near);
     },
     resize(width, height, devicePixelRatio) {
+      if (st === null) return;
+      const c = st.canvas;
       cssWidth = width > 0 ? width : 1; cssHeight = height > 0 ? height : 1;
       const dpr = Math.min(devicePixelRatio || 1, knobs.maxDpr);
       const w = Math.max(1, Math.round(width * dpr)), h = Math.max(1, Math.round(height * dpr));
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
+      if (c.width !== w) c.width = w;
+      if (c.height !== h) c.height = h;
     },
     frame,
     start(scene, camera, update, after) {
+      if (st === null) destroyedEngine('start');
+      if (scene.destroyed) destroyedScene('start');
       loopScene = scene; loopCamera = camera; loopUpdate = update; loopAfter = after;
       if (running) return;
       running = true;
@@ -418,7 +571,20 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     stop() {
       running = false;
-      cancelAnimationFrame(raf);
+      if (raf !== 0) cancelAnimationFrame(raf);
+      raf = 0;
+    },
+    destroy() {
+      const e = st;
+      if (e === null) return;
+      stopLoop();
+      // Scenes first: their release needs the renderer.
+      for (const scene of [...scenes]) scene.destroy();
+      st = null;
+      releaseRenderer(e.renderer);
+      destroyGpu(e.gpu);
+      syncMemory(e.renderer);
     },
   };
+  return engine;
 }

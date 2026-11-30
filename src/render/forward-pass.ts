@@ -52,6 +52,17 @@ export function prepareBundleBatches(pass: ForwardPass, chunks: number, filler: 
   for (let k = pass.batches.length; (1 << k) <= chunks; k++) pass.batches.push(new Array<GPURenderBundle>(1 << k).fill(filler));
 }
 
+/**
+ * Drops the bundles the batch arrays still hold (fillers and last frame's), so a released scene's
+ * bundles are not reachable from the pass. The arrays keep their lengths: every frame writes the
+ * entries it runs before running them, so a scene that is still alive draws as before.
+ */
+export function releaseBundleBatches(pass: ForwardPass): void {
+  const none = null as unknown as GPURenderBundle;
+  pass.pending.fill(none);
+  for (const batch of pass.batches) batch.fill(none);
+}
+
 /** Runs pending[0, n) in order, in one executeBundles call per set bit of n. Allocation-free. */
 function executeBatched(p: GPURenderPassEncoder, pass: ForwardPass, n: number): void {
   let at = 0;

@@ -39,7 +39,7 @@
 
 import * as mat4 from '../core/math/mat4.ts';
 import { fail } from '../core/assert.ts';
-import { createBuffer, createTexture, textureBytes, type GpuMemory } from '../gpu/resources.ts';
+import { createBuffer, createTexture, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene/camera.ts';
 import type { LightDesc } from './content-types.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
@@ -83,6 +83,8 @@ interface LightEntry {
 
 export interface ShadowSystem {
   readonly device: GPUDevice;
+  /** The scene's scope: the caster order buffer grows through it. */
+  readonly mem: GpuMemory;
   readonly viewCount: number;
   readonly pageSize: number;
   readonly pages: number;
@@ -316,7 +318,7 @@ export function createShadowSystem(
     sampleOf.push(sampleMatrix.subarray(v * 16, v * 16 + 16));
   }
   return {
-    device, viewCount: V, pageSize, pages, entries,
+    device, mem, viewCount: V, pageSize, pages, entries,
     atlasView: live ? live.createView({ dimension: '2d-array' }) : dummyView, live, cache, bytes,
     kind: Uint8Array.from(kinds), sub: Uint8Array.from(subs), lightOf: Int32Array.from(owners),
     page: layout.page, x: layout.x, y: layout.y, size: layout.size,
@@ -373,8 +375,7 @@ function ensureCasterCapacity(sys: ShadowSystem): void {
     sys.order = new Uint32Array(V * sys.itemCapacity);
     sys.lists = [];
     for (let v = 0; v < V; v++) sys.lists.push(createDrawList(sys.itemCapacity));
-    if (sys.orderBuffer) sys.orderBuffer.destroy();
-    sys.orderBuffer = sys.device.createBuffer({ label: 'shadow caster order', size: Math.max(16, sys.order.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    sys.orderBuffer = replaceBuffer(sys.device, sys.mem, sys.orderBuffer, 'shadow caster order', sys.order.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     sys.dynGroup = null;
     for (let v = 0; v < V; v++) sys.liveValid[v] = 0;
   }

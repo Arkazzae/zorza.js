@@ -11,6 +11,8 @@
 // number the caller wants back with the sample (the dynamic-resolution scale
 // the frame was rendered at); it comes back as `sampleTag`.
 
+import { createBuffer, createQuerySet, type GpuMemory } from './resources.ts';
+
 const RING = 3;
 
 export interface GpuTimer {
@@ -41,26 +43,29 @@ export interface GpuTimer {
   sampleTag: number;
   readonly slotMask: Uint32Array;
   readonly slotTag: Float64Array;
+  /** Set when the engine is destroyed: a readback that completes later is ignored. */
+  released: boolean;
 }
 
-export function createGpuTimer(device: GPUDevice, enabled: boolean, passCount: number): GpuTimer {
+export function createGpuTimer(device: GPUDevice, mem: GpuMemory, enabled: boolean, passCount: number): GpuTimer {
   const timer: GpuTimer = {
     enabled, passCount, ms: new Float64Array(passCount), spanMs: 0, samples: 0,
     writes: [], querySet: null, resolveBuffer: null, readback: [], busy: new Uint8Array(RING), onMapped: [], pendingSlot: -1,
-    frameMask: 0xffffffff, frameTag: 0, sampleTag: 0, slotMask: new Uint32Array(RING), slotTag: new Float64Array(RING),
+    frameMask: 0xffffffff, frameTag: 0, sampleTag: 0, slotMask: new Uint32Array(RING), slotTag: new Float64Array(RING), released: false,
   };
   for (let i = 0; i < passCount; i++) timer.writes.push(undefined);
   if (!enabled) return timer;
   const count = passCount * 2;
-  timer.querySet = device.createQuerySet({ label: 'timestamps', type: 'timestamp', count });
-  timer.resolveBuffer = device.createBuffer({ label: 'timestamps.resolve', size: count * 8, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+  timer.querySet = createQuerySet(device, mem, { label: 'timestamps', type: 'timestamp', count });
+  timer.resolveBuffer = createBuffer(device, mem, 'timestamps.resolve', count * 8, GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC);
   for (let i = 0; i < passCount; i++) {
     timer.writes[i] = { querySet: timer.querySet, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 };
   }
   for (let s = 0; s < RING; s++) {
-    const buffer = device.createBuffer({ label: `timestamps.readback${s}`, size: count * 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const buffer = createBuffer(device, mem, `timestamps.readback${s}`, count * 8, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST);
     timer.readback.push(buffer);
     timer.onMapped.push(() => {
+      if (timer.released) return;
       const words = new Uint32Array(buffer.getMappedRange());
       const mask = timer.slotMask[s];
       let first = Infinity, last = -Infinity;

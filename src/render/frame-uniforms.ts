@@ -5,6 +5,7 @@
 // at the end: the output shader compiles the same struct.
 
 import { defineStruct, f32Index } from './struct-layout.ts';
+import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 
 export const LIGHT_LAYERS = 8;
 /** Shadow views (a spot light 1, a point light 6, a directional light one per cascade). */
@@ -91,10 +92,10 @@ export interface FrameUniforms {
   readonly buffer: GPUBuffer;
 }
 
-export function createFrameUniforms(device: GPUDevice): FrameUniforms {
+export function createFrameUniforms(device: GPUDevice, mem: GpuMemory): FrameUniforms {
   const f32 = new Float32Array(FRAME_FLOATS);
   const u32 = new Uint32Array(f32.buffer);
-  const buffer = device.createBuffer({ label: 'frame', size: FrameStruct.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const buffer = createBuffer(device, mem, 'frame', FrameStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   for (let i = 0; i < LIGHT_LAYERS; i++) f32[F_LAYERS + i] = 1;
   f32[F_EXPOSURE] = 1;
   f32[F_EXPOSURE + 1] = 1;
