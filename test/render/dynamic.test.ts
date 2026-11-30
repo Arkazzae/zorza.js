@@ -149,3 +149,48 @@ test('spawn fails at load for meshes that were merged away or have too many subm
   (arena.submeshCount as Uint16Array)[1] = 300;
   assert.throws(() => spawnDynamic(set, arena, materials, 1), /255/);
 });
+
+test('dynamic set: the cull keeps exactly the scattered instances whose spheres touch the frustum', () => {
+  // The cull loop has no branch on its outcome (it reads signs); this compares it with the plain
+  // comparison on instances scattered in and out of view in no order, hidden ones, scales that
+  // are zero, negative and large, and spheres resting exactly on a plane.
+  const { device } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  const N = 4000;
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, N, N);
+  const planes = frustum();
+  let seed = 7;
+  const rnd = (): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  const slots: number[] = [];
+  for (let i = 0; i < N; i++) {
+    const h = spawnDynamic(set, arena, materials, 0);
+    slots.push(h);
+    const o = h * 8;
+    set.transforms[o] = (rnd() - 0.5) * 60; set.transforms[o + 1] = (rnd() - 0.5) * 60; set.transforms[o + 2] = (rnd() - 0.5) * 60;
+    set.transforms[o + 3] = i % 11 === 0 ? 0 : i % 13 === 0 ? -1.5 : i % 17 === 0 ? 25 : 0.5 + rnd();
+    if (i % 7 === 0) set.visible[h] = 0;
+    markDirty(set, h);
+  }
+  // On a plane exactly: centre on the left plane's zero set with radius 0 (distance 0, not below −0), and the camera position.
+  const edge = slots[1], eye = slots[2];
+  set.transforms.set([0, 0, 10, 0], eye * 8);
+  set.transforms.set([-3, 0, 7, 0], edge * 8); // the 90° frustum's left plane passes through (−3, 0, 7) from the eye at z = 10
+  const radius = arena.cullRadius[0];
+  const expected: number[] = [];
+  let culled = 0;
+  for (const h of slots) {
+    if (set.visible[h] === 0) continue;
+    const o = h * 8, x = set.transforms[o], y = set.transforms[o + 1], z = set.transforms[o + 2], r = -radius * set.transforms[o + 3];
+    let inside = true;
+    for (let p = 0; p < 5; p++) if (planes[p * 4] * x + planes[p * 4 + 1] * y + planes[p * 4 + 2] * z + planes[p * 4 + 3] < r) inside = false;
+    if (inside) expected.push(set.firstItem[h]); else culled++;
+  }
+  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  assert.ok(expected.length > N / 20 && culled > N / 20, `a mixed set: ${expected.length} in view, ${culled} culled`);
+  assert.equal(set.visibleItems, expected.length);
+  assert.equal(set.culled, culled);
+  assert.deepEqual(Array.from(set.drawOrder.subarray(0, set.visibleItems)), expected, 'the items in view, in spawn order');
+  assert.equal(set.list.count, 1, 'one state, one instanced draw');
+  assert.equal(set.list.data[D_INSTANCE_COUNT], expected.length);
+  assert.equal(set.triangles, (arena.geometry.indexCount[0] / 3) * expected.length);
+});

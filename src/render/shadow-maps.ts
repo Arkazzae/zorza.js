@@ -42,7 +42,7 @@ import { fail } from '../core/assert.ts';
 import { createBuffer, createTexture, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene/camera.ts';
 import type { LightDesc } from './content-types.ts';
-import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
+import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import {
@@ -53,6 +53,7 @@ import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
 import { allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, fitCascade, pointFaceMatrix, spotShadowMatrix, type CascadeFit } from './shadow-math.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
+import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { cullChunks, type StaticWorld } from './static-world.ts';
 import { TRANSFORM_FLOATS } from './instance-layout.ts';
 
@@ -473,7 +474,14 @@ function updateCascades(sys: ShadowSystem, e: LightEntry, lf: Float32Array, came
   }
 }
 
-/** Culls the dynamic casters of view v into its draw list and order range; returns the count, sets `castersDirty`. */
+// The sign scratch (sign-bits.ts) as constants of this module, as in dynamic-draws.ts: with the
+// imported bindings in the loop the caster cull measured 3–8 % slower (Node on x64).
+const signF = SIGN_F, signI = SIGN_I, HI = SIGN_HI;
+
+/**
+ * Culls the dynamic casters of view v into its draw list and order range; returns the count and
+ * sets `castersDirty`: whether a caster it kept moved or was animated this frame.
+ */
 let castersDirty = false;
 function cullCasters(sys: ShadowSystem, v: number, local: boolean, lx: number, ly: number, lz: number, lr: number, jointsDirty: boolean): number {
   const dyn = sys.dyn!, arena = sys.arena!;
@@ -482,35 +490,70 @@ function cullCasters(sys: ShadowSystem, v: number, local: boolean, lx: number, l
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
   const tr = dyn.transforms, cullR = arena.cullRadius, mesh = dyn.mesh, vis = dyn.visible, cast = dyn.castShadow, inst = dyn.itemInstance;
-  const moved = dyn.moved, mf = dyn.movedRangeFirst, me = dyn.movedRangeEnd, layoutOf = arena.meshLayout;
-  const list = sys.lists[v], d = list.data, order = sys.order, base = v * sys.itemCapacity;
+  const sorted = dyn.sortedSolid, segEnd = dyn.segEnd, segCount = dyn.segCount;
+  const list = sys.lists[v], order = sys.order, base = v * sys.itemCapacity;
   list.count = 0;
-  let n = 0, dirty = false, prevV = -1, prevB = -1, prevG = -1;
-  for (let k = 0; k < dyn.solidCount; k++) {
-    const it = dyn.sortedSolid[k];
-    const h = inst[it];
-    if (vis[h] === 0 || cast[h] === 0) continue;
-    const o = h * TRANSFORM_FLOATS;
-    const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[mesh[h]] * tr[o + 3], r = -rad;
-    if (p0 * x + p1 * y + p2 * z + p3 < r || p4 * x + p5 * y + p6 * z + p7 < r || p8 * x + p9 * y + p10 * z + p11 < r
-      || p12 * x + p13 * y + p14 * z + p15 < r || p16 * x + p17 * y + p18 * z + p19 < r) continue;
+  // The form of the opaque cull (prepareDynamic, step 3), for the same reason: casters scattered
+  // over a view pass and fail in no order a branch predictor can learn. One loop per state
+  // segment tests every plane, writes the item and advances by 0 or 1; hidden instances, the
+  // null slot of removed ones and instances that do not cast advance by 0 through their flags
+  // (visible and castShadow hold 0 or 1). A segment that kept anything is one instanced draw.
+  // A plane is failed when its distance is below −rad, which is the sign of distance + rad.
+  // The loop is written twice, with and without the range of a local light, instead of once with
+  // a branch on `local` around the range: where only a sun casts shadows that branch never runs
+  // its body, and the loop holding it then measured 15.6–16.1 ns per item against 8.1 for the
+  // loop without it (Node on x64, 50 000 scattered instances, three cascades). With local lights
+  // in the scene the single loop was 10–17 % slower than these two.
+  let n = base, k = 0;
+  for (let s = 0; s < segCount; s++) {
+    const end = segEnd[s], first = n;
     if (local) {
-      const dx = x - lx, dy = y - ly, dz = z - lz, rr = lr + rad;
-      if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
-    }
-    order[base + n] = it;
-    const vv = dyn.itemVariant[it], b = dyn.itemBindGroup[it], g = dyn.itemGeometry[it];
-    if (vv === prevV && b === prevB && g === prevG) {
-      d[(list.count - 1) * DRAW_FIELDS + D_INSTANCE_COUNT]++;
+      for (; k < end; k++) {
+        const it = sorted[k];
+        const h = inst[it];
+        const o = h * TRANSFORM_FLOATS;
+        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[mesh[h]] * tr[o + 3];
+        signF[0] = p0 * x + p1 * y + p2 * z + p3 + rad;
+        signF[1] = p4 * x + p5 * y + p6 * z + p7 + rad;
+        signF[2] = p8 * x + p9 * y + p10 * z + p11 + rad;
+        signF[3] = p12 * x + p13 * y + p14 * z + p15 + rad;
+        signF[4] = p16 * x + p17 * y + p18 * z + p19 + rad;
+        // Beyond the light's range when the squared distance exceeds (range + rad)²: one more sign.
+        const dx = x - lx, dy = y - ly, dz = z - lz, rr = lr + rad;
+        signF[5] = rr * rr - (dx * dx + dy * dy + dz * dz);
+        order[n] = it;
+        n += vis[h] & cast[h] & ((signI[HI] | signI[2 + HI] | signI[4 + HI] | signI[6 + HI] | signI[8 + HI] | signI[10 + HI]) >>> 31 ^ 1);
+      }
     } else {
-      pushDraw(list, vv, b, g, base + n, 1);
-      prevV = vv; prevB = b; prevG = g;
+      for (; k < end; k++) {
+        const it = sorted[k];
+        const h = inst[it];
+        const o = h * TRANSFORM_FLOATS;
+        const x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[mesh[h]] * tr[o + 3];
+        signF[0] = p0 * x + p1 * y + p2 * z + p3 + rad;
+        signF[1] = p4 * x + p5 * y + p6 * z + p7 + rad;
+        signF[2] = p8 * x + p9 * y + p10 * z + p11 + rad;
+        signF[3] = p12 * x + p13 * y + p14 * z + p15 + rad;
+        signF[4] = p16 * x + p17 * y + p18 * z + p19 + rad;
+        order[n] = it;
+        n += vis[h] & cast[h] & ((signI[HI] | signI[2 + HI] | signI[4 + HI] | signI[6 + HI] | signI[8 + HI]) >>> 31 ^ 1);
+      }
     }
-    if (!dirty && (moved[h] !== 0 || (h >= mf && h < me) || (jointsDirty && layoutOf[mesh[h]] === LAYOUT_SKINNED))) dirty = true;
-    n++;
+    if (n > first) {
+      const it = order[first];
+      pushDraw(list, dyn.itemVariant[it], dyn.itemBindGroup[it], dyn.itemGeometry[it], first, n - first);
+    }
+  }
+  // Whether a kept caster changed is asked of the kept ones only, so it is a second pass over
+  // what was written; it stops at the first one that did.
+  const moved = dyn.moved, mf = dyn.movedRangeFirst, me = dyn.movedRangeEnd, layoutOf = arena.meshLayout;
+  let dirty = false;
+  for (let i = base; i < n; i++) {
+    const h = inst[order[i]];
+    if (moved[h] !== 0 || (h >= mf && h < me) || (jointsDirty && layoutOf[mesh[h]] === LAYOUT_SKINNED)) { dirty = true; break; }
   }
   castersDirty = dirty;
-  return n;
+  return n - base;
 }
 
 /** Static chunks of view v (frustum, then the light's range for local lights) into chunkList; returns their draw count. */

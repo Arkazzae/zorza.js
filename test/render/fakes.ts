@@ -1,6 +1,6 @@
-// A fake GPU device and fake scene content for the dynamic-set tests that
-// run under node --test (no WebGPU): buffers are plain objects, writeBuffer
-// only counts calls and bytes, so it allocates nothing itself.
+// A fake GPU device and fake scene content for the dynamic-set and shadow
+// tests that run under node --test (no WebGPU): buffers and textures are plain
+// objects, writeBuffer only counts calls and bytes, so it allocates nothing itself.
 
 import type { MeshArena } from '../../src/render/meshes.ts';
 import type { MaterialSet } from '../../src/render/materials.ts';
@@ -8,6 +8,7 @@ import * as mat4 from '../../src/core/math/mat4.ts';
 
 const g = globalThis as Record<string, unknown>;
 g.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
+g.GPUTextureUsage ??= { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 };
 
 export interface CountingDevice {
   device: GPUDevice;
@@ -22,6 +23,8 @@ export function countingDevice(): CountingDevice {
   const device = {
     createBuffer: (d: { label: string; size: number }) => { counts.buffers++; return { label: d.label, size: d.size, destroy() {} }; },
     createBindGroup: () => ({}),
+    // For the shadow atlases (shadow-maps.ts): nothing is drawn, only views are taken.
+    createTexture: (d: { label: string }) => ({ label: d.label, createView: () => ({}), destroy() {} }),
     queue: {
       writeBuffer: (buffer: { label: string }, _offset: number, _data: unknown, _dataOffset: number, size: number) => {
         counts.writes++;

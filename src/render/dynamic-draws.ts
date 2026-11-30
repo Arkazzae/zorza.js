@@ -56,6 +56,7 @@ import {
 } from './instance-layout.ts';
 import { ALPHA_BLEND, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
+import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { blendKey, createKeySorter, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, sortKeys, stateKey, type KeySorter } from './sort.ts';
 
 /** Blend sort keys quantise view distance over this range (metres). */
@@ -112,6 +113,7 @@ export interface DynamicSet {
   /** TRANSFORM_FLOATS per slot: px py pz scale | qx qy qz qw. Written by the game. */
   transforms: Float32Array;
   tint: Float32Array;
+  /** 0 or 1 and no other value: the cull loops add it to their counts instead of branching on it. */
   visible: Uint8Array;
   mesh: Int32Array;
   /** First item of the slot's chain (itemNext), and the chain's length. */
@@ -216,7 +218,7 @@ export interface DynamicSet {
   uploadBytes: number;
   /** writeBuffer calls of the last prepare. */
   uploadWrites: number;
-  /** Casts into shadow maps (SpawnOptions.castShadows, default 1). */
+  /** Casts into shadow maps (SpawnOptions.castShadows, default 1). 0 or 1 and no other value, as `visible`. */
   castShadow: Uint8Array;
   /** Movement tracking for shadow caching (only when trackMoves). */
   trackMoves: boolean;
@@ -910,6 +912,11 @@ function rebuildOrder(set: DynamicSet): void {
   set.orderDirty = false;
 }
 
+// The sign scratch (sign-bits.ts) as constants of this module, not used through the imported
+// bindings: in Node on x64 the opaque cull measured 7.4–7.5 ns per instance with the imports in
+// the loop and 7.0–7.1 with these, which is what it took when the arrays were created here.
+const signF = SIGN_F, signI = SIGN_I, HI = SIGN_HI;
+
 /** Flags h as moved when its transform differs from the last one compared. */
 function trackMove(set: DynamicSet, h: number): void {
   const t = set.transforms, s = set.shadowXf, o = h * TRANSFORM_FLOATS;
@@ -1023,7 +1030,9 @@ export function prepareDynamic(
   set.listOps = 0;
   const t1 = performance.now();
 
-  // 3. Opaque and mask: already in state order; cull, write draw order, merge runs.
+  // 3. Opaque and mask: already in state order, one segment per state key, so per pipeline
+  // variant, bind group and geometry. Each segment's items are culled in one loop that only
+  // writes the draw order; the segment then becomes one instanced draw if anything of it is in view.
   // The cull sphere is centred on the instance origin (radius |c| + r scaled), so the
   // test needs no rotation; the far plane is skipped since the projection has none.
   const tr = set.transforms, cullR = arena.cullRadius, mesh = set.mesh, vis = set.visible, inst = set.itemInstance;
@@ -1031,28 +1040,37 @@ export function prepareDynamic(
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
   const list = set.list, d = list.data, geo = arena.geometry, order = set.drawOrder;
+  const sorted = set.sortedSolid, segEnd = set.segEnd, segCount = set.segCount;
   list.count = 0;
-  let n = 0, culled = 0, triangles = 0;
-  let prevV = -1, prevB = -1, prevG = -1;
-  for (let k = 0; k < set.solidCount; k++) {
-    const it = set.sortedSolid[k];
-    const h = inst[it];
-    if (vis[h] === 0) continue;
-    const o = h * TRANSFORM_FLOATS;
-    const x = tr[o], y = tr[o + 1], z = tr[o + 2], r = -cullR[mesh[h]] * tr[o + 3];
-    if (p0 * x + p1 * y + p2 * z + p3 < r || p4 * x + p5 * y + p6 * z + p7 < r || p8 * x + p9 * y + p10 * z + p11 < r
-      || p12 * x + p13 * y + p14 * z + p15 < r || p16 * x + p17 * y + p18 * z + p19 < r) { culled++; continue; }
-    order[n] = it;
-    const v = set.itemVariant[it], b = set.itemBindGroup[it], g = set.itemGeometry[it];
-    if (v === prevV && b === prevB && g === prevG) {
-      d[(list.count - 1) * DRAW_FIELDS + D_INSTANCE_COUNT]++;
-    } else {
-      pushDraw(list, v, b, g, n, 1);
-      prevV = v; prevB = b; prevG = g;
+  let n = 0, tested = 0, triangles = 0, k = 0;
+  for (let s = 0; s < segCount; s++) {
+    const end = segEnd[s], first = n;
+    for (; k < end; k++) {
+      const it = sorted[k];
+      const h = inst[it];
+      const o = h * TRANSFORM_FLOATS;
+      const x = tr[o], y = tr[o + 1], z = tr[o + 2], r = -cullR[mesh[h]] * tr[o + 3];
+      // No branch on the outcome. Instances scattered over the view pass and fail in no order a
+      // branch predictor can learn, and a missed prediction costs more than the planes it would
+      // skip; so every plane is tested, the item is written, and the count advances by 0 or 1.
+      // (A hidden instance and the null slot of a removed one have visible 0.)
+      signF[0] = p0 * x + p1 * y + p2 * z + p3 - r;
+      signF[1] = p4 * x + p5 * y + p6 * z + p7 - r;
+      signF[2] = p8 * x + p9 * y + p10 * z + p11 - r;
+      signF[3] = p12 * x + p13 * y + p14 * z + p15 - r;
+      signF[4] = p16 * x + p17 * y + p18 * z + p19 - r;
+      const v = vis[h];
+      order[n] = it;
+      tested += v;
+      n += v & ((signI[HI] | signI[2 + HI] | signI[4 + HI] | signI[6 + HI] | signI[8 + HI]) >>> 31 ^ 1);
     }
-    triangles += geo.indexCount[g] / 3;
-    n++;
+    if (n > first) {
+      const it = order[first], g = set.itemGeometry[it];
+      pushDraw(list, set.itemVariant[it], set.itemBindGroup[it], g, first, n - first);
+      triangles += (geo.indexCount[g] / 3) * (n - first);
+    }
   }
+  let culled = tested - n;
   set.opaqueEnd = list.count;
   const t2 = performance.now();
 
@@ -1074,7 +1092,7 @@ export function prepareDynamic(
   }
   sortKeys(set.sorter, m);
   const t3 = performance.now();
-  prevV = -1; prevB = -1; prevG = -1;
+  let prevV = -1, prevB = -1, prevG = -1;
   for (let k = 0; k < m; k++) {
     const it = values[k];
     order[n] = it;
