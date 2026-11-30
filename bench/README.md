@@ -850,9 +850,11 @@ the model is named after.
   14.12), the references were local 13.77 apart in one run and 23.88 in the
   other, and the verdict went from `differs` to `reference disagreement` with
   Zorza's own distance unchanged (local 205).
-- A model can agree although its feature is missing. `CesiumMilkTruck`'s
-  wheels turn by node animation, which the packer ignores; the turn moves a
-  few bolt holes, a local difference of 5.73, under the tolerance. An `agrees`
+- A model can agree although its feature is missing. In the first run
+  `CesiumMilkTruck` agreed while the packer still ignored the node animation
+  that turns its wheels: the turn moved a few bolt holes, a local difference
+  of 5.73, under the tolerance. The packer now animates them (ARCHITECTURE §8)
+  and the difference is local 0.96 against three.js. An `agrees`
   on a file the packer or the reader warned about is marked `*` in the report:
   read the warnings before counting it.
 - The tolerance is as wide as the references' own differences, and the widest
