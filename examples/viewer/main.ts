@@ -150,21 +150,23 @@ async function main(): Promise<void> {
   });
   harness.stats = engine.stats;
   const packInfo: PackSceneInfo = { models: 0, meshes: 0, warnings: [] };
-  const builders: Record<string, () => Promise<DemoScene>> = {
-    materials: buildMaterialsScene,
-    stress: buildStressScene,
-    normals: buildNormalsScene,
-    static10k: buildStatic10kScene,
-    instances100k: buildInstances100kScene,
-    pack: () => { const file = params.get('file'); return buildPackScene(file === null ? null : new URL(file, location.href).href, packInfo); },
-    post: buildPostScene,
-    dynres: () => buildDynresScene(Number(params.get('layers') ?? 24), params.get('pulse') !== '0'),
-    shadows: buildShadowsScene,
-    sun: buildSunScene,
-    lights500: buildLights500Scene,
-  };
-  const build = builders[sceneName];
-  if (!build) throw new Error(`unknown scene ${sceneName} (have ${Object.keys(builders).join(', ')})`);
+  // A Map, not an object: the name comes from the URL, and an object would also answer to
+  // inherited names (scene=constructor would call Object).
+  const builders = new Map<string, () => Promise<DemoScene>>([
+    ['materials', buildMaterialsScene],
+    ['stress', buildStressScene],
+    ['normals', buildNormalsScene],
+    ['static10k', buildStatic10kScene],
+    ['instances100k', buildInstances100kScene],
+    ['pack', () => { const file = params.get('file'); return buildPackScene(file === null ? null : new URL(file, location.href).href, packInfo); }],
+    ['post', buildPostScene],
+    ['dynres', () => buildDynresScene(Number(params.get('layers') ?? 24), params.get('pulse') !== '0')],
+    ['shadows', buildShadowsScene],
+    ['sun', buildSunScene],
+    ['lights500', buildLights500Scene],
+  ]);
+  const build = builders.get(sceneName);
+  if (!build) throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);
   const demo = await build();
   const cluster = params.get('cluster');
   const lightCulling = cluster === '0' || cluster === 'flat' ? 'flat' : cluster === '1' || cluster === 'clustered' ? 'clustered' : 'auto';
