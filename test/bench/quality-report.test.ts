@@ -2,7 +2,7 @@
 // packer's output (suite.ts parsePackOutput) and the model list's own rules.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONDITIONS, NOT_EQUALISED, formatReport, groupWarnings, pairKey, type Comparison, type ModelResult, type QualityResult } from '../../bench/quality/report.ts';
+import { CONDITIONS, NOT_EQUALISED, formatReport, groupWarnings, pairKey, tableCell, type Comparison, type ModelResult, type QualityResult } from '../../bench/quality/report.ts';
 import { MIN_SAMPLE, deriveTolerance, summarise, type Verdict } from '../../bench/quality/verdict.ts';
 import { ASSETS_COMMIT, MODELS } from '../../bench/quality/models.ts';
 import { QUALITY_ENGINES, parsePackOutput } from '../../bench/quality/suite.ts';
@@ -136,6 +136,54 @@ test('a qualified agrees is marked in its row and in the summary, with the footn
   assert.match(text, /\n\* within the tolerance, with warnings from the packer or the reader about the file/);
   // No mark, no footnote.
   assert.doesNotMatch(formatReport(result([model('Walker', 'agrees')])), /no evidence that the feature works/);
+});
+
+/** A row's cells as Markdown reads them: a pipe ends a cell unless an odd number of backslashes stands right before it. */
+function splitRow(row: string): string[] {
+  const cells: string[] = [];
+  let start = 0;
+  let slashes = 0;
+  for (let i = 0; i < row.length; i++) {
+    if (row[i] === '|' && slashes % 2 === 0) {
+      cells.push(row.slice(start, i));
+      start = i + 1;
+    }
+    slashes = row[i] === '\\' ? slashes + 1 : 0;
+  }
+  cells.push(row.slice(start));
+  return cells;
+}
+
+/** What a cell shows once its backslash escapes of ASCII punctuation are read. */
+const shown = (s: string): string => s.replace(/\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g, '$1');
+
+test('a table cell holds backslashes, pipes and line breaks without breaking its row', () => {
+  // Written out: a\|b | c, line feed, d, CR LF, e, CR, f\
+  const awkward = 'a\\|b | c\nd\r\ne\rf\\';
+  const cases: [string, string][] = [
+    ['a\\|b', 'a\\|b'],
+    ['ends in \\', 'ends in \\'],
+    ['|', '|'],
+    ['one\ntwo', 'one two'],
+    ['one\rtwo', 'one two'],
+    ['one\r\ntwo', 'one two'],
+    [awkward, 'a\\|b | c d e f\\'],
+  ];
+  // The backslash is escaped first, then the pipe: a\|b becomes a, three backslashes, a pipe, b.
+  assert.equal(tableCell('a\\|b'), 'a\\\\\\|b');
+  for (const [input, text] of cases) {
+    // No padding: a trailing backslash stands right against the closing pipe.
+    const cells = splitRow(`|${tableCell(input)}|`);
+    assert.equal(cells.length, 3, JSON.stringify(input));
+    assert.equal(shown(cells[1]), text, JSON.stringify(input));
+  }
+  // In the report: the verdict note is a cell of the results table.
+  const odd = model('Odd', 'differs', { verdict: { overall: 'differs', perReference: { 'three-webgpu': 'differs', 'babylon-webgpu': 'differs' }, note: awkward } });
+  const lines = formatReport(result([model('Walker', 'agrees'), odd])).split('\n');
+  const plain = splitRow(lines.find((l) => l.startsWith('| Walker |')) as string);
+  const row = splitRow(lines.find((l) => l.startsWith('| Odd |')) as string);
+  assert.equal(row.length, plain.length);
+  assert.ok(row.some((c) => shown(c).trim() === `**differs**: ${cases[cases.length - 1][1]}`), row.join('|'));
 });
 
 test('without a tolerance the report says nothing was judged, and why', () => {

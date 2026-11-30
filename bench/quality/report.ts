@@ -109,8 +109,11 @@ export const NOT_EQUALISED: readonly string[] = [
 const f = (v: number, d = 2): string => (Number.isFinite(v) ? v.toFixed(d) : v === Infinity ? '∞' : 'n/a');
 const pct = (v: number): string => `${(v * 100).toFixed(1)} %`;
 const bytes = (v: number): string => (v >= 1 << 20 ? `${(v / (1 << 20)).toFixed(1)} MiB` : v >= 1024 ? `${(v / 1024).toFixed(1)} KiB` : `${v} B`);
-/** Table cells must not break the row. */
-const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+/**
+ * Table cells must not break the row: backslashes are escaped first, so that the escape before a
+ * pipe cannot be cancelled by one already in the text, then pipes; line breaks become spaces.
+ */
+export const tableCell = (s: string): string => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r\n?|\n/g, ' ');
 
 /**
  * Collapses warnings that differ only in which material, node or index they name, keeping the
@@ -179,7 +182,7 @@ export function formatReport(r: QualityResult): string {
     });
     const shots = meta.engines.map((e) => link(short(e), m.engines[e]?.shot)).join(' ');
     const diffs = pairs.map(([a, b]) => link(`${short(a)}−${short(b)}`, m.comparisons[pairKey(a, b)]?.image)).join(' ');
-    L.push(`| ${m.name} | ${m.feature} | ${cell(packer.join('<br>'))} | ${metrics.join(' | ')} | ${references.map((ref) => m.verdict.perReference[ref] ?? '–').join(' | ')} | **${m.verdict.overall}**${m.verdict.qualified ? QUALIFIED_MARK : ''}${m.verdict.note ? `: ${cell(m.verdict.note)}` : ''} | ${shots} | ${diffs} |`);
+    L.push(`| ${m.name} | ${m.feature} | ${tableCell(packer.join('<br>'))} | ${metrics.join(' | ')} | ${references.map((ref) => m.verdict.perReference[ref] ?? '–').join(' | ')} | **${m.verdict.overall}**${m.verdict.qualified ? QUALIFIED_MARK : ''}${m.verdict.note ? `: ${tableCell(m.verdict.note)}` : ''} | ${shots} | ${diffs} |`);
   }
   L.push('');
 
