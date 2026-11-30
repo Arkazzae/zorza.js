@@ -122,6 +122,13 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
 export interface SceneOptions {
   /** Initial dynamic instance capacity (grows on spawn; default 1024). */
   dynamicCapacity?: number;
+  /**
+   * The most dynamic instances alive at once (default: the larger of 65 535 and dynamicCapacity).
+   * It fixes how a handle's 30 bits are split (src/core/handle.ts): 65 535 leaves 14 generation bits,
+   * so a slot's handles repeat after 16 383 reuses of that slot; 131 071 leaves 13 bits (8 191 reuses);
+   * 1 048 575 leaves 10 (1 023). Spawning beyond it fails.
+   */
+  maxInstances?: number;
   /** Initial joint capacity beyond the identity block (grows on allocateJoints; default 1024). */
   jointCapacity?: number;
   /** Light list capacity (default max(64, content lights)). */
@@ -248,7 +255,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   }
 
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
-  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity);
+  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances);
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!);
   bindShadowScene(shadows, world, dynamic, arena, materials.bindGroups, r.forward.drawLayout);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
@@ -519,6 +526,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.instancesSpawned = dyn.spawned;
   stats.instancesRemoved = dyn.removed;
   stats.dynamicSortRebuilds = dyn.rebuilds;
+  stats.instanceGenerationWraps = dyn.wraps;
   dyn.spawned = 0; dyn.removed = 0;
   stats.dynamicVisible = dyn.visibleItems;
   stats.dynamicMoved = dyn.transformsUploaded;

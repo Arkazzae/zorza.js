@@ -46,7 +46,7 @@
 // for the views to test (removedSpheres).
 
 import { fail } from '../core/assert.ts';
-import { INSTANCE_SLOT_BITS, INSTANCE_SLOT_MASK, nextGeneration } from '../core/handle.ts';
+import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { pipelineVariant } from './forward-pipelines.ts';
@@ -73,8 +73,16 @@ const RECORD_GAP = 2;
 const DENSE = 4;
 /** The never-visible instance that removed items point at. */
 export const NULL_SLOT = 0;
-/** Slots a set can address (the slot bits of a handle). */
-export const MAX_SLOTS = 1 << INSTANCE_SLOT_BITS;
+/** Per-slot lifecycle state, SLOT_INFO ints per slot in one array, so a spawn or a release touches one cache line for all of it. */
+export const SLOT_INFO = 4;
+/** The slot's last generation. */
+export const S_GEN = 0;
+/** Next slot in its free queue (−1: none). */
+export const S_NEXT = 1;
+/** Signature bucket of the items it holds (−1: none). */
+export const S_SIG = 2;
+/** Bit 0: spawned with the mesh's own materials; above it: `rebuilds` when the slot was released. */
+export const S_STATE = 3;
 /** Removed casters whose spheres are tested per shadow view; beyond this every view is refreshed. */
 export const REMOVED_SPHERES = 64;
 /** Holes (removed items still listed) that force a compaction, at least, and as a fraction of the list. */
@@ -100,8 +108,6 @@ export interface DynamicSet {
   tint: Float32Array;
   visible: Uint8Array;
   mesh: Int32Array;
-  jointOffset: Uint32Array;
-  lightMask: Uint32Array;
   /** First item of the slot's chain (itemNext), and the chain's length. */
   firstItem: Uint32Array;
   itemCount: Uint8Array;
@@ -111,20 +117,26 @@ export interface DynamicSet {
   /** Bulk dirty range [rangeFirst, rangeEnd) for callers that move many instances. */
   rangeFirst: number;
   rangeEnd: number;
-  // Handles: the live handle of each slot (0 while free), and the slot's last generation.
+  /** The live handle of each slot (0 while free). */
   handles: Int32Array;
-  gens: Uint16Array;
+  /** Handle split (src/core/handle.ts): slot bits from SceneOptions.maxInstances, the rest is the generation. */
+  readonly slotBits: number;
+  readonly slotMask: number;
+  readonly genLimit: number;
+  /** Slots this set may ever have (maxInstances + 1: the null slot included). */
+  readonly maxSlots: number;
+  /** Times a slot's generation wrapped (from genLimit back to 1) since creation. */
+  wraps: number;
+  /** SLOT_INFO ints per slot: S_GEN, S_NEXT, S_SIG, S_STATE. */
+  slotInfo: Int32Array;
   /**
-   * Free slots, oldest first, in one queue per signature (bucket), linked through sigNext. Singly
+   * Free slots, oldest first, in one queue per signature (bucket), linked through S_NEXT. Singly
    * linked: a pop or push touches only the slot itself and the queue's tail, not neighbours in
    * other lists (each one a cache miss under random churn).
    */
   freeCount: number;
-  sigNext: Int32Array;
   /** Where the search for a free slot of another kind resumes. */
   scanBucket: number;
-  /** Signature bucket of the items a slot holds (−1: none). */
-  slotSig: Int32Array;
   readonly sigIds: Map<number, number>;
   sigHead: Int32Array;
   sigTail: Int32Array;
@@ -229,6 +241,12 @@ function grownU32(a: Uint32Array, n: number): Uint32Array { const b = new Uint32
 function grownI32(a: Int32Array, n: number, fill: number): Int32Array { const b = new Int32Array(n).fill(fill); b.set(a.subarray(0, Math.min(a.length, n))); return b; }
 function grownU8(a: Uint8Array, n: number): Uint8Array { const b = new Uint8Array(n); b.set(a.subarray(0, Math.min(a.length, n))); return b; }
 
+function emptySlotInfo(n: number): Int32Array {
+  const a = new Int32Array(n * SLOT_INFO);
+  for (let s = 0; s < n; s++) { a[s * SLOT_INFO + S_NEXT] = -1; a[s * SLOT_INFO + S_SIG] = -1; }
+  return a;
+}
+
 function identityTransforms(t: Float32Array, from: number, to: number): void {
   for (let h = from; h < to; h++) { t[h * TRANSFORM_FLOATS + 3] = 1; t[h * TRANSFORM_FLOATS + 7] = 1; }
 }
@@ -245,11 +263,19 @@ function makeBindGroup(set: DynamicSet): GPUBindGroup {
   });
 }
 
-/** `capacity` instances fit without growing (slot 0 is the null instance on top of them). */
+/**
+ * `capacity` instances fit without growing (slot 0 is the null instance on top of them). At most
+ * `maxInstances` can ever be alive (default: the larger of DEFAULT_MAX_INSTANCES and `capacity`);
+ * it fixes the handle split, so a smaller maximum leaves more generation bits (see src/core/handle.ts).
+ */
 export function createDynamicSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, capacity: number, itemCapacity: number,
+  maxInstances?: number,
 ): DynamicSet {
-  const n = Math.min(MAX_SLOTS, Math.max(1, capacity) + 1), ic = Math.max(1, itemCapacity);
+  const most = maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity);
+  const split = handleSplit(most);
+  const maxSlots = Math.min(2 ** split.slotBits, most + 1);
+  const n = Math.min(maxSlots, Math.max(1, capacity) + 1), ic = Math.max(1, itemCapacity);
   const records = new Float32Array(ic * INSTANCE_FLOATS);
   const transforms = new Float32Array(n * TRANSFORM_FLOATS);
   identityTransforms(transforms, 0, n);
@@ -257,11 +283,11 @@ export function createDynamicSet(
   const set = {
     device, mem, layout, jointBuffer, capacity: n, count: 1, alive: 0,
     transforms, tint: new Float32Array(n * 4).fill(1),
-    visible: new Uint8Array(n), mesh: new Int32Array(n), jointOffset: new Uint32Array(n), lightMask: new Uint32Array(n),
+    visible: new Uint8Array(n), mesh: new Int32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
-    handles: new Int32Array(n), gens: new Uint16Array(n),
-    freeCount: 0, sigNext: new Int32Array(n).fill(-1), scanBucket: 0, slotSig: new Int32Array(n).fill(-1),
+    handles: new Int32Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, wraps: 0,
+    slotInfo: emptySlotInfo(n), freeCount: 0, scanBucket: 0,
     sigIds: new Map<number, number>(), sigHead: new Int32Array(sigs).fill(-1), sigTail: new Int32Array(sigs).fill(-1), sigCount: 0,
     meshBucket: new Int32Array(0),
     itemNext: new Int32Array(ic).fill(-1), freeItem: -1, freeItems: 0,
@@ -293,24 +319,20 @@ export function createDynamicSet(
 /** Reallocates instance storage (only when no slot is free). Contents are kept; GPU buffers are re-uploaded. */
 function growInstances(set: DynamicSet, capacity: number): void {
   const old = set.capacity;
-  if (old >= MAX_SLOTS) fail(`spawn: more than ${MAX_SLOTS - 1} dynamic instances`);
-  capacity = Math.min(MAX_SLOTS, capacity);
+  if (old >= set.maxSlots) fail(`spawn: more than ${set.maxSlots - 1} dynamic instances (raise SceneOptions.maxInstances)`);
+  capacity = Math.min(set.maxSlots, capacity);
   set.capacity = capacity;
   set.transforms = grownF32(set.transforms, capacity * TRANSFORM_FLOATS);
   identityTransforms(set.transforms, old, capacity);
   set.tint = grownF32(set.tint, capacity * 4); set.tint.fill(1, old * 4);
   set.visible = grownU8(set.visible, capacity);
   const m = new Int32Array(capacity); m.set(set.mesh); set.mesh = m;
-  set.jointOffset = grownU32(set.jointOffset, capacity);
-  set.lightMask = grownU32(set.lightMask, capacity);
   set.firstItem = grownU32(set.firstItem, capacity);
   set.itemCount = grownU8(set.itemCount, capacity);
   set.dirty = grownU8(set.dirty, capacity);
   const dl = new Int32Array(capacity); dl.set(set.dirtyList.subarray(0, set.dirtyCount)); set.dirtyList = dl;
   const hs = new Int32Array(capacity); hs.set(set.handles); set.handles = hs;
-  const gs = new Uint16Array(capacity); gs.set(set.gens); set.gens = gs;
-  set.sigNext = grownI32(set.sigNext, capacity, -1);
-  set.slotSig = grownI32(set.slotSig, capacity, -1);
+  const si = emptySlotInfo(capacity); si.set(set.slotInfo); set.slotInfo = si;
   const pd = new Int32Array(capacity); pd.set(set.pending.subarray(0, set.pendingCount)); set.pending = pd;
   set.parentMark = grownU8(set.parentMark, capacity);
   set.castShadow = grownU8(set.castShadow, capacity);
@@ -401,7 +423,7 @@ export function markDirtyRange(set: DynamicSet, first: number, count: number): v
 
 /** The slot of a live handle, or −1. */
 export function liveSlot(set: DynamicSet, handle: number): number {
-  const slot = handle & INSTANCE_SLOT_MASK;
+  const slot = handle & set.slotMask;
   return handle > 0 && slot < set.capacity && set.handles[slot] === handle ? slot : -1;
 }
 
@@ -430,19 +452,21 @@ function bucketOf(set: DynamicSet, sig: number): number {
 
 /** Appends a released slot to its signature's queue (newest last). */
 function pushFree(set: DynamicSet, slot: number): void {
-  const b = set.slotSig[slot], tail = set.sigTail[b];
-  set.sigNext[slot] = -1;
-  if (tail >= 0) set.sigNext[tail] = slot; else set.sigHead[b] = slot;
+  const info = set.slotInfo, o = slot * SLOT_INFO, b = info[o + S_SIG], tail = set.sigTail[b];
+  info[o + S_NEXT] = -1;
+  // The release epoch: a rebuild after it unlists the slot's items (they are holes until then).
+  info[o + S_STATE] = (info[o + S_STATE] & 1) | (set.rebuilds << 1);
+  if (tail >= 0) info[tail * SLOT_INFO + S_NEXT] = slot; else set.sigHead[b] = slot;
   set.sigTail[b] = slot;
   set.freeCount++;
 }
 
 /** Takes the oldest free slot of bucket b (which must hold one). */
 function popFree(set: DynamicSet, b: number): number {
-  const slot = set.sigHead[b], next = set.sigNext[slot];
+  const slot = set.sigHead[b], o = slot * SLOT_INFO, next = set.slotInfo[o + S_NEXT];
   set.sigHead[b] = next;
   if (next < 0) set.sigTail[b] = -1;
-  set.sigNext[slot] = -1;
+  set.slotInfo[o + S_NEXT] = -1;
   set.freeCount--;
   return slot;
 }
@@ -468,17 +492,58 @@ function takeItem(set: DynamicSet): number {
   return set.itemTotal++;
 }
 
-/** Whether slot's items were made for `mesh` with these materials and are still listed (signatures can collide). */
+/**
+ * Whether a free slot's items were made for `mesh` with these materials and are still listed
+ * (signatures can collide). A slot spawned with its mesh's own materials matches on the mesh alone,
+ * so its item records are not read; a rebuild since its release unlisted its items.
+ */
 function itemsMatch(set: DynamicSet, arena: MeshArena, slot: number, mesh: number, materials: readonly number[] | undefined): boolean {
+  const state = set.slotInfo[slot * SLOT_INFO + S_STATE];
+  if ((state >> 1) !== set.rebuilds) return false;
+  if (materials === undefined && (state & 1) !== 0) return set.mesh[slot] === mesh;
   const subs = arena.submeshCount[mesh];
   if (set.itemCount[slot] !== subs) return false;
   const g0 = arena.firstGeometry[mesh];
   let it = set.firstItem[slot];
   for (let s = 0; s < subs; s++, it = set.itemNext[it]) {
     const m = materials !== undefined && s < materials.length ? materials[s] : arena.geometry.material[g0 + s];
-    if (set.itemGeometry[it] !== g0 + s || set.recordsU32[it * INSTANCE_FLOATS + I_MATERIAL] !== m || set.itemPos[it] < 0) return false;
+    if (set.itemGeometry[it] !== g0 + s || set.recordsU32[it * INSTANCE_FLOATS + I_MATERIAL] !== m) return false;
   }
   return true;
+}
+
+/** Per-instance state of a new instance on `slot` (a reused slot starts like a new one): visibility, shadows, tint, identity transform. */
+function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOptions): void {
+  set.mesh[slot] = mesh;
+  set.visible[slot] = opts.visible === false ? 0 : 1;
+  set.castShadow[slot] = opts.castShadows === false ? 0 : 1;
+  const tint = set.tint, ti = slot * 4, src = opts.tint;
+  for (let k = 0; k < 4; k++) tint[ti + k] = src !== undefined && k < src.length ? src[k] : 1;
+  const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
+  tr[to] = 0; tr[to + 1] = 0; tr[to + 2] = 0; tr[to + 3] = 1; tr[to + 4] = 0; tr[to + 5] = 0; tr[to + 6] = 0; tr[to + 7] = 1;
+  // Never equal to a transform, so shadow views see the new caster as moved.
+  if (set.trackMoves) set.shadowXf[to] = NaN;
+}
+
+/** Item `it` becomes submesh `s` of `mesh` on `slot`: its sort key, pipeline and texture set, and its whole record. */
+function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it: number, slot: number, mesh: number, s: number, opts: SpawnOptions): void {
+  // The light mask is computed here, not passed in: a value above 2^31 passed to a call that is not inlined is boxed.
+  const mats = opts.materials, jointOffset = opts.jointOffset ?? 0, lightMask = (opts.lightMask ?? ALL_CHANNELS) >>> 0;
+  const geometry = arena.firstGeometry[mesh] + s, o = it * INSTANCE_FLOATS, u32 = set.recordsU32;
+  const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[geometry];
+  const alpha = materials.alphaOf[material];
+  const variant = pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
+  set.itemGeometry[it] = geometry;
+  set.itemVariant[it] = variant;
+  set.itemBindGroup[it] = materials.bindGroupOf[material];
+  set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
+  set.itemKey[it] = stateKey(alpha, variant, materials.bindGroupOf[material], geometry);
+  writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
+  u32[o + I_TRANSFORM] = slot;
+  u32[o + I_JOINT_OFFSET] = jointOffset;
+  u32[o + I_MATERIAL] = material;
+  u32[o + I_FLAGS] = 0;
+  u32[o + I_LIGHT_MASK] = lightMask;
 }
 
 /** Gives slot exactly `subs` items: its own first ones, then free or new ones; extra ones become free. */
@@ -614,7 +679,7 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   // A mesh with its own materials is checked and bucketed once; overrides every time.
   let bucket = mats === undefined && mesh >= 0 && mesh < set.meshBucket.length ? set.meshBucket[mesh] : -1;
   if (bucket < 0) bucket = checkSpawn(set, arena, materials, mesh, mats);
-  const subs = arena.submeshCount[mesh], g0 = arena.firstGeometry[mesh];
+  const subs = arena.submeshCount[mesh];
   // 1. A slot: the oldest free one of this kind, else a free one of another kind, else a new one.
   let slot: number, keep = false;
   if (set.sigHead[bucket] >= 0) {
@@ -637,30 +702,21 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   } else {
     set.holes -= subs;
   }
-  set.slotSig[slot] = bucket;
+  const info = set.slotInfo, io = slot * SLOT_INFO;
+  info[io + S_SIG] = bucket;
+  info[io + S_STATE] = mats === undefined ? 1 : 0;
   // 3. Per-instance state: a reused slot starts like a new one.
-  set.mesh[slot] = mesh;
-  set.visible[slot] = opts.visible === false ? 0 : 1;
+  initInstance(set, slot, mesh, opts);
   const jointOffset = opts.jointOffset ?? 0, lightMask = (opts.lightMask ?? ALL_CHANNELS) >>> 0;
-  set.jointOffset[slot] = jointOffset;
-  set.lightMask[slot] = lightMask;
-  set.castShadow[slot] = opts.castShadows === false ? 0 : 1;
-  const tint = set.tint, ti = slot * 4, src = opts.tint;
-  for (let k = 0; k < 4; k++) tint[ti + k] = src !== undefined && k < src.length ? src[k] : 1;
-  const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
-  tr[to] = 0; tr[to + 1] = 0; tr[to + 2] = 0; tr[to + 3] = 1; tr[to + 4] = 0; tr[to + 5] = 0; tr[to + 6] = 0; tr[to + 7] = 1;
-  // Never equal to a transform, so shadow views see the new caster as moved.
-  if (set.trackMoves) set.shadowXf[to] = NaN;
   // 4. Records: in full for new keys; for kept items only the words that can differ, and only if they do.
-  const recs = set.records, u32 = set.recordsU32;
+  const recs = set.records, u32 = set.recordsU32, tint = set.tint, ti = slot * 4;
   let it = set.firstItem[slot];
   for (let s = 0; s < subs; s++, it = set.itemNext[it]) {
-    const o = it * INSTANCE_FLOATS;
     // Out of its old segment first, while it still counts as a hole.
     if (incremental) unlistItem(set, it);
     set.itemInstance[it] = slot;
     if (keep) {
-      const t = o + I_TINT;
+      const o = it * INSTANCE_FLOATS, t = o + I_TINT;
       if (recs[t] !== tint[ti] || recs[t + 1] !== tint[ti + 1] || recs[t + 2] !== tint[ti + 2] || recs[t + 3] !== tint[ti + 3]
         || u32[o + I_JOINT_OFFSET] !== jointOffset || u32[o + I_LIGHT_MASK] !== lightMask) {
         recs[t] = tint[ti]; recs[t + 1] = tint[ti + 1]; recs[t + 2] = tint[ti + 2]; recs[t + 3] = tint[ti + 3];
@@ -669,28 +725,15 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
       }
       continue;
     }
-    const geometry = g0 + s;
-    const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[geometry];
-    const alpha = materials.alphaOf[material];
-    const variant = pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
-    set.itemGeometry[it] = geometry;
-    set.itemVariant[it] = variant;
-    set.itemBindGroup[it] = materials.bindGroupOf[material];
-    set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
-    set.itemKey[it] = stateKey(alpha, variant, materials.bindGroupOf[material], geometry);
-    writeInstanceFloats(recs, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, tint, ti);
-    u32[o + I_TRANSFORM] = slot;
-    u32[o + I_JOINT_OFFSET] = jointOffset;
-    u32[o + I_MATERIAL] = material;
-    u32[o + I_FLAGS] = 0;
-    u32[o + I_LIGHT_MASK] = lightMask;
+    writeItem(set, arena, materials, it, slot, mesh, s, opts);
     if (incremental) listItem(set, it);
     markCold(set, it);
   }
-  // 5. A new generation: handles of the slot's earlier instances stay dead.
-  const gen = nextGeneration(set.gens[slot]);
-  set.gens[slot] = gen;
-  set.handles[slot] = (gen << INSTANCE_SLOT_BITS) | slot;
+  // 5. A new generation: handles of the slot's earlier instances stay dead (until it wraps, see src/core/handle.ts).
+  let gen = info[io + S_GEN] + 1;
+  if (gen > set.genLimit) { gen = 1; set.wraps++; }
+  info[io + S_GEN] = gen;
+  set.handles[slot] = (gen << set.slotBits) | slot;
   set.alive++;
   set.spawned++;
   set.epoch++;
@@ -712,8 +755,27 @@ export function despawnDynamic(set: DynamicSet, handle: number): boolean {
   return true;
 }
 
+/**
+ * Writes everything a spawn of the slot's own mesh would initialise — per-instance state, sort keys,
+ * the whole record of every item (queued for upload), the identity transform, the moved mark —
+ * into a live instance in place, with no lifecycle work. The baseline the cost of churn is
+ * measured against (examples/lifecycle, mode=churn); a game has no use for it.
+ */
+export function rewriteDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, slot: number, opts: SpawnOptions = NO_OPTIONS): void {
+  const mesh = set.mesh[slot];
+  initInstance(set, slot, mesh, opts);
+  let it = set.firstItem[slot];
+  for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
+    writeItem(set, arena, materials, it, slot, mesh, s, opts);
+    markCold(set, it);
+  }
+  set.epoch++;
+  markDirty(set, slot);
+}
+
 /** Remembers a removed caster's sphere for the shadow views (shadow-maps.ts tests it per view). */
 function recordRemovedCaster(set: DynamicSet, arena: MeshArena, slot: number): void {
+  if (set.removedOverflow) return;
   // A caster moved this frame was drawn elsewhere: its last drawn position is not at hand.
   if (set.dirty[slot] !== 0 || (slot >= set.rangeFirst && slot < set.rangeEnd) || set.removedCount >= REMOVED_SPHERES) {
     set.removedOverflow = true;
@@ -761,9 +823,10 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
 }
 
 /** Shows or hides instance h (allocation-free). */
-export function setDynamicVisible(set: DynamicSet, h: number, visible: boolean): void {
+export function setDynamicVisible(set: DynamicSet, arena: MeshArena, h: number, visible: boolean): void {
   const v = visible ? 1 : 0;
   if (set.visible[h] === v) return;
+  void arena;
   set.visible[h] = v;
   set.epoch++;
 }

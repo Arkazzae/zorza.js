@@ -140,6 +140,8 @@ export interface Stats {
   instancesSpawned: number;
   instancesRemoved: number;
   dynamicSortRebuilds: number;
+  /** Times since scene start a slot's generation wrapped: from then on a handle kept that long could name a newer instance (§15). */
+  instanceGenerationWraps: number;
   /** Attachment rows, rows the resolver looked at this frame (0 when no parent moved) and rows it recomputed. */
   attachments: number;
   attachmentsVisited: number;
@@ -180,7 +182,7 @@ export function createStats(): Stats {
     shadowViews: 0, shadowViewsUpdated: 0, shadowStaticRenders: 0, shadowDraws: 0, shadowPasses: 0,
     shadowCacheHits: 0, shadowCacheMisses: 0, shadowViewsIdle: 0, shadowCacheHitRate: 0, shadowBytes: 0,
     clustered: 0, clusterEntries: 0, clusterOverflow: 0, clusterUploadBytes: 0,
-    instancesAlive: 0, instanceSlots: 0, instanceSlotsFree: 0, instancesSpawned: 0, instancesRemoved: 0, dynamicSortRebuilds: 0,
+    instancesAlive: 0, instanceSlots: 0, instanceSlotsFree: 0, instancesSpawned: 0, instancesRemoved: 0, dynamicSortRebuilds: 0, instanceGenerationWraps: 0,
     attachments: 0, attachmentsVisited: 0, attachmentsResolved: 0, anchors: 0, anchorsVisible: 0,
   };
 }

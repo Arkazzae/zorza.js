@@ -10,7 +10,7 @@
 
 import { PerformanceObserver } from 'node:perf_hooks';
 import {
-  createDynamicSet, despawnDynamic, liveSlot, markDirty, prepareDynamic, setDynamicTint, spawnDynamic, type DynamicSet, type SpawnOptions,
+  createDynamicSet, despawnDynamic, liveSlot, markDirty, prepareDynamic, setDynamicTint, spawnDynamic, SLOT_INFO, S_GEN, type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
 import { attach, createAttachments, detach, ensureSlots, resolveAttachments, type AttachOptions } from '../../src/scene/attachments.ts';
 import { addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors } from '../../src/ui/anchors.ts';
@@ -207,7 +207,7 @@ const transformBytesRun = counts.transformBytes - transformBytesBefore, writesRu
 let staleAccepted = 0, liveRejected = 0, maxGen = 0;
 for (let k = 0; k < deadCount; k++) if (liveSlot(set, dead[k]) >= 0) staleAccepted++;
 for (let i = 0; i < LIVE; i++) if (liveSlot(set, live[i]) < 0) liveRejected++;
-for (let sl = 1; sl < set.count; sl++) if (set.gens[sl] > maxGen) maxGen = set.gens[sl];
+for (let sl = 1; sl < set.count; sl++) maxGen = Math.max(maxGen, set.slotInfo[sl * SLOT_INFO + S_GEN]);
 
 // The draw list against a fresh set holding exactly the live instances (same kinds, transforms, tints).
 function drawn(s: DynamicSet): string[] {

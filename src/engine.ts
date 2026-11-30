@@ -62,7 +62,7 @@ export {
   ANCHOR_FIELDS, A_DEPTH, A_VISIBLE, A_X, A_Y, anchorOffset, applyAnchorElements, bindAnchorElement, createAnchorElements, isAnchorAlive,
   rebindAnchorElement,
 } from './ui/anchors.ts';
-export { handleSlot, INSTANCE_SLOT_BITS } from './core/handle.ts';
+export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
 export { createPostSettings } from './render/post-settings.ts';
 export type { ColorLut } from './render/post-lut.ts';
@@ -83,8 +83,17 @@ export interface Scene {
    * Spawns a dynamic instance of a mesh (by index or name) and returns its handle (slot and
    * generation, src/core/handle.ts). Reuses the slot of a removed instance when one is free
    * (allocation-free then); storage grows only when none is.
+   *
+   * Handles are small integers, so a slot's handles repeat after `generationLimit` reuses of that
+   * slot (16 383 with the default maxInstances; free slots are reused oldest first, per kind of
+   * mesh). A handle kept across that many reuses may name a newer instance: drop handles of things
+   * you remove, or re-check kept ones with isAlive more often than that.
    */
   spawn(mesh: number | string, options?: SpawnOptions): number;
+  /** SceneOptions.maxInstances as used (the handle's slot bits allow this many live instances). */
+  readonly maxInstances: number;
+  /** Reuses of one slot before its handles repeat. */
+  readonly generationLimit: number;
   /**
    * Removes an instance. The handle is dead from this call on (isAlive is false and every call
    * with it is a no-op); the instance disappears at this frame's flush, after the update and
@@ -191,6 +200,8 @@ function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
     get joints() { return internal.joints; },
     get transforms() { return dyn.transforms; },
     get instancesAlive() { return dyn.alive; },
+    maxInstances: dyn.maxSlots - 1,
+    generationLimit: dyn.genLimit,
     exposure: 1,
     envIntensity: 1,
     spawn(mesh, options) {
@@ -230,7 +241,7 @@ function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
     },
     setVisible(h, v) {
       const slot = liveSlot(dyn, h);
-      if (slot >= 0) setDynamicVisible(dyn, slot, v);
+      if (slot >= 0) setDynamicVisible(dyn, internal.arena, slot, v);
     },
     setLayerIntensity(layer, value) {
       if (layer >= 0 && layer < LIGHT_LAYERS) internal.layers[layer] = value;

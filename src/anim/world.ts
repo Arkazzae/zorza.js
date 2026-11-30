@@ -24,7 +24,7 @@
 // A removed instance object is inert: every world call with it is a no-op.
 
 import { fail } from '../core/assert.ts';
-import { INSTANCE_SLOT_BITS, INSTANCE_SLOT_MASK, nextGeneration } from '../core/handle.ts';
+import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle.ts';
 import type { Skeleton } from './skeleton.ts';
 import { copyPose, createPoseIn, restPose, POSE_FLOATS_PER_JOINT, type Pose } from './pose.ts';
 import { computeModel, computeModelRange, writeSkin, writeSkinChanged } from './skinning.ts';
@@ -242,11 +242,11 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
     let slot: number;
     if (freeCount > 0) { slot = freeRing[freeHead]; freeHead = (freeHead + 1) % freeRing.length; freeCount--; }
     else { slot = slots.length; slots.push(null); gens.push(0); }
-    if (slot > INSTANCE_SLOT_MASK) fail('anim: too many instances');
-    const gen = nextGeneration(gens[slot]);
+    if (slot > SMALL_SLOT_MASK) fail(`anim: more than ${SMALL_SLOT_MASK} instances`);
+    const gen = nextGeneration(gens[slot], SMALL_SPLIT.genLimit);
     gens[slot] = gen;
     const inst = {
-      id: (gen << INSTANCE_SLOT_BITS) | slot, alive: true, version: 0, owner: clock, ownsJoints: sink !== null && (opts.jointOffset ?? -1) < 0,
+      id: (gen << SMALL_SPLIT.slotBits) | slot, alive: true, version: 0, owner: clock, ownsJoints: sink !== null && (opts.jointOffset ?? -1) < 0,
       index: instances.length,
       skeleton: skel, graph: graph ? createGraphInstance(graph, pose) : null,
       pose, input, model, world, sink, jointOffset: Math.max(0, jointOffset), visible: opts.visible !== false, dirty: true,
@@ -263,7 +263,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   const remove = (instance: AnimInstance): void => {
     const inst = instance as AnimInstance & InstanceState;
     if (!inst.alive) return;
-    const slot = inst.id & INSTANCE_SLOT_MASK;
+    const slot = inst.id & SMALL_SLOT_MASK;
     if (slots[slot] !== inst) return;
     inst.alive = false;
     // Swap-remove from the update list.
@@ -285,7 +285,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
   };
 
   const get = (id: number): AnimInstance | null => {
-    const slot = id & INSTANCE_SLOT_MASK;
+    const slot = id & SMALL_SLOT_MASK;
     const inst = id > 0 && slot < slots.length ? slots[slot] : null;
     return inst !== null && inst.id === id ? inst : null;
   };

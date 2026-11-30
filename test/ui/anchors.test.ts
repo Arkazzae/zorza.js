@@ -29,10 +29,11 @@ function reference(eye: number[], target: number[], fovY: number, aspect: number
   return { x: (ndcX + 1) / 2 * cssW, y: (1 - ndcY) / 2 * cssH, depth };
 }
 
+/** Instances whose handles have 16 slot bits (the default split). */
 function instances(n: number): AnchorInstances & { transforms: Float32Array; handles: Int32Array } {
   const transforms = new Float32Array(n * 8), handles = new Int32Array(n);
   for (let s = 0; s < n; s++) { transforms[s * 8 + 3] = 1; transforms[s * 8 + 7] = 1; }
-  return { transforms, handles };
+  return { transforms, handles, slotMask: 0xffff };
 }
 
 test('anchors agree with a reference projection within 0.25 CSS px at device-pixel ratios 1, 1.5 and 2', () => {
@@ -78,7 +79,7 @@ test('instance anchors follow position, rotation and scale; a removed instance h
   lookAt(cam, 0, 0, 10, 0, 0, 0);
   updateCamera(cam, 1);
   const a = createAnchors(4);
-  const slot = 3, handle = (5 << 20) | slot;
+  const slot = 3, handle = (5 << 16) | slot;
   inst.handles[slot] = handle;
   // Instance at (1, 2, 0), scale 2, rotated 90° about Y: local (0.5, 0, 0) → world (1, 2, −1).
   const t = inst.transforms, o = slot * 8, s = Math.SQRT1_2;
@@ -101,7 +102,7 @@ test('instance anchors follow position, rotation and scale; a removed instance h
   assert.equal(projectAnchors(a, cam, inst, 800, 800), 0);
   assert.equal(a.out[ao + A_VISIBLE], 0);
   // A new instance in the same slot is not the old one.
-  inst.handles[slot] = (6 << 20) | slot;
+  inst.handles[slot] = (6 << 16) | slot;
   projectAnchors(a, cam, inst, 800, 800);
   assert.equal(a.out[ao + A_VISIBLE], 0);
   removeAnchor(a, anchor);
@@ -122,7 +123,7 @@ test('5 000 anchors project in under 0.2 ms', (t) => {
   for (let i = 0; i < 5000; i++) {
     if (i % 2 === 0) addWorldAnchor(a, (i % 100) - 50, 1, Math.floor(i / 100) - 25);
     else {
-      const slot = i + 1, h = (1 << 20) | slot;
+      const slot = i + 1, h = (1 << 16) | slot;
       inst.handles[slot] = h;
       inst.transforms[slot * 8] = (i % 100) - 50; inst.transforms[slot * 8 + 2] = Math.floor(i / 100) - 25;
       addInstanceAnchor(a, h, 0, 1, 0);
@@ -136,7 +137,8 @@ test('5 000 anchors project in under 0.2 ms', (t) => {
   }
   times.sort((x, y) => x - y);
   t.diagnostic(`5000 anchors: min ${times[0].toFixed(4)} ms, median ${times[150].toFixed(4)} ms; ${a.visible} visible`);
-  // The bound is for the reference machine (Apple M5), asserted with ZORZA_TIMING=1; elsewhere ten times looser.
+  // The bound is for the reference machine (Apple M5), asserted with ZORZA_TIMING=1; elsewhere ten times looser,
+  // which still catches an accidental quadratic (2.5·10^7 anchor pairs here, tens of milliseconds at least).
   const bound = process.env.ZORZA_TIMING === '1' ? 0.2 : 2;
   assert.ok(times[150] < bound, `median ${times[150]} ms (bound ${bound} ms)`);
 });

@@ -17,7 +17,7 @@ import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { D_GEOMETRY, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS } from '../../src/render/draw-list.ts';
-import { GEN_LIMIT, handleSlot, INSTANCE_SLOT_BITS } from '../../src/core/handle.ts';
+import { handleSplit } from '../../src/core/handle.ts';
 import { countingDevice, fakeContent, frustum } from './fakes.ts';
 
 const probe = fileURLToPath(new URL('./churn-probe.ts', import.meta.url));
@@ -28,6 +28,7 @@ test('handles: dead at despawn, slot freed at the flush, reused before storage g
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8);
   const att = createAttachments();
   const spawn = (mesh = 0): number => set.handles[spawnDynamic(set, arena, materials, mesh)];
+  const handleSlot = (h: number): number => h & set.slotMask;
   const a = spawn(), b = spawn(1), c = spawn();
   assert.ok(a > 0 && b > 0 && c > 0);
   assert.notEqual(handleSlot(a), NULL_SLOT);
@@ -55,7 +56,7 @@ test('handles: dead at despawn, slot freed at the flush, reused before storage g
   setDynamicTint(set, handleSlot(e), 0.5, 0.5, 0.5, 1);
   assert.equal(set.tint[handleSlot(e) * 4], 0.5);
   // A reused slot starts like a new one: identity transform, default tint, visible.
-  setDynamicVisible(set, handleSlot(c), false);
+  setDynamicVisible(set, arena, handleSlot(c), false);
   despawnDynamic(set, c);
   flushRemovals(set, arena, att);
   const f = spawn();
@@ -63,14 +64,24 @@ test('handles: dead at despawn, slot freed at the flush, reused before storage g
   assert.deepEqual(Array.from(set.transforms.subarray(o, o + 8)), [0, 0, 0, 1, 0, 0, 0, 1]);
   assert.deepEqual(Array.from(set.tint.subarray(s * 4, s * 4 + 4)), [1, 1, 1, 1]);
   assert.equal(set.visible[s], 1);
-  // Generations wrap after GEN_LIMIT reuses of one slot, skipping 0; handles stay below 2^30.
+  // Generations wrap after genLimit reuses of one slot, skipping 0, and the wrap is counted; handles stay below 2^30.
+  assert.equal(set.slotBits, handleSplit(65535).slotBits, 'the default split: 16 slot bits');
+  assert.equal(set.genLimit, 16383);
   let h = f;
-  for (let k = 0; k < GEN_LIMIT + 3; k++) {
+  for (let k = 0; k < set.genLimit + 3; k++) {
     despawnDynamic(set, h);
     flushRemovals(set, arena, att);
     h = spawn();
-    assert.ok(h > 0 && h < 2 ** 30 && h >>> INSTANCE_SLOT_BITS >= 1);
+    assert.ok(h > 0 && h < 2 ** 30 && h >>> set.slotBits >= 1);
   }
+  assert.equal(set.wraps, 1);
+  // maxInstances moves the split: fewer instances, more generations.
+  const small = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8, 1000);
+  assert.deepEqual([small.slotBits, small.genLimit], [10, 2 ** 20 - 1]);
+  const big = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8, 1_000_000);
+  assert.deepEqual([big.slotBits, big.genLimit], [20, 1023]);
+  for (let k = 0; k < 1000; k++) spawnDynamic(small, arena, materials, 0);
+  assert.throws(() => spawnDynamic(small, arena, materials, 0), /maxInstances/);
 });
 
 test('the sorted list stays consistent under mixed churn (kinds with several submeshes, blended ones, material overrides): every live item listed once in its key segment, exactly the live items in view drawn', () => {

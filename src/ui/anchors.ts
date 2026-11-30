@@ -16,7 +16,7 @@
 // Anchor handles have the shape of every handle (src/core/handle.ts).
 // applyAnchorElements is the optional DOM helper.
 
-import { INSTANCE_SLOT_BITS, INSTANCE_SLOT_MASK, nextGeneration } from '../core/handle.ts';
+import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle.ts';
 import { fail } from '../core/assert.ts';
 
 export const ANCHOR_FIELDS = 4;
@@ -25,10 +25,11 @@ export const A_Y = 1;
 export const A_DEPTH = 2;
 export const A_VISIBLE = 3;
 
-/** What projection needs from the scene's instances: the transform array and the live handle per slot. */
+/** What projection needs from the scene's instances: the transform array, the live handle per slot and the slot bits of a handle. */
 export interface AnchorInstances {
   readonly transforms: Float32Array;
   readonly handles: Int32Array;
+  readonly slotMask: number;
 }
 
 /** What projection needs from a camera (src/scene/camera.ts Camera has this shape). */
@@ -70,7 +71,7 @@ export function createAnchors(capacity = 64): Anchors {
 }
 
 function growAnchors(a: Anchors, n: number): void {
-  if (n > 1 << INSTANCE_SLOT_BITS) fail('anchors: too many');
+  if (n > SMALL_SLOT_MASK + 1) fail(`anchors: more than ${SMALL_SLOT_MASK} anchors`);
   const grow = <T extends Int32Array | Uint16Array | Float64Array | Float32Array>(x: T, len: number): T => {
     const y = new (x.constructor as new (n: number) => T)(len);
     y.set(x);
@@ -98,15 +99,15 @@ function takeSlot(a: Anchors): number {
 }
 
 function liveAnchor(a: Anchors, handle: number): number {
-  const s = handle & INSTANCE_SLOT_MASK;
+  const s = handle & SMALL_SLOT_MASK;
   return handle > 0 && s < a.capacity && a.handles[s] === handle ? s : -1;
 }
 
 function newAnchor(a: Anchors, instance: number, x: number, y: number, z: number): number {
   const s = takeSlot(a);
-  const g = nextGeneration(a.gens[s]);
+  const g = nextGeneration(a.gens[s], SMALL_SPLIT.genLimit);
   a.gens[s] = g;
-  const h = (g << INSTANCE_SLOT_BITS) | s;
+  const h = (g << SMALL_SPLIT.slotBits) | s;
   a.handles[s] = h;
   a.instance[s] = instance;
   a.position[s * 3] = x; a.position[s * 3 + 1] = y; a.position[s * 3 + 2] = z;
@@ -165,7 +166,7 @@ export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorIns
   const m0 = m[0], m1 = m[1], m3 = m[3], m4 = m[4], m5 = m[5], m7 = m[7], m8 = m[8], m9 = m[9], m11 = m[11], m12 = m[12], m13 = m[13], m15 = m[15];
   const v2 = v[2], v6 = v[6], v10 = v[10], v14 = v[14];
   const hw = cssWidth * 0.5, hh = cssHeight * 0.5;
-  const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, tr = inst.transforms, live = inst.handles;
+  const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, tr = inst.transforms, live = inst.handles, mask = inst.slotMask;
   const slots = live.length;
   let visible = 0;
   for (let s = 1; s < a.count; s++) {
@@ -174,7 +175,7 @@ export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorIns
     let x = pos[s * 3], y = pos[s * 3 + 1], z = pos[s * 3 + 2];
     const ih = instance[s];
     if (ih !== 0) {
-      const slot = ih & INSTANCE_SLOT_MASK;
+      const slot = ih & mask;
       if (slot >= slots || live[slot] !== ih) { out[o + 3] = 0; continue; }
       // p + scale · rotate(q, offset)
       const b = slot * 8;
