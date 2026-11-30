@@ -102,7 +102,8 @@ export function createAttachments(capacity = 64): Attachments {
   const n = Math.max(1, capacity);
   return {
     capacity: n, count: 0,
-    child: new Int32Array(n), parent: new Int32Array(n), joint: new Int32Array(n), source: new Array<JointSource | null>(n).fill(null),
+    // A packed array (Array.from, not new Array(n)), so the resolver's loads need no hole checks.
+    child: new Int32Array(n), parent: new Int32Array(n), joint: new Int32Array(n), source: Array.from({ length: n }, (): JointSource | null => null),
     policy: new Uint8Array(n), depth: new Uint8Array(n), offset: new Float64Array(n * 8), world: new Float64Array(n * 8),
     dirty: new Uint8Array(n), dirtyRows: 0, seen: new Float64Array(n), next: new Int32Array(n), prev: new Int32Array(n),
     order: new Int32Array(n), pos: new Int32Array(n), segEnd: new Int32Array(MAX_ATTACH_DEPTH),
