@@ -497,9 +497,19 @@ test('despawn is O(1) and the flush O(1) per instance: their time per instance d
   };
   const small = perOp(10000), large = perOp(200000);
   t.diagnostic(`ns per instance — despawn: ${small.despawn.toFixed(0)} (10 000 live) vs ${large.despawn.toFixed(0)} (200 000 live); flush: ${small.flush.toFixed(0)} vs ${large.flush.toFixed(0)}`);
-  // Twenty times the instances; the per-instance cost may rise only with cache misses, not with the count.
-  assert.ok(large.despawn < small.despawn * 3 + 50, `despawn ${small.despawn} → ${large.despawn} ns`);
-  assert.ok(large.flush < small.flush * 3 + 100, `flush ${small.flush} → ${large.flush} ns`);
+  // Twenty times the instances; the per-instance cost may rise only with cache misses, not with the count:
+  // to at most three times the small scene's, plus a slack. The slack that fits the reference machine
+  // (Apple M5: 16 → 25 and 38 → 101 ns) is asserted with ZORZA_TIMING=1; elsewhere it is ten times larger.
+  // On an Intel i7-12700K the flush read 16–18 → 63–101 ns at a load average near 3 and 21 → 165 at 38,
+  // over the tight bound of 163. The factor stays at three (at twenty a cost proportional to the scene
+  // would pass), so the loose bound still catches a despawn or a release that walks the scene: with such
+  // a loop put in on purpose they read 3 819 → 102 504 ns per despawn and 8 634 → 131 687 ns per released
+  // instance. One pass over the scene per flush is not caught with either slack: this test spreads it
+  // over 4 096 removals (24 → 112 ns with one in checkHoles).
+  const slack = process.env.ZORZA_TIMING === '1' ? 1 : 10;
+  const despawnBound = small.despawn * 3 + 50 * slack, flushBound = small.flush * 3 + 100 * slack;
+  assert.ok(large.despawn < despawnBound, `despawn ${small.despawn} → ${large.despawn} ns (bound ${despawnBound} ns)`);
+  assert.ok(large.flush < flushBound, `flush ${small.flush} → ${large.flush} ns (bound ${flushBound} ns)`);
 });
 
 test('steady churn: 50 000 instances, 2 000 despawned and spawned per frame for 600 frames', (t) => {
