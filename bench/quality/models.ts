@@ -109,13 +109,8 @@ export const MODELS: readonly ModelSpec[] = [
   { name: 'CompareTransmission', feature: 'transmission', reason: 'the same sphere opaque and transmissive' },
   { name: 'CompareVolume', feature: 'volume', reason: 'KHR_materials_volume: thickness and attenuation next to thin transmission' },
   { name: 'AttenuationTest', feature: 'volume', view: FRONT, reason: 'attenuation colour and distance over a range of thicknesses' },
-  {
-    name: 'CompareIor', feature: 'ior', reason: 'KHR_materials_ior: the same sphere at two indices of refraction',
-    unsteady: [{
-      engine: 'babylon-webgpu',
-      seen: 'two pictures on 2026-11-30, 8ab01582b08b in 39 of 45 launches and 4a2b8cbb879d (the release run\'s) in 6: specular anti-aliasing back on for the ior sphere and the checker in the second, which widens their highlights (the references local 23.88 and 13.77 apart); the loader\'s transmission helper turns it on in a deferred callback (bench/README.md)',
-    }],
-  },
+  // Was unsteady in Babylon.js until its adapter waited for the transmission helper's deferred sorting (bench/README.md).
+  { name: 'CompareIor', feature: 'ior', reason: 'KHR_materials_ior: the same sphere at two indices of refraction' },
   { name: 'CompareSpecular', feature: 'specular', reason: 'KHR_materials_specular, which Blender writes for every Principled material' },
 
   // Transforms.

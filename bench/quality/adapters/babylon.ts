@@ -14,6 +14,8 @@ import type { SceneSpec } from '../fit.ts';
 
 /** Frames per second the glTF loader converts key times with (its `targetFps` default). */
 const LOADER_FPS = 60;
+/** Ticks of Babylon.js's deferred callbacks load() waits for the transmission helper to sort the meshes. */
+const MAX_DEFERRED_TICKS = 10;
 
 /**
  * `registeredGLTFExtensions` is the glTF loader's registry (a Map keyed by extension name), from
@@ -29,27 +31,51 @@ export function createBabylonAdapter(B: any, registeredGLTFExtensions?: Readonly
   const notes: string[] = [];
   const extra: Record<string, unknown> = {};
 
+  const meshName = (m: any): string => `${m.name}#${m.uniqueId}`;
   /**
-   * Read only, for the report: how the loader's transmission helper sorted the meshes (its opaque
-   * list is drawn into the texture the transmissive materials refract), the meshes in neither list,
-   * and each refracting material's transmission weight. Logged to test a suspected cause of
-   * CompareIor's changing picture, which it ruled out (bench/README.md, Pictures that change
-   * between runs): the lists were the same under both pictures.
+   * The meshes with a material that the loader's transmission helper has not sorted yet. It sorts
+   * each mesh into an opaque list (drawn into the texture the transmissive materials refract) or a
+   * transparent one in a callback it defers with Tools.SetImmediate (`_addMesh`), and its first look
+   * at a material there makes a material loading adapter, whose constructor turns specular
+   * anti-aliasing on. Empty when the file has no helper (no transmission).
+   */
+  const unsorted = (): any[] => {
+    const helper = scene?._transmissionHelper;
+    if (!helper) return [];
+    const sorted = new Set([...(helper._opaqueMeshesCache ?? []), ...(helper._transparentMeshesCache ?? [])]);
+    return scene.meshes.filter((m: any) => m.material && !sorted.has(m));
+  };
+  /** The materials of these meshes the helper has made no loading adapter for yet: those its sorting would turn specular anti-aliasing on for. */
+  const withoutAdapter = (meshes: any[]): string[] => {
+    const cache = scene._transmissionHelper?._adapterCache;
+    const materials = new Set(meshes.flatMap((m: any) => (m.material.subMaterials ?? [m.material]).filter(Boolean)));
+    return [...materials].filter((m: any) => !cache?.has(m)).map((m: any) => m.name);
+  };
+  /**
+   * Resolves after every callback Babylon.js deferred with Tools.SetImmediate before this call has
+   * run: they wait in one queue and run in order, so a callback queued now runs after them.
+   */
+  const deferredTick = (): Promise<void> => new Promise((ok) => B.Tools.SetImmediate(ok));
+
+  /**
+   * Read only, for the report: how the loader's transmission helper sorted the meshes, the meshes in
+   * neither list, and each refracting material's transmission weight. Logged to test a suspected
+   * cause of CompareIor's changing picture, which it ruled out (bench/README.md, Pictures that
+   * change between runs): the lists were the same under both pictures.
    */
   const transmission = (): Record<string, unknown> => {
     const helper = scene?._transmissionHelper;
     if (!helper) return {};
-    const name = (m: any): string => `${m.name}#${m.uniqueId}`;
     const opaque: any[] = helper._opaqueMeshesCache ?? [], transparent: any[] = helper._transparentMeshesCache ?? [];
-    const sorted = new Set([...opaque, ...transparent]);
     return {
       transmissionHelper: {
-        opaque: opaque.map(name), transparent: transparent.map(name),
-        neither: scene.meshes.filter((m: any) => !sorted.has(m) && m.material).map(name),
+        opaque: opaque.map(meshName), transparent: transparent.map(meshName), neither: unsorted().map(meshName),
         weights: Object.fromEntries(scene.materials.filter((m: any) => m.subSurface?.isRefractionEnabled).map((m: any) => [m.name, m.subSurface.refractionIntensity])),
       },
     };
   };
+  /** The materials with specular anti-aliasing on, which load() switches off on every one. */
+  const antiAliased = (): string[] => (scene?.materials ?? []).filter((m: any) => m.enableSpecularAntiAliasing === true).map((m: any) => m.name);
 
   return {
     id: 'babylon-webgpu', version: B.Engine.Version ?? B.AbstractEngine?.Version ?? '?',
@@ -80,6 +106,23 @@ export function createBabylonAdapter(B: any, registeredGLTFExtensions?: Readonly
       if (registeredGLTFExtensions) extra.extensions = [...registeredGLTFExtensions.keys()].sort();
       // animationStartMode 0 (NONE): by default the loader plays the first animation in real time.
       await B.AppendSceneAsync(bytes, scene, { pluginExtension: '.glb', pluginOptions: { gltf: { animationStartMode: 0 } } });
+      // The material settings below must come after the transmission helper's deferred sorting
+      // (unsorted, above), or a callback that runs later turns specular anti-aliasing on again for
+      // the materials it looks at then (bench/README.md, Pictures that change between runs). Its
+      // callbacks were queued while the file loaded, so one tick runs them all; should one not,
+      // more are waited for, a few at most, and a helper that never sorts its meshes stops the load.
+      // Recorded: what was still to sort when the loader resolved, and the materials whose
+      // anti-aliasing that sorting turned on (without this wait, on in the picture).
+      if (scene._transmissionHelper) {
+        const left = unsorted();
+        const record = { unsortedWhenLoaded: left.map(meshName), turnedAntiAliasingOn: withoutAdapter(left), ticks: 0 };
+        do {
+          if (record.ticks === MAX_DEFERRED_TICKS) throw new Error(`Babylon.js's transmission helper has not sorted mesh(es) ${unsorted().map(meshName).join(', ')} after ${record.ticks} deferred ticks`);
+          await deferredTick();
+          record.ticks++;
+        } while (unsorted().length);
+        extra.deferredSorting = record;
+      }
       const dropped = scene.lights.length + scene.cameras.length;
       for (const l of [...scene.lights]) l.dispose();
       for (const c of [...scene.cameras]) c.dispose();
@@ -104,13 +147,13 @@ export function createBabylonAdapter(B: any, registeredGLTFExtensions?: Readonly
         // normal varies within a pixel; three.js and Zorza widen by the geometry normal only. With
         // it on the two references differed on the calibration models by up to mean 6.84, local
         // 32.61; with it off by up to 6.17 and 18.46 (bench/README.md). On a file with transmission the loader's
-        // helper can turn it on again later, from a deferred callback; info() names the materials it did that to.
+        // helper turns it on from a deferred callback, which has run by now (above); render() stops if it is on again.
         m.enableSpecularAntiAliasing = false;
         pbr++;
       }
       for (const t of scene.textures) t.anisotropicFilteringLevel = 8;
       for (const mesh of scene.meshes) { mesh.alwaysSelectAsActiveMesh = true; mesh.isPickable = false; }
-      notes.push(`${pbr} PBR material(s): glTF light falloff, Lambert diffuse (the default is EON), specular anti-aliasing off (the loader turns it on); anisotropy 8 on ${scene.textures.length} texture(s) (the default is 4); no mesh culled`);
+      notes.push(`${pbr} PBR material(s): glTF light falloff, Lambert diffuse (the default is EON), specular anti-aliasing off (the loader turns it on${extra.deferredSorting ? ', and so does its transmission helper, whose deferred sorting is waited for' : ''}); anisotropy 8 on ${scene.textures.length} texture(s) (the default is 4); no mesh culled`);
 
       const c = spec.camera;
       const camera = new B.TargetCamera('camera', new B.Vector3(c.eye[0], c.eye[1], c.eye[2]), scene);
@@ -139,13 +182,15 @@ export function createBabylonAdapter(B: any, registeredGLTFExtensions?: Readonly
       engine.beginFrame();
       scene.render();
       engine.endFrame();
+      // A frame drawn with Babylon's specular anti-aliasing on is not drawn under the suite's conditions: the launch
+      // fails rather than give a picture, so a Babylon.js version that turns it on again some other way is seen.
+      const on = antiAliased();
+      if (on.length) throw new Error(`specular anti-aliasing is on again for material(s) ${on.join(', ')} after load() switched it off (bench/README.md, Pictures that change between runs)`);
     },
     flush() { return engine._device.queue.onSubmittedWorkDone(); },
     info(): QualityInfo {
-      // Read when the picture has been taken: load() switches specular anti-aliasing off on every material, and
-      // a material named here had it on again when it was drawn (bench/README.md, Pictures that change between runs).
-      const antiAliased = (scene?.materials ?? []).filter((m: any) => m.enableSpecularAntiAliasing === true).map((m: any) => m.name);
-      return { warnings, notes, ...extra, ...transmission(), specularAntiAliasingOn: antiAliased, triangles: scene ? scene.getActiveIndices() / 3 : undefined, activeMeshes: scene?.getActiveMeshes?.().length, msaa: 4 };
+      // specularAntiAliasingOn: read when the picture has been taken; render() fails while it names a material.
+      return { warnings, notes, ...extra, ...transmission(), specularAntiAliasingOn: antiAliased(), triangles: scene ? scene.getActiveIndices() / 3 : undefined, activeMeshes: scene?.getActiveMeshes?.().length, msaa: 4 };
     },
   };
 }

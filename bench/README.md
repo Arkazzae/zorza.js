@@ -686,6 +686,10 @@ Two settings were found by running the suite, not known beforehand:
   colour on `DamagedHelmet`'s visor that three.js and Zorza leave dark. With
   it off they differ by up to 6.17 and 18.46 (those two models: 13.30 and
   12.02) and the triangle is dark in all three. The adapter switches it off.
+  On a file with transmission the loader's transmission helper turns it on
+  again from a deferred callback; the adapter waits for that callback before
+  switching it off, and a frame drawn with it on fails the launch
+  (*Pictures that change between runs*, below).
 
 **What could not be equalised.** Each of these stays as the engine has it; the
 report lists them too.
@@ -801,8 +805,9 @@ three 0.187.0, Babylon 9.38.0), three.js against Babylon.js:
 
 So a pair agrees when its mean is at most 6.17 and its local at most 18.46.
 The pictures are deterministic: a second run gave identical numbers for all
-118 pairs of pictures (one model's reference picture has since been seen to
-change between runs: `CompareIor`, under Reading a report). Per model and
+118 pairs of pictures (one model's reference picture was later seen to
+change between runs, `CompareIor` in Babylon.js, until the adapter pinned
+the cause: *Pictures that change between runs*, below). Per model and
 reference:
 
 - **agrees**: Zorza is within the tolerance of this reference wherever this
@@ -961,9 +966,10 @@ references and the model agrees, as it does with the other picture
 alone. Averaging was rejected: the per-pixel median of a picture with
 two values is whichever came up more often, so it changes too.
 
-`CompareIor` in Babylon.js is the first such model, marked `unsteady`.
-Over 45 launches in fifteen runs made while the tile rule was built
-(2026-11-30; the two full runs, and runs of that model alone) Babylon.js
+`CompareIor` in Babylon.js was the first such model, marked `unsteady`
+from 2026-11-30 until the cause was pinned (below). Over 45 launches in
+fifteen runs made while the tile rule was built (2026-11-30; the two full
+runs, and runs of that model alone) Babylon.js
 gave two pictures: `8ab01582b08b…` 39 times (mean luminance 14.115,
 three.js and Babylon.js local 23.88 apart) and `4a2b8cbb879d…` 6 times
 (14.164, the release run's picture, local 13.77), in no order: of a run's
@@ -995,28 +1001,58 @@ Babylon.js's `setTimeout` batch of deferred callbacks. The helper keeps
 material loading adapters of its own, so its first look at a material
 makes a new one; when that callback runs after `AppendSceneAsync` has
 resolved and the adapter has set its materials, the switch is undone for
-the materials the helper looks at then. The adapter now records the
+the materials the helper looks at then. The adapter records the
 materials that had it on when the picture was taken
-(`specularAntiAliasingOn` in each launch's info): every launch that gave
-the rarer picture and recorded it (4 of the 6) names those two materials,
-and no other launch that recorded it names any (84 of them in the two full
-runs). The race is not `CompareIor`'s alone, since every file with
-transmission gets the helper, but it showed on no other model; no
-calibration model uses transmission, so the tolerance does not depend on
-it. A pin is proposed, not applied, so that the full runs are the suite as
-it stands: wait for one `Tools.SetImmediate` tick after `AppendSceneAsync`
-(Babylon.js runs its pending callbacks in order, so the helper's run
-first) before setting the materials, the step a Babylon.js user who
-switched the feature off and saw it come back would take. Tried as an
-experiment on the five transmission, volume and ior models, it gave
-`8ab01582b08b…` in all 15 `CompareIor` launches, no launch with specular
-anti-aliasing on, and the other four models' reference pictures unchanged,
-so it changes no picture that was seen other than the rarer one. 0 of 15
-is weak evidence on its own (with 6 of 45 unpinned, about one chance in
-nine by luck); the trace is what says the pin removes the cause. With it,
-`CompareIor`'s references are always local 23.88 apart on one tile, the
-rule before gives `reference disagreement` and the tile rule `differs`.
-The model stays `unsteady` until three runs give one picture.
+(`specularAntiAliasingOn` in each launch's info): before the pin, every
+launch that gave the rarer picture and recorded it (4 of the 6) named
+those two materials, and no other launch that recorded it named any (84
+of them in the two full runs). The race is not `CompareIor`'s alone,
+since every file with transmission gets the helper (the five
+transmission, volume and ior models and `PotOfCoalsAnimationPointer`),
+but it showed on no other model; no calibration model uses transmission,
+so the tolerance does not depend on it. Waiting for one
+`Tools.SetImmediate` tick after `AppendSceneAsync` before setting the
+materials (Babylon.js runs its pending callbacks in order from one queue,
+so the helper's run first), tried as an experiment on the five
+transmission, volume and ior models, gave `8ab01582b08b…` in all 15
+`CompareIor` launches and left the other four models' reference pictures
+unchanged.
+
+The adapter pins it since 2026-12-01, the step a Babylon.js user who
+switched the feature off and saw it come back would take: when the file
+has a transmission helper, `load()` waits after `AppendSceneAsync` until
+the helper has sorted every mesh that has a material (one tick at least,
+more while a mesh is unsorted, an error in the page after ten) and sets
+the materials only then. A sorted mesh is one whose material the helper
+has made its loading adapter for, so no later callback makes another.
+Files without transmission take the path they took before. Each launch
+records the meshes still to sort when the loader resolved and the
+materials whose anti-aliasing that sorting turned on (`deferredSorting`
+in its info, `turnedAntiAliasingOn`): without the wait, those would have
+it on in the picture. And `render()` throws, naming the materials, when
+a material has specular anti-aliasing on after a frame, so a Babylon.js
+version that turns it on some other way gives no picture rather than
+another picture (seen to fire with one material's switch forced on after
+loading). With the pin, on the machine and versions of the full runs:
+
+- `CompareIor` gave `8ab01582b08b…` in all 24 launches of eight runs.
+  In 4 of them the helper had the ior sphere and the checker still to
+  sort when the loader resolved, and its sorting turned anti-aliasing on
+  for their two materials (`glTF Logo Transmission IOR`, `checker`), the
+  rarer picture's pair, at about the rate that picture came up before (6
+  of 45); the wait put both off again before the first frame.
+- A run of the twelve calibration models, the five transmission, volume
+  and ior models and `PotOfCoalsAnimationPointer` gave each of the 36
+  first reference pictures of the release 0.2.0b run to the bit, and
+  derived the tolerance again: mean 6.173969898840365, local
+  18.456705729166668, the release run's.
+
+So `CompareIor`'s references are local 23.88 apart on one tile in every
+run, the rule before gives `reference disagreement` and the tile rule
+`differs` (the tile taken by three.js, Zorza local 143.75 there). The
+`unsteady` mark was taken out after the eight runs in a row gave one
+picture, so the suite launches Babylon.js once for it again; no model is
+marked now, and the mark and the three launches stay for the next one.
 
 The suite as built: `quality/metrics.ts` keeps per-tile sums and
 covered-pixel counts in each `Difference` (`tiles`) and measures any set
@@ -1079,14 +1115,14 @@ the model is named after.
   The two runs, before and after on one machine, gave 17 agree, 20 differ,
   3 reference disagreement and 1 not packed, then 25, 11, 4 and 1; no model
   that agreed differs.
-- The references' pictures are not always the same from run to run. In those
-  two runs every pair of reference pictures gave the same numbers but
+- The references' pictures were not always the same from run to run. In
+  those two runs every pair of reference pictures gave the same numbers but
   `CompareIor`'s: Babylon.js's picture changed (mean luminance 14.16 and
   14.12), the references were local 13.77 apart in one run and 23.88 in the
   other, and the verdict went from `differs` to `reference disagreement` with
-  Zorza's own distance unchanged (local 205). Such a picture is handled as
-  *Pictures that change between runs* says, above, which also gives its
-  cause.
+  Zorza's own distance unchanged (local 205). *Pictures that change between
+  runs*, above, gives its cause, which the adapter now pins, and how such a
+  picture is handled.
 - A model can agree although its feature is missing. In the first run
   `CesiumMilkTruck` agreed while the packer still ignored the node animation
   that turns its wheels: the turn moved a few bolt holes, a local difference
@@ -1103,6 +1139,8 @@ the model is named after.
   tolerance, and the rule before gave `reference disagreement`; Zorza, which
   draws those surfaces opaque, differs from each by local 54–205. Under the
   rule of *Where the references disagree* they are judged outside their few
-  disputed tiles, and the three with disputed tiles differ; the section
+  disputed tiles, and all four differ (`CompareIor` has one disputed tile
+  since its Babylon.js picture is pinned; with the rarer picture of the
+  release 0.2.0 run it had none and differed as a whole); the section
   *Disputed tiles* of the report gives the groups and the line "Rule before
   → after" in each model's section the change.
