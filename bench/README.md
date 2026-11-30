@@ -305,9 +305,10 @@ that thread runs moves between launches: the identical shared update took 2.3
 to 5.6 ms per frame and a fixed arithmetic loop on the same thread 2.5 to
 8.6 ms, depending on other load, on the core the thread lands on and on the
 heat. In one series of launches, ten or four busy processes cost 15–25 % of
-the frame rate and another process rendering on the GPU 30–50 %; a killed GPU
+the frame rate and another process rendering on the GPU 15–50 %; a killed GPU
 process before the launch and the engine that ran before it made no visible
-difference. So every launch records the state of the machine around it:
+difference (that series ran in a fixed order, so heat and contention were not
+separated). So every launch records the state of the machine around it:
 
 - **other processes' CPU**: CPU time every other process used during the
   launch, from `ps` before and after (cores on average, and the busiest ones);
@@ -501,12 +502,13 @@ Engines do not all collide the nominal shapes. The suite probes it, per
 configuration: a plate resting flat on three box faces, on three upward box
 corners and on three upward thin-cylinder rims, and how far below the nominal
 top it settles. On the faces every engine stays within 0.05 mm; on the box
-corners Jolt's plate settles 20 mm lower and Havok's 11 mm (their box
-collision shapes have rounded corners: Jolt's convex radius, 5 cm by default,
-and an internal one in Havok), Rapier's and cannon-es's within 0.06 mm. Corner
-and edge contacts of those two engines therefore show that much overlap
-against the nominal boxes even with a perfect solver, which is why the
-flat-contact columns are given separately.
+corners Jolt's plate settles 17–20 mm lower (depending on its solver
+settings) and Havok's 11 mm, Rapier's and cannon-es's within 0.06 mm. Jolt
+rounds box collision shapes by a convex radius (5 cm by default), and the
+Havok result suggests a rounding of its own; the probe measures the effect,
+not its cause. Corner and edge contacts of those two engines therefore show
+that much overlap against the nominal boxes even with a perfect solver, which
+is why the flat-contact columns are given separately.
 
 The `pour` and `bin` definitions reproduce the engine's own acceptance scenes
 of the same names exactly (body count, sizes, masses, initial poses and
