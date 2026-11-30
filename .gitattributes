@@ -1,0 +1,9 @@
+*.sh text eol=lf
+.githooks/* text eol=lf
+*.bin binary
+*.glb binary
+*.jpg binary
+*.mp3 binary
+*.png binary
+*.webp binary
+*.woff2 binary
