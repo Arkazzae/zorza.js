@@ -315,7 +315,8 @@ test('10 000 attachments whose parents all move resolve in under 0.5 ms', (t) =>
   const warm = times.slice(0, 150);
   t.diagnostic(`resolve of ${N} rows: min ${warm[0].toFixed(3)} ms, median ${times[100].toFixed(3)} ms, p90 ${times[180].toFixed(3)} ms`);
   // The contract's bound is for the reference machine (Apple M5): asserted with ZORZA_TIMING=1; elsewhere
-  // (CI runners) only a bound ten times looser, which still catches a resolver that stopped being linear.
+  // (CI runners) only a bound ten times looser. That one still catches an accidental quadratic: a resolver
+  // that looked at every row for every row would do 10^8 row visits here, over a second on any machine.
   const bound = process.env.ZORZA_TIMING === '1' ? 0.5 : 5;
   assert.ok(times[0] < bound, `fastest resolve ${times[0]} ms (bound ${bound} ms)`);
 });
