@@ -75,8 +75,14 @@ const DENSE = 4;
 export const NULL_SLOT = 0;
 /** Per-slot lifecycle state, SLOT_INFO ints per slot in one array, so a spawn or a release touches one cache line for all of it. */
 export const SLOT_INFO = 4;
-/** The slot's last generation. */
+/**
+ * The slot's generation count, which does not wrap with the handle: 1, 2, 3 …
+ * up to MAX_GENERATION. A handle carries it modulo genLimit (1 … genLimit);
+ * the quotient is the handle's epoch (handleEpoch, isAliveSince).
+ */
 export const S_GEN = 0;
+/** Largest generation count a slot stores (Int32): after it the count starts again at 1. */
+export const MAX_GENERATION = 0x7fffffff;
 /** Next slot in its free queue (−1: none). */
 export const S_NEXT = 1;
 /** Signature bucket of the items it holds (−1: none). */
@@ -125,7 +131,7 @@ export interface DynamicSet {
   readonly genLimit: number;
   /** Slots this set may ever have (maxInstances + 1: the null slot included). */
   readonly maxSlots: number;
-  /** Times a slot's generation wrapped (from genLimit back to 1) since creation. */
+  /** Times a slot's handle generation wrapped (from genLimit back to 1) since creation. */
   wraps: number;
   /** SLOT_INFO ints per slot: S_GEN, S_NEXT, S_SIG, S_STATE. */
   slotInfo: Int32Array;
@@ -425,6 +431,28 @@ export function markDirtyRange(set: DynamicSet, first: number, count: number): v
 export function liveSlot(set: DynamicSet, handle: number): number {
   const slot = handle & set.slotMask;
   return handle > 0 && slot < set.capacity && set.handles[slot] === handle ? slot : -1;
+}
+
+/**
+ * The epoch of a live handle: how many times its slot's handle generations
+ * had wrapped when this instance was spawned (0 until the first wrap), or −1
+ * for a dead handle. Kept with the handle, it tells this instance apart from
+ * a later one that happens to get the same handle (isAliveSince). O(1).
+ */
+export function handleEpoch(set: DynamicSet, handle: number): number {
+  const slot = liveSlot(set, handle);
+  return slot < 0 ? -1 : ((set.slotInfo[slot * SLOT_INFO + S_GEN] - 1) / set.genLimit) | 0;
+}
+
+/**
+ * True while `handle` names the instance it named when `epoch` was taken
+ * with handleEpoch: alive, and not a later instance whose handle repeats
+ * this one after a wrap. Exact until the slot's generation count itself
+ * starts again (MAX_GENERATION spawns into that one slot). O(1).
+ */
+export function isAliveSince(set: DynamicSet, handle: number, epoch: number): boolean {
+  const slot = liveSlot(set, handle);
+  return slot >= 0 && set.slotInfo[slot * SLOT_INFO + S_GEN] === epoch * set.genLimit + (handle >>> set.slotBits);
 }
 
 /** Hash of the mesh and the material of every submesh: what decides the items' sort keys. */
@@ -729,10 +757,13 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
     if (incremental) listItem(set, it);
     markCold(set, it);
   }
-  // 5. A new generation: handles of the slot's earlier instances stay dead (until it wraps, see src/core/handle.ts).
-  let gen = info[io + S_GEN] + 1;
-  if (gen > set.genLimit) { gen = 1; set.wraps++; }
-  info[io + S_GEN] = gen;
+  // 5. A new generation: handles of the slot's earlier instances stay dead (until the handle's
+  // generation wraps, see src/core/handle.ts). The slot counts on past the wrap; the handle takes the count modulo genLimit.
+  const prev = info[io + S_GEN];
+  const full = prev >= MAX_GENERATION ? 1 : prev + 1;
+  info[io + S_GEN] = full;
+  const gen = (full - 1) % set.genLimit + 1;
+  if (gen === 1 && prev !== 0) set.wraps++;
   set.handles[slot] = (gen << set.slotBits) | slot;
   set.alive++;
   set.spawned++;

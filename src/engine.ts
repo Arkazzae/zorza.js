@@ -27,7 +27,8 @@ import {
   type RenderScene, type Renderer, type SceneOptions,
 } from './render/renderer.ts';
 import {
-  despawnDynamic, liveSlot, markDirty, markDirtyRange, setDynamicTint, setDynamicVisible, spawnDynamic, type SpawnOptions,
+  despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, setDynamicTint, setDynamicVisible, spawnDynamic,
+  type SpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -86,8 +87,9 @@ export interface Scene {
    *
    * Handles are small integers, so a slot's handles repeat after `generationLimit` reuses of that
    * slot (16 383 with the default maxInstances; free slots are reused oldest first, per kind of
-   * mesh). A handle kept across that many reuses may name a newer instance: drop handles of things
-   * you remove, or re-check kept ones with isAlive more often than that.
+   * mesh). A handle kept across that many reuses may name a newer instance, and isAlive cannot
+   * tell: drop handles of things you remove, re-check kept ones with isAlive more often than that,
+   * or keep handleEpoch(handle) with a handle you keep for long and test it with isAliveSince.
    */
   spawn(mesh: number | string, options?: SpawnOptions): number;
   /** SceneOptions.maxInstances as used (the handle's slot bits allow this many live instances). */
@@ -101,6 +103,17 @@ export interface Scene {
    */
   despawn(handle: number): boolean;
   isAlive(handle: number): boolean;
+  /**
+   * The epoch of a live handle (−1 for a dead one): how many times its slot's handles had
+   * repeated when the instance was spawned. Store it next to a handle you keep for long.
+   */
+  handleEpoch(handle: number): number;
+  /**
+   * Like isAlive, and also false when the handle now names a later instance that reused the
+   * slot after its handles repeated: `epoch` is what handleEpoch returned while this one lived.
+   * Exact until 2^31 − 1 spawns into one slot. O(1), allocation-free.
+   */
+  isAliveSince(handle: number, epoch: number): boolean;
   /** Transform slot of a live handle (for `transforms` and `markMoved`), or −1. */
   slotOf(handle: number): number;
   /** Live instances. */
@@ -214,6 +227,12 @@ function wrapScene(renderer: Renderer, internal: RenderScene): Scene {
     },
     isAlive(h) {
       return liveSlot(dyn, h) >= 0;
+    },
+    handleEpoch(h) {
+      return handleEpoch(dyn, h);
+    },
+    isAliveSince(h, epoch) {
+      return isAliveSince(dyn, h, epoch);
     },
     slotOf(h) {
       return liveSlot(dyn, h);

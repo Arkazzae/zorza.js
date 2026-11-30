@@ -17,6 +17,16 @@
 // a game that keeps handles of things that may be removed for longer than
 // genLimit reuses of one slot must drop or re-check them (for example when it
 // removes them, or with isAlive at a fixed interval shorter than that).
+//
+// Epochs (scene instances): the slot itself counts its generations without
+// wrapping, in the 32-bit word that holds its generation anyway; the handle
+// carries that count modulo genLimit, and the quotient is the handle's epoch.
+// A game that keeps a handle for long also keeps scene.handleEpoch(handle),
+// taken while the instance lives (a small integer), and tests the pair with
+// scene.isAliveSince(handle, epoch): one more comparison than isAlive, no
+// allocation, no extra storage. The pair stays exact until one slot has been
+// spawned into 2^31 − 1 times (about 1.1 years of one reuse per frame at 60 Hz).
+// Anchors and animation instances keep plain handles.
 
 /** Bits for slot and generation together: handles stay below 2^30. */
 export const HANDLE_BITS = 30;
