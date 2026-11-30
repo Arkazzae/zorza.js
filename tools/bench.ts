@@ -13,11 +13,17 @@
 // (A B C … A B C …) across repetitions because the machine may be shared.
 //
 // Per engine × scene × resolution × repetition there are two Chrome launches:
-//   capped    (60 Hz vsync): screenshot at a fixed frame, CPU split over the
-//             CPU window, frame-interval percentiles, GPU timer window; at the
-//             first resolution also the heap window (900 frames, traced GCs).
+//   capped    (60 Hz vsync): CPU split over the CPU window, frame-interval
+//             percentiles, GPU timer window; at the first resolution also the
+//             heap window (900 frames, traced GCs).
 //   uncapped  (--disable-gpu-vsync --disable-frame-rate-limit): throughput,
 //             CPU split under load, GPU timer window at full clocks.
+// Every launch proves it rendered: it photographs a fixed frame before the
+// windows (lit, and the same picture as this engine's earlier launches), checks
+// for a lost GPU device or WebGL context and page errors after each window,
+// and renders the photographed frame again at the end (it must match). A failed
+// launch is retried (--retries, default 2); a cell that never succeeds is
+// recorded as failed and its numbers are never used.
 // See bench/README.md for the methodology and every fairness decision.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -59,9 +65,10 @@ function specQuery(engineSpec: string, sceneSpec: string): string {
   return [`engine=${engine}`, `scene=${scene}`, ep, sp].filter(Boolean).join('&');
 }
 
-interface Frames { shot: number; cpu: number; gpu: number; heap: number; warm: number }
-const FULL: Frames = { shot: 180, cpu: 480, gpu: 240, heap: 900, warm: 180 };
-const QUICK: Frames = { shot: 180, cpu: 300, gpu: 150, heap: 900, warm: 120 };
+/** Frame counts: both modes stop and photograph frame `shot` before the measured windows. */
+interface Frames { shot: number; cpu: number; gpu: number; heap: number }
+const FULL: Frames = { shot: 180, cpu: 480, gpu: 240, heap: 900 };
+const QUICK: Frames = { shot: 180, cpu: 300, gpu: 150, heap: 900 };
 
 /** The build being measured (engine tree hash and build time), stamped on every run record. */
 const currentBuild = { engineHash: '?', builtAt: '?' };
@@ -268,6 +275,8 @@ class Cdp {
   nextId = 0;
   pending = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void; method: string }>();
   listeners = new Set<(m: CdpMessage) => void>();
+  /** Set when the browser went away: every later call fails at once instead of waiting forever. */
+  closed = false;
   constructor(ws: WebSocket) {
     this.ws = ws;
     ws.onmessage = ev => {
@@ -279,12 +288,13 @@ class Cdp {
         if (msg.error) p.fail(new Error(`${p.method}: ${msg.error.message}`)); else p.ok(msg.result ?? {});
       } else for (const l of this.listeners) l(msg);
     };
-    ws.onclose = () => { for (const p of this.pending.values()) p.fail(new Error(`${p.method}: DevTools connection closed`)); this.pending.clear(); };
+    ws.onclose = () => { this.closed = true; for (const p of this.pending.values()) p.fail(new Error(`${p.method}: DevTools connection closed`)); this.pending.clear(); };
   }
   static connect(url: string): Promise<Cdp> {
     return new Promise((ok, fail) => { const ws = new WebSocket(url); ws.onopen = () => ok(new Cdp(ws)); ws.onerror = () => fail(new Error(`cannot connect to ${url}`)); });
   }
   send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
+    if (this.closed || this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error(`${method}: DevTools connection closed`));
     const id = ++this.nextId;
     this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     return new Promise((ok, fail) => this.pending.set(id, { ok, fail, method }));
@@ -294,8 +304,36 @@ class Cdp {
 
 interface Browser { proc: ChildProcess; cdp: Cdp; profile: string; version: string; flags: string[] }
 
+/** Profiles of the Chrome instances this process started (a crashed instance can leave helpers behind). */
+const ourProfiles = new Set<string>();
+
+/**
+ * Kills every process whose command line names one of our Chrome profiles (or only `profile`):
+ * a browser that crashed or was killed can leave its GPU or renderer process running, still
+ * holding the GPU while the next launch is measured. Returns how many it killed.
+ */
+function killStrays(profile?: string): number {
+  const ps = spawnSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' });
+  const targets = profile ? [profile] : [...ourProfiles];
+  if (!targets.length) return 0;
+  let n = 0;
+  for (const line of (ps.stdout ?? '').split('\n')) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (!m || Number(m[1]) === process.pid || !targets.some(t => m[2].includes(t))) continue;
+    try { process.kill(Number(m[1]), 'SIGKILL'); n++; } catch { /* already gone */ }
+  }
+  return n;
+}
+
+/** Pids of the GPU processes of one Chrome instance (fault injection). */
+function gpuProcesses(profile: string): number[] {
+  const ps = spawnSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' });
+  return (ps.stdout ?? '').split('\n').map(l => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m && m[2].includes(profile) && m[2].includes('--type=gpu-process')).map(m => Number(m[1]));
+}
+
 async function launchChrome(width: number, height: number, uncapped: boolean): Promise<Browser> {
   const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
+  ourProfiles.add(profile);
   const flags = [
     '--headless=new', `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
@@ -328,9 +366,12 @@ async function launchChrome(width: number, height: number, uncapped: boolean): P
 
 async function closeChrome(b: Browser): Promise<void> {
   b.cdp.send('Browser.close').catch(() => {});
-  await Promise.race([new Promise(ok => b.proc.once('exit', ok)), sleep(4000, undefined, { ref: false })]);
-  if (b.proc.exitCode === null) b.proc.kill('SIGKILL');
+  if (b.proc.exitCode === null && b.proc.signalCode === null) await Promise.race([new Promise(ok => b.proc.once('exit', ok)), sleep(4000, undefined, { ref: false })]);
+  if (b.proc.exitCode === null && b.proc.signalCode === null) b.proc.kill('SIGKILL');
+  // Helpers of a crashed or killed browser can outlive it.
+  killStrays(b.profile);
   await rm(b.profile, { recursive: true, force: true }).catch(() => {});
+  ourProfiles.delete(b.profile);
 }
 
 interface Page {
@@ -384,11 +425,14 @@ async function heapUsage(p: Page, gc: boolean): Promise<{ used: number; backing:
   return { used: h.usedSize, backing: h.backingStorageSize ?? 0 };
 }
 
-async function screenshot(p: Page, width: number, height: number, file: string): Promise<ShotStats> {
+/** Captures the page; writes the PNG only when `file` is given (the statistics are always computed). */
+async function screenshot(p: Page, width: number, height: number, file: string | null): Promise<ShotStats> {
   const shot = await p.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: false });
   const png = Buffer.from(shot.data, 'base64');
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, png);
+  if (file) {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, png);
+  }
   return shotStats(png);
 }
 
@@ -432,7 +476,11 @@ async function traceGc(b: Browser, body: () => Promise<void>): Promise<{ minor: 
 // ---------------------------------------------------------------------------
 // one run
 
-interface RunSpec { engine: string; scene: string; width: number; height: number; mode: 'capped' | 'uncapped'; rep: number; heap: boolean; shotFile: string | null }
+interface RunSpec {
+  engine: string; scene: string; width: number; height: number; mode: 'capped' | 'uncapped'; rep: number; heap: boolean; shotFile: string | null;
+  /** 0 for the first launch of this cell, then 1, 2, … for retries. */
+  attempt?: number;
+}
 
 interface PhaseResult { frames: number; update: number[]; sync: number[]; render: number[]; stamps: number[]; wallMs: number; gpu: { span: number[]; sum: number[]; skipped: number; passes: number } | null }
 
@@ -453,11 +501,53 @@ function summarizeGpu(r: PhaseResult): Record<string, unknown> | null {
   return { span: dist(r.gpu.span), passSum: dist(r.gpu.sum), samples: r.gpu.span.length, skipped: r.gpu.skipped, passesPerFrame: r.gpu.passes };
 }
 
+// ---------------------------------------------------------------------------
+// validity: every measured window must prove it rendered the scene
+
+/** Same frame index, same engine: thumbnails must agree this closely (luma 0–255 on a 64×36 thumbnail). */
+const AGREE = { corr: 0.98, mad: 3 };
+/** Fewer lit pixels than this is a blank frame. */
+const MIN_LIT = 0.02;
+
+/** Frame at the shot index of this engine × scene × resolution from its first valid launch: later launches must match it. */
+const referenceThumbs = new Map<string, number[]>();
+
+/** Fault injection for testing the harness itself (--inject-fault kill-browser@N,kill-gpu@M): N counts launches from 1. */
+const faults = new Map<number, string>();
+let launchCount = 0;
+
+class InvalidRun extends Error {
+  kind: string;
+  constructor(kind: string, message: string) { super(message); this.kind = kind; }
+}
+
+function failureKind(message: string): string {
+  if (/DevTools connection closed|Target closed|cannot connect|did not start/.test(message)) return 'browser-crash';
+  if (/timed out|not ready after/.test(message)) return 'timeout';
+  if (/canvas is/.test(message)) return 'canvas';
+  return 'error';
+}
+
+async function checkHealth(p: Page, where: string): Promise<Record<string, unknown>> {
+  const h = await p.evaluate<{ deviceLost: string | null; contextLost: number; gpuErrors: number; lastGpuError: string | null; frame: number }>('__bench.health()', 30000);
+  if (h.deviceLost) throw new InvalidRun('device-lost', `GPU device lost ${where}: ${h.deviceLost}`);
+  if (h.contextLost) throw new InvalidRun('context-lost', `WebGL context lost ${where}`);
+  if (p.errors.length) throw new InvalidRun('page-error', `page error ${where}: ${p.errors[0].split('\n')[0].slice(0, 300)}`);
+  return h;
+}
+
+function checkLit(spec: RunSpec, shot: ShotStats, what: string): void {
+  if (spec.engine !== 'null' && shot.litFraction < MIN_LIT) throw new InvalidRun('blank', `blank frame: ${(shot.litFraction * 100).toFixed(2)} % of pixels lit ${what}`);
+}
+
 async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Record<string, unknown>> {
   const bg = backgroundLoad();
   const record: Record<string, unknown> = { ...spec, background: bg, startedAt: new Date().toISOString(), ...currentBuild };
+  record.straysKilled = killStrays();
+  const launch = ++launchCount;
   const b = await launchChrome(spec.width, spec.height, spec.mode === 'uncapped');
   record.chrome = { version: b.version, flags: b.flags };
+  const key = `${spec.engine}|${spec.scene}|${spec.width}x${spec.height}`;
   try {
     const url = `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(spec.engine, spec.scene)}&w=${spec.width}&h=${spec.height}`;
     const p = await openPage(b, url, spec.width, spec.height);
@@ -466,20 +556,35 @@ async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Reco
     record.setup = state.setup; record.infoAtStart = state.info; record.canvas = state.canvas;
     record.crossOriginIsolated = state.coi; record.gpuTimer = state.gpuTimer;
     if (state.canvas?.width !== spec.width || state.canvas?.height !== spec.height) throw new Error(`canvas is ${state.canvas?.width}x${state.canvas?.height}, not ${spec.width}x${spec.height}`);
-    if (spec.mode === 'capped') {
-      await p.evaluate(`__bench.runTo(${frames.shot})`);
-      if (spec.shotFile) record.shot = { file: relative(ENGINE_ROOT, spec.shotFile), frame: frames.shot, ...(await screenshot(p, spec.width, spec.height, spec.shotFile)) };
-      record.infoAtShot = await p.evaluate('__bench.info === null ? null : __bench.info');
-    } else {
-      // Warm-up to the same fixed frame; the state there is the capped run's (frame-index driven).
-      await p.evaluate(`__bench.runTo(${frames.warm})`);
-      if (spec.shotFile) record.shot = { file: relative(ENGINE_ROOT, spec.shotFile), frame: frames.warm, ...(await screenshot(p, spec.width, spec.height, spec.shotFile)) };
+    // Both modes stop at the same frame index first and photograph it: the state there is a
+    // function of the frame index, so the picture must match this engine's earlier launches.
+    await p.evaluate(`__bench.runTo(${frames.shot})`);
+    const start = await screenshot(p, spec.width, spec.height, spec.shotFile);
+    record.shot = { file: spec.shotFile ? relative(ENGINE_ROOT, spec.shotFile) : null, frame: frames.shot, ...start };
+    if (spec.mode === 'capped') record.infoAtShot = await p.evaluate('__bench.info === null ? null : __bench.info');
+    await checkHealth(p, `before frame ${frames.shot}`);
+    checkLit(spec, start, `at frame ${frames.shot}`);
+    const ref = referenceThumbs.get(key);
+    if (ref && spec.engine !== 'null') {
+      const c = compareThumbs(start.thumb, ref);
+      record.agreement = c;
+      if (c.corr < AGREE.corr || c.mad > AGREE.mad) throw new InvalidRun('mismatch', `frame ${frames.shot} differs from this engine's frame ${frames.shot} in an earlier launch (corr ${c.corr}, MAD ${c.mad})`);
+    }
+    const fault = faults.get(launch);
+    if (fault) {
+      // Test aid: the failure the harness must survive, injected after the first frame was photographed.
+      record.injectedFault = fault;
+      if (fault === 'kill-browser') b.proc.kill('SIGKILL');
+      else for (const pid of gpuProcesses(b.profile)) process.kill(pid, 'SIGKILL');
+      await sleep(500);
     }
     const cpu = await p.evaluate<PhaseResult>(`__bench.run(${frames.cpu})`);
     record.cpu = summarizeCpu(cpu);
     record.intervals = summarizeIntervals(cpu);
+    await checkHealth(p, 'after the CPU window');
     const gpu = await p.evaluate<PhaseResult>(`__bench.run(${frames.gpu}, { gpu: true })`);
     record.gpu = summarizeGpu(gpu);
+    record.health = await checkHealth(p, 'after the GPU window');
     if (spec.heap) {
       const h0 = await heapUsage(p, true);
       let h1 = h0;
@@ -496,20 +601,58 @@ async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Reco
         gc,
         note: 'allocated = (used at end, no GC − used at start after forced GC) + bytes reclaimed by traced GCs; retained = (JS heap + ArrayBuffer backing stores) after forced GC, end − start',
       };
+      await checkHealth(p, 'after the heap window');
     }
     record.info = await p.evaluate('__bench.adapterInfo ? __bench.adapterInfo() : __bench.info');
+    // After every window: render the photographed frame index again and compare. A device that
+    // died, a context that was lost or an engine that stopped drawing cannot produce it.
+    await p.evaluate(`__bench.renderAt(${frames.shot})`);
+    const end = await screenshot(p, spec.width, spec.height, null);
+    await checkHealth(p, 'at the end');
+    checkLit(spec, end, `when frame ${frames.shot} was rendered again after the windows`);
+    if (spec.engine !== 'null') {
+      const c = compareThumbs(end.thumb, start.thumb);
+      record.endCheck = { meanLuma: end.meanLuma, litFraction: end.litFraction, ...c };
+      if (c.corr < AGREE.corr || c.mad > AGREE.mad) throw new InvalidRun('mismatch', `frame ${frames.shot} rendered again after the windows differs from the one before them (corr ${c.corr}, MAD ${c.mad})`);
+    }
     record.errors = p.errors.slice(0, 20);
-    record.ok = p.errors.length === 0;
-    // A benchmark of a blank frame is worthless: fail the run, keep the numbers for inspection.
-    const shot = record.shot as ShotStats | undefined;
-    if (shot && shot.litFraction < 0.02 && spec.engine !== 'null') { record.ok = false; record.error = `blank frame: ${(shot.litFraction * 100).toFixed(2)} % of pixels lit at frame ${frames.shot}`; }
+    record.ok = true;
+    if (!ref && spec.engine !== 'null') referenceThumbs.set(key, start.thumb);
   } catch (e) {
     record.ok = false;
     record.error = (e as Error).message.slice(0, 3000);
+    record.failure = e instanceof InvalidRun ? e.kind : failureKind(record.error as string);
   } finally {
     await closeChrome(b);
   }
+  if (!record.ok) {
+    // A failed launch is never a figure: whatever it measured moves out of the fields the report reads.
+    const discarded: Record<string, unknown> = {};
+    for (const f of ['cpu', 'intervals', 'gpu', 'heap']) if (record[f] && typeof record[f] === 'object') { discarded[f] = record[f]; delete record[f]; }
+    record.discarded = discarded;
+  }
   return record;
+}
+
+/** Runs one cell, retrying a failed launch up to `retries` times; a cell that never succeeds is recorded as failed. */
+async function runCell(spec: RunSpec, port: number, frames: Frames, retries: number, log: (m: string) => void): Promise<Record<string, unknown>> {
+  const failed: Record<string, unknown>[] = [];
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const r = await runOne({ ...spec, attempt }, port, frames);
+    if (r.ok) {
+      if (failed.length) r.failedAttempts = failed.map(f => ({ failure: f.failure, error: f.error, startedAt: f.startedAt, discarded: f.discarded }));
+      return r;
+    }
+    failed.push(r);
+    log(`launch failed (${r.failure}): ${String(r.error).split('\n')[0].slice(0, 200)}${attempt < retries ? ' — retrying' : ''}`);
+    // The same failure twice in a row is deterministic (an engine limit, not a crash): stop retrying.
+    const prev = failed[failed.length - 2];
+    if (prev && prev.failure === r.failure && String(prev.error).slice(0, 80) === String(r.error).slice(0, 80) && r.failure !== 'browser-crash' && r.failure !== 'device-lost') break;
+    // Give a crashed GPU process time to go away before the next launch.
+    if (r.failure === 'browser-crash' || r.failure === 'device-lost') await sleep(3000);
+  }
+  const last = failed[failed.length - 1];
+  return { ...last, attempts: failed.length, failedAttempts: failed.map(f => ({ failure: f.failure, error: f.error, startedAt: f.startedAt, discarded: f.discarded })), error: `failed in ${failed.length} launch(es); last: ${last.error}` };
 }
 
 async function runLoad(engine: string, rep: number, port: number, width: number, height: number, shotFile: string, file: string): Promise<Record<string, unknown>> {
@@ -600,6 +743,7 @@ function aggregate(runs: Run[]): Record<string, any> {
     const capped = list.filter(r => r.mode === 'capped' && r.ok), uncapped = blank ? [] : list.filter(r => r.mode === 'uncapped' && r.ok);
     out[k] = {
       runs: list.length, failed: list.filter(r => !r.ok).length + (blank ? list.filter(r => r.mode === 'uncapped' && r.ok).length : 0),
+      retriedLaunches: list.reduce((n, r) => n + (Array.isArray(r.failedAttempts) ? r.failedAttempts.length : 0), 0),
       sources: [...new Set(list.map(r => r.source).filter(Boolean))],
       cappedCpu: { update: agg(capped, 'cpu.update.mean'), sync: agg(capped, 'cpu.sync.mean'), render: agg(capped, 'cpu.render.mean'), engine: agg(capped, 'cpu.engine.mean'), engineP95: agg(capped, 'cpu.engine.p95') },
       cappedIntervals: { p50: agg(capped, 'intervals.p50'), p95: agg(capped, 'intervals.p95'), p99: agg(capped, 'intervals.p99'), max: agg(capped, 'intervals.max'), dropped: agg(capped, 'intervals.dropped'), fps: agg(capped, 'intervals.fps') },
@@ -611,6 +755,19 @@ function aggregate(runs: Run[]): Record<string, any> {
       info: capped.find(r => r.info)?.info ?? uncapped.find(r => r.info)?.info ?? null,
       errors: [...new Set(list.flatMap(r => [r.error, ...(r.errors ?? [])]).filter(Boolean))].slice(0, 5),
     };
+  }
+  // Near the floor: an engine whose uncapped frame takes less than twice the empty page's frame
+  // (null, same scene and resolution, same run) did almost no work. None of the scenes is that
+  // cheap, so such a figure is flagged for inspection.
+  for (const [k, a] of Object.entries(out)) {
+    const [scene, res, engine] = k.split('|');
+    if (/^null(@|$)/.test(engine) || !Number.isFinite(a.uncapped.msPerFrame.median)) continue;
+    const floor = Object.entries(out).find(([kk, b]) => kk.startsWith(`${scene}|${res}|null`) && (b.sources[0] ?? null) === (a.sources[0] ?? null))?.[1];
+    const f = floor?.uncapped.msPerFrame.median;
+    if (Number.isFinite(f)) {
+      a.floorRatio = round(a.uncapped.msPerFrame.median / f, 2);
+      a.nearFloor = a.floorRatio < 2;
+    }
   }
   const loads = runs.filter(r => r.scene === 'load');
   for (const e of [...new Set(loads.map(r => r.engine))]) {
@@ -665,6 +822,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
   }
   if (meta.bundleBytes) L.push(`Competitor bundles (minified, whole library): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
   L.push('Ratios are competitor ÷ Zorza.js for times and Zorza.js ÷ competitor for frame rates, so **> 1× means Zorza.js is better**. Cells are median over repetitions (min–max).', '');
+  L.push('Every launch proved it rendered (a lit frame at a fixed index that matches the engine\'s other launches, no lost GPU device or WebGL context, no page error, and the same frame rendered again after the windows); failed launches were retried and a cell that never succeeded counts as failed, with no figures. **near floor** marks an uncapped frame under 2× the empty page\'s (`null`): inspect it before trusting it.', '');
   L.push('Columns: **engine CPU** = sync + render per frame (mean, capped run); **update** = the shared scene update (identical code); **uncapped** = frames per second with vsync and the frame cap off; **GPU** = harness timestamp span per frame (median, uncapped run; WebGL: n/a); **p99** = capped frame-interval 99th percentile; **dropped** = capped intervals over 25 ms in the CPU window; **alloc** = JS bytes allocated per frame; **retained** = heap growth over 900 frames after forced GC; **GCs** = minor+major GCs in 900 frames; **JS heap** = used JS heap after scene build (forced GC); **draws** = engine-reported draw calls in the last frame; **shot corr** = correlation of the frame-180 screenshot with Zorza.js\'s (1 = same image).', '');
   const scenes = [...new Set(Object.keys(agg).filter(k => !k.startsWith('load|')).map(k => k.split('|')[0]))];
   for (const scene of scenes) {
@@ -681,7 +839,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
         const ref = agg[refKeyFor(agg, prefix, e) ?? ''];
         const gcs = Number.isFinite(a.heap.minorGc.median) ? `${a.heap.minorGc.median}+${a.heap.majorGc.median}` : 'n/a';
         const x = (v: string): string => (refs.has(prefix + e) ? 'ref' : isOwn(e) ? '–' : v);
-        L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.fps, 1)} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpu, 2)} | ${x(ratio(a.uncapped.gpu.median, ref?.uncapped.gpu.median))} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
+        L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.fps, 1)}${a.nearFloor ? ` **near floor (${a.floorRatio}× null)**` : ''} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpu, 2)} | ${x(ratio(a.uncapped.gpu.median, ref?.uncapped.gpu.median))} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
       }
       L.push('');
       for (const k of Object.keys(agg).filter(k => k.startsWith(prefix + 'null@'))) {
@@ -727,6 +885,7 @@ async function main(): Promise<void> {
       quick: { type: 'boolean', default: false }, 'no-load': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false },
       out: { type: 'string' }, 'load-reps': { type: 'string' }, 'build-only': { type: 'boolean', default: false },
       'no-heap': { type: 'boolean', default: false }, 'capped-only': { type: 'boolean', default: false },
+      retries: { type: 'string', default: '2' }, 'inject-fault': { type: 'string' },
       'all-modes-every-res': { type: 'boolean', default: false },
       probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
       merge: { type: 'string' },
@@ -744,6 +903,12 @@ async function main(): Promise<void> {
   const frameScenes = scenes.filter(s => s !== 'load');
   const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
   const name = values.out ?? date;
+  const retries = Number(values.retries);
+  for (const f of values['inject-fault']?.split(',') ?? []) {
+    const m = /^(kill-browser|kill-gpu)@(\d+)$/.exec(f);
+    if (!m) throw new Error(`--inject-fault: expected kill-browser@N or kill-gpu@N, got ${f}`);
+    faults.set(Number(m[2]), m[1]);
+  }
   const shotsDir = join(BENCH, '.shots', name);
 
   if (values.merge) {
@@ -847,7 +1012,8 @@ async function main(): Promise<void> {
     const brief = r.scene === 'load' ? `first frame ${r.firstFrameMs} ms` : r.mode === 'capped'
       ? `cpu ${round(get(r, 'cpu.engine.mean'), 3)} ms, p99 ${get(r, 'intervals.p99')} ms, gpu ${get(r, 'gpu.span.p50')} ms${r.heap ? `, alloc ${get(r, 'heap.allocatedBytesPerFrame')} B/f` : ''}${r.shot ? `, lit ${r.shot.litFraction}` : ''}`
       : `${get(r, 'intervals.fps')} fps, gpu ${get(r, 'gpu.span.p50')} ms`;
-    console.log(`bench: [${done}/${total}] ${r.engine} ${r.scene} ${r.width}x${r.height} ${r.mode ?? ''} rep ${r.rep}: ${r.ok ? brief : `FAILED ${String(r.error ?? r.errors?.[0]).split('\n')[0]}`}`);
+    const retried = Array.isArray(r.failedAttempts) && r.ok ? ` (after ${r.failedAttempts.length} failed launch(es))` : '';
+    console.log(`bench: [${done}/${total}] ${r.engine} ${r.scene} ${r.width}x${r.height} ${r.mode ?? ''} rep ${r.rep}: ${r.ok ? brief + retried : `FAILED ${String(r.error ?? r.errors?.[0]).split('\n')[0]}`}`);
   };
   try {
     for (let rep = 0; rep < reps; rep++) {
@@ -863,7 +1029,8 @@ async function main(): Promise<void> {
           for (const mode of modes) {
             for (const engine of order) {
               const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
-              const r = await runOne({ engine, scene, width: res.width, height: res.height, mode, rep, heap: mode === 'capped' && ri === 0 && !values['no-heap'], shotFile }, server.port, frames);
+              const r = await runCell({ engine, scene, width: res.width, height: res.height, mode, rep, heap: mode === 'capped' && ri === 0 && !values['no-heap'], shotFile }, server.port, frames, retries,
+                m => console.log(`bench:   ${engine} ${scene} ${res.width}x${res.height} ${mode} rep ${rep}: ${m}`));
               runs.push(r);
               log(r);
               await writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));

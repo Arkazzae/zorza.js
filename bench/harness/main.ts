@@ -9,17 +9,23 @@
 //   ready, error, frame, info, setup   state
 //   run(n, { gpu }) → Promise<RunResult>   record the next n frames
 //   runTo(frame)  → Promise                 run until `frame` has rendered, then pause
+//   renderAt(frame) → Promise               pause, render that frame again out of order (the
+//                                           scenes are a function of the frame index), flush
+//   health()      → device / context loss and GPU errors so far, frame index
 //   pause(), resume()
 // Nothing in the frame path allocates (the `null` engine measures exactly that).
 
 import { installGpuTimer } from './gpu-timer.ts';
+import { installHealthWatch } from './health.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
 import { LOAD_CAMERA, LOAD_FRAME } from '../shared/load-scene.ts';
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
 import type { Adapter, LoadTimings } from './adapter.ts';
 
-// Before any engine module is loaded, so every device gets timestamp queries.
+// Before any engine module is loaded, so every device gets timestamp queries
+// and every device or WebGL context is watched for loss.
 const gpuTimer = installGpuTimer();
+const health = installHealthWatch();
 
 const MODULES: Record<string, string> = {
   null: '../adapters/null.js',
@@ -62,7 +68,8 @@ const bench = {
   crossOriginIsolated: globalThis.crossOriginIsolated === true,
   gpuTimer: false,
   canvas: { width: 0, height: 0 },
-  run, runTo, pause, resume,
+  run, runTo, renderAt, pause, resume,
+  health: () => ({ ...health, frame: bench.frame }),
   adapterInfo: (): unknown => (adapter ? adapter.info() : null),
   /** Development aid: the adapter's engine objects, for tools/bench.ts --probe. */
   debug: (): unknown => (adapter as unknown as { debug?: unknown })?.debug,
@@ -159,6 +166,22 @@ async function runTo(frame: number): Promise<void> {
   stopAt = frame;
   await new Promise<void>(ok => { stopDone = ok; resume(); });
   stopDone = null; stopAt = -1;
+  await adapter.flush();
+}
+
+/**
+ * Renders `frame` again after the measured windows, with the loop paused, so the
+ * driver can compare it with the screenshot it took of the same frame index
+ * before them: the same picture proves the engine still drew the scene at the end.
+ */
+async function renderAt(frame: number): Promise<void> {
+  pause();
+  const s = scene;
+  if (!s) throw new Error('renderAt: no frame scene');
+  s.camera(frame, pose);
+  s.update(frame, arrays);
+  adapter.sync(frame, pose);
+  adapter.render(frame, performance.now());
   await adapter.flush();
 }
 

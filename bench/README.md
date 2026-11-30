@@ -97,15 +97,44 @@ Per engine × scene × repetition, Chrome launches:
   percentiles, dropped frames = intervals over 25 ms); then a 240-frame GPU
   window; then a 900-frame heap window.
 - **uncapped** (`--disable-gpu-vsync --disable-frame-rate-limit`), every
-  resolution: 180 warm-up frames, a 480-frame throughput window (frames per
-  second from `requestAnimationFrame` timestamps — the fairest single number
-  across engines), then a 240-frame GPU window at full GPU clocks.
+  resolution: run to frame 180 and photograph it, a 480-frame throughput
+  window (frames per second from `requestAnimationFrame` timestamps — the
+  fairest single number across engines), then a 240-frame GPU window at full
+  GPU clocks.
 
 The CPU split does not depend on the backing-store size, so at the second
 resolution only the uncapped launch runs (`--all-modes-every-res` runs both).
-Scene variants run at the first resolution only. A run whose screenshot has
-under 2 % lit pixels fails (a benchmark of a blank frame is worthless); the
-`null` engine is exempt.
+Scene variants run at the first resolution only.
+
+### Every launch proves it rendered
+
+A browser that crashed, a GPU process that restarted or a lost device can
+leave a page that runs its loop without drawing, near the empty page's frame
+rate. So every launch, capped or uncapped:
+
+1. photographs frame 180 before the windows: it must have at least 2 % lit
+   pixels and match this engine's frame 180 from its first valid launch of the
+   same scene and resolution (64×36 luminance thumbnails, correlation ≥ 0.98
+   and mean absolute difference ≤ 3 of 255; every scene is a function of the
+   frame index, so the picture is the same in every launch);
+2. after each window, checks that no WebGPU device was lost, no WebGL context
+   was lost and the page logged no error (`bench/harness/health.ts` watches
+   every device and context the engine creates; uncaptured WebGPU errors are
+   counted and recorded);
+3. after the last window, renders frame 180 again out of order
+   (`__bench.renderAt`) and photographs it: it must match the first picture,
+   so the engine was still drawing the scene when the windows ended.
+
+A launch that fails any of these is retried (`--retries N`, default 2), after
+killing any helper process its browser left behind; the same non-crash
+failure twice in a row stops the retries (an engine limit, not an accident).
+A cell that never succeeds is recorded as failed: what it measured is moved to
+`discarded` in the raw record and never reaches a table. The `null` engine is
+exempt from the picture checks. In the tables, **near floor** marks an
+uncapped figure under twice the `null` page's frame time in the same run;
+none of the scenes is that cheap, so such a figure needs a look before it is
+believed. `--inject-fault kill-browser@N,kill-gpu@M` kills the browser or its
+GPU process during the N-th launch, to test all of this.
 
 **GPU time** comes from one timer for every WebGPU engine
 (`harness/gpu-timer.ts`), not from each engine's own profiler: it adds

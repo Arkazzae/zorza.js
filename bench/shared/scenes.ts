@@ -167,6 +167,8 @@ export function buildInstances100k(): Scene {
     const sw = (0.5 + rng() * 2) * STEP * 0.5;
     sstepC[i] = Math.cos(sw); sstepS[i] = Math.sin(sw);
   }
+  // Initial angles, to replay from frame 0 when a frame is rendered again out of order.
+  const oc0 = oc.slice(), os0 = os.slice(), sc0 = sc.slice(), ss0 = ss.slice();
   let last = -1;
   const lights: LightData[] = [];
   const lp: number[] = [];
@@ -186,7 +188,9 @@ export function buildInstances100k(): Scene {
       setPose(out, Math.sin(a) * 70, 16, Math.cos(a) * 70, Math.sin(a) * 10, 2, Math.cos(a) * 10);
     },
     update(frame: number, arrays: FrameArrays) {
-      // One fixed step per frame (the first call writes the initial state).
+      // One fixed step per frame (the first call writes the initial state). An earlier frame
+      // replays the recurrences from frame 0: the same operations, so the same state.
+      if (last >= 0 && frame < last) { oc.set(oc0); os.set(os0); sc.set(sc0); ss.set(ss0); last = 0; }
       const steps = last < 0 ? 0 : frame - last;
       last = frame;
       const tr = arrays.instanceTrs;
