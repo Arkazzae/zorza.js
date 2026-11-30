@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  createDynamicSet, despawnDynamic, itemOf, liveSlot, markDirty, NULL_SLOT, prepareDynamic, REMOVED_SPHERES, setDynamicTint, setDynamicVisible,
-  spawnDynamic, type DynamicSet,
+  createDynamicSet, despawnDynamic, handleEpoch, isAliveSince, itemOf, liveSlot, markDirty, MAX_GENERATION, NULL_SLOT, prepareDynamic,
+  REMOVED_SPHERES, S_GEN, setDynamicTint, setDynamicVisible, SLOT_INFO, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
@@ -82,6 +82,73 @@ test('handles: dead at despawn, slot freed at the flush, reused before storage g
   assert.deepEqual([big.slotBits, big.genLimit], [20, 1023]);
   for (let k = 0; k < 1000; k++) spawnDynamic(small, arena, materials, 0);
   assert.throws(() => spawnDynamic(small, arena, materials, 0), /maxInstances/);
+});
+
+test('epochs: a handle kept across a wrap of its slot is told apart from the later instance that repeats it', () => {
+  const { arena, materials } = fakeContent([1]);
+  const { device } = countingDevice();
+  // The most slots a set allows (24 slot bits) leaves 6 generation bits: handles repeat after 63 reuses.
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8, 2 ** 24 - 1);
+  assert.equal(set.genLimit, 63);
+  const att = createAttachments();
+  const spawn = (): number => set.handles[spawnDynamic(set, arena, materials, 0)];
+  const cycle = (h: number): number => { despawnDynamic(set, h); flushRemovals(set, arena, att); return spawn(); };
+  const kept = spawn();
+  const keptEpoch = handleEpoch(set, kept);
+  assert.equal(keptEpoch, 0);
+  assert.ok(isAliveSince(set, kept, keptEpoch));
+  assert.ok(!isAliveSince(set, kept, keptEpoch + 1), 'another epoch is another instance');
+  let h = kept;
+  const seen: number[] = [];
+  for (let k = 0; k < set.genLimit - 1; k++) {
+    h = cycle(h);
+    seen.push(h);
+    assert.ok(!set.handles.includes(kept), 'no handle repeats before the wrap');
+    assert.equal(liveSlot(set, kept), -1);
+    assert.ok(!isAliveSince(set, kept, keptEpoch));
+    assert.equal(handleEpoch(set, kept), -1, 'dead handle: no epoch');
+  }
+  assert.equal(new Set(seen).size, set.genLimit - 1);
+  // The genLimit-th reuse wraps: the slot's new instance gets exactly the kept handle.
+  h = cycle(h);
+  assert.equal(h, kept, 'the handle repeats after genLimit reuses');
+  assert.equal(set.wraps, 1);
+  assert.ok(liveSlot(set, kept) >= 0, 'isAlive alone cannot tell (the documented limit)');
+  assert.ok(!isAliveSince(set, kept, keptEpoch), 'the epoch can');
+  assert.equal(handleEpoch(set, h), keptEpoch + 1);
+  assert.ok(isAliveSince(set, h, handleEpoch(set, h)));
+  // Several wraps later the pair still matches only its own instance.
+  for (let k = 0; k < 3 * set.genLimit; k++) h = cycle(h);
+  assert.equal(h, kept);
+  assert.equal(handleEpoch(set, h), keptEpoch + 4);
+  assert.equal(set.wraps, 4);
+  for (const e of [keptEpoch, keptEpoch + 1, keptEpoch + 2, keptEpoch + 3, -1, 0.5, NaN]) assert.ok(!isAliveSince(set, h, e));
+  // The slot's own count starts again at 1 after MAX_GENERATION spawns; the handle stays valid and below 2^30.
+  const slot = h & set.slotMask;
+  despawnDynamic(set, h); flushRemovals(set, arena, att);
+  set.slotInfo[slot * SLOT_INFO + S_GEN] = MAX_GENERATION - 1;
+  h = spawn();
+  assert.equal(set.slotInfo[slot * SLOT_INFO + S_GEN], MAX_GENERATION);
+  assert.ok(isAliveSince(set, h, handleEpoch(set, h)));
+  h = cycle(h);
+  assert.equal(set.slotInfo[slot * SLOT_INFO + S_GEN], 1);
+  assert.ok(h > 0 && h < 2 ** 30 && h >>> set.slotBits === 1);
+  assert.equal(handleEpoch(set, h), 0);
+  assert.ok(isAliveSince(set, h, 0));
+});
+
+test('epochs at the default split: 16 383 reuses before a wrap, the epoch counts them', () => {
+  const { arena, materials } = fakeContent([1]);
+  const { device } = countingDevice();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8);
+  const att = createAttachments();
+  const spawn = (): number => set.handles[spawnDynamic(set, arena, materials, 0)];
+  const kept = spawn(), epoch = handleEpoch(set, kept);
+  let h = kept;
+  for (let k = 0; k < set.genLimit; k++) { despawnDynamic(set, h); flushRemovals(set, arena, att); h = spawn(); }
+  assert.equal(h, kept);
+  assert.ok(liveSlot(set, kept) >= 0 && !isAliveSince(set, kept, epoch));
+  assert.equal(handleEpoch(set, h), 1);
 });
 
 test('the sorted list stays consistent under mixed churn (kinds with several submeshes, blended ones, material overrides): every live item listed once in its key segment, exactly the live items in view drawn', () => {
