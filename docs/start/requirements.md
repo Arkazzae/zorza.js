@@ -1,0 +1,75 @@
+# Requirements
+
+What a player's browser needs, what a developer's machine needs, where the engine has been tested, and what is planned but not built. Read it before you promise a game to a platform.
+
+## Browser
+
+WebGPU is required. `createEngine` throws an `EngineError` when `navigator.gpu` is missing, when no adapter is offered, or when the canvas has no `webgpu` context. The renderer is a WebGPU renderer; there is no fallback backend today.
+
+Besides WebGPU the engine uses these browser features:
+
+| Feature | Used for |
+| --- | --- |
+| `DecompressionStream('deflate-raw')` | Inflating pack sections. |
+| `fetch` with a streamed body | `fetchPackStream` and `openPackStream` (a response without a body falls back to reading it whole). |
+| `createImageBitmap` | Decoding the encoded images in a pack (PNG, JPEG, WebP). |
+| Web Audio API | The [audio module](../guides/audio.md), which is optional and independent of the renderer. |
+| Pointer, keyboard, gamepad and pointer-lock events | The [input module](../guides/input.md), also optional and independent. |
+
+Optional device features are requested whenever the adapter offers them and are never required: BC, ASTC and ETC2 texture compression, `timestamp-query`, `rg11b10ufloat-renderable` and `float32-filterable`. They are reported in `engine.caps`. Without `timestamp-query`, GPU timings in [stats](../reference/stats.md) are 0 and dynamic resolution watches missed display refreshes instead. Without `rg11b10ufloat-renderable`, the scene colour uses `rgba16float`. The device is created with the adapter's own limits for buffer size, storage-buffer binding size, 2D texture dimension, texture array layers and uniform-buffer binding size; bind-group layouts stay inside the default limits, so they never depend on that.
+
+The canvas is opaque. A transparent canvas is planned (below).
+
+## Where it has been tested
+
+| Release | Tested in | Measured |
+| --- | --- | --- |
+| 0.1.0 | Chrome on Apple silicon | Yes. |
+| 0.2.0 | Chrome 148 and Chrome for Testing 158 on Linux, with an NVIDIA GPU | Yes on that machine. Not measured on Apple silicon again; the architecture document marks the figures that rest on that. |
+
+No other browser or operating system has been tested. The example pages are the test pages: run them in a browser you care about before relying on it ([quick start](quick-start.md)).
+
+The tools that drive a browser (`tools/shot.ts` and `tools/bench.ts`) start Chrome through the DevTools protocol. On macOS plain headless Chrome renders on the real GPU. On Linux it has no WebGPU adapter, or only a software one, so the tools need a window inside a headless gamescope session; see [GPU testing](../development/gpu-testing.md).
+
+## Developer machine
+
+| Need | Detail |
+| --- | --- |
+| Node.js 24 or newer | `package.json` says `"node": ">=24"`. Node runs the `.ts` sources and tools directly. The contribution workflow runs on Node 26. |
+| Nothing else to install | No runtime or build-time packages and no WebAssembly. A TypeScript compiler is optional, for `node tools/typecheck.ts`. |
+| `ffmpeg` and `ffprobe` | Only for the audio tools in `tools/audio/`. |
+| A glTF binary (GLB) | Only for packing; see the [pack guide](../guides/assets-and-packs.md). |
+
+## Planned, not built
+
+These are written down in [ARCHITECTURE.md](../../ARCHITECTURE.md) and do not exist in the code. Do not design a game around them yet.
+
+| Feature | Status |
+| --- | --- |
+| A reduced WebGL 2 compatibility tier for browsers without WebGPU | Planned: the same game code and packs, the core image (PBR, instancing, skinning, shadows, bloom), no compute shaders and no performance promises. Not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules), [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
+| A transparent canvas, for a scene composited over page content | Planned beside the compatibility tier, not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules). |
+| Physics | In progress; not in the repository yet. [§12](../../ARCHITECTURE.md#12-physics-srcphysics). |
+| Engine-drawn text and interface | Planned and optional. Games build their interface in HTML over the canvas; anchors pin elements to the scene. [§16](../../ARCHITECTURE.md#16-text-and-user-interface-srctext-srcui). |
+| Sky, fog and a moving sun; particles; vertex deformation | Planned. [§17](../../ARCHITECTURE.md#17-atmosphere-sky-fog-and-a-moving-sun-srcrender), [§18](../../ARCHITECTURE.md#18-particles-srcfx), [§19](../../ARCHITECTURE.md#19-vertex-deformation-srcrender-shaders). |
+| Custom shaders and materials, glass with refraction | Planned. [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
+| Networking and multiplayer | Not part of the engine's specification. |
+| An npm package | The name `zorzajs` is reserved, but nothing usable is published. Use the repository. |
+
+## Restrictive embeds
+
+Games are often embedded in a sandboxed frame with an opaque origin: no storage, workers only from `blob:` URLs, range requests that may be ignored, a strict content security policy. The engine runs anywhere WebGPU does, and its loading path is built for such frames: whole-file fetches, streaming, no `eval`, no custom request headers. The rules, and how to test them with `node tools/serve.ts --mode opaque`, are in the [embeds guide](../guides/restrictive-embeds.md). A sandbox may also lack pointer lock, the clipboard or wake lock; treat those as optional.
+
+## Design targets
+
+The engine is designed against these budgets for a small, mostly static scene ([ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules)). They are goals the benchmark suite checks, not guarantees for your content.
+
+| Budget | High tier | Low tier |
+| --- | ---: | ---: |
+| Reference device | Apple M5 laptop, 2560x1664 | integrated GPU from about 2019, 1080p |
+| GPU time per frame | 8 ms or less | 14 ms or less |
+| JavaScript time per frame | 2 ms or less | 3 ms or less |
+| Draw calls, main pass | 120 or fewer | 120 or fewer |
+| Triangles in view | 600 000 or fewer | 300 000 or fewer |
+| Texture memory | 256 MB or less | 96 MB or less |
+| Download before the first playable frame | 20 MB or less | 12 MB or less |
+| JavaScript allocations per frame in steady state | 0 | 0 |

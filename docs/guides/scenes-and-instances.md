@@ -1,0 +1,140 @@
+# Scenes and instances
+
+How a scene holds things, how to add and remove them while the game runs, how one thing follows another, how to pin an HTML label to something in the world, and how to release it all. For someone who has the [quick start](../start/quick-start.md) running.
+
+## Statics and dynamic instances
+
+A scene has two kinds of content.
+
+| | Static | Dynamic instance |
+| --- | --- | --- |
+| Declared in | `SceneContent.statics` | `scene.spawn(...)` at any time |
+| Moves | Never, after `createScene` | Yes: `setTransform`, `setPosition`, the `transforms` array |
+| Cost model | Meshes placed once are merged per chunk and material and drawn from render bundles; chunks outside the view are skipped as units. A mesh placed several times, or of more than 16 384 vertices, is instanced instead. | Culled per instance by bounding sphere; instances of one mesh and material state are drawn together. |
+| Can be spawned? | A mesh whose placements were all merged is not uploaded again, so spawning it fails. Set `SceneOptions.keepMergedSources` to keep it spawnable. | Yes |
+
+Use statics for the level and dynamic instances for everything that moves, appears or disappears. The size of a chunk is `SceneOptions.chunkSize` (16 m). See [ARCHITECTURE.md §7](../../ARCHITECTURE.md#7-rendering-srcrender).
+
+## Spawning
+
+```ts
+const crate = scene.spawn('crate', { tint: [1, 0.85, 0.85, 1], castShadows: true });
+scene.setTransform(crate, 2, 0.5, -1,  0, 0, 0, 1,  1);  // px py pz, qx qy qz qw, uniform scale
+scene.setTint(crate, 1, 1, 1, 1);
+scene.setVisible(crate, false);
+```
+
+`spawn` takes a mesh index or a mesh name and optional `SpawnOptions` (`materials`, `tint`, `lightMask`, `jointOffset`, `visible`, `castShadows`; see the [reference](../reference/api-reference.md#scene)). It reuses the slot of a removed instance when one is free, which allocates nothing; storage grows only when none is. Size `SceneOptions.dynamicCapacity` (default 1024) for the number of instances you expect so that growth stays a load-time event.
+
+Mesh names come from the content. For a pack, a model that is a single mesh has the model's name; a model with several meshes has `<model>#static`, `<model>#<rig>`, or `<mesh>/<k>` for a group split at 65 535 vertices. Spawning by index (`content.models.get('truck')!.meshes[i]`) always works.
+
+Units are metres, +Y is up, -Z is forward, quaternions are `[x, y, z, w]` ([conventions](../../ARCHITECTURE.md#2-conventions)).
+
+## Handles and their limit
+
+`spawn` returns a handle: a non-negative integer below 2^30 with a slot in the low bits and a generation above them. `0` is never a live handle. Every call that takes a handle compares it with its slot's current handle in constant time, and a dead handle makes the call a no-op: `isAlive` is false, `slotOf` is -1, `despawn` is false.
+
+A slot's handles repeat after `scene.generationLimit` reuses of that slot: 16 383 by default, 8 191 when `maxInstances` is 131 071, 1 023 at 1 048 575. Free slots are reused oldest first within each kind of mesh, so at the default a slot reused every frame comes round after about 4.5 minutes at 60 Hz. A handle kept across that many reuses can name a newer instance, and `isAlive` cannot tell. Three ways to be safe, in order of effort:
+
+- drop a handle when you remove the thing it names;
+- check kept handles with `isAlive` more often than the wrap period;
+- keep the epoch next to a handle you keep for long:
+
+```ts
+const boss = scene.spawn('boss');
+const bossEpoch = scene.handleEpoch(boss);
+// ... much later, possibly after the slot's handles wrapped:
+if (scene.isAliveSince(boss, bossEpoch)) scene.setTint(boss, 1, 0.5, 0.5, 1);
+```
+
+`stats.instanceGenerationWraps` counts the wraps since the scene started.
+
+## Moving many instances
+
+`setTransform` is cheap. For thousands of movers, write the floats yourself:
+
+```ts
+// 8 floats per slot: px, py, pz, scale, qx, qy, qz, qw
+const t = scene.transforms;           // read it after spawning: it is replaced when storage grows
+const o = scene.slotOf(handle) * 8;
+t[o] = x; t[o + 1] = y; t[o + 2] = z; t[o + 3] = 1;
+t[o + 4] = 0; t[o + 5] = 0; t[o + 6] = 0; t[o + 7] = 1;
+scene.markMoved(scene.slotOf(handle), 1);   // slots [first, first + count)
+```
+
+In a fresh scene consecutive spawns get consecutive slots starting at 1, so one `markMoved(firstSlot, count)` can cover a run; after removals there is no such guarantee. Only marked slots are uploaded, so a frame in which nothing moved uploads no transforms. An attached child is written by the attachment resolver; move it through its offset.
+
+## Removing
+
+```ts
+scene.despawn(crate);   // dead at once; gone from the picture at this frame's flush
+```
+
+`despawn` kills the handle immediately and queues the slot (constant time, no allocation). The frame's one removal point, the flush, runs after your update and before anything is uploaded: it applies the attachment policies of the instance's children, takes its items out of the cull loops and puts the slot into the free pool. Spawning and removing a few thousand instances every frame is measured and supported ([ARCHITECTURE.md §15](../../ARCHITECTURE.md#15-instance-lifecycle-and-attachments-srccorehandlets-srcrenderdynamic-drawsts-srcscene-srcanim), the "Measured" section).
+
+## Attachments
+
+An attachment makes one instance follow another. The child's transform is the parent's transform composed with an offset in the parent's space.
+
+```ts
+const cart = scene.spawn('cart');
+const stack = scene.spawn('crate');
+// offset: px py pz scale qx qy qz qw
+scene.attach(stack, cart, { offset: [0.3, 0.42, 0, 1, 0, 0.17, 0, 0.985] });
+scene.setPosition(cart, 4, 0, 1);       // the crate follows, with no further call
+scene.setAttachmentOffset(stack, [0.3, 0.6, 0, 1, 0, 0, 0, 1]);
+scene.detach(stack);                    // stays where it is
+```
+
+| Option | Meaning |
+| --- | --- |
+| `offset` | Offset in the parent's space; default identity. |
+| `keepWorld` | Compute the offset so the child stays where it is now. Overrides `offset`. |
+| `joint` | `{ source, index }`: follow joint `index` of an animated instance (an `AnimInstance` from the [animation world](animation.md#attaching-to-joints)). The parent is still the scene instance that is skinned by it. |
+| `onParentRemoved` | `'remove'` (default) despawns the child with its parent, so chains cascade within the flush; `'detach'` leaves the child where it is. |
+
+`attach` returns `false` and does nothing when either handle is dead. It fails on a cycle or on a chain deeper than `MAX_ATTACH_DEPTH` (8). Attaching again replaces the child's row. `parentOf(child)` returns the parent handle or 0.
+
+The resolver runs once per frame after the flush, so after your update, your animation update and your physics. When no parent moved it returns without visiting a row (`stats.attachmentsVisited` is 0). Chains compose in double precision, so rounding to float happens once.
+
+## Anchors for HTML interfaces
+
+Build the interface in HTML over the canvas; the engine tells you where things are on screen. An anchor is a world position, or an instance with an offset in the instance's local space (so it turns and scales with it).
+
+With `scene`, `camera`, `crate` and `update` as in the quick start, and a `<div id="labels">` placed over the canvas:
+
+```ts
+import { applyAnchorElements, bindAnchorElement, createAnchorElements } from '../../src/engine.ts';
+
+const overlay = document.getElementById('labels')!;
+const anchor = scene.addInstanceAnchor(crate, 0, 0.8, 0);   // 0.8 m above the crate's origin
+const labels = createAnchorElements(scene.anchors, 16);
+const el = document.createElement('div');
+el.style.cssText = 'position:absolute; left:0; top:0; will-change:transform';
+el.textContent = 'crate';
+overlay.append(el);                       // an absolutely positioned layer at the canvas's top-left corner
+bindAnchorElement(labels, anchor, el);
+
+engine.start(scene, camera, update, () => { applyAnchorElements(labels); });
+```
+
+Every frame the engine projects all anchors in one loop into `scene.anchors.out` (CSS pixels from the canvas's top-left corner, view depth, a visibility flag), allocating nothing and touching no DOM. `applyAnchorElements` puts each element's top-left corner on its point with `transform: translate3d(...)` and writes only when a position moved by more than the threshold (0.1 CSS px by default) or visibility changed, so a still frame makes no style writes. Centre an element with an inner wrapper or a CSS translate of its own.
+
+Positions are in the CSS size you passed to `engine.resize`, whatever the device pixel ratio or internal render scale. The elements are drawn by the browser over the canvas, so scene geometry does not hide them; test occlusion yourself, for example with `pick` from the [input module](input.md#picking) against shapes that stand for the occluders. An anchor on a removed instance is invisible from the next projection on. When a label's target is removed, bind its element to another anchor with `rebindAnchorElement(labels, index, anchor)`, and free the anchor with `scene.removeAnchor`.
+
+To read the numbers yourself: `const o = anchorOffset(scene.anchors, anchor)`, then `scene.anchors.out[o + A_X]`, `A_Y`, `A_DEPTH` and `A_VISIBLE`.
+
+## Teardown
+
+```ts
+scene.destroy();    // a level ends
+engine.destroy();   // the page drops the canvas
+```
+
+`scene.destroy()` releases everything the scene owns: buffers, textures, instances, lights, joints, attachments and anchors. What the engine shares between scenes (pipelines, layouts, the environment) stays. The memory counters in `stats` return to their values before `createScene`, to the byte, unless the engine allocated objects of its own in between (render targets on the first frame and on resize; the bloom and depth-of-field chains when switched on).
+
+After `destroy()`, every handle of the scene is dead: queries and writes are no-ops with the dead-handle answer, and calls that create something (`spawn`, `allocateJoints`, `addAnchor`, `addInstanceAnchor`, `meshIndex`), `internal`, `attachments`, and `engine.frame` or `engine.start` with that scene throw an `EngineError`. Destroying a scene inside the `update` of the frame that renders it is allowed: the frame ends when `update` returns and the canvas keeps the previous image. The loop started with `engine.start` stops before its next frame when its scene is destroyed; call `start` again with another scene. `engine.destroy()` stops the loop, destroys the scenes still alive, releases the engine's own objects and the device. A second call of either does nothing. The engine holds every scene it created until one of the two calls, so a scene you forget stays in the counters.
+
+## The lifecycle page
+
+`examples/lifecycle/index.html` exercises all of this and checks it. Build, serve and open it with `?mode=demo` (the default): things appear and disappear continuously, a cart carries a stack of crates, a walking figure holds a lamp on its hand joint, and HTML labels follow some of them. Other modes: `churn` (steady spawn and despawn of tens of thousands of instances), `shadow`, `anchors`, `teardown` (scenes built, drawn and destroyed again and again). The page's header lists the parameters; `node tools/shot.ts --page examples/lifecycle/index.html` runs its checks and fails when one fails ([GPU testing](../development/gpu-testing.md)).

@@ -1,0 +1,262 @@
+# API reference
+
+Signatures and defaults of the engine's public API, as `src/engine.ts` exports it, plus the pack reader that produces the renderer's content. For a task-oriented introduction see the [guides](../README.md#guides); for the contract behind the API see [ARCHITECTURE.md §10](../../ARCHITECTURE.md#10-public-api-shape).
+
+The engine has no package entry yet (`package.json` has no `exports`, and nothing usable is published to npm). Import by relative path, with the `.ts` extension, from the repository:
+
+```ts
+import { createEngine, lookAt } from '../../src/engine.ts';
+import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
+```
+
+`tools/build.ts` turns `.ts` specifiers into `.js` in `dist/`. Animation, audio and input are separate modules with their own entry files (`src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`); they are listed at the end of this page and covered by their guides.
+
+`EngineError` (thrown for invalid content and for calls on a destroyed engine or scene) is defined in `src/core/assert.ts` and is not re-exported from `src/engine.ts`. Match it by `error.name === 'EngineError'`.
+
+## Contents
+
+- [Engine](#engine)
+- [Scene](#scene)
+- [Camera](#camera)
+- [Post](#post)
+- [Anchors](#anchors)
+- [Lights and content](#lights-and-content)
+- [Stats](#stats)
+- [Pack reader](#pack-reader)
+- [Other modules](#other-modules)
+
+## Engine
+
+```ts
+createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions): Promise<Engine>
+```
+
+Requests a WebGPU adapter and device, configures the canvas (opaque), and compiles the engine's base pipelines. Throws an `EngineError` when WebGPU, an adapter or a canvas context is not available. A failed start-up keeps no device.
+
+| `EngineOptions` field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects the [quality knobs](../guides/post-processing-and-quality.md#quality-tiers). |
+| `fixedDt` | `number` | `0` | When above 0, every step advances the clock by exactly this many seconds (deterministic runs). |
+| `timestamps` | `boolean` | on when the adapter offers `timestamp-query` | `false` turns timestamp queries off even when available. |
+| `onError` | `(message: string) => void` | logs to `console.error` | Called for every uncaptured GPU error and for device loss. |
+| `gpu` | `{ powerPreference?, disableFeatures? }` | `'high-performance'`, none | `disableFeatures` names optional device features to leave off (testing fallbacks). |
+
+| `Engine` member | Type | Meaning |
+| --- | --- | --- |
+| `stats` | `Stats` | One preallocated record, updated every frame. See [stats](stats.md). |
+| `knobs` | `QualityKnobs` | The tier's settings (read-only). |
+| `caps` | `Caps` | Optional features the adapter offered: `bc`, `astc`, `etc2`, `timestampQuery`, `hdrCompact`, `floatFilter`, plus `vendor`, `architecture` and `isFallbackAdapter`. |
+| `clock` | `Clock` | `time` (seconds), `dt`, `frame`, `frameMs`, `fixedDt`, `maxDt` (0.1 s, the upper bound of a real-time step). |
+| `post` | `PostSettings` | The post-processing record; write fields at any time. See [Post](#post). |
+| `setColorLut(lut)` | `(lut: ColorLut \| null) => void` | Replaces the colour-grading LUT (`null` = neutral). Uploads: call at load or on a scene change. |
+| `createScene(content, options?)` | `Promise<Scene>` | Builds a scene from [`SceneContent`](#lights-and-content). Compiles the pipelines its content needs before it resolves. |
+| `createCamera(fovY?, near?)` | `Camera` | `fovY` in radians (default 50 degrees), `near` in metres (default 0.05). |
+| `resize(cssWidth, cssHeight, devicePixelRatio)` | `void` | Sets the canvas backing store to CSS size times the ratio, capped by the tier's `maxDpr`. Also the CSS size anchors are reported in. |
+| `frame(scene, camera, now, update?)` | `void` | Advances the clock to `now` (a `requestAnimationFrame` timestamp in ms) and renders one frame, for games that own their loop. |
+| `start(scene, camera, update?, after?)` | `void` | Runs the `requestAnimationFrame` loop. `update(dt, time)` runs first in every frame; `after()` runs once the frame is submitted. The loop stops before its next frame when its scene is destroyed. |
+| `stop()` | `void` | Stops the loop. |
+| `destroy()` | `void` | Stops the loop, destroys every scene still alive, releases the engine's GPU objects and the device. A second call does nothing. |
+| `destroyed` | `boolean` | True once `destroy()` was called. |
+
+Every frame runs in this order: the game's `update`, the removal flush, the attachment resolver, the renderer (uploads, culling, passes), the anchor projection ([ARCHITECTURE.md §15](../../ARCHITECTURE.md#15-instance-lifecycle-and-attachments-srccorehandlets-srcrenderdynamic-drawsts-srcscene-srcanim)).
+
+`SceneOptions`, the second argument of `createScene`:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `dynamicCapacity` | 1024 | Initial dynamic instance capacity. Grows on spawn. |
+| `maxInstances` | the larger of 65 535 and `dynamicCapacity` | The most dynamic instances alive at once. It also sets how many reuses of one slot pass before its handles repeat (see [handles](../guides/scenes-and-instances.md#handles-and-their-limit)). |
+| `jointCapacity` | 1024 | Initial joint capacity beyond the identity block. Grows on `allocateJoints`. |
+| `maxLights` | the larger of 64 and the content's light count | Size of the light list. |
+| `mergeStatics` | `true` | Merge singleton static meshes per chunk and material. |
+| `chunkSize` | 16 | Edge of the static chunk grid, in metres. Must be positive. |
+| `keepMergedSources` | `false` | Keep meshes on the GPU even when every placement of them was merged into static geometry. Without it, spawning such a mesh fails. |
+| `lightCulling` | `'auto'` | `'flat'`, `'clustered'` or `'auto'`; see [lights](../guides/lights-and-shadows.md#many-lights). |
+
+## Scene
+
+A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are small non-negative integers (a slot and a generation); `0` is never a live handle.
+
+| Member | Signature | Meaning |
+| --- | --- | --- |
+| `spawn` | `(mesh: number \| string, options?: SpawnOptions) => number` | Spawns a dynamic instance of a mesh, by index or by mesh name, and returns its handle. Fails when the mesh name is unknown or the mesh was merged into static geometry and not kept. |
+| `despawn` | `(handle) => boolean` | The handle is dead from this call on; the instance disappears at this frame's flush. `false` for a dead handle. |
+| `isAlive` | `(handle) => boolean` | |
+| `handleEpoch` | `(handle) => number` | The handle's epoch, or `-1` for a dead one. Store it next to a handle you keep for long. |
+| `isAliveSince` | `(handle, epoch) => boolean` | `isAlive`, and false when the handle names a later instance after the slot's handles repeated. |
+| `slotOf` | `(handle) => number` | Transform slot of a live handle, or `-1`. |
+| `instancesAlive`, `maxInstances`, `generationLimit` | `number` (read-only) | Live instances; the handle split in use; reuses of one slot before its handles repeat. |
+| `setTransform` | `(handle, px, py, pz, qx, qy, qz, qw, scale) => void` | Position, unit quaternion `[x, y, z, w]` and uniform scale. A dead handle is ignored. |
+| `setPosition` | `(handle, px, py, pz) => void` | |
+| `transforms` | `Float32Array` (read-only) | 8 floats per slot: `px, py, pz, scale, qx, qy, qz, qw`, at `slotOf(handle) * 8`. Replaced when spawning grows storage, so read it after spawning. |
+| `markMoved` | `(firstSlot, count) => void` | Marks slots written directly through `transforms`. |
+| `setTint` | `(handle, r, g, b, a) => void` | Linear RGBA multiplied into the base colour and alpha. |
+| `setVisible` | `(handle, visible) => void` | |
+| `setLayerIntensity` | `(layer, value) => void` | Intensity multiplier of light layer 0 to 7 (direct and baked light). |
+| `setLight` | `(index, light: LightDesc) => void` | Adds or replaces light `index` (below `SceneOptions.maxLights`). A light cannot gain shadows after build or change kind while shadowed. |
+| `setLightPosition`, `setLightDirection` | `(light, x, y, z) => void` | Move a light, or point a spot light or the sun (normalised). |
+| `lightCulling` | `'auto' \| 'flat' \| 'clustered'` | Read and write at any time. |
+| `allocateJoints` | `(count) => number` | Reserves joint matrices (identity); returns the first joint index for `SpawnOptions.jointOffset`. |
+| `freeJoints` | `(first, count) => void` | Gives joints back. Freeing twice is ignored. |
+| `joints` | `Float32Array` (read-only) | 12 floats (a 3×4 matrix, three rows) per joint. Replaced when `allocateJoints` grows it. |
+| `markJoints` | `(first, count) => void` | |
+| `attach` | `(child, parent, options?: AttachOptions) => boolean` | Attaches `child` to `parent`, or to a joint of the animated instance that skins `parent`. `false` when either handle is dead. Fails on a cycle or a chain deeper than `MAX_ATTACH_DEPTH` (8). |
+| `detach` | `(child) => boolean` | Detaches in place; the world transform does not change. |
+| `setAttachmentOffset` | `(child, offset: ArrayLike<number>) => boolean` | Offset layout: `px, py, pz, scale, qx, qy, qz, qw`. |
+| `parentOf` | `(child) => number` | Parent handle, else 0. |
+| `anchors`, `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor` | see [Anchors](#anchors) | |
+| `exposure` | `number` (default 1) | Manual exposure multiplier; multiplied by auto exposure when that is on. |
+| `envIntensity` | `number` (default 1) | Intensity of the environment lighting. |
+| `clearColor` | `Float64Array` (3) | Background where nothing is drawn: linear scene-referred RGB, default `(0.012, 0.010, 0.009)`. Write the components. |
+| `meshIndex` | `(name) => number` | Index of a mesh by name; fails for an unknown name. |
+| `internal`, `attachments` | read-only | Renderer and attachment state for tools and tests. Throw once the scene is destroyed. |
+| `destroy()`, `destroyed` | | Releases everything the scene owns. After it, queries and writes are no-ops with the dead-handle answer and calls that create something throw. A second call does nothing. |
+
+`SpawnOptions`:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `materials` | the mesh's | Per-submesh material overrides, as scene material indices. A material whose UVs were written for its texture transform cannot replace one packed without it, nor the reverse. |
+| `tint` | white | Linear RGBA. |
+| `lightMask` | all channels | Light channels the instance receives (bit i = channel i). |
+| `jointOffset` | none | First joint of this instance in the scene's joint buffer (skinned meshes). |
+| `visible` | `true` | |
+| `castShadows` | `true` | Blended materials never cast. |
+
+`AttachOptions`:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `offset` | identity | Offset in the parent's space: `px, py, pz, scale, qx, qy, qz, qw`. |
+| `keepWorld` | `false` | Compute the offset so the child stays where it is now. Overrides `offset`. |
+| `joint` | none | `{ source, index }`: follow joint `index` of an animated instance (`source` is an `AnimInstance`, or anything with its shape). |
+| `onParentRemoved` | `'remove'` | `'remove'` despawns the child with its parent; `'detach'` leaves it in place. |
+
+## Camera
+
+```ts
+interface Camera {
+  readonly position: Float32Array;   // 3
+  readonly target: Float32Array;     // 3
+  readonly up: Float32Array;         // 3, default (0, 1, 0)
+  fovY: number;                      // radians
+  near: number;                      // metres
+  aspect: number;                    // set by the renderer every frame
+  readonly view: Float32Array;       // 16, column-major
+  readonly proj: Float32Array;       // 16
+  readonly viewProj: Float32Array;   // 16
+  readonly invViewProj: Float32Array; // 16
+  readonly planes: Float32Array;     // 24: left, right, bottom, top, near, far (degenerate)
+}
+```
+
+| Function | Meaning |
+| --- | --- |
+| `lookAt(camera, ex, ey, ez, tx, ty, tz)` | Writes the eye position and the target. |
+| `updateCamera(camera, aspect)` | Recomputes the matrices for an aspect ratio. The renderer calls it every frame; call it yourself when you need fresh matrices before the next frame (for picking, for example). |
+
+The projection is reverse-Z with an infinite far plane (near maps to 1, far to 0). The default position is `(0, 1.5, 4)` looking at the origin.
+
+## Post
+
+`engine.post` is a plain `PostSettings` record. `createPostSettings()` returns one with the defaults. Fields, defaults and effects are in the [post-processing guide](../guides/post-processing-and-quality.md#settings).
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `createPostSettings` | `() => PostSettings` | |
+| `generateLut` | `(size, transform: (rgb: Float64Array) => void) => ColorLut` | Builds a LUT from a function of display-encoded colour; `rgb` is in [0, 1] on the way in and out. Load time. |
+| `neutralLut` | `(size = 32) => ColorLut` | The identity LUT. |
+| `neutralStrip` | `(size = 32) => { width, height, pixels }` | The neutral horizontal strip (RGBA8) an artist grades in an image editor. |
+| `lutFromStrip` | `(pixels, width, height) => ColorLut` | Reads strip pixels (RGBA8, top row first). Horizontal and vertical strips are accepted. |
+| `lutFromImage` | `(image: ImageBitmap) => ColorLut` | Reads a decoded strip image. Browser only, load time. |
+
+`ToneMapper` is `'neutral' | 'aces' | 'agx' | 'none'`.
+
+## Anchors
+
+Anchors pin HTML elements to points in the scene. Handles have the same shape as instance handles. See the [scenes guide](../guides/scenes-and-instances.md#anchors-for-html-interfaces) for a worked example.
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `scene.addAnchor` | `(x, y, z) => number` | An anchor at a world position. |
+| `scene.addInstanceAnchor` | `(instance, x, y, z) => number` | Follows an instance; the offset is in the instance's local space. Invisible once the instance is removed. |
+| `scene.setAnchorPosition`, `scene.removeAnchor` | `(anchor, x, y, z)`, `(anchor)` | |
+| `scene.anchors.out` | `Float32Array` | `ANCHOR_FIELDS` (4) floats per anchor, at `anchorOffset(scene.anchors, anchor)`: `A_X`, `A_Y` (CSS pixels from the canvas's top-left corner), `A_DEPTH` (view depth), `A_VISIBLE` (non-zero when in front of the near plane and inside the viewport). |
+| `isAnchorAlive` | `(anchors, anchor) => boolean` | |
+| `createAnchorElements` | `(anchors, capacity = 64, threshold = 0.1) => AnchorElements` | Optional DOM helper. A position that moved by at most `threshold` CSS pixels is not written again. |
+| `bindAnchorElement` | `(e, anchor, element) => number` | Binds an element; returns its index. Fails when the list is full. |
+| `rebindAnchorElement` | `(e, index, anchor) => void` | |
+| `applyAnchorElements` | `(e) => number` | Writes `transform` and `visibility` of elements that moved or changed visibility; returns the number of style writes. |
+
+## Lights and content
+
+`SceneContent` is what `createScene` takes. The pack reader produces it ([below](#pack-reader)); the example pages build it by hand with helpers from `examples/shared/`.
+
+```ts
+interface SceneContent {
+  meshes: readonly MeshDesc[];
+  textures: readonly TextureDesc[];
+  materials: readonly MaterialDesc[];
+  statics: readonly StaticInstanceDesc[];
+  lights: readonly LightDesc[];
+  lightmaps?: LightmapSetDesc;   // provisional: no bake pipeline exists yet
+}
+```
+
+`StaticInstanceDesc`: `mesh`, `position`, `rotation` (unit quaternion), `scale` (uniform), and optionally `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`. Statics never move after `createScene`.
+
+`MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it; build one by hand only through a generator such as `examples/shared/mesh-gen.ts`.
+
+`LightDesc`:
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | `'point'`, `'spot'` or `'directional'`. |
+| `position` | Required by the type; ignored by directional lights. |
+| `direction` | Spot axis, pointing away from the light; for a directional light, the direction its light travels. Defaults to `(0, -1, 0)`. |
+| `color`, `intensity` | Linear RGB and a multiplier. |
+| `range` | Distance at which the light fades to zero. Must be positive for point and spot lights; required by the type, ignored by directional lights. |
+| `innerAngle`, `outerAngle` | Spot cone half-angles in radians (outer default 45 degrees, inner default 0.8 times the outer). |
+| `layer` | Light layer 0 to 7. |
+| `channels` | Channel mask (bit i = channel i); default all. Matched against an instance's `lightMask`. |
+| `castShadows`, `shadow` | Shadow maps for this light, and its `ShadowDesc`. See [lights and shadows](../guides/lights-and-shadows.md). |
+
+## Stats
+
+`engine.stats` is a single preallocated `Stats` record; read it from the `after` callback or from your own loop. Every field is documented in [stats](stats.md). The `CpuSplit` type (`update`, `frame`, `transforms`, `cull`, `sort`, `drawList`, `encode`, `render`, `total`, `shadow`, `cluster`, `lifecycle`) is exported with `Stats`.
+
+## Pack reader
+
+`src/asset/pack-reader.ts`. No `node:` imports; it also runs under Node.
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `fetchPackStream` | `(url, options?) => Promise<Pack>` | `fetch`es a pack and opens it as a stream. `options` may carry `init` (a `RequestInit`), `verify`, `onSection` and `onProgress`. Falls back to `openPack` when the response has no body. Throws a `PackError` on a non-OK status. |
+| `openPackStream` | `(stream: ReadableStream<Uint8Array>, options?) => Promise<Pack>` | Resolves once the header and the TOC are parsed; sections become available as their bytes arrive. `pack.done` settles when the stream is consumed. |
+| `openPack` | `(buffer: ArrayBuffer \| Uint8Array, options?) => Promise<Pack>` | A pack held completely in memory. Raw sections are zero-copy views. |
+| `placeModel` | `(content, model, position, rotation = [0, 0, 0, 1], scale = 1) => StaticInstanceDesc[]` | One static placement for every static mesh of a model. Skinned meshes are skipped; spawn them. |
+| `PackError` | class | Thrown for corrupt, truncated or unsupported packs. |
+
+Options: `verify` (default `true`) checks the CRC-32 of every section and every index; `onProgress(loaded, total)` and `onSection(index, bytes)` are stream-mode callbacks.
+
+| `Pack` member | Meaning |
+| --- | --- |
+| `toc`, `header`, `byteLength`, `verify` | The parsed table of contents (models, meshes, materials, textures, skeletons, clips, sections), the header, the file length, and whether sections are verified. |
+| `done` | Settles when the whole pack has been received. |
+| `content(modelNames?)` | `Promise<PackContent>`: meshes, textures and materials of the named models (default: all), with indices local to the returned arrays, plus `models` (per model: `meshes`, `skeleton`, `clips`) and `warnings` (material features the renderer cannot express). |
+| `mesh(ref)`, `skeleton(index)`, `clip(index)`, `reducedClip(index)` | One mesh as a `MeshDesc`; a skeleton as `SkeletonData`; a clip as `ClipData` (sampled tracks; reduced clips are dequantised); a reduced clip as stored. |
+| `modelIndex(name)`, `meshIndex(name)` | Look-ups that throw a `PackError` for an unknown name. |
+| `section(index)` | Decoded bytes of one section, CRC-checked. |
+| `release(indices?)` | Stream mode keeps every decoded section until released; release what has been uploaded. A no-op in buffer mode. |
+
+## Other modules
+
+These are not re-exported from `src/engine.ts`. Each has an entry file and a guide.
+
+| Module | Entry | Main exports | Guide |
+| --- | --- | --- | --- |
+| Animation | `src/anim/index.ts` | `createSkeleton`, `createClip`, `clipMask`, `compileGraph`, `createAnimWorld`, `createTwoBoneIK`, `createLookAt`, `createSpringChain`, `createMask` | [Animation](../guides/animation.md) |
+| Audio | `src/audio/index.ts` | `createAudio`, `ZorzaAudio` (with `music` and `dialogue`), `scanLibrary`, `generateImpulse`, `dbToGain`, `gainToDb` | [Audio](../guides/audio.md) |
+| Input | `src/input/index.ts` | `createInput`, `createActionMap`, `createLook`, `createTouchControls`, `createGestures`, the picking helpers, `Key` | [Input](../guides/input.md) |
+| Math | `src/core/math/` | `vec3`, `quat`, `mat4`, `color` and others, as namespaced modules that write into an `out` argument | [Conventions](../../ARCHITECTURE.md#2-conventions) |
+| Orbit camera | `src/scene/orbit.ts` | `createOrbit`, `applyOrbit`, `attachOrbit` | The example pages use it for mouse orbiting. |

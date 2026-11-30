@@ -42,6 +42,10 @@ Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in 
 
 [CONTRIBUTING.md](CONTRIBUTING.md) lists the test, type-check and pack commands.
 
+## Documentation
+
+The [documentation](docs/README.md) has a quick start, guides for each part of the engine, an API and tools reference, and notes for working on the engine. [ARCHITECTURE.md](ARCHITECTURE.md) is the contract the code follows.
+
 ## Performance
 
 Zorza is measured against three.js, Babylon.js and PlayCanvas on the same scenes and the same hardware. The suite is in [`bench/`](bench/README.md), and the results will be published here, including the scenes where Zorza loses. A quality suite in the same folder draws public Khronos glTF sample models in Zorza, three.js and Babylon.js under the same conditions and compares the pictures (bench/README.md, "Quality suite").
