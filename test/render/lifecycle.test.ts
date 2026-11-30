@@ -1,10 +1,11 @@
 // Instance lifecycle in the dynamic set (ARCHITECTURE §15): handles and the
 // flush point, slot reuse before growth, the sorted list kept consistent
 // under mixed churn (against a fresh rebuild every frame) and under rewrites
-// in place with other materials (against a fresh set every frame), shadow
-// invalidation records, and the steady-churn acceptance run (churn-probe.ts
-// in a child process with --expose-gc: 50 000 instances, 2 000 despawned and
-// spawned per frame for 600 frames).
+// in place with other materials (against a fresh set every frame), the order
+// of blended items at one distance (against a fresh set on the same slots
+// every frame), shadow invalidation records, and the steady-churn acceptance
+// run (churn-probe.ts in a child process with --expose-gc: 50 000 instances,
+// 2 000 despawned and spawned per frame for 600 frames).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -251,12 +252,11 @@ function check(set: DynamicSet, alive: number, planes: Float32Array): void {
  * What a prepared set draws, in order, with the pipeline variant, texture set and geometry of each
  * draw and the place, material and tint of each instance. An opaque or mask draw is one line with
  * its instances sorted, since a segment keeps its items in no order. Blended items are one line
- * each, as drawn, far to near; only the blended submeshes of one instance, which tie in distance
- * and keep the order of the blend list, are sorted among themselves.
+ * each, as drawn: far to near, and the submeshes of one instance, which tie in distance, in the
+ * mesh's submesh order.
  */
 function drawsOf(set: DynamicSet): string[] {
   const out: string[] = [], d = set.list.data, tr = set.transforms;
-  let tie = '', tieFrom = 0;
   for (let i = 0; i < set.list.count; i++) {
     const o = i * DRAW_FIELDS, first = d[o + D_FIRST_INSTANCE], n = d[o + D_INSTANCE_COUNT];
     const state = `pipeline ${d[o + D_PIPELINE]} textures ${d[o + D_BIND_GROUP]} geometry ${d[o + D_GEOMETRY]}`;
@@ -266,12 +266,10 @@ function drawsOf(set: DynamicSet): string[] {
       const at = `(${tr[t]} ${tr[t + 1]} ${tr[t + 2]})`;
       const member = `${at} material ${set.recordsU32[r + I_MATERIAL]} tint ${set.records[r + I_TINT]}`;
       if (i < set.opaqueEnd) { members.push(member); continue; }
-      if (at !== tie) { out.push(...out.splice(tieFrom).sort()); tie = at; tieFrom = out.length; }
       out.push(`blend ${member} ${state}`);
     }
-    if (i < set.opaqueEnd) { out.push(`solid ${state} from ${first}: ${members.sort().join(', ')}`); tieFrom = out.length; }
+    if (i < set.opaqueEnd) out.push(`solid ${state} from ${first}: ${members.sort().join(', ')}`);
   }
-  out.push(...out.splice(tieFrom).sort());
   return out;
 }
 
@@ -425,6 +423,117 @@ test('a rewrite in place with other materials moves the items to their new keys:
     for (let k = 0; k < 12; k++) rewrite(things[rand(things.length)], overrides[rand(overrides.length)]);
     frame(`removals, spawns and rewrites, frame ${f}`);
   }
+});
+
+for (const capacity of [16, 70000]) test(`blended items at one distance draw in one order whatever the set held before: an instance's submeshes in their order, instances by slot (${capacity} slots)`, () => {
+  // Kinds: 0 one blended submesh; 1 two blended; 2 three: blended, opaque, blended; 3 one opaque.
+  const { arena } = fakeContent([1, 2, 3, 1], [0, 1, 2, 3, 5]);
+  const materials = fakeMaterials();
+  const { device } = countingDevice();
+  const planes = frustum(10);
+  // Beyond 65 536 slots the blend list is put in order by two sorts instead of one.
+  const make = (): DynamicSet => createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, capacity, 16);
+  // Four places around the view axis of the eye (0, 0, 10), all at exactly one distance from it: every blended item
+  // ties with every other, so the order between them is the tie order alone. Slot s stands at places[s % 4].
+  const places = [[-2, 0, 0], [2, 0, 0], [0, 2, 0], [0, -2, 0]];
+  const placeAll = (set: DynamicSet): void => {
+    for (let slot = 1; slot < set.count; slot++) if (set.handles[slot] !== 0) { set.transforms.set(places[slot % 4], slot * 8); markDirty(set, slot); }
+  };
+  /** The draw list as it is, and the draw order as (slot, geometry); within an opaque draw the members as a set. */
+  const drawn = (set: DynamicSet): string[] => {
+    const out: string[] = [], d = set.list.data;
+    for (let i = 0; i < set.list.count; i++) {
+      const o = i * DRAW_FIELDS, first = d[o + D_FIRST_INSTANCE], n = d[o + D_INSTANCE_COUNT];
+      const members: string[] = [];
+      for (let k = 0; k < n; k++) { const it = set.drawOrder[first + k]; members.push(`slot ${set.itemInstance[it]} geometry ${set.itemGeometry[it]}`); }
+      if (i < set.opaqueEnd) members.sort();
+      out.push(`${i < set.opaqueEnd ? 'solid' : 'blend'} pipeline ${d[o + D_PIPELINE]} textures ${d[o + D_BIND_GROUP]} geometry ${d[o + D_GEOMETRY]} from ${first}: ${members.join(', ')}`);
+    }
+    return out;
+  };
+  /** A set that held nothing else: what `set` holds, spawned on the same slots in slot order (free slots spawned and despawned). */
+  const fresh = (set: DynamicSet): DynamicSet => {
+    const f = make(), att = createAttachments();
+    for (let slot = 1; slot < set.count; slot++) {
+      const alive = set.handles[slot] !== 0, mats: number[] = [];
+      for (let s = 0; alive && s < set.itemCount[slot]; s++) mats.push(set.recordsU32[itemOf(set, slot, s) * INSTANCE_FLOATS + I_MATERIAL]);
+      assert.equal(spawnDynamic(f, arena, materials, alive ? set.mesh[slot] : 3, { materials: alive ? mats : undefined, visible: !alive || set.visible[slot] === 1 }), slot);
+    }
+    for (let slot = 1; slot < set.count; slot++) if (set.handles[slot] === 0) despawnDynamic(f, f.handles[slot]);
+    flushRemovals(f, arena, att);
+    placeAll(f);
+    assert.equal(f.blendOrderDirty, false, 'spawned in slot order, the blend list is in order already');
+    prepareDynamic(device, f, arena, planes, 0, 0, 10);
+    return f;
+  };
+  const set = make(), att = createAttachments();
+  const frame = (label: string): void => {
+    placeAll(set);
+    flushRemovals(set, arena, att);
+    prepareDynamic(device, set, arena, planes, 0, 0, 10);
+    assert.equal(set.blendOrderDirty, false, `${label}: nothing left to sort`);
+    assert.deepEqual(drawn(set), drawn(fresh(set)), label);
+  };
+
+  // An instance of two blended submeshes keeps their order after an unrelated removal whose slot a spawn of its kind re-keys.
+  const one = spawnDynamic(set, arena, materials, 0), two = spawnDynamic(set, arena, materials, 1);
+  frame('fresh');
+  const order = (): string[] => drawn(set).filter((l) => l.includes(`slot ${two} `)).map((l) => l.replace(/.*geometry (\d+) from.*/, '$1'));
+  assert.deepEqual(order(), ['1', '2']);
+  despawnDynamic(set, set.handles[one]);
+  frame('the instance of one submesh removed');
+  assert.equal(spawnDynamic(set, arena, materials, 1), one, 'its slot is re-keyed for two submeshes');
+  frame('its slot reused by another kind');
+  assert.deepEqual(order(), ['1', '2'], 'geometry 1 before geometry 2, as in a fresh set');
+  // The opaque middle submesh of three made blended in place: listed after its neighbours, drawn between them.
+  const three = spawnDynamic(set, arena, materials, 2);
+  frame('an instance of three submeshes, the middle one opaque');
+  rewriteDynamic(set, arena, materials, three, { materials: [1, 1, 1] });
+  frame('its middle submesh made blended');
+  // A lower slot's items made blended in place while the blend list ends with holes: listed after them, drawn first.
+  rewriteDynamic(set, arena, materials, one, { materials: [0, 0] });
+  frame('the first instance made opaque');
+  const four = spawnDynamic(set, arena, materials, 1);
+  frame('another instance of two blended submeshes, on a new slot');
+  despawnDynamic(set, set.handles[four]);
+  frame('removed: its items end the blend list as holes');
+  rewriteDynamic(set, arena, materials, one, {});
+  frame('the first instance blended again');
+
+  const live = (): number[] => { const l: number[] = []; for (let s = 1; s < set.count; s++) if (set.handles[s] !== 0) l.push(s); return l; };
+  // Removed in one frame and replaced by their own kind in the next, in the engine's order (the game's update spawns
+  // and despawns, then the flush releases): after the list was sorted while it held the removed ones' items, the
+  // reused slots' items are in their place, and nothing is sorted again.
+  for (let k = 0; k < 12; k++) spawnDynamic(set, arena, materials, k % 3);
+  frame('twelve more blended instances');
+  const ownKind = (): number[] => live().filter((s) => set.mesh[s] !== 3 && (set.slotInfo[s * SLOT_INFO + S_STATE] & 1) !== 0);
+  let gone: number[] = [];
+  for (let f = 0; f < 6; f++) {
+    for (const kind of gone) spawnDynamic(set, arena, materials, kind);
+    if (f > 0) assert.equal(set.blendOrderDirty, false, `own-kind churn, frame ${f}: the reused slots' items are in place`);
+    gone = [];
+    for (let k = 0; k < 3; k++) { const l = ownKind(), s = l[(f * 7 + k * 5) % l.length]; gone.push(set.mesh[s]); despawnDynamic(set, set.handles[s]); }
+    // Once: a blended item made opaque in place leaves the middle of the list, which is sorted in this frame, with holes in it.
+    if (f === 0) { const s = ownKind().find((h) => set.mesh[h] === 0)!; rewriteDynamic(set, arena, materials, s, { materials: [0] }); assert.ok(set.blendOrderDirty); }
+    frame(`own-kind churn, frame ${f}`);
+  }
+
+  // Churn of every kind, materials made blended or opaque in place, hidden and shown, storage growing, the list rebuilt.
+  let x = 99;
+  const rand = (n: number): number => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n; };
+  const overrides: (readonly number[] | undefined)[] = [undefined, undefined, [1], [0], [1, 0, 1], [0, 1, 1], [1, 1, 1], [3, 1]];
+  const rebuilds = set.rebuilds;
+  for (let f = 0; f < 200; f++) {
+    for (let k = rand(6); k > 0; k--) spawnDynamic(set, arena, materials, rand(4), { materials: overrides[rand(overrides.length)] });
+    for (let k = rand(5); k > 0; k--) { const l = live(); if (l.length > 2) despawnDynamic(set, set.handles[l[rand(l.length)]]); }
+    for (let k = rand(3); k > 0; k--) { const l = live(); rewriteDynamic(set, arena, materials, l[rand(l.length)], { materials: overrides[rand(overrides.length)] }); }
+    for (let k = rand(3); k > 0; k--) { const l = live(), s = l[rand(l.length)]; setDynamicVisible(set, arena, s, set.visible[s] === 0); }
+    // Now and then the lists are rebuilt (as when holes pile up): blended items are then listed in item order.
+    if (rand(8) === 0) set.orderDirty = true;
+    frame(`churn frame ${f}`);
+  }
+  if (capacity === 16) assert.ok(set.capacity > capacity + 1, `instance storage grew: ${set.capacity} slots`);
+  assert.ok(set.rebuilds > rebuilds, `the list was rebuilt (${set.rebuilds - rebuilds} times)`);
 });
 
 test('a removed shadow caster leaves its bounding sphere for the shadow views; a moved one or too many refresh every view', () => {
