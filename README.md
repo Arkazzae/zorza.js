@@ -21,7 +21,7 @@ Zorza is built for games, around a few rules:
 | Rendering: forward HDR, PBR materials, instancing, culled static geometry | working |
 | Asset packs and a glTF converter | working |
 | Audio: buses, spatial sound, music, dialogue | working |
-| Shadows, clustered lights, post-processing | in progress |
+| Shadows, clustered lights, post-processing | working |
 | Physics: 3D rigid bodies with a deterministic step | in progress |
 | Animation: clips, blending, IK, spring bones | in progress |
 | Input: action mapping for keyboard, pointer, gamepad and touch | in progress |
