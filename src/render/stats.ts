@@ -32,9 +32,11 @@ export interface CpuSplit {
   shadow: number;
   /** Clustered light assignment and the changed-range upload of the cluster buffers. */
   cluster: number;
+  /** Instance lifecycle: the removal flush, the attachment resolver and the anchor projection. */
+  lifecycle: number;
 }
 
-const SPLIT_COUNT = 11;
+const SPLIT_COUNT = 12;
 
 export interface Stats {
   frame: number;
@@ -87,7 +89,7 @@ export interface Stats {
   dynamicTriangles: number;
   instances: number;
   staticInstances: number;
-  /** Spawned dynamic instances, visible submesh items, and instances whose transform was uploaded. */
+  /** Live dynamic instances, visible submesh items, and instances whose transform was uploaded. */
   dynamicInstances: number;
   dynamicVisible: number;
   dynamicMoved: number;
@@ -130,6 +132,21 @@ export interface Stats {
   /** Light-cluster pairs dropped because the index list was full (the frame falls back to the flat loop). */
   clusterOverflow: number;
   clusterUploadBytes: number;
+  /** Instance lifecycle (ARCHITECTURE §15): live instances, slots allocated (null slot excluded) and free for reuse. */
+  instancesAlive: number;
+  instanceSlots: number;
+  instanceSlotsFree: number;
+  /** Spawned and removed this frame, and rebuilds of the sorted dynamic list since scene start. */
+  instancesSpawned: number;
+  instancesRemoved: number;
+  dynamicSortRebuilds: number;
+  /** Attachment rows, rows the resolver looked at this frame (0 when no parent moved) and rows it recomputed. */
+  attachments: number;
+  attachmentsVisited: number;
+  attachmentsResolved: number;
+  /** Anchors registered and visible after this frame's projection. */
+  anchors: number;
+  anchorsVisible: number;
 }
 
 export interface StatsHistory {
@@ -145,7 +162,7 @@ export interface StatsHistory {
 }
 
 function split(): CpuSplit {
-  return { update: 0, frame: 0, transforms: 0, cull: 0, sort: 0, drawList: 0, encode: 0, render: 0, total: 0, shadow: 0, cluster: 0 };
+  return { update: 0, frame: 0, transforms: 0, cull: 0, sort: 0, drawList: 0, encode: 0, render: 0, total: 0, shadow: 0, cluster: 0, lifecycle: 0 };
 }
 
 export function createStats(): Stats {
@@ -163,6 +180,8 @@ export function createStats(): Stats {
     shadowViews: 0, shadowViewsUpdated: 0, shadowStaticRenders: 0, shadowDraws: 0, shadowPasses: 0,
     shadowCacheHits: 0, shadowCacheMisses: 0, shadowViewsIdle: 0, shadowCacheHitRate: 0, shadowBytes: 0,
     clustered: 0, clusterEntries: 0, clusterOverflow: 0, clusterUploadBytes: 0,
+    instancesAlive: 0, instanceSlots: 0, instanceSlotsFree: 0, instancesSpawned: 0, instancesRemoved: 0, dynamicSortRebuilds: 0,
+    attachments: 0, attachmentsVisited: 0, attachmentsResolved: 0, anchors: 0, anchorsVisible: 0,
   };
 }
 
@@ -206,6 +225,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   h.split[8 * RING + i] = cpu.total;
   h.split[9 * RING + i] = cpu.shadow;
   h.split[10 * RING + i] = cpu.cluster;
+  h.split[11 * RING + i] = cpu.lifecycle;
   h.pass[i] = stats.gpuMs.main;
   h.pass[RING + i] = stats.gpuMs.output;
   h.pass[2 * RING + i] = stats.gpuMs.shadow;
@@ -230,6 +250,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   m.total = mean(h, h.split, 8 * RING);
   m.shadow = mean(h, h.split, 9 * RING);
   m.cluster = mean(h, h.split, 10 * RING);
+  m.lifecycle = mean(h, h.split, 11 * RING);
   stats.gpuPassMean.main = mean(h, h.pass, 0);
   stats.gpuPassMean.output = mean(h, h.pass, RING);
   stats.gpuPassMean.shadow = mean(h, h.pass, 2 * RING);
