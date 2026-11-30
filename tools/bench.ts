@@ -654,6 +654,9 @@ const referenceThumbs = new Map<string, number[]>();
 const faults = new Map<number, string>();
 let launchCount = 0;
 
+/** A deliberate stop (--strict on a busy machine, bad options): printed as a message, not a stack trace. */
+class StopRun extends Error {}
+
 class InvalidRun extends Error {
   kind: string;
   constructor(kind: string, message: string) { super(message); this.kind = kind; }
@@ -834,16 +837,32 @@ async function runLoad(engine: string, rep: number, port: number, width: number,
     record.setup = await p.evaluate('__bench.setup');
     record.info = await p.evaluate('__bench.info');
     record.shot = { file: relative(ENGINE_ROOT, shotFile), ...(await screenshot(p, width, height, shotFile)) };
+    await checkHealth(p, 'after the first frame');
     record.errors = p.errors.slice(0, 20);
-    record.ok = p.errors.length === 0;
-    if (engine !== 'null' && (record.shot as ShotStats).litFraction < 0.02) { record.ok = false; record.error = 'blank first frame'; }
+    record.ok = true;
+    if (engine !== 'null' && (record.shot as ShotStats).litFraction < MIN_LIT) { record.ok = false; record.error = 'blank first frame'; }
   } catch (e) {
     record.ok = false;
     record.error = (e as Error).message.slice(0, 3000);
+    record.failure = e instanceof InvalidRun ? e.kind : failureKind(record.error as string);
   } finally {
     await closeChrome(b);
   }
   return record;
+}
+
+/** runLoad with the same retry rule as the frame scenes: a failed load is retried, one that never succeeds stays failed. */
+async function runLoadCell(engine: string, rep: number, port: number, shotFile: string, file: string, retries: number): Promise<Record<string, unknown>> {
+  const failed: Record<string, unknown>[] = [];
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const r = await runLoad(engine, rep, port, 1920, 1080, shotFile, file);
+    if (r.ok) { if (failed.length) r.failedAttempts = failed.map(f => ({ failure: f.failure, error: f.error, startedAt: f.startedAt })); return r; }
+    failed.push(r);
+    console.log(`bench:   ${engine} load rep ${rep}: launch failed (${r.failure}): ${String(r.error).split('\n')[0].slice(0, 200)}${attempt < retries ? ' — retrying' : ''}`);
+    if (r.failure === 'browser-crash' || r.failure === 'device-lost') await sleep(3000);
+  }
+  const last = failed[failed.length - 1];
+  return { ...last, firstFrameMs: undefined, load: undefined, failedAttempts: failed.map(f => ({ failure: f.failure, error: f.error, startedAt: f.startedAt })), error: `failed in ${failed.length} launch(es); last: ${last.error}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -1169,7 +1188,7 @@ async function main(): Promise<void> {
   const best: Best = newBest();
   if (values.strict) {
     const m = await machineNow(3);
-    if (!m.quiet) throw new Error(`--strict: the machine is not quiet, not starting: ${m.reasons.join('; ')}`);
+    if (!m.quiet) throw new StopRun(`--strict: the machine is not quiet, not starting: ${m.reasons.join('; ')}`);
     console.log(`bench: strict mode: quiet (other processes ${m.foreignCores} cores, GPU ${m.idleGpu ?? '?'} % busy)`);
   }
   const server = await startBenchServer();
@@ -1218,12 +1237,12 @@ async function main(): Promise<void> {
         // Strict: never keep a dirty figure. Wait for quiet, then measure the cell again.
         r.superseded = true;
         total++;
-        if (tries >= requeueBudget + 1) throw new Error(`--strict: ${spec.engine} ${spec.scene} stayed dirty in ${tries + 1} launches: ${dirty.join('; ')}`);
+        if (tries >= requeueBudget + 1) throw new StopRun(`--strict: ${spec.engine} ${spec.scene} stayed dirty in ${tries + 1} launches: ${dirty.join('; ')}`);
         const t0 = Date.now();
         for (;;) {
           const m = await machineNow(5);
           if (m.quiet) break;
-          if ((Date.now() - t0) / 1000 > quietWait) throw new Error(`--strict: the machine did not become quiet within ${quietWait} s: ${m.reasons.join('; ')}`);
+          if ((Date.now() - t0) / 1000 > quietWait) throw new StopRun(`--strict: the machine did not become quiet within ${quietWait} s: ${m.reasons.join('; ')}`);
           note(`waiting for quiet: ${m.reasons.join('; ')}`);
         }
         continue;
@@ -1265,7 +1284,7 @@ async function main(): Promise<void> {
         const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
         for (const engine of order) {
           const file = engine.split(':')[0] === 'zorza' ? loadData.packs.join(',') : loadData.glb;
-          const r = await runLoad(engine, rep, server.port, 1920, 1080, join(shotsDir, `load-${engine}-rep${rep}.png`.replace(/[:=&]/g, '_')), file);
+          const r = await runLoadCell(engine, rep, server.port, join(shotsDir, `load-${engine}-rep${rep}.png`.replace(/[:=&]/g, '_')), file, retries);
           runs.push(r);
           log(r);
           await writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
@@ -1340,4 +1359,10 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   console.log(`bench: wrote ${relative(process.cwd(), join(resultsDir, `${name}.json`))} and .md`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { await main(); } catch (e) {
+    if (!(e instanceof StopRun)) throw e;
+    console.error(`bench: ${e.message}`);
+    process.exitCode = 2;
+  }
+}
