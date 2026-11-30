@@ -81,7 +81,7 @@ export const SLOT_INFO = 4;
  * the quotient is the handle's epoch (handleEpoch, isAliveSince).
  */
 export const S_GEN = 0;
-/** Largest generation count a slot stores (Int32): after it the count starts again at 1. */
+/** Largest generation count a slot stores (Int32): after it the count starts again in epoch 0, the handle's generation continuing. */
 export const MAX_GENERATION = 0x7fffffff;
 /** Next slot in its free queue (−1: none). */
 export const S_NEXT = 1;
@@ -760,7 +760,9 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   // 5. A new generation: handles of the slot's earlier instances stay dead (until the handle's
   // generation wraps, see src/core/handle.ts). The slot counts on past the wrap; the handle takes the count modulo genLimit.
   const prev = info[io + S_GEN];
-  const full = prev >= MAX_GENERATION ? 1 : prev + 1;
+  // Past MAX_GENERATION the count starts again in epoch 0 where the handle's generation continues
+  // (restarting at 1 could give the slot's next instance the handle of its previous one).
+  const full = prev >= MAX_GENERATION ? MAX_GENERATION % set.genLimit + 1 : prev + 1;
   info[io + S_GEN] = full;
   const gen = (full - 1) % set.genLimit + 1;
   if (gen === 1 && prev !== 0) set.wraps++;

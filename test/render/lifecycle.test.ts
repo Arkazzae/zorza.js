@@ -123,18 +123,26 @@ test('epochs: a handle kept across a wrap of its slot is told apart from the lat
   assert.equal(handleEpoch(set, h), keptEpoch + 4);
   assert.equal(set.wraps, 4);
   for (const e of [keptEpoch, keptEpoch + 1, keptEpoch + 2, keptEpoch + 3, -1, 0.5, NaN]) assert.ok(!isAliveSince(set, h, e));
-  // The slot's own count starts again at 1 after MAX_GENERATION spawns; the handle stays valid and below 2^30.
+  // After MAX_GENERATION spawns into one slot its count starts again in epoch 0, where the handle's
+  // generation goes on: the next handle differs from the last one (2^31 − 1 is 1 modulo 63, so a
+  // restart at 1 would have repeated it), handles stay below 2^30, and the sequence keeps its period.
   const slot = h & set.slotMask;
   despawnDynamic(set, h); flushRemovals(set, arena, att);
   set.slotInfo[slot * SLOT_INFO + S_GEN] = MAX_GENERATION - 1;
   h = spawn();
   assert.equal(set.slotInfo[slot * SLOT_INFO + S_GEN], MAX_GENERATION);
   assert.ok(isAliveSince(set, h, handleEpoch(set, h)));
+  const last = h;
   h = cycle(h);
-  assert.equal(set.slotInfo[slot * SLOT_INFO + S_GEN], 1);
-  assert.ok(h > 0 && h < 2 ** 30 && h >>> set.slotBits === 1);
+  assert.notEqual(h, last, 'the restart does not repeat the previous handle');
+  assert.equal(h >>> set.slotBits, (last >>> set.slotBits) % set.genLimit + 1);
+  assert.ok(h > 0 && h < 2 ** 30 && liveSlot(set, last) === -1);
   assert.equal(handleEpoch(set, h), 0);
   assert.ok(isAliveSince(set, h, 0));
+  const after: number[] = [h];
+  for (let k = 0; k < set.genLimit - 1; k++) after.push(h = cycle(h));
+  assert.equal(new Set(after).size, set.genLimit, 'still genLimit distinct handles before one repeats');
+  assert.equal(cycle(h), after[0]);
 });
 
 test('epochs at the default split: 16 383 reuses before a wrap, the epoch counts them', () => {
