@@ -3,7 +3,12 @@
 // concatenated with every other such submesh in the same spatial chunk that
 // shares material, tint, lightmap atlas and light mask. The renderer then draws each group with one
 // call instead of one call per placed mesh, so statics live in a few big
-// buffers. Meshes placed more than once stay instanced.
+// buffers. Meshes placed more than once stay instanced, and so do meshes of
+// more than MERGE_MAX_VERTICES vertices: merging saves one draw call per mesh,
+// which matters for many small meshes and not next to the vertex work of a big
+// one, while decoding and re-encoding its vertices costs load time (eight
+// 62k-vertex meshes, merged in pairs, took 0.74–0.81 s in Node on the busy
+// reference laptop, most of the bench load scene's scene build).
 //
 // Pure: no GPU access, so it is tested in Node.
 
@@ -17,7 +22,12 @@ export interface MergeInput {
   readonly mergeableMaterial: (material: number) => boolean;
   /** Spatial chunk of each static; merging never crosses chunks, so chunks stay cullable. */
   readonly chunkOf?: (staticIndex: number) => number;
+  /** Meshes with more vertices stay instanced (default MERGE_MAX_VERTICES). */
+  readonly maxVertices?: number;
 }
+
+/** Largest mesh, in vertices, that is merged; bigger ones are drawn as they are. */
+export const MERGE_MAX_VERTICES = 16384;
 
 export interface MergedStatic {
   /** Index of the merged mesh in MergeResult.meshes. */
@@ -63,12 +73,14 @@ export function mergeStatics(input: MergeInput): MergeResult {
   const uses = new Uint32Array(meshes.length);
   for (const s of statics) uses[s.mesh]++;
   const instanced: number[] = [];
+  const maxVertices = input.maxVertices ?? MERGE_MAX_VERTICES;
   const groups = new Map<string, { chunk: number; material: number; tint: readonly number[]; atlas: number; lightMask: number; units: Unit[] }>();
   for (let si = 0; si < statics.length; si++) {
     const s = statics[si];
     const m = meshes[s.mesh];
     const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
-    const ok = uses[s.mesh] === 1 && m.layout === 'static' && m.submeshes.every((_, k) => input.mergeableMaterial(materialOf(k)));
+    const ok = uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices
+      && m.submeshes.every((_, k) => input.mergeableMaterial(materialOf(k)));
     if (!ok) { instanced.push(si); continue; }
     const indices = readIndices(m);
     for (const [k, sm] of m.submeshes.entries()) {

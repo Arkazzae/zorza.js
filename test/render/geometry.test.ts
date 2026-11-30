@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeVertices, encodeVertices, SKINNED_STRIDE, STATIC_STRIDE, vertexBufferLayout } from '../../src/render/vertex-layout.ts';
-import { mergeStatics } from '../../src/render/static-merge.ts';
+import { mergeStatics, MERGE_MAX_VERTICES } from '../../src/render/static-merge.ts';
 import type { MeshDesc } from '../../src/render/content-types.ts';
 import * as pack from '../../src/asset/pack-format.ts';
 import { box, builder, capsule, cylinder, finish, plane, roundedPanel, sphere, torus, type MeshBuilder } from '../../examples/shared/mesh-gen.ts';
@@ -178,6 +178,20 @@ test('static merge: singletons merge into world space, repeated meshes stay inst
     assert.ok(Math.abs(d.uv1![j * 2] - (src.uv1![i * 2] * 0.5 + 0.5)) < 1e-4);
   }
   assert.equal(merged.submeshes[0].indexCount, meshes[0].submeshes[0].indexCount);
+});
+
+test('static merge: meshes above the vertex limit stay instanced', () => {
+  const mk = (rings: number): MeshDesc => { const b = builder(); sphere(b, 0.5, 16, rings); return finish(b, 'm', { material: 0 }); };
+  const meshes = [mk(6), mk(40), mk(6)];
+  const at = (x: number, mesh: number) => ({ mesh, position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: 1 });
+  const statics = [at(0, 0), at(1, 1), at(2, 2)];
+  const limit = meshes[1].vertexCount - 1;
+  assert.ok(meshes[0].vertexCount <= limit && meshes[2].vertexCount <= limit);
+  const r = mergeStatics({ meshes, statics, mergeableMaterial: () => true, maxVertices: limit });
+  assert.deepEqual(r.instanced, [1]);
+  assert.equal(r.merged.length, 1);
+  assert.deepEqual(r.merged[0].sources, [0, 2]);
+  assert.ok(MERGE_MAX_VERTICES >= 4096);
 });
 
 test('static plan: chunks follow a uniform grid and merging never crosses chunks', () => {
