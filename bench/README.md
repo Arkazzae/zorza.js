@@ -211,10 +211,9 @@ Where an engine cannot match:
   target and resolve through an output pass; the others tone-map inside the
   material shader and write the canvas directly, which costs less bandwidth.
   That is each engine's normal path, so it is kept and recorded.
-- **Environment.** Zorza's shader always samples its procedural environment
-  cube (two lookups per fragment); with `envIntensity 0` they contribute
-  nothing. The other engines have no environment at all. A small GPU handicap
-  for Zorza.
+- **Environment.** Zorza has a procedural environment cube; at
+  `envIntensity 0` its shader skips both lookups (a uniform branch), so, like
+  the other engines, it does no environment work.
 - **PlayCanvas light units.** Its inverse-square falloff is 16/(d²+1) and its
   Lambert term has no 1/π, so its intensities are the others' ÷ 16π (diffuse
   matches for d ≫ 1 m; its specular is relatively π× dimmer). PlayCanvas also

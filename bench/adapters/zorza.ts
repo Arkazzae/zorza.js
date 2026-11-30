@@ -86,7 +86,7 @@ export function createAdapter(): Adapter {
         notes.push('engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)');
       }
       notes.push('tier high: MSAA 4×, anisotropy 8; HDR scene colour (' + engine.stats.colorFormat + ') + output pass with PBR Neutral, always on (not switchable through the public API)');
-      notes.push('envIntensity 0: the procedural environment cube is still sampled (2 texture reads per fragment) but contributes nothing; competitors have no environment at all');
+      notes.push('envIntensity 0: the environment cube is not sampled (the shader skips it at intensity 0); competitors have no environment at all');
       notes.push(mergeStatics ? 'statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)' : 'merge=0: every static drawn on its own (mergeStatics: false)');
       notes.push('dynamic instances culled per instance by bounding sphere on the CPU');
     },

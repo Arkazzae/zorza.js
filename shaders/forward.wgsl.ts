@@ -181,10 +181,14 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {
     direct += brdf(N, V, L, NoV, NoL, a, f0, diffuseColor) * radiance;
   }
 
-  // Indirect: baked per-layer lightmaps when present, else the environment cube.
+  // Indirect: baked per-layer lightmaps when present, else the environment cube. An environment
+  // at intensity 0 contributes exactly nothing, so it is not sampled (a uniform branch).
+  let lightmapped = (in.ids.y & INSTANCE_FLAG_LIGHTMAP) != 0u;
+  let envOn = frame.exposure.y > 0.0;
+  if (!lightmapped && !envOn) { return direct + s.emissive; }
   let maxMip = frame.exposure.z;
-  var indirectDiffuse = textureSampleLevel(envCube, envSampler, N, maxMip).rgb * frame.exposure.y;
-  if ((in.ids.y & INSTANCE_FLAG_LIGHTMAP) != 0u) {
+  var indirectDiffuse = vec3f(0.0);
+  if (lightmapped) {
     let layers = frame.counts.y;
     let base = ((in.ids.y >> INSTANCE_FLAG_ATLAS_SHIFT) & 0xffu) * layers;
     var lm = vec3f(0.0);
@@ -192,9 +196,14 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {
       lm += textureSampleLevel(lightmaps, envSampler, in.uv.zw, base + l, 0.0).rgb * layerIntensity(l);
     }
     indirectDiffuse = lm;
+  } else {
+    indirectDiffuse = textureSampleLevel(envCube, envSampler, N, maxMip).rgb * frame.exposure.y;
   }
-  let R = reflect(-V, N);
-  let prefiltered = textureSampleLevel(envCube, envSampler, R, s.roughness * maxMip).rgb * frame.exposure.y;
+  var prefiltered = vec3f(0.0);
+  if (envOn) {
+    let R = reflect(-V, N);
+    prefiltered = textureSampleLevel(envCube, envSampler, R, s.roughness * maxMip).rgb * frame.exposure.y;
+  }
   let indirect = (diffuseColor * indirectDiffuse + prefiltered * envBRDFApprox(f0, s.roughness, NoV)) * s.occlusion;
 
   return direct + indirect + s.emissive;
