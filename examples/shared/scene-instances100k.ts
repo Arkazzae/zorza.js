@@ -1,7 +1,8 @@
 // `scene=instances100k`: 100,000 dynamic instances of four small meshes, all
 // moving every frame (a rotating disc of orbiting, spinning shapes). The
-// update writes straight into the scene's transform array and marks
-// the whole range moved once, the bulk path for many movers. Motion uses
+// update writes straight into the scene's transform array (at the slots of
+// the handles) and marks the whole slot range moved once, the bulk path for
+// many movers. Motion uses
 // rotation recurrences (no trig per instance) advanced by whole fixed steps,
 // so it is deterministic in shot mode.
 
@@ -75,9 +76,11 @@ export async function buildInstances100kScene(): Promise<DemoScene> {
     autoCamera: true,
     orbit: { yaw: 0.3, pitch: 0.4, distance: 80, target: [0, 0, 0] },
     setup(scene: Scene) {
+      // A fresh scene hands out consecutive slots, so the instances are one slot range.
       for (let i = 0; i < N; i++) {
         const h = scene.spawn(meshes[i & 3], { tint: PALETTE[i % PALETTE.length] });
-        if (i === 0) first = h;
+        if (i === 0) first = scene.slotOf(h);
+        else if (scene.slotOf(h) !== first + i) throw new Error('instances100k: slots are not consecutive');
       }
       scene.envIntensity = 0.6;
     },

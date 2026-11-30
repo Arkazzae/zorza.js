@@ -135,6 +135,13 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
 export interface SceneOptions {
   /** Initial dynamic instance capacity (grows on spawn; default 1024). */
   dynamicCapacity?: number;
+  /**
+   * The most dynamic instances alive at once (default: the larger of 65 535 and dynamicCapacity).
+   * It fixes how a handle's 30 bits are split (src/core/handle.ts): 65 535 leaves 14 generation bits,
+   * so a slot's handles repeat after 16 383 reuses of that slot; 131 071 leaves 13 bits (8 191 reuses);
+   * 1 048 575 leaves 10 (1 023). Spawning beyond it fails.
+   */
+  maxInstances?: number;
   /** Initial joint capacity beyond the identity block (grows on allocateJoints; default 1024). */
   jointCapacity?: number;
   /** Light list capacity (default max(64, content lights)). */
@@ -174,7 +181,14 @@ export interface RenderScene {
   readonly dynamicResources: DrawResources;
   joints: Float32Array;
   jointBuffer: GPUBuffer;
+  /** Joints in use or freed below this index; [jointHigh, capacity) has never been handed out or was returned at the top. */
   jointHigh: number;
+  /** Freed joint ranges below jointHigh, sorted by first joint, never adjacent (allocateJoints, freeJoints). */
+  jointFreeFirst: Int32Array;
+  jointFreeCount: Int32Array;
+  jointFreeRanges: number;
+  /** Highest jointHigh so far: joints above it still hold the identity they were created with. */
+  jointPeak: number;
   /** Joint range to upload this frame: [jointDirtyFirst, jointDirtyEnd). */
   jointDirtyFirst: number;
   jointDirtyEnd: number;
@@ -265,7 +279,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   }
 
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
-  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity);
+  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances);
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!);
   bindShadowScene(shadows, world, dynamic, arena, materials.bindGroups, r.forward.drawLayout);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
@@ -279,6 +293,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
       drawBindGroup: dynamic.bindGroup, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
+    jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
     layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR),
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
@@ -301,9 +316,29 @@ export function forwardVariantsFor(content: SceneContent): Set<number> {
   return out;
 }
 
-/** Allocates `count` joint matrices (identity) for one skinned instance; grows the joint buffer when full. Load time. */
+/**
+ * Allocates `count` joint matrices (identity) for one skinned instance: the
+ * first freed range that fits (first fit, the rest of it stays free), else
+ * new joints at the top; grows the joint buffer only when neither has room.
+ * A reused range is reset to identity and marked for upload. Allocation-free
+ * unless the buffer grows.
+ */
 export function allocateJoints(r: Renderer, scene: RenderScene, count: number): number {
+  if (!(count > 0 && Number.isInteger(count))) fail(`allocateJoints: count must be a positive integer, got ${count}`);
+  const ff = scene.jointFreeFirst, fc = scene.jointFreeCount;
+  for (let i = 0; i < scene.jointFreeRanges; i++) {
+    if (fc[i] < count) continue;
+    const first = ff[i];
+    if (fc[i] === count) {
+      for (let k = i + 1; k < scene.jointFreeRanges; k++) { ff[k - 1] = ff[k]; fc[k - 1] = fc[k]; }
+      scene.jointFreeRanges--;
+    } else { ff[i] += count; fc[i] -= count; }
+    resetJoints(scene, first, count);
+    return first;
+  }
   const first = scene.jointHigh;
+  // Joints given back at the top and handed out again still hold their last owner's matrices.
+  if (first < scene.jointPeak) resetJoints(scene, first, Math.min(count, scene.jointPeak - first));
   const capacity = scene.joints.length / JOINT_FLOATS;
   if (first + count > capacity) {
     const next = Math.max(capacity * 2, first + count);
@@ -318,7 +353,54 @@ export function allocateJoints(r: Renderer, scene: RenderScene, count: number): 
     setDynamicJointBuffer(scene.dynamic, scene.jointBuffer);
   }
   scene.jointHigh += count;
+  if (scene.jointHigh > scene.jointPeak) scene.jointPeak = scene.jointHigh;
   return first;
+}
+
+function resetJoints(scene: RenderScene, first: number, count: number): void {
+  const j = scene.joints;
+  for (let k = first * JOINT_FLOATS, end = (first + count) * JOINT_FLOATS; k < end; k++) j[k] = 0;
+  for (let k = first; k < first + count; k++) j[k * 12] = j[k * 12 + 5] = j[k * 12 + 10] = 1;
+  markJoints(scene, first, count);
+}
+
+/**
+ * Returns joints [first, first + count) to the allocator (merged with free
+ * neighbours; a range that ends at the top lowers it). A range outside the
+ * allocated joints or overlapping a free one is ignored, so freeing twice is
+ * harmless. Instances still drawing with these joints keep reading whatever
+ * the next owner writes. Allocation-free unless the free list grows.
+ */
+export function freeJoints(scene: RenderScene, first: number, count: number): void {
+  if (!(count > 0) || !(first >= IDENTITY_JOINTS) || first + count > scene.jointHigh || !Number.isInteger(first) || !Number.isInteger(count)) return;
+  const end = first + count;
+  let ff = scene.jointFreeFirst, fc = scene.jointFreeCount, n = scene.jointFreeRanges;
+  // Insertion point: the first free range starting after `first`.
+  let i = 0;
+  while (i < n && ff[i] < first) i++;
+  if (i > 0 && ff[i - 1] + fc[i - 1] > first) return; // overlaps the range before
+  if (i < n && ff[i] < end) return; // overlaps the range after
+  const joinPrev = i > 0 && ff[i - 1] + fc[i - 1] === first;
+  const joinNext = i < n && ff[i] === end;
+  if (joinPrev && joinNext) {
+    fc[i - 1] += count + fc[i];
+    for (let k = i + 1; k < n; k++) { ff[k - 1] = ff[k]; fc[k - 1] = fc[k]; }
+    n--;
+  } else if (joinPrev) fc[i - 1] += count;
+  else if (joinNext) { ff[i] = first; fc[i] += count; }
+  else {
+    if (n >= ff.length) {
+      const nf = new Int32Array(ff.length * 2), nc = new Int32Array(ff.length * 2);
+      nf.set(ff); nc.set(fc);
+      scene.jointFreeFirst = ff = nf; scene.jointFreeCount = fc = nc;
+    }
+    for (let k = n; k > i; k--) { ff[k] = ff[k - 1]; fc[k] = fc[k - 1]; }
+    ff[i] = first; fc[i] = count;
+    n++;
+  }
+  // A free range that reaches the top is given back to it.
+  if (n > 0 && ff[n - 1] + fc[n - 1] === scene.jointHigh) { scene.jointHigh = ff[n - 1]; n--; }
+  scene.jointFreeRanges = n;
 }
 
 /** Marks joints [first, first + count) for upload this frame. */
@@ -477,7 +559,15 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.dynamicTriangles = dynTriangles;
   stats.triangles = staticTriangles + dynTriangles;
   stats.staticInstances = scene.world.records;
-  stats.dynamicInstances = dyn.count;
+  stats.dynamicInstances = dyn.alive;
+  stats.instancesAlive = dyn.alive;
+  stats.instanceSlots = dyn.count - 1;
+  stats.instanceSlotsFree = dyn.freeCount;
+  stats.instancesSpawned = dyn.spawned;
+  stats.instancesRemoved = dyn.removed;
+  stats.dynamicSortRebuilds = dyn.rebuilds;
+  stats.instanceGenerationWraps = dyn.wraps;
+  dyn.spawned = 0; dyn.removed = 0;
   stats.dynamicVisible = dyn.visibleItems;
   stats.dynamicMoved = dyn.transformsUploaded;
   stats.culled = dyn.culled;

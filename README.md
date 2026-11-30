@@ -22,6 +22,7 @@ Zorza is built for games, around a few rules:
 | Shadows, clustered lights, post-processing, dynamic resolution | working |
 | Asset packs and a glTF converter | working |
 | Animation: clips, blending, IK, spring bones | working |
+| Instance lifecycle: removal with generation handles, attachments, anchors for HTML labels | working |
 | Audio: buses, spatial sound, music, dialogue | working |
 | Input: action mapping for keyboard, pointer, gamepad and touch | working |
 | Physics: 3D rigid bodies with a deterministic step | in progress, not in the repository yet |
@@ -37,7 +38,7 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `static10k`, `shadows`, `sun`, `lights500`, `post`. The animation, audio and input pages are under `examples/`.
+Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `static10k`, `shadows`, `sun`, `lights500`, `post`. The animation, audio, input and lifecycle pages are under `examples/`.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) lists the test, type-check and pack commands.
 
