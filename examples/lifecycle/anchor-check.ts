@@ -65,6 +65,8 @@ export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement):
     return true;
   });
   const px = pixels!, w = canvas.width, h = canvas.height, cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+  // Captured by the frame closures' scope: dropped so the readback does not count as heap growth.
+  pixels = null;
   const sx = w / cssW, sy = h / cssH;
   let worst = 0, measured = 0;
   const errors: number[] = [];
