@@ -322,9 +322,10 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     const t1 = performance.now();
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     // The removal point, then children follow their parents, before anything is uploaded.
-    flushRemovals(dyn, rs.arena, att);
+    // Timed only when there was work: an idle frame reads the clock as often as before lifecycles.
+    const removed = flushRemovals(dyn, rs.arena, att);
     resolveAttachments(att, dyn);
-    const t2 = performance.now();
+    const t2 = removed > 0 || att.count > 0 ? performance.now() : t1;
     rs.exposure = scene.exposure;
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
@@ -332,9 +333,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;
-    if (anchors.alive > 0) projectAnchors(anchors, camera, dyn, cssWidth, cssHeight);
-    else anchors.visible = 0;
-    const t4 = performance.now();
+    let t4 = t3;
+    if (anchors.alive > 0) {
+      projectAnchors(anchors, camera, dyn, cssWidth, cssHeight);
+      t4 = performance.now();
+    } else anchors.visible = 0;
     stats.cpuMs.update = t1 - t0;
     stats.cpuMs.lifecycle = (t2 - t1) + (t4 - t3);
     stats.cpuMs.total = t4 - t0;
