@@ -132,7 +132,7 @@ A launch that fails any of these is retried (`--retries N`, default 2), after
 killing any helper process its browser left behind; the same non-crash
 failure twice in a row stops the retries (an engine limit, not an accident).
 A cell that never succeeds is recorded as failed: what it measured is moved to
-`discarded` in the raw record and never reaches a table. The `null` engine is
+`discarded` in the raw record and never reaches a report. The `null` engine is
 exempt from the picture checks. In the tables, **near floor** marks an
 uncapped figure under twice the `null` page's frame time in the same run;
 none of the scenes is that cheap, so such a figure needs a look before it is
@@ -405,7 +405,7 @@ Jolt (JoltPhysics.js): MIT. cannon-es: MIT.
 | `physics/overlap.ts` | Residual interpenetration from final poses, one routine for every engine (tested in `test/bench/overlap.test.ts`). |
 
 **Scenes** (real-world scale: metres, kilograms, gravity 9.81; one friction
-and one restitution per scene for every body — 0.5 and 0 unless the table says
+and one restitution per scene for every body — 0.5 and 0 unless the list below says
 otherwise — so every engine's combine rule gives the same coefficient; fixed
 step 1/60 s):
 
