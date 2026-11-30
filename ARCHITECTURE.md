@@ -334,7 +334,7 @@ A complete 3D rigid-body engine, in the class of matter.js for 2D but for three 
 | Area | Contract |
 | --- | --- |
 | Stepping | Fixed timestep with substeps; `world.step(dt)` accumulates. State in typed arrays, no allocation in steady state. |
-| Determinism | The same inputs give bit-identical state on every machine and browser: the step path uses only `+ − × ÷` and `Math.sqrt` (no `Math.sin`, `cos`, `pow`, `exp` or other functions whose results may differ between JS engines), and every loop has a fixed order. A state hash function exists for tests and for network checks. |
+| Determinism | The same inputs give bit-identical state on every machine and browser: the step path uses only `+ − × ÷` and `Math.sqrt` (no `Math.sin`, `cos`, `pow`, `exp` or other functions whose results may differ between JS engines), and every loop has a fixed order. A state hash function exists for tests and for comparing replays of the same inputs. |
 | Bodies | Dynamic, kinematic, static. Mass and inertia from shape and density, damping, gravity scale, sleeping by island, optional continuous collision for small fast bodies. |
 | Shapes | Sphere, box, capsule, cylinder, convex hull, compound, plus static plane, triangle mesh and heightfield. Rounded variants through a margin radius. |
 | Collision | Broad phase on a dynamic AABB tree, narrow phase with persistent manifolds (up to four points) and feature ids for warm starting. Category, mask and group filtering. Sensors. |
