@@ -87,14 +87,17 @@ export interface MorphDesc {
   readonly weights?: ArrayLike<number>;
 }
 
-/** What the texture is sampled as; decides the GPU format. */
-export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm';
+/**
+ * What the texture is sampled as; decides the GPU format. 'specular' (KHR_materials_specular) is sRGB RGBA:
+ * the specular colour in RGB, the specular weight in A, which an sRGB texture leaves linear.
+ */
+export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm' | 'specular';
 export type ColorSpace = 'srgb' | 'linear';
 
 export interface TextureDesc {
   readonly name: string;
   readonly usage: TextureUsage;
-  /** baseColor and emissive must be 'srgb'; normal and orm must be 'linear'. */
+  /** baseColor, emissive and specular must be 'srgb'; normal and orm must be 'linear'. */
   readonly colorSpace: ColorSpace;
   /** Either a decoded bitmap (decoded with premultiplyAlpha and colorSpaceConversion 'none') … */
   readonly image?: ImageBitmap;
@@ -124,6 +127,28 @@ export interface MaterialSampler {
   readonly mipmapFilter?: 'linear' | 'nearest' | 'none';
 }
 
+/**
+ * KHR_materials_specular: the strength and the f0 colour of the dielectric's specular reflection. The
+ * dielectric's f0 becomes min(0.04 × colorFactor × colour texture RGB, 1) × weight and its f90 the weight,
+ * weight = factor × weight texture A; its diffuse part is weighted by 1 − the largest channel of its Fresnel
+ * term. The metal is not affected. Every field is optional; the defaults draw as a material without it.
+ */
+export interface MaterialSpecular {
+  /** specularFactor (default 1). */
+  readonly factor?: number;
+  /** specularColorFactor, linear RGB, may exceed 1 (default [1, 1, 1]). */
+  readonly colorFactor?: ArrayLike<number>;
+  /** Index into SceneContent.textures (usage 'specular'): the weight, in its A channel. */
+  readonly texture?: number;
+  /** Index into SceneContent.textures (usage 'specular'): the colour, in RGB. May be `texture`: one GPU texture then. */
+  readonly colorTexture?: number;
+  /**
+   * Placement of both specular textures relative to the others, applied to the placed uv0 in the fragment shader:
+   * [a, b, c, d, tx, ty] as MaterialDesc.normalUv (default: none).
+   */
+  readonly uv?: ArrayLike<number>;
+}
+
 export interface MaterialDesc {
   readonly name: string;
   /** Linear RGBA; multiplies the base colour texture. */
@@ -145,6 +170,11 @@ export interface MaterialDesc {
    * it still casts shadows like any material of its alpha mode.
    */
   readonly unlit?: boolean;
+  /**
+   * KHR_materials_specular. A material with it is drawn with pipeline variants of its own (ARCHITECTURE §6);
+   * ignored on an unlit material, as the extension excludes the two.
+   */
+  readonly specular?: MaterialSpecular;
   /** Indices into SceneContent.textures; omitted means a neutral default. */
   readonly baseColorTexture?: number;
   readonly normalTexture?: number;

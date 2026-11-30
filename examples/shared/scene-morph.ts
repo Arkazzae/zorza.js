@@ -27,7 +27,7 @@ const SNORM = 32767;
  * target and vertex, snorm16 over each target's largest component), default weights, and the box around every
  * shape weights in [0, 1] give it, which culling needs.
  */
-function withTargets(b: MeshBuilder, mesh: MeshDesc, targets: Target[], weights: number[]): MeshDesc {
+export function withTargets(b: MeshBuilder, mesh: MeshDesc, targets: Target[], weights: number[]): MeshDesc {
   const count = b.pos.length / 3;
   const deltas = new Int16Array(targets.length * count * 6);
   const scales: number[] = [];
@@ -71,7 +71,7 @@ function withTargets(b: MeshBuilder, mesh: MeshDesc, targets: Target[], weights:
 const len = (x: number, y: number, z: number): number => Math.hypot(x, y, z) || 1;
 
 /** Squashes along y by `s` (an ellipsoid of a sphere); the exact normal of the squashed shape. */
-const squash = (s: number): Target => (p, n) => {
+export const squash = (s: number): Target => (p, n) => {
   const nx = n[0], ny = n[1] / s, nz = n[2], l = len(nx, ny, nz);
   return { dp: [0, p[1] * (s - 1), 0], dn: [nx / l - n[0], ny / l - n[1], nz / l - n[2]] };
 };

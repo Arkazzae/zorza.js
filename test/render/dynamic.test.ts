@@ -41,7 +41,7 @@ function fakeContent(): { arena: MeshArena; materials: MaterialSet } {
     uploaded: new Uint8Array([1, 1]),
   } as unknown as MeshArena;
   const materials = {
-    alphaOf: new Uint8Array([0, 2]), doubleSidedOf: new Uint8Array(2), texturesOf: new Uint8Array(2), bindGroupOf: new Uint16Array([0, 1]), bindGroups: [{}, {}],
+    alphaOf: new Uint8Array([0, 2]), doubleSidedOf: new Uint8Array(2), texturesOf: new Uint8Array(2), specularOf: new Uint8Array(2), bindGroupOf: new Uint16Array([0, 1]), bindGroups: [{}, {}],
     uvFold: new Uint8Array(2), uv: new Float32Array([1, 1, 0, 0, 1, 1, 0, 0]), uvBakeOf: new Uint16Array(2), names: ['a', 'b'],
   } as unknown as MaterialSet;
   return { arena, materials };

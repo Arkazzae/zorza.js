@@ -44,6 +44,18 @@ export const MATERIAL_GROUP: readonly BindingDef[] = [
 ];
 
 /**
+ * Group 1 of KHR_materials_specular materials (MaterialDesc.specular): MATERIAL_GROUP and these two
+ * textures, both rgba8unorm-srgb (white where a material has none). The layout is created by the first
+ * scene with such a material; the shadow pass binds a group of the plain layout for them (materials.ts).
+ */
+export const SPECULAR_TEXTURES: readonly BindingDef[] = [
+  // specularTexture: the specular weight, in A (alpha is linear in an sRGB texture).
+  { binding: 6, wgsl: 'var specularTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+  // specularColorTexture: RGB, sRGB.
+  { binding: 7, wgsl: 'var specularColorTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+];
+
+/**
  * Group 2 — draw: one bind group per draw list (static world, dynamic set).
  * instance_index → drawOrder → instances[] record → transforms[] slot.
  */

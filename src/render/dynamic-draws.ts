@@ -197,7 +197,7 @@ export interface DynamicSet {
   itemCapacity: number;
   itemTotal: number;
   itemGeometry: Uint32Array;
-  /** forward-pipelines.ts pipelineVariant (below PIPELINE_VARIANTS, 6 144) or its morph twin (below MORPH_VARIANT_END, 65 280): 16 bits. */
+  /** forward-pipelines.ts pipelineVariant (below PIPELINE_VARIANTS, 30 720) or its morph twin (below MORPH_VARIANT_END, 65 280): 16 bits. */
   itemVariant: Uint16Array;
   itemBindGroup: Uint16Array;
   itemBlend: Uint8Array;
@@ -651,6 +651,7 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   const alpha = materials.alphaOf[material];
   let variant = pipelineVariant(
     arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
+    materials.specularOf[material],
   );
   // A mesh with morph targets draws with the variant's morph twin (numbered when the scene was built).
   if (arena.geometry.morph[geometry] !== 0) variant = morphVariantOf(set.morphVariants!, variant);
@@ -658,8 +659,8 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   set.itemVariant[it] = variant;
   set.itemBindGroup[it] = materials.bindGroupOf[material];
   set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
-  // The texture set is a property of the bind group and the vertex colours one of the geometry, so the base
-  // variant, the bind group and the geometry order the full one.
+  // The texture set and the specular state are properties of the bind group and the vertex colours one of the
+  // geometry, so the base variant, the bind group and the geometry order the full one.
   set.itemKey[it] = stateKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).

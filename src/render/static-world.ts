@@ -150,6 +150,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const alpha = materials.alphaOf[material];
       const variant = pipelineVariant(
         arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
+        materials.specularOf[material],
       );
       items.push({
         chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph,
@@ -299,10 +300,13 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
 /**
  * Records every casting chunk's depth bundle (load time). `depthPipelines`
  * is indexed by forward variant; `viewGroup` binds the shadow system's
- * current-view uniform as group 0.
+ * current-view uniform as group 0; `materialBindGroups` are the material set's
+ * shadowBindGroups, which have the depth pipelines' group-1 layout.
  */
-export function recordShadowBundles(world: StaticWorld, device: GPUDevice, depthPipelines: GPURenderPipeline[], viewGroup: GPUBindGroup): void {
-  const resources: DrawResources = { ...world.resources, pipelines: depthPipelines, frameBindGroup: viewGroup };
+export function recordShadowBundles(
+  world: StaticWorld, device: GPUDevice, depthPipelines: GPURenderPipeline[], viewGroup: GPUBindGroup, materialBindGroups: GPUBindGroup[],
+): void {
+  const resources: DrawResources = { ...world.resources, pipelines: depthPipelines, materialBindGroups, frameBindGroup: viewGroup };
   for (let c = 0; c < world.chunkCount; c++) {
     const list = world.casterLists[c];
     if (list.count === 0 || world.chunkCasts[c] === 0) continue;

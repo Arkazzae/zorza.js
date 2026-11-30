@@ -45,6 +45,7 @@ const UNLIT_SLOTS: readonly UvSlot[] = ['baseColor'];
 
 const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
+  specular: 'specularTexture', specularColor: 'specularColorTexture',
 };
 
 export interface MaterialSamplerChoice {
@@ -56,7 +57,8 @@ export interface MaterialSamplerChoice {
 
 /**
  * The sampler of a pack material: that of its first textured slot (base colour, then normal, ORM,
- * emissive; base colour is what the shadow pass alpha-tests), with a note naming every other texture
+ * emissive, the KHR_materials_specular weight and colour; base colour is what the shadow pass
+ * alpha-tests), with a note naming every other texture
  * whose sampler differs, which is then sampled with it. An occlusion texture bound with the
  * metallic-roughness one as the ORM slot counts as part of that slot. An unlit material
  * (KHR_materials_unlit) samples its base colour texture only, so its other slots, fallbacks for

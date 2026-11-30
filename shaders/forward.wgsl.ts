@@ -18,14 +18,18 @@
 // has one (test/render/unlit-colors.test.ts). forwardMorphWgsl(placed) is the
 // extended text plus vertex entry points for meshes with morph targets, created
 // only by a scene that has such a mesh (test/render/morph.test.ts).
+// forwardSpecularWgsl(placed, extended, morph) is any of these with the code
+// for KHR_materials_specular, made from it by the edits at the end of this file
+// (test/render/specular.test.ts).
 
+import { SPECULAR_TEXTURES, bindingsWgsl } from '../src/render/bindings.ts';
 import {
   MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR,
-  MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, materialFloatsWgsl,
+  MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, materialFloatsWgsl,
 } from '../src/render/material-layout.ts';
 import common from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
-import pbr from './pbr.wgsl.ts';
+import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 
 // The three pieces the placed module adds. Each starts with a line break and is spliced in at the
@@ -388,4 +392,76 @@ const morphText: (string | null)[] = [null, null];
 export function forwardMorphWgsl(placed: boolean): string {
   const k = placed ? 1 : 0;
   return morphText[k] ??= forwardExtendedWgsl(placed) + MORPH_PIECE;
+}
+
+// KHR_materials_specular (materials.ts SPECULAR_*). The specular module is one of the texts above (default,
+// placed, extended, placed extended, morph, placed morph) with the edits below, made by replacing text rather
+// than by splicing it into forwardWgsl, so that function and the texts it makes stay as they are; each edit's
+// anchor must occur exactly as often as it says, or building the text fails. Four of the edits add text; three
+// replace the dielectric's constant f0 and the calls that take it (test/render/specular.test.ts undoes them and
+// compares with the text they started from).
+const SPECULAR_DECLARATIONS = /* wgsl */ `
+
+// KHR_materials_specular: which of the specular textures the pipeline samples (forward-pipelines.ts); without
+// them the material's specular factors alone change the dielectric. One image that holds both, the colour in
+// RGB and the weight in A, is one texture bound to both.
+override MAP_SPECULAR: bool = false;
+override MAP_SPECULAR_COLOR: bool = false;
+${bindingsWgsl(1, SPECULAR_TEXTURES).trimEnd()}
+${PBR_SPECULAR_WGSL.trimEnd()}`;
+
+const SPECULAR_SURFACE = /* wgsl */ `
+  // KHR_materials_specular: the dielectric's f0 (rgb) and f90, its specular weight (a)
+  specular: vec4f,`;
+
+const SPECULAR_SAMPLE = /* wgsl */ `
+  // KHR_materials_specular: the factors and the textures' placement are the material's specular block,
+  // arrayLength / 2 + slot (material-layout.ts); the clamp is the extension's, before the weight.
+  let sp = materials[arrayLength(&materials) / 2u + in.ids.x];
+  let specularUv = vec2f(dot(${materialFloatsWgsl('sp', MS_UV_LINEAR, 4)}.xy, uv), dot(${materialFloatsWgsl('sp', MS_UV_LINEAR, 4)}.zw, uv)) + ${materialFloatsWgsl('sp', MS_UV_OFFSET, 2)};
+  var specularColor = vec3f(1.0);
+  var specularWeight = ${materialFloatsWgsl('sp', MS_FACTOR, 4)}.w;
+  if (MAP_SPECULAR_COLOR) { specularColor = textureSample(specularColorTex, materialSampler, specularUv).rgb; }
+  if (MAP_SPECULAR) { specularWeight *= textureSample(specularTex, materialSampler, specularUv).a; }
+  s.specular = vec4f(min(${materialFloatsWgsl('sp', MS_FACTOR, 4)}.rgb * specularColor, vec3f(1.0)) * specularWeight, specularWeight);`;
+
+const SPECULAR_F0 = /* wgsl */ `  // KHR_materials_specular: the dielectric's f0 and f90 (sampleSurface), mixed with the metal's by metallic; the
+  // largest channel of the dielectric's f0 weights the diffuse part (brdfTermsSpecular).
+  let f0 = mix(s.specular.rgb, s.base, s.metallic);
+  let f90 = mix(s.specular.a, 1.0, s.metallic);
+  let d0Max = max(s.specular.r, max(s.specular.g, s.specular.b));
+`;
+
+/** [anchor, replacement, occurrences]: what turns a forward text into its specular text. */
+export const FORWARD_SPECULAR_EDITS: readonly (readonly [string, string, number])[] = [
+  ['override MAP_EMISSIVE: bool = true;', `override MAP_EMISSIVE: bool = true;${SPECULAR_DECLARATIONS}`, 1],
+  ['  emissive: vec3f,\n}', `  emissive: vec3f,${SPECULAR_SURFACE}\n}`, 1],
+  ['  s.emissive = m.emissive.rgb * emissiveTexel;', `  s.emissive = m.emissive.rgb * emissiveTexel;${SPECULAR_SAMPLE}`, 1],
+  ['  let f0 = mix(vec3f(DIELECTRIC_F0), s.base, s.metallic);\n', SPECULAR_F0, 1],
+  [
+    'brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)',
+    'brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)', 2,
+  ],
+  ['envBRDFApprox(f0, s.roughness, NoV)', 'envBRDFApproxSpecular(f0, f90, s.roughness, NoV)', 1],
+];
+
+const specularText: (string | null)[] = [null, null, null, null, null, null];
+
+/**
+ * The forward module for KHR_materials_specular materials: the default, placed, extended, placed extended, morph
+ * or placed morph text (morph implies extended) with FORWARD_SPECULAR_EDITS; built when first asked for.
+ */
+export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = false): string {
+  const k = (placed ? 1 : 0) + (morph ? 4 : extended ? 2 : 0);
+  const cached = specularText[k];
+  if (cached !== null) return cached;
+  let text = morph ? forwardMorphWgsl(placed) : extended ? forwardExtendedWgsl(placed) : placed ? forwardPlacedWgsl() : forwardWgsl(false);
+  for (const [anchor, replacement, count] of FORWARD_SPECULAR_EDITS) {
+    const parts = text.split(anchor);
+    if (parts.length !== count + 1) {
+      throw new Error(`forward.wgsl.ts: the specular edit expects ${count} of ${JSON.stringify(anchor)}, the text has ${parts.length - 1}`);
+    }
+    text = parts.join(replacement);
+  }
+  return specularText[k] = text;
 }

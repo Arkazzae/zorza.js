@@ -6,7 +6,11 @@
 
 /** Lowest perceptual roughness (α = 0.045² ≈ 0.002): glTF says α must not be 0, where GGX is a delta. */
 export const MIN_ROUGHNESS = 0.045;
-/** Reflectance at normal incidence of the glTF dielectric (ior 1.5). */
+/**
+ * Reflectance at normal incidence of the glTF dielectric (ior 1.5). KHR_materials_specular scales it by its
+ * colour (materials.ts writes DIELECTRIC_F0 × specularColorFactor); KHR_materials_ior, not read yet, would
+ * replace it there by ((ior − 1) / (ior + 1))².
+ */
 export const DIELECTRIC_F0 = 0.04;
 
 /**
@@ -140,5 +144,24 @@ export function brdfTerms(NoV: number, NoL: number, NoH: number, VoH: number, a:
   const F = f0 + (1 - f0) * w;
   const spec = F * (distributionGgxFiltered(NoH, a, k) * visibilitySmithGgxCorrelated(NoV, NoL, a)) * ms;
   const diff = (1 - DIELECTRIC_F0) * (1 - w) * diffuseColor * (1 / Math.PI);
+  return (diff + spec) * NoL;
+}
+
+/**
+ * brdfTerms with KHR_materials_specular (the pipelines of materials that have it). The dielectric's f0 is
+ * d0 = min(DIELECTRIC_F0 × specular colour, 1) × s per channel and its f90 the weight s, so with the metal mixed in
+ * by metallic `f0` is mix(d0, base colour, metallic) and `f90` mix(s, 1, metallic). The diffuse part is weighted by
+ * 1 − max over the channels of the dielectric's Fresnel d0 + (s − d0) w, which is 1 − `d0Max` − (s − `d0Max`) w,
+ * `d0Max` the largest channel of d0 (the extension's max_value; w ≥ 0 keeps the largest channel the largest).
+ * With s = 1 and d0 = DIELECTRIC_F0 this is brdfTerms.
+ */
+export function brdfTermsSpecular(
+  NoV: number, NoL: number, NoH: number, VoH: number, a: number, k: number, f0: number, f90: number, d0Max: number, s: number,
+  diffuseColor: number, ms: number,
+): number {
+  const w = schlickWeight(VoH);
+  const F = f0 + (f90 - f0) * w;
+  const spec = F * (distributionGgxFiltered(NoH, a, k) * visibilitySmithGgxCorrelated(NoV, NoL, a)) * ms;
+  const diff = (1 - d0Max - (s - d0Max) * w) * diffuseColor * (1 / Math.PI);
   return (diff + spec) * NoL;
 }

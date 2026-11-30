@@ -11,8 +11,9 @@
 //   3. residual  a texture placed differently from the material's first one gets its own 2×3
 //                transform in the fragment shader, in a pipeline variant compiled for such materials.
 // uv0 as the shaders see it is the placement of the material's first textured slot (base colour,
-// then normal, ORM, emissive): shadow depth samples base colour alpha with it, so a transformed
-// alpha-tested texture casts the shadow it shows without a shader of its own.
+// then normal, ORM, emissive, the specular weight and colour): shadow depth samples base colour
+// alpha with it, so a transformed alpha-tested texture casts the shadow it shows without a shader
+// of its own.
 
 import * as uvAffine from '../core/math/uv-affine.ts';
 import type { UvAffine } from '../core/math/uv-affine.ts';
@@ -37,12 +38,16 @@ export function affineOfTransform(t: TocTextureTransform | null): UvAffine {
   return [sx * c, sy * s, -sx * s, sy * c, t.offset[0], t.offset[1]];
 }
 
-export type UvSlot = 'baseColor' | 'normal' | 'orm' | 'emissive';
-export const UV_SLOTS: readonly UvSlot[] = ['baseColor', 'normal', 'orm', 'emissive'];
+/** The renderer's texture slots, in the order the first textured one is chosen in; the two specular ones are KHR_materials_specular's. */
+export type UvSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor';
+export const UV_SLOTS: readonly UvSlot[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor'];
 
 /** The texture of each renderer slot. The ORM slot is the metallic-roughness image (an occlusion-only image is not bound). */
 export function slotRefs(m: TocMaterial): Record<UvSlot, TocTextureRef | null> {
-  return { baseColor: m.baseColorTexture, normal: m.normalTexture, orm: m.roughness ?? m.metallic, emissive: m.emissiveTexture };
+  return {
+    baseColor: m.baseColorTexture, normal: m.normalTexture, orm: m.roughness ?? m.metallic, emissive: m.emissiveTexture,
+    specular: m.specular?.texture ?? null, specularColor: m.specular?.colorTexture ?? null,
+  };
 }
 
 /** The slot whose placement uv0 carries: the first textured one. */
@@ -99,6 +104,7 @@ export interface UvPlacement {
 
 const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
+  specular: 'specularTexture', specularColor: 'specularColorTexture',
 };
 
 /** A linear part counts as a scale when its off-diagonal terms are rounding noise next to the diagonal. */
@@ -115,8 +121,8 @@ export function placeMaterialUv(m: TocMaterial): UvPlacement {
   const refs = slotRefs(m);
   const out: UvPlacement = {
     fold: null,
-    residual: { baseColor: null, normal: null, orm: null, emissive: null },
-    total: { baseColor: null, normal: null, orm: null, emissive: null },
+    residual: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null },
+    total: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null },
     notes: [],
   };
   const basis = basisSlot(m);

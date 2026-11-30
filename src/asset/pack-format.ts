@@ -555,7 +555,11 @@ export interface TocMorph {
   firstWeight: number;
 }
 
-export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive';
+/**
+ * 'specular' and 'specularColor' are KHR_materials_specular's textures, read in A and in RGB (sRGB); they
+ * appear only in packs with that extension. An image used for either is drawn from its sRGB texture.
+ */
+export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor';
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -613,6 +617,18 @@ export interface TocChannelRef extends TocTextureRef {
 
 export type AlphaMode = 'opaque' | 'mask' | 'blend';
 
+/** KHR_materials_specular as the file gives it (the extension's defaults filled in). */
+export interface TocSpecular {
+  /** specularFactor (1 when absent). */
+  factor: number;
+  /** specularColorFactor, linear RGB, may exceed 1 ([1, 1, 1] when absent). */
+  colorFactor: Vec3;
+  /** specularTexture: the weight, in A. */
+  texture: TocTextureRef | null;
+  /** specularColorTexture: the colour, in RGB, sRGB. */
+  colorTexture: TocTextureRef | null;
+}
+
 export interface TocMaterial {
   name: string;
   model: number;
@@ -640,12 +656,15 @@ export interface TocMaterial {
    * texCoord and transform at R/G/B, so it can be bound directly as the ORM slot.
    */
   ormPacked: boolean;
+  /** KHR_materials_specular; written only when the material has it, so other packs keep their bytes. */
+  specular?: TocSpecular;
   /**
    * What the packer already applied to the uv0 of every part it packed with this material:
    * uv0 = matrix · TEXCOORD_<texCoord>, matrix = [a, b, c, d] (u' = a·u + b·v, v' = c·u + d·v).
-   * Present only when the material's first textured slot (base colour, then normal, ORM, emissive)
-   * has a transform that rotates or mirrors, or uses TEXCOORD_1; the rest of every transform is left
-   * to the reader (placeMaterialUv in texture-transform.ts). Absent: uv0 is TEXCOORD_0 untouched.
+   * Present only when the material's first textured slot (base colour, then normal, ORM, emissive,
+   * specular, specular colour) has a transform that rotates or mirrors, or uses TEXCOORD_1; the rest of
+   * every transform is left to the reader (placeMaterialUv in texture-transform.ts). Absent: uv0 is
+   * TEXCOORD_0 untouched.
    */
   uvBake?: { texCoord: number; matrix: [number, number, number, number] };
 }
@@ -1197,7 +1216,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     int(t.width, `${p}.width`, 0, 1 << 16);
     int(t.height, `${p}.height`, 0, 1 << 16);
     oneOf(t.colorSpace, `${p}.colorSpace`, ['srgb', 'linear', 'both'] as const);
-    const usages: readonly TextureUsage[] = ['baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive'];
+    const usages: readonly TextureUsage[] = ['baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor'];
     arr(t.usages, `${p}.usages`).forEach((u, j) => oneOf(u, `${p}.usages[${j}]`, usages));
     str(t.hash, `${p}.hash`);
   }
@@ -1225,6 +1244,13 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     validateTextureRef(m.roughness, `${p}.roughness`, textures.length, true);
     validateTextureRef(m.metallic, `${p}.metallic`, textures.length, true);
     bool(m.ormPacked, `${p}.ormPacked`);
+    if (m.specular !== undefined) {
+      const s = obj(m.specular, `${p}.specular`);
+      fin(s.factor, `${p}.specular.factor`);
+      vec(s.colorFactor, `${p}.specular.colorFactor`, 3);
+      validateTextureRef(s.texture, `${p}.specular.texture`, textures.length, false);
+      validateTextureRef(s.colorTexture, `${p}.specular.colorTexture`, textures.length, false);
+    }
     if (m.uvBake !== undefined) {
       const b = obj(m.uvBake, `${p}.uvBake`);
       int(b.texCoord, `${p}.uvBake.texCoord`, 0, 1);

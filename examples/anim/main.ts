@@ -102,6 +102,13 @@ async function loadCharacter(c: ContentBuilder): Promise<Character> {
     ...(m.normalTexture !== undefined ? { normalTexture: m.normalTexture + tbase } : {}),
     ...(m.ormTexture !== undefined ? { ormTexture: m.ormTexture + tbase } : {}),
     ...(m.emissiveTexture !== undefined ? { emissiveTexture: m.emissiveTexture + tbase } : {}),
+    ...(m.specular !== undefined ? {
+      specular: {
+        ...m.specular,
+        ...(m.specular.texture !== undefined ? { texture: m.specular.texture + tbase } : {}),
+        ...(m.specular.colorTexture !== undefined ? { colorTexture: m.specular.colorTexture + tbase } : {}),
+      },
+    } : {}),
   })));
   c.meshes.push(...content.meshes.map((m) => ({ ...m, submeshes: m.submeshes.map((s) => ({ ...s, material: s.material + mbase })) })));
   const meshes = content.models.get(model.name)!.meshes.filter((i) => content.meshes[i].layout === 'skinned').map((i) => i + base);

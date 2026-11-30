@@ -8,10 +8,11 @@ import { fail } from '../core/assert.ts';
 import { isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
-import type { MaterialDesc, MaterialSampler, TextureDesc } from './content-types.ts';
+import { DIELECTRIC_F0 } from './brdf.ts';
+import type { MaterialDesc, MaterialSampler, MaterialSpecular, TextureDesc } from './content-types.ts';
 import {
-  MATERIAL_FLOATS, MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET,
-  MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, M_BASE_COLOR, M_EMISSIVE, M_PBR,
+  MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
+  MB_NORMAL_FRAME, MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR, materialBlocks,
 } from './material-layout.ts';
 
 
@@ -42,6 +43,30 @@ export const UVX_ALL = UVX_NORMAL | UVX_ORM | UVX_EMISSIVE;
 export const UNLIT = 128;
 /** Values a texture set can take: 4 texture bits, 3 placement bits and the unlit bit. */
 export const TEXTURE_SETS = 256;
+
+/**
+ * KHR_materials_specular states (MaterialDesc.specular), a variant field of its own above the vertex colours
+ * (forward-pipelines.ts pipelineVariant): 0 without the extension; FACTORS when it has no texture; otherwise
+ * which specular textures are sampled. One image that holds both (its RGB the colour, its A the weight) is one
+ * texture bound to both slots and sampled twice, at the same texel: one state fewer (30 720 variant numbers
+ * instead of 36 864) for a second sample that hits the texel the first one fetched. Every state but 0 draws with
+ * the specular forward module and the specular group-1 layout.
+ */
+export const SPECULAR_FACTORS = 1;
+export const SPECULAR_WEIGHT_MAP = 2;
+export const SPECULAR_COLOR_MAP = 3;
+export const SPECULAR_BOTH_MAPS = 4;
+/** Values the specular state can take. */
+export const SPECULAR_STATES = 5;
+
+/** The specular state of a material (SPECULAR_*); 0 without the extension, and on an unlit material, which it excludes. */
+export function materialSpecular(m: MaterialDesc): number {
+  const s = m.specular;
+  if (s === undefined || s === null || m.unlit === true) return 0;
+  const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
+  const weight = has(s.texture), color = has(s.colorTexture);
+  return weight ? (color ? SPECULAR_BOTH_MAPS : SPECULAR_WEIGHT_MAP) : color ? SPECULAR_COLOR_MAP : SPECULAR_FACTORS;
+}
 
 /**
  * The texture set of a material: TEX_* bits of the slots that hold a texture, and UVX_* bits of
@@ -179,6 +204,7 @@ function formatFor(t: TextureDesc): GPUTextureFormat {
   switch (t.usage) {
     case 'baseColor':
     case 'emissive':
+    case 'specular':
       if (t.colorSpace !== 'srgb') fail(`texture ${t.name}: ${t.usage} must be srgb`);
       return 'rgba8unorm-srgb';
     case 'normal':
@@ -237,6 +263,14 @@ export interface MaterialSet {
   /** Parameter blocks, one per material (group 1, binding 0). */
   readonly params: GPUBuffer;
   readonly bindGroups: GPUBindGroup[];
+  /**
+   * What the shadow pass binds as group 1 for each of bindGroups: the same group, except for the groups of
+   * KHR_materials_specular materials, whose layout has the specular textures; for them a group of the plain
+   * layout on the same parameters, sampler and textures. The same array as bindGroups when there are none.
+   */
+  readonly shadowBindGroups: GPUBindGroup[];
+  /** Per material: its specular state (materialSpecular), which the bind group's key contains. */
+  readonly specularOf: Uint8Array;
   /** Per material: index into bindGroups. */
   readonly bindGroupOf: Uint16Array;
   /** Per material: ALPHA_* class. */
@@ -267,6 +301,9 @@ export interface MaterialTables {
   readonly data: Float32Array;
   /** A material places a texture on its own, so the placement blocks exist. */
   readonly placed: boolean;
+  /** A material has KHR_materials_specular, so the specular blocks exist (material-layout.ts materialBlocks). */
+  readonly specular: boolean;
+  readonly specularOf: Uint8Array;
   readonly alphaOf: Uint8Array;
   readonly doubleSidedOf: Uint8Array;
   readonly texturesOf: Uint8Array;
@@ -286,11 +323,22 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
     const t = m[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${key} ${t} out of range`);
   }
-  for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5]] as const) {
-    const a = m[key];
-    if (a === undefined) continue;
+  const numbers = (a: ArrayLike<number> | undefined, n: number, key: string): void => {
+    if (a === undefined) return;
     if (a.length < n) fail(`${where}: ${key} needs ${n} numbers`);
     for (let k = 0; k < n; k++) if (!Number.isFinite(a[k])) fail(`${where}: ${key} has a non-finite number`);
+  };
+  for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5]] as const) numbers(m[key], n, key);
+  const s = m.specular;
+  if (s !== undefined) {
+    if (typeof s !== 'object' || s === null) fail(`${where}: specular must be an object`);
+    if (s.factor !== undefined && !Number.isFinite(s.factor)) fail(`${where}: specular.factor must be a finite number`);
+    numbers(s.colorFactor, 3, 'specular.colorFactor');
+    numbers(s.uv, 6, 'specular.uv');
+    for (const key of ['texture', 'colorTexture'] as const) {
+      const t = s[key];
+      if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: specular.${key} ${t} out of range`);
+    }
   }
   materialSamplerState(m, where);
 }
@@ -303,13 +351,18 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
   if (n === 0) fail('scene has no materials');
   if (n > 65535) fail('too many materials');
   const texturesOf = new Uint8Array(n);
-  let placed = false;
+  const specularOf = new Uint8Array(n);
+  let placed = false, specular = false;
   for (let i = 0; i < n; i++) {
     validateMaterial(descs[i], i, textureCount);
     texturesOf[i] = materialTextures(descs[i]);
+    specularOf[i] = materialSpecular(descs[i]);
     if (texturesOf[i] & UVX_ALL) placed = true;
+    if (specularOf[i] !== 0) specular = true;
   }
-  const data = new Float32Array(MATERIAL_FLOATS * n * (placed ? MATERIAL_PLACEMENT_BLOCKS : 1));
+  // Without specular materials the stride is N and the array is what it always was (material-layout.ts).
+  const blocks = materialBlocks(n, placed, specular);
+  const data = new Float32Array(MATERIAL_FLOATS * blocks.total);
   const alphaOf = new Uint8Array(n);
   const doubleSidedOf = new Uint8Array(n);
   const uvFold = new Uint8Array(n);
@@ -346,9 +399,18 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
       if (id === undefined) { id = bakes.size + 1; bakes.set(key, id); }
       uvBakeOf[i] = id;
     }
+    if (specular) {
+      // Every material has the block, so a specular pipeline reads defined numbers whatever material it is given;
+      // one without the extension holds the extension's defaults, which draw as the plain dielectric.
+      const sb = (blocks.specular + i) * MATERIAL_FLOATS, sp = specularOf[i] !== 0 ? m.specular as MaterialSpecular : {};
+      const color = sp.colorFactor ?? [1, 1, 1];
+      for (let k = 0; k < 3; k++) data[sb + MS_FACTOR + k] = DIELECTRIC_F0 * color[k];
+      data[sb + MS_FACTOR + 3] = sp.factor ?? 1;
+      place(sb + MS_UV_LINEAR, sb + MS_UV_OFFSET, sp.uv ?? IDENTITY_UV);
+    }
     if (placed) {
       // A slot without a placement of its own keeps the identity, whatever the pipeline reads.
-      const a = (n + i) * MATERIAL_FLOATS, b = (2 * n + i) * MATERIAL_FLOATS, set = texturesOf[i];
+      const a = (blocks.stride + i) * MATERIAL_FLOATS, b = (2 * blocks.stride + i) * MATERIAL_FLOATS, set = texturesOf[i];
       const normalUv = set & UVX_NORMAL ? m.normalUv as ArrayLike<number> : IDENTITY_UV;
       place(a + MA_NORMAL_LINEAR, a + MA_NORMAL_OFFSET, normalUv);
       place(a + MA_ORM_LINEAR, a + MA_ORM_OFFSET, set & UVX_ORM ? m.ormUv as ArrayLike<number> : IDENTITY_UV);
@@ -361,7 +423,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
       data[b + MB_NORMAL_HANDED] = frame[2];
     }
   }
-  return { data, placed, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name) };
+  return { data, placed, specular, specularOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name) };
 }
 
 /**
@@ -370,8 +432,11 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
  * mirrors, or TEXCOORD_1, into the UVs of the parts of the material that asked for it. Untextured
  * materials fit anywhere. Fails at load, naming both.
  */
-export function checkMaterialOverride(t: Pick<MaterialTables, 'uvBakeOf' | 'texturesOf' | 'names'>, own: number, material: number, where: string): void {
-  if (material === own || (t.texturesOf[material] & TEX_ALL) === 0 || t.uvBakeOf[material] === t.uvBakeOf[own]) return;
+export function checkMaterialOverride(
+  t: Pick<MaterialTables, 'uvBakeOf' | 'texturesOf' | 'specularOf' | 'names'>, own: number, material: number, where: string,
+): void {
+  const textured = (t.texturesOf[material] & TEX_ALL) !== 0 || t.specularOf[material] > SPECULAR_FACTORS;
+  if (material === own || !textured || t.uvBakeOf[material] === t.uvBakeOf[own]) return;
   fail(
     `${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): `
     + `${t.uvBakeOf[material] ? 'its texture transform was written into the UVs of its own geometry when packing' : 'the geometry was packed with the texture transform of its own material in its UVs'}, `
@@ -379,19 +444,28 @@ export function checkMaterialOverride(t: Pick<MaterialTables, 'uvBakeOf' | 'text
   );
 }
 
+/**
+ * Uploads the parameter blocks and creates the group-1 bind groups. `specularLayout` gives the layout of
+ * KHR_materials_specular materials (forward-pipelines.ts specularMaterialLayout); it is asked for only when the
+ * scene has one, so other scenes never create it.
+ */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly MaterialDesc[], textureDescs: readonly TextureDesc[], textures: readonly GPUTexture[],
+  specularLayout?: () => GPUBindGroupLayout,
 ): MaterialSet {
   const tables = buildMaterialTables(descs, textures.length);
-  const { data, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names } = tables;
+  const { data, specularOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);
   const keys = new Map<string, number>();
   const bindGroups: GPUBindGroup[] = [];
+  // Plain-layout groups by their key, for the shadow pass of specular materials (MaterialSet.shadowBindGroups).
+  const plain = new Map<string, GPUBindGroup>();
+  const shadowBindGroups: GPUBindGroup[] = tables.specular ? [] : bindGroups;
   const params = createBufferWithData(device, mem, 'material params', data, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-  // A texture fits a slot when its GPU format does: base colour and emissive share
-  // rgba8unorm-srgb (one image may feed both), normal and ORM have their own formats.
+  // A texture fits a slot when its GPU format does: base colour, emissive and specular share
+  // rgba8unorm-srgb (one image may feed all), normal and ORM have their own formats.
   const pick = (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture): GPUTexture => {
     if (index === undefined || index === null) return fallback;
     if (textures[index].format !== fallback.format) {
@@ -405,25 +479,46 @@ export function createMaterialSet(
     // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
     // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
     const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${texturesOf[i] >> UVX_SHIFT}`;
-    let g = keys.get(key);
+    // So is the specular state, which also decides the pipeline, and with it the specular textures.
+    const spec = specularOf[i], sp = m.specular as MaterialSpecular;
+    const fullKey = spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`;
+    let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;
-      keys.set(key, g);
-      bindGroups.push(device.createBindGroup({
-        label: `material set ${g}`,
-        layout,
-        entries: [
-          { binding: 0, resource: { buffer: params } },
-          { binding: 1, resource: materialSampler(device, defaults, sampler) },
-          { binding: 2, resource: pick(m.baseColorTexture, 'baseColor', defaults.white).createView() },
-          { binding: 3, resource: pick(m.normalTexture, 'normal', defaults.flatNormal).createView() },
-          { binding: 4, resource: pick(m.ormTexture, 'orm', defaults.whiteLinear).createView() },
-          { binding: 5, resource: pick(m.emissiveTexture, 'emissive', defaults.white).createView() },
-        ],
-      }));
+      keys.set(fullKey, g);
+      const entries: GPUBindGroupEntry[] = [
+        { binding: 0, resource: { buffer: params } },
+        { binding: 1, resource: materialSampler(device, defaults, sampler) },
+        { binding: 2, resource: pick(m.baseColorTexture, 'baseColor', defaults.white).createView() },
+        { binding: 3, resource: pick(m.normalTexture, 'normal', defaults.flatNormal).createView() },
+        { binding: 4, resource: pick(m.ormTexture, 'orm', defaults.whiteLinear).createView() },
+        { binding: 5, resource: pick(m.emissiveTexture, 'emissive', defaults.white).createView() },
+      ];
+      let plainGroup = plain.get(key);
+      if (spec === 0 || plainGroup === undefined) {
+        plainGroup = device.createBindGroup({ label: `material set ${g}${spec === 0 ? '' : '.shadow'}`, layout, entries });
+        plain.set(key, plainGroup);
+      }
+      if (spec === 0) {
+        bindGroups.push(plainGroup);
+      } else {
+        if (!specularLayout) fail(`material ${i} (${m.name}): KHR_materials_specular needs the specular material layout`);
+        bindGroups.push(device.createBindGroup({
+          label: `material set ${g}`,
+          layout: specularLayout(),
+          entries: [
+            ...entries,
+            { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
+            { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
+          ],
+        }));
+      }
+      if (shadowBindGroups !== bindGroups) shadowBindGroups.push(plainGroup);
     }
     bindGroupOf[i] = g;
   }
   device.queue.writeBuffer(params, 0, data);
-  return { params, bindGroups, bindGroupOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names };
+  return {
+    params, bindGroups, shadowBindGroups, specularOf, bindGroupOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names,
+  };
 }

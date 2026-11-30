@@ -167,7 +167,7 @@ test('spawn writes the fold for materials that have one and the mesh range untou
 });
 
 test('material overrides: allowed when the UVs fit, refused by name when they were packed for another transform', () => {
-  const t = { uvBakeOf: new Uint16Array([0, 1, 1, 2, 0]), texturesOf: new Uint8Array([1, 1, 1, 1, 0]), names: ['plain', 'turned', 'turned too', 'mirrored', 'untextured'] };
+  const t = { uvBakeOf: new Uint16Array([0, 1, 1, 2, 0]), texturesOf: new Uint8Array([1, 1, 1, 1, 0]), specularOf: new Uint8Array(5), names: ['plain', 'turned', 'turned too', 'mirrored', 'untextured'] };
   assert.doesNotThrow(() => checkMaterialOverride(t, 1, 1, 'x'));
   assert.doesNotThrow(() => checkMaterialOverride(t, 1, 2, 'x'));       // packed with the same transform
   assert.doesNotThrow(() => checkMaterialOverride(t, 3, 4, 'x'));       // no textures: nothing to misplace

@@ -16,6 +16,7 @@
 //   scene=unlit   unlit materials and vertex colours in every pipeline state they use, under a shadowed spot
 //   scene=morph   morph targets: static instances with fixed weights, spawned ones with animated weights, a skinned
 //                 and morphed capsule, under a shadowed spot
+//   scene=specular   KHR_materials_specular in every pipeline state it uses, under a shadowed spot
 //   cluster=flat|clustered|auto (or 0|1)   local light walk (SceneOptions.lightCulling)
 //   shadowcache=0   debug: re-render static shadow casters every frame (measures the cache)
 //   shadows=0       turn every light's shadows off (A/B of the whole shadow cost)
@@ -61,6 +62,7 @@ import { buildLights500Scene } from '../shared/scene-lights500.ts';
 import { buildPlacementScene } from '../shared/scene-placement.ts';
 import { buildUnlitScene } from '../shared/scene-unlit.ts';
 import { buildMorphScene } from '../shared/scene-morph.ts';
+import { buildSpecularScene } from '../shared/scene-specular.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -175,6 +177,7 @@ async function main(): Promise<void> {
     ['placement', () => buildPlacementScene(params.get('placed') !== '0', Number(params.get('layers') ?? 0))],
     ['unlit', buildUnlitScene],
     ['morph', buildMorphScene],
+    ['specular', buildSpecularScene],
   ]);
   const build = builders.get(sceneName);
   if (!build) throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);

@@ -8,13 +8,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ALBEDO_FIT, ALBEDO_FIT_K, FOOTPRINT_KERNEL, FOOTPRINT_MAX, FOOTPRINT_REACH, MIN_ROUGHNESS, brdfTerms, distributionGgx,
-  distributionGgxFiltered, energyCompensation, footprintKernel, footprintRoughness, schlickWeight, specularAlbedo,
+  ALBEDO_FIT, ALBEDO_FIT_K, DIELECTRIC_F0, FOOTPRINT_KERNEL, FOOTPRINT_MAX, FOOTPRINT_REACH, MIN_ROUGHNESS, brdfTerms, brdfTermsSpecular,
+  distributionGgx, distributionGgxFiltered, energyCompensation, footprintKernel, footprintRoughness, schlickWeight, specularAlbedo,
   visibilitySmithGgxCorrelated,
 } from '../../src/render/brdf.ts';
 import { directionalAlbedo, evalFit, fitX, ggx, referenceGrid, singleScatterLoss, smithLambda } from '../../tools/brdf-fit.ts';
-import pbrWgsl from '../../shaders/pbr.wgsl.ts';
-import forwardWgsl from '../../shaders/forward.wgsl.ts';
+import pbrWgsl, { PBR_SPECULAR_WGSL } from '../../shaders/pbr.wgsl.ts';
+import forwardWgsl, { forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
 
 /**
  * Translates the named WGSL functions (and the module's f32 constants) to JavaScript. Only
@@ -331,4 +331,153 @@ test('the kernel constant puts the first zero of the kernel\'s spectrum on the p
   assert.ok(Math.abs(footprintRoughness(0.09, footprintKernel(0.01)) ** 4 - (0.09 * 0.09 + 0.01)) < 1e-15);
   assert.equal(footprintRoughness(0.5, 0), Math.sqrt(0.5));
   assert.equal(footprintRoughness(1, footprintKernel(1)), 1);
+});
+
+// ---- KHR_materials_specular (brdfTermsSpecular, the specular forward module) ----
+
+test('the WGSL BRDF with KHR_materials_specular computes what the mirror computes, and the specular module calls it', () => {
+  const spec = translate(pbrWgsl + PBR_SPECULAR_WGSL, ['D_GGXFiltered', 'V_SmithGGXCorrelated', 'schlickWeight', 'brdfTermsSpecular']);
+  for (let i = 0; i < 4000; i++) {
+    const NoV = rand(1e-4, 1), NoL = rand(0, 1), NoH = rand(0, 1), VoH = rand(0, 1), r = rand(MIN_ROUGHNESS, 1), a = r * r;
+    const k = i % 2 === 0 ? 0 : footprintKernel(rand(0, 1) ** 4 * FOOTPRINT_MAX);
+    const f0 = rand(0, 1), f90 = rand(0, 1), d0Max = rand(0, 1), s = rand(0, 1), dc = rand(0, 1), ms = rand(1, 3.5);
+    close(
+      spec.brdfTermsSpecular(NoV, NoL, NoH, VoH, a, k, f0, f90, d0Max, s, dc, ms),
+      brdfTermsSpecular(NoV, NoL, NoH, VoH, a, k, f0, f90, d0Max, s, dc, ms), 'brdfTermsSpecular',
+    );
+  }
+  // Every specular text: f0 and f90 mixed with the metal's, the largest channel of the dielectric's f0, both light loops
+  // and the environment through them, and the compensation with the f0 that has the extension in it.
+  for (const placed of [false, true]) for (const extended of [false, true]) {
+    const text = forwardSpecularWgsl(placed, extended);
+    assert.match(text, /let f0 = mix\(s\.specular\.rgb, s\.base, s\.metallic\);\n {2}let f90 = mix\(s\.specular\.a, 1\.0, s\.metallic\);/);
+    assert.match(text, /let d0Max = max\(s\.specular\.r, max\(s\.specular\.g, s\.specular\.b\)\);/);
+    assert.equal(text.match(/brdfSpecular\(N, V, L, NoV, NoL, a, s\.footprint, f0, f90, d0Max, s\.specular\.a, diffuseColor, ms\)/g)?.length, 2);
+    assert.match(text, /let ms = energyCompensation\(f0, specularAlbedo\(NoV, s\.roughness\)\);/);
+    assert.match(text, /envBRDFApproxSpecular\(f0, f90, s\.roughness, NoV\)/);
+    assert.doesNotMatch(text, /brdf\(N, V|envBRDFApprox\(f0, s\.roughness|DIELECTRIC_F0\), s\.base/);
+    // The clamp of f0 from the ior × colour comes before the weight, as the extension places it.
+    assert.match(text, /s\.specular = vec4f\(min\(sp\.baseColor\.rgb \* specularColor, vec3f\(1\.0\)\) \* specularWeight, specularWeight\);/);
+  }
+});
+
+/**
+ * The extension's own definition, one channel at a time from all three: fresnel_mix of the dielectric with
+ * f0_color = specular colour, weight = specular, its base weighted by 1 − max_value(fresnel), the metal untouched,
+ * the two mixed by metallic (KHR_materials_specular, Implementation; glTF 2.0 appendix B).
+ */
+function specularReference(
+  NoV: number, NoL: number, NoH: number, VoH: number, a: number, base: number[], metallic: number, weight: number, color: number[],
+): number[] {
+  const w = (1 - Math.abs(VoH)) ** 5;
+  const lobe = distributionGgx(NoH, a) * visibilitySmithGgxCorrelated(NoV, NoL, a);
+  const fresnel = color.map((c) => {
+    const f0 = Math.min(DIELECTRIC_F0 * c, 1) * weight;
+    return f0 + (weight - f0) * w;
+  });
+  const maxValue = Math.max(...fresnel);
+  return base.map((b, c) => {
+    const dielectric = fresnel[c] * lobe + (1 - maxValue) * (b / Math.PI);
+    const metal = (b + (1 - b) * w) * lobe;
+    return ((1 - metallic) * dielectric + metallic * metal) * NoL;
+  });
+}
+
+test('KHR_materials_specular: the shader\'s arithmetic is the extension\'s definition at sample points', () => {
+  let worst = 0;
+  for (let i = 0; i < 20000; i++) {
+    const NoV = rand(1e-3, 1), NoL = rand(0, 1), NoH = rand(0, 1), VoH = rand(0, 1), r = rand(MIN_ROUGHNESS, 1), a = r * r;
+    const base = [rand(0, 1), rand(0, 1), rand(0, 1)], metallic = i % 3 === 0 ? 0 : rand(0, 1), weight = i % 5 === 0 ? 1 : rand(0, 1);
+    // Colours up to 40 reach the clamp (0.04 × 25 = 1); a channel at 0 leaves the dielectric's specular to the others.
+    const color = [rand(0, 40), i % 7 === 0 ? 0 : rand(0, 3), rand(0, 1.5)];
+    const want = specularReference(NoV, NoL, NoH, VoH, a, base, metallic, weight, color);
+    // What the shader is given: sampleSurface's dielectric f0 and weight, shadeSurface's mixes and the largest channel.
+    const d0 = color.map((c) => Math.min(DIELECTRIC_F0 * c, 1) * weight), d0Max = Math.max(...d0);
+    for (let c = 0; c < 3; c++) {
+      const f0 = d0[c] + (base[c] - d0[c]) * metallic, f90 = weight + (1 - weight) * metallic;
+      const got = brdfTermsSpecular(NoV, NoL, NoH, VoH, a, 0, f0, f90, d0Max, weight, base[c] * (1 - metallic), 1);
+      worst = Math.max(worst, Math.abs(got - want[c]) / Math.max(1, Math.abs(want[c])));
+    }
+  }
+  assert.ok(worst < 1e-12, `the shader's arithmetic is ${worst} from the definition`);
+  // At the extension's defaults it is the BRDF without it, to rounding.
+  for (let i = 0; i < 2000; i++) {
+    const NoV = rand(1e-3, 1), NoL = rand(0, 1), NoH = rand(0, 1), VoH = rand(0, 1), r = rand(MIN_ROUGHNESS, 1), a = r * r;
+    const b = rand(0, 1), m = rand(0, 1), k = footprintKernel(rand(0, 0.1)), f0 = DIELECTRIC_F0 + (b - DIELECTRIC_F0) * m, ms = rand(1, 2);
+    const plain = brdfTerms(NoV, NoL, NoH, VoH, a, k, f0, b * (1 - m), ms);
+    const extended = brdfTermsSpecular(NoV, NoL, NoH, VoH, a, k, f0, 1, DIELECTRIC_F0, 1, b * (1 - m), ms);
+    assert.ok(Math.abs(plain - extended) <= 1e-12 * Math.max(1, plain), `defaults: ${plain} against ${extended}`);
+  }
+});
+
+test('KHR_materials_specular: the environment term keeps f0 · A and scales the grazing share B by f90', () => {
+  // envBRDFApprox (Karis) in JavaScript, as pbr.wgsl.ts writes it, and the specular module's form of it.
+  const env = (f0: number, r: number, NoV: number): number => {
+    const rx = r * -1 + 1, ry = r * -0.0275 + 0.0425, rz = r * -0.572 + 1.04, rw = r * 0.022 - 0.04;
+    const a004 = Math.min(rx * rx, 2 ** (-9.28 * NoV)) * rx + ry;
+    return f0 * (-1.04 * a004 + rz) + (1.04 * a004 + rw);
+  };
+  assert.match(pbrWgsl, /return f0 \* ab\.x \+ ab\.y;/);
+  assert.match(PBR_SPECULAR_WGSL, /let b = envBRDFApprox\(vec3f\(0\.0\), roughness, NoV\);\n {2}return envBRDFApprox\(f0, roughness, NoV\) \+ \(f90 - 1\.0\) \* b;/);
+  for (let i = 0; i < 1000; i++) {
+    const f0 = rand(0, 1), f90 = rand(0, 1), r = rand(MIN_ROUGHNESS, 1), NoV = rand(1e-4, 1);
+    const A = env(1, r, NoV) - env(0, r, NoV), B = env(0, r, NoV);
+    assert.ok(Math.abs(env(f0, r, NoV) + (f90 - 1) * env(0, r, NoV) - (f0 * A + f90 * B)) < 1e-12);
+  }
+});
+
+test('KHR_materials_specular white furnace: no light beyond what the glTF dielectric already reflects; past the clamp a mirror', () => {
+  // A white dielectric under uniform light. glTF's own dielectric, its diffuse part weighted by 1 − F(V·H) with the
+  // half-vector of each light, reflects more than it receives at grazing views (1.83 at N·V 0.02 and roughness
+  // 0.045), so the extension is held to the larger of that and 1. Weights and colours are those of the extension's
+  // figures and beyond its clamp (0.04 × 25 = 1).
+  // The lobe through the visible normals, as above; the diffuse part, which they sample poorly where the lobe is narrow,
+  // on a plain grid (cos θ, φ) of the light. ms = 0 leaves the diffuse part alone, a diffuse colour of 0 the lobe.
+  const grid = (mu: number, f: (NoL: number, NoH: number, VoH: number) => number, n = 120): number => {
+    const vx = Math.sqrt(1 - mu * mu);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const cl = (i + 0.5) / n, sl = Math.sqrt(1 - cl * cl);
+      for (let j = 0; j < n; j++) {
+        const phi = (Math.PI * (j + 0.5)) / n;
+        let hx = sl * Math.cos(phi) + vx, hy = sl * Math.sin(phi), hz = cl + mu;
+        const hl = Math.hypot(hx, hy, hz); hx /= hl; hy /= hl; hz /= hl;
+        sum += f(cl, hz, vx * hx + mu * hz);
+      }
+    }
+    return (sum * 2 * Math.PI) / (n * n);
+  };
+  const albedo = (mu: number, r: number, weight: number, color: number[], channel: number): number => {
+    const a = r * r, d0 = color.map((c) => Math.min(DIELECTRIC_F0 * c, 1) * weight), d0Max = Math.max(...d0), f0 = d0[channel];
+    const ms = energyCompensation(f0, specularAlbedo(mu, r));
+    return directionalAlbedo(mu, r, (NoL, NoH, VoH) => brdfTermsSpecular(mu, NoL, NoH, VoH, a, 0, f0, weight, d0Max, weight, 0, ms), 384, 64)
+      + grid(mu, (NoL, NoH, VoH) => brdfTermsSpecular(mu, NoL, NoH, VoH, a, 0, f0, weight, d0Max, weight, 1, 0));
+  };
+  const plain = (mu: number, r: number): number => {
+    const ms = energyCompensation(DIELECTRIC_F0, specularAlbedo(mu, r));
+    return directionalAlbedo(mu, r, (NoL, NoH, VoH) => brdfTerms(mu, NoL, NoH, VoH, r * r, 0, DIELECTRIC_F0, 0, ms), 384, 64)
+      + grid(mu, (NoL, NoH, VoH) => brdfTerms(mu, NoL, NoH, VoH, r * r, 0, DIELECTRIC_F0, 1, 0));
+  };
+  assert.ok(Math.abs(plain(0.02, MIN_ROUGHNESS) - 1.833) < 2e-3, 'the plain dielectric at a grazing view');
+  let excess = -Infinity;
+  for (const r of [MIN_ROUGHNESS, 0.3, 0.7, 1]) {
+    for (const mu of [0.02, 0.3, 0.7, 1]) {
+      const bound = Math.max(plain(mu, r), 1);
+      for (const weight of [0, 0.5, 1]) {
+        for (const color of [[1, 1, 1], [10, 10, 10], [25, 25, 25], [1000, 0, 0], [0, 3, 0.5]]) {
+          for (const channel of [0, 1]) excess = Math.max(excess, albedo(mu, r, weight, color, channel) - bound);
+        }
+      }
+      // No specular at all leaves Lambert, which reflects exactly what it receives.
+      assert.ok(Math.abs(albedo(mu, r, 0, [1, 1, 1], 0) - 1) < 1e-3, `weight 0, μ ${mu}, r ${r}`);
+    }
+  }
+  // Quadrature error at this resolution is a few 10⁻⁴ (the white metal's test above uses four times the samples).
+  assert.ok(excess < 5e-4, `reflects ${excess} more than the plain dielectric or 1`);
+  // Past the clamp the dielectric is a white mirror: F = 1 at every angle and no diffuse part, the compensated white metal.
+  for (let i = 0; i < 500; i++) {
+    const NoV = rand(1e-3, 1), NoL = rand(0, 1), NoH = rand(0, 1), VoH = rand(0, 1), a = rand(MIN_ROUGHNESS, 1) ** 2, ms = rand(1, 3);
+    const d0 = Math.min(DIELECTRIC_F0 * rand(25, 1e6), 1);
+    assert.equal(brdfTermsSpecular(NoV, NoL, NoH, VoH, a, 0, d0, 1, d0, 1, 1, ms), brdfTerms(NoV, NoL, NoH, VoH, a, 0, 1, 0, ms));
+  }
 });

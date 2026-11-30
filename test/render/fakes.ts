@@ -76,7 +76,7 @@ export function fakeContent(submeshes: number[], blend: number[] = []): { arena:
     meshLayout: new Uint8Array(meshes),
   } as unknown as MeshArena;
   const materials = {
-    alphaOf: new Uint8Array([0, 2]), doubleSidedOf: new Uint8Array(2), texturesOf: new Uint8Array(2), bindGroupOf: new Uint16Array([0, 1]), bindGroups: [{}, {}],
+    alphaOf: new Uint8Array([0, 2]), doubleSidedOf: new Uint8Array(2), texturesOf: new Uint8Array(2), specularOf: new Uint8Array(2), bindGroupOf: new Uint16Array([0, 1]), bindGroups: [{}, {}],
     uvFold: new Uint8Array(2), uv: new Float32Array([1, 1, 0, 0, 1, 1, 0, 0]), uvBakeOf: new Uint16Array(2), names: ['a', 'b'],
   } as unknown as MaterialSet;
   return { arena, materials };
@@ -89,7 +89,7 @@ export function fakeContent(submeshes: number[], blend: number[] = []): { arena:
  */
 export function fakeMaterials(): MaterialSet {
   return {
-    alphaOf: new Uint8Array([0, 2, 0, 1, 0]), doubleSidedOf: new Uint8Array(5), texturesOf: new Uint8Array(5),
+    alphaOf: new Uint8Array([0, 2, 0, 1, 0]), doubleSidedOf: new Uint8Array(5), texturesOf: new Uint8Array(5), specularOf: new Uint8Array(5),
     bindGroupOf: new Uint16Array([0, 1, 2, 0, 0]), bindGroups: [{}, {}, {}],
     uvFold: new Uint8Array(5), uv: new Float32Array(20).map((_, i) => (i % 4 < 2 ? 1 : 0)), uvBakeOf: new Uint16Array(5), names: ['a', 'b', 'c', 'd', 'e'],
   } as unknown as MaterialSet;

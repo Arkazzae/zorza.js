@@ -31,6 +31,7 @@ const CHUNK_BIN = 0x004e4942;
 const SUPPORTED_EXTENSIONS = new Set([
   'KHR_texture_transform',
   'KHR_materials_emissive_strength',
+  'KHR_materials_specular',
   'KHR_materials_unlit',
   'KHR_mesh_quantization',
   'EXT_texture_webp',

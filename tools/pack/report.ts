@@ -182,6 +182,8 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
       m.occlusion ? `occlusion=${m.occlusion.texture}.r` : '',
       m.roughness ? `roughness=${m.roughness.texture}.g` : '',
       m.metallic ? `metallic=${m.metallic.texture}.b` : '',
+      m.specular?.texture ? `specular=${m.specular.texture.texture}.a` : '',
+      m.specular?.colorTexture ? `specularColor=${m.specular.colorTexture.texture}` : '',
     ].filter(Boolean);
     out.push(
       `material ${i} '${m.name}': ${m.alphaMode}${m.doubleSided ? ', double-sided' : ''}, rough ${m.roughnessFactor.toFixed(2)}, ` +

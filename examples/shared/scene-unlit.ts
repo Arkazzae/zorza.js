@@ -27,7 +27,7 @@ import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishCont
  * Writes vertex colours into a mesh's uv.zw (bytes 4–7 of the uv attribute, ARCHITECTURE §5) and marks it,
  * as the packer does for COLOR_0: `color` maps a dequantised position to linear RGBA in [0, 1].
  */
-function painted(mesh: MeshDesc, color: (x: number, y: number, z: number) => number[]): MeshDesc {
+export function painted(mesh: MeshDesc, color: (x: number, y: number, z: number) => number[]): MeshDesc {
   const stride = mesh.layout === 'skinned' ? 32 : 24;
   const vertices = mesh.vertices.slice();
   const dv = new DataView(vertices.buffer);

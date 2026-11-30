@@ -137,3 +137,33 @@ fn footprintRoughness(a: f32, k: f32) -> f32 {
   return sqrt(sqrt(min(a * a + k * ${f(1 / FOOTPRINT_KERNEL)}, 1.0)));
 }
 `;
+
+/**
+ * The BRDF with KHR_materials_specular, for the forward module of materials that have it
+ * (forward.wgsl.ts forwardSpecularWgsl), which places it after the text above; the default
+ * text does not contain it. brdfTermsSpecular stays in the translatable subset (brdf.test.ts).
+ */
+export const PBR_SPECULAR_WGSL = /* wgsl */ `
+// glTF's mix(dielectric_brdf, metal_brdf, metallic) with KHR_materials_specular. The dielectric's f0 is
+// d0 = min(f0 from the ior × specular colour, 1) × s and its f90 the specular weight s; f0 and f90 here are
+// those mixed with the metal's by metallic. Its diffuse part is weighted by 1 − max over the channels of its
+// Fresnel d0 + (s − d0) w, which is 1 − d0Max − (s − d0Max) w (src/render/brdf.ts brdfTermsSpecular).
+fn brdfTermsSpecular(NoV: f32, NoL: f32, NoH: f32, VoH: f32, a: f32, k: f32, f0: vec3f, f90: f32, d0Max: f32, s: f32, diffuseColor: vec3f, ms: vec3f) -> vec3f {
+  let w = schlickWeight(VoH);
+  let F = f0 + (f90 - f0) * w;
+  let spec = F * (D_GGXFiltered(NoH, a, k) * V_SmithGGXCorrelated(NoV, NoL, a)) * ms;
+  let diff = (1.0 - d0Max - (s - d0Max) * w) * diffuseColor * (1.0 / PI);
+  return (diff + spec) * NoL;
+}
+
+fn brdfSpecular(N: vec3f, V: vec3f, L: vec3f, NoV: f32, NoL: f32, a: f32, k: f32, f0: vec3f, f90: f32, d0Max: f32, s: f32, diffuseColor: vec3f, ms: vec3f) -> vec3f {
+  let H = normalize(L + V);
+  return brdfTermsSpecular(NoV, NoL, clamp(dot(N, H), 0.0, 1.0), clamp(dot(V, H), 0.0, 1.0), a, k, f0, f90, d0Max, s, diffuseColor, ms);
+}
+
+// envBRDFApprox is f0 · A + B, B the share of a grazing view; with an f90 below 1 that share scales with it.
+fn envBRDFApproxSpecular(f0: vec3f, f90: f32, roughness: f32, NoV: f32) -> vec3f {
+  let b = envBRDFApprox(vec3f(0.0), roughness, NoV);
+  return envBRDFApprox(f0, roughness, NoV) + (f90 - 1.0) * b;
+}
+`;

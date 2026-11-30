@@ -447,9 +447,9 @@ test('a scene with morph targets: statics drawn as instances with their weights,
 
 test('morph variant numbers: a range of their own through an engine-wide table; no other variant number changes and none passes 16 bits', () => {
   const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
-  // Every variant of today's product (and of the six specular states to come, 6 × 6 144) lies below the range.
+  // Every variant of the product, the five specular states included (5 × 6 144), lies below the range.
   assert.ok(PIPELINE_VARIANTS <= MORPH_VARIANT_FIRST);
-  assert.ok(36864 <= MORPH_VARIANT_FIRST);
+  assert.equal(PIPELINE_VARIANTS, 30720);
   assert.ok(MORPH_VARIANT_END <= 65280); // the custom pipelines of §20 keep 65 280–65 535
   assert.equal(MORPH_VARIANT_FIRST % BASE_VARIANTS, 0);
   assert.equal(MORPH_INDICES, 1344);

@@ -15,7 +15,7 @@ import { fail } from '../core/assert.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
 import {
-  createForwardPipelines, ensureForwardVariants, ensureMorphLayouts, morphVariant, pipelineVariant, type ForwardPipelines,
+  createForwardPipelines, ensureForwardVariants, ensureMorphLayouts, morphVariant, pipelineVariant, specularMaterialLayout, type ForwardPipelines,
 } from './forward-pipelines.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
@@ -23,7 +23,7 @@ import {
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
-  alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, materialTextures, uploadTextures, ALPHA_BLEND,
+  alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, materialSpecular, materialTextures, uploadTextures, ALPHA_BLEND,
   type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
@@ -246,7 +246,9 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   const compiling = Promise.all(jobs).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
-  const materials = createMaterialSet(device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures);
+  const materials = createMaterialSet(
+    device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, () => specularMaterialLayout(r.forward),
+  );
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
   for (const [i, s] of content.statics.entries()) {
@@ -324,8 +326,9 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
   const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances);
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!, r.forward.morphVariants!);
-  if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!);
-  bindShadowScene(shadows, world, dynamic, arena, materials.bindGroups, r.forward.drawLayout);
+  // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
+  if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
+  bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   return {
     mem, arena, materials, textures, world, chunkCenter,
@@ -348,8 +351,8 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
 }
 
 /**
- * Forward variants a scene's content can draw with: each material's alpha mode, sidedness and
- * texture set on each vertex layout its meshes use, with vertex colours where meshes of that layout
+ * Forward variants a scene's content can draw with: each material's alpha mode, sidedness, texture set
+ * and specular state on each vertex layout its meshes use, with vertex colours where meshes of that layout
  * have them (spawn may put any material on any mesh; merged statics keep their sources' colours).
  */
 export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines | null = null): Set<number> {
@@ -360,8 +363,9 @@ export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines |
   }
   const out = new Set<number>();
   for (const m of content.materials) {
+    const textures = materialTextures(m), specular = materialSpecular(m);
     for (const k of kinds) {
-      const v = pipelineVariant(k & 1, alphaClass(m), m.doubleSided ? 1 : 0, materialTextures(m), (k >> 1) & 1);
+      const v = pipelineVariant(k & 1, alphaClass(m), m.doubleSided ? 1 : 0, textures, (k >> 1) & 1, specular);
       // A mesh with morph targets draws with the variant's morph twin, numbered by the engine's table (load time).
       if (k >> 2) out.add(fp !== null ? morphVariant(fp, v) : fail('forwardVariantsFor: content with morph targets needs the forward pipelines'));
       else out.add(v);

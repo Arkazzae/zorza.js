@@ -89,11 +89,13 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
   const tileModule = shaderModule(cache, 'shadow.tile', shadowTileWgsl);
   const viewLayout = bindGroupLayout(cache, 'shadow.view', [{ binding: 0, visibility: VERTEX, buffer: { type: 'uniform' } }]);
   const layout = pipelineLayout(cache, 'shadow.depth', [viewLayout, forward.materialLayout, forward.drawLayout]);
-  // Four distinct pipelines: {static, skinned} × {opaque, mask}; variants map onto them. Variants of meshes with
-  // morph targets get theirs from ensureShadowMorph and fillShadowMorph, only once a scene has such a mesh.
-  const jobs = depthJobs(cache, depthModule, layout, '', 0, PIPELINE_VARIANTS);
+  // Four distinct pipelines: {static, skinned} × {opaque, mask}; variants map onto them through their base variant, so
+  // the table is built from the 12 base variants and spread over every variant number, not by walking all of them.
+  // Variants of meshes with morph targets get theirs from ensureShadowMorph and fillShadowMorph, only once a scene
+  // has such a mesh.
+  const jobs = depthJobs(cache, depthModule, layout, '', 0, BASE_VARIANTS);
   const tileState: GPUDepthStencilState = { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' };
-  const [clear, ...depth] = await Promise.all([
+  const [clear, ...byBase] = await Promise.all([
     renderPipeline(cache, 'shadow.clear', {
       layout: pipelineLayout(cache, 'shadow.clear', []),
       vertex: { module: tileModule, entryPoint: 'vs_tile' },
@@ -102,6 +104,8 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
     }),
     ...jobs,
   ]);
+  const depth = new Array<GPURenderPipeline>(PIPELINE_VARIANTS);
+  for (let variant = 0; variant < PIPELINE_VARIANTS; variant++) depth[variant] = byBase[baseVariant(variant)];
   return { viewLayout, depth, clear, cache, forward, morphReady: null, morphDepth: [] };
 }
 

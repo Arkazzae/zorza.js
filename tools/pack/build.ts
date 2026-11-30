@@ -609,6 +609,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
               [mat.baseColorTexture, total.baseColor, 'baseColorTexture'], [mat.normalTexture, total.normal, 'normalTexture'],
               [mat.emissiveTexture, total.emissive, 'emissiveTexture'], [mat.occlusion, total.orm, 'occlusionTexture'],
               [mat.roughness, total.orm, 'metallicRoughnessTexture'],
+              [mat.specular?.texture ?? null, total.specular, 'specularTexture'],
+              [mat.specular?.colorTexture ?? null, total.specularColor, 'specularColorTexture'],
             ] as const;
             for (const [ref, map, slot] of refs) {
               if (!ref || ref.texCoord !== set) continue;

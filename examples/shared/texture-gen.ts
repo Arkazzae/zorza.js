@@ -16,7 +16,7 @@ function pixels(size: number, fn: Pixel): ImageData {
 
 export async function bitmapTexture(name: string, usage: TextureUsage, size: number, fn: Pixel): Promise<TextureDesc> {
   const image = await createImageBitmap(pixels(size, fn), DECODE);
-  return { name, usage, colorSpace: usage === 'baseColor' || usage === 'emissive' ? 'srgb' : 'linear', image };
+  return { name, usage, colorSpace: usage === 'baseColor' || usage === 'emissive' || usage === 'specular' ? 'srgb' : 'linear', image };
 }
 
 /** Same as bitmapTexture but delivered as PNG bytes, exercising the decode path. */
@@ -26,7 +26,7 @@ export async function pngTexture(name: string, usage: TextureUsage, size: number
   ctx.putImageData(pixels(size, fn), 0, 0);
   const blob = await canvas.convertToBlob({ type: 'image/png' });
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  return { name, usage, colorSpace: usage === 'baseColor' || usage === 'emissive' ? 'srgb' : 'linear', bytes, mime: 'image/png' };
+  return { name, usage, colorSpace: usage === 'baseColor' || usage === 'emissive' || usage === 'specular' ? 'srgb' : 'linear', bytes, mime: 'image/png' };
 }
 
 // ---------------------------------------------------------------------------

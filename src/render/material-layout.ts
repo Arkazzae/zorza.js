@@ -10,6 +10,15 @@
 // struct by the pipeline variants compiled for such materials
 // (shaders/forward.wgsl.ts). Every other scene and every other variant sees
 // the N blocks and the struct below, unchanged.
+//
+// A scene with a KHR_materials_specular material (MaterialDesc.specular) gives
+// each material one specular block more. It doubles the stride the placement
+// blocks are laid out with, so the placed text, which finds them at
+// arrayLength / 3 and twice that, finds them unchanged; the specular block of
+// material i is block arrayLength / 2 + i, in the half of the parameter (or
+// first placement) region no material slot reaches:
+//   no placement:   [N parameters][N specular]
+//   placements:     [N parameters][N unused][N placement A][N specular][N placement B][N unused]
 
 import { defineStruct, f32Index } from './struct-layout.ts';
 
@@ -53,6 +62,27 @@ export const MB_EMISSIVE_OFFSET = M_EMISSIVE;
  */
 export const MB_NORMAL_FRAME = M_EMISSIVE + 2;
 export const MB_NORMAL_HANDED = M_PBR;
+
+// Specular block (arrayLength / 2 + i), in scenes with a KHR_materials_specular material.
+/**
+ * baseColor: rgb the dielectric's f0 before its specular textures, f0 from the ior (DIELECTRIC_F0, ior 1.5)
+ * × specularColorFactor, which may exceed 1 (the shader clamps the product with the texture); w specularFactor.
+ */
+export const MS_FACTOR = M_BASE_COLOR;
+/** emissive: linear part of the specular textures' placement on uv0 (identity without one). */
+export const MS_UV_LINEAR = M_EMISSIVE;
+/** pbr.xy: offset of the specular textures' placement. */
+export const MS_UV_OFFSET = M_PBR;
+
+/**
+ * Where a scene's blocks lie: `stride` blocks per region (N, or 2·N with specular blocks), the placement
+ * blocks of material i at stride + i and 2·stride + i, its specular block at total / 2 + i.
+ */
+export function materialBlocks(n: number, placed: boolean, specular: boolean): { stride: number; total: number; specular: number } {
+  const stride = specular ? 2 * n : n;
+  const total = placed ? MATERIAL_PLACEMENT_BLOCKS * stride : stride;
+  return { stride, total, specular: total >> 1 };
+}
 
 /**
  * WGSL expression for `count` floats at float index `at` of the MaterialParams value `v`: a whole

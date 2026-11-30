@@ -19,6 +19,10 @@
 // by a scene that has such a mesh. Its variants are numbered from a range of
 // their own through a table (morphVariant), not as one more factor of the
 // product, so no other variant number changes and the 16-bit item variant holds.
+// A KHR_materials_specular material (materials.ts SPECULAR_*, a field above the
+// vertex colours) draws with the specular text of whichever module it needs and
+// a pipeline layout whose group 1 has the two specular textures, both created
+// only by a scene that has one.
 //
 // The engine compiles the 12 base variants of the common glTF texture set
 // (base colour, normal, ORM) when it starts, overlapping device setup and
@@ -26,14 +30,14 @@
 // created (ensureForwardVariants), before its first frame. All creation is
 // asynchronous.
 
-import forwardWgsl, { forwardExtendedWgsl, forwardMorphWgsl, forwardPlacedWgsl } from '../../shaders/forward.wgsl.ts';
+import forwardWgsl, { forwardExtendedWgsl, forwardMorphWgsl, forwardPlacedWgsl, forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, MORPH_DRAW_GROUP, layoutEntries } from './bindings.ts';
+import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, layoutEntries } from './bindings.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import {
-  ALPHA_BLEND, ALPHA_MASK, TEXTURE_SETS, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL, UVX_EMISSIVE, UVX_NORMAL,
-  UVX_ORM,
+  ALPHA_BLEND, ALPHA_MASK, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEXTURE_SETS, TEX_ALL, TEX_BASE,
+  TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 
@@ -45,9 +49,9 @@ export const TEX_DEFAULT = TEX_BASE | TEX_NORMAL | TEX_ORM;
 export const BASE_VARIANTS = 12;
 /**
  * Base variants × texture sets (16 sets of textures × 8 sets of textures placed on their own × unlit) × vertex
- * colours or not.
+ * colours or not × specular states (materials.ts SPECULAR_*, 0 without KHR_materials_specular).
  */
-export const PIPELINE_VARIANTS = BASE_VARIANTS * TEXTURE_SETS * 2;
+export const PIPELINE_VARIANTS = BASE_VARIANTS * TEXTURE_SETS * 2 * SPECULAR_STATES;
 
 /**
  * Variants of meshes with morph targets: numbered apart from the product above, from MORPH_VARIANT_FIRST up to
@@ -56,7 +60,7 @@ export const PIPELINE_VARIANTS = BASE_VARIANTS * TEXTURE_SETS * 2;
  * when it is built). Each is a variant of the other features (its "source": what the same material draws on a
  * mesh without targets) given a morph index by morphVariant, the first time a scene build needs it, from a table
  * kept for the engine's life (the pipelines it indexes are shared by every scene): MORPH_VARIANT_FIRST + morph index ×
- * 12 + base variant. The range lies above the 36 864 variants the specular states will make and below the 256
+ * 12 + base variant. The range lies above the 30 720 variants the specular states make and below the 256
  * custom pipelines of §20 (65 280–65 535), so the item variant stays 16 bits.
  */
 export const MORPH_VARIANT_FIRST = 4096 * BASE_VARIANTS;
@@ -66,11 +70,13 @@ export const MORPH_INDICES = (MORPH_VARIANT_END - MORPH_VARIANT_FIRST) / BASE_VA
 
 /**
  * layout (0 static, 1 skinned) × alpha (ALPHA_*) × cull (0 back, 1 none) × texture set (TEX_*, UVX_* and UNLIT bits,
- * materialTextures) × vertex colours (1 when the geometry's mesh has MeshDesc.vertexColors). A variant with no
- * colours keeps the number it had before they existed. A mesh with morph targets draws with morphVariant of this.
+ * materialTextures) × vertex colours (1 when the geometry's mesh has MeshDesc.vertexColors) × specular state
+ * (materialSpecular). The specular state is the highest field, so a variant without it keeps the number it had,
+ * and a variant with no colours the number it had before they existed. A mesh with morph targets draws with
+ * morphVariant of this.
  */
-export function pipelineVariant(layout: number, alpha: number, doubleSided: number, textures = TEX_ALL, colors = 0): number {
-  return (colors * TEXTURE_SETS + textures) * BASE_VARIANTS + layout * 6 + alpha * 2 + doubleSided;
+export function pipelineVariant(layout: number, alpha: number, doubleSided: number, textures = TEX_ALL, colors = 0, specular = 0): number {
+  return ((specular * 2 + colors) * TEXTURE_SETS + textures) * BASE_VARIANTS + layout * 6 + alpha * 2 + doubleSided;
 }
 
 /** The layout × alpha × cull part of a variant (what the depth-only shadow pipelines depend on). */
@@ -85,7 +91,27 @@ export function variantTextures(variant: number): number {
 
 /** 1 when the variant reads vertex colours from uv.zw. */
 export function variantColors(variant: number): number {
-  return (variant / (BASE_VARIANTS * TEXTURE_SETS)) | 0;
+  return ((variant / (BASE_VARIANTS * TEXTURE_SETS)) | 0) & 1;
+}
+
+/** The variant's specular state (materials.ts SPECULAR_*; 0 without KHR_materials_specular). */
+export function variantSpecular(variant: number): number {
+  return (variant / (BASE_VARIANTS * TEXTURE_SETS * 2)) | 0;
+}
+
+/**
+ * Group 1 of KHR_materials_specular materials: the material group and the two specular textures (bindings.ts
+ * SPECULAR_TEXTURES). Created through the cache by the first scene that has such a material.
+ */
+export function specularMaterialLayout(fp: ForwardPipelines): GPUBindGroupLayout {
+  return bindGroupLayout(fp.cache, 'forward.material.specular', layoutEntries([...MATERIAL_GROUP, ...SPECULAR_TEXTURES]));
+}
+
+/** The pipeline layout of specular variants: the specular group 1, and the morph group 2 for a mesh with morph targets. */
+function specularPipelineLayout(fp: ForwardPipelines, morph: boolean): GPUPipelineLayout {
+  return morph
+    ? pipelineLayout(fp.cache, 'forward.morph.specular', [fp.frameLayout, specularMaterialLayout(fp), ensureMorphLayouts(fp)])
+    : pipelineLayout(fp.cache, 'forward.specular', [fp.frameLayout, specularMaterialLayout(fp), fp.drawLayout]);
 }
 
 /** 1 when the variant draws a mesh with morph targets (group 2 is then the morph draw group). */
@@ -175,17 +201,21 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const morph = variantMorph(variant);
   // A morph variant compiles as its source does, from the morph module.
   const source = morph !== 0 ? morphSource(fp.morphVariants!, variant) : variant;
-  const base = baseVariant(source), set = variantTextures(source), colors = variantColors(source);
+  const base = baseVariant(source), set = variantTextures(source), colors = variantColors(source), specular = variantSpecular(source);
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const extended = unlit || colors !== 0 || morph !== 0;
   // Only a material that places a texture on its own needs the module with the placement code, only an
-  // unlit material or a mesh with vertex colours the extended one, and only a mesh with morph targets the
-  // morph one (the extended text plus its vertex entry points).
-  const module = morph !== 0
-    ? shaderModule(fp.cache, placed ? 'forward.placed.morph' : 'forward.morph', forwardMorphWgsl(placed))
-    : extended
-      ? shaderModule(fp.cache, placed ? 'forward.placed.extended' : 'forward.extended', forwardExtendedWgsl(placed))
-      : placed ? shaderModule(fp.cache, 'forward.placed', forwardPlacedWgsl()) : fp.module;
+  // unlit material or a mesh with vertex colours the extended one, only a mesh with morph targets the
+  // morph one (the extended text plus its vertex entry points), and only a KHR_materials_specular material
+  // the specular text of whichever of these it needs.
+  const moduleName = `forward${placed ? '.placed' : ''}${morph ? '.morph' : extended ? '.extended' : ''}${specular ? '.specular' : ''}`;
+  const module = specular
+    ? shaderModule(fp.cache, moduleName, forwardSpecularWgsl(placed, extended, morph !== 0))
+    : morph !== 0
+      ? shaderModule(fp.cache, moduleName, forwardMorphWgsl(placed))
+      : extended
+        ? shaderModule(fp.cache, moduleName, forwardExtendedWgsl(placed))
+        : placed ? shaderModule(fp.cache, moduleName, forwardPlacedWgsl()) : fp.module;
   const maps = {
     MAP_BASE: textures & TEX_BASE ? 1 : 0, MAP_NORMAL: textures & TEX_NORMAL ? 1 : 0,
     MAP_ORM: textures & TEX_ORM ? 1 : 0, MAP_EMISSIVE: textures & TEX_EMISSIVE ? 1 : 0,
@@ -194,13 +224,17 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${fp.colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${morph ? '.morph' : ''}`;
-  // The placement and extended constants exist only in their modules; naming one the module lacks is an error.
-  // Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${fp.colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}`;
+  // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
+  // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
+  const specularMaps = specular ? {
+    MAP_SPECULAR: specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS ? 1 : 0,
+    MAP_SPECULAR_COLOR: specular === SPECULAR_COLOR_MAP || specular === SPECULAR_BOTH_MAPS ? 1 : 0,
+  } : {};
   if (morph !== 0) ensureMorphLayouts(fp);
   return renderPipeline(fp.cache, name, {
-    layout: morph !== 0 ? fp.morphLayout! : fp.layout,
+    layout: specular ? specularPipelineLayout(fp, morph !== 0) : morph !== 0 ? fp.morphLayout! : fp.layout,
     vertex: {
       module,
       entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph !== 0 ? '_morph' : ''),
@@ -210,7 +244,9 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
     fragment: {
       module,
       entryPoint: alpha === ALPHA_BLEND ? 'fs_blend' : alpha === ALPHA_MASK ? 'fs_mask' : 'fs_opaque',
-      constants: placed || extended ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}) } : maps,
+      constants: placed || extended || specular
+        ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps }
+        : maps,
       targets: [{ format: fp.colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
     },
     primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: doubleSided ? 'none' : 'back' },

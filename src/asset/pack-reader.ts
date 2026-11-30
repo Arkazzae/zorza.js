@@ -32,12 +32,13 @@ import {
   skeletonSectionLayout,
   tocEndOf,
 } from './pack-format.ts';
-import type { PackHeader, PackToc, ReducedClipFields, TocMaterial, TocSection, TocTextureRef } from './pack-format.ts';
-import { placeMaterialUv } from './texture-transform.ts';
+import type { PackHeader, PackToc, ReducedClipFields, TocMaterial, TocSection, TocSpecular, TocTextureRef } from './pack-format.ts';
+import { placeMaterialUv, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
   ColorSpace,
   MaterialDesc,
+  MaterialSpecular,
   MeshDesc,
   StaticInstanceDesc,
   SubmeshDesc,
@@ -706,8 +707,8 @@ export class Pack {
     const modelMap = new Map<string, { meshes: number[]; skeleton: number; clips: number[] }>();
 
     const textureIndex = (ref: TocTextureRef, usage: TextureUsage): number => {
-      const colorSpace: ColorSpace = usage === 'baseColor' || usage === 'emissive' ? 'srgb' : 'linear';
-      // One GPU texture per image and colour space: base colour and emissive share an sRGB texture.
+      const colorSpace: ColorSpace = usage === 'baseColor' || usage === 'emissive' || usage === 'specular' ? 'srgb' : 'linear';
+      // One GPU texture per image and colour space: base colour, emissive and both specular slots share an sRGB texture.
       const key = `${ref.texture}:${colorSpace}`;
       let i = textureOf.get(key);
       if (i === undefined) {
@@ -819,7 +820,30 @@ function toMaterialDesc(
     ...(uv.residual.normal && lit ? { normalUv: uv.residual.normal } : {}),
     ...(uv.residual.orm && orm && lit ? { ormUv: uv.residual.orm } : {}),
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
+    ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, textureIndex, warn) } : {}),
     ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),
+  };
+}
+
+/**
+ * KHR_materials_specular of a pack material. Both of its textures come from the sRGB texture of their image (the
+ * weight is A, which sRGB leaves linear), so one image that holds both is one texture. One placement
+ * serves both: a weight texture placed differently from the colour texture is sampled at the colour texture's.
+ */
+function toMaterialSpecular(
+  s: TocSpecular, uv: UvPlacement, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number, warn: (message: string) => void,
+): MaterialSpecular {
+  const weight = uv.residual.specular, color = uv.residual.specularColor;
+  if (s.texture && s.colorTexture && JSON.stringify(weight) !== JSON.stringify(color)) {
+    warn('specularTexture is placed differently from specularColorTexture, and one placement serves both; sampled at specularColorTexture\'s');
+  }
+  const place = s.colorTexture ? color : weight;
+  return {
+    factor: s.factor,
+    colorFactor: s.colorFactor,
+    ...(s.texture ? { texture: textureIndex(s.texture, 'specular') } : {}),
+    ...(s.colorTexture ? { colorTexture: textureIndex(s.colorTexture, 'specular') } : {}),
+    ...(place ? { uv: place } : {}),
   };
 }
 

@@ -13,6 +13,7 @@ import type {
   TocChannelRef,
   TocMaterial,
   TocSampler,
+  TocSpecular,
   TocTexture,
   TocTextureRef,
   TocTextureTransform,
@@ -64,7 +65,8 @@ export class ImageTable {
 }
 
 export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace {
-  const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive');
+  // The specular weight is read from A, which an sRGB texture leaves linear: the reader draws both specular slots from the sRGB texture.
+  const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor');
   const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness');
   return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
 }
@@ -269,6 +271,33 @@ function sameSource(a: TocTextureRef, b: TocTextureRef): boolean {
   return a.texture === b.texture && a.texCoord === b.texCoord && JSON.stringify(a.transform) === JSON.stringify(b.transform);
 }
 
+/**
+ * KHR_materials_specular of a glTF material, its defaults filled in; null without it. The extension must not
+ * be used with KHR_materials_unlit, so on an unlit material it is dropped with a warning.
+ */
+function specularOf(ctx: MaterialContext, ext: any, unlit: boolean, where: string): TocSpecular | null {
+  if (ext === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: KHR_materials_specular ${msg}`);
+  };
+  if (typeof ext !== 'object' || ext === null) fail('is not an object');
+  if (unlit) {
+    ctx.warn(`${glb.file}: ${where} has KHR_materials_specular and KHR_materials_unlit, which the extension excludes; drawn unlit, without it`);
+    return null;
+  }
+  const factor = ext.specularFactor ?? 1;
+  if (typeof factor !== 'number' || !Number.isFinite(factor)) fail('specularFactor is not a finite number');
+  const colorFactor = ext.specularColorFactor ?? [1, 1, 1];
+  if (!finiteVec(colorFactor, 3)) fail('specularColorFactor is not 3 finite numbers');
+  return {
+    factor,
+    colorFactor: [...colorFactor] as Vec3,
+    texture: textureRef(ctx, ext.specularTexture, 'specular', `${where} specularTexture`),
+    colorTexture: textureRef(ctx, ext.specularColorTexture, 'specularColor', `${where} specularColorTexture`),
+  };
+}
+
 export interface BuiltMaterial {
   material: TocMaterial;
   normalMapped: boolean;
@@ -335,16 +364,18 @@ export function buildMaterial(
   const alphaMode = alphaModes[m.alphaMode ?? 'OPAQUE'];
   if (!alphaMode) fail(`unknown alphaMode ${m.alphaMode}`);
   for (const ext of Object.keys(m.extensions ?? {})) {
-    if (ext !== 'KHR_materials_emissive_strength' && ext !== 'KHR_materials_unlit') {
+    if (ext !== 'KHR_materials_emissive_strength' && ext !== 'KHR_materials_unlit' && ext !== 'KHR_materials_specular') {
       warn(`${glb.file}: ${where} ignores ${ext}`);
     }
   }
+  const unlit = m.extensions?.KHR_materials_unlit !== undefined;
 
   const baseColorTexture = textureRef(ctx, pbr.baseColorTexture, 'baseColor', `${where} baseColorTexture`);
   const normalTexture = textureRef(ctx, m.normalTexture, 'normal', `${where} normalTexture`);
   const emissiveTexture = textureRef(ctx, m.emissiveTexture, 'emissive', `${where} emissiveTexture`);
   const occlusionRef = textureRef(ctx, m.occlusionTexture, 'occlusion', `${where} occlusionTexture`);
   const mrRef = textureRef(ctx, pbr.metallicRoughnessTexture, 'metallicRoughness', `${where} metallicRoughnessTexture`);
+  const specular = specularOf(ctx, m.extensions?.KHR_materials_specular, unlit, where);
   const occlusion = withChannel(occlusionRef, 'r');
   const roughness = withChannel(mrRef, 'g');
   const metallic = withChannel(mrRef, 'b');
@@ -364,7 +395,7 @@ export function buildMaterial(
     alphaMode,
     alphaCutoff: num(m.alphaCutoff, 0.5, 'alphaCutoff'),
     doubleSided: m.doubleSided === true,
-    unlit: m.extensions?.KHR_materials_unlit !== undefined,
+    unlit,
     baseColorFactor: [...baseColorFactor] as Vec4,
     metallicFactor: num(pbr.metallicFactor, 1, 'metallicFactor'),
     roughnessFactor: num(pbr.roughnessFactor, 1, 'roughnessFactor'),
@@ -379,6 +410,7 @@ export function buildMaterial(
     roughness,
     metallic,
     ormPacked,
+    ...(specular ? { specular } : {}),
   };
   // Texture transforms: the packer bakes what a scale and an offset cannot express, and says here
   // what the renderer will not show as the file asks (the reader says it again at load).
