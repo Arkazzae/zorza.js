@@ -1,0 +1,105 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ParamTrack, rampValue, dbToGain, gainToDb, SHAPE_EQ_IN, SHAPE_EQ_OUT, SHAPE_LINEAR, SHAPE_EXP, FADE_KNOTS } from '../../src/audio/automation.ts';
+import { MockParam } from './mock-context.ts';
+
+const near = (a: number, b: number, eps = 1e-9, msg = ''): void => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} vs ${b}`);
+
+function sweep(track: ParamTrack, param: MockParam, from: number, to: number, eps = 1e-9): void {
+  for (let i = 0; i <= 400; i++) {
+    const t = from + ((to - from) * i) / 400;
+    near(track.valueAt(t), param.at(t), eps, `t=${t}`);
+  }
+}
+
+test('dB conversions round-trip', () => {
+  near(dbToGain(-6.0206), 0.5, 1e-4);
+  near(gainToDb(0.25), -12.0412, 1e-3);
+  assert.equal(dbToGain(-300), 0);
+});
+
+test('linear ramp reaches the target exactly at the end time', () => {
+  const p = new MockParam(1);
+  const t = new ParamTrack(1);
+  t.param = p as unknown as AudioParam;
+  t.ramp(0.25, 0.5, 'linear', 1);
+  near(t.valueAt(1), 1); near(t.valueAt(1.25), 0.625); near(t.valueAt(1.5), 0.25); near(t.valueAt(9), 0.25);
+  sweep(t, p, 0, 3);
+});
+
+test('exponential ramp is linear in dB and can end at 0', () => {
+  const p = new MockParam(1);
+  const t = new ParamTrack(1);
+  t.param = p as unknown as AudioParam;
+  t.ramp(dbToGain(-20), 1, 'exponential', 0);
+  near(gainToDb(t.valueAt(0.5)), -10, 1e-9);
+  sweep(t, p, 0, 2);
+  t.ramp(0, 1, 'exponential', 2);
+  assert.equal(t.valueAt(3), 0);
+  assert.equal(p.at(3.0001), 0);
+  sweep(t, p, 2, 4, 1e-9);
+});
+
+test('equal-power pieces track sin/cos within 0.5 % and match the param', () => {
+  for (let i = 0; i <= 100; i++) {
+    const x = i / 100;
+    near(rampValue(SHAPE_EQ_IN, 0, 0, 1, 1, x), Math.sin(x * Math.PI / 2), 0.005);
+    near(rampValue(SHAPE_EQ_OUT, 0, 1, 1, 0, x), Math.cos(x * Math.PI / 2), 0.005);
+    // Crossfade keeps power within 1 %.
+    const a = rampValue(SHAPE_EQ_IN, 0, 0, 1, 1, x), b = rampValue(SHAPE_EQ_OUT, 0, 1, 1, 0, x);
+    near(a * a + b * b, 1, 0.01);
+  }
+  const p = new MockParam(0);
+  const t = new ParamTrack(0);
+  t.param = p as unknown as AudioParam;
+  t.ramp(1, 2, 'equal-power', 0.5);
+  assert.equal(p.calls.filter(c => c.startsWith('lin')).length, FADE_KNOTS);
+  sweep(t, p, 0, 3);
+});
+
+test('a ramp cut in the middle continues from the exact current value', () => {
+  for (const curve of ['linear', 'exponential', 'equal-power'] as const) {
+    const p = new MockParam(1);
+    const t = new ParamTrack(1);
+    t.param = p as unknown as AudioParam;
+    t.ramp(0.1, 1, curve, 0);
+    const mid = t.valueAt(0.37);
+    t.ramp(0.8, 0.5, 'linear', 0.37);
+    near(t.valueAt(0.37), mid, 1e-12, curve);
+    // The param follows the original curve up to the cut, then the new ramp.
+    sweep(t, p, 0, 1.5, 1e-9);
+    near(p.at(0.87), 0.8);
+  }
+});
+
+test('future scheduling keeps the running segment intact (ducking release)', () => {
+  const p = new MockParam(1);
+  const t = new ParamTrack(1);
+  t.param = p as unknown as AudioParam;
+  t.ramp(0.25, 0.2, 'exponential', 0);           // attack now
+  t.ramp(1, 0.5, 'exponential', 2, 0.05);        // release scheduled later, now = 0.05
+  near(t.valueAt(0.1), rampValue(SHAPE_EXP, 0, 1, 0.2, 0.25, 0.1), 1e-12);
+  near(t.valueAt(1), 0.25); near(t.valueAt(2.5), 1);
+  sweep(t, p, 0, 3);
+  // A new voice before the release: hold at 0.25 by cancelling from 1.0.
+  t.ramp(0.25, 0.2, 'exponential', 1.0, 1.0);
+  near(t.valueAt(2.5), 0.25);
+  // The mirror forgets segments that ended before `now`; compare from now on.
+  sweep(t, p, 1.0, 3);
+});
+
+test('bind rewrites the remaining timeline into a fresh param', () => {
+  const t = new ParamTrack(0);
+  t.ramp(1, 1, 'linear', 0);
+  t.ramp(0, 1, 'equal-power', 3, 0);
+  const p = new MockParam(0.5);
+  t.bind(p as unknown as AudioParam, 0.4);
+  sweep(t, p, 0.4, 5);
+  near(p.at(0.4), 0.4);
+});
+
+test('shapes have the documented endpoints', () => {
+  for (const s of [SHAPE_LINEAR, SHAPE_EXP, SHAPE_EQ_IN, SHAPE_EQ_OUT]) {
+    near(rampValue(s, 0, 0.5, 1, 0.75, 1), 0.75);
+  }
+});

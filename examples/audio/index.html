@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zorza.js audio checks</title>
+<style>
+  :root { color-scheme: dark; --bg: #14110f; --fg: #e9dfcf; --dim: #9c8f7c; --ok: #7fbf6a; --bad: #e0675a; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 ui-monospace, Menlo, monospace; }
+  main { padding: 16px; max-width: 980px; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  p { color: var(--dim); margin: 0 0 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: left; padding: 3px 8px 3px 0; vertical-align: top; border-bottom: 1px solid #2a241f; }
+  .pass { color: var(--ok); } .fail { color: var(--bad); } .skip { color: var(--dim); }
+  canvas { display: block; width: 320px; height: 48px; margin: 8px 0; background: #0d0b0a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Audio engine checks</h1>
+  <p id="status">Rendering offline scenes…</p>
+  <canvas id="meter" width="320" height="48"></canvas>
+  <table><thead><tr><th>check</th><th>result</th><th>measured</th></tr></thead><tbody id="rows"></tbody></table>
+  <p id="live">Click anywhere to run the live-context checks (unlock, streaming, auto-suspend).</p>
+</main>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
