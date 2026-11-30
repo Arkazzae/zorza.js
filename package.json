@@ -14,6 +14,7 @@
   },
   "scripts": {
     "build": "node tools/build.ts",
+    "check-architecture": "node tools/check-architecture.ts",
     "serve": "node tools/serve.ts",
     "shot": "node tools/shot.ts",
     "test": "node --test \"test/**/*.test.ts\"",

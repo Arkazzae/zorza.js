@@ -42,6 +42,8 @@ jobs:
           node-version: 26
       - name: Test
         run: npm test
+      - name: Architecture check
+        run: node tools/check-architecture.ts
       - name: Type check
         run: |
           set -eu

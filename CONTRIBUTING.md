@@ -10,13 +10,14 @@ Enable the local check after cloning:
 git config core.hooksPath .githooks
 ```
 
-The contribution workflow checks pushed commits, pull request commits, and edited PR titles, then runs the tests, the type check and the build.
+The contribution workflow checks pushed commits, pull request commits, and edited PR titles, then runs the tests, the architecture check, the type check and the build.
 
 The engine has no dependencies and no install step. Node.js 24 or newer runs the TypeScript sources and tools directly:
 
 | Command | What it does |
 | --- | --- |
 | `npm test` | Runs every `test/**/*.test.ts` with `node --test`. |
+| `node tools/check-architecture.ts` | Reads the sources and fails, naming file, line and rule, where they break the module table of ARCHITECTURE §3 (encoded in the tool), the rules of §1 (zero dependencies, erasable TypeScript, relative imports ending in `.ts`) or the determinism of §12. `npm run check-architecture` runs it too; `--exceptions` lists the imports the table accepts beyond §3, with their reasons. |
 | `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine (`TSC=/path/to/tsc` picks one). It prints a notice and skips when none is found, and otherwise uses the newest one. CI uses TypeScript 6.0.3; TypeScript 7 is not supported yet, so set `TSC` when both are installed. |
 | `node tools/build.ts [--watch]` | Strips the types from `src/`, `shaders/` and `examples/` into `dist/`. |
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` at `http://localhost:4180/`, by default inside a strict sandbox: an iframe with an opaque origin. |
@@ -35,4 +36,4 @@ node tools/shot.ts --page examples/viewer/index.html
 
 `CHROME_BIN=/path/to/chrome` picks the browser the wrapper starts. The result's `adapter` names the GPU the page got; `adapter.fallback` marks a software adapter, and `tools/bench.ts` refuses to run on one.
 
-Before opening a pull request, run the tests, the type check and the build. For changes to browser code, also run the affected example pages with `tools/shot.ts`.
+Before opening a pull request, run the tests, the architecture check, the type check and the build. For changes to browser code, also run the affected example pages with `tools/shot.ts`.

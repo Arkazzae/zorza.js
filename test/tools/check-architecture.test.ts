@@ -1,0 +1,282 @@
+// tools/check-architecture.ts: the lexer and import finder, every rule on a small
+// generated source tree, a clean run on this repository, and a mutation check
+// (each kind of violation introduced into a scratch copy of the repository must
+// be reported at its file and line).
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  checkArchitecture, findImports, lex, ID, MODULES, PUNCT, REGEX, ROOTS, STR, TEMPLATE, tableCycles, type Edge, type Violation,
+} from '../../tools/check-architecture.ts';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** A source tree in a fresh temporary directory: path → contents. */
+function tree(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'zorza-arch-'));
+  for (const [path, code] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), code);
+  }
+  return dir;
+}
+
+function check(files: Record<string, string>, options?: Parameters<typeof checkArchitecture>[1]): Violation[] {
+  const dir = tree(files);
+  try {
+    return checkArchitecture(dir, options).violations;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const brief = (v: readonly Violation[]): string[] => v.map(x => `${x.file}:${x.line} ${x.rule}`);
+
+describe('lexer', () => {
+  test('strings, comments, template text and regular expressions are not code', () => {
+    const src = [
+      `const a = 'import x from "./no.ts"'; // import y from './no.ts'`,
+      `/* document.title; Math.sin(1) */ const b = "Math.sin";`,
+      'const c = `document ${ { k: "}" }.k } Math.cos ${`nested ${1}`}`;',
+      `const d = /['"\`]/g.test(a) ? 1 : 2, e = a.length / 2 / 3;`,
+    ].join('\n');
+    const tokens = lex(src);
+    const ids = tokens.filter(t => t.type === ID).map(t => t.value);
+    assert.ok(!ids.includes('document') && !ids.includes('import') && !ids.includes('Math'), ids.join(' '));
+    assert.equal(tokens.filter(t => t.type === REGEX).length, 1);
+    assert.deepEqual(tokens.filter(t => t.type === PUNCT && t.value === '/').map(t => t.line), [4, 4]);
+    assert.ok(tokens.some(t => t.type === TEMPLATE));
+    assert.deepEqual(tokens.filter(t => t.type === STR).map(t => t.value), ['import x from "./no.ts"', 'Math.sin', '}']);
+    assert.equal(tokens[tokens.length - 1].line, 4);
+  });
+
+  test('`**`, optional chaining and spread are single tokens; line numbers follow template and comment newlines', () => {
+    const tokens = lex('a ** b; c?.d; f(...g);\n`x\ny`\n/*\n*/ z');
+    assert.deepEqual(tokens.filter(t => t.type === PUNCT && t.value.length > 1).map(t => t.value), ['**', '?.', '...']);
+    assert.equal(tokens.find(t => t.value === 'z')!.line, 5);
+  });
+
+  test('findImports: every static and dynamic form, and nothing in strings or property names', () => {
+    const src = [
+      `import a from './a.ts';`,
+      `import { b, c as d } from "../b.ts"`,
+      `import * as e from './e.ts';`,
+      `import './side.ts';`,
+      `import type { T } from './t.ts';`,
+      `import {`,
+      `  f,`,
+      `} from`,
+      `  './multi.ts';`,
+      `export { g } from './g.ts';`,
+      `export * from './star.ts';`,
+      `export * as ns from './ns.ts';`,
+      `export type { U } from './u.ts';`,
+      `export const local = 1;`,
+      `const m = await import('./lazy.ts');`,
+      `new Worker(new URL('./worker.ts', import.meta.url));`,
+      `const o = { import: 1, from: './no.ts' }; o.import;`,
+      `import.meta.url;`,
+      `import { from } from './from.ts';`,
+    ].join('\n');
+    const found = findImports(lex(src)).map(r => `${r.line} ${r.form} ${r.specifier}`);
+    assert.deepEqual(found, [
+      '1 import ./a.ts', '2 import ../b.ts', '3 import ./e.ts', '4 import ./side.ts', '5 import ./t.ts', '9 import ./multi.ts',
+      '10 export ./g.ts', '11 export ./star.ts', '12 export ./ns.ts', '13 export ./u.ts', '15 dynamic ./lazy.ts', '16 url ./worker.ts',
+      '19 import ./from.ts',
+    ]);
+  });
+});
+
+describe('rules on generated trees', () => {
+  test('direction: an import against the table, a module without a row, a shader importing a non-table module', () => {
+    const v = check({
+      'src/core/a.ts': `import { x } from '../render/b.ts';\nexport const a = x;\n`,
+      'src/render/b.ts': `import { c } from '../core/c.ts';\nexport const x = c;\n`,
+      'src/core/c.ts': `export const c = 1;\n`,
+      'src/scene/s.ts': `import { x } from '../render/b.ts';\nimport { spawn } from '../render/dynamic-draws.ts';\nexport const s = [x, spawn];\n`,
+      'src/render/dynamic-draws.ts': `export const spawn = 1;\n`,
+      'src/fx/p.ts': `import { c } from '../core/c.ts';\nexport const p = c;\n`,
+      'shaders/s.wgsl.ts': `import { x } from '../src/render/b.ts';\nimport { B } from '../src/render/bindings.ts';\nexport default \`\${x}\${B}\`;\n`,
+      'src/render/bindings.ts': `export const B = 1;\n`,
+    });
+    assert.deepEqual(brief(v), ['shaders/s.wgsl.ts:1 direction', 'src/core/a.ts:1 direction', 'src/fx/p.ts:1 direction', 'src/scene/s.ts:1 direction']);
+    assert.match(v.find(x => x.file === 'src/fx/p.ts')!.message, /no row in the module table/);
+  });
+
+  test('type-only: runtime imports where §3 allows import type only; `import { type A }` stays a runtime import', () => {
+    const v = check({
+      'src/asset/pack-reader.ts': `export interface Pack { n: number }\nexport const readPack = 1;\n`,
+      'src/asset/pack-format.ts': `export const quantize = 1;\n`,
+      'src/anim/clip.ts': [
+        `import type { Pack } from '../asset/pack-reader.ts';`,
+        `import { readPack } from '../asset/pack-reader.ts';`,
+        `import { type Pack as P } from '../asset/pack-reader.ts';`,
+        `import { quantize } from '../asset/pack-format.ts';`,
+        `export const c = (p: Pack | P) => [p, readPack, quantize];`,
+      ].join('\n'),
+      'src/anim/compress.ts': `import { quantize } from '../asset/pack-format.ts';\nexport const q = quantize;\n`,
+    });
+    assert.deepEqual(brief(v), ['src/anim/clip.ts:2 type-only', 'src/anim/clip.ts:3 type-only', 'src/anim/clip.ts:4 type-only']);
+  });
+
+  test('cycle: runtime imports between files, a self-import; type-only cycles are not cycles; a cycle in the table', () => {
+    const v = check({
+      'src/core/a.ts': `import { b } from './b.ts';\nexport const a = () => b;\n`,
+      'src/core/b.ts': `import { a } from './a.ts';\nexport const b = () => a;\n`,
+      'src/core/self.ts': `import { s } from './self.ts';\nexport const s = 1; void s;\n`,
+      'src/core/t1.ts': `import type { T2 } from './t2.ts';\nexport interface T1 { t: T2 }\n`,
+      'src/core/t2.ts': `import type { T1 } from './t1.ts';\nexport interface T2 { t: T1 }\n`,
+    });
+    assert.deepEqual(brief(v), ['src/core/a.ts:1 cycle', 'src/core/b.ts:1 cycle', 'src/core/self.ts:1 cycle']);
+    const looped: Record<string, readonly Edge[]> = { ...MODULES, 'src/core': [{ to: 'src/ui', why: 'test' }] };
+    assert.deepEqual(tableCycles(looped), [['src/core', 'src/ui']]);
+    assert.deepEqual(tableCycles(MODULES), [], 'the real table is a partial order without its back edges');
+    assert.deepEqual(brief(check({ 'src/core/c.ts': 'export const c = 1;\n' }, { modules: looped })), ['tools/check-architecture.ts:1 cycle']);
+  });
+
+  test('node and package: node: in browser code, packages outside bench/, builtins without node:', () => {
+    const v = check({
+      'src/render/r.ts': `import { readFileSync } from 'node:fs';\nimport * as THREE from 'three';\nexport const r = [readFileSync, THREE];\n`,
+      'examples/e.ts': `import { join } from 'node:path';\nexport const e = join;\n`,
+      'tools/t.ts': `import { join } from 'node:path';\nimport fs from 'fs';\nexport const t = [join, fs];\n`,
+      'bench/b.ts': `import * as THREE from 'three';\nimport { join } from 'node:path';\nexport const b = [THREE, join];\n`,
+    });
+    assert.deepEqual(brief(v), ['examples/e.ts:1 node', 'src/render/r.ts:1 node', 'src/render/r.ts:2 package', 'tools/t.ts:2 package']);
+  });
+
+  test('browser: a browser global in tools/, and one reached through runtime imports; strings, declarations and Node\'s navigator are not', () => {
+    const v = check({
+      'tools/a.ts': `export const a = () => document.title;\n`,
+      'tools/b.ts': [
+        `// document.title`,
+        `const s = 'window.location' + \`requestAnimationFrame \${1}\`;`,
+        `const location = { href: '' }; const o = { window: 1 };`,
+        `export const b = [s, location.href, o.window, navigator.hardwareConcurrency];`,
+      ].join('\n'),
+      'tools/c.ts': `import { u } from '../src/ui/u.ts';\nimport type { F } from '../src/ui/f.ts';\nexport const c = (f: F) => [u, f];\n`,
+      'src/ui/u.ts': `import { tick } from '../core/k.ts';\nexport const u = tick;\n`,
+      'src/core/k.ts': `export const tick = () => requestAnimationFrame(() => {});\n`,
+      'src/ui/f.ts': `export interface F { n: number }\nexport const g = () => document.body;\n`,
+      'tools/d.ts': `export const d = () => navigator.gpu;\n`,
+    });
+    assert.deepEqual(brief(v), ['tools/a.ts:1 browser', 'tools/c.ts:1 browser', 'tools/d.ts:1 browser']);
+    assert.match(v[1].message, /src\/ui\/u\.ts → src\/core\/k\.ts, which uses `requestAnimationFrame` \(line 1\)/);
+  });
+
+  test('erasable: enum, namespace, parameter properties and decorators', () => {
+    const v = check({
+      'src/core/e.ts': `export const x = 1;\nexport enum E { A }\n`,
+      'src/core/n.ts': `export namespace N { export const y = 1; }\n`,
+      'src/core/p.ts': `export class P {\n  constructor(private x: number) {}\n}\n`,
+      'src/core/d.ts': `const dec = (c: unknown) => c;\n@dec\nexport class D {}\n`,
+      'src/core/ok.ts': `export type T = { a: number };\nexport const f = <A,>(a: A): A => a as A;\n`,
+    });
+    assert.deepEqual(brief(v), ['src/core/d.ts:2 erasable', 'src/core/e.ts:2 erasable', 'src/core/n.ts:1 erasable', 'src/core/p.ts:2 erasable']);
+  });
+
+  test('extension: relative imports end in .ts and name a file; URLs and dynamic imports of planned files are left alone', () => {
+    const v = check({
+      'src/core/a.ts': `import { b } from './b';\nimport { c } from './c.js';\nimport { m } from './missing.ts';\nexport const a = [b, c, m];\n`,
+      'src/core/b.ts': `export const b = 1;\n`,
+      'src/core/c.ts': `export const c = 1;\n`,
+      'bench/x.ts': `export const w = new URL('./x.wasm', import.meta.url);\nexport const later = () => import('./planned.ts');\n`,
+    });
+    assert.deepEqual(brief(v), ['src/core/a.ts:1 extension', 'src/core/a.ts:2 extension', 'src/core/a.ts:3 extension']);
+  });
+
+  test('determinism: Math functions engines approximate, `**`, aliases, time and randomness, only in deterministic code', () => {
+    const body = [
+      `export const ok = (x: number) => Math.sqrt(x) + Math.abs(x) + Math.min(x, 1) + Math.floor(x) + Math.PI;`,
+      `export const s = (x: number) => Math.sin(x);`,
+      `export const p = (x: number) => x ** 2;`,
+      `const M = Math;`,
+      `const { cos } = Math;`,
+      `export const t = () => Date.now() + performance.now() + Math.random();`,
+      `export const quiet = 'Math.sin(x) ** 2'; // Math.cos`,
+      `export const used = [M, cos];`,
+    ].join('\n');
+    const v = check({ 'src/physics/step.ts': body, 'src/render/free.ts': body, 'src/asset/pack-format.ts': `export const q = (x: number) => Math.round(x * 65535);\n` });
+    assert.deepEqual(brief(v), [
+      'src/physics/step.ts:2 determinism', 'src/physics/step.ts:3 determinism', 'src/physics/step.ts:4 determinism', 'src/physics/step.ts:5 determinism',
+      'src/physics/step.ts:6 determinism', 'src/physics/step.ts:6 determinism', 'src/physics/step.ts:6 determinism',
+    ]);
+  });
+});
+
+test('this repository passes', () => {
+  const result = checkArchitecture(ROOT);
+  assert.deepEqual(result.violations.map(v => `${v.file}:${v.line}: ${v.rule}: ${v.message}`), []);
+  assert.ok(result.files > 200 && result.imports > 1000 && result.typeOnly > 100, JSON.stringify({ ...result, violations: undefined }));
+});
+
+describe('mutation check: each kind of violation in a copy of this repository is reported', () => {
+  let copy = '';
+  before(() => {
+    copy = mkdtempSync(join(tmpdir(), 'zorza-arch-repo-'));
+    for (const r of ROOTS) cpSync(join(ROOT, r), join(copy, r), { recursive: true, filter: (src) => !/[\\/](\.[^\\/]*|node_modules|dist)$/.test(src) });
+  });
+  after(() => rmSync(copy, { recursive: true, force: true }));
+
+  /** Applies edits (path → old → new; '' as old prepends, a missing file is created), checks, restores. */
+  const mutate = (edits: [string, string, string][]): Violation[] => {
+    const saved = new Map<string, string | null>();
+    try {
+      for (const [path, old, next] of edits) {
+        const file = join(copy, path);
+        let code: string | null = null;
+        try { code = readFileSync(file, 'utf8'); } catch { /* created below */ }
+        if (!saved.has(path)) saved.set(path, code);
+        if (code === null) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, next); continue; }
+        if (old === '') { writeFileSync(file, next + code); continue; }
+        assert.ok(code.includes(old), `${path} has no '${old}'`);
+        writeFileSync(file, code.replace(old, next));
+      }
+      return checkArchitecture(copy).violations;
+    } finally {
+      for (const [path, code] of saved) {
+        if (code === null) rmSync(join(copy, path), { force: true });
+        else writeFileSync(join(copy, path), code);
+      }
+    }
+  };
+  const has = (v: readonly Violation[], at: string): void => assert.ok(brief(v).includes(at), `${at} not in:\n${brief(v).join('\n')}`);
+
+  test('the unmutated copy passes', () => assert.deepEqual(brief(checkArchitecture(copy).violations), []));
+  test('direction (and the cycle it closes)', () => {
+    const v = mutate([['src/core/assert.ts', '', `import { renderFrame } from '../render/renderer.ts';\nexport const frameFn = renderFrame;\n`]]);
+    has(v, 'src/core/assert.ts:1 direction');
+    has(v, 'src/core/assert.ts:1 cycle');
+  });
+  test('type-only', () => {
+    // `import { type … }` keeps a runtime import of the module: anim may import asset with import type only.
+    const line = readFileSync(join(copy, 'src/anim/clip.ts'), 'utf8').split('\n').findIndex(l => l.startsWith('import type') && l.includes('../asset/pack-reader.ts')) + 1;
+    assert.ok(line > 0);
+    const v = mutate([['src/anim/clip.ts', 'import type { ClipData, ReducedClipData }', 'import { type ClipData, type ReducedClipData }']]);
+    has(v, `src/anim/clip.ts:${line} type-only`);
+  });
+  test('cycle', () => {
+    const v = mutate([['src/core/clock.ts', '', `import { fail } from './assert.ts';\nexport const clockFail = fail;\n`], ['src/core/assert.ts', '', `import { tick } from './clock.ts';\nexport const assertTick = tick;\n`]]);
+    has(v, 'src/core/clock.ts:1 cycle');
+    has(v, 'src/core/assert.ts:1 cycle');
+  });
+  test('node', () => has(mutate([['src/render/sort.ts', '', `import { readFileSync } from 'node:fs';\nexport const read = readFileSync;\n`]]), 'src/render/sort.ts:1 node'));
+  test('package', () => has(mutate([['src/ui/anchors.ts', '', `import * as THREE from 'three';\nexport const three = THREE;\n`]]), 'src/ui/anchors.ts:1 package'));
+  test('browser, in tools/ and reached from tools/', () => {
+    has(mutate([['tools/png.ts', '', `export const title = (): string => document.title;\n`]]), 'tools/png.ts:1 browser');
+    has(mutate([['tools/pack.ts', '', `import { createGpu } from '../src/gpu/gpu.ts';\nexport const gpu = createGpu;\n`]]), 'tools/pack.ts:1 browser');
+  });
+  test('erasable', () => has(mutate([['src/core/handle.ts', '', `export enum Kind { A }\n`]]), 'src/core/handle.ts:1 erasable'));
+  test('extension', () => has(mutate([['src/core/pool.ts', '', `import { fail } from './assert';\nexport const poolFail = fail;\n`]]), 'src/core/pool.ts:1 extension'));
+  test('determinism, in the pack format and in a physics module', () => {
+    const v = mutate([
+      ['src/asset/pack-format.ts', '', `export const wobble = (x: number): number => Math.sin(x);\n`],
+      ['src/physics/step.ts', '', `export const energy = (v: number): number => v ** 2;\n`],
+    ]);
+    has(v, 'src/asset/pack-format.ts:1 determinism');
+    has(v, 'src/physics/step.ts:1 determinism');
+  });
+});
