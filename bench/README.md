@@ -298,14 +298,16 @@ holes); 24×4×24 cells, 255 lights per cell.
 
 The same cell can measure very differently from one run to the next on a
 shared laptop. On the reference machine (a fanless MacBook Air, M5 with 4
-performance and 6 efficiency cores) the uncapped `instances100k` frame is
-bound by the page's main thread, and how fast that thread runs depends on the
-core it lands on and on the heat: other processes on the performance cores
-push it to an efficiency core, and a hot chip clocks down. A fixed arithmetic
-loop on that thread then takes 3 ms on one launch and 8.6 ms on another, the
-identical shared scene update slows by the same factor, and the frame rate
-follows. Another process rendering on the GPU slows GPU-bound frames the same
-way. So every launch records the state of the machine around it:
+performance and 6 efficiency cores), Zorza's uncapped `instances100k` frame is
+main-thread work: the shared scene update plus the engine's own transform and
+cull passes, whose measured time accounts for the whole render call. How fast
+that thread runs moves between launches: the identical shared update took 2.3
+to 5.6 ms per frame and a fixed arithmetic loop on the same thread 2.5 to
+8.6 ms, depending on other load, on the core the thread lands on and on the
+heat. In one series of launches, ten or four busy processes cost 15–25 % of
+the frame rate and another process rendering on the GPU 30–50 %; a killed GPU
+process before the launch and the engine that ran before it made no visible
+difference. So every launch records the state of the machine around it:
 
 - **other processes' CPU**: CPU time every other process used during the
   launch, from `ps` before and after (cores on average, and the busiest ones);
