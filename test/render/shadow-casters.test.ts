@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicVisible, spawnDynamic, type DynamicSet,
+  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicVisible, spawnDynamic,
+  type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
 import { createLightList, LIGHT_FLOATS, L_POS, writeLight, type LightList } from '../../src/render/lights.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } from '../../src/render/shadow-maps.ts';
@@ -16,13 +17,14 @@ import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { DRAW_FIELDS, D_GEOMETRY, D_INSTANCE_COUNT } from '../../src/render/draw-list.ts';
 import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
-import type { MaterialSet } from '../../src/render/materials.ts';
+import { ALPHA_MASK, type MaterialSet } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, type MeshArena } from '../../src/render/meshes.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
+import { keyClass } from '../../src/render/sort.ts';
 import { countingDevice, fakeContent, fakeMaterials } from './fakes.ts';
 
 const SPOT = { x: 0, y: 20, z: 0, range: 30 };
@@ -41,12 +43,12 @@ interface Fixture {
  * keeps nothing in any view while its neighbours do. Unit cull radii, so a sphere can rest
  * exactly at the spot light's range.
  */
-function fixture(): Fixture {
+function fixture(itemCapacity = 1024): Fixture {
   const { device } = countingDevice();
   const { arena, materials } = fakeContent([1, 1, 2, 1, 1], [4]);
   (arena.meshLayout as Uint8Array)[SKINNED] = LAYOUT_SKINNED;
   (arena.geometry.layout as Uint8Array)[arena.firstGeometry[SKINNED]] = LAYOUT_SKINNED;
-  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 512, 1024);
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 512, itemCapacity);
   const lights = createLightList(device, createMemory(), 4);
   writeLight(lights, 0, { kind: 'directional', position: [0, 0, 0], range: 0, direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { cascades: 2, distance: 60 } });
   writeLight(lights, 1, { kind: 'spot', position: [SPOT.x, SPOT.y, SPOT.z], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: SPOT.range, layer: 0, outerAngle: 0.6, castShadows: true });
@@ -260,4 +262,207 @@ test('shadow views: a caster rewritten in place with another material is drawn i
   for (const ref of refs) assert.ok(!ref.slots.has(slot), 'a blended instance casts no shadow');
   refs = frame('the mesh\'s own material again', undefined);
   assert.ok(refs[2].slots.has(slot));
+});
+
+
+/**
+ * The fixture and a few more instances at known places, settled. Within five metres of the spot
+ * light's axis means in its view and in a cascade; `cas` and `casHidden` are in a cascade and not
+ * in the spot view; OUT is in no view.
+ */
+interface ViewScene {
+  fx: Fixture;
+  x: number; x2: number; plain: number; mask: number; w: number; wb: number; w2: number; quiet: number; maskHidden: number;
+  cas: number; casHidden: number; far: number; far2: number; farHidden: number;
+  put(mesh: number, x: number, z: number, opts?: SpawnOptions): number;
+  move(slot: number, x: number, z: number): void;
+  show(slot: number, visible: boolean): void;
+}
+const OUT = 5000;
+const keptSlots = (fx: Fixture): Set<number>[] => [0, 1, 2].map(v => reference(fx, v, false).slots);
+
+function viewScene(itemCapacity?: number): ViewScene {
+  const fx = fixture(itemCapacity), { sys, set, arena } = fx;
+  // The fixture's two materials and a mask (3) to override with.
+  const materials = fakeMaterials();
+  const put = (mesh: number, x: number, z: number, opts?: SpawnOptions): number => {
+    const slot = spawnDynamic(set, arena, materials, mesh, opts);
+    set.transforms.set([x, 0, z, 1], slot * 8);
+    markDirty(set, slot);
+    return slot;
+  };
+  const move = (slot: number, x: number, z: number): void => { set.transforms[slot * 8] = x; set.transforms[slot * 8 + 2] = z; markDirty(set, slot); };
+  const show = (slot: number, visible: boolean): void => setDynamicVisible(set, arena, slot, visible);
+  const c: ViewScene = {
+    fx, put, move, show,
+    x: put(0, 0.5, 0.5), x2: put(2, -1, -1), plain: put(0, -2.5, 0), mask: put(0, -4, -2, { materials: [3] }),
+    w: put(0, 2, 2, { visible: false }), wb: put(0, -2, 3, { visible: false }), w2: put(2, 3, -2, { visible: false }),
+    quiet: put(0, 1, -3, { visible: false, castShadows: false }), maskHidden: put(0, -3, -1, { visible: false, materials: [3] }),
+    cas: put(0, 24, 6), casHidden: put(0, 22, 4, { visible: false }),
+    far: put(0, OUT, 0), far2: put(2, OUT + 40, 0), farHidden: put(0, OUT + 20, 0, { visible: false }),
+  };
+  fx.render();
+  fx.render();
+  assert.equal(sys.updated, 0, 'settled: no view refreshed');
+  assert.equal(sys.idle, 3, 'settled: every view idle');
+  const kept = keptSlots(fx);
+  for (const s of [c.x, c.x2, c.plain, c.mask]) assert.ok(kept[2].has(s) && (kept[0].has(s) || kept[1].has(s)), 'in the spot view and a cascade');
+  assert.ok(!kept[2].has(c.cas) && (kept[0].has(c.cas) || kept[1].has(c.cas)), 'in a cascade only');
+  for (const s of [c.w, c.wb, c.w2, c.quiet, c.maskHidden, c.casHidden, c.far, c.far2, c.farHidden]) assert.ok(kept.every(k => !k.has(s)), 'in no view');
+  return c;
+}
+
+/**
+ * One frame of `act`, checked against what it must do to the views, told without the engine's own
+ * marks: a view is refreshed exactly when the casters it keeps are not the ones it kept the frame
+ * before (as sets, by the plain rules of `reference`), or one that it still keeps changed its
+ * shadow (`act` returns those). Returns the views that had to be refreshed, and whether the spot
+ * view's number of items stayed the same.
+ */
+function viewFrame(c: ViewScene, label: string, act: (c: ViewScene) => number[] | void): { expected: number[]; sameCount: boolean } {
+  const { fx } = c, { sys } = fx;
+  const before = keptSlots(fx), itemsBefore = reference(fx, 2, false).order.length;
+  const changed = new Set(act(c) ?? []);
+  fx.render();
+  checkViews(fx, false, label);
+  const after = keptSlots(fx);
+  const expected = [0, 1, 2].filter(v => before[v].size !== after[v].size || [...after[v]].some(s => !before[v].has(s) || changed.has(s)));
+  assert.deepEqual(updatedViews(sys), expected, `${label}: refreshed views`);
+  assert.equal(sys.idle, 3 - expected.length, `${label}: idle views`);
+  return { expected, sameCount: reference(fx, 2, false).order.length === itemsBefore };
+}
+
+/** `spot` says what the case means for the spot view, `count` whether its number of items changes. */
+interface ViewCase { name: string; spot: 'refreshed' | 'idle'; count: 'same' | 'differs'; act(c: ViewScene): number[] | void }
+const despawn = (c: ViewScene, slot: number): void => { despawnDynamic(c.fx.set, c.fx.set.handles[slot]); };
+const VIEW_CASES: ViewCase[] = [
+  { name: 'nothing changes', spot: 'idle', count: 'same', act: () => {} },
+  { name: 'a caster moves out of the view', spot: 'refreshed', count: 'differs', act: c => c.move(c.x, OUT, 40) },
+  { name: 'a hidden caster in the view is shown', spot: 'refreshed', count: 'differs', act: c => c.show(c.w, true) },
+  { name: 'a caster moves within the view', spot: 'refreshed', count: 'same', act: c => { c.move(c.x, 1.5, -1.5); return [c.x]; } },
+  // A caster leaves by moving while another enters by moving, by being shown or by being spawned.
+  { name: 'one caster moves out, another moves in', spot: 'refreshed', count: 'same', act: c => { c.move(c.x, OUT, 40); c.move(c.far, 1.5, -1.5); } },
+  { name: 'one caster moves out, another of two submeshes moves in', spot: 'refreshed', count: 'differs', act: c => { c.move(c.x, OUT, 40); c.move(c.far2, 1.5, -1.5); } },
+  { name: 'one caster moves out, another is spawned in the view', spot: 'refreshed', count: 'same', act: c => { c.move(c.x, OUT, 40); c.put(0, 1.5, -1.5); } },
+  { name: 'one caster moves out, one of two submeshes is spawned in the view', spot: 'refreshed', count: 'differs', act: c => { c.move(c.x, OUT, 40); c.put(2, 1.5, -1.5); } },
+  { name: 'one caster moves out, a hidden one in the view is shown', spot: 'refreshed', count: 'same', act: c => { c.move(c.x, OUT, 40); c.show(c.w, true); } },
+  { name: 'one caster moves out, a hidden one of two submeshes is shown', spot: 'refreshed', count: 'differs', act: c => { c.move(c.x, OUT, 40); c.show(c.w2, true); } },
+  { name: 'a caster of two submeshes moves out, two hidden ones of one are shown', spot: 'refreshed', count: 'same', act: c => { c.move(c.x2, OUT, 40); c.show(c.w, true); c.show(c.wb, true); } },
+  { name: 'one caster moves out, a hidden one is put elsewhere in the view and shown', spot: 'refreshed', count: 'same', act: c => { c.move(c.x, OUT, 40); c.move(c.w, 1.5, -1.5); c.show(c.w, true); } },
+  { name: 'one caster leaves the spot view for another place in the cascades, a hidden one is shown in the spot view', spot: 'refreshed', count: 'same',
+    act: c => { c.move(c.x, 24, 2); c.show(c.w, true); return [c.x]; } },
+  // A caster is hidden or despawned while another enters.
+  { name: 'one caster is hidden, a hidden one is shown', spot: 'refreshed', count: 'same', act: c => { c.show(c.x, false); c.show(c.w, true); } },
+  { name: 'one caster is hidden, a hidden one of two submeshes is shown', spot: 'refreshed', count: 'differs', act: c => { c.show(c.x, false); c.show(c.w2, true); } },
+  { name: 'a caster of two submeshes is hidden, two hidden ones of one are shown', spot: 'refreshed', count: 'same', act: c => { c.show(c.x2, false); c.show(c.w, true); c.show(c.wb, true); } },
+  { name: 'one caster is hidden, another moves in', spot: 'refreshed', count: 'same', act: c => { c.show(c.x, false); c.move(c.far, 1.5, -1.5); } },
+  { name: 'one caster is despawned, a hidden one is shown', spot: 'refreshed', count: 'same', act: c => { despawn(c, c.x); c.show(c.w, true); } },
+  { name: 'one caster is despawned, another is spawned in the view', spot: 'refreshed', count: 'same', act: c => { despawn(c, c.x); c.put(0, 1.5, -1.5); } },
+  { name: 'a hidden caster is put elsewhere in the view and shown', spot: 'refreshed', count: 'differs', act: c => { c.move(c.w, 1.5, -1.5); c.show(c.w, true); } },
+  { name: 'the alpha a kept mask caster is tested with changes', spot: 'refreshed', count: 'same', act: c => { setDynamicTint(c.fx.set, c.mask, 1, 1, 1, 0.25); return [c.mask]; } },
+  // Nothing the spot view keeps changes: it stays idle, whatever happens elsewhere.
+  { name: 'a caster outside every view moves', spot: 'idle', count: 'same', act: c => c.move(c.far, OUT + 50, 40) },
+  { name: 'a caster of a cascade, outside the spot view, moves', spot: 'idle', count: 'same', act: c => { c.move(c.cas, 24, 2); return [c.cas]; } },
+  { name: 'a hidden caster is shown in a cascade, outside the spot view', spot: 'idle', count: 'same', act: c => c.show(c.casHidden, true) },
+  { name: 'a caster of a cascade, outside the spot view, is hidden while another is shown there', spot: 'idle', count: 'same',
+    act: c => { c.show(c.cas, false); c.show(c.casHidden, true); } },
+  { name: 'a hidden caster outside every view is shown', spot: 'idle', count: 'same', act: c => c.show(c.farHidden, true) },
+  { name: 'a caster outside every view is hidden', spot: 'idle', count: 'same', act: c => c.show(c.far, false) },
+  { name: 'a hidden caster is put outside every view and shown', spot: 'idle', count: 'same', act: c => { c.move(c.w, OUT + 80, 40); c.show(c.w, true); } },
+  { name: 'an instance that does not cast is shown in the view', spot: 'idle', count: 'same', act: c => c.show(c.quiet, true) },
+  { name: 'the tint alpha of a kept opaque caster changes', spot: 'idle', count: 'same', act: c => setDynamicTint(c.fx.set, c.plain, 1, 1, 1, 0.25) },
+  { name: 'the tint colour of a kept mask caster changes', spot: 'idle', count: 'same', act: c => setDynamicTint(c.fx.set, c.mask, 0.5, 0.25, 1, 1) },
+  { name: 'the tint alpha of a hidden mask caster changes', spot: 'idle', count: 'same', act: c => setDynamicTint(c.fx.set, c.maskHidden, 1, 1, 1, 0.25) },
+];
+
+for (const kase of VIEW_CASES) {
+  test(`shadow views, one frame: ${kase.name}: the spot view is ${kase.spot}`, () => {
+    const c = viewScene(), { sys } = c.fx;
+    const { expected, sameCount } = viewFrame(c, kase.name, kase.act);
+    // The case is what its name says.
+    assert.equal(expected.includes(2) ? 'refreshed' : 'idle', kase.spot);
+    assert.equal(sameCount ? 'same' : 'differs', kase.count, 'the spot view\'s number of items');
+    // Nothing changes in the next frame: every view is idle again.
+    c.fx.render();
+    assert.equal(sys.updated, 0, 'the frame after: no view refreshed');
+    assert.equal(sys.idle, 3, 'the frame after: every view idle');
+  });
+}
+
+test('shadow views: a caster shown again, or a mask given its alpha back, counts as changed every time', () => {
+  const c = viewScene();
+  const frames: [string, (c: ViewScene) => number[] | void][] = [
+    ['x moves out while w is shown', c => { c.move(c.x, OUT, 40); c.show(c.w, true); }],
+    ['x comes back while w is hidden', c => { c.move(c.x, 0.5, 0.5); c.show(c.w, false); }],
+    ['x moves out while w is shown again', c => { c.move(c.x, OUT, 40); c.show(c.w, true); }],
+    ['the mask caster is tested with another alpha', c => { setDynamicTint(c.fx.set, c.mask, 1, 1, 1, 0.25); return [c.mask]; }],
+    ['and with its first alpha again', c => { setDynamicTint(c.fx.set, c.mask, 1, 1, 1, 1); return [c.mask]; }],
+  ];
+  for (const [label, act] of frames) {
+    const { expected } = viewFrame(c, label, act);
+    assert.ok(expected.includes(2), `${label}: the spot view is refreshed`);
+  }
+  viewFrame(c, 'nothing', () => {});
+});
+
+test('shadow views: a caster shown in the frame in which spawning grows instance storage still counts as changed', () => {
+  // Items to spare, so only the instance arrays grow (more items would refresh every view: the caster order is reallocated).
+  const c = viewScene(16384), { set } = c.fx, capacity = set.capacity, items = set.itemCapacity;
+  const { expected } = viewFrame(c, 'x moves out while w is shown, then spawns outside every view grow storage', c => {
+    c.move(c.x, OUT, 40);
+    c.show(c.w, true);
+    while (set.capacity === capacity) c.put(0, OUT + 60, set.count);
+  });
+  assert.ok(set.capacity > capacity && set.itemCapacity === items, 'instance storage grew, item storage did not');
+  assert.ok(expected.includes(2), 'the spot view is refreshed');
+});
+
+test('shadow views: over random frames of a few changes, a view that is not refreshed holds what it held at its last refresh', () => {
+  const c = viewScene(), { fx } = c, { set, sys, arena } = fx;
+  let seed = 5;
+  const rnd = (n: number): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
+  // What a view's shadow is made of: each kept item's instance (by handle, so a reused slot is another), geometry and
+  // transform, and the alpha a mask is tested with.
+  const shadowOf = (v: number): string => {
+    const out: string[] = [];
+    for (const it of reference(fx, v, false).order) {
+      const h = set.itemInstance[it], alpha = keyClass(set.itemKey[it]) === ALPHA_MASK ? set.tint[h * 4 + 3] : 1;
+      out.push(`${set.handles[h]} ${set.itemGeometry[it]} ${Array.from(set.transforms.subarray(h * 8, h * 8 + 8))} ${alpha}`);
+    }
+    return out.sort().join('\n');
+  };
+  // Instances around the spot light's axis (in its view and the cascades, or beside them), a third hidden, a quarter masks.
+  const near = (): number => rnd(400) / 10 - 20;
+  const spawnNear = (): number => c.put(rnd(4) === 0 ? 2 : 0, near(), near(), { visible: rnd(3) !== 0, materials: rnd(4) === 0 ? [3, 3] : undefined });
+  const pool: number[] = [];
+  for (let i = 0; i < 60; i++) pool.push(spawnNear());
+  fx.render();
+  const last = [0, 1, 2].map(shadowOf);
+  let refreshed = 0, needed = 0, sameCountSwaps = 0;
+  for (let frame = 0; frame < 600; frame++) {
+    const before = [0, 1, 2].map(v => reference(fx, v, false).order.length);
+    for (let k = 1 + rnd(2); k > 0; k--) {
+      const i = rnd(pool.length), slot = pool[i];
+      switch (rnd(6)) {
+        case 0: c.move(slot, near(), near()); break;
+        case 1: c.move(slot, OUT + rnd(100), 40); break;
+        case 2: c.show(slot, set.visible[slot] === 0); break;
+        case 3: despawn(c, slot); pool[i] = spawnNear(); break;
+        case 4: setDynamicTint(set, slot, 1, 1, 1, rnd(4) / 4); break;
+        default: c.move(slot, set.transforms[slot * 8] > OUT / 2 ? near() : set.transforms[slot * 8], near()); break;
+      }
+    }
+    fx.render();
+    const got = updatedViews(sys);
+    for (let v = 0; v < 3; v++) {
+      const now = shadowOf(v);
+      if (now !== last[v]) needed++;
+      if (now !== last[v] && reference(fx, v, false).order.length === before[v]) sameCountSwaps++;
+      if (got.includes(v)) { refreshed++; last[v] = now; continue; }
+      assert.equal(now, last[v], `frame ${frame}: view ${v} was not refreshed, and what it holds changed`);
+    }
+  }
+  // The run met the case the counts alone miss, often; and refreshed nothing far beyond what changed.
+  assert.ok(sameCountSwaps > 20, `views changed with their number of items unchanged: ${sameCountSwaps}`);
+  assert.ok(refreshed >= needed && refreshed < needed * 1.25, `refreshed ${refreshed} times where ${needed} changed`);
 });

@@ -9,8 +9,8 @@
 //                  interleaved with no churn and with in-place rewrites;
 //                  image=0 skips the comparison with a fresh scene (for a heap
 //                  measurement of the churn alone); sun=0 turns its shadows off
-//   mode=shadow    a shadow caster removed under a cached spot light, compared
-//                  with a scene where it never existed
+//   mode=shadow    a shadow caster removed, hidden or moved away under a cached
+//                  spot light, compared with a scene where it never existed
 //   mode=anchors   anchors against an independent projection and against the
 //                  rendered image (bright markers)
 //   shot=1         deterministic: fixed dt

@@ -129,7 +129,10 @@ export interface Scene {
   readonly transforms: Float32Array;
   markMoved(firstSlot: number, count: number): void;
   setTint(handle: number, r: number, g: number, b: number, a: number): void;
-  /** Shows or hides an instance; hiding a shadow caster refreshes the cached shadow views that held it. */
+  /**
+   * Shows or hides an instance; hiding a shadow caster refreshes the cached shadow views that held
+   * it, and showing one refreshes the views that hold it then.
+   */
   setVisible(handle: number, visible: boolean): void;
   /** Intensity multiplier of light layer 0–7 (direct and baked light). */
   setLayerIntensity(layer: number, value: number): void;

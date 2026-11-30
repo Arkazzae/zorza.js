@@ -42,8 +42,10 @@
 // seen: setTransform with unchanged values does not count) and `epoch` counts
 // spawns, removals, visibility flips and tint-alpha changes, so shadow-maps.ts
 // can skip views whose casters did not change. A spawn into a reused slot
-// always counts as a move, and a removed caster's bounding sphere is kept
-// for the views to test (removedSpheres).
+// always counts as a move, and so does an instance that is shown or whose
+// mask is tested with another alpha (changedList): every caster that enters a
+// view, or changes in it, is marked in that frame. A removed caster's bounding
+// sphere is kept for the views to test (removedSpheres).
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
@@ -54,7 +56,7 @@ import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_TINT, I_TRANSFORM,
   TRANSFORM_BYTES, TRANSFORM_FLOATS, writeInstanceFloats,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { blendKey, createKeySorter, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, sortKeys, stateKey, type KeySorter } from './sort.ts';
@@ -233,6 +235,15 @@ export interface DynamicSet {
   /** Bulk-moved range of this frame [movedRangeFirst, movedRangeEnd) (not compared). */
   movedRangeFirst: number;
   movedRangeEnd: number;
+  /**
+   * Casters whose shadow changed since the last prepare while their transform did not (shown, or a
+   * mask tested with another alpha): flag per slot, and their list. The next prepare counts them as moved.
+   */
+  changed: Uint8Array;
+  changedList: Int32Array;
+  changedCount: number;
+  /** Debug: false leaves those casters unmarked, to show the cases that need the mark (examples/lifecycle, mode=shadow). */
+  markChanges: boolean;
   /** Bounding spheres (x, y, z, r) of casters removed since shadows last looked; overflow: too many to list. */
   readonly removedSpheres: Float32Array;
   removedCount: number;
@@ -318,6 +329,7 @@ export function createDynamicSet(
     visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
+    changed: new Uint8Array(n), changedList: new Int32Array(n), changedCount: 0, markChanges: true,
     // −0: a double field from the start; churn bumps it thousands of times a frame, past 2^31 within hours.
     removedSpheres: new Float32Array(REMOVED_SPHERES * 4), removedCount: 0, removedOverflow: false, epoch: -0,
     msTransforms: 0, msCull: 0, msSort: 0, msWrite: 0,
@@ -349,6 +361,8 @@ function growInstances(set: DynamicSet, capacity: number): void {
   set.shadowXf = grownF32(set.shadowXf, capacity * TRANSFORM_FLOATS);
   set.moved = grownU8(set.moved, capacity);
   const ml = new Int32Array(capacity); ml.set(set.movedList.subarray(0, set.movedCount)); set.movedList = ml;
+  set.changed = grownU8(set.changed, capacity);
+  const cl = new Int32Array(capacity); cl.set(set.changedList.subarray(0, set.changedCount)); set.changedList = cl;
   set.uploadSorter = createKeySorter(Math.max(capacity, set.itemCapacity));
   set.mem.bufferBytes += (capacity - old) * TRANSFORM_BYTES;
   set.transformBuffer.destroy();
@@ -897,28 +911,46 @@ export function checkHoles(set: DynamicSet): void {
   if (set.holes > MIN_HOLES && set.holes * HOLE_SHARE > set.solidCount + set.blendCount) set.orderDirty = true;
 }
 
+/**
+ * Makes the shadow views take the caster on slot h for changed in the coming frame although its
+ * transform is the same: it was shown, or its mask is tested with another alpha. A view asks only
+ * the casters it keeps whether they changed and otherwise compares their number, so a caster that
+ * enters a view unmarked while another leaves it would go unseen. Not markDirty: nothing moved
+ * (no upload, and attachments count the moves of their parents there). Allocation-free.
+ */
+function markChanged(set: DynamicSet, h: number): void {
+  if (set.changed[h] !== 0 || !set.markChanges) return;
+  set.changed[h] = 1;
+  set.changedList[set.changedCount++] = h;
+}
+
 /** Updates the tint of every record of instance h (allocation-free). */
 export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number, b: number, a: number): void {
-  // Mask casters alpha-test with the tint's alpha.
-  if (set.tint[h * 4 + 3] !== a) set.epoch++;
+  // Mask casters alpha-test with the tint's alpha: another alpha on a caster that is drawn is another shadow.
+  let alpha = false;
+  if (set.tint[h * 4 + 3] !== a) { set.epoch++; alpha = set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0; }
   set.tint[h * 4] = r; set.tint[h * 4 + 1] = g; set.tint[h * 4 + 2] = b; set.tint[h * 4 + 3] = a;
   let it = set.firstItem[h];
   for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) {
     const o = it * INSTANCE_FLOATS + I_TINT;
     set.records[o] = r; set.records[o + 1] = g; set.records[o + 2] = b; set.records[o + 3] = a;
     markCold(set, it);
+    if (alpha && keyClass(set.itemKey[it]) === ALPHA_MASK) { markChanged(set, h); alpha = false; }
   }
 }
 
 /**
  * Shows or hides instance h (allocation-free). Hiding a shadow caster is recorded like a removal,
  * so a cached shadow view that held it is refreshed even when another caster appears in it in the
- * same frame (its caster count would not change).
+ * same frame (its caster count would not change). Showing one marks it changed, so the view that
+ * now keeps it is refreshed even when another caster left that view in the same frame.
  */
 export function setDynamicVisible(set: DynamicSet, arena: MeshArena, h: number, visible: boolean): void {
   const v = visible ? 1 : 0;
   if (set.visible[h] === v) return;
-  if (v === 0 && set.trackMoves && set.castShadow[h] !== 0) recordRemovedCaster(set, arena, h);
+  if (set.trackMoves && set.castShadow[h] !== 0) {
+    if (v === 0) recordRemovedCaster(set, arena, h); else markChanged(set, h);
+  }
   set.visible[h] = v;
   set.epoch++;
 }
@@ -1043,6 +1075,12 @@ export function prepareDynamic(
     for (let k = 0; k < set.movedCount; k++) set.moved[set.movedList[k]] = 0;
     set.movedCount = 0;
     set.movedRangeFirst = set.rangeFirst; set.movedRangeEnd = set.rangeEnd;
+    // Casters marked changed since the last prepare (markChanged) count as moved in this one.
+    for (let k = 0; k < set.changedCount; k++) {
+      const h = set.changedList[k];
+      set.changed[h] = 0; set.moved[h] = 1; set.movedList[set.movedCount++] = h;
+    }
+    set.changedCount = 0;
   }
   const rf = set.rangeFirst, re = set.rangeEnd, dl = set.dirtyList;
   if (re > rf) moved += re - rf;

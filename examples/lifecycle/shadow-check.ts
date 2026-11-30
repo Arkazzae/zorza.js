@@ -11,9 +11,15 @@
 //      caster's sphere (invalidateRemoved) refreshes the view.
 //   4. A caster is hidden while W is shown in the same frame (the hiding
 //      counterpart of 3, the same defect for setVisible).
-// Cases 3 and 4 are also run with the removal tracking switched off
-// (ShadowSystem.trackRemovals), where the image must differ from the
-// reference: so they show that the check fails without the function.
+//   5. X moves out of the light's reach (and out of the picture) while W is
+//      shown in the same frame: nothing was removed, the count does not
+//      change and the caster that moved is no longer in the view, so only
+//      W's mark as changed (DynamicSet.markChanges) refreshes the view.
+// Since a shown caster is marked, cases 3 and 4 are caught twice: by the
+// removed caster's sphere and by W's mark. Each case is also run with what
+// catches it switched off (ShadowSystem.trackRemovals, DynamicSet.markChanges),
+// where the image must differ from the reference: so they show that the
+// check fails without them.
 // The screenshot shows the scene at the end of 2: X gone, Y and Z standing.
 
 import { lookAt, type Camera, type Engine, type Scene } from '../../src/engine.ts';
@@ -46,7 +52,8 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
   engine.post.dither = 0;
   const camera: Camera = engine.createCamera((50 * Math.PI) / 180, 0.1);
   lookAt(camera, 0, 6, 9, 0, 0.5, 0);
-  const P = { X: [-1.2, 1.2, 0.6], Y: [1.6, 1.2, -0.4], Z: [0.2, 1.2, -2.6] };
+  // `away` is behind the camera and 56 m from the light (range 20).
+  const P = { X: [-1.2, 1.2, 0.6], Y: [1.6, 1.2, -0.4], Z: [0.2, 1.2, -2.6], away: [0, 1.2, 60] };
   const place = (scene: Scene, h: number, p: number[]): void => scene.setTransform(h, p[0], p[1], p[2], 0, 0, 0, 1, 1);
 
   const run = async (scene: Scene, n: number, step?: (k: number) => void): Promise<Uint8ClampedArray> => {
@@ -93,11 +100,12 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
   place(yAndZ, yAndZ.spawn(post), P.Z);
   const refYZ = await run(yAndZ, SETTLE);
 
-  // 3 and 4: a caster goes (despawned, or hidden) while W, hidden so far, is shown, in one frame.
-  const swap = async (how: 'despawn' | 'hide', track: boolean): Promise<Uint8ClampedArray> => {
+  // 3 to 5: a caster goes (despawned, hidden, or moved away) while W, hidden so far, is shown, in one frame.
+  const swap = async (how: 'despawn' | 'hide' | 'move', removals: boolean, marks: boolean): Promise<Uint8ClampedArray> => {
     const sc = await engine.createScene(content, { dynamicCapacity: 8 });
     sc.envIntensity = scene.envIntensity;
-    sc.internal.shadows.trackRemovals = track;
+    sc.internal.shadows.trackRemovals = removals;
+    sc.internal.dynamic.markChanges = marks;
     place(sc, sc.spawn(post), P.Y);
     const gone = sc.spawn(post);
     place(sc, gone, P.X);
@@ -106,14 +114,18 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
     await run(sc, SETTLE);
     return run(sc, SETTLE, (k) => {
       if (k !== 0) return;
-      if (how === 'despawn') sc.despawn(gone); else sc.setVisible(gone, false);
+      if (how === 'despawn') sc.despawn(gone); else if (how === 'hide') sc.setVisible(gone, false); else place(sc, gone, P.away);
       sc.setVisible(w, true);
     });
   };
-  const d3 = diffImages(await swap('despawn', true), refYZ, canvas.width, 0);
-  const d3off = diffImages(await swap('despawn', false), refYZ, canvas.width, 0);
-  const d4 = diffImages(await swap('hide', true), refYZ, canvas.width, 0);
-  const d4off = diffImages(await swap('hide', false), refYZ, canvas.width, 0);
+  const diff = async (how: 'despawn' | 'hide' | 'move', removals: boolean, marks: boolean): Promise<number> => diffImages(await swap(how, removals, marks), refYZ, canvas.width, 0).pixels;
+  const d3 = diffImages(await swap('despawn', true, true), refYZ, canvas.width, 0);
+  const d4 = diffImages(await swap('hide', true, true), refYZ, canvas.width, 0);
+  const d5 = diffImages(await swap('move', true, true), refYZ, canvas.width, 0);
+  // Differing pixels with removal tracking off, with the marks off, and with both off.
+  const off = async (how: 'despawn' | 'hide' | 'move'): Promise<{ withoutTracking: number; withoutMarks: number; withoutBoth: number }> =>
+    ({ withoutTracking: await diff(how, false, true), withoutMarks: await diff(how, true, false), withoutBoth: await diff(how, false, false) });
+  const off3 = await off('despawn'), off4 = await off('hide'), off5 = await off('move');
 
   // Where X's shadow fell: the floor behind it, away from the light (screen rectangle found from the difference).
   const w = canvas.width, h = canvas.height;
@@ -129,10 +141,12 @@ export async function runShadowCheck(engine: Engine, canvas: HTMLCanvasElement):
     { differingPixels: d1.pixels, maxChannelDiff: d1.maxDiff, at: d1.at, shadowCacheHits: shadowStats.hits, shadowCacheMisses: shadowStats.misses, views: shadowStats.views });
   check('shadow: a caster removed and another spawned in the same view in one frame: equal to the scene holding only the survivors', d2.pixels === 0,
     { differingPixels: d2.pixels, maxChannelDiff: d2.maxDiff, at: d2.at });
-  check('shadow: a caster despawned while a hidden one is shown in the same view in one frame: equal to the survivors; differs without removal tracking',
-    d3.pixels === 0 && d3off.pixels > 0, { differingPixels: d3.pixels, withoutTracking: d3off.pixels, at: d3.at });
-  check('shadow: a caster hidden while a hidden one is shown in the same view in one frame: equal to the survivors; differs without removal tracking',
-    d4.pixels === 0 && d4off.pixels > 0, { differingPixels: d4.pixels, withoutTracking: d4off.pixels, at: d4.at });
+  check('shadow: a caster despawned while a hidden one is shown in the same view in one frame: equal to the survivors; differs without removal tracking and marks',
+    d3.pixels === 0 && off3.withoutBoth > 0, { differingPixels: d3.pixels, ...off3, at: d3.at });
+  check('shadow: a caster hidden while a hidden one is shown in the same view in one frame: equal to the survivors; differs without removal tracking and marks',
+    d4.pixels === 0 && off4.withoutBoth > 0, { differingPixels: d4.pixels, ...off4, at: d4.at });
+  check('shadow: a caster moved out of the light\'s reach while a hidden one is shown in the same view in one frame: equal to the survivors; differs without marks',
+    d5.pixels === 0 && off5.withoutMarks > 0, { differingPixels: d5.pixels, ...off5, at: d5.at });
   check('shadow: the static shadow cache was in use', shadowStats.hits > 0 && scene.internal.shadows.cacheEnabled, shadowStats);
   harness.stats.shadow = {
     region: [x0, y0, x1, y1],
