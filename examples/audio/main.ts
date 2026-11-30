@@ -625,7 +625,11 @@ async function liveChecks(): Promise<void> {
   out.push({ name: 'live: streamed media element (blob URL) reaches the music bus', pass: meter[1] > 0.05, measured: { handleState: live.state(hs), musicRms: round(meter[1], 4), musicPeak: round(meter[0], 4), position: round(live.position(hs)) } });
   live.stop(hs, 0.05);
 
-  const fileUrl = params.get('stream');
+  // The file's URL comes from the page's own URL, so only http(s) is taken: nothing a crafted
+  // link names (javascript:, data:, blob:) reaches a media element.
+  const streamParam = params.get('stream');
+  const fileUrl = httpUrl(streamParam);
+  if (streamParam && !fileUrl) out.push({ name: 'live: the stream parameter is an http(s) URL', pass: false, measured: { stream: streamParam } });
   if (fileUrl) {
     live.define('stream-file', { src: fileUrl, stream: true, bus: 'music', loop: true });
     const hf = live.play('stream-file');
@@ -742,6 +746,14 @@ function summarise(): void {
 }
 
 function escape(s: string): string { return s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`); }
+
+/** `value` as an absolute http(s) URL (relative ones resolve against the page), or null for anything else. */
+function httpUrl(value: string | null): string | null {
+  if (!value) return null;
+  let url: URL;
+  try { url = new URL(value, location.href); } catch { return null; }
+  return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+}
 
 const canvas = document.getElementById('meter') as HTMLCanvasElement;
 const g2 = canvas.getContext('2d')!;
