@@ -69,6 +69,18 @@ export function fakeContent(submeshes: number[], blend: number[] = []): { arena:
   return { arena, materials };
 }
 
+/**
+ * fakeContent's two materials and three more to override with: 2 is opaque with a texture set of
+ * its own (another state key than material 0's), 3 alpha-tests material 0's texture set (mask),
+ * 4 is opaque on material 0's texture set (material 0's state key, another material).
+ */
+export function fakeMaterials(): MaterialSet {
+  return {
+    alphaOf: new Uint8Array([0, 2, 0, 1, 0]), doubleSidedOf: new Uint8Array(5), texturesOf: new Uint8Array(5),
+    bindGroupOf: new Uint16Array([0, 1, 2, 0, 0]), bindGroups: [{}, {}, {}],
+  } as unknown as MaterialSet;
+}
+
 /** Frustum planes of a 90° camera at (0, 0, eyeZ) looking at the origin. */
 export function frustum(eyeZ = 10): Float32Array {
   const view = mat4.lookAt(mat4.create(), [0, 0, eyeZ], [0, 0, 0], [0, 1, 0]);

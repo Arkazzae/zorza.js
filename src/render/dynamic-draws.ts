@@ -57,7 +57,7 @@ import {
 import { ALPHA_BLEND, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
-import { blendKey, createKeySorter, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, sortKeys, stateKey, type KeySorter } from './sort.ts';
+import { blendKey, createKeySorter, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, sortKeys, stateKey, type KeySorter } from './sort.ts';
 
 /** Blend sort keys quantise view distance over this range (metres). */
 const BLEND_RANGE = 4096;
@@ -151,6 +151,8 @@ export interface DynamicSet {
   sigCount: number;
   /** Bucket of each mesh spawned with its own materials (−1: not spawned yet). */
   meshBucket: Int32Array;
+  /** A spawn or a rewrite has named materials: from then on an item may hold another material than its mesh's own. */
+  overrides: boolean;
   /** Per item: the next item of the same instance, or of the free-item list; −1 ends a chain. */
   itemNext: Int32Array;
   /** Items no slot holds: a list through itemNext. */
@@ -297,7 +299,7 @@ export function createDynamicSet(
     handles: new Int32Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, wraps: 0,
     slotInfo: emptySlotInfo(n), freeCount: 0, scanBucket: 0,
     sigIds: new Map<number, number>(), sigHead: new Int32Array(sigs).fill(-1), sigTail: new Int32Array(sigs).fill(-1), sigCount: 0,
-    meshBucket: new Int32Array(0),
+    meshBucket: new Int32Array(0), overrides: false,
     itemNext: new Int32Array(ic).fill(-1), freeItem: -1, freeItems: 0,
     pending: new Int32Array(n), pendingCount: 0, spawned: 0, removed: 0,
     itemPos: new Int32Array(ic).fill(-1), segKey: new Uint32Array(16), segEnd: new Int32Array(16), segCount: 0, listOps: 0,
@@ -696,7 +698,7 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
   if (mats === undefined) {
     if (set.meshBucket.length < arena.submeshCount.length) set.meshBucket = grownI32(set.meshBucket, arena.submeshCount.length, -1);
     set.meshBucket[mesh] = bucket;
-  }
+  } else set.overrides = true;
   return bucket;
 }
 
@@ -792,12 +794,62 @@ export function despawnDynamic(set: DynamicSet, handle: number): boolean {
 }
 
 /**
+ * Item `it`, listed under `oldKey`, has just been written another key in place: moves it from that
+ * key's segment (or the blend list) to its own, as a spawn moves the items of a slot it re-keys,
+ * or leaves the list to a rebuild when one is due or cheaper. Allocates only where listItem does
+ * (a key without a segment yet, when the segment arrays are full).
+ */
+function relistItem(set: DynamicSet, it: number, oldKey: number): void {
+  if (set.orderDirty || set.listOps + 2 * (set.segCount + 1) > set.itemTotal + LIST_SLACK) { set.orderDirty = true; return; }
+  // unlistItem finds the item by the key and the blend flag it was listed with.
+  const key = set.itemKey[it], blend = set.itemBlend[it];
+  set.itemKey[it] = oldKey;
+  set.itemBlend[it] = keyClass(oldKey) === ALPHA_BLEND ? 1 : 0;
+  unlistItem(set, it);
+  set.itemKey[it] = key;
+  set.itemBlend[it] = blend;
+  listItem(set, it);
+}
+
+/**
+ * rewriteDynamic where an item's material may change: `opts.materials` given, or a set in which
+ * not every item holds its mesh's own (set.overrides). The slot becomes of the kind of the
+ * materials it now holds, as a spawn records it (once the slot is free, itemsMatch reads from
+ * that whether a spawn may keep its items), and an item whose key changed moves to its key's
+ * place: the cull loops draw a whole segment with the state of one of its items.
+ */
+function rewriteRekeyed(set: DynamicSet, arena: MeshArena, materials: MaterialSet, slot: number, opts: SpawnOptions): void {
+  const mesh = set.mesh[slot], mats = opts.materials, io = slot * SLOT_INFO;
+  let bucket = mats === undefined && mesh < set.meshBucket.length ? set.meshBucket[mesh] : -1;
+  if (bucket < 0) bucket = checkSpawn(set, arena, materials, mesh, mats);
+  set.slotInfo[io + S_SIG] = bucket;
+  set.slotInfo[io + S_STATE] = mats === undefined ? 1 : 0;
+  initInstance(set, slot, mesh, opts);
+  let it = set.firstItem[slot];
+  for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
+    const key = set.itemKey[it];
+    writeItem(set, arena, materials, it, slot, mesh, s, opts);
+    // The key holds the alpha class, so an unchanged key is also an unchanged blend flag.
+    if (set.itemKey[it] !== key) relistItem(set, it, key);
+    markCold(set, it);
+  }
+  set.epoch++;
+  markDirty(set, slot);
+}
+
+/**
  * Writes everything a spawn of the slot's own mesh would initialise — per-instance state, sort keys,
  * the whole record of every item (queued for upload), the identity transform, the moved mark —
  * into a live instance in place, with no lifecycle work. The baseline the cost of churn is
  * measured against (examples/lifecycle, mode=churn); a game has no use for it.
  */
 export function rewriteDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, slot: number, opts: SpawnOptions = NO_OPTIONS): void {
+  // Every item holds its mesh's own material (no spawn or rewrite of this set has named any) and
+  // none is given: no key can change, and what follows is the whole rewrite. Asking each item or
+  // slot instead reads memory that a rewrite otherwise only writes, which measured 10–20 ns more
+  // per instance (Node 26 on x64, this function compiled on its own, 2 000 of 50 000 instances
+  // rewritten per frame at 96–98 ns each).
+  if (opts.materials !== undefined || set.overrides) { rewriteRekeyed(set, arena, materials, slot, opts); return; }
   const mesh = set.mesh[slot];
   initInstance(set, slot, mesh, opts);
   let it = set.firstItem[slot];

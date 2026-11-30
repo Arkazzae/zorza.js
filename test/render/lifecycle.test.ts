@@ -1,6 +1,7 @@
 // Instance lifecycle in the dynamic set (ARCHITECTURE §15): handles and the
 // flush point, slot reuse before growth, the sorted list kept consistent
-// under mixed churn (against a fresh rebuild every frame), shadow
+// under mixed churn (against a fresh rebuild every frame) and under rewrites
+// in place with other materials (against a fresh set every frame), shadow
 // invalidation records, and the steady-churn acceptance run (churn-probe.ts
 // in a child process with --expose-gc: 50 000 instances, 2 000 despawned and
 // spawned per frame for 600 frames).
@@ -11,14 +12,15 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   createDynamicSet, despawnDynamic, handleEpoch, isAliveSince, itemOf, liveSlot, markDirty, MAX_GENERATION, NULL_SLOT, prepareDynamic,
-  REMOVED_SPHERES, S_GEN, setDynamicTint, setDynamicVisible, SLOT_INFO, spawnDynamic, type DynamicSet,
+  REMOVED_SPHERES, rewriteDynamic, S_GEN, S_STATE, setDynamicTint, setDynamicVisible, SLOT_INFO, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { D_GEOMETRY, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS } from '../../src/render/draw-list.ts';
+import { D_BIND_GROUP, D_GEOMETRY, D_FIRST_INSTANCE, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
+import { INSTANCE_FLOATS, I_MATERIAL, I_TINT } from '../../src/render/instance-layout.ts';
 import { handleSplit } from '../../src/core/handle.ts';
-import { countingDevice, fakeContent, frustum } from './fakes.ts';
+import { countingDevice, fakeContent, fakeMaterials, frustum } from './fakes.ts';
 
 const probe = fileURLToPath(new URL('./churn-probe.ts', import.meta.url));
 
@@ -244,6 +246,186 @@ function check(set: DynamicSet, alive: number, planes: Float32Array): void {
   assert.equal(new Set(drawn).size, drawn.length, 'no item drawn twice');
   for (const e of drawn) assert.notEqual(Number(e.split(':')[1]), NULL_SLOT, 'no removed item drawn');
 }
+
+/**
+ * What a prepared set draws, in order, with the pipeline variant, texture set and geometry of each
+ * draw and the place, material and tint of each instance. An opaque or mask draw is one line with
+ * its instances sorted, since a segment keeps its items in no order. Blended items are one line
+ * each, as drawn, far to near; only the blended submeshes of one instance, which tie in distance
+ * and keep the order of the blend list, are sorted among themselves.
+ */
+function drawsOf(set: DynamicSet): string[] {
+  const out: string[] = [], d = set.list.data, tr = set.transforms;
+  let tie = '', tieFrom = 0;
+  for (let i = 0; i < set.list.count; i++) {
+    const o = i * DRAW_FIELDS, first = d[o + D_FIRST_INSTANCE], n = d[o + D_INSTANCE_COUNT];
+    const state = `pipeline ${d[o + D_PIPELINE]} textures ${d[o + D_BIND_GROUP]} geometry ${d[o + D_GEOMETRY]}`;
+    const members: string[] = [];
+    for (let k = 0; k < n; k++) {
+      const it = set.drawOrder[first + k], t = set.itemInstance[it] * 8, r = it * INSTANCE_FLOATS;
+      const at = `(${tr[t]} ${tr[t + 1]} ${tr[t + 2]})`;
+      const member = `${at} material ${set.recordsU32[r + I_MATERIAL]} tint ${set.records[r + I_TINT]}`;
+      if (i < set.opaqueEnd) { members.push(member); continue; }
+      if (at !== tie) { out.push(...out.splice(tieFrom).sort()); tie = at; tieFrom = out.length; }
+      out.push(`blend ${member} ${state}`);
+    }
+    if (i < set.opaqueEnd) { out.push(`solid ${state} from ${first}: ${members.sort().join(', ')}`); tieFrom = out.length; }
+  }
+  out.push(...out.splice(tieFrom).sort());
+  return out;
+}
+
+test('a rewrite in place with other materials moves the items to their new keys: the draws and their order equal a fresh set\'s, also once the slot is reused', () => {
+  // Kinds: 0 one opaque submesh; 1 three, the middle one blended; 2 one blended; 3 two opaque.
+  const { arena } = fakeContent([1, 3, 1, 2], [2, 4]);
+  const materials = fakeMaterials();
+  const { device } = countingDevice();
+  const planes = frustum(30);
+  const make = (): DynamicSet => createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 64, 64);
+  const set = make();
+  const att = createAttachments();
+  let x = 4711;
+  const rand = (n: number): number => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n; };
+  // For any kind: entries beyond a mesh's submeshes are not read, and a submesh without one keeps the mesh's own.
+  const overrides: (readonly number[] | undefined)[] = [undefined, [2], [1], [3], [0], [4], [0, 0, 0], [1, 1, 1], [2, 3, 1], [0, 2]];
+  interface Thing { handle: number; kind: number; materials: readonly number[] | undefined; tint: number[]; at: number[]; ahead: boolean }
+  const things: Thing[] = [];
+  let serial = 0;
+  const place = (s: DynamicSet, slot: number, at: number[]): void => { s.transforms.set(at, slot * 8); markDirty(s, slot); };
+  const spawnAs = (kind: number, mats: readonly number[] | undefined, ahead = false): Thing => {
+    // Every instance at its own distance from the eye (0, 0, 30), a centimetre from the next, so blended items
+    // sort far to near the same way in any set; up to 69° off the view axis in yaw and pitch (the frustum's
+    // half angle is 45°), or within 29° of it for an instance that has to be in view.
+    const dist = 4 + 0.01 * serial++, spread = ahead ? 500 : 1200;
+    const yaw = (rand(2 * spread + 1) - spread) / 1000, pitch = (rand(2 * spread + 1) - spread) / 1000;
+    const at = [dist * Math.sin(yaw) * Math.cos(pitch), dist * Math.sin(pitch), 30 - dist * Math.cos(yaw) * Math.cos(pitch)];
+    const tint = [(1 + rand(4)) / 4, 1, 1, 1];
+    const slot = spawnDynamic(set, arena, materials, kind, { materials: mats, tint });
+    place(set, slot, at);
+    const thing = { handle: set.handles[slot], kind, materials: mats, tint, at, ahead: Math.abs(yaw) <= 0.5 && Math.abs(pitch) <= 0.5 };
+    things.push(thing);
+    return thing;
+  };
+  const spawnOne = (): Thing => spawnAs(rand(4), rand(4) === 0 ? overrides[rand(overrides.length)] : undefined);
+  const rewrite = (t: Thing, mats: readonly number[] | undefined, tint = t.tint): void => {
+    const slot = liveSlot(set, t.handle);
+    rewriteDynamic(set, arena, materials, slot, { materials: mats, tint });
+    // A rewrite starts from the identity transform, as a spawn does.
+    place(set, slot, t.at);
+    t.materials = mats; t.tint = tint;
+  };
+  const remove = (t: Thing): void => { despawnDynamic(set, t.handle); things.splice(things.indexOf(t), 1); };
+  /** A set that never held anything else: the same instances spawned once, in the same order. */
+  const fresh = (): DynamicSet => {
+    const f = make();
+    for (const t of things) place(f, spawnDynamic(f, arena, materials, t.kind, { materials: t.materials, tint: t.tint }), t.at);
+    prepareDynamic(device, f, arena, planes, 0, 0, 30);
+    return f;
+  };
+  const frame = (label: string): void => {
+    flushRemovals(set, arena, att);
+    prepareDynamic(device, set, arena, planes, 0, 0, 30);
+    assert.deepEqual(drawsOf(set), drawsOf(fresh()), label);
+    check(set, things.length, planes);
+  };
+  /** An instance of `kind` with the mesh's own materials, in view (what is not drawn cannot differ). */
+  const plain = (kind: number): Thing => things.find((t) => t.kind === kind && t.materials === undefined && t.ahead) as Thing;
+
+  // The meshes' own materials only: a rewrite cannot change a key and does not look for one.
+  for (let i = 0; i < 300; i++) spawnAs(rand(4), undefined);
+  frame('after spawning');
+  const rebuilds = set.rebuilds;
+  const retint = (): void => {
+    for (let k = 0; k < 40; k++) { const t = things[rand(things.length)]; rewrite(t, t.materials, [(1 + rand(4)) / 4, 1, 1, 1]); }
+    assert.equal(set.listOps, 0, 'no list work for a tint');
+  };
+  retint();
+  assert.ok(!set.overrides, 'no materials named so far: the rewrites took the short path');
+  frame('tints only, every material the mesh\'s own');
+
+  // One item through each move: to another opaque key, to mask, to the blend list and back to opaque.
+  const a = plain(0);
+  rewrite(a, [2]); frame('opaque to another opaque key');
+  rewrite(a, [3]); frame('opaque to mask');
+  rewrite(a, [1]); frame('mask to blend');
+  rewrite(a, [0]); frame('blend to opaque');
+  // A mesh whose own material is blended, made opaque and blended again.
+  const b = plain(2);
+  rewrite(b, [2]); frame('a blended mesh made opaque');
+  rewrite(b, undefined); frame('and blended again');
+  // Three submeshes (opaque, blended, opaque): only the overridden ones move.
+  const c = plain(1);
+  rewrite(c, [2]); frame('the first of three submeshes');
+  rewrite(c, [0, 0, 0]); frame('the blended one of three made opaque');
+  rewrite(c, undefined); frame('the mesh\'s own materials again');
+
+  // The slot of a rewritten instance is of the kind of its new materials: a spawn of the plain mesh that takes
+  // the slot later must not keep its items. Materials [2] change the key; [4] only the material, on the same texture set.
+  for (const mats of [[2], [4]]) {
+    const t = plain(0), slot = liveSlot(set, t.handle);
+    assert.equal(set.freeCount, 0);
+    rewrite(t, mats); frame(`rewritten with materials ${mats}`);
+    remove(t); frame('and removed');
+    assert.equal(liveSlot(set, spawnAs(0, undefined, true).handle), slot, 'the plain mesh takes the freed slot');
+    frame(`the slot rewritten with materials ${mats}, reused by the plain mesh`);
+  }
+  // A spawn with the same materials finds the freed slot under their signature and keeps its items where they are.
+  const e = plain(0), eSlot = liveSlot(set, e.handle);
+  rewrite(e, [2]); remove(e); frame('rewritten with materials 2 and removed');
+  assert.equal(liveSlot(set, spawnAs(0, [2], true).handle), eSlot);
+  assert.equal(set.listOps, 0, 'no list work: the items are kept');
+  frame('the slot reused with the same materials');
+  // The bit a spawn of the plain mesh trusts (itemsMatch) follows the materials both ways. With the slot filed
+  // under its new signature, only two colliding signatures would show a wrong bit in what is drawn.
+  const ownMaterials = (t: Thing): number => set.slotInfo[liveSlot(set, t.handle) * SLOT_INFO + S_STATE] & 1;
+  const d = plain(3);
+  assert.equal(ownMaterials(d), 1);
+  rewrite(d, [0, 2]); frame('the second of two submeshes');
+  assert.equal(ownMaterials(d), 0, 'rewritten with materials: no longer the mesh\'s own');
+  rewrite(d, undefined); frame('and with none');
+  assert.equal(ownMaterials(d), 1, 'rewritten with none: the mesh\'s own again');
+
+  // Spawned with other materials, rewritten with none: the mesh's own again.
+  for (const [kind, mats] of [[3, [1]], [2, [2]], [1, [2, 3, 1]]] as const) {
+    const t = spawnAs(kind, mats, true);
+    frame(`kind ${kind} spawned with materials ${mats}`);
+    rewrite(t, undefined); frame('rewritten with none');
+    assert.equal(ownMaterials(t), 1);
+  }
+  for (let i = 0; i < 60; i++) spawnOne();
+  frame('more spawned, some with other materials');
+
+  // A tint alone moves nothing, whatever the materials.
+  retint();
+  frame('tints only');
+
+  // A few rewrites per frame, to any of the overrides: each item moved on its own, never by a rebuild.
+  for (let f = 0; f < 30; f++) {
+    for (let k = 0; k < 12; k++) rewrite(things[rand(things.length)], overrides[rand(overrides.length)]);
+    frame(`mixed rewrites, frame ${f}`);
+  }
+  assert.equal(set.rebuilds, rebuilds, 'no rebuild of the sorted list up to here');
+
+  // With a rebuild already due (enough spawns in one frame), re-keyed items are left to it.
+  while (!set.orderDirty) spawnOne();
+  for (let k = 0; k < 20; k++) rewrite(things[rand(things.length)], overrides[rand(overrides.length)]);
+  frame('rewrites while a rebuild is due');
+  assert.equal(set.rebuilds, rebuilds + 1);
+
+  // So many re-keyed items in one frame that moving them one by one would cost more than a rebuild: the list is rebuilt instead.
+  for (const t of things) rewrite(t, overrides[rand(overrides.length)]);
+  assert.ok(set.orderDirty, 'the list is left to a rebuild');
+  frame('every instance rewritten in one frame');
+  assert.equal(set.rebuilds, rebuilds + 2);
+
+  // Rewritten instances come and go with the rest.
+  for (let f = 0; f < 30; f++) {
+    for (let k = rand(20); k > 0; k--) remove(things[rand(things.length)]);
+    for (let k = rand(20); k > 0; k--) spawnOne();
+    for (let k = 0; k < 12; k++) rewrite(things[rand(things.length)], overrides[rand(overrides.length)]);
+    frame(`removals, spawns and rewrites, frame ${f}`);
+  }
+});
 
 test('a removed shadow caster leaves its bounding sphere for the shadow views; a moved one or too many refresh every view', () => {
   const { arena, materials } = fakeContent([1]);

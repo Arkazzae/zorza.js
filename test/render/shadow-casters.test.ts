@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, setDynamicVisible, spawnDynamic, type DynamicSet,
+  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicVisible, spawnDynamic, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
 import { createLightList, LIGHT_FLOATS, L_POS, writeLight, type LightList } from '../../src/render/lights.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } from '../../src/render/shadow-maps.ts';
@@ -23,7 +23,7 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
-import { countingDevice, fakeContent } from './fakes.ts';
+import { countingDevice, fakeContent, fakeMaterials } from './fakes.ts';
 
 const SPOT = { x: 0, y: 20, z: 0, range: 30 };
 const SKINNED = 4, NO_CASTERS = 1;
@@ -232,4 +232,32 @@ test('shadow views: a view is refreshed exactly when a caster it kept moved, lie
   // A marked instance whose transform did not change is not a move.
   got = frame('a transform marked but unchanged', false, () => markDirty(set, inSpot));
   assert.deepEqual(got, []);
+});
+
+test('shadow views: a caster rewritten in place with another material is drawn in that material\'s state, and in no view once it is blended', () => {
+  const fx = fixture(), { sys, set, arena } = fx;
+  // The fixture's two materials and more: 2 is opaque on another texture set, so another state segment.
+  const materials = fakeMaterials();
+  fx.render();
+  const first = checkViews(fx, false, 'first frame');
+  const segments = set.segCount;
+  const slot = fx.slots.find(s => set.mesh[s] === 0 && first[2].slots.has(s) && (first[0].slots.has(s) || first[1].slots.has(s)))!;
+  const at = Array.from(set.transforms.subarray(slot * 8, slot * 8 + 8));
+  const frame = (label: string, mats: number[] | undefined): Kept[] => {
+    rewriteDynamic(set, arena, materials, slot, { materials: mats });
+    // A rewrite starts from the identity transform, as a spawn does; the caster goes back where it stood.
+    set.transforms.set(at, slot * 8);
+    markDirty(set, slot);
+    fx.render();
+    const refs = checkViews(fx, false, label);
+    assert.ok(updatedViews(sys).includes(2), `${label}: the spot view that holds or held it is refreshed`);
+    return refs;
+  };
+  let refs = frame('another opaque material', [2]);
+  assert.equal(set.segCount, segments + 1, 'a segment of its own');
+  assert.ok(refs[2].slots.has(slot));
+  refs = frame('a blended material', [1]);
+  for (const ref of refs) assert.ok(!ref.slots.has(slot), 'a blended instance casts no shadow');
+  refs = frame('the mesh\'s own material again', undefined);
+  assert.ok(refs[2].slots.has(slot));
 });
