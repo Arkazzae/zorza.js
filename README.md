@@ -2,7 +2,7 @@
 
 A WebGPU game engine for the web, written in TypeScript with no dependencies.
 
-> **Early development.** Version 0.1.0 is a first source release. The API will change, and the engine has so far been tested only in Chrome on Apple silicon.
+> **Early development.** This is version 0.2.0, and the API will change. Version 0.1.0 was tested and measured in Chrome on Apple silicon; this release was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU and has not been measured on Apple silicon again.
 
 ## Design
 
@@ -18,11 +18,11 @@ Zorza is built for games, around a few rules:
 
 | Module | State |
 | --- | --- |
-| Rendering: forward HDR, PBR materials, instancing, culled static geometry | working |
+| Rendering: forward HDR, energy-conserving PBR with footprint-filtered highlights, unlit materials, vertex colours, texture transforms, glTF samplers, instancing, culled static geometry | working |
 | Shadows, clustered lights, post-processing, dynamic resolution | working |
-| Asset packs and a glTF converter | working |
-| Animation: clips, blending, IK, spring bones | working |
-| Instance lifecycle: removal with generation handles, attachments, anchors for HTML labels | working |
+| Asset packs and a glTF converter that expands GPU instancing and turns node animation into a skeleton | working |
+| Animation: clips, several clips on one skeleton, blending, IK, spring bones | working |
+| Lifecycle: instance removal with generation handles, attachments, anchors for HTML labels, a scene or the engine released with one call (`destroy()`) | working |
 | Audio: buses, spatial sound, music, dialogue | working |
 | Input: action mapping for keyboard, pointer, gamepad and touch | working |
 | Physics: 3D rigid bodies with a deterministic step | in progress, not in the repository yet |
@@ -38,13 +38,13 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `static10k`, `shadows`, `sun`, `lights500`, `post`. The animation, audio, input and lifecycle pages are under `examples/`.
+Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, and `pack`, which draws the pack given by `file=<url>`. The animation, audio, input and lifecycle pages are under `examples/`.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) lists the test, type-check and pack commands.
 
 ## Performance
 
-Zorza is measured against three.js, Babylon.js and PlayCanvas on the same scenes and the same hardware. The suite is in [`bench/`](bench/README.md), and the results will be published here, including the scenes where Zorza loses.
+Zorza is measured against three.js, Babylon.js and PlayCanvas on the same scenes and the same hardware. The suite is in [`bench/`](bench/README.md), and the results will be published here, including the scenes where Zorza loses. A quality suite in the same folder draws public Khronos glTF sample models in Zorza, three.js and Babylon.js under the same conditions and compares the pictures (bench/README.md, "Quality suite").
 
 ## Requirements
 
