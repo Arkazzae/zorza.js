@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zorza.js viewer</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0a09; color: #d8d2c8; font: 12px/1.4 ui-monospace, Menlo, monospace; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #hud { position: fixed; left: 8px; top: 8px; padding: 6px 8px; background: rgba(0, 0, 0, 0.55); border-radius: 4px; white-space: pre; pointer-events: none; }
+  #hud:empty { display: none; }
+  #error { position: fixed; inset: 0; padding: 24px; background: #200; color: #fcc; white-space: pre-wrap; display: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud"></div>
+<div id="error"></div>
+<!-- ?scene=materials|stress &tier=low|medium|high|ultra &shot=1 (deterministic) &hold=300 &cam=yaw,pitch,distance,tx,ty,tz &merge=0 &timestamps=0 &hud=0 -->
+<script type="module" src="./main.js"></script>
+</body>
+</html>

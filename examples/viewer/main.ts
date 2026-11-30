@@ -1,0 +1,269 @@
+// Engine test page. URL parameters:
+//   scene=materials|stress|normals|static10k|instances100k|pack|post|dynres   tier=low|medium|high|ultra
+//   file=<url>  pack to load for scene=pack (without it the scene shows only its ground)
+//   shot=1      deterministic: fixed dt, camera path and animation driven by frame index
+//   hold=N      in shot mode, simulation stops advancing at frame N (default 300) so the
+//               screenshot is the same image every run; rendering work continues
+//   cam=yaw,pitch,distance,tx,ty,tz   fixed orbit pose (overrides the shot camera path)
+//   merge=0     disable static merging (draw every static instance group separately)
+//   warmup=N    declare __zorza.ready only after N frames, so measurements start in steady state
+//               (after V8 has optimised the frame path; default 3)
+//   disable=a,b debug: leave these optional GPU features off (e.g. rg11b10ufloat-renderable,timestamp-query)
+//   lights=N    debug: use only the first N lights
+//   scene=shadows|sun|lights500   shadow maps (spot, point), cascaded sun, 500 moving lights
+//   cluster=flat|clustered|auto (or 0|1)   local light walk (SceneOptions.lightCulling)
+//   shadowcache=0   debug: re-render static shadow casters every frame (measures the cache)
+//   shadows=0       turn every light's shadows off (A/B of the whole shadow cost)
+//   cascadesnap=0   debug: fit cascades without texel snapping (shows the shimmer snapping prevents)
+//   fitoffset=m     debug: move only the camera position the cascades are fitted to by m metres along x
+//   shadowres=f movethreshold=m   ShadowDesc.resolution / moveThreshold for every shadowed light
+//   shadowdebug=live|cache   debug: overlay the shadow atlas pages (read back once, after 1 s)
+//   timestamps=0, hud=0
+// Post chain (Engine.post; each overrides the scene's defaults):
+//   post=0            every effect off (tone mapping and dither stay)
+//   tonemap=neutral|aces|agx|none   bloom=0..1  bloomradius=0..1   vignette=0..1   grain=0..1   dither=LSB
+//   lut=neutral|warm|cool|strip|strippixels   lutstrength=0..1   (a graded strip image through lutFromImage, or its pixels through lutFromStrip)
+//   ae=1 ev=stops     auto exposure and its compensation
+//   dof=1 focus=m aperture=m maxblur=fraction-of-height
+//   dynres=0|1 target=ms   scale=0.25..1 (fixed scale when dynres is off)   sharpen=0..1   ramp=1 (tone map test ramps)
+//   layers=N pulse=0  (scene=dynres: blended layers, and whether they come and go)
+//   repeat=N          benchmarking: encode the post passes N times per frame (PostSettings.passRepeat);
+//                     with ab=passRepeat the GPU span difference / (N − 1) is one execution's cost
+//   ab=field,…        measurement: every 120 frames switch these post settings between their
+//                     configured value and off (0 / false). stats.abGpu = [on count, off count,
+//                     then for on and for off: 5 series of up to 2048 ms each: frame span, bloom,
+//                     dof, depth, output pass], skipping the first 20 frames after each switch
+// In shot mode the grain pattern is held with the simulation (hold), auto exposure snaps, and
+// dynamic resolution stays off unless dynres=1, so screenshots repeat.
+// Exposes globalThis.__zorza = { ready, error, frame, stats } (ARCHITECTURE §7); with dynamic
+// resolution on, stats.renderScaleTrace holds the scale every 15 frames.
+
+import { createEngine, generateLut, lutFromImage, lutFromStrip, neutralStrip, type Engine, type PostSettings, type Scene, type ToneMapper } from '../../src/engine.ts';
+import type { Tier } from '../../src/render/quality.ts';
+import { applyOrbit, attachOrbit, createOrbit } from '../../src/scene/orbit.ts';
+import { buildMaterialsScene } from '../shared/scene-materials.ts';
+import { buildStressScene } from '../shared/scene-stress.ts';
+import { buildNormalsScene } from '../shared/scene-normals.ts';
+import { buildStatic10kScene } from '../shared/scene-static10k.ts';
+import { buildInstances100kScene } from '../shared/scene-instances100k.ts';
+import { buildPackScene, type PackSceneInfo } from '../shared/scene-pack.ts';
+import { buildPostScene } from '../shared/scene-post.ts';
+import { buildDynresScene } from '../shared/scene-dynres.ts';
+import { buildShadowsScene } from '../shared/scene-shadows.ts';
+import { buildSunScene } from '../shared/scene-sun.ts';
+import { buildLights500Scene } from '../shared/scene-lights500.ts';
+import { showShadowAtlas } from '../shared/shadow-debug.ts';
+import type { DemoScene } from '../shared/content.ts';
+
+interface ZorzaHarness {
+  ready: boolean;
+  error: string | null;
+  frame: number;
+  stats: object;
+}
+
+const harness: ZorzaHarness = { ready: false, error: null, frame: 0, stats: {} };
+(globalThis as unknown as { __zorza: ZorzaHarness }).__zorza = harness;
+
+const params = new URLSearchParams(location.search);
+const sceneName = params.get('scene') ?? 'materials';
+const tier = (params.get('tier') ?? 'high') as Tier;
+const shot = params.get('shot') === '1';
+const hold = Number(params.get('hold') ?? 300);
+const showHud = params.get('hud') !== '0' && !shot;
+const fixedCam = params.get('cam')?.split(',').map(Number) ?? null;
+const warmup = Math.max(3, Number(params.get('warmup') ?? 3));
+
+/** Applies the post URL switches over the scene's defaults. */
+async function applyPostParams(engine: Engine): Promise<void> {
+  const post: PostSettings = engine.post;
+  const num = (key: string): number | null => (params.has(key) ? Number(params.get(key)) : null);
+  const flag = (key: string): boolean | null => (params.has(key) ? params.get(key) !== '0' : null);
+  if (params.get('post') === '0') {
+    post.bloom = 0; post.vignette = 0; post.grain = 0; post.autoExposure = false; post.depthOfField = false;
+    post.dynamicResolution = false; post.lutStrength = 0;
+  }
+  const tm = params.get('tonemap');
+  if (tm) post.toneMapper = tm as ToneMapper;
+  post.bloom = num('bloom') ?? post.bloom;
+  post.bloomRadius = num('bloomradius') ?? post.bloomRadius;
+  post.vignette = num('vignette') ?? post.vignette;
+  post.grain = num('grain') ?? post.grain;
+  post.dither = num('dither') ?? post.dither;
+  post.lutStrength = num('lutstrength') ?? post.lutStrength;
+  post.autoExposure = flag('ae') ?? post.autoExposure;
+  post.exposureCompensation = num('ev') ?? post.exposureCompensation;
+  post.depthOfField = flag('dof') ?? post.depthOfField;
+  post.focusDistance = num('focus') ?? post.focusDistance;
+  post.aperture = num('aperture') ?? post.aperture;
+  post.maxBlur = num('maxblur') ?? post.maxBlur;
+  post.dynamicResolution = flag('dynres') ?? post.dynamicResolution;
+  post.targetGpuMs = num('target') ?? post.targetGpuMs;
+  post.renderScale = num('scale') ?? post.renderScale;
+  post.sharpen = num('sharpen') ?? post.sharpen;
+  post.debugRamp = flag('ramp') ?? post.debugRamp;
+  post.passRepeat = num('repeat') ?? post.passRepeat;
+  const lut = params.get('lut');
+  if (lut === 'warm') {
+    // Warm grade: lifted shadows, a slight S-curve and a shift towards amber.
+    engine.setColorLut(generateLut(32, c => {
+      const s = (x: number): number => x * x * (3 - 2 * x);
+      c[0] = 0.02 + 0.98 * (0.7 * c[0] + 0.3 * s(c[0])) * 1.04;
+      c[1] = 0.015 + 0.98 * (0.7 * c[1] + 0.3 * s(c[1]));
+      c[2] = 0.03 + 0.9 * (0.7 * c[2] + 0.3 * s(c[2]));
+    }));
+  } else if (lut === 'cool') {
+    engine.setColorLut(generateLut(32, c => { const l = 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]; c[0] = 0.85 * c[0] + 0.15 * l; c[2] = Math.min(1, c[2] * 1.08 + 0.02); }));
+  } else if (lut === 'strip' || lut === 'strippixels') {
+    // Teal shadows, orange highlights, graded directly on a neutral 1024×32 strip.
+    const strip = neutralStrip(32);
+    const p = strip.pixels;
+    for (let i = 0; i < p.length; i += 4) {
+      const l = (0.3 * p[i] + 0.6 * p[i + 1] + 0.1 * p[i + 2]) / 255;
+      p[i] = Math.min(255, p[i] * (0.9 + 0.2 * l) + 6 * l);
+      p[i + 1] = Math.min(255, p[i + 1] * (0.97 + 0.04 * l));
+      p[i + 2] = Math.min(255, p[i + 2] * (1.1 - 0.25 * l) + 8 * (1 - l));
+    }
+    // lut=strip goes through an image (lutFromImage), lut=strippixels straight through lutFromStrip.
+    if (lut === 'strip') engine.setColorLut(lutFromImage(await createImageBitmap(new ImageData(new Uint8ClampedArray(p), strip.width, strip.height))));
+    else engine.setColorLut(lutFromStrip(p, strip.width, strip.height));
+  }
+}
+
+function fail(message: string): void {
+  harness.error = message;
+  const el = document.getElementById('error')!;
+  el.textContent = message;
+  el.style.display = 'block';
+  console.error(message);
+}
+
+async function main(): Promise<void> {
+  const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const engine: Engine = await createEngine(canvas, {
+    tier,
+    fixedDt: shot ? 1 / 60 : 0,
+    timestamps: params.get('timestamps') !== '0',
+    onError: fail,
+    gpu: { disableFeatures: params.get('disable')?.split(',') ?? [] },
+  });
+  harness.stats = engine.stats;
+  const packInfo: PackSceneInfo = { models: 0, meshes: 0, warnings: [] };
+  const builders: Record<string, () => Promise<DemoScene>> = {
+    materials: buildMaterialsScene,
+    stress: buildStressScene,
+    normals: buildNormalsScene,
+    static10k: buildStatic10kScene,
+    instances100k: buildInstances100kScene,
+    pack: () => { const file = params.get('file'); return buildPackScene(file === null ? null : new URL(file, location.href).href, packInfo); },
+    post: buildPostScene,
+    dynres: () => buildDynresScene(Number(params.get('layers') ?? 24), params.get('pulse') !== '0'),
+    shadows: buildShadowsScene,
+    sun: buildSunScene,
+    lights500: buildLights500Scene,
+  };
+  const build = builders[sceneName];
+  if (!build) throw new Error(`unknown scene ${sceneName} (have ${Object.keys(builders).join(', ')})`);
+  const demo = await build();
+  const cluster = params.get('cluster');
+  const lightCulling = cluster === '0' || cluster === 'flat' ? 'flat' : cluster === '1' || cluster === 'clustered' ? 'clustered' : 'auto';
+  // Shadow settings applied to every shadowed light (tests of ShadowDesc fields).
+  const shadowRes = params.get('shadowres'), moveThreshold = params.get('movethreshold');
+  const content = shadowRes === null && moveThreshold === null ? demo.content : {
+    ...demo.content,
+    lights: demo.content.lights.map(l => !l.castShadows ? l : {
+      ...l, shadow: { ...l.shadow, ...(shadowRes !== null ? { resolution: Number(shadowRes) } : {}), ...(moveThreshold !== null ? { moveThreshold: Number(moveThreshold) } : {}) },
+    }),
+  };
+  const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling });
+  if (params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
+  if (params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
+  if (params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
+  if (params.get('shadows') === '0') demo.content.lights.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
+  demo.setup(scene);
+  Object.assign(engine.post, demo.post ?? {});
+  await applyPostParams(engine);
+  // Shot mode repeats exactly: the render scale follows measured GPU time only when asked for
+  // (dynres=1), and auto exposure snaps to its target instead of adapting over a frame count
+  // that varies from run to run.
+  if (shot && params.get('dynres') !== '1') engine.post.dynamicResolution = false;
+  if (shot) { engine.post.adaptBrighter = 1e4; engine.post.adaptDarker = 1e4; }
+  // Scale history for automation (dynamic resolution): one sample every 15 frames, 60 s.
+  const scaleTrace = new Float32Array(240);
+  if (engine.post.dynamicResolution) Object.defineProperty(engine.stats, 'renderScaleTrace', { value: scaleTrace, enumerable: true });
+  // In-page A/B of post settings (see header): same page, same content, alternating states.
+  const abFields = (params.get('ab') ?? '').split(',').filter(k => k in engine.post) as (keyof PostSettings)[];
+  const post = engine.post as unknown as Record<string, number | boolean | string>;
+  const abOn = abFields.map(k => post[k]);
+  const AB_MAX = 2048;
+  const abGpu = new Float32Array(2 + 2 * 5 * AB_MAX);
+  let abSamples = 0;
+  if (abFields.length) Object.defineProperty(engine.stats, 'abGpu', { value: abGpu, enumerable: true });
+  const maxLights = params.get('lights');
+  if (maxLights !== null) scene.internal.lights.count = Math.min(scene.internal.lights.count, Number(maxLights));
+
+  const camera = engine.createCamera();
+  const orbit = createOrbit(demo.orbit.yaw, demo.orbit.pitch, demo.orbit.distance);
+  orbit.target.set(demo.orbit.target);
+  if (fixedCam && fixedCam.length === 6) {
+    orbit.yaw = fixedCam[0]; orbit.pitch = fixedCam[1]; orbit.distance = fixedCam[2];
+    orbit.target[0] = fixedCam[3]; orbit.target[1] = fixedCam[4]; orbit.target[2] = fixedCam[5];
+  }
+  if (!shot) attachOrbit(orbit, canvas);
+  const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+
+  const hud = document.getElementById('hud')!;
+  const s = engine.stats;
+  const auto = demo.autoCamera === true && !fixedCam;
+  const update = (dt: number, time: number): void => {
+    const frame = engine.clock.frame;
+    if (shot) {
+      const f = Math.min(frame, hold);
+      engine.post.grainSeed = f;
+      if (fixedCam) applyOrbit(orbit, camera); else demo.shotCamera(camera, f);
+      demo.update(scene, f / 60, dt);
+    } else {
+      if (auto) demo.shotCamera(camera, time * 60); else applyOrbit(orbit, camera);
+      demo.update(scene, time, dt);
+    }
+  };
+  const after = (): void => {
+    harness.frame = engine.clock.frame;
+    if (abFields.length) {
+      const f = engine.clock.frame, on = Math.floor(f / 120) % 2 === 0;
+      if (f % 120 === 0) for (let i = 0; i < abFields.length; i++) post[abFields[i]] = on ? abOn[i] : typeof abOn[i] === 'boolean' ? false : 0;
+      const k = on ? 0 : 1;
+      if (s.gpuSamples !== abSamples && f % 120 >= 20 && f >= 240 && s.gpuMs.total > 0 && abGpu[k] < AB_MAX) {
+        const g = s.gpuMs, o = 2 + k * 5 * AB_MAX + abGpu[k];
+        abGpu[o] = g.total; abGpu[o + AB_MAX] = g.bloom; abGpu[o + 2 * AB_MAX] = g.dof; abGpu[o + 3 * AB_MAX] = g.depth; abGpu[o + 4 * AB_MAX] = g.output;
+        abGpu[k]++;
+      }
+      abSamples = s.gpuSamples;
+    }
+    if (engine.clock.frame % 15 === 0) scaleTrace[(engine.clock.frame / 15) % scaleTrace.length] = s.renderScale;
+    if (!harness.ready && engine.clock.frame >= warmup) {
+      s.readyMs = performance.now();
+      harness.ready = true;
+    }
+    if (showHud && engine.clock.frame % 30 === 0) {
+      const m = s.cpuMean;
+      hud.textContent = `${sceneName} · ${s.tier} · ${s.width}×${s.height} · msaa ${s.msaa} · ${s.colorFormat}\n`
+        + `frame ${s.frameMsP50.toFixed(2)} ms p50 · ${s.frameMsP95.toFixed(2)} p95\n`
+        + `cpu ${m.total.toFixed(3)} ms mean (update ${m.update.toFixed(3)} · transforms ${m.transforms.toFixed(3)} · cull ${m.cull.toFixed(3)} · sort ${m.sort.toFixed(3)} · draw list ${m.drawList.toFixed(3)} · encode ${m.encode.toFixed(3)})\n`
+        + `gpu ${s.timestampQuery ? `${s.gpuMsMean.toFixed(2)} ms mean · bloom ${s.gpuPassMean.bloom.toFixed(2)} · dof ${s.gpuPassMean.dof.toFixed(2)} · depth ${s.gpuPassMean.depth.toFixed(2)}` : 'n/a'}\n`
+        + `render ${s.renderWidth}×${s.renderHeight} (${(s.renderScale * 100).toFixed(1)} %, min ${(s.renderScaleMin * 100).toFixed(1)} %, ${s.renderScaleChanges} changes)\n`
+        + `draws ${s.drawCalls} (static ${s.staticDraws}/${s.staticDrawsTotal}, dynamic ${s.dynamicDraws}) · chunks ${s.chunksVisible}/${s.chunks} · tris ${(s.triangles / 1000).toFixed(0)}k\n`
+        + `dynamic ${s.dynamicVisible}/${s.dynamicInstances} visible · ${s.dynamicMoved} moved · ${(s.uploadBytes / 1024).toFixed(0)} KiB uploaded · gpu errors ${s.gpuErrors}\n`
+        + `shadows ${s.shadowViews} views · ${s.shadowViewsUpdated} updated · ${s.shadowStaticRenders} static · ${s.shadowDraws} draws · cache hits ${(s.shadowCacheHitRate * 100).toFixed(1)} % · gpu ${s.gpuPassMean.shadow.toFixed(2)} ms · cpu ${m.shadow.toFixed(3)} ms\n`
+        + `lights ${s.lights} · ${s.clustered ? `clustered (${s.clusterEntries} pairs, ${(s.clusterUploadBytes / 1024).toFixed(0)} KiB)` : 'flat'} · cpu ${m.cluster.toFixed(3)} ms`
+        + (sceneName === 'pack' ? `\npack: ${packInfo.models} models, ${packInfo.meshes} meshes${packInfo.warnings.length ? ` · ${packInfo.warnings.length} warnings` : ''}` : '');
+    }
+  };
+  engine.start(scene, camera, update, after);
+  const atlasDebug = params.get('shadowdebug');
+  if (atlasDebug === 'live' || atlasDebug === 'cache') setTimeout(() => { void showShadowAtlas(scene, atlasDebug); }, 1000);
+}
+
+main().catch((e: unknown) => fail(e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e)));
