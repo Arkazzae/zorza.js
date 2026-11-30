@@ -2,7 +2,7 @@
 
 A WebGPU game engine for the web, written in TypeScript with no dependencies.
 
-> **Early development.** The source is being moved into this repository and nothing has been released yet. The API will change.
+> **Early development.** Version 0.1.0 is a first source release. The API will change, and the engine has so far been tested only in Chrome on Apple silicon.
 
 ## Design
 
@@ -19,14 +19,27 @@ Zorza is built for games, around a few rules:
 | Module | State |
 | --- | --- |
 | Rendering: forward HDR, PBR materials, instancing, culled static geometry | working |
+| Shadows, clustered lights, post-processing, dynamic resolution | working |
 | Asset packs and a glTF converter | working |
+| Animation: clips, blending, IK, spring bones | working |
 | Audio: buses, spatial sound, music, dialogue | working |
-| Shadows, clustered lights, post-processing | working |
-| Physics: 3D rigid bodies with a deterministic step | in progress |
-| Animation: clips, blending, IK, spring bones | in progress |
-| Input: action mapping for keyboard, pointer, gamepad and touch | in progress |
+| Input: action mapping for keyboard, pointer, gamepad and touch | working |
+| Physics: 3D rigid bodies with a deterministic step | in progress, not in the repository yet |
 
-Each module can be used on its own. Physics and audio do not need the renderer.
+Animation, audio and input can be used on their own, without the renderer. [ARCHITECTURE.md](ARCHITECTURE.md) describes how the parts fit together and what is planned next.
+
+## Try it
+
+Node.js 24 or newer is all you need. There is nothing to install.
+
+```sh
+node tools/build.ts
+node tools/serve.ts --mode plain
+```
+
+Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `static10k`, `shadows`, `sun`, `lights500`, `post`. The animation, audio and input pages are under `examples/`.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) lists the test, type-check and pack commands.
 
 ## Performance
 
@@ -36,13 +49,9 @@ Zorza is measured against three.js, Babylon.js and PlayCanvas on the same scenes
 
 A browser with WebGPU. A reduced WebGL 2 mode for older browsers is planned.
 
-## Install
+## npm
 
-```sh
-npm install zorzajs
-```
-
-The package currently only reserves the name. The first usable version will be `0.1.0`.
+The package name `zorzajs` is reserved, but nothing usable is published there yet. Use this repository until the first npm release.
 
 ## Name
 
