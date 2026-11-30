@@ -1,0 +1,785 @@
+// Runtime pack reader. No node: imports and no DOM beyond fetch and
+// DecompressionStream, so it also runs under Node for tests and tools.
+//
+// Two modes (ARCHITECTURE.md §8; a host may not honour HTTP range requests):
+//   openPack(buffer)        a complete file in memory
+//   openPackStream(stream)  a sequential ReadableStream: the header and TOC are
+//                           parsed from the first bytes, then each section is
+//                           checked, decompressed and handed out as soon as all
+//                           of its bytes have arrived; only the section being
+//                           received is buffered, never the whole file
+// Bulk data is never parsed: vertex, index and image sections come back as the
+// exact bytes the GPU (or the image decoder) needs, zero-copy when stored raw
+// in buffer mode.
+
+import {
+  CLIP_ENCODING_REDUCED_Q16,
+  CLIP_ENCODING_SAMPLED_F32,
+  PACK_HEADER_BYTES,
+  PackError,
+  REDUCED_KIND_CONSTANT,
+  REDUCED_KIND_STEP,
+  clipSectionLayout,
+  crc32,
+  decodePackHeader,
+  decodeReducedClipSection,
+  dequantizeQuat48,
+  dequantizeUnorm16,
+  packFileLength,
+  parsePackToc,
+  skeletonSectionLayout,
+  tocEndOf,
+} from './pack-format.ts';
+import type { PackHeader, PackToc, ReducedClipFields, TocMaterial, TocSection, TocTextureRef } from './pack-format.ts';
+import type {
+  ColorSpace,
+  MaterialDesc,
+  MeshDesc,
+  StaticInstanceDesc,
+  SubmeshDesc,
+  TextureDesc,
+  TextureUsage,
+} from '../render/content-types.ts';
+
+export { PackError } from './pack-format.ts';
+
+// ---------------------------------------------------------------------------
+// Decompression
+
+/** Inflates deflate-raw data into a buffer of exactly `rawLength` bytes. */
+async function inflate(stored: Uint8Array, rawLength: number, what: string): Promise<Uint8Array> {
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  const reader = ds.readable.getReader();
+  const writing = writer.write(stored as Uint8Array<ArrayBuffer>).then(() => writer.close());
+  writing.catch(() => {}); // the read side reports the same failure
+  const out = new Uint8Array(rawLength);
+  let pos = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (pos + value.length > rawLength) throw new PackError(`pack: ${what} inflates to more than ${rawLength} bytes`);
+      out.set(value, pos);
+      pos += value.length;
+    }
+    await writing;
+  } catch (e) {
+    reader.cancel().catch(() => {});
+    if (e instanceof PackError) throw e;
+    throw new PackError(`pack: ${what} is not valid deflate-raw data (${(e as Error).message})`);
+  }
+  if (pos !== rawLength) throw new PackError(`pack: ${what} inflates to ${pos} bytes, expected ${rawLength}`);
+  return out;
+}
+
+function assertLittleEndian(): void {
+  if (new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) {
+    throw new PackError('pack: big-endian platforms are not supported (sections are little-endian typed arrays)');
+  }
+}
+
+function readToc(header: PackHeader, stored: Uint8Array): PackToc {
+  if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
+  return parsePackToc(stored, tocEndOf(header));
+}
+
+async function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Promise<Uint8Array> {
+  if (verify && crc32(stored) !== s.crc32) throw new PackError(`pack: section '${s.name}' checksum mismatch (corrupt data)`);
+  if (s.codec === 'raw') return stored;
+  return inflate(stored, s.rawLength, `section '${s.name}'`);
+}
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (v: T) => void;
+  reject: (e: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  // Marked handled: a failure nobody waits for must not become an unhandled rejection.
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
+
+// ---------------------------------------------------------------------------
+// Opening
+
+export interface OpenPackOptions {
+  /** Check the CRC-32 of every section (default true). The header and TOC are always checked. */
+  verify?: boolean;
+}
+
+export interface StreamPackOptions extends OpenPackOptions {
+  /**
+   * Called once per section when it has arrived and been decoded. Sections
+   * arrive in file order but finish decoding in any order (raw ones first).
+   */
+  onSection?: (index: number, bytes: Uint8Array) => void;
+  /** Bytes received so far and the pack's total length (known from the TOC). */
+  onProgress?: (loaded: number, total: number) => void;
+}
+
+/** Opens a pack held completely in memory. */
+export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPackOptions = {}): Promise<Pack> {
+  assertLittleEndian();
+  let bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  // Sections are 8-aligned in the file; keep that true in memory for typed-array views.
+  if (bytes.byteOffset % 8 !== 0) bytes = bytes.slice();
+  const header = decodePackHeader(bytes);
+  if (bytes.length < tocEndOf(header)) {
+    throw new PackError(`pack: file is ${bytes.length} bytes but its TOC ends at ${tocEndOf(header)} (truncated)`);
+  }
+  const toc = readToc(header, bytes.subarray(header.tocOffset, tocEndOf(header)));
+  const expected = packFileLength(header, toc);
+  if (bytes.length !== expected) {
+    throw new PackError(`pack: file is ${bytes.length} bytes, its TOC describes ${expected} bytes (${bytes.length < expected ? 'truncated' : 'trailing data'})`);
+  }
+  const verify = options.verify !== false;
+  const load = (i: number): Promise<Uint8Array> => {
+    const s = toc.sections[i];
+    return decodeSection(s, bytes.subarray(s.offset, s.offset + s.length), verify);
+  };
+  return new Pack(header, toc, load, () => {}, Promise.resolve(), verify);
+}
+
+/**
+ * Opens a pack from a sequential stream (e.g. `(await fetch(url)).body`).
+ * Resolves once the header and TOC are parsed; sections become available in
+ * file order while the rest of the stream is still arriving. `pack.done`
+ * settles when the stream has been consumed completely.
+ */
+export async function openPackStream(stream: ReadableStream<Uint8Array>, options: StreamPackOptions = {}): Promise<Pack> {
+  assertLittleEndian();
+  const verify = options.verify !== false;
+  const reader = stream.getReader();
+  const opened = deferred<Pack>();
+  const finished = deferred<void>();
+  let sections: Deferred<Uint8Array>[] = [];
+  const released = new Set<number>();
+  let completeSections = 0; // sections whose bytes are complete settle through their own decode
+
+  const pump = async (): Promise<void> => {
+    let received = 0;
+    // Header and TOC: collected into small buffers, across any chunk boundaries.
+    const head = new Uint8Array(PACK_HEADER_BYTES);
+    let header: PackHeader | null = null;
+    let tocBytes: Uint8Array | null = null;
+    let toc: PackToc | null = null;
+    let total = 0;
+    let current = 0; // next section to fill
+    let buf = null as Uint8Array | null; // bytes of section `current`
+    let filled = 0;
+    const decodes: Promise<unknown>[] = [];
+    const finishSection = (i: number, stored: Uint8Array): void => {
+      const s = (toc as PackToc).sections[i];
+      completeSections = i + 1;
+      const p = decodeSection(s, stored, verify).then(
+        (bytes) => {
+          if (!released.has(i)) sections[i].resolve(bytes);
+          options.onSection?.(i, bytes);
+        },
+        (e: unknown) => {
+          sections[i].reject(e);
+          throw e;
+        },
+      );
+      p.catch(() => {}); // reported through `done` once the stream ends
+      decodes.push(p);
+    };
+    // Starts every zero-length section at the cursor and prepares the next buffer.
+    const advance = (): void => {
+      const list = (toc as PackToc).sections;
+      while (current < list.length && list[current].length === 0) finishSection(current++, new Uint8Array(0));
+      buf = current < list.length ? new Uint8Array(list[current].length) : null;
+      filled = 0;
+    };
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      let chunk = value;
+      let at = received; // file position of chunk[0]
+      received += chunk.length;
+      while (chunk.length > 0) {
+        if (!header) {
+          const take = Math.min(PACK_HEADER_BYTES - at, chunk.length);
+          head.set(chunk.subarray(0, take), at);
+          chunk = chunk.subarray(take);
+          at += take;
+          if (at === PACK_HEADER_BYTES) {
+            header = decodePackHeader(head);
+            tocBytes = new Uint8Array(header.tocLength);
+          }
+          continue;
+        }
+        if (!toc) {
+          const t = tocBytes as Uint8Array;
+          const pos = at - PACK_HEADER_BYTES;
+          const take = Math.min(t.length - pos, chunk.length);
+          t.set(chunk.subarray(0, take), pos);
+          chunk = chunk.subarray(take);
+          at += take;
+          if (pos + take === t.length) {
+            const h = header as PackHeader;
+            toc = readToc(h, t);
+            total = packFileLength(h, toc);
+            const list = toc.sections;
+            sections = list.map(() => deferred<Uint8Array>());
+            const load = (i: number): Promise<Uint8Array> =>
+              released.has(i) ? Promise.reject(new PackError(`pack: section '${list[i].name}' was released`)) : sections[i].promise;
+            const drop = (i: number): void => {
+              if (released.has(i)) return;
+              released.add(i);
+              sections[i] = deferred<Uint8Array>(); // drops the reference to the decoded bytes
+            };
+            opened.resolve(new Pack(h, toc, load, drop, finished.promise, verify));
+            advance();
+          }
+          continue;
+        }
+        const list = toc.sections;
+        if (current >= list.length) {
+          // Only TOC padding may follow when the pack has no sections.
+          if (at + chunk.length > total) throw new PackError(`pack: stream has data past the end of the pack (${total} bytes)`);
+          break;
+        }
+        const s = list[current];
+        if (at < s.offset) {
+          // Alignment padding before the section.
+          const skip = Math.min(s.offset - at, chunk.length);
+          chunk = chunk.subarray(skip);
+          at += skip;
+          continue;
+        }
+        const b = buf as Uint8Array;
+        const take = Math.min(b.length - filled, chunk.length);
+        b.set(chunk.subarray(0, take), filled);
+        filled += take;
+        chunk = chunk.subarray(take);
+        at += take;
+        if (filled === b.length) {
+          finishSection(current++, b);
+          advance();
+        }
+      }
+      if (toc) options.onProgress?.(Math.min(received, total), total);
+    }
+    if (!header || !toc) throw new PackError(`pack: stream ended after ${received} bytes, before the header and TOC were complete`);
+    if (current < toc.sections.length) {
+      const s = toc.sections[current];
+      throw new PackError(
+        `pack: stream ended after ${received} of ${total} bytes; section '${s.name}' needs bytes ${s.offset}–${s.offset + s.length}`,
+      );
+    }
+    if (received > total) throw new PackError(`pack: stream has ${received - total} bytes past the end of the pack`);
+    await Promise.all(decodes);
+  };
+
+  pump().then(
+    () => finished.resolve(),
+    (e: unknown) => {
+      reader.cancel().catch(() => {});
+      for (let i = completeSections; i < sections.length; i++) sections[i].reject(e);
+      opened.reject(e);
+      finished.reject(e);
+    },
+  );
+  return opened.promise;
+}
+
+/** Downloads a pack and opens it as a stream (sections usable as they arrive). */
+export async function fetchPackStream(url: string, options: StreamPackOptions & { init?: RequestInit } = {}): Promise<Pack> {
+  const res = await fetch(url, options.init);
+  if (!res.ok) throw new PackError(`pack: GET ${url} failed with HTTP ${res.status}`);
+  if (!res.body) return openPack(await res.arrayBuffer(), options);
+  return openPackStream(res.body, options);
+}
+
+// ---------------------------------------------------------------------------
+// Pack
+
+/** Skeleton data for the animation system (not part of the renderer's content types). */
+export interface SkeletonData {
+  readonly name: string;
+  readonly jointCount: number;
+  /** Parents first. */
+  readonly names: readonly string[];
+  /** Parent joint, −1 for roots; always smaller than the joint's own index. */
+  readonly parents: Int16Array;
+  /** Column-major world transform of the roots' non-joint ancestors (usually identity). */
+  readonly rootMatrix: Float32Array;
+  /** 16 floats per joint, column-major. */
+  readonly inverseBind: Float32Array;
+  /** Rest pose, 3 / 4 (xyzw) / 3 floats per joint. */
+  readonly restTranslation: Float32Array;
+  readonly restRotation: Float32Array;
+  readonly restScale: Float32Array;
+}
+
+/**
+ * A sampled clip ('sampled-f32'): per channel, keyCount times from its track
+ * and keyCount values (×3 for cubicspline: in-tangent, value, out-tangent).
+ */
+export interface ClipData {
+  readonly name: string;
+  readonly skeleton: number;
+  readonly duration: number;
+  /** Per track: key count and first time (float index into `data`). */
+  readonly trackKeyCount: Uint32Array;
+  readonly trackFirstTime: Uint32Array;
+  /** Per channel. path: 0 translation, 1 rotation, 2 scale; interpolation: 0 step, 1 linear, 2 cubicspline. */
+  readonly channelJoint: Uint16Array;
+  readonly channelPath: Uint8Array;
+  readonly channelInterpolation: Uint8Array;
+  readonly channelTrack: Uint32Array;
+  readonly channelFirstValue: Uint32Array;
+  /** Times and values. */
+  readonly data: Float32Array;
+  /**
+   * Linear rotations interpolate with nlerp instead of slerp: set on clips
+   * dequantised from 'reduced-q16', whose error was measured with nlerp.
+   */
+  readonly rotationNlerp?: boolean;
+}
+
+/**
+ * A keyframe-reduced, quantised clip ('reduced-q16') as stored: the runtime
+ * samples it directly (src/anim/clip.ts). Joints without a channel keep their
+ * rest pose.
+ */
+export interface ReducedClipData extends ReducedClipFields {
+  readonly name: string;
+  readonly skeleton: number;
+  readonly duration: number;
+}
+
+/** Dequantises a reduced clip into the sampled form: one linear or step track per channel. */
+export function reducedToSampled(r: ReducedClipData): ClipData {
+  const c = r.channelJoint.length;
+  let floats = 0;
+  for (let i = 0; i < c; i++) floats += Math.max(1, r.channelKeyCount[i]) * (r.channelPath[i] === 1 ? 5 : 4);
+  const data = new Float32Array(floats);
+  const trackKeyCount = new Uint32Array(c);
+  const trackFirstTime = new Uint32Array(c);
+  const channelFirstValue = new Uint32Array(c);
+  const channelInterpolation = new Uint8Array(c);
+  const channelTrack = new Uint32Array(c);
+  const q = [0, 0, 0, 0];
+  let f = 0;
+  for (let i = 0; i < c; i++) {
+    const n = r.channelKeyCount[i], first = r.channelFirstKey[i];
+    trackFirstTime[i] = f;
+    channelTrack[i] = i;
+    channelInterpolation[i] = r.channelKind[i] === REDUCED_KIND_STEP ? 0 : 1;
+    if (r.channelKind[i] === REDUCED_KIND_CONSTANT) {
+      // One key at time 0 holding the stored value.
+      trackKeyCount[i] = 1;
+      data[f++] = 0;
+      channelFirstValue[i] = f;
+      for (let a = 0; a < (r.channelPath[i] === 1 ? 4 : 3); a++) data[f++] = r.channelRange[i * 6 + a];
+      continue;
+    }
+    trackKeyCount[i] = n;
+    for (let k = 0; k < n; k++) data[f++] = r.keyFrames[first + k] / r.frameRate;
+    channelFirstValue[i] = f;
+    for (let k = 0; k < n; k++) {
+      const v = (first + k) * 3;
+      if (r.channelPath[i] === 1) {
+        dequantizeQuat48(r.keyValues[v], r.keyValues[v + 1], r.keyValues[v + 2], q, 0);
+        data[f++] = q[0]; data[f++] = q[1]; data[f++] = q[2]; data[f++] = q[3];
+      } else {
+        for (let a = 0; a < 3; a++) data[f++] = dequantizeUnorm16(r.keyValues[v + a], r.channelRange[i * 6 + a], r.channelRange[i * 6 + 3 + a]);
+      }
+    }
+  }
+  return {
+    name: r.name,
+    skeleton: r.skeleton,
+    duration: r.duration,
+    trackKeyCount,
+    trackFirstTime,
+    channelJoint: Uint16Array.from(r.channelJoint),
+    channelPath: Uint8Array.from(r.channelPath),
+    channelInterpolation,
+    channelTrack,
+    channelFirstValue,
+    data,
+    rotationNlerp: true,
+  };
+}
+
+/** A set of models turned into the renderer's content records (indices are local to this object). */
+export interface PackContent {
+  readonly meshes: MeshDesc[];
+  readonly textures: TextureDesc[];
+  readonly materials: MaterialDesc[];
+  /** Per loaded model: its meshes as indices into `meshes`. */
+  readonly models: Map<string, { meshes: number[]; skeleton: number; clips: number[] }>;
+  /** Material features the renderer's MaterialDesc cannot express, and what was done instead. */
+  readonly warnings: string[];
+}
+
+function f32View(bytes: Uint8Array, byteOffset: number, count: number): Float32Array {
+  return new Float32Array(bytes.buffer, bytes.byteOffset + byteOffset, count);
+}
+
+export class Pack {
+  readonly header: PackHeader;
+  readonly toc: PackToc;
+  /** Total file length. */
+  readonly byteLength: number;
+  /** Settles when the whole pack has been received (immediately in buffer mode); rejects on truncation or corruption. */
+  readonly done: Promise<void>;
+  /** Section CRCs and index ranges are checked when content is read. */
+  readonly verify: boolean;
+  private readonly load: (index: number) => Promise<Uint8Array>;
+  private readonly drop: (index: number) => void;
+
+  constructor(
+    header: PackHeader,
+    toc: PackToc,
+    load: (index: number) => Promise<Uint8Array>,
+    drop: (index: number) => void,
+    done: Promise<void>,
+    verify: boolean,
+  ) {
+    this.header = header;
+    this.toc = toc;
+    this.byteLength = packFileLength(header, toc);
+    this.load = load;
+    this.drop = drop;
+    this.done = done;
+    this.verify = verify;
+  }
+
+  /**
+   * Stream mode keeps every decoded section until it is released; release
+   * what has been uploaded so it can be garbage-collected. No-op in buffer mode.
+   */
+  release(indices?: readonly number[]): void {
+    const list = indices ?? this.toc.sections.map((_, i) => i);
+    for (const i of list) this.drop(i);
+  }
+
+  // -- lookup ---------------------------------------------------------------
+
+  modelIndex(name: string): number {
+    const i = this.toc.models.findIndex((m) => m.name === name);
+    if (i < 0) throw new PackError(`pack: no model '${name}' (have ${this.toc.models.map((m) => m.name).join(', ')})`);
+    return i;
+  }
+
+  meshIndex(name: string): number {
+    const i = this.toc.meshes.findIndex((m) => m.name === name);
+    if (i < 0) throw new PackError(`pack: no mesh '${name}'`);
+    return i;
+  }
+
+  /**
+   * Decoded bytes of one section, CRC- and length-checked. In buffer mode raw
+   * sections are zero-copy views; in stream mode this waits for the section's
+   * bytes and resolves with the one decoded copy.
+   */
+  section(index: number): Promise<Uint8Array> {
+    if (!Number.isInteger(index) || index < 0 || index >= this.toc.sections.length) {
+      return Promise.reject(new PackError(`pack: no section ${index}`));
+    }
+    return this.load(index);
+  }
+
+  // -- content ----------------------------------------------------------------
+
+  /** One mesh as the renderer's MeshDesc; submesh materials are pack material indices. */
+  async mesh(ref: number | string): Promise<MeshDesc> {
+    const index = typeof ref === 'string' ? this.meshIndex(ref) : ref;
+    const m = this.toc.meshes[index];
+    if (!m) throw new PackError(`pack: no mesh ${ref}`);
+    const [vertices, indices] = await Promise.all([this.section(m.vertices), this.section(m.indices)]);
+    if (this.verify) {
+      const n = m.indexCount;
+      const view = m.indexFormat === 'uint16'
+        ? new Uint16Array(indices.buffer, indices.byteOffset, n)
+        : new Uint32Array(indices.buffer, indices.byteOffset, n);
+      for (let i = 0; i < n; i++) {
+        if (view[i] >= m.vertexCount) {
+          throw new PackError(`pack: mesh '${m.name}' index ${i} = ${view[i]} is out of range (${m.vertexCount} vertices)`);
+        }
+      }
+    }
+    const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
+    return {
+      name: m.name,
+      layout: m.layout,
+      vertexCount: m.vertexCount,
+      vertices,
+      indices,
+      indexFormat: m.indexFormat,
+      aabbMin: m.positionOffset,
+      aabbMax: [
+        m.positionOffset[0] + m.positionScale[0],
+        m.positionOffset[1] + m.positionScale[1],
+        m.positionOffset[2] + m.positionScale[2],
+      ],
+      uvMin: m.uv0Offset,
+      uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
+      submeshes,
+    };
+  }
+
+  async skeleton(index: number): Promise<SkeletonData> {
+    const s = this.toc.skeletons[index];
+    if (!s) throw new PackError(`pack: no skeleton ${index}`);
+    const bytes = await this.section(s.section);
+    const l = skeletonSectionLayout(s.jointCount);
+    const all = f32View(bytes, 0, l.floatCount);
+    for (let i = 0; i < all.length; i++) {
+      if (!Number.isFinite(all[i])) throw new PackError(`pack: skeleton '${s.name}' has a non-finite value`);
+    }
+    return {
+      name: s.name,
+      jointCount: s.jointCount,
+      names: s.names,
+      parents: Int16Array.from(s.parents),
+      rootMatrix: all.subarray(l.rootMatrix, l.rootMatrix + 16),
+      inverseBind: all.subarray(l.inverseBind, l.inverseBind + 16 * s.jointCount),
+      restTranslation: all.subarray(l.restTranslation, l.restTranslation + 3 * s.jointCount),
+      restRotation: all.subarray(l.restRotation, l.restRotation + 4 * s.jointCount),
+      restScale: all.subarray(l.restScale, l.restScale + 3 * s.jointCount),
+    };
+  }
+
+  /**
+   * A 'reduced-q16' clip as stored (zero-copy views in buffer mode). The
+   * animation runtime samples this form directly; `clip()` dequantises it.
+   */
+  async reducedClip(index: number): Promise<ReducedClipData> {
+    const c = this.toc.clips[index];
+    if (!c) throw new PackError(`pack: no clip ${index}`);
+    if (c.encoding !== CLIP_ENCODING_REDUCED_Q16) {
+      throw new PackError(`pack: clip '${c.name}' uses encoding '${c.encoding}'; reducedClip() reads '${CLIP_ENCODING_REDUCED_Q16}' (use clip())`);
+    }
+    const bytes = await this.section(c.section);
+    const fields = decodeReducedClipSection(bytes, this.toc.skeletons[c.skeleton].jointCount, `clip '${c.name}'`);
+    if (fields.channelJoint.length !== c.channelCount) throw new PackError(`pack: clip '${c.name}': channel count disagrees with the TOC`);
+    return { ...fields, name: c.name, skeleton: c.skeleton, duration: c.duration };
+  }
+
+  /**
+   * Every clip as sampled tracks. 'sampled-f32' clips come back as stored;
+   * 'reduced-q16' clips are dequantised into one track per stored channel.
+   */
+  async clip(index: number): Promise<ClipData> {
+    const c = this.toc.clips[index];
+    if (!c) throw new PackError(`pack: no clip ${index}`);
+    if (c.encoding === CLIP_ENCODING_REDUCED_Q16) return reducedToSampled(await this.reducedClip(index));
+    if (c.encoding !== CLIP_ENCODING_SAMPLED_F32) {
+      throw new PackError(`pack: clip '${c.name}' uses encoding '${c.encoding}', which this reader does not support`);
+    }
+    const bytes = await this.section(c.section);
+    const fail = (msg: string): never => {
+      throw new PackError(`pack: clip '${c.name}': ${msg}`);
+    };
+    const words = new Uint32Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.length / 4));
+    if (words.length < 2) fail('section too short');
+    const trackCount = words[0];
+    const channelCount = words[1];
+    if (trackCount !== c.trackCount || channelCount !== c.channelCount) fail('table counts disagree with the TOC');
+    const l = clipSectionLayout(trackCount, channelCount);
+    if (bytes.length < l.dataByteOffset || (bytes.length - l.dataByteOffset) % 4 !== 0) fail('section length does not fit its tables');
+    const data = f32View(bytes, l.dataByteOffset, (bytes.length - l.dataByteOffset) / 4);
+    const jointCount = this.toc.skeletons[c.skeleton].jointCount;
+    const trackKeyCount = new Uint32Array(trackCount);
+    const trackFirstTime = new Uint32Array(trackCount);
+    for (let t = 0; t < trackCount; t++) {
+      const keys = words[l.tracks + t * 2];
+      const first = words[l.tracks + t * 2 + 1];
+      if (first + keys > data.length) fail(`track ${t} runs past the data`);
+      for (let k = 1; k < keys; k++) if (!(data[first + k] >= data[first + k - 1])) fail(`track ${t} times decrease`);
+      trackKeyCount[t] = keys;
+      trackFirstTime[t] = first;
+    }
+    const channelJoint = new Uint16Array(channelCount);
+    const channelPath = new Uint8Array(channelCount);
+    const channelInterpolation = new Uint8Array(channelCount);
+    const channelTrack = new Uint32Array(channelCount);
+    const channelFirstValue = new Uint32Array(channelCount);
+    for (let k = 0; k < channelCount; k++) {
+      const w = l.channels + k * 4;
+      const joint = words[w];
+      const path = words[w + 1] & 0xff;
+      const interp = (words[w + 1] >>> 8) & 0xff;
+      const track = words[w + 2];
+      const first = words[w + 3];
+      if (joint >= jointCount) fail(`channel ${k} targets joint ${joint} of ${jointCount}`);
+      if (path > 2 || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
+      if (track >= trackCount) fail(`channel ${k} refers to missing track ${track}`);
+      const count = trackKeyCount[track] * (path === 1 ? 4 : 3) * (interp === 2 ? 3 : 1);
+      if (first + count > data.length) fail(`channel ${k} values run past the data`);
+      channelJoint[k] = joint;
+      channelPath[k] = path;
+      channelInterpolation[k] = interp;
+      channelTrack[k] = track;
+      channelFirstValue[k] = first;
+    }
+    for (let i = 0; i < data.length; i++) if (!Number.isFinite(data[i])) fail('has a non-finite value');
+    return {
+      name: c.name,
+      skeleton: c.skeleton,
+      duration: c.duration,
+      trackKeyCount,
+      trackFirstTime,
+      channelJoint,
+      channelPath,
+      channelInterpolation,
+      channelTrack,
+      channelFirstValue,
+      data,
+    };
+  }
+
+  /**
+   * Builds the renderer's content records for the given models (all by
+   * default). Mesh submesh materials and material texture slots are remapped
+   * to indices into the returned arrays.
+   */
+  async content(modelNames?: readonly string[]): Promise<PackContent> {
+    const t = this.toc;
+    const models = (modelNames ?? t.models.map((m) => m.name)).map((n) => this.modelIndex(n));
+    const warnings: string[] = [];
+    const materialOf = new Map<number, number>();
+    const textureOf = new Map<string, number>();
+    const meshes: MeshDesc[] = [];
+    const materials: MaterialDesc[] = [];
+    const textureJobs: { pack: number; usage: TextureUsage; colorSpace: ColorSpace; mipmaps: boolean }[] = [];
+    const modelMap = new Map<string, { meshes: number[]; skeleton: number; clips: number[] }>();
+
+    const textureIndex = (ref: TocTextureRef, usage: TextureUsage): number => {
+      const colorSpace: ColorSpace = usage === 'baseColor' || usage === 'emissive' ? 'srgb' : 'linear';
+      // One GPU texture per image and colour space: base colour and emissive share an sRGB texture.
+      const key = `${ref.texture}:${colorSpace}`;
+      let i = textureOf.get(key);
+      if (i === undefined) {
+        i = textureJobs.length;
+        textureJobs.push({ pack: ref.texture, usage, colorSpace, mipmaps: ref.sampler.mipmaps });
+        textureOf.set(key, i);
+      }
+      return i;
+    };
+
+    const materialIndex = (pm: number): number => {
+      let i = materialOf.get(pm);
+      if (i !== undefined) return i;
+      const m = t.materials[pm];
+      const desc = toMaterialDesc(m, textureIndex, (w) => warnings.push(`material '${m.name}': ${w}`));
+      i = materials.length;
+      materials.push(desc);
+      materialOf.set(pm, i);
+      return i;
+    };
+
+    const meshPromises: Promise<MeshDesc>[] = [];
+    for (const mi of models) {
+      const model = t.models[mi];
+      const local: number[] = [];
+      for (const meshIndex of model.meshes) {
+        local.push(meshPromises.length);
+        meshPromises.push(this.mesh(meshIndex));
+      }
+      modelMap.set(model.name, { meshes: local, skeleton: model.skeleton, clips: model.clips });
+    }
+    for (const desc of await Promise.all(meshPromises)) {
+      meshes.push({ ...desc, submeshes: desc.submeshes.map((s) => ({ ...s, material: materialIndex(s.material) })) });
+    }
+    const textures = await Promise.all(
+      textureJobs.map(async (job): Promise<TextureDesc> => {
+        const tex = t.textures[job.pack];
+        return {
+          name: tex.name,
+          usage: job.usage,
+          colorSpace: job.colorSpace,
+          bytes: await this.section(tex.section),
+          mime: tex.mimeType,
+          mipmaps: job.mipmaps,
+        };
+      }),
+    );
+    return { meshes, textures, materials, models: modelMap, warnings };
+  }
+}
+
+/**
+ * Maps a pack material onto the renderer's MaterialDesc. MaterialDesc has one
+ * ORM slot read as R occlusion, G roughness, B metallic, all with uv0 and one
+ * wrap mode, so some glTF features degrade; each degradation is reported.
+ */
+function toMaterialDesc(
+  m: TocMaterial,
+  textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
+  warn: (message: string) => void,
+): MaterialDesc {
+  let occlusionStrength = m.occlusionStrength;
+  let orm: TocTextureRef | null = null;
+  const mr = m.roughness ?? m.metallic;
+  if (m.ormPacked && mr) {
+    orm = mr;
+    if (!m.occlusion) occlusionStrength = 0; // R of a metallic-roughness image is undefined
+  } else if (m.ormPacked && m.occlusion) {
+    // Occlusion only: its G and B would scale roughness and metallic, so skip it.
+    warn('occlusion texture without metallic-roughness cannot use the ORM slot; occlusion dropped');
+  } else if (mr) {
+    orm = mr;
+    occlusionStrength = 0;
+    warn('occlusion and metallic-roughness are separate images; bound metallic-roughness as ORM, occlusion dropped');
+  }
+  const refs = [m.baseColorTexture, m.normalTexture, m.emissiveTexture, orm].filter((r): r is TocTextureRef => r !== null);
+  for (const r of refs) {
+    if (r.texCoord !== 0) warn(`a texture uses TEXCOORD_${r.texCoord}; the renderer samples uv0`);
+    if (r.transform) warn('KHR_texture_transform is ignored by the renderer');
+  }
+  if (m.unlit) warn('KHR_materials_unlit is not supported by the renderer; shaded as PBR');
+  const modes = refs.flatMap((r) => [r.sampler.addressModeU, r.sampler.addressModeV]);
+  let wrap: 'repeat' | 'clamp' | undefined;
+  if (modes.length > 0) wrap = modes.every((x) => x === 'clamp-to-edge') ? 'clamp' : 'repeat';
+  if (modes.includes('mirror-repeat')) warn('mirror-repeat wrapping is shown as repeat');
+  if (modes.includes('clamp-to-edge') && wrap === 'repeat') warn('textures mix clamp and repeat; all repeat');
+  const s = m.emissiveStrength;
+  return {
+    name: m.name,
+    baseColorFactor: m.baseColorFactor,
+    emissiveFactor: [m.emissiveFactor[0] * s, m.emissiveFactor[1] * s, m.emissiveFactor[2] * s],
+    roughnessFactor: m.roughnessFactor,
+    metallicFactor: m.metallicFactor,
+    normalScale: m.normalScale,
+    occlusionStrength,
+    alphaMode: m.alphaMode,
+    alphaCutoff: m.alphaCutoff,
+    doubleSided: m.doubleSided,
+    ...(m.baseColorTexture ? { baseColorTexture: textureIndex(m.baseColorTexture, 'baseColor') } : {}),
+    ...(m.normalTexture ? { normalTexture: textureIndex(m.normalTexture, 'normal') } : {}),
+    ...(orm ? { ormTexture: textureIndex(orm, 'orm') } : {}),
+    ...(m.emissiveTexture ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
+    ...(wrap ? { wrap } : {}),
+  };
+}
+
+/** Static placements for every static mesh of a loaded model (skinned meshes are skipped). */
+export function placeModel(
+  content: PackContent,
+  model: string,
+  position: ArrayLike<number>,
+  rotation: ArrayLike<number> = [0, 0, 0, 1],
+  scale = 1,
+): StaticInstanceDesc[] {
+  const entry = content.models.get(model);
+  if (!entry) throw new PackError(`pack: model '${model}' is not in this content`);
+  return entry.meshes
+    .filter((i) => content.meshes[i].layout === 'static')
+    .map((mesh) => ({ mesh, position, rotation, scale }));
+}

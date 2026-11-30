@@ -1,0 +1,193 @@
+// CPU-side content the renderer accepts. The renderer knows nothing about
+// files: the pack reader (src/asset/) produces exactly these records, and the
+// procedural generators in examples/shared/ do the same until packs exist.
+//
+// Everything here is validated once in Renderer.createScene; the frame loop
+// assumes it is valid.
+
+export type VertexLayoutName = 'static' | 'skinned';
+export type IndexFormat = 'uint16' | 'uint32';
+
+export interface SubmeshDesc {
+  /** First index of this submesh inside MeshDesc.indices (in indices, not bytes). */
+  readonly firstIndex: number;
+  readonly indexCount: number;
+  /** Added to every index of the range (drawIndexed baseVertex). Default 0. */
+  readonly baseVertex?: number;
+  /** Index into SceneContent.materials. */
+  readonly material: number;
+}
+
+export interface MeshDesc {
+  readonly name: string;
+  readonly layout: VertexLayoutName;
+  readonly vertexCount: number;
+  /**
+   * vertexCount × stride bytes in the ARCHITECTURE §5 layout
+   * (static 24 B, skinned 32 B; see src/render/vertex-layout.ts). uv.zw, the
+   * lightmap UV, is plain unorm16 over [0, 1]; the instance's lightmap
+   * placement maps it into the atlas.
+   */
+  readonly vertices: Uint8Array;
+  /** Little-endian indices; uint16 when vertexCount ≤ 65 535, else uint32. */
+  readonly indices: Uint8Array;
+  readonly indexFormat: IndexFormat;
+  /** Position dequantisation box: position = aabbMin + unorm16 × (aabbMax − aabbMin). */
+  readonly aabbMin: ArrayLike<number>;
+  readonly aabbMax: ArrayLike<number>;
+  /** uv0 range: uv0 = uvMin + unorm16 × (uvMax − uvMin). */
+  readonly uvMin: ArrayLike<number>;
+  readonly uvMax: ArrayLike<number>;
+  readonly submeshes: readonly SubmeshDesc[];
+}
+
+/** What the texture is sampled as; decides the GPU format. */
+export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm';
+export type ColorSpace = 'srgb' | 'linear';
+
+export interface TextureDesc {
+  readonly name: string;
+  readonly usage: TextureUsage;
+  /** baseColor and emissive must be 'srgb'; normal and orm must be 'linear'. */
+  readonly colorSpace: ColorSpace;
+  /** Either a decoded bitmap (decoded with premultiplyAlpha and colorSpaceConversion 'none') … */
+  readonly image?: ImageBitmap;
+  /** … or encoded image bytes the browser decodes (image/png, image/webp, image/avif, image/jpeg). */
+  readonly bytes?: Uint8Array;
+  readonly mime?: string;
+  /** Generate a full mip chain on the GPU (default true). */
+  readonly mipmaps?: boolean;
+}
+
+export type AlphaMode = 'opaque' | 'mask' | 'blend';
+
+export interface MaterialDesc {
+  readonly name: string;
+  /** Linear RGBA; multiplies the base colour texture. */
+  readonly baseColorFactor: ArrayLike<number>;
+  /** Linear RGB, may exceed 1 (HDR); multiplies the emissive texture. */
+  readonly emissiveFactor: ArrayLike<number>;
+  readonly roughnessFactor: number;
+  readonly metallicFactor: number;
+  readonly normalScale: number;
+  readonly occlusionStrength: number;
+  readonly alphaMode: AlphaMode;
+  /** Used when alphaMode is 'mask'. */
+  readonly alphaCutoff: number;
+  readonly doubleSided: boolean;
+  /** Indices into SceneContent.textures; omitted means a neutral default. */
+  readonly baseColorTexture?: number;
+  readonly normalTexture?: number;
+  /** R occlusion, G roughness, B metallic. */
+  readonly ormTexture?: number;
+  readonly emissiveTexture?: number;
+  /** Texture addressing for all of the material's textures (default 'repeat'). */
+  readonly wrap?: 'repeat' | 'clamp';
+}
+
+export interface LightmapPlacement {
+  /** Index of the atlas inside the lightmap array (layers are atlas × lightLayers + layer). */
+  readonly atlas: number;
+  readonly scale: ArrayLike<number>;
+  readonly offset: ArrayLike<number>;
+}
+
+/** One static placement of a mesh. Statics never move after createScene. */
+export interface StaticInstanceDesc {
+  readonly mesh: number;
+  readonly position: ArrayLike<number>;
+  /** Unit quaternion [x, y, z, w]. */
+  readonly rotation: ArrayLike<number>;
+  /** Uniform scale (normals assume it). */
+  readonly scale: number;
+  /** Per-submesh material override (scene material indices); default: the mesh's submesh materials. */
+  readonly materials?: readonly number[];
+  /** Linear RGBA, default white. */
+  readonly tint?: ArrayLike<number>;
+  readonly lightmap?: LightmapPlacement;
+  /** Light channels this instance receives (bit i = channel i). Default: all. */
+  readonly lightMask?: number;
+  /** Draws into shadow maps (default true). Blended materials never cast. */
+  readonly castShadows?: boolean;
+}
+
+/** Point and spot lights have a position and a range; a directional light (a sun) only a direction. */
+export type LightKind = 'point' | 'spot' | 'directional';
+
+/** Per-light shadow settings; every field is optional. */
+export interface ShadowDesc {
+  /**
+   * Shadow map side as a fraction of the quality tier's shadowMapSize, in (0, 1]
+   * (rounded down to a power of two). Default 1 for spot and directional lights, 1/2 per cube face of a point light.
+   */
+  readonly resolution?: number;
+  /** Receiver offset along the surface normal, in shadow-map texels (default 1.5): removes acne on slopes. */
+  readonly normalBias?: number;
+  /** Receiver offset towards the light, in texels (default 0.5). Larger values detach shadows from contacts. */
+  readonly depthBias?: number;
+  /** Spot and point lights: near plane of the shadow projection in metres (default 0.05). Casters nearer the light are clipped. */
+  readonly near?: number;
+  /**
+   * Spot and point lights: static casters are re-rendered only when the light moved further than this many metres
+   * (default 0: any move). Until then shadows keep the last pose, so small sways cost no static re-render.
+   */
+  readonly moveThreshold?: number;
+  /** Directional lights: cascade count 1–4, capped by the tier (default 4). */
+  readonly cascades?: number;
+  /** Directional lights: shadowed distance from the camera in metres (default 60); shadows fade out at its end. */
+  readonly distance?: number;
+  /** Directional lights: cascade split, uniform (0) to logarithmic (1) (default 0.75). */
+  readonly split?: number;
+  /** Directional lights: fraction of each cascade cross-faded into the next (default 0.15). */
+  readonly blend?: number;
+}
+
+export interface LightDesc {
+  readonly kind: LightKind;
+  /** Ignored by directional lights. */
+  readonly position: ArrayLike<number>;
+  /** Spot axis, pointing away from the light; for a directional light the direction its light travels. */
+  readonly direction?: ArrayLike<number>;
+  /** Linear RGB. */
+  readonly color: ArrayLike<number>;
+  /** Luminous intensity in arbitrary scene units (radiance falls off as 1/d²; directional lights do not fall off). */
+  readonly intensity: number;
+  /** Distance at which the light fades to zero (ignored by directional lights). */
+  readonly range: number;
+  /** Spot cone half-angles in radians. */
+  readonly innerAngle?: number;
+  readonly outerAngle?: number;
+  /** Light layer 0–7; the frame carries one intensity per layer (direct and baked light). */
+  readonly layer: number;
+  /** Light channels it affects (bit i = channel i); default all. Matched against instance lightMask. */
+  readonly channels?: number;
+  /**
+   * Shadow maps for this light (default false). Shadow views are assigned at scene build, in light order,
+   * up to the tier's shadowCasters spot/point lights and one directional light with shadowCascades cascades.
+   */
+  readonly castShadows?: boolean;
+  readonly shadow?: ShadowDesc;
+}
+
+/**
+ * Baked indirect light, one layer per light layer (provisional: the bake
+ * pipeline does not exist yet; the shape may grow but these fields stay).
+ */
+export interface LightmapSetDesc {
+  readonly width: number;
+  readonly height: number;
+  /** Light layers stored per atlas (1–8); array layer = atlas × layersPerAtlas + lightLayer. */
+  readonly layersPerAtlas: number;
+  readonly atlasCount: number;
+  /** rgba16float texels (IEEE half bits), array-layer-major, rows top to bottom. */
+  readonly data: Uint16Array;
+}
+
+export interface SceneContent {
+  readonly meshes: readonly MeshDesc[];
+  readonly textures: readonly TextureDesc[];
+  readonly materials: readonly MaterialDesc[];
+  readonly statics: readonly StaticInstanceDesc[];
+  readonly lights: readonly LightDesc[];
+  readonly lightmaps?: LightmapSetDesc;
+}

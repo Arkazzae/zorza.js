@@ -1,0 +1,1125 @@
+// Pack format (*.bin, magic 'ZRZ1'): constants, header and TOC types, vertex layouts and the
+// quantisation helpers shared by the Node packer (tools/pack/) and the runtime
+// reader (src/asset/pack-reader.ts). Pure: no DOM, no node: imports.
+//
+// File layout (little-endian), ARCHITECTURE.md §8. Files are named *.bin
+// (some hosts serve only a fixed list of extensions); the magic identifies them.
+//
+//   0   u32  magic 'ZRZ1'
+//   4   u32  format version
+//   8   u64  TOC offset, always 32
+//   16  u32  TOC stored byte length (exact, without padding)
+//   20  u32  flags (reserved, 0 in v1)
+//   24  u32  CRC-32 of the stored TOC bytes
+//   28  u32  CRC-32 of header bytes 0..27
+//   32  TOC (UTF-8 JSON), zero-padded up to the first section (a multiple of 8)
+//   ..  sections in loading-priority order, ascending offsets, each 8-aligned,
+//       raw or deflate-raw; the file ends where the last section ends
+//
+// The TOC comes first so a sequential stream can hand out each section as
+// soon as its bytes have arrived (a host may not honour HTTP range requests).
+
+export const PACK_MAGIC = 0x315a525a; // bytes 'Z' 'R' 'Z' '1' read as a little-endian u32
+export const PACK_VERSION = 1;
+export const PACK_HEADER_BYTES = 32;
+export const PACK_SECTION_ALIGN = 8;
+/** No header flags are defined in v1; any set bit is rejected. */
+const PACK_KNOWN_FLAGS = 0;
+/** Upper bound for the decoded TOC; the TOC holds metadata only, so anything larger is corrupt. */
+export const PACK_MAX_TOC_BYTES = 64 * 1024 * 1024;
+/** Upper bound for one decoded section. */
+export const PACK_MAX_SECTION_BYTES = 1024 * 1024 * 1024;
+
+export class PackError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PackError';
+  }
+}
+
+export function alignUp(value: number, alignment: number): number {
+  return Math.ceil(value / alignment) * alignment;
+}
+
+// ---------------------------------------------------------------------------
+// Vertex layouts (ARCHITECTURE.md §5)
+
+export type VertexLayoutName = 'static' | 'skinned';
+export type VertexAttributeName = 'position' | 'normalTangent' | 'uv' | 'joints' | 'weights';
+/** Subset of GPUVertexFormat used by the two layouts. */
+export type PackVertexFormat = 'unorm16x4' | 'snorm16x4' | 'uint8x4' | 'unorm8x4';
+
+export interface VertexAttributeLayout {
+  readonly name: VertexAttributeName;
+  readonly format: PackVertexFormat;
+  readonly offset: number;
+  /** Default location; the renderer owns pipelines and may map names differently. */
+  readonly shaderLocation: number;
+}
+
+export interface VertexLayout {
+  readonly name: VertexLayoutName;
+  readonly stride: number;
+  readonly attributes: readonly VertexAttributeLayout[];
+}
+
+export const STATIC_VERTEX_STRIDE = 24;
+export const SKINNED_VERTEX_STRIDE = 32;
+/** unorm16x4: xyz quantised to the mesh AABB, w = bitangent sign (0 → −1, 65535 → +1). */
+export const VERTEX_OFFSET_POSITION = 0;
+/** snorm16x4: octahedral normal xy, octahedral tangent xy. */
+export const VERTEX_OFFSET_NORMAL_TANGENT = 8;
+/** unorm16x4: uv0 xy quantised to the mesh uv0 range, uv1 xy = lightmap UV in [0, 1] as plain unorm16. */
+export const VERTEX_OFFSET_UV = 16;
+/** uint8x4: skin joint indices (skinned layout only). */
+export const VERTEX_OFFSET_JOINTS = 24;
+/** unorm8x4: skin weights summing to exactly 255 (skinned layout only). */
+export const VERTEX_OFFSET_WEIGHTS = 28;
+
+const STATIC_ATTRIBUTES: readonly VertexAttributeLayout[] = [
+  { name: 'position', format: 'unorm16x4', offset: VERTEX_OFFSET_POSITION, shaderLocation: 0 },
+  { name: 'normalTangent', format: 'snorm16x4', offset: VERTEX_OFFSET_NORMAL_TANGENT, shaderLocation: 1 },
+  { name: 'uv', format: 'unorm16x4', offset: VERTEX_OFFSET_UV, shaderLocation: 2 },
+];
+
+export const VERTEX_LAYOUTS: { readonly static: VertexLayout; readonly skinned: VertexLayout } = {
+  static: { name: 'static', stride: STATIC_VERTEX_STRIDE, attributes: STATIC_ATTRIBUTES },
+  skinned: {
+    name: 'skinned',
+    stride: SKINNED_VERTEX_STRIDE,
+    attributes: [
+      ...STATIC_ATTRIBUTES,
+      { name: 'joints', format: 'uint8x4', offset: VERTEX_OFFSET_JOINTS, shaderLocation: 3 },
+      { name: 'weights', format: 'unorm8x4', offset: VERTEX_OFFSET_WEIGHTS, shaderLocation: 4 },
+    ],
+  },
+};
+
+export function vertexStrideOf(layout: VertexLayoutName): number {
+  return layout === 'skinned' ? SKINNED_VERTEX_STRIDE : STATIC_VERTEX_STRIDE;
+}
+
+/** Meshes with at most this many vertices use uint16 indices (§5). */
+export const UINT16_MAX_VERTICES = 65535;
+
+// ---------------------------------------------------------------------------
+// Quantisation. These are the exact inverse of what the GPU does when it
+// fetches unorm16/snorm16 attributes, so tools and tests can measure error.
+
+export const UNORM16_MAX = 65535;
+export const SNORM16_MAX = 32767;
+
+/**
+ * Quantises `value` to unorm16 over a range stored as `offset` + `scale`·n,
+ * n ∈ [0, 1]. A zero (or non-finite) scale encodes every value as 0.
+ */
+export function quantizeUnorm16(value: number, offset: number, scale: number): number {
+  if (!(scale > 0) || !Number.isFinite(scale)) return 0;
+  const q = Math.round(((value - offset) / scale) * UNORM16_MAX);
+  return q < 0 ? 0 : q > UNORM16_MAX ? UNORM16_MAX : q;
+}
+
+/** What the vertex shader computes: offset + scale · (q / 65535). */
+export function dequantizeUnorm16(q: number, offset: number, scale: number): number {
+  return offset + scale * (q / UNORM16_MAX);
+}
+
+export function floatToSnorm16(v: number): number {
+  const c = v < -1 ? -1 : v > 1 ? 1 : v;
+  return Math.round(c * SNORM16_MAX);
+}
+
+/** WebGPU snorm conversion: max(q / 32767, −1). */
+export function snorm16ToFloat(q: number): number {
+  const v = q / SNORM16_MAX;
+  return v < -1 ? -1 : v;
+}
+
+export function floatToUnorm8(v: number): number {
+  const c = v < 0 ? 0 : v > 1 ? 1 : v;
+  return Math.round(c * 255);
+}
+
+function signNotZero(v: number): number {
+  return v >= 0 ? 1 : -1;
+}
+
+/** Any indexable number array (number[], Float32Array, Float64Array …). */
+export type NumericOut = { [i: number]: number };
+
+/**
+ * Octahedral encoding of a unit vector into [−1, 1]² (Cigolle et al. 2014).
+ * A zero vector encodes as +Z.
+ */
+export function octEncode(x: number, y: number, z: number, out: NumericOut): void {
+  const s = Math.abs(x) + Math.abs(y) + Math.abs(z);
+  if (!(s > 0)) {
+    out[0] = 0;
+    out[1] = 0;
+    return;
+  }
+  let u = x / s;
+  let v = y / s;
+  if (z < 0) {
+    const pu = (1 - Math.abs(v)) * signNotZero(u);
+    const pv = (1 - Math.abs(u)) * signNotZero(v);
+    u = pu;
+    v = pv;
+  }
+  out[0] = u;
+  out[1] = v;
+}
+
+/**
+ * Inverse of octEncode, normalised. Same maths as the WGSL decode:
+ *   var n = vec3f(e, 1 - abs(e.x) - abs(e.y));
+ *   let t = max(-n.z, 0); n.x += select(t, -t, n.x >= 0); n.y += select(t, -t, n.y >= 0);
+ *   return normalize(n);
+ */
+export function octDecode(u: number, v: number, out: NumericOut): void {
+  let x = u;
+  let y = v;
+  const z = 1 - Math.abs(u) - Math.abs(v);
+  const t = z < 0 ? -z : 0;
+  x += x >= 0 ? -t : t;
+  y += y >= 0 ? -t : t;
+  const len = Math.sqrt(x * x + y * y + z * z);
+  out[0] = x / len;
+  out[1] = y / len;
+  out[2] = z / len;
+}
+
+const octScratch2 = [0, 0];
+const octScratch3 = [0, 0, 0];
+
+/**
+ * Octahedral snorm16 encoding that picks, among the four floor/ceil
+ * candidates, the one whose decoded direction is closest to the input.
+ * Writes two int16 values into out[o], out[o + 1].
+ */
+export function octEncodeSnorm16(x: number, y: number, z: number, out: Int16Array | number[], o: number): void {
+  const len = Math.sqrt(x * x + y * y + z * z);
+  if (!(len > 0)) {
+    out[o] = 0;
+    out[o + 1] = 0;
+    return;
+  }
+  const nx = x / len;
+  const ny = y / len;
+  const nz = z / len;
+  octEncode(nx, ny, nz, octScratch2);
+  const fu = octScratch2[0] * SNORM16_MAX;
+  const fv = octScratch2[1] * SNORM16_MAX;
+  const u0 = Math.floor(fu);
+  const v0 = Math.floor(fv);
+  let bestU = 0;
+  let bestV = 0;
+  let bestDot = -Infinity;
+  // Candidate order (u outer, v inner) and strict '>' match encodeSnorm16 in
+  // src/core/math/octahedral.ts, so both produce the same bits for unit input.
+  for (let i = 0; i < 4; i++) {
+    let qu = u0 + (i >> 1);
+    let qv = v0 + (i & 1);
+    qu = qu < -SNORM16_MAX ? -SNORM16_MAX : qu > SNORM16_MAX ? SNORM16_MAX : qu;
+    qv = qv < -SNORM16_MAX ? -SNORM16_MAX : qv > SNORM16_MAX ? SNORM16_MAX : qv;
+    octDecode(snorm16ToFloat(qu), snorm16ToFloat(qv), octScratch3);
+    const d = octScratch3[0] * nx + octScratch3[1] * ny + octScratch3[2] * nz;
+    if (d > bestDot) {
+      bestDot = d;
+      bestU = qu;
+      bestV = qv;
+    }
+  }
+  out[o] = bestU;
+  out[o + 1] = bestV;
+}
+
+export function octDecodeSnorm16(qu: number, qv: number, out: NumericOut): void {
+  octDecode(snorm16ToFloat(qu), snorm16ToFloat(qv), out);
+}
+
+/** Bitangent sign as stored in position.w. */
+export function encodeBitangentSign(sign: number): number {
+  return sign < 0 ? 0 : UNORM16_MAX;
+}
+
+export function decodeBitangentSign(w: number): number {
+  return w >= 32768 ? 1 : -1;
+}
+
+// ---------------------------------------------------------------------------
+// CRC-32 (IEEE 802.3, the zlib/PNG polynomial), slicing-by-8.
+
+let crcTables: Uint32Array | null = null;
+
+function getCrcTables(): Uint32Array {
+  if (crcTables) return crcTables;
+  const t = new Uint32Array(256 * 8);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  for (let n = 0; n < 256; n++) {
+    let c = t[n];
+    for (let k = 1; k < 8; k++) {
+      c = t[c & 0xff] ^ (c >>> 8);
+      t[k * 256 + n] = c >>> 0;
+    }
+  }
+  crcTables = t;
+  return t;
+}
+
+export function crc32(bytes: Uint8Array, start = 0, end = bytes.length): number {
+  const t = getCrcTables();
+  let crc = 0xffffffff;
+  let i = start;
+  const end8 = start + ((end - start) & ~7);
+  while (i < end8) {
+    const a = (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24)) ^ crc;
+    crc =
+      t[1792 + (a & 0xff)] ^
+      t[1536 + ((a >>> 8) & 0xff)] ^
+      t[1280 + ((a >>> 16) & 0xff)] ^
+      t[1024 + (a >>> 24)] ^
+      t[768 + bytes[i + 4]] ^
+      t[512 + bytes[i + 5]] ^
+      t[256 + bytes[i + 6]] ^
+      t[bytes[i + 7]];
+    i += 8;
+  }
+  while (i < end) crc = t[(crc ^ bytes[i++]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+// ---------------------------------------------------------------------------
+// Header
+
+export interface PackHeader {
+  version: number;
+  tocOffset: number;
+  tocLength: number;
+  flags: number;
+  tocCrc32: number;
+}
+
+export function encodePackHeader(h: PackHeader): Uint8Array {
+  const bytes = new Uint8Array(PACK_HEADER_BYTES);
+  const dv = new DataView(bytes.buffer);
+  dv.setUint32(0, PACK_MAGIC, true);
+  dv.setUint32(4, h.version, true);
+  dv.setBigUint64(8, BigInt(h.tocOffset), true);
+  dv.setUint32(16, h.tocLength, true);
+  dv.setUint32(20, h.flags, true);
+  dv.setUint32(24, h.tocCrc32 >>> 0, true);
+  dv.setUint32(28, crc32(bytes, 0, 28), true);
+  return bytes;
+}
+
+/** Decodes and validates the 32-byte header (the TOC must follow it directly). */
+export function decodePackHeader(bytes: Uint8Array): PackHeader {
+  if (bytes.length < PACK_HEADER_BYTES) {
+    throw new PackError(`pack: file is ${bytes.length} bytes, shorter than the ${PACK_HEADER_BYTES}-byte header`);
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, PACK_HEADER_BYTES);
+  const magic = dv.getUint32(0, true);
+  if (magic !== PACK_MAGIC) {
+    const text = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]).replace(/[^\x20-\x7e]/g, '?');
+    throw new PackError(`pack: not a Zorza pack (magic '${text}', expected 'ZRZ1')`);
+  }
+  const headerCrc = dv.getUint32(28, true);
+  if (crc32(bytes, 0, 28) !== headerCrc) {
+    throw new PackError('pack: header checksum mismatch (the header is corrupt)');
+  }
+  const version = dv.getUint32(4, true);
+  if (version !== PACK_VERSION) {
+    throw new PackError(`pack: unsupported format version ${version} (this reader supports ${PACK_VERSION})`);
+  }
+  const tocOffsetBig = dv.getBigUint64(8, true);
+  if (tocOffsetBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new PackError(`pack: TOC offset ${tocOffsetBig} is out of range`);
+  }
+  const tocOffset = Number(tocOffsetBig);
+  const tocLength = dv.getUint32(16, true);
+  const flags = dv.getUint32(20, true);
+  const tocCrc32 = dv.getUint32(24, true);
+  if ((flags & ~PACK_KNOWN_FLAGS) !== 0) {
+    throw new PackError(`pack: unknown header flags 0x${flags.toString(16)}`);
+  }
+  if (tocOffset !== PACK_HEADER_BYTES) {
+    throw new PackError(`pack: TOC offset ${tocOffset} must be ${PACK_HEADER_BYTES} (the TOC follows the header)`);
+  }
+  if (tocLength === 0 || tocLength > PACK_MAX_TOC_BYTES) {
+    throw new PackError(`pack: TOC length ${tocLength} is out of range`);
+  }
+  return { version, tocOffset, tocLength, flags, tocCrc32 };
+}
+
+/** First byte after the stored TOC; sections start at or after it. */
+export function tocEndOf(h: PackHeader): number {
+  return h.tocOffset + h.tocLength;
+}
+
+/** Length of a complete pack file: the end of its last section (or of the padded TOC when it has none). */
+export function packFileLength(h: PackHeader, toc: PackToc): number {
+  const last = toc.sections[toc.sections.length - 1];
+  return last ? last.offset + last.length : alignUp(tocEndOf(h), PACK_SECTION_ALIGN);
+}
+
+// ---------------------------------------------------------------------------
+// Table of contents
+
+export type Vec2 = [number, number];
+export type Vec3 = [number, number, number];
+export type Vec4 = [number, number, number, number];
+
+export type SectionCodec = 'raw' | 'deflate-raw';
+export type SectionKind = 'vertices' | 'indices' | 'image' | 'skeleton' | 'clip';
+
+export interface TocSection {
+  /** Debug name, e.g. 'mesh/tankard/vertices'. */
+  name: string;
+  kind: SectionKind;
+  /** Byte offset from the start of the file, 8-aligned. */
+  offset: number;
+  /** Stored byte length. */
+  length: number;
+  /** Decoded byte length. */
+  rawLength: number;
+  codec: SectionCodec;
+  /** CRC-32 of the stored bytes. */
+  crc32: number;
+}
+
+/** One source asset (one prepared GLB): what `scene.spawn(name)` looks up. */
+export interface TocModel {
+  name: string;
+  /** Source file basename, for diagnostics. */
+  source: string;
+  meshes: number[];
+  materials: number[];
+  /** Index into skeletons, or −1. */
+  skeleton: number;
+  clips: number[];
+  /** Model-space AABB (bind pose for skinned meshes). */
+  boundsMin: Vec3;
+  boundsMax: Vec3;
+}
+
+/** One draw: a contiguous index range with one material. */
+export interface TocSubmesh {
+  material: number;
+  /** First index in the mesh index buffer (in indices, not bytes). Indices are absolute (baseVertex 0). */
+  firstIndex: number;
+  indexCount: number;
+  boundsMin: Vec3;
+  boundsMax: Vec3;
+}
+
+/** A source glTF primitive instance inside a submesh, so games can hide or draw parts. */
+export interface TocPart {
+  name: string;
+  submesh: number;
+  firstIndex: number;
+  indexCount: number;
+}
+
+export interface TocMesh {
+  name: string;
+  model: number;
+  layout: VertexLayoutName;
+  vertexStride: number;
+  vertexCount: number;
+  /** Section index of the vertex bytes (vertexCount × vertexStride). */
+  vertices: number;
+  /** Section index of the index bytes (indexCount × 2 or 4, padded to a multiple of 4). */
+  indices: number;
+  /** uint16 exactly when vertexCount ≤ 65 535. */
+  indexFormat: 'uint16' | 'uint32';
+  indexCount: number;
+  /**
+   * position = positionOffset + positionScale · unorm16(xyz). Meshes split
+   * from one source group share one quantisation box, so their seams match.
+   */
+  positionOffset: Vec3;
+  positionScale: Vec3;
+  /** uv0 = uv0Offset + uv0Scale · unorm16(uv.xy). uv.zw is the lightmap UV in [0, 1] directly. */
+  uv0Offset: Vec2;
+  uv0Scale: Vec2;
+  hasUv0: boolean;
+  hasUv1: boolean;
+  /** Tight AABB of this mesh's vertices (may be smaller than the quantisation box). */
+  boundsMin: Vec3;
+  boundsMax: Vec3;
+  submeshes: TocSubmesh[];
+  parts: TocPart[];
+  /** Index into skeletons for the skinned layout, −1 for static. */
+  skeleton: number;
+}
+
+export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive';
+export type TextureColorSpace = 'srgb' | 'linear' | 'both';
+export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
+
+/** An encoded image stored untouched; the browser decodes it. */
+export interface TocTexture {
+  name: string;
+  mimeType: TextureMimeType;
+  section: number;
+  /** From the image header (0 when the header could not be read). */
+  width: number;
+  height: number;
+  /** srgb for base colour and emissive, linear for normal and ORM data; both when shared. */
+  colorSpace: TextureColorSpace;
+  usages: TextureUsage[];
+  /** Content hash used for de-duplication (first 16 hex digits of SHA-256). */
+  hash: string;
+}
+
+export type AddressMode = 'repeat' | 'clamp-to-edge' | 'mirror-repeat';
+export type FilterMode = 'linear' | 'nearest';
+
+/** Field names match GPUSamplerDescriptor. */
+export interface TocSampler {
+  addressModeU: AddressMode;
+  addressModeV: AddressMode;
+  magFilter: FilterMode;
+  minFilter: FilterMode;
+  mipmapFilter: FilterMode;
+  /** False when the glTF min filter asks for no mipmapping. */
+  mipmaps: boolean;
+}
+
+/** KHR_texture_transform: uv' = T(offset) · R(rotation) · S(scale) · uv. */
+export interface TocTextureTransform {
+  offset: Vec2;
+  rotation: number;
+  scale: Vec2;
+}
+
+export interface TocTextureRef {
+  texture: number;
+  texCoord: number;
+  sampler: TocSampler;
+  transform: TocTextureTransform | null;
+}
+
+export type ColorChannel = 'r' | 'g' | 'b' | 'a';
+
+export interface TocChannelRef extends TocTextureRef {
+  channel: ColorChannel;
+}
+
+export type AlphaMode = 'opaque' | 'mask' | 'blend';
+
+export interface TocMaterial {
+  name: string;
+  model: number;
+  alphaMode: AlphaMode;
+  alphaCutoff: number;
+  doubleSided: boolean;
+  unlit: boolean;
+  baseColorFactor: Vec4;
+  metallicFactor: number;
+  roughnessFactor: number;
+  emissiveFactor: Vec3;
+  /** KHR_materials_emissive_strength (1 when absent). */
+  emissiveStrength: number;
+  normalScale: number;
+  occlusionStrength: number;
+  baseColorTexture: TocTextureRef | null;
+  normalTexture: TocTextureRef | null;
+  emissiveTexture: TocTextureRef | null;
+  /** Which image and channel feeds each ORM input (glTF: occlusion R, roughness G, metallic B). */
+  occlusion: TocChannelRef | null;
+  roughness: TocChannelRef | null;
+  metallic: TocChannelRef | null;
+  /**
+   * True when every present ORM input reads one texture with the same
+   * texCoord and transform at R/G/B, so it can be bound directly as the ORM slot.
+   */
+  ormPacked: boolean;
+}
+
+export interface TocSkeleton {
+  name: string;
+  model: number;
+  jointCount: number;
+  /** Joint names, parents first. */
+  names: string[];
+  /** Parent joint index, −1 for roots; always smaller than the joint's own index. */
+  parents: number[];
+  /** Section holding the float data described by skeletonSectionLayout. */
+  section: number;
+}
+
+/**
+ * Skeleton section, f32 little-endian, offsets in floats:
+ * rootMatrix (16, column-major world transform of the roots' non-joint
+ * ancestors), inverseBind (16 per joint), restTranslation (3 per joint),
+ * restRotation (4 per joint, xyzw), restScale (3 per joint).
+ */
+export function skeletonSectionLayout(jointCount: number): {
+  rootMatrix: number;
+  inverseBind: number;
+  restTranslation: number;
+  restRotation: number;
+  restScale: number;
+  floatCount: number;
+} {
+  const inverseBind = 16;
+  const restTranslation = inverseBind + 16 * jointCount;
+  const restRotation = restTranslation + 3 * jointCount;
+  const restScale = restRotation + 4 * jointCount;
+  return { rootMatrix: 0, inverseBind, restTranslation, restRotation, restScale, floatCount: restScale + 3 * jointCount };
+}
+
+export type ClipPath = 'translation' | 'rotation' | 'scale';
+export type ClipInterpolation = 'step' | 'linear' | 'cubicspline';
+export const CLIP_PATH_CODES: readonly ClipPath[] = ['translation', 'rotation', 'scale'];
+export const CLIP_INTERPOLATION_CODES: readonly ClipInterpolation[] = ['step', 'linear', 'cubicspline'];
+export const CLIP_ENCODING_SAMPLED_F32 = 'sampled-f32';
+
+export interface TocClip {
+  name: string;
+  model: number;
+  skeleton: number;
+  duration: number;
+  /**
+   * Section codec-independent payload format. 'sampled-f32' (v1) is the glTF
+   * sampled tracks as they are; see clipSectionLayout. 'reduced-q16' is the
+   * keyframe-reduced, quantised form; see reducedClipSectionLayout.
+   */
+  encoding: string;
+  section: number;
+  /** Stored channels ('reduced-q16' leaves out channels equal to the rest pose). */
+  channelCount: number;
+  /** Time tracks; for 'reduced-q16' every channel is its own track (= channelCount). */
+  trackCount: number;
+}
+
+/**
+ * 'sampled-f32' clip section, little-endian, u32 words then f32 data:
+ *   [0] trackCount T, [1] channelCount C
+ *   tracks   T × { keyCount, firstTime }                  (u32 each)
+ *   channels C × { joint, path | interpolation << 8, track, firstValue }  (u32 each)
+ *   data     f32 times of every track, then values of every channel
+ * firstTime / firstValue index floats in `data`. A channel has keyCount
+ * values of 3 (translation, scale) or 4 (rotation) floats, three times that
+ * for cubicspline (in-tangent, value, out-tangent per key).
+ */
+export function clipSectionLayout(trackCount: number, channelCount: number): {
+  tracks: number;
+  channels: number;
+  dataByteOffset: number;
+} {
+  const tracks = 2;
+  const channels = tracks + 2 * trackCount;
+  return { tracks, channels, dataByteOffset: (channels + 4 * channelCount) * 4 };
+}
+
+// ---------------------------------------------------------------------------
+// 'reduced-q16' clips: keyframe-reduced, quantised tracks (written by the
+// packer's clip compressor, src/anim/compress.ts). Every stored channel has
+// its own keys on a uniform frame grid (key time = frame / frameRate), so a
+// per-channel cursor advances in O(1). Channels the compressor found equal to
+// the rest pose are not stored; constant channels store their value as f32 in
+// the channel range and have no keys.
+
+export const CLIP_ENCODING_REDUCED_Q16 = 'reduced-q16';
+/** Channel kinds: linear (nlerp for rotations) or step between kept keys, or constant (no keys). */
+export const REDUCED_KIND_LINEAR = 0;
+export const REDUCED_KIND_STEP = 1;
+export const REDUCED_KIND_CONSTANT = 2;
+/** Rotations are stored as the three smallest components in 15 bits each, over ±1/√2. */
+export const QUAT48_STEPS = 32767;
+const QUAT48_RANGE = Math.SQRT1_2;
+const QUAT48_SCALE = (2 * QUAT48_RANGE) / QUAT48_STEPS;
+
+export interface ReducedClipFields {
+  /** Frames per second of the key grid. */
+  frameRate: number;
+  /** Frames 0 … frameCount − 1; the last one is at the clip duration. */
+  frameCount: number;
+  channelJoint: Uint16Array;
+  /** 0 translation, 1 rotation, 2 scale. */
+  channelPath: Uint8Array;
+  /** REDUCED_KIND_LINEAR, REDUCED_KIND_STEP or REDUCED_KIND_CONSTANT. */
+  channelKind: Uint8Array;
+  /** Keys of each channel (≥ 2 for linear and step, 0 for constant); keys of a channel are consecutive. */
+  channelKeyCount: Uint32Array;
+  channelFirstKey: Uint32Array;
+  /**
+   * 6 floats per channel. Keyed translation/scale: offset xyz then scale xyz,
+   * value = offset + scale · q / 65535 (rotations: unused, 0). Constant: the
+   * value itself (xyz, or xyzw for rotations).
+   */
+  channelRange: Float32Array;
+  /** Frame index of every key, strictly increasing within a channel. */
+  keyFrames: Uint16Array;
+  /** Three words per key: unorm16 xyz over the channel range, or a smallest-three rotation (quantizeQuat48). */
+  keyValues: Uint16Array;
+}
+
+/**
+ * 'reduced-q16' section, little-endian, byte offsets:
+ *   0   u32 channelCount C, u32 keyCount K, u32 frameCount, f32 frameRate
+ *   16  channels C × { u32 joint | path << 16 | kind << 24, u32 keyCount, u32 firstKey }
+ *   ..  ranges C × 6 f32
+ *   ..  keyFrames K × u16, padded to 4 bytes
+ *   ..  keyValues 3K × u16, padded to 4 bytes
+ */
+export function reducedClipSectionLayout(channelCount: number, keyCount: number): {
+  channels: number;
+  ranges: number;
+  keyFrames: number;
+  keyValues: number;
+  byteLength: number;
+} {
+  const channels = 16;
+  const ranges = channels + 12 * channelCount;
+  const keyFrames = ranges + 24 * channelCount;
+  const keyValues = keyFrames + alignUp(2 * keyCount, 4);
+  return { channels, ranges, keyFrames, keyValues, byteLength: keyValues + alignUp(6 * keyCount, 4) };
+}
+
+/**
+ * Smallest-three quaternion in 48 bits: the largest component is dropped
+ * (made positive by negating the quaternion), the other three are stored in
+ * 15 bits each and the dropped index in bit 15 of the first two words.
+ */
+export function quantizeQuat48(x: number, y: number, z: number, w: number, out: NumericOut, o: number): void {
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z), aw = Math.abs(w);
+  let i = 0;
+  let m = ax;
+  if (ay > m) { m = ay; i = 1; }
+  if (az > m) { m = az; i = 2; }
+  if (aw > m) { m = aw; i = 3; }
+  const sign = (i === 0 ? x : i === 1 ? y : i === 2 ? z : w) < 0 ? -1 : 1;
+  const a = (i === 0 ? y : x) * sign;
+  const b = (i <= 1 ? z : y) * sign;
+  const c = (i <= 2 ? w : z) * sign;
+  const d = (i === 0 ? x : i === 1 ? y : i === 2 ? z : w) * sign;
+  // Of the eight floor/ceil roundings, keep the one whose decoded quaternion is
+  // closest to the input (the dropped component is rebuilt from the others).
+  const fa = Math.floor((a + QUAT48_RANGE) / QUAT48_SCALE);
+  const fb = Math.floor((b + QUAT48_RANGE) / QUAT48_SCALE);
+  const fc = Math.floor((c + QUAT48_RANGE) / QUAT48_SCALE);
+  let best = -Infinity, qa = 0, qb = 0, qc = 0;
+  for (let k = 0; k < 8; k++) {
+    let ka = fa + (k & 1), kb = fb + ((k >> 1) & 1), kc = fc + (k >> 2);
+    ka = ka < 0 ? 0 : ka > QUAT48_STEPS ? QUAT48_STEPS : ka;
+    kb = kb < 0 ? 0 : kb > QUAT48_STEPS ? QUAT48_STEPS : kb;
+    kc = kc < 0 ? 0 : kc > QUAT48_STEPS ? QUAT48_STEPS : kc;
+    const va = ka * QUAT48_SCALE - QUAT48_RANGE, vb = kb * QUAT48_SCALE - QUAT48_RANGE, vc = kc * QUAT48_SCALE - QUAT48_RANGE;
+    const d2 = 1 - va * va - vb * vb - vc * vc;
+    const vd = d2 > 0 ? Math.sqrt(d2) : 0;
+    const dot = va * a + vb * b + vc * c + vd * d;
+    if (dot > best) { best = dot; qa = ka; qb = kb; qc = kc; }
+  }
+  out[o] = qa | ((i & 1) << 15);
+  out[o + 1] = qb | ((i >> 1) << 15);
+  out[o + 2] = qc;
+}
+
+/** Inverse of quantizeQuat48; the result is unit length with the dropped component ≥ 0. */
+export function dequantizeQuat48(w0: number, w1: number, w2: number, out: NumericOut, o: number): void {
+  const i = (w0 >> 15) | ((w1 >> 15) << 1);
+  const a = (w0 & 0x7fff) * QUAT48_SCALE - QUAT48_RANGE;
+  const b = (w1 & 0x7fff) * QUAT48_SCALE - QUAT48_RANGE;
+  const c = (w2 & 0x7fff) * QUAT48_SCALE - QUAT48_RANGE;
+  const d2 = 1 - a * a - b * b - c * c;
+  const d = d2 > 0 ? Math.sqrt(d2) : 0;
+  if (i === 0) { out[o] = d; out[o + 1] = a; out[o + 2] = b; out[o + 3] = c; }
+  else if (i === 1) { out[o] = a; out[o + 1] = d; out[o + 2] = b; out[o + 3] = c; }
+  else if (i === 2) { out[o] = a; out[o + 1] = b; out[o + 2] = d; out[o + 3] = c; }
+  else { out[o] = a; out[o + 1] = b; out[o + 2] = c; out[o + 3] = d; }
+}
+
+export function encodeReducedClipSection(f: ReducedClipFields): Uint8Array {
+  const c = f.channelJoint.length;
+  const k = f.keyFrames.length;
+  const l = reducedClipSectionLayout(c, k);
+  const bytes = new Uint8Array(l.byteLength);
+  const dv = new DataView(bytes.buffer);
+  dv.setUint32(0, c, true);
+  dv.setUint32(4, k, true);
+  dv.setUint32(8, f.frameCount, true);
+  dv.setFloat32(12, f.frameRate, true);
+  for (let i = 0; i < c; i++) {
+    const o = l.channels + i * 12;
+    dv.setUint32(o, f.channelJoint[i] | (f.channelPath[i] << 16) | (f.channelKind[i] << 24), true);
+    dv.setUint32(o + 4, f.channelKeyCount[i], true);
+    dv.setUint32(o + 8, f.channelFirstKey[i], true);
+  }
+  for (let i = 0; i < 6 * c; i++) dv.setFloat32(l.ranges + i * 4, f.channelRange[i], true);
+  for (let i = 0; i < k; i++) dv.setUint16(l.keyFrames + i * 2, f.keyFrames[i], true);
+  for (let i = 0; i < 3 * k; i++) dv.setUint16(l.keyValues + i * 2, f.keyValues[i], true);
+  return bytes;
+}
+
+/**
+ * Parses and validates a 'reduced-q16' section. Arrays are views into `bytes`
+ * when it is 4-aligned (pack sections are 8-aligned), copies otherwise.
+ */
+export function decodeReducedClipSection(bytes: Uint8Array, jointCount: number, what: string): ReducedClipFields {
+  const bad = (msg: string): never => {
+    throw new PackError(`pack: ${what}: ${msg}`);
+  };
+  if (bytes.length < 16) bad('section too short');
+  const src = bytes.byteOffset % 4 === 0 ? bytes : bytes.slice();
+  const dv = new DataView(src.buffer, src.byteOffset, src.byteLength);
+  const c = dv.getUint32(0, true);
+  const k = dv.getUint32(4, true);
+  const frameCount = dv.getUint32(8, true);
+  const frameRate = dv.getFloat32(12, true);
+  if (c > 1 << 20 || k > 1 << 26) bad('channel or key count out of range');
+  const l = reducedClipSectionLayout(c, k);
+  if (src.length !== l.byteLength) bad(`section is ${src.length} bytes, expected ${l.byteLength}`);
+  if (!(frameCount >= 1 && frameCount <= 65536)) bad(`frame count ${frameCount} out of range`);
+  if (!(frameRate > 0 && Number.isFinite(frameRate))) bad(`frame rate ${frameRate} is not positive`);
+  const channelJoint = new Uint16Array(c);
+  const channelPath = new Uint8Array(c);
+  const channelKind = new Uint8Array(c);
+  const channelKeyCount = new Uint32Array(c);
+  const channelFirstKey = new Uint32Array(c);
+  const keyFrames = new Uint16Array(src.buffer, src.byteOffset + l.keyFrames, k);
+  for (let i = 0; i < c; i++) {
+    const o = l.channels + i * 12;
+    const word = dv.getUint32(o, true);
+    const joint = word & 0xffff;
+    const path = (word >>> 16) & 0xff;
+    const kind = word >>> 24;
+    const count = dv.getUint32(o + 4, true);
+    const first = dv.getUint32(o + 8, true);
+    if (joint >= jointCount) bad(`channel ${i} targets joint ${joint} of ${jointCount}`);
+    if (path > 2 || kind > 2) bad(`channel ${i} has an invalid path or kind`);
+    if (kind === REDUCED_KIND_CONSTANT ? count !== 0 : count < 2) bad(`channel ${i} has ${count} keys for its kind`);
+    if (first + count > k) bad(`channel ${i} keys run past the key table`);
+    for (let j = first; j < first + count; j++) {
+      if (keyFrames[j] >= frameCount) bad(`channel ${i} key frame ${keyFrames[j]} ≥ frame count ${frameCount}`);
+      if (j > first && keyFrames[j] <= keyFrames[j - 1]) bad(`channel ${i} key frames do not increase`);
+    }
+    channelJoint[i] = joint;
+    channelPath[i] = path;
+    channelKind[i] = kind;
+    channelKeyCount[i] = count;
+    channelFirstKey[i] = first;
+  }
+  const channelRange = new Float32Array(src.buffer, src.byteOffset + l.ranges, 6 * c);
+  for (let i = 0; i < channelRange.length; i++) if (!Number.isFinite(channelRange[i])) bad('has a non-finite range');
+  return {
+    frameRate,
+    frameCount,
+    channelJoint,
+    channelPath,
+    channelKind,
+    channelKeyCount,
+    channelFirstKey,
+    channelRange,
+    keyFrames,
+    keyValues: new Uint16Array(src.buffer, src.byteOffset + l.keyValues, 3 * k),
+  };
+}
+
+export interface PackToc {
+  format: 'zorza-pack';
+  version: number;
+  generator: string;
+  sections: TocSection[];
+  models: TocModel[];
+  meshes: TocMesh[];
+  materials: TocMaterial[];
+  textures: TocTexture[];
+  skeletons: TocSkeleton[];
+  clips: TocClip[];
+  /** Reserved for the scene description (placed instances, lights, probes); empty in v1 packs. */
+  nodes: unknown[];
+  lights: unknown[];
+  probes: unknown[];
+}
+
+// ---------------------------------------------------------------------------
+// TOC validation: every index and range the reader will trust is checked here.
+
+function fail(path: string, message: string): never {
+  throw new PackError(`pack: TOC ${path}: ${message}`);
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function arr(v: unknown, path: string): unknown[] {
+  if (!Array.isArray(v)) fail(path, 'expected an array');
+  return v;
+}
+
+function obj(v: unknown, path: string): Record<string, unknown> {
+  if (!isObj(v)) fail(path, 'expected an object');
+  return v;
+}
+
+function int(v: unknown, path: string, min: number, max: number): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
+    fail(path, `expected an integer in [${min}, ${max}], got ${JSON.stringify(v)}`);
+  }
+  return v;
+}
+
+function fin(v: unknown, path: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) fail(path, `expected a finite number, got ${JSON.stringify(v)}`);
+  return v;
+}
+
+function str(v: unknown, path: string): string {
+  if (typeof v !== 'string') fail(path, 'expected a string');
+  return v;
+}
+
+function oneOf<T extends string>(v: unknown, path: string, options: readonly T[]): T {
+  if (typeof v !== 'string' || !(options as readonly string[]).includes(v)) {
+    fail(path, `expected one of ${options.join(', ')}, got ${JSON.stringify(v)}`);
+  }
+  return v as T;
+}
+
+function vec(v: unknown, path: string, n: number): void {
+  const a = arr(v, path);
+  if (a.length !== n) fail(path, `expected ${n} numbers`);
+  for (let i = 0; i < n; i++) fin(a[i], `${path}[${i}]`);
+}
+
+function bool(v: unknown, path: string): void {
+  if (typeof v !== 'boolean') fail(path, 'expected a boolean');
+}
+
+function idxOrNone(v: unknown, path: string, count: number): void {
+  int(v, path, -1, count - 1);
+}
+
+function validateTextureRef(v: unknown, path: string, textureCount: number, channel: boolean): void {
+  if (v === null) return;
+  const r = obj(v, path);
+  int(r.texture, `${path}.texture`, 0, textureCount - 1);
+  int(r.texCoord, `${path}.texCoord`, 0, 1);
+  const s = obj(r.sampler, `${path}.sampler`);
+  const modes: readonly AddressMode[] = ['repeat', 'clamp-to-edge', 'mirror-repeat'];
+  const filters: readonly FilterMode[] = ['linear', 'nearest'];
+  oneOf(s.addressModeU, `${path}.sampler.addressModeU`, modes);
+  oneOf(s.addressModeV, `${path}.sampler.addressModeV`, modes);
+  oneOf(s.magFilter, `${path}.sampler.magFilter`, filters);
+  oneOf(s.minFilter, `${path}.sampler.minFilter`, filters);
+  oneOf(s.mipmapFilter, `${path}.sampler.mipmapFilter`, filters);
+  bool(s.mipmaps, `${path}.sampler.mipmaps`);
+  if (r.transform !== null) {
+    const t = obj(r.transform, `${path}.transform`);
+    vec(t.offset, `${path}.transform.offset`, 2);
+    vec(t.scale, `${path}.transform.scale`, 2);
+    fin(t.rotation, `${path}.transform.rotation`);
+  }
+  if (channel) oneOf(r.channel, `${path}.channel`, ['r', 'g', 'b', 'a'] as const);
+}
+
+/**
+ * Validates a parsed TOC against itself and the file layout. Sections must
+ * start after the stored TOC (`tocEnd`), be 8-aligned, ascend in file order
+ * and must not overlap; the streaming reader relies on that order.
+ */
+export function validatePackToc(value: unknown, tocEnd: number): PackToc {
+  const toc = obj(value, 'root');
+  if (toc.format !== 'zorza-pack') fail('format', `expected 'zorza-pack', got ${JSON.stringify(toc.format)}`);
+  int(toc.version, 'version', PACK_VERSION, PACK_VERSION);
+  str(toc.generator, 'generator');
+
+  const sections = arr(toc.sections, 'sections');
+  const kinds: readonly SectionKind[] = ['vertices', 'indices', 'image', 'skeleton', 'clip'];
+  let previousEnd = tocEnd;
+  for (let i = 0; i < sections.length; i++) {
+    const p = `sections[${i}]`;
+    const s = obj(sections[i], p);
+    const name = str(s.name, `${p}.name`);
+    oneOf(s.kind, `${p}.kind`, kinds);
+    const offset = int(s.offset, `${p}.offset`, tocEnd, Number.MAX_SAFE_INTEGER - PACK_MAX_SECTION_BYTES);
+    const length = int(s.length, `${p}.length`, 0, PACK_MAX_SECTION_BYTES);
+    const rawLength = int(s.rawLength, `${p}.rawLength`, 0, PACK_MAX_SECTION_BYTES);
+    const codec = oneOf(s.codec, `${p}.codec`, ['raw', 'deflate-raw'] as const);
+    int(s.crc32, `${p}.crc32`, 0, 0xffffffff);
+    if (offset % PACK_SECTION_ALIGN !== 0) fail(p, `section '${name}' offset ${offset} is not 8-aligned`);
+    if (offset < previousEnd) fail(p, `section '${name}' overlaps the TOC or the previous section`);
+    if (codec === 'raw' && rawLength !== length) fail(p, `raw section '${name}' has length ${length} ≠ rawLength ${rawLength}`);
+    previousEnd = offset + length;
+  }
+  const sectionCount = sections.length;
+  const sectionKind = (i: unknown, path: string, kind: SectionKind): TocSection => {
+    const s = sections[int(i, path, 0, sectionCount - 1)] as TocSection;
+    if (s.kind !== kind) fail(path, `section ${String(i)} is '${s.kind}', expected '${kind}'`);
+    return s;
+  };
+
+  const models = arr(toc.models, 'models');
+  const meshes = arr(toc.meshes, 'meshes');
+  const materials = arr(toc.materials, 'materials');
+  const textures = arr(toc.textures, 'textures');
+  const skeletons = arr(toc.skeletons, 'skeletons');
+  const clips = arr(toc.clips, 'clips');
+  arr(toc.nodes, 'nodes');
+  arr(toc.lights, 'lights');
+  arr(toc.probes, 'probes');
+
+  for (let i = 0; i < models.length; i++) {
+    const p = `models[${i}]`;
+    const m = obj(models[i], p);
+    str(m.name, `${p}.name`);
+    str(m.source, `${p}.source`);
+    arr(m.meshes, `${p}.meshes`).forEach((v, j) => int(v, `${p}.meshes[${j}]`, 0, meshes.length - 1));
+    arr(m.materials, `${p}.materials`).forEach((v, j) => int(v, `${p}.materials[${j}]`, 0, materials.length - 1));
+    arr(m.clips, `${p}.clips`).forEach((v, j) => int(v, `${p}.clips[${j}]`, 0, clips.length - 1));
+    idxOrNone(m.skeleton, `${p}.skeleton`, skeletons.length);
+    vec(m.boundsMin, `${p}.boundsMin`, 3);
+    vec(m.boundsMax, `${p}.boundsMax`, 3);
+  }
+
+  for (let i = 0; i < meshes.length; i++) {
+    const p = `meshes[${i}]`;
+    const m = obj(meshes[i], p);
+    str(m.name, `${p}.name`);
+    int(m.model, `${p}.model`, 0, models.length - 1);
+    const layout = oneOf(m.layout, `${p}.layout`, ['static', 'skinned'] as const);
+    const stride = int(m.vertexStride, `${p}.vertexStride`, vertexStrideOf(layout), vertexStrideOf(layout));
+    const vertexCount = int(m.vertexCount, `${p}.vertexCount`, 0, PACK_MAX_SECTION_BYTES / stride);
+    const indexFormat = oneOf(m.indexFormat, `${p}.indexFormat`, ['uint16', 'uint32'] as const);
+    const indexSize = indexFormat === 'uint16' ? 2 : 4;
+    const indexCount = int(m.indexCount, `${p}.indexCount`, 0, PACK_MAX_SECTION_BYTES / indexSize);
+    if (indexCount % 3 !== 0) fail(`${p}.indexCount`, 'not a multiple of 3 (triangle lists only)');
+    const vs = sectionKind(m.vertices, `${p}.vertices`, 'vertices');
+    if (vs.rawLength !== vertexCount * stride) {
+      fail(`${p}.vertices`, `section holds ${vs.rawLength} bytes, expected ${vertexCount} × ${stride}`);
+    }
+    const is = sectionKind(m.indices, `${p}.indices`, 'indices');
+    if (is.rawLength !== alignUp(indexCount * indexSize, 4)) {
+      fail(`${p}.indices`, `section holds ${is.rawLength} bytes, expected ${indexCount} × ${indexSize} padded to 4`);
+    }
+    vec(m.positionOffset, `${p}.positionOffset`, 3);
+    vec(m.positionScale, `${p}.positionScale`, 3);
+    if (indexFormat === 'uint16' && vertexCount > UINT16_MAX_VERTICES) {
+      fail(`${p}.indexFormat`, `uint16 with ${vertexCount} vertices`);
+    }
+    vec(m.uv0Offset, `${p}.uv0Offset`, 2);
+    vec(m.uv0Scale, `${p}.uv0Scale`, 2);
+    bool(m.hasUv0, `${p}.hasUv0`);
+    bool(m.hasUv1, `${p}.hasUv1`);
+    vec(m.boundsMin, `${p}.boundsMin`, 3);
+    vec(m.boundsMax, `${p}.boundsMax`, 3);
+    if (layout === 'skinned') int(m.skeleton, `${p}.skeleton`, 0, skeletons.length - 1);
+    else int(m.skeleton, `${p}.skeleton`, -1, -1);
+    const subs = arr(m.submeshes, `${p}.submeshes`);
+    for (let j = 0; j < subs.length; j++) {
+      const sp = `${p}.submeshes[${j}]`;
+      const s = obj(subs[j], sp);
+      int(s.material, `${sp}.material`, 0, materials.length - 1);
+      const first = int(s.firstIndex, `${sp}.firstIndex`, 0, indexCount);
+      const count = int(s.indexCount, `${sp}.indexCount`, 0, indexCount - first);
+      if (first % 3 !== 0 || count % 3 !== 0) fail(sp, 'index range is not whole triangles');
+      vec(s.boundsMin, `${sp}.boundsMin`, 3);
+      vec(s.boundsMax, `${sp}.boundsMax`, 3);
+    }
+    const parts = arr(m.parts, `${p}.parts`);
+    for (let j = 0; j < parts.length; j++) {
+      const pp = `${p}.parts[${j}]`;
+      const part = obj(parts[j], pp);
+      str(part.name, `${pp}.name`);
+      const sm = subs[int(part.submesh, `${pp}.submesh`, 0, subs.length - 1)] as TocSubmesh;
+      const first = int(part.firstIndex, `${pp}.firstIndex`, sm.firstIndex, sm.firstIndex + sm.indexCount);
+      int(part.indexCount, `${pp}.indexCount`, 0, sm.firstIndex + sm.indexCount - first);
+    }
+  }
+
+  for (let i = 0; i < textures.length; i++) {
+    const p = `textures[${i}]`;
+    const t = obj(textures[i], p);
+    str(t.name, `${p}.name`);
+    oneOf(t.mimeType, `${p}.mimeType`, ['image/png', 'image/jpeg', 'image/webp'] as const);
+    sectionKind(t.section, `${p}.section`, 'image');
+    int(t.width, `${p}.width`, 0, 1 << 16);
+    int(t.height, `${p}.height`, 0, 1 << 16);
+    oneOf(t.colorSpace, `${p}.colorSpace`, ['srgb', 'linear', 'both'] as const);
+    const usages: readonly TextureUsage[] = ['baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive'];
+    arr(t.usages, `${p}.usages`).forEach((u, j) => oneOf(u, `${p}.usages[${j}]`, usages));
+    str(t.hash, `${p}.hash`);
+  }
+
+  for (let i = 0; i < materials.length; i++) {
+    const p = `materials[${i}]`;
+    const m = obj(materials[i], p);
+    str(m.name, `${p}.name`);
+    int(m.model, `${p}.model`, 0, models.length - 1);
+    oneOf(m.alphaMode, `${p}.alphaMode`, ['opaque', 'mask', 'blend'] as const);
+    fin(m.alphaCutoff, `${p}.alphaCutoff`);
+    bool(m.doubleSided, `${p}.doubleSided`);
+    bool(m.unlit, `${p}.unlit`);
+    vec(m.baseColorFactor, `${p}.baseColorFactor`, 4);
+    fin(m.metallicFactor, `${p}.metallicFactor`);
+    fin(m.roughnessFactor, `${p}.roughnessFactor`);
+    vec(m.emissiveFactor, `${p}.emissiveFactor`, 3);
+    fin(m.emissiveStrength, `${p}.emissiveStrength`);
+    fin(m.normalScale, `${p}.normalScale`);
+    fin(m.occlusionStrength, `${p}.occlusionStrength`);
+    validateTextureRef(m.baseColorTexture, `${p}.baseColorTexture`, textures.length, false);
+    validateTextureRef(m.normalTexture, `${p}.normalTexture`, textures.length, false);
+    validateTextureRef(m.emissiveTexture, `${p}.emissiveTexture`, textures.length, false);
+    validateTextureRef(m.occlusion, `${p}.occlusion`, textures.length, true);
+    validateTextureRef(m.roughness, `${p}.roughness`, textures.length, true);
+    validateTextureRef(m.metallic, `${p}.metallic`, textures.length, true);
+    bool(m.ormPacked, `${p}.ormPacked`);
+  }
+
+  for (let i = 0; i < skeletons.length; i++) {
+    const p = `skeletons[${i}]`;
+    const s = obj(skeletons[i], p);
+    str(s.name, `${p}.name`);
+    int(s.model, `${p}.model`, 0, models.length - 1);
+    const jointCount = int(s.jointCount, `${p}.jointCount`, 1, 256);
+    const names = arr(s.names, `${p}.names`);
+    const parents = arr(s.parents, `${p}.parents`);
+    if (names.length !== jointCount || parents.length !== jointCount) fail(p, 'names/parents length ≠ jointCount');
+    names.forEach((n, j) => str(n, `${p}.names[${j}]`));
+    parents.forEach((v, j) => int(v, `${p}.parents[${j}]`, -1, j - 1));
+    const sec = sectionKind(s.section, `${p}.section`, 'skeleton');
+    if (sec.rawLength !== skeletonSectionLayout(jointCount).floatCount * 4) {
+      fail(`${p}.section`, `holds ${sec.rawLength} bytes, expected ${skeletonSectionLayout(jointCount).floatCount * 4}`);
+    }
+  }
+
+  for (let i = 0; i < clips.length; i++) {
+    const p = `clips[${i}]`;
+    const c = obj(clips[i], p);
+    str(c.name, `${p}.name`);
+    int(c.model, `${p}.model`, 0, models.length - 1);
+    int(c.skeleton, `${p}.skeleton`, 0, skeletons.length - 1);
+    fin(c.duration, `${p}.duration`);
+    str(c.encoding, `${p}.encoding`);
+    const sec = sectionKind(c.section, `${p}.section`, 'clip');
+    const channelCount = int(c.channelCount, `${p}.channelCount`, 0, 1 << 20);
+    const trackCount = int(c.trackCount, `${p}.trackCount`, 0, 1 << 20);
+    if (c.encoding === CLIP_ENCODING_SAMPLED_F32 && sec.rawLength < clipSectionLayout(trackCount, channelCount).dataByteOffset) {
+      fail(`${p}.section`, 'too short for its track and channel tables');
+    }
+    if (c.encoding === CLIP_ENCODING_REDUCED_Q16 && sec.rawLength < reducedClipSectionLayout(channelCount, 0).keyFrames) {
+      fail(`${p}.section`, 'too short for its channel tables');
+    }
+  }
+
+  return toc as unknown as PackToc;
+}
+
+export function parsePackToc(bytes: Uint8Array, tocEnd: number): PackToc {
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch (e) {
+    throw new PackError(`pack: TOC is not valid UTF-8 JSON (${(e as Error).message})`);
+  }
+  return validatePackToc(value, tocEnd);
+}
