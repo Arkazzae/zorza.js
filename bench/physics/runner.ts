@@ -201,6 +201,8 @@ export interface SettleResult {
   engine: string;
   scene: string;
   settings: Settings;
+  /** Settings in force (adapter describe()). */
+  effective: Record<string, unknown>;
   supported: boolean;
   note?: string;
   steps: number;
@@ -267,7 +269,7 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   const dynamicBodies = dyn.filter(Boolean).length;
   const lastSpawnStep = Math.max(0, ...scene.bodies.map(b => b.spawnStep ?? 0));
   const res: SettleResult = {
-    engine: a.id, scene: sceneName, settings, supported: true, steps, dynamicBodies, lastSpawnStep,
+    engine: a.id, scene: sceneName, settings, effective: {}, supported: true, steps, dynamicBodies, lastSpawnStep,
     allAsleep: [], awake: [], maxLinear: [], maxAngular: [], maxDv: [], firstImpact: -1, lastImpact: -1, asleepFrom: -1, restFrom: -1,
     awakeAtEnd: 0, finalMaxLinear: 0, finalMaxAngular: 0, lost: { throughFloor: 0, throughWall: 0, fellOff: 0 },
     overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: initialOverlaps(scene), hash: '',
@@ -275,6 +277,7 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   const why = unsupportedReason(a, scene);
   if (why) return { ...res, supported: false, note: why };
   a.build(scene, settings);
+  res.effective = a.describe(settings);
   const spawns = spawnSchedule(scene);
   const alive = scene.bodies.map(b => !b.spawnStep);
   const seen = new Int32Array(n);

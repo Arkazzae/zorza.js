@@ -73,7 +73,9 @@ export function createRapierAdapter(R: any, id: string): PhysicsAdapter {
     awake(i) { return bodies[i].isDynamic() && !bodies[i].isSleeping(); },
     describe() {
       const p = world.integrationParameters;
-      return { numSolverIterations: p.numSolverIterations, numInternalPgsIterations: p.numInternalPgsIterations, lengthUnit: p.lengthUnit, maxCcdSubsteps: p.maxCcdSubsteps };
+      // lengthUnit scales the allowed penetration, the prediction distance and the sleep threshold.
+      return { numSolverIterations: p.numSolverIterations, numInternalPgsIterations: p.numInternalPgsIterations, lengthUnit: p.lengthUnit, maxCcdSubsteps: p.maxCcdSubsteps,
+        allowedPenetration: p.normalizedAllowedLinearError * p.lengthUnit, predictionDistance: p.normalizedPredictionDistance * p.lengthUnit };
     },
     dispose() { world?.free(); world = null; },
   };

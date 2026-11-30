@@ -8,9 +8,10 @@
 // ArrayBuffer (WebAssembly memory) growth over 2,000 steps between forced GCs.
 // --analyze: the settle analysis of the scene (runner.ts analyzeScene: poses
 // after every step, sleep, rest, impacts, lost bodies, residual overlap).
-// --probe-geometry: how the engine's collision shapes differ from the nominal
-// ones (a plate resting on three upward box corners and on three upward thin
-// cylinder rims: how far below the sharp corner or rim it settles).
+// --probe-geometry: how far a resting contact sinks below the nominal shapes:
+// a plate resting flat on three box faces (the solver's penetration tolerance
+// alone), on three upward box corners and on three upward thin-cylinder rims
+// (tolerance plus any rounding of the collision shape).
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -81,9 +82,10 @@ async function main(): Promise<void> {
 }
 
 /**
- * A plate resting on three static features that point up: box corners (0.5 m boxes standing on a
- * vertex) and thin-cylinder rims (cylinders tilted 45°). With the nominal, sharp shapes the plate
- * rests at the feature's top; a rounded collision shape lets it settle lower.
+ * A plate resting on three static features: box faces (0.5 m boxes standing normally), box corners
+ * (boxes standing on a vertex) and thin-cylinder rims (cylinders tilted 45°). On the nominal shapes
+ * the plate rests at the feature's top. On the faces, how far it sinks is the solver's penetration
+ * tolerance alone; on corners and rims a rounded collision shape adds to it.
  */
 function probeGeometry(a: PhysicsAdapter, settings: Settings): Record<string, number> {
   const out: Record<string, number> = {};
@@ -91,13 +93,13 @@ function probeGeometry(a: PhysicsAdapter, settings: Settings): Record<string, nu
   const d = 1 / Math.sqrt(3), ax = [-d, 0, d], l = Math.hypot(ax[0], ax[1], ax[2]), ang = Math.acos(d);
   const corner: [number, number, number, number] = [(ax[0] / l) * Math.sin(ang / 2), 0, (ax[2] / l) * Math.sin(ang / 2), Math.cos(ang / 2)];
   const rim: [number, number, number, number] = [0, 0, Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)];
-  for (const kind of ['boxCorner', 'cylinderRim'] as const) {
-    const box = kind === 'boxCorner';
+  for (const kind of ['boxFace', 'boxCorner', 'cylinderRim'] as const) {
+    const box = kind !== 'cylinderRim', face = kind === 'boxFace';
     const spread = box ? 0.8 : 0.06, plateH = box ? 0.05 : 0.002, plateHalf = box ? 1.2 : 0.1;
-    const top = box ? Math.sqrt(3) * 0.25 : 0.0195 * Math.SQRT1_2 + 0.00165 * Math.SQRT1_2;
+    const top = face ? 0.25 : box ? Math.sqrt(3) * 0.25 : 0.0195 * Math.SQRT1_2 + 0.00165 * Math.SQRT1_2;
     const bodies: PBody[] = [];
     for (const [x, z] of [[1, 0], [-0.5, 0.866], [-0.5, -0.866]]) {
-      bodies.push(box ? { shape: { kind: 'box', hx: 0.25, hy: 0.25, hz: 0.25 }, dynamic: false, p: [x * spread, 0, z * spread], q: corner, mass: 0 }
+      bodies.push(box ? { shape: { kind: 'box', hx: 0.25, hy: 0.25, hz: 0.25 }, dynamic: false, p: [x * spread, 0, z * spread], q: face ? [0, 0, 0, 1] : corner, mass: 0 }
         : { shape: { kind: 'cylinder', r: 0.0195, hh: 0.00165 }, dynamic: false, p: [x * spread, 0, z * spread], q: rim, mass: 0 });
     }
     bodies.push({ shape: { kind: 'box', hx: plateHalf, hy: plateH, hz: plateHalf }, dynamic: true, p: [0, top + plateH + 0.001, 0], q: [0, 0, 0, 1], mass: box ? 10 : 0.05 });

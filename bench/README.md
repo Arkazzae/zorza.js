@@ -457,7 +457,9 @@ measurement is repeated (`--reps`, default 3).
 **Settling piles** (`pour`, `bin`, and the same columns for `pile1000`,
 `cylinders200` and `rest2000`; phase `settle`). Per engine, in its default
 configuration and in its tuned one — or, where no candidate passes the
-tuning, the strongest one tried — one analysis run reads every body's pose
+tuning, the strongest one tried; on the box scenes, a configuration that sets
+a small-object tolerance (Rapier's `lengthUnit`, which also scales its sleep
+threshold, or Jolt's `slop`) runs once more without it — one analysis run reads every body's pose
 after every step, outside any timing, and `--reps` timing runs measure the
 steps. The analysis run splits the timing runs' steps into the **active**
 phase (from the first impact until every body sleeps) and the **settled**
@@ -489,13 +491,16 @@ pairs. The report gives the deepest pair and the number of pairs deeper than
 0.1, 0.5 and 1 mm, and the same over flat contacts only (face on face, cap on
 cap or on a face), where rounded collision shapes play no part.
 
-Engines do not all collide the nominal shapes: Jolt rounds box edges with a
-convex radius (5 cm by default) and Havok rounds them too. The suite measures
-it with a probe — a plate resting on three upward box corners, and on three
-upward thin-cylinder rims — and reports how far below the sharp corner or rim
-the plate settles; corner and edge contacts of those engines then show that
-much overlap against the nominal boxes even with a perfect solver, which is
-why the flat-contact columns are given separately.
+Engines do not all collide the nominal shapes. The suite probes it, per
+configuration: a plate resting flat on three box faces, on three upward box
+corners and on three upward thin-cylinder rims, and how far below the nominal
+top it settles. On the faces every engine stays within 0.05 mm; on the box
+corners Jolt's plate settles 20 mm lower and Havok's 11 mm (their box
+collision shapes have rounded corners: Jolt's convex radius, 5 cm by default,
+and an internal one in Havok), Rapier's and cannon-es's within 0.06 mm. Corner
+and edge contacts of those two engines therefore show that much overlap
+against the nominal boxes even with a perfect solver, which is why the
+flat-contact columns are given separately.
 
 The `pour` and `bin` definitions reproduce the engine's own acceptance scenes
 of the same names exactly (body count, sizes, masses, initial poses and

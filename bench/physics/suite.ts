@@ -256,23 +256,39 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   const settle: Record<string, any> = {};
   const geometry: Record<string, any> = {};
   if (phase('settle')) {
-    const settleConfigs = (e: string): { config: string; settings: Record<string, number> }[] => {
+    // Settings that rescale an engine's tolerances (and, for Rapier, its sleep threshold) for
+    // millimetre-sized bodies: on the 0.5 m box scenes the stronger configuration also runs without them.
+    const SCALE_KEYS = ['lengthUnit', 'slop'];
+    const BOX_SCENES = ['pile1000', 'bin', 'rest2000'];
+    const settleConfigs = (e: string, scene: string): { config: string; settings: Record<string, number> }[] => {
       const list = [{ config: 'default', settings: {} as Record<string, number> }];
       const t = tuned[e]?.settings, cands = CANDIDATES[e] ?? [{}], strongest = cands[cands.length - 1];
       if (t && JSON.stringify(t) !== '{}') list.push({ config: 'tuned', settings: t });
       else if (!t && JSON.stringify(strongest) !== '{}') list.push({ config: 'strongest', settings: strongest });
+      const last = list[list.length - 1];
+      if (BOX_SCENES.includes(scene) && last.config !== 'default' && SCALE_KEYS.some(k => k in last.settings)) {
+        const unscaled = Object.fromEntries(Object.entries(last.settings).filter(([k]) => !SCALE_KEYS.includes(k)));
+        if (Object.keys(unscaled).length) list.push({ config: `${last.config}-unscaled`, settings: unscaled });
+      }
       return list;
     };
     for (const e of o.engines) {
-      const g = spawnSync(process.execPath, [join(o.benchDir, 'physics', 'node-run.ts'), '--engine', e, '--probe-geometry'], { encoding: 'utf8', timeout: 300000 });
-      try { geometry[e] = JSON.parse((g.stdout ?? '').trim().split('\n').pop() ?? ''); } catch { geometry[e] = { error: (g.stderr ?? '').slice(-300) }; }
-      log(`geometry ${e}: ${JSON.stringify(geometry[e])}`);
+      const seen = new Set<string>();
+      for (const sc of ['pour', 'bin']) for (const c of settleConfigs(e, sc)) {
+        if (seen.has(c.config)) continue;
+        seen.add(c.config);
+        const g = spawnSync(process.execPath, [join(o.benchDir, 'physics', 'node-run.ts'), '--engine', e, '--probe-geometry', '--settings', JSON.stringify(c.settings)], { encoding: 'utf8', timeout: 300000 });
+        let res: Record<string, unknown>;
+        try { res = JSON.parse((g.stdout ?? '').trim().split('\n').pop() ?? ''); } catch { res = { error: (g.stderr ?? '').slice(-300) }; }
+        geometry[`${e}|${c.config}`] = { ...res, settings: c.settings };
+        log(`geometry ${e} ${c.config}: ${JSON.stringify(res)}`);
+      }
     }
     const scenes = SETTLE.filter(sc => o.scenes.includes(sc));
     for (const scene of scenes) for (let k = 0; k < o.engines.length; k++) {
       const e = o.engines[k];
       let defaultSeconds = 0;
-      for (const c of settleConfigs(e)) {
+      for (const c of settleConfigs(e, scene)) {
         const key = `${scene}|${c.config}|${e}`;
         // A configuration stronger than the default costs more per step; when the default run alone took
         // over 30 s, the stronger one is skipped rather than left to run for many minutes.
@@ -322,7 +338,7 @@ function summarizeSettle(engine: string, scene: string, c: { config: string; set
   const after = (from: number): number | null => (from < 0 ? null : round(Math.max(0, from - a.lastImpact) / 60, 3));
   const o = a.overlapsAtEnd, o0 = a.overlapsAtStart;
   return {
-    ...base, supported: true, steps: a.steps, dynamicBodies: a.dynamicBodies,
+    ...base, supported: true, steps: a.steps, dynamicBodies: a.dynamicBodies, effective: a.effective,
     active: { steps: active.length / Math.max(1, timing.length), median: round(med(active), 4), p95: round(pct(active, 95), 4) },
     settled: { steps: settled.length / Math.max(1, timing.length), median: settled.length ? round(med(settled), 4) : null, p95: settled.length ? round(pct(settled, 95), 4) : null },
     firstImpactS: sec(a.firstImpact), lastImpactS: sec(a.lastImpact),
@@ -434,10 +450,10 @@ function markdown(o: SuiteOptions, meta: Record<string, any>, tuned: Record<stri
 function settleMarkdown(settle: Record<string, any>, geometry: Record<string, any>): string {
   if (!Object.keys(settle).length) return '';
   const L: string[] = ['## Settling piles (Node)', ''];
-  L.push(`Per engine in its default configuration and in its tuned one (the cheapest candidate that passed the tuning above) or, where none passed, the strongest candidate tried (\`strongest\`). One analysis run reads every body's pose after every step (outside any timing); ${'`'}reps${'`'} separate timing runs give the step times, split by the analysis run's per-step state: **active** = from the first impact until every body sleeps, **settled** = every body asleep (the engine's own sleep state). An **impact** is a body's velocity changing by more than ${IMPACT_DV} m/s in one step (free fall changes it by 0.16 m/s). **asleep** = time from the last impact until every body is asleep for good by the engine's own state; **at rest** = the same by speeds alone (every body under ${REST_LINEAR * 1000} mm/s and ${REST_ANGULAR} rad/s from then to the end, from pose differences). **lost** = ended below the floor's top inside its footprint / past a wall's inner face / off the floor. **Overlap** = residual interpenetration of the final poses against the nominal shapes, measured by bench/physics/overlap.ts for every engine alike (exact for box pairs, numerical within 0.001 mm otherwise): deepest pair, and pairs deeper than 0.1 / 0.5 / 1 mm; **flat** = the same over face-on-face contacts only, where an engine's rounded collision shapes play no part.`, '');
+  L.push(`Per engine in its default configuration and in its tuned one (the cheapest candidate that passed the tuning above) or, where none passed, the strongest candidate tried (\`strongest\`); on the box scenes a configuration that sets a small-object tolerance (Rapier's \`lengthUnit\`, which also scales its sleep threshold, or Jolt's \`slop\`) runs once more without it (\`-unscaled\`). One analysis run reads every body's pose after every step (outside any timing); ${'`'}reps${'`'} separate timing runs give the step times, split by the analysis run's per-step state: **active** = from the first impact until every body sleeps, **settled** = every body asleep (the engine's own sleep state). An **impact** is a body's velocity changing by more than ${IMPACT_DV} m/s in one step (free fall changes it by 0.16 m/s). **asleep** = time from the last impact until every body is asleep for good by the engine's own state; **at rest** = the same by speeds alone (every body under ${REST_LINEAR * 1000} mm/s and ${REST_ANGULAR} rad/s from then to the end, from pose differences). **lost** = ended below the floor's top inside its footprint / past a wall's inner face / off the floor. **Overlap** = residual interpenetration of the final poses against the nominal shapes, measured by bench/physics/overlap.ts for every engine alike (exact for box pairs, numerical within 0.001 mm otherwise): deepest pair, and pairs deeper than 0.1 / 0.5 / 1 mm; **flat** = the same over face-on-face contacts only, where an engine's rounded collision shapes play no part.`, '');
   if (Object.keys(geometry).length) {
-    L.push('Collision shapes against the nominal ones (a plate resting on three upward box corners, and on three upward thin-cylinder rims; how far below the sharp corner or rim it settles; ~0 = sharp):', '', '| engine | box corner | thin-cylinder rim |', '|---|---|---|');
-    for (const [e, g] of Object.entries(geometry)) L.push(`| ${e} | ${g.error ? 'error' : `${g.boxCornerBelowMm} mm`} | ${g.error ? '' : `${g.cylinderRimBelowMm} mm`} |`);
+    L.push('How far a resting contact sinks below the nominal shapes: a plate resting flat on three box faces (the solver\'s penetration tolerance alone), on three upward box corners and on three upward thin-cylinder rims (tolerance plus any rounding of the collision shape); 0 = exactly on the nominal shape:', '', '| engine | config | box face | box corner | thin-cylinder rim |', '|---|---|---|---|---|');
+    for (const [k, g] of Object.entries(geometry)) { const [e, c] = k.split('|'); L.push(`| ${e} | ${c} | ${g.error ? 'error' : `${g.boxFaceBelowMm} mm`} | ${g.error ? '' : `${g.boxCornerBelowMm} mm`} | ${g.error ? '' : `${g.cylinderRimBelowMm} mm`} |`); }
     L.push('');
   }
   const scenes = [...new Set(Object.values(settle).map((v: any) => v.scene))];
@@ -450,7 +466,8 @@ function settleMarkdown(settle: Record<string, any>, geometry: Record<string, an
     L.push('| engine | config | active ms median / p95 | settled ms median / p95 | last impact | asleep after it (engine) | at rest after it (speeds) | awake at end | lost floor / wall / off | overlap max | pairs > 0.1 / 0.5 / 1 mm | flat max | flat > 0.1 mm | deterministic |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const r of rows) {
       if (!r.supported) { L.push(`| ${r.engine} | ${r.config} | ${r.error ? `error: ${String(r.error).split('\n')[0].slice(0, 80)}` : `not supported (${r.note})`} | | | | | | | | | | | |`); continue; }
-      L.push(`| ${r.engine} | ${r.config}${r.config !== 'default' ? ` \`${JSON.stringify(r.settings)}\`` : ''} | ${t(r.active.median)} / ${t(r.active.p95)} | ${r.settled.median === null ? 'never all asleep' : `${t(r.settled.median)} / ${t(r.settled.p95)}`} | ${r.lastImpactS === null ? '–' : `${r.lastImpactS} s`} | ${r.asleepAfterImpactS === null ? '**never**' : `${r.asleepAfterImpactS} s`} | ${r.restAfterImpactS === null ? '**never**' : `${r.restAfterImpactS} s`} | ${r.awakeAtEnd}/${r.dynamicBodies} | ${r.lost.throughFloor} / ${r.lost.throughWall} / ${r.lost.fellOff} | ${r.overlap.maxMm} mm | ${r.overlap.over['0.1mm']} / ${r.overlap.over['0.5mm']} / ${r.overlap.over['1mm']} | ${r.overlap.flatMaxMm} mm | ${r.overlap.flatOver['0.1mm']} | ${r.deterministic ? 'yes' : `no (${r.hashes.length})`} |`);
+      const tol = r.effective?.allowedPenetration ?? r.effective?.penetrationSlop;
+      L.push(`| ${r.engine} | ${r.config}${r.config !== 'default' ? ` \`${JSON.stringify(r.settings)}\`` : ''}${tol !== undefined ? ` (allowed penetration ${round(tol * 1000, 2)} mm)` : ''} | ${t(r.active.median)} / ${t(r.active.p95)} | ${r.settled.median === null ? 'never all asleep' : `${t(r.settled.median)} / ${t(r.settled.p95)}`} | ${r.lastImpactS === null ? '–' : `${r.lastImpactS} s`} | ${r.asleepAfterImpactS === null ? '**never**' : `${r.asleepAfterImpactS} s`} | ${r.restAfterImpactS === null ? '**never**' : `${r.restAfterImpactS} s`} | ${r.awakeAtEnd}/${r.dynamicBodies} | ${r.lost.throughFloor} / ${r.lost.throughWall} / ${r.lost.fellOff} | ${r.overlap.maxMm} mm | ${r.overlap.over['0.1mm']} / ${r.overlap.over['0.5mm']} / ${r.overlap.over['1mm']} | ${r.overlap.flatMaxMm} mm | ${r.overlap.flatOver['0.1mm']} | ${r.deterministic ? 'yes' : `no (${r.hashes.length})`} |`);
     }
     L.push('');
   }
