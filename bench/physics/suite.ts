@@ -11,16 +11,25 @@
 //  4. heap: JS heap and ArrayBuffer growth over 2,000 steps of pile1000;
 //  5. browser runs: the performance scenes in headless Chrome, default settings;
 //  6. profile: where the engine's step time goes (V8 CPU profile, self time per source file);
-//  7. report: bench/results/<name>-physics.json and .md.
+//  7. settle: the settling piles (pour, bin, pile1000, cylinders200, rest2000) per engine in
+//     its default and its tuned configuration (or, where no candidate passes the tuning, the
+//     strongest one tried): one analysis run (runner.ts analyzeScene: sleep, rest, impacts,
+//     lost bodies, residual overlap) and timing runs split into the active and the settled
+//     phase; plus a probe of how each engine's collision shapes differ from the nominal ones;
+//  8. report: bench/results/<name>-physics.json and .md.
 
 import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
+import { IMPACT_DV, REST_ANGULAR, REST_LINEAR } from './runner.ts';
 
 export const PHYSICS_ENGINES = ['engine', 'rapier', 'rapier-simd', 'havok', 'jolt', 'cannon'];
-export const PHYSICS_SCENE_LIST = ['pile1000', 'rest2000', 'cylinders200', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'];
+export const PHYSICS_SCENE_LIST = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'];
+/** Measured by the settle phase only (their own phase-split timing runs). */
+const SETTLE_ONLY = ['pour', 'bin'];
+const SETTLE = ['pour', 'bin', 'pile1000', 'cylinders200', 'rest2000'];
 const BROWSER_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'rays1000', 'chain20'];
 const CORRECTNESS = ['cylinderstack20', 'boxstack10', 'disc', 'disc-ccd'];
 
@@ -67,8 +76,8 @@ function pct(v: readonly number[], p: number): number {
 }
 const med = (v: readonly number[]): number => pct(v.filter(Number.isFinite), 50);
 
-function nodeRun(o: SuiteOptions, engine: string, scene: string, settings: Record<string, number>, extra: string[] = []): Run {
-  const r = spawnSync(process.execPath, ['--expose-gc', ...extra, join(o.benchDir, 'physics', 'node-run.ts'), '--engine', engine, '--scene', scene, '--settings', JSON.stringify(settings)],
+function nodeRun(o: SuiteOptions, engine: string, scene: string, settings: Record<string, number>, extra: string[] = [], mode: string[] = []): Run {
+  const r = spawnSync(process.execPath, ['--expose-gc', ...extra, join(o.benchDir, 'physics', 'node-run.ts'), '--engine', engine, '--scene', scene, '--settings', JSON.stringify(settings), ...mode],
     { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
   const line = (r.stdout ?? '').trim().split('\n').pop() ?? '';
   try { return JSON.parse(line); } catch { return { engine, scene, settings, error: `exit ${r.status}: ${(r.stderr ?? '').split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 600)}` }; }
@@ -150,10 +159,11 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
     if (t && JSON.stringify(t) !== '{}') list.push({ config: 'tuned', settings: t });
     return list;
   };
-  const total = phase('node') ? o.reps * o.scenes.length * o.engines.reduce((a, e) => a + configs(e).length, 0) : 0;
+  const nodeScenes = o.scenes.filter(sc => !SETTLE_ONLY.includes(sc));
+  const total = phase('node') ? o.reps * nodeScenes.length * o.engines.reduce((a, e) => a + configs(e).length, 0) : 0;
   let done = 0;
   for (let rep = 0; rep < (phase('node') ? o.reps : 0); rep++) {
-    for (const scene of o.scenes) {
+    for (const scene of nodeScenes) {
       const order = o.engines.map((_, i) => o.engines[(i + rep) % o.engines.length]);
       for (const e of order) for (const c of configs(e)) {
         const bg = o.helpers.backgroundLoad();
@@ -242,11 +252,92 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
     }
   }
 
-  await writeReport(o, runs, tuned, sizes, profiles);
+  // 7. settle
+  const settle: Record<string, any> = {};
+  const geometry: Record<string, any> = {};
+  if (phase('settle')) {
+    const settleConfigs = (e: string): { config: string; settings: Record<string, number> }[] => {
+      const list = [{ config: 'default', settings: {} as Record<string, number> }];
+      const t = tuned[e]?.settings, cands = CANDIDATES[e] ?? [{}], strongest = cands[cands.length - 1];
+      if (t && JSON.stringify(t) !== '{}') list.push({ config: 'tuned', settings: t });
+      else if (!t && JSON.stringify(strongest) !== '{}') list.push({ config: 'strongest', settings: strongest });
+      return list;
+    };
+    for (const e of o.engines) {
+      const g = spawnSync(process.execPath, [join(o.benchDir, 'physics', 'node-run.ts'), '--engine', e, '--probe-geometry'], { encoding: 'utf8', timeout: 300000 });
+      try { geometry[e] = JSON.parse((g.stdout ?? '').trim().split('\n').pop() ?? ''); } catch { geometry[e] = { error: (g.stderr ?? '').slice(-300) }; }
+      log(`geometry ${e}: ${JSON.stringify(geometry[e])}`);
+    }
+    const scenes = SETTLE.filter(sc => o.scenes.includes(sc));
+    for (const scene of scenes) for (let k = 0; k < o.engines.length; k++) {
+      const e = o.engines[k];
+      let defaultSeconds = 0;
+      for (const c of settleConfigs(e)) {
+        const key = `${scene}|${c.config}|${e}`;
+        // A configuration stronger than the default costs more per step; when the default run alone took
+        // over 30 s, the stronger one is skipped rather than left to run for many minutes.
+        if (c.config !== 'default' && defaultSeconds > 30) {
+          settle[key] = { engine: e, scene, config: c.config, settings: c.settings, supported: false, note: `skipped: the default configuration already took ${Math.round(defaultSeconds)} s per run` };
+          log(`settle ${scene} ${e} ${c.config}: skipped (default took ${Math.round(defaultSeconds)} s)`);
+          continue;
+        }
+        const t0 = Date.now();
+        const a = nodeRun(o, e, scene, c.settings, [], ['--analyze']);
+        if (c.config === 'default') defaultSeconds = (Date.now() - t0) / 1000;
+        const timing: Run[] = [];
+        for (let rep = 0; rep < o.reps; rep++) {
+          const bg = o.helpers.backgroundLoad();
+          const r = nodeRun(o, e, scene, c.settings);
+          timing.push({ rep, background: bg, startedAt: new Date().toISOString(), stepMs: r.stepMs, hash: r.hash, error: r.error, supported: r.supported, note: r.note });
+        }
+        settle[key] = summarizeSettle(e, scene, c, a, timing);
+        const sm = settle[key];
+        log(`settle ${scene} ${e} ${c.config}: ${sm.error ? `ERROR ${sm.error}` : !sm.supported ? `unsupported (${sm.note})` : `active ${sm.active.median} / ${sm.active.p95} ms, settled ${sm.settled.median ?? '–'} ms, asleep ${sm.asleepAfterImpactS === null ? 'never' : sm.asleepAfterImpactS + ' s after the last impact'}, overlap max ${sm.overlap.maxMm} mm (${sm.overlap.over['0.1mm']} pairs > 0.1 mm)`}`);
+        runs.push({ env: 'settle', engine: e, scene, config: c.config, settings: c.settings, analysis: { ...a, allAsleep: undefined, awake: undefined, maxLinear: undefined, maxAngular: undefined, maxDv: undefined }, timing: timing.map(t => ({ ...t, stepMs: undefined })) });
+        await save();
+      }
+    }
+  }
+
+  await writeReport(o, runs, tuned, sizes, profiles, settle, geometry);
+}
+
+/** One engine × scene × configuration of the settle phase: analysis outcome plus phase-split step times. */
+function summarizeSettle(engine: string, scene: string, c: { config: string; settings: Record<string, number> }, a: Run, timing: Run[]): Record<string, any> {
+  const base = { engine, scene, config: c.config, settings: c.settings };
+  if (a.error) return { ...base, error: a.error, supported: false };
+  if (!a.supported) return { ...base, supported: false, note: a.note };
+  // Phases from the analysis run (same engine, settings and initial state: the same trajectory when the engine is deterministic).
+  const active: number[] = [], settled: number[] = [];
+  const hashes = new Set<string>([a.hash]);
+  for (const t of timing) {
+    if (t.error || !t.stepMs) continue;
+    hashes.add(t.hash);
+    for (let s = 0; s < t.stepMs.length; s++) {
+      if (a.allAsleep[s]) settled.push(t.stepMs[s]);
+      else if (a.firstImpact >= 0 && s >= a.firstImpact) active.push(t.stepMs[s]);
+    }
+  }
+  const sec = (s: number): number | null => (s < 0 ? null : round(s / 60, 3));
+  const after = (from: number): number | null => (from < 0 ? null : round(Math.max(0, from - a.lastImpact) / 60, 3));
+  const o = a.overlapsAtEnd, o0 = a.overlapsAtStart;
+  return {
+    ...base, supported: true, steps: a.steps, dynamicBodies: a.dynamicBodies,
+    active: { steps: active.length / Math.max(1, timing.length), median: round(med(active), 4), p95: round(pct(active, 95), 4) },
+    settled: { steps: settled.length / Math.max(1, timing.length), median: settled.length ? round(med(settled), 4) : null, p95: settled.length ? round(pct(settled, 95), 4) : null },
+    firstImpactS: sec(a.firstImpact), lastImpactS: sec(a.lastImpact),
+    asleepAtS: sec(a.asleepFrom), asleepAfterImpactS: after(a.asleepFrom),
+    restAtS: sec(a.restFrom), restAfterImpactS: after(a.restFrom),
+    awakeAtEnd: a.awakeAtEnd, finalMaxLinear: a.finalMaxLinear, finalMaxAngular: a.finalMaxAngular, lost: a.lost,
+    overlap: { maxMm: round(o.maxDepth * 1000, 3), over: o.over, flatMaxMm: round(o.flatMaxDepth * 1000, 3), flatOver: o.flatOver, deepest: o.deepest, pairs: o.pairsExamined },
+    overlapAtStart: { maxMm: round(o0.maxDepth * 1000, 3), over: o0.over },
+    deterministic: hashes.size === 1, hashes: [...hashes],
+    timingRuns: timing.filter(t => !t.error).length,
+  };
 }
 
 async function writeReport(o: SuiteOptions, runs: Run[], tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }>,
-  sizes: Record<string, Record<string, number>>, profiles: Record<string, Record<string, number>>): Promise<void> {
+  sizes: Record<string, Record<string, number>>, profiles: Record<string, Record<string, number>>, settle: Record<string, any> = {}, geometry: Record<string, any> = {}): Promise<void> {
   const agg: Record<string, any> = {};
   const key = (r: Run): string => `${r.env}|${r.scene}|${r.config}|${r.engine}`;
   for (const r of runs.filter(r => r.env === 'node' || r.env === 'browser')) (agg[key(r)] ??= []).push(r);
@@ -277,8 +368,8 @@ async function writeReport(o: SuiteOptions, runs: Run[], tuned: Record<string, {
   const bgs = runs.map(r => r.background?.loadavg?.[0]).filter(Number.isFinite) as number[];
   const meta = { name: o.name, date: new Date().toISOString(), reps: o.reps, engines: o.engines, scenes: o.scenes, versions, sizes, background: { min: Math.min(...bgs), median: med(bgs), max: Math.max(...bgs) } };
   const resultsDir = join(o.benchDir, 'results');
-  await writeFile(join(resultsDir, `${o.name}-physics.json`), JSON.stringify({ meta, tuned, summary, heap, profiles, runs }, null, 1));
-  await writeFile(join(resultsDir, `${o.name}-physics.md`), markdown(o, meta, tuned, summary, heap, profiles));
+  await writeFile(join(resultsDir, `${o.name}-physics.json`), JSON.stringify({ meta, tuned, summary, heap, profiles, settle, geometry, runs }, null, 1));
+  await writeFile(join(resultsDir, `${o.name}-physics.md`), markdown(o, meta, tuned, summary, heap, profiles) + settleMarkdown(settle, geometry));
   console.log(`physics: wrote ${relative(process.cwd(), join(resultsDir, `${o.name}-physics.json`))} and .md`);
 }
 
@@ -337,5 +428,36 @@ function markdown(o: SuiteOptions, meta: Record<string, any>, tuned: Record<stri
     for (const [scene, p] of Object.entries(profiles)) L.push(`- **${scene}**: ${Object.entries(p).slice(0, 12).map(([k, v]) => `${k} ${v} %`).join('; ')}`);
     L.push('');
   }
+  return L.join('\n');
+}
+
+function settleMarkdown(settle: Record<string, any>, geometry: Record<string, any>): string {
+  if (!Object.keys(settle).length) return '';
+  const L: string[] = ['## Settling piles (Node)', ''];
+  L.push(`Per engine in its default configuration and in its tuned one (the cheapest candidate that passed the tuning above) or, where none passed, the strongest candidate tried (\`strongest\`). One analysis run reads every body's pose after every step (outside any timing); ${'`'}reps${'`'} separate timing runs give the step times, split by the analysis run's per-step state: **active** = from the first impact until every body sleeps, **settled** = every body asleep (the engine's own sleep state). An **impact** is a body's velocity changing by more than ${IMPACT_DV} m/s in one step (free fall changes it by 0.16 m/s). **asleep** = time from the last impact until every body is asleep for good by the engine's own state; **at rest** = the same by speeds alone (every body under ${REST_LINEAR * 1000} mm/s and ${REST_ANGULAR} rad/s from then to the end, from pose differences). **lost** = ended below the floor's top inside its footprint / past a wall's inner face / off the floor. **Overlap** = residual interpenetration of the final poses against the nominal shapes, measured by bench/physics/overlap.ts for every engine alike (exact for box pairs, numerical within 0.001 mm otherwise): deepest pair, and pairs deeper than 0.1 / 0.5 / 1 mm; **flat** = the same over face-on-face contacts only, where an engine's rounded collision shapes play no part.`, '');
+  if (Object.keys(geometry).length) {
+    L.push('Collision shapes against the nominal ones (a plate resting on three upward box corners, and on three upward thin-cylinder rims; how far below the sharp corner or rim it settles; ~0 = sharp):', '', '| engine | box corner | thin-cylinder rim |', '|---|---|---|');
+    for (const [e, g] of Object.entries(geometry)) L.push(`| ${e} | ${g.error ? 'error' : `${g.boxCornerBelowMm} mm`} | ${g.error ? '' : `${g.cylinderRimBelowMm} mm`} |`);
+    L.push('');
+  }
+  const scenes = [...new Set(Object.values(settle).map((v: any) => v.scene))];
+  const t = (v: number | null | undefined, d = 3): string => (v === null || v === undefined || !Number.isFinite(v) ? '–' : v.toFixed(d));
+  for (const scene of scenes) {
+    const rows = Object.values(settle).filter((v: any) => v.scene === scene) as any[];
+    const first = rows.find(r => r.supported);
+    L.push(`### ${scene}`, '');
+    if (first) L.push(`${first.dynamicBodies} dynamic bodies, ${first.steps} steps. The scene as defined starts with ${first.overlapAtStart.over['0.1mm']} overlapping pairs deeper than 0.1 mm (deepest ${first.overlapAtStart.maxMm} mm), the same for every engine.`, '');
+    L.push('| engine | config | active ms median / p95 | settled ms median / p95 | last impact | asleep after it (engine) | at rest after it (speeds) | awake at end | lost floor / wall / off | overlap max | pairs > 0.1 / 0.5 / 1 mm | flat max | flat > 0.1 mm | deterministic |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const r of rows) {
+      if (!r.supported) { L.push(`| ${r.engine} | ${r.config} | ${r.error ? `error: ${String(r.error).split('\n')[0].slice(0, 80)}` : `not supported (${r.note})`} | | | | | | | | | | | |`); continue; }
+      L.push(`| ${r.engine} | ${r.config}${r.config !== 'default' ? ` \`${JSON.stringify(r.settings)}\`` : ''} | ${t(r.active.median)} / ${t(r.active.p95)} | ${r.settled.median === null ? 'never all asleep' : `${t(r.settled.median)} / ${t(r.settled.p95)}`} | ${r.lastImpactS === null ? '–' : `${r.lastImpactS} s`} | ${r.asleepAfterImpactS === null ? '**never**' : `${r.asleepAfterImpactS} s`} | ${r.restAfterImpactS === null ? '**never**' : `${r.restAfterImpactS} s`} | ${r.awakeAtEnd}/${r.dynamicBodies} | ${r.lost.throughFloor} / ${r.lost.throughWall} / ${r.lost.fellOff} | ${r.overlap.maxMm} mm | ${r.overlap.over['0.1mm']} / ${r.overlap.over['0.5mm']} / ${r.overlap.over['1mm']} | ${r.overlap.flatMaxMm} mm | ${r.overlap.flatOver['0.1mm']} | ${r.deterministic ? 'yes' : `no (${r.hashes.length})`} |`);
+    }
+    L.push('');
+  }
+  L.push('### Cost of an asleep world', '', 'Median step time once every body sleeps (default configuration), per scene; "–" where the engine never put the whole scene to sleep.', '');
+  const engines = [...new Set(Object.values(settle).map((v: any) => v.engine))];
+  L.push(`| engine | ${scenes.join(' | ')} |`, `|---|${scenes.map(() => '---').join('|')}|`);
+  for (const e of engines) L.push(`| ${e} | ${scenes.map(sc => { const r = settle[`${sc}|default|${e}`]; return r?.supported && r.settled.median !== null ? `${t(r.settled.median)} ms` : '–'; }).join(' | ')} |`);
+  L.push('');
   return L.join('\n');
 }

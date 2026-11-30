@@ -8,7 +8,7 @@
 // closest-hit collector.
 
 import type { PhysicsAdapter, Settings } from '../runner.ts';
-import type { PScene, PShape } from '../scenes.ts';
+import type { PBody, PScene, PShape } from '../scenes.ts';
 
 export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Promise<any>): PhysicsAdapter {
   let J: any;
@@ -17,6 +17,8 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
   let collisionSteps = 1;
   let rayObjs: any = null;
   const L_STATIC = 0, L_MOVING = 1;
+  let makeBody: (b: PBody) => any = () => null;
+  let current: PScene | null = null;
   return {
     id: 'jolt', version: '1.1.2',
     supports: { rays: true, ccd: true, joints: true, cylinder: 'native cylinder (0.5 mm convex radius)' },
@@ -61,7 +63,7 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
         }
         return sh;
       };
-      ids = scene.bodies.map(b => {
+      makeBody = (b: PBody): any => {
         const cs = new J.BodyCreationSettings(shapeOf(b.shape), new J.RVec3(b.p[0], b.p[1], b.p[2]), new J.Quat(b.q[0], b.q[1], b.q[2], b.q[3]),
           b.dynamic ? J.EMotionType_Dynamic : J.EMotionType_Static, b.dynamic ? L_MOVING : L_STATIC);
         cs.mFriction = scene.friction;
@@ -76,7 +78,10 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
         J.destroy(cs);
         bi.AddBody(body.GetID(), b.dynamic ? J.EActivation_Activate : J.EActivation_DontActivate);
         return body;
-      });
+      };
+      current = scene;
+      // Bodies with a spawn step join the world later (spawn()).
+      ids = scene.bodies.map(b => (b.spawnStep ? null : makeBody(b)));
       for (const j of scene.joints) {
         const c = new J.PointConstraintSettings();
         c.mSpace = J.EConstraintSpace_WorldSpace;
@@ -103,6 +108,7 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
         hits[i] = r.collector.HadHit() ? r.collector.mHit.mFraction * maxDist : -1;
       }
     },
+    spawn(i) { ids[i] = makeBody(current!.bodies[i]); },
     pose(i, out) {
       const p = ids[i].GetPosition(), q = ids[i].GetRotation();
       out[0] = p.GetX(); out[1] = p.GetY(); out[2] = p.GetZ(); out[3] = q.GetX(); out[4] = q.GetY(); out[5] = q.GetZ(); out[6] = q.GetW();

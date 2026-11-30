@@ -5,12 +5,14 @@
 // PointToPointConstraint; ray casts = world.raycastClosest.
 
 import type { PhysicsAdapter, Settings } from '../runner.ts';
-import type { PScene, PShape } from '../scenes.ts';
+import type { PBody, PScene, PShape } from '../scenes.ts';
 
 export function createCannonAdapter(C: any): PhysicsAdapter {
   let world: any = null;
   let bodies: any[] = [];
   let from: any, to: any, result: any;
+  let makeBody: (b: PBody) => any = () => null;
+  let current: PScene | null = null;
   return {
     id: 'cannon', version: '0.20.0',
     supports: { rays: true, ccd: false, joints: true, cylinder: 'convex polyhedron, 16 sides' },
@@ -31,13 +33,16 @@ export function createCannonAdapter(C: any): PhysicsAdapter {
         }
         return sh;
       };
-      bodies = scene.bodies.map(b => {
+      makeBody = (b: PBody): any => {
         const body = new C.Body({ mass: b.dynamic ? b.mass : 0, type: b.dynamic ? C.Body.DYNAMIC : C.Body.STATIC, shape: shapeOf(b.shape),
           position: new C.Vec3(b.p[0], b.p[1], b.p[2]), quaternion: new C.Quaternion(b.q[0], b.q[1], b.q[2], b.q[3]) });
         if (b.v) body.velocity.set(b.v[0], b.v[1], b.v[2]);
         world.addBody(body);
         return body;
-      });
+      };
+      current = scene;
+      // Bodies with a spawn step join the world later (spawn()).
+      bodies = scene.bodies.map(b => (b.spawnStep ? null : makeBody(b)));
       for (const j of scene.joints) {
         const a = bodies[j.a], b = bodies[j.b];
         const anchor = new C.Vec3(j.anchor[0], j.anchor[1], j.anchor[2]);
@@ -57,6 +62,7 @@ export function createCannonAdapter(C: any): PhysicsAdapter {
         hits[i] = world.raycastClosest(from, to, { skipBackfaces: true }, result) ? result.distance : -1;
       }
     },
+    spawn(i) { bodies[i] = makeBody(current!.bodies[i]); },
     pose(i, out) {
       const p = bodies[i].position, q = bodies[i].quaternion;
       out[0] = p.x; out[1] = p.y; out[2] = p.z; out[3] = q.x; out[4] = q.y; out[5] = q.z; out[6] = q.w;

@@ -5,7 +5,7 @@
 // constraint with the three linear axes locked; ray casts = query collector.
 
 import type { PhysicsAdapter, Settings } from '../runner.ts';
-import type { PScene, PShape } from '../scenes.ts';
+import type { PBody, PScene, PShape } from '../scenes.ts';
 
 export function createHavokAdapter(factory: (opts?: Record<string, unknown>) => Promise<any>, factoryOptions: Record<string, unknown> = {}): PhysicsAdapter {
   let HK: any;
@@ -18,6 +18,8 @@ export function createHavokAdapter(factory: (opts?: Record<string, unknown>) => 
     if (res !== HK.Result.RESULT_OK) throw new Error(`havok: call failed (${res})`);
     return Array.isArray(r) ? r[1] : undefined;
   };
+  let makeBody: (b: PBody) => any = () => null;
+  let current: PScene | null = null;
   return {
     id: 'havok', version: '1.3.14',
     supports: { rays: true, ccd: false, joints: true, cylinder: 'native cylinder' },
@@ -40,7 +42,7 @@ export function createHavokAdapter(factory: (opts?: Record<string, unknown>) => 
         }
         return sh;
       };
-      bodies = scene.bodies.map(b => {
+      makeBody = (b: PBody): any => {
         const body = ok(HK.HP_Body_Create());
         const sh = shapeOf(b.shape);
         HK.HP_Body_SetShape(body, sh);
@@ -54,7 +56,10 @@ export function createHavokAdapter(factory: (opts?: Record<string, unknown>) => 
         if (b.v) HK.HP_Body_SetLinearVelocity(body, [b.v[0], b.v[1], b.v[2]]);
         HK.HP_World_AddBody(world, body, false);
         return body;
-      });
+      };
+      current = scene;
+      // Bodies with a spawn step join the world later (spawn()).
+      bodies = scene.bodies.map(b => (b.spawnStep ? null : makeBody(b)));
       for (const j of scene.joints) {
         const c = ok(HK.HP_Constraint_Create());
         const a = bodies[j.a], b = bodies[j.b];
@@ -89,6 +94,7 @@ export function createHavokAdapter(factory: (opts?: Record<string, unknown>) => 
         } else hits[i] = -1;
       }
     },
+    spawn(i) { bodies[i] = makeBody(current!.bodies[i]); },
     pose(i, out) {
       const [t, q] = ok(HK.HP_Body_GetQTransform(bodies[i]));
       out[0] = t[0]; out[1] = t[1]; out[2] = t[2]; out[3] = q[0]; out[4] = q[1]; out[5] = q[2]; out[6] = q[3];

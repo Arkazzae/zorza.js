@@ -396,17 +396,21 @@ Jolt (JoltPhysics.js): MIT. cannon-es: MIT.
 | `physics/adapters/*.ts` | One adapter per engine; `entries/*.ts` bundle them for the browser. |
 | `physics/node-run.ts` | One run per Node process (`--expose-gc`), JSON on stdout. |
 | `physics/page.ts`, `pages/physics.html` | The browser page. |
-| `physics/suite.ts` | Tuning, Node and browser runs, heap, profile, report. |
+| `physics/suite.ts` | Tuning, Node and browser runs, heap, profile, settle analysis, report. |
+| `physics/overlap.ts` | Residual interpenetration from final poses, one routine for every engine (tested in `test/bench/overlap.test.ts`). |
 
-**Scenes** (real-world scale: metres, kilograms, gravity 9.81; friction 0.5 and
-restitution 0 on every body, so every engine's combine rule gives the same
-coefficient; fixed step 1/60 s):
+**Scenes** (real-world scale: metres, kilograms, gravity 9.81; one friction
+and one restitution per scene for every body — 0.5 and 0 unless the table says
+otherwise — so every engine's combine rule gives the same coefficient; fixed
+step 1/60 s):
 
 | Scene | Content | Steps |
 | --- | --- | --- |
 | `pile1000` | 1,000 boxes (0.5 m, 10 kg) dropped as a 10×10×10 block into a walled 10 m pen | 600 |
 | `rest2000` | 2,000 boxes resting on the ground, not touching each other (sleeping and idle cost) | 600 |
 | `cylinders200` | 200 thin cylinders (radius 19.5 mm, height 3.3 mm, 11.5 g) poured onto a 2 m slab | 600 |
+| `pour` | the same thin cylinders, 200 of them poured in random orientations from 15–25 cm into one dense heap on a 1 m slab with a 4 cm rim: ten every sixth step from step 0, thrown down at 1 m/s; friction 0.5, restitution 0.2 | 1,200 |
+| `bin` | 1,000 boxes (0.5 m, 125 kg) dropped as ten 10×10 layers into an 8 m bin with 4 m walls (7.5 m inside), about five layers deep once settled; friction 0.6 | 1,200 |
 | `cylinderstack20` | a stack of 20 of those cylinders: does it stand after 10 s, how far did the top move, did it sleep | 600 |
 | `boxstack10` | a stack of 10 boxes, same questions | 600 |
 | `disc`, `disc-ccd` | a 4 cm disc (4 mm thick, 12 g) thrown face-first at 10 m/s at a 2 cm plate 1 m away, continuous collision off / on | 60 |
@@ -446,3 +450,57 @@ bit-identical final poses (FNV hash of every dynamic body's float32 pose);
 where the engine's step time goes (V8 CPU profile, self time per function of
 `src/physics`). Engines are interleaved with a rotating order and every
 measurement is repeated (`--reps`, default 3).
+
+**Settling piles** (`pour`, `bin`, and the same columns for `pile1000`,
+`cylinders200` and `rest2000`; phase `settle`). Per engine, in its default
+configuration and in its tuned one — or, where no candidate passes the
+tuning, the strongest one tried — one analysis run reads every body's pose
+after every step, outside any timing, and `--reps` timing runs measure the
+steps. The analysis run splits the timing runs' steps into the **active**
+phase (from the first impact until every body sleeps) and the **settled**
+phase (every body asleep by the engine's own state), median and p95 each. It
+also reports: the last impact (a body's velocity changing by more than 0.3 m/s
+in one step; free fall changes it by 0.16 m/s); how long after it every body is
+asleep for good by the engine's own sleep state, and, independently of the
+engine, by speed alone (every body under 5 mm/s and 0.05 rad/s from then on,
+from pose differences between steps); bodies awake at the end; bodies lost
+below the floor, past a wall's inner face or off the floor; and the residual
+interpenetration of the final poses. The settled-phase step time is the cost
+of an asleep world (`rest2000` gives it for 2,000 bodies that all sleep).
+
+**Residual interpenetration** (`physics/overlap.ts`) is measured from the
+final poses alone, with one routine for every engine and against the scene's
+nominal shapes: for each pair of bodies whose bounding spheres touch, the
+penetration depth — the shortest translation that separates them, i.e. the
+minimum over unit directions n of h_A(n) + h_B(−n) with exact support
+functions. For two boxes the minimum lies on one of the 15 separating-axis
+candidates and is computed exactly; for pairs with a cylinder the minimum is
+found numerically (642 well-spread seed directions plus the shapes' own axes,
+refined by Nelder–Mead on the sphere with restarts). Every evaluated
+direction is an upper bound of the true depth, so this can only over-report;
+`test/bench/overlap.test.ts` checks it to 0.001 mm on hand-built overlaps of
+known depth (box face on face, box edges crossing, a box corner in a face,
+thin cylinders cap on cap, cap on a box face, rim into a face, side against
+side, rim against rim) and against the exact box result on 400 random box
+pairs. The report gives the deepest pair and the number of pairs deeper than
+0.1, 0.5 and 1 mm, and the same over flat contacts only (face on face, cap on
+cap or on a face), where rounded collision shapes play no part.
+
+Engines do not all collide the nominal shapes: Jolt rounds box edges with a
+convex radius (5 cm by default) and Havok rounds them too. The suite measures
+it with a probe — a plate resting on three upward box corners, and on three
+upward thin-cylinder rims — and reports how far below the sharp corner or rim
+the plate settles; corner and edge contacts of those engines then show that
+much overlap against the nominal boxes even with a perfect solver, which is
+why the flat-contact columns are given separately.
+
+The `pour` and `bin` definitions reproduce the engine's own acceptance scenes
+of the same names exactly (body count, sizes, masses, initial poses and
+velocities, the spawn schedule), except that `pour`'s rim takes friction 0.5
+like everything else (the original gives it 0.6, which combines to 0.55 with
+the cylinders under a geometric-mean rule); a cylinder only reaches the rim if
+it is thrown out of the heap. Both definitions start with overlaps: `pour`
+spawns some cylinders of a batch inside each other (46 pairs deeper than
+0.1 mm, up to 19 mm) and `bin` places the outermost boxes of the shifted
+layers up to 5 cm into a wall (41 pairs). Every engine starts from the same
+state and has to resolve them; the report prints these initial overlaps.

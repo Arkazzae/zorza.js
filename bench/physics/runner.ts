@@ -4,6 +4,7 @@
 // state. Scene construction is excluded from the step timings.
 
 import { buildPhysicsScene, type PScene } from './scenes.ts';
+import { measureOverlaps, solidOf, type OverlapSummary } from './overlap.ts';
 
 /** Solver settings; each adapter reads the keys it understands (empty = the engine's documented defaults). */
 export type Settings = Record<string, number>;
@@ -15,8 +16,10 @@ export interface PhysicsAdapter {
   readonly supports: { rays: boolean; ccd: boolean; joints: boolean; cylinder: string };
   /** Loads and instantiates the engine (WebAssembly compile for the competitors). */
   init(): Promise<void>;
-  /** Builds the scene with the given settings; bodies keep their scene index. */
+  /** Builds the scene with the given settings; bodies keep their scene index. Bodies with a spawnStep are left out. */
   build(scene: PScene, settings: Settings): void;
+  /** Adds scene body i (one with a spawnStep) to the running world. Scenes that need it are unsupported without it. */
+  spawn?(i: number): void;
   step(): void;
   /** Casts `count` rays (origin xyz, unit dir xyz per ray in `rays`), writes the closest hit distance (or −1) per ray. */
   castRays(rays: Float64Array, count: number, maxDist: number, hits: Float64Array): void;
@@ -124,14 +127,31 @@ function evaluate(a: PhysicsAdapter, scene: PScene): Record<string, unknown> {
   return { lostThroughFloor: lost };
 }
 
+/** Why this adapter cannot run this scene, or null. */
+function unsupportedReason(a: PhysicsAdapter, scene: PScene): string | null {
+  if (scene.rays && !a.supports.rays) return 'no ray-cast query';
+  if (scene.joints.length && !a.supports.joints) return 'no ball joints';
+  if (scene.name === 'disc-ccd' && !a.supports.ccd) return 'no continuous-collision option';
+  if (scene.bodies.some(b => b.spawnStep) && !a.spawn) return 'the adapter cannot add bodies during the run';
+  return null;
+}
+
+/** Step → scene indices of the bodies that join just before it. */
+function spawnSchedule(scene: PScene): Map<number, number[]> {
+  const m = new Map<number, number[]>();
+  scene.bodies.forEach((b, i) => { if (b.spawnStep) { const l = m.get(b.spawnStep) ?? []; l.push(i); m.set(b.spawnStep, l); } });
+  return m;
+}
+
 export function runScene(a: PhysicsAdapter, sceneName: string, settings: Settings): RunResult {
   const scene = buildPhysicsScene(sceneName);
   const dynamicBodies = scene.bodies.filter(b => b.dynamic).length;
   const base = { engine: a.id, version: a.version, scene: sceneName, settings, steps: scene.steps, dynamicBodies };
-  if ((scene.rays && !a.supports.rays) || (scene.joints.length && !a.supports.joints) || (sceneName === 'disc-ccd' && !a.supports.ccd)) {
-    return { ...base, effective: {}, stepMs: [], rayMs: null, rayHits: 0, buildMs: 0, firstStepMs: 0, checks: {}, hash: '', awakeAtEnd: 0, supported: false,
-      note: scene.rays ? 'no ray-cast query' : scene.joints.length ? 'no ball joints' : 'no continuous-collision option' };
+  const unsupported = unsupportedReason(a, scene);
+  if (unsupported) {
+    return { ...base, effective: {}, stepMs: [], rayMs: null, rayHits: 0, buildMs: 0, firstStepMs: 0, checks: {}, hash: '', awakeAtEnd: 0, supported: false, note: unsupported };
   }
+  const spawns = spawnSchedule(scene);
   const t0 = now();
   a.build(scene, settings);
   const t1 = now();
@@ -140,6 +160,8 @@ export function runScene(a: PhysicsAdapter, sceneName: string, settings: Setting
   const rays = new Float64Array((scene.rays?.count ?? 0) * 6), hits = new Float64Array(scene.rays?.count ?? 0), one = new Float64Array(6);
   let rayHits = 0, firstStepMs = 0;
   for (let s = 0; s < scene.steps; s++) {
+    // Bodies joining before this step: scene set-up, not step time.
+    for (const i of spawns.get(s) ?? []) a.spawn!(i);
     const a0 = now();
     a.step();
     const a1 = now();
@@ -161,4 +183,152 @@ export function runScene(a: PhysicsAdapter, sceneName: string, settings: Setting
   };
   a.dispose();
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Settle analysis: a second run of the same scene (same engine, same settings,
+// deterministic) that reads every body's pose after every step, outside any
+// timing. The timing run's steps are split into phases with its per-step
+// results.
+
+/** A body's velocity change in one step above this (m/s) is an impact (free fall changes it by g·dt = 0.16 m/s). */
+export const IMPACT_DV = 0.3;
+/** At rest, engine-independent: every body slower than these, from that step to the end. */
+export const REST_LINEAR = 0.005;
+export const REST_ANGULAR = 0.05;
+
+export interface SettleResult {
+  engine: string;
+  scene: string;
+  settings: Settings;
+  supported: boolean;
+  note?: string;
+  steps: number;
+  dynamicBodies: number;
+  /** Step after which the last body joined (0 without spawning). */
+  lastSpawnStep: number;
+  /** Per step (after it): 1 when every dynamic body reports asleep, by the engine's own state. */
+  allAsleep: number[];
+  /** Per step: dynamic bodies awake (engine state), largest linear and angular speed (finite differences of poses), largest one-step velocity change. */
+  awake: number[];
+  maxLinear: number[];
+  maxAngular: number[];
+  maxDv: number[];
+  /** First and last step with an impact (a velocity change above IMPACT_DV), or −1. */
+  firstImpact: number;
+  lastImpact: number;
+  /** First step from which every body is asleep (engine state) to the end, or −1 (never). */
+  asleepFrom: number;
+  /** First step from which every body is slower than REST_LINEAR and REST_ANGULAR to the end, or −1 (never). */
+  restFrom: number;
+  awakeAtEnd: number;
+  finalMaxLinear: number;
+  finalMaxAngular: number;
+  /** Bodies that ended below the floor's top inside its footprint, past a wall's inner face, or off the floor. */
+  lost: { throughFloor: number; throughWall: number; fellOff: number };
+  overlapsAtEnd: OverlapSummary;
+  overlapsAtStart: OverlapSummary;
+  hash: string;
+}
+
+/** Overlaps of the scene as defined: each group of bodies that join together, at their initial poses, with the static bodies. */
+export function initialOverlaps(scene: PScene): OverlapSummary {
+  const groups = [...new Set(scene.bodies.filter(b => b.dynamic).map(b => b.spawnStep ?? 0))];
+  const total = measureOverlaps([], []);
+  for (const g of groups) {
+    const r = measureOverlaps(scene.bodies.map(b => (!b.dynamic || (b.spawnStep ?? 0) === g ? solidOf(b.shape, [...b.p, ...b.q]) : null)), scene.bodies.map(b => b.dynamic));
+    total.pairsExamined += r.pairsExamined;
+    for (const k of ['0.1mm', '0.5mm', '1mm'] as const) { total.over[k] += r.over[k]; total.flatOver[k] += r.flatOver[k]; }
+    total.flatMaxDepth = Math.max(total.flatMaxDepth, r.flatMaxDepth);
+    if (r.maxDepth > total.maxDepth) { total.maxDepth = r.maxDepth; total.deepest = r.deepest; }
+  }
+  return total;
+}
+
+/**
+ * Angle (rad) of the rotation from quaternion a[o..o+3] to b[3..6], from the relative quaternion
+ * conj(a)·b as 2·atan2(|xyz|, |w|): exact zero for identical inputs (an acos of the dot product
+ * reads float32 rounding as motion).
+ */
+function rotationAngle(a: Float64Array, o: number, b: Float64Array): number {
+  const ax = -a[o], ay = -a[o + 1], az = -a[o + 2], aw = a[o + 3];
+  const bx = b[3], by = b[4], bz = b[5], bw = b[6];
+  const x = aw * bx + ax * bw + ay * bz - az * by;
+  const y = aw * by - ax * bz + ay * bw + az * bx;
+  const z = aw * bz + ax * by - ay * bx + az * bw;
+  const w = aw * bw - ax * bx - ay * by - az * bz;
+  return 2 * Math.atan2(Math.hypot(x, y, z), Math.abs(w));
+}
+
+export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Settings): SettleResult {
+  const scene = buildPhysicsScene(sceneName);
+  const n = scene.bodies.length, steps = scene.steps;
+  const dyn = scene.bodies.map(b => b.dynamic);
+  const dynamicBodies = dyn.filter(Boolean).length;
+  const lastSpawnStep = Math.max(0, ...scene.bodies.map(b => b.spawnStep ?? 0));
+  const res: SettleResult = {
+    engine: a.id, scene: sceneName, settings, supported: true, steps, dynamicBodies, lastSpawnStep,
+    allAsleep: [], awake: [], maxLinear: [], maxAngular: [], maxDv: [], firstImpact: -1, lastImpact: -1, asleepFrom: -1, restFrom: -1,
+    awakeAtEnd: 0, finalMaxLinear: 0, finalMaxAngular: 0, lost: { throughFloor: 0, throughWall: 0, fellOff: 0 },
+    overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: initialOverlaps(scene), hash: '',
+  };
+  const why = unsupportedReason(a, scene);
+  if (why) return { ...res, supported: false, note: why };
+  a.build(scene, settings);
+  const spawns = spawnSchedule(scene);
+  const alive = scene.bodies.map(b => !b.spawnStep);
+  const seen = new Int32Array(n);
+  const P = new Float64Array(n * 3), Q = new Float64Array(n * 4), V = new Float64Array(n * 3);
+  const pose = new Float64Array(7);
+  const dt = 1 / 60;
+  for (let s = 0; s < steps; s++) {
+    for (const i of spawns.get(s) ?? []) { a.spawn!(i); alive[i] = true; }
+    a.step();
+    let awake = 0, maxLin = 0, maxAng = 0, maxDv = 0;
+    for (let i = 0; i < n; i++) {
+      if (!dyn[i] || !alive[i]) continue;
+      if (a.awake(i)) awake++;
+      a.pose(i, pose);
+      if (seen[i] > 0) {
+        const vx = (pose[0] - P[3 * i]) / dt, vy = (pose[1] - P[3 * i + 1]) / dt, vz = (pose[2] - P[3 * i + 2]) / dt;
+        maxLin = Math.max(maxLin, Math.hypot(vx, vy, vz));
+        maxAng = Math.max(maxAng, rotationAngle(Q, 4 * i, pose) / dt);
+        if (seen[i] > 1) maxDv = Math.max(maxDv, Math.hypot(vx - V[3 * i], vy - V[3 * i + 1], vz - V[3 * i + 2]));
+        V[3 * i] = vx; V[3 * i + 1] = vy; V[3 * i + 2] = vz;
+      }
+      P[3 * i] = pose[0]; P[3 * i + 1] = pose[1]; P[3 * i + 2] = pose[2];
+      Q[4 * i] = pose[3]; Q[4 * i + 1] = pose[4]; Q[4 * i + 2] = pose[5]; Q[4 * i + 3] = pose[6];
+      seen[i]++;
+    }
+    res.allAsleep.push(s >= lastSpawnStep && awake === 0 ? 1 : 0);
+    res.awake.push(awake);
+    res.maxLinear.push(+maxLin.toPrecision(4));
+    res.maxAngular.push(+maxAng.toPrecision(4));
+    res.maxDv.push(+maxDv.toPrecision(4));
+    if (maxDv > IMPACT_DV) { if (res.firstImpact < 0) res.firstImpact = s; res.lastImpact = s; }
+  }
+  for (let s = steps - 1; s >= 0 && res.allAsleep[s]; s--) res.asleepFrom = s;
+  for (let s = steps - 1; s >= 0 && res.maxLinear[s] < REST_LINEAR && res.maxAngular[s] < REST_ANGULAR; s--) res.restFrom = s;
+  res.awakeAtEnd = res.awake[steps - 1];
+  res.finalMaxLinear = res.maxLinear[steps - 1];
+  res.finalMaxAngular = res.maxAngular[steps - 1];
+  const solids = scene.bodies.map((b, i) => {
+    if (!b.dynamic) return solidOf(b.shape, [...b.p, ...b.q]);
+    a.pose(i, pose);
+    return solidOf(b.shape, pose);
+  });
+  const c = scene.container;
+  if (c) {
+    for (let i = 0; i < n; i++) {
+      if (!dyn[i]) continue;
+      const [x, y, z] = solids[i].c;
+      if (Math.abs(x) > c.floorHalf || Math.abs(z) > c.floorHalf) res.lost.fellOff++;
+      else if (y < c.floorTop) res.lost.throughFloor++;
+      else if (c.innerHalf !== undefined && y < (c.wallTop ?? Infinity) && (Math.abs(x) > c.innerHalf || Math.abs(z) > c.innerHalf)) res.lost.throughWall++;
+    }
+  }
+  res.overlapsAtEnd = measureOverlaps(solids, dyn);
+  res.hash = poseHash(a, scene);
+  a.dispose();
+  return res;
 }

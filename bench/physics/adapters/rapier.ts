@@ -5,12 +5,14 @@
 // world.castRay (closest hit, solid).
 
 import type { PhysicsAdapter, Settings } from '../runner.ts';
-import type { PScene, PShape } from '../scenes.ts';
+import type { PBody, PScene, PShape } from '../scenes.ts';
 
 export function createRapierAdapter(R: any, id: string): PhysicsAdapter {
   let world: any = null;
   let bodies: any[] = [];
   let ray: any = null;
+  let makeBody: (b: PBody) => any = () => null;
+  let current: PScene | null = null;
   return {
     id,
     // version() needs the module instantiated.
@@ -25,7 +27,7 @@ export function createRapierAdapter(R: any, id: string): PhysicsAdapter {
       // Rapier's tolerances are relative to lengthUnit (1 m by default); millimetre-scale contacts need a smaller one.
       if (settings.lengthUnit) world.integrationParameters.lengthUnit = settings.lengthUnit;
       const collider = (s: PShape): any => s.kind === 'box' ? R.ColliderDesc.cuboid(s.hx, s.hy, s.hz) : s.kind === 'cylinder' ? R.ColliderDesc.cylinder(s.hh, s.r) : R.ColliderDesc.ball(s.r);
-      bodies = scene.bodies.map(b => {
+      makeBody = (b: PBody): any => {
         const desc = (b.dynamic ? R.RigidBodyDesc.dynamic() : R.RigidBodyDesc.fixed())
           .setTranslation(b.p[0], b.p[1], b.p[2]).setRotation({ x: b.q[0], y: b.q[1], z: b.q[2], w: b.q[3] });
         if (b.v) desc.setLinvel(b.v[0], b.v[1], b.v[2]);
@@ -35,7 +37,10 @@ export function createRapierAdapter(R: any, id: string): PhysicsAdapter {
         if (b.dynamic) c.setMass(b.mass);
         world.createCollider(c, body);
         return body;
-      });
+      };
+      current = scene;
+      // Bodies with a spawn step join the world later (spawn()).
+      bodies = scene.bodies.map(b => (b.spawnStep ? null : makeBody(b)));
       for (const j of scene.joints) {
         const a = bodies[j.a], b = bodies[j.b];
         const local = (body: any, w: number[]): { x: number; y: number; z: number } => {
@@ -60,6 +65,7 @@ export function createRapierAdapter(R: any, id: string): PhysicsAdapter {
         hits[i] = hit ? hit.timeOfImpact : -1;
       }
     },
+    spawn(i) { bodies[i] = makeBody(current!.bodies[i]); },
     pose(i, out) {
       const t = bodies[i].translation(), q = bodies[i].rotation();
       out[0] = t.x; out[1] = t.y; out[2] = t.z; out[3] = q.x; out[4] = q.y; out[5] = q.z; out[6] = q.w;

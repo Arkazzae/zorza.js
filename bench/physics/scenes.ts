@@ -1,8 +1,9 @@
 // Physics benchmark scenes, described once and built identically in every
 // engine: real-world scale (metres, kilograms, seconds, gravity 9.81), the same
-// bodies, sizes, masses, friction (0.5 everywhere) and restitution (0
-// everywhere: with equal values every engine's combine rule gives the same
-// coefficient). Everything is seeded; the fixed step is 1/60 s.
+// bodies, sizes, masses, and one friction and one restitution per scene for
+// every body (0.5 and 0 unless a scene says otherwise: with equal values every
+// engine's combine rule gives the same coefficient). Everything is seeded; the
+// fixed step is 1/60 s. Bodies with a spawnStep join the world during the run.
 
 import { createRng } from '../shared/rng.ts';
 
@@ -21,6 +22,18 @@ export interface PBody {
   v?: [number, number, number];
   /** Ask for continuous collision (scene `disc` only). */
   ccd?: boolean;
+  /** Added to the world just before this step (0 or absent: built with the scene). */
+  spawnStep?: number;
+}
+
+/** Where the bodies should stay: the top of the floor and, if walled, the inner faces of the walls. */
+export interface Container {
+  floorTop: number;
+  /** Half extent (x and z) of the floor's top face: a body outside it fell off rather than through. */
+  floorHalf: number;
+  /** Inner faces of the walls at ±innerHalf in x and z (absent: no walls), up to wallTop. */
+  innerHalf?: number;
+  wallTop?: number;
 }
 
 export interface PJoint {
@@ -55,6 +68,8 @@ export interface PScene {
   plate?: { x: number; half: number };
   /** Chain scene: link half-length (joint anchors are ±halfLength along the link's local y). */
   link?: { halfLength: number };
+  /** Settling scenes: the container, for the lost-body count of the settle analysis. */
+  container?: Container;
 }
 
 export const STEP = 1 / 60;
@@ -89,7 +104,7 @@ function pile1000(): PScene {
       // 0.85 m spacing: a yawed 0.5 m box reaches 0.354 m from its centre, so no two start overlapping.
       p: [(x - 4.5) * 0.85 + (rng() - 0.5) * 0.1, 1 + y * 0.85, (z - 4.5) * 0.85 + (rng() - 0.5) * 0.1], q: yaw(rng() * Math.PI) });
   }
-  return { ...base, name: 'pile1000', bodies, steps: 600 };
+  return { ...base, name: 'pile1000', bodies, steps: 600, container: { floorTop: 0, floorHalf: 10, innerHalf: 5, wallTop: 4 } };
 }
 
 /** 2. 2,000 boxes resting on the ground, not touching each other: sleeping / idle cost. */
@@ -99,7 +114,7 @@ function rest2000(): PScene {
     const x = i % 50, z = Math.floor(i / 50);
     bodies.push({ shape: { kind: 'box', hx: 0.25, hy: 0.25, hz: 0.25 }, dynamic: true, mass: 10, p: [(x - 24.5) * 0.9, 0.25, (z - 19.5) * 0.9], q: ID });
   }
-  return { ...base, name: 'rest2000', bodies, steps: 600 };
+  return { ...base, name: 'rest2000', bodies, steps: 600, container: { floorTop: 0, floorHalf: 40 } };
 }
 
 /**
@@ -114,7 +129,45 @@ function cylinders200(): PScene {
     bodies.push({ shape: { kind: 'cylinder', r: CYL.r, hh: CYL.hh }, dynamic: true, mass: CYL.mass,
       p: [((col % 5) - 2) * 0.05 + (rng() - 0.5) * 0.004, 0.03 + row * 0.022, (Math.floor(col / 5) - 0.5) * 0.05 + (rng() - 0.5) * 0.004], q: tilt(rng, 0.3) });
   }
-  return { ...base, name: 'cylinders200', bodies, steps: 600 };
+  return { ...base, name: 'cylinders200', bodies, steps: 600, container: { floorTop: 0, floorHalf: 1 } };
+}
+
+/**
+ * 3b. pour: 200 thin cylinders poured in random orientations from 15–25 cm into one dense heap
+ * on a 1 m slab, 4 cm thick, with a 4 cm rim; ten bodies every sixth step from step 0, each
+ * thrown down at 1 m/s; 1,200 steps. Friction 0.5 and restitution 0.2 everywhere.
+ */
+function pour(): PScene {
+  const bodies: PBody[] = [staticBox(0.5, 0.02, 0.5, 0, -0.02, 0)];
+  const rail = (x: number, z: number, turned: boolean): PBody => ({ ...staticBox(0.5, 0.02, 0.02, x, 0.02, z), q: turned ? yaw(Math.PI / 2) : ID });
+  bodies.push(rail(0, 0.5, false), rail(0, -0.5, false), rail(0.5, 0, true), rail(-0.5, 0, true));
+  const rng = createRng(3);
+  for (let k = 0; k < 200; k++) {
+    const q = [rng() - 0.5, rng() - 0.5, rng() - 0.5, rng() - 0.5];
+    const l = Math.hypot(q[0], q[1], q[2], q[3]);
+    const p: [number, number, number] = [(rng() - 0.5) * 0.12, 0.15 + rng() * 0.1, (rng() - 0.5) * 0.12];
+    bodies.push({ shape: { kind: 'cylinder', r: CYL.r, hh: CYL.hh }, dynamic: true, mass: CYL.mass, p,
+      q: [q[0] / l, q[1] / l, q[2] / l, q[3] / l], v: [0, -1, 0], spawnStep: 6 * Math.floor(k / 10) });
+  }
+  return { ...base, friction: 0.5, restitution: 0.2, name: 'pour', bodies, steps: 1200, container: { floorTop: 0, floorHalf: 0.5, innerHalf: 0.48, wallTop: 0.04 } };
+}
+
+/**
+ * 3c. bin: 1,000 boxes (0.5 m, density 1,000 kg/m³: 125 kg) dropped as ten 10×10 layers 0.8 m
+ * apart, odd layers shifted 0.1 m, each box yawed by sin(0.7·i) rad, into an 8 m bin with 4 m
+ * walls (7.5 m inside), about five layers deep once settled; 1,200 steps. Friction 0.6,
+ * restitution 0 everywhere.
+ */
+function bin(): PScene {
+  const bodies: PBody[] = [staticBox(10, 0.5, 10, 0, -0.5, 0)];
+  const wall = (x: number, z: number, turned: boolean): PBody => ({ ...staticBox(0.25, 2, 4, x, 2, z), q: turned ? yaw(Math.PI / 2) : ID });
+  bodies.push(wall(-4, 0, false), wall(4, 0, false), wall(0, -4, true), wall(0, 4, true));
+  let i = 0;
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) for (let z = 0; z < 10; z++) {
+    bodies.push({ shape: { kind: 'box', hx: 0.25, hy: 0.25, hz: 0.25 }, dynamic: true, mass: 125,
+      p: [x * 0.75 - 3.4 + (y % 2) * 0.1, 1 + y * 0.8, z * 0.75 - 3.4], q: yaw(Math.sin(i++ * 0.7)) });
+  }
+  return { ...base, friction: 0.6, restitution: 0, name: 'bin', bodies, steps: 1200, container: { floorTop: 0, floorHalf: 10, innerHalf: 3.75, wallTop: 4 } };
 }
 
 /** 4a. A stack of 20 thin cylinders on the slab: does it stand for 10 s, and does it sleep. */
@@ -202,13 +255,17 @@ function chain20(): PScene {
   return { ...base, name: 'chain20', bodies, joints, steps: 600, watch, check: 'chain', link: { halfLength: half } };
 }
 
-export const PHYSICS_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'] as const;
+export const PHYSICS_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'] as const;
+/** Scenes that settle into a pile: the settle analysis (phases, sleep, residual overlap) runs on these. */
+export const SETTLE_SCENES = ['pile1000', 'cylinders200', 'pour', 'bin', 'rest2000'] as const;
 
 export function buildPhysicsScene(name: string): PScene {
   switch (name) {
     case 'pile1000': return pile1000();
     case 'rest2000': return rest2000();
     case 'cylinders200': return cylinders200();
+    case 'pour': return pour();
+    case 'bin': return bin();
     case 'cylinderstack20': return cylinderStack20();
     case 'boxstack10': return boxStack10();
     case 'disc': return disc(false);
