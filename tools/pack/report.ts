@@ -1,0 +1,167 @@
+// Text output for `pack.ts --stats` and `pack.ts --inspect`.
+
+import { openPack } from '../../src/asset/pack-reader.ts';
+import type { PackStats } from './build.ts';
+
+function pad(s: string | number, n: number): string {
+  const t = String(s);
+  return t.length >= n ? t : t + ' '.repeat(n - t.length);
+}
+
+function padL(s: string | number, n: number): string {
+  const t = String(s);
+  return t.length >= n ? t : ' '.repeat(n - t.length) + t;
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
+  return `${(n / 1024 / 1024).toFixed(2)} MiB`;
+}
+
+function metres(m: number): string {
+  if (m === 0) return '0';
+  if (m < 1e-3) return `${(m * 1e6).toFixed(2)} µm`;
+  return `${(m * 1e3).toFixed(3)} mm`;
+}
+
+export function formatStats(stats: PackStats): string {
+  const out: string[] = [];
+  for (const a of stats.assets) {
+    out.push(`${a.name}  (${a.source})  materials ${a.materials}  joints ${a.joints}  clips ${a.clips.length}`);
+    for (const m of a.meshes) {
+      out.push(
+        `  mesh '${m.name}'  ${m.layout}  parts ${m.parts}  draws ${m.submeshes}  ` +
+          `gpu meshes ${m.chunks} (${m.indexFormats.join(', ')})`,
+      );
+      out.push(
+        `    triangles ${m.srcTriangles} → ${m.triangles} (${m.degenerate} degenerate dropped)   ` +
+          `vertices ${m.srcVertices} source → ${m.preWeldVertices} quantised → ${m.vertices} after weld`,
+      );
+      out.push(`    ACMR (FIFO 16) ${m.acmrBefore.toFixed(3)} → ${m.acmrAfter.toFixed(3)}`);
+      const t = m.tangents;
+      out.push(
+        `    tangents: ${t.source} from TANGENT, ${t.generated} generated from UVs, ${t.arbitrary} arbitrary (no usable UVs), ${t.split} split at mirrored seams`,
+      );
+      const e = m.errors;
+      out.push(
+        `    max error: position ${metres(e.position)}, normal ${e.normalDeg.toFixed(4)}°, tangent ${e.tangentDeg.toFixed(4)}°, ` +
+          `uv0 ${e.uv0.toExponential(2)} (${m.uv0ErrorTexels.toFixed(3)} texel), uv1 ${m.hasUv1 ? e.uv1.toExponential(2) : 'none'}`,
+      );
+      const extra: string[] = [];
+      if (m.flatNormalParts) extra.push(`${m.flatNormalParts} parts got flat normals`);
+      if (m.fixedNormals) extra.push(`${m.fixedNormals} zero normals fixed`);
+      if (m.unweightedVertices) extra.push(`${m.unweightedVertices} unweighted vertices`);
+      if (m.droppedInfluences) extra.push(`${m.droppedInfluences} skin influences beyond 4 dropped`);
+      if (extra.length) out.push(`    ${extra.join(', ')}`);
+    }
+    for (const c of a.clips) {
+      out.push(`  clip '${c.name}'  ${c.duration.toFixed(3)} s  channels ${c.channels}  time tracks ${c.tracks}  keys ${c.keys}`);
+    }
+  }
+  out.push('');
+  out.push(`${pad('section', 44)} ${pad('kind', 9)} ${padL('raw', 10)} ${padL('stored', 10)}  ${pad('codec', 11)} ratio`);
+  let raw = 0;
+  let stored = 0;
+  for (const s of stats.sections) {
+    raw += s.rawLength;
+    stored += s.length;
+    out.push(
+      `${pad(s.name, 44)} ${pad(s.kind, 9)} ${padL(s.rawLength, 10)} ${padL(s.length, 10)}  ${pad(s.codec, 11)} ` +
+        `${s.rawLength ? ((s.length / s.rawLength) * 100).toFixed(1) : '100.0'}%`,
+    );
+  }
+  out.push(`${pad('sections total', 44)} ${pad('', 9)} ${padL(raw, 10)} ${padL(stored, 10)}`);
+  out.push(`TOC ${stats.tocLength} B JSON`);
+  out.push(`total ${stats.totalBytes} bytes (${formatBytes(stats.totalBytes)})`);
+  return out.join('\n');
+}
+
+/**
+ * Opens a pack with the runtime reader, decodes and checks every section
+ * (stored length, CRC-32, decoded length), index ranges, skeletons and clips,
+ * and returns a summary. Throws on the first problem.
+ */
+export async function inspectPack(bytes: Uint8Array, file: string): Promise<string> {
+  const pack = await openPack(bytes, { verify: true });
+  const toc = pack.toc;
+  const h = pack.header;
+  const out: string[] = [];
+  out.push(`${file}: ${bytes.length} bytes (${formatBytes(bytes.length)}), format v${h.version}, ${toc.generator}`);
+  const firstSection = toc.sections[0];
+  out.push(
+    `header ok; TOC at ${h.tocOffset}, ${h.tocLength} B JSON, ` +
+      `CRC-32 ${h.tocCrc32.toString(16).padStart(8, '0')} ok; sections from ${firstSection ? firstSection.offset : '-'} in loading order`,
+  );
+  out.push('');
+  out.push(`${padL('#', 3)} ${pad('section', 44)} ${pad('kind', 9)} ${padL('offset', 9)} ${padL('stored', 9)} ${padL('raw', 9)}  ${pad('codec', 11)} crc32     check`);
+  for (let i = 0; i < toc.sections.length; i++) {
+    const s = toc.sections[i];
+    const decoded = await pack.section(i);
+    if (decoded.length !== s.rawLength) throw new Error(`section ${i} decoded to ${decoded.length} bytes`);
+    out.push(
+      `${padL(i, 3)} ${pad(s.name, 44)} ${pad(s.kind, 9)} ${padL(s.offset, 9)} ${padL(s.length, 9)} ${padL(s.rawLength, 9)}  ` +
+        `${pad(s.codec, 11)} ${s.crc32.toString(16).padStart(8, '0')}  ok`,
+    );
+  }
+  out.push('');
+  for (const m of toc.models) {
+    const f = (v: number[]): string => v.map((x) => x.toFixed(3)).join(', ');
+    out.push(
+      `model '${m.name}' (${m.source}): meshes [${m.meshes.join(', ')}], materials ${m.materials.length}, ` +
+        `skeleton ${m.skeleton < 0 ? '-' : m.skeleton}, clips ${m.clips.length}, bounds [${f(m.boundsMin)}] – [${f(m.boundsMax)}]`,
+    );
+  }
+  let triangles = 0;
+  for (let i = 0; i < toc.meshes.length; i++) {
+    const m = toc.meshes[i];
+    await pack.mesh(i); // index range check
+    triangles += m.indexCount / 3;
+    out.push(
+      `mesh ${i} '${m.name}': ${m.layout}, ${m.vertexCount} vertices, ${m.indexCount / 3} triangles, ${m.indexFormat}, ` +
+        `${m.submeshes.length} draws, ${m.parts.length} parts${m.skeleton >= 0 ? `, skeleton ${m.skeleton}` : ''}, ` +
+        `uv0 [${m.uv0Offset.map((x) => x.toFixed(3)).join(', ')}] + [${m.uv0Scale.map((x) => x.toFixed(3)).join(', ')}]`,
+    );
+  }
+  for (let i = 0; i < toc.textures.length; i++) {
+    const t = toc.textures[i];
+    out.push(
+      `texture ${i} '${t.name}': ${t.mimeType} ${t.width}×${t.height}, ${t.colorSpace}, used as ${t.usages.join('+')}, ` +
+        `${formatBytes(toc.sections[t.section].length)}`,
+    );
+  }
+  for (let i = 0; i < toc.materials.length; i++) {
+    const m = toc.materials[i];
+    const slots = [
+      m.baseColorTexture ? `baseColor=${m.baseColorTexture.texture}` : '',
+      m.normalTexture ? `normal=${m.normalTexture.texture}` : '',
+      m.emissiveTexture ? `emissive=${m.emissiveTexture.texture}` : '',
+      m.occlusion ? `occlusion=${m.occlusion.texture}.r` : '',
+      m.roughness ? `roughness=${m.roughness.texture}.g` : '',
+      m.metallic ? `metallic=${m.metallic.texture}.b` : '',
+    ].filter(Boolean);
+    out.push(
+      `material ${i} '${m.name}': ${m.alphaMode}${m.doubleSided ? ', double-sided' : ''}, rough ${m.roughnessFactor.toFixed(2)}, ` +
+        `metal ${m.metallicFactor.toFixed(2)}${slots.length ? `, ${slots.join(' ')}` : ''}${m.ormPacked ? ' (ORM packed)' : ''}`,
+    );
+  }
+  for (let i = 0; i < toc.skeletons.length; i++) {
+    const s = await pack.skeleton(i);
+    out.push(`skeleton ${i} '${s.name}': ${s.jointCount} joints, roots ${[...s.parents].filter((p) => p < 0).length}`);
+  }
+  for (let i = 0; i < toc.clips.length; i++) {
+    const c = await pack.clip(i);
+    out.push(
+      `clip ${i} '${c.name}': ${c.duration.toFixed(3)} s, ${c.channelJoint.length} channels, ${c.trackKeyCount.length} time tracks, ` +
+        `${c.data.length} floats (${toc.clips[i].encoding})`,
+    );
+  }
+  const content = await pack.content();
+  out.push('');
+  out.push(
+    `renderer content: ${content.meshes.length} meshes, ${content.materials.length} materials, ${content.textures.length} textures, ${triangles} triangles`,
+  );
+  for (const w of content.warnings) out.push(`  note: ${w}`);
+  out.push(`verified: ${toc.sections.length} sections (lengths, CRC-32, decoded sizes), ${toc.meshes.length} index buffers, ${toc.skeletons.length} skeletons, ${toc.clips.length} clips`);
+  return out.join('\n');
+}

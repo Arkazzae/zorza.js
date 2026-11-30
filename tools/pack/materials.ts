@@ -1,0 +1,363 @@
+// Materials and textures. Images are never decoded: their encoded bytes are
+// stored as they are, de-duplicated by content hash, and tagged with the
+// usages (and so colour spaces) the materials give them. Width and height
+// come from the image header only.
+
+import { createHash } from 'node:crypto';
+import type {
+  AddressMode,
+  ColorChannel,
+  TextureColorSpace,
+  TextureMimeType,
+  TextureUsage,
+  TocChannelRef,
+  TocMaterial,
+  TocSampler,
+  TocTexture,
+  TocTextureRef,
+  TocTextureTransform,
+  Vec3,
+  Vec4,
+} from '../../src/asset/pack-format.ts';
+import { GlbError, bufferViewBytes } from './glb.ts';
+import type { Glb } from './glb.ts';
+
+export interface ImageRecord {
+  name: string;
+  hash: string;
+  bytes: Uint8Array;
+  mimeType: TextureMimeType;
+  width: number;
+  height: number;
+  usages: TextureUsage[];
+}
+
+/** Pack-wide image table, shared by every input so identical images are stored once. */
+export class ImageTable {
+  images: ImageRecord[] = [];
+  byHash = new Map<string, number>();
+
+  add(bytes: Uint8Array, name: string, declaredMime: unknown, where: string, warn: (m: string) => void): number {
+    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+    const existing = this.byHash.get(hash);
+    if (existing !== undefined) return existing;
+    const sniffed = sniffImage(bytes);
+    if (!sniffed) {
+      throw new GlbError(`${where}: image '${name}' is not PNG, JPEG or WebP (the packer stores encoded images only)`);
+    }
+    if (declaredMime !== undefined && declaredMime !== sniffed.mimeType) {
+      warn(`${where}: image '${name}' is declared ${String(declaredMime)} but its bytes are ${sniffed.mimeType}`);
+    }
+    const index = this.images.length;
+    this.images.push({ name, hash, bytes, mimeType: sniffed.mimeType, width: sniffed.width, height: sniffed.height, usages: [] });
+    this.byHash.set(hash, index);
+    return index;
+  }
+
+  use(index: number, usage: TextureUsage): void {
+    const u = this.images[index].usages;
+    if (!u.includes(usage)) u.push(usage);
+  }
+}
+
+export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace {
+  const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive');
+  const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness');
+  return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
+}
+
+export function textureEntry(img: ImageRecord, section: number): TocTexture {
+  return {
+    name: img.name,
+    mimeType: img.mimeType,
+    section,
+    width: img.width,
+    height: img.height,
+    colorSpace: colorSpaceOf(img.usages),
+    usages: [...img.usages],
+    hash: img.hash,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Image header sniffing (no pixel decoding)
+
+function be16(b: Uint8Array, o: number): number {
+  return (b[o] << 8) | b[o + 1];
+}
+function be32(b: Uint8Array, o: number): number {
+  return ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+}
+function le16(b: Uint8Array, o: number): number {
+  return b[o] | (b[o + 1] << 8);
+}
+function le24(b: Uint8Array, o: number): number {
+  return b[o] | (b[o + 1] << 8) | (b[o + 2] << 16);
+}
+function ascii(b: Uint8Array, o: number, n: number): string {
+  let s = '';
+  for (let i = 0; i < n && o + i < b.length; i++) s += String.fromCharCode(b[o + i]);
+  return s;
+}
+
+export function sniffImage(b: Uint8Array): { mimeType: TextureMimeType; width: number; height: number } | null {
+  if (b.length >= 24 && b[0] === 0x89 && ascii(b, 1, 3) === 'PNG' && ascii(b, 12, 4) === 'IHDR') {
+    return { mimeType: 'image/png', width: be32(b, 16), height: be32(b, 20) };
+  }
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
+    let pos = 2;
+    while (pos + 9 <= b.length) {
+      if (b[pos] !== 0xff) return { mimeType: 'image/jpeg', width: 0, height: 0 };
+      const marker = b[pos + 1];
+      if (marker === 0xff) {
+        pos++;
+        continue;
+      }
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+        pos += 2;
+        continue;
+      }
+      const len = be16(b, pos + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { mimeType: 'image/jpeg', width: be16(b, pos + 7), height: be16(b, pos + 5) };
+      }
+      if (len < 2) break;
+      pos += 2 + len;
+    }
+    return { mimeType: 'image/jpeg', width: 0, height: 0 };
+  }
+  if (b.length >= 30 && ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP') {
+    const chunk = ascii(b, 12, 4);
+    if (chunk === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) {
+      return { mimeType: 'image/webp', width: le16(b, 26) & 0x3fff, height: le16(b, 28) & 0x3fff };
+    }
+    if (chunk === 'VP8L' && b[20] === 0x2f) {
+      const bits = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0;
+      return { mimeType: 'image/webp', width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === 'VP8X') {
+      return { mimeType: 'image/webp', width: le24(b, 24) + 1, height: le24(b, 27) + 1 };
+    }
+    return { mimeType: 'image/webp', width: 0, height: 0 };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// glTF materials
+
+const WRAP: Record<number, AddressMode> = { 33071: 'clamp-to-edge', 33648: 'mirror-repeat', 10497: 'repeat' };
+
+function samplerOf(glb: Glb, index: unknown, where: string): TocSampler {
+  const s: TocSampler = {
+    addressModeU: 'repeat',
+    addressModeV: 'repeat',
+    magFilter: 'linear',
+    minFilter: 'linear',
+    mipmapFilter: 'linear',
+    mipmaps: true,
+  };
+  if (index === undefined) return s;
+  const samplers: any[] = glb.json.samplers ?? [];
+  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= samplers.length) {
+    throw new GlbError(`${glb.file}: ${where} refers to missing sampler ${String(index)}`);
+  }
+  const d = samplers[index as number];
+  if (d.wrapS !== undefined) s.addressModeU = WRAP[d.wrapS] ?? 'repeat';
+  if (d.wrapT !== undefined) s.addressModeV = WRAP[d.wrapT] ?? 'repeat';
+  if (d.magFilter === 9728) s.magFilter = 'nearest';
+  const min: number | undefined = d.minFilter;
+  if (min !== undefined) {
+    switch (min) {
+      case 9728: s.minFilter = 'nearest'; s.mipmaps = false; break;
+      case 9729: s.minFilter = 'linear'; s.mipmaps = false; break;
+      case 9984: s.minFilter = 'nearest'; s.mipmapFilter = 'nearest'; break;
+      case 9985: s.minFilter = 'linear'; s.mipmapFilter = 'nearest'; break;
+      case 9986: s.minFilter = 'nearest'; s.mipmapFilter = 'linear'; break;
+      default: break;
+    }
+  }
+  return s;
+}
+
+function finiteVec(v: unknown, n: number): v is number[] {
+  return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+}
+
+interface MaterialContext {
+  glb: Glb;
+  images: ImageTable;
+  /** Maps a glTF image index to its pack texture index (per input file). */
+  imageIndex: Map<number, number>;
+  warn: (m: string) => void;
+}
+
+function textureRef(ctx: MaterialContext, info: any, usage: TextureUsage, where: string): TocTextureRef | null {
+  if (info === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: ${msg}`);
+  };
+  if (typeof info !== 'object' || info === null) fail('texture info is not an object');
+  const textures: any[] = glb.json.textures ?? [];
+  const ti = info.index;
+  if (!Number.isInteger(ti) || ti < 0 || ti >= textures.length) fail(`refers to missing texture ${ti}`);
+  const tex = textures[ti];
+  // Prefer the WebP source: smaller downloads, and every WebGPU browser decodes it.
+  let source: unknown = tex.extensions?.EXT_texture_webp?.source ?? tex.source;
+  if (source === undefined) {
+    if (tex.extensions?.KHR_texture_basisu) fail(`texture ${ti} is KTX2/Basis only, which the packer does not support`);
+    fail(`texture ${ti} has no image source`);
+  }
+  const imagesDef: any[] = glb.json.images ?? [];
+  if (!Number.isInteger(source) || (source as number) < 0 || (source as number) >= imagesDef.length) {
+    fail(`texture ${ti} refers to missing image ${String(source)}`);
+  }
+  const imageDef = imagesDef[source as number];
+  if (imageDef.uri !== undefined) {
+    fail(`image ${source} uses a URI; external and data URIs are not supported (embed images in the GLB)`);
+  }
+  let packIndex = ctx.imageIndex.get(source as number);
+  if (packIndex === undefined) {
+    const bytes = bufferViewBytes(glb, imageDef.bufferView, `images[${source}]`);
+    const name = typeof imageDef.name === 'string' && imageDef.name ? imageDef.name : `image${source}`;
+    packIndex = ctx.images.add(bytes, name, imageDef.mimeType, glb.file, ctx.warn);
+    ctx.imageIndex.set(source as number, packIndex);
+  }
+  ctx.images.use(packIndex, usage);
+
+  let texCoord = info.texCoord ?? 0;
+  let transform: TocTextureTransform | null = null;
+  const tt = info.extensions?.KHR_texture_transform;
+  if (tt) {
+    const offset = tt.offset ?? [0, 0];
+    const scale = tt.scale ?? [1, 1];
+    const rotation = tt.rotation ?? 0;
+    if (!finiteVec(offset, 2) || !finiteVec(scale, 2) || typeof rotation !== 'number' || !Number.isFinite(rotation)) {
+      fail('KHR_texture_transform has invalid values');
+    }
+    if (tt.texCoord !== undefined) texCoord = tt.texCoord;
+    if (offset[0] !== 0 || offset[1] !== 0 || scale[0] !== 1 || scale[1] !== 1 || rotation !== 0) {
+      transform = { offset: [offset[0], offset[1]], rotation, scale: [scale[0], scale[1]] };
+    }
+  }
+  if (texCoord !== 0 && texCoord !== 1) fail(`uses TEXCOORD_${texCoord}; packs store uv0 and uv1 only`);
+  return { texture: packIndex, texCoord, sampler: samplerOf(glb, tex.sampler, `textures[${ti}]`), transform };
+}
+
+function withChannel(ref: TocTextureRef | null, channel: ColorChannel): TocChannelRef | null {
+  return ref ? { ...ref, channel } : null;
+}
+
+function sameSource(a: TocTextureRef, b: TocTextureRef): boolean {
+  return a.texture === b.texture && a.texCoord === b.texCoord && JSON.stringify(a.transform) === JSON.stringify(b.transform);
+}
+
+export interface BuiltMaterial {
+  material: TocMaterial;
+  normalMapped: boolean;
+}
+
+export function defaultMaterial(model: number): TocMaterial {
+  return {
+    name: 'default',
+    model,
+    alphaMode: 'opaque',
+    alphaCutoff: 0.5,
+    doubleSided: false,
+    unlit: false,
+    baseColorFactor: [1, 1, 1, 1],
+    metallicFactor: 1,
+    roughnessFactor: 1,
+    emissiveFactor: [0, 0, 0],
+    emissiveStrength: 1,
+    normalScale: 1,
+    occlusionStrength: 1,
+    baseColorTexture: null,
+    normalTexture: null,
+    emissiveTexture: null,
+    occlusion: null,
+    roughness: null,
+    metallic: null,
+    ormPacked: false,
+  };
+}
+
+export function buildMaterial(
+  glb: Glb,
+  index: number,
+  model: number,
+  images: ImageTable,
+  imageIndex: Map<number, number>,
+  warn: (m: string) => void,
+): BuiltMaterial {
+  if (index < 0) return { material: defaultMaterial(model), normalMapped: false };
+  const mats: any[] = glb.json.materials ?? [];
+  if (index >= mats.length) throw new GlbError(`${glb.file}: a primitive refers to missing material ${index}`);
+  const m = mats[index];
+  const where = `materials[${index}] ('${m.name ?? ''}')`;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: ${msg}`);
+  };
+  const ctx: MaterialContext = { glb, images, imageIndex, warn };
+  const pbr = m.pbrMetallicRoughness ?? {};
+  const baseColorFactor = pbr.baseColorFactor ?? [1, 1, 1, 1];
+  if (!finiteVec(baseColorFactor, 4)) fail('baseColorFactor is not 4 finite numbers');
+  const emissiveFactor = m.emissiveFactor ?? [0, 0, 0];
+  if (!finiteVec(emissiveFactor, 3)) fail('emissiveFactor is not 3 finite numbers');
+  const num = (v: unknown, fallback: number, key: string): number => {
+    if (v === undefined) return fallback;
+    if (typeof v !== 'number' || !Number.isFinite(v)) fail(`${key} is not a finite number`);
+    return v as number;
+  };
+  const alphaModes: Record<string, 'opaque' | 'mask' | 'blend'> = { OPAQUE: 'opaque', MASK: 'mask', BLEND: 'blend' };
+  const alphaMode = alphaModes[m.alphaMode ?? 'OPAQUE'];
+  if (!alphaMode) fail(`unknown alphaMode ${m.alphaMode}`);
+  for (const ext of Object.keys(m.extensions ?? {})) {
+    if (ext !== 'KHR_materials_emissive_strength' && ext !== 'KHR_materials_unlit') {
+      warn(`${glb.file}: ${where} ignores ${ext}`);
+    }
+  }
+
+  const baseColorTexture = textureRef(ctx, pbr.baseColorTexture, 'baseColor', `${where} baseColorTexture`);
+  const normalTexture = textureRef(ctx, m.normalTexture, 'normal', `${where} normalTexture`);
+  const emissiveTexture = textureRef(ctx, m.emissiveTexture, 'emissive', `${where} emissiveTexture`);
+  const occlusionRef = textureRef(ctx, m.occlusionTexture, 'occlusion', `${where} occlusionTexture`);
+  const mrRef = textureRef(ctx, pbr.metallicRoughnessTexture, 'metallicRoughness', `${where} metallicRoughnessTexture`);
+  const occlusion = withChannel(occlusionRef, 'r');
+  const roughness = withChannel(mrRef, 'g');
+  const metallic = withChannel(mrRef, 'b');
+  let ormPacked = false;
+  if (occlusionRef && mrRef) {
+    ormPacked = sameSource(occlusionRef, mrRef);
+    if (!ormPacked) {
+      warn(`${glb.file}: ${where} has occlusion and metallic-roughness in separate images; the ORM slot needs them packed into one`);
+    }
+  } else if (occlusionRef || mrRef) {
+    ormPacked = true;
+  }
+
+  const material: TocMaterial = {
+    name: typeof m.name === 'string' ? m.name : `material${index}`,
+    model,
+    alphaMode,
+    alphaCutoff: num(m.alphaCutoff, 0.5, 'alphaCutoff'),
+    doubleSided: m.doubleSided === true,
+    unlit: m.extensions?.KHR_materials_unlit !== undefined,
+    baseColorFactor: [...baseColorFactor] as Vec4,
+    metallicFactor: num(pbr.metallicFactor, 1, 'metallicFactor'),
+    roughnessFactor: num(pbr.roughnessFactor, 1, 'roughnessFactor'),
+    emissiveFactor: [...emissiveFactor] as Vec3,
+    emissiveStrength: num(m.extensions?.KHR_materials_emissive_strength?.emissiveStrength, 1, 'emissiveStrength'),
+    normalScale: num(m.normalTexture?.scale, 1, 'normalTexture.scale'),
+    occlusionStrength: num(m.occlusionTexture?.strength, 1, 'occlusionTexture.strength'),
+    baseColorTexture,
+    normalTexture,
+    emissiveTexture,
+    occlusion,
+    roughness,
+    metallic,
+    ormPacked,
+  };
+  return { material, normalMapped: normalTexture !== null };
+}

@@ -1,0 +1,397 @@
+// GLB reader for the packer. Treats every file as untrusted: chunk, buffer
+// view and accessor ranges are bounds-checked before any byte is read, and
+// unsupported features fail with an error naming the file and the feature.
+
+import { mat4FromArray, mat4FromTRS, mat4Mul } from './math.ts';
+import type { Mat4 } from './math.ts';
+
+/** Loosely typed glTF JSON; fields are validated where they are read. */
+export type GltfJson = Record<string, any>;
+
+export interface Glb {
+  file: string;
+  json: GltfJson;
+  /** Resolved buffers (only the GLB BIN chunk is allowed). */
+  buffers: Uint8Array[];
+  warnings: string[];
+}
+
+export class GlbError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GlbError';
+  }
+}
+
+const GLB_MAGIC = 0x46546c67; // 'glTF'
+const CHUNK_JSON = 0x4e4f534a;
+const CHUNK_BIN = 0x004e4942;
+
+/** Extensions the packer understands when they are required. */
+const SUPPORTED_EXTENSIONS = new Set([
+  'KHR_texture_transform',
+  'KHR_materials_emissive_strength',
+  'KHR_materials_unlit',
+  'KHR_mesh_quantization',
+  'EXT_texture_webp',
+]);
+
+const REJECTED_EXTENSIONS: Record<string, string> = {
+  KHR_draco_mesh_compression: 'Draco mesh compression',
+  EXT_meshopt_compression: 'meshopt buffer compression',
+  KHR_meshopt_compression: 'meshopt buffer compression',
+  KHR_texture_basisu: 'KTX2/Basis Universal textures',
+  EXT_mesh_gpu_instancing: 'GPU instancing',
+};
+
+export function parseGlb(bytes: Uint8Array, file: string): Glb {
+  const fail = (msg: string): never => {
+    throw new GlbError(`${file}: ${msg}`);
+  };
+  if (bytes.length < 20) fail(`not a GLB (only ${bytes.length} bytes)`);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (dv.getUint32(0, true) !== GLB_MAGIC) fail("not a GLB (missing 'glTF' magic)");
+  const version = dv.getUint32(4, true);
+  if (version !== 2) fail(`unsupported GLB container version ${version}`);
+  const total = dv.getUint32(8, true);
+  if (total > bytes.length) fail(`GLB header says ${total} bytes but the file has ${bytes.length} (truncated)`);
+  if (total < 20) fail(`GLB header length ${total} is too small`);
+
+  let json: GltfJson | null = null;
+  let bin: Uint8Array | null = null;
+  let pos = 12;
+  let chunkIndex = 0;
+  while (pos < total) {
+    if (pos + 8 > total) fail(`chunk header at byte ${pos} runs past the end of the file`);
+    const len = dv.getUint32(pos, true);
+    const type = dv.getUint32(pos + 4, true);
+    const start = pos + 8;
+    if (len > total - start) fail(`chunk ${chunkIndex} (${len} bytes at ${start}) runs past the end of the file`);
+    const data = bytes.subarray(start, start + len);
+    if (chunkIndex === 0) {
+      if (type !== CHUNK_JSON) fail('first chunk is not JSON');
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
+      } catch (e) {
+        fail(`JSON chunk is not valid UTF-8 JSON (${(e as Error).message})`);
+      }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) fail('JSON chunk is not an object');
+      json = parsed as GltfJson;
+    } else if (type === CHUNK_BIN) {
+      if (bin) fail('more than one BIN chunk');
+      bin = data;
+    }
+    // Unknown chunk types are skipped, as the spec requires.
+    pos = start + len;
+    pos = (pos + 3) & ~3;
+    chunkIndex++;
+  }
+  if (!json) fail('missing JSON chunk');
+  const j = json as GltfJson;
+
+  const asset = j.asset;
+  if (typeof asset !== 'object' || asset === null || typeof asset.version !== 'string') fail('missing asset.version');
+  if (!/^2\.\d+$/.test(asset.version)) fail(`unsupported glTF version ${asset.version}`);
+  if (asset.minVersion !== undefined && asset.minVersion !== '2.0') fail(`requires glTF minVersion ${asset.minVersion}`);
+
+  const warnings: string[] = [];
+  const required: unknown[] = Array.isArray(j.extensionsRequired) ? j.extensionsRequired : [];
+  const used: unknown[] = Array.isArray(j.extensionsUsed) ? j.extensionsUsed : [];
+  for (const ext of required) {
+    const name = String(ext);
+    if (name in REJECTED_EXTENSIONS) fail(`requires ${name} (${REJECTED_EXTENSIONS[name]}), which the packer does not support`);
+    if (!SUPPORTED_EXTENSIONS.has(name)) fail(`requires extension ${name}, which the packer does not support`);
+  }
+  for (const ext of used) {
+    const name = String(ext);
+    if (!SUPPORTED_EXTENSIONS.has(name)) warnings.push(`${file}: ignores extension ${name}`);
+  }
+
+  for (const key of ['nodes', 'meshes', 'accessors', 'bufferViews', 'buffers', 'materials', 'textures', 'images',
+    'samplers', 'skins', 'animations', 'scenes']) {
+    if (j[key] !== undefined && !Array.isArray(j[key])) fail(`'${key}' is not an array`);
+  }
+
+  const buffers: Uint8Array[] = [];
+  const bufferDefs: any[] = j.buffers ?? [];
+  for (let i = 0; i < bufferDefs.length; i++) {
+    const b = bufferDefs[i];
+    if (typeof b !== 'object' || b === null) fail(`buffers[${i}] is not an object`);
+    if (b.uri !== undefined) {
+      fail(`buffers[${i}] references '${String(b.uri).slice(0, 40)}': external and data URIs are not supported (embed buffers in the GLB)`);
+    }
+    if (i !== 0) fail(`buffers[${i}] has no URI; only buffer 0 may refer to the GLB BIN chunk`);
+    if (!bin) throw new GlbError(`${file}: buffers[0] refers to the BIN chunk but the file has none`);
+    const byteLength = b.byteLength;
+    if (!Number.isInteger(byteLength) || byteLength < 0 || byteLength > bin.length) {
+      fail(`buffers[0].byteLength ${byteLength} exceeds the BIN chunk (${bin.length} bytes)`);
+    }
+    buffers.push(bin.subarray(0, byteLength));
+  }
+  return { file, json: j, buffers, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Buffer views and accessors
+
+const COMPONENT_SIZE: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const TYPE_COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+/** No accessor in a prepared asset comes close; guards allocations from hostile counts. */
+const MAX_ACCESSOR_COUNT = 1 << 26;
+
+function glbFail(glb: Glb, msg: string): never {
+  throw new GlbError(`${glb.file}: ${msg}`);
+}
+
+export function bufferViewBytes(glb: Glb, index: unknown, what: string): Uint8Array {
+  const views: any[] = glb.json.bufferViews ?? [];
+  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= views.length) {
+    glbFail(glb, `${what} refers to missing bufferView ${String(index)}`);
+  }
+  const v = views[index as number];
+  if (typeof v !== 'object' || v === null) glbFail(glb, `bufferViews[${index}] is not an object`);
+  if (v.extensions?.EXT_meshopt_compression || v.extensions?.KHR_meshopt_compression) {
+    glbFail(glb, `bufferViews[${index}] uses meshopt compression, which the packer does not support`);
+  }
+  const buf = glb.buffers[v.buffer];
+  if (!Number.isInteger(v.buffer) || !buf) glbFail(glb, `bufferViews[${index}] refers to missing buffer ${v.buffer}`);
+  const off = v.byteOffset ?? 0;
+  const len = v.byteLength;
+  if (!Number.isInteger(off) || off < 0 || !Number.isInteger(len) || len < 0 || off + len > buf.length) {
+    glbFail(glb, `bufferViews[${index}] (offset ${off}, length ${len}) is outside buffer ${v.buffer} (${buf.length} bytes)`);
+  }
+  return buf.subarray(off, off + len);
+}
+
+interface AccessorInfo {
+  componentType: number;
+  components: number;
+  count: number;
+  normalized: boolean;
+  /** null when the accessor has no bufferView (all zeros). */
+  view: DataView | null;
+  byteOffset: number;
+  stride: number;
+}
+
+function accessorInfo(glb: Glb, index: unknown, what: string): AccessorInfo {
+  const accessors: any[] = glb.json.accessors ?? [];
+  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= accessors.length) {
+    glbFail(glb, `${what} refers to missing accessor ${String(index)}`);
+  }
+  const a = accessors[index as number];
+  const where = `accessors[${index}] (${what})`;
+  if (typeof a !== 'object' || a === null) glbFail(glb, `${where} is not an object`);
+  if (a.sparse !== undefined) glbFail(glb, `${where} uses sparse storage, which the packer does not support`);
+  const size = COMPONENT_SIZE[a.componentType];
+  if (!size) glbFail(glb, `${where} has unknown componentType ${a.componentType}`);
+  const components = TYPE_COMPONENTS[a.type];
+  if (!components) glbFail(glb, `${where} has unknown type ${a.type}`);
+  if (a.type.startsWith('MAT') && a.componentType !== 5126) {
+    glbFail(glb, `${where} is a ${a.type} with non-float components, which the packer does not support`);
+  }
+  const count = a.count;
+  if (!Number.isInteger(count) || count < 1 || count > MAX_ACCESSOR_COUNT) glbFail(glb, `${where} has invalid count ${count}`);
+  const normalized = a.normalized === true;
+  if (normalized && (a.componentType === 5125 || a.componentType === 5126)) {
+    glbFail(glb, `${where} is normalized with componentType ${a.componentType}, which glTF forbids`);
+  }
+  const elementSize = size * components;
+  if (a.bufferView === undefined) {
+    // Implicit zeros are only useful as a sparse base, and would let a tiny file request a huge allocation.
+    glbFail(glb, `${where} has no bufferView (implicit zeros), which the packer does not support`);
+  }
+  const bytes = bufferViewBytes(glb, a.bufferView, where);
+  const bv = glb.json.bufferViews[a.bufferView];
+  let stride = elementSize;
+  if (bv.byteStride !== undefined) {
+    const s = bv.byteStride;
+    if (!Number.isInteger(s) || s < 4 || s > 252 || s % 4 !== 0) glbFail(glb, `bufferViews[${a.bufferView}].byteStride ${s} is invalid`);
+    if (s < elementSize) glbFail(glb, `${where}: byteStride ${s} is smaller than the element size ${elementSize}`);
+    stride = s;
+  }
+  const off = a.byteOffset ?? 0;
+  if (!Number.isInteger(off) || off < 0) glbFail(glb, `${where} has invalid byteOffset ${off}`);
+  const end = off + stride * (count - 1) + elementSize;
+  if (end > bytes.length) {
+    glbFail(glb, `${where} needs ${end} bytes but bufferView ${a.bufferView} has ${bytes.length}`);
+  }
+  return {
+    componentType: a.componentType,
+    components,
+    count,
+    normalized,
+    view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+    byteOffset: off,
+    stride,
+  };
+}
+
+function readComponent(view: DataView, pos: number, type: number): number {
+  switch (type) {
+    case 5120: return view.getInt8(pos);
+    case 5121: return view.getUint8(pos);
+    case 5122: return view.getInt16(pos, true);
+    case 5123: return view.getUint16(pos, true);
+    case 5125: return view.getUint32(pos, true);
+    default: return view.getFloat32(pos, true);
+  }
+}
+
+function normalizeComponent(v: number, type: number): number {
+  switch (type) {
+    case 5120: return Math.max(v / 127, -1);
+    case 5121: return v / 255;
+    case 5122: return Math.max(v / 32767, -1);
+    case 5123: return v / 65535;
+    default: return v;
+  }
+}
+
+export interface FloatAccessor {
+  data: Float32Array;
+  count: number;
+  components: number;
+}
+
+/**
+ * Reads any accessor as floats: normalised integers map to [0, 1] / [−1, 1]
+ * as glTF specifies, other integers keep their value (KHR_mesh_quantization).
+ * `types` lists the accepted accessor types. Always returns a fresh array, so
+ * accessors shared between primitives are never mutated through each other.
+ */
+export function readFloatAccessor(glb: Glb, index: unknown, what: string, types: readonly string[]): FloatAccessor {
+  const info = accessorInfo(glb, index, what);
+  const type = glb.json.accessors[index as number].type;
+  if (!types.includes(type)) glbFail(glb, `accessors[${index}] (${what}) is ${type}, expected ${types.join(' or ')}`);
+  const n = info.components;
+  const out = new Float32Array(info.count * n);
+  if (!info.view) return { data: out, count: info.count, components: n };
+  const size = COMPONENT_SIZE[info.componentType];
+  for (let i = 0; i < info.count; i++) {
+    const base = info.byteOffset + i * info.stride;
+    for (let c = 0; c < n; c++) {
+      let v = readComponent(info.view, base + c * size, info.componentType);
+      if (info.normalized) v = normalizeComponent(v, info.componentType);
+      out[i * n + c] = v;
+    }
+  }
+  return { data: out, count: info.count, components: n };
+}
+
+/** Reads an unsigned-integer accessor (indices, joints). */
+export function readUintAccessor(glb: Glb, index: unknown, what: string, types: readonly string[]): { data: Uint32Array; count: number; components: number } {
+  const info = accessorInfo(glb, index, what);
+  const acc = glb.json.accessors[index as number];
+  if (!types.includes(acc.type)) glbFail(glb, `accessors[${index}] (${what}) is ${acc.type}, expected ${types.join(' or ')}`);
+  if (info.componentType !== 5121 && info.componentType !== 5123 && info.componentType !== 5125) {
+    glbFail(glb, `accessors[${index}] (${what}) has componentType ${info.componentType}, expected an unsigned integer type`);
+  }
+  if (info.normalized) glbFail(glb, `accessors[${index}] (${what}) must not be normalized`);
+  const n = info.components;
+  const out = new Uint32Array(info.count * n);
+  if (!info.view) return { data: out, count: info.count, components: n };
+  const size = COMPONENT_SIZE[info.componentType];
+  for (let i = 0; i < info.count; i++) {
+    const base = info.byteOffset + i * info.stride;
+    for (let c = 0; c < n; c++) out[i * n + c] = readComponent(info.view, base + c * size, info.componentType);
+  }
+  return { data: out, count: info.count, components: n };
+}
+
+// ---------------------------------------------------------------------------
+// Node hierarchy
+
+export interface NodeInfo {
+  /** Parent node index or −1. */
+  parent: Int32Array;
+  /** Local matrix per node. */
+  local: Mat4[];
+  /** World matrix per node (rest pose), for nodes reachable from the scene. */
+  world: (Mat4 | null)[];
+  /** Nodes reachable from the scene, parents before children, in document order. */
+  order: number[];
+  /** Local TRS per node (decomposed later when only a matrix is given). */
+  trs: ({ t: number[]; r: number[]; s: number[] } | null)[];
+}
+
+function finiteArray(v: unknown, n: number): v is number[] {
+  return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+}
+
+export function readNodes(glb: Glb): NodeInfo {
+  const nodes: any[] = glb.json.nodes ?? [];
+  const n = nodes.length;
+  const parent = new Int32Array(n).fill(-1);
+  const local: Mat4[] = [];
+  const trs: ({ t: number[]; r: number[]; s: number[] } | null)[] = [];
+  for (let i = 0; i < n; i++) {
+    const node = nodes[i];
+    if (typeof node !== 'object' || node === null) glbFail(glb, `nodes[${i}] is not an object`);
+    const children = node.children ?? [];
+    if (!Array.isArray(children)) glbFail(glb, `nodes[${i}].children is not an array`);
+    for (const c of children) {
+      if (!Number.isInteger(c) || c < 0 || c >= n) glbFail(glb, `nodes[${i}] has missing child ${c}`);
+      if (c === i) glbFail(glb, `nodes[${i}] is its own child`);
+      if (parent[c] !== -1) glbFail(glb, `nodes[${c}] has more than one parent (${parent[c]} and ${i})`);
+      parent[c] = i;
+    }
+    if (node.matrix !== undefined) {
+      if (!finiteArray(node.matrix, 16)) glbFail(glb, `nodes[${i}].matrix is not 16 finite numbers`);
+      local.push(mat4FromArray(node.matrix));
+      trs.push(null);
+    } else {
+      const t = node.translation ?? [0, 0, 0];
+      const r = node.rotation ?? [0, 0, 0, 1];
+      const s = node.scale ?? [1, 1, 1];
+      if (!finiteArray(t, 3)) glbFail(glb, `nodes[${i}].translation is not 3 finite numbers`);
+      if (!finiteArray(r, 4)) glbFail(glb, `nodes[${i}].rotation is not 4 finite numbers`);
+      if (!finiteArray(s, 3)) glbFail(glb, `nodes[${i}].scale is not 3 finite numbers`);
+      const ql = Math.hypot(r[0], r[1], r[2], r[3]);
+      if (!(ql > 0)) glbFail(glb, `nodes[${i}].rotation is a zero quaternion`);
+      const rn = [r[0] / ql, r[1] / ql, r[2] / ql, r[3] / ql];
+      local.push(mat4FromTRS(t, rn, s));
+      trs.push({ t: [...t], r: rn, s: [...s] });
+    }
+  }
+  // Cycle check: walking up from any node must reach a root within n steps.
+  for (let i = 0; i < n; i++) {
+    let p = parent[i];
+    let steps = 0;
+    while (p !== -1) {
+      if (++steps > n) glbFail(glb, `node hierarchy has a cycle through nodes[${i}]`);
+      p = parent[p];
+    }
+  }
+
+  const scenes: any[] = glb.json.scenes ?? [];
+  let roots: number[];
+  if (scenes.length > 0) {
+    const si = glb.json.scene ?? 0;
+    if (!Number.isInteger(si) || si < 0 || si >= scenes.length) glbFail(glb, `scene ${si} does not exist`);
+    roots = scenes[si].nodes ?? [];
+    if (!Array.isArray(roots)) glbFail(glb, `scenes[${si}].nodes is not an array`);
+    for (const r of roots) {
+      if (!Number.isInteger(r) || r < 0 || r >= n) glbFail(glb, `scenes[${si}] refers to missing node ${r}`);
+      if (parent[r] !== -1) glbFail(glb, `scenes[${si}] lists nodes[${r}], which is not a root`);
+    }
+  } else {
+    roots = [];
+    for (let i = 0; i < n; i++) if (parent[i] === -1) roots.push(i);
+  }
+
+  const world: (Mat4 | null)[] = new Array(n).fill(null);
+  const order: number[] = [];
+  const stack: number[] = [];
+  for (let i = roots.length - 1; i >= 0; i--) stack.push(roots[i]);
+  while (stack.length > 0) {
+    const i = stack.pop() as number;
+    if (world[i]) glbFail(glb, `nodes[${i}] is reachable twice from the scene`);
+    world[i] = parent[i] === -1 ? local[i] : mat4Mul(world[parent[i]] as Mat4, local[i]);
+    order.push(i);
+    const children: number[] = nodes[i].children ?? [];
+    for (let c = children.length - 1; c >= 0; c--) stack.push(children[c]);
+  }
+  return { parent, local, world, order, trs };
+}

@@ -1,0 +1,382 @@
+// Turns prepared GLBs into one pack. Each input becomes a model with its
+// meshes (one per vertex layout and skin), materials, skeleton and clips;
+// images are shared pack-wide by content hash.
+//
+// Section order is loading priority (ARCHITECTURE.md §8), since the reader
+// hands sections out as a sequential stream delivers them:
+//   'priority' (default): every model's geometry and skeleton in input order,
+//     then small images and clips per model, then large images, smallest first;
+//   'input': model by model in input order (geometry, skeleton, images, clips).
+
+import { PACK_VERSION } from '../../src/asset/pack-format.ts';
+import type {
+  PackToc,
+  TocClip,
+  TocMaterial,
+  TocMesh,
+  TocModel,
+  TocSkeleton,
+  Vec3,
+  VertexLayoutName,
+} from '../../src/asset/pack-format.ts';
+import { GlbError, parseGlb, readNodes } from './glb.ts';
+import type { NodeInfo } from './glb.ts';
+import { buildMesh } from './geometry.ts';
+import type { MeshBuildStats, PartInput } from './geometry.ts';
+import { ImageTable, buildMaterial, textureEntry } from './materials.ts';
+import { extractPrimitive } from './primitives.ts';
+import { buildClips, buildSkeleton } from './skin.ts';
+import type { BuiltSkeleton } from './skin.ts';
+import { writePack } from './writer.ts';
+import type { SectionInput } from './writer.ts';
+
+export const GENERATOR = 'Zorza.js tools/pack.ts v1';
+
+export interface PackInput {
+  /** File name used in messages and stored as the model source; pass a basename. */
+  file: string;
+  bytes: Uint8Array;
+}
+
+export interface MeshStatsEntry extends MeshBuildStats {
+  name: string;
+  layout: VertexLayoutName;
+  /** Pack meshes this group was split into (to keep uint16 indices). */
+  chunks: number;
+  indexFormats: string[];
+  /** Draw calls for the whole group (submeshes over all chunks). */
+  submeshes: number;
+  hasUv1: boolean;
+  /** uv0 error × the largest texture dimension sampled with uv0 (0 when untextured). */
+  uv0ErrorTexels: number;
+}
+
+export interface AssetStats {
+  name: string;
+  source: string;
+  meshes: MeshStatsEntry[];
+  materials: number;
+  joints: number;
+  clips: { name: string; channels: number; tracks: number; keys: number; duration: number }[];
+}
+
+export interface PackStats {
+  assets: AssetStats[];
+  sections: { name: string; kind: string; rawLength: number; length: number; codec: string }[];
+  tocLength: number;
+  totalBytes: number;
+}
+
+export type SectionOrder = 'priority' | 'input';
+
+export interface BuildOptions {
+  order?: SectionOrder;
+  /** Images up to this many bytes count as small and load with the geometry (default 256 KiB). */
+  smallImageBytes?: number;
+}
+
+interface PendingSection {
+  input: SectionInput;
+  model: number;
+  group: 'geometry' | 'image' | 'clip';
+  seq: number;
+}
+
+export interface PackResult {
+  bytes: Uint8Array;
+  toc: PackToc;
+  stats: PackStats;
+  warnings: string[];
+}
+
+function modelNameOf(json: any, file: string): string {
+  const candidates = [json.asset?.extras?.name, json.extras?.name, json.scenes?.[json.scene ?? 0]?.extras?.name];
+  for (const c of candidates) if (typeof c === 'string' && c.trim()) return c.trim();
+  const base = file.replace(/\\/g, '/').split('/').pop() as string;
+  return base.replace(/\.glb$/i, '');
+}
+
+function isUnderJoint(nodes: NodeInfo, node: number, skeletons: BuiltSkeleton[]): boolean {
+  for (let p = nodes.parent[node]; p !== -1; p = nodes.parent[p]) {
+    if (skeletons.some((s) => s.nodeToJoint.has(p))) return true;
+  }
+  return false;
+}
+
+export function buildPack(inputs: PackInput[], options: BuildOptions = {}): PackResult {
+  const warnings: string[] = [];
+  const warn = (m: string): void => {
+    if (!warnings.includes(m)) warnings.push(m);
+  };
+  const images = new ImageTable();
+  // Sections get provisional indices here and are reordered before writing.
+  const pending: PendingSection[] = [];
+  let currentModel = 0;
+  const addSection = (s: SectionInput): number => {
+    const group = s.kind === 'image' ? 'image' : s.kind === 'clip' ? 'clip' : 'geometry';
+    return pending.push({ input: s, model: currentModel, group, seq: pending.length }) - 1;
+  };
+  const imageSection: number[] = [];
+  const models: TocModel[] = [];
+  const meshes: TocMesh[] = [];
+  const materials: TocMaterial[] = [];
+  const skeletons: TocSkeleton[] = [];
+  const clips: TocClip[] = [];
+  const assets: AssetStats[] = [];
+
+  function packInput(input: PackInput): void {
+      const glb = parseGlb(input.bytes, input.file);
+      for (const w of glb.warnings) warn(w);
+      const json = glb.json;
+      const name = modelNameOf(json, input.file);
+      if (models.some((m) => m.name === name)) throw new GlbError(`${input.file}: model name '${name}' is already used by another input`);
+      const modelIndex = models.length;
+      currentModel = modelIndex;
+      const nodes = readNodes(glb);
+      const nodeDefs: any[] = json.nodes ?? [];
+      const meshDefs: any[] = json.meshes ?? [];
+
+      // Skins in use, in skin-index order.
+      const skinsUsed = new Set<number>();
+      for (const i of nodes.order) {
+        const n = nodeDefs[i];
+        if (n.mesh === undefined) continue;
+        if (!Number.isInteger(n.mesh) || n.mesh < 0 || n.mesh >= meshDefs.length) {
+          throw new GlbError(`${input.file}: nodes[${i}] refers to missing mesh ${n.mesh}`);
+        }
+        if (n.skin !== undefined) {
+          if (!Number.isInteger(n.skin) || n.skin < 0 || n.skin >= (json.skins ?? []).length) {
+            throw new GlbError(`${input.file}: nodes[${i}] refers to missing skin ${n.skin}`);
+          }
+          skinsUsed.add(n.skin);
+        }
+      }
+      const built = [...skinsUsed].sort((a, b) => a - b).map((s) => buildSkeleton(glb, s, nodes, warn));
+      const skinToLocal = new Map<number, number>();
+      built.forEach((b, k) => skinToLocal.set(b.skin, k));
+
+      // Materials, in order of first use.
+      const imageIndex = new Map<number, number>();
+      const materialMap = new Map<number, { index: number; normalMapped: boolean }>();
+      const imagesBefore = images.images.length;
+      const materialOf = (gltfIndex: number): { index: number; normalMapped: boolean } => {
+        let m = materialMap.get(gltfIndex);
+        if (!m) {
+          const b = buildMaterial(glb, gltfIndex, modelIndex, images, imageIndex, warn);
+          m = { index: materials.length, normalMapped: b.normalMapped };
+          materials.push(b.material);
+          materialMap.set(gltfIndex, m);
+        }
+        return m;
+      };
+
+      // Primitive instances grouped by layout: key −1 static, else asset-local skeleton.
+      const groups = new Map<number, PartInput[]>();
+      for (const i of nodes.order) {
+        const n = nodeDefs[i];
+        if (n.mesh === undefined) continue;
+        const mesh = meshDefs[n.mesh];
+        if (!Array.isArray(mesh.primitives)) throw new GlbError(`${input.file}: meshes[${n.mesh}] has no primitives array`);
+        const skinned = n.skin !== undefined;
+        const key = skinned ? (skinToLocal.get(n.skin) as number) : -1;
+        if (!skinned && isUnderJoint(nodes, i, built)) {
+          warn(`${input.file}: static mesh node '${n.name ?? i}' is parented to a joint; baked at its rest position (it will not follow animation)`);
+        }
+        const baseName = typeof n.name === 'string' && n.name ? n.name : typeof mesh.name === 'string' && mesh.name ? mesh.name : `node${i}`;
+        for (let p = 0; p < mesh.primitives.length; p++) {
+          const primName = mesh.primitives.length > 1 ? `${baseName}#${p}` : baseName;
+          const prim = extractPrimitive(glb, n.mesh, p, primName, {
+            world: skinned ? null : nodes.world[i],
+            jointRemap: skinned ? built[key].slotToJoint : null,
+            warn,
+          });
+          if (!prim) continue;
+          const m = materialOf(prim.material);
+          const list = groups.get(key) ?? [];
+          list.push({ prim, material: m.index, normalMapped: m.normalMapped });
+          groups.set(key, list);
+        }
+      }
+
+      // Meshes (their sections come first in the file so geometry streams before textures).
+      const skeletonBase = skeletons.length;
+      const stats: AssetStats = { name, source: input.file, meshes: [], materials: materialMap.size, joints: 0, clips: [] };
+      const meshIndices: number[] = [];
+      const keys = [...groups.keys()].sort((a, b) => a - b);
+      const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
+      const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
+      for (const key of keys) {
+        const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
+        const meshName = keys.length === 1 ? name : key < 0 ? `${name}#static` : `${name}#${built[key].name}`;
+        const mesh = buildMesh(layout, groups.get(key) as PartInput[], (m) => warn(`${input.file}: mesh '${meshName}': ${m}`));
+        if (!mesh) {
+          warn(`${input.file}: mesh '${meshName}' has no triangles left; skipped`);
+          continue;
+        }
+        const chunkNames = mesh.chunks.length === 1 ? [meshName] : mesh.chunks.map((_, k) => `${meshName}/${k}`);
+        let texels = 0;
+        const formats: string[] = [];
+        let submeshCount = 0;
+        mesh.chunks.forEach((chunk, k) => {
+          const chunkName = chunkNames[k];
+          const vertices = addSection({ name: `mesh/${chunkName}/vertices`, kind: 'vertices', bytes: chunk.vertexBytes, compressible: true });
+          const indices = addSection({ name: `mesh/${chunkName}/indices`, kind: 'indices', bytes: chunk.indexBytes, compressible: true });
+          meshIndices.push(meshes.length);
+          meshes.push({
+            name: chunkName,
+            model: modelIndex,
+            layout,
+            vertexStride: mesh.vertexStride,
+            vertexCount: chunk.vertexCount,
+            vertices,
+            indices,
+            indexFormat: chunk.indexFormat,
+            indexCount: chunk.indexCount,
+            positionOffset: mesh.ranges.positionOffset,
+            positionScale: mesh.ranges.positionScale,
+            uv0Offset: mesh.ranges.uv0Offset,
+            uv0Scale: mesh.ranges.uv0Scale,
+            hasUv0: mesh.hasUv0,
+            hasUv1: mesh.hasUv1,
+            boundsMin: chunk.boundsMin,
+            boundsMax: chunk.boundsMax,
+            submeshes: chunk.submeshes,
+            parts: chunk.parts,
+            skeleton: key < 0 ? -1 : skeletonBase + key,
+          });
+          for (let c = 0; c < 3; c++) {
+            boundsMin[c] = Math.min(boundsMin[c], chunk.boundsMin[c]);
+            boundsMax[c] = Math.max(boundsMax[c], chunk.boundsMax[c]);
+          }
+          for (const sm of chunk.submeshes) {
+            const mat = materials[sm.material];
+            for (const ref of [mat.baseColorTexture, mat.normalTexture, mat.emissiveTexture, mat.occlusion, mat.roughness]) {
+              if (!ref || ref.texCoord !== 0) continue;
+              const img = images.images[ref.texture];
+              texels = Math.max(texels, img.width, img.height);
+            }
+          }
+          formats.push(chunk.indexFormat);
+          submeshCount += chunk.submeshes.length;
+        });
+        stats.meshes.push({
+          ...mesh.stats,
+          name: meshName,
+          layout,
+          chunks: mesh.chunks.length,
+          indexFormats: formats,
+          submeshes: submeshCount,
+          hasUv1: mesh.hasUv1,
+          uv0ErrorTexels: mesh.stats.errors.uv0 * texels,
+        });
+      }
+      // Skeletons.
+      for (const b of built) {
+        const section = addSection({
+          name: `skeleton/${name}/${b.name}`,
+          kind: 'skeleton',
+          bytes: new Uint8Array(b.data.buffer, b.data.byteOffset, b.data.byteLength),
+          compressible: true,
+        });
+        skeletons.push({ name: b.name, model: modelIndex, jointCount: b.jointCount, names: b.names, parents: b.parents, section });
+      }
+
+      // Images first used by this input.
+      for (let i = imagesBefore; i < images.images.length; i++) {
+        const img = images.images[i];
+        imageSection[i] = addSection({ name: `image/${name}/${img.name}`, kind: 'image', bytes: img.bytes, compressible: false });
+      }
+
+      // Clips.
+      const builtClips = buildClips(glb, built, warn);
+      const clipIndices: number[] = [];
+      for (const c of builtClips) {
+        const section = addSection({ name: `clip/${name}/${c.name}`, kind: 'clip', bytes: c.data, compressible: true });
+        clipIndices.push(clips.length);
+        clips.push({
+          name: c.name,
+          model: modelIndex,
+          skeleton: skeletonBase + c.skeleton,
+          duration: c.duration,
+          encoding: c.encoding,
+          section,
+          channelCount: c.channelCount,
+          trackCount: c.trackCount,
+        });
+        stats.clips.push({ name: c.name, channels: c.channelCount, tracks: c.trackCount, keys: c.keyCount, duration: c.duration });
+      }
+      stats.joints = built.reduce((n, b) => n + b.jointCount, 0);
+
+      if (meshIndices.length === 0) warn(`${input.file}: no drawable geometry`);
+      const materialIndices = [...materialMap.values()].map((m) => m.index).sort((a, b) => a - b);
+      models.push({
+        name,
+        source: input.file,
+        meshes: meshIndices,
+        materials: materialIndices,
+        skeleton: built.length > 0 ? skeletonBase : -1,
+        clips: clipIndices,
+        boundsMin: meshIndices.length ? boundsMin : [0, 0, 0],
+        boundsMax: meshIndices.length ? boundsMax : [0, 0, 0],
+      });
+      if (built.length > 1) warn(`${input.file}: has ${built.length} skins; the model lists only the first as its skeleton`);
+      assets.push(stats);
+  }
+
+  for (const input of inputs) {
+    try {
+      packInput(input);
+    } catch (e) {
+      if (e instanceof GlbError) throw e;
+      // Malformed JSON shapes (null entries, wrong types) surface as TypeErrors; name the file.
+      throw new GlbError(`${input.file}: malformed glTF (${e instanceof Error ? e.message : String(e)})`);
+    }
+  }
+
+  // Loading order, then section indices remapped to it.
+  const order = options.order ?? 'priority';
+  const small = options.smallImageBytes ?? 256 * 1024;
+  const rank = (p: PendingSection): number =>
+    order === 'input' ? 0 : p.group === 'geometry' ? 0 : p.group === 'clip' || p.input.bytes.length <= small ? 1 : 2;
+  const sorted = [...pending].sort((a, b) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    if (ra === 2 && a.input.bytes.length !== b.input.bytes.length) return a.input.bytes.length - b.input.bytes.length;
+    return a.model - b.model || a.seq - b.seq;
+  });
+  const finalIndex = new Int32Array(pending.length);
+  sorted.forEach((p, i) => (finalIndex[p.seq] = i));
+  for (const m of meshes) {
+    m.vertices = finalIndex[m.vertices];
+    m.indices = finalIndex[m.indices];
+  }
+  for (const s of skeletons) s.section = finalIndex[s.section];
+  for (const c of clips) c.section = finalIndex[c.section];
+  const textures = images.images.map((img, i) => textureEntry(img, finalIndex[imageSection[i]]));
+  const written = writePack(sorted.map((p) => p.input), {
+    format: 'zorza-pack',
+    version: PACK_VERSION,
+    generator: GENERATOR,
+    models,
+    meshes,
+    materials,
+    textures,
+    skeletons,
+    clips,
+    nodes: [],
+    lights: [],
+    probes: [],
+  });
+  return {
+    bytes: written.bytes,
+    toc: written.toc,
+    warnings,
+    stats: {
+      assets,
+      sections: written.sections.map((s) => ({ name: s.name, kind: s.kind, rawLength: s.rawLength, length: s.length, codec: s.codec })),
+      tocLength: written.tocLength,
+      totalBytes: written.bytes.length,
+    },
+  };
+}

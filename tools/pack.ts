@@ -1,0 +1,127 @@
+// Pack builder CLI (ARCHITECTURE.md §8, §9).
+//
+//   node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input]
+//   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats]
+//   node tools/pack.ts --inspect <file.bin>
+//
+// --group splits the output into one pack per asset group (<dir>/<name>.bin),
+// so a game can fetch them in priority order. Each pack is standalone, so an
+// image shared by two groups is stored in both (reported as a warning).
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { buildPack } from './pack/build.ts';
+import type { PackResult, SectionOrder } from './pack/build.ts';
+import { formatBytes, formatStats, inspectPack } from './pack/report.ts';
+
+const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
+
+const USAGE = `usage:
+  node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input]
+  node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input]
+  node tools/pack.ts --inspect <file.bin>`;
+
+interface Group {
+  name: string;
+  files: string[];
+}
+
+async function main(argv: string[]): Promise<number> {
+  const loose: string[] = [];
+  const groups: Group[] = [];
+  let out: string | null = null;
+  let outDir: string | null = null;
+  let inspect: string | null = null;
+  let stats = false;
+  let order: SectionOrder = 'priority';
+  const usage = (msg: string): number => {
+    console.error(`pack: ${msg}\n${USAGE}`);
+    return 2;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--out') out = argv[++i] ?? null;
+    else if (a === '--out-dir') outDir = argv[++i] ?? null;
+    else if (a === '--inspect') inspect = argv[++i] ?? null;
+    else if (a === '--stats') stats = true;
+    else if (a === '--order') {
+      const v = argv[++i];
+      if (v !== 'priority' && v !== 'input') return usage(`--order must be priority or input, got ${v}`);
+      order = v;
+    } else if (a === '--group') {
+      const name = argv[++i];
+      if (!name || name.startsWith('--') || !/^[\w.-]+$/.test(name)) return usage(`--group needs a file-safe name, got ${name}`);
+      if (groups.some((g) => g.name === name)) return usage(`group '${name}' given twice`);
+      groups.push({ name, files: [] });
+    } else if (a === '--help' || a === '-h') {
+      console.log(USAGE);
+      return 0;
+    } else if (a.startsWith('--')) return usage(`unknown option ${a}`);
+    else if (groups.length > 0) groups[groups.length - 1].files.push(a);
+    else loose.push(a);
+  }
+
+  if (inspect !== null) {
+    if (loose.length > 0 || groups.length > 0 || out !== null || outDir !== null) return usage('--inspect takes one pack file and nothing else');
+    console.log(await inspectPack(new Uint8Array(readFileSync(inspect)), inspect));
+    return 0;
+  }
+
+  const jobs: { path: string; files: string[] }[] = [];
+  if (groups.length > 0) {
+    if (loose.length > 0) return usage(`inputs before the first --group: ${loose.join(' ')}`);
+    if (outDir === null || out !== null) return usage('--group needs --out-dir (and no --out)');
+    for (const g of groups) {
+      if (g.files.length === 0) return usage(`group '${g.name}' has no inputs`);
+      jobs.push({ path: join(outDir, `${g.name}.bin`), files: g.files });
+    }
+  } else {
+    if (loose.length === 0 || out === null || outDir !== null) return usage('give inputs and --out <file.bin>');
+    jobs.push({ path: out, files: loose });
+  }
+
+  const results: { path: string; result: PackResult }[] = [];
+  for (const job of jobs) {
+    // Basenames only: the pack must not depend on where the inputs live.
+    const result = buildPack(
+      job.files.map((f) => ({ file: basename(f), bytes: new Uint8Array(readFileSync(f)) })),
+      { order },
+    );
+    mkdirSync(dirname(job.path), { recursive: true });
+    writeFileSync(job.path, result.bytes);
+    results.push({ path: job.path, result });
+  }
+
+  const warnings: string[] = [];
+  for (const { path, result } of results) {
+    for (const w of result.warnings) warnings.push(w);
+    if (result.bytes.length > PACK_BUDGET_BYTES) {
+      warnings.push(`${path} is ${formatBytes(result.bytes.length)}, above the 16 MiB per-pack budget; split it with --group`);
+    }
+  }
+  const seen = new Map<string, string>();
+  for (const { path, result } of results) {
+    for (const t of result.toc.textures) {
+      const first = seen.get(t.hash);
+      if (first && first !== path) warnings.push(`image '${t.name}' is stored in both ${first} and ${path}`);
+      else seen.set(t.hash, path);
+    }
+  }
+  for (const w of warnings) console.warn(`warning: ${w}`);
+  for (const { path, result } of results) {
+    if (stats) {
+      console.log(`== ${path}`);
+      console.log(formatStats(result.stats));
+    }
+    console.log(`wrote ${path}: ${result.bytes.length} bytes (${formatBytes(result.bytes.length)}), ${result.toc.models.length} model(s)`);
+  }
+  return 0;
+}
+
+main(process.argv.slice(2)).then(
+  (code) => process.exit(code),
+  (e: unknown) => {
+    console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  },
+);

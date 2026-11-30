@@ -1,0 +1,110 @@
+// Writes the pack container: 32-byte header, UTF-8 JSON TOC (zero-padded to 8 bytes),
+// then sections in the order given (the caller decides loading priority),
+// each 8-aligned, deflate-raw where it saves space and never for encoded
+// images. Deterministic: fixed zlib parameters, no timestamps.
+
+import { constants, deflateRawSync } from 'node:zlib';
+import {
+  PACK_HEADER_BYTES,
+  PACK_SECTION_ALIGN,
+  PACK_VERSION,
+  alignUp,
+  crc32,
+  encodePackHeader,
+  validatePackToc,
+} from '../../src/asset/pack-format.ts';
+import type { PackToc, SectionCodec, SectionKind, TocSection } from '../../src/asset/pack-format.ts';
+
+export interface SectionInput {
+  name: string;
+  kind: SectionKind;
+  bytes: Uint8Array;
+  /** False for payloads that are already compressed (encoded images). */
+  compressible: boolean;
+}
+
+export interface WrittenPack {
+  bytes: Uint8Array;
+  sections: TocSection[];
+  toc: PackToc;
+  tocLength: number;
+}
+
+export function deflateRaw(bytes: Uint8Array): Uint8Array {
+  return new Uint8Array(
+    deflateRawSync(bytes, { level: 9, memLevel: 9, windowBits: 15, strategy: constants.Z_DEFAULT_STRATEGY }),
+  );
+}
+
+/** Keep the compressed form only when it saves at least 1% and 32 bytes. */
+function worthIt(raw: number, compressed: number): boolean {
+  return compressed + 32 <= raw && compressed <= raw * 0.99;
+}
+
+export function encodeSection(input: SectionInput): { stored: Uint8Array; codec: SectionCodec } {
+  if (input.compressible && input.bytes.length > 0) {
+    const d = deflateRaw(input.bytes);
+    if (worthIt(input.bytes.length, d.length)) return { stored: d, codec: 'deflate-raw' };
+  }
+  return { stored: input.bytes, codec: 'raw' };
+}
+
+/** `body.sections` is ignored; sections are written from `inputs`, in that order. */
+export function writePack(inputs: SectionInput[], body: Omit<PackToc, 'sections'>): WrittenPack {
+  const encoded = inputs.map(encodeSection);
+
+  // Section offsets depend on the TOC length and the TOC lists the offsets:
+  // grow the data start until the TOC fits in front of it. It only
+  // grows, so this ends after a few rounds; leftover space is zero padding.
+  let dataStart = PACK_HEADER_BYTES + PACK_SECTION_ALIGN;
+  for (;;) {
+    const sections: TocSection[] = [];
+    let pos = dataStart;
+    for (let i = 0; i < inputs.length; i++) {
+      pos = alignUp(pos, PACK_SECTION_ALIGN);
+      sections.push({
+        name: inputs[i].name,
+        kind: inputs[i].kind,
+        offset: pos,
+        length: encoded[i].stored.length,
+        rawLength: inputs[i].bytes.length,
+        codec: encoded[i].codec,
+        crc32: crc32(encoded[i].stored),
+      });
+      pos += encoded[i].stored.length;
+    }
+    // Fixed key order: format fields, sections, then the body.
+    const toc: PackToc = {
+      format: body.format,
+      version: body.version,
+      generator: body.generator,
+      sections,
+      models: body.models,
+      meshes: body.meshes,
+      materials: body.materials,
+      textures: body.textures,
+      skeletons: body.skeletons,
+      clips: body.clips,
+      nodes: body.nodes,
+      lights: body.lights,
+      probes: body.probes,
+    };
+    const json = new TextEncoder().encode(JSON.stringify(toc));
+    const needed = alignUp(PACK_HEADER_BYTES + json.length, PACK_SECTION_ALIGN);
+    if (needed > dataStart) {
+      dataStart = needed;
+      continue;
+    }
+    // Self-check: never write a pack the reader would reject.
+    validatePackToc(JSON.parse(new TextDecoder().decode(json)), PACK_HEADER_BYTES + json.length);
+    const total = sections.length ? pos : dataStart;
+    const out = new Uint8Array(total);
+    out.set(
+      encodePackHeader({ version: PACK_VERSION, tocOffset: PACK_HEADER_BYTES, tocLength: json.length, flags: 0, tocCrc32: crc32(json) }),
+      0,
+    );
+    out.set(json, PACK_HEADER_BYTES);
+    for (let i = 0; i < sections.length; i++) out.set(encoded[i].stored, sections[i].offset);
+    return { bytes: out, sections, toc, tocLength: json.length };
+  }
+}
