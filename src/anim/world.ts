@@ -1,0 +1,404 @@
+// The animation world: every animated instance, updated together in stages so
+// each stage is one tight loop over all instances (and is timed on its own):
+//
+//   logic       graph parameters, transitions, phases, events, root motion
+//   sample      every clip contribution into its pose slot
+//   blend       slots combined per layer, layers applied in order
+//   hierarchy   local pose → model-space matrices
+//   procedural  look-at, two-bone IK, spring bones (in the order they were added)
+//   output      model · inverse bind → the renderer's joint array, markJoints
+//
+// Work is skipped for instances the game marks invisible (their graphs still
+// advance, so events and transitions keep time) and for instances whose
+// contributions did not change since the last update (paused, holding the
+// last frame) unless they have procedural layers or the game set `dirty`.
+//
+//   const world = createAnimWorld()
+//   const actor = world.add(skeleton, { graph, sink: scene })      // allocates its joints
+//   scene.spawn(mesh, { jointOffset: actor.jointOffset })
+//   engine.start(scene, camera, dt => { world.setParam(actor, speed, 1); world.update(dt) })
+
+import { fail } from '../core/assert.ts';
+import type { Skeleton } from './skeleton.ts';
+import { copyPose, createPoseIn, restPose, POSE_FLOATS_PER_JOINT, type Pose } from './pose.ts';
+import { computeModel, computeModelRange, writeSkin, writeSkinChanged } from './skinning.ts';
+import {
+  advanceGraphStep, blendGraph, createGraphInstance, crossfade as graphCrossfade, sampleGraph,
+  EASE_LINEAR, EASE_SMOOTH, EASE_IN, EASE_OUT, EASE_IN_OUT, PARAM_TRIGGER,
+  type AnimGraph, type Easing, type GraphInstance,
+} from './graph.ts';
+import { clearEvents, createEventQueue, type AnimEventQueue } from './events.ts';
+import { createTwoBoneIK, solveTwoBoneIK, type TwoBoneIK, type TwoBoneIKDesc } from './ik.ts';
+import { createLookAt, solveLookAt, type LookAt, type LookAtDesc } from './look-at.ts';
+import { applySpringChain, createSpringChain, resetSpringChain, stepSpringChain, type SpringChain, type SpringChainDesc } from './springs.ts';
+import { rotateVec } from './rig.ts';
+
+/** Where skinning matrices go: the engine's Scene has this shape. */
+export interface JointSink {
+  /** 12 floats per joint; may be replaced when joints are allocated, so it is read every update. */
+  readonly joints: Float32Array;
+  markJoints(first: number, count: number): void;
+  allocateJoints?(count: number): number;
+}
+
+export interface AnimInstanceOptions {
+  /** Graph to run; null/absent = the game writes `pose` itself and sets `dirty`. */
+  graph?: AnimGraph | null;
+  sink?: JointSink | null;
+  /** First joint in sink.joints; allocated from the sink when absent and the sink can allocate. */
+  jointOffset?: number;
+  visible?: boolean;
+}
+
+const OP_IK = 0;
+const OP_LOOK = 1;
+const OP_SPRING = 2;
+
+export interface AnimInstance {
+  readonly id: number;
+  readonly skeleton: Skeleton;
+  readonly graph: GraphInstance | null;
+  /** Local pose the stages work on: the graph's output, then the procedural edits. */
+  readonly pose: Pose;
+  /**
+   * Without a graph, the game writes its local pose here (and sets `dirty`);
+   * it is copied into `pose` before the procedural layers run, so they never
+   * feed back into the game's pose. With a graph this is `pose` itself.
+   */
+  readonly input: Pose;
+  /** Model-space 3×4 rows per joint after the procedural layers. */
+  readonly model: Float64Array;
+  /**
+   * Instance world transform as the renderer stores it: px, py, pz, scale, qx, qy, qz, qw.
+   * IK, look-at and spring targets are in world space and are converted with it.
+   */
+  readonly world: Float32Array;
+  sink: JointSink | null;
+  jointOffset: number;
+  /** Visibility hook: invisible instances only advance their graph. */
+  visible: boolean;
+  /** Set when the game changed `pose` or anything that needs a re-evaluation; cleared by update. */
+  dirty: boolean;
+  readonly ik: TwoBoneIK[];
+  readonly lookAts: LookAt[];
+  readonly springs: SpringChain[];
+  /** Procedural ops in order: kind (OP_*) and index into the lists above. */
+  readonly opKind: number[];
+  readonly opIndex: number[];
+  /** Joints written on the last update (0 when skipped). */
+  written: number;
+  /** Scratch flags for subtree refresh after procedural edits. */
+  readonly dirtyJoints: Uint8Array;
+  wasVisible: boolean;
+  evaluate: boolean;
+}
+
+export interface AnimTimings {
+  logic: number;
+  sample: number;
+  blend: number;
+  hierarchy: number;
+  procedural: number;
+  output: number;
+  total: number;
+}
+
+export interface AnimStats {
+  instances: number;
+  /** Instances whose pose was evaluated, skipped because invisible, or skipped because unchanged, on the last update. */
+  evaluated: number;
+  invisible: number;
+  unchanged: number;
+  jointsWritten: number;
+  events: number;
+  eventsDropped: number;
+  /** CPU ms of the last update, and means over the last 240 updates. */
+  ms: AnimTimings;
+  mean: AnimTimings;
+  updates: number;
+}
+
+export interface AnimWorldOptions {
+  /** Event queue capacity (default 256). */
+  eventCapacity?: number;
+  /**
+   * Compare each skinning matrix with the stored one and mark only the changed
+   * joint range (default false: write and mark the whole instance range).
+   */
+  trackChanges?: boolean;
+  /**
+   * Time every stage with performance.now() (default true). Off, the update
+   * makes no timer calls (Node's performance.now allocates on every call).
+   */
+  timings?: boolean;
+}
+
+export interface AnimWorld {
+  readonly instances: readonly AnimInstance[];
+  readonly events: AnimEventQueue;
+  readonly stats: AnimStats;
+  trackChanges: boolean;
+  add(skeleton: Skeleton, options?: AnimInstanceOptions): AnimInstance;
+  update(dt: number): void;
+  setParam(inst: AnimInstance, param: number, value: number): void;
+  trigger(inst: AnimInstance, param: number): void;
+  /** Game-driven crossfade of a layer to a state (no transition needed in the graph). */
+  crossfade(inst: AnimInstance, layer: number, state: number, duration: number, easing?: Easing): void;
+  setWorldTransform(inst: AnimInstance, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
+  setVisible(inst: AnimInstance, visible: boolean): void;
+  addTwoBoneIK(inst: AnimInstance, desc: TwoBoneIKDesc): TwoBoneIK;
+  addLookAt(inst: AnimInstance, desc: LookAtDesc): LookAt;
+  addSpringChain(inst: AnimInstance, desc: SpringChainDesc): SpringChain;
+  /** Root motion of the last update rotated and scaled into world space (x, y, z) into out. */
+  rootMotionWorld(inst: AnimInstance, out: Float32Array): void;
+}
+
+const EASING_CODES: Record<Easing, number> = { linear: EASE_LINEAR, smooth: EASE_SMOOTH, in: EASE_IN, out: EASE_OUT, 'in-out': EASE_IN_OUT };
+const RING = 240;
+
+function timings(): AnimTimings {
+  // −0 is a heap number, so V8 gives these fields a double representation from
+  // the start and stores later values in place (a small-integer field would box them).
+  return { logic: -0, sample: -0, blend: -0, hierarchy: -0, procedural: -0, output: -0, total: -0 };
+}
+
+export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
+  const instances: AnimInstance[] = [];
+  const events = createEventQueue(options.eventCapacity ?? 256);
+  const stats: AnimStats = {
+    instances: 0, evaluated: 0, invisible: 0, unchanged: 0, jointsWritten: 0, events: 0, eventsDropped: 0,
+    ms: timings(), mean: timings(), updates: 0,
+  };
+  const ring = new Float64Array(RING * 7);
+  const sums = new Float64Array(7);
+  const tmp3 = new Float64Array(3);
+  // The frame's dt, read by the per-instance stages (a double argument to a call V8
+  // does not inline is boxed, i.e. allocated).
+  const frameDt = new Float64Array(1);
+  const timed = options.timings !== false;
+  const now = (): number => (timed ? performance.now() : 0);
+  let ringAt = 0;
+
+  const add = (skel: Skeleton, opts: AnimInstanceOptions = {}): AnimInstance => {
+    const n = skel.jointCount;
+    const graph = opts.graph ?? null;
+    if (graph && graph.skeleton !== skel) fail('anim: graph was compiled for another skeleton');
+    const sink = opts.sink ?? null;
+    let jointOffset = opts.jointOffset ?? -1;
+    if (sink && jointOffset < 0) {
+      if (!sink.allocateJoints) fail('anim: give jointOffset or a sink that can allocate joints');
+      jointOffset = sink.allocateJoints(n);
+    }
+    // One block per instance for the local pose(s) (arrays stay contiguous).
+    const block = new Float32Array(n * POSE_FLOATS_PER_JOINT * (graph ? 1 : 2));
+    const pose = createPoseIn(block, 0, n);
+    restPose(pose, skel);
+    const input = graph ? pose : createPoseIn(block, n * POSE_FLOATS_PER_JOINT, n);
+    if (input !== pose) restPose(input, skel);
+    const model = new Float64Array(n * 12);
+    computeModel(skel, pose, model);
+    const world = new Float32Array(8);
+    world[3] = 1; world[7] = 1;
+    const inst: AnimInstance = {
+      id: instances.length, skeleton: skel, graph: graph ? createGraphInstance(graph, pose) : null,
+      pose, input, model, world, sink, jointOffset: Math.max(0, jointOffset), visible: opts.visible !== false, dirty: true,
+      ik: [], lookAts: [], springs: [], opKind: [], opIndex: [], written: 0,
+      dirtyJoints: new Uint8Array(n), wasVisible: false, evaluate: true,
+    };
+    instances.push(inst);
+    stats.instances = instances.length;
+    return inst;
+  };
+
+  /** True when joint j or an ancestor was edited and its descendants are not refreshed yet. */
+  const stale = (skel: Skeleton, flags: Uint8Array, j: number): boolean => {
+    for (let a = j; a >= 0; a = skel.parents[a]) if (flags[a] !== 0) return true;
+    return false;
+  };
+
+  // Procedural ops edit a few joints and refresh their own chains; descendants
+  // off those chains are refreshed once at the end, or earlier only when a
+  // later op reads a joint below an edited one (look-at on the spine, then arm IK).
+  const runProcedural = (inst: AnimInstance): void => {
+    const skel = inst.skeleton, pose = inst.pose, model = inst.model, flags = inst.dirtyJoints;
+    const n = skel.jointCount;
+    let pending = n;
+    for (let k = 0; k < inst.opKind.length; k++) {
+      const kind = inst.opKind[k], idx = inst.opIndex[k];
+      if (kind === OP_IK) {
+        const ik = inst.ik[idx];
+        if (!ik.enabled || !(ik.weight > 0)) continue;
+        if (pending < n && stale(skel, flags, ik.root)) { computeModelRange(skel, pose, model, pending, flags); flags.fill(0, pending); pending = n; }
+        solveTwoBoneIK(skel, pose, model, ik, inst.world);
+        flags[ik.root] = 1; flags[ik.mid] = 1; flags[ik.end] = 1;
+        if (ik.root < pending) pending = ik.root;
+      } else if (kind === OP_LOOK) {
+        const la = inst.lookAts[idx];
+        if (!la.enabled || !(la.weight > 0)) continue;
+        if (pending < n && stale(skel, flags, la.chain[la.chain.length - 1])) { computeModelRange(skel, pose, model, pending, flags); flags.fill(0, pending); pending = n; }
+        la.dt = frameDt[0];
+        solveLookAt(skel, pose, model, la, inst.world);
+        for (let i = 0; i < la.chain.length; i++) flags[la.chain[i]] = 1;
+        if (la.chain[0] < pending) pending = la.chain[0];
+      } else {
+        const sc = inst.springs[idx];
+        if (!sc.enabled) continue;
+        let flush = pending < n && stale(skel, flags, sc.joints[sc.count - 1]);
+        for (let c = 0; c < sc.colliderJoint.length && !flush; c++) flush = pending < n && stale(skel, flags, sc.colliderJoint[c]);
+        if (flush) { computeModelRange(skel, pose, model, pending, flags); flags.fill(0, pending); pending = n; }
+        sc.dt = frameDt[0];
+        stepSpringChain(sc, model, inst.world);
+        applySpringChain(skel, pose, model, sc, inst.world);
+        for (let i = 0; i < sc.count; i++) flags[sc.joints[i]] = 1;
+        if (sc.joints[0] < pending) pending = sc.joints[0];
+      }
+    }
+    if (pending < n) {
+      computeModelRange(skel, pose, model, pending, flags);
+      flags.fill(0, pending);
+    }
+  };
+
+  const update = (dt: number): void => {
+    clearEvents(events);
+    frameDt[0] = dt;
+    const t0 = now();
+    let evaluated = 0, invisible = 0, unchanged = 0, written = 0;
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i];
+      let changed = inst.dirty;
+      if (inst.graph) {
+        inst.graph.dt = frameDt[0];
+        if (advanceGraphStep(inst.graph, events, inst.id)) changed = true;
+      }
+      if (inst.opKind.length > 0) changed = true;
+      if (inst.visible && !inst.wasVisible) {
+        changed = true;
+        for (let s = 0; s < inst.springs.length; s++) resetSpringChain(inst.springs[s]);
+      }
+      inst.wasVisible = inst.visible;
+      inst.evaluate = inst.visible && changed;
+      inst.dirty = false;
+      inst.written = 0;
+      if (!inst.visible) invisible++;
+      else if (!changed) unchanged++;
+      else evaluated++;
+    }
+    const t1 = now();
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i];
+      if (!inst.evaluate) continue;
+      if (inst.graph) sampleGraph(inst.graph);
+      else copyPose(inst.pose, inst.input);
+    }
+    const t2 = now();
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i];
+      if (inst.evaluate && inst.graph) blendGraph(inst.graph);
+    }
+    const t3 = now();
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i];
+      if (inst.evaluate) computeModel(inst.skeleton, inst.pose, inst.model);
+    }
+    const t4 = now();
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i];
+      if (inst.evaluate && inst.opKind.length > 0) runProcedural(inst);
+    }
+    const t5 = now();
+    const track = world.trackChanges;
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i];
+      const sink = inst.sink;
+      if (!inst.evaluate || sink === null) continue;
+      const joints = sink.joints;
+      if (track) {
+        const range = writeSkinChanged(inst.skeleton, inst.model, joints, inst.jointOffset);
+        if (range > 0) {
+          const first = Math.floor(range / 65536), count = range - first * 65536;
+          sink.markJoints(inst.jointOffset + first, count);
+          inst.written = count;
+        }
+      } else {
+        writeSkin(inst.skeleton, inst.model, joints, inst.jointOffset);
+        sink.markJoints(inst.jointOffset, inst.skeleton.jointCount);
+        inst.written = inst.skeleton.jointCount;
+      }
+      written += inst.written;
+    }
+    const t6 = now();
+    // Explicit fields, no keyed access: a generic load of a double field boxes it.
+    const ms = stats.ms, base = ringAt * 7;
+    const a0 = t1 - t0, a1 = t2 - t1, a2 = t3 - t2, a3 = t4 - t3, a4 = t5 - t4, a5 = t6 - t5, a6 = t6 - t0;
+    ms.logic = a0; ms.sample = a1; ms.blend = a2; ms.hierarchy = a3; ms.procedural = a4; ms.output = a5; ms.total = a6;
+    sums[0] += a0 - ring[base]; ring[base] = a0;
+    sums[1] += a1 - ring[base + 1]; ring[base + 1] = a1;
+    sums[2] += a2 - ring[base + 2]; ring[base + 2] = a2;
+    sums[3] += a3 - ring[base + 3]; ring[base + 3] = a3;
+    sums[4] += a4 - ring[base + 4]; ring[base + 4] = a4;
+    sums[5] += a5 - ring[base + 5]; ring[base + 5] = a5;
+    sums[6] += a6 - ring[base + 6]; ring[base + 6] = a6;
+    ringAt = (ringAt + 1) % RING;
+    stats.updates++;
+    const inv = 1 / (stats.updates < RING ? stats.updates : RING);
+    const mean = stats.mean;
+    mean.logic = sums[0] * inv; mean.sample = sums[1] * inv; mean.blend = sums[2] * inv; mean.hierarchy = sums[3] * inv;
+    mean.procedural = sums[4] * inv; mean.output = sums[5] * inv; mean.total = sums[6] * inv;
+    stats.evaluated = evaluated; stats.invisible = invisible; stats.unchanged = unchanged;
+    stats.jointsWritten = written; stats.events = events.count; stats.eventsDropped = events.dropped;
+  };
+
+  const world: AnimWorld = {
+    instances, events, stats, trackChanges: options.trackChanges === true,
+    add, update,
+    setParam(inst, param, value) {
+      if (!inst.graph) return;
+      inst.graph.params[param] = value;
+    },
+    trigger(inst, param) {
+      if (!inst.graph) return;
+      if (inst.graph.graph.paramType[param] !== PARAM_TRIGGER) fail(`anim: parameter ${param} is not a trigger`);
+      inst.graph.params[param] = 1;
+    },
+    crossfade(inst, layer, state, duration, easing = 'smooth') {
+      if (!inst.graph) fail('anim: instance has no graph');
+      const L = inst.graph.graph.layers[layer];
+      if (!L || !(state >= 0 && state < L.states.length)) fail(`anim: no state ${state} in layer ${layer}`);
+      graphCrossfade(inst.graph, layer, state, duration, EASING_CODES[easing], 0, true, events, inst.id);
+    },
+    setWorldTransform(inst, px, py, pz, qx, qy, qz, qw, scale) {
+      const w = inst.world;
+      w[0] = px; w[1] = py; w[2] = pz; w[3] = scale; w[4] = qx; w[5] = qy; w[6] = qz; w[7] = qw;
+    },
+    setVisible(inst, visible) {
+      inst.visible = visible;
+    },
+    addTwoBoneIK(inst, desc) {
+      const ik = createTwoBoneIK(inst.skeleton, desc);
+      inst.ik.push(ik);
+      inst.opKind.push(OP_IK); inst.opIndex.push(inst.ik.length - 1);
+      return ik;
+    },
+    addLookAt(inst, desc) {
+      const la = createLookAt(inst.skeleton, desc);
+      inst.lookAts.push(la);
+      inst.opKind.push(OP_LOOK); inst.opIndex.push(inst.lookAts.length - 1);
+      return la;
+    },
+    addSpringChain(inst, desc) {
+      const sc = createSpringChain(inst.skeleton, desc);
+      inst.springs.push(sc);
+      inst.opKind.push(OP_SPRING); inst.opIndex.push(inst.springs.length - 1);
+      return sc;
+    },
+    rootMotionWorld(inst, out) {
+      const w = inst.world;
+      if (!inst.graph) { out[0] = 0; out[1] = 0; out[2] = 0; return; }
+      const d = inst.graph.rootDelta;
+      rotateVec(w, 4, d, 0, tmp3, 0);
+      out[0] = tmp3[0] * w[3]; out[1] = tmp3[1] * w[3]; out[2] = tmp3[2] * w[3];
+    },
+  };
+  return world;
+}
