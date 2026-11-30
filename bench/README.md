@@ -1,0 +1,372 @@
+# bench — Zorza.js against three.js, Babylon.js and PlayCanvas
+
+The same scenes, built from one engine-neutral description, rendered by every
+engine on the same machine, measured by one harness. The suite tests whether
+Zorza is faster than the established engines, and its reports show the cases
+where it is not.
+
+## Running
+
+```
+sh bench/fetch-vendors.sh                 # once: competitors + esbuild into bench/.vendor (git-ignored)
+node tools/bench.ts                       # everything (≈4 h on a loaded machine): rendering (every scene and engine, 2 resolutions, 3 reps, load), then physics
+node tools/bench.ts --suite render        # rendering only (≈2.5 h); --suite physics for physics only
+node tools/bench.ts --quick               # 1 rep, 1920×1080, shorter windows
+node tools/bench.ts --scenes instances100k,load --engines zorza,three-webgpu --reps 5
+```
+
+Options: `--scenes a,b` (`static10k,instances100k,skinned200,lights500,static10k:merge=0,load`),
+`--engines a,b` (`null,zorza,three-webgpu,three-webgl,babylon-webgpu,babylon-webgpu:snapshot=fast,babylon-webgl,playcanvas-webgpu,playcanvas-webgl`),
+`--res 1920x1080,2560x1664`, `--reps N`, `--load-reps N`, `--quick`,
+`--no-load`, `--no-heap`, `--capped-only`, `--all-modes-every-res`,
+`--skip-build` (reuse `bench/.out` and the engine hash recorded when it was
+built), `--out <name>`, `--merge a,b --out c` (one report from earlier raw
+runs; for each engine the last listed source that has it wins, so a later
+re-run of one engine replaces its runs), `--probe engine,scene --eval <expr>`
+(opens one page and evaluates expressions; development aid). A name may carry
+URL parameters after a colon: `babylon-webgpu:snapshot=fast`,
+`static10k:merge=0`.
+
+Output: `bench/results/<date>.json` (metadata, aggregated medians and spread,
+every run), `bench/results/<date>.md` (tables), raw per-run records in
+`bench/results/raw/<date>/` and screenshots in `bench/.shots/<date>/` (both
+git-ignored). Needs Node 24+ and Google Chrome (`CHROME=/path` to override);
+Chrome runs headless on the real GPU.
+
+## Results
+
+No results are committed yet. They will be measured on this repository's tree
+and published with the methodology below. Take published runs on a quiet
+machine: every results file records the background load, and each report keeps
+the engine tree hash, the browser, the vendor versions and the machine.
+
+## Layout
+
+| Path | Role |
+| --- | --- |
+| `shared/` | Engine-neutral scene description (`types.ts`), procedural meshes and textures, seeded RNG, the four frame scenes (`scenes.ts`), the load scene's lights and camera, the spatial static merge (`merge.ts`) and the TRS→mat4 conversion every competitor uses (`math.ts`). |
+| `harness/` | The page: owns the frame loop for every engine, times the three parts of a frame, the GPU timer (`gpu-timer.ts`), the `__bench` API the driver calls. |
+| `adapters/` | One adapter per engine (`zorza.ts`, `three-common.ts`, `babylon-common.ts`, `playcanvas-common.ts`) and one bundle entry per backend; `null.ts` is the floor. |
+| `pages/index.html` | The single page (`?engine=…&scene=…&w=…&h=…`). |
+| `gen/load-glb.ts` | Writes the ~55 MB load scene (one GLB, plus four part GLBs that `tools/pack.ts` packs). |
+| `fetch-vendors.sh` | Recreates `.vendor/` with exact versions. |
+| `../tools/bench.ts` | Build, serve, drive Chrome, aggregate, report. |
+
+Nothing outside `bench/` imports a competitor. `tools/bench.ts` type-strips
+`src/`, `shaders/` and `bench/` with `tools/build.ts`'s `build()` into
+`bench/.out` (not `dist/`), then bundles each competitor adapter with the
+vendored esbuild (minified ESM, `production` condition), the way a user of
+that engine ships it. Zorza.js is served as the type-stripped ES modules
+`tools/build.ts` produces, its normal form.
+
+## Scenes
+
+All content is generated from `shared/scenes.ts` with fixed seeds; every
+engine receives the same positions, normals, UVs, indices, transforms, colours
+and lights. All motion is a function of the frame index (60 frames per
+simulated second), so capped, uncapped and screenshot runs see the same state
+at the same frame.
+
+| Scene | Content | Per frame |
+| --- | --- | --- |
+| `static10k` | 10,000 distinct meshes (spheres, tori, boxes, cylinders, capsules with varying tessellation; ≈2.6 M triangles) on a 400 m field, 7 materials (3 textured), 4 point lights | camera flies a fixed path 5–9 m above the field |
+| `instances100k` | 100,000 instances of 4 small meshes, 6 tint colours, ground plane, 4 point lights | every instance's position and rotation rewritten (rotation recurrences, identical code) |
+| `skinned200` | 200 characters sharing one capsule-like mesh (5,056 triangles, 40-joint spine chain, 4 weights per vertex), ground, 4 point lights | every joint's local rotation rewritten (sines per joint, identical code) |
+| `lights500` | 100 m ground, 400 boxes and spheres, lit only by 500 point lights of 5–8 m range | every light moves on its own circle |
+| `static10k:merge=0` | `static10k` with every static drawn on its own (no spatial merge in any engine): the draw-call stress case | as `static10k` |
+| `load` | 8 sculptures × ≈62k vertices / 122k triangles, 4 PBR materials × 3 PNG textures at 2048² (base colour, normal, ORM); one 53 MiB GLB, or four packs of 9–9.5 MiB (37.6 MiB) made by `tools/pack.ts` from the same models | first correct frame |
+
+## What is measured
+
+The harness calls, every `requestAnimationFrame`:
+
+1. `scene.update(frame, arrays)` — the scene's own arithmetic, identical code for every engine (**update**);
+2. `adapter.sync(frame, camera)` — the engine-imposed conversion of the neutral arrays: TRS → mat4 for three/Babylon/PlayCanvas, bone rotations through the engine's API, light positions, camera (**sync**);
+3. `adapter.render()` — the engine's own per-frame update and render submission (**render**).
+
+**Engine CPU per frame = sync + render.** `performance.now()` is read with
+the page cross-origin isolated (the bench server sends COOP/COEP), which
+resolves 5 µs instead of 100 µs, and every figure is a mean over hundreds of
+frames.
+
+Per engine × scene × repetition, Chrome launches:
+
+- **capped** (normal 60 Hz vsync), first resolution: run to frame 180 and take
+  the screenshot; then a 480-frame CPU window (CPU split, frame-interval
+  percentiles, dropped frames = intervals over 25 ms); then a 240-frame GPU
+  window; then a 900-frame heap window.
+- **uncapped** (`--disable-gpu-vsync --disable-frame-rate-limit`), every
+  resolution: 180 warm-up frames, a 480-frame throughput window (frames per
+  second from `requestAnimationFrame` timestamps — the fairest single number
+  across engines), then a 240-frame GPU window at full GPU clocks.
+
+The CPU split does not depend on the backing-store size, so at the second
+resolution only the uncapped launch runs (`--all-modes-every-res` runs both).
+Scene variants run at the first resolution only. A run whose screenshot has
+under 2 % lit pixels fails (a benchmark of a blank frame is worthless); the
+`null` engine is exempt.
+
+**GPU time** comes from one timer for every WebGPU engine
+(`harness/gpu-timer.ts`), not from each engine's own profiler: it adds
+`timestamp-query` to whatever device the engine requests and, only during the
+GPU window, writes a begin/end timestamp into every render and compute pass
+that has none. Reported: span = last pass end − first pass begin per frame
+(passes overlap on tile GPUs), median over the window, at full clocks
+(uncapped run). Chrome is started with `--enable-webgpu-developer-features` so
+timestamps are not quantised to 100 µs. Zorza's own timestamps are
+switched off (`timestamps: false`) so it is measured by the same timer.
+WebGL backends have no timestamp queries in Chrome: their GPU time is not
+reported; the uncapped frame time is an upper bound for it.
+
+**JS heap** (heap window): forced GC, `used₀`; 900 frames traced with the
+DevTools `devtools.timeline` category; `used₁` without GC; forced GC, `used₂`.
+Allocated per frame = (`used₁ − used₀` + bytes reclaimed by the traced
+MinorGC/MajorGC events) / 900. Retained growth = (`used₂ + backing stores`) −
+(`used₀ + backing stores`). GC counts and GC time are from the same trace. The
+`null` engine (harness + scene update + one empty WebGPU pass) gives the floor.
+WebGPU's own wrapper objects (`GPUCommandEncoder`, `GPURenderPassEncoder`,
+`GPUCommandBuffer`, `GPUTextureView` …) are JS allocations every engine makes
+every frame.
+
+**Load**: the harness hands the file URL to the adapter before the device is
+created (`prefetch`), so downloading overlaps device creation and pipeline
+compilation as an application would arrange it; Zorza.js also decodes
+its packs during that time (the pack reader needs no device). The other
+engines' loaders then parse the downloaded bytes (three `GLTFLoader.parseAsync`,
+Babylon `AppendSceneAsync` with the bytes, PlayCanvas
+`loadFromUrlAndFilename` with a blob URL). Measured: navigation start → the
+first frame with every texture uploaded and
+pipeline compiled, rendered and finished on the GPU
+(`queue.onSubmittedWorkDone()`, or `readPixels` on WebGL), measured with
+`performance.now()` (whose origin is navigation start). A screenshot is taken
+at that instant (no further frames are rendered). The JS heap peak is sampled
+by the driver every ~20 ms during loading (a sampled peak, not exact). The
+local server sends files with `Cache-Control: no-store`, a fresh Chrome
+profile per run: no HTTP cache, no network shaping.
+
+**Visual check**: the first repetition saves a screenshot at frame 180 (capped
+launch at the first resolution, uncapped launch at the others); the driver
+computes mean luminance, the lit fraction (pixels brighter than 12/255) and a
+64×36 luminance thumbnail, and reports each engine's correlation and mean
+absolute difference against Zorza's shot of the same scene. A
+black or half-empty frame shows up there before anyone reads a timing.
+
+**Background load**: the 1-minute load average and the six busiest processes
+are recorded before every run; engines are interleaved and their order
+rotates each repetition; medians and min–max over repetitions are reported.
+
+## Equalised settings
+
+| Setting | Zorza | three WebGPU | three WebGL | Babylon WebGPU / WebGL2 | PlayCanvas WebGPU / WebGL2 |
+| --- | --- | --- | --- | --- | --- |
+| Backing store | 1920×1080 or 2560×1664, DPR 1 | same | same | same | same |
+| MSAA | 4× | 4× (`antialias`) | 4× (default framebuffer) | 4× (`antialias`) | 4× (`antialias`) |
+| HDR scene target | yes (rg11b10ufloat) + output pass | yes (half float) + output pass | no, inline | no, inline | no, inline |
+| Tone mapping | PBR Neutral | `NeutralToneMapping` | `NeutralToneMapping` | `TONEMAPPING_KHR_PBR_NEUTRAL` | `TONEMAP_NEUTRAL` |
+| Output | sRGB | sRGB | sRGB | sRGB | sRGB |
+| Texture filtering | trilinear, anisotropy 8 | trilinear, anisotropy 8 | same | same | same |
+| Shadows, bloom, environment, ambient | off (`envIntensity 0`, `engine.post` effects off) | none | none | none | none |
+| Point-light falloff | I/d² · (1 − (d/r)⁴)² | same (`decay 2`, `distance = r`) | same | same (`useGLTFLightFalloff`) | 16/(d²+1) · window (engine's only inverse-square form) |
+| Diffuse | Lambert | Lambert | Lambert | Lambert (`baseDiffuseModel`, default would be EON) | Lambert without 1/π |
+
+Where an engine cannot match:
+
+- **HDR target.** Zorza and three's WebGPURenderer render into an HDR MSAA
+  target and resolve through an output pass; the others tone-map inside the
+  material shader and write the canvas directly, which costs less bandwidth.
+  That is each engine's normal path, so it is kept and recorded.
+- **Environment.** Zorza's shader always samples its procedural environment
+  cube (two lookups per fragment); with `envIntensity 0` they contribute
+  nothing. The other engines have no environment at all. A small GPU handicap
+  for Zorza.
+- **PlayCanvas light units.** Its inverse-square falloff is 16/(d²+1) and its
+  Lambert term has no 1/π, so its intensities are the others' ÷ 16π (diffuse
+  matches for d ≫ 1 m; its specular is relatively π× dimmer). PlayCanvas also
+  raises intensities below 1 to the power 2.2, which the adapter undoes.
+  Colours are passed in sRGB because PlayCanvas linearises them.
+- **Background.** Zorza clears its HDR target to a fixed (0.012, 0.010, 0.009)
+  (`src/render/forward-pass.ts`, no public setting), which reads back as about
+  (12, 5, 2) of 255 in the screenshots; the others clear to black. It is the
+  whole of the brightness gap in the load scene's screenshots, where 87 % of
+  the frame is background (mean luma 17 against 11–12, correlation 1.00).
+- **Dither.** Zorza dithers its output by ±1 LSB (its default); the others do not.
+
+## How each engine is used (competent practice, not strawmen)
+
+The rule: what that engine's documentation and examples recommend for this
+kind of content. If a competitor result looks bad, the adapter was checked
+against that engine's performance guidance before the number was kept.
+
+**Zorza.js** (`adapters/zorza.ts`, public API only). Statics merged
+per 16 m chunk × material into chunk render bundles, chunks culled on the CPU
+(the default). Instances: `scene.spawn` with a tint; the shared update writes
+the engine's own `scene.transforms` array (the neutral layout is the engine's
+layout), so sync is `markMoved(0, N)`; the engine culls every instance by
+bounding sphere on the CPU and uploads the transforms. Skinning: the adapter does
+not use `src/anim`; it computes
+forward kinematics and joint × inverse-bind in flat typed-array code and writes
+3×4 rows into `scene.joints`; **this is counted as engine CPU (sync)**, because
+in every other engine the same work happens inside the engine. Lights:
+`setLightPosition` per light; `lightCulling` left at `auto` (clustered from 12
+local lights, flat below). Tier `high`.
+
+**three.js** (`adapters/three-common.ts`; WebGPURenderer and the classic
+WebGLRenderer). Statics merged per chunk × material (the same groups,
+`shared/merge.ts`), `matrixAutoUpdate = false`, three's per-object frustum
+culling. Instances: one `InstancedMesh` per mesh with `instanceColor`,
+`DynamicDrawUsage`, the matrices written with one tight inline compose into
+`instanceMatrix.array` (no `setMatrixAt`/Object3D per instance),
+`frustumCulled = false` because each instanced mesh spans the scene.
+Skinning: `SkinnedMesh` + `Skeleton` per character (shared geometry and
+material), bones driven through `bone.quaternion.set` (what `AnimationMixer`
+writes too); three does the hierarchy and bone matrices. Many lights:
+WebGPU uses the `ClusteredLighting` addon (Forward+ clustered, 32 px tiles × 24
+slices, 128 lights per cluster). The WebGLRenderer has no many-light path: with
+500 point lights its programs fail to link ("FRAGMENT shader uniforms count
+exceeds MAX_FRAGMENT_UNIFORM_VECTORS(1024)") and it draws a black frame, so
+`three-webgl` fails `lights500` and has no numbers there.
+
+**Babylon.js** (`adapters/babylon-common.ts`; WebGPUEngine with WGSL core
+shaders and the WebGL2 Engine). Right-handed scene, counter-clockwise
+`sideOrientation`, `skipPointerMovePicking`, `blockMaterialDirtyMechanism` and
+frozen materials after setup. (Not `performancePriority = Intermediate`: it
+also makes every new mesh `alwaysSelectAsActiveMesh`, which switches frustum
+culling off — the first runs of this suite drew all 3,734 chunk meshes.) Statics merged
+per chunk × material, `freezeWorldMatrix`, `doNotSyncBoundingInfo`, not
+pickable, Babylon's per-mesh frustum culling. Instances: thin instances per
+mesh (dynamic matrix buffer, static colour buffer),
+`thinInstanceBufferUpdated('matrix')` per frame, `alwaysSelectAsActiveMesh`.
+Skinning: a mesh clone and a `Skeleton` per character, bones driven with
+`bone.setRotationQuaternion` (local space, a reused quaternion); Babylon
+composes and uploads the bone texture. Many lights: `ClusteredLightContainer`.
+Babylon's documented WebGPU fast path, snapshot rendering, is measured as its
+own row, `babylon-webgpu:snapshot=fast` (`SnapshotRenderingHelper`, FAST mode:
+the frame's command list is recorded once and replayed, the helper pushes
+transform updates; no per-frame culling). Its frame-180 screenshots are
+pixel-identical to the default renderer's in all four frame scenes, including
+the moving instances, bones and lights, so it is a valid configuration here.
+
+**PlayCanvas** (`adapters/playcanvas-common.ts`; WebGPU and WebGL2 devices,
+engine-only `AppBase` with the render, camera and light systems; the harness
+calls `app.update` + `app.render` once per frame instead of the app's own
+loop). Statics merged per chunk × material (what a static Batcher group with
+`maxAabbSize 16` produces), per-mesh-instance culling. Instances: hardware
+instancing (`setInstancing` with a dynamic mat4 vertex buffer); the default
+instancing format has no per-instance colour, so instances are grouped per
+mesh × colour (24 draws, each with its own material). Skinning: an entity,
+bone `GraphNode`s and a `SkinInstance` per character over a shared `Mesh` and
+`Skin`, bones driven with `setLocalRotation`. Lights: clustered lighting (on
+by default in PlayCanvas 2.x; shadows, cookies and area lights off). For
+`lights500`, `lighting.maxLights` is raised to 501: PlayCanvas's default of 255
+silently drops the remaining lights (the first run of this suite showed dark
+holes); 24×4×24 cells, 255 lights per cell.
+
+## Reading the numbers
+
+- Ratios in the summary are competitor ÷ Zorza for times and Zorza ÷
+  competitor for frame rates: **> 1× means Zorza.js is better**.
+- In a merged report (`--merge`) every ratio uses the Zorza row measured in
+  the same run as the competitor (marked `ref`). Rows from different runs are
+  not compared directly: the machine's state moves between runs (the `null`
+  rows show by how much). On the reference machine the shared scene update,
+  which is identical code, has measured 2–4× slower in the capped launches of a
+  quieter re-run while every uncapped frame rate rose, which fits the CPU clocking down
+  under vsync when the machine is idle (inferred, not measured).
+- Many competitor cells span 2–5× between repetitions; treat frame-rate
+  differences under about 1.5× whose ranges overlap as ties.
+- Engine CPU in a capped run is the clean CPU cost. Uncapped frame rate folds
+  CPU and GPU together (whichever bounds the frame, plus Chrome's own
+  presentation work); the GPU column says which side is heavier.
+- The M5 GPU clocks down when lightly loaded, so capped GPU times are
+  inflated; the uncapped GPU column is the one to compare.
+- The GPU span (first pass begin to last pass end) is only an exclusive
+  per-frame cost when the scene is GPU-bound. At high frame rates successive
+  passes and frames overlap on this tile-based GPU, the span exceeds the frame
+  interval (static10k: 1.1 ms span at 0.23 ms per frame) and the timer gets few
+  samples (it skips frames whose readback is still busy). Check `msPerFrame`,
+  `gpuPassSum` and the sample count in the JSON before leaning on a GPU ratio;
+  where `msPerFrame` ≈ span (instances100k, roughly skinned200) it is solid.
+- The machine these numbers come from may be shared; check the background
+  load recorded in the results before trusting small differences.
+
+# Physics suite (`bench/physics/`)
+
+The engine's rigid-body module (`src/physics`, TypeScript) against Rapier 3D
+(`@dimforge/rapier3d-compat` and its SIMD build `@dimforge/rapier3d-simd-compat`),
+Havok (`@babylonjs/havok`, the WebAssembly build Babylon.js uses), Jolt
+(`jolt-physics`, single-threaded `wasm-compat` build) and cannon-es (pure
+JavaScript). The engine's module is not in this repository yet; until it lands,
+the suite says so and measures the competitors only. Same entry point:
+
+```
+node tools/bench.ts --suite physics [--physics-engines a,b] [--physics-scenes a,b] [--reps 3] [--no-browser]
+node tools/bench.ts --suite all          # rendering, then physics (the default)
+node tools/bench.ts --suite render       # rendering only
+```
+
+Output: `bench/results/<name>-physics.json` and `.md`, raw runs and the tuning
+log in `bench/results/raw/<name>-physics/`.
+
+**Licences.** Rapier: Apache-2.0. Havok: the npm package `@babylonjs/havok`
+1.3.14 is published under the MIT licence (its `LICENSE` file, © 2023
+Babylon.js); its WebAssembly binary is only ever fetched into the git-ignored
+`bench/.vendor/` and copied into the git-ignored `bench/.out/`, never committed.
+Jolt (JoltPhysics.js): MIT. cannon-es: MIT.
+
+| Path | Role |
+| --- | --- |
+| `physics/scenes.ts` | The neutral scene description: bodies (box, cylinder, sphere), poses, masses, velocities, ball joints, ray sets, outcome checks. |
+| `physics/runner.ts` | One run, the same in Node and the browser: build (not timed), step N × 1/60 s timing every step and the ray casts separately, evaluate the checks, hash the final poses. |
+| `physics/adapters/*.ts` | One adapter per engine; `entries/*.ts` bundle them for the browser. |
+| `physics/node-run.ts` | One run per Node process (`--expose-gc`), JSON on stdout. |
+| `physics/page.ts`, `pages/physics.html` | The browser page. |
+| `physics/suite.ts` | Tuning, Node and browser runs, heap, profile, report. |
+
+**Scenes** (real-world scale: metres, kilograms, gravity 9.81; friction 0.5 and
+restitution 0 on every body, so every engine's combine rule gives the same
+coefficient; fixed step 1/60 s):
+
+| Scene | Content | Steps |
+| --- | --- | --- |
+| `pile1000` | 1,000 boxes (0.5 m, 10 kg) dropped as a 10×10×10 block into a walled 10 m pen | 600 |
+| `rest2000` | 2,000 boxes resting on the ground, not touching each other (sleeping and idle cost) | 600 |
+| `cylinders200` | 200 thin cylinders (radius 19.5 mm, height 3.3 mm, 11.5 g) poured onto a 2 m slab | 600 |
+| `cylinderstack20` | a stack of 20 of those cylinders: does it stand after 10 s, how far did the top move, did it sleep | 600 |
+| `boxstack10` | a stack of 10 boxes, same questions | 600 |
+| `disc`, `disc-ccd` | a 4 cm disc (4 mm thick, 12 g) thrown face-first at 10 m/s at a 2 cm plate 1 m away, continuous collision off / on | 60 |
+| `rays1000` | 100 ray casts per step among 500 static boxes and 500 falling spheres | 300 |
+| `chain20` | 20 links (0.2 m, 0.5 kg) on ball joints from a fixed anchor carrying a 20 kg weight, released horizontally | 600 |
+
+"Stands" = the top element moved less than half a cylinder radius (cylinders) or an
+eighth of a box (boxes) sideways, the stack lost less than two elements of
+height (sinking and interpenetration included) and nothing tilted more than
+10°. The disc tunnels when its centre ends beyond the plate's far face.
+
+**Shapes.** Every engine has a native cylinder except cannon-es, whose
+`Cylinder` is a 16-sided convex polyhedron. Jolt's cylinder has a convex
+radius; it is set to 0.5 mm because Jolt's default (5 cm) is larger than the
+cylinder.
+
+**Configurations.** `default`: each engine's documented defaults for solver
+iterations and substeps. `tuned`: the cheapest setting, in a fixed list of
+increasing cost per engine (`CANDIDATES` in `suite.ts`), at which both stacks
+stand and the disc does not tunnel (with the engine's continuous-collision
+option on where it has one). The lists include each engine's iteration and
+substep knobs, and for Rapier (`lengthUnit`) and Jolt (`mPenetrationSlop`) the
+documented tolerances for small objects, because their metre-scale defaults
+are coarser than a 3.3 mm cylinder. Havok's flat `HP_*` interface exposes no
+solver or continuous-collision setting, so it has one configuration;
+cannon-es has no continuous collision.
+
+**Measured.** Milliseconds per step (median, p95, max, and the median of the
+second half of the run, when piles have settled), in Node (one fresh process
+per run) and in headless Chrome (default settings, the performance scenes);
+ray-cast time separately; time to first step (Node: module load +
+WebAssembly instantiation + scene build + first step; browser: from navigation
+start, download included); JS heap and ArrayBuffer (WebAssembly memory) growth
+over 2,000 steps of `pile1000` between forced GCs (Node); download size
+(minified bundle plus separate `.wasm`, gzip -9); whether repeated runs give
+bit-identical final poses (FNV hash of every dynamic body's float32 pose);
+where the engine's step time goes (V8 CPU profile, self time per function of
+`src/physics`). Engines are interleaved with a rotating order and every
+measurement is repeated (`--reps`, default 3).

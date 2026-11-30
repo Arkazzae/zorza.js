@@ -1,0 +1,297 @@
+// PlayCanvas adapter, shared by the WebGPU (playcanvas-webgpu.ts) and WebGL2
+// (playcanvas-webgl.ts) entries. Engine-only usage (AppBase with the render,
+// camera and light component systems), the way PlayCanvas's engine examples
+// set things up, and its documented performance practice:
+//   statics    merged per 16 m chunk × material (the same grouping the
+//              Batcher's static batch groups with maxAabbSize 16 would give),
+//              per-mesh-instance frustum culling (default);
+//   instances  hardware instancing (MeshInstance.setInstancing with a dynamic
+//              vertex buffer of mat4s, default instancing format), one draw
+//              per mesh × palette colour (24): the default instancing format
+//              has no per-instance colour, so instances are grouped by colour
+//              with one material each; culling off (each spans the scene);
+//   skinned    one entity + SkinInstance per character with its own bone
+//              GraphNodes (shared Mesh and Skin), bones driven with
+//              setLocalRotation; PlayCanvas syncs the hierarchy, builds the
+//              matrix palette and uploads the bone texture in render();
+//   lights     omni lights with inverse-squared falloff and range; PlayCanvas's
+//              clustered lighting (enabled by default) is its many-light path.
+// Light units: PlayCanvas's punctual falloff is 16/(d²+1)·window and its
+// Lambert term has no 1/π, so intensity = zorza intensity / 16π (diffuse
+// matches for d ≫ 1 m; specular is π× dimmer relative to diffuse). Intensities
+// below 1 are passed as v^(1/2.2) because PlayCanvas applies x^2.2 to them.
+// Colours are given in sRGB (PlayCanvas linearises material and light colours).
+// Camera: TONEMAP_NEUTRAL, GAMMA_SRGB; device antialias (MSAA 4×); anisotropy 8.
+
+import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
+import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
+import { mergeStatics } from '../shared/merge.ts';
+import { trsToMat4 } from '../shared/math.ts';
+import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
+
+const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+
+export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): Adapter {
+  let app: any;
+  let device: any;
+  let camera: any;
+  let arrays: FrameArrays;
+  let groups: { vb: any; data: Float32Array; ids: Int32Array }[] = [];
+  let boneNodes: any[] = [];
+  let lights: any[] = [];
+  let lightsMove = false;
+  const notes: string[] = [];
+  let merge = true;
+  let width = 0, height = 0;
+  let prefetched: Promise<ArrayBuffer> | null = null;
+  let drawCallsLast = 0;
+
+  const srgbColor = (c: readonly number[]): any => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
+  const pcIntensity = (i: number): number => { const v = i / (16 * Math.PI); return v >= 1 ? v : Math.pow(v, 1 / 2.2); };
+
+  function material(color: readonly number[], roughness: number, metallic: number, map: any): any {
+    const m = new pc.StandardMaterial();
+    m.diffuse = srgbColor(color);
+    m.useMetalness = true;
+    m.metalness = metallic;
+    m.gloss = 1 - roughness;
+    if (map) m.diffuseMap = map;
+    m.update();
+    return m;
+  }
+
+  function meshOf(positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array, extra?: (mesh: any) => void): any {
+    const mesh = new pc.Mesh(device);
+    mesh.setPositions(positions);
+    mesh.setNormals(normals);
+    mesh.setUvs(0, uvs);
+    mesh.setIndices(indices);
+    if (extra) extra(mesh);
+    mesh.update(pc.PRIMITIVE_TRIANGLES);
+    return mesh;
+  }
+  const fromData = (m: MeshData, extra?: (mesh: any) => void): any => meshOf(m.positions, m.normals, m.uvs, m.indices, extra);
+
+  function addRender(meshInstances: any[], parent?: any): any {
+    const e = new pc.Entity();
+    e.addComponent('render', { meshInstances, castShadows: false, receiveShadows: false });
+    (parent ?? app.root).addChild(e);
+    return e;
+  }
+
+  function addLight(position: ArrayLike<number>, color: readonly number[], intensity: number, range: number): any {
+    const e = new pc.Entity();
+    e.addComponent('light', {
+      type: 'omni', color: srgbColor(color), intensity: pcIntensity(intensity), range,
+      falloffMode: pc.LIGHTFALLOFF_INVERSESQUARED, castShadows: false, affectSpecularity: true,
+    });
+    e.setPosition(position[0], position[1], position[2]);
+    app.root.addChild(e);
+    return e;
+  }
+
+  function setupCamera(fovY: number, near: number, far: number): void {
+    camera = new pc.Entity('camera');
+    camera.addComponent('camera', {
+      fov: (fovY * 180) / Math.PI, nearClip: near, farClip: far, clearColor: new pc.Color(0, 0, 0, 1),
+      toneMapping: pc.TONEMAP_NEUTRAL, gammaCorrection: pc.GAMMA_SRGB,
+    });
+    app.root.addChild(camera);
+  }
+
+  const adapter: Adapter & { debug: unknown } = {
+    get debug() { return { app, device, pc }; },
+    id: `playcanvas-${backend === 'webgpu' ? 'webgpu' : 'webgl'}`, version: pc.version, backend,
+    async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
+      width = o.width; height = o.height;
+      merge = o.params.get('merge') !== '0';
+      device = await pc.createGraphicsDevice(canvas, { deviceTypes: [backend === 'webgpu' ? pc.DEVICETYPE_WEBGPU : pc.DEVICETYPE_WEBGL2], antialias: true, powerPreference: 'high-performance', alpha: false });
+      if ((backend === 'webgpu') !== device.isWebGPU) throw new Error(`playcanvas: wanted ${backend}, got ${device.deviceType}`);
+      device.maxPixelRatio = 1;
+      const options = new pc.AppOptions();
+      options.graphicsDevice = device;
+      options.componentSystems = [pc.RenderComponentSystem, pc.CameraComponentSystem, pc.LightComponentSystem];
+      options.resourceHandlers = [pc.TextureHandler, pc.ContainerHandler];
+      app = new pc.AppBase(canvas);
+      app.init(options);
+      app.setCanvasFillMode(pc.FILLMODE_NONE);
+      app.setCanvasResolution(pc.RESOLUTION_FIXED, width, height);
+      app.scene.ambientLight = new pc.Color(0, 0, 0);
+      app.scene.clusteredLightingEnabled = true;
+      const lighting = app.scene.lighting;
+      lighting.shadowsEnabled = false; lighting.cookiesEnabled = false; lighting.areaLightsEnabled = false;
+      app.start();
+      // The harness owns the frame loop: one app.update + app.render per harness frame.
+      cancelAnimationFrame(app.frameRequestId);
+      app.frameRequestId = null;
+      app.autoRender = false;
+      notes.push(`${device.deviceType} device; tone mapping and sRGB conversion inline in the forward shader (no HDR target); MSAA ${device.samples}×`);
+      notes.push('clustered lighting (PlayCanvas default for omni/spot lights), shadows/cookies/area lights off');
+    },
+    async build(s: Scene, a: FrameArrays) {
+      arrays = a;
+      const textures = s.textures.map(t => new pc.Texture(device, {
+        width: t.width, height: t.height, format: t.srgb ? pc.PIXELFORMAT_SRGBA8 : pc.PIXELFORMAT_RGBA8, mipmaps: true,
+        minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_REPEAT, addressV: pc.ADDRESS_REPEAT,
+        anisotropy: 8, levels: [t.pixels],
+      }));
+      const materials = s.materials.map(m => material(m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null));
+      // Statics.
+      if (merge) {
+        for (const g of mergeStatics(s)) {
+          addRender([new pc.MeshInstance(meshOf(g.positions, g.normals, g.uvs, g.indices), materials[g.material])]);
+        }
+        notes.push('statics merged per 16 m chunk × material (same grouping as zorza), per-mesh-instance frustum culling');
+      } else {
+        const meshes = new Map<number, any>();
+        for (let i = 0; i < s.statics.count; i++) {
+          const mi = s.statics.mesh[i];
+          if (!meshes.has(mi)) meshes.set(mi, fromData(s.meshes[mi]));
+          const e = addRender([new pc.MeshInstance(meshes.get(mi), materials[s.statics.material[i]])]);
+          const t = s.statics.trs, o = i * 8;
+          e.setLocalPosition(t[o], t[o + 1], t[o + 2]); e.setLocalScale(t[o + 3], t[o + 3], t[o + 3]); e.setLocalRotation(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
+        }
+        notes.push('merge=0: one entity per static');
+      }
+      // Instances: per mesh × palette colour, hardware instancing.
+      groups = [];
+      if (s.instances) {
+        const inst = s.instances;
+        const format = pc.VertexFormat.getDefaultInstancingFormat(device);
+        const byKey = new Map<string, number[]>();
+        for (let i = 0; i < inst.count; i++) {
+          const key = `${inst.mesh[i]}|${inst.paletteIndex[i]}`;
+          let list = byKey.get(key);
+          if (!list) { list = []; byKey.set(key, list); }
+          list.push(i);
+        }
+        const meshCache = new Map<number, any>();
+        for (const [key, list] of byKey) {
+          const [m, p] = key.split('|').map(Number);
+          if (!meshCache.has(m)) meshCache.set(m, fromData(s.meshes[m]));
+          const base = s.materials[inst.materialOfMesh[m]], col = inst.palette[p];
+          const mat = material([base.color[0] * col[0], base.color[1] * col[1], base.color[2] * col[2]], base.roughness, base.metallic, null);
+          const data = new Float32Array(list.length * 16);
+          const vb = new pc.VertexBuffer(device, format, list.length, { usage: pc.BUFFER_DYNAMIC, data });
+          const mi = new pc.MeshInstance(meshCache.get(m), mat);
+          mi.setInstancing(vb, false);
+          addRender([mi]);
+          groups.push({ vb, data, ids: Int32Array.from(list) });
+        }
+        notes.push(`hardware instancing, ${groups.length} draws (mesh × palette colour; the default instancing format has no per-instance colour), whole buffers re-uploaded every frame, no per-instance culling`);
+      }
+      // Skinned characters.
+      boneNodes = [];
+      if (s.skinned) {
+        const sk = s.skinned;
+        const m = s.meshes[sk.mesh];
+        const mesh = fromData(m, me => {
+          me.setVertexStream(pc.SEMANTIC_BLENDINDICES, m.joints!, 4, undefined, pc.TYPE_UINT8, false, !device.isWebGL2 ? false : false);
+          me.setVertexStream(pc.SEMANTIC_BLENDWEIGHT, m.weights!, 4);
+        });
+        const ibp: any[] = [], names: string[] = [];
+        for (let j = 0; j < sk.jointCount; j++) { ibp.push(new pc.Mat4().set(Array.from(sk.inverseBind.subarray(j * 16, j * 16 + 16)))); names.push(`b${j}`); }
+        const skin = new pc.Skin(device, ibp, names);
+        mesh.skin = skin;
+        const mat = materials[sk.material];
+        for (let c = 0; c < sk.count; c++) {
+          const root = new pc.Entity(`char${c}`);
+          const p = sk.placement;
+          root.setLocalPosition(p[c * 4], p[c * 4 + 1], p[c * 4 + 2]);
+          root.setLocalEulerAngles(0, (p[c * 4 + 3] * 180) / Math.PI, 0);
+          app.root.addChild(root);
+          const list: any[] = [];
+          for (let j = 0; j < sk.jointCount; j++) {
+            const b = new pc.GraphNode(`b${j}`);
+            b.setLocalPosition(sk.restTranslation[j * 3], sk.restTranslation[j * 3 + 1], sk.restTranslation[j * 3 + 2]);
+            (sk.parents[j] >= 0 ? list[sk.parents[j]] : root).addChild(b);
+            list.push(b);
+          }
+          const si = new pc.SkinInstance(skin);
+          si.bones = list;
+          si.rootBone = root;
+          const mi = new pc.MeshInstance(mesh, mat, root);
+          mi.skinInstance = si;
+          root.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: false, rootBone: root });
+          boneNodes.push(...list);
+        }
+        notes.push('entity + SkinInstance per character (200 draws), bone palette texture per character, hierarchy synced by PlayCanvas');
+      }
+      // Lights.
+      lights = [];
+      lightsMove = s.lightsMove;
+      for (let i = 0; i < s.lights.length; i++) lights.push(addLight(s.lightPositions.subarray(i * 3, i * 3 + 3), s.lights[i].color, s.lights[i].intensity, s.lights[i].range));
+      if (s.lights.length > 64) {
+        // PlayCanvas clusters at most lighting.maxLights (default 255) visible lights and silently
+        // drops the rest, so it must be raised for this scene.
+        app.scene.lighting.maxLights = s.lights.length + 1;
+        app.scene.lighting.maxLightsPerCell = 255;
+        app.scene.lighting.cells = new pc.Vec3(24, 4, 24);
+        notes.push(`clustered lighting: maxLights ${s.lights.length + 1} (default 255 would drop lights), grid 24×4×24 cells over the lights' bounds, up to 255 lights per cell`);
+      }
+      setupCamera(s.fovY, s.near, s.far);
+    },
+    sync(_frame: number, pose: CameraPose) {
+      camera.setPosition(pose.eye[0], pose.eye[1], pose.eye[2]);
+      camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+      if (groups.length) {
+        const src = arrays.instanceTrs;
+        for (let k = 0; k < groups.length; k++) {
+          const g = groups[k], ids = g.ids, dst = g.data;
+          for (let i = 0; i < ids.length; i++) trsToMat4(src, ids[i] * 8, dst, i * 16);
+          g.vb.setData(dst);
+        }
+      }
+      if (boneNodes.length) {
+        const q = arrays.jointRotations;
+        for (let b = 0; b < boneNodes.length; b++) boneNodes[b].setLocalRotation(q[b * 4], q[b * 4 + 1], q[b * 4 + 2], q[b * 4 + 3]);
+      }
+      if (lightsMove) {
+        const p = arrays.lightPositions;
+        for (let i = 0; i < lights.length; i++) lights[i].setPosition(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+      }
+    },
+    render() {
+      app.update(1 / 60);
+      app.render();
+      // AppBase.tick (bypassed: the harness owns the loop) would move this counter into app.stats.
+      drawCallsLast = device._drawCallsPerFrame;
+      device._drawCallsPerFrame = 0;
+    },
+    async flush() {
+      if (backend === 'webgpu') await device.wgpu.queue.onSubmittedWorkDone();
+      else {
+        const gl = device.gl;
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      }
+    },
+    info(): AdapterInfo {
+      return {
+        drawCalls: drawCallsLast, triangles: app?.stats?.frame?.triangles,
+        msaa: device?.samples, hdrTarget: false, toneMapping: 'TONEMAP_NEUTRAL (in shader)',
+        lightPath: 'clustered (world-space cell grid)',
+        gpuBufferBytes: app?.stats?.vram?.vb !== undefined ? app.stats.vram.vb + app.stats.vram.ib : undefined,
+        gpuTextureBytes: app?.stats?.vram?.tex,
+        notes,
+      };
+    },
+    prefetch(url: string, timings: LoadTimings) {
+      prefetched = fetch(url).then(r => r.arrayBuffer()).then(b => { timings.fetched = performance.now(); return b; });
+    },
+    async load(url: string, timings: LoadTimings) {
+      // The prefetched bytes go in through a blob URL (PlayCanvas's documented way to load in-memory files).
+      const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
+      const blobUrl = URL.createObjectURL(new Blob([buffer]));
+      const asset: any = await new Promise((ok, fail) => app.assets.loadFromUrlAndFilename(blobUrl, 'load.glb', 'container', (err: unknown, a: unknown) => (err ? fail(err) : ok(a))));
+      timings.parsed = performance.now();
+      const entity = asset.resource.instantiateRenderEntity({ castShadows: false, receiveShadows: false });
+      app.root.addChild(entity);
+      for (const l of LOAD_LIGHTS) addLight(l.position, l.light.color, l.light.intensity, l.light.range);
+      setupCamera(LOAD_FOV, 0.1, 1500);
+      arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
+      timings.uploaded = performance.now();
+      notes.push('assets.loadFromUrl(container), instantiateRenderEntity; shaders compile on the first frame');
+    },
+  };
+  return adapter;
+}

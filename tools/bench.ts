@@ -1,0 +1,942 @@
+// Benchmark suite driver (ARCHITECTURE §1): runs the same scenes
+// in Zorza.js, three.js, Babylon.js and PlayCanvas in headless Chrome on
+// the real GPU and writes bench/results/<date>.json plus a Markdown summary.
+//
+//   node tools/bench.ts [--scenes a,b] [--engines a,b] [--res 1920x1080,2560x1664]
+//                       [--reps 3] [--quick] [--no-load] [--skip-build] [--out <name>]
+//
+// One command re-runs everything: it type-strips src/, shaders/ and bench/ with
+// tools/build.ts into bench/.out (never dist/), bundles each competitor adapter
+// with the vendored esbuild (sh bench/fetch-vendors.sh), generates the ~50 MB
+// load scene once, serves bench/.out with COOP/COEP (cross-origin isolation:
+// performance.now() resolves 5 µs instead of 100 µs), and interleaves engines
+// (A B C … A B C …) across repetitions because the machine may be shared.
+//
+// Per engine × scene × resolution × repetition there are two Chrome launches:
+//   capped    (60 Hz vsync): screenshot at a fixed frame, CPU split over the
+//             CPU window, frame-interval percentiles, GPU timer window; at the
+//             first resolution also the heap window (900 frames, traced GCs).
+//   uncapped  (--disable-gpu-vsync --disable-frame-rate-limit): throughput,
+//             CPU split under load, GPU timer window at full clocks.
+// See bench/README.md for the methodology and every fairness decision.
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import { cpus, loadavg, tmpdir, totalmem } from 'node:os';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { inflateSync } from 'node:zlib';
+import { build } from './build.ts';
+
+const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const BENCH = join(ENGINE_ROOT, 'bench');
+// BENCH_OUT moves the build output (e.g. to test changes while a suite run is serving bench/.out).
+const OUT = process.env.BENCH_OUT ? resolve(process.env.BENCH_OUT) : join(BENCH, '.out');
+const DATA = join(BENCH, '.data');
+const VENDOR = join(BENCH, '.vendor');
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+// `null` is the harness floor and a drift control (same work in every run); Babylon's WebGPU
+// engine runs twice: default rendering and snapshot rendering (its documented WebGPU fast path).
+const ALL_ENGINES = ['null', 'zorza', 'three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgpu:snapshot=fast', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
+const BUNDLES = ['three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
+/** Physics bundles (bench/physics/entries): competitors for the browser runs, and the engine module for its size. */
+const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'engine-size'];
+const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'];
+
+/**
+ * Engine and scene names may carry URL parameters after a colon, e.g.
+ * `babylon-webgpu:snapshot=fast` or `static10k:merge=0`; the full string is
+ * the key in the results.
+ */
+function specQuery(engineSpec: string, sceneSpec: string): string {
+  const [engine, ep = ''] = engineSpec.split(':');
+  const [scene, sp = ''] = sceneSpec.split(':');
+  return [`engine=${engine}`, `scene=${scene}`, ep, sp].filter(Boolean).join('&');
+}
+
+interface Frames { shot: number; cpu: number; gpu: number; heap: number; warm: number }
+const FULL: Frames = { shot: 180, cpu: 480, gpu: 240, heap: 900, warm: 180 };
+const QUICK: Frames = { shot: 180, cpu: 300, gpu: 150, heap: 900, warm: 120 };
+
+/** The build being measured (engine tree hash and build time), stamped on every run record. */
+const currentBuild = { engineHash: '?', builtAt: '?' };
+
+// ---------------------------------------------------------------------------
+// small utilities
+
+const round = (v: number, d = 3): number => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : v);
+function percentile(values: readonly number[], p: number): number {
+  if (values.length === 0) return NaN;
+  const s = [...values].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1))];
+}
+const mean = (v: readonly number[]): number => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN);
+const median = (v: readonly number[]): number => percentile(v.filter(Number.isFinite), 50);
+function dist(v: readonly number[]): { mean: number; p50: number; p95: number; p99: number; max: number } {
+  return { mean: round(mean(v), 4), p50: round(percentile(v, 50), 4), p95: round(percentile(v, 95), 4), p99: round(percentile(v, 99), 4), max: round(Math.max(...v), 4) };
+}
+
+async function hashTree(dirs: string[]): Promise<string> {
+  const h = createHash('sha256');
+  const walk = async (d: string): Promise<void> => {
+    const entries = (await readdir(d, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      const p = join(d, e.name);
+      if (e.isDirectory()) await walk(p);
+      else { h.update(relative(ENGINE_ROOT, p)); h.update(await readFile(p)); }
+    }
+  };
+  for (const d of dirs) await walk(join(ENGINE_ROOT, d));
+  return h.digest('hex').slice(0, 16);
+}
+
+function backgroundLoad(): { loadavg: number[]; top: { cpu: number; command: string }[] } {
+  const ps = spawnSync('ps', ['-A', '-o', '%cpu=,comm='], { encoding: 'utf8' });
+  const top = (ps.stdout ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+    .map(l => { const m = /^([\d.]+)\s+(.*)$/.exec(l); return m ? { cpu: Number(m[1]), command: m[2].replace(/^.*\//, '') } : null; })
+    .filter((x): x is { cpu: number; command: string } => x !== null && x.cpu > 0)
+    .sort((a, b) => b.cpu - a.cpu).slice(0, 6);
+  return { loadavg: loadavg().map(v => round(v, 2)), top };
+}
+
+// ---------------------------------------------------------------------------
+// PNG decoding (screenshots are 8-bit RGB/RGBA, non-interlaced)
+
+function decodePng(png: Buffer): { width: number; height: number; rgb: Uint8Array } {
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  const depth = png[24], type = png[25];
+  if (depth !== 8 || (type !== 2 && type !== 6)) throw new Error(`png: unsupported depth ${depth} type ${type}`);
+  const bpp = type === 6 ? 4 : 3;
+  const idat: Buffer[] = [];
+  for (let o = 8; o < png.length;) {
+    const len = png.readUInt32BE(o), name = png.toString('latin1', o + 4, o + 8);
+    if (name === 'IDAT') idat.push(png.subarray(o + 8, o + 8 + len));
+    o += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * bpp;
+  const cur = new Uint8Array(stride), prev = new Uint8Array(stride);
+  const rgb = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      let v = row[i];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      cur[i] = v & 255;
+    }
+    for (let x = 0; x < width; x++) for (let k = 0; k < 3; k++) rgb[(y * width + x) * 3 + k] = cur[x * bpp + k];
+    prev.set(cur);
+  }
+  return { width, height, rgb };
+}
+
+interface ShotStats { meanLuma: number; litFraction: number; thumb: number[] }
+
+/** Mean luminance (0–255), fraction of pixels brighter than 12/255, and a 64×36 luminance thumbnail for comparisons. */
+function shotStats(png: Buffer): ShotStats {
+  const { width, height, rgb } = decodePng(png);
+  let sum = 0, lit = 0;
+  const TW = 64, TH = 36, thumb = new Float64Array(TW * TH), cnt = new Float64Array(TW * TH);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const o = (y * width + x) * 3;
+    const l = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
+    sum += l; if (l > 12) lit++;
+    const t = Math.min(TH - 1, Math.floor((y / height) * TH)) * TW + Math.min(TW - 1, Math.floor((x / width) * TW));
+    thumb[t] += l; cnt[t]++;
+  }
+  const n = width * height;
+  return { meanLuma: round(sum / n, 2), litFraction: round(lit / n, 4), thumb: Array.from(thumb, (v, i) => round(v / Math.max(1, cnt[i]), 1)) };
+}
+
+/** Mean absolute thumbnail difference and Pearson correlation against a reference shot. */
+function compareThumbs(a: number[], b: number[]): { mad: number; corr: number } {
+  const ma = mean(a), mb = mean(b);
+  let mad = 0, sab = 0, saa = 0, sbb = 0;
+  for (let i = 0; i < a.length; i++) {
+    mad += Math.abs(a[i] - b[i]);
+    sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2;
+  }
+  return { mad: round(mad / a.length, 2), corr: round(sab / Math.sqrt(saa * sbb || 1), 3) };
+}
+
+// ---------------------------------------------------------------------------
+// build
+
+async function vendorVersions(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const p of ['three', '@babylonjs/core', '@babylonjs/loaders', 'playcanvas', 'esbuild']) {
+    out[p] = JSON.parse(await readFile(join(VENDOR, 'node_modules', p, 'package.json'), 'utf8')).version;
+  }
+  return out;
+}
+
+async function buildSuite(): Promise<{ ms: number; warnings: string[]; bundleBytes: Record<string, number> }> {
+  const t0 = performance.now();
+  if (!(await stat(join(VENDOR, 'node_modules')).catch(() => null))) throw new Error('bench/.vendor is missing: run sh bench/fetch-vendors.sh');
+  // build() prunes everything in outDir it did not emit, so bundles are written after it.
+  const r = await build({ root: ENGINE_ROOT, outDir: OUT, dirs: ['src', 'shaders', 'bench'] });
+  const esbuild = await import(pathToFileURL(join(VENDOR, 'node_modules/esbuild/lib/main.js')).href) as {
+    build(o: Record<string, unknown>): Promise<{ warnings: { text: string }[] }>;
+  };
+  const bundleBytes: Record<string, number> = {};
+  const warnings = [...r.warnings];
+  const jobs = [
+    ...BUNDLES.map(id => ({ id, entry: join(OUT, 'bench', 'adapters', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `${id}.js`) })),
+    ...PHYSICS_BUNDLES.map(id => ({ id: `physics-${id}`, entry: join(OUT, 'bench', 'physics', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `physics-${id}.js`) })),
+  ];
+  for (const { id, entry, outfile } of jobs) {
+    // Resolve the engines from bench/.vendor only. For three's WebGPU build, bare 'three'
+    // (imported by the addons) is the WebGPU entry, as three's own WebGPU examples map it.
+    const vendorResolve = {
+      name: 'vendor',
+      setup(b: { onResolve(o: { filter: RegExp }, cb: (args: { path: string; kind: string; pluginData?: unknown }) => unknown): void; resolve(p: string, o: Record<string, unknown>): Promise<unknown> }) {
+        b.onResolve({ filter: /^(three|@babylonjs\/|playcanvas|@dimforge\/|cannon-es|jolt-physics)/ }, async args => {
+          if (args.pluginData === 'vendor') return undefined; // our own b.resolve below: let esbuild resolve it
+          const path = id === 'three-webgpu' && args.path === 'three' ? 'three/webgpu' : args.path;
+          return b.resolve(path, { resolveDir: VENDOR, kind: args.kind, pluginData: 'vendor' });
+        });
+      },
+    };
+    if (!(await stat(entry).catch(() => null))) { warnings.push(`${id}: no adapter entry ${relative(ENGINE_ROOT, entry)}`); continue; }
+    let res;
+    try {
+      res = await esbuild.build({
+        entryPoints: [entry], outfile,
+        bundle: true, format: 'esm', minify: true, target: 'es2022', platform: 'browser', legalComments: 'none',
+        // Emscripten builds import node: modules on a Node-only branch.
+        external: ['node:*'],
+        logLevel: 'silent', plugins: [vendorResolve], conditions: ['production'],
+      });
+    } catch (e) { warnings.push(`${id}: bundle failed: ${(e as Error).message.split('\n').slice(0, 3).join(' ')}`); continue; }
+    for (const w of res.warnings) warnings.push(`${id}: ${w.text}`);
+    bundleBytes[id] = (await stat(outfile)).size;
+  }
+  // Havok's WebAssembly is a separate file, served next to its bundle.
+  await writeFile(join(OUT, 'bench', 'bundles', 'HavokPhysics.wasm'), await readFile(join(VENDOR, 'node_modules/@babylonjs/havok/lib/esm/HavokPhysics.wasm')));
+  return { ms: Math.round(performance.now() - t0), warnings, bundleBytes };
+}
+
+// ---------------------------------------------------------------------------
+// server: bench/.out at /, bench/.data at /data/, cross-origin isolated, no caching
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png',
+  '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.wasm': 'application/wasm', '.css': 'text/css',
+};
+
+async function startBenchServer(): Promise<{ port: number; close(): Promise<void>; bytes(): number }> {
+  let bytes = 0;
+  const server: Server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    let path: string;
+    try { path = decodeURIComponent(url.pathname); } catch { path = url.pathname; }
+    const [root, rel] = path.startsWith('/data/') ? [DATA, path.slice(6)] : [OUT, path.slice(1)];
+    const file = resolve(root, rel);
+    const info = file.startsWith(root + sep) ? await stat(file).catch(() => null) : null;
+    if (!info?.isFile()) { res.writeHead(path === '/favicon.ico' ? 204 : 404); res.end(); return; }
+    res.writeHead(200, {
+      'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Content-Length': String(info.size),
+      'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+    });
+    bytes += info.size;
+    createReadStream(file).pipe(res);
+  });
+  await new Promise<void>(ok => server.listen(0, '127.0.0.1', () => ok()));
+  return {
+    port: (server.address() as { port: number }).port,
+    bytes: () => bytes,
+    close: () => new Promise<void>(ok => { server.closeAllConnections(); server.close(() => ok()); }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Chrome over the DevTools protocol (the approach of tools/shot.ts)
+
+interface CdpMessage { id?: number; method?: string; params?: any; result?: any; error?: { message: string }; sessionId?: string }
+
+class Cdp {
+  ws: WebSocket;
+  nextId = 0;
+  pending = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void; method: string }>();
+  listeners = new Set<(m: CdpMessage) => void>();
+  constructor(ws: WebSocket) {
+    this.ws = ws;
+    ws.onmessage = ev => {
+      const msg = JSON.parse(String(ev.data)) as CdpMessage;
+      if (msg.id !== undefined) {
+        const p = this.pending.get(msg.id);
+        if (!p) return;
+        this.pending.delete(msg.id);
+        if (msg.error) p.fail(new Error(`${p.method}: ${msg.error.message}`)); else p.ok(msg.result ?? {});
+      } else for (const l of this.listeners) l(msg);
+    };
+    ws.onclose = () => { for (const p of this.pending.values()) p.fail(new Error(`${p.method}: DevTools connection closed`)); this.pending.clear(); };
+  }
+  static connect(url: string): Promise<Cdp> {
+    return new Promise((ok, fail) => { const ws = new WebSocket(url); ws.onopen = () => ok(new Cdp(ws)); ws.onerror = () => fail(new Error(`cannot connect to ${url}`)); });
+  }
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
+    const id = ++this.nextId;
+    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    return new Promise((ok, fail) => this.pending.set(id, { ok, fail, method }));
+  }
+  on(fn: (m: CdpMessage) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+}
+
+interface Browser { proc: ChildProcess; cdp: Cdp; profile: string; version: string; flags: string[] }
+
+async function launchChrome(width: number, height: number, uncapped: boolean): Promise<Browser> {
+  const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
+  const flags = [
+    '--headless=new', `--window-size=${width},${height}`, '--force-device-scale-factor=1', '--hide-scrollbars', '--mute-audio',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+    // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
+    '--enable-webgpu-developer-features',
+    ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
+  ];
+  const args = [
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--disable-background-networking', '--disable-sync', '--disable-component-update', '--metrics-recording-only', '--password-store=basic',
+    '--use-mock-keychain', ...flags, 'about:blank',
+  ];
+  const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  let err = '';
+  proc.stderr?.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-8000); });
+  for (let i = 0; i < 300; i++) {
+    const text = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+    if (text.includes('\n')) {
+      const [port, path] = text.trim().split('\n');
+      const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${path}`);
+      const version = (await cdp.send('Browser.getVersion')).product as string;
+      return { proc, cdp, profile, version, flags };
+    }
+    if (proc.exitCode !== null) break;
+    await sleep(50);
+  }
+  proc.kill('SIGKILL');
+  throw new Error(`Chrome did not start\n${err}`);
+}
+
+async function closeChrome(b: Browser): Promise<void> {
+  b.cdp.send('Browser.close').catch(() => {});
+  await Promise.race([new Promise(ok => b.proc.once('exit', ok)), sleep(4000, undefined, { ref: false })]);
+  if (b.proc.exitCode === null) b.proc.kill('SIGKILL');
+  await rm(b.profile, { recursive: true, force: true }).catch(() => {});
+}
+
+interface Page {
+  session: string;
+  send(method: string, params?: Record<string, unknown>): Promise<any>;
+  evaluate<T = any>(expr: string, timeoutMs?: number): Promise<T>;
+  errors: string[];
+}
+
+async function openPage(b: Browser, url: string, width: number, height: number): Promise<Page> {
+  const { targetId } = await b.cdp.send('Target.createTarget', { url: 'about:blank' });
+  const session = (await b.cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId as string;
+  const errors: string[] = [];
+  b.cdp.on(m => {
+    if (m.sessionId !== session) return;
+    if (m.method === 'Runtime.exceptionThrown') errors.push(String(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).slice(0, 1500));
+    else if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'assert')) errors.push(m.params.args.map((a: any) => a.value ?? a.description ?? '').join(' ').slice(0, 1500));
+    else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(`${m.params.entry.source}: ${m.params.entry.text}`.slice(0, 1500));
+  });
+  const send = (method: string, params: Record<string, unknown> = {}): Promise<any> => b.cdp.send(method, params, session);
+  await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  const evaluate = async (expression: string, timeoutMs = 600000): Promise<any> => {
+    const r = await Promise.race([
+      send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }),
+      // Unreferenced, so a pending timeout never keeps the process alive after the run.
+      sleep(timeoutMs, undefined, { ref: false }).then(() => { throw new Error(`evaluate timed out after ${timeoutMs} ms: ${expression.slice(0, 80)}`); }),
+    ]);
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  await send('Page.navigate', { url });
+  return { session, send, evaluate, errors };
+}
+
+async function waitReady(p: Page, timeoutMs: number, onPoll?: () => Promise<void>): Promise<void> {
+  const t0 = Date.now();
+  for (;;) {
+    const s = await p.evaluate<{ ready: boolean; error: string | null } | null>('globalThis.__bench ? { ready: __bench.ready, error: __bench.error } : null', 10000).catch(() => null);
+    if (s?.error) throw new Error(`page error: ${s.error}`);
+    if (s?.ready) return;
+    if (p.errors.length && Date.now() - t0 > 2000 && !s) throw new Error(`page errors before ready: ${p.errors.join(' | ')}`);
+    if (Date.now() - t0 > timeoutMs) throw new Error(`not ready after ${timeoutMs / 1000} s`);
+    if (onPoll) await onPoll(); else await sleep(100);
+  }
+}
+
+async function heapUsage(p: Page, gc: boolean): Promise<{ used: number; backing: number }> {
+  if (gc) await p.send('HeapProfiler.collectGarbage');
+  const h = await p.send('Runtime.getHeapUsage');
+  return { used: h.usedSize, backing: h.backingStorageSize ?? 0 };
+}
+
+async function screenshot(p: Page, width: number, height: number, file: string): Promise<ShotStats> {
+  const shot = await p.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }, captureBeyondViewport: false });
+  const png = Buffer.from(shot.data, 'base64');
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, png);
+  return shotStats(png);
+}
+
+/** Traces the renderer's GC events (devtools.timeline MinorGC / MajorGC) around `body`. */
+async function traceGc(b: Browser, body: () => Promise<void>): Promise<{ minor: number; major: number; gcMs: number; reclaimed: number; events: number; types: Record<string, number> }> {
+  await b.cdp.send('Tracing.start', {
+    traceConfig: { includedCategories: ['devtools.timeline', 'v8', 'disabled-by-default-devtools.timeline'], recordMode: 'recordAsMuchAsPossible' },
+    transferMode: 'ReturnAsStream',
+  });
+  await body();
+  const done = new Promise<string>(ok => { const off = b.cdp.on(m => { if (m.method === 'Tracing.tracingComplete') { off(); ok(m.params.stream); } }); });
+  await b.cdp.send('Tracing.end');
+  const handle = await done;
+  let text = '';
+  for (;;) {
+    const r = await b.cdp.send('IO.read', { handle, size: 1 << 22 });
+    text += r.base64Encoded ? Buffer.from(r.data, 'base64').toString() : r.data;
+    if (r.eof) break;
+  }
+  await b.cdp.send('IO.close', { handle });
+  const trace = JSON.parse(text);
+  const events: any[] = Array.isArray(trace) ? trace : trace.traceEvents ?? [];
+  const renderers = new Set<number>();
+  for (const e of events) if (e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain') renderers.add(e.pid);
+  let minor = 0, major = 0, gcMs = 0, reclaimed = 0, n = 0;
+  const types: Record<string, number> = {};
+  for (const e of events) {
+    if (!renderers.has(e.pid) || (e.name !== 'MinorGC' && e.name !== 'MajorGC')) continue;
+    if (e.ph !== 'X' && e.ph !== 'B') continue;
+    const t = `${e.name}:${e.args?.type ?? e.args?.data?.type ?? '?'}`;
+    types[t] = (types[t] ?? 0) + 1;
+    n++;
+    if (e.name === 'MinorGC') minor++; else major++;
+    gcMs += (e.dur ?? 0) / 1000;
+    const before = e.args?.usedHeapSizeBefore, after = e.args?.usedHeapSizeAfter ?? e.args?.data?.usedHeapSizeAfter;
+    if (typeof before === 'number' && typeof after === 'number') reclaimed += before - after;
+  }
+  return { minor, major, gcMs: round(gcMs, 2), reclaimed, events: n, types };
+}
+
+// ---------------------------------------------------------------------------
+// one run
+
+interface RunSpec { engine: string; scene: string; width: number; height: number; mode: 'capped' | 'uncapped'; rep: number; heap: boolean; shotFile: string | null }
+
+interface PhaseResult { frames: number; update: number[]; sync: number[]; render: number[]; stamps: number[]; wallMs: number; gpu: { span: number[]; sum: number[]; skipped: number; passes: number } | null }
+
+function summarizeCpu(r: PhaseResult): Record<string, unknown> {
+  const engine = r.sync.map((s, i) => s + r.render[i]);
+  return { update: dist(r.update), sync: dist(r.sync), render: dist(r.render), engine: dist(engine) };
+}
+
+function summarizeIntervals(r: PhaseResult): Record<string, unknown> {
+  const iv = r.stamps.slice(1).map((t, i) => t - r.stamps[i]);
+  const dropped = iv.filter(v => v > 1.5 * (1000 / 60)).length;
+  const span = r.stamps[r.stamps.length - 1] - r.stamps[0];
+  return { ...dist(iv), dropped, fps: round(((r.stamps.length - 1) / span) * 1000, 2), msPerFrame: round(span / (r.stamps.length - 1), 4) };
+}
+
+function summarizeGpu(r: PhaseResult): Record<string, unknown> | null {
+  if (!r.gpu || r.gpu.span.length === 0) return null;
+  return { span: dist(r.gpu.span), passSum: dist(r.gpu.sum), samples: r.gpu.span.length, skipped: r.gpu.skipped, passesPerFrame: r.gpu.passes };
+}
+
+async function runOne(spec: RunSpec, port: number, frames: Frames): Promise<Record<string, unknown>> {
+  const bg = backgroundLoad();
+  const record: Record<string, unknown> = { ...spec, background: bg, startedAt: new Date().toISOString(), ...currentBuild };
+  const b = await launchChrome(spec.width, spec.height, spec.mode === 'uncapped');
+  record.chrome = { version: b.version, flags: b.flags };
+  try {
+    const url = `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(spec.engine, spec.scene)}&w=${spec.width}&h=${spec.height}`;
+    const p = await openPage(b, url, spec.width, spec.height);
+    await waitReady(p, 300000);
+    const state = await p.evaluate('({ setup: __bench.setup, info: __bench.info, canvas: __bench.canvas, coi: __bench.crossOriginIsolated, gpuTimer: __bench.gpuTimer })');
+    record.setup = state.setup; record.infoAtStart = state.info; record.canvas = state.canvas;
+    record.crossOriginIsolated = state.coi; record.gpuTimer = state.gpuTimer;
+    if (state.canvas?.width !== spec.width || state.canvas?.height !== spec.height) throw new Error(`canvas is ${state.canvas?.width}x${state.canvas?.height}, not ${spec.width}x${spec.height}`);
+    if (spec.mode === 'capped') {
+      await p.evaluate(`__bench.runTo(${frames.shot})`);
+      if (spec.shotFile) record.shot = { file: relative(ENGINE_ROOT, spec.shotFile), frame: frames.shot, ...(await screenshot(p, spec.width, spec.height, spec.shotFile)) };
+      record.infoAtShot = await p.evaluate('__bench.info === null ? null : __bench.info');
+    } else {
+      // Warm-up to the same fixed frame; the state there is the capped run's (frame-index driven).
+      await p.evaluate(`__bench.runTo(${frames.warm})`);
+      if (spec.shotFile) record.shot = { file: relative(ENGINE_ROOT, spec.shotFile), frame: frames.warm, ...(await screenshot(p, spec.width, spec.height, spec.shotFile)) };
+    }
+    const cpu = await p.evaluate<PhaseResult>(`__bench.run(${frames.cpu})`);
+    record.cpu = summarizeCpu(cpu);
+    record.intervals = summarizeIntervals(cpu);
+    const gpu = await p.evaluate<PhaseResult>(`__bench.run(${frames.gpu}, { gpu: true })`);
+    record.gpu = summarizeGpu(gpu);
+    if (spec.heap) {
+      const h0 = await heapUsage(p, true);
+      let h1 = h0;
+      const gc = await traceGc(b, async () => {
+        await p.evaluate(`__bench.run(${frames.heap}, { summary: true }).then(() => 0)`);
+        h1 = await heapUsage(p, false);
+      });
+      const h2 = await heapUsage(p, true);
+      const allocated = (h1.used - h0.used) + gc.reclaimed;
+      record.heap = {
+        frames: frames.heap, before: h0, endNoGc: h1, afterGc: h2,
+        allocatedBytesPerFrame: round(allocated / frames.heap, 1),
+        retainedGrowthBytes: (h2.used + h2.backing) - (h0.used + h0.backing),
+        gc,
+        note: 'allocated = (used at end, no GC − used at start after forced GC) + bytes reclaimed by traced GCs; retained = (JS heap + ArrayBuffer backing stores) after forced GC, end − start',
+      };
+    }
+    record.info = await p.evaluate('__bench.adapterInfo ? __bench.adapterInfo() : __bench.info');
+    record.errors = p.errors.slice(0, 20);
+    record.ok = p.errors.length === 0;
+    // A benchmark of a blank frame is worthless: fail the run, keep the numbers for inspection.
+    const shot = record.shot as ShotStats | undefined;
+    if (shot && shot.litFraction < 0.02 && spec.engine !== 'null') { record.ok = false; record.error = `blank frame: ${(shot.litFraction * 100).toFixed(2)} % of pixels lit at frame ${frames.shot}`; }
+  } catch (e) {
+    record.ok = false;
+    record.error = (e as Error).message.slice(0, 3000);
+  } finally {
+    await closeChrome(b);
+  }
+  return record;
+}
+
+async function runLoad(engine: string, rep: number, port: number, width: number, height: number, shotFile: string, file: string): Promise<Record<string, unknown>> {
+  const record: Record<string, unknown> = { engine, scene: 'load', width, height, rep, file, background: backgroundLoad(), startedAt: new Date().toISOString(), ...currentBuild };
+  const b = await launchChrome(width, height, false);
+  record.chrome = { version: b.version };
+  try {
+    const url = `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(engine, 'load')}&w=${width}&h=${height}&file=${encodeURIComponent(file)}`;
+    let peak = 0, samples = 0;
+    const p = await openPage(b, url, width, height);
+    await waitReady(p, 300000, async () => {
+      const h = await p.send('Runtime.getHeapUsage').catch(() => null);
+      if (h) { peak = Math.max(peak, h.usedSize + (h.backingStorageSize ?? 0)); samples++; }
+      await sleep(20);
+    });
+    const load = await p.evaluate('__bench.load');
+    const after = await heapUsage(p, true);
+    record.load = load;
+    record.firstFrameMs = round(load.firstFrame, 1);
+    record.peakHeapBytes = peak; record.heapSamples = samples;
+    record.heapAfterLoad = after;
+    record.setup = await p.evaluate('__bench.setup');
+    record.info = await p.evaluate('__bench.info');
+    record.shot = { file: relative(ENGINE_ROOT, shotFile), ...(await screenshot(p, width, height, shotFile)) };
+    record.errors = p.errors.slice(0, 20);
+    record.ok = p.errors.length === 0;
+    if (engine !== 'null' && (record.shot as ShotStats).litFraction < 0.02) { record.ok = false; record.error = 'blank first frame'; }
+  } catch (e) {
+    record.ok = false;
+    record.error = (e as Error).message.slice(0, 3000);
+  } finally {
+    await closeChrome(b);
+  }
+  return record;
+}
+
+// ---------------------------------------------------------------------------
+// load scene assets
+
+async function prepareLoadData(): Promise<{ glb: string; packs: string[]; bytes: Record<string, number> }> {
+  const gen = await import(pathToFileURL(join(BENCH, 'gen', 'load-glb.ts')).href) as { writeLoadScene(dir: string): Promise<{ combined: string; parts: string[]; groups: string[][] }>; GENERATOR_VERSION: string };
+  const stamp = join(DATA, 'version.txt');
+  const have = await readFile(stamp, 'utf8').catch(() => '');
+  const packDir = join(DATA, 'packs');
+  if (have.trim() !== gen.GENERATOR_VERSION) {
+    await rm(DATA, { recursive: true, force: true });
+    await mkdir(DATA, { recursive: true });
+    const r = await gen.writeLoadScene(DATA);
+    const args = [join(ENGINE_ROOT, 'tools', 'pack.ts'), '--out-dir', packDir];
+    r.groups.forEach((g, i) => args.push('--group', `load-${i}`, ...g));
+    const pack = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    if (pack.status !== 0) throw new Error(`tools/pack.ts failed:\n${pack.stdout}\n${pack.stderr}`);
+    await writeFile(join(DATA, 'pack-log.txt'), pack.stdout + pack.stderr);
+    await writeFile(stamp, gen.GENERATOR_VERSION);
+  }
+  const bytes: Record<string, number> = {};
+  bytes['load.glb'] = (await stat(join(DATA, 'load.glb'))).size;
+  const packs = (await readdir(packDir)).filter(f => f.endsWith('.bin')).sort();
+  for (const f of packs) bytes[`packs/${f}`] = (await stat(join(packDir, f))).size;
+  return { glb: '/data/load.glb', packs: packs.map(f => `/data/packs/${f}`), bytes };
+}
+
+// ---------------------------------------------------------------------------
+// aggregation and report
+
+type Run = Record<string, any>;
+
+function get(o: any, path: string): number {
+  let v = o;
+  for (const k of path.split('.')) v = v?.[k];
+  return typeof v === 'number' ? v : NaN;
+}
+
+function agg(runs: Run[], path: string): { median: number; min: number; max: number; n: number } {
+  const v = runs.map(r => get(r, path)).filter(Number.isFinite);
+  return { median: round(median(v), 4), min: round(Math.min(...v), 4), max: round(Math.max(...v), 4), n: v.length };
+}
+
+function aggregate(runs: Run[]): Record<string, any> {
+  const out: Record<string, any> = {};
+  const key = (r: Run): string => `${r.scene}|${r.width}x${r.height}|${r.engine}`;
+  const groups = new Map<string, Run[]>();
+  for (const r of runs) if (r.scene !== 'load') { const k = key(r); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(r); }
+  for (const [k, list] of groups) {
+    // A blank frame in any run of this engine × scene × resolution voids its uncapped numbers too
+    // (uncapped launches at the first resolution take no screenshot of their own).
+    const blank = list.some(r => /blank frame/.test(String(r.error ?? '')));
+    const capped = list.filter(r => r.mode === 'capped' && r.ok), uncapped = blank ? [] : list.filter(r => r.mode === 'uncapped' && r.ok);
+    out[k] = {
+      runs: list.length, failed: list.filter(r => !r.ok).length + (blank ? list.filter(r => r.mode === 'uncapped' && r.ok).length : 0),
+      sources: [...new Set(list.map(r => r.source).filter(Boolean))],
+      cappedCpu: { update: agg(capped, 'cpu.update.mean'), sync: agg(capped, 'cpu.sync.mean'), render: agg(capped, 'cpu.render.mean'), engine: agg(capped, 'cpu.engine.mean'), engineP95: agg(capped, 'cpu.engine.p95') },
+      cappedIntervals: { p50: agg(capped, 'intervals.p50'), p95: agg(capped, 'intervals.p95'), p99: agg(capped, 'intervals.p99'), max: agg(capped, 'intervals.max'), dropped: agg(capped, 'intervals.dropped'), fps: agg(capped, 'intervals.fps') },
+      cappedGpu: agg(capped, 'gpu.span.p50'),
+      uncapped: { fps: agg(uncapped, 'intervals.fps'), msPerFrame: agg(uncapped, 'intervals.msPerFrame'), engineCpu: agg(uncapped, 'cpu.engine.mean'), gpu: agg(uncapped, 'gpu.span.p50'), gpuPassSum: agg(uncapped, 'gpu.passSum.p50') },
+      heap: { allocPerFrame: agg(capped, 'heap.allocatedBytesPerFrame'), retained: agg(capped, 'heap.retainedGrowthBytes'), minorGc: agg(capped, 'heap.gc.minor'), majorGc: agg(capped, 'heap.gc.major'), gcMs: agg(capped, 'heap.gc.gcMs'), afterBuild: agg(capped, 'heap.before.used') },
+      setup: { buildMs: agg(capped, 'setup.buildMs'), firstFrameMs: agg(capped, 'setup.firstFrameMs') },
+      shot: list.find(r => r.ok && r.shot)?.shot ?? list.find(r => r.shot)?.shot ?? null,
+      info: capped.find(r => r.info)?.info ?? uncapped.find(r => r.info)?.info ?? null,
+      errors: [...new Set(list.flatMap(r => [r.error, ...(r.errors ?? [])]).filter(Boolean))].slice(0, 5),
+    };
+  }
+  const loads = runs.filter(r => r.scene === 'load');
+  for (const e of [...new Set(loads.map(r => r.engine))]) {
+    const list = loads.filter(r => r.engine === e && r.ok);
+    out[`load|${e}`] = {
+      runs: loads.filter(r => r.engine === e).length, failed: loads.filter(r => r.engine === e && !r.ok).length,
+      sources: [...new Set(loads.filter(r => r.engine === e).map(r => r.source).filter(Boolean))],
+      firstFrameMs: agg(list, 'firstFrameMs'), fetchedMs: agg(list, 'load.fetched'), parsedMs: agg(list, 'load.parsed'), uploadedMs: agg(list, 'load.uploaded'),
+      firstSubmitMs: agg(list, 'load.firstSubmit'), moduleMs: agg(list, 'setup.moduleMs'), initMs: agg(list, 'setup.initMs'),
+      peakHeap: agg(list, 'peakHeapBytes'), heapAfterLoad: agg(list, 'heapAfterLoad.used'),
+      shot: list.find(r => r.shot)?.shot ?? null, info: list.find(r => r.info)?.info ?? null,
+      errors: [...new Set(loads.filter(r => r.engine === e).flatMap(r => [r.error, ...(r.errors ?? [])]).filter(Boolean))].slice(0, 5),
+    };
+  }
+  return out;
+}
+
+const fmt = (a: { median: number; min: number; max: number; n: number } | undefined, d = 2): string => {
+  if (!a || !Number.isFinite(a.median)) return 'n/a';
+  const spread = a.n > 1 ? ` (${a.min.toFixed(d)}–${a.max.toFixed(d)})` : '';
+  return `${a.median.toFixed(d)}${spread}`;
+};
+const ratio = (v: number, ref: number, higherIsBetter = false): string => {
+  if (!Number.isFinite(v) || !Number.isFinite(ref) || v === 0 || ref === 0) return '–';
+  const r = higherIsBetter ? ref / v : v / ref;
+  return `${r.toFixed(2)}×`;
+};
+/** Zorza's own rows and the null floor: no ratio of their own. */
+const isOwn = (e: string): boolean => /^(zorza|null)(@|$)/.test(e);
+/** The Zorza.js row measured in the same run as `e` (falls back to the plain zorza row). */
+function refKeyFor(agg: Record<string, any>, prefix: string, e: string): string | null {
+  const src = agg[prefix + e]?.sources?.[0];
+  const own = Object.keys(agg).filter(k => k.startsWith(prefix) && /^zorza(@|$)/.test(k.slice(prefix.length)));
+  return own.find(k => src !== undefined && agg[k].sources?.[0] === src) ?? (agg[prefix + 'zorza'] ? prefix + 'zorza' : null);
+}
+const bytesFmt = (v: number): string => !Number.isFinite(v) ? 'n/a' : Math.abs(v) >= 1 << 20 ? `${(v / (1 << 20)).toFixed(1)} MiB` : Math.abs(v) >= 1024 ? `${(v / 1024).toFixed(1)} KiB` : `${Math.round(v)} B`;
+
+function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run[]): string {
+  const L: string[] = [];
+  L.push(`# Benchmark results ${meta.date}`, '');
+  const merged = (meta.sources?.length ?? 0) > 1;
+  L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytesFmt(meta.machine.memory)}), ${meta.chrome}. Engine tree hash ${meta.engineHash} (src/ + shaders/). Mode: ${meta.quick ? 'quick' : 'full'}, ${meta.reps} repetition(s), engines interleaved${merged ? ' within each run' : ''}.`, '');
+  if (merged) L.push(`Merged from runs ${meta.sources.join(', ')} (later runs replace earlier ones per engine and scene; the replaced rows keep an \`@run\` suffix). **Every × compares an engine with the Zorza.js row measured in the same run**, so the machine state matches; the \`ref\` mark shows which row that is. A zorza-only re-run appears as the plain \`zorza\` row next to its own \`null\` control and carries no ratios: compare its null row with \`null@run\` to see how much the machine itself changed between runs.`, '');
+  L.push(`Versions: ${Object.entries(meta.versions).map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
+  L.push(`Background load (1-min load average) min ${meta.background.min} / median ${meta.background.median} / max ${meta.background.max} over ${runs.length} runs.`, '');
+  if (meta.perEngine) {
+    L.push('| engine | measured (UTC) | engine tree hash | 1-min load avg min / median / max | runs (failed) |', '|---|---|---|---|---|');
+    for (const [e, p] of Object.entries(meta.perEngine as Record<string, any>)) {
+      L.push(`| ${e} | ${String(p.from ?? '?').slice(0, 16)} → ${String(p.to ?? '?').slice(11, 16)} | ${e.startsWith('zorza') ? p.engineHash.join(', ') : '–'} | ${p.loadavg.min} / ${p.loadavg.median} / ${p.loadavg.max} | ${p.runs} (${p.failed}) |`);
+    }
+    L.push('');
+  }
+  if (meta.bundleBytes) L.push(`Competitor bundles (minified, whole library): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
+  L.push('Ratios are competitor ÷ Zorza.js for times and Zorza.js ÷ competitor for frame rates, so **> 1× means Zorza.js is better**. Cells are median over repetitions (min–max).', '');
+  L.push('Columns: **engine CPU** = sync + render per frame (mean, capped run); **update** = the shared scene update (identical code); **uncapped** = frames per second with vsync and the frame cap off; **GPU** = harness timestamp span per frame (median, uncapped run; WebGL: n/a); **p99** = capped frame-interval 99th percentile; **dropped** = capped intervals over 25 ms in the CPU window; **alloc** = JS bytes allocated per frame; **retained** = heap growth over 900 frames after forced GC; **GCs** = minor+major GCs in 900 frames; **JS heap** = used JS heap after scene build (forced GC); **draws** = engine-reported draw calls in the last frame; **shot corr** = correlation of the frame-180 screenshot with Zorza.js\'s (1 = same image).', '');
+  const scenes = [...new Set(Object.keys(agg).filter(k => !k.startsWith('load|')).map(k => k.split('|')[0]))];
+  for (const scene of scenes) {
+    const resolutions = [...new Set(Object.keys(agg).filter(k => k.startsWith(scene + '|')).map(k => k.split('|')[1]))];
+    for (const res of resolutions) {
+      L.push(`## ${scene} @ ${res}`, '');
+      const prefix = `${scene}|${res}|`;
+      const engines = Object.keys(agg).filter(k => k.startsWith(prefix)).map(k => k.split('|')[2]);
+      const refs = new Set(engines.filter(e => !isOwn(e)).map(e => refKeyFor(agg, prefix, e)).filter(Boolean));
+      L.push('| engine | engine CPU ms | × | update ms | sync ms | render ms | uncapped fps | × | GPU ms | × | p99 ms | dropped | alloc B/frame | retained | GCs | JS heap | draws | shot corr |');
+      L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+      for (const e of engines) {
+        const a = agg[prefix + e];
+        const ref = agg[refKeyFor(agg, prefix, e) ?? ''];
+        const gcs = Number.isFinite(a.heap.minorGc.median) ? `${a.heap.minorGc.median}+${a.heap.majorGc.median}` : 'n/a';
+        const x = (v: string): string => (refs.has(prefix + e) ? 'ref' : isOwn(e) ? '–' : v);
+        L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.fps, 1)} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpu, 2)} | ${x(ratio(a.uncapped.gpu.median, ref?.uncapped.gpu.median))} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
+      }
+      L.push('');
+      for (const k of Object.keys(agg).filter(k => k.startsWith(prefix + 'null@'))) {
+        // Drift between runs: the same null and zorza code measured at two times.
+        const src = k.slice((prefix + 'null@').length), n0 = agg[k], n1 = agg[prefix + 'null'], s0 = agg[prefix + 'zorza@' + src], s1 = agg[prefix + 'zorza'];
+        if (!n1 || !s0 || !s1) continue;
+        const r = (b: any, c: any, p: string): string => { const v = get(c, p) / get(b, p); return Number.isFinite(v) ? `${v.toFixed(2)}×` : 'n/a'; };
+        L.push(`Change from run ${src} to the latest zorza-only run (latest ÷ earlier): null uncapped fps ${r(n0, n1, 'uncapped.fps.median')}, capped shared update ${r(s0, s1, 'cappedCpu.update.median')}; zorza uncapped fps ${r(s0, s1, 'uncapped.fps.median')}, engine CPU ${r(s0, s1, 'cappedCpu.engine.median')}, GPU ${r(s0, s1, 'uncapped.gpu.median')}. A null change of similar size means the machine moved, not the engine.`, '');
+      }
+      const cm = agg[`${scene}|${res}|zorza`]?.info?.cpuMean;
+      if (cm) L.push(`Zorza's own CPU split (engine stats, mean ms, ${agg[`${scene}|${res}|zorza`].cappedCpu.engine.n ? 'capped run' : 'uncapped run, so not comparable with capped CPU'}): ${Object.entries(cm).filter(([k, v]) => k !== 'total' && k !== 'update' && (v as number) >= 0.005).map(([k, v]) => `${k} ${(v as number).toFixed(3)}`).join(', ')}.`, '');
+      if (scene.startsWith('lights')) L.push(`Light paths: ${engines.map(e => `${e}: ${agg[`${scene}|${res}|${e}`].info?.lightPath ?? '?'}`).join('; ')}.`, '');
+      const notes = engines.map(e => ({ e, info: agg[`${scene}|${res}|${e}`].info, errors: agg[`${scene}|${res}|${e}`].errors })).filter(x => x.errors.length);
+      for (const n of notes) L.push(`- ${n.e} errors: ${n.errors.map((s: string) => '`' + s.split('\n')[0].slice(0, 200) + '`').join('; ')}`);
+      if (notes.length) L.push('');
+    }
+  }
+  const loadKeys = Object.keys(agg).filter(k => k.startsWith('load|'));
+  if (loadKeys.length) {
+    L.push('## load', '');
+    L.push(`Files: ${Object.entries(meta.loadBytes ?? {}).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}. Local server, no network shaping, no HTTP cache (Cache-Control: no-store).`, '');
+    const loadRefs = new Set(loadKeys.map(k => k.split('|')[1]).filter(e => !isOwn(e)).map(e => refKeyFor(agg, 'load|', e)).filter(Boolean));
+    L.push('| engine | first frame ms | × | module ms | fetched ms | parsed ms | uploaded ms | first submit ms | peak JS heap (sampled) | heap after load |');
+    L.push('|---|---|---|---|---|---|---|---|---|---|');
+    for (const k of loadKeys) {
+      const a = agg[k], e = k.split('|')[1];
+      L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''} | ${fmt(a.firstFrameMs, 0)} | ${loadRefs.has(k) ? 'ref' : isOwn(e) ? '–' : ratio(a.firstFrameMs.median, agg[refKeyFor(agg, 'load|', e) ?? '']?.firstFrameMs.median)} | ${fmt(a.moduleMs, 0)} | ${fmt(a.fetchedMs, 0)} | ${fmt(a.parsedMs, 0)} | ${fmt(a.uploadedMs, 0)} | ${fmt(a.firstSubmitMs, 0)} | ${bytesFmt(a.peakHeap.median)} | ${bytesFmt(a.heapAfterLoad.median)} |`);
+    }
+    L.push('');
+  }
+  L.push('## Screenshots', '');
+  for (const [k, a] of Object.entries(agg)) if (a.shot) L.push(`- ${k}: \`${a.shot.file}\` (mean luma ${a.shot.meanLuma}, lit ${(a.shot.litFraction * 100).toFixed(1)} %${a.similarity ? `, vs zorza: corr ${a.similarity.corr}, MAD ${a.similarity.mad}` : ''})`);
+  L.push('');
+  return L.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      scenes: { type: 'string' }, engines: { type: 'string' }, res: { type: 'string' }, reps: { type: 'string' },
+      quick: { type: 'boolean', default: false }, 'no-load': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false },
+      out: { type: 'string' }, 'load-reps': { type: 'string' }, 'build-only': { type: 'boolean', default: false },
+      'no-heap': { type: 'boolean', default: false }, 'capped-only': { type: 'boolean', default: false },
+      'all-modes-every-res': { type: 'boolean', default: false },
+      probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
+      merge: { type: 'string' },
+      suite: { type: 'string', default: 'all' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
+    },
+  });
+  const quick = values.quick;
+  const frames = quick ? QUICK : FULL;
+  const scenes = values.scenes ? values.scenes.split(',') : [...ALL_SCENES, 'load'];
+  const engines = values.engines ? values.engines.split(',') : ALL_ENGINES;
+  const resolutions = (values.res ?? (quick ? '1920x1080' : '1920x1080,2560x1664')).split(',').map(s => { const [w, h] = s.split('x').map(Number); return { width: w, height: h }; });
+  const reps = Number(values.reps ?? (quick ? 1 : 3));
+  const loadReps = Number(values['load-reps'] ?? reps);
+  const doLoad = scenes.includes('load') && !values['no-load'];
+  const frameScenes = scenes.filter(s => s !== 'load');
+  const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
+  const name = values.out ?? date;
+  const shotsDir = join(BENCH, '.shots', name);
+
+  if (values.merge) {
+    // One report from earlier raw runs, without building. For each (engine, scene) the last listed
+    // source that has it wins; the runs it replaces stay in the report as `engine@source` rows, so
+    // a zorza-only re-run shows next to the interleaved zorza numbers and both null drift
+    // controls stay visible.
+    const sources = values.merge.split(',');
+    const chosen = new Map<string, Run[]>();
+    const replaced: Run[] = [];
+    for (const src of sources) {
+      const list = (JSON.parse(await readFile(join(BENCH, 'results', 'raw', src, 'runs.json'), 'utf8')) as Run[]).map(r => ({ ...r, source: src }));
+      for (const key of new Set(list.map(r => `${r.engine}|${r.scene}`))) {
+        const prev = chosen.get(key);
+        if (prev) replaced.push(...prev.map(r => ({ ...r, engine: `${r.engine}@${r.source}` })));
+        chosen.set(key, list.filter(r => `${r.engine}|${r.scene}` === key));
+      }
+    }
+    const runs = [...[...chosen.values()].flat(), ...replaced];
+    await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources });
+    return;
+  }
+  console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
+  // The engine is built once per suite run; the hash names the src/ + shaders/ that were measured.
+  let engineHash = await hashTree(['src', 'shaders']);
+  let builtAt = new Date().toISOString();
+  if (values['skip-build']) {
+    const info = JSON.parse(await readFile(join(OUT, 'build-info.json'), 'utf8').catch(() => '{}'));
+    engineHash = info.engineHash ?? `unknown (current tree ${engineHash})`;
+    builtAt = info.builtAt ?? '?';
+  } else {
+    const b = await buildSuite();
+    await writeFile(join(OUT, 'build-info.json'), JSON.stringify({ engineHash, builtAt, bundleBytes: b.bundleBytes }));
+    for (const w of b.warnings) console.warn(`bench: build warning: ${w}`);
+    console.log(`bench: built in ${b.ms} ms; bundles ${Object.entries(b.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
+  }
+  currentBuild.engineHash = engineHash;
+  currentBuild.builtAt = builtAt;
+  if (values['build-only']) return;
+  const suite = values.suite;
+  if (suite !== 'render' && suite !== 'physics' && suite !== 'all') throw new Error('--suite must be render, physics or all');
+  const physics = async (): Promise<void> => {
+    const { runPhysicsSuite, PHYSICS_ENGINES, PHYSICS_SCENE_LIST } = await import(pathToFileURL(join(BENCH, 'physics', 'suite.ts')).href);
+    let physicsEngines: string[] = values['physics-engines'] ? values['physics-engines'].split(',') : PHYSICS_ENGINES;
+    // The engine's own physics module may not be in this tree yet: then only the competitors run.
+    if (physicsEngines.includes('engine') && !(await stat(join(ENGINE_ROOT, 'src', 'physics', 'index.ts')).catch(() => null))) {
+      console.warn("physics: the engine's physics module (src/physics) is not present in this tree, so it is not measured; running the competitors only");
+      physicsEngines = physicsEngines.filter(e => e !== 'engine');
+    }
+    if (physicsEngines.length === 0) { console.warn('physics: no engine left to run'); return; }
+    await runPhysicsSuite({
+      name: values.out ?? new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, ''),
+      reps: Number(values.reps ?? (values.quick ? 1 : 3)),
+      engines: physicsEngines,
+      scenes: values['physics-scenes'] ? values['physics-scenes'].split(',') : PHYSICS_SCENE_LIST,
+      browser: !values['no-browser'], phases: values['physics-phases']?.split(','), engineRoot: ENGINE_ROOT, benchDir: BENCH, outDir: OUT, vendorDir: join(VENDOR, 'node_modules'),
+      helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, backgroundLoad },
+    });
+  };
+  if (suite === 'physics') { await physics(); return; }
+
+  if (values.probe) {
+    // Development aid: open one engine × scene, render a few frames, evaluate expressions in the page.
+    const [engine, scene] = values.probe.split(',');
+    const { width, height } = resolutions[0];
+    const server = await startBenchServer();
+    const b = await launchChrome(width, height, false);
+    try {
+      const p = await openPage(b, `http://127.0.0.1:${server.port}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}${values.params ? '&' + values.params : ''}`, width, height);
+      await waitReady(p, 300000);
+      await p.evaluate('__bench.run(30).then(() => 0)');
+      for (const e of values.eval ?? []) console.log(`${e} =>`, JSON.stringify(await p.evaluate(e).catch((err: Error) => `ERROR ${err.message}`), null, 1)?.slice(0, 4000));
+      await p.evaluate('__bench.run(5).then(() => 0)');
+      await screenshot(p, width, height, join(BENCH, '.shots', 'probe', `${scene}-${engine}.png`));
+      console.log('errors:', p.errors);
+    } finally { await closeChrome(b); await server.close(); }
+    return;
+  }
+  const versions = await vendorVersions();
+  let loadData: Awaited<ReturnType<typeof prepareLoadData>> | null = null;
+  if (doLoad) {
+    loadData = await prepareLoadData();
+    console.log(`bench: load data ${Object.entries(loadData.bytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
+  }
+  const server = await startBenchServer();
+  const runs: Run[] = [];
+  const rawDir = join(BENCH, 'results', 'raw', name);
+  await mkdir(rawDir, { recursive: true });
+  const loadEngines = engines.filter(e => !e.includes(':'));
+  let perRep = 0;
+  for (const scene of frameScenes) for (let ri = 0; ri < resolutions.length; ri++) {
+    if (ri > 0 && scene.includes(':')) continue;
+    perRep += engines.length * (values['capped-only'] ? 1 : ri > 0 && !values['all-modes-every-res'] ? 1 : 2);
+  }
+  const total = reps * perRep + (doLoad ? loadReps * loadEngines.length : 0);
+  let done = 0;
+  const log = (r: Run): void => {
+    done++;
+    const brief = r.scene === 'load' ? `first frame ${r.firstFrameMs} ms` : r.mode === 'capped'
+      ? `cpu ${round(get(r, 'cpu.engine.mean'), 3)} ms, p99 ${get(r, 'intervals.p99')} ms, gpu ${get(r, 'gpu.span.p50')} ms${r.heap ? `, alloc ${get(r, 'heap.allocatedBytesPerFrame')} B/f` : ''}${r.shot ? `, lit ${r.shot.litFraction}` : ''}`
+      : `${get(r, 'intervals.fps')} fps, gpu ${get(r, 'gpu.span.p50')} ms`;
+    console.log(`bench: [${done}/${total}] ${r.engine} ${r.scene} ${r.width}x${r.height} ${r.mode ?? ''} rep ${r.rep}: ${r.ok ? brief : `FAILED ${String(r.error ?? r.errors?.[0]).split('\n')[0]}`}`);
+  };
+  try {
+    for (let rep = 0; rep < reps; rep++) {
+      for (const scene of frameScenes) {
+        for (const [ri, res] of resolutions.entries()) {
+          // Rotate the engine order every repetition so no engine always runs first or last.
+          const order = engines.map((_, i) => engines[(i + rep) % engines.length]);
+          // Scene variants (`scene:param`) run at the first resolution only. At further resolutions
+          // only the uncapped launch runs (throughput and GPU time): the CPU split does not depend on
+          // the backing-store size and is measured at the first one.
+          if (ri > 0 && scene.includes(':')) continue;
+          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : ri > 0 && !values['all-modes-every-res'] ? ['uncapped'] : ['capped', 'uncapped'];
+          for (const mode of modes) {
+            for (const engine of order) {
+              const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
+              const r = await runOne({ engine, scene, width: res.width, height: res.height, mode, rep, heap: mode === 'capped' && ri === 0 && !values['no-heap'], shotFile }, server.port, frames);
+              runs.push(r);
+              log(r);
+              await writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+            }
+          }
+        }
+      }
+    }
+    if (doLoad && loadData) {
+      for (let rep = 0; rep < loadReps; rep++) {
+        const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
+        for (const engine of order) {
+          const file = engine.split(':')[0] === 'zorza' ? loadData.packs.join(',') : loadData.glb;
+          const r = await runLoad(engine, rep, server.port, 1920, 1080, join(shotsDir, `load-${engine}-rep${rep}.png`.replace(/[:=&]/g, '_')), file);
+          runs.push(r);
+          log(r);
+          await writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+        }
+      }
+    }
+  } finally {
+    await server.close();
+  }
+
+  await writeReport(name, runs, { quick, reps, sources: [name] });
+  if (suite === 'all') await physics();
+}
+
+async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[] }): Promise<void> {
+  const aggregated = aggregate(runs);
+  // Visual similarity to zorza's screenshot of the same scene and resolution.
+  for (const [k, a] of Object.entries(aggregated)) {
+    if (!a.shot?.thumb) continue;
+    const parts = k.split('|');
+    const refKey = parts[0] === 'load' ? 'load|zorza' : `${parts[0]}|${parts[1]}|zorza`;
+    const ref = aggregated[refKey]?.shot?.thumb;
+    if (ref && refKey !== k) a.similarity = compareThumbs(a.shot.thumb, ref);
+  }
+  const bgs = runs.map(r => r.background?.loadavg?.[0]).filter(Number.isFinite) as number[];
+  const engines = [...new Set(runs.map(r => r.engine))];
+  const perEngine: Record<string, unknown> = {};
+  for (const e of engines) {
+    const list = runs.filter(r => r.engine === e);
+    const times = list.map(r => r.startedAt).filter(Boolean).sort();
+    const l = list.map(r => r.background?.loadavg?.[0]).filter(Number.isFinite) as number[];
+    perEngine[e] = {
+      engineHash: [...new Set(list.map(r => r.engineHash))], builtAt: [...new Set(list.map(r => r.builtAt))],
+      from: times[0], to: times[times.length - 1], runs: list.length, failed: list.filter(r => !r.ok).length,
+      loadavg: { min: round(Math.min(...l), 2), median: round(median(l), 2), max: round(Math.max(...l), 2) },
+    };
+  }
+  const loadBytes: Record<string, number> = {};
+  if (await stat(join(DATA, 'load.glb')).catch(() => null)) {
+    loadBytes['load.glb'] = (await stat(join(DATA, 'load.glb'))).size;
+    for (const f of (await readdir(join(DATA, 'packs')).catch(() => [] as string[])).filter(f => f.endsWith('.bin')).sort()) loadBytes[`packs/${f}`] = (await stat(join(DATA, 'packs', f))).size;
+  }
+  const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
+  const meta = {
+    date, name, quick: extra.quick, reps: extra.reps, sources: extra.sources, engines,
+    scenes: [...new Set(runs.map(r => r.scene))], resolutions: [...new Set(runs.map(r => `${r.width}x${r.height}`))],
+    frames: extra.quick ? QUICK : FULL, perEngine, versions: await vendorVersions(),
+    engineHash: [...new Set(runs.filter(r => String(r.engine).startsWith('zorza')).map(r => r.engineHash))].join(', ') || '?',
+    bundleBytes: JSON.parse(await readFile(join(OUT, 'build-info.json'), 'utf8').catch(() => '{}')).bundleBytes ?? null,
+    chrome: runs.find(r => r.chrome)?.chrome?.version ?? '?',
+    machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version },
+    background: { min: round(Math.min(...bgs), 2), median: round(median(bgs), 2), max: round(Math.max(...bgs), 2) },
+    loadBytes: Object.keys(loadBytes).length ? loadBytes : null,
+  };
+  const resultsDir = join(BENCH, 'results');
+  await mkdir(resultsDir, { recursive: true });
+  const slim = runs.map(r => { const c = { ...r }; if (c.shot) c.shot = { ...c.shot, thumb: undefined }; return c; });
+  for (const a of Object.values(aggregated)) if (a.shot) a.shot = { ...a.shot, thumb: undefined };
+  await writeFile(join(resultsDir, `${name}.json`), JSON.stringify({ meta, aggregated, runs: slim }, null, 1));
+  await writeFile(join(resultsDir, `${name}.md`), markdown(meta, aggregated, runs));
+  console.log(`bench: wrote ${relative(process.cwd(), join(resultsDir, `${name}.json`))} and .md`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

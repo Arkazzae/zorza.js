@@ -1,0 +1,10 @@
+# Third-party engines and the bundler (bench/fetch-vendors.sh), never committed.
+.vendor/
+# Build output of tools/bench.ts (type-stripped bench + bundled adapters).
+.out/
+# Generated load-scene assets (~50 MB GLB and its pack), rebuilt by tools/bench.ts.
+.data/
+# Raw per-run records; the dated summaries in results/ are what gets kept.
+results/raw/
+.shots/
+.out-*/

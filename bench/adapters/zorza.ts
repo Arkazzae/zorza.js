@@ -1,0 +1,255 @@
+// Zorza.js adapter: the engine's public API (src/engine.ts) used the way
+// its examples use it. Statics are merged per 16 m chunk and material and
+// recorded into render bundles (the default); dynamic instances write the
+// engine's transform array directly, so the scene update fills it in place and
+// sync only marks the range moved. Skinning does not go through src/anim:
+// this adapter does forward kinematics and the
+// inverse-bind multiply itself, in flat typed-array code, and counts it as
+// engine work (sync): in the other engines the same work happens inside the
+// engine.
+
+import { createEngine, lookAt, type Engine, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
+import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/render/content-types.ts';
+import { encodeVertices } from '../../src/render/vertex-layout.ts';
+import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
+import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
+import type { CameraPose, FrameArrays, MeshData, Scene, TextureData } from '../shared/types.ts';
+import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
+
+async function texture(t: TextureData): Promise<TextureDesc> {
+  const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(t.pixels.buffer, t.pixels.byteOffset, t.pixels.byteLength), t.width, t.height),
+    { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  return { name: t.name, usage: 'baseColor', colorSpace: t.srgb ? 'srgb' : 'linear', image };
+}
+
+function mesh(m: MeshData, material: number): MeshDesc {
+  const skinned = m.joints !== undefined;
+  const count = m.positions.length / 3;
+  const enc = encodeVertices(skinned ? 'skinned' : 'static', {
+    count, positions: m.positions, normals: m.normals, tangents: m.tangents, uv0: m.uvs,
+    joints: m.joints, weights: m.weights,
+  });
+  const wide = count > 65535;
+  const idx = wide ? (m.indices instanceof Uint32Array ? m.indices : Uint32Array.from(m.indices)) : (m.indices instanceof Uint16Array ? m.indices : Uint16Array.from(m.indices));
+  return {
+    name: m.name, layout: skinned ? 'skinned' : 'static', vertexCount: count, vertices: enc.bytes,
+    indices: new Uint8Array(idx.buffer, idx.byteOffset, idx.byteLength), indexFormat: wide ? 'uint32' : 'uint16',
+    aabbMin: enc.aabbMin, aabbMax: enc.aabbMax, uvMin: enc.uvMin, uvMax: enc.uvMax,
+    submeshes: [{ firstIndex: 0, indexCount: m.indices.length, material }],
+  };
+}
+
+function material(name: string, color: readonly number[], roughness: number, metallic: number, map?: number): MaterialDesc {
+  return {
+    name, baseColorFactor: [color[0], color[1], color[2], 1], emissiveFactor: [0, 0, 0], roughnessFactor: roughness, metallicFactor: metallic,
+    normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, baseColorTexture: map,
+  };
+}
+
+const pointLight = (p: ArrayLike<number>, color: readonly number[], intensity: number, range: number): LightDesc =>
+  ({ kind: 'point', position: [p[0], p[1], p[2]], color: [color[0], color[1], color[2]], intensity, range, layer: 0 });
+
+export function createAdapter(): Adapter {
+  let engine: Engine;
+  let es: EngineScene;
+  let camera: Camera;
+  let device: GPUDevice;
+  let scene: Scene;
+  let arrays: FrameArrays;
+  let instanceCount = 0;
+  // Skinning
+  let chars = 0, J = 0, jointFirst = 0;
+  let parents: Int16Array, rest: Float32Array, invBind: Float32Array;
+  let model: Float64Array; // 12 floats (3×4 rows) per joint, per character
+  let lightCount = 0, lightsMove = false;
+  const notes: string[] = [];
+  let mergeStatics = true;
+  let prefetched: Promise<Awaited<ReturnType<Awaited<ReturnType<typeof fetchPackStream>>['content']>>[]> | null = null;
+
+  const adapter: Adapter = {
+    id: 'zorza', version: 'working tree', backend: 'webgpu',
+    async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
+      mergeStatics = o.params.get('merge') !== '0';
+      engine = await createEngine(canvas, {
+        tier: 'high', fixedDt: 1 / 60, timestamps: false,
+        onError: (m: string) => console.error(`zorza: ${m}`),
+      });
+      engine.resize(o.width, o.height, 1);
+      // Everything the competitors do not do is off: no bloom, depth of field, grading, vignette,
+      // grain, auto exposure or resolution scaling (most are already off by default).
+      const post = (engine as unknown as { post?: Record<string, unknown> }).post;
+      if (post) {
+        Object.assign(post, {
+          toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, autoExposure: false,
+          depthOfField: false, dynamicResolution: false, renderScale: 1,
+        });
+        notes.push('engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)');
+      }
+      notes.push('tier high: MSAA 4×, anisotropy 8; HDR scene colour (' + engine.stats.colorFormat + ') + output pass with PBR Neutral, always on (not switchable through the public API)');
+      notes.push('envIntensity 0: the procedural environment cube is still sampled (2 texture reads per fragment) but contributes nothing; competitors have no environment at all');
+      notes.push(mergeStatics ? 'statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)' : 'merge=0: every static drawn on its own (mergeStatics: false)');
+      notes.push('dynamic instances culled per instance by bounding sphere on the CPU');
+    },
+    async build(s: Scene, a: FrameArrays) {
+      scene = s; arrays = a;
+      const textures = await Promise.all(s.textures.map(texture));
+      const materials = s.materials.map(m => material(m.name, m.color, m.roughness, m.metallic, m.map));
+      const firstMaterial = new Int32Array(s.meshes.length).fill(0);
+      for (let i = s.statics.count - 1; i >= 0; i--) firstMaterial[s.statics.mesh[i]] = s.statics.material[i];
+      if (s.instances) for (let m = 0; m < s.meshes.length; m++) if (s.instances.materialOfMesh[m] >= 0) firstMaterial[m] = s.instances.materialOfMesh[m];
+      if (s.skinned) firstMaterial[s.skinned.mesh] = s.skinned.material;
+      const meshes = s.meshes.map((m, i) => mesh(m, firstMaterial[i]));
+      const statics: StaticInstanceDesc[] = [];
+      for (let i = 0; i < s.statics.count; i++) {
+        const t = s.statics.trs, o = i * 8;
+        statics.push({ mesh: s.statics.mesh[i], position: [t[o], t[o + 1], t[o + 2]], rotation: [t[o + 4], t[o + 5], t[o + 6], t[o + 7]], scale: t[o + 3], materials: [s.statics.material[i]] });
+      }
+      lightCount = s.lights.length; lightsMove = s.lightsMove;
+      const lights = s.lights.map((l, i) => pointLight(s.lightPositions.subarray(i * 3, i * 3 + 3), l.color, l.intensity, l.range));
+      const content: SceneContent = { meshes, textures, materials, statics, lights };
+      instanceCount = s.instances?.count ?? 0;
+      chars = s.skinned?.count ?? 0;
+      J = s.skinned?.jointCount ?? 0;
+      es = await engine.createScene(content, {
+        dynamicCapacity: Math.max(1, instanceCount + chars), jointCapacity: Math.max(1, chars * J),
+        maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
+      });
+      es.envIntensity = 0;
+      es.exposure = 1;
+      device = es.internal.dynamic.device;
+      if (s.instances) {
+        const inst = s.instances;
+        for (let i = 0; i < inst.count; i++) {
+          const h = es.spawn(inst.mesh[i], { tint: inst.tint.subarray(i * 4, i * 4 + 4) });
+          if (h !== i) throw new Error('zorza adapter: instance handles must start at 0');
+        }
+        // The scene update writes the engine's own transform array: same layout, no copy.
+        a.instanceTrs = es.transforms.subarray(0, inst.count * 8);
+      }
+      if (s.skinned) {
+        const sk = s.skinned;
+        parents = sk.parents; rest = sk.restTranslation; invBind = sk.inverseBind;
+        model = new Float64Array(J * 12);
+        for (let c = 0; c < chars; c++) {
+          const first = es.allocateJoints(J);
+          if (c === 0) jointFirst = first;
+          else if (first !== jointFirst + c * J) throw new Error('zorza adapter: joint ranges must be contiguous');
+          const h = es.spawn(sk.mesh, { jointOffset: first });
+          const p = sk.placement, yaw = p[c * 4 + 3];
+          es.setTransform(h, p[c * 4], p[c * 4 + 1], p[c * 4 + 2], 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
+        }
+      }
+      camera = engine.createCamera(s.fovY, s.near);
+    },
+    sync(_frame: number, pose: CameraPose) {
+      lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
+      if (instanceCount > 0) es.markMoved(0, instanceCount);
+      if (lightsMove) {
+        const p = arrays.lightPositions;
+        for (let i = 0; i < lightCount; i++) es.setLightPosition(i, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+      }
+      if (chars > 0) skin();
+    },
+    render(_frame: number, now: number) {
+      engine.frame(es, camera, now);
+    },
+    flush() { return device.queue.onSubmittedWorkDone(); },
+    info(): AdapterInfo {
+      const st = engine.stats;
+      return {
+        drawCalls: st.drawCalls, triangles: st.triangles, staticDraws: st.staticDraws, staticDrawsTotal: st.staticDrawsTotal,
+        chunks: st.chunks, chunksVisible: st.chunksVisible, dynamicDraws: st.dynamicDraws, dynamicVisible: st.dynamicVisible,
+        dynamicInstances: st.dynamicInstances, uploadBytes: st.uploadBytes,
+        gpuBufferBytes: st.bufferBytes, gpuTextureBytes: st.textureBytes, gpuTargetBytes: st.targetBytes,
+        msaa: st.msaa, hdrTarget: true, colorFormat: st.colorFormat, toneMapping: 'PBR Neutral (output pass)',
+        lightPath: es && (es as unknown as { lightCulling?: string }).lightCulling !== undefined
+          ? `lightCulling ${(es as unknown as { lightCulling: string }).lightCulling} (${(es.internal as unknown as { clusters?: { mode: string } }).clusters?.mode ?? '?'})`
+          : 'flat loop over every light per fragment',
+        sceneBuildMs: st.sceneBuildMs, pipelines: st.pipelines, lateCompiles: st.lateCompiles, gpuErrors: st.gpuErrors,
+        cpuMean: { ...st.cpuMean },
+        clusters: (() => {
+          const c = (es?.internal as unknown as { clusters?: { used: boolean; ms: number; entries: number; overflow: number; uploadBytes: number } })?.clusters;
+          return c ? { used: c.used, ms: c.ms, entries: c.entries, overflow: c.overflow, uploadBytes: c.uploadBytes } : null;
+        })(),
+        notes,
+      };
+    },
+    prefetch(url: string, timings: LoadTimings) {
+      // Packs are kept ≤ 16 MiB (ARCHITECTURE §8), so the content arrives as several packs,
+      // streamed and decoded in parallel (no device needed) while createEngine compiles pipelines.
+      prefetched = Promise.all(url.split(',').map(async u => (await fetchPackStream(u)).content()))
+        .then(c => { timings.fetched = performance.now(); return c; });
+    },
+    async load(url: string, timings: LoadTimings, pose: CameraPose) {
+      const contents = await (prefetched ?? Promise.all(url.split(',').map(async u => (await fetchPackStream(u)).content())));
+      timings.fetched ??= performance.now();
+      const meshes: MeshDesc[] = [], textures: TextureDesc[] = [], materials: MaterialDesc[] = [];
+      const statics: StaticInstanceDesc[] = [];
+      for (const pc of contents) {
+        const meshBase = meshes.length, texBase = textures.length, matBase = materials.length;
+        textures.push(...pc.textures);
+        for (const m of pc.materials) {
+          const shift = (t: number | undefined): number | undefined => (t === undefined ? undefined : t + texBase);
+          materials.push({ ...m, baseColorTexture: shift(m.baseColorTexture), normalTexture: shift(m.normalTexture), ormTexture: shift(m.ormTexture), emissiveTexture: shift(m.emissiveTexture) });
+        }
+        for (const m of pc.meshes) meshes.push({ ...m, submeshes: m.submeshes.map(sm => ({ ...sm, material: sm.material + matBase })) });
+        for (const name of pc.models.keys()) for (const st of placeModel(pc, name, [0, 0, 0])) statics.push({ ...st, mesh: st.mesh + meshBase });
+      }
+      const lights = LOAD_LIGHTS.map(l => pointLight(l.position, l.light.color, l.light.intensity, l.light.range));
+      const content: SceneContent = { meshes, textures, materials, statics, lights };
+      timings.parsed = performance.now();
+      es = await engine.createScene(content, { dynamicCapacity: 1, maxLights: lights.length, mergeStatics });
+      es.envIntensity = 0;
+      device = es.internal.dynamic.device;
+      timings.uploaded = performance.now();
+      camera = engine.createCamera(LOAD_FOV, 0.1);
+      lightCount = 0;
+      void pose;
+    },
+  };
+
+  // Forward kinematics into the engine's joint array: model[j] = model[parent] · T(rest) · R(q),
+  // skin[j] = model[j] · inverseBind[j], written as three rows of a 3×4.
+  function skin(): void {
+    const q = arrays.jointRotations, out = es.joints;
+    for (let c = 0; c < chars; c++) {
+      for (let j = 0; j < J; j++) {
+        const qo = (c * J + j) * 4;
+        const x = q[qo], y = q[qo + 1], z = q[qo + 2], w = q[qo + 3];
+        const x2 = x + x, y2 = y + y, z2 = z + z;
+        const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+        // local 3×4 rows
+        const l00 = 1 - (yy + zz), l01 = xy - wz, l02 = xz + wy, l03 = rest[j * 3];
+        const l10 = xy + wz, l11 = 1 - (xx + zz), l12 = yz - wx, l13 = rest[j * 3 + 1];
+        const l20 = xz - wy, l21 = yz + wx, l22 = 1 - (xx + yy), l23 = rest[j * 3 + 2];
+        const m = j * 12, p = parents[j];
+        if (p < 0) {
+          model[m] = l00; model[m + 1] = l01; model[m + 2] = l02; model[m + 3] = l03;
+          model[m + 4] = l10; model[m + 5] = l11; model[m + 6] = l12; model[m + 7] = l13;
+          model[m + 8] = l20; model[m + 9] = l21; model[m + 10] = l22; model[m + 11] = l23;
+        } else {
+          const a = p * 12;
+          for (let r = 0; r < 3; r++) {
+            const a0 = model[a + r * 4], a1 = model[a + r * 4 + 1], a2 = model[a + r * 4 + 2], a3 = model[a + r * 4 + 3];
+            model[m + r * 4] = a0 * l00 + a1 * l10 + a2 * l20;
+            model[m + r * 4 + 1] = a0 * l01 + a1 * l11 + a2 * l21;
+            model[m + r * 4 + 2] = a0 * l02 + a1 * l12 + a2 * l22;
+            model[m + r * 4 + 3] = a0 * l03 + a1 * l13 + a2 * l23 + a3;
+          }
+        }
+        // skin = model · invBind (invBind column-major mat4)
+        const ib = j * 16, o = (jointFirst + c * J + j) * 12;
+        for (let r = 0; r < 3; r++) {
+          const a0 = model[m + r * 4], a1 = model[m + r * 4 + 1], a2 = model[m + r * 4 + 2], a3 = model[m + r * 4 + 3];
+          out[o + r * 4] = a0 * invBind[ib] + a1 * invBind[ib + 1] + a2 * invBind[ib + 2];
+          out[o + r * 4 + 1] = a0 * invBind[ib + 4] + a1 * invBind[ib + 5] + a2 * invBind[ib + 6];
+          out[o + r * 4 + 2] = a0 * invBind[ib + 8] + a1 * invBind[ib + 9] + a2 * invBind[ib + 10];
+          out[o + r * 4 + 3] = a0 * invBind[ib + 12] + a1 * invBind[ib + 13] + a2 * invBind[ib + 14] + a3;
+        }
+      }
+    }
+    es.markJoints(jointFirst, chars * J);
+  }
+
+  return adapter;
+}
