@@ -49,6 +49,12 @@ export interface MeshDesc {
   /** uv0 range: uv0 = uvMin + unorm16 × (uvMax − uvMin). */
   readonly uvMin: ArrayLike<number>;
   readonly uvMax: ArrayLike<number>;
+  /**
+   * uv.zw holds vertex colours instead of the lightmap UV: bytes 20–23 of every vertex are linear R, G, B, A
+   * in unorm8 (glTF COLOR_0), multiplied into the base colour and alpha like a tint. Such a mesh draws with
+   * pipeline variants of its own and cannot take a lightmap (createScene fails on a static that gives one).
+   */
+  readonly vertexColors?: boolean;
   readonly submeshes: readonly SubmeshDesc[];
   /**
    * Every index is already known to be below vertexCount (the pack reader sets it after its own
@@ -108,6 +114,13 @@ export interface MaterialDesc {
   /** Used when alphaMode is 'mask'. */
   readonly alphaCutoff: number;
   readonly doubleSided: boolean;
+  /**
+   * KHR_materials_unlit: the colour is base colour × base colour texture × vertex colour × tint, with no
+   * lighting, shadows, environment or emissive; alpha, the mask test, blending and sidedness as usual.
+   * Only the base colour texture is sampled. Drawn with pipeline variants of its own (ARCHITECTURE §6);
+   * it still casts shadows like any material of its alpha mode.
+   */
+  readonly unlit?: boolean;
   /** Indices into SceneContent.textures; omitted means a neutral default. */
   readonly baseColorTexture?: number;
   readonly normalTexture?: number;

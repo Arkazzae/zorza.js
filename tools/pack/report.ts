@@ -61,7 +61,8 @@ export function formatStats(stats: PackStats): string {
       const e = m.errors;
       out.push(
         `    max error: position ${metres(e.position)}, normal ${e.normalDeg.toFixed(4)}°, tangent ${e.tangentDeg.toFixed(4)}°, ` +
-          `uv0 ${e.uv0.toExponential(2)} (${m.uv0ErrorTexels.toFixed(3)} texel), uv1 ${m.hasUv1 ? e.uv1.toExponential(2) : 'none'}`,
+          `uv0 ${e.uv0.toExponential(2)} (${m.uv0ErrorTexels.toFixed(3)} texel), uv1 ${m.hasUv1 ? e.uv1.toExponential(2) : 'none'}` +
+          (m.hasColor ? `, COLOR_0 ${e.color.toExponential(2)} (in uv.zw, unorm8 linear)` : ''),
       );
       if (m.instances > 0) {
         // The share is of raw bytes: a deflated section cannot be split between its parts.

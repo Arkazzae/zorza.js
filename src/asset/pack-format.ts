@@ -69,8 +69,13 @@ export const SKINNED_VERTEX_STRIDE = 32;
 export const VERTEX_OFFSET_POSITION = 0;
 /** snorm16x4: octahedral normal xy, octahedral tangent xy. */
 export const VERTEX_OFFSET_NORMAL_TANGENT = 8;
-/** unorm16x4: uv0 xy quantised to the mesh uv0 range, uv1 xy = lightmap UV in [0, 1] as plain unorm16. */
+/**
+ * unorm16x4: uv0 xy quantised to the mesh uv0 range, uv1 xy = lightmap UV in [0, 1] as plain unorm16;
+ * on a mesh with TocMesh.vertexColors, bytes 4–7 of it (VERTEX_OFFSET_COLOR) hold COLOR_0 instead.
+ */
 export const VERTEX_OFFSET_UV = 16;
+/** unorm8x4 linear RGBA in the uv1 half of `uv`, on meshes with TocMesh.vertexColors only. */
+export const VERTEX_OFFSET_COLOR = VERTEX_OFFSET_UV + 4;
 /** uint8x4: skin joint indices (skinned layout only). */
 export const VERTEX_OFFSET_JOINTS = 24;
 /** unorm8x4: skin weights summing to exactly 255 (skinned layout only). */
@@ -479,6 +484,12 @@ export interface TocMesh {
   uv0Scale: Vec2;
   hasUv0: boolean;
   hasUv1: boolean;
+  /**
+   * Present (true) when uv.zw holds glTF COLOR_0 instead of the lightmap UV: bytes 20–23 of every
+   * vertex are linear R, G, B, A in unorm8 (VEC3 colours with A = 255, parts without COLOR_0 white).
+   * hasUv1 is then false. Written only when true, so packs without vertex colours are unchanged.
+   */
+  vertexColors?: boolean;
   /**
    * AABB of this mesh's vertices, tight (it may be smaller than the
    * quantisation box). For a skinned mesh whose skeleton has clips it covers
@@ -1057,6 +1068,10 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     vec(m.uv0Scale, `${p}.uv0Scale`, 2);
     bool(m.hasUv0, `${p}.hasUv0`);
     bool(m.hasUv1, `${p}.hasUv1`);
+    if (m.vertexColors !== undefined) {
+      bool(m.vertexColors, `${p}.vertexColors`);
+      if (m.vertexColors && m.hasUv1) fail(`${p}.vertexColors`, 'vertex colours and a lightmap UV share uv.zw; hasUv1 must be false');
+    }
     vec(m.boundsMin, `${p}.boundsMin`, 3);
     vec(m.boundsMax, `${p}.boundsMax`, 3);
     if (layout === 'skinned') int(m.skeleton, `${p}.skeleton`, 0, skeletons.length - 1);

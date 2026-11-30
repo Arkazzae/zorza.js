@@ -5,6 +5,7 @@
 
 import {
   UINT16_MAX_VERTICES,
+  VERTEX_OFFSET_COLOR,
   VERTEX_OFFSET_JOINTS,
   VERTEX_OFFSET_NORMAL_TANGENT,
   VERTEX_OFFSET_POSITION,
@@ -51,10 +52,20 @@ export interface QuantErrors {
   uv1: number;
   /** uv1 components outside [0, 1], clamped. */
   uv1Clamped: number;
+  /** Max per-channel COLOR_0 error after 8-bit quantisation, linear units (includes clamping to [0, 1]). */
+  color: number;
+  /** COLOR_0 components outside [0, 1], clamped. */
+  colorClamped: number;
 }
 
 export function emptyErrors(): QuantErrors {
-  return { position: 0, normalDeg: 0, tangentDeg: 0, uv0: 0, uv0Axis: [0, 0], uv1: 0, uv1Clamped: 0 };
+  return { position: 0, normalDeg: 0, tangentDeg: 0, uv0: 0, uv0Axis: [0, 0], uv1: 0, uv1Clamped: 0, color: 0, colorClamped: 0 };
+}
+
+/** COLOR_0 channel → unorm8: linear, rounded to nearest, clamped to [0, 1]. */
+export function quantizeColor8(value: number): number {
+  const q = Math.round(value * 255);
+  return q < 0 ? 0 : q > 255 ? 255 : q;
 }
 
 const DEG = 180 / Math.PI;
@@ -66,12 +77,16 @@ function angleDeg(ax: number, ay: number, az: number, b: number[]): number {
   return Math.acos(c > 1 ? 1 : c < -1 ? -1 : c) * DEG;
 }
 
-/** Quantises vertex streams into §5 vertex bytes and records the errors. */
+/**
+ * Quantises vertex streams into §5 vertex bytes and records the errors. With `colors` (the mesh has
+ * vertex colours) uv.zw holds COLOR_0 as unorm8 RGBA, white where the part has none, and uv1 is not written.
+ */
 export function quantizeStreams(
   s: VertexStreams,
   layout: VertexLayoutName,
   r: QuantRanges,
   errors: QuantErrors,
+  colors = false,
 ): Uint8Array {
   const stride = vertexStrideOf(layout);
   const out = new Uint8Array(s.count * stride);
@@ -113,7 +128,7 @@ export function quantizeStreams(
       [s.uv1, 4, UV1_OFFSET, UV1_SCALE, 'uv1'],
     ];
     for (const [uv, at, off, scale, key] of uvSets) {
-      if (!uv) continue;
+      if (!uv || (colors && key === 'uv1')) continue;
       for (let c = 0; c < 2; c++) {
         const value = uv[v * 2 + c];
         if (key === 'uv1' && (value < 0 || value > 1)) errors.uv1Clamped++;
@@ -122,6 +137,19 @@ export function quantizeStreams(
         const e = Math.abs(dequantizeUnorm16(q, off[c], scale[c]) - value);
         if (e > errors[key]) errors[key] = e;
         if (key === 'uv0' && e > errors.uv0Axis[c]) errors.uv0Axis[c] = e;
+      }
+    }
+    if (colors) {
+      // Byte order R, G, B, A: the shader reads uv.zw back as two unorm16 and unpacks them as four unorm8.
+      const col = s.color;
+      for (let c = 0; c < 4; c++) {
+        if (!col) { out[o + VERTEX_OFFSET_COLOR + c] = 255; continue; }
+        const value = col[v * 4 + c];
+        if (value < 0 || value > 1) errors.colorClamped++;
+        const q = quantizeColor8(value);
+        out[o + VERTEX_OFFSET_COLOR + c] = q;
+        const e = Math.abs(q / 255 - value);
+        if (e > errors.color) errors.color = e;
       }
     }
     if (layout === 'skinned') {
@@ -283,6 +311,8 @@ export interface BuiltMesh {
   ranges: QuantRanges;
   hasUv0: boolean;
   hasUv1: boolean;
+  /** A part has COLOR_0: uv.zw holds vertex colours in every vertex (VERTEX_OFFSET_COLOR), and hasUv1 is false. */
+  hasColor: boolean;
   /**
    * More than one chunk when the group has over 65 535 vertices: parts are
    * split greedily (in material order) so each chunk keeps uint16 indices.
@@ -414,7 +444,20 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     uv0Offset: [u0[0], v0[0]],
     uv0Scale: [u0[1] - u0[0], v0[1] - v0[0]],
   };
-  const hasUv1 = work.some((w) => w.streams.uv1);
+  // Vertex colours take uv.zw for the whole mesh (parts without COLOR_0 get white), so the lightmap
+  // UV of any of its parts cannot be kept: COLOR_0 is what the file shows, TEXCOORD_1 as a lightmap
+  // set has no reader in a pack (a material that samples it already has it in uv0, uv.ts).
+  const hasColor = work.some((w) => w.streams.color);
+  const hasUv1 = !hasColor && work.some((w) => w.streams.uv1);
+  if (hasColor) {
+    const dropped = work.filter((w) => w.streams.uv1).map((w) => `'${w.input.prim.name}'`);
+    if (dropped.length > 0) {
+      warn(
+        `TEXCOORD_1 of ${dropped.slice(0, 3).join(', ')}${dropped.length > 3 ? ', …' : ''} is not kept as lightmap UV: ` +
+          `COLOR_0 takes that slot in this mesh, which therefore cannot take a lightmap`,
+      );
+    }
+  }
 
   // 3. Per part: quantise, weld, drop degenerates, cache order, first-use order.
   let missesBefore = 0;
@@ -422,7 +465,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
   const prepared: PreparedPart[] = [];
   for (const w of work) {
     stats.preWeldVertices += w.streams.count;
-    const bytes = quantizeStreams(w.streams, layout, ranges, stats.errors);
+    const bytes = quantizeStreams(w.streams, layout, ranges, stats.errors, hasColor);
     const welded = weldVertices(bytes, stride, w.indices);
     const clean = removeDegenerateTriangles(welded.vertices, stride, welded.indices);
     stats.degenerate += clean.removed;
@@ -466,6 +509,9 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
   stats.acmrAfter = stats.triangles ? missesAfter / stats.triangles : 0;
   if (stats.errors.uv1Clamped > 0) {
     warn(`${stats.errors.uv1Clamped} lightmap UV components lie outside [0, 1]; clamped`);
+  }
+  if (stats.errors.colorClamped > 0) {
+    warn(`${stats.errors.colorClamped} COLOR_0 components lie outside [0, 1]; clamped`);
   }
 
   // 4. Parts grouped by material (first appearance), then split into chunks
@@ -517,6 +563,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     ranges,
     hasUv0: uv0s.length > 0,
     hasUv1,
+    hasColor,
     chunks,
     stats,
   };
@@ -528,7 +575,7 @@ export function decodeVertex(
   layout: VertexLayoutName,
   v: number,
   r: QuantRanges,
-): { position: Vec3; normal: Vec3; tangent: Vec3; sign: number; uv0: Vec2; uv1: Vec2; joints: number[]; weights: number[] } {
+): { position: Vec3; normal: Vec3; tangent: Vec3; sign: number; uv0: Vec2; uv1: Vec2; color: number[]; joints: number[]; weights: number[] } {
   const stride = vertexStrideOf(layout);
   const dv = new DataView(vertices.buffer, vertices.byteOffset + v * stride, stride);
   const position: Vec3 = [0, 0, 0];
@@ -551,5 +598,7 @@ export function decodeVertex(
       weights.push(dv.getUint8(28 + c));
     }
   }
-  return { position, normal, tangent, sign: decodeBitangentSign(dv.getUint16(6, true)), uv0, uv1, joints, weights };
+  // The same bytes as uv1, read as a mesh with vertex colours stores them (meaningless on other meshes).
+  const color = [0, 1, 2, 3].map((c) => dv.getUint8(VERTEX_OFFSET_COLOR + c) / 255);
+  return { position, normal, tangent, sign: decodeBitangentSign(dv.getUint16(6, true)), uv0, uv1, color, joints, weights };
 }

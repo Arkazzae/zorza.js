@@ -34,15 +34,23 @@ export const UVX_NORMAL = 16;
 export const UVX_ORM = 32;
 export const UVX_EMISSIVE = 64;
 export const UVX_SHIFT = 4;
-/** Values a texture set can take: 4 texture bits and 3 placement bits. */
-export const TEXTURE_SETS = 128;
+export const UVX_ALL = UVX_NORMAL | UVX_ORM | UVX_EMISSIVE;
+/**
+ * Above the placement bits: the material is unlit (MaterialDesc.unlit), so its set holds at most TEX_BASE
+ * besides this bit. Its variants come from the extended forward module, which skips the light loops.
+ */
+export const UNLIT = 128;
+/** Values a texture set can take: 4 texture bits, 3 placement bits and the unlit bit. */
+export const TEXTURE_SETS = 256;
 
 /**
  * The texture set of a material: TEX_* bits of the slots that hold a texture, and UVX_* bits of
  * those among them that are placed by a transform of their own (an identity one does not count).
+ * An unlit material samples its base colour texture only: TEX_BASE at most, and UNLIT.
  */
 export function materialTextures(m: MaterialDesc): number {
   const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
+  if (m.unlit === true) return (has(m.baseColorTexture) ? TEX_BASE : 0) | UNLIT;
   const placed = (t: number | undefined | null, uv: ArrayLike<number> | undefined): boolean => has(t) && uv !== undefined && !isIdentityUv(uv);
   return (has(m.baseColorTexture) ? TEX_BASE : 0) | (has(m.normalTexture) ? TEX_NORMAL : 0)
     | (has(m.ormTexture) ? TEX_ORM : 0) | (has(m.emissiveTexture) ? TEX_EMISSIVE : 0)
@@ -235,7 +243,10 @@ export interface MaterialSet {
   readonly alphaOf: Uint8Array;
   /** Per material: 1 when double-sided (no culling). */
   readonly doubleSidedOf: Uint8Array;
-  /** Per material: its texture set (materialTextures: TEX_* bits of the slots that hold a texture, UVX_* bits of those placed on their own). */
+  /**
+   * Per material: its texture set (materialTextures: TEX_* bits of the slots that hold a texture, UVX_* bits of those
+   * placed on their own, UNLIT). The bits above TEX_ALL are part of the bind group's key (texturesOf >> UVX_SHIFT).
+   */
   readonly texturesOf: Uint8Array;
   /** Per material: 1 when it places its textures with a scale and offset (`uv`), which the record writers fold into uv0. */
   readonly uvFold: Uint8Array;
@@ -270,6 +281,7 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
   if (!m.baseColorFactor || m.baseColorFactor.length < 4) fail(`${where}: baseColorFactor needs 4 numbers`);
   if (!m.emissiveFactor || m.emissiveFactor.length < 3) fail(`${where}: emissiveFactor needs 3 numbers`);
   if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend') fail(`${where}: bad alphaMode ${m.alphaMode}`);
+  if (m.unlit !== undefined && typeof m.unlit !== 'boolean') fail(`${where}: unlit must be a boolean`);
   for (const key of ['baseColorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
     const t = m[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${key} ${t} out of range`);
@@ -295,7 +307,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
   for (let i = 0; i < n; i++) {
     validateMaterial(descs[i], i, textureCount);
     texturesOf[i] = materialTextures(descs[i]);
-    if (texturesOf[i] >> UVX_SHIFT) placed = true;
+    if (texturesOf[i] & UVX_ALL) placed = true;
   }
   const data = new Float32Array(MATERIAL_FLOATS * n * (placed ? MATERIAL_PLACEMENT_BLOCKS : 1));
   const alphaOf = new Uint8Array(n);
@@ -359,7 +371,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
  * materials fit anywhere. Fails at load, naming both.
  */
 export function checkMaterialOverride(t: Pick<MaterialTables, 'uvBakeOf' | 'texturesOf' | 'names'>, own: number, material: number, where: string): void {
-  if (material === own || t.texturesOf[material] === 0 || t.uvBakeOf[material] === t.uvBakeOf[own]) return;
+  if (material === own || (t.texturesOf[material] & TEX_ALL) === 0 || t.uvBakeOf[material] === t.uvBakeOf[own]) return;
   fail(
     `${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): `
     + `${t.uvBakeOf[material] ? 'its texture transform was written into the UVs of its own geometry when packing' : 'the geometry was packed with the texture transform of its own material in its UVs'}, `

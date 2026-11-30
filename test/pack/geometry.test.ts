@@ -18,6 +18,7 @@ function streamsOf(rows: { p: number[]; n: number[]; t: number[]; uv0: number[];
     tangent: f('t'),
     uv0: f('uv0'),
     uv1: f('uv1'),
+    color: null,
     joints: Uint8Array.from(rows.flatMap((r) => r.j)),
     weights: Uint8Array.from(rows.flatMap((r) => r.w)),
   };
@@ -133,6 +134,7 @@ function quad(uvs: number[]): VertexStreams {
     tangent: null,
     uv0: Float32Array.from(uvs),
     uv1: null,
+    color: null,
     joints: null,
     weights: null,
   };
@@ -164,6 +166,7 @@ test('vertices shared by faces of opposite UV handedness are split only for norm
     tangent: null,
     uv0: Float32Array.from([0, 1, 1, 1, 0, 0, 1, 1]),
     uv1: null,
+    color: null,
     joints: null,
     weights: null,
   };

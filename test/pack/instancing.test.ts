@@ -298,14 +298,14 @@ test('custom per-instance attributes are ignored with one warning for the file',
 test('warnings about the mesh come once for the node, not once per instance', () => {
   const g = new GltfBuilder();
   const m = tetra([0, 1, 2, 3]);
-  const attributes = { POSITION: g.accessor(m.positions, 'VEC3'), NORMAL: g.accessor(m.normals, 'VEC3'), COLOR_0: g.accessor(m.positions, 'VEC3') };
+  const attributes = { POSITION: g.accessor(m.positions, 'VEC3'), NORMAL: g.accessor(m.normals, 'VEC3'), TEXCOORD_2: g.accessor(m.uvs, 'VEC2') };
   const mesh = g.mesh({ primitives: [{ attributes }] });
   const translation = Array.from({ length: 40 }, (_, k) => [k * 2, 0, 0]).flat();
   const empty = g.node({ name: 'nothing', extensions: { [EXT]: { attributes: { TRANSLATION: g.accessor([0, 0, 0], 'VEC3') } } } });
   g.scene([g.node({ name: 'row', mesh, extensions: { [EXT]: { attributes: { TRANSLATION: g.accessor(translation, 'VEC3') } } } }), empty]);
   const r = buildPack([{ file: 'row.glb', bytes: g.glb() }]);
   assert.deepEqual(r.warnings, [
-    "row.glb: meshes[0].primitives[0] ('row') attribute COLOR_0 is ignored",
+    "row.glb: meshes[0].primitives[0] ('row') attribute TEXCOORD_2 is ignored",
     `row.glb: node 'nothing' has ${EXT} but no mesh; ignored (the extension defines nothing for such a node)`,
   ]);
   assert.equal(r.toc.meshes[0].parts.length, 40);

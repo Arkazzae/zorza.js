@@ -1,7 +1,7 @@
 // Load-time merge of static geometry. A static mesh placed exactly once has
 // nothing to instance, so its submeshes are transformed to world space and
 // concatenated with every other such submesh in the same spatial chunk that
-// shares material, tint, lightmap atlas and light mask. The renderer then draws each group with one
+// shares material, tint, lightmap atlas, light mask and vertex colours or their absence. The renderer then draws each group with one
 // call instead of one call per placed mesh, so statics live in a few big
 // buffers. Meshes placed more than once stay instanced, and so do meshes of
 // more than MERGE_MAX_VERTICES vertices: merging saves one draw call per mesh,
@@ -74,7 +74,7 @@ export function mergeStatics(input: MergeInput): MergeResult {
   for (const s of statics) uses[s.mesh]++;
   const instanced: number[] = [];
   const maxVertices = input.maxVertices ?? MERGE_MAX_VERTICES;
-  const groups = new Map<string, { chunk: number; material: number; tint: readonly number[]; atlas: number; lightMask: number; units: Unit[] }>();
+  const groups = new Map<string, { chunk: number; material: number; tint: readonly number[]; atlas: number; lightMask: number; colors: boolean; units: Unit[] }>();
   for (let si = 0; si < statics.length; si++) {
     const s = statics[si];
     const m = meshes[s.mesh];
@@ -99,9 +99,11 @@ export function mergeStatics(input: MergeInput): MergeResult {
       const atlas = s.lightmap ? s.lightmap.atlas : -1;
       const lightMask = (s.lightMask ?? 0xffffffff) >>> 0;
       const chunk = input.chunkOf ? input.chunkOf(si) : 0;
-      const key = `${chunk}|${material}|${tint.join(',')}|${atlas}|${lightMask}`;
+      // uv.zw is a lightmap UV on some meshes and vertex colours on others, so the two never share a merged mesh.
+      const colors = m.vertexColors === true;
+      const key = `${chunk}|${material}|${tint.join(',')}|${atlas}|${lightMask}${colors ? '|c' : ''}`;
       let g = groups.get(key);
-      if (!g) { g = { chunk, material, tint, atlas, lightMask, units: [] }; groups.set(key, g); }
+      if (!g) { g = { chunk, material, tint, atlas, lightMask, colors, units: [] }; groups.set(key, g); }
       g.units.push({ stat: si, mesh: s.mesh, verts: Int32Array.from(verts), local });
     }
   }
@@ -166,6 +168,8 @@ export function mergeStatics(input: MergeInput): MergeResult {
       layout: 'static', vertexCount: vcount, vertices: enc.bytes,
       indices: new Uint8Array(indices.buffer), indexFormat: vcount > 65535 ? 'uint32' : 'uint16',
       aabbMin: enc.aabbMin, aabbMax: enc.aabbMax, uvMin: enc.uvMin, uvMax: enc.uvMax,
+      // The colour bytes pass through decode and encode unchanged: uv1 is plain unorm16, and no lightmap moves it here.
+      ...(g.colors ? { vertexColors: true } : {}),
       submeshes: [{ firstIndex: 0, indexCount: icount, material: g.material }],
     });
     merged.push({ mesh: outMeshes.length - 1, chunk: g.chunk, material: g.material, tint: g.tint, atlas: g.atlas, lightMask: g.lightMask, sources });

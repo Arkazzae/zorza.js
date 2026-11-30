@@ -13,6 +13,7 @@
 //   scene=shadows|sun|lights500   shadow maps (spot, point), cascaded sun, 500 moving lights
 //   scene=placement placed=0 layers=N   texture placement per material; placed=0 leaves the per-texture placements out,
 //               layers=N draws N blended full-view copies of the most placed material (to measure its cost)
+//   scene=unlit   unlit materials and vertex colours in every pipeline state they use, under a shadowed spot
 //   cluster=flat|clustered|auto (or 0|1)   local light walk (SceneOptions.lightCulling)
 //   shadowcache=0   debug: re-render static shadow casters every frame (measures the cache)
 //   shadows=0       turn every light's shadows off (A/B of the whole shadow cost)
@@ -56,6 +57,7 @@ import { buildShadowsScene } from '../shared/scene-shadows.ts';
 import { buildSunScene } from '../shared/scene-sun.ts';
 import { buildLights500Scene } from '../shared/scene-lights500.ts';
 import { buildPlacementScene } from '../shared/scene-placement.ts';
+import { buildUnlitScene } from '../shared/scene-unlit.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -168,6 +170,7 @@ async function main(): Promise<void> {
     ['sun', buildSunScene],
     ['lights500', buildLights500Scene],
     ['placement', () => buildPlacementScene(params.get('placed') !== '0', Number(params.get('layers') ?? 0))],
+    ['unlit', buildUnlitScene],
   ]);
   const build = builders.get(sceneName);
   if (!build) throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);

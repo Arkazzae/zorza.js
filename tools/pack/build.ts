@@ -59,6 +59,8 @@ export interface MeshStatsEntry extends MeshBuildStats {
   /** Draw calls for the whole group (submeshes over all chunks). */
   submeshes: number;
   hasUv1: boolean;
+  /** uv.zw holds COLOR_0 (TocMesh.vertexColors). */
+  hasColor: boolean;
   /**
    * uv0 error in texels of the texture it shows worst in (0 when untextured): the error × the texture's larger
    * dimension, and for a texture with a transform the error of each axis through that transform × the texture's
@@ -414,6 +416,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             uv0Scale: mesh.ranges.uv0Scale,
             hasUv0: mesh.hasUv0,
             hasUv1: mesh.hasUv1,
+            // Only when present, so a pack without vertex colours keeps its bytes.
+            ...(mesh.hasColor ? { vertexColors: true } : {}),
             boundsMin: chunk.boundsMin,
             boundsMax: chunk.boundsMax,
             submeshes: chunk.submeshes,
@@ -463,6 +467,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           indexFormats: formats,
           submeshes: submeshCount,
           hasUv1: mesh.hasUv1,
+          hasColor: mesh.hasColor,
           uv0ErrorTexels: texelError,
           instancedNodes: key === unskinnedKey ? instancedNodes : 0,
           instances: key === unskinnedKey ? instanceCount : 0,

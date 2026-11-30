@@ -16,6 +16,8 @@ export interface VertexStreams {
   tangent: Float32Array | null;
   uv0: Float32Array | null;
   uv1: Float32Array | null;
+  /** COLOR_0 as linear RGBA floats, 4 per vertex (A = 1 for a VEC3 accessor); null without COLOR_0. */
+  color: Float32Array | null;
   /** 4 joint indices per vertex, already remapped to the packed skeleton order. */
   joints: Uint8Array | null;
   /** 4 weights per vertex summing to exactly 255. */
@@ -160,7 +162,7 @@ export function extractPrimitive(
     opts.warn(`${glb.file}: ${where} has ${prim.targets.length} morph targets; ignored (not supported yet)`);
   }
   for (const key of Object.keys(attrs)) {
-    if (/^(POSITION|NORMAL|TANGENT|TEXCOORD_[01]|JOINTS_\d+|WEIGHTS_\d+)$/.test(key)) continue;
+    if (/^(POSITION|NORMAL|TANGENT|TEXCOORD_[01]|COLOR_0|JOINTS_\d+|WEIGHTS_\d+)$/.test(key)) continue;
     opts.warn(`${glb.file}: ${where} attribute ${key} is ignored`);
   }
 
@@ -211,7 +213,23 @@ export function extractPrimitive(
     sameCount('TEXCOORD_1', a.count);
     uv1 = a.data;
   }
-  for (const [key, data] of [['NORMAL', normal], ['TANGENT', tangent], ['TEXCOORD_0', uv0], ['TEXCOORD_1', uv1]] as const) {
+  // COLOR_0: float, or unsigned byte or short normalised, VEC3 or VEC4 (glTF 2.0 §3.7.2.1); linear values.
+  let color: Float32Array | null = null;
+  if (attrs.COLOR_0 !== undefined) {
+    const acc = glb.json.accessors?.[attrs.COLOR_0];
+    const a = readFloatAccessor(glb, attrs.COLOR_0, `${where} COLOR_0`, ['VEC3', 'VEC4']);
+    const ct = acc.componentType;
+    if (!(ct === 5126 || ((ct === 5121 || ct === 5123) && acc.normalized === true))) {
+      fail(glb, `${where} COLOR_0 has componentType ${ct}${acc.normalized ? ' normalized' : ''}; glTF allows float or normalized unsigned byte or short`);
+    }
+    sameCount('COLOR_0', a.count);
+    color = new Float32Array(count * 4);
+    for (let v = 0; v < count; v++) {
+      for (let c = 0; c < a.components; c++) color[v * 4 + c] = a.data[v * a.components + c];
+      if (a.components === 3) color[v * 4 + 3] = 1;
+    }
+  }
+  for (const [key, data] of [['NORMAL', normal], ['TANGENT', tangent], ['TEXCOORD_0', uv0], ['TEXCOORD_1', uv1], ['COLOR_0', color]] as const) {
     if (!data) continue;
     for (let i = 0; i < data.length; i++) {
       if (!Number.isFinite(data[i])) fail(glb, `${where} ${key} has a non-finite value`);
@@ -262,7 +280,7 @@ export function extractPrimitive(
     }
   }
 
-  let streams: VertexStreams = { count, position, normal: normal ?? new Float32Array(0), tangent, uv0, uv1, joints, weights };
+  let streams: VertexStreams = { count, position, normal: normal ?? new Float32Array(0), tangent, uv0, uv1, color, joints, weights };
   let flatNormals = false;
   if (!normal) {
     // glTF: without NORMAL the client must use flat normals, which needs unshared vertices.
@@ -325,6 +343,7 @@ export function gatherStreams(s: VertexStreams, sourceIndex: ArrayLike<number>):
     tangent: pick(s.tangent, 4, f32),
     uv0: pick(s.uv0, 2, f32),
     uv1: pick(s.uv1, 2, f32),
+    color: pick(s.color, 4, f32),
     joints: pick(s.joints, 4, u8),
     weights: pick(s.weights, 4, u8),
   };

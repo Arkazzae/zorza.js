@@ -187,7 +187,7 @@ export interface DynamicSet {
   itemCapacity: number;
   itemTotal: number;
   itemGeometry: Uint32Array;
-  /** forward-pipelines.ts pipelineVariant: up to PIPELINE_VARIANTS (1 536), so 16 bits. */
+  /** forward-pipelines.ts pipelineVariant: up to PIPELINE_VARIANTS (6 144), so 16 bits. */
   itemVariant: Uint16Array;
   itemBindGroup: Uint16Array;
   itemBlend: Uint8Array;
@@ -580,12 +580,15 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   const geometry = arena.firstGeometry[mesh] + s, o = it * INSTANCE_FLOATS, u32 = set.recordsU32;
   const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[geometry];
   const alpha = materials.alphaOf[material];
-  const variant = pipelineVariant(arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material]);
+  const variant = pipelineVariant(
+    arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
+  );
   set.itemGeometry[it] = geometry;
   set.itemVariant[it] = variant;
   set.itemBindGroup[it] = materials.bindGroupOf[material];
   set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
-  // The texture set is a property of the bind group, so the base variant and the bind group order the full one.
+  // The texture set is a property of the bind group and the vertex colours one of the geometry, so the base
+  // variant, the bind group and the geometry order the full one.
   set.itemKey[it] = stateKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).

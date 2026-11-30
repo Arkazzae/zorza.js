@@ -5,14 +5,17 @@
 // stage through pipeline-overridable constants (MAP_*, forward-pipelines.ts
 // TEX_*): a slot without a texture is not sampled and costs nothing.
 //
-// Two module texts come from this one source. The default export is the
+// Four module texts come from this one source. The default export is the
 // forward shader. forwardPlacedWgsl() is the same text plus the code that
 // samples the normal, ORM or emissive texture at a placement of its own
 // (MaterialDesc.normalUv, ormUv, emissiveUv; materials.ts UVX_*), again
 // selected per pipeline through overridable constants. Only a scene with such
 // a material creates that module, so everything else compiles and runs the
 // default text, which the placement code does not touch
-// (test/render/texture-placement.test.ts).
+// (test/render/texture-placement.test.ts). forwardExtendedWgsl(placed) is
+// either of the two plus the code for unlit materials and for meshes with
+// vertex colours (UNLIT, VERTEX_COLOR), created likewise only by a scene that
+// has one (test/render/unlit-colors.test.ts).
 
 import {
   MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR,
@@ -68,7 +71,28 @@ const PLACED_FRAME = /* wgsl */ `
 /** The pieces, for the test that the default text is the placed text without them. */
 export const FORWARD_PLACED_PIECES: readonly string[] = [PLACED_DECLARATIONS, PLACED_COORDINATES, PLACED_FRAME];
 
-function forwardWgsl(placed: boolean): string {
+// The three pieces the extended module adds, spliced in the same way.
+const EXTENDED_DECLARATIONS = /* wgsl */ `
+
+// KHR_materials_unlit (materials.ts UNLIT) and vertex colours in uv.zw (MeshDesc.vertexColors), per pipeline
+// (forward-pipelines.ts). The vertex colour multiplies the instance tint before interpolation: the tint is the
+// same at every vertex of an instance, so the product interpolates to tint × the interpolated colour, and the
+// fragment stage, which multiplies base colour and alpha by the tint, needs nothing more.
+override UNLIT: bool = false;
+override VERTEX_COLOR: bool = false;`;
+
+const EXTENDED_VERTEX = /* wgsl */ `
+  // The two unorm16 of uv.zw read back as the four bytes the packer wrote there: R, G, B, A, linear.
+  if (VERTEX_COLOR) { o.tint *= unpack4x8unorm(pack2x16unorm(uv.zw)); }`;
+
+const EXTENDED_UNLIT = /* wgsl */ `
+  // Unlit: base colour × texture × vertex colour × tint; no light, shadow, environment or emissive.
+  if (UNLIT) { return s.base; }`;
+
+/** The pieces, for the test that each extended text is its base text without them. */
+export const FORWARD_EXTENDED_PIECES: readonly string[] = [EXTENDED_DECLARATIONS, EXTENDED_VERTEX, EXTENDED_UNLIT];
+
+function forwardWgsl(placed: boolean, extended = false): string {
   return /* wgsl */ `
 ${common}
 ${pbr}
@@ -78,7 +102,7 @@ ${shadowSample}
 override MAP_BASE: bool = true;
 override MAP_NORMAL: bool = true;
 override MAP_ORM: bool = true;
-override MAP_EMISSIVE: bool = true;${placed ? PLACED_DECLARATIONS : ''}
+override MAP_EMISSIVE: bool = true;${placed ? PLACED_DECLARATIONS : ''}${extended ? EXTENDED_DECLARATIONS : ''}
 
 struct VsOut {
   @builtin(position) clip: vec4f,
@@ -100,7 +124,7 @@ fn finishVertex(f: Fetched, local: vec3f, n: vec3f, t: vec3f, bitangentSign: f32
   o.normal = normalize(quatRotate(f.q, n));
   o.tangent = vec4f(normalize(quatRotate(f.q, t)), bitangentSign);
   o.uv = vec4f(uv.xy * inst.uv0.xy + inst.uv0.zw, uv.zw * inst.lightmap.xy + inst.lightmap.zw);
-  o.tint = inst.tint;
+  o.tint = inst.tint;${extended ? EXTENDED_VERTEX : ''}
   o.ids = vec4u(inst.material, inst.flags, inst.lightMask, 0u);
   return o;
 }
@@ -200,7 +224,7 @@ fn lightIndex(first: u32, k: u32) -> u32 {
   return clusterLights[first + k];
 }
 
-fn shadeSurface(in: VsOut, s: Surface) -> vec3f {
+fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : ''}
   let P = in.world;
   let V = normalize(frame.camera.xyz - P);
   let N = s.n;
@@ -309,4 +333,15 @@ let placedText: string | null = null;
 export function forwardPlacedWgsl(): string {
   if (placedText === null) placedText = forwardWgsl(true);
   return placedText;
+}
+
+const extendedText: (string | null)[] = [null, null];
+
+/**
+ * The default (or, with `placed`, the placed) forward module plus the code for unlit materials and for meshes
+ * with vertex colours; built when first asked for.
+ */
+export function forwardExtendedWgsl(placed: boolean): string {
+  const k = placed ? 1 : 0;
+  return extendedText[k] ??= forwardWgsl(placed, true);
 }

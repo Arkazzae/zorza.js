@@ -26,6 +26,8 @@ export interface GeometryTable {
   readonly baseVertex: Int32Array;
   /** Default material of the submesh (scene material index). */
   readonly material: Uint32Array;
+  /** 1 when the mesh carries vertex colours in uv.zw (MeshDesc.vertexColors): the forward variant reads them. */
+  readonly colors: Uint8Array;
 }
 
 /** Per-mesh dequantisation, 12 floats per mesh. */
@@ -116,7 +118,7 @@ export function createMeshArena(
     count: submeshTotal,
     mesh: new Uint32Array(submeshTotal), layout: new Uint8Array(submeshTotal), indexFormat: new Uint8Array(submeshTotal),
     firstIndex: new Uint32Array(submeshTotal), indexCount: new Uint32Array(submeshTotal), baseVertex: new Int32Array(submeshTotal),
-    material: new Uint32Array(submeshTotal),
+    material: new Uint32Array(submeshTotal), colors: new Uint8Array(submeshTotal),
   };
   const firstGeometry = new Uint32Array(meshes.length);
   const submeshCount = new Uint16Array(meshes.length);
@@ -155,6 +157,7 @@ export function createMeshArena(
       geometry.indexCount[g] = sm.indexCount;
       geometry.baseVertex[g] = vbase + (sm.baseVertex ?? 0);
       geometry.material[g] = sm.material;
+      geometry.colors[g] = m.vertexColors === true ? 1 : 0;
       g++;
     }
     const o = i * MESH_FLOATS;

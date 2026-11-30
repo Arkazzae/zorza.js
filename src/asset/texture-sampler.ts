@@ -41,6 +41,8 @@ export function describeSampler(s: SamplerState): string {
   return `${wrap}, ${s.magFilter} magnification, ${s.minFilter} minification, ${s.mipmapFilter === 'none' ? 'no' : s.mipmapFilter} mipmaps`;
 }
 
+const UNLIT_SLOTS: readonly UvSlot[] = ['baseColor'];
+
 const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
 };
@@ -56,12 +58,14 @@ export interface MaterialSamplerChoice {
  * The sampler of a pack material: that of its first textured slot (base colour, then normal, ORM,
  * emissive; base colour is what the shadow pass alpha-tests), with a note naming every other texture
  * whose sampler differs, which is then sampled with it. An occlusion texture bound with the
- * metallic-roughness one as the ORM slot counts as part of that slot.
+ * metallic-roughness one as the ORM slot counts as part of that slot. An unlit material
+ * (KHR_materials_unlit) samples its base colour texture only, so its other slots, fallbacks for
+ * viewers without the extension, neither choose the sampler nor raise a note.
  */
 export function placeMaterialSampler(m: TocMaterial): MaterialSamplerChoice {
   const refs = slotRefs(m);
   const textured: [string, TocTextureRef][] = [];
-  for (const s of UV_SLOTS) {
+  for (const s of m.unlit ? UNLIT_SLOTS : UV_SLOTS) {
     const ref = refs[s];
     if (ref) textured.push([SLOT_LABEL[s], ref]);
     if (s === 'orm' && ref && m.ormPacked && m.occlusion) textured.push(['occlusionTexture', m.occlusion]);

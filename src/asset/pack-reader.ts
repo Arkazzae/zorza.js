@@ -544,6 +544,7 @@ export class Pack {
       } : {}),
       uvMin: m.uv0Offset,
       uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
+      ...(m.vertexColors ? { vertexColors: true } : {}),
       submeshes,
       ...(this.verify ? { indicesChecked: true } : {}),
     };
@@ -764,7 +765,8 @@ function toMaterialDesc(
   }
   const uv = placeMaterialUv(m);
   for (const note of uv.notes) warn(note);
-  if (m.unlit) warn('KHR_materials_unlit is not supported by the renderer; shaded as PBR');
+  // KHR_materials_unlit: base colour, vertex colour and alpha only; its other slots are fallbacks for viewers without it.
+  const lit = !m.unlit;
   const sampler = placeMaterialSampler(m);
   for (const note of sampler.notes) warn(note);
   const s = m.emissiveStrength;
@@ -779,15 +781,16 @@ function toMaterialDesc(
     alphaMode: m.alphaMode,
     alphaCutoff: m.alphaCutoff,
     doubleSided: m.doubleSided,
+    ...(m.unlit ? { unlit: true } : {}),
     ...(m.baseColorTexture ? { baseColorTexture: textureIndex(m.baseColorTexture, 'baseColor') } : {}),
-    ...(m.normalTexture ? { normalTexture: textureIndex(m.normalTexture, 'normal') } : {}),
-    ...(orm ? { ormTexture: textureIndex(orm, 'orm') } : {}),
-    ...(m.emissiveTexture ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
+    ...(m.normalTexture && lit ? { normalTexture: textureIndex(m.normalTexture, 'normal') } : {}),
+    ...(orm && lit ? { ormTexture: textureIndex(orm, 'orm') } : {}),
+    ...(m.emissiveTexture && lit ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
     ...(sampler.state && !isDefaultSampler(sampler.state) ? { sampler: sampler.state } : {}),
     ...(uv.fold ? { uvScaleOffset: uv.fold } : {}),
-    ...(uv.residual.normal ? { normalUv: uv.residual.normal } : {}),
-    ...(uv.residual.orm && orm ? { ormUv: uv.residual.orm } : {}),
-    ...(uv.residual.emissive ? { emissiveUv: uv.residual.emissive } : {}),
+    ...(uv.residual.normal && lit ? { normalUv: uv.residual.normal } : {}),
+    ...(uv.residual.orm && orm && lit ? { ormUv: uv.residual.orm } : {}),
+    ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
     ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),
   };
 }

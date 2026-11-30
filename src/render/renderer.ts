@@ -223,6 +223,11 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   for (const [i, s] of content.statics.entries()) {
     if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
     if (!(s.scale > 0)) fail(`static ${i}: scale must be positive`);
+    // The lightmap UV and the vertex colours share uv.zw (ARCHITECTURE §5): a mesh has one or the other.
+    const mesh = content.meshes[s.mesh];
+    if (s.lightmap && mesh.vertexColors === true) {
+      fail(`static ${i}: mesh ${s.mesh} (${mesh.name}) has vertex colours in uv.zw, where a lightmap UV would be, so it cannot take a lightmap`);
+    }
   }
   // Forward variants for every material texture set the content can draw with (any of its
   // materials on any of its vertex layouts), compiled while the textures decode and upload.
@@ -329,14 +334,16 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
 
 /**
  * Forward variants a scene's content can draw with: each material's alpha mode, sidedness and
- * texture set on each vertex layout its meshes use (spawn may put any material on any mesh).
+ * texture set on each vertex layout its meshes use, with vertex colours where meshes of that layout
+ * have them (spawn may put any material on any mesh; merged statics keep their sources' colours).
  */
 export function forwardVariantsFor(content: SceneContent): Set<number> {
-  const layouts = new Set<number>();
-  for (const m of content.meshes) layouts.add(m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC);
+  // Layout × vertex colours, as present: 2 · colours + layout.
+  const kinds = new Set<number>();
+  for (const m of content.meshes) kinds.add((m.vertexColors === true ? 2 : 0) + (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
   const out = new Set<number>();
   for (const m of content.materials) {
-    for (const l of layouts) out.add(pipelineVariant(l, alphaClass(m), m.doubleSided ? 1 : 0, materialTextures(m)));
+    for (const k of kinds) out.add(pipelineVariant(k & 1, alphaClass(m), m.doubleSided ? 1 : 0, materialTextures(m), k >> 1));
   }
   return out;
 }
