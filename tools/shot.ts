@@ -1,0 +1,419 @@
+// Runs a page in headless Chrome on the real GPU, inside the strict sandbox
+// of tools/serve.ts, and prints one JSON object with frame timings, the page's stats,
+// heap growth and every console error. Exits non-zero on any page error.
+//
+//   node tools/shot.ts --page examples/viewer/index.html [--out .shots/viewer.png]
+//     [--frames 300] [--mode opaque|origin|plain] [--size 1920x1080] [--dpr 1]
+//     [--url-params "scene=materials&tier=high&shot=1"] [--timeout 60] [--root dist]
+//     [--ranges media|all] [--headful]
+//
+// The page must expose (ARCHITECTURE §7):
+//   globalThis.__zorza = { ready, error, frame, stats }
+// and may add `gpuErrors: string[]` or `stats.gpuErrors: number`.
+//
+// Chrome flags: no GPU flag is needed. Plain --headless=new on Chrome 158 uses
+// the Metal adapter (measured: same adapter with and without --enable-gpu,
+// --use-angle=metal, --ignore-gpu-blocklist). The device pixel ratio is set twice:
+// --force-device-scale-factor (alone it gave the right ratio in a top-level page)
+// and the Emulation metrics override (needed for an exact viewport); cross-origin
+// frames were only measured with both. No vsync or frame-rate flags: frame
+// intervals stay at the display's 60 Hz.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
+
+const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+// ---- minimal DevTools protocol client over Node's built-in WebSocket ----
+
+interface CdpMessage {
+  id?: number;
+  method?: string;
+  params?: Record<string, any>;
+  result?: Record<string, any>;
+  error?: { message: string };
+  sessionId?: string;
+}
+
+class Cdp {
+  ws: WebSocket;
+  nextId = 0;
+  pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; method: string }>();
+  listeners = new Set<(m: CdpMessage) => void>();
+
+  constructor(ws: WebSocket) {
+    this.ws = ws;
+    ws.onmessage = event => {
+      const msg = JSON.parse(String(event.data)) as CdpMessage;
+      if (msg.id !== undefined) {
+        const p = this.pending.get(msg.id);
+        if (!p) return;
+        this.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(`${p.method}: ${msg.error.message}`));
+        else p.resolve(msg.result ?? {});
+      } else {
+        for (const l of this.listeners) l(msg);
+      }
+    };
+    ws.onclose = () => { for (const p of this.pending.values()) p.reject(new Error(`${p.method}: DevTools connection closed`)); this.pending.clear(); };
+  }
+
+  static connect(url: string): Promise<Cdp> {
+    return new Promise((ok, fail) => {
+      const ws = new WebSocket(url);
+      ws.onopen = () => ok(new Cdp(ws));
+      ws.onerror = () => fail(new Error(`cannot connect to DevTools at ${url}`));
+    });
+  }
+
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
+    const id = ++this.nextId;
+    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method }));
+  }
+
+  on(fn: (m: CdpMessage) => void): void { this.listeners.add(fn); }
+}
+
+async function launchChrome(flags: string[], profile: string, headful: boolean): Promise<{ proc: ChildProcess; cdp: Cdp; stderr: () => string }> {
+  const args = [
+    ...(headful ? [] : ['--headless=new']),
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking',
+    '--disable-sync', '--disable-component-update', '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
+    ...flags, 'about:blank',
+  ];
+  const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  let err = '';
+  proc.stderr?.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-20000); });
+  const portFile = join(profile, 'DevToolsActivePort');
+  for (let i = 0; i < 300; i++) {
+    const text = await readFile(portFile, 'utf8').catch(() => '');
+    if (text.includes('\n')) {
+      const [port, path] = text.trim().split('\n');
+      return { proc, cdp: await Cdp.connect(`ws://127.0.0.1:${port}${path}`), stderr: () => err };
+    }
+    if (proc.exitCode !== null) break;
+    await sleep(50);
+  }
+  proc.kill('SIGKILL');
+  throw new Error(`Chrome did not start (${CHROME})\n${err.slice(-2000)}`);
+}
+
+// ---- measurement helpers ----
+
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return NaN;
+  const rank = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[rank];
+}
+const round3 = (v: number): number => Math.round(v * 1000) / 1000;
+
+function pngSize(png: Buffer): { width: number; height: number } {
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+}
+
+interface ConsoleEntry { target: string; level: string; source: string; text: string; url?: string }
+
+// Chrome logs uncaptured WebGPU errors as "rendering" warnings such as
+// "Buffer usages (…) is invalid. … - While calling [Device].CreateBuffer([BufferDescriptor])."
+const GPU_ERROR = / - While [a-z]+ \[|\[Invalid [A-Za-z]+|is invalid due to a previous error|GPUValidationError|GPUOutOfMemoryError|GPUInternalError/;
+
+function sanitize(page: string): string {
+  return page.replace(/\/index\.html$/, '').replace(/\.html$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'page';
+}
+
+async function main(): Promise<number> {
+  const { values } = parseArgs({
+    options: {
+      page: { type: 'string' },
+      out: { type: 'string' },
+      frames: { type: 'string', default: '300' },
+      mode: { type: 'string', default: 'opaque' },
+      size: { type: 'string', default: '1920x1080' },
+      dpr: { type: 'string', default: '1' },
+      'url-params': { type: 'string', default: '' },
+      timeout: { type: 'string', default: '60' },
+      root: { type: 'string', default: join(ENGINE_ROOT, 'dist') },
+      ranges: { type: 'string', default: 'media' },
+      headful: { type: 'boolean', default: false },
+    },
+  });
+
+  const mode = values.mode as ServeMode;
+  const frames = Number(values.frames);
+  const dpr = Number(values.dpr);
+  const timeoutMs = Number(values.timeout) * 1000;
+  const size = /^(\d+)x(\d+)$/.exec(values.size);
+  const root = resolve(values.root);
+  const page = (values.page ?? '').replace(/^\/+/, '');
+  const out = resolve(values.out ?? join(ENGINE_ROOT, '.shots', `${sanitize(page)}-${mode}.png`));
+
+  const result: Record<string, any> = {
+    ok: false, error: null as string | null, page, mode, url: null as string | null,
+    size: size ? { width: Number(size[1]), height: Number(size[2]) } : null, dpr, frames,
+  };
+  const consoleEntries: ConsoleEntry[] = [];
+  const exceptions: ConsoleEntry[] = [];
+  let server: ServeHandle | null = null;
+  let chrome: { proc: ChildProcess; cdp: Cdp; stderr: () => string } | null = null;
+  let profile = '';
+
+  const cleanup = async (): Promise<void> => {
+    if (chrome) {
+      const proc = chrome.proc;
+      chrome.cdp.send('Browser.close').catch(() => {});
+      await Promise.race([new Promise(ok => proc.once('exit', ok)), sleep(3000)]);
+      if (proc.exitCode === null) proc.kill('SIGKILL');
+      chrome = null;
+    }
+    if (profile) { await rm(profile, { recursive: true, force: true }).catch(() => {}); profile = ''; }
+    if (server) { await server.close().catch(() => {}); server = null; }
+  };
+  const onSignal = (): void => { void cleanup().then(() => process.exit(130)); };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+
+  try {
+    if (!page) throw new Error('--page <path inside --root> is required, e.g. --page examples/viewer/index.html');
+    if (!SERVE_MODES.includes(mode)) throw new Error(`--mode must be one of ${SERVE_MODES.join(', ')}`);
+    if (!size) throw new Error('--size must look like 1920x1080');
+    if (!(frames >= 1) || !Number.isInteger(frames)) throw new Error('--frames must be a positive integer');
+    if (!(dpr > 0)) throw new Error('--dpr must be positive');
+    if (values.ranges !== 'media' && values.ranges !== 'all') throw new Error('--ranges must be media or all');
+    if (!(await stat(join(root, page)).catch(() => null))?.isFile()) throw new Error(`${join(root, page)} does not exist (run node tools/build.ts first?)`);
+    const width = Number(size[1]), height = Number(size[2]);
+
+    server = await startServer({ root, mode, port: 0, ranges: values.ranges });
+    const url = server.pageUrl(page, values['url-params']);
+    result.url = url;
+
+    const flags = [
+      // Chrome's normal desktop autoplay policy, stated so headless cannot differ.
+      '--autoplay-policy=document-user-activation-required',
+      `--window-size=${width},${height}`,
+      `--force-device-scale-factor=${dpr}`,
+      '--hide-scrollbars', '--mute-audio',
+    ];
+    profile = await mkdtemp(join(tmpdir(), 'zorza-shot-'));
+    chrome = await launchChrome(flags, profile, values.headful);
+    const cdp = chrome.cdp;
+    result.chrome = { version: (await cdp.send('Browser.getVersion')).product, flags: [...(values.headful ? [] : ['--headless=new']), ...flags] };
+
+    // Every target (page, frames, workers) is attached paused, gets its log
+    // domains enabled, and only then runs, so load-time errors are never lost.
+    const sessions = new Map<string, { type: string; targetId: string; url: string }>();
+    const contexts = new Map<string, number>(); // frameId -> default execution context in the page session
+    let pageSession = '';
+    const label = (sessionId?: string): string => sessionId ? (sessions.get(sessionId)?.type ?? 'unknown') : 'browser';
+    const record = (target: string, level: string, source: string, text: string, url?: string): void => {
+      const entry = { target, level, source, text: text.slice(0, 2000), ...(url ? { url } : {}) };
+      if (!consoleEntries.some(e => e.target === entry.target && e.text === entry.text && e.level === entry.level)) consoleEntries.push(entry);
+    };
+    // Commands on one session run in order, so sending them back to back enables the
+    // log domains before the paused target resumes; awaiting each one can stall on a
+    // target that is still waiting for the debugger.
+    const attach = async (sessionId: string): Promise<void> => {
+      const s = (m: string, p: Record<string, unknown> = {}): Promise<any> => cdp.send(m, p, sessionId).catch(() => null);
+      await Promise.all([
+        s('Runtime.enable'),
+        s('Log.enable'),
+        s('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }),
+        s('Runtime.runIfWaitingForDebugger'),
+      ]);
+    };
+    cdp.on(msg => {
+      const p = msg.params ?? {};
+      switch (msg.method) {
+        case 'Target.attachedToTarget':
+          if (process.env.SHOT_DEBUG) console.error(`shot: attached ${p.targetInfo.type} ${p.targetInfo.targetId} ${p.targetInfo.url} waiting=${p.waitingForDebugger}`);
+          sessions.set(p.sessionId, { type: p.targetInfo.type, targetId: p.targetInfo.targetId, url: p.targetInfo.url });
+          void attach(p.sessionId);
+          break;
+        case 'Target.detachedFromTarget':
+          sessions.delete(p.sessionId);
+          break;
+        case 'Runtime.executionContextCreated':
+          if (msg.sessionId === pageSession && p.context.auxData?.isDefault) contexts.set(p.context.auxData.frameId, p.context.id);
+          break;
+        case 'Runtime.consoleAPICalled': {
+          const level = p.type === 'warning' ? 'warning' : p.type === 'error' || p.type === 'assert' ? 'error' : null;
+          if (level) record(label(msg.sessionId), level, 'console', p.args.map((a: any) => a.value ?? a.description ?? '').join(' '), p.stackTrace?.callFrames?.[0]?.url);
+          break;
+        }
+        case 'Log.entryAdded':
+          if (p.entry.level === 'error' || p.entry.level === 'warning') record(label(msg.sessionId), p.entry.level, p.entry.source, p.entry.text, p.entry.url);
+          break;
+        case 'Runtime.exceptionThrown': {
+          const d = p.exceptionDetails;
+          exceptions.push({ target: label(msg.sessionId), level: 'exception', source: 'javascript', text: String(d.exception?.description ?? d.text).slice(0, 2000), url: d.url });
+          break;
+        }
+      }
+    });
+
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    pageSession = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+    sessions.set(pageSession, { type: 'shell', targetId, url: 'about:blank' });
+    const ps = (m: string, p: Record<string, unknown> = {}): Promise<any> => cdp.send(m, p, pageSession);
+    await ps('Page.enable');
+    await ps('Runtime.enable');
+    await ps('Log.enable');
+    await ps('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    // Headless windows keep some browser chrome, so --window-size alone gives a shorter
+    // viewport; the metrics override makes the viewport exactly --size at --dpr.
+    await ps('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
+    if (mode === 'plain') sessions.set(pageSession, { type: 'page', targetId, url });
+    const navigated = Date.now();
+    await ps('Page.navigate', { url });
+
+    // The page code runs in the shell's iframe (opaque, origin) or in the page itself (plain).
+    // Cross-site frames are separate targets; same-process frames are found by frame id.
+    const app = async (): Promise<{ sessionId: string; contextId?: number } | null> => {
+      if (mode === 'plain') return { sessionId: pageSession };
+      // An out-of-process frame is its own target and no longer appears in the shell's frame tree.
+      for (const [sessionId, info] of sessions) if (info.type === 'iframe') return { sessionId };
+      const tree = await ps('Page.getFrameTree');
+      const child = tree.frameTree.childFrames?.[0]?.frame;
+      if (process.env.SHOT_DEBUG) console.error(`shot: in-process frame ${child?.id} ${child?.url} contexts=${JSON.stringify([...contexts])}`);
+      if (!child) return null;
+      const contextId = contexts.get(child.id);
+      return contextId === undefined ? null : { sessionId: pageSession, contextId };
+    };
+    const evaluate = async (expression: string): Promise<any> => {
+      const where = await app();
+      if (!where) return undefined;
+      const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, ...(where.contextId ? { contextId: where.contextId } : {}) }, where.sessionId);
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    };
+    const heap = async (): Promise<Record<string, number>> => {
+      const where = await app();
+      if (!where) throw new Error('page context disappeared');
+      await cdp.send('HeapProfiler.collectGarbage', {}, where.sessionId);
+      return cdp.send('Runtime.getHeapUsage', {}, where.sessionId);
+    };
+    const state = (): Promise<{ ready: boolean; error: string | null; frame: number | null } | null> =>
+      evaluate('(() => { const s = globalThis.__zorza; return s ? { ready: !!s.ready, error: s.error == null ? null : String(s.error), frame: typeof s.frame === "number" ? s.frame : null } : null; })()').catch(() => null);
+    const hasErrors = (): boolean => exceptions.length > 0 || consoleEntries.some(e => e.level === 'error');
+
+    // ---- wait for __zorza.ready ----
+    let last: Awaited<ReturnType<typeof state>> = null;
+    let firstErrorAt = 0;
+    for (;;) {
+      last = await state();
+      if (last?.error) throw new Error(`page reported __zorza.error: ${last.error}`);
+      if (last?.ready) break;
+      if (hasErrors() && !firstErrorAt) firstErrorAt = Date.now();
+      // A load error usually means ready never comes; give the page 3 s to report it itself.
+      if (firstErrorAt && Date.now() - firstErrorAt > 3000) throw new Error('page logged errors and did not become ready');
+      if (Date.now() - navigated > timeoutMs) throw new Error(`timed out after ${values.timeout} s waiting for __zorza.ready (__zorza = ${JSON.stringify(last)})`);
+      await sleep(100);
+    }
+    result.readyMs = Date.now() - navigated;
+    result.devicePixelRatio = await evaluate('devicePixelRatio');
+
+    // ---- run N frames ----
+    // The recorder is allocated before the first heap reading and allocates nothing per frame.
+    await evaluate(`(() => {
+      const rec = globalThis.__zorzaShot = { stamps: new Float64Array(${frames + 1}), count: 0, started: false, done: false, lastFrame: -1 };
+      const tick = t => {
+        if (rec.started && !rec.done) {
+          const f = globalThis.__zorza.frame;
+          if (f !== rec.lastFrame) { rec.lastFrame = f; rec.stamps[rec.count++] = t; if (rec.count > ${frames}) rec.done = true; }
+        }
+        if (!rec.done) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return true;
+    })()`);
+    const heapBefore = await heap();
+    const startFrame = (await state())?.frame ?? 0;
+    const summarizeRequests = (): Record<string, unknown> => {
+      const s = server!.stats();
+      const repeated = Object.fromEntries(Object.entries(s.files).filter(([, f]) => f.requests > 1).map(([p, f]) => [p, f.requests]));
+      return { total: s.total, bytes: s.bytes, ignoredRanges: s.ignoredRanges, byStatus: s.byStatus, repeated };
+    };
+    const loadRequests = summarizeRequests();
+    server.resetStats();
+    await evaluate('(globalThis.__zorzaShot.lastFrame = globalThis.__zorza.frame, globalThis.__zorzaShot.started = true)');
+    const runDeadline = Date.now() + Math.max(15000, (frames / 60) * 4000);
+    let stalledSince = Date.now(), lastFrame = startFrame;
+    for (;;) {
+      const s = await state();
+      if (s?.error) throw new Error(`page reported __zorza.error during the run: ${s.error}`);
+      if (await evaluate('globalThis.__zorzaShot.done')) break;
+      if (s?.frame !== lastFrame) { lastFrame = s?.frame ?? lastFrame; stalledSince = Date.now(); }
+      if (Date.now() - stalledSince > 5000) throw new Error(`__zorza.frame stopped advancing at ${lastFrame} (does the page render every frame?)`);
+      if (Date.now() > runDeadline) throw new Error(`run of ${frames} frames did not finish in time (at __zorza.frame ${lastFrame})`);
+      await sleep(200);
+    }
+    const stamps: number[] = await evaluate('Array.from(globalThis.__zorzaShot.stamps)');
+    const intervals = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
+    const mean = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+    result.frameIntervalMs = {
+      count: intervals.length,
+      p50: round3(percentile(intervals, 50)), p95: round3(percentile(intervals, 95)), p99: round3(percentile(intervals, 99)),
+      max: round3(intervals[intervals.length - 1]), mean: round3(mean),
+      note: 'interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)',
+    };
+
+    const page_ = await evaluate(`JSON.stringify({ stats: globalThis.__zorza.stats ?? null, gpuErrors: globalThis.__zorza.gpuErrors ?? null, frame: globalThis.__zorza.frame },
+      (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'bigint' ? Number(v) : v)`);
+    const reported = JSON.parse(page_);
+    result.stats = reported.stats;
+    result.pageFrames = reported.frame - startFrame;
+
+    const heapAfter = await heap();
+    // ArrayBuffer and typed-array memory lives in backing stores outside usedSize,
+    // so growth counts both; Blink's embedder heap is reported but too noisy to add.
+    const usedGrowth = heapAfter.usedSize - heapBefore.usedSize;
+    const backingGrowth = (heapAfter.backingStorageSize ?? 0) - (heapBefore.backingStorageSize ?? 0);
+    result.heap = {
+      before: heapBefore, after: heapAfter,
+      growthBytes: usedGrowth + backingGrowth, usedGrowthBytes: usedGrowth, backingStoreGrowthBytes: backingGrowth,
+      note: 'Runtime.getHeapUsage after HeapProfiler.collectGarbage, on the page\'s own target; growth = JS heap + ArrayBuffer backing stores',
+    };
+
+    // ---- screenshot of the canvas area ----
+    const frameRect = mode === 'plain' ? { x: 0, y: 0 } : await cdp.send('Runtime.evaluate', {
+      expression: '(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return { x: r.x, y: r.y }; })()', returnByValue: true,
+    }, pageSession).then(r => r.result.value);
+    const canvas = await evaluate(`(() => {
+      let best = null, area = 0;
+      for (const c of document.querySelectorAll('canvas')) { const r = c.getBoundingClientRect(); if (r.width * r.height > area) { area = r.width * r.height; best = r; } }
+      return best ? { x: best.x, y: best.y, width: best.width, height: best.height } : { x: 0, y: 0, width: innerWidth, height: innerHeight };
+    })()`);
+    const clip = { x: frameRect.x + canvas.x, y: frameRect.y + canvas.y, width: canvas.width, height: canvas.height, scale: 1 };
+    const shot = await ps('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: false });
+    const png = Buffer.from(shot.data, 'base64');
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, png);
+    result.screenshot = { path: relative(process.cwd(), out) || out, ...pngSize(png), clipCss: { x: clip.x, y: clip.y, width: clip.width, height: clip.height } };
+    // Files are served with Cache-Control: no-store, so `repeated` shows every file fetched twice.
+    result.requests = { untilReady: loadRequests, duringRun: summarizeRequests() };
+  } catch (error) {
+    result.error = (error as Error).message;
+  } finally {
+    const gpuMessages = consoleEntries.filter(e => GPU_ERROR.test(e.text)).map(e => e.text);
+    const statCount = typeof result.stats?.gpuErrors === 'number' ? result.stats.gpuErrors : 0;
+    result.gpuErrors = { count: Math.max(statCount, gpuMessages.length), messages: gpuMessages };
+    result.console = { errors: consoleEntries.filter(e => e.level === 'error'), warnings: consoleEntries.filter(e => e.level === 'warning') };
+    result.exceptions = exceptions;
+    if (!result.error && exceptions.length) result.error = `${exceptions.length} uncaught exception(s)`;
+    if (!result.error && result.console.errors.length) result.error = `${result.console.errors.length} console error(s)`;
+    if (!result.error && result.gpuErrors.count) result.error = `${result.gpuErrors.count} GPU validation error(s)`;
+    result.ok = !result.error;
+    await cleanup();
+  }
+  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  return result.ok ? 0 : 1;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main();
