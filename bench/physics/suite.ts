@@ -90,6 +90,7 @@ async function gz(file: string): Promise<number> {
 
 export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   const log = (m: string): void => console.log(`physics: ${m}`);
+  log(`engines ${o.engines.join(', ')}; scenes ${o.scenes.join(', ')}; ${o.reps} rep(s); phases ${o.phases?.join(', ') ?? 'all'}${o.browser ? '' : ' (no browser)'}`);
   const runs: Run[] = [];
   const rawDir = join(o.benchDir, 'results', 'raw', `${o.name}-physics`);
   await mkdir(rawDir, { recursive: true });

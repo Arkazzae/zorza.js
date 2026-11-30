@@ -178,7 +178,7 @@ async function vendorVersions(): Promise<Record<string, string>> {
   return out;
 }
 
-async function buildSuite(): Promise<{ ms: number; warnings: string[]; bundleBytes: Record<string, number> }> {
+async function buildSuite(parts: { render: boolean; physics: boolean } = { render: true, physics: true }): Promise<{ ms: number; warnings: string[]; bundleBytes: Record<string, number> }> {
   const t0 = performance.now();
   if (!(await stat(join(VENDOR, 'node_modules')).catch(() => null))) throw new Error('bench/.vendor is missing: run sh bench/fetch-vendors.sh');
   // build() prunes everything in outDir it did not emit, so bundles are written after it.
@@ -189,8 +189,8 @@ async function buildSuite(): Promise<{ ms: number; warnings: string[]; bundleByt
   const bundleBytes: Record<string, number> = {};
   const warnings = [...r.warnings];
   const jobs = [
-    ...BUNDLES.map(id => ({ id, entry: join(OUT, 'bench', 'adapters', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `${id}.js`) })),
-    ...PHYSICS_BUNDLES.map(id => ({ id: `physics-${id}`, entry: join(OUT, 'bench', 'physics', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `physics-${id}.js`) })),
+    ...(parts.render ? BUNDLES : []).map(id => ({ id, entry: join(OUT, 'bench', 'adapters', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `${id}.js`) })),
+    ...(parts.physics ? PHYSICS_BUNDLES : []).map(id => ({ id: `physics-${id}`, entry: join(OUT, 'bench', 'physics', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `physics-${id}.js`) })),
   ];
   for (const { id, entry, outfile } of jobs) {
     // Resolve the engines from bench/.vendor only. For three's WebGPU build, bare 'three'
@@ -766,7 +766,10 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources });
     return;
   }
-  console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
+  const suite = values.suite;
+  if (suite !== 'render' && suite !== 'physics' && suite !== 'all') throw new Error('--suite must be render, physics or all');
+  // Each suite prints its own plan: the physics suite prints its engines and scenes when it starts.
+  if (suite !== 'physics') console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
   // The engine is built once per suite run; the hash names the src/ + shaders/ that were measured.
   let engineHash = await hashTree(['src', 'shaders']);
   let builtAt = new Date().toISOString();
@@ -775,7 +778,8 @@ async function main(): Promise<void> {
     engineHash = info.engineHash ?? `unknown (current tree ${engineHash})`;
     builtAt = info.builtAt ?? '?';
   } else {
-    const b = await buildSuite();
+    // Only the bundles the chosen suite needs (the type-stripped tree is always built).
+    const b = await buildSuite({ render: suite !== 'physics', physics: suite !== 'render' });
     await writeFile(join(OUT, 'build-info.json'), JSON.stringify({ engineHash, builtAt, bundleBytes: b.bundleBytes }));
     for (const w of b.warnings) console.warn(`bench: build warning: ${w}`);
     console.log(`bench: built in ${b.ms} ms; bundles ${Object.entries(b.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
@@ -783,8 +787,6 @@ async function main(): Promise<void> {
   currentBuild.engineHash = engineHash;
   currentBuild.builtAt = builtAt;
   if (values['build-only']) return;
-  const suite = values.suite;
-  if (suite !== 'render' && suite !== 'physics' && suite !== 'all') throw new Error('--suite must be render, physics or all');
   const physics = async (): Promise<void> => {
     const { runPhysicsSuite, PHYSICS_ENGINES, PHYSICS_SCENE_LIST } = await import(pathToFileURL(join(BENCH, 'physics', 'suite.ts')).href);
     let physicsEngines: string[] = values['physics-engines'] ? values['physics-engines'].split(',') : PHYSICS_ENGINES;
