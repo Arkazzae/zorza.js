@@ -48,7 +48,7 @@ Zorza is measured against three.js, Babylon.js and PlayCanvas on the same scenes
 
 ## Requirements
 
-A browser with WebGPU. A reduced WebGL 2 mode for older browsers is planned.
+A browser with WebGPU. A reduced WebGL 2 mode for older browsers is planned. A transparent canvas, for a scene drawn over page content, is planned too.
 
 ## npm
 
