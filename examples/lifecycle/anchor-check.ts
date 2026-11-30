@@ -49,7 +49,6 @@ export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement):
       anchors.push(scene.addInstanceAnchor(carrier, off[0], off[1], off[2]));
     }
   }
-  harness.ready = true;
   let k = 0, pixels: Uint8ClampedArray | null = null;
   await frames((now) => {
     engine.frame(scene, camera, now, (_dt, t) => {

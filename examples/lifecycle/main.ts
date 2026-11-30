@@ -17,10 +17,12 @@
 //   scale=0.7      fixed internal render scale (dynamic resolution off)
 //   tier=…, hud=0
 // globalThis.__zorza = { ready, error, frame, stats }; stats.checks lists every
-// check ({ name, pass, measured }); a failed check sets __zorza.error, and
-// stats.checksDone turns true once they are all reported. They need enough
-// frames: tools/shot.ts --frames 1600 for demo, 2400 for churn, 200 for shadow
-// and anchors (the default 300 ends a demo or churn run before its checks).
+// check ({ name, pass, measured }). The page reports ready only once its
+// checks are done (stats.checksDone), and a failed check sets __zorza.error,
+// so tools/shot.ts with default options either runs the checks or fails. Ready
+// comes after about 25 s in demo mode (inside shot's default 60 s timeout),
+// a few seconds in shadow and anchors mode, and 1–3 minutes in churn mode:
+// run that with --timeout 300.
 
 import { createEngine, type Engine } from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';

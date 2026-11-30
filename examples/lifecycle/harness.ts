@@ -32,10 +32,14 @@ export function check(name: string, pass: boolean, measured: Check['measured']):
   if (!pass) console.warn(`check failed: ${name} ${JSON.stringify(measured)}`);
 }
 
-/** Sets __zorza.error when any check failed (tools/shot.ts then exits non-zero). */
+/**
+ * Reports the checks: __zorza.error when any failed (tools/shot.ts then exits non-zero), and only
+ * now __zorza.ready, so a runner waits for the checks instead of finishing before them.
+ */
 export function finishChecks(): void {
   const failed = checks.filter((c) => !c.pass);
   harness.stats.checksDone = true;
+  harness.ready = true;
   harness.stats.passed = checks.length - failed.length;
   harness.stats.failed = failed.length;
   if (failed.length > 0) fail(failed.map((c) => `check failed: ${c.name} ${JSON.stringify(c.measured)}`).join('\n'));

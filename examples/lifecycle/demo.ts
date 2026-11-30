@@ -280,7 +280,7 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
       thingAnchors[k] = scene.addInstanceAnchor(handles[i], 0, 0.45, 0);
       thingOf[k] = handles[i];
       rebindAnchorElement(els, thingLabels[k], thingAnchors[k]);
-      labelEls[thingLabels[k]].firstElementChild!.textContent = `shape ${handles[i] & 0xfffff}`;
+      labelEls[thingLabels[k]].firstElementChild!.textContent = `shape ${scene.slotOf(handles[i])}`;
     }
   };
   const hud = document.getElementById('hud')!;
@@ -308,7 +308,6 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
     if (scene.attachments.count !== 4 + (walker !== 0 ? 1 : 0)) rowsOk = false;
     maxAnimInstances = Math.max(maxAnimInstances, world.instances.length);
     if (frame === WARMUP) { capacityAfterWarmup = dyn.capacity; jointsAfterWarmup = scene.joints.length; jointHighAfterWarmup = scene.internal.jointHigh; }
-    if (frame >= 3 && !harness.ready) harness.ready = true;
     if (frame % 30 === 0 && frame <= CHECK_UNTIL) checkAnchors();
     // The frame whose update was skipped (below): nothing moved, so the helper wrote nothing.
     if (frame === CHECK_UNTIL - 2) styleWritesStill = writes;
