@@ -22,5 +22,6 @@ The engine has no dependencies and no install step. Node.js 24 or newer runs the
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` at `http://localhost:4180/`, by default inside a strict sandbox: an iframe with an opaque origin. |
 | `node tools/shot.ts --page examples/audio/index.html` | Runs a page from `dist/` in headless Chrome inside that sandbox and prints its results as JSON. It exits non-zero on any page error. Set `CHROME=/path/to/chrome` when Chrome is elsewhere than `/Applications`. |
 | `node tools/pack.ts <model.glb> --out <pack.bin>` | Converts glTF binaries into a pack. `--inspect <pack.bin>` verifies one. |
+| `node tools/bench.ts --quick` | Runs the benchmark suite against three.js, Babylon.js and PlayCanvas, then the physics comparison, in headless Chrome. Run `sh bench/fetch-vendors.sh` first: it downloads the other engines and the bundler into the git-ignored `bench/.vendor/`. CI does not run benchmarks. See [bench/README.md](bench/README.md). |
 
 Before opening a pull request, run the tests, the type check and the build. For changes to browser code, also run the affected example pages with `tools/shot.ts`.

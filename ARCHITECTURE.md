@@ -1,6 +1,6 @@
 # Zorza.js — architecture contract
 
-> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs and the glTF packer, animation, audio, input, the tools and the example pages. Physics (§12) and the benchmark (`bench/`) have not landed yet, and sections 15–19 describe planned modules.
+> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs and the glTF packer, animation, audio, input, the tools, the example pages and the benchmark suite (`bench/`). Physics (§12) has not landed yet, so the physics comparison in `bench/` measures only the other engines for now, and sections 15–19 describe planned modules.
 
 This file fixes the conventions every module must share and says how the parts fit. If code needs to deviate, change this file in the same change and say so.
 

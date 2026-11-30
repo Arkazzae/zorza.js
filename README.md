@@ -43,7 +43,7 @@ Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in 
 
 ## Performance
 
-Zorza is measured against three.js, Babylon.js and PlayCanvas on the same scenes and the same hardware. The results will be published here once the suite is complete, including the scenes where Zorza loses.
+Zorza is measured against three.js, Babylon.js and PlayCanvas on the same scenes and the same hardware. The suite is in [`bench/`](bench/README.md), and the results will be published here, including the scenes where Zorza loses.
 
 ## Requirements
 
