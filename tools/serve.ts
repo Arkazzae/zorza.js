@@ -111,14 +111,20 @@ const plainMediaType = (path: string): string => PLAIN_TYPES[extension(path)] ??
 
 type Range = { whole: true } | { unsatisfiable: true } | { first: number; last: number };
 
-// One range only; a list of ranges gets the whole body.
-function rangeFor(header: string | undefined, length: number): Range {
+// One range only; a list of ranges gets the whole body. The header is `unit = first - last` with
+// optional spaces around each part, split by hand: one pattern for all of it
+// (^\s*[A-Za-z]+\s*=\s*(\d*)\s*-\s*(\d*)\s*$) backtracks for time quadratic in the header's
+// length, because a run of spaces can belong to the \s* on either side of an empty \d*.
+export function rangeFor(header: string | undefined, length: number): Range {
   if (length === 0 || header === undefined || header.includes(',')) return { whole: true };
-  const m = /^\s*[A-Za-z]+\s*=\s*(\d*)\s*-\s*(\d*)\s*$/.exec(header);
-  if (!m) return { whole: true };
-  if (!m[1] && !m[2]) return { unsatisfiable: true };
-  const from = m[1] ? Number(m[1]) : null;
-  const to = m[2] ? Number(m[2]) : null;
+  const eq = header.indexOf('=');
+  const dash = eq < 0 ? -1 : header.indexOf('-', eq + 1);
+  if (dash < 0) return { whole: true };
+  const unit = header.slice(0, eq).trim(), first = header.slice(eq + 1, dash).trim(), last = header.slice(dash + 1).trim();
+  if (!/^[A-Za-z]+$/.test(unit) || !/^[0-9]*$/.test(first) || !/^[0-9]*$/.test(last)) return { whole: true };
+  if (!first && !last) return { unsatisfiable: true };
+  const from = first ? Number(first) : null;
+  const to = last ? Number(last) : null;
   if (from !== null) return from < length ? { first: from, last: to === null ? length - 1 : Math.min(to, length - 1) } : { unsatisfiable: true };
   return to !== null && to > 0 ? { first: Math.max(0, length - to), last: length - 1 } : { unsatisfiable: true };
 }
