@@ -1583,6 +1583,7 @@ export class World {
     const tol = P[P_TOL];
     for (let s = 0; s < n; s++) {
       this.integrateVelocities();
+      S.trackApproach(B);
       J.warmStart(this);
       S.warmStart(B, false);
       // Joints are few: extra passes over them alone tighten chains and loaded

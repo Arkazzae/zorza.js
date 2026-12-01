@@ -392,8 +392,12 @@ test('the step works on slots: creating and destroying bodies, colliders and joi
   // Recorded with the module as it was before (3cd4cc2, handles were bare slots), the same
   // scene and inputs; the step path did not change, so neither may these. A change that moves
   // them on purpose records the new values and says why.
+  // Re-recorded 2026-12-01: restitution takes its approach speed from the bodies' velocities
+  // between substeps instead of the transient ones inside the solver's passes (this scene has
+  // restitution 0.1, so fewer contacts bounce), and that speed is also what a contact event
+  // reports as its impact speed. The handle bookkeeping this test guards did not change.
   assert.deepEqual(churn(300), {
-    hashes: [702667958, 3272197047, 65674861, 2680736868, 3921729872, 1661780755, 1697783368, 1678101064, 3002419278, 3762548018],
-    events: 2512240920, count: 739,
+    hashes: [3837102069, 77273852, 2652400899, 1278855189, 1674779265, 1577748648, 2124373876, 3019588365, 400953371, 2178836206],
+    events: 1186345742, count: 712,
   });
 });

@@ -93,7 +93,7 @@ if (world.closestPoint(0, 3, 0, 2, nearest, filter)) {
 
 - `type[i]`: `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_END`, `EVENT_CONTACT_PERSIST` (opt-in via collider `events: { persist: true }` or `WorldOptions.persistEvents`), `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`.
 - `colliderA[i]`, `colliderB[i]`, `bodyA[i]`, `bodyB[i]` (handles; for `EVENT_JOINT_BREAK`, `colliderA` holds the joint handle and `colliderB` is `0`).
-- `point` (`3i`), `normal` (`3i`, A → B), `impulse[i]` (N·s, or break force/torque), `speed[i]` (impact speed).
+- `point` (`3i`), `normal` (`3i`, A → B), `impulse[i]` (N·s, or break force/torque), `speed[i]` (impact speed: the fastest closing speed at the contact's points, read from the bodies' velocities between solver substeps; restitution bounces above `restitutionThreshold`, 0.2 m/s, of this same speed).
 
 ## Continuous collision detection (CCD)
 

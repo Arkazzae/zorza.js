@@ -399,7 +399,7 @@ export class ContactSolver {
 
   solve(B: BodyStore, useBias: boolean, accumulate: boolean, reverse: boolean, active: Uint8Array | null, changed: Uint8Array | null): void {
     const d = this.data, idx = this.idx, vel = B.vel, delta = B.delta, P = this.prm;
-    const blend = P[P_BLEND], tol = P[P_TOL], hSub = P[P_H];
+    const blend = P[P_BLEND], tol = P[P_TOL];
     const nc = this.count;
     const stamp = 2 * this.stage + (useBias ? 1 : 0);
     let maxDv = 0, visited = 0;
@@ -427,9 +427,6 @@ export class ContactSolver {
         const q = o + C_POINTS + j * CPS;
         const vn0 = lin + wBx * d[q + Q_RNB] + wBy * d[q + Q_RNB + 1] + wBz * d[q + Q_RNB + 2] - wAx * d[q + Q_RNA] - wAy * d[q + Q_RNA + 1] - wAz * d[q + Q_RNA + 2];
         VN[j] = vn0;
-        // Approach speed for restitution: the fastest closing speed met at a
-        // point that is (about to be) in contact during the step.
-        if (vn0 < d[q + Q_RELV] && d[q + Q_S] + vn0 * hSub <= 0) d[q + Q_RELV] = vn0;
       }
       const sweeps = count === 1 ? 1 : this.sweeps;
       if (count === 4) {
@@ -926,6 +923,37 @@ export class ContactSolver {
       }
       vel[6 * iA] = vAx; vel[6 * iA + 1] = vAy; vel[6 * iA + 2] = vAz; vel[6 * iA + 3] = wAx; vel[6 * iA + 4] = wAy; vel[6 * iA + 5] = wAz;
       vel[6 * iB] = vBx; vel[6 * iB + 1] = vBy; vel[6 * iB + 2] = vBz; vel[6 * iB + 3] = wBx; vel[6 * iB + 4] = wBy; vel[6 * iB + 5] = wBz;
+    }
+  }
+
+  /**
+   * Approach speed for restitution, once per substep after gravity and before
+   * warm starting: the fastest closing speed met at a point that is (about to
+   * be) in contact during the step. Read from the bodies' velocities between
+   * substeps, not inside the passes: there a warm start or a neighbour's
+   * impulse moves a light body by metres per second for a moment, and a
+   * resting pile would bounce (in a settled pile of 200 discs, 20 to 60
+   * points per step crossed the 0.2 m/s threshold at up to 3 m/s).
+   */
+  trackApproach(B: BodyStore): void {
+    const d = this.data, idx = this.idx, vel = B.vel, delta = B.delta, hSub = this.prm[P_H];
+    for (let c = 0; c < this.count; c++) {
+      const o = c * CS;
+      const iA = idx[3 * c], iB = idx[3 * c + 1];
+      const nx = d[o + C_N], ny = d[o + C_N + 1], nz = d[o + C_N + 2];
+      const lin = nx * (vel[6 * iB] - vel[6 * iA]) + ny * (vel[6 * iB + 1] - vel[6 * iA + 1]) + nz * (vel[6 * iB + 2] - vel[6 * iA + 2]);
+      const dpn = nx * (delta[6 * iB] - delta[6 * iA]) + ny * (delta[6 * iB + 1] - delta[6 * iA + 1]) + nz * (delta[6 * iB + 2] - delta[6 * iA + 2]);
+      const wAx = vel[6 * iA + 3], wAy = vel[6 * iA + 4], wAz = vel[6 * iA + 5], wBx = vel[6 * iB + 3], wBy = vel[6 * iB + 4], wBz = vel[6 * iB + 5];
+      const dAx = delta[6 * iA + 3], dAy = delta[6 * iA + 4], dAz = delta[6 * iA + 5], dBx = delta[6 * iB + 3], dBy = delta[6 * iB + 4], dBz = delta[6 * iB + 5];
+      const count = d[o + C_COUNT];
+      for (let j = 0; j < count; j++) {
+        const q = o + C_POINTS + j * CPS;
+        const rbx = d[q + Q_RNB], rby = d[q + Q_RNB + 1], rbz = d[q + Q_RNB + 2], rax = d[q + Q_RNA], ray = d[q + Q_RNA + 1], raz = d[q + Q_RNA + 2];
+        const vn = lin + wBx * rbx + wBy * rby + wBz * rbz - wAx * rax - wAy * ray - wAz * raz;
+        if (!(vn < d[q + Q_RELV])) continue;
+        const s = d[q + Q_SEP] + dpn + dBx * rbx + dBy * rby + dBz * rbz - dAx * rax - dAy * ray - dAz * raz;
+        if (s + vn * hSub <= 0) d[q + Q_RELV] = vn;
+      }
     }
   }
 
