@@ -16,24 +16,21 @@ Goal 1 was the whole of 0.5.0 until an outside review of `dev` found that the fi
 - **The engine's invariants stand.** Zero steady-state allocations, no pipeline compiled after `createScene`, no dependencies, no WebAssembly. A piece that touches a frame path proves them again with the existing tests.
 - **One piece is one change that can be verified and reverted alone.** Each piece below names its acceptance and how it is verified.
 - **Timings run one at a time on a quiet machine.** Pieces that only edit documentation or tools may overlap; anything that measures does not.
-- **No new rendering features**, except finishing glass (track G). This is a proposal, see Q16.
+- **Nothing new is started.** 0.5.0 finishes what was stopped when 0.4.0 shipped (track C) and the design pieces that a gated scene depends on (see [Unfinished designs](#unfinished-designs)). Everything else that is designed and not built waits. Where each piece goes is a proposal, see Q16.
 
 ## Preconditions
 
 | # | Precondition | Why it comes first |
 | ---: | --- | --- |
 | 1 | 0.4.0 is published: npm `latest` serves the compiled package, the `v0.4.0` tag exists, and the default branch shows that release | `README.md` and `docs/start/` already describe the compiled 0.4.0 package. Until it is out, they describe something nobody can install |
-| 2 | Glass shading (transmission, volume, IOR) has landed | It edits `src/render/content-types.ts`, the file A1 rewrites |
+| 2 | The stopped work of track C has landed | Glass shading edits `src/render/content-types.ts`, the file A1 rewrites, and water adds names to `zorzajs/physics`, the entry A2 renames |
 | 3 | The contribution checks run on `dev` (T5) | Every piece after this one relies on them |
-
-### Work started for 0.4.0 that is not in it
-
-Some work was in progress when 0.4.0 shipped and is not part of it: glass shading, the further environment pieces of [design 23](../design/23-environments.md), water buoyancy from [design 21](../design/21-liquids.md), and the sleep criterion of physics piece P3. Proposal (Q20): each lands in a 0.4.x patch release before R1, verified as usual. Whatever has not landed by R1 waits for 0.6.0, except glass, which track G carries. The bench scenes that depend on such a feature (`S14 aurora`, `S15 ambient`) are gated only if the feature ships.
 
 ## Workstreams at a glance
 
 | Track | Delivers | Pieces | Breaks the API |
 | --- | --- | --- | --- |
+| `C` | The work that was stopped when 0.4.0 shipped, finished and landed | `C1`–`C7` | No |
 | `A` | Scene descriptions and physics shapes that are safe to write by hand | `A1`–`A5` | Yes |
 | `T` | The packer inside the npm package, a tested TypeScript range, checks on `dev` | `T1`–`T7` | No |
 | `V` | A README with code in it, docs that describe what installs, a glTF support table | `V1`–`V6` | No |
@@ -45,6 +42,26 @@ Some work was in progress when 0.4.0 shipped and is not part of it: glass shadin
 | `F` | Release run and publication | `F1`–`F4` | No |
 
 The order and the reasons for it are in [Order of work](#order-of-work).
+
+## C: carry-in from 0.4.0
+
+0.4.0 shipped with work still in progress, and the owner moved that work into 0.5.0. It comes first, because tracks A and R both build on top of it.
+
+| Step | Work | State when it stopped | Left to do |
+| --- | --- | --- | --- |
+| `C1` | Keep the stopped work safe | It sits on local branches, and much of it is not committed | Commit each piece to a branch of its own and push it, before anything else touches it |
+| `C2` | Version on `dev` | Still `0.4.0` | Set `0.5.0-dev` |
+| `C3` | Full release check of 0.4.0 | Cut short: 0.4.0 was tagged without it and without a release candidate on `next`. What did run: every viewer scene on two Chrome versions and two tiers passed (79 runs), and 23 of 25 example pages passed | Re-run the two failures on a quiet machine: the lifecycle churn page (engine CPU 0.2% over its bound on Chrome 158) and the audio page (reverb RT60 outside 10% on Chrome 148). Run what never ran: the quality suite and the physics comparison in Chrome. A confirmed defect ships as 0.4.1 |
+| `C4` | Box–cylinder contact takes the box's far face (physics bug) | Diagnosed, not fixed. The contact comes out 43 mm deep with its normal flipped, and the solver pushes a disc 6 mm into the table in one substep. Seen in the `pour` pile scene | The smallest correct fix, with a test; `test/physics/pile-gate.ts` is the gate |
+| `C5` | Water volumes and buoyancy ([design 21](../design/21-liquids.md), piece B1) | Seven commits. A last fix with its tests and doc corrections is uncommitted; the allocation gate and the scene hashes were still running | Finish the last fix, rebase, verify (tests, determinism hashes, allocation gate), land |
+| `C6` | Glass shading ([design 20](../design/20-custom-shaders.md), step G3) | Four commits: shading; packing of transmission, volume and IOR; a glass viewer scene; animated glass texture placement. Docs uncommitted. The GPU check and the quality suite had not run | Rebase, show that scenes without glass are pixel-identical, run the five glass cases of the quality suite, land |
+| `C7` | Environments ([design 23](../design/23-environments.md), pieces A2 and A3) | A2 (`parseRgbe`) is committed. A3 (environment objects and their GPU build) is written and uncommitted, with no GPU run yet | Finish, test, GPU shots, land |
+
+Order inside the track:
+
+- C4 and C5 are physics only and independent of the render pieces, so they can run beside them.
+- C6 and C7 both edit `src/render/renderer.ts` and the same documentation pages, and C7 also edits the forward shader and the shader hash test. They land one after the other, C6 first: it is closer to done, and A1 waits for it.
+- All four land before track A and before R1.
 
 ## A: an API you can write by hand
 
@@ -190,7 +207,7 @@ The example from A1 goes back into `README.md` right after the install command. 
 
 ### V2: docs describe what installs
 
-A test: every `zorzajs` version number in `README.md` and `docs/start/` equals the one in `package.json`, ignoring a pre-release suffix. The release steps (F4) publish to npm before the default branch shows the new docs.
+A test: every `zorzajs` version number in `README.md` and `docs/start/` names a released version (a `v*` tag), or the version in `package.json` when that has no pre-release suffix. It never names the `-dev` version of the branch. The release steps (F4) publish to npm before the default branch shows the new docs.
 
 ### V3: a glTF support table
 
@@ -206,15 +223,33 @@ One still from the viewer, made with `tools/shot.ts`, below the banner.
 
 ### V6: numbers in the README
 
-The comparison table carries only numbers printed by the release runs F1 and F2. The physics row states the trade as it is: small, deterministic and precise, and slower than WebAssembly SIMD solvers on large piles by the factor the equal-correctness table shows after O9.
+The comparison table carries only numbers printed by the release runs F1 and F2. The physics row carries the matched-accuracy numbers of O9, with the default-settings ones beside them.
 
 ## G: glass and the quality suite
 
 **Evidence.** In the quality run of 0.3.0, 38 of 45 Khronos cases agree. Five of the six that differ are glass (`TransmissionTest`, `CompareTransmission`, `CompareVolume`, `AttenuationTest`, `CompareIor`), the sixth is `MultiUVTest`, and `PotOfCoalsAnimationPointer` is not packed yet.
 
-**Work.** The glass steps of [design 20](../design/20-custom-shaders.md) in their order, the second UV set for `MultiUVTest`, and packing `PotOfCoalsAnimationPointer`. Glass changes the forward pass, so each step shows that scenes without glass are pixel-identical and no slower (B8).
+**Work.** After glass shading (C6): the later glass steps of [design 20](../design/20-custom-shaders.md) in their order, the second UV set for `MultiUVTest`, and packing `PotOfCoalsAnimationPointer`. Glass changes the forward pass, so each step shows that scenes without glass are pixel-identical and no slower (B8).
 
 **Quality gate.** Each of the 45 cases either agrees or is listed in V3 as unsupported, with the reason.
+
+## Unfinished designs
+
+Every design in [docs/design](../design/README.md) has parts that are not built. This table places each of them. "After the gate" means after the release run: once R1 has run, only optimizations and fixes change the engine.
+
+| Design | Built | Not built | Where it goes (proposal, Q16) |
+| --- | --- | --- | --- |
+| [20: custom shaders and glass](../design/20-custom-shaders.md) | Feature word, split pass, glass routing, material animation | Glass shading (C6) and the later glass steps; the five rungs of the shader ladder (`hook`, `material`, `pass`, `compute`, `raw`) | Glass in 0.5.0 (track G, scene `S13`); the ladder after the gate |
+| [23: environments](../design/23-environments.md) | A1: hemisphere and ambient cube | A2 and A3 (C7); A4 quality cases and bench variant; A5 environment BRDF; A6 dynamic environments | A2–A4 in 0.5.0 before R1 (scene `S15`); A5 before R1 if the owner agrees (Q21), since it changes every reflective scene; A6 after the gate |
+| [21: liquids](../design/21-liquids.md) | – | B1 buoyancy (C5), then the other ten pieces: water surface, ripples, particle fluids, their renderer, baked meshes | B1 in 0.5.0; the rest after the gate |
+| [17: atmosphere](../design/17-atmosphere.md) | Exp² distance fog | Analytic sky, height fog, moving sun | The sky before R1 only if `S14 aurora` is to be gated (Q20); otherwise after the gate |
+| [22: scene editing](../design/22-scene-editing.md) | – | All five pieces (`E0`–`E4`) | After the gate |
+| [18: particles](../design/18-particles.md) | GPU billboard particles | Volume emitters, mesh particles, ribbons, compute simulation | After the gate |
+| [19: vertex deformation](../design/19-vertex-deformation.md) | – | Becomes the `vertex` hook of design 20 | With the ladder |
+| [16: text and UI](../design/16-text-and-ui.md) | HTML anchors | Engine-drawn text and a UI tree | After the gate |
+| WebGL 2 tier and transparent canvas (`ARCHITECTURE.md` §1) | – | Unscheduled | Not in 0.5.0 |
+
+The owner can pull any "after the gate" row into 0.5.0. A pulled piece lands before R1 and brings a bench scene with it, or it waits.
 
 ## Performance: tracks B, S, R, O and F
 
@@ -238,7 +273,7 @@ B1 comes before everything else in this track. The numbers that rank the optimiz
 
 Eleven scenes are ready right after B5 (`S1 shadows`, `S2 animblend`, `S3 materials`, `S4 blend`, `S6 post`, `S7 static10k:fog=1`, `S8 churn`, `S9 720p/low`, `S10 stream`, `S11 physics-render`, `S12 anchors`), plus four gated on features (`S5 particles`, `S13 glass`, `S14 aurora`, `S15 ambient`). Full specs are in [plan-0.5.0-baseline.md](plan-0.5.0-baseline.md#new-scenes-s1s15).
 
-A scene whose feature lands after R1 takes a baseline of its own when it joins; R1 is not repeated for it.
+A scene whose feature has not landed by R1 is not gated in 0.5.0.
 
 ### R: clean baselines
 
@@ -259,7 +294,7 @@ Each measured loss gets its own piece, verified via B8 5-rep interleaved A/B run
 | `O6` | Transform upload path | `writeBuffer` cost per megabyte rose with Chrome 158; `instances100k` uploads 3.2 MB of transforms per frame | B2's wrapped upload timing; mapped staging against `writeBuffer`; upload bytes from B4 |
 | `O7` | Dynamic instance culling | `cull` takes about 1 ms at 100k instances | CPU profile of `instances100k` |
 | `O8` | Static culling granularity | 16 m chunks submit 6–18% more triangles than the competitors draw | Triangle counts per engine from B4 at several chunk sizes |
-| `O9` | Physics step (SoA solver, small-world overhead, rays) | `solver.ts#solve` is 35–40% of the step; small worlds pay a fixed overhead; ray traversal is slow | V8 profiles of `pile1000`, `chain20` and `rays1000`, after the equal-correctness table exists (Q1) and after the sleep work of 0.4.0's physics piece P3 has settled |
+| `O9` | Physics step (SoA solver, small-world overhead, rays) | `solver.ts#solve` is 35–40% of the step; small worlds pay a fixed overhead; ray traversal is slow | See [O9 in detail](#o9-in-detail-physics) |
 | `O10+` | Any remaining losses | Surfaced by R1 or R2, including the new scenes | – |
 
 Rules for every O piece:
@@ -268,6 +303,41 @@ Rules for every O piece:
 - No pipeline is compiled after `createScene`, and steady-state allocation stays at zero.
 - A win in one column is not paid for in another gated column of the same scene. Sorting draws to save GPU time (O2) must not cost that time back on the CPU.
 - A piece that does not reach its win is reverted and recorded with its numbers, so the next attempt starts from them.
+
+### O9 in detail: physics
+
+The owner's decision: physics is not conceded. Every physics cell of the gate is to be won. When ordinary tuning does not get there, the answer is to look further, at published work, at other engines and at unusual designs, and not to ship the loss.
+
+Where it stands (Node, 3 reps, default settings): `pile1000` takes 2.23 ms a step against 0.43 for Rapier SIMD, `rest2000` 0.60 against 0.11 for Havok, and `chain20` 0.18 against 0.046. Zorza holds overlap to 0.024 mm where the others, at their defaults, allow 7.4–40 mm, so these numbers compare different amounts of work.
+
+| Step | What | Output |
+| --- | --- | --- |
+| `O9.1` | Fix the box–cylinder contact (C4), which corrupts the `pour` scene, and settle pile sleep (piece P3 of 0.4.0 has three recorded attempts) | Pile scenes whose numbers mean something, and a decision on the sleep criterion |
+| `O9.2` | Step times at matched accuracy, in both directions: the competitors tightened until they pass Zorza's stacks, and Zorza loosened until it overlaps as much as they do at their defaults | How much of the gap is the price of precision and how much is the implementation. This is the table Q1 asks for |
+| `O9.3` | A reading pass over published work and other engines | A ranked list of candidates, each scored as below |
+| `O9.4` | The top candidates as Node prototypes on the gate scenes (`pile1000`, `rest2000`, `chain20`, `cylinders200`, `rays1000`, `pour`, `bin`) | A number per candidate; each is kept or dropped, with the record |
+| `O9.5` | Build the winners | The physics gate passes; determinism hashes are recorded again where the algorithm changed |
+
+Neither O9.2 nor O9.3 has been done yet.
+
+Each candidate in O9.3 is scored on expected gain, on cost, and on which rule of the engine it touches:
+
+| Rule | A candidate that touches it |
+| --- | --- |
+| Bit-identical results in Node and Chrome | Goes to the owner with numbers |
+| Only `+ − × ÷`, `sqrt` and the module's own `sin` and `cos` | Goes to the owner with numbers |
+| Zero steady-state allocations | Is dropped |
+| No `eval` and no code generated at run time (strict CSP) | Is dropped; kernels specialised at build time are fine |
+| No WebAssembly, no Workers, no `SharedArrayBuffer` (Q7) | Goes to the owner with numbers |
+| The base path runs without compute shaders | Goes to the owner with numbers, as an opt-in mode |
+
+Starting points for O9.3. They were found by search and have not been read; nothing here is a claim about what they deliver.
+
+- **Solver families.** Erin Catto's [Solver2D comparison](https://box2d.org/posts/2024/02/solver2d/) of eight Gauss-Seidel variants, and the Soft Step solver that [Box2D 3.0](https://box2d.org/posts/2024/08/releasing-box2d-3.0) took from it. [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/) (Giles, Diaz and Yuksel, SIGGRAPH 2025), which covers hard constraints, stacking and friction, and its predecessor [Vertex Block Descent](https://arxiv.org/html/2403.06321v3).
+- **The solver on the GPU.** Augmented Vertex Block Descent is built for it, and [three-avbd](https://github.com/sbobyn/three-avbd/wiki) is an implementation in TypeScript and WGSL compute. It touches the determinism rule and the compute rule, so at most it is an opt-in mode for very large piles.
+- **Doing less work.** Island sleep and a contact cache as [Jolt](https://jrouwe.github.io/JoltPhysics) describes them, and reducing a manifold to at most four solver contacts, as a recent Rapier change does.
+- **Other pure JavaScript engines** and how they lay out their data: the community [physics library tests](https://github.com/isaac-mason/javascript-physics-library-tests) and the engines they cover.
+- **What V8 rewards.** Struct-of-arrays typed storage, 64-bit against 32-bit float storage, and one kernel per constraint type so that call sites stay monomorphic.
 
 ### F: release run and publication
 
@@ -313,7 +383,7 @@ In a 9-rep release run, a win requires `median(r) >= 1 + m` and at least `8/9` r
 
 A cell passes the gate if it wins or ties **at floor** (both uncapped `≤ 1.25 × null`, p99 at vsync with 0 dropped frames, and allocations/GCs within the `null` spread). Non-floor ties fail the gate just like losses. Each failing cell gets at most one fixed 9-rep re-run, replacing the original only when a dirty cause or A/A failure is confirmed.
 
-What happens to a cell that cannot be won is open (Q12).
+A physics cell may not stay lost (see [Decided](#decided)). What happens to any other cell that cannot be won is open (Q12).
 
 ### Visual parity gate
 
@@ -335,7 +405,7 @@ Every line is a check that a machine runs, not a judgment.
 | 2 | The CLI, run from the installed tarball, packs a sample `.glb`, and the reader from the same tarball opens the result (T1) | `tools/check-package.ts` |
 | 3 | The package type-checks under every TypeScript version the docs name, `@webgpu/types` included where the docs say so (T4) | `tools/check-package.ts` |
 | 4 | No name is exported by two entries with different meanings (A3) | `npm test` |
-| 5 | `zorzajs` version numbers in `README.md` and `docs/start/` equal the package version (V2) | `npm test` |
+| 5 | `zorzajs` version numbers in `README.md` and `docs/start/` name released versions only (V2) | `npm test` |
 | 6 | The glTF support table matches the packer's accept and reject lists (V3) | `npm test` |
 | 7 | All of the above, the tests, the type check and the build run on every push to `dev` (T5) | `contributions.yml` |
 
@@ -348,17 +418,17 @@ Each of the 45 Khronos cases agrees with the references or is listed in the glTF
 The order follows from four constraints.
 
 1. **Track A lands before B6, the S scenes and R1.** A1, A2 and A5 rewrite the examples, the tests and the bench adapters. Bench scenes written before them would be written twice, and R1 fixes the noise margins for everything after it, so the code it measures should already have its final API.
-2. **A1 starts after glass shading has landed** (precondition 2). Both edit `src/render/content-types.ts`.
+2. **Track C lands before track A** (precondition 2). Glass shading and A1 both edit `src/render/content-types.ts`, and water adds names to `zorzajs/physics`, the entry A2 renames.
 3. **Nothing else runs during R1, R2, F1 or F2.** They need a quiet machine. Documentation and tool pieces fill the time between them, not the time during them.
-4. **Only O pieces and fixes change the engine after R1.** A feature that changes a frame path after R1 would move the baseline under the optimizations. The remaining glass steps therefore prove with B8 that scenes without glass are unchanged.
+4. **Only O pieces and fixes change the engine after R1.** A feature that changes a frame path after R1 would move the baseline under the optimizations. So the carry-in, the glass steps and the environment pieces land before R1, and a feature that misses R1 waits until after the release run.
 
 | Phase | Work | Ends when |
 | ---: | --- | --- |
-| 0 | Preconditions; T5 | 0.4.0 is on npm `latest`; checks run on `dev` |
-| 1 | A3's test first (it lists the collisions), then A1 → A2 → A5, with A4's list going to the owner in parallel; T1, T4, T6, T7; V2, V3; B1–B5, which touch only the bench harness | First-use gate lines 2–7 pass; the bench tells a clean launch from a dirty one |
-| 2 | V1 (needs A1); accepted A4 fixes; B6–B9; S scenes that are ready; the first glass steps | The API is final for 0.5.0; every ready scene runs in all four engines with look parity |
+| 0 | T5; C1–C3 | Checks run on `dev`; the stopped work is pushed; 0.4.0 has had its full check, and 0.4.1 is out if the check confirmed a defect |
+| 1 | C4 and C5 (physics); C6, then C7 (render); T1, T4, T6, T7; V2, V3; B1–B5, which touch only the bench harness; O9.2 and O9.3, which change no engine code | The stopped work is on `dev`; the bench tells a clean launch from a dirty one; the physics candidates are ranked |
+| 2 | A3's test first (it lists the collisions), then A1 → A2 → A5, with A4's list going to the owner in parallel; V1 (needs A1); accepted A4 fixes; B6–B9; S scenes that are ready; environments A4 and the later glass steps | The first-use gate passes; the API is final for 0.5.0; every ready scene runs in all four engines with look parity |
 | 3 | R1, then R2 | Noise margins are fixed; every loss is a number from a clean run |
-| 4 | O1–O10+, one at a time, each A/B'd against the tree before it; remaining glass steps; T2, T3, V4, V5 | Every gated cell wins or is at floor, or is on the Q12 list |
+| 4 | O1–O10+ with O9.4 and O9.5, one at a time, each A/B'd against the tree before it; T2, T3, V4, V5 | Every gated cell wins or is at floor |
 | 5 | F1, F2, F3, V6, F4 | 0.5.0 is on npm `latest` and the default branch shows it |
 
 ## Decisions and open questions
@@ -368,6 +438,8 @@ The order follows from four constraints.
 | Decision | Effect |
 | --- | --- |
 | Breaking changes are free in 0.5.0 | No aliases, no deprecation period, no compatibility types; migration notes instead |
+| The work stopped when 0.4.0 shipped moves into 0.5.0 | Track C, before track A and before R1 |
+| Physics is not conceded | Every physics cell of the gate is to be won, and O9 looks further before anything is given up. Q7 still stands: an option that needs WebAssembly, Workers or compute shaders comes to the owner with numbers |
 
 ### Open, with a recommendation
 
@@ -386,15 +458,16 @@ Each recommendation is the default this plan follows until the owner says otherw
 | Q9 | Keep `babylon-webgpu:snapshot=fast` in the gate? | Yes |
 | Q10 | Particles scene: shared closed-form shader or stock paths? | Shared closed-form gated; stock paths as info row |
 | Q11 | Measure real phones in 0.5.0? | No; use 720p `low` tier (S9) |
-| Q12 | What happens to a gated cell that cannot be won? The likely case is physics against WebAssembly SIMD solvers: `pile1000` is about 5× behind Rapier SIMD at default settings, and Q7 keeps WebAssembly out | Decide per cell after O9: ship with the loss printed in the README rather than hold the release or drop a rule of the engine |
+| Q12 | What happens to a gated cell outside physics that cannot be won? | Decide per cell, with its numbers; no such cell is known today |
 | Q13 | The physics builders get new names (A2), which follows from the decision above. Do the new ones also take the same sizes as the geometry builders? | Yes (`boxShape(width, height, depth)`); the alternative keeps half extents under the new names, as Rapier and Jolt do |
 | Q14 | What is the CLI called? | One bin `zorzajs` with subcommands, so `npx zorzajs pack` works without a local install |
 | Q15 | Publish the examples to GitHub Pages? | Yes, on each release |
-| Q16 | Do the queued features (shader hooks, ribbons and trails, decals, scene editing, liquids, text and UI) wait for 0.6.0? | Yes; 0.5.0 adds no rendering feature except finishing glass |
+| Q16 | Which designed pieces that are not built join 0.5.0? | The stopped work (track C), glass, and environments A4; the rest as placed in [Unfinished designs](#unfinished-designs) |
 | Q17 | Keep the glTF field names (`baseColorFactor`, `roughnessFactor`) or shorten them (`color`, `roughness`)? | Keep: one vocabulary for packs and for code |
 | Q18 | Which defaults does a hand-written material get where glTF's default is awkward (glTF's `metallicFactor` default is 1)? | glTF's defaults except `metallicFactor` 0; settled in A1's design note |
 | Q19 | Which TypeScript floor do the docs name? | The lowest version T4 finds passing with `@webgpu/types`, and 6.0 without it |
-| Q20 | Where does work that was started for 0.4.0 and did not ship in it land (environment pieces, water buoyancy, the physics sleep criterion)? | In 0.4.x patch releases before R1; after R1 it waits for 0.6.0, and `S14`/`S15` are gated only if their features ship |
+| Q20 | Are `S14 aurora` and `S15 ambient` gated in 0.5.0? | `S15` yes, with environments A2–A4; `S14` only if the analytic sky is pulled in |
+| Q21 | Does the environment BRDF piece (A5 of design 23) land in 0.5.0? It changes how every reflective scene looks | The owner's call; if yes, before R1 |
 
 ## Risks
 
@@ -405,7 +478,8 @@ Each recommendation is the default this plan follows until the owner says otherw
 | An optimization breaks an invariant (allocation, late compiles) or the picture | The rules for every O piece; the look parity gate |
 | The bench cannot tell a real difference from noise | B1, `--strict`, A/A margins from R1, 5-rep interleaved A/B |
 | Chrome changes under the measurements, as buffer uploads did between 148 and 158 | One browser version from R1 to F2 |
-| Pure TypeScript physics cannot reach WebAssembly SIMD at equal correctness | Q12; O9 is measured before it is promised |
+| Pure TypeScript physics does not reach WebAssembly SIMD solvers at matched accuracy | O9: measure at matched accuracy first, then read, then prototype; an option that touches a rule of the engine goes to the owner with numbers |
+| The stopped work is lost or goes stale | C1 first; C4–C7 land before track A |
 | A doc states something no test checks and goes stale | The first-use gate: the README example, the versions and the glTF table are tested |
 
 ## Out of scope for 0.5.0
@@ -415,13 +489,14 @@ Each recommendation is the default this plan follows until the owner says otherw
 - WebAssembly, Workers and `SharedArrayBuffer` (Q7).
 - A visual editor, and loading arbitrary `.glb` files in the browser without packing.
 - Real phones (Q11).
-- The queued rendering features, if Q16 is accepted.
+- The designs placed "after the gate" in [Unfinished designs](#unfinished-designs), unless the owner pulls one in.
 
 ## Done means
 
 - npm `latest` is 0.5.0, and `npm install zorzajs` followed by the README example draws the cube.
 - `npx zorzajs pack` (or the name Q14 settles) turns a `.glb` into a pack without a clone.
 - No two package entries export one name with two meanings.
-- Every gated cell in the release run wins or ties at floor, with look parity, or is listed with its number in the README (Q12).
+- Every gated cell in the release run wins or ties at floor, with look parity. The physics cells are among them.
+- The work stopped when 0.4.0 shipped has landed.
 - Each Khronos quality case agrees or is listed as unsupported.
 - The migration notes list every break, and the README and `docs/start/` describe exactly the version that installs.
