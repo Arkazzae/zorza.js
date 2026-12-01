@@ -62,6 +62,18 @@
 // rows, whose pipelines have clockwise front faces (setMirrored), as a material
 // change re-keys them. Instances of other meshes, and a set without the region,
 // allocate, upload and draw exactly what they did before.
+//
+// Per-instance UV transform (ARCHITECTURE §5, Instance data; Scene.setUvTransform).
+// An instance's (scaleU, scaleV, offsetU, offsetV) is kept as given in
+// DynamicUv.values and folded into the uv0 words of each of its records after
+// the material's placement (writeItem: foldUv twice; rewriteUv0: the same
+// arithmetic): uv0 = instance ∘ material ∘ mesh range, recomposed from those
+// three every time a record is written, so values never compound and no shader
+// changes. The state is made by the first call;
+// a set that never gets one has none and writes its records as before. A
+// spawn (into a reused slot too) or a rewrite starts the instance at the
+// identity; kept items whose records still hold their slot's previous
+// instance's transform have their uv0 written back at that spawn.
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
@@ -69,11 +81,11 @@ import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, type FeatureTable } from './forward-pipelines.ts';
 import {
-  ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM,
+  ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, type MaterialSet } from './materials.ts';
-import { MESH_FLOATS, type GeometryTable, type MeshArena } from './meshes.ts';
+import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 import {
   createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
 } from './morph.ts';
@@ -155,6 +167,19 @@ export interface DynamicStretch {
   readonly twinGeometry: Int32Array;
   readonly submeshCount: Uint16Array;
 }
+
+/**
+ * Per-instance UV transforms of a set (Scene.setUvTransform), made by the first call; null in a set that never had one.
+ */
+export interface DynamicUv {
+  /** UV_FLOATS per slot: scaleU, scaleV, offsetU, offsetV as last set; (1, 1, 0, 0) for a slot without one. */
+  values: Float32Array;
+  /** Per slot: 1 while its values are not the identity (its records' uv0 hold them). */
+  on: Uint8Array;
+}
+
+/** Floats per slot in DynamicUv.values. */
+export const UV_FLOATS = 4;
 
 /** What a set with a stretch region needs from the scene's arena, and the meshes SceneOptions.stretch lists. */
 export interface StretchSource {
@@ -306,6 +331,8 @@ export interface DynamicSet {
   morphBindGroup: GPUBindGroup | null;
   /** Per-axis scale (stretch region), in a scene with stretch-capable meshes; null otherwise. */
   st: DynamicStretch | null;
+  /** Per-instance UV transforms, from the first setDynamicUvTransform on; null before. */
+  uvx: DynamicUv | null;
   // Per-frame results
   visibleItems: number;
   culled: number;
@@ -462,7 +489,7 @@ export function createDynamicSet(
     orderBuffer: createBuffer(device, mem, 'dynamic draw order', ic * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     bindGroup: null as unknown as GPUBindGroup,
     morph: null, features, morphLayout: null, morphDeltas: null, morphBindGroup: null,
-    st: stretch === null ? null : createDynamicStretch(transforms.buffer as ArrayBuffer, n, stretch),
+    st: stretch === null ? null : createDynamicStretch(transforms.buffer as ArrayBuffer, n, stretch), uvx: null,
     visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
@@ -505,6 +532,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   const cl = new Int32Array(capacity); cl.set(set.changedList.subarray(0, set.changedCount)); set.changedList = cl;
   set.uploadSorter = createKeySorter(Math.max(capacity, set.itemCapacity));
   if (set.morph !== null) growMorphSlots(set.morph, capacity);
+  if (set.uvx !== null) growUv(set.uvx, old, capacity);
   const slotBytes = set.st === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES;
   set.transformBuffer = replaceBuffer(set.device, set.mem, set.transformBuffer, 'dynamic transforms', capacity * slotBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   set.device.queue.writeBuffer(set.transformBuffer, 0, set.transforms.buffer, 0, set.count * TRANSFORM_BYTES);
@@ -528,6 +556,21 @@ function growStretch(set: DynamicSet, st: DynamicStretch, old: number, capacity:
   st.reflected = grownU8(st.reflected, capacity);
   st.dirty = grownU8(st.dirty, capacity);
   const dl = new Int32Array(capacity); dl.set(st.dirtyList.subarray(0, st.dirtyCount)); st.dirtyList = dl;
+}
+
+/** Per-instance UV state for `n` slots, every one at the identity. */
+function createDynamicUv(n: number): DynamicUv {
+  const values = new Float32Array(n * UV_FLOATS);
+  for (let h = 0; h < n; h++) { values[h * UV_FLOATS] = 1; values[h * UV_FLOATS + 1] = 1; }
+  return { values, on: new Uint8Array(n) };
+}
+
+/** Reallocates the per-instance UV state for `capacity` slots; the new ones start at the identity. */
+function growUv(uv: DynamicUv, old: number, capacity: number): void {
+  const values = grownF32(uv.values, capacity * UV_FLOATS);
+  for (let h = old; h < capacity; h++) { values[h * UV_FLOATS] = 1; values[h * UV_FLOATS + 1] = 1; }
+  uv.values = values;
+  uv.on = grownU8(uv.on, capacity);
 }
 
 function growItems(set: DynamicSet, capacity: number): void {
@@ -735,6 +778,15 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
     if (set.morph.replaced) set.morphBindGroup = makeMorphBindGroup(set);
   } else if (opts.morphWeights !== undefined) fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
   if (set.st !== null) initStretch(set.st, slot, set.st.listed[mesh] === 1);
+  // The identity UV transform (a set that never had one has nothing to reset).
+  if (set.uvx !== null && set.uvx.on[slot] !== 0) resetUv(set.uvx, slot);
+}
+
+/** Slot h's UV transform back to the identity. */
+function resetUv(uv: DynamicUv, h: number): void {
+  const v = uv.values, o = h * UV_FLOATS;
+  v[o] = 1; v[o + 1] = 1; v[o + 2] = 0; v[o + 3] = 0;
+  uv.on[h] = 0;
 }
 
 /**
@@ -782,6 +834,10 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
   if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
+  // Then the instance's UV transform, when it has one (setDynamicUvTransform; rewriteUv0 composes the same way). Every
+  // caller so far starts the instance at the identity first; this keeps the transform for one that writes items whole.
+  const uvx = set.uvx;
+  if (uvx !== null && uvx.on[slot] !== 0) foldUv(set.records, o, uvx.values, slot * UV_FLOATS);
   u32[o + I_TRANSFORM] = slot;
   u32[o + I_JOINT_OFFSET] = jointOffset;
   u32[o + I_MATERIAL] = material;
@@ -789,6 +845,37 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   u32[o + I_LIGHT_MASK] = lightMask;
   // A mesh with morph targets: posScale.w (written 0 above, read by no other shader) names the slot's block.
   if (set.morph !== null && arena.geometry.morph[geometry] !== 0) u32[o + I_POS_SCALE + 3] = set.morph.blockOf[slot];
+}
+
+/**
+ * Writes the uv0 words of every record of instance h as writeItem writes them, the mesh's uv0 range, the material's
+ * placement, then the instance's UV transform (the last two only when they are not the identity), and queues the
+ * records for upload; returns true when one of its items is alpha-tested. Recomposed from the three every time, so no
+ * transform compounds; in registers, each step rounded to float32 where foldUv stores it, so the words are writeItem's
+ * bit for bit (test/render/uv-transform.test.ts). The mesh range and the instance's transform are read once for all of
+ * its items. Allocation-free.
+ */
+function rewriteUv0(set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number): boolean {
+  const info = arena.meshInfo, mi = set.mesh[h] * MESH_FLOATS + MI_UV0, a = info[mi], b = info[mi + 1], c = info[mi + 2], d = info[mi + 3];
+  const uvx = set.uvx as DynamicUv, v = uvx.values, o = h * UV_FLOATS, on = uvx.on[h] !== 0;
+  const p0 = v[o], p1 = v[o + 1], p2 = v[o + 2], p3 = v[o + 3];
+  const f = set.records, u32 = set.recordsU32, fold = materials.uvFold, m = materials.uv;
+  let mask = false;
+  let it = set.firstItem[h];
+  for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) {
+    const r = it * INSTANCE_FLOATS, material = u32[r + I_MATERIAL];
+    let su = a, sv = b, ou = c, ov = d;
+    if (fold[material] !== 0) {
+      const k = material * 4;
+      ou = Math.fround(ou * m[k] + m[k + 2]); ov = Math.fround(ov * m[k + 1] + m[k + 3]);
+      su = Math.fround(su * m[k]); sv = Math.fround(sv * m[k + 1]);
+    }
+    if (on) { ou = ou * p0 + p2; ov = ov * p1 + p3; su *= p0; sv *= p1; }
+    f[r + I_UV0] = su; f[r + I_UV0 + 1] = sv; f[r + I_UV0 + 2] = ou; f[r + I_UV0 + 3] = ov;
+    markCold(set, it);
+    if (keyClass(set.itemKey[it]) === ALPHA_MASK) mask = true;
+  }
+  return mask;
 }
 
 /** Gives slot exactly `subs` items: its own first ones, then free or new ones; extra ones become free. */
@@ -989,6 +1076,8 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   const info = set.slotInfo, io = slot * SLOT_INFO;
   info[io + S_SIG] = bucket;
   info[io + S_STATE] = mats === undefined ? 1 : 0;
+  // The slot's last instance had a UV transform, which kept items still hold in their records.
+  const uvHeld = set.uvx !== null && set.uvx.on[slot] !== 0;
   // 3. Per-instance state: a reused slot starts like a new one.
   initInstance(set, slot, mesh, opts);
   const jointOffset = opts.jointOffset ?? 0, lightMask = (opts.lightMask ?? ALL_CHANNELS) >>> 0;
@@ -1013,6 +1102,8 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
     if (incremental) listItem(set, it);
     markCold(set, it);
   }
+  // Kept items still hold the slot's last instance's UV transform: back to the identity (initInstance reset it).
+  if (keep && uvHeld) rewriteUv0(set, arena, materials, slot);
   // 5. A new generation: handles of the slot's earlier instances stay dead (until the handle's
   // generation wraps, see src/core/handle.ts). The slot counts on past the wrap; the handle takes the count modulo genLimit.
   const prev = info[io + S_GEN];
@@ -1175,6 +1266,29 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
     markCold(set, it);
     if (alpha && keyClass(set.itemKey[it]) === ALPHA_MASK) { markChanged(set, h); alpha = false; }
   }
+}
+
+/**
+ * The UV transform of instance h (Scene.setUvTransform): uv0 = (scaleU, scaleV, offsetU, offsetV) applied after the
+ * material's placement, which is applied after the mesh's uv0 range, in every record of the instance (rewriteUv0). Every
+ * texture the material samples through uv0 moves with it, and so does shadow depth's alpha test of the base colour.
+ * Only a changed value (compared as stored, in float32) writes the records' uv0 words and queues them for upload; a
+ * visible caster with a mask item is then marked changed, as its cutout moved. Fails on a non-finite value. The first
+ * call makes the set's per-instance state (allocates once); every later call is allocation-free.
+ */
+export function setDynamicUvTransform(
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number, su: number, sv: number, ou: number, ov: number,
+): void {
+  if (!(Number.isFinite(su) && Number.isFinite(sv) && Number.isFinite(ou) && Number.isFinite(ov))) fail(`setUvTransform: (${su}, ${sv}, ${ou}, ${ov}) is not finite`);
+  const uvx = set.uvx ?? (set.uvx = createDynamicUv(set.capacity));
+  const v = uvx.values, o = h * UV_FLOATS;
+  if (v[o] === Math.fround(su) && v[o + 1] === Math.fround(sv) && v[o + 2] === Math.fround(ou) && v[o + 3] === Math.fround(ov)) return;
+  v[o] = su; v[o + 1] = sv; v[o + 2] = ou; v[o + 3] = ov;
+  // The identity, as stored, is no transform: the records are then written exactly as a spawn writes them.
+  uvx.on[h] = v[o] === 1 && v[o + 1] === 1 && v[o + 2] === 0 && v[o + 3] === 0 ? 0 : 1;
+  const mask = rewriteUv0(set, arena, materials, h);
+  // Shadow depth alpha-tests a mask's base colour with this uv0: the shadow's cutout moved with it.
+  if (mask && set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
 }
 
 /**

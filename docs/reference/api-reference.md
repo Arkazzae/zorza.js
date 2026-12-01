@@ -105,6 +105,7 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `stretch` | `Float32Array` (read-only) | 4 floats per slot, `rx, ry, rz, 0` at `slotOf(handle) * 4`: each axis scale divided by the slot's word 3 (`transforms[slot * 8 + 3]`), which must be the largest absolute axis scale, so ratios lie in [-1, 1], negative on a mirrored axis. Unchecked, like `transforms`; `writeScale` splits a scale. Empty in a scene without `SceneOptions.stretch`; replaced when spawning grows storage. |
 | `markStretched` | `(firstSlot, count) => void` | Marks slots whose ratios were written through `stretch`; they are uploaded, count as moved for the shadow views, and a slot whose mirror changed is re-sorted. |
 | `setTint` | `(handle, r, g, b, a) => void` | Linear RGBA multiplied into the base colour and alpha. |
+| `setUvTransform` | `(handle, scaleU, scaleV, offsetU, offsetV) => void` | Per-instance UV transform of a dynamic instance: `uv = uv0 × scale + offset` after the material's own placement, on every submesh, so the material's textures move as one, in its shadow too (a mask's cutout). A spawn starts at `(1, 1, 0, 0)`. Only a changed value is written and uploaded (the instance's records, once). No rotation. Throws on a non-finite value; no-op for a dead handle. Allocation-free (a scene's first call allocates its per-instance state). Sprite sheets: `spriteCell`. |
 | `setVisible` | `(handle, visible) => void` | |
 | `setMorphWeights` | `(handle, weights: ArrayLike<number>, offset = 0) => void` | Morph weights of an instance of a mesh with morph targets: `weights[offset ...]`, one per target; when the array ends sooner the rest keep theirs. Only a changed weight is uploaded. A no-op for a dead handle or a mesh without targets. Allocation-free. |
 | `setLayerIntensity` | `(layer, value) => void` | Intensity multiplier of light layer 0 to 7 (direct and baked light). |
@@ -150,6 +151,8 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `onParentRemoved` | `'remove'` | `'remove'` despawns the child with its parent; `'detach'` leaves it in place. |
 
 `writeScale(transforms, stretch, slot, sx, sy, sz) => number` (exported from `src/engine.ts`) writes word 3 of `transforms` (the largest absolute component) and the slot's ratios into `stretch`, and returns 1 when an odd number of components is negative. Mark both: `markMoved` and `markStretched`.
+
+`spriteCell(out, columns, rows, frame) => out` (exported from `src/engine.ts`) writes `[scaleU, scaleV, offsetU, offsetV]` for `setUvTransform` that shows cell `frame` of a sprite sheet of `columns` × `rows` equal cells, numbered row by row from the top left; `frame` wraps both ways and a fraction is rounded down. Pure, allocation-free.
 
 ## Camera
 

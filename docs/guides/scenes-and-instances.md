@@ -105,6 +105,34 @@ scene.setMorphWeights(face, weights);                             // (handle, we
 
 Limits: a morph mesh draws with the pipeline its material would have, with the morph bit of its feature word set; one engine can number 2 880 such words (materials on morphed meshes, and the material features still to come) over its life, and a scene build past that fails naming the material. The vertex stage of a morph variant reads 7 of the 8 storage buffers WebGPU guarantees by default, so the planned custom shaders written in full do not fit a mesh with morph targets as the limits stand ([ARCHITECTURE.md §20, Limits](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders)). Tangent deltas, and normal deltas the file lacks, are covered in the [assets guide](assets-and-packs.md#morph-targets).
 
+## Animated textures: sprite sheets and scrolling
+
+A dynamic instance can move its material's textures on its own with `setUvTransform(handle, scaleU, scaleV, offsetU, offsetV)`: `uv = uv0 × scale + offset`, applied after the material's own placement (`uvScaleOffset`, or the texture transform the file gave), on every submesh. Every instance of one material can show another frame or scroll at its own speed and still draw with the others in one instanced draw.
+
+```ts
+import { spriteCell } from 'zorzajs';
+
+const cell = new Float64Array(4);                                     // allocated once, at load
+// every frame: a 4 × 4 sheet, cell 0 at the top left, 12 frames a second, each flame starting at its own frame
+for (let i = 0; i < flames.length; i++) {
+  spriteCell(cell, 4, 4, first[i] + Math.floor(time * 12));            // (out, columns, rows, frame) → [su, sv, ou, ov]
+  scene.setUvTransform(flames[i], cell[0], cell[1], cell[2], cell[3]);
+}
+// a conveyor belt: offset += speed × dt, kept within one tile
+beltOffset = (beltOffset - 0.8 * dt) % 1;
+scene.setUvTransform(belt, 1, 1, beltOffset, 0);
+```
+
+- **`spriteCell(out, columns, rows, frame)`** writes the transform that shows cell `frame` of a sheet of equal cells, numbered row by row from the top left (glTF's UV origin, V down), into `out[0 … 3]` and returns `out`. `frame` wraps both ways, so a running counter is fine, and a fraction is rounded down. Pure and allocation-free. Leave a transparent margin around each cell: filtering at a cell's edge, and smaller mip levels, sample its neighbours.
+- **Scrolling.** Add speed × dt to the offset each frame and keep it within one tile (`% 1`): with a repeating sampler (the default) that is the same picture, and a small offset keeps float32's resolution, which an offset that only grows loses (at 4 096 tiles a 1 024-texel texture is placed to the nearest half texel).
+- **On top of the material.** The transform acts in the texture space the material places its base colour in: a material that tiles ×6 (`uvScaleOffset: [6, 1, 0, 0]`) scrolled by an offset of 0.5 moves half a tile. A texture the material places on its own (`normalUv`, `ormUv`, `emissiveUv`, or a glTF file whose normal map is tiled differently) keeps its placement relative to the base colour, so the material moves as one: under a scroll a normal map tiled ×2 moves as far on the surface as the base colour does. In formulas: a slot sampled through uv0 samples P ∘ T, and a slot placed on its own samples T_slot ∘ T⁻¹ ∘ P ∘ T, where T is the base colour's placement, T_slot the slot's own and P the instance's transform ([ARCHITECTURE.md §8](../../ARCHITECTURE.md#8-assets)).
+- **Shadows follow.** An alpha-tested (`mask`) material's cutout moves in the instance's shadow too, and the shadow views that hold it are refreshed in that frame.
+- **What it costs.** Nothing for an instance that never calls it, and nothing at all in a scene that never does: no shader, pipeline or buffer changes. A call that changes a value writes 16 bytes of each of the instance's records and uploads the records (112 bytes per submesh) once at the next frame, like `setTint`; a call with the values the instance already has writes and uploads nothing, so calling it every frame for a sprite that changes frame ten times a second costs ten uploads a second. Measured under Node (i7-12700K): 25–26 ns a call for a one-submesh instance (`setTint` 7 ns), 10 000 instances changed every frame 0.26 ms of CPU and 1.07 MiB of upload.
+- **Limits.** Scale and offset only: there is no rotation, because the instance record holds a scale and an offset for uv0 and rotating would change every shader. A negative scale mirrors the texture, but a normal map's tangent frame does not follow the mirror (it is lit as if unmirrored), and a non-uniform scale under a material that turns its normal map on its own turns that frame slightly wrong. Statics have no per-instance transform: spawn whatever must animate its texture.
+- **Lifecycle.** A spawn starts at `(1, 1, 0, 0)`, also in a slot reused from an instance that had a transform; a dead handle is a no-op; non-finite values throw.
+
+The viewer's `scene=uvanim` shows sprite sheets at different frames and rates, scrolling belts, a scrolling grille whose shadow moves with its holes, and a placed normal map moving with its base colour.
+
 ## Removing
 
 ```ts

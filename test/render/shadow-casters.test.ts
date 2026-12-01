@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicVisible, spawnDynamic,
+  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicUvTransform, setDynamicVisible,
+  spawnDynamic,
   type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
 import { createLightList, LIGHT_FLOATS, L_POS, writeLight, type LightList } from '../../src/render/lights.ts';
@@ -277,6 +278,8 @@ interface ViewScene {
   put(mesh: number, x: number, z: number, opts?: SpawnOptions): number;
   move(slot: number, x: number, z: number): void;
   show(slot: number, visible: boolean): void;
+  /** setDynamicUvTransform with the materials the instances were spawned with. */
+  uv(slot: number, su: number, sv: number, ou: number, ov: number): void;
 }
 const OUT = 5000;
 const keptSlots = (fx: Fixture): Set<number>[] => [0, 1, 2].map(v => reference(fx, v, false).slots);
@@ -293,8 +296,9 @@ function viewScene(itemCapacity?: number): ViewScene {
   };
   const move = (slot: number, x: number, z: number): void => { set.transforms[slot * 8] = x; set.transforms[slot * 8 + 2] = z; markDirty(set, slot); };
   const show = (slot: number, visible: boolean): void => setDynamicVisible(set, arena, slot, visible);
+  const uv = (slot: number, su: number, sv: number, ou: number, ov: number): void => setDynamicUvTransform(set, arena, materials, slot, su, sv, ou, ov);
   const c: ViewScene = {
-    fx, put, move, show,
+    fx, put, move, show, uv,
     x: put(0, 0.5, 0.5), x2: put(2, -1, -1), plain: put(0, -2.5, 0), mask: put(0, -4, -2, { materials: [3] }),
     w: put(0, 2, 2, { visible: false }), wb: put(0, -2, 3, { visible: false }), w2: put(2, 3, -2, { visible: false }),
     quiet: put(0, 1, -3, { visible: false, castShadows: false }), maskHidden: put(0, -3, -1, { visible: false, materials: [3] }),
@@ -360,6 +364,8 @@ const VIEW_CASES: ViewCase[] = [
   { name: 'one caster is despawned, another is spawned in the view', spot: 'refreshed', count: 'same', act: c => { despawn(c, c.x); c.put(0, 1.5, -1.5); } },
   { name: 'a hidden caster is put elsewhere in the view and shown', spot: 'refreshed', count: 'differs', act: c => { c.move(c.w, 1.5, -1.5); c.show(c.w, true); } },
   { name: 'the alpha a kept mask caster is tested with changes', spot: 'refreshed', count: 'same', act: c => { setDynamicTint(c.fx.set, c.mask, 1, 1, 1, 0.25); return [c.mask]; } },
+  // Shadow depth alpha-tests a mask's base colour with the record's uv0: a per-instance UV transform moves its cutout.
+  { name: 'the UV transform of a kept mask caster changes', spot: 'refreshed', count: 'same', act: c => { c.uv(c.mask, 0.5, 0.5, 0.25, 0); return [c.mask]; } },
   // Nothing the spot view keeps changes: it stays idle, whatever happens elsewhere.
   { name: 'a caster outside every view moves', spot: 'idle', count: 'same', act: c => c.move(c.far, OUT + 50, 40) },
   { name: 'a caster of a cascade, outside the spot view, moves', spot: 'idle', count: 'same', act: c => { c.move(c.cas, 24, 2); return [c.cas]; } },
@@ -373,6 +379,9 @@ const VIEW_CASES: ViewCase[] = [
   { name: 'the tint alpha of a kept opaque caster changes', spot: 'idle', count: 'same', act: c => setDynamicTint(c.fx.set, c.plain, 1, 1, 1, 0.25) },
   { name: 'the tint colour of a kept mask caster changes', spot: 'idle', count: 'same', act: c => setDynamicTint(c.fx.set, c.mask, 0.5, 0.25, 1, 1) },
   { name: 'the tint alpha of a hidden mask caster changes', spot: 'idle', count: 'same', act: c => setDynamicTint(c.fx.set, c.maskHidden, 1, 1, 1, 0.25) },
+  { name: 'a kept mask caster is given the UV transform it has', spot: 'idle', count: 'same', act: c => c.uv(c.mask, 1, 1, 0, 0) },
+  { name: 'the UV transform of a kept opaque caster changes', spot: 'idle', count: 'same', act: c => c.uv(c.plain, 0.5, 0.5, 0.25, 0) },
+  { name: 'the UV transform of a hidden mask caster changes', spot: 'idle', count: 'same', act: c => c.uv(c.maskHidden, 0.5, 0.5, 0.25, 0) },
 ];
 
 for (const kase of VIEW_CASES) {

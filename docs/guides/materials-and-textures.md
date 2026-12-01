@@ -44,7 +44,7 @@ A `MaterialDesc` is a plain record. A pack gives you complete ones; building one
 | `fog` | no | `false` keeps the material out of the scene's fog (a sky dome); ignored in a scene without fog. See [fog](fog.md#keeping-things-out-of-the-fog). |
 | `wrap` | no | `'repeat'` (default) or `'clamp'`, for both axes. |
 | `sampler` | no | A `MaterialSampler`: see [samplers](#samplers). |
-| `uvScaleOffset` | no | `[scaleU, scaleV, offsetU, offsetV]`: `uv = uv0 × scale + offset`. Tiling a texture costs nothing per frame. |
+| `uvScaleOffset` | no | `[scaleU, scaleV, offsetU, offsetV]`: `uv = uv0 × scale + offset`. Tiling a texture costs nothing per frame. Fixed for the material; a dynamic instance adds its own on top with `scene.setUvTransform` (sprite sheets, scrolling: [scenes and instances](scenes-and-instances.md#animated-textures-sprite-sheets-and-scrolling)). |
 | `normalUv`, `ormUv`, `emissiveUv` | no | `[a, b, c, d, tx, ty]`: `u' = a·u + b·v + tx`, `v' = c·u + d·v + ty`, a placement of that texture relative to the others, applied in the fragment shader. The base colour texture always samples uv0 itself. |
 | `uvBaked` | no | Set by the pack reader; see [texture transforms](#texture-transforms). |
 
@@ -61,7 +61,7 @@ The ORM texture packs **o**cclusion in red, **r**oughness in green and **m**etal
 | `blend` | Drawn after the opaque and mask items, far to near, without depth writes. Instances are sorted by distance; the order of equal distances is stable. **Never casts a shadow.** |
 | `additive` | Drawn as `blend` is, in the same far-to-near list, but its colour is **added** to what lies behind it and hides none of it. Alpha scales what it adds. **Never casts a shadow.** For fire, sparks, glow, magic and light shafts. |
 
-Each instance's tint multiplies base colour and alpha, so fading a blended instance is `scene.setTint(h, 1, 1, 1, alpha)`.
+Each instance's tint multiplies base colour and alpha, so fading a blended instance is `scene.setTint(h, 1, 1, 1, alpha)`. Each dynamic instance can also move its material's textures on its own, `scene.setUvTransform(h, scaleU, scaleV, offsetU, offsetV)`, to show another cell of a sprite sheet or to scroll ([scenes and instances](scenes-and-instances.md#animated-textures-sprite-sheets-and-scrolling)).
 
 ### Additive
 
@@ -99,6 +99,8 @@ If a glTF material's textures ask for different samplers, the engine uses the sa
 1. **Baked when packing.** What a scale and an offset cannot express (a rotation, a mirror on a material with a normal map, `TEXCOORD_1` as the UV set) is written into the vertices' uv0 of every part drawn with the material.
 2. **Folded at load.** The remaining scale and offset are composed into the instance records: nothing per frame and no shader change.
 3. **Placed in the fragment shader.** A normal, ORM or emissive texture placed differently from uv0 gets a 2×3 placement of its own (`normalUv`, `ormUv`, `emissiveUv`), and a normal map the turn of its tangent frame. Only this costs per pixel, and such materials use pipelines of their own, so they do not share draws with otherwise equal materials.
+
+A dynamic instance's own transform (`scene.setUvTransform`) is composed after all of this, into the same instance records as step 2: it acts in the texture space of the material's first textured slot as placed (base colour, then normal, ORM, emissive), so a sprite-sheet cell or a scroll works on top of what the file specified, whatever it baked or folded, and a texture placed on its own keeps its placement relative to that slot, so the material moves as one.
 
 Refused, and never silently: textures of one material on different UV sets (a warning at pack time and again at load; all are sampled with the set of uv0), a part without the UV set its material's textures use (a warning; the part shows one texel), a rotation with a zero scale (a warning), and a `texCoord` above 1 (packing fails). A material whose UVs were written for its transform cannot replace a material packed without that transform on a mesh, nor the reverse; `createScene` and `spawn` fail, naming both. The 16-bit uv0 grid spans the mesh's UV range, so a very large tiling multiplies its quantisation error: `--stats` prints the largest error per model, and the packer warns when a transform pushes it past half a texel.
 

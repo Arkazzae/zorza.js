@@ -22,6 +22,8 @@
 //                    instances, attachments under stretched and mirrored parents, under a shadowed spot
 //   scene=additive   additive materials (alphaMode 'additive'): overlapping unlit and lit ones over a bright and a dark
 //                    backdrop, among blended ones, static and spawned, under a shadowed spot; fog=1 for their fog
+//   scene=uvanim     per-instance UV transforms: sprite-sheet flames at frames and rates of their own, scrolling belts,
+//                    a scrolling alpha-tested grille whose shadow moves with its holes, a placed normal map scrolled
 //   fog=1|0     build any scene with fog (SceneOptions.fog; colour 0.35,0.38,0.42, density 0.03 unless the scene has its
 //               own), or scene=fog without it; fogdensity=d fogcolor=r,g,b (linear);
 //               with ab=fog the scene is built a second time without fog and the two are drawn in turn (ab= below);
@@ -82,6 +84,7 @@ import { buildSpecularScene } from '../shared/scene-specular.ts';
 import { buildFogScene } from '../shared/scene-fog.ts';
 import { buildStretchScene } from '../shared/scene-stretch.ts';
 import { buildAdditiveScene } from '../shared/scene-additive.ts';
+import { buildUvAnimScene } from '../shared/scene-uvanim.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -200,6 +203,7 @@ async function main(): Promise<void> {
     ['fog', buildFogScene],
     ['stretch', buildStretchScene],
     ['additive', buildAdditiveScene],
+    ['uvanim', buildUvAnimScene],
   ]);
   const build = builders.get(sceneName);
   // A typeof test, not a truthiness test, and every call of `build` below in this function, not in a closure:

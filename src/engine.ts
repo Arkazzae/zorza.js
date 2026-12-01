@@ -38,7 +38,7 @@ import {
 } from './render/renderer.ts';
 import {
   despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
-  setDynamicTint, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions,
+  setDynamicTint, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -80,7 +80,7 @@ export {
   rebindAnchorElement,
 } from './ui/anchors.ts';
 export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
-export { writeScale } from './render/instance-layout.ts';
+export { spriteCell, writeScale } from './render/instance-layout.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
 export { createPostSettings, sceneColorForDisplay } from './render/post-settings.ts';
 export type { ColorLut } from './render/post-lut.ts';
@@ -173,6 +173,15 @@ export interface Scene {
   /** Uploads the ratios of slots [firstSlot, firstSlot + count) and counts them as moved; a slot whose mirror changed is re-sorted. */
   markStretched(firstSlot: number, count: number): void;
   setTint(handle: number, r: number, g: number, b: number, a: number): void;
+  /**
+   * Per-instance UV transform of a dynamic instance: uv = uv0 × (scaleU, scaleV) + (offsetU, offsetV), applied after
+   * the material's own placement (uvScaleOffset, a texture transform), on every submesh, so it moves the material's
+   * textures as one, in the instance's shadow too (a mask's cutout). For sprite sheets (spriteCell) and scrolling
+   * (offset += speed × dt, kept within one tile with % 1, the sampler repeating). A spawn starts at (1, 1, 0, 0). Only
+   * a changed value is written and uploaded, once, with the instance's records. No rotation. Throws on a non-finite
+   * value; no-op for a dead handle. Allocation-free (the scene's first call allocates its per-instance state).
+   */
+  setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
   /**
    * Shows or hides an instance; hiding a shadow caster refreshes the cached shadow views that held
    * it, and showing one refreshes the views that hold it then.
@@ -404,6 +413,11 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
       if (slot >= 0) setDynamicTint(st.dyn, slot, r, g, b, a);
+    },
+    setUvTransform(h, su, sv, ou, ov) {
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
     },
     setVisible(h, v) {
       if (st === null) return;

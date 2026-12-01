@@ -4,7 +4,9 @@
 //   instances[]   cold record per drawn item: mesh dequantisation, uv0 and
 //                 lightmap transforms, tint, transform slot, joint offset,
 //                 material slot, flags, light channels. Written at spawn and
-//                 when a tint or material changes.
+//                 when a tint, a material or a dynamic instance's UV
+//                 transform changes (uv0 = instance ∘ material ∘ mesh range,
+//                 composed on the CPU: foldUv).
 //   transforms[]  hot transform per slot, two vec4: (position xyz, uniform
 //                 scale), (rotation quaternion xyzw). Games write these 8
 //                 floats directly; dirty ranges are uploaded as they are, with
@@ -24,7 +26,7 @@ export const InstanceStruct = defineStruct('Instance', [
   // position = posOffset.xyz + unorm16(position.xyz) * posScale.xyz
   ['posScale', 'vec4f'],
   ['posOffset', 'vec4f'],
-  // uv0 = uv.xy * uv0.xy + uv0.zw (mesh uv0 range)
+  // uv0 = uv.xy * uv0.xy + uv0.zw (mesh uv0 range, then the material's placement, then a dynamic instance's own)
   ['uv0', 'vec4f'],
   // lightmap uv = uv.zw * lightmap.xy + lightmap.zw (atlas placement)
   ['lightmap', 'vec4f'],
@@ -135,6 +137,24 @@ export function foldUv(f: Float32Array, o: number, uv: Float32Array, ui: number)
   f[o + I_UV0 + 3] = f[o + I_UV0 + 3] * sv + uv[ui + 3];
   f[o + I_UV0] *= su;
   f[o + I_UV0 + 1] *= sv;
+}
+
+/**
+ * The UV transform (Scene.setUvTransform) that shows cell `frame` of a sprite sheet of `columns` × `rows` equal cells
+ * (positive integers), written to out[0 … 3] as [scaleU, scaleV, offsetU, offsetV]; returns `out`. Cells are numbered
+ * row by row from the top left of the image (UV origin, V down), and `frame` wraps: any integer (a negative one counts
+ * back from the last cell), a fraction is rounded down. The transform applies after the material's own placement, so
+ * the sheet is the material's base colour texture as placed by the material. Pure, allocation-free.
+ */
+export function spriteCell<T extends { [i: number]: number }>(out: T, columns: number, rows: number, frame: number): T {
+  const cells = columns * rows;
+  // + 0 turns −0 into 0, so frame 0 gives the offsets a fresh instance has.
+  let k = Math.floor(frame) % cells + 0;
+  if (k < 0) k += cells;
+  const row = Math.floor(k / columns);
+  out[0] = 1 / columns; out[1] = 1 / rows;
+  out[2] = (k - row * columns) / columns; out[3] = row / rows;
+  return out;
 }
 
 export const INSTANCE_FLAGS_WGSL: string = /* wgsl */ `

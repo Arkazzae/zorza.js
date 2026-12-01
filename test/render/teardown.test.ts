@@ -112,6 +112,7 @@ function exercise(r: Rig, scene: Scene): void {
   for (let i = 0; i < 40; i++) {
     const h = scene.spawn(i % 3 === 0 ? 'glass' : 'crate');
     scene.setPosition(h, (i % 8) - 4, 0.5, -Math.floor(i / 8));
+    if (i % 4 === 1) scene.setUvTransform(h, 0.5, 0.5, 0.25 * (i & 3), 0);
     handles.push(h);
   }
   const first = scene.allocateJoints(600);
@@ -254,7 +255,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       markMoved: [[1, 1], { returns: undefined }], setTint: [[h, 1, 0, 0, 1], { returns: undefined }], setVisible: [[h, false], { returns: undefined }],
       stretch: [[], { check: (v) => (v as Float32Array).length === 0 }], setScale: [[h, 1, 2, 3], { returns: undefined }],
       setTransformAxes: [[h, 1, 2, 3, 0, 0, 0, 1, 1, 2, 3], { returns: undefined }], markStretched: [[1, 1], { returns: undefined }],
-      setMorphWeights: [[h, [0.5]], { returns: undefined }],
+      setMorphWeights: [[h, [0.5]], { returns: undefined }], setUvTransform: [[h, 0.5, 0.5, 0.25, 0], { returns: undefined }],
       setLayerIntensity: [[0, 2], { returns: undefined }], setLight: [[0, content().lights[0]], { returns: undefined }],
       setLightPosition: [[0, 1, 1, 1], { returns: undefined }], setLightDirection: [[0, 0, -1, 0], { returns: undefined }],
       freeJoints: [[256, 4], { returns: undefined }], markJoints: [[256, 4], { returns: undefined }],
