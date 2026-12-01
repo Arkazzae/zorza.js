@@ -12,6 +12,7 @@ The package is named `zorzajs` and is installed from this repository's git tags.
 | `zorzajs/anim` | `src/anim/index.ts` | Animation: `createSkeleton`, `createClip`, `compileGraph`, `createAnimWorld`, IK, look-at, springs. |
 | `zorzajs/audio` | `src/audio/index.ts` | Audio: `createAudio` and the rest of the [audio guide](../guides/audio.md). |
 | `zorzajs/input` | `src/input/index.ts` | Input: `createInput`, `createActionMap`, `createLook`, `Key`, touch controls, gestures, picking. |
+| `zorzajs/physics` | `src/physics/index.ts` | Physics: `World`, shapes, joints, queries, `CharacterController`, the builders and `debugDraw` ([physics guide](../guides/physics.md)). |
 | `zorzajs/asset` | `src/asset/pack-reader.ts` | The pack reader alone. |
 | `zorzajs/core` | `src/core/index.ts` | Math as namespaces (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError`. |
 
@@ -22,7 +23,7 @@ import { createInput, createActionMap } from 'zorzajs/input';
 import { vec3, quat } from 'zorzajs/core';
 ```
 
-Every page of these docs imports by relative path, as the example pages do. In a game that installs the package, `../../src/engine.ts` and `../../src/asset/pack-reader.ts` become `zorzajs`, `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio` and `input`), and `../../src/core/math/vec3.ts` becomes the `vec3` namespace of `zorzajs/core`. Other paths inside the package (`zorzajs/src/…`) are not exported.
+Every page of these docs imports by relative path, as the example pages do. In a game that installs the package, `../../src/engine.ts` and `../../src/asset/pack-reader.ts` become `zorzajs`, `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio`, `input` and `physics`), and `../../src/core/math/vec3.ts` becomes the `vec3` namespace of `zorzajs/core`. Other paths inside the package (`zorzajs/src/…`) are not exported.
 
 `zorzajs/anim`, `audio`, `input`, `asset` and `core` never load the renderer, and the package is marked free of side effects, so a bundle contains only what the game imports.
 

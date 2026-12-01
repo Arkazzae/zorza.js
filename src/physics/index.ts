@@ -1,0 +1,28 @@
+// Public entry point of the physics module (ARCHITECTURE §12).
+
+export {
+  World, type BodyDef, type BodyType, type ColliderDef, type WorldStats,
+  PHASE_BROAD, PHASE_NARROW, PHASE_SOLVER, PHASE_POSITIONS, PHASE_EVENTS, PHASE_ISLANDS, PHASE_SLEEP, PHASE_COUNT, PHASE_NAMES,
+} from './world.ts';
+export { COUNT_NARROW, COUNT_CONSTRAINTS, COUNT_VISITS, COUNT_PASSES, COUNT_SIZE } from './solver.ts';
+export { type WorldOptions, type WorldConfig } from './config.ts';
+export {
+  Shape, sphere, box, capsule, cylinder, convexHull, hullFromData, plane, compound,
+  SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_BOX, SHAPE_CYLINDER, SHAPE_HULL, SHAPE_PLANE, SHAPE_MESH, SHAPE_HEIGHTFIELD, SHAPE_COMPOUND,
+  type CompoundChild, type ColliderMaterial, type CombineRule, type ShapeKind,
+} from './shapes.ts';
+export { buildHull, type HullData } from './hull-builder.ts';
+export { type MeshData } from './mesh.ts';
+export { triangleMesh, type MeshOptions } from './mesh-builder.ts';
+export { heightfield, type HeightfieldData } from './heightfield.ts';
+export {
+  BODY_STATIC, BODY_KINEMATIC, BODY_DYNAMIC, LOCK_TX, LOCK_TY, LOCK_TZ, LOCK_RX, LOCK_RY, LOCK_RZ,
+} from './store.ts';
+export {
+  EventQueue, EVENT_CONTACT_BEGIN, EVENT_CONTACT_PERSIST, EVENT_CONTACT_END, EVENT_SENSOR_ENTER, EVENT_SENSOR_EXIT, EVENT_JOINT_BREAK,
+} from './events.ts';
+export { type JointDef, type JointType } from './joints.ts';
+export { QueryFilter, RayHit, ShapeHit, PointHit, rayCastCollider } from './queries.ts';
+export { debugDraw, DEBUG_SHAPES, DEBUG_AABBS, DEBUG_CONTACTS, DEBUG_JOINTS, DEBUG_COLORS } from './debug-draw.ts';
+export { stack, pyramid, chain, ragdoll, rotationFromTo, axisAngle, type ChainOptions, type Ragdoll } from './builders.ts';
+export { CharacterController, type CharacterOptions } from './character.ts';

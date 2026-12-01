@@ -1,0 +1,2023 @@
+// The physics world: bodies, colliders, contacts and joints in preallocated
+// typed arrays, advanced with a fixed timestep.
+//
+// One fixed step:
+//   1. find new pairs for colliders whose fat boxes moved (broad phase);
+//   2. update every contact with an awake body (narrow phase, once per step);
+//   3. prepare contact and joint constraints;
+//   4. substeps: integrate velocities, warm start, solve (biased), integrate
+//      positions, relax (unbiased);
+//   5. restitution, store impulses, update transforms and fat boxes;
+//   6. continuous collision for fast bodies that asked for it;
+//   7. islands: bodies that have rested long enough fall asleep together;
+//   8. contact events with the step's impulses.
+// Nothing here allocates once the scene exists; every loop runs in index
+// order, so equal inputs give bit-identical results (ARCHITECTURE §12).
+
+import { assertFiniteArray, fail } from '../core/assert.ts';
+import { AabbTree, PairTable } from './broadphase.ts';
+import { resolveConfig, type WorldConfig, type WorldOptions } from './config.ts';
+import { Convex } from './convex.ts';
+import { EventQueue, EVENT_CONTACT_BEGIN, EVENT_CONTACT_END, EVENT_CONTACT_PERSIST, EVENT_SENSOR_ENTER, EVENT_SENSOR_EXIT } from './events.ts';
+import { ManifoldBuilder, NP, NP_FACE_TOL, NP_ID_BASE, NP_SPEC } from './manifold.ts';
+import { atan2, invertSym, quatNormalize, quatToMat3, rotateSym } from './math.ts';
+import { collideConvexPair } from './narrowphase.ts';
+import { ContactSolver, COUNT_NARROW, COUNT_SIZE, P_BAUMGARTE, P_BETA, P_BLEND, P_H, P_HERTZ, P_INVH, P_MAXCORR, P_MAXPUSH, P_REST_THRESHOLD, P_RIGID, P_SLOP, P_TOL, P_UPX, P_UPY, P_UPZ, P_ZETA } from './solver.ts';
+import { hashWords, StateRegistry } from './state.ts';
+import {
+  BF_ALLOW_SLEEP, BF_AWAKE, BF_BULLET, BF_CCD, BF_GYRO, BodyStore, BODY_DYNAMIC, BODY_KINEMATIC, BODY_STATIC,
+  CF_EV_BEGIN, CF_EV_END, CF_EV_PERSIST, CF_SENSOR, ColliderStore, COMBINE_AVERAGE, COMBINE_GEOMETRIC, COMBINE_MAX,
+  COMBINE_MIN, COMBINE_MULTIPLY, ContactStore, KF_DISABLED, KF_GEOM, KF_SENSOR, KF_TOUCHING,
+  LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TX, LOCK_TY, LOCK_TZ, MS, M_COUNT, M_FX, M_NX, M_POINTS, M_RX, M_TWIST,
+  PS, P_ID, P_IMPULSE, P_SEP, P_SPEED, P_TOTAL, P_X,
+} from './store.ts';
+import { accumulateMass, SHAPE_COMPOUND, SHAPE_CYLINDER, SHAPE_HEIGHTFIELD, SHAPE_HULL, SHAPE_MESH, SHAPE_PLANE, SHAPE_SPHERE, SHAPE_BOX, SHAPE_CAPSULE, type ColliderMaterial, type CombineRule, type Shape } from './shapes.ts';
+import { collideMeshPair, type MeshCollideContext } from './mesh-collide.ts';
+import { JointStore, type JointDef } from './joints.ts';
+import { continuousCollision } from './ccd.ts';
+import { closestPoint, overlapAabb, overlapShape, rayCast, shapeCast, type PointHit, type QueryFilter, type RayHit, type ShapeHit } from './queries.ts';
+
+export type BodyType = 'static' | 'kinematic' | 'dynamic';
+
+export interface ColliderDef extends ColliderMaterial {
+  /** Pose of the shape relative to the body origin. */
+  position?: ArrayLike<number>;
+  rotation?: ArrayLike<number>;
+  /** Contact events this collider reports; default begin and end. */
+  events?: { begin?: boolean; persist?: boolean; end?: boolean };
+}
+
+export interface BodyDef extends ColliderMaterial {
+  type?: BodyType;
+  /** Pose of the body origin in the world. */
+  position?: ArrayLike<number>;
+  rotation?: ArrayLike<number>;
+  /** Shape of the body. A compound shape creates one collider per child. */
+  shape?: Shape;
+  /** Pose of `shape` relative to the body origin. */
+  shapePosition?: ArrayLike<number>;
+  shapeRotation?: ArrayLike<number>;
+  events?: { begin?: boolean; persist?: boolean; end?: boolean };
+  linearVelocity?: ArrayLike<number>;
+  angularVelocity?: ArrayLike<number>;
+  linearDamping?: number;
+  angularDamping?: number;
+  gravityScale?: number;
+  /** Overrides the mass from shapes and density; inertia scales with it. */
+  mass?: number;
+  /** Overrides the centre of mass (body frame). */
+  centerOfMass?: ArrayLike<number>;
+  /** LOCK_* bits: world axes the body cannot translate along or rotate about. */
+  locks?: number;
+  /** 'xy': 2D mode in the XY plane (locks z translation and x/y rotation). */
+  planar?: 'xy' | 'xz' | 'yz';
+  allowSleep?: boolean;
+  awake?: boolean;
+  /** Continuous collision for small fast bodies. */
+  ccd?: boolean;
+  /** Keeps world angular momentum when rotating (gyroscopic effect). Default true. */
+  gyroscopic?: boolean;
+  sleepThreshold?: number;
+  bodyUserData?: number;
+}
+
+/** Phases of a fixed step, as indices into World.timings. */
+export const PHASE_BROAD = 0, PHASE_NARROW = 1, PHASE_SOLVER = 2, PHASE_POSITIONS = 3, PHASE_EVENTS = 4, PHASE_ISLANDS = 5, PHASE_SLEEP = 6, PHASE_COUNT = 7;
+export const PHASE_NAMES = ['broad phase', 'narrow phase', 'solver', 'positions', 'events', 'islands', 'sleeping'];
+
+function gMag(g: Float64Array): number {
+  return Math.max(Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]), 1);
+}
+
+const COMBINE_RULES: Record<CombineRule, number> = { average: COMBINE_AVERAGE, min: COMBINE_MIN, max: COMBINE_MAX, multiply: COMBINE_MULTIPLY, geometric: COMBINE_GEOMETRIC };
+
+/**
+ * Combines two colliders' material values (src[a], src[b]) by the stricter of
+ * their rules into out[o]. Arrays and indices only: doubles passed to or
+ * returned from a call V8 does not inline are boxed.
+ */
+function combineInto(out: Float64Array, o: number, src: Float64Array, rules: Uint8Array, a: number, b: number): void {
+  const x = src[a], y = src[b];
+  const r = rules[a] > rules[b] ? rules[a] : rules[b];
+  let v: number;
+  switch (r) {
+    case COMBINE_MIN: v = x < y ? x : y; break;
+    case COMBINE_MAX: v = x > y ? x : y; break;
+    case COMBINE_MULTIPLY: v = x * y; break;
+    case COMBINE_GEOMETRIC: v = Math.sqrt(x * y); break;
+    default: v = 0.5 * (x + y);
+  }
+  out[o] = v;
+}
+
+// Scalar state kept in a registered array so snapshots capture it.
+const S_ACC = 0, S_TIME = 1, S_STEPS = 2, S_ALPHA = 3;
+
+export interface WorldStats {
+  bodies: number;
+  awakeBodies: number;
+  colliders: number;
+  contacts: number;
+  manifolds: number;
+  constraints: number;
+  joints: number;
+  /** Pairs or manifolds dropped because a capacity was reached (cumulative). */
+  overflow: number;
+  /** Fixed steps run by the last step(dt). */
+  steps: number;
+}
+
+export class World {
+  readonly config: WorldConfig;
+  readonly state = new StateRegistry();
+  readonly bodies: BodyStore;
+  readonly colliders: ColliderStore;
+  readonly contacts: ContactStore;
+  readonly staticTree: AabbTree;
+  readonly movingTree: AabbTree;
+  readonly pairs: PairTable;
+  readonly joints: JointStore;
+  readonly events: EventQueue;
+  readonly shapes: Shape[] = [];
+  private readonly shapeIds = new Map<Shape, number>();
+  private readonly scalars: Float64Array;
+  private readonly moveBuf: Int32Array;
+  private readonly moveMeta: Int32Array;
+  private readonly overflowCount: Int32Array;
+
+  // Scratch, rebuilt every step.
+  private readonly solver: ContactSolver;
+  private readonly awake: Int32Array;
+  private awakeCount = 0;
+  private manifoldList: Int32Array;
+
+  private readonly queryBuf: Int32Array;
+  private readonly uf: Int32Array;
+  private readonly ufSleep: Float64Array;
+  private readonly ufFlags: Uint8Array;
+  readonly proxyA = new Convex();
+  readonly proxyB = new Convex();
+  private readonly builder = new ManifoldBuilder();
+  private readonly emptyBuilder = new ManifoldBuilder();
+  private readonly meshCtx: MeshCollideContext;
+  private readonly massAcc = new Float64Array(10);
+  private readonly invM = new Float64Array(9);
+  private readonly tmp = new Float64Array(16);
+  private lastSteps = 0;
+  private readonly hashViews: Uint32Array[];
+
+  constructor(options: WorldOptions = {}) {
+    const cfg = this.config = resolveConfig(options);
+    const reg = this.state;
+    this.scalars = reg.f64(8);
+    this.bodies = new BodyStore(reg, cfg.maxBodies);
+    this.colliders = new ColliderStore(reg, cfg.maxColliders);
+    this.contacts = new ContactStore(reg, cfg.maxContacts, cfg.maxManifolds);
+    this.staticTree = new AabbTree(reg, cfg.maxColliders * 2);
+    this.movingTree = new AabbTree(reg, cfg.maxColliders * 2);
+    this.pairs = new PairTable(reg, cfg.maxContacts);
+    this.moveBuf = reg.i32(cfg.maxColliders);
+    this.moveMeta = reg.i32(1);
+    this.overflowCount = reg.i32(1);
+    this.joints = new JointStore(reg, cfg.maxJoints);
+    this.events = new EventQueue(cfg.maxEvents);
+    this.solver = new ContactSolver(cfg.maxManifolds);
+
+    this.awake = new Int32Array(cfg.maxBodies);
+    this.manifoldList = new Int32Array(cfg.maxManifolds);
+    this.queryBuf = new Int32Array(Math.max(1024, cfg.maxColliders));
+    this.uf = new Int32Array(cfg.maxBodies);
+    this.corr = new Float64Array(6 * cfg.maxBodies);
+    this.activeA = new Uint8Array(cfg.maxBodies);
+    this.corrMax = new Float64Array(cfg.maxBodies);
+    this.pushed = new Uint8Array(cfg.maxBodies);
+    this.solver.pushMark = this.pushed;
+    this.solver.massOf = this.bodies.mass;
+    this.solver.work = this.counters;
+    this.activeB = new Uint8Array(cfg.maxBodies);
+    this.ufSleep = new Float64Array(cfg.maxBodies);
+    this.ufFlags = new Uint8Array(cfg.maxBodies);
+    this.meshCtx = { proxy: new Convex(), builders: [new ManifoldBuilder(), new ManifoldBuilder(), new ManifoldBuilder(), new ManifoldBuilder()], count: 0, triangles: new Int32Array(4096) };
+    const B = this.bodies;
+    this.hashViews = [
+      new Uint32Array(B.pos.buffer), new Uint32Array(B.rot.buffer), new Uint32Array(B.vel.buffer),
+    ];
+  }
+
+  // ---- shapes -----------------------------------------------------------------
+
+  private shapeId(s: Shape): number {
+    let id = this.shapeIds.get(s);
+    if (id === undefined) { id = this.shapes.length; this.shapes.push(s); this.shapeIds.set(s, id); }
+    return id;
+  }
+
+  // ---- bodies -----------------------------------------------------------------
+
+  createBody(def: BodyDef = {}): number {
+    // Fail at creation, not in the step: one NaN would spread through every body it touches.
+    if (def.position) assertFiniteArray(def.position, 3, 'physics: createBody position');
+    if (def.rotation) {
+      const q = def.rotation;
+      assertFiniteArray(q, 4, 'physics: createBody rotation');
+      if (!(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] > 0)) fail('physics: createBody rotation is the zero quaternion');
+    }
+    if (def.linearVelocity) assertFiniteArray(def.linearVelocity, 3, 'physics: createBody linearVelocity');
+    if (def.angularVelocity) assertFiniteArray(def.angularVelocity, 3, 'physics: createBody angularVelocity');
+    if (def.mass !== undefined && !Number.isFinite(def.mass)) fail(`physics: createBody mass must be finite, got ${def.mass}`);
+    const B = this.bodies;
+    const b = B.alloc();
+    const type = def.type === 'static' ? BODY_STATIC : def.type === 'kinematic' ? BODY_KINEMATIC : BODY_DYNAMIC;
+    B.type[b] = type;
+    let flags = 0;
+    if (def.allowSleep !== false) flags |= BF_ALLOW_SLEEP;
+    if (type !== BODY_STATIC && def.awake !== false) flags |= BF_AWAKE;
+    if (def.ccd) flags |= BF_CCD | BF_BULLET;
+    if (def.gyroscopic !== false) flags |= BF_GYRO;
+    B.flags[b] = flags;
+    let locks = def.locks ?? 0;
+    if (def.planar === 'xy') locks |= LOCK_TZ | LOCK_RX | LOCK_RY;
+    else if (def.planar === 'xz') locks |= LOCK_TY | LOCK_RX | LOCK_RZ;
+    else if (def.planar === 'yz') locks |= LOCK_TX | LOCK_RY | LOCK_RZ;
+    B.locks[b] = locks;
+    const p = def.position ?? [0, 0, 0], q = def.rotation ?? [0, 0, 0, 1];
+    const t = this.tmp;
+    t[0] = q[0]; t[1] = q[1]; t[2] = q[2]; t[3] = q[3];
+    quatNormalize(t, 0);
+    B.rot[4 * b] = t[0]; B.rot[4 * b + 1] = t[1]; B.rot[4 * b + 2] = t[2]; B.rot[4 * b + 3] = t[3];
+    B.pos[3 * b] = p[0]; B.pos[3 * b + 1] = p[1]; B.pos[3 * b + 2] = p[2];
+    B.localCom[3 * b] = 0; B.localCom[3 * b + 1] = 0; B.localCom[3 * b + 2] = 0;
+    for (let i = 0; i < 6; i++) { B.vel[6 * b + i] = 0; B.force[6 * b + i] = 0; }
+    if (type !== BODY_STATIC) {
+      const lv = def.linearVelocity, av = def.angularVelocity;
+      if (lv) { B.vel[6 * b] = lv[0]; B.vel[6 * b + 1] = lv[1]; B.vel[6 * b + 2] = lv[2]; }
+      if (av) { B.vel[6 * b + 3] = av[0]; B.vel[6 * b + 4] = av[1]; B.vel[6 * b + 5] = av[2]; }
+    }
+    B.linearDamping[b] = def.linearDamping ?? 0;
+    B.angularDamping[b] = def.angularDamping ?? 0;
+    B.gravityScale[b] = def.gravityScale ?? 1;
+    B.sleepThreshold[b] = def.sleepThreshold ?? this.config.sleepThreshold;
+    B.sleepTime[b] = 0; B.blockedTime[b] = 0;
+    B.colliderHead[b] = -1; B.contactHead[b] = -1; B.jointHead[b] = -1;
+    B.islandRoot[b] = -1; B.islandNext[b] = -1; B.islandHead[b] = -1;
+    B.userData[b] = def.bodyUserData ?? 0;
+    B.mass[b] = 0; B.invMass[b] = 0;
+    B.spec[b] = 0;
+    B.massOverride[2 * b] = def.mass !== undefined && def.mass > 0 ? def.mass : 0;
+    B.massOverride[2 * b + 1] = def.centerOfMass ? 1 : 0;
+    if (def.centerOfMass) { B.comOverride[3 * b] = def.centerOfMass[0]; B.comOverride[3 * b + 1] = def.centerOfMass[1]; B.comOverride[3 * b + 2] = def.centerOfMass[2]; }
+    if (def.shape) {
+      if (def.shape.type === SHAPE_COMPOUND) {
+        for (const child of def.shape.children!) {
+          this.addColliderInternal(b, child.shape, { ...def, ...child }, child.position, child.rotation);
+        }
+      } else {
+        this.addColliderInternal(b, def.shape, def, def.shapePosition, def.shapeRotation);
+      }
+    }
+    this.updateMass(b);
+    this.applyLockVelocity(b);
+    B.prevPos[3 * b] = B.pos[3 * b]; B.prevPos[3 * b + 1] = B.pos[3 * b + 1]; B.prevPos[3 * b + 2] = B.pos[3 * b + 2];
+    for (let i = 0; i < 4; i++) B.prevRot[4 * b + i] = B.rot[4 * b + i];
+    this.syncBodyColliders(b, true);
+    return b;
+  }
+
+
+  destroyBody(b: number): void {
+    const B = this.bodies;
+    if (!B.live[b]) return;
+    this.wakeBody(b);
+    this.joints.destroyBodyJoints(this, b);
+    // Whatever rested on it must start moving (a static or sleeping support may vanish).
+    for (let e = B.contactHead[b]; e >= 0; e = this.contacts.edgeNext[e]) {
+      const k = e >> 1, o = this.contacts.bodyA[k] === b ? this.contacts.bodyB[k] : this.contacts.bodyA[k];
+      if (B.type[o] === BODY_DYNAMIC) this.wakeBody(o);
+    }
+    // Contacts first (they reference colliders), then colliders.
+    while (B.contactHead[b] >= 0) this.destroyContact(B.contactHead[b] >> 1, true);
+    let c = B.colliderHead[b];
+    while (c >= 0) {
+      const next = this.colliders.next[c];
+      this.destroyColliderProxy(c);
+      this.colliders.free(c);
+      c = next;
+    }
+    B.colliderHead[b] = -1;
+    this.removeFromIsland(b);
+    for (let i = 0; i < 3; i++) B.invMassVec[3 * b + i] = 0;
+    for (let i = 0; i < 6; i++) B.invInertiaWorld[6 * b + i] = 0;
+    B.free(b);
+  }
+
+  isValid(b: number): boolean { return b >= 0 && b < this.bodies.high && this.bodies.live[b] === 1; }
+
+  addCollider(b: number, shape: Shape, def: ColliderDef = {}): number {
+    if (shape.type === SHAPE_COMPOUND) fail('physics: add compound children one by one or pass the compound to createBody');
+    const c = this.addColliderInternal(b, shape, def, def.position, def.rotation);
+    this.updateMass(b);
+    this.syncBodyColliders(b, true);
+    this.wakeBody(b);
+    return c;
+  }
+
+  private addColliderInternal(b: number, shape: Shape, def: ColliderMaterial & { events?: ColliderDef['events'] }, position: ArrayLike<number> | undefined, rotation: ArrayLike<number> | undefined): number {
+    const B = this.bodies, C = this.colliders;
+    if (shape.isStaticOnly && B.type[b] === BODY_DYNAMIC) fail(`physics: ${shape.kind} shapes can only be used on static or kinematic bodies`);
+    const c = C.alloc();
+    C.body[c] = b;
+    C.shape[c] = this.shapeId(shape);
+    C.next[c] = B.colliderHead[b];
+    B.colliderHead[b] = c;
+    const p = position ?? [0, 0, 0], q = rotation ?? [0, 0, 0, 1];
+    C.localPos[3 * c] = p[0]; C.localPos[3 * c + 1] = p[1]; C.localPos[3 * c + 2] = p[2];
+    const t = this.tmp;
+    t[0] = q[0]; t[1] = q[1]; t[2] = q[2]; t[3] = q[3];
+    quatNormalize(t, 0);
+    for (let i = 0; i < 4; i++) C.localRot[4 * c + i] = t[i];
+    C.friction[c] = def.friction ?? 0.6;
+    C.restitution[c] = def.restitution ?? 0;
+    C.rolling[c] = def.rollingResistance ?? 0;
+    C.spinning[c] = def.spinningResistance ?? 0;
+    C.density[c] = def.density ?? 1000;
+    C.frictionRule[c] = COMBINE_RULES[def.frictionCombine ?? 'geometric'];
+    C.restitutionRule[c] = COMBINE_RULES[def.restitutionCombine ?? 'max'];
+    C.category[c] = (def.category ?? 1) >>> 0;
+    C.mask[c] = (def.mask ?? 0xffffffff) >>> 0;
+    C.group[c] = def.group ?? 0;
+    let f = def.sensor ? CF_SENSOR : 0;
+    const ev = def.events;
+    if (!ev || ev.begin !== false) f |= CF_EV_BEGIN;
+    if (!ev || ev.end !== false) f |= CF_EV_END;
+    if (ev && ev.persist) f |= CF_EV_PERSIST;
+    C.flags[c] = f;
+    C.userData[c] = def.userData ?? 0;
+    C.proxy[c] = -1;
+    C.tree[c] = B.type[b] === BODY_STATIC ? 0 : 1;
+    return c;
+  }
+
+  removeCollider(c: number): void {
+    const C = this.colliders, B = this.bodies;
+    if (!C.live[c]) return;
+    const b = C.body[c];
+    this.wakeBody(b);
+    // Destroy contacts that use this collider.
+    for (let e = B.contactHead[b]; e >= 0;) {
+      const k = e >> 1;
+      const next = this.contacts.edgeNext[e];
+      if (this.contacts.colliderA[k] === c || this.contacts.colliderB[k] === c) {
+        const o = this.contacts.bodyA[k] === b ? this.contacts.bodyB[k] : this.contacts.bodyA[k];
+        if (B.type[o] === BODY_DYNAMIC) this.wakeBody(o);
+        this.destroyContact(k, true);
+        e = B.contactHead[b];
+        continue;
+      }
+      e = next;
+    }
+    // Unlink from the body list.
+    let prev = -1;
+    for (let i = B.colliderHead[b]; i >= 0; i = C.next[i]) {
+      if (i === c) { if (prev < 0) B.colliderHead[b] = C.next[i]; else C.next[prev] = C.next[i]; break; }
+      prev = i;
+    }
+    this.destroyColliderProxy(c);
+    C.free(c);
+    this.updateMass(b);
+    this.syncBodyColliders(b, true);
+  }
+
+  private destroyColliderProxy(c: number): void {
+    const C = this.colliders;
+    const p = C.proxy[c];
+    if (p >= 0) {
+      (C.tree[c] === 0 ? this.staticTree : this.movingTree).destroyProxy(p);
+      C.proxy[c] = -1;
+    }
+    if (C.moved[c]) {
+      // Remove from the move buffer, keeping order.
+      const n = this.moveMeta[0];
+      let w = 0;
+      for (let i = 0; i < n; i++) { const x = this.moveBuf[i]; if (x !== c) this.moveBuf[w++] = x; }
+      this.moveMeta[0] = w;
+      C.moved[c] = 0;
+    }
+  }
+
+  /** Recomputes mass, centre of mass and inertia from the colliders, keeping the body origin fixed. */
+  private updateMass(b: number): void {
+    const B = this.bodies, C = this.colliders;
+    // Origin before the change.
+    const t = this.tmp;
+    this.originOf(b, t, 0);
+    const ox = t[0], oy = t[1], oz = t[2];
+    const acc = this.massAcc;
+    acc.fill(0);
+    const dynamic = B.type[b] === BODY_DYNAMIC;
+    let extent = 0, thick = Infinity;
+    if (dynamic) {
+      for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
+        if (C.flags[c] & CF_SENSOR) continue;
+        accumulateMass(acc, this.shapes[C.shape[c]], C.density[c], C.localPos.subarray(3 * c, 3 * c + 3), C.localRot.subarray(4 * c, 4 * c + 4));
+      }
+    }
+    let m = acc[0];
+    let cx = 0, cy = 0, cz = 0;
+    const I = B.inertia, o6 = 6 * b;
+    if (dynamic) {
+      if (m > 0) { cx = acc[1] / m; cy = acc[2] / m; cz = acc[3] / m; }
+      if (B.massOverride[2 * b + 1] === 1) { cx = B.comOverride[3 * b]; cy = B.comOverride[3 * b + 1]; cz = B.comOverride[3 * b + 2]; }
+      // Inertia about the centre of mass.
+      let ixx = acc[4] - m * (cy * cy + cz * cz), iyy = acc[5] - m * (cx * cx + cz * cz), izz = acc[6] - m * (cx * cx + cy * cy);
+      let ixy = acc[7] + m * cx * cy, ixz = acc[8] + m * cx * cz, iyz = acc[9] + m * cy * cz;
+      if (!(m > 0)) {
+        // No volume: unit mass, unit-sphere inertia.
+        m = 1; ixx = iyy = izz = 0.4; ixy = ixz = iyz = 0;
+      }
+      const mo = B.massOverride[2 * b];
+      if (mo > 0) {
+        const s = mo / m;
+        m = mo; ixx *= s; iyy *= s; izz *= s; ixy *= s; ixz *= s; iyz *= s;
+      }
+      B.mass[b] = m; B.invMass[b] = 1 / m;
+      I[o6] = ixx; I[o6 + 1] = iyy; I[o6 + 2] = izz; I[o6 + 3] = ixy; I[o6 + 4] = ixz; I[o6 + 5] = iyz;
+      invertSym(B.invInertia, o6, I, o6);
+      const iso = Math.abs(ixx - iyy) <= 1e-9 * ixx && Math.abs(ixx - izz) <= 1e-9 * ixx && ixy === 0 && ixz === 0 && iyz === 0;
+      if (iso) B.flags[b] &= ~BF_GYRO;
+    } else {
+      B.mass[b] = 0; B.invMass[b] = 0;
+      for (let i = 0; i < 6; i++) { I[o6 + i] = 0; B.invInertia[o6 + i] = 0; }
+    }
+    B.localCom[3 * b] = cx; B.localCom[3 * b + 1] = cy; B.localCom[3 * b + 2] = cz;
+    for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
+      const x = C.localPos[3 * c] - cx, y = C.localPos[3 * c + 1] - cy, z = C.localPos[3 * c + 2] - cz;
+      C.comOffset[3 * c] = x; C.comOffset[3 * c + 1] = y; C.comOffset[3 * c + 2] = z;
+      const s = this.shapes[C.shape[c]];
+      const e = Math.sqrt(x * x + y * y + z * z) + s.boundingRadius;
+      if (e > extent && !s.isStaticOnly) extent = e;
+      if (s.thickness < thick) thick = s.thickness;
+    }
+    B.extent[b] = extent;
+    B.thickness[b] = thick;
+    if (B.type[b] !== BODY_STATIC) {
+      // Speculative distance: a quarter of the body's thickness (at most
+      // speculativeDistance) plus how far it can move in one step.
+      const cfg = this.config, o = 6 * b, v = B.vel;
+      const tq = cfg.speculativeScale * thick;
+      const sv = Math.sqrt(v[o] * v[o] + v[o + 1] * v[o + 1] + v[o + 2] * v[o + 2]);
+      const sw = Math.sqrt(v[o + 3] * v[o + 3] + v[o + 4] * v[o + 4] + v[o + 5] * v[o + 5]);
+      let spec = (tq < cfg.speculativeDistance ? tq : cfg.speculativeDistance) + (sv + sw * extent) * cfg.timestep;
+      if (!(B.flags[b] & BF_CCD) && spec > cfg.maxSpeculativeDistance) spec = cfg.maxSpeculativeDistance;
+      B.spec[b] = spec;
+    }
+    // Keep the origin: COM = origin + R·localCom.
+    this.setOrigin(b, ox, oy, oz);
+  }
+
+  /** Writes the body origin (world) into out[o..]. */
+  private originOf(b: number, out: Float64Array, o: number): void {
+    const B = this.bodies;
+    const q = B.rot, qo = 4 * b;
+    const lx = B.localCom[3 * b], ly = B.localCom[3 * b + 1], lz = B.localCom[3 * b + 2];
+    const qx = q[qo], qy = q[qo + 1], qz = q[qo + 2], qw = q[qo + 3];
+    const tx = 2 * (qy * lz - qz * ly), ty = 2 * (qz * lx - qx * lz), tz = 2 * (qx * ly - qy * lx);
+    const rx = lx + qw * tx + (qy * tz - qz * ty), ry = ly + qw * ty + (qz * tx - qx * tz), rz = lz + qw * tz + (qx * ty - qy * tx);
+    out[o] = B.pos[3 * b] - rx; out[o + 1] = B.pos[3 * b + 1] - ry; out[o + 2] = B.pos[3 * b + 2] - rz;
+  }
+
+  private setOrigin(b: number, x: number, y: number, z: number): void {
+    const B = this.bodies;
+    const q = B.rot, qo = 4 * b;
+    const lx = B.localCom[3 * b], ly = B.localCom[3 * b + 1], lz = B.localCom[3 * b + 2];
+    const qx = q[qo], qy = q[qo + 1], qz = q[qo + 2], qw = q[qo + 3];
+    const tx = 2 * (qy * lz - qz * ly), ty = 2 * (qz * lx - qx * lz), tz = 2 * (qx * ly - qy * lx);
+    const rx = lx + qw * tx + (qy * tz - qz * ty), ry = ly + qw * ty + (qz * tx - qx * tz), rz = lz + qw * tz + (qx * ty - qy * tx);
+    B.pos[3 * b] = x + rx; B.pos[3 * b + 1] = y + ry; B.pos[3 * b + 2] = z + rz;
+  }
+
+  private applyLockVelocity(b: number): void {
+    const B = this.bodies, L = B.locks[b], v = B.vel, o = 6 * b;
+    if (L & LOCK_TX) v[o] = 0; if (L & LOCK_TY) v[o + 1] = 0; if (L & LOCK_TZ) v[o + 2] = 0;
+    if (L & LOCK_RX) v[o + 3] = 0; if (L & LOCK_RY) v[o + 4] = 0; if (L & LOCK_RZ) v[o + 5] = 0;
+  }
+
+  /** World inverse inertia (rotation locks applied) of body b into out[o..o+6). */
+  worldInvInertia(b: number, out: Float64Array, o: number): void {
+    const B = this.bodies;
+    const m = this.invM;
+    quatToMat3(B.rot, 4 * b, m, 0);
+    rotateSym(out, o, m, 0, B.invInertia, 6 * b);
+    const L = B.locks[b];
+    if (L & (LOCK_RX | LOCK_RY | LOCK_RZ)) {
+      if (L & LOCK_RX) { out[o] = 0; out[o + 3] = 0; out[o + 4] = 0; }
+      if (L & LOCK_RY) { out[o + 1] = 0; out[o + 3] = 0; out[o + 5] = 0; }
+      if (L & LOCK_RZ) { out[o + 2] = 0; out[o + 4] = 0; out[o + 5] = 0; }
+    }
+  }
+
+  // ---- collider transforms ----------------------------------------------------
+
+  /** Updates world poses and boxes of b's colliders; `force` reinserts the fat boxes. */
+  private syncBodyColliders(b: number, force: boolean): void {
+    const B = this.bodies, C = this.colliders;
+    const q = B.rot, qo = 4 * b;
+    const qx = q[qo], qy = q[qo + 1], qz = q[qo + 2], qw = q[qo + 3];
+    const px = B.pos[3 * b], py = B.pos[3 * b + 1], pz = B.pos[3 * b + 2];
+    for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
+      const lq = C.localRot, lo = 4 * c;
+      const bx = lq[lo], by = lq[lo + 1], bz = lq[lo + 2], bw = lq[lo + 3];
+      const wr = C.worldRot, wo = 4 * c;
+      wr[wo] = qw * bx + qx * bw + qy * bz - qz * by;
+      wr[wo + 1] = qw * by - qx * bz + qy * bw + qz * bx;
+      wr[wo + 2] = qw * bz + qx * by - qy * bx + qz * bw;
+      wr[wo + 3] = qw * bw - qx * bx - qy * by - qz * bz;
+      const ox = C.comOffset[3 * c], oy = C.comOffset[3 * c + 1], oz = C.comOffset[3 * c + 2];
+      const tx = 2 * (qy * oz - qz * oy), ty = 2 * (qz * ox - qx * oz), tz = 2 * (qx * oy - qy * ox);
+      C.worldPos[3 * c] = px + ox + qw * tx + (qy * tz - qz * ty);
+      C.worldPos[3 * c + 1] = py + oy + qw * ty + (qz * tx - qx * tz);
+      C.worldPos[3 * c + 2] = pz + oz + qw * tz + (qx * ty - qy * tx);
+      quatToMat3(wr, wo, C.worldMat, 9 * c);
+      this.computeAabb(c);
+      this.updateProxy(c, b, force);
+    }
+  }
+
+  private computeAabb(c: number): void {
+    const C = this.colliders;
+    const s = this.shapes[C.shape[c]];
+    const m = C.worldMat, mo = 9 * c, a = C.aabb, ao = 6 * c;
+    const px = C.worldPos[3 * c], py = C.worldPos[3 * c + 1], pz = C.worldPos[3 * c + 2];
+    const r = s.radius;
+    let ex: number, ey: number, ez: number, cx = px, cy = py, cz = pz;
+    switch (s.type) {
+      case SHAPE_SPHERE: ex = ey = ez = r; break;
+      case SHAPE_CAPSULE: {
+        const h = s.hy;
+        ex = Math.abs(m[mo + 1]) * h + r; ey = Math.abs(m[mo + 4]) * h + r; ez = Math.abs(m[mo + 7]) * h + r;
+        break;
+      }
+      case SHAPE_BOX: {
+        ex = Math.abs(m[mo]) * s.hx + Math.abs(m[mo + 1]) * s.hy + Math.abs(m[mo + 2]) * s.hz + r;
+        ey = Math.abs(m[mo + 3]) * s.hx + Math.abs(m[mo + 4]) * s.hy + Math.abs(m[mo + 5]) * s.hz + r;
+        ez = Math.abs(m[mo + 6]) * s.hx + Math.abs(m[mo + 7]) * s.hy + Math.abs(m[mo + 8]) * s.hz + r;
+        break;
+      }
+      case SHAPE_CYLINDER: {
+        const ax = m[mo + 1], ay = m[mo + 4], az = m[mo + 7];
+        const rc = s.hx, h = s.hy;
+        ex = Math.abs(ax) * h + rc * Math.sqrt(Math.max(0, 1 - ax * ax)) + r;
+        ey = Math.abs(ay) * h + rc * Math.sqrt(Math.max(0, 1 - ay * ay)) + r;
+        ez = Math.abs(az) * h + rc * Math.sqrt(Math.max(0, 1 - az * az)) + r;
+        break;
+      }
+      default: {
+        // Hull, mesh, heightfield, plane: transform the local box.
+        const lb = s.localAabb;
+        const lcx = (lb[0] + lb[3]) * 0.5, lcy = (lb[1] + lb[4]) * 0.5, lcz = (lb[2] + lb[5]) * 0.5;
+        const lex = (lb[3] - lb[0]) * 0.5, ley = (lb[4] - lb[1]) * 0.5, lez = (lb[5] - lb[2]) * 0.5;
+        cx = px + m[mo] * lcx + m[mo + 1] * lcy + m[mo + 2] * lcz;
+        cy = py + m[mo + 3] * lcx + m[mo + 4] * lcy + m[mo + 5] * lcz;
+        cz = pz + m[mo + 6] * lcx + m[mo + 7] * lcy + m[mo + 8] * lcz;
+        ex = Math.abs(m[mo]) * lex + Math.abs(m[mo + 1]) * ley + Math.abs(m[mo + 2]) * lez;
+        ey = Math.abs(m[mo + 3]) * lex + Math.abs(m[mo + 4]) * ley + Math.abs(m[mo + 5]) * lez;
+        ez = Math.abs(m[mo + 6]) * lex + Math.abs(m[mo + 7]) * ley + Math.abs(m[mo + 8]) * lez;
+        if (s.type === SHAPE_PLANE) {
+          const BIG = 1e6;
+          // Recompute exactly for planes: bounded only along an axis-aligned normal.
+          ex = ey = ez = BIG; cx = 0; cy = 0; cz = 0;
+          const nx = m[mo] * s.plane[0] + m[mo + 1] * s.plane[1] + m[mo + 2] * s.plane[2];
+          const ny = m[mo + 3] * s.plane[0] + m[mo + 4] * s.plane[1] + m[mo + 5] * s.plane[2];
+          const nz = m[mo + 6] * s.plane[0] + m[mo + 7] * s.plane[1] + m[mo + 8] * s.plane[2];
+          const d = s.plane[3] + nx * px + ny * py + nz * pz;
+          a[ao] = -BIG; a[ao + 1] = -BIG; a[ao + 2] = -BIG; a[ao + 3] = BIG; a[ao + 4] = BIG; a[ao + 5] = BIG;
+          if (nx > 0.999999) a[ao + 3] = d; else if (nx < -0.999999) a[ao] = -d;
+          if (ny > 0.999999) a[ao + 4] = d; else if (ny < -0.999999) a[ao + 1] = -d;
+          if (nz > 0.999999) a[ao + 5] = d; else if (nz < -0.999999) a[ao + 2] = -d;
+          return;
+        }
+        ex += r; ey += r; ez += r;
+      }
+    }
+    a[ao] = cx - ex; a[ao + 1] = cy - ey; a[ao + 2] = cz - ez;
+    a[ao + 3] = cx + ex; a[ao + 4] = cy + ey; a[ao + 5] = cz + ez;
+  }
+
+  private updateProxy(c: number, b: number, force: boolean): void {
+    const C = this.colliders, a = C.aabb, o = 6 * c;
+    const spec = this.bodies.spec[b];
+    const tree = C.tree[c] === 0 ? this.staticTree : this.movingTree;
+    const x0 = a[o] - spec, y0 = a[o + 1] - spec, z0 = a[o + 2] - spec;
+    const x1 = a[o + 3] + spec, y1 = a[o + 4] + spec, z1 = a[o + 5] + spec;
+    const p = C.proxy[c];
+    if (p >= 0 && !force && tree.contains(p, x0, y0, z0, x1, y1, z1)) return;
+    const s = this.shapes[C.shape[c]];
+    let margin = 0;
+    if (C.tree[c] === 1) {
+      margin = 0.25 * s.thickness;
+      if (margin > this.config.aabbMargin) margin = this.config.aabbMargin;
+    }
+    if (p < 0) C.proxy[c] = tree.createProxy(x0 - margin, y0 - margin, z0 - margin, x1 + margin, y1 + margin, z1 + margin, c);
+    else tree.moveProxy(p, x0 - margin, y0 - margin, z0 - margin, x1 + margin, y1 + margin, z1 + margin);
+    if (!C.moved[c]) {
+      C.moved[c] = 1;
+      this.moveBuf[this.moveMeta[0]++] = c;
+    }
+  }
+
+  // ---- body state access --------------------------------------------------------
+
+  getPosition(b: number, out: Float64Array | Float32Array | number[]): void {
+    const t = this.tmp;
+    this.originOf(b, t, 0);
+    out[0] = t[0]; out[1] = t[1]; out[2] = t[2];
+  }
+
+  getRotation(b: number, out: Float64Array | Float32Array | number[]): void {
+    const r = this.bodies.rot, o = 4 * b;
+    out[0] = r[o]; out[1] = r[o + 1]; out[2] = r[o + 2]; out[3] = r[o + 3];
+  }
+
+  getCenterOfMass(b: number, out: Float64Array | Float32Array | number[]): void {
+    const p = this.bodies.pos, o = 3 * b;
+    out[0] = p[o]; out[1] = p[o + 1]; out[2] = p[o + 2];
+  }
+
+  getLinearVelocity(b: number, out: Float64Array | Float32Array | number[]): void {
+    const v = this.bodies.vel, o = 6 * b;
+    out[0] = v[o]; out[1] = v[o + 1]; out[2] = v[o + 2];
+  }
+
+  getAngularVelocity(b: number, out: Float64Array | Float32Array | number[]): void {
+    const v = this.bodies.vel, o = 6 * b + 3;
+    out[0] = v[o]; out[1] = v[o + 1]; out[2] = v[o + 2];
+  }
+
+  getMass(b: number): number { return this.bodies.mass[b]; }
+
+  isAwake(b: number): boolean { return (this.bodies.flags[b] & BF_AWAKE) !== 0; }
+
+  /** Teleports the body origin; wakes it and refreshes its contacts' broad-phase pairs. */
+  setTransform(b: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void {
+    const B = this.bodies;
+    if (rotation) {
+      const t = this.tmp;
+      t[0] = rotation[0]; t[1] = rotation[1]; t[2] = rotation[2]; t[3] = rotation[3];
+      quatNormalize(t, 0);
+      for (let i = 0; i < 4; i++) B.rot[4 * b + i] = t[i];
+    }
+    this.setOrigin(b, position[0], position[1], position[2]);
+    for (let i = 0; i < 3; i++) B.prevPos[3 * b + i] = B.pos[3 * b + i];
+    for (let i = 0; i < 4; i++) B.prevRot[4 * b + i] = B.rot[4 * b + i];
+    this.syncBodyColliders(b, true);
+    this.wakeBody(b);
+    if (B.type[b] === BODY_STATIC) this.wakeTouching(b);
+  }
+
+  setLinearVelocity(b: number, x: number, y: number, z: number): void {
+    const B = this.bodies;
+    if (B.type[b] === BODY_STATIC) return;
+    B.vel[6 * b] = x; B.vel[6 * b + 1] = y; B.vel[6 * b + 2] = z;
+    this.applyLockVelocity(b);
+    if (x !== 0 || y !== 0 || z !== 0) this.wakeBody(b);
+  }
+
+  setAngularVelocity(b: number, x: number, y: number, z: number): void {
+    const B = this.bodies;
+    if (B.type[b] === BODY_STATIC) return;
+    B.vel[6 * b + 3] = x; B.vel[6 * b + 4] = y; B.vel[6 * b + 5] = z;
+    this.applyLockVelocity(b);
+    if (x !== 0 || y !== 0 || z !== 0) this.wakeBody(b);
+  }
+
+  /** Force (N) at a world point, or at the centre of mass when the point is omitted. Acts during the next fixed step, then is cleared. */
+  applyForce(b: number, fx: number, fy: number, fz: number, point?: ArrayLike<number>): void {
+    const B = this.bodies;
+    if (B.type[b] !== BODY_DYNAMIC) return;
+    this.wakeBody(b);
+    const f = B.force, o = 6 * b;
+    f[o] += fx; f[o + 1] += fy; f[o + 2] += fz;
+    if (point) {
+      const rx = point[0] - B.pos[3 * b], ry = point[1] - B.pos[3 * b + 1], rz = point[2] - B.pos[3 * b + 2];
+      f[o + 3] += ry * fz - rz * fy; f[o + 4] += rz * fx - rx * fz; f[o + 5] += rx * fy - ry * fx;
+    }
+  }
+
+  applyTorque(b: number, tx: number, ty: number, tz: number): void {
+    const B = this.bodies;
+    if (B.type[b] !== BODY_DYNAMIC) return;
+    this.wakeBody(b);
+    const f = B.force, o = 6 * b;
+    f[o + 3] += tx; f[o + 4] += ty; f[o + 5] += tz;
+  }
+
+  /** Impulse (N·s) at a world point, or at the centre of mass. */
+  applyImpulse(b: number, jx: number, jy: number, jz: number, point?: ArrayLike<number>): void {
+    const B = this.bodies;
+    if (B.type[b] !== BODY_DYNAMIC) return;
+    this.wakeBody(b);
+    const im = B.invMass[b], L = B.locks[b], v = B.vel, o = 6 * b;
+    if (!(L & LOCK_TX)) v[o] += im * jx;
+    if (!(L & LOCK_TY)) v[o + 1] += im * jy;
+    if (!(L & LOCK_TZ)) v[o + 2] += im * jz;
+    if (point) {
+      const rx = point[0] - B.pos[3 * b], ry = point[1] - B.pos[3 * b + 1], rz = point[2] - B.pos[3 * b + 2];
+      this.applyAngularImpulse(b, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
+    }
+  }
+
+  applyAngularImpulse(b: number, jx: number, jy: number, jz: number): void {
+    const B = this.bodies;
+    if (B.type[b] !== BODY_DYNAMIC) return;
+    this.wakeBody(b);
+    const I = this.tmp;
+    this.worldInvInertia(b, I, 10);
+    const v = B.vel, o = 6 * b + 3;
+    v[o] += I[10] * jx + I[13] * jy + I[14] * jz;
+    v[o + 1] += I[13] * jx + I[11] * jy + I[15] * jz;
+    v[o + 2] += I[14] * jx + I[15] * jy + I[12] * jz;
+  }
+
+  /**
+   * Sets a kinematic body's velocities so that it reaches the target origin
+   * and rotation after `dt` seconds.
+   */
+  moveKinematic(b: number, position: ArrayLike<number>, rotation: ArrayLike<number> | null, dt: number): void {
+    const B = this.bodies;
+    if (B.type[b] !== BODY_KINEMATIC || !(dt > 0)) return;
+    const t = this.tmp;
+    this.originOf(b, t, 0);
+    let wx = 0, wy = 0, wz = 0;
+    if (rotation) {
+      // Δq = target · conj(current); ω = axis · angle / dt.
+      const q = B.rot, o = 4 * b;
+      const cx = -q[o], cy = -q[o + 1], cz = -q[o + 2], cw = q[o + 3];
+      const ax = rotation[0], ay = rotation[1], az = rotation[2], aw = rotation[3];
+      let dx = aw * cx + ax * cw + ay * cz - az * cy;
+      let dy = aw * cy - ax * cz + ay * cw + az * cx;
+      let dz = aw * cz + ax * cy - ay * cx + az * cw;
+      let dw = aw * cw - ax * cx - ay * cy - az * cz;
+      if (dw < 0) { dx = -dx; dy = -dy; dz = -dz; dw = -dw; }
+      const s = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (s > 1e-12) {
+        const angle = 2 * atan2(s, dw);
+        const k = angle / (s * dt);
+        wx = dx * k; wy = dy * k; wz = dz * k;
+      }
+    }
+    B.vel[6 * b] = (position[0] - t[0]) / dt;
+    B.vel[6 * b + 1] = (position[1] - t[1]) / dt;
+    B.vel[6 * b + 2] = (position[2] - t[2]) / dt;
+    B.vel[6 * b + 3] = wx; B.vel[6 * b + 4] = wy; B.vel[6 * b + 5] = wz;
+    this.wakeBody(b);
+  }
+
+  setGravityScale(b: number, s: number): void { this.bodies.gravityScale[b] = s; this.wakeBody(b); }
+  setDamping(b: number, linear: number, angular: number): void { this.bodies.linearDamping[b] = linear; this.bodies.angularDamping[b] = angular; }
+  setLocks(b: number, locks: number): void { this.bodies.locks[b] = locks; this.applyLockVelocity(b); this.wakeBody(b); }
+  setBullet(b: number, on: boolean): void { if (on) this.bodies.flags[b] |= BF_CCD | BF_BULLET; else this.bodies.flags[b] &= ~(BF_CCD | BF_BULLET); }
+
+  // ---- queries ------------------------------------------------------------------
+
+  /** Closest ray hit from (ox, oy, oz) along (dx, dy, dz) within maxDistance metres. */
+  rayCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit, filter: QueryFilter | null = null): boolean {
+    return rayCast(this, ox, oy, oz, dx, dy, dz, maxDistance, hit, filter);
+  }
+  /** Sweeps a convex shape along a direction; first collider hit. */
+  shapeCast(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, dx: number, dy: number, dz: number, maxDistance: number, hit: ShapeHit, filter: QueryFilter | null = null): boolean {
+    return shapeCast(this, shape, position, rotation, dx, dy, dz, maxDistance, hit, filter);
+  }
+  /** Colliders touching a convex shape at a pose, written to out; returns the count. */
+  overlapShape(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, out: Int32Array, filter: QueryFilter | null = null): number {
+    return overlapShape(this, shape, position, rotation, out, filter);
+  }
+  /** Colliders whose boxes overlap a world box. */
+  overlapAabb(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array, filter: QueryFilter | null = null): number {
+    return overlapAabb(this, minX, minY, minZ, maxX, maxY, maxZ, out, filter);
+  }
+  /** Nearest collider surface point within maxDistance. */
+  closestPoint(x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter: QueryFilter | null = null): boolean {
+    return closestPoint(this, x, y, z, maxDistance, hit, filter);
+  }
+
+  // ---- joints -------------------------------------------------------------------
+
+  /** Creates a joint between two bodies (see JointDef); returns its handle. */
+  createJoint(def: JointDef): number { return this.joints.create(this, def); }
+  destroyJoint(j: number): void { this.joints.destroy(this, j); }
+  setJointMotor(j: number, speed: number, maxForce: number, enable = true): void { this.joints.setMotor(j, speed, maxForce, enable); this.wakeJoint(j); }
+  setJointLimits(j: number, lower: number, upper: number, enable = true): void { this.joints.setLimits(j, lower, upper, enable); this.wakeJoint(j); }
+  setJointSpring(j: number, hertz: number, dampingRatio: number, length?: number): void { this.joints.setSpring(j, hertz, dampingRatio, length); this.wakeJoint(j); }
+  /** Hinge angle (rad), slider translation (m), cone-twist twist (rad), or anchor distance (m). */
+  getJointValue(j: number): number { return this.joints.value(this, j); }
+  /** World anchors: A's at out[0..3), B's at out[3..6). */
+  getJointAnchors(j: number, out: Float64Array | Float32Array | number[]): void { this.joints.anchors(this, j, out); }
+  /** Peak constraint force (N) and torque (N·m) of the last fixed step. */
+  getJointForce(j: number): number { return this.joints.force[2 * j]; }
+  getJointTorque(j: number): number { return this.joints.force[2 * j + 1]; }
+  isJointBroken(j: number): boolean { return this.joints.isBroken(j); }
+  private wakeJoint(j: number): void { this.wakeBody(this.joints.bodyA[j]); this.wakeBody(this.joints.bodyB[j]); }
+
+  private staticAnchor = -1;
+  /** A shared static body without colliders, for attaching joints to the world. */
+  staticBody(): number {
+    if (this.staticAnchor < 0 || !this.bodies.live[this.staticAnchor]) this.staticAnchor = this.createBody({ type: 'static' });
+    return this.staticAnchor;
+  }
+
+  // ---- sleeping -----------------------------------------------------------------
+
+  wakeBody(b: number): void {
+    const B = this.bodies;
+    if (B.type[b] === BODY_STATIC) return;
+    if (B.flags[b] & BF_AWAKE) { B.sleepTime[b] = 0; return; }
+    const root = B.islandRoot[b];
+    if (root < 0) { this.wakeSingle(b); return; }
+    let i = B.islandHead[root];
+    B.islandHead[root] = -1;
+    while (i >= 0) {
+      const next = B.islandNext[i];
+      B.islandNext[i] = -1; B.islandRoot[i] = -1;
+      this.wakeSingle(i);
+      i = next;
+    }
+    if (!(B.flags[b] & BF_AWAKE)) this.wakeSingle(b);
+  }
+
+  private wakeSingle(b: number): void {
+    const B = this.bodies;
+    B.flags[b] |= BF_AWAKE;
+    B.sleepTime[b] = 0; B.blockedTime[b] = 0;
+  }
+
+  private removeFromIsland(b: number): void {
+    const B = this.bodies;
+    const root = B.islandRoot[b];
+    if (root < 0) return;
+    let prev = -1;
+    for (let i = B.islandHead[root]; i >= 0; i = B.islandNext[i]) {
+      if (i === b) { if (prev < 0) B.islandHead[root] = B.islandNext[i]; else B.islandNext[prev] = B.islandNext[i]; break; }
+      prev = i;
+    }
+    B.islandRoot[b] = -1; B.islandNext[b] = -1;
+  }
+
+  /** Wakes bodies touching b (used when static geometry moves). */
+  private wakeTouching(b: number): void {
+    const B = this.bodies, K = this.contacts;
+    for (let e = B.contactHead[b]; e >= 0; e = K.edgeNext[e]) {
+      const k = e >> 1;
+      const other = (e & 1) === 0 ? K.bodyB[k] : K.bodyA[k];
+      this.wakeBody(other);
+    }
+  }
+
+  /** Puts b's island to sleep at once (when sleeping is allowed). */
+  sleepBody(b: number): void {
+    const B = this.bodies;
+    if (B.type[b] === BODY_STATIC || !(B.flags[b] & BF_AWAKE)) return;
+    B.sleepTime[b] = this.config.timeToSleep;
+  }
+
+  // ---- contacts -----------------------------------------------------------------
+
+  private shouldCollide(ca: number, cb: number): boolean {
+    const C = this.colliders, B = this.bodies;
+    const ba = C.body[ca], bb = C.body[cb];
+    if (ba === bb) return false;
+    const fa = C.flags[ca], fb = C.flags[cb];
+    const sa = (fa & CF_SENSOR) !== 0, sb = (fb & CF_SENSOR) !== 0;
+    if (sa && sb) return false;
+    const ta = B.type[ba], tb = B.type[bb];
+    if (sa || sb) {
+      // Sensors detect non-sensor colliders on moving bodies.
+      const other = sa ? tb : ta;
+      if (other === BODY_STATIC) return false;
+    } else if (ta !== BODY_DYNAMIC && tb !== BODY_DYNAMIC) return false;
+    const ga = C.group[ca], gb = C.group[cb];
+    if (ga !== 0 && ga === gb) return ga > 0;
+    if ((C.category[ca] & C.mask[cb]) === 0 || (C.category[cb] & C.mask[ca]) === 0) return false;
+    if (!this.joints.shouldCollide(this, ba, bb)) return false;
+    const sha = this.shapes[C.shape[ca]], shb = this.shapes[C.shape[cb]];
+    if (sha.isStaticOnly && shb.isStaticOnly) return false;
+    return true;
+  }
+
+  /**
+   * Doubles the contact capacity (and the pair table) when it is reached. It
+   * allocates, so it only happens while a scene is still filling up.
+   */
+  private growContacts(n: number): void {
+    this.contacts.resizeContacts(n);
+    this.pairs.resize(n, true);
+  }
+
+  /** New manifold for contact k; doubles the pool when it is full. */
+  private allocManifold(k: number): number {
+    const K = this.contacts;
+    let m = K.allocManifold(k);
+    if (m < 0) { this.growManifolds(2 * K.manifoldCapacity); m = K.allocManifold(k); }
+    return m;
+  }
+
+  private growManifolds(n: number): void {
+    this.contacts.resizeManifolds(n);
+    this.solver.resize(n);
+    if (this.manifoldList.length < n) this.manifoldList = new Int32Array(n);
+  }
+
+  private createContact(ca: number, cb: number): void {
+    const C = this.colliders, K = this.contacts;
+    // Order by shape type so pair routines see typeA ≤ typeB.
+    let a = ca, b = cb;
+    const ta = this.shapes[C.shape[a]].type, tb = this.shapes[C.shape[b]].type;
+    if (ta > tb || (ta === tb && a > b)) { a = cb; b = ca; }
+    let k = K.alloc();
+    if (k < 0) { this.growContacts(2 * K.capacity); k = K.alloc(); }
+    K.colliderA[k] = a; K.colliderB[k] = b;
+    const ba = C.body[a], bb = C.body[b];
+    K.bodyA[k] = ba; K.bodyB[k] = bb;
+    let f = 0;
+    if ((C.flags[a] | C.flags[b]) & CF_SENSOR) f |= KF_SENSOR;
+    K.flags[k] = f;
+    const mo = 4 * k;
+    combineInto(K.material, mo, C.friction, C.frictionRule, a, b);
+    combineInto(K.material, mo + 1, C.restitution, C.restitutionRule, a, b);
+    K.material[mo + 2] = Math.max(C.rolling[a], C.rolling[b]);
+    K.material[mo + 3] = Math.max(C.spinning[a], C.spinning[b]);
+    K.cache[mo] = 0; K.cache[mo + 1] = 0; K.cache[mo + 2] = 0; K.cache[mo + 3] = 0;
+    K.manifold[k] = -1;
+    // Link into both bodies' contact lists.
+    const B = this.bodies;
+    const eA = 2 * k, eB = 2 * k + 1;
+    K.edgePrev[eA] = -1; K.edgeNext[eA] = B.contactHead[ba];
+    if (B.contactHead[ba] >= 0) K.edgePrev[B.contactHead[ba]] = eA;
+    B.contactHead[ba] = eA;
+    K.edgePrev[eB] = -1; K.edgeNext[eB] = B.contactHead[bb];
+    if (B.contactHead[bb] >= 0) K.edgePrev[B.contactHead[bb]] = eB;
+    B.contactHead[bb] = eB;
+    this.pairs.insert(Math.min(a, b), Math.max(a, b), k);
+  }
+
+  private destroyContact(k: number, emitEnd: boolean): void {
+    const K = this.contacts, B = this.bodies;
+    const a = K.colliderA[k], b = K.colliderB[k];
+    const f = K.flags[k];
+    if (emitEnd && (f & KF_TOUCHING)) this.emitEnd(k);
+    this.pairs.remove(Math.min(a, b), Math.max(a, b));
+    for (let side = 0; side < 2; side++) {
+      const e = 2 * k + side;
+      const body = side === 0 ? K.bodyA[k] : K.bodyB[k];
+      const p = K.edgePrev[e], n = K.edgeNext[e];
+      if (p >= 0) K.edgeNext[p] = n; else B.contactHead[body] = n;
+      if (n >= 0) K.edgePrev[n] = p;
+      K.edgePrev[e] = -1; K.edgeNext[e] = -1;
+    }
+    let m = K.manifold[k];
+    while (m >= 0) { const next = K.mnext[m]; K.freeManifold(m); m = next; }
+    K.manifold[k] = -1;
+    K.free(k);
+  }
+
+  private emitEnd(k: number): void {
+    const K = this.contacts, C = this.colliders;
+    const a = K.colliderA[k], b = K.colliderB[k];
+    if (K.flags[k] & KF_SENSOR) {
+      this.events.push(EVENT_SENSOR_EXIT, a, b, K.bodyA[k], K.bodyB[k]);
+      return;
+    }
+    if (!((C.flags[a] | C.flags[b]) & CF_EV_END)) return;
+    this.events.push(EVENT_CONTACT_END, a, b, K.bodyA[k], K.bodyB[k]);
+  }
+
+  /** Queries each moved collider's fat box against the trees and creates new contacts. */
+  private updatePairs(): void {
+    const C = this.colliders, n = this.moveMeta[0];
+    const buf = this.queryBuf;
+    for (let i = 0; i < n; i++) {
+      const c = this.moveBuf[i];
+      if (!C.live[c] || C.proxy[c] < 0) continue;
+      const tree = C.tree[c] === 0 ? this.staticTree : this.movingTree;
+      const p = C.proxy[c], bx = tree.box, o = 6 * p;
+      const x0 = bx[o], y0 = bx[o + 1], z0 = bx[o + 2], x1 = bx[o + 3], y1 = bx[o + 4], z1 = bx[o + 5];
+      let end = this.movingTree.query(x0, y0, z0, x1, y1, z1, buf, 0);
+      const movingEnd = end;
+      if (C.tree[c] === 1) end = this.staticTree.query(x0, y0, z0, x1, y1, z1, buf, end);
+      for (let j = 0; j < end; j++) {
+        const d = (j < movingEnd ? this.movingTree : this.staticTree).data[buf[j]];
+        if (d === c) continue;
+        // Both moved: the pair is handled from the lower index.
+        if (C.moved[d] && d < c) continue;
+        const lo = c < d ? c : d, hi = c < d ? d : c;
+        if (this.pairs.find(lo, hi) >= 0) continue;
+        if (!this.shouldCollide(c, d)) continue;
+        this.createContact(c, d);
+      }
+    }
+    for (let i = 0; i < n; i++) C.moved[this.moveBuf[i]] = 0;
+    this.moveMeta[0] = 0;
+  }
+
+  private fatOverlap(a: number, b: number): boolean {
+    const C = this.colliders;
+    const ta = C.tree[a] === 0 ? this.staticTree : this.movingTree;
+    const tb = C.tree[b] === 0 ? this.staticTree : this.movingTree;
+    const A = ta.box, Bx = tb.box, oa = 6 * C.proxy[a], ob = 6 * C.proxy[b];
+    return A[oa] <= Bx[ob + 3] && A[oa + 3] >= Bx[ob] && A[oa + 1] <= Bx[ob + 4] && A[oa + 4] >= Bx[ob + 1] && A[oa + 2] <= Bx[ob + 5] && A[oa + 5] >= Bx[ob + 2];
+  }
+
+  /** Loads collider c into a narrow-phase proxy. */
+  setProxy(P: Convex, c: number): void {
+    const C = this.colliders;
+    const s = this.shapes[C.shape[c]];
+    P.setShape(s);
+    P.setTransform(C.worldPos, 3 * c, C.worldMat, 9 * c);
+    P.featureBase = 0;
+    if (s.type === SHAPE_PLANE) {
+      const m = C.worldMat, mo = 9 * c, pl = s.plane;
+      const nx = m[mo] * pl[0] + m[mo + 1] * pl[1] + m[mo + 2] * pl[2];
+      const ny = m[mo + 3] * pl[0] + m[mo + 4] * pl[1] + m[mo + 5] * pl[2];
+      const nz = m[mo + 6] * pl[0] + m[mo + 7] * pl[1] + m[mo + 8] * pl[2];
+      P.triN[0] = nx; P.triN[1] = ny; P.triN[2] = nz;
+      P.hx = pl[3] + nx * C.worldPos[3 * c] + ny * C.worldPos[3 * c + 1] + nz * C.worldPos[3 * c + 2];
+    }
+  }
+
+  private collide(): void {
+    const K = this.contacts, B = this.bodies, C = this.colliders;
+    const cfg = this.config;
+    this.collectActiveContacts();
+    const act = this.activeContacts, na = this.activeContactCount;
+    for (let ai = 0; ai < na; ai++) {
+      const k = act[ai];
+      if (!K.live[k]) continue;
+      const ba = K.bodyA[k], bb = K.bodyB[k];
+      const awakeA = (B.flags[ba] & BF_AWAKE) !== 0, awakeB = (B.flags[bb] & BF_AWAKE) !== 0;
+      if (!awakeA && !awakeB) continue;
+      const ca = K.colliderA[k], cb = K.colliderB[k];
+      if (!this.fatOverlap(ca, cb)) { this.destroyContact(k, true); continue; }
+      const flags = K.flags[k];
+      const spec = B.spec[ba] + B.spec[bb];
+      // Tight boxes apart by more than the speculative distance: nothing to do.
+      const ab = C.aabb, oa = 6 * ca, ob = 6 * cb;
+      if (ab[oa] > ab[ob + 3] + spec || ab[ob] > ab[oa + 3] + spec || ab[oa + 1] > ab[ob + 4] + spec || ab[ob + 1] > ab[oa + 4] + spec || ab[oa + 2] > ab[ob + 5] + spec || ab[ob + 2] > ab[oa + 5] + spec) {
+        if (K.manifold[k] >= 0) this.writeManifold(k, this.emptyBuilder);
+        K.flags[k] = flags & ~KF_GEOM;
+        if ((flags & KF_SENSOR) && (flags & KF_TOUCHING)) { K.flags[k] &= ~KF_TOUCHING; this.emitEnd(k); }
+        continue;
+      }
+      const shA = this.shapes[C.shape[ca]], shB = this.shapes[C.shape[cb]];
+      let touching = false, count = 0;
+      if (shB.type === SHAPE_MESH || shB.type === SHAPE_HEIGHTFIELD) {
+        this.setProxy(this.proxyA, ca);
+        const ctx = this.meshCtx;
+        NP[NP_SPEC] = spec; NP[NP_FACE_TOL] = cfg.faceTolerance; NP[NP_ID_BASE] = 0;
+        collideMeshPair(this, ctx, ca, cb, shB);
+        this.counters[COUNT_NARROW]++;
+        count = this.writeManifolds(k, ctx.builders, ctx.count);
+        let minSep = Infinity;
+        for (let i = 0; i < ctx.count; i++) { const s = ctx.builders[i].minSeparation(); if (s < minSep) minSep = s; }
+        touching = count > 0 && minSep <= ((flags & KF_SENSOR) ? 0 : cfg.touchSlop);
+      } else {
+        this.setProxy(this.proxyA, ca);
+        this.setProxy(this.proxyB, cb);
+        const mb = this.builder;
+        mb.reset();
+        NP[NP_SPEC] = spec; NP[NP_FACE_TOL] = cfg.faceTolerance; NP[NP_ID_BASE] = 0;
+        collideConvexPair(this.proxyA, this.proxyB, K.cache, 4 * k, mb);
+        this.counters[COUNT_NARROW]++;
+        if (flags & KF_SENSOR) {
+          touching = mb.count > 0 && mb.minSeparation() <= 0;
+        } else {
+          count = this.writeManifold(k, mb);
+          touching = count > 0 && mb.minSeparation() <= cfg.touchSlop;
+        }
+      }
+      void shA;
+      if (flags & KF_SENSOR) {
+        const was = (flags & KF_TOUCHING) !== 0;
+        if (touching && !was) { K.flags[k] = flags | KF_TOUCHING; this.events.push(EVENT_SENSOR_ENTER, ca, cb, ba, bb); }
+        else if (!touching && was) { K.flags[k] = flags & ~KF_TOUCHING; this.emitEnd(k); }
+        continue;
+      }
+      // Touching is decided after the solve (geometry or an impulse); keep the geometric part.
+      K.flags[k] = touching ? flags | KF_GEOM : flags & ~KF_GEOM;
+      if (touching) {
+        // Touching a sleeping body wakes its island.
+        if (!awakeA && B.type[ba] === BODY_DYNAMIC) this.wakeBody(ba);
+        if (!awakeB && B.type[bb] === BODY_DYNAMIC) this.wakeBody(bb);
+      }
+    }
+  }
+
+  /**
+   * Overlap still being pushed out keeps a body awake, but only for 2 s: an
+   * overlap that a jammed pile cannot resolve is left rather than letting the
+   * pile jitter forever.
+   */
+  private blockSleep(b: number): void {
+    const B = this.bodies;
+    if (B.type[b] !== BODY_DYNAMIC) return;
+    const h = this.config.timestep;
+    if (B.blockedTime[b] < 2) { B.blockedTime[b] += h; B.sleepTime[b] = 0; }
+  }
+
+  private activeContacts = new Int32Array(0);
+  private activeContactCount = 0;
+  private contactStamp = new Int32Array(0);
+  private stampNow = 0;
+
+  /**
+   * Contacts with at least one awake body, from the awake bodies' contact
+   * lists: everything that loops over contacts in a step walks this list, so
+   * a sleeping world costs (almost) nothing.
+   */
+  private collectActiveContacts(): void {
+    const K = this.contacts, B = this.bodies;
+    if (this.activeContacts.length < K.capacity) { this.activeContacts = new Int32Array(K.capacity); this.contactStamp = new Int32Array(K.capacity); }
+    this.buildAwake();
+    const act = this.activeContacts, st = this.contactStamp;
+    const stamp = ++this.stampNow;
+    let n = 0;
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i];
+      for (let e = B.contactHead[b]; e >= 0; e = K.edgeNext[e]) {
+        const k = e >> 1;
+        if (st[k] !== stamp) { st[k] = stamp; act[n++] = k; }
+      }
+    }
+    this.activeContactCount = n;
+  }
+
+  private readonly oldIds = new Float64Array(4);
+  private readonly oldImp = new Float64Array(4);
+  private readonly oldPos = new Float64Array(12);
+
+  /** Merges new points into the contact's manifold, carrying impulses by feature id. Returns the point count. */
+  private writeManifold(k: number, mb: ManifoldBuilder): number {
+    const K = this.contacts;
+    let m = K.manifold[k];
+    if (mb.count === 0) {
+      while (m >= 0) { const next = K.mnext[m]; K.freeManifold(m); m = next; }
+      K.manifold[k] = -1;
+      return 0;
+    }
+    if (m < 0) {
+      m = this.allocManifold(k);
+      K.manifold[k] = m;
+    } else if (K.mnext[m] >= 0) {
+      let x = K.mnext[m];
+      while (x >= 0) { const next = K.mnext[x]; K.freeManifold(x); x = next; }
+      K.mnext[m] = -1;
+    }
+    this.mergeInto(m, mb);
+    return mb.count;
+  }
+
+  /** Several manifolds (mesh contacts): matches old manifolds by order and ids. */
+  private writeManifolds(k: number, builders: ManifoldBuilder[], n: number): number {
+    const K = this.contacts;
+    let total = 0;
+    let m = K.manifold[k], prev = -1;
+    for (let i = 0; i < n; i++) {
+      const mb = builders[i];
+      if (mb.count === 0) continue;
+      if (m < 0) {
+        m = this.allocManifold(k);
+        if (prev < 0) K.manifold[k] = m; else K.mnext[prev] = m;
+      }
+      this.mergeInto(m, mb);
+      total += mb.count;
+      prev = m;
+      m = K.mnext[m];
+    }
+    // Free leftovers.
+    let x = prev < 0 ? K.manifold[k] : K.mnext[prev];
+    if (prev < 0) K.manifold[k] = -1; else K.mnext[prev] = -1;
+    while (x >= 0) { const next = K.mnext[x]; K.freeManifold(x); x = next; }
+    return total;
+  }
+
+  private mergeInto(m: number, mb: ManifoldBuilder): void {
+    const M = this.contacts.mdata, mo = m * MS;
+    const oldCount = M[mo + M_COUNT];
+    const oi = this.oldIds, ol = this.oldImp, op = this.oldPos;
+    for (let j = 0; j < oldCount; j++) {
+      const p = mo + M_POINTS + j * PS;
+      oi[j] = M[p + P_ID]; ol[j] = M[p + P_IMPULSE];
+      op[3 * j] = M[p]; op[3 * j + 1] = M[p + 1]; op[3 * j + 2] = M[p + 2];
+    }
+    const nx = mb.n[0], ny = mb.n[1], nz = mb.n[2];
+    if (oldCount === 0 || nx * M[mo + M_NX] + ny * M[mo + M_NX + 1] + nz * M[mo + M_NX + 2] < 0.95) {
+      M[mo + M_FX] = 0; M[mo + M_FX + 1] = 0; M[mo + M_FX + 2] = 0; M[mo + M_TWIST] = 0;
+      M[mo + M_RX] = 0; M[mo + M_RX + 1] = 0; M[mo + M_RX + 2] = 0;
+    }
+    M[mo + M_NX] = nx; M[mo + M_NX + 1] = ny; M[mo + M_NX + 2] = nz;
+    const count = mb.count > 4 ? 4 : mb.count;
+    // Old points already claimed by a new one (bit mask).
+    let used = 0;
+    const r2 = this.config.matchDistance * this.config.matchDistance;
+    for (let i = 0; i < count; i++) {
+      const p = mo + M_POINTS + i * PS;
+      const id = mb.ids[i];
+      const px = mb.pts[3 * i], py = mb.pts[3 * i + 1], pz = mb.pts[3 * i + 2];
+      let match = -1;
+      for (let j = 0; j < oldCount; j++) if (oi[j] === id && !(used & (1 << j))) { match = j; break; }
+      if (match < 0) {
+        // Feature changed (e.g. a vertex moved across a clipping edge): the nearest old point keeps the impulse.
+        let best = r2;
+        for (let j = 0; j < oldCount; j++) {
+          if (used & (1 << j)) continue;
+          const dx = op[3 * j] - px, dy = op[3 * j + 1] - py, dz = op[3 * j + 2] - pz;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < best) { best = d2; match = j; }
+        }
+      }
+      let imp = 0;
+      if (match >= 0) { imp = ol[match]; used |= 1 << match; }
+      M[p + P_X] = px; M[p + P_X + 1] = py; M[p + P_X + 2] = pz;
+      M[p + P_SEP] = mb.sep[i];
+      M[p + P_ID] = id;
+      M[p + P_IMPULSE] = imp;
+      M[p + P_TOTAL] = 0;
+      M[p + P_SPEED] = 0;
+    }
+    M[mo + M_COUNT] = count;
+  }
+
+  // ---- stepping -------------------------------------------------------------------
+
+  get time(): number { return this.scalars[S_TIME]; }
+  get stepCount(): number { return this.scalars[S_STEPS]; }
+  /** Fraction of a fixed step left in the accumulator, for interpolation. */
+  get alpha(): number { return this.scalars[S_ALPHA]; }
+
+  /** Advances by dt seconds of real time using fixed steps. */
+  step(dt: number): void {
+    this.events.clear();
+    const cfg = this.config, s = this.scalars, h = cfg.timestep;
+    s[S_ACC] += dt * cfg.timeScale;
+    let n = 0;
+    while (s[S_ACC] >= h && n < cfg.maxStepsPerCall) {
+      this.fixedStep();
+      s[S_ACC] -= h;
+      n++;
+    }
+    if (s[S_ACC] >= h) s[S_ACC] -= Math.floor(s[S_ACC] / h) * h;
+    s[S_ALPHA] = s[S_ACC] / h;
+    this.lastSteps = n;
+  }
+
+  /** Runs exactly one fixed step, ignoring the accumulator. */
+  /**
+   * Optional clock for per-phase timings (for example `() => performance.now()`).
+   * When set, each fixed step adds the time spent in every phase to `timings`
+   * (indexed by the PHASE_* constants). Timings are not simulation state:
+   * they are not hashed or snapshotted.
+   */
+  setClock(clock: (() => number) | null): void { this.clock = clock; this.timings.fill(0); }
+  private clock: (() => number) | null = null;
+  /** Accumulated milliseconds per phase since setClock (PHASE_* indices). */
+  readonly timings = new Float64Array(PHASE_COUNT);
+  /**
+   * Cumulative work counters (COUNT_* in solver.ts): narrow-phase pair calls,
+   * constraints prepared, constraint visits and velocity passes. Not
+   * simulation state: not hashed or snapshotted.
+   */
+  readonly counters = new Float64Array(COUNT_SIZE);
+  private readonly clockMark = new Float64Array(1);
+  private mark(phase: number): void {
+    const clk = this.clock;
+    if (clk === null) return;
+    const t = clk();
+    this.timings[phase] += t - this.clockMark[0];
+    this.clockMark[0] = t;
+  }
+
+  fixedStep(): void {
+    const cfg = this.config, B = this.bodies;
+    const h = cfg.timestep;
+    if (this.clock !== null) this.clockMark[0] = this.clock();
+    // Interpolation start pose (awake bodies only: a sleeping world costs nothing here).
+    this.buildAwake();
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i];
+      const p = 3 * b, q = 4 * b;
+      B.prevPos[p] = B.pos[p]; B.prevPos[p + 1] = B.pos[p + 1]; B.prevPos[p + 2] = B.pos[p + 2];
+      B.prevRot[q] = B.rot[q]; B.prevRot[q + 1] = B.rot[q + 1]; B.prevRot[q + 2] = B.rot[q + 2]; B.prevRot[q + 3] = B.rot[q + 3];
+    }
+    // Contacts are re-collided collisionSubsteps times per step, each time
+    // followed by its share of the solver substeps: thin, fast-turning bodies
+    // need fresher contact points than one narrow phase per step gives.
+    const nc = cfg.collisionSubsteps;
+    for (let k = 0; k < nc; k++) {
+      this.lastInner = k === nc - 1;
+      this.updatePairs();
+      this.joints.wakeConnected(this);
+      this.mark(PHASE_BROAD);
+      this.collide();
+      this.mark(PHASE_NARROW);
+      this.sp[1] = h / nc;
+      this.solve();
+      this.mark(PHASE_SOLVER);
+      this.finalizeBodies();
+      this.continuous();
+      this.mark(PHASE_POSITIONS);
+      this.contactEvents();
+      this.mark(PHASE_EVENTS);
+    }
+    if (cfg.enableSleep) this.updateSleep();
+    this.joints.checkBreaks(this);
+    this.mark(PHASE_SLEEP);
+    this.scalars[S_TIME] += h;
+    this.scalars[S_STEPS] += 1;
+  }
+
+  private buildAwake(): void {
+    const B = this.bodies, high = B.high;
+    let n = 0;
+    for (let b = 0; b < high; b++) {
+      if (B.live[b] && (B.flags[b] & BF_AWAKE) && B.type[b] !== BODY_STATIC) this.awake[n++] = b;
+    }
+    this.awakeCount = n;
+  }
+
+  private solve(): void {
+    const h = this.sp[1];
+    const cfg = this.config, B = this.bodies, K = this.contacts;
+    this.buildAwake();
+    const n = Math.max(1, Math.round(cfg.substeps / cfg.collisionSubsteps)), sh = h / n, invSh = 1 / sh;
+
+    B.delta.fill(0, 0, 6 * B.high);
+
+    // Solver masses: awake dynamic bodies only; everything else acts as infinitely heavy.
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i];
+      if (B.type[b] === BODY_DYNAMIC) {
+        const im = B.invMass[b], L = B.locks[b];
+        B.invMassVec[3 * b] = L & LOCK_TX ? 0 : im;
+        B.invMassVec[3 * b + 1] = L & LOCK_TY ? 0 : im;
+        B.invMassVec[3 * b + 2] = L & LOCK_TZ ? 0 : im;
+        this.worldInvInertia(b, B.invInertiaWorld, 6 * b);
+      }
+    }
+    // Constraint list: manifolds of non-sensor contacts with an awake body.
+    let mc = 0;
+    const list = this.manifoldList, act = this.activeContacts, na = this.activeContactCount;
+    for (let ai = 0; ai < na; ai++) {
+      const k = act[ai];
+      if (!K.live[k] || (K.flags[k] & (KF_SENSOR | KF_DISABLED))) continue;
+      const ba = K.bodyA[k], bb = K.bodyB[k];
+      if (!((B.flags[ba] & BF_AWAKE) && B.type[ba] === BODY_DYNAMIC) && !((B.flags[bb] & BF_AWAKE) && B.type[bb] === BODY_DYNAMIC)) continue;
+      for (let m = K.manifold[k]; m >= 0; m = K.mnext[m]) {
+        if (mc < list.length) list[mc++] = m;
+      }
+    }
+    const S = this.solver, P = S.prm;
+    S.sweeps = cfg.blockSweeps;
+    P[P_H] = sh; P[P_INVH] = invSh; P[P_SLOP] = cfg.contactSlop;
+    P[P_MAXPUSH] = cfg.maxPushVelocity;
+    P[P_BLEND] = cfg.softnessBlend; P[P_TOL] = cfg.relaxTolerance * gMag(cfg.gravity) * sh;
+    P[P_BETA] = cfg.baumgarte; P[P_MAXCORR] = cfg.maxCorrection; P[P_HERTZ] = cfg.contactHertz;
+    P[P_ZETA] = cfg.contactDampingRatio; P[P_BAUMGARTE] = cfg.baumgarte; P[P_REST_THRESHOLD] = cfg.restitutionThreshold;
+    P[P_RIGID] = cfg.contactMode === 'rigid' ? 1 : 0;
+    {
+      const g = cfg.gravity, gl = Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+      P[P_UPX] = gl > 0 ? -g[0] / gl : 0; P[P_UPY] = gl > 0 ? -g[1] / gl : 0; P[P_UPZ] = gl > 0 ? -g[2] / gl : 0;
+    }
+    this.sp[0] = sh;
+    S.prepare(B, K, list, mc);
+    const support = cfg.contactMode !== 'ngs' && cfg.supportPass && (P[P_UPX] !== 0 || P[P_UPY] !== 0 || P[P_UPZ] !== 0);
+    if (support) this.buildSupportLevels();
+    const J = this.joints;
+    J.stepParams[0] = sh; J.stepParams[1] = cfg.jointBaumgarte;
+    J.prepare();
+    const ngs = cfg.contactMode === 'ngs', rigid = cfg.contactMode === 'rigid';
+    const tol = P[P_TOL];
+    for (let s = 0; s < n; s++) {
+      this.integrateVelocities();
+      J.warmStart(this);
+      S.warmStart(B, false);
+      // Joints are few: extra passes over them alone tighten chains and loaded
+      // limits; the coupled passes below then let the contacts have the last word.
+      if (J.count > 0) for (let it = 0; it < cfg.jointPasses; it++) J.solve(this);
+      if (rigid) {
+        // Velocity passes with the push-out bias, repeated on the bodies that
+        // still change, so the positions integrated next are consistent.
+        let prev = this.activeA, cur = this.activeB;
+        let budget = cfg.relaxBudget;
+        const minPasses = cfg.iterations;
+        S.beginStage();
+        for (let it = 0; it < cfg.maxRelaxIterations; it++) {
+          const full = it < minPasses;
+          cur.fill(0, 0, B.high);
+          J.solve(this);
+          S.solve(B, true, false, false, full ? null : prev, cur);
+          if (!full) budget -= S.visited;
+          if (it + 1 >= minPasses && (S.res[0] <= tol || budget <= 0)) break;
+          const t = prev; prev = cur; cur = t;
+        }
+        if (support) S.supportPass(B, false);
+        this.integratePositions();
+        {
+          // Relax: unbiased passes take the push-out velocity back out of the
+          // manifolds that were pushed, repeated until it is gone so pushing
+          // never leaves bodies moving.
+          // Only the bodies a push touched (and, pass by pass, those their
+          // changes reach): re-solving untouched contacts after the position
+          // update only adds error.
+          let rp = this.pushed, rc = this.activeB;
+          let rbudget = cfg.relaxBudget;
+          S.beginStage();
+          for (let it = 0; it < cfg.maxRelaxIterations; it++) {
+            rc.fill(0, 0, B.high);
+            J.solve(this);
+            S.solve(B, false, false, (it & 1) === 1, rp, rc);
+            rbudget -= S.visited;
+            if (S.visited === 0 || S.res[0] <= tol || rbudget <= 0) break;
+            const t = rp === this.pushed ? this.activeA : rp; rp = rc; rc = t;
+          }
+          this.pushed.fill(0, 0, B.high);
+          if (support) S.supportPass(B, true);
+        }
+        if (J.count > 0 && cfg.jointSubstepProjection > 0) J.project(this, cfg.jointSubstepProjection);
+        S.accumulateTotals();
+        continue;
+      }
+      if (!ngs) {
+        S.beginStage();
+        for (let it = 0; it < cfg.iterations; it++) {
+          J.solve(this);
+          S.solve(B, true, false, (it & 1) === 1, null, null);
+        }
+        if (support) S.supportPass(B, false);
+        this.integratePositions();
+      }
+      // Relax (NGS mode: the velocity solve): rigid passes. After the first
+      // full pass(es), further passes only revisit constraints next to bodies
+      // whose velocity still changed by more than the tolerance.
+      const minPasses = ngs ? cfg.iterations + cfg.relaxIterations : cfg.relaxIterations;
+      let prev = this.activeA, cur = this.activeB;
+      let budget = cfg.relaxBudget;
+      S.beginStage();
+      for (let it = 0; it < cfg.maxRelaxIterations; it++) {
+        const full = it < minPasses;
+        cur.fill(0, 0, B.high);
+        J.solve(this);
+        S.solve(B, false, false, false, full ? null : prev, cur);
+        if (!full) budget -= S.visited;
+        if (it + 1 >= minPasses && (S.res[0] <= tol || budget <= 0)) break;
+        const t = prev; prev = cur; cur = t;
+      }
+      if (ngs) this.integratePositions();
+      // Joint drift grows within a step when links swing fast; project after every substep.
+      if (J.count > 0 && cfg.jointSubstepProjection > 0) J.project(this, cfg.jointSubstepProjection);
+      S.accumulateTotals();
+    }
+    if (ngs) {
+      // Position projection once per step, after the substeps.
+      for (let it = 0; it < cfg.positionIterations; it++) S.positionSolve(B, this.corr);
+      this.applyCorrections();
+    }
+    J.project(this, cfg.jointIterations);
+    S.restitution(B);
+    S.store(K);
+    J.store(this);
+  }
+
+  private levelOf = new Int32Array(0);
+  private levelDeg = new Int32Array(0);
+  private levelStart = new Int32Array(0);
+  private levelCursor = new Int32Array(0);
+  private levelQueue = new Int32Array(0);
+  private levelBucket = new Int32Array(0);
+  private levelAdj = new Int32Array(0);
+
+  /**
+   * Support levels for the solver's support pass: 0 for bodies the solver
+   * cannot move (static, kinematic, asleep), then the number of contacts to
+   * the nearest such body, found breadth-first over this step's constraints.
+   */
+  private buildSupportLevels(): void {
+    const S = this.solver, B = this.bodies, n = S.count, idx = S.idx;
+    const nb = B.capacity;
+    if (this.levelOf.length < nb) {
+      this.levelOf = new Int32Array(nb); this.levelDeg = new Int32Array(nb); this.levelStart = new Int32Array(nb);
+      this.levelCursor = new Int32Array(nb); this.levelQueue = new Int32Array(nb); this.levelBucket = new Int32Array(nb + 2);
+    }
+    if (this.levelAdj.length < 2 * S.capacity) this.levelAdj = new Int32Array(2 * S.capacity);
+    const level = this.levelOf, deg = this.levelDeg, start = this.levelStart, cursor = this.levelCursor, queue = this.levelQueue, adj = this.levelAdj;
+    const mv = B.invMassVec, iw = B.invInertiaWorld;
+    for (let i = 0; i < 2 * n; i++) { const b = idx[3 * (i >> 1) + (i & 1)]; level[b] = -2; deg[b] = 0; }
+    for (let c = 0; c < n; c++) { deg[idx[3 * c]]++; deg[idx[3 * c + 1]]++; }
+    // Adjacency slices in first-visit order (deterministic).
+    let off = 0;
+    for (let i = 0; i < 2 * n; i++) {
+      const b = idx[3 * (i >> 1) + (i & 1)];
+      if (level[b] !== -2) continue;
+      start[b] = off; cursor[b] = off; off += deg[b];
+      const immovable = mv[3 * b] === 0 && mv[3 * b + 1] === 0 && mv[3 * b + 2] === 0 && iw[6 * b] === 0 && iw[6 * b + 1] === 0 && iw[6 * b + 2] === 0;
+      level[b] = immovable ? -3 : -1;
+    }
+    for (let c = 0; c < n; c++) {
+      const a = idx[3 * c], b = idx[3 * c + 1];
+      adj[cursor[a]++] = b;
+      adj[cursor[b]++] = a;
+    }
+    // Breadth-first from the immovable bodies.
+    let tail = 0;
+    for (let i = 0; i < 2 * n; i++) {
+      const b = idx[3 * (i >> 1) + (i & 1)];
+      if (level[b] === -3) { level[b] = 0; queue[tail++] = b; }
+    }
+    let head = 0, maxLevel = 0;
+    while (head < tail) {
+      const b = queue[head++];
+      const l = level[b] + 1;
+      const e1 = start[b] + deg[b];
+      for (let e = start[b]; e < e1; e++) {
+        const o = adj[e];
+        if (level[o] !== -1) continue;
+        level[o] = l;
+        if (l > maxLevel) maxLevel = l;
+        queue[tail++] = o;
+      }
+    }
+    S.buildSupportOrder(level, maxLevel, this.levelBucket, B.thickness);
+  }
+
+  private integrateVelocities(): void {
+    const h = this.sp[0];
+    const cfg = this.config, B = this.bodies, g = cfg.gravity;
+    const vel = B.vel, F = B.force, mv = B.invMassVec, iw = B.invInertiaWorld;
+    const maxV = cfg.maxLinearSpeed, maxW = cfg.maxAngularSpeed;
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i];
+      if (B.type[b] !== BODY_DYNAMIC) continue;
+      const o = 6 * b;
+      const ld = 1 / (1 + h * B.linearDamping[b]), ad = 1 / (1 + h * B.angularDamping[b]);
+      const gs = B.gravityScale[b];
+      const mx = mv[3 * b], my = mv[3 * b + 1], mz = mv[3 * b + 2];
+      // Gravity acts on unlocked axes only (mass·g·invMass = g).
+      let vx = vel[o] * ld + h * ((mx !== 0 ? g[0] * gs : 0) + mx * F[o]);
+      let vy = vel[o + 1] * ld + h * ((my !== 0 ? g[1] * gs : 0) + my * F[o + 1]);
+      let vz = vel[o + 2] * ld + h * ((mz !== 0 ? g[2] * gs : 0) + mz * F[o + 2]);
+      const tx = F[o + 3], ty = F[o + 4], tz = F[o + 5];
+      const io = 6 * b;
+      let wx = vel[o + 3] * ad + h * (iw[io] * tx + iw[io + 3] * ty + iw[io + 4] * tz);
+      let wy = vel[o + 4] * ad + h * (iw[io + 3] * tx + iw[io + 1] * ty + iw[io + 5] * tz);
+      let wz = vel[o + 5] * ad + h * (iw[io + 4] * tx + iw[io + 5] * ty + iw[io + 2] * tz);
+      const v2 = vx * vx + vy * vy + vz * vz;
+      if (v2 > maxV * maxV) { const s = maxV / Math.sqrt(v2); vx *= s; vy *= s; vz *= s; }
+      const w2 = wx * wx + wy * wy + wz * wz;
+      if (w2 > maxW * maxW) { const s = maxW / Math.sqrt(w2); wx *= s; wy *= s; wz *= s; }
+      vel[o] = vx; vel[o + 1] = vy; vel[o + 2] = vz;
+      vel[o + 3] = wx; vel[o + 4] = wy; vel[o + 5] = wz;
+    }
+  }
+
+  private readonly corr: Float64Array;
+  private readonly activeA: Uint8Array;
+  /** Largest position correction a body received during the current step (blocks sleep). */
+  private readonly corrMax: Float64Array;
+  private readonly activeB: Uint8Array;
+
+  /** Bodies with a contact pushed out in the current substep (relax starts from them). */
+  private readonly pushed: Uint8Array;
+  /** True during the last collision substep of a fixed step. */
+  private lastInner = true;
+
+  /** Applies position-projection displacements to the poses of awake bodies. */
+  private applyCorrections(): void {
+    const B = this.bodies, c = this.corr, pos = B.pos, rot = B.rot;
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i], o = 6 * b;
+      const px = c[o], py = c[o + 1], pz = c[o + 2], ax = c[o + 3], ay = c[o + 4], az = c[o + 5];
+      if (px === 0 && py === 0 && pz === 0 && ax === 0 && ay === 0 && az === 0) continue;
+      const m = Math.abs(px) + Math.abs(py) + Math.abs(pz) + B.extent[b] * (Math.abs(ax) + Math.abs(ay) + Math.abs(az));
+      if (m > this.corrMax[b]) this.corrMax[b] = m;
+      pos[3 * b] += px; pos[3 * b + 1] += py; pos[3 * b + 2] += pz;
+      const q = 4 * b;
+      const qx = rot[q], qy = rot[q + 1], qz = rot[q + 2], qw = rot[q + 3];
+      rot[q] = qx + 0.5 * (ax * qw + ay * qz - az * qy);
+      rot[q + 1] = qy + 0.5 * (ay * qw + az * qx - ax * qz);
+      rot[q + 2] = qz + 0.5 * (az * qw + ax * qy - ay * qx);
+      rot[q + 3] = qw - 0.5 * (ax * qx + ay * qy + az * qz);
+      quatNormalize(rot, q);
+      c[o] = 0; c[o + 1] = 0; c[o + 2] = 0; c[o + 3] = 0; c[o + 4] = 0; c[o + 5] = 0;
+    }
+  }
+
+  /** Substep length for the integrators (array slot: doubles passed as arguments get boxed). */
+  private readonly sp = new Float64Array(2);
+  private readonly gyroM = new Float64Array(9);
+  private readonly gyroQ = new Float64Array(4);
+  private readonly gyroI = new Float64Array(12);
+
+  private integratePositions(): void {
+    const h = this.sp[0];
+    const B = this.bodies, vel = B.vel, pos = B.pos, rot = B.rot, delta = B.delta;
+    const M = this.gyroM, I = this.gyroI;
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i];
+      const o = 6 * b, p = 3 * b, q = 4 * b;
+      const vx = vel[o], vy = vel[o + 1], vz = vel[o + 2];
+      let wx = vel[o + 3], wy = vel[o + 4], wz = vel[o + 5];
+      pos[p] += h * vx; pos[p + 1] += h * vy; pos[p + 2] += h * vz;
+      delta[o] += h * vx; delta[o + 1] += h * vy; delta[o + 2] += h * vz;
+      const ax = h * wx, ay = h * wy, az = h * wz;
+      delta[o + 3] += ax; delta[o + 4] += ay; delta[o + 5] += az;
+      if (ax === 0 && ay === 0 && az === 0) continue;
+      const gyro = (B.flags[b] & BF_GYRO) !== 0 && B.type[b] === BODY_DYNAMIC && (B.locks[b] & (LOCK_RX | LOCK_RY | LOCK_RZ)) === 0;
+      const qx = rot[q], qy = rot[q + 1], qz = rot[q + 2], qw = rot[q + 3];
+      if (!gyro) {
+        // q += ½·(ω h)·q, then normalise.
+        rot[q] = qx + 0.5 * (ax * qw + ay * qz - az * qy);
+        rot[q + 1] = qy + 0.5 * (ay * qw + az * qx - ax * qz);
+        rot[q + 2] = qz + 0.5 * (az * qw + ax * qy - ay * qx);
+        rot[q + 3] = qw - 0.5 * (ax * qx + ay * qy + az * qz);
+        quatNormalize(rot, q);
+        continue;
+      }
+      // Torque-free rotation keeps world angular momentum L. Midpoint rule:
+      // rotate half a step, take ω = I(q½)⁻¹·L there, rotate the full step
+      // with it, then ω = I(q)⁻¹·L. Second order, so energy stays bounded.
+      quatToMat3(rot, q, M, 0);
+      rotateSym(I, 0, M, 0, B.inertia, 6 * b);
+      const Lx = I[0] * wx + I[3] * wy + I[4] * wz;
+      const Ly = I[3] * wx + I[1] * wy + I[5] * wz;
+      const Lz = I[4] * wx + I[5] * wy + I[2] * wz;
+      const hx = 0.5 * ax, hy = 0.5 * ay, hz = 0.5 * az;
+      const T = this.gyroQ;
+      T[0] = qx + 0.5 * (hx * qw + hy * qz - hz * qy);
+      T[1] = qy + 0.5 * (hy * qw + hz * qx - hx * qz);
+      T[2] = qz + 0.5 * (hz * qw + hx * qy - hy * qx);
+      T[3] = qw - 0.5 * (hx * qx + hy * qy + hz * qz);
+      quatNormalize(T, 0);
+      quatToMat3(T, 0, M, 0);
+      rotateSym(I, 6, M, 0, B.invInertia, 6 * b);
+      const mx = (I[6] * Lx + I[9] * Ly + I[10] * Lz) * h;
+      const my = (I[9] * Lx + I[7] * Ly + I[11] * Lz) * h;
+      const mz = (I[10] * Lx + I[11] * Ly + I[8] * Lz) * h;
+      rot[q] = qx + 0.5 * (mx * qw + my * qz - mz * qy);
+      rot[q + 1] = qy + 0.5 * (my * qw + mz * qx - mx * qz);
+      rot[q + 2] = qz + 0.5 * (mz * qw + mx * qy - my * qx);
+      rot[q + 3] = qw - 0.5 * (mx * qx + my * qy + mz * qz);
+      quatNormalize(rot, q);
+      // The displacement used by the contact rows is the rotation actually applied.
+      delta[o + 3] += mx - ax; delta[o + 4] += my - ay; delta[o + 5] += mz - az;
+      quatToMat3(rot, q, M, 0);
+      rotateSym(I, 6, M, 0, B.invInertia, 6 * b);
+      wx = I[6] * Lx + I[9] * Ly + I[10] * Lz;
+      wy = I[9] * Lx + I[7] * Ly + I[11] * Lz;
+      wz = I[10] * Lx + I[11] * Ly + I[8] * Lz;
+      vel[o + 3] = wx; vel[o + 4] = wy; vel[o + 5] = wz;
+    }
+  }
+
+  private finalizeBodies(): void {
+    const h = this.sp[1];
+    const cfg = this.config, B = this.bodies, vel = B.vel;
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i];
+      const o = 6 * b;
+      const vx = vel[o], vy = vel[o + 1], vz = vel[o + 2], wx = vel[o + 3], wy = vel[o + 4], wz = vel[o + 5];
+      const v2 = vx * vx + vy * vy + vz * vz;
+      const w2 = wx * wx + wy * wy + wz * wz;
+      const ext = B.extent[b];
+      const thr = B.sleepThreshold[b];
+      // Still being pushed out of overlap: not at rest even if slow.
+      const pushed = this.corrMax[b] > 4 * cfg.contactSlop;
+      this.corrMax[b] = 0;
+      let moving = !(B.flags[b] & BF_ALLOW_SLEEP) || pushed || v2 > thr * thr || w2 * ext * ext > thr * thr;
+      if (!moving) {
+        // Slow but steady motion (a ball rolling at a few cm/s, a slow slide, a
+        // slow pendulum) carries the body away from where it became slow;
+        // resting jitter does not. Only the latter may settle and sleep.
+        const P = B.pos, R = B.rot, Q = B.quietPos, QR = B.quietRot, p = 3 * b, q = 4 * b;
+        const dx = P[p] - Q[p], dy = P[p + 1] - Q[p + 1], dz = P[p + 2] - Q[p + 2];
+        let dot = R[q] * QR[q] + R[q + 1] * QR[q + 1] + R[q + 2] * QR[q + 2] + R[q + 3] * QR[q + 3];
+        if (dot < 0) dot = -dot;
+        const s2 = 1 - dot * dot;
+        const turn = s2 > 0 ? 2 * Math.sqrt(s2) : 0;
+        // Allowed: a little settling plus drift slower than a fifth of the
+        // sleep threshold (solver creep in a pile, not motion anyone watches).
+        let tol = 0.1 * B.thickness[b];
+        if (tol > 0.0005) tol = 0.0005;
+        // (Jointed bodies get none: joints do not creep, and a slow pendulum
+        // dwells at its turning points.)
+        if (B.jointHead[b] < 0) tol += 0.2 * thr * B.sleepTime[b];
+        if (Math.sqrt(dx * dx + dy * dy + dz * dz) + turn * ext > tol) moving = true;
+      }
+      if (moving) {
+        B.sleepTime[b] = 0;
+        const p = 3 * b, q = 4 * b;
+        B.quietPos[p] = B.pos[p]; B.quietPos[p + 1] = B.pos[p + 1]; B.quietPos[p + 2] = B.pos[p + 2];
+        B.quietRot[q] = B.rot[q]; B.quietRot[q + 1] = B.rot[q + 1]; B.quietRot[q + 2] = B.rot[q + 2]; B.quietRot[q + 3] = B.rot[q + 3];
+      } else {
+        B.sleepTime[b] += h;
+        // Settling: a body that has stayed below the sleep threshold for a
+        // while loses a fraction of its (residual, solver-noise sized) motion
+        // each step, so resting piles come to rest instead of creeping.
+        const sd = cfg.sleepDamping;
+        if (sd > 0 && B.sleepTime[b] > 0.6 * cfg.timeToSleep && B.type[b] === BODY_DYNAMIC && B.jointHead[b] < 0) {
+          const k = 1 - sd;
+          for (let j = 0; j < 6; j++) vel[o + j] *= k;
+        }
+      }
+      // Speculative distance for the coming step.
+      // Base distance scaled to the body (a quarter of its thickness, at most
+      // speculativeDistance), plus how far it can move this step.
+      const tq = cfg.speculativeScale * B.thickness[b];
+      let spec = (tq < cfg.speculativeDistance ? tq : cfg.speculativeDistance) + (Math.sqrt(v2) + Math.sqrt(w2) * ext) * h;
+      if (!(B.flags[b] & BF_CCD) && spec > cfg.maxSpeculativeDistance) spec = cfg.maxSpeculativeDistance;
+      B.spec[b] = spec;
+      // Forces apply for the whole fixed step (all collision substeps).
+      if (this.lastInner) for (let k = 0; k < 6; k++) B.force[o + k] = 0;
+      this.syncBodyColliders(b, false);
+    }
+  }
+
+  /** Continuous collision for ccd bodies (see ccd.ts). */
+  private continuous(): void {
+    if (this.awakeCount === 0) return;
+    continuousCollision(this);
+  }
+
+  /** Refreshes a body's collider poses and broad-phase boxes after its pose changed in place. */
+  syncBody(b: number): void { this.syncBodyColliders(b, false); }
+
+  private updateSleep(): void {
+    const cfg = this.config, B = this.bodies, K = this.contacts;
+    const n = this.awakeCount, uf = this.uf, minT = this.ufSleep, fl = this.ufFlags;
+    // Union-find over awake dynamic bodies connected by touching contacts and joints.
+    for (let i = 0; i < n; i++) { const b = this.awake[i]; uf[b] = b; }
+    const act = this.activeContacts, na = this.activeContactCount;
+    for (let ai = 0; ai < na; ai++) {
+      const k = act[ai];
+      if (!K.live[k]) continue;
+      const f = K.flags[k];
+      if (!(f & KF_TOUCHING) || (f & (KF_SENSOR | KF_DISABLED))) continue;
+      const a = K.bodyA[k], b = K.bodyB[k];
+      if (B.type[a] !== BODY_DYNAMIC || B.type[b] !== BODY_DYNAMIC) continue;
+      if (!(B.flags[a] & BF_AWAKE) || !(B.flags[b] & BF_AWAKE)) continue;
+      this.union(a, b);
+    }
+    this.joints.unionIslands(this);
+    this.mark(PHASE_ISLANDS);
+    // Bodies still overlapping something are being pushed apart: not at rest.
+    {
+      // Deeper than a twentieth of the thinner body (at most 0.1 mm, at least the slop).
+      const M = K.mdata;
+      for (let ai = 0; ai < na; ai++) {
+        const k = act[ai];
+        if (!K.live[k] || !(K.flags[k] & KF_TOUCHING)) continue;
+        const ta = B.thickness[K.bodyA[k]], tb = B.thickness[K.bodyB[k]];
+        let lim = 0.05 * (ta < tb ? ta : tb);
+        if (lim > 1e-4) lim = 1e-4;
+        if (lim < 4 * cfg.contactSlop) lim = 4 * cfg.contactSlop;
+        const limit = -lim;
+        for (let m = K.manifold[k]; m >= 0; m = K.mnext[m]) {
+          const mo = m * MS, count = M[mo + M_COUNT];
+          let deep = false;
+          for (let j = 0; j < count; j++) if (M[mo + M_POINTS + j * PS + P_SEP] < limit) { deep = true; break; }
+          if (deep) { this.blockSleep(K.bodyA[k]); this.blockSleep(K.bodyB[k]); break; }
+        }
+      }
+    }
+    // Minimum sleep time per island; kinematic bodies are their own island.
+    for (let i = 0; i < n; i++) { const b = this.awake[i]; minT[b] = Infinity; fl[b] = 0; }
+    for (let i = 0; i < n; i++) {
+      const b = this.awake[i];
+      const r = this.find(b);
+      if (B.sleepTime[b] < minT[r]) minT[r] = B.sleepTime[b];
+      if (!(B.flags[b] & BF_ALLOW_SLEEP)) fl[r] = 1;
+    }
+    // Islands touching a moving kinematic body stay awake.
+    for (let ai = 0; ai < na; ai++) {
+      const k = act[ai];
+      if (!K.live[k] || !(K.flags[k] & KF_TOUCHING)) continue;
+      const a = K.bodyA[k], b = K.bodyB[k];
+      if (B.type[a] === BODY_KINEMATIC && B.sleepTime[a] < cfg.timeToSleep && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE)) fl[this.find(b)] = 1;
+      if (B.type[b] === BODY_KINEMATIC && B.sleepTime[b] < cfg.timeToSleep && B.type[a] === BODY_DYNAMIC && (B.flags[a] & BF_AWAKE)) fl[this.find(a)] = 1;
+    }
+    for (let i = 0; i < n; i++) {
+      const b = this.awake[i];
+      const r = this.find(b);
+      if (fl[r] || minT[r] < cfg.timeToSleep) continue;
+      // Sleep: link into the island list headed by r.
+      B.flags[b] &= ~BF_AWAKE;
+        for (let k = 0; k < 6; k++) B.vel[6 * b + k] = 0;
+      for (let k = 0; k < 3; k++) B.invMassVec[3 * b + k] = 0;
+      for (let k = 0; k < 6; k++) B.invInertiaWorld[6 * b + k] = 0;
+      if (B.type[b] === BODY_DYNAMIC) {
+        B.islandNext[b] = B.islandHead[r];
+        B.islandHead[r] = b;
+        B.islandRoot[b] = r;
+      }
+    }
+  }
+
+  private find(x: number): number {
+    const uf = this.uf;
+    while (uf[x] !== x) { uf[x] = uf[uf[x]]; x = uf[x]; }
+    return x;
+  }
+
+  /** Joins the islands of two awake dynamic bodies (used by joints too). */
+  union(a: number, b: number): void {
+    const ra = this.find(a), rb = this.find(b);
+    if (ra === rb) return;
+    if (ra < rb) this.uf[rb] = ra; else this.uf[ra] = rb;
+  }
+
+  /**
+   * Updates touching flags from this step's geometry and impulses and emits
+   * begin, persist and end events. A speculative contact that stopped an
+   * approaching body counts as touching: with velocity-scaled margins the
+   * impact can happen while the gap is still open.
+   */
+  private contactEvents(): void {
+    const K = this.contacts, C = this.colliders, B = this.bodies, M = K.mdata, ev = this.events;
+    const persistAll = this.config.persistEvents;
+    const act = this.activeContacts, na = this.activeContactCount;
+    for (let ai = 0; ai < na; ai++) {
+      const k = act[ai];
+      if (!K.live[k]) continue;
+      const f = K.flags[k];
+      if (f & KF_SENSOR) continue;
+      if (!(B.flags[K.bodyA[k]] & BF_AWAKE) && !(B.flags[K.bodyB[k]] & BF_AWAKE)) continue;
+      // A pair without points that was and is not touching (most broad-phase
+      // pairs in a pile): no impulse, no event, only the per-step reset.
+      if (K.manifold[k] < 0 && (f & (KF_GEOM | KF_TOUCHING)) === 0) {
+        if (this.lastInner) { K.stepImpulse[k] = 0; K.beginEvent[k] = -1; }
+        continue;
+      }
+      let touching = (f & KF_GEOM) !== 0;
+      if (!touching) {
+        for (let m = K.manifold[k]; m >= 0 && !touching; m = K.mnext[m]) {
+          const mo = m * MS, count = M[mo + M_COUNT];
+          for (let j = 0; j < count; j++) if (M[mo + M_POINTS + j * PS + P_TOTAL] > 0) { touching = true; break; }
+        }
+      }
+      const was = (f & KF_TOUCHING) !== 0;
+      const a = K.colliderA[k], b = K.colliderB[k];
+      // Impulse of this collision substep, summed over the fixed step.
+      let total = 0;
+      for (let m = K.manifold[k]; m >= 0; m = K.mnext[m]) {
+        const mo = m * MS, count = M[mo + M_COUNT];
+        for (let j = 0; j < count; j++) total += M[mo + M_POINTS + j * PS + P_TOTAL];
+      }
+      K.stepImpulse[k] += total;
+      // A begin event raised earlier in this step reports the whole step's impulse.
+      const be = K.beginEvent[k];
+      if (be >= 0 && be < ev.count) ev.impulse[be] += total;
+      if (touching && !was) {
+        K.flags[k] = f | KF_TOUCHING;
+        if ((C.flags[a] | C.flags[b]) & CF_EV_BEGIN) {
+          const e = ev.push(EVENT_CONTACT_BEGIN, a, b, K.bodyA[k], K.bodyB[k]);
+          if (e >= 0) { this.fillEvent(e, k, M); ev.impulse[e] = total; K.beginEvent[k] = e; }
+        }
+      } else if (!touching && was) {
+        K.flags[k] = f & ~KF_TOUCHING;
+        this.emitEnd(k);
+      } else if (touching && this.lastInner && (persistAll || ((C.flags[a] | C.flags[b]) & CF_EV_PERSIST))) {
+        const e = ev.push(EVENT_CONTACT_PERSIST, a, b, K.bodyA[k], K.bodyB[k]);
+        if (e >= 0) { this.fillEvent(e, k, M); ev.impulse[e] = K.stepImpulse[k]; }
+      }
+      // Per-step accumulators start from zero next step.
+      if (this.lastInner) { K.stepImpulse[k] = 0; K.beginEvent[k] = -1; }
+    }
+  }
+
+  private fillEvent(e: number, k: number, M: Float64Array): void {
+    const ev = this.events, K = this.contacts;
+    let total = 0, deep = Infinity, speed = 0;
+    for (let m = K.manifold[k]; m >= 0; m = K.mnext[m]) {
+      const mo = m * MS, count = M[mo + M_COUNT];
+      for (let j = 0; j < count; j++) {
+        const p = mo + M_POINTS + j * PS;
+        total += M[p + P_TOTAL];
+        if (M[p + P_SPEED] > speed) speed = M[p + P_SPEED];
+        if (M[p + P_SEP] < deep) {
+          deep = M[p + P_SEP];
+          ev.point[3 * e] = M[p]; ev.point[3 * e + 1] = M[p + 1]; ev.point[3 * e + 2] = M[p + 2];
+          ev.normal[3 * e] = M[mo + M_NX]; ev.normal[3 * e + 1] = M[mo + M_NX + 1]; ev.normal[3 * e + 2] = M[mo + M_NX + 2];
+        }
+      }
+    }
+    ev.impulse[e] = total;
+    ev.speed[e] = speed;
+  }
+
+  // ---- output -----------------------------------------------------------------------
+
+  /**
+   * Writes body transforms for rendering: for each body index i in [0, count),
+   * origin xyz and quaternion xyzw at out[offset + i·stride]. Bodies that do
+   * not exist are skipped. With `interpolate`, poses blend from the previous
+   * fixed step by `alpha`.
+   */
+  writeTransforms(out: Float32Array | Float64Array, stride = 7, offset = 0, interpolate = false): number {
+    const B = this.bodies, high = B.high, a = this.scalars[S_ALPHA];
+    for (let b = 0; b < high; b++) {
+      if (!B.live[b]) continue;
+      const o = offset + b * stride;
+      if (o + 7 > out.length) break;
+      let px = B.pos[3 * b], py = B.pos[3 * b + 1], pz = B.pos[3 * b + 2];
+      let qx = B.rot[4 * b], qy = B.rot[4 * b + 1], qz = B.rot[4 * b + 2], qw = B.rot[4 * b + 3];
+      if (interpolate && (B.flags[b] & BF_AWAKE)) {
+        const ppx = B.prevPos[3 * b], ppy = B.prevPos[3 * b + 1], ppz = B.prevPos[3 * b + 2];
+        px = ppx + (px - ppx) * a; py = ppy + (py - ppy) * a; pz = ppz + (pz - ppz) * a;
+        let rx = B.prevRot[4 * b], ry = B.prevRot[4 * b + 1], rz = B.prevRot[4 * b + 2], rw = B.prevRot[4 * b + 3];
+        if (rx * qx + ry * qy + rz * qz + rw * qw < 0) { rx = -rx; ry = -ry; rz = -rz; rw = -rw; }
+        qx = rx + (qx - rx) * a; qy = ry + (qy - ry) * a; qz = rz + (qz - rz) * a; qw = rw + (qw - rw) * a;
+        const l = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+        qx /= l; qy /= l; qz /= l; qw /= l;
+      }
+      const lx = B.localCom[3 * b], ly = B.localCom[3 * b + 1], lz = B.localCom[3 * b + 2];
+      const tx = 2 * (qy * lz - qz * ly), ty = 2 * (qz * lx - qx * lz), tz = 2 * (qx * ly - qy * lx);
+      out[o] = px - (lx + qw * tx + (qy * tz - qz * ty));
+      out[o + 1] = py - (ly + qw * ty + (qz * tx - qx * tz));
+      out[o + 2] = pz - (lz + qw * tz + (qx * ty - qy * tx));
+      out[o + 3] = qx; out[o + 4] = qy; out[o + 5] = qz; out[o + 6] = qw;
+    }
+    return high;
+  }
+
+  /**
+   * Writes 3×4 row-major model matrices (ARCHITECTURE §2 GPU layout) of the
+   * listed bodies: out[offset + i·12 ..] for bodies[i].
+   */
+  writeMatrices(bodies: ArrayLike<number>, count: number, out: Float32Array | Float64Array, offset = 0): void {
+    const B = this.bodies, t = this.tmp;
+    for (let i = 0; i < count; i++) {
+      const b = bodies[i];
+      const o = offset + 12 * i;
+      quatToMat3(B.rot, 4 * b, t, 4);
+      this.originOf(b, t, 0);
+      out[o] = t[4]; out[o + 1] = t[5]; out[o + 2] = t[6]; out[o + 3] = t[0];
+      out[o + 4] = t[7]; out[o + 5] = t[8]; out[o + 6] = t[9]; out[o + 7] = t[1];
+      out[o + 8] = t[10]; out[o + 9] = t[11]; out[o + 10] = t[12]; out[o + 11] = t[2];
+    }
+  }
+
+  // ---- determinism ----------------------------------------------------------------
+
+  /** 32-bit hash of every body's pose, velocity and sleep state. */
+  hash(): number {
+    const B = this.bodies, high = B.high;
+    let h = 2166136261;
+    h = hashWords(h, this.hashViews[0], 0, 6 * high);
+    h = hashWords(h, this.hashViews[1], 0, 8 * high);
+    h = hashWords(h, this.hashViews[2], 0, 12 * high);
+    for (let b = 0; b < high; b++) h = Math.imul(h ^ (B.live[b] | (B.flags[b] << 1)), 16777619);
+    return h >>> 0;
+  }
+
+  /**
+   * Copies the complete simulation state. Pass `out` (of snapshotSize bytes)
+   * to avoid allocating; snapshotSize grows when the contact storage grows.
+   */
+  snapshot(out?: Uint8Array): Uint8Array {
+    const size = 8 + this.state.byteLength;
+    const buf = out ?? new Uint8Array(size);
+    if (buf.byteLength < size) fail(`physics snapshot: buffer of ${buf.byteLength} bytes, need ${size}`);
+    // Header: the contact and manifold capacities the state was taken with.
+    const K = this.contacts;
+    buf[0] = K.capacity & 255; buf[1] = (K.capacity >>> 8) & 255; buf[2] = (K.capacity >>> 16) & 255; buf[3] = K.capacity >>> 24;
+    const mc = K.manifoldCapacity;
+    buf[4] = mc & 255; buf[5] = (mc >>> 8) & 255; buf[6] = (mc >>> 16) & 255; buf[7] = mc >>> 24;
+    this.state.snapshot(buf.subarray(8));
+    return buf;
+  }
+  get snapshotSize(): number { return 8 + this.state.byteLength; }
+
+  /** Restores a snapshot taken from this world (same shapes). */
+  restore(buf: Uint8Array): void {
+    const cap = (buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24)) >>> 0;
+    const mcap = (buf[4] | (buf[5] << 8) | (buf[6] << 16) | (buf[7] << 24)) >>> 0;
+    const K = this.contacts;
+    if (cap !== K.capacity) { K.resizeContacts(cap); this.pairs.resize(cap, false); }
+    if (mcap !== K.manifoldCapacity) { K.resizeManifolds(mcap); this.solver.resize(mcap); if (this.manifoldList.length < mcap) this.manifoldList = new Int32Array(mcap); }
+    this.state.restore(buf.subarray(8));
+    this.events.clear();
+  }
+
+  get stats(): WorldStats {
+    let awake = 0;
+    const B = this.bodies;
+    for (let b = 0; b < B.high; b++) if (B.live[b] && (B.flags[b] & BF_AWAKE)) awake++;
+    return {
+      bodies: B.count, awakeBodies: awake, colliders: this.colliders.count, contacts: this.contacts.count,
+      manifolds: this.contacts.mmeta[1], constraints: this.solver.count, joints: this.joints.count,
+      overflow: this.overflowCount[0], steps: this.lastSteps,
+    };
+  }
+
+  /** Iterates live contacts of a body: returns the next edge (start with −2). */
+  nextContactEdge(b: number, edge: number): number {
+    return edge === -2 ? this.bodies.contactHead[b] : this.contacts.edgeNext[edge];
+  }
+}
+
+export { SHAPE_BOX, SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_HULL };

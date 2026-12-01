@@ -1,0 +1,157 @@
+// Continuous collision for bodies created with `ccd: true`.
+//
+// Speculative contacts (velocity-scaled, uncapped for these bodies) already
+// stop most fast bodies at the first surface. This pass is the safety net
+// for what they miss, typically thin bodies that rotate fast: after the step,
+// each such body is swept from its start pose to its end pose against static
+// and kinematic geometry by conservative advancement on GJK distances
+// (motion bound |Δp| + Δθ·reach). If it would have hit something it is put
+// back at the time of impact, keeping its velocity, and the next step's
+// speculative contact resolves the collision.
+
+import { Convex, support } from './convex.ts';
+import { gjk, GjkResult } from './gjk.ts';
+import { acos, quatNormalize, quatToMat3 } from './math.ts';
+import { collectTriangles, triangleWorld } from './mesh-collide.ts';
+import { SHAPE_HEIGHTFIELD, SHAPE_MESH, SHAPE_PLANE } from './shapes.ts';
+import { BF_AWAKE, BF_CCD, BODY_DYNAMIC, BODY_KINEMATIC, CF_SENSOR } from './store.ts';
+import type { World } from './world.ts';
+
+const cand = new Int32Array(1024);
+const tris = new Int32Array(2048);
+const triV = new Float64Array(9);
+const moving = new Convex();
+const other = new Convex();
+const gr = new GjkResult();
+const seed = new Float64Array(3);
+const q = new Float64Array(4);
+const wq = new Float64Array(4);
+const m9 = new Float64Array(9);
+const wp = new Float64Array(3);
+const sweptBox = new Float64Array(6);
+/** [current best fraction, |Δp|, Δθ, target gap, collider reach] */
+const S = new Float64Array(5);
+
+/** Collider c of body b at fraction t of the step's motion, into `moving`. */
+function poseAt(w: World, b: number, c: number, t: number): void {
+  const B = w.bodies, C = w.colliders;
+  const p0 = 3 * b, r0 = 4 * b;
+  // Body pose: lerp position, nlerp rotation.
+  const px = B.prevPos[p0] + (B.pos[p0] - B.prevPos[p0]) * t;
+  const py = B.prevPos[p0 + 1] + (B.pos[p0 + 1] - B.prevPos[p0 + 1]) * t;
+  const pz = B.prevPos[p0 + 2] + (B.pos[p0 + 2] - B.prevPos[p0 + 2]) * t;
+  let ax = B.prevRot[r0], ay = B.prevRot[r0 + 1], az = B.prevRot[r0 + 2], aw = B.prevRot[r0 + 3];
+  const bx = B.rot[r0], by = B.rot[r0 + 1], bz = B.rot[r0 + 2], bw = B.rot[r0 + 3];
+  if (ax * bx + ay * by + az * bz + aw * bw < 0) { ax = -ax; ay = -ay; az = -az; aw = -aw; }
+  q[0] = ax + (bx - ax) * t; q[1] = ay + (by - ay) * t; q[2] = az + (bz - az) * t; q[3] = aw + (bw - aw) * t;
+  quatNormalize(q, 0);
+  // Collider pose relative to the body.
+  const lq = C.localRot, lo = 4 * c;
+  const lx = lq[lo], ly = lq[lo + 1], lz = lq[lo + 2], lw = lq[lo + 3];
+  wq[0] = q[3] * lx + q[0] * lw + q[1] * lz - q[2] * ly;
+  wq[1] = q[3] * ly - q[0] * lz + q[1] * lw + q[2] * lx;
+  wq[2] = q[3] * lz + q[0] * ly - q[1] * lx + q[2] * lw;
+  wq[3] = q[3] * lw - q[0] * lx - q[1] * ly - q[2] * lz;
+  quatToMat3(q, 0, m9, 0);
+  const ox = C.comOffset[3 * c], oy = C.comOffset[3 * c + 1], oz = C.comOffset[3 * c + 2];
+  wp[0] = px + m9[0] * ox + m9[1] * oy + m9[2] * oz;
+  wp[1] = py + m9[3] * ox + m9[4] * oy + m9[5] * oz;
+  wp[2] = pz + m9[6] * ox + m9[7] * oy + m9[8] * oz;
+  quatToMat3(wq, 0, m9, 0);
+  moving.setShape(w.shapes[C.shape[c]]);
+  moving.setTransform(wp, 0, m9, 0);
+}
+
+/**
+ * Conservative advancement of collider c (body b) against `other` from 0 to
+ * S[0]; returns the first fraction with a gap below the target, or S[0].
+ * S[4] is the largest distance of the collider's surface from the body's centre.
+ */
+function advance(w: World, b: number, c: number, plane: boolean): number {
+  const limit = S[0], dp = S[1], dth = S[2], target = S[3], reach = S[4];
+  const bound = dp + dth * reach;
+  if (!(bound > 0)) return limit;
+  let t = 0;
+  for (let it = 0; it < 32; it++) {
+    poseAt(w, b, c, t);
+    let gap: number;
+    if (plane) {
+      const nx = other.triN[0], ny = other.triN[1], nz = other.triN[2];
+      seed[0] = -nx; seed[1] = -ny; seed[2] = -nz;
+      // Deepest point of the moving shape towards the plane.
+      support(moving, seed, 0, wp, 0);
+      gap = nx * wp[0] + ny * wp[1] + nz * wp[2] - moving.radius - other.hx;
+    } else {
+      seed[0] = other.p[0] - moving.p[0]; seed[1] = other.p[1] - moving.p[1]; seed[2] = other.p[2] - moving.p[2];
+      gjk(moving, other, seed, 0, gr);
+      gap = gr.distance - moving.radius - other.radius;
+    }
+    if (gap <= target) return t;
+    t += (gap - 0.5 * target) / bound;
+    if (t >= limit) return limit;
+  }
+  return limit;
+}
+
+
+export function continuousCollision(w: World): void {
+  const B = w.bodies, C = w.colliders, cfg = w.config;
+  const high = B.high;
+  for (let b = 0; b < high; b++) {
+    if (!B.live[b] || B.type[b] !== BODY_DYNAMIC || !(B.flags[b] & BF_CCD) || !(B.flags[b] & BF_AWAKE)) continue;
+    const p0 = 3 * b, r0 = 4 * b;
+    const dx = B.pos[p0] - B.prevPos[p0], dy = B.pos[p0 + 1] - B.prevPos[p0 + 1], dz = B.pos[p0 + 2] - B.prevPos[p0 + 2];
+    const dp = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    let dot = B.prevRot[r0] * B.rot[r0] + B.prevRot[r0 + 1] * B.rot[r0 + 1] + B.prevRot[r0 + 2] * B.rot[r0 + 2] + B.prevRot[r0 + 3] * B.rot[r0 + 3];
+    if (dot < 0) dot = -dot;
+    const dth = 2 * acos(dot > 1 ? 1 : dot);
+    // Small motions are covered by the speculative margin.
+    if (dp + dth * B.extent[b] < 0.5 * cfg.speculativeDistance) continue;
+    S[0] = 1; S[1] = dp; S[2] = dth; S[3] = 0.25 * cfg.speculativeDistance;
+    for (let c = B.colliderHead[b]; c >= 0; c = C.next[c]) {
+      if (C.flags[c] & CF_SENSOR) continue;
+      const shape = w.shapes[C.shape[c]];
+      if (!shape.isConvex) continue;
+      const ox = C.comOffset[3 * c], oy = C.comOffset[3 * c + 1], oz = C.comOffset[3 * c + 2];
+      const reach = Math.sqrt(ox * ox + oy * oy + oz * oz) + shape.boundingRadius;
+      S[4] = reach;
+      // Swept box: current box grown back along the motion and by the rotation sweep.
+      const a = C.aabb, ao = 6 * c, grow = dth * reach;
+      sweptBox[0] = Math.min(a[ao], a[ao] - dx) - grow; sweptBox[1] = Math.min(a[ao + 1], a[ao + 1] - dy) - grow; sweptBox[2] = Math.min(a[ao + 2], a[ao + 2] - dz) - grow;
+      sweptBox[3] = Math.max(a[ao + 3], a[ao + 3] - dx) + grow; sweptBox[4] = Math.max(a[ao + 4], a[ao + 4] - dy) + grow; sweptBox[5] = Math.max(a[ao + 5], a[ao + 5] - dz) + grow;
+      for (let ti = 0; ti < 2; ti++) {
+        const tree = ti === 0 ? w.staticTree : w.movingTree;
+        const n = tree.query(sweptBox[0], sweptBox[1], sweptBox[2], sweptBox[3], sweptBox[4], sweptBox[5], cand, 0);
+        for (let i = 0; i < n; i++) {
+          const d = tree.data[cand[i]];
+          const db = C.body[d];
+          if (db === b || (C.flags[d] & CF_SENSOR)) continue;
+          if (ti === 1 && B.type[db] !== BODY_KINEMATIC) continue;
+          const ds = w.shapes[C.shape[d]];
+          if (ds.type === SHAPE_MESH || ds.type === SHAPE_HEIGHTFIELD) {
+            const nt = collectTriangles(w, d, ds, sweptBox, tris);
+            for (let k = 0; k < nt; k++) {
+              triangleWorld(w, d, ds, tris[k], triV);
+              other.setTriangle(triV, 0, 3, 6, 0);
+              S[0] = advance(w, b, c, false);
+            }
+          } else {
+            w.setProxy(other, d);
+            S[0] = advance(w, b, c, ds.type === SHAPE_PLANE);
+          }
+        }
+      }
+    }
+    if (S[0] < 1) {
+      const t = S[0];
+      // Move the body back to the time of impact; velocity stays.
+      for (let k = 0; k < 3; k++) B.pos[p0 + k] = B.prevPos[p0 + k] + (B.pos[p0 + k] - B.prevPos[p0 + k]) * t;
+      let ax = B.prevRot[r0], ay = B.prevRot[r0 + 1], az = B.prevRot[r0 + 2], aw = B.prevRot[r0 + 3];
+      const bx = B.rot[r0], by = B.rot[r0 + 1], bz = B.rot[r0 + 2], bw = B.rot[r0 + 3];
+      if (ax * bx + ay * by + az * bz + aw * bw < 0) { ax = -ax; ay = -ay; az = -az; aw = -aw; }
+      B.rot[r0] = ax + (bx - ax) * t; B.rot[r0 + 1] = ay + (by - ay) * t; B.rot[r0 + 2] = az + (bz - az) * t; B.rot[r0 + 3] = aw + (bw - aw) * t;
+      quatNormalize(B.rot, r0);
+      w.syncBody(b);
+    }
+  }
+}

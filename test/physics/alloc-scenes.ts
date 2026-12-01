@@ -1,0 +1,66 @@
+// Run under `node --expose-gc` (alloc.test.ts does). Builds scenes that stay
+// active (sleeping off, a kinematic paddle stirring), warms them up so the
+// JIT has optimised the step code, then measures bytes allocated across many
+// steps, and the heap retained after collecting.
+// Prints one JSON object: { scene: { windows: bytes per window, stepsPerWindow, discarded, retained } }.
+import { GCProfiler } from 'node:v8';
+import { World, S, ground, table, discStack, axisAngle, rng } from './helpers.ts';
+
+declare const gc: () => void;
+
+interface Scene { name: string; world: World; tick?: (w: World, i: number) => void }
+
+export function scenes(): Scene[] {
+  const out: Scene[] = [];
+  {
+    const w = new World({ maxBodies: 512, enableSleep: false });
+    ground(w);
+    const r = rng(1);
+    const shapes = [S.box(0.2, 0.2, 0.2), S.sphere(0.15), S.capsule(0.15, 0.1), S.cylinder(0.1, 0.2), S.box(0.2, 0.1, 0.2, 0.03),
+      S.convexHull([0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0.1, 0.1, 0.1])];
+    for (let i = 0; i < 150; i++) w.createBody({ shape: shapes[i % shapes.length], position: [(r() - 0.5) * 3, 0.5 + i * 0.25, (r() - 0.5) * 3], rotation: axisAngle(0, 1, 0, r() * 6) });
+    const paddle = w.createBody({ type: 'kinematic', shape: S.box(1.5, 0.15, 0.1), position: [0, 0.3, 0] });
+    w.setAngularVelocity(paddle, 0, 1.5, 0);
+    out.push({ name: 'mixed pile', world: w });
+  }
+  {
+    const w = new World({ enableSleep: false });
+    table(w);
+    for (let k = 0; k < 6; k++) discStack(w, 12, (k % 3) * 0.06 - 0.06, Math.floor(k / 3) * 0.06);
+    const pusher = w.createBody({ type: 'kinematic', shape: S.box(0.01, 0.02, 0.2), position: [-0.3, 0.02, 0] });
+    out.push({ name: 'discs', world: w, tick: (ww, i) => { ww.setLinearVelocity(pusher, (i % 600) < 300 ? 0.05 : -0.05, 0, 0); } });
+  }
+  return out;
+}
+
+if (typeof gc === 'function') {
+  // Each window starts after a full collection and is discarded if V8
+  // collected garbage inside it (a collection would hide allocation from the
+  // heap-size difference). A window in which V8 re-optimises a function (it
+  // runs unoptimised for a while and boxes doubles) shows up as one outlier.
+  const results: Record<string, { windows: number[]; stepsPerWindow: number; discarded: number; retained: number }> = {};
+  const warm = Number(process.env.WARMUP ?? 3000), windows = Number(process.env.WINDOWS ?? 6), per = Number(process.env.STEPS_PER_WINDOW ?? 250);
+  for (const sc of scenes()) {
+    const w = sc.world;
+    let i = 0;
+    for (; i < warm; i++) { sc.tick?.(w, i); w.step(1 / 60); }
+    gc(); gc();
+    const start = process.memoryUsage().heapUsed;
+    const out: number[] = [];
+    let discarded = 0;
+    for (let k = 0; out.length < windows && k < 3 * windows; k++) {
+      gc();
+      const profiler = new GCProfiler();
+      profiler.start();
+      const h0 = process.memoryUsage().heapUsed;
+      for (let j = 0; j < per; j++, i++) { sc.tick?.(w, i); w.step(1 / 60); }
+      const h1 = process.memoryUsage().heapUsed;
+      const collections = profiler.stop()?.statistics.length ?? 0;
+      if (collections > 0) discarded++;
+      else out.push(h1 - h0);
+    }
+    gc(); gc();
+    results[sc.name] = { windows: out, stepsPerWindow: per, discarded, retained: process.memoryUsage().heapUsed - start };
+  }
+  console.log(JSON.stringify(results));
+}

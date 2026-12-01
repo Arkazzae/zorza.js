@@ -1,0 +1,141 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { World, S, rng, axisAngle, discStack, table } from './helpers.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PHYSICS = resolve(HERE, '../../src/physics');
+
+/** A mixed scene: every convex shape, a disc stack, a kinematic platform. */
+function scene(seed: number, opts = {}): World {
+  const w = new World({ maxBodies: 512, ...opts });
+  table(w, 0.05);
+  w.createBody({ type: 'static', shape: S.plane(0, 1, 0, -0.5) });
+  const r = rng(seed);
+  const hull = S.convexHull([0.1, 0, 0, -0.1, 0, 0, 0, 0.12, 0, 0, -0.08, 0, 0, 0, 0.1, 0, 0.05, -0.1, 0.07, 0.07, 0.07]);
+  const shapes = [S.sphere(0.05), S.box(0.06, 0.04, 0.05), S.capsule(0.05, 0.03), S.cylinder(0.03, 0.05), hull, S.box(0.05, 0.05, 0.05, 0.01)];
+  for (let i = 0; i < 40; i++) {
+    w.createBody({
+      shape: shapes[i % shapes.length],
+      position: [(r() - 0.5) * 0.6, 0.2 + i * 0.06, (r() - 0.5) * 0.6],
+      rotation: axisAngle(0.6, 0.48, 0.64, r() * 6),
+      linearVelocity: [(r() - 0.5), 0, (r() - 0.5)],
+      angularVelocity: [r() * 4 - 2, r() * 4 - 2, r() * 4 - 2],
+      friction: 0.3 + 0.5 * r(), restitution: 0.3 * r(),
+    });
+  }
+  discStack(w, 8, 0.6, 0.6);
+  const k = w.createBody({ type: 'kinematic', shape: S.box(0.2, 0.02, 0.2), position: [-0.6, 0.1, -0.6] });
+  w.setAngularVelocity(k, 0, 1, 0);
+  return w;
+}
+
+test('two worlds with the same inputs hash equally at every step', () => {
+  const a = scene(7), b = scene(7);
+  for (let i = 0; i < 300; i++) {
+    a.step(1 / 60); b.step(1 / 60);
+    assert.equal(a.hash(), b.hash(), `step ${i}`);
+  }
+  // A different input diverges.
+  const c = scene(8);
+  c.step(1 / 60);
+  assert.notEqual(a.hash(), c.hash());
+});
+
+test('irregular frame times give the same result as the same fixed steps', () => {
+  const a = scene(3), b = scene(3);
+  for (let i = 0; i < 120; i++) a.step(1 / 60);
+  // 1/30 then 1/60 pairs, accumulating the same 120 fixed steps.
+  let t = 0;
+  while (b.stepCount < 120) { b.step(t % 2 === 0 ? 1 / 30 + 1e-9 : 1e-9); t++; }
+  assert.equal(b.stepCount, 120);
+  assert.equal(a.hash(), b.hash());
+});
+
+test('snapshot, step, restore, step gives the same hashes', () => {
+  const w = scene(11);
+  for (let i = 0; i < 90; i++) w.step(1 / 60);
+  const snap = w.snapshot();
+  const first: number[] = [];
+  for (let i = 0; i < 200; i++) { w.step(1 / 60); first.push(w.hash()); }
+  w.restore(snap);
+  for (let i = 0; i < 200; i++) { w.step(1 / 60); assert.equal(w.hash(), first[i], `step ${i} after restore`); }
+});
+
+test('restore undoes bodies created and destroyed after the snapshot', () => {
+  const w = scene(5);
+  for (let i = 0; i < 60; i++) w.step(1 / 60);
+  const snap = w.snapshot(new Uint8Array(w.snapshotSize));
+  const ref: number[] = [];
+  for (let i = 0; i < 120; i++) { w.step(1 / 60); ref.push(w.hash()); }
+  w.restore(snap);
+  // Mutate: add bodies, delete some, then go back.
+  const extra = w.createBody({ shape: S.sphere(0.04), position: [0, 1, 0] });
+  w.destroyBody(5);
+  w.destroyBody(9);
+  for (let i = 0; i < 30; i++) w.step(1 / 60);
+  w.destroyBody(extra);
+  w.restore(snap);
+  for (let i = 0; i < 120; i++) { w.step(1 / 60); assert.equal(w.hash(), ref[i], `step ${i}`); }
+});
+
+test('sleeping and waking survive a restore', () => {
+  const w = new World();
+  table(w);
+  const discs = discStack(w, 5);
+  for (let i = 0; i < 120; i++) w.step(1 / 60);
+  assert.ok(discs.every(c => !w.isAwake(c)), 'stack asleep');
+  const snap = w.snapshot();
+  const ref: number[] = [];
+  const ball = w.createBody({ shape: S.sphere(0.01), position: [0.005, 0.1, 0], density: 7800 });
+  for (let i = 0; i < 90; i++) { w.step(1 / 60); ref.push(w.hash()); }
+  assert.ok(discs.some(c => w.isAwake(c)) || w.bodies.sleepTime[discs[0]] > 0, 'impact woke the stack');
+  w.restore(snap);
+  const ball2 = w.createBody({ shape: S.sphere(0.01), position: [0.005, 0.1, 0], density: 7800 });
+  assert.equal(ball2, ball);
+  for (let i = 0; i < 90; i++) { w.step(1 / 60); assert.equal(w.hash(), ref[i]); }
+});
+
+// ---- source scan ------------------------------------------------------------
+
+/** Math members allowed on the step path: exact in IEEE 754 or correctly rounded. */
+const ALLOWED = new Set(['sqrt', 'abs', 'min', 'max', 'floor', 'ceil', 'trunc', 'round', 'sign', 'imul', 'fround', 'PI', 'SQRT1_2', 'SQRT2']);
+
+function stripComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, '""');
+}
+
+function stepClosure(entry: string): string[] {
+  const seen = new Set<string>();
+  const stack = [entry];
+  while (stack.length) {
+    const f = stack.pop()!;
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const src = readFileSync(f, 'utf8');
+    // Value imports only: `import type` is erased and never runs.
+    for (const m of src.matchAll(/^\s*import\s+(?!type\b)[^;]*?from\s+'(\.[^']+)'/gm)) stack.push(resolve(dirname(f), m[1]));
+    for (const m of src.matchAll(/^\s*export\s+(?!type\b)[^;]*?from\s+'(\.[^']+)'/gm)) stack.push(resolve(dirname(f), m[1]));
+  }
+  return [...seen];
+}
+
+test('the step path uses only + − × ÷ and Math.sqrt-class functions', () => {
+  const files = stepClosure(join(PHYSICS, 'world.ts'));
+  assert.ok(files.length >= 10, `closure ${files.length} files`);
+  const bad: string[] = [];
+  for (const f of files) {
+    const src = stripComments(readFileSync(f, 'utf8'));
+    for (const m of src.matchAll(/\bMath\.([A-Za-z0-9_]+)/g)) if (!ALLOWED.has(m[1])) bad.push(`${f.split('/').pop()}: Math.${m[1]}`);
+    if (/\*\*/.test(src)) bad.push(`${f.split('/').pop()}: ** operator`);
+    if (/\bMath\s*\[/.test(src)) bad.push(`${f.split('/').pop()}: computed Math access`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('setup-only modules are not reachable from step()', () => {
+  const files = stepClosure(join(PHYSICS, 'world.ts')).map(f => f.split('/').pop());
+  for (const setupOnly of ['builders.ts', 'character.ts', 'debug-draw.ts', 'mesh-builder.ts']) assert.ok(!files.includes(setupOnly), `${setupOnly} is imported by the step path`);
+});

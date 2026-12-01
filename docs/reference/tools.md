@@ -9,6 +9,7 @@ Every command-line tool in `tools/`, with its flags, defaults, output and exit c
 | [`pack.ts`](#packts) | Converts GLB files into packs; inspects packs |
 | [`shot.ts`](#shotts) | Runs a page in Chrome, prints JSON, saves a screenshot |
 | [`bench.ts`](#benchts) | Benchmark suites and the quality suite |
+| [`bench-physics.ts`](#bench-physicsts) | Times the physics module's step, phase by phase |
 | [`check-architecture.ts`](#check-architecturets) | Checks the sources against the module table and the ground rules |
 | [`typecheck.ts`](#typecheckts) | Strict type check with a TypeScript compiler found on the machine |
 | [`chrome-gamescope.sh`](#chrome-gamescopesh) | Chrome inside a headless gamescope session (Linux) |
@@ -127,9 +128,29 @@ The benchmark driver. It builds `src/`, `shaders/` and `bench/` into `bench/.out
 | `--scenes`, `--engines`, `--res`, `--reps` | Select scenes, engines, resolutions and repetitions. |
 | `--out <name>` | Names the results. |
 | `--skip-build` | Reuses `bench/.out`. |
+| `--physics-engines a,b`, `--physics-scenes a,b`, `--physics-phases tune,node,heap,browser,profile,settle,seeds`, `--no-browser` | Physics suite: engines (`engine` is Zorza's module), scenes, phases (all but `seeds` by default) and Node only. `--seeds N`, `--seed-timing N` and `--physics-jobs N` size the `seeds` phase. |
 | `--models a,b`, `--tolerance-from <run>`, `--previous <run>`, `--launch-when '<command>'` | Quality suite: a subset of models, the tolerance of an earlier run, the reference pictures that differ from an earlier run's, and a shell command that must exit 0 before each browser launch. |
 
 The driver asks the empty page for its adapter before the first cell, records it as `machine.gpu`, and stops when it is a software one.
+
+## bench-physics.ts
+
+```sh
+node tools/bench-physics.ts [--scene name] [--steps n] [--json] [--options '<WorldOptions json>']
+```
+
+Times the physics module's own step in Node, without the other engines. Each scene is built twice: once to warm the JIT up (240 steps), then fresh for the timed run. The steps from the first contact on are split into the **active** phase (some dynamic body awake) and the **settled** phase (every dynamic body asleep), and for each it prints the wall-clock and process CPU time per step (median and 95th percentile), the mean time per phase of the step (`World.setClock`: broad phase, narrow phase, solver, positions, events, islands, sleeping) and the work per step (`World.counters`: narrow-phase pair calls, constraints prepared, constraint visits in the velocity passes, passes). The work is deterministic, so it shows a change exactly when the times are noisy; CPU time is less sensitive than wall-clock time to other load on the machine.
+
+| Scene | Content | Steps |
+| --- | --- | --- |
+| `pour` | 200 thin cylinders (radius 19.5 mm, height 3.3 mm, 11.5 g) poured in random orientations from 15–25 cm onto a 1 m slab with a 4 cm rim, ten every sixth step; restitution 0.2 | 1 200 |
+| `bin` | 1 000 boxes (0.5 m) dropped as ten layers into an 8 m bin, about five layers deep once settled | 1 200 |
+| `columns` | 200 of those cylinders dropped in ten columns onto the same slab | 600 |
+| `pen` | 1 000 boxes (0.5 m, 10 kg) dropped as a 10×10×10 block into a walled pen (the layout of the benchmark's `pile1000`; floor and walls keep the default friction) | 600 |
+| `resting` | 2 000 boxes, spheres, capsules and cylinders resting on the ground with sleeping off, so they stay active | 300 |
+| `rays` | 100 ray casts per step among 1 000 falling bodies (the time includes the step) | 300 |
+
+`--scene` runs one scene (default: all), `--steps` overrides the step count, `--options` passes `WorldOptions` as JSON (for example `'{"substeps":2}'`), `--json` prints one JSON object instead of the text report. Exit status 0. The pile tests and a multi-seed gate for the same scenes are described in [benchmarks and quality](../development/benchmarks-and-quality.md#the-physics-gate).
 
 ## check-architecture.ts
 

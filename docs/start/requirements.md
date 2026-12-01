@@ -16,6 +16,8 @@ Besides WebGPU the engine uses these browser features:
 | Web Audio API | The [audio module](../guides/audio.md), which is optional and independent of the renderer. |
 | Pointer, keyboard, gamepad and pointer-lock events | The [input module](../guides/input.md), also optional and independent. |
 
+The [physics module](../guides/physics.md) uses no browser feature: it is plain TypeScript, with no WebAssembly, and runs under Node too.
+
 Optional device features are requested whenever the adapter offers them and are never required: BC, ASTC and ETC2 texture compression, `timestamp-query`, `rg11b10ufloat-renderable` and `float32-filterable`. They are reported in `engine.caps`. Without `timestamp-query`, GPU timings in [stats](../reference/stats.md) are 0 and dynamic resolution watches missed display refreshes instead. Without `rg11b10ufloat-renderable`, the scene colour uses `rgba16float`. The device is created with the adapter's own limits for buffer size, storage-buffer binding size, 2D texture dimension, texture array layers and uniform-buffer binding size; bind-group layouts stay inside the default limits, so they never depend on that.
 
 The canvas is opaque. A transparent canvas is planned (below).
@@ -49,7 +51,6 @@ These are written down in [ARCHITECTURE.md](../../ARCHITECTURE.md) and do not ex
 | --- | --- |
 | A reduced WebGL 2 compatibility tier for browsers without WebGPU | Planned: the same game code and packs, the core image (PBR, instancing, skinning, shadows, bloom), no compute shaders and no performance promises. Not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules), [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
 | A transparent canvas, for a scene composited over page content | Planned beside the compatibility tier, not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules). |
-| Physics | In progress; not in the repository yet. [§12](../../ARCHITECTURE.md#12-physics-srcphysics). |
 | Engine-drawn text and interface | Planned and optional. Games build their interface in HTML over the canvas; anchors pin elements to the scene. [§16](../../ARCHITECTURE.md#16-text-and-user-interface-srctext-srcui). |
 | Sky, fog and a moving sun; particles; vertex deformation | Planned. [§17](../../ARCHITECTURE.md#17-atmosphere-sky-fog-and-a-moving-sun-srcrender), [§18](../../ARCHITECTURE.md#18-particles-srcfx), [§19](../../ARCHITECTURE.md#19-vertex-deformation-srcrender-shaders). |
 | Custom shaders and materials, glass with refraction | Planned. [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |

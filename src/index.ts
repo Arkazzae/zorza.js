@@ -1,9 +1,10 @@
 // Package entry of `zorzajs` (package.json "exports" ".", ARCHITECTURE §10):
 // what a game imports as `from 'zorzajs'`. The renderer's surface comes from
 // engine.ts unchanged; the pack reader, EngineError and the orbit camera are
-// added so a game needs one import for a first scene. Animation, audio, input
-// and math have entries of their own (zorzajs/anim, zorzajs/audio,
-// zorzajs/input, zorzajs/core) because they run without the renderer.
+// added so a game needs one import for a first scene. Animation, audio, input,
+// physics and math have entries of their own (zorzajs/anim, zorzajs/audio,
+// zorzajs/input, zorzajs/physics, zorzajs/core) because they run without the
+// renderer.
 //
 // Only re-exports: nothing here runs at module load, so the bundler drops
 // whatever a game does not import (package.json "sideEffects": false).

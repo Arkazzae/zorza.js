@@ -1,0 +1,68 @@
+// Zorza.js's own rigid-body module (src/physics) through its public entry
+// point, src/physics/index.ts. Settings: substeps, iterations (WorldOptions);
+// defaults are the module's own. Native cylinder; continuous collision per
+// body (BodyDef.ccd); ball joints (createJoint type 'ball'); ray casts =
+// world.rayCast into a reused RayHit; bodies with a spawn step are created
+// when the runner adds them (spawn()).
+
+import * as P from '../../../src/physics/index.ts';
+import type { PhysicsAdapter, Settings } from '../runner.ts';
+import type { PBody, PScene, PShape } from '../scenes.ts';
+
+export function createAdapter(): PhysicsAdapter {
+  let world: P.World | null = null;
+  let current: PScene | null = null;
+  let ids: number[] = [];
+  const hit = new P.RayHit();
+  const p = [0, 0, 0], q = [0, 0, 0, 1];
+  const shapes = new Map<string, P.Shape>();
+  const shapeOf = (s: PShape): P.Shape => {
+    const key = JSON.stringify(s);
+    let sh = shapes.get(key);
+    if (!sh) {
+      sh = s.kind === 'box' ? P.box(s.hx, s.hy, s.hz) : s.kind === 'cylinder' ? P.cylinder(s.hh, s.r) : P.sphere(s.r);
+      shapes.set(key, sh);
+    }
+    return sh;
+  };
+  const make = (b: PBody): number => world!.createBody({
+    type: b.dynamic ? 'dynamic' : 'static', shape: shapeOf(b.shape), position: b.p, rotation: b.q,
+    mass: b.dynamic ? b.mass : undefined, friction: current!.friction, restitution: current!.restitution,
+    linearVelocity: b.v, ccd: b.ccd,
+  });
+  return {
+    id: 'engine', version: 'working tree',
+    supports: { rays: true, ccd: true, joints: true, cylinder: 'native cylinder' },
+    async init() {},
+    build(scene: PScene, settings: Settings) {
+      const opts: P.WorldOptions = { gravity: [0, -9.81, 0], timestep: 1 / 60, maxBodies: scene.bodies.length + 8, maxJoints: Math.max(16, scene.joints.length + 1) };
+      if (settings.substeps) opts.substeps = settings.substeps;
+      if (settings.iterations) opts.iterations = settings.iterations;
+      world = new P.World(opts);
+      current = scene;
+      shapes.clear();
+      // Bodies with a spawn step join the world later (spawn()).
+      ids = scene.bodies.map(b => (b.spawnStep ? -1 : make(b)));
+      for (const j of scene.joints) world.createJoint({ type: 'ball', bodyA: ids[j.a], bodyB: ids[j.b], anchor: j.anchor });
+    },
+    spawn(i) { ids[i] = make(current!.bodies[i]); },
+    step() { world!.fixedStep(); },
+    castRays(rays, count, maxDist, hits) {
+      const w = world!;
+      for (let i = 0; i < count; i++) {
+        const o = i * 6;
+        hits[i] = w.rayCast(rays[o], rays[o + 1], rays[o + 2], rays[o + 3], rays[o + 4], rays[o + 5], maxDist, hit) ? hit.distance : -1;
+      }
+    },
+    pose(i, out) {
+      world!.getPosition(ids[i], p); world!.getRotation(ids[i], q);
+      out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = q[0]; out[4] = q[1]; out[5] = q[2]; out[6] = q[3];
+    },
+    awake(i) { return world!.isAwake(ids[i]); },
+    describe() {
+      const c = world!.config;
+      return { substeps: c.substeps, iterations: c.iterations, collisionSubsteps: c.collisionSubsteps, relaxIterations: c.relaxIterations, contactMode: c.contactMode, supportPass: c.supportPass, sleep: c.enableSleep };
+    },
+    dispose() { world = null; current = null; },
+  };
+}

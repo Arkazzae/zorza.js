@@ -25,6 +25,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
   './input': 'src/input/index.ts',
+  './physics': 'src/physics/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './core': 'src/core/index.ts',
 };
@@ -59,6 +60,13 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './input': {
     values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'Key'],
     types: ['Input', 'ActionMap', 'Look'],
+  },
+  './physics': {
+    values: [
+      'World', 'sphere', 'box', 'capsule', 'cylinder', 'convexHull', 'compound', 'plane', 'triangleMesh', 'heightfield', 'QueryFilter', 'RayHit',
+      'ShapeHit', 'PointHit', 'CharacterController', 'axisAngle', 'debugDraw', 'EVENT_CONTACT_BEGIN', 'EVENT_CONTACT_END',
+    ],
+    types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats'],
   },
   './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError'], types: ['PackContent'] },
   './core': {

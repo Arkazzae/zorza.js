@@ -1,0 +1,194 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, S, run, pos, axisAngle } from './helpers.ts';
+import { EVENT_JOINT_BREAK } from '../../src/physics/events.ts';
+
+function anchorError(w: World, j: number): number {
+  const a = [0, 0, 0, 0, 0, 0];
+  w.getJointAnchors(j, a);
+  return Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]);
+}
+
+function energy(w: World, b: number): number {
+  const B = w.bodies, v = B.vel, o = 6 * b;
+  const m = B.mass[b];
+  const I = B.inertia.subarray(6 * b, 6 * b + 6);
+  // Rotational energy with the body-frame inertia: ω_body = Rᵀω.
+  const q = B.rot.subarray(4 * b, 4 * b + 4);
+  const [x, y, z, s] = q;
+  const R = [1 - 2 * (y * y + z * z), 2 * (x * y - s * z), 2 * (x * z + s * y), 2 * (x * y + s * z), 1 - 2 * (x * x + z * z), 2 * (y * z - s * x), 2 * (x * z - s * y), 2 * (y * z + s * x), 1 - 2 * (x * x + y * y)];
+  const wb = [0, 1, 2].map(r => R[r] * v[o + 3] + R[3 + r] * v[o + 4] + R[6 + r] * v[o + 5]);
+  const Iw = [I[0] * wb[0] + I[3] * wb[1] + I[4] * wb[2], I[3] * wb[0] + I[1] * wb[1] + I[5] * wb[2], I[4] * wb[0] + I[5] * wb[1] + I[2] * wb[2]];
+  return 0.5 * m * (v[o] ** 2 + v[o + 1] ** 2 + v[o + 2] ** 2) + 0.5 * (wb[0] * Iw[0] + wb[1] * Iw[1] + wb[2] * Iw[2]) + m * 9.81 * B.pos[3 * b + 1];
+}
+
+test('pendulum: period matches the physical pendulum and energy drift is small', () => {
+  const w = new World({ enableSleep: false });
+  const pivot = w.staticBody();
+  const L = 1, r = 0.05, theta0 = 0.1;
+  const bob = w.createBody({ shape: S.sphere(r), position: [L * Math.sin(theta0), 2 - L * Math.cos(theta0), 0] });
+  const j = w.createJoint({ type: 'ball', bodyA: pivot, bodyB: bob, anchor: [0, 2, 0] });
+  const e0 = energy(w, bob);
+  const crossings: number[] = [];
+  let prevX = pos(w, bob)[0];
+  const dt = w.config.timestep;
+  let maxErr = 0;
+  run(w, 600, i => {
+    const x = pos(w, bob)[0];
+    if (prevX > 0 && x <= 0) crossings.push((i + prevX / (prevX - x)) * dt);
+    prevX = x;
+    maxErr = Math.max(maxErr, anchorError(w, j));
+  });
+  const periods = crossings.slice(1).map((t, k) => t - crossings[k]);
+  const T = periods.reduce((a, b) => a + b, 0) / periods.length;
+  // Physical pendulum (sphere about the pivot) with the finite-amplitude correction.
+  const expected = 2 * Math.PI * Math.sqrt((L * L + 0.4 * r * r) / (9.81 * L)) * (1 + theta0 * theta0 / 16);
+  assert.ok(periods.length >= 3);
+  assert.ok(Math.abs(T - expected) / expected < 0.005, `period ${T} vs ${expected}`);
+  const e1 = energy(w, bob);
+  const swing = w.bodies.mass[bob] * 9.81 * L * (1 - Math.cos(theta0));
+  assert.ok(Math.abs(e1 - e0) / swing < 0.05, `energy drift ${((e1 - e0) / swing * 100).toFixed(2)} % of the swing energy over ${periods.length} periods`);
+  assert.ok(maxErr < 1e-3, `anchor error ${maxErr}`);
+});
+
+test('hinge: limits hold and the motor reaches its speed', () => {
+  const w = new World({ enableSleep: false });
+  const post = w.staticBody();
+  const door = w.createBody({ shape: S.box(0.4, 0.8, 0.02), position: [0.4, 1, 0], density: 600 });
+  const j = w.createJoint({ type: 'hinge', bodyA: post, bodyB: door, anchor: [0, 1, 0], axis: [0, 1, 0], lower: -0.5, upper: 0.5, enableMotor: true, motorSpeed: 2, maxMotorForce: 500 });
+  let maxAngle = -Infinity, minAngle = Infinity, maxErr = 0;
+  run(w, 240, () => { const a = w.getJointValue(j); maxAngle = Math.max(maxAngle, a); minAngle = Math.min(minAngle, a); maxErr = Math.max(maxErr, anchorError(w, j)); });
+  assert.ok(maxAngle < 0.5 + 0.02, `upper limit exceeded: ${maxAngle}`);
+  assert.ok(maxAngle > 0.45, `motor did not drive to the limit: ${maxAngle}`);
+  assert.ok(maxErr < 1e-3, `anchor error ${maxErr}`);
+  // The door axis stays vertical.
+  const q = w.bodies.rot.subarray(4 * door, 4 * door + 4);
+  assert.ok(Math.abs(q[0]) < 1e-3 && Math.abs(q[2]) < 1e-3, `door tilted ${Array.from(q)}`);
+  // Reverse the motor: it reaches the lower limit; without limits it spins at the motor speed.
+  w.setJointMotor(j, -2, 500);
+  run(w, 240, () => { minAngle = Math.min(minAngle, w.getJointValue(j)); });
+  assert.ok(minAngle > -0.52 && minAngle < -0.45, `lower limit ${minAngle}`);
+  w.setJointLimits(j, 0, 0, false);
+  w.setJointMotor(j, 3, 500);
+  run(w, 120);
+  assert.ok(Math.abs(w.bodies.vel[6 * door + 4] - 3) < 0.01, `motor speed ${w.bodies.vel[6 * door + 4]}`);
+});
+
+test('slider: moves only along its axis, limits hold, motor drives', () => {
+  const w = new World({ enableSleep: false });
+  const rail = w.staticBody();
+  const cart = w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [0, 1, 0] });
+  const j = w.createJoint({ type: 'slider', bodyA: rail, bodyB: cart, anchor: [0, 1, 0], axis: [0, 1, 0], lower: -0.2, upper: 0.3 });
+  run(w, 120);
+  // Gravity pulls it to the lower limit.
+  assert.ok(Math.abs(w.getJointValue(j) + 0.2) < 2e-3, `rests at ${w.getJointValue(j)}`);
+  const p = pos(w, cart);
+  assert.ok(Math.abs(p[0]) < 1e-6 && Math.abs(p[2]) < 1e-6);
+  w.setJointMotor(j, 0.5, 1000);
+  const t0 = w.getJointValue(j);
+  run(w, 30);
+  const speed = (w.getJointValue(j) - t0) / 0.5;
+  assert.ok(Math.abs(speed - 0.5) < 0.05, `motor speed ${speed}`);
+  run(w, 120);
+  assert.ok(Math.abs(w.getJointValue(j) - 0.3) < 2e-3, `upper limit ${w.getJointValue(j)}`);
+  const q = w.bodies.rot.subarray(4 * cart, 4 * cart + 4);
+  assert.ok(Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]) < 1e-4, 'slider must not rotate');
+});
+
+test('fixed joint holds a cantilever under load', () => {
+  const w = new World({ enableSleep: false });
+  const wall = w.staticBody();
+  const beam = w.createBody({ shape: S.box(0.5, 0.05, 0.05), position: [0.5, 1, 0], density: 2000 });
+  const weight = w.createBody({ shape: S.box(0.05, 0.05, 0.05), position: [0.95, 1.1, 0], density: 8000 });
+  const j = w.createJoint({ type: 'fixed', bodyA: wall, bodyB: beam, anchor: [0, 1, 0] });
+  run(w, 300);
+  assert.ok(anchorError(w, j) < 1e-3, `anchor error ${anchorError(w, j)}`);
+  const q = w.bodies.rot.subarray(4 * beam, 4 * beam + 4);
+  const angle = 2 * Math.asin(Math.min(1, Math.hypot(q[0], q[1], q[2])));
+  assert.ok(angle < 0.01, `beam rotated ${angle} rad`);
+  void weight;
+});
+
+test('distance joint keeps its length; spring oscillates at its frequency', () => {
+  const w = new World({ enableSleep: false });
+  const anchor = w.staticBody();
+  const bob = w.createBody({ shape: S.sphere(0.05), position: [0.5, 1.5, 0] });
+  const j = w.createJoint({ type: 'distance', bodyA: anchor, bodyB: bob, anchorA: [0, 2, 0], anchorB: [0.5, 1.5, 0] });
+  const L = Math.hypot(0.5, 0.5);
+  let maxErr = 0;
+  run(w, 300, () => { maxErr = Math.max(maxErr, Math.abs(w.getJointValue(j) - L)); });
+  assert.ok(maxErr < 2e-3, `length error ${maxErr}`);
+
+  // Spring in zero gravity: x(t) oscillates at ω = 2π·hertz (soft row relative to the body mass).
+  const g = new World({ gravity: [0, 0, 0], enableSleep: false });
+  const base = g.staticBody();
+  const m = g.createBody({ shape: S.sphere(0.05), position: [0.6, 0, 0] });
+  g.createJoint({ type: 'spring', bodyA: base, bodyB: m, anchorA: [0, 0, 0], anchorB: [0.6, 0, 0], length: 0.5, hertz: 2, dampingRatio: 0 });
+  const xs: number[] = [];
+  run(g, 240, () => xs.push(pos(g, m)[0] - 0.5));
+  const cross: number[] = [];
+  for (let i = 1; i < xs.length; i++) if (xs[i - 1] > 0 && xs[i] <= 0) cross.push(i);
+  const T = (cross[cross.length - 1] - cross[0]) / (cross.length - 1) / 60;
+  assert.ok(Math.abs(T - 0.5) / 0.5 < 0.05, `spring period ${T}`);
+});
+
+test('cone-twist: swing and twist stay within their limits', () => {
+  const w = new World({ enableSleep: false });
+  const top = w.staticBody();
+  const arm = w.createBody({ shape: S.capsule(0.3, 0.05), position: [0, 1.65, 0], angularVelocity: [4, 6, 3] });
+  const j = w.createJoint({ type: 'cone', bodyA: top, bodyB: arm, anchor: [0, 2, 0], axis: [0, -1, 0], coneAngle: 0.4, twistLower: -0.3, twistUpper: 0.3 });
+  let maxSwing = 0, maxTwist = 0, maxErr = 0;
+  run(w, 300, () => {
+    const q = w.bodies.rot.subarray(4 * arm, 4 * arm + 4);
+    // Arm axis (local y) against straight down.
+    const y = 1 - 2 * (q[0] * q[0] + q[2] * q[2]);
+    maxSwing = Math.max(maxSwing, Math.acos(Math.max(-1, Math.min(1, y))));
+    maxTwist = Math.max(maxTwist, Math.abs(w.getJointValue(j)));
+    maxErr = Math.max(maxErr, anchorError(w, j));
+  });
+  assert.ok(maxSwing < 0.4 + 0.05, `swing ${maxSwing}`);
+  assert.ok(maxTwist < 0.3 + 0.05, `twist ${maxTwist}`);
+  assert.ok(maxErr < 2e-3, `anchor error ${maxErr}`);
+});
+
+test('a chain of 20 links stays together and settles', () => {
+  const w = new World();
+  const top = w.staticBody();
+  const link = S.capsule(0.04, 0.015);
+  let prev = top;
+  const joints: number[] = [], links: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    // Links hang sideways at first, so the chain swings down.
+    const b = w.createBody({ shape: link, position: [0.06 + i * 0.11, 3, 0], rotation: axisAngle(0, 0, 1, Math.PI / 2), density: 7800, linearDamping: 0.3, angularDamping: 0.3 });
+    joints.push(w.createJoint({ type: 'ball', bodyA: prev, bodyB: b, anchor: [i * 0.11, 3, 0] }));
+    links.push(b);
+    prev = b;
+  }
+  let maxErr = 0, maxSpeed = 0;
+  run(w, 900, i => {
+    if (i > 30) for (const j of joints) maxErr = Math.max(maxErr, anchorError(w, j));
+    for (const b of links) maxSpeed = Math.max(maxSpeed, Math.hypot(w.bodies.vel[6 * b], w.bodies.vel[6 * b + 1], w.bodies.vel[6 * b + 2]));
+  });
+  assert.ok(maxErr < 5e-3, `largest joint gap ${maxErr}`);
+  assert.ok(maxSpeed < 15, `chain exploded: ${maxSpeed} m/s`);
+  // The chain never stretches beyond its length (20 × 0.11 m).
+  const end = pos(w, links[19]);
+  const reach = Math.hypot(end[0], end[1] - 3, end[2]);
+  assert.ok(reach < 2.2 + 0.01, `chain end ${reach} m from the anchor`);
+  assert.ok(end[1] < 3 - 1.5, 'the chain hangs below its anchor');
+});
+
+test('a joint breaks above its force threshold and reports it', () => {
+  const w = new World({ enableSleep: false });
+  const hook = w.staticBody();
+  const light = w.createBody({ shape: S.box(0.05, 0.05, 0.05), position: [0, 1, 0], density: 1000 });
+  const heavy = w.createBody({ shape: S.box(0.05, 0.05, 0.05), position: [1, 1, 0], density: 8000 });
+  const weak = 20; // N
+  const j1 = w.createJoint({ type: 'ball', bodyA: hook, bodyB: light, anchor: [0, 1.05, 0], breakForce: weak });
+  const j2 = w.createJoint({ type: 'ball', bodyA: hook, bodyB: heavy, anchor: [1, 1.05, 0], breakForce: weak });
+  let breaks = 0;
+  for (let i = 0; i < 60; i++) { w.step(1 / 60); for (let e = 0; e < w.events.count; e++) if (w.events.type[e] === EVENT_JOINT_BREAK) { breaks++; assert.equal(w.events.colliderA[e], j2); } }
+  assert.equal(breaks, 1);
+  assert.ok(!w.isJointBroken(j1) && w.isJointBroken(j2));
+  assert.ok(pos(w, heavy)[1] < 0.9, 'the heavy box fell');
+});

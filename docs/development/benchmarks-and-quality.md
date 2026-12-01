@@ -1,8 +1,8 @@
 # Benchmarks and quality
 
-What the two suites in `bench/` measure, how to run them, and how to read what they print. The engine is judged against three.js, Babylon.js and PlayCanvas on speed, and against three.js and Babylon.js on the picture. The details, every fairness decision and the methodology are in [bench/README.md](../../bench/README.md); this page is the map. For someone changing the renderer or checking a claim about its performance.
+What the suites in `bench/` measure, how to run them, and how to read what they print. The engine is judged against three.js, Babylon.js and PlayCanvas on speed, against three.js and Babylon.js on the picture, and its physics module against Rapier, Havok, Jolt and cannon-es. The details, every fairness decision and the methodology are in [bench/README.md](../../bench/README.md); this page is the map. For someone changing the renderer or checking a claim about its performance.
 
-Both suites run in headless Chrome on the real GPU, which on Linux needs the gamescope set-up of [GPU testing](gpu-testing.md). CI runs neither.
+The render and quality suites run in headless Chrome on the real GPU, which on Linux needs the gamescope set-up of [GPU testing](gpu-testing.md); the physics suite needs no GPU. CI runs none of them.
 
 ## Running the suites
 
@@ -42,7 +42,30 @@ The same scenes, built from one engine-neutral description with fixed seeds, dra
 
 ## The physics suite
 
-`--suite physics` compares physics engines in the same way. Physics has not landed in this repository yet ([ARCHITECTURE.md §12](../../ARCHITECTURE.md#12-physics-srcphysics)), so for now it measures only the other engines. It is part of `--suite all`, the default. See `bench/README.md`, "Physics suite".
+`--suite physics` runs Zorza's physics module (engine id `engine`) against Rapier, its SIMD build, Havok, Jolt and cannon-es on the same scenes in Node, one fresh process per run, and the performance scenes again in Chrome. It needs no GPU; only its browser phase starts Chrome (`--no-browser` skips it). It is part of `--suite all`, the default. Scenes, phases, configurations and what each column means are in `bench/README.md`, "Physics suite"; the latest measured numbers are in [ARCHITECTURE.md §12](../../ARCHITECTURE.md#12-physics-srcphysics).
+
+```sh
+node tools/bench.ts --suite physics --no-browser --out <name>                      # Node phases, all engines
+node tools/bench.ts --suite physics --physics-engines engine --physics-phases tune,node --reps 1
+```
+
+`node tools/bench-physics.ts` times the module alone, phase by phase of its step, with the deterministic work counters beside the times ([tools](../reference/tools.md#bench-physicsts)).
+
+## The physics gate
+
+A settled pile is chaotic: moving one disc of a pile by 10⁻¹² m at the start can change its deepest final overlap by half. So the pile tests in `test/physics/piles.test.ts` run three seeds each and assert bounds with a margin, and a change that alters the simulation is judged over many seeds by `test/physics/pile-gate.ts`, a tool that `node --test` does not pick up:
+
+```sh
+node test/physics/pile-gate.ts                                     # 24 seeds of every scene, this tree
+node test/physics/pile-gate.ts --seeds 8 --scene columns,pen       # fewer seeds, some scenes
+node test/physics/pile-gate.ts --root <tree> --options '{"blockSweeps":2}' --json variant.json --label variant
+node test/physics/pile-gate.ts --compare base.json variant.json    # which measures moved, with p-values
+```
+
+- **Runs.** Each scene and seed runs in its own process; `--jobs` defaults to the core count minus two. `--root` names any tree with a `src/physics`, so two versions can be compared on one machine.
+- **Scenes.** `pour` and `bin` (the bench tool's acceptance scenes), `columns` and `pen` (gentler versions), `wake` (a disc dropped on one of two sleeping piles), `stack40` and `stack60` (discs, each turned against the one below) and `boxes10`. Seed 0 is the scene of the tests and of `tools/bench-physics.ts`; the definition of every other seed is printed with the results.
+- **Measures**, per seed: the deepest overlap and the pairs deeper than 0.1, 0.5 and 1 mm, by an independent ruler from the final poses (`test/physics/overlap-ruler.ts`, the benchmark's measure) and by the module's own manifolds; dynamic bodies awake at the end; seconds from the last impact (a begin event faster than 5 cm/s) to everything asleep for good; bodies lost below the floor; stack drift and sag; and the work per active step from `World.counters` (narrow-phase pairs, constraints, constraint visits, passes), which is deterministic and so independent of the machine's load.
+- **Criteria.** The tables give each measure's median, 10th and 90th percentile and worst value, and the fraction of seeds meeting each criterion; `--compare` tests every measure (Mann–Whitney) and criterion (Fisher's exact test).
 
 ## The quality suite
 
@@ -66,3 +89,4 @@ Options: `--models a,b` runs a subset, `--tolerance-from <run>` judges by the to
 | Culling, sorting, uploads, instancing, shadows or lights | `node tools/bench.ts --quick --suite render`, builds interleaved, on a quiet machine; the viewer's scenes with `tools/shot.ts` for the pixel-identical check. |
 | Anything that could allocate per frame | `tools/shot.ts` heap growth over 300 frames, and the heap window of the render benchmark. |
 | Packing or loading | The `load` scene. |
+| The physics step | `npm test`; `node test/physics/pile-gate.ts --json` before and after, then `--compare`; `node tools/bench-physics.ts` for the work per step. The cross-engine suite for a claim about speed. |

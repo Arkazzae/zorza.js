@@ -1,0 +1,181 @@
+// Queries against a brute-force reference: sphere tracing with signed
+// distance functions written independently here, applied to every collider
+// without the broad phase.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, S, rng, axisAngle } from './helpers.ts';
+import { PointHit, QueryFilter, RayHit, ShapeHit, rayCastCollider } from '../../src/physics/queries.ts';
+import type { Shape } from '../../src/physics/shapes.ts';
+
+/** Signed distance from world point p to collider c (hulls: max-of-planes lower bound outside). */
+function sdf(w: World, c: number, p: ArrayLike<number>): number {
+  const C = w.colliders, s: Shape = w.shapes[C.shape[c]];
+  const m = C.worldMat, mo = 9 * c, P = C.worldPos, po = 3 * c;
+  const rx = p[0] - P[po], ry = p[1] - P[po + 1], rz = p[2] - P[po + 2];
+  const x = m[mo] * rx + m[mo + 3] * ry + m[mo + 6] * rz, y = m[mo + 1] * rx + m[mo + 4] * ry + m[mo + 7] * rz, z = m[mo + 2] * rx + m[mo + 5] * ry + m[mo + 8] * rz;
+  switch (s.kind) {
+    case 'sphere': return Math.hypot(x, y, z) - s.radius;
+    case 'capsule': { const cy = Math.max(-s.hy, Math.min(s.hy, y)); return Math.hypot(x, y - cy, z) - s.radius; }
+    case 'box': {
+      const qx = Math.abs(x) - s.hx, qy = Math.abs(y) - s.hy, qz = Math.abs(z) - s.hz;
+      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - s.radius;
+    }
+    case 'cylinder': {
+      const dx = Math.hypot(x, z) - s.hx, dy = Math.abs(y) - s.hy;
+      return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - s.radius;
+    }
+    case 'hull': {
+      const h = s.hull!; let d = -Infinity;
+      for (let f = 0; f < h.faceCount; f++) d = Math.max(d, h.planes[4 * f] * x + h.planes[4 * f + 1] * y + h.planes[4 * f + 2] * z - h.planes[4 * f + 3]);
+      return d - s.radius;
+    }
+    case 'plane': return s.plane[0] * x + s.plane[1] * y + s.plane[2] * z - s.plane[3];
+    default: throw new Error(s.kind);
+  }
+}
+
+function trace(w: World, c: number, o: number[], d: number[], max: number, inflate = 0): number {
+  let t = 0;
+  const p = [0, 0, 0];
+  if (sdf(w, c, o) - inflate <= 0) return 0;
+  for (let i = 0; i < 20000; i++) {
+    p[0] = o[0] + d[0] * t; p[1] = o[1] + d[1] * t; p[2] = o[2] + d[2] * t;
+    const s = sdf(w, c, p) - inflate;
+    if (s < 1e-9) return t;
+    t += Math.max(s, 2e-6);
+    if (t > max) return Infinity;
+  }
+  return Infinity;
+}
+
+function scene(seed: number): World {
+  const w = new World({ gravity: [0, 0, 0] });
+  const r = rng(seed);
+  const hull = S.convexHull([0.3, 0, 0, -0.2, 0, 0, 0, 0.25, 0, 0, -0.3, 0, 0, 0, 0.2, 0.1, 0.1, -0.25, 0.2, 0.2, 0.1]);
+  const shapes = [S.sphere(0.2), S.box(0.3, 0.2, 0.15), S.box(0.3, 0.2, 0.25, 0.05), S.capsule(0.3, 0.12), S.cylinder(0.2, 0.25), S.cylinder(0.15, 0.3, 0.04), hull];
+  for (let i = 0; i < 40; i++) {
+    w.createBody({ type: i % 3 === 0 ? 'static' : 'dynamic', shape: shapes[i % shapes.length], position: [(r() - 0.5) * 6, (r() - 0.5) * 6, (r() - 0.5) * 6], rotation: axisAngle(0.36, 0.48, 0.8, r() * 6) });
+  }
+  w.createBody({ type: 'static', shape: S.plane(0, 1, 0, -4) });
+  return w;
+}
+
+test('ray casts match per-collider brute force and sphere tracing', () => {
+  const w = scene(1);
+  const r = rng(2);
+  const hit = new RayHit(), one = new RayHit();
+  let hits = 0;
+  for (let k = 0; k < 400; k++) {
+    const o = [(r() - 0.5) * 8, (r() - 0.5) * 8, (r() - 0.5) * 8];
+    let d = [r() - 0.5, r() - 0.5, r() - 0.5];
+    const l = Math.hypot(d[0], d[1], d[2]); d = d.map(x => x / l);
+    w.rayCast(o[0], o[1], o[2], d[0], d[1], d[2], 20, hit);
+    // Brute force over every collider, two independent ways.
+    let bestAnalytic = Infinity, bestTrace = Infinity, traceCollider = -1;
+    for (let c = 0; c < w.colliders.high; c++) {
+      if (rayCastCollider(w, c, o[0], o[1], o[2], d[0], d[1], d[2], 20, one) && one.distance < bestAnalytic) bestAnalytic = one.distance;
+      const t = trace(w, c, o, d, 20);
+      if (t < bestTrace) { bestTrace = t; traceCollider = c; }
+    }
+    assert.equal(hit.hit, bestAnalytic < Infinity, `ray ${k}: tree and brute force disagree`);
+    if (hit.hit) assert.ok(Math.abs(hit.distance - bestAnalytic) < 1e-12, `ray ${k}: tree ${hit.distance} vs brute force ${bestAnalytic}`);
+    if (bestTrace < Infinity || hit.hit) {
+      // Grazing rays can disagree on hit/miss within the tracing tolerance.
+      if (hit.hit && bestTrace < Infinity) {
+        assert.ok(Math.abs(hit.distance - bestTrace) < 1e-5, `ray ${k}: distance ${hit.distance} vs traced ${bestTrace} (collider ${traceCollider})`);
+        // Normal points against the ray and is a unit vector.
+        assert.ok(Math.abs(Math.hypot(...hit.normal) - 1) < 1e-9);
+        if (hit.distance > 0) assert.ok(hit.normal[0] * d[0] + hit.normal[1] * d[1] + hit.normal[2] * d[2] <= 1e-6);
+        hits++;
+      } else {
+        const t = hit.hit ? hit.distance : bestTrace;
+        const p = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+        // Disagreement allowed only for grazing hits that touch within tolerance.
+        let near = Infinity;
+        for (let c = 0; c < w.colliders.high; c++) near = Math.min(near, Math.abs(sdf(w, c, p)));
+        assert.ok(near < 1e-4, `ray ${k}: hit ${hit.hit} at ${hit.distance}, traced ${bestTrace}`);
+      }
+    }
+  }
+  assert.ok(hits > 100, `only ${hits} hits checked`);
+});
+
+test('ray filters: mask, excluded body, sensors', () => {
+  const w = new World({ gravity: [0, 0, 0] });
+  const a = w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 2], category: 2 });
+  const b = w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 4], category: 4 });
+  w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 1], sensor: true });
+  const hit = new RayHit(), f = new QueryFilter();
+  w.rayCast(0, 0, 0, 0, 0, 1, 10, hit);
+  assert.equal(hit.body, a);
+  assert.ok(Math.abs(hit.distance - 1.5) < 1e-12);
+  f.mask = 4;
+  w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
+  assert.equal(hit.body, b);
+  f.mask = 0xffffffff; f.excludeBody = a;
+  w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
+  assert.equal(hit.body, b);
+  f.excludeBody = -1; f.includeSensors = true;
+  w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
+  assert.ok(Math.abs(hit.distance - 0.5) < 1e-12);
+});
+
+test('sphere casts, overlaps and closest points match brute force', () => {
+  const w = scene(3);
+  const r = rng(4);
+  const R = 0.15, ball = S.sphere(R);
+  const sh = new ShapeHit(), ph = new PointHit();
+  const out = new Int32Array(64);
+  let casts = 0;
+  for (let k = 0; k < 200; k++) {
+    const o = [(r() - 0.5) * 8, (r() - 0.5) * 8, (r() - 0.5) * 8];
+    let d = [r() - 0.5, r() - 0.5, r() - 0.5];
+    const l = Math.hypot(d[0], d[1], d[2]); d = d.map(x => x / l);
+    // Overlap at o: collider SDF ≤ R.
+    const n = w.overlapShape(ball, o, [0, 0, 0, 1], out);
+    const got = new Set(Array.from(out.subarray(0, n)));
+    for (let c = 0; c < w.colliders.high; c++) {
+      const s = sdf(w, c, o) - R;
+      if (Math.abs(s) < 1e-6) continue;
+      // Hull SDF is exact inside only; outside it is a lower bound, so only trust it to say "not overlapping" there via the narrow phase.
+      if (w.shapes[w.colliders.shape[c]].kind === 'hull' && s > 0 && s < 0.2) continue;
+      assert.equal(got.has(c), s <= 0, `point ${k}, collider ${c}: overlap ${got.has(c)}, distance ${s}`);
+    }
+    if (n > 0) continue;
+    // Sweep: the ball centre traces the collider inflated by R.
+    w.shapeCast(ball, o, [0, 0, 0, 1], d[0], d[1], d[2], 10, sh);
+    let best = Infinity;
+    for (let c = 0; c < w.colliders.high; c++) best = Math.min(best, trace(w, c, o, d, 10, R));
+    if (sh.hit && best < Infinity) {
+      // Hull outside SDF is a lower bound, so tracing is exact on hulls too (it only stops at the surface).
+      assert.ok(Math.abs(sh.distance - best) < 2e-4, `cast ${k}: ${sh.distance} vs ${best}`);
+      casts++;
+    } else assert.equal(sh.hit, best < Infinity, `cast ${k}: hit ${sh.hit}, traced ${best}`);
+    // Closest point: smallest distance over colliders (hulls excluded from the exact comparison).
+    w.closestPoint(o[0], o[1], o[2], 20, ph);
+    let near = Infinity;
+    for (let c = 0; c < w.colliders.high; c++) if (w.shapes[w.colliders.shape[c]].kind !== 'hull') near = Math.min(near, Math.max(0, sdf(w, c, o)));
+    assert.ok(ph.hit);
+    assert.ok(ph.distance <= near + 1e-6, `closest ${ph.distance} vs ${near}`);
+    assert.ok(Math.abs(sdf(w, ph.collider, ph.point)) < 1e-6, 'closest point lies on the surface');
+  }
+  assert.ok(casts > 40, `only ${casts} casts compared`);
+});
+
+test('box cast lands flat on a plane and an AABB overlap matches brute force', () => {
+  const w = new World({ gravity: [0, 0, 0] });
+  w.createBody({ type: 'static', shape: S.plane(0, 1, 0, 0) });
+  const box = S.box(0.5, 0.25, 0.5);
+  const hit = new ShapeHit();
+  w.shapeCast(box, [0, 2, 0], [0, 0, 0, 1], 0, -1, 0, 5, hit);
+  assert.ok(hit.hit && Math.abs(hit.distance - 1.75) < 1e-9, `box cast ${hit.distance}`);
+  assert.ok(Math.abs(hit.normal[1] - 1) < 1e-9);
+  const s = scene(9), out = new Int32Array(128);
+  const n = s.overlapAabb(-1, -1, -1, 1, 2, 1.5, out);
+  const want: number[] = [];
+  for (let c = 0; c < s.colliders.high; c++) {
+    const a = s.colliders.aabb.subarray(6 * c, 6 * c + 6);
+    if (a[0] <= 1 && a[3] >= -1 && a[1] <= 2 && a[4] >= -1 && a[2] <= 1.5 && a[5] >= -1) want.push(c);
+  }
+  assert.deepEqual(Array.from(out.subarray(0, n)).sort((x, y) => x - y), want);
+});

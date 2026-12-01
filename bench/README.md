@@ -391,8 +391,9 @@ The engine's rigid-body module (`src/physics`, TypeScript) against Rapier 3D
 (`@dimforge/rapier3d-compat` and its SIMD build `@dimforge/rapier3d-simd-compat`),
 Havok (`@babylonjs/havok`, the WebAssembly build Babylon.js uses), Jolt
 (`jolt-physics`, single-threaded `wasm-compat` build) and cannon-es (pure
-JavaScript). The engine's module is not in this repository yet; until it lands,
-the suite says so and measures the competitors only. Same entry point:
+JavaScript). The engine's module runs through `physics/adapters/engine.ts`
+(engine id `engine`); its download size is that of `physics/entries/engine-size.ts`,
+which bundles the module's whole public entry point. Same entry point:
 
 ```
 node tools/bench.ts --suite physics [--physics-engines a,b] [--physics-scenes a,b] [--physics-phases tune,node,heap,browser,profile,settle] [--reps 3] [--no-browser]
@@ -470,6 +471,16 @@ bit-identical final poses (FNV hash of every dynamic body's float32 pose);
 where the engine's step time goes (V8 CPU profile, self time per function of
 `src/physics`). Engines are interleaved with a rotating order and every
 measurement is repeated (`--reps`, default 3).
+
+The final-pose hashes compare runs within one environment, not Node with the
+browser: the scenes compute start rotations with `Math.sin`, `Math.cos` and
+`Math.hypot` in the environment that runs them, and Node 26 and Chrome 158
+round some sines and cosines differently in the last bit. Built in Chrome 158,
+58 of `pile1000`'s 1,000 boxes, 14 of `cylinders200`'s 200 cylinders and 77 of
+`bin`'s 1,000 boxes start from a pose that differs from Node 26's, so those
+runs end elsewhere; every other scene starts identical (measured 2026-12-01).
+Given the same start poses as numbers, Zorza's module ends bit-identical in
+both (ARCHITECTURE.md §12, Determinism).
 
 **Settling piles** (`pour`, `bin`, and the same columns for `pile1000`,
 `cylinders200` and `rest2000`; phase `settle`). Per engine, in its default

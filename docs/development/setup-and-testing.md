@@ -17,10 +17,10 @@ There is no install step. The engine has no runtime or build-time packages and n
 
 | Path | Holds |
 | --- | --- |
-| `src/` | The engine. `core/` (math, pools, clock, handles, asserts), `gpu/`, `render/`, `scene/`, `anim/`, `asset/`, `audio/`, `input/`, `ui/`, and the public entry `engine.ts`. The module table, with what may import what, is [ARCHITECTURE.md §3](../../ARCHITECTURE.md#3-module-map-and-ownership). |
+| `src/` | The engine. `core/` (math, pools, clock, handles, asserts), `gpu/`, `render/`, `scene/`, `anim/`, `asset/`, `audio/`, `input/`, `physics/`, `ui/`, and the public entry `engine.ts`. The module table, with what may import what, is [ARCHITECTURE.md §3](../../ARCHITECTURE.md#3-module-map-and-ownership). |
 | `shaders/` | WGSL as TypeScript modules, each exporting a string. Struct and binding declarations are generated from the same tables the TypeScript uses ([§6](../../ARCHITECTURE.md#6-shaders-shaders)). |
 | `tools/` | The command-line tools ([reference](../reference/tools.md)); `tools/pack/` is the packer and `tools/audio/` the audio tools. |
-| `test/<area>/<name>.test.ts` | Tests, run with `node --test`. One folder per area: `anim`, `asset`, `audio`, `bench`, `core`, `input`, `pack`, `render`, `scene`, `tools`, `ui`. |
+| `test/<area>/<name>.test.ts` | Tests, run with `node --test`. One folder per area: `anim`, `asset`, `audio`, `bench`, `core`, `input`, `pack`, `physics`, `render`, `scene`, `tools`, `ui`. `test/physics/` also holds files that `node --test` does not pick up: helpers (`helpers.ts`, `overlap-ruler.ts`), the scenes `alloc.test.ts` runs in a child process under `--expose-gc` (`alloc-scenes.ts`), and the physics gate over many seeds (`pile-gate.ts`). |
 | `examples/` | The viewer and the test pages for animation, audio, input and lifecycle; `shared/` holds the procedural content generators. They are also the worked examples of the guides. |
 | `bench/` | The same scenes built in this engine and in three.js, Babylon.js and PlayCanvas; the physics suite; the quality suite ([benchmarks and quality](benchmarks-and-quality.md)). |
 | `dist/` | Build output (git-ignored). |
@@ -74,7 +74,7 @@ node tools/build.ts
 
 For changes to browser code, also run the affected example pages with `tools/shot.ts`. A change is done when its tests pass, the shot run is clean (no console or GPU validation errors), the JS heap does not grow across a 300-frame run, and, for a rendering or material feature, the reference models for it agree in the quality suite ([ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules)).
 
-Pure logic (math, pack round trips, animation sampling, sorting, audio allocation, input actions) has `node --test` tests. GPU code is verified in a real browser. Much of the renderer is also tested under Node against a fake WebGPU device (`test/render/fakes.ts`), which keeps a census of every buffer, texture and query set and throws on any use of a destroyed object; the teardown and lifecycle tests use it. It is a test helper, not part of the API.
+Pure logic (math, pack round trips, animation sampling, sorting, audio allocation, input actions, the physics module) has `node --test` tests. GPU code is verified in a real browser. Much of the renderer is also tested under Node against a fake WebGPU device (`test/render/fakes.ts`), which keeps a census of every buffer, texture and query set and throws on any use of a destroyed object; the teardown and lifecycle tests use it. It is a test helper, not part of the API.
 
 ## Commit messages and pull request titles
 

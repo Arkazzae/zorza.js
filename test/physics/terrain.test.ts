@@ -1,0 +1,155 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, S, run, pos, rng, axisAngle } from './helpers.ts';
+import { meshQuery } from '../../src/physics/mesh.ts';
+import { triangleMesh } from '../../src/physics/mesh-builder.ts';
+import { heightfield, heightfieldTriangle } from '../../src/physics/heightfield.ts';
+import { RayHit } from '../../src/physics/queries.ts';
+
+function grid(n: number, size: number, height: (x: number, z: number) => number = () => 0): { v: number[]; i: number[] } {
+  const v: number[] = [], idx: number[] = [];
+  for (let k = 0; k <= n; k++) for (let i = 0; i <= n; i++) {
+    const x = -size / 2 + size * i / n, z = -size / 2 + size * k / n;
+    v.push(x, height(x, z), z);
+  }
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) { const a = k * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1; idx.push(a, c, d, a, d, b); }
+  return { v, i: idx };
+}
+
+/** Möller–Trumbore, reference for the tests. */
+function rayTri(o: number[], d: number[], a: number[], b: number[], c: number[]): number {
+  const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+  const det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+  if (Math.abs(det) < 1e-14) return Infinity;
+  const s = [o[0] - a[0], o[1] - a[1], o[2] - a[2]];
+  const u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det;
+  if (u < 0 || u > 1) return Infinity;
+  const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+  const v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+  if (v < 0 || u + v > 1) return Infinity;
+  const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+  return t >= 0 ? t : Infinity;
+}
+
+test('a box rests and sleeps on a two-triangle mesh floor', () => {
+  const w = new World();
+  const g = grid(1, 4);
+  w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
+  const b = w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [0.3, 0.5, 0.1], rotation: axisAngle(0, 1, 0, 0.4) });
+  let slept = -1;
+  run(w, 240, i => { if (slept < 0 && !w.isAwake(b)) slept = i; });
+  assert.ok(slept > 0);
+  assert.ok(Math.abs(pos(w, b)[1] - 0.2) < 1e-3, `rests at ${pos(w, b)[1]}`);
+});
+
+test('a box slides across a finely tessellated mesh without catching on internal edges', () => {
+  const w = new World({ enableSleep: false });
+  const g = grid(40, 8);
+  w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i), friction: 0 });
+  const b = w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [-3, 0.1, 0.03], linearVelocity: [3, 0, 1], friction: 0 });
+  let maxDy = 0, minV = Infinity;
+  run(w, 90, () => { maxDy = Math.max(maxDy, Math.abs(pos(w, b)[1] - 0.1)); minV = Math.min(minV, Math.hypot(w.bodies.vel[6 * b], w.bodies.vel[6 * b + 2])); });
+  assert.ok(maxDy < 1e-3, `vertical jitter ${maxDy}`);
+  assert.ok(minV > 0.99 * Math.hypot(3, 1), `slowed to ${minV}`);
+});
+
+test('a ball settles at the bottom of a mesh bowl', () => {
+  const w = new World();
+  const g = grid(24, 4, (x, z) => 0.25 * (x * x + z * z));
+  w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
+  const ball = w.createBody({ shape: S.sphere(0.1), position: [1.2, 0.6, 0.4], rollingResistance: 0.002, linearDamping: 0.2 });
+  run(w, 900);
+  const p = pos(w, ball);
+  assert.ok(Math.hypot(p[0], p[2]) < 0.05, `ball rests at ${p}`);
+  assert.ok(p[1] > 0.09 && p[1] < 0.12, `ball height ${p[1]}`);
+});
+
+test('mesh ray casts and BVH queries match brute force', () => {
+  const w = new World({ gravity: [0, 0, 0] });
+  const r = rng(5);
+  const g = grid(16, 6, (x, z) => 0.4 * Math.sin(x * 1.3) * Math.cos(z * 0.9));
+  const mesh = triangleMesh(g.v, g.i);
+  w.createBody({ type: 'static', shape: mesh, position: [0.3, -0.2, 0.1], rotation: axisAngle(0.6, 0, 0.8, 0.3) });
+  const hit = new RayHit();
+  const B = w.bodies, C = w.colliders;
+  const worldTri = (t: number): number[][] => [0, 1, 2].map(k => {
+    const v = 3 * mesh.mesh!.indices[3 * t + k];
+    const x = mesh.mesh!.vertices[v], y = mesh.mesh!.vertices[v + 1], z = mesh.mesh!.vertices[v + 2];
+    const m = C.worldMat, p = C.worldPos;
+    return [m[0] * x + m[1] * y + m[2] * z + p[0], m[3] * x + m[4] * y + m[5] * z + p[1], m[6] * x + m[7] * y + m[8] * z + p[2]];
+  });
+  void B;
+  let hits = 0;
+  for (let k = 0; k < 300; k++) {
+    const o = [(r() - 0.5) * 8, 1 + r() * 2, (r() - 0.5) * 8];
+    let d = [r() - 0.5, -r(), r() - 0.5];
+    const l = Math.hypot(d[0], d[1], d[2]); d = d.map(x => x / l);
+    let best = Infinity;
+    for (let t = 0; t < mesh.mesh!.triangleCount; t++) { const [a, b, c] = worldTri(t); best = Math.min(best, rayTri(o, d, a, b, c)); }
+    w.rayCast(o[0], o[1], o[2], d[0], d[1], d[2], 50, hit);
+    assert.equal(hit.hit, best < Infinity, `ray ${k}`);
+    if (hit.hit) { assert.ok(Math.abs(hit.distance - best) < 1e-9, `ray ${k}: ${hit.distance} vs ${best}`); hits++; }
+  }
+  assert.ok(hits > 50);
+  // BVH box queries.
+  const out = new Int32Array(4096), stack = new Int32Array(256);
+  for (let k = 0; k < 100; k++) {
+    const cx = (r() - 0.5) * 6, cz = (r() - 0.5) * 6, e = r();
+    const n = meshQuery(mesh.mesh!, cx - e, -1, cz - e, cx + e, 1, cz + e, out, stack);
+    const got = new Set(Array.from(out.subarray(0, n)));
+    const m = mesh.mesh!;
+    for (let t = 0; t < m.triangleCount; t++) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let j = 0; j < 3; j++) { const v = 3 * m.indices[3 * t + j]; x0 = Math.min(x0, m.vertices[v]); x1 = Math.max(x1, m.vertices[v]); z0 = Math.min(z0, m.vertices[v + 2]); z1 = Math.max(z1, m.vertices[v + 2]); }
+      const overlaps = x0 <= cx + e && x1 >= cx - e && z0 <= cz + e && z1 >= cz - e;
+      if (overlaps) assert.ok(got.has(t), `query ${k} missed triangle ${t}`);
+    }
+  }
+});
+
+test('heightfield: bodies rest on the surface and rays match brute force', () => {
+  const w = new World();
+  const n = 33, cell = 0.25, H: number[] = [];
+  const f = (i: number, k: number): number => 0.15 * Math.sin(i * 0.3) + 0.1 * Math.cos(k * 0.25);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) H.push(f(i, k));
+  const hf = heightfield(n, n, H, cell, cell);
+  w.createBody({ type: 'static', shape: hf, position: [-4, 0, -4] });
+  const box = w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [0.1, 1, 0.2] });
+  run(w, 300);
+  const p = pos(w, box);
+  // Surface height under the box (local coordinates).
+  const lx = p[0] + 4, lz = p[2] + 4;
+  const h0 = f(lx / cell, lz / cell);
+  assert.ok(p[1] > h0 - 0.02 && p[1] < h0 + 0.2, `box at ${p[1]}, terrain ${h0}`);
+  const r = rng(8), hit = new RayHit();
+  const tri = new Float64Array(9);
+  for (let k = 0; k < 200; k++) {
+    const o = [(r() - 0.5) * 7, 1.5, (r() - 0.5) * 7];
+    let d = [r() - 0.5, -1, r() - 0.5];
+    const l = Math.hypot(d[0], d[1], d[2]); d = d.map(x => x / l);
+    let best = Infinity;
+    for (let t = 0; t < 2 * (n - 1) * (n - 1); t++) {
+      heightfieldTriangle(hf.heightfield!, t, tri, 0);
+      best = Math.min(best, rayTri(o, d, [tri[0] - 4, tri[1], tri[2] - 4], [tri[3] - 4, tri[4], tri[5] - 4], [tri[6] - 4, tri[7], tri[8] - 4]));
+    }
+    // Ignore rays that also hit the box.
+    w.rayCast(o[0], o[1], o[2], d[0], d[1], d[2], 10, hit);
+    if (hit.hit && hit.body === box) continue;
+    assert.equal(hit.hit, best < Infinity, `ray ${k}`);
+    if (hit.hit) assert.ok(Math.abs(hit.distance - best) < 1e-9, `ray ${k}: ${hit.distance} vs ${best}`);
+  }
+});
+
+test('continuous collision stops a fast spinning plank at a thin wall', () => {
+  for (const ccd of [false, true]) {
+    const w = new World({ gravity: [0, 0, 0] });
+    w.createBody({ type: 'static', shape: S.box(0.005, 2, 2) });
+    const b = w.createBody({ shape: S.box(0.3, 0.005, 0.05), position: [-2, 0.2, 0], linearVelocity: [100, 0, 0], angularVelocity: [0, 0, 120], ccd });
+    let maxX = -Infinity;
+    run(w, 60, () => { maxX = Math.max(maxX, pos(w, b)[0]); });
+    // Without ccd it tunnels (documents why the option exists); with ccd it never passes the wall.
+    if (ccd) assert.ok(maxX < 0, `centre reached x = ${maxX}`);
+    else assert.ok(maxX > 1, 'without ccd this case tunnels');
+  }
+});

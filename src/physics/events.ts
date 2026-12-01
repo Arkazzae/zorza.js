@@ -1,0 +1,57 @@
+// Preallocated event queue. The world clears it at the start of step(dt)
+// and appends during every fixed step it runs; the game reads it afterwards.
+// When it is full, further events are dropped and counted in `dropped`.
+
+export const EVENT_CONTACT_BEGIN = 1;
+export const EVENT_CONTACT_PERSIST = 2;
+export const EVENT_CONTACT_END = 3;
+export const EVENT_SENSOR_ENTER = 4;
+export const EVENT_SENSOR_EXIT = 5;
+export const EVENT_JOINT_BREAK = 6;
+
+export class EventQueue {
+  readonly capacity: number;
+  count = 0;
+  dropped = 0;
+  readonly type: Uint8Array;
+  /** Colliders (contact and sensor events) or the joint handle in colliderA (joint events). */
+  readonly colliderA: Int32Array;
+  readonly colliderB: Int32Array;
+  readonly bodyA: Int32Array;
+  readonly bodyB: Int32Array;
+  /** Representative contact point (deepest point), world. */
+  readonly point: Float64Array;
+  /** Contact normal from A to B. */
+  readonly normal: Float64Array;
+  /** Total normal impulse over the fixed step (N·s); for joint breaks, the force that broke it. */
+  readonly impulse: Float64Array;
+  /** Approach speed along the normal when the contact began (m/s). */
+  readonly speed: Float64Array;
+
+  constructor(capacity: number) {
+    this.capacity = capacity;
+    this.type = new Uint8Array(capacity);
+    this.colliderA = new Int32Array(capacity);
+    this.colliderB = new Int32Array(capacity);
+    this.bodyA = new Int32Array(capacity);
+    this.bodyB = new Int32Array(capacity);
+    this.point = new Float64Array(3 * capacity);
+    this.normal = new Float64Array(3 * capacity);
+    this.impulse = new Float64Array(capacity);
+    this.speed = new Float64Array(capacity);
+  }
+
+  clear(): void { this.count = 0; this.dropped = 0; }
+
+  /** Returns the slot index, or −1 when full. */
+  push(type: number, ca: number, cb: number, ba: number, bb: number): number {
+    const i = this.count;
+    if (i >= this.capacity) { this.dropped++; return -1; }
+    this.count = i + 1;
+    this.type[i] = type; this.colliderA[i] = ca; this.colliderB[i] = cb; this.bodyA[i] = ba; this.bodyB[i] = bb;
+    this.point[3 * i] = 0; this.point[3 * i + 1] = 0; this.point[3 * i + 2] = 0;
+    this.normal[3 * i] = 0; this.normal[3 * i + 1] = 0; this.normal[3 * i + 2] = 0;
+    this.impulse[i] = 0; this.speed[i] = 0;
+    return i;
+  }
+}

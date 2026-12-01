@@ -1,0 +1,181 @@
+// Kinematic character controller: a capsule moved by shape casts with
+// collide-and-slide. It walks up slopes up to maxSlope, slides along walls,
+// steps onto ledges up to stepHeight, snaps down to the ground on gentle
+// descents, and pushes dynamic bodies through its kinematic body (whose
+// velocity is set from each move). Call move() once per frame, before
+// world.step(). Allocation-free after construction. Arithmetic only (math.ts's
+// cos for the slope limit), so a replay moves the character identically in
+// every JavaScript engine (ARCHITECTURE §12).
+
+import { cos } from './math.ts';
+import { QueryFilter, ShapeHit } from './queries.ts';
+import * as S from './shapes.ts';
+import type { Shape } from './shapes.ts';
+import type { World } from './world.ts';
+
+export interface CharacterOptions {
+  /** Capsule radius and half height of its straight part (along +Y). */
+  radius: number;
+  halfHeight: number;
+  /** Position of the capsule centre. */
+  position: ArrayLike<number>;
+  /** Steepest walkable slope (rad). Default 0.8 (≈ 46°). */
+  maxSlope?: number;
+  /** Highest ledge climbed without jumping (m). Default 0.3. */
+  stepHeight?: number;
+  /** Gap kept to surfaces (m). Default 0.01. */
+  skin?: number;
+  /** Category mask of what the character collides with. */
+  mask?: number;
+}
+
+const ROT = [0, 0, 0, 1];
+
+export class CharacterController {
+  readonly world: World;
+  /** Kinematic body carrying the capsule (other bodies collide with it). */
+  readonly body: number;
+  readonly shape: Shape;
+  /** Capsule centre. */
+  readonly position = new Float64Array(3);
+  readonly velocity = new Float64Array(3);
+  grounded = false;
+  readonly groundNormal = new Float64Array([0, 1, 0]);
+  maxSlope: number;
+  stepHeight: number;
+  skin: number;
+  private readonly filter = new QueryFilter();
+  private readonly hit = new ShapeHit();
+  private readonly p = new Float64Array(3);
+  private readonly rem = new Float64Array(3);
+  private readonly target = [0, 0, 0];
+  private readonly cosSlope: number;
+
+  constructor(world: World, o: CharacterOptions) {
+    this.world = world;
+    this.shape = S.capsule(o.halfHeight, o.radius);
+    this.maxSlope = o.maxSlope ?? 0.8;
+    this.cosSlope = cos(this.maxSlope);
+    this.stepHeight = o.stepHeight ?? 0.3;
+    this.skin = o.skin ?? 0.01;
+    this.position[0] = o.position[0]; this.position[1] = o.position[1]; this.position[2] = o.position[2];
+    this.body = world.createBody({ type: 'kinematic', shape: this.shape, position: o.position, allowSleep: false });
+    this.filter.excludeBody = this.body;
+    this.filter.excludeDynamic = true;
+    if (o.mask !== undefined) this.filter.mask = o.mask;
+  }
+
+  /** Slides the capsule by (dx, dy, dz); dt sets the kinematic body's velocity. Returns the moved distance. */
+  move(dx: number, dy: number, dz: number, dt: number): number {
+    const p = this.p, rem = this.rem;
+    p[0] = this.position[0]; p[1] = this.position[1]; p[2] = this.position[2];
+    const wasGrounded = this.grounded;
+    this.grounded = false;
+    // Horizontal part first (with a step-up attempt), then vertical.
+    rem[0] = dx; rem[1] = 0; rem[2] = dz;
+    if (dx !== 0 || dz !== 0) {
+      const before0 = p[0], before2 = p[2];
+      this.slide(p, rem, 4);
+      const gx = p[0] - before0, gz = p[2] - before2;
+      const want = Math.sqrt(dx * dx + dz * dz), got = Math.sqrt(gx * gx + gz * gz);
+      if (got < 0.99 * want && this.stepHeight > 0) this.tryStep(before0, before2, dx, dz, got);
+    }
+    rem[0] = 0; rem[1] = dy; rem[2] = 0;
+    if (dy !== 0) this.slide(p, rem, 2);
+    // Snap down onto the ground when walking down gentle slopes.
+    if (wasGrounded && dy <= 0 && !this.grounded) {
+      const w = this.world, h = this.hit;
+      if (w.shapeCast(this.shape, p, ROT, 0, -1, 0, this.stepHeight + this.skin, h, this.filter) && h.normal[1] >= this.cosSlope) {
+        p[1] -= Math.max(0, h.distance - this.skin);
+        this.setGround(h.normal);
+      }
+    }
+    if (!this.grounded) this.probeGround(p);
+    const mx = p[0] - this.position[0], my = p[1] - this.position[1], mz = p[2] - this.position[2];
+    const moved = Math.sqrt(mx * mx + my * my + mz * mz);
+    if (dt > 0) {
+      this.velocity[0] = (p[0] - this.position[0]) / dt; this.velocity[1] = (p[1] - this.position[1]) / dt; this.velocity[2] = (p[2] - this.position[2]) / dt;
+    }
+    this.position[0] = p[0]; this.position[1] = p[1]; this.position[2] = p[2];
+    this.target[0] = p[0]; this.target[1] = p[1]; this.target[2] = p[2];
+    if (dt > 0) this.world.moveKinematic(this.body, this.target, null, dt);
+    else this.world.setTransform(this.body, this.target);
+    return moved;
+  }
+
+  /** Teleports the controller. */
+  setPosition(x: number, y: number, z: number): void {
+    this.position[0] = x; this.position[1] = y; this.position[2] = z;
+    this.target[0] = x; this.target[1] = y; this.target[2] = z;
+    this.world.setTransform(this.body, this.target);
+    this.world.setLinearVelocity(this.body, 0, 0, 0);
+  }
+
+  private setGround(n: Float64Array): void {
+    this.grounded = true;
+    this.groundNormal[0] = n[0]; this.groundNormal[1] = n[1]; this.groundNormal[2] = n[2];
+  }
+
+  private probeGround(p: Float64Array): void {
+    const h = this.hit;
+    if (this.world.shapeCast(this.shape, p, ROT, 0, -1, 0, 2 * this.skin, h, this.filter) && h.normal[1] >= this.cosSlope) this.setGround(h.normal);
+  }
+
+  /** Collide-and-slide of p by rem (consumed), up to `iterations` contacts. */
+  private slide(p: Float64Array, rem: Float64Array, iterations: number): void {
+    const w = this.world, h = this.hit, skin = this.skin;
+    for (let it = 0; it < iterations; it++) {
+      const len = Math.sqrt(rem[0] * rem[0] + rem[1] * rem[1] + rem[2] * rem[2]);
+      if (len < 1e-9) return;
+      const ux = rem[0] / len, uy = rem[1] / len, uz = rem[2] / len;
+      if (!w.shapeCast(this.shape, p, ROT, ux, uy, uz, len + skin, h, this.filter)) {
+        p[0] += rem[0]; p[1] += rem[1]; p[2] += rem[2];
+        return;
+      }
+      const go = Math.max(0, h.distance - skin);
+      p[0] += ux * go; p[1] += uy * go; p[2] += uz * go;
+      const left = len - go;
+      rem[0] = ux * left; rem[1] = uy * left; rem[2] = uz * left;
+      let nx = h.normal[0], ny = h.normal[1], nz = h.normal[2];
+      if (ny >= this.cosSlope) this.setGround(h.normal);
+      else if (ny > 0 && uy <= 0) {
+        // Too steep to walk: treat as a wall (no climbing along it).
+        const l = Math.sqrt(nx * nx + nz * nz) || 1;
+        nx /= l; ny = 0; nz /= l;
+      }
+      // Remove the component into the surface.
+      const into = rem[0] * nx + rem[1] * ny + rem[2] * nz;
+      if (into < 0) { rem[0] -= into * nx; rem[1] -= into * ny; rem[2] -= into * nz; }
+      if (h.startsOverlapping) {
+        // Push out along the normal by the skin to recover.
+        p[0] += nx * skin; p[1] += ny * skin; p[2] += nz * skin;
+      }
+    }
+  }
+
+  /** Blocked horizontally: lift by stepHeight, move, then drop back down. */
+  private tryStep(x0: number, z0: number, dx: number, dz: number, got: number): void {
+    const w = this.world, h = this.hit, p = this.p, rem = this.rem;
+    const sx = p[0], sy = p[1], sz = p[2];
+    // Up.
+    let up = this.stepHeight;
+    if (w.shapeCast(this.shape, p, ROT, 0, 1, 0, up + this.skin, h, this.filter)) up = Math.max(0, h.distance - this.skin);
+    p[1] += up;
+    // Forward the remaining distance.
+    rem[0] = x0 + dx - sx; rem[1] = 0; rem[2] = z0 + dz - sz;
+    this.slide(p, rem, 2);
+    // Down.
+    let down = up + this.skin;
+    if (w.shapeCast(this.shape, p, ROT, 0, -1, 0, down + this.skin, h, this.filter)) {
+      // Landing on the step's edge gives a slanted normal: accept anything that
+      // supports from below; the rounded bottom rolls onto the step next frame.
+      if (h.normal[1] < 0.1) { p[0] = sx; p[1] = sy; p[2] = sz; return; }
+      down = Math.max(0, h.distance - this.skin);
+      if (h.normal[1] >= this.cosSlope) this.setGround(h.normal); else this.grounded = true;
+    } else { p[0] = sx; p[1] = sy; p[2] = sz; return; }
+    p[1] -= down;
+    // Keep the step only if it got further.
+    const ex = p[0] - x0, ez = p[2] - z0;
+    if (Math.sqrt(ex * ex + ez * ez) <= got + 1e-6) { p[0] = sx; p[1] = sy; p[2] = sz; }
+  }
+}

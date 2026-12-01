@@ -15,7 +15,7 @@ import { createEngine, lookAt } from '../../src/engine.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 ```
 
-Animation, audio, input and math are separate modules with entries of their own (`zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/core`; in the repository `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/core/index.ts`); they are listed at the end of this page and covered by their guides.
+Animation, audio, input, physics and math are separate modules with entries of their own (`zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/core`; in the repository `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/physics/index.ts`, `src/core/index.ts`); physics is listed in its own section below, the others at the end of this page, and each is covered by its guide.
 
 `EngineError` (thrown for invalid content and for calls on a destroyed engine or scene) is defined in `src/core/assert.ts`. It is exported by `zorzajs` and `zorzajs/core`, not by `src/engine.ts`; code that imports `src/engine.ts` matches it by `error.name === 'EngineError'`.
 
@@ -30,6 +30,7 @@ Animation, audio, input and math are separate modules with entries of their own 
 - [Meshes built in code](#meshes-built-in-code)
 - [Stats](#stats)
 - [Pack reader](#pack-reader)
+- [Physics](#physics)
 - [Other modules](#other-modules)
 
 ## Engine
@@ -291,14 +292,73 @@ Options: `verify` (default `true`) checks the CRC-32 of every section and every 
 | `section(index)` | Decoded bytes of one section, CRC-checked. |
 | `release(indices?)` | Stream mode keeps every decoded section until released; release what has been uploaded. A no-op in buffer mode. |
 
+## Physics
+
+`src/physics/index.ts`. Not re-exported from `src/engine.ts`; it needs neither the renderer nor the browser and also runs under Node. Units, frame and quaternion order follow [§2](../../ARCHITECTURE.md#2-conventions). Body, collider and joint handles are slot indices without a generation. Errors are `EngineError`s. Task-oriented introduction: [physics guide](../guides/physics.md).
+
+```ts
+new World(options?: WorldOptions): World
+world.step(dt: number): void
+world.createBody(def?: BodyDef): number
+world.createJoint(def: JointDef): number
+world.writeTransforms(out: Float32Array | Float64Array, stride = 7, offset = 0, interpolate = false): number
+```
+
+| `World` member | Signature or type |
+| --- | --- |
+| `config`, `events`, `shapes`, `bodies`, `colliders`, `contacts`, `joints` | The resolved `WorldConfig`; the `EventQueue`; the shapes in use; the structure-of-arrays stores (read-only use). |
+| `time`, `stepCount`, `alpha` | Simulated seconds, fixed steps run, interpolation fraction. |
+| `step(dt)`, `fixedStep()` | See the guide: `step` clears and refills `events`; `fixedStep` does not clear them. |
+| `createBody(def?)`, `destroyBody(b)`, `isValid(b)`, `staticBody()` | `staticBody()` is a shared static body to join things to the world. |
+| `addCollider(b, shape, def?: ColliderDef): number`, `removeCollider(c)` | Returns a collider handle. |
+| `getPosition(b, out)`, `getRotation(b, out)`, `getCenterOfMass(b, out)`, `getLinearVelocity(b, out)`, `getAngularVelocity(b, out)` | `out`: `Float64Array`, `Float32Array` or `number[]`. |
+| `getMass(b)`, `isAwake(b)` | |
+| `setTransform(b, position, rotation?)`, `setLinearVelocity(b, x, y, z)`, `setAngularVelocity(b, x, y, z)` | |
+| `applyForce(b, fx, fy, fz, point?)`, `applyTorque(b, tx, ty, tz)`, `applyImpulse(b, jx, jy, jz, point?)`, `applyAngularImpulse(b, jx, jy, jz)` | Forces act during the next fixed step; `point` is in world space. |
+| `moveKinematic(b, position, rotation \| null, dt)` | |
+| `setGravityScale(b, s)`, `setDamping(b, linear, angular)`, `setLocks(b, bits)`, `setBullet(b, on)` | |
+| `wakeBody(b)`, `sleepBody(b)` | Per island. |
+| `createJoint(def)`, `destroyJoint(j)`, `setJointMotor(j, speed, maxForce, enable = true)`, `setJointLimits(j, lower, upper, enable = true)`, `setJointSpring(j, hertz, dampingRatio, length?)` | |
+| `getJointValue(j)`, `getJointAnchors(j, out)`, `getJointForce(j)`, `getJointTorque(j)`, `isJointBroken(j)` | |
+| `rayCast(ox, oy, oz, dx, dy, dz, maxDistance, hit: RayHit, filter: QueryFilter \| null = null): boolean` | |
+| `shapeCast(shape, position, rotation, dx, dy, dz, maxDistance, hit: ShapeHit, filter?): boolean` | Convex shapes; skips meshes and heightfields. |
+| `overlapShape(shape, position, rotation, out: Int32Array, filter?): number` | Writes collider handles, returns how many. |
+| `overlapAabb(minX, minY, minZ, maxX, maxY, maxZ, out: Int32Array, filter?): number` | Writes collider handles, returns how many. |
+| `closestPoint(x, y, z, maxDistance, hit: PointHit, filter?): boolean` | Skips meshes and heightfields. |
+| `writeTransforms(out, stride = 7, offset = 0, interpolate = false): number` | x y z qx qy qz qw at `offset + handle · stride`; returns the number of body slots. |
+| `writeMatrices(bodies, count, out, offset = 0)` | 12 floats per listed body: a 3×4 row-major matrix. |
+| `hash(): number`, `snapshot(out?: Uint8Array): Uint8Array`, `snapshotSize`, `restore(buf)` | Determinism and replays. |
+| `setClock(clock \| null)`, `timings`, `counters`, `stats: WorldStats` | Profiling: `timings[PHASE_*]` in the clock's unit, `counters[COUNT_*]`, and `bodies`, `awakeBodies`, `colliders`, `contacts`, `manifolds`, `constraints`, `joints`, `overflow`, `steps`. |
+
+| Export | Kind | Meaning |
+| --- | --- | --- |
+| `BodyDef`, `BodyType`, `ColliderDef`, `ColliderMaterial`, `CombineRule` | types | Body and collider definitions ([guide](../guides/physics.md#bodies)). |
+| `WorldOptions`, `WorldConfig` | types | Options and their resolved values ([guide](../guides/physics.md#world-options); every field is documented in `src/physics/config.ts`). |
+| `JointDef`, `JointType` | types | `'fixed' \| 'ball' \| 'hinge' \| 'slider' \| 'distance' \| 'spring' \| 'cone'`. |
+| `Shape`, `ShapeKind`, `CompoundChild` | class, types | Immutable shapes; `kind`, `isConvex`, `isStaticOnly`, `boundingRadius`, `volume`. |
+| `sphere`, `box`, `capsule`, `cylinder`, `convexHull`, `hullFromData`, `buildHull`, `HullData`, `compound` | functions, type | Convex and compound shapes. |
+| `plane`, `triangleMesh`, `MeshOptions`, `MeshData`, `heightfield`, `HeightfieldData` | functions, types | Shapes for static and kinematic bodies. |
+| `SHAPE_SPHERE`, `SHAPE_CAPSULE`, `SHAPE_BOX`, `SHAPE_CYLINDER`, `SHAPE_HULL`, `SHAPE_PLANE`, `SHAPE_MESH`, `SHAPE_HEIGHTFIELD`, `SHAPE_COMPOUND` | constants | `Shape.type` values. |
+| `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC` | constants | `world.bodies.type` values. |
+| `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `LOCK_RX`, `LOCK_RY`, `LOCK_RZ` | constants | `locks` bits. |
+| `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK` | class, constants | `count`, `dropped`, `capacity`, `clear()`, and the arrays `type`, `colliderA`, `colliderB`, `bodyA`, `bodyB`, `point`, `normal`, `impulse`, `speed`. |
+| `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit` | classes | Allocate once and reuse. `rayCastCollider(world, collider, ox, oy, oz, dx, dy, dz, maxDistance, hit)` tests one collider without the broad phase. |
+| `CharacterController`, `CharacterOptions` | class, type | `move(dx, dy, dz, dt): number` (the distance moved), `setPosition(x, y, z)`, `position`, `velocity`, `grounded`, `groundNormal`, `body`. |
+| `stack`, `pyramid`, `chain`, `ChainOptions`, `ragdoll`, `Ragdoll`, `axisAngle`, `rotationFromTo` | functions, types | Set-up helpers. |
+| `debugDraw`, `DEBUG_SHAPES`, `DEBUG_AABBS`, `DEBUG_CONTACTS`, `DEBUG_JOINTS`, `DEBUG_COLORS` | function, constants | `debugDraw(world, out, colors?, flags?, maxTriangles = 2000): number` (segments written). |
+| `PHASE_BROAD`, `PHASE_NARROW`, `PHASE_SOLVER`, `PHASE_POSITIONS`, `PHASE_EVENTS`, `PHASE_ISLANDS`, `PHASE_SLEEP`, `PHASE_COUNT`, `PHASE_NAMES` | constants | Indices into `world.timings`. |
+| `COUNT_NARROW`, `COUNT_CONSTRAINTS`, `COUNT_VISITS`, `COUNT_PASSES`, `COUNT_SIZE` | constants | Indices into `world.counters`. |
+| `WorldStats` | type | What `world.stats` returns. |
+
 ## Other modules
 
-These are not re-exported from `src/engine.ts`. Each has a package entry, an entry file in the repository and a guide; animation, audio, input and math run without the renderer.
+These are not re-exported from `src/engine.ts`. Each has a package entry, an entry file in the repository and a guide; animation, audio, input, physics and math run without the renderer.
 
 | Module | Package entry | Entry file | Main exports | Guide |
 | --- | --- | --- | --- | --- |
 | Animation | `zorzajs/anim` | `src/anim/index.ts` | `createSkeleton`, `createClip`, `clipMask`, `compileGraph`, `createAnimWorld` (with `AnimWorld.bindMorph`), `createTwoBoneIK`, `createLookAt`, `createSpringChain`, `createMask` | [Animation](../guides/animation.md) |
 | Audio | `zorzajs/audio` | `src/audio/index.ts` | `createAudio`, `ZorzaAudio` (with `music` and `dialogue`), `scanLibrary`, `generateImpulse`, `dbToGain`, `gainToDb` | [Audio](../guides/audio.md) |
 | Input | `zorzajs/input` | `src/input/index.ts` | `createInput`, `createActionMap`, `createLook`, `createTouchControls`, `createGestures`, the picking helpers, `Key` | [Input](../guides/input.md) |
+| Physics | `zorzajs/physics` | `src/physics/index.ts` | `World`, the shape functions, `QueryFilter` and the hit records, `CharacterController`, the builders, `debugDraw` (listed [above](#physics)) | [Physics](../guides/physics.md) |
 | Math | `zorzajs/core` | `src/core/index.ts` (the modules in `src/core/math/`) | `vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color` and `scalar`, as namespaces whose functions write into an `out` argument; `EngineError` | [Conventions](../../ARCHITECTURE.md#2-conventions) |
 | Orbit camera | `zorzajs` | `src/scene/orbit.ts` | `createOrbit`, `applyOrbit`, `attachOrbit` | The example pages use it for mouse orbiting. |

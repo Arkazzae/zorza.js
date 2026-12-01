@@ -1,0 +1,587 @@
+// Multi-seed gate for the physics module (a tool, not a test file: `node --test`
+// does not pick it up). Runs N seeds of each pile and stack scene on one engine
+// build and reports distributions: overlap after settling (independent ruler,
+// overlap-ruler.ts, and the engine's own manifolds), bodies awake, time from the last impact to
+// everything asleep, stack outcome, bodies lost, and the exact work per active
+// step (World.counters). Work, not milliseconds, is the cost measure: it is
+// deterministic, so it does not depend on other load on the machine.
+//
+//   node test/physics/pile-gate.ts [--seeds 24] [--jobs n] [--scene a,b] [--root dir]
+//        [--options '<WorldOptions json>'] [--json out.json] [--label name]
+//   node test/physics/pile-gate.ts --compare base.json variant.json
+//
+// --root: an engine tree (a directory with src/physics), default this repository.
+// Seed definitions (what a seed changes in each scene) are in
+// docs/development/benchmarks-and-quality.md, "Physics gate".
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { measureOverlaps, worldSolids } from './overlap-ruler.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SELF = fileURLToPath(import.meta.url);
+
+interface Cli { seeds?: string; jobs?: string; scene?: string; root?: string; options?: string; json?: string; label?: string; worker?: boolean; seed?: string; compare?: boolean }
+
+function cli(): Cli {
+  return parseArgs({
+    options: {
+      seeds: { type: 'string' }, jobs: { type: 'string' }, scene: { type: 'string' }, root: { type: 'string' },
+      options: { type: 'string' }, json: { type: 'string' }, label: { type: 'string' }, worker: { type: 'boolean' },
+      seed: { type: 'string' }, compare: { type: 'boolean' },
+    },
+    allowPositionals: true,
+  }).values as Cli;
+}
+
+// ---- engine loading -----------------------------------------------------------
+
+interface Engine {
+  World: any; S: any;
+  EVENT_CONTACT_BEGIN: number; BODY_DYNAMIC: number;
+  /** Manifold layout (store.ts) for reading the engine's own contact points. */
+  MS: number; M_COUNT: number; M_POINTS: number; PS: number; P_SEP: number; KF_SENSOR: number;
+}
+
+async function loadEngine(root: string): Promise<Engine> {
+  const m = (f: string) => import(pathToFileURL(resolve(root, 'src/physics', f)).href);
+  const [W, S, E, St, Sv] = await Promise.all([m('world.ts'), m('shapes.ts'), m('events.ts'), m('store.ts'), m('solver.ts')]);
+  watchStages(Sv.ContactSolver?.prototype);
+  return {
+    World: W.World, S, EVENT_CONTACT_BEGIN: E.EVENT_CONTACT_BEGIN, BODY_DYNAMIC: St.BODY_DYNAMIC,
+    MS: St.MS, M_COUNT: St.M_COUNT, M_POINTS: St.M_POINTS, PS: St.PS, P_SEP: St.P_SEP, KF_SENSOR: St.KF_SENSOR,
+  };
+}
+
+// ---- scene helpers (same as the tests and tools/bench-physics.ts) ----------------
+
+/** mulberry32, as test/physics/helpers.ts. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const yaw = (a: number): number[] => [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
+function tilt(r: () => number, max: number): number[] {
+  const a = (r() - 0.5) * 2 * max, th = r() * Math.PI * 2, s = Math.sin(a / 2);
+  return [Math.cos(th) * s, 0, Math.sin(th) * s, Math.cos(a / 2)];
+}
+const DISC_R = 0.0195, DISC_H = 0.00165, DISC_MASS = 0.0115;
+
+function discTable(E: Engine, w: any, cx: number): void {
+  const S = E.S;
+  w.createBody({ type: 'static', shape: S.box(0.5, 0.02, 0.5), position: [cx, -0.02, 0], friction: 0.5 });
+  const rail = S.box(0.5, 0.02, 0.02);
+  w.createBody({ type: 'static', shape: rail, position: [cx, 0.02, 0.5] });
+  w.createBody({ type: 'static', shape: rail, position: [cx, 0.02, -0.5] });
+  w.createBody({ type: 'static', shape: rail, position: [cx + 0.5, 0.02, 0], rotation: yaw(Math.PI / 2) });
+  w.createBody({ type: 'static', shape: rail, position: [cx - 0.5, 0.02, 0], rotation: yaw(Math.PI / 2) });
+}
+
+/** 200 discs in ten columns, 22 mm apart vertically, tilted up to 0.3 rad (piles.test.ts pourDiscs). */
+function columnDiscs(E: Engine, w: any, cx: number, seed: number, restitution: number): number[] {
+  const r = rng(seed), disc = E.S.cylinder(DISC_H, DISC_R), out: number[] = [];
+  for (let i = 0; i < 200; i++) {
+    const col = i % 10, row = Math.floor(i / 10);
+    out.push(w.createBody({
+      shape: disc, mass: DISC_MASS, friction: 0.5, restitution,
+      position: [cx + ((col % 5) - 2) * 0.05 + (r() - 0.5) * 0.004, 0.03 + row * 0.022, (Math.floor(col / 5) - 0.5) * 0.05 + (r() - 0.5) * 0.004],
+      rotation: tilt(r, 0.3),
+    }));
+  }
+  return out;
+}
+
+// ---- measurements ---------------------------------------------------------------
+
+/**
+ * Overlap after settling, by two rulers. The independent one
+ * (overlap-ruler.ts: exact for box pairs, numerical for curved pairs, from the
+ * final poses alone) is the measure; the engine's own manifolds (the
+ * separations of its last narrow phase) are a second column, so that
+ * disagreements stay visible. The cold-cache narrow phase the pile tests used
+ * reported false deep overlaps (6.6 mm, 29.8 mm) and is no longer used.
+ */
+function overlaps(E: Engine, w: any): { deepest: number; over01: number; over05: number; over1: number; pairs: number; ownDeepest: number; ownOver01: number } {
+  const { solids, dynamic } = worldSolids(w, E.BODY_DYNAMIC);
+  const r = measureOverlaps(solids, dynamic);
+  const K = w.contacts, M = K.mdata;
+  let ownDeepest = 0, ownOver01 = 0;
+  for (let k = 0; k < K.high; k++) {
+    if (!K.live[k] || (K.flags[k] & E.KF_SENSOR)) continue;
+    let own = 0;
+    for (let m = K.manifold[k]; m >= 0; m = K.mnext[m]) {
+      const mo = m * E.MS;
+      for (let j = 0; j < M[mo + E.M_COUNT]; j++) { const sep = M[mo + E.M_POINTS + j * E.PS + E.P_SEP]; if (-sep > own) own = -sep; }
+    }
+    if (own > ownDeepest) ownDeepest = own;
+    if (own > 1e-4) ownOver01++;
+  }
+  return { deepest: r.maxDepth, over01: r.over['0.1mm'], over05: r.over['0.5mm'], over1: r.over['1mm'], pairs: r.pairsExamined, ownDeepest, ownOver01 };
+}
+
+/**
+ * Velocity-pass stages (World.solve runs of passes between beginStage calls)
+ * with constraints, and those ending with the pass residual above the
+ * tolerance (cap or budget reached). Reads the solver's public fields; only
+ * for builds that have beginStage.
+ */
+const STAGES = { on: false, active: false, stages: 0, above: 0, cur: null as null | { n: number; res: number; tol: number; visited: number } };
+function watchStages(P: any): void {
+  if (!P || typeof P.beginStage !== 'function') return;
+  STAGES.on = true;
+  const close = (): void => {
+    const c = STAGES.cur;
+    STAGES.cur = null;
+    if (!c || c.n === 0 || !STAGES.active) return;
+    STAGES.stages++;
+    if (c.res > c.tol && c.visited > 0) STAGES.above++;
+  };
+  const ob = P.beginStage, os = P.store, ov = P.solve;
+  P.beginStage = function (this: any) { close(); ob.call(this); };
+  P.store = function (this: any, K: any) { close(); os.call(this, K); };
+  P.solve = function (this: any, ...args: any[]) {
+    ov.apply(this, args);
+    STAGES.cur = { n: this.count, res: this.res[0], tol: this.prm[5], visited: this.visited };
+  };
+}
+
+function awakeOf(E: Engine, w: any, ids: number[] | null): number {
+  const B = w.bodies;
+  let n = 0;
+  if (ids) { for (const b of ids) if (w.isAwake(b)) n++; return n; }
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC && w.isAwake(b)) n++;
+  return n;
+}
+
+function lostOf(E: Engine, w: any, minY: number): number {
+  const B = w.bodies, p = [0, 0, 0];
+  let n = 0;
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC) { w.getPosition(b, p); if (!(p[1] > minY)) n++; }
+  return n;
+}
+
+/**
+ * Steps a world, tracking impacts (begin events faster than 5 cm/s, as the
+ * pile tests), the step from which every dynamic body stays asleep, and the
+ * work counters over the active steps (from the first contact while any
+ * dynamic body is awake, as tools/bench-physics.ts).
+ */
+class Tracker {
+  lastImpact = -1; asleepFrom = -1; firstContact = -1; active = 0; step = 0;
+  readonly work = [0, 0, 0, 0];
+  /** Constraint visits of each active step. */
+  readonly stepVisits: number[] = [];
+  private readonly before: Float64Array | null;
+  private readonly E: Engine;
+  private readonly w: any;
+  constructor(E: Engine, w: any) { this.E = E; this.w = w; this.before = w.counters ? new Float64Array(w.counters.length) : null; }
+  run(n: number, tick?: (i: number) => void, each?: () => boolean | void): void {
+    const w = this.w, E = this.E;
+    for (let i = 0; i < n; i++) {
+      tick?.(this.step);
+      if (this.before) this.before.set(w.counters);
+      STAGES.active = this.firstContact >= 0 || w.contacts.mmeta[1] > 0;
+      w.step(1 / 60);
+      const ev = w.events;
+      for (let e = 0; e < ev.count; e++) if (ev.type[e] === E.EVENT_CONTACT_BEGIN && ev.speed[e] > 0.05) this.lastImpact = this.step;
+      const awake = awakeOf(E, w, null);
+      if (this.firstContact < 0 && w.contacts.mmeta[1] > 0) this.firstContact = this.step;
+      if (this.firstContact >= 0 && awake > 0) {
+        this.active++;
+        if (this.before) { for (let k = 0; k < 4; k++) this.work[k] += w.counters[k] - this.before[k]; this.stepVisits.push(w.counters[2] - this.before[2]); }
+      }
+      if (awake === 0) { if (this.asleepFrom < 0) this.asleepFrom = this.step; } else this.asleepFrom = -1;
+      this.step++;
+      if (each && each() === true) break;
+    }
+  }
+  /** Seconds from the last impact to everything asleep (and staying so); Infinity: not asleep at the end. */
+  sleepDelay(): number { return this.asleepFrom < 0 ? Infinity : Math.max(0, this.asleepFrom - Math.max(this.lastImpact, 0)) / 60; }
+  workPerStep(): Record<string, number | null> {
+    if (!this.before) return { narrowPhase: null, constraints: null, visits: null, passes: null, visitsMedianStep: null, visitsP90Step: null, visitsPerManifold: null, stagesAboveTol: null };
+    const n = this.active > 0 ? this.active : 1;
+    const sv = [...this.stepVisits].sort((a, b) => a - b), at = (p: number): number => (sv.length ? sv[Math.min(sv.length - 1, Math.floor(p * sv.length))] : 0);
+    return {
+      narrowPhase: this.work[0] / n, constraints: this.work[1] / n, visits: this.work[2] / n, passes: this.work[3] / n, visitsMedianStep: at(0.5), visitsP90Step: at(0.9),
+      // Constraints are prepared once per collision substep (twice per step): visits per manifold per step.
+      visitsPerManifold: this.work[1] > 0 ? (2 * this.work[2]) / this.work[1] : 0,
+      stagesAboveTol: STAGES.on ? (STAGES.stages > 0 ? STAGES.above / STAGES.stages : 0) : null,
+    };
+  }
+}
+
+type Record_ = Record<string, number | boolean | null>;
+
+function pileRecord(E: Engine, w: any, t: Tracker, lostY: number): Record_ {
+  const o = overlaps(E, w);
+  return {
+    deepestMm: o.deepest * 1e3, pairsOver01: o.over01, pairsOver05: o.over05, pairsOver1: o.over1,
+    ownDeepestMm: o.ownDeepest * 1e3, ownPairsOver01: o.ownOver01,
+    awakeAtEnd: awakeOf(E, w, null), sleepDelayS: t.sleepDelay(), lost: lostOf(E, w, lostY), activeSteps: t.active,
+    ...t.workPerStep(),
+  };
+}
+
+// ---- scenes -----------------------------------------------------------------------
+
+interface SceneDef { name: string; seedText: string; run: (E: Engine, seed: number, opts: object) => Record_ }
+
+export const SCENES: SceneDef[] = [
+  {
+    name: 'pour', seedText: 'rng(3 + seed) draws, per disc in creation order: orientation (4 draws, normalised), x, height, z (as tools/bench-physics.ts; seed 0 is the bench scene)',
+    run: (E, seed, opts) => {
+      const w = new E.World({ ...opts });
+      discTable(E, w, 0);
+      const disc = E.S.cylinder(DISC_H, DISC_R), r = rng(3 + seed);
+      let made = 0;
+      const tick = (i: number): void => {
+        if (made >= 200 || i % 6 !== 0) return;
+        for (let k = 0; k < 10 && made < 200; k++, made++) {
+          const q = [r() - 0.5, r() - 0.5, r() - 0.5, r() - 0.5];
+          const l = Math.hypot(...q);
+          w.createBody({ shape: disc, mass: DISC_MASS, friction: 0.5, restitution: 0.2, position: [(r() - 0.5) * 0.12, 0.15 + r() * 0.1, (r() - 0.5) * 0.12], rotation: q.map(x => x / l), linearVelocity: [0, -1, 0] });
+        }
+      };
+      const t = new Tracker(E, w);
+      t.run(1200, tick);
+      return pileRecord(E, w, t, -0.1);
+    },
+  },
+  {
+    name: 'bin', seedText: 'seed 0: the bench scene (no randomness). seed k > 0: rng(k) draws, per box in creation order: yaw uniform in [0, 2π), x offset and z offset uniform in ±5 cm (added to the bench grid position)',
+    run: (E, seed, opts) => {
+      const w = new E.World({ maxBodies: 1100, ...opts });
+      const S = E.S;
+      w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
+      const wall = S.box(0.25, 2, 4);
+      w.createBody({ type: 'static', shape: wall, position: [-4, 2, 0] });
+      w.createBody({ type: 'static', shape: wall, position: [4, 2, 0] });
+      w.createBody({ type: 'static', shape: wall, position: [0, 2, -4], rotation: yaw(Math.PI / 2) });
+      w.createBody({ type: 'static', shape: wall, position: [0, 2, 4], rotation: yaw(Math.PI / 2) });
+      const box = S.box(0.25, 0.25, 0.25), r = rng(seed);
+      let i = 0;
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) for (let z = 0; z < 10; z++) {
+        let a = Math.sin(i++ * 0.7), dx = 0, dz = 0;
+        if (seed > 0) { a = r() * 2 * Math.PI; dx = (r() - 0.5) * 0.1; dz = (r() - 0.5) * 0.1; }
+        w.createBody({ shape: box, position: [x * 0.75 - 3.4 + (y % 2) * 0.1 + dx, 1 + y * 0.8, z * 0.75 - 3.4 + dz], rotation: yaw(a) });
+      }
+      const t = new Tracker(E, w);
+      t.run(1200);
+      return pileRecord(E, w, t, -0.5);
+    },
+  },
+  {
+    name: 'columns', seedText: 'rng(200 + seed) draws, per disc in creation order: x jitter, z jitter (±2 mm), tilt angle (±0.3 rad), tilt direction (as piles.test.ts pourDiscs; seed 0 is the bench scene and the 200-disc pile test)',
+    run: (E, seed, opts) => {
+      const w = new E.World({ ...opts });
+      discTable(E, w, 0);
+      columnDiscs(E, w, 0, 200 + seed, 0.2);
+      const t = new Tracker(E, w);
+      t.run(900);
+      return pileRecord(E, w, t, -0.1);
+    },
+  },
+  {
+    name: 'pen', seedText: 'rng(1001 + seed) draws, per box in creation order: x jitter, z jitter (±5 cm), yaw in [0, π) (as the pen test; seed 0 is the bench scene and the pen test)',
+    run: (E, seed, opts) => {
+      const w = new E.World({ maxBodies: 1100, ...opts });
+      const S = E.S;
+      w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
+      w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [5.25, 2, 0] });
+      w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [-5.25, 2, 0] });
+      w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, 5.25] });
+      w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, -5.25] });
+      const r = rng(1001 + seed), box = S.box(0.25, 0.25, 0.25);
+      for (let y = 0; y < 10; y++) for (let z = 0; z < 10; z++) for (let x = 0; x < 10; x++) {
+        w.createBody({ shape: box, mass: 10, friction: 0.5, position: [(x - 4.5) * 0.85 + (r() - 0.5) * 0.1, 1 + y * 0.85, (z - 4.5) * 0.85 + (r() - 0.5) * 0.1], rotation: yaw(r() * Math.PI) });
+      }
+      const t = new Tracker(E, w);
+      t.run(900);
+      return pileRecord(E, w, t, -0.5);
+    },
+  },
+  {
+    name: 'wake', seedText: 'pile A: columns discs with rng(13 + 1000·seed), pile B: rng(17 + 1000·seed), restitution 0 (as the wake test; seed 0 is that test). The dropped disc is not random',
+    run: (E, seed, opts) => {
+      const w = new E.World({ ...opts });
+      discTable(E, w, 0); discTable(E, w, 1.5);
+      const a = columnDiscs(E, w, 0, 13 + 1000 * seed, 0), b = columnDiscs(E, w, 1.5, 17 + 1000 * seed, 0);
+      const t = new Tracker(E, w);
+      // As the test: settle until 4 s after the last impact (at most 1200 steps), then up to 900 steps until both piles sleep.
+      t.run(1200, undefined, () => t.step - 1 - Math.max(t.lastImpact, 0) > 240);
+      if (awakeOf(E, w, a) + awakeOf(E, w, b) > 0) t.run(900, undefined, () => awakeOf(E, w, a) + awakeOf(E, w, b) === 0);
+      const asleepBefore = awakeOf(E, w, a) + awakeOf(E, w, b) === 0;
+      const overlapBefore = overlaps(E, w).deepest * 1e3;
+      const drop = w.createBody({ shape: E.S.cylinder(DISC_H, DISC_R), mass: DISC_MASS, friction: 0.5, position: [0, 0.12, 0], linearVelocity: [0, -0.5, 0] });
+      let wokeA = 0, wokeB = 0;
+      const dropStep = t.step;
+      t.run(60, undefined, () => { wokeA = Math.max(wokeA, awakeOf(E, w, a)); wokeB = Math.max(wokeB, awakeOf(E, w, b)); });
+      // As the test: settle until 3 s after the last impact of this phase (at most 600 steps).
+      const settleStart = t.step;
+      t.run(600, undefined, () => t.step - 1 - Math.max(t.lastImpact, settleStart) > 180);
+      void dropStep;
+      const asleepAfter = awakeOf(E, w, a) + (w.isAwake(drop) ? 1 : 0) === 0;
+      const rec = pileRecord(E, w, t, -0.1);
+      return { ...rec, asleepBeforeDrop: asleepBefore, deepestBeforeDropMm: overlapBefore, wokeStruck: wokeA, wokeOther: wokeB, asleepAfterDrop: asleepAfter };
+    },
+  },
+  ...[40, 60].map((n): SceneDef => ({
+    name: `stack${n}`, seedText: `seed 0: ${n} discs each turned by 0.7 rad more than the one below (as the 40-disc stack test). seed k > 0: rng(4000 + k) draws, per disc bottom to top: yaw uniform in [0, 2π), x offset, z offset uniform in ±0.2 mm`,
+    run: (E, seed, opts) => {
+      const w = new E.World({ maxBodies: 128, ...opts });
+      w.createBody({ type: 'static', shape: E.S.box(1, 0.02, 1), position: [0, -0.02, 0], friction: 0.5 });
+      const disc = E.S.cylinder(DISC_H, DISC_R), r = rng(4000 + seed), ids: number[] = [], start: number[][] = [];
+      for (let i = 0; i < n; i++) {
+        let a = i * 0.7, dx = 0, dz = 0;
+        if (seed > 0) { a = r() * 2 * Math.PI; dx = (r() - 0.5) * 4e-4; dz = (r() - 0.5) * 4e-4; }
+        const p = [dx, DISC_H + i * 2 * DISC_H, dz];
+        ids.push(w.createBody({ shape: disc, mass: DISC_MASS, friction: 0.5, position: p, rotation: yaw(a) }));
+        start.push(p);
+      }
+      const t = new Tracker(E, w), p = [0, 0, 0];
+      let drift = 0, slept = -1;
+      t.run(600, undefined, () => {
+        for (let i = 0; i < n; i++) { w.getPosition(ids[i], p); drift = Math.max(drift, Math.hypot(p[0] - start[i][0], p[2] - start[i][2])); }
+        if (slept < 0 && awakeOf(E, w, ids) === 0) slept = t.step - 1;
+      });
+      w.getPosition(ids[n - 1], p);
+      const sag = start[n - 1][1] - p[1];
+      const rec = pileRecord(E, w, t, -0.1);
+      // Criteria of the 40-disc test: sag < 1 mm, drift < 2 mm, asleep within 120 steps.
+      return { ...rec, driftMm: drift * 1e3, sagMm: sag * 1e3, sleptStep: slept < 0 ? Infinity : slept, stands: sag < 1e-3 && drift < 2e-3 };
+    },
+  })),
+  {
+    name: 'boxes10', seedText: 'seed 0: ten 1 m boxes stacked exactly, no rotation (as the 10-box stack test, sleeping off). seed k > 0: rng(6000 + k) draws, per box bottom to top: yaw uniform in [0, 2π), x offset, z offset uniform in ±2 mm',
+    run: (E, seed, opts) => {
+      const w = new E.World({ enableSleep: false, ...opts });
+      w.createBody({ type: 'static', shape: E.S.box(20, 0.5, 20), position: [0, -0.5, 0] });
+      const r = rng(6000 + seed), ids: number[] = [], start: number[][] = [];
+      for (let i = 0; i < 10; i++) {
+        let a = 0, dx = 0, dz = 0;
+        if (seed > 0) { a = r() * 2 * Math.PI; dx = (r() - 0.5) * 4e-3; dz = (r() - 0.5) * 4e-3; }
+        const p = [dx, 0.5 + i, dz];
+        ids.push(w.createBody({ shape: E.S.box(0.5, 0.5, 0.5), position: p, rotation: yaw(a) }));
+        start.push(p);
+      }
+      const t = new Tracker(E, w);
+      t.run(600);
+      let drift = 0, height = 0, up = 1;
+      const p = [0, 0, 0], q = [0, 0, 0, 1];
+      for (let i = 0; i < 10; i++) {
+        w.getPosition(ids[i], p); w.getRotation(ids[i], q);
+        drift = Math.max(drift, Math.hypot(p[0] - start[i][0], p[2] - start[i][2]));
+        height = Math.max(height, Math.abs(p[1] - start[i][1]));
+        up = Math.min(up, 1 - 2 * (q[0] * q[0] + q[2] * q[2]));
+      }
+      const rec = pileRecord(E, w, t, -0.5);
+      // Criteria of the 10-box test: drift < 5 mm, height within 5 mm, upright (up·y > 0.9999).
+      return { ...rec, driftMm: drift * 1e3, sagMm: height * 1e3, upY: up, stands: drift < 5e-3 && height < 5e-3 && up > 0.9999 };
+    },
+  },
+];
+
+// ---- summary ------------------------------------------------------------------------
+
+interface Result { scene: string; seed: number; record: Record_; seconds: number }
+
+function quantile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return NaN;
+  const i = (sorted.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+  if (lo === hi || !Number.isFinite(sorted[hi]) || !Number.isFinite(sorted[lo])) return sorted[Math.round(i)];
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+}
+
+/** Measures shown per scene: [key, label, larger is worse]. */
+const MEASURES: [string, string][] = [
+  ['deepestMm', 'deepest overlap, ruler (mm)'], ['pairsOver01', 'pairs > 0.1 mm'], ['pairsOver05', 'pairs > 0.5 mm'], ['pairsOver1', 'pairs > 1 mm'],
+  ['ownDeepestMm', 'deepest, engine manifolds (mm)'], ['ownPairsOver01', 'pairs > 0.1 mm, engine manifolds'],
+  ['stagesAboveTol', 'stages ending above tolerance'], ['visitsPerManifold', 'visits per manifold per step'],
+  ['awakeAtEnd', 'awake at end'], ['sleepDelayS', 'last impact → asleep (s)'], ['lost', 'bodies lost'],
+  ['driftMm', 'stack drift (mm)'], ['sagMm', 'stack sag / height error (mm)'], ['sleptStep', 'stack asleep at step'],
+  ['deepestBeforeDropMm', 'overlap before drop, ruler (mm)'], ['wokeStruck', 'struck pile woke (bodies)'], ['wokeOther', 'other pile woke (bodies)'],
+  ['activeSteps', 'active steps'], ['narrowPhase', 'narrow-phase pairs / step'], ['constraints', 'constraints / step'], ['visits', 'constraint visits / step'], ['visitsMedianStep', 'visits, median active step'], ['visitsP90Step', 'visits, 90th pct active step'], ['passes', 'passes / step'],
+];
+
+/** Criteria: [label, predicate], shown as the fraction of seeds meeting them. */
+function criteria(scene: string): [string, (r: Record_) => boolean][] {
+  const c: [string, (r: Record_) => boolean][] = [['overlap ≤ 0.1 mm', r => (r.deepestMm as number) <= 0.1], ['overlap ≤ 0.1 mm, engine manifolds', r => (r.ownDeepestMm as number) <= 0.1], ['no body lost', r => r.lost === 0]];
+  if (scene !== 'boxes10') c.push(['asleep ≤ 3 s after last impact', r => (r.sleepDelayS as number) <= 3]);
+  if (scene === 'columns') c.push(['asleep ≤ 8 s after last impact (what the pile test checks)', r => (r.sleepDelayS as number) <= 8]);
+  if (scene.startsWith('stack')) { c.push(['stands (sag < 1 mm, drift < 2 mm)', r => r.stands === true]); c.push(['asleep within 120 steps', r => (r.sleptStep as number) < 120]); }
+  if (scene === 'boxes10') c.push(['stands (drift, height < 5 mm, upright)', r => r.stands === true]);
+  if (scene === 'wake') {
+    c.push(['both piles asleep before the drop', r => r.asleepBeforeDrop === true]);
+    c.push(['struck pile woke, other did not', r => (r.wokeStruck as number) > 0 && r.wokeOther === 0]);
+    c.push(['struck pile asleep again', r => r.asleepAfterDrop === true]);
+    c.push(['whole wake test passes', r => r.asleepBeforeDrop === true && (r.wokeStruck as number) > 0 && r.wokeOther === 0 && r.asleepAfterDrop === true && (r.deepestMm as number) <= 0.1]);
+  }
+  return c;
+}
+
+function fmt(x: number): string {
+  if (!Number.isFinite(x)) return x > 0 ? 'never' : '–';
+  const a = Math.abs(x);
+  return a >= 1000 ? x.toFixed(0) : a >= 100 ? x.toFixed(1) : a >= 1 ? x.toFixed(2) : x.toFixed(3);
+}
+
+function summarize(results: Result[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const sc of SCENES) {
+    const rs = results.filter(r => r.scene === sc.name).sort((a, b) => a.seed - b.seed);
+    if (rs.length === 0) continue;
+    const measures: Record<string, unknown> = {};
+    for (const [key, label] of MEASURES) {
+      const xs = rs.map(r => r.record[key]).filter((x): x is number => typeof x === 'number');
+      if (xs.length === 0) continue;
+      const s = [...xs].sort((a, b) => a - b);
+      measures[key] = { label, median: quantile(s, 0.5), p10: quantile(s, 0.1), p90: quantile(s, 0.9), worst: s[s.length - 1], best: s[0] };
+    }
+    const crit: Record<string, number> = {};
+    for (const [label, f] of criteria(sc.name)) crit[label] = rs.filter(r => f(r.record)).length / rs.length;
+    out[sc.name] = { seeds: rs.length, seedDefinition: sc.seedText, measures, criteria: crit, seconds: rs.reduce((a, r) => a + r.seconds, 0) };
+  }
+  return out;
+}
+
+function printSummary(sum: Record<string, any>, label: string): void {
+  console.log(`\n=== gate: ${label}`);
+  for (const [name, s] of Object.entries(sum)) {
+    console.log(`\n${name} (${s.seeds} seeds, ${s.seconds.toFixed(0)} s of worker time)`);
+    console.log(`  ${'measure'.padEnd(34)} ${'median'.padStart(9)} ${'p10'.padStart(9)} ${'p90'.padStart(9)} ${'worst'.padStart(9)}`);
+    for (const m of Object.values(s.measures) as any[]) console.log(`  ${m.label.padEnd(34)} ${fmt(m.median).padStart(9)} ${fmt(m.p10).padStart(9)} ${fmt(m.p90).padStart(9)} ${fmt(m.worst).padStart(9)}`);
+    for (const [c, f] of Object.entries(s.criteria) as [string, number][]) console.log(`  ${(c + ':').padEnd(60)} ${(100 * f).toFixed(0).padStart(3)} % of seeds`);
+  }
+}
+
+// ---- statistics for --compare ----------------------------------------------------------
+
+/** Two-sided Mann–Whitney U test (normal approximation with tie correction); returns p. Infinite values rank highest. */
+function mannWhitney(a: number[], b: number[]): number {
+  const all = [...a.map(x => ({ x, g: 0 })), ...b.map(x => ({ x, g: 1 }))].sort((p, q) => (p.x === q.x ? 0 : p.x < q.x ? -1 : 1));
+  const n = all.length, ranks = new Array<number>(n);
+  let tie = 0;
+  for (let i = 0; i < n;) {
+    let j = i;
+    while (j + 1 < n && all[j + 1].x === all[i].x) j++;
+    const r = (i + j) / 2 + 1, t = j - i + 1;
+    for (let k = i; k <= j; k++) ranks[k] = r;
+    tie += t * t * t - t;
+    i = j + 1;
+  }
+  let ra = 0;
+  for (let i = 0; i < n; i++) if (all[i].g === 0) ra += ranks[i];
+  const n1 = a.length, n2 = b.length, u = ra - (n1 * (n1 + 1)) / 2, mu = (n1 * n2) / 2;
+  const sigma = Math.sqrt((n1 * n2 / 12) * (n + 1 - tie / (n * (n - 1))));
+  if (!(sigma > 0)) return 1;
+  const z = (Math.abs(u - mu) - 0.5) / sigma;
+  return Math.min(1, 2 * (1 - normalCdf(z)));
+}
+function normalCdf(z: number): number {
+  // Abramowitz–Stegun 26.2.17.
+  const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989422804014327 * Math.exp(-z * z / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - p : p;
+}
+/** Two-sided Fisher exact test on successes ka/na vs kb/nb; returns p. */
+function fisher(ka: number, na: number, kb: number, nb: number): number {
+  const K = ka + kb, N = na + nb;
+  const lf = (x: number): number => { let s = 0; for (let i = 2; i <= x; i++) s += Math.log(i); return s; };
+  const lp = (k: number): number => lf(K) + lf(N - K) + lf(na) + lf(nb) - lf(N) - lf(k) - lf(K - k) - lf(na - k) - lf(nb - K + k);
+  const p0 = lp(ka);
+  let p = 0;
+  for (let k = Math.max(0, K - nb); k <= Math.min(K, na); k++) { const q = lp(k); if (q <= p0 + 1e-9) p += Math.exp(q); }
+  return Math.min(1, p);
+}
+
+function compare(fa: string, fb: string): void {
+  const revive = (_k: string, v: unknown): unknown => (v === 'Infinity' ? Infinity : v);
+  const A = JSON.parse(readFileSync(fa, 'utf8'), revive), B = JSON.parse(readFileSync(fb, 'utf8'), revive);
+  console.log(`compare: ${A.label} (A) vs ${B.label} (B); p: two-sided Mann–Whitney (measures) or Fisher (criteria); * p < 0.05, ** p < 0.01; "outside" = B's median outside A's 10–90 % range`);
+  for (const sc of SCENES) {
+    const ra: Result[] = A.results.filter((r: Result) => r.scene === sc.name), rb: Result[] = B.results.filter((r: Result) => r.scene === sc.name);
+    if (ra.length === 0 || rb.length === 0) continue;
+    console.log(`\n${sc.name} (${ra.length} vs ${rb.length} seeds)`);
+    for (const [key, label] of MEASURES) {
+      const xa = ra.map(r => r.record[key]).filter((x): x is number => typeof x === 'number');
+      const xb = rb.map(r => r.record[key]).filter((x): x is number => typeof x === 'number');
+      if (xa.length === 0 || xb.length === 0) continue;
+      const sa = [...xa].sort((a, b) => a - b), sb = [...xb].sort((a, b) => a - b);
+      const ma = quantile(sa, 0.5), mb = quantile(sb, 0.5), p = mannWhitney(xa, xb);
+      const outside = mb < quantile(sa, 0.1) || mb > quantile(sa, 0.9);
+      const mark = p < 0.01 ? '**' : p < 0.05 ? '*' : '';
+      console.log(`  ${label.padEnd(34)} A ${fmt(ma).padStart(8)} [${fmt(quantile(sa, 0.1))}, ${fmt(quantile(sa, 0.9))}]  B ${fmt(mb).padStart(8)} [${fmt(quantile(sb, 0.1))}, ${fmt(quantile(sb, 0.9))}]  p ${p.toFixed(3)} ${mark}${outside ? ' outside' : ''}`);
+    }
+    for (const [label, f] of criteria(sc.name)) {
+      const ka = ra.filter(r => f(r.record)).length, kb = rb.filter(r => f(r.record)).length, p = fisher(ka, ra.length, kb, rb.length);
+      const mark = p < 0.01 ? '**' : p < 0.05 ? '*' : '';
+      console.log(`  ${(label + ':').padEnd(60)} A ${ka}/${ra.length}  B ${kb}/${rb.length}  p ${p.toFixed(3)} ${mark}`);
+    }
+  }
+}
+
+// ---- main -----------------------------------------------------------------------------
+
+async function worker(): Promise<void> {
+  const values = cli();
+  const root = resolve(values.root ?? resolve(HERE, '../..'));
+  const E = await loadEngine(root);
+  const sc = SCENES.find(s => s.name === values.scene);
+  if (!sc) throw new Error(`unknown scene ${values.scene}`);
+  const t0 = performance.now();
+  const record = sc.run(E, Number(values.seed), values.options ? JSON.parse(values.options) : {});
+  const res: Result = { scene: sc.name, seed: Number(values.seed), record, seconds: (performance.now() - t0) / 1000 };
+  process.stdout.write(JSON.stringify(res, (_k, v) => (v === Infinity ? 'Infinity' : v)) + '\n');
+}
+
+function runWorker(args: string[]): Promise<Result> {
+  return new Promise((ok, fail) => {
+    const p = spawn(process.execPath, [SELF, '--worker', ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    p.stdout.on('data', c => { out += c; });
+    p.on('close', code => {
+      if (code !== 0) { fail(new Error(`worker ${args.join(' ')} exited with ${code}`)); return; }
+      ok(JSON.parse(out.trim().split('\n').pop()!, (_k, v) => (v === 'Infinity' ? Infinity : v)));
+    });
+  });
+}
+
+async function main(): Promise<void> {
+  const values = cli();
+  if (values.compare) { compare(process.argv[process.argv.length - 2], process.argv[process.argv.length - 1]); return; }
+  const seeds = Number(values.seeds ?? 24);
+  const jobs = Math.max(1, Number(values.jobs ?? Math.max(1, availableParallelism() - 2)));
+  const names = values.scene ? values.scene.split(',') : SCENES.map(s => s.name);
+  const root = resolve(values.root ?? resolve(HERE, '../..'));
+  const label = values.label ?? root;
+  // Longest first, so the pool ends together.
+  const cost: Record<string, number> = { bin: 6, pour: 5, wake: 4, pen: 3, columns: 2 };
+  const queue: string[][] = [];
+  for (const n of [...names].sort((a, b) => (cost[b] ?? 1) - (cost[a] ?? 1))) for (let s = 0; s < seeds; s++) {
+    const args = ['--root', root, '--scene', n, '--seed', String(s)];
+    if (values.options) args.push('--options', values.options);
+    queue.push(args);
+  }
+  const results: Result[] = [];
+  const t0 = performance.now();
+  let next = 0, done = 0;
+  await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {
+    while (next < queue.length) {
+      const args = queue[next++];
+      results.push(await runWorker(args));
+      done++;
+      if (process.stderr.isTTY) process.stderr.write(`\r${done}/${queue.length} runs, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+    }
+  }));
+  if (process.stderr.isTTY) process.stderr.write('\n');
+  const sum = summarize(results) as Record<string, any>;
+  const wall = (performance.now() - t0) / 1000;
+  printSummary(sum, `${label} — ${seeds} seeds, ${jobs} jobs, ${wall.toFixed(0)} s${values.options ? ', options ' + values.options : ''}`);
+  if (values.json) writeFileSync(values.json, JSON.stringify({ label, root, options: values.options ?? null, seeds, wallSeconds: wall, summary: sum, results }, (_k, v) => (v === Infinity ? 'Infinity' : v), 1));
+}
+
+// Only when run directly (the pass diagnostic imports SCENES).
+if (import.meta.main) { if (cli().worker) await worker(); else await main(); }
