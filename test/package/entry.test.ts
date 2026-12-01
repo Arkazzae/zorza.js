@@ -15,7 +15,7 @@ import { findImports, ID, lex, PUNCT, STR, type Token } from '../../tools/check-
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
-  name: string; exports: Record<string, string>; files: string[]; sideEffects: unknown; scripts?: Record<string, string>;
+  name: string; types?: string; exports: Record<string, string>; files: string[]; sideEffects: unknown; scripts?: Record<string, string>;
   dependencies?: object; devDependencies?: object; peerDependencies?: object; optionalDependencies?: object;
 };
 
@@ -137,6 +137,8 @@ test('package.json: the exports map, no build step, no dependencies', () => {
     ...Object.fromEntries(Object.entries(ENTRIES).map(([k, v]) => [k, `./${v}`])),
     './package.json': './package.json',
   });
+  // TypeScript reads the exports map; "types" names the main entry for tools that read only that field.
+  assert.equal(pkg.types, pkg.exports['.']);
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
     assert.equal(pkg[field], undefined, `${field}: the engine has none (ARCHITECTURE §1)`);
   }

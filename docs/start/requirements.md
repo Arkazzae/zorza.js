@@ -29,6 +29,7 @@ The canvas is opaque. A transparent canvas is planned (below).
 | 0.1.0 | Chrome on Apple silicon | Yes. |
 | 0.2.0 | Chrome 148 and Chrome for Testing 158 on Linux, with an NVIDIA GPU | Yes on that machine. Not measured on Apple silicon again; the architecture document marks the figures that rest on that. |
 | 0.3.0 | Chrome 148 and Chrome for Testing 158 on Linux, with an NVIDIA GPU | Yes on that machine. Not measured on Apple silicon since 0.1.0. |
+| 0.3.1 | The engine code of 0.3.0; only the package's publication on npm and the docs changed | Not measured again. |
 
 No other browser or operating system has been tested. The example pages are the test pages: run them in a browser you care about before relying on it ([quick start](quick-start.md)).
 
@@ -38,15 +39,15 @@ The tools that drive a browser (`tools/shot.ts` and `tools/bench.ts`) start Chro
 
 | Need | Detail |
 | --- | --- |
-| Node.js 24 or newer | `package.json` says `"node": ">=24"`. Node runs the `.ts` sources and tools directly. The contribution workflow runs on Node 26. |
+| Node.js 24 or newer | `package.json` says `"node": ">=24"`. Node runs the `.ts` sources and tools directly. The contribution workflow runs on Node 26. The package a game installs is browser code, so this is about the tools and working on the engine. |
 | Nothing else to install | No runtime or build-time packages and no WebAssembly. A TypeScript compiler is optional, for `node tools/typecheck.ts`. |
 | `ffmpeg` and `ffprobe` | Only for the audio tools in `tools/audio/`. |
-| For a game that installs the package | TypeScript 6.0 or newer and a bundler that compiles TypeScript in `node_modules`, such as Vite; npm 12 also needs `allow-git=root`. See [Installing](installing.md). |
+| For a game that installs the package | `npm install zorzajs`, TypeScript 6.0 or newer and a bundler that compiles TypeScript in `node_modules`, such as Vite. An install from a git tag with npm 12 also needs `allow-git=root`. See [Installing](installing.md). |
 | A glTF binary (GLB) | Only for packing; see the [pack guide](../guides/assets-and-packs.md). |
 
 ## Planned, not built
 
-None of these is in 0.3.0. Most are written down in [ARCHITECTURE.md](../../ARCHITECTURE.md); the rows without a section have no design written down yet. Do not design a game around them yet.
+None of these is in 0.3.1. Most are written down in [ARCHITECTURE.md](../../ARCHITECTURE.md); the rows without a section have no design written down yet. Do not design a game around them yet.
 
 | Feature | Status |
 | --- | --- |
@@ -65,7 +66,6 @@ None of these is in 0.3.0. Most are written down in [ARCHITECTURE.md](../../ARCH
 | Texture compression | Planned, no design written down yet. The BC, ASTC and ETC2 device features are requested and reported, but pack images (PNG, JPEG, WebP) are uploaded uncompressed. |
 | Engine-drawn text and interface | Planned and optional. Games build their interface in HTML over the canvas; anchors pin elements to the scene. [§16](../../ARCHITECTURE.md#16-text-and-user-interface-srctext-srcui). |
 | Networking and multiplayer | Not part of the engine's specification. |
-| An npm package | The name `zorzajs` is reserved, but nothing usable is published. Install the package from a git tag of the repository ([Installing](installing.md)). |
 
 ## Restrictive embeds
 

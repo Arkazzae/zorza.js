@@ -2,7 +2,7 @@
 
 A WebGPU game engine for the web, written in TypeScript with no dependencies.
 
-> **Early development.** This is version 0.3.0, and the API will change. This release was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU. It has not been measured on Apple silicon since 0.1.0.
+> **Early development.** This is version 0.3.1, and the API will change. Version 0.3.1 is 0.3.0 published to npm, with no change to the engine. 0.3.0 was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU. It has not been measured on Apple silicon since 0.1.0.
 
 ## Design
 
@@ -26,7 +26,7 @@ Zorza is built for games, around a few rules:
 | Audio: buses, spatial sound, music, dialogue | working |
 | Input: action mapping for keyboard, pointer, gamepad and touch | working |
 | Physics: 3D rigid bodies, joints, queries, a character controller, a deterministic step that replays bit for bit | working; dense poured piles do not come to rest yet ([§12](ARCHITECTURE.md#12-physics-srcphysics)) |
-| Package: `import … from 'zorzajs'` and the subpaths `zorzajs/anim`, `/audio`, `/input`, `/physics`, `/asset` and `/core`, installed from a git tag ([npm](#npm)) | working |
+| Package: `import … from 'zorzajs'` and the subpaths `zorzajs/anim`, `/audio`, `/input`, `/physics`, `/asset` and `/core`, installed from npm ([npm](#npm)) | working |
 
 Animation, audio, input and physics can be used on their own, without the renderer. [ARCHITECTURE.md](ARCHITECTURE.md) describes how the parts fit together and what is planned next.
 
@@ -57,10 +57,10 @@ A browser with WebGPU. A reduced WebGL 2 mode for older browsers is planned. A t
 
 ## npm
 
-The package name `zorzajs` is reserved, but nothing usable is published there yet. Until the first npm release, a game installs the package from a git tag of this repository and imports it by name:
+The package is on npm as [`zorzajs`](https://www.npmjs.com/package/zorzajs). A game installs it and imports it by name:
 
 ```sh
-npm install github:Arkazzae/zorza.js#v0.3.0     # npm 12 needs allow-git=root in the game's .npmrc
+npm install zorzajs
 ```
 
 ```ts
@@ -68,7 +68,7 @@ import { createEngine, fetchPackStream } from 'zorzajs';
 import { createAnimWorld } from 'zorzajs/anim';
 ```
 
-The package is the TypeScript source, with entries `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/asset` and `zorzajs/core`. It needs TypeScript 6 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite. [Installing](docs/start/installing.md) has the settings, how to pin and update a release, and what to do on `v0.2.0`, which has no package entry.
+The package is the TypeScript source, with entries `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/asset` and `zorzajs/core`. It needs TypeScript 6 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite. [Installing](docs/start/installing.md) has the settings, how to pin and update a release, how to install from a git tag of this repository instead, and what to do on `v0.2.0`, which has no package entry.
 
 ## Name
 

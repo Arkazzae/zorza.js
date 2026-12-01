@@ -6,7 +6,7 @@ From a clean checkout to a spinning crate on screen, then to the same scene load
 
 - **Node.js 24 or newer.** Node runs the `.ts` tools and strips types for the browser; there is no install step and no `node_modules`.
 - **A browser with WebGPU.** Chrome is what the engine is tested in; see [requirements](requirements.md). Without WebGPU, `createEngine` throws an `EngineError` ("WebGPU is not available in this browser.").
-- Pages in this repository import the engine by relative path, always with the `.ts` extension, and `tools/build.ts` rewrites those to `.js` in `dist/`. A game in its own repository installs the engine instead and imports `zorzajs` ([Installing](installing.md)).
+- Pages in this repository import the engine by relative path, always with the `.ts` extension, and `tools/build.ts` rewrites those to `.js` in `dist/`. A game in its own repository installs the engine from npm instead (`npm install zorzajs`) and imports `zorzajs` ([Installing](installing.md)).
 
 ## 1. See the viewer
 
