@@ -14,10 +14,10 @@
 //     0.5 and 0.5 (127.5 each) are stored 128 and 127 instead of 127 and 128.
 //
 // For every shape helper this test rebuilds the old bytes with the old finish() (copied below from origin/dev
-// 35b1cfe), checks that they hash to what that commit produced (BEFORE), and compares them with the new ones
-// field by field: everything but the vertex bytes must be equal, and every vertex component that differs must be
-// one of the differences above, no further from the input than the old one. The counts are printed as
-// diagnostics.
+// 35b1cfe) and compares them with the new ones, both made in the same process, field by field: everything but
+// the vertex bytes must be equal, and every vertex component that differs must be one of the differences above,
+// no further from the input than the old one. The counts are printed as diagnostics. Only the shapes whose bytes
+// cannot depend on the machine are also checked against the digests that commit produced (BEFORE).
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -65,33 +65,28 @@ function digest(m: MeshDesc): string {
   return h.digest('hex');
 }
 
-/** sha256 of each case's MeshDesc as origin/dev 35b1cfe's finish() made it. */
+/**
+ * sha256 of the MeshDesc that origin/dev 35b1cfe's finish() made, for the shapes whose bytes are the same on
+ * every machine: plane, quad and box (all their variants). Their surfaces are axis-aligned, so building and
+ * encoding them takes only exactly rounded arithmetic (+ − × ÷, sqrt, round, floor, min, max, abs, float32
+ * conversion) and Math.hypot of vectors with a single non-zero component, which is exact.
+ *
+ * The other shapes are not pinned. They call Math.sin and Math.cos (the sphere, torus, cylinder, capsule, rounded
+ * panel and mannequin helpers; 'grid custom' in its surface; 'submeshes' holds a sphere), whose last bit is not
+ * specified and differs between V8 builds, so their quantised bytes and digests differ between Node builds (the
+ * digests were taken once with Node 26.11.1, and CI's Node 26 gives another one for 'sphere'). For them the old
+ * finish() is checked only against the new builder in the same process, by the second test.
+ */
 const BEFORE: Record<string, string> = {
   'plane': '46ebc843e5ff3a7e01e120dfa7fbf59d2f6fd82b522dc3fa19d1e04746f84b86',
   'plane lightmap': '373e528e92b5dc866a086199489f98182a9769e574d882cfe5c5f07e223c7732',
   'plane fine': 'a777bcec09b2a2c1b9fd84fde0fa920a875a54da311570aa2774596a08f1147b',
   'quad': 'b993d50e0f0ac8bea687659a119214c787237e8f22637a689fa107a09fa99168',
   'quad tiled': 'b1d59bd8d759bd421e661e156f2ef6aa58b44e751ff3ed6eaafd4f3084abe145',
-  'sphere': '6fd166a31c35af52db444b1fee0f3a736f3658e20c71abc3de2fe2ad87c42cb3',
-  'sphere tiled': 'a7a3c7ab7c157196951e406a54f51a965f0162ce428838ffc1ac07c2925eae68',
-  'torus': '1bd2ff2b8ad6646a92e4adaacf8bddc6e725ea300f1ba5de2ce70a8eaff8e035',
-  'torus tiled': '5940c2c9753243b1e751f678ac39514410a69cd99162103f30d2c2432681a9ff',
   'box': '4a7dffa818f17c43b1aa06cd734500aef98e43a103789de635fadea6ec3f1738',
   'box seg': 'cf9610fd3369e7a149cdd73f0c4760fde03788ba760dbe53bc64a16fdfbc1e80',
   'box mirrored': '8be0f9e29a6a19f181a49834ba3cb48ad5330a34afb3760ee173a63119a4fcc2',
   'box long': '349538b1d71acbdf437db27c2d4f68f60b077e06dbe70d2b3b8ad0527eb39803',
-  'cylinder': '055ad8bdd9d5d01828ebc0d6bb0c972eef1cdf9c13c4c4b91497d2088769d329',
-  'cylinder disc': '1d01ee7710e9810b37659bf382ed6ef6cf94c10aeb6e62bb75783c3c58f2db67',
-  'cylinder rows': '909da4a3dd88e0226d82e2a15075337fca60784482997a19dd32e5ae51e2f119',
-  'capsule': 'ecfb55281f8d014aa7dfee1ffbee998ddf8b41679d7a8f1aa902f8eebfac2884',
-  'capsule skinned': '8ea53c78c4039f6e5000872500bc8c170ccc2d702ac97790fb8258a8ec439e1c',
-  'capsule skinned 2': 'd73c88ec8c114b582608e9025ed663edfa244a76ef56814c2dedaaa957d25b66',
-  'rounded panel': '8c24e894f5d38a40c6b0cba3668438d1e7b74f5502c0beac87679c6b9c4f407f',
-  'submeshes': '2bb8ec47eeb5dabda34fde94ac2e8fb7fe7abe31cb2c662d34bed3b58221ff6e',
-  'grid custom': '4c372e80cab3f0a875bd935758a8dc611676abd3b5cf9624524dc623f42e3e58',
-  'grid skinned': 'b82881e5877141400f4cacbc329934f47e0d0aa545cedac9491c7d733e948fc5',
-  'mannequin': 'ef3719e2b15c3e7e4d13e81ec29c4f50ddb0d80d4aeb61ece693c9ace7471c10',
-  'sphere wide': 'a863151837999712a37008c6fabb1c4005797fd5a0f9d7b91f51292fa7d74b60',
 };
 
 type Finish = (b: g.MeshBuilder, name: string, opts?: { layout?: VertexLayoutName; material?: number }) => MeshDesc;
@@ -253,8 +248,10 @@ function compare(name: string, b: g.MeshBuilder, before: MeshDesc, after: MeshDe
   return diff;
 }
 
-test('the old finish() is reproduced: its bytes hash to what origin/dev made', () => {
-  for (const [name, make] of CASES) assert.equal(digest(make(oldFinish)), BEFORE[name], name);
+test('the old finish() is reproduced: for the shapes without trigonometry its bytes hash to what origin/dev made', () => {
+  const pinned = CASES.filter(([name]) => name in BEFORE);
+  assert.equal(pinned.length, Object.keys(BEFORE).length, 'every pinned digest names a case');
+  for (const [name, make] of pinned) assert.equal(digest(make(oldFinish)), BEFORE[name], name);
 });
 
 test('mesh-gen shapes through buildMesh: the same meshes, apart from codes at exact ties and the order of skin slots', (t) => {
@@ -267,7 +264,7 @@ test('mesh-gen shapes through buildMesh: the same meshes, apart from codes at ex
     make((b, n, opts) => { arrays = b; return oldFinish(b, n, opts); });
     const d = compare(name, arrays as unknown as g.MeshBuilder, before, after);
     vertices += before.vertexCount;
-    if (digest(after) === BEFORE[name]) identical++;
+    if (digest(after) === digest(before)) identical++;
     const changed = Object.entries(d).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`);
     t.diagnostic(`${name}: ${before.vertexCount} vertices, ${changed.length ? changed.join(', ') : 'identical'}`);
     for (const k of Object.keys(total) as (keyof Differences)[]) total[k] += d[k];

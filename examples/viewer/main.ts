@@ -198,7 +198,10 @@ async function main(): Promise<void> {
     ['stretch', buildStretchScene],
   ]);
   const build = builders.get(sceneName);
-  if (!build) throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);
+  // A typeof test, not a truthiness test, and every call of `build` below in this function, not in a closure:
+  // CodeQL (js/unvalidated-dynamic-method-call) takes only `typeof x === 'function'` as proof that a value looked
+  // up by a name from the URL is a function, and only for calls in the same function that the test dominates.
+  if (typeof build !== 'function') throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);
   const demo = await build();
   const cluster = params.get('cluster');
   const lightCulling = cluster === '0' || cluster === 'flat' ? 'flat' : cluster === '1' || cluster === 'clustered' ? 'clustered' : 'auto';
@@ -243,13 +246,14 @@ async function main(): Promise<void> {
   // ab=fog (with fog): the same scene built again without fog, drawn in turn with the fogged one every 120 frames,
   // so one launch samples the GPU span of both (stats.abGpu: on = with fog). Fog is decided at build, so two scenes.
   const abList = (params.get('ab') ?? '').split(','), abAA = abList.includes('fogaa');
-  const plain = fog !== undefined && (abAA || abList.includes('fog')) ? await (async () => {
+  let plain: { demo: DemoScene; scene: Scene } | null = null;
+  if (fog !== undefined && (abAA || abList.includes('fog'))) {
     const d = await build();
     const p = await engine.createScene(d.content, { ...d.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog: abAA ? fog : undefined, ...listAll });
     Object.assign(p.internal.split, splitRequest);
     d.setup(p);
-    return { demo: d, scene: p };
-  })() : null;
+    plain = { demo: d, scene: p };
+  }
   let curDemo = demo, curScene = scene;
   // Scale history for automation (dynamic resolution): one sample every 15 frames, 60 s.
   const scaleTrace = new Float32Array(240);
