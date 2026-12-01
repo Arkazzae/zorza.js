@@ -1,8 +1,16 @@
 // Structure-of-arrays storage for bodies, colliders, contacts and manifolds.
-// Slots are recycled through free lists, never compacted, so indices handed
-// to the game stay valid and iteration order is a pure function of history.
+// Slots are recycled through free lists, never compacted, so iteration order
+// is a pure function of history. Bodies and colliders (and joints, joints.ts)
+// are handed to the game as handles of ARCHITECTURE §15's shape
+// (src/core/handle.ts): slot and generation in one small integer. Each slot
+// keeps its live handle (0 while free) and the generation of its current or
+// next handle; freeing a slot bumps the generation, so a handle kept after its
+// body was destroyed never matches the slot's handle again (until the
+// generation wraps after genLimit reuses of that slot, counted in meta).
+// Everything inside the module, the step included, works on slots.
 
 import { fail } from '../core/assert.ts';
+import { nextGeneration, type HandleSplit } from '../core/handle.ts';
 import type { StateRegistry } from './state.ts';
 
 export const BODY_STATIC = 0;
@@ -71,13 +79,21 @@ export class BodyStore {
   /** User mass (0 = from shapes) and centre-of-mass override (flag in massOverride[1]: 1 = set). */
   readonly massOverride: Float64Array;
   readonly comOverride: Float64Array;
-  /** [high, freeHead, count] */
+  /** [high, freeHead, count, generation wraps] */
   readonly meta: Int32Array;
   /** Position and rotation change during the current step (dp, dθ), scratch. */
   readonly delta: Float64Array;
+  /** The live handle of each slot (src/core/handle.ts), 0 while the slot is free. */
+  readonly handle: Int32Array;
+  /** Generation of the slot's current handle, or of its next one while the slot is free (1 … genLimit). */
+  readonly gen: Int32Array;
+  readonly slotBits: number;
+  readonly genLimit: number;
 
-  constructor(reg: StateRegistry, n: number) {
+  constructor(reg: StateRegistry, n: number, split: HandleSplit) {
     this.capacity = n;
+    this.slotBits = split.slotBits;
+    this.genLimit = split.genLimit;
     this.live = reg.u8(n);
     this.type = reg.u8(n);
     this.flags = reg.u8(n);
@@ -116,9 +132,11 @@ export class BodyStore {
     this.nextFree = reg.i32(n, -1);
     this.massOverride = reg.f64(2 * n);
     this.comOverride = reg.f64(3 * n);
-    this.meta = reg.i32(3);
+    this.meta = reg.i32(4);
     this.meta[1] = -1;
     this.delta = new Float64Array(6 * n);
+    this.handle = reg.i32(n);
+    this.gen = reg.i32(n, 1);
   }
 
   get high(): number { return this.meta[0]; }
@@ -134,6 +152,7 @@ export class BodyStore {
     }
     this.live[i] = 1;
     this.meta[2]++;
+    this.handle[i] = (this.gen[i] << this.slotBits) | i;
     return i;
   }
 
@@ -143,6 +162,10 @@ export class BodyStore {
     this.nextFree[i] = this.meta[1];
     this.meta[1] = i;
     this.meta[2]--;
+    this.handle[i] = 0;
+    const g = nextGeneration(this.gen[i], this.genLimit);
+    if (g === 1) this.meta[3]++;
+    this.gen[i] = g;
   }
 }
 
@@ -184,11 +207,19 @@ export class ColliderStore {
   /** Set while the collider waits in the move buffer. */
   readonly moved: Uint8Array;
   readonly userData: Float64Array;
-  /** [high, freeHead, count] */
+  /** [high, freeHead, count, generation wraps] */
   readonly meta: Int32Array;
+  /** The live handle of each slot (src/core/handle.ts), 0 while the slot is free. */
+  readonly handle: Int32Array;
+  /** Generation of the slot's current handle, or of its next one while the slot is free (1 … genLimit). */
+  readonly gen: Int32Array;
+  readonly slotBits: number;
+  readonly genLimit: number;
 
-  constructor(reg: StateRegistry, n: number) {
+  constructor(reg: StateRegistry, n: number, split: HandleSplit) {
     this.capacity = n;
+    this.slotBits = split.slotBits;
+    this.genLimit = split.genLimit;
     this.live = reg.u8(n);
     this.body = reg.i32(n, -1);
     this.shape = reg.i32(n, -1);
@@ -215,8 +246,10 @@ export class ColliderStore {
     this.tree = reg.u8(n);
     this.moved = reg.u8(n);
     this.userData = reg.f64(n);
-    this.meta = reg.i32(3);
+    this.meta = reg.i32(4);
     this.meta[1] = -1;
+    this.handle = reg.i32(n);
+    this.gen = reg.i32(n, 1);
   }
 
   get high(): number { return this.meta[0]; }
@@ -233,6 +266,7 @@ export class ColliderStore {
     this.live[i] = 1;
     this.next[i] = -1;
     this.meta[2]++;
+    this.handle[i] = (this.gen[i] << this.slotBits) | i;
     return i;
   }
 
@@ -244,6 +278,10 @@ export class ColliderStore {
     this.next[i] = this.meta[1];
     this.meta[1] = i;
     this.meta[2]--;
+    this.handle[i] = 0;
+    const g = nextGeneration(this.gen[i], this.genLimit);
+    if (g === 1) this.meta[3]++;
+    this.gen[i] = g;
   }
 }
 

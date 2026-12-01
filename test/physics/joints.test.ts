@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, run, pos, axisAngle } from './helpers.ts';
+import { World, S, run, pos, axisAngle, slot } from './helpers.ts';
 import { EVENT_JOINT_BREAK } from '../../src/physics/events.ts';
 
 function anchorError(w: World, j: number): number {
@@ -9,7 +9,8 @@ function anchorError(w: World, j: number): number {
   return Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]);
 }
 
-function energy(w: World, b: number): number {
+function energy(w: World, body: number): number {
+  const b = slot(w, body);
   const B = w.bodies, v = B.vel, o = 6 * b;
   const m = B.mass[b];
   const I = B.inertia.subarray(6 * b, 6 * b + 6);
@@ -46,7 +47,7 @@ test('pendulum: period matches the physical pendulum and energy drift is small',
   assert.ok(periods.length >= 3);
   assert.ok(Math.abs(T - expected) / expected < 0.005, `period ${T} vs ${expected}`);
   const e1 = energy(w, bob);
-  const swing = w.bodies.mass[bob] * 9.81 * L * (1 - Math.cos(theta0));
+  const swing = w.bodies.mass[slot(w, bob)] * 9.81 * L * (1 - Math.cos(theta0));
   assert.ok(Math.abs(e1 - e0) / swing < 0.05, `energy drift ${((e1 - e0) / swing * 100).toFixed(2)} % of the swing energy over ${periods.length} periods`);
   assert.ok(maxErr < 1e-3, `anchor error ${maxErr}`);
 });
@@ -62,7 +63,7 @@ test('hinge: limits hold and the motor reaches its speed', () => {
   assert.ok(maxAngle > 0.45, `motor did not drive to the limit: ${maxAngle}`);
   assert.ok(maxErr < 1e-3, `anchor error ${maxErr}`);
   // The door axis stays vertical.
-  const q = w.bodies.rot.subarray(4 * door, 4 * door + 4);
+  const q = w.bodies.rot.subarray(4 * slot(w, door), 4 * slot(w, door) + 4);
   assert.ok(Math.abs(q[0]) < 1e-3 && Math.abs(q[2]) < 1e-3, `door tilted ${Array.from(q)}`);
   // Reverse the motor: it reaches the lower limit; without limits it spins at the motor speed.
   w.setJointMotor(j, -2, 500);
@@ -71,7 +72,7 @@ test('hinge: limits hold and the motor reaches its speed', () => {
   w.setJointLimits(j, 0, 0, false);
   w.setJointMotor(j, 3, 500);
   run(w, 120);
-  assert.ok(Math.abs(w.bodies.vel[6 * door + 4] - 3) < 0.01, `motor speed ${w.bodies.vel[6 * door + 4]}`);
+  assert.ok(Math.abs(w.bodies.vel[6 * slot(w, door) + 4] - 3) < 0.01, `motor speed ${w.bodies.vel[6 * slot(w, door) + 4]}`);
 });
 
 test('slider: moves only along its axis, limits hold, motor drives', () => {
@@ -91,7 +92,7 @@ test('slider: moves only along its axis, limits hold, motor drives', () => {
   assert.ok(Math.abs(speed - 0.5) < 0.05, `motor speed ${speed}`);
   run(w, 120);
   assert.ok(Math.abs(w.getJointValue(j) - 0.3) < 2e-3, `upper limit ${w.getJointValue(j)}`);
-  const q = w.bodies.rot.subarray(4 * cart, 4 * cart + 4);
+  const q = w.bodies.rot.subarray(4 * slot(w, cart), 4 * slot(w, cart) + 4);
   assert.ok(Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]) < 1e-4, 'slider must not rotate');
 });
 
@@ -103,7 +104,7 @@ test('fixed joint holds a cantilever under load', () => {
   const j = w.createJoint({ type: 'fixed', bodyA: wall, bodyB: beam, anchor: [0, 1, 0] });
   run(w, 300);
   assert.ok(anchorError(w, j) < 1e-3, `anchor error ${anchorError(w, j)}`);
-  const q = w.bodies.rot.subarray(4 * beam, 4 * beam + 4);
+  const q = w.bodies.rot.subarray(4 * slot(w, beam), 4 * slot(w, beam) + 4);
   const angle = 2 * Math.asin(Math.min(1, Math.hypot(q[0], q[1], q[2])));
   assert.ok(angle < 0.01, `beam rotated ${angle} rad`);
   void weight;
@@ -139,7 +140,7 @@ test('cone-twist: swing and twist stay within their limits', () => {
   const j = w.createJoint({ type: 'cone', bodyA: top, bodyB: arm, anchor: [0, 2, 0], axis: [0, -1, 0], coneAngle: 0.4, twistLower: -0.3, twistUpper: 0.3 });
   let maxSwing = 0, maxTwist = 0, maxErr = 0;
   run(w, 300, () => {
-    const q = w.bodies.rot.subarray(4 * arm, 4 * arm + 4);
+    const q = w.bodies.rot.subarray(4 * slot(w, arm), 4 * slot(w, arm) + 4);
     // Arm axis (local y) against straight down.
     const y = 1 - 2 * (q[0] * q[0] + q[2] * q[2]);
     maxSwing = Math.max(maxSwing, Math.acos(Math.max(-1, Math.min(1, y))));
@@ -167,7 +168,7 @@ test('a chain of 20 links stays together and settles', () => {
   let maxErr = 0, maxSpeed = 0;
   run(w, 900, i => {
     if (i > 30) for (const j of joints) maxErr = Math.max(maxErr, anchorError(w, j));
-    for (const b of links) maxSpeed = Math.max(maxSpeed, Math.hypot(w.bodies.vel[6 * b], w.bodies.vel[6 * b + 1], w.bodies.vel[6 * b + 2]));
+    for (const b of links) maxSpeed = Math.max(maxSpeed, Math.hypot(w.bodies.vel[6 * slot(w, b)], w.bodies.vel[6 * slot(w, b) + 1], w.bodies.vel[6 * slot(w, b) + 2]));
   });
   assert.ok(maxErr < 5e-3, `largest joint gap ${maxErr}`);
   assert.ok(maxSpeed < 15, `chain exploded: ${maxSpeed} m/s`);

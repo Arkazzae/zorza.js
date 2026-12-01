@@ -148,18 +148,23 @@ function watchStages(P: any): void {
   };
 }
 
+/** Handle of the body in slot b (engine trees from before handles had generations use the slot itself). */
+function handleOf(w: any, b: number): number {
+  return w.bodies.handle ? w.bodies.handle[b] : b;
+}
+
 function awakeOf(E: Engine, w: any, ids: number[] | null): number {
   const B = w.bodies;
   let n = 0;
   if (ids) { for (const b of ids) if (w.isAwake(b)) n++; return n; }
-  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC && w.isAwake(b)) n++;
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC && w.isAwake(handleOf(w, b))) n++;
   return n;
 }
 
 function lostOf(E: Engine, w: any, minY: number): number {
   const B = w.bodies, p = [0, 0, 0];
   let n = 0;
-  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC) { w.getPosition(b, p); if (!(p[1] > minY)) n++; }
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === E.BODY_DYNAMIC) { w.getPosition(handleOf(w, b), p); if (!(p[1] > minY)) n++; }
   return n;
 }
 

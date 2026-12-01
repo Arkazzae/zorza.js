@@ -33,7 +33,7 @@ const ROT = [0, 0, 0, 1];
 
 export class CharacterController {
   readonly world: World;
-  /** Kinematic body carrying the capsule (other bodies collide with it). */
+  /** Handle of the kinematic body carrying the capsule (other bodies collide with it); once the game destroys it, moves only update `position`. */
   readonly body: number;
   readonly shape: Shape;
   /** Capsule centre. */

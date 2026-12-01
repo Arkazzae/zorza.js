@@ -49,9 +49,11 @@ function rulerOverlap(w: World): { depth: number; over: number } {
 /** Seeds of the pile tests (pile-gate.ts seed numbers). */
 const SEEDS = [0, 1, 2];
 
+/** Awake bodies among the n created one after another from `first` (a handle; consecutive slots from its slot on). */
 function dynamicAwake(w: World, first: number, n: number): number {
+  const s0 = w.slotOf(first);
   let a = 0;
-  for (let b = first; b < first + n; b++) if (w.isAwake(b)) a++;
+  for (let s = s0; s < s0 + n; s++) if (w.isAwake(w.bodies.handle[s])) a++;
   return a;
 }
 
@@ -203,7 +205,7 @@ test('bodies spawned overlapping separate gently, without gaining energy', () =>
   const B = w.bodies;
   for (let s = 0; s < 240; s++) {
     w.step(1 / 60);
-    for (const b of ids) { const o = 6 * b; maxSpeed = Math.max(maxSpeed, Math.hypot(B.vel[o], B.vel[o + 1], B.vel[o + 2])); }
+    for (const b of ids) { const o = 6 * w.slotOf(b); maxSpeed = Math.max(maxSpeed, Math.hypot(B.vel[o], B.vel[o + 1], B.vel[o + 2])); }
   }
   // Pushing apart moves bodies no faster than the push limit and leaves them at rest.
   assert.ok(maxSpeed <= 1.0, `fastest ${maxSpeed.toFixed(3)} m/s`);

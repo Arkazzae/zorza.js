@@ -2,7 +2,7 @@
 
 A 3D rigid-body engine for games: stable stacks, small fast objects, joints, a character controller, scene queries and results that replay bit for bit. It is a separate module (`src/physics/index.ts`, `zorzajs/physics` in a game that [installs the package](../start/installing.md)), written in TypeScript with no WebAssembly, that needs nothing from the renderer or the browser: it runs the same under Node. The module never draws. It writes poses, events and debug lines into arrays you provide. For someone adding physics to a game.
 
-Units are metres, kilograms and seconds, with +Y up and a right-handed frame ([ARCHITECTURE.md §2](../../ARCHITECTURE.md#2-conventions)). Gravity defaults to (0, −9.81, 0). Rotations are unit quaternions `[x, y, z, w]`. Bodies, colliders and joints are integer handles. All state lives in typed arrays, and once the scene exists a step allocates nothing. The contract, the measurements and the limits are in [ARCHITECTURE.md §12](../../ARCHITECTURE.md#12-physics-srcphysics).
+Units are metres, kilograms and seconds, with +Y up and a right-handed frame ([ARCHITECTURE.md §2](../../ARCHITECTURE.md#2-conventions)). Gravity defaults to (0, −9.81, 0). Rotations are unit quaternions `[x, y, z, w]`. Bodies, colliders and joints are integer handles that stop working when what they name is destroyed ([Handles](#handles)). All state lives in typed arrays, and once the scene exists a step allocates nothing. The contract, the measurements and the limits are in [ARCHITECTURE.md §12](../../ARCHITECTURE.md#12-physics-srcphysics).
 
 ## A first world
 
@@ -24,14 +24,14 @@ for (let i = 0; i < 5; i++) {
 const disc = cylinder(0.002, 0.02);                         // half height 2 mm, radius 2 cm, axis +Y
 world.createBody({ shape: disc, mass: 0.01, position: [2, 1, 0], linearVelocity: [0, -3, 0], ccd: true });
 
-const poses = new Float32Array(7 * 64);                     // x y z qx qy qz qw at 7 × body handle
+const poses = new Float32Array(7 * 64);                     // x y z qx qy qz qw at 7 × body slot
 const hit = new RayHit();
 
 engine.start(scene, camera, (dt) => {
   world.step(dt);                                           // whole fixed steps; the remainder waits for the next call
   world.writeTransforms(poses, 7, 0, true);                 // interpolated between the last two steps
   for (let i = 0; i < bodies.length; i++) {
-    const o = 7 * bodies[i];
+    const o = 7 * world.slotOf(bodies[i]);                  // the body's slot: where writeTransforms put it
     scene.setTransform(instances[i], poses[o], poses[o + 1], poses[o + 2], poses[o + 3], poses[o + 4], poses[o + 5], poses[o + 6], 1);
   }
   const ev = world.events;
@@ -42,7 +42,7 @@ engine.start(scene, camera, (dt) => {
 });
 ```
 
-A body handle and a scene instance handle are different numbers: keep the pairs yourself, as above. `writeTransforms` writes 7 floats per body at `offset + handle · stride` (position, then the quaternion), while a scene slot holds 8 (position, scale, quaternion; [scenes and instances](scenes-and-instances.md)), so the poses are copied through `setTransform` rather than written into `scene.transforms` directly. `getPosition(body, out)` and `getRotation(body, out)` read one body without interpolation. Nothing in the loop allocates.
+A body handle and a scene instance handle are different numbers: keep the pairs yourself, as above. `writeTransforms` writes 7 floats per body at `offset + slot · stride` (position, then the quaternion), where `world.slotOf(body)` is the body's slot, while a scene slot holds 8 (position, scale, quaternion; [scenes and instances](scenes-and-instances.md)), so the poses are copied through `setTransform` rather than written into `scene.transforms` directly. `getPosition(body, out)` and `getRotation(body, out)` read one body without interpolation. Nothing in the loop allocates.
 
 ## Stepping
 
@@ -53,7 +53,7 @@ A body handle and a scene instance handle are different numbers: keep the pairs 
 | `alpha` | The fraction of a fixed step left in the accumulator, used by `writeTransforms(…, true)`. |
 | `time`, `stepCount` | Simulated seconds and fixed steps so far. |
 
-`writeTransforms(out, stride = 7, offset = 0, interpolate = false)` writes the origin pose of every live body at `offset + handle · stride` and stops when `out` is full; it returns the number of body slots, one past the highest handle ever handed out. With `interpolate`, awake bodies are placed between their last two steps by `alpha`. `writeMatrices(bodies, count, out, offset = 0)` writes 3×4 row-major matrices (rotation | origin, 12 floats, the GPU joint layout of §2) for the listed bodies, one after another.
+`writeTransforms(out, stride = 7, offset = 0, interpolate = false)` writes the origin pose of every live body at `offset + slot · stride` and stops when `out` is full; it returns the number of body slots, one past the highest slot ever used. `slotOf(body)` gives a body's slot (−1 once it is destroyed): a fresh world hands out slots 0, 1, 2 … in creation order, and a destroyed body's slot goes to the next body created. With `interpolate`, awake bodies are placed between their last two steps by `alpha`. `writeMatrices(bodies, count, out, offset = 0)` writes 3×4 row-major matrices (rotation | origin, 12 floats, the GPU joint layout of §2) for the listed body handles, one after another; a destroyed body's 12 floats are left as they were.
 
 ## Bodies
 
@@ -83,9 +83,11 @@ A body handle and a scene instance handle are different numbers: keep the pairs 
 
 | `World` method | Meaning |
 | --- | --- |
-| `destroyBody(b)`, `isValid(b)` | Removes the body with its colliders, contacts and joints, and wakes what rested on it. |
-| `addCollider(b, shape, def?)`, `removeCollider(c)` | More colliders on one body; `ColliderDef` takes the material and filter fields above plus `position`, `rotation` and `events`. |
-| `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity` | `(b, out)`, into any array. |
+| `destroyBody(b)`, `isValid(b)` | Removes the body with its colliders, contacts and joints, and wakes what rested on it; false for a handle already dead. `isValid` is true while the body lives. |
+| `slotOf(b)`, `colliderSlotOf(c)`, `jointSlotOf(j)` | The slot of a live handle, or −1: where `writeTransforms` puts the body, and the index into the read-only stores `world.bodies`, `world.colliders` and `world.joints`. |
+| `isColliderValid(c)`, `isJointValid(j)`, `getColliderBody(c)` | A collider's or joint's handle is live until it is removed or destroyed, or its body is; `getColliderBody` is the collider's body handle (0 once dead). |
+| `addCollider(b, shape, def?)`, `removeCollider(c)` | More colliders on one body; `ColliderDef` takes the material and filter fields above plus `position`, `rotation` and `events`. `addCollider` returns the collider's handle and throws for a dead body; `removeCollider` returns false for a dead collider. |
+| `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity` | `(b, out)`, into any array; true, or false with `out` unchanged for a dead handle. |
 | `getMass(b)`, `isAwake(b)` | |
 | `setTransform(b, position, rotation?)` | Teleports the body origin and wakes it. |
 | `setLinearVelocity`, `setAngularVelocity` | `(b, x, y, z)`. |
@@ -95,7 +97,21 @@ A body handle and a scene instance handle are different numbers: keep the pairs 
 | `setGravityScale`, `setDamping(b, linear, angular)`, `setLocks(b, bits)`, `setBullet(b, on)` | `setBullet` switches continuous collision. |
 | `wakeBody(b)`, `sleepBody(b)` | Wake or sleep the body's whole island. |
 
-**Handles.** A body handle is the index of its slot. `destroyBody` frees the slot and the next `createBody` may reuse it, so a handle kept after its body was destroyed names whatever lives there later. Unlike scene instances ([ARCHITECTURE.md §15](../../ARCHITECTURE.md#15-instance-lifecycle-and-attachments-srccorehandlets-srcrenderdynamic-drawsts-srcscene-srcanim)), physics handles carry no generation; drop them when you destroy the body. Collider and joint handles work the same way.
+### Handles
+
+Body, collider and joint handles have the shape of scene instance handles ([ARCHITECTURE.md §15](../../ARCHITECTURE.md#15-instance-lifecycle-and-attachments-srccorehandlets-srcrenderdynamic-drawsts-srcscene-srcanim)): a slot and a generation in one small integer, never 0. A handle dies when what it names is destroyed (`destroyBody`, `removeCollider`, `destroyJoint`; destroying a body also kills its colliders' and joints' handles), and it stays dead when the next creation reuses the slot: the new body gets a new handle, and the old one never reaches it. With a dead handle:
+
+| Call | What happens |
+| --- | --- |
+| `isValid`, `isColliderValid`, `isJointValid`, `isAwake`, `isJointBroken` | false |
+| `slotOf`, `colliderSlotOf`, `jointSlotOf`, `nextContactEdge` | −1 |
+| `getMass`, `getJointValue`, `getJointForce`, `getJointTorque`, `getColliderBody` | 0 |
+| `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity`, `getJointAnchors` | false, `out` unchanged |
+| `setTransform`, `setLinearVelocity`, `setAngularVelocity`, the `apply…` calls, `moveKinematic`, `setGravityScale`, `setDamping`, `setLocks`, `setBullet`, `wakeBody`, `sleepBody`, `setJointMotor`, `setJointLimits`, `setJointSpring` | nothing |
+| `destroyBody`, `removeCollider`, `destroyJoint` | nothing; they return false |
+| `addCollider` on a dead body, `createJoint` with one | throw an `EngineError` |
+
+So a game may keep the handle of a body that something else destroyed: every call through it is harmless, and `isValid` tells. The three kinds of handle are separate number spaces that overlap, so check a collider with `isColliderValid`, not `isValid`. A slot's handles repeat after `world.generationLimit` reuses of that slot (131 071 with the default capacities); a destroyed body's slot is the next one handed out, so a body destroyed and created again every frame repeats its handles after about 36 minutes at 60 Hz. Drop handles of what you destroy, or check them with `isValid` more often than that. `world.stats.generationWraps` counts the wraps.
 
 ## Shapes
 
@@ -145,7 +161,7 @@ world.createJoint({ type: 'ball', bodyA: rope.bodies[rope.bodies.length - 1], bo
 | `'spring'` | A spring–damper (`hertz`, `dampingRatio`) towards `length`. |
 | `'cone'` | A ball joint whose swing stays within `coneAngle` of `axis` and whose twist stays within `twistLower`…`twistUpper`. |
 
-Other `JointDef` fields: `anchor` (default bodyB's origin), `axis` (default +X), `motorSpeed`, `maxMotorForce`, `enableMotor`, `breakForce` and `breakTorque` (newtons and newton-metres; the joint breaks and raises `EVENT_JOINT_BREAK`), `collideConnected`, `userData`. Methods: `setJointMotor(j, speed, maxForce, enable = true)`, `setJointLimits(j, lower, upper, enable = true)`, `setJointSpring(j, hertz, dampingRatio, length?)`, `getJointValue(j)` (hinge angle, slider translation, cone twist or anchor distance), `getJointAnchors(j, out)` (A's then B's world anchor), `getJointForce(j)`, `getJointTorque(j)`, `isJointBroken(j)`, `destroyJoint(j)`. `world.staticBody()` is a static body at the origin to join things to the world.
+`bodyA` and `bodyB` are body handles of two different live bodies. Other `JointDef` fields: `anchor` (default bodyB's origin), `axis` (default +X), `motorSpeed`, `maxMotorForce`, `enableMotor`, `breakForce` and `breakTorque` (newtons and newton-metres; the joint breaks and raises `EVENT_JOINT_BREAK`), `collideConnected`, `userData`. Methods: `setJointMotor(j, speed, maxForce, enable = true)`, `setJointLimits(j, lower, upper, enable = true)`, `setJointSpring(j, hertz, dampingRatio, length?)`, `getJointValue(j)` (hinge angle, slider translation, cone twist or anchor distance), `getJointAnchors(j, out)` (A's then B's world anchor), `getJointForce(j)`, `getJointTorque(j)`, `isJointBroken(j)`, `destroyJoint(j)`. A broken joint holds nothing but stays until `destroyJoint`; a joint is destroyed with either of its bodies (no break event), and the body at the other end is woken. `world.staticBody()` is a static body at the origin to join things to the world.
 
 ## Queries
 
@@ -168,24 +184,24 @@ if (world.closestPoint(0, 3, 0, 2, near, filter)) { /* near.point, near.normal, 
 
 | Method | Answers |
 | --- | --- |
-| `rayCast(ox, oy, oz, dx, dy, dz, maxDistance, hit: RayHit, filter?)` | The first hit along a unit direction: `hit`, `collider`, `body`, `distance`, `point`, `normal`, `triangle` (mesh and heightfield hits). |
+| `rayCast(ox, oy, oz, dx, dy, dz, maxDistance, hit: RayHit, filter?)` | The first hit along a unit direction: `hit`, `collider` and `body` (handles), `distance`, `point`, `normal`, `triangle` (mesh and heightfield hits). |
 | `shapeCast(shape, position, rotation, dx, dy, dz, maxDistance, hit: ShapeHit, filter?)` | The first hit of a convex shape swept along a unit direction; `startsOverlapping` when it starts inside something. |
-| `overlapShape(shape, position, rotation, out: Int32Array, filter?)` | The colliders a convex shape overlaps; returns how many it wrote (at most `out.length`). |
-| `overlapAabb(minX, minY, minZ, maxX, maxY, maxZ, out, filter?)` | The colliders whose boxes overlap the box. |
+| `overlapShape(shape, position, rotation, out: Int32Array, filter?)` | The handles of the colliders a convex shape overlaps; returns how many it wrote (at most `out.length`). `getColliderBody(c)` gives each one's body. |
+| `overlapAabb(minX, minY, minZ, maxX, maxY, maxZ, out, filter?)` | The handles of the colliders whose boxes overlap the box. |
 | `closestPoint(x, y, z, maxDistance, hit: PointHit, filter?)` | The nearest surface point within `maxDistance`, its outward normal, and whether the point is `inside`. |
 
-`QueryFilter` fields: `mask` (matched against each collider's category), `excludeBody`, `includeSensors` (default `false`), `excludeStatic`, `excludeDynamic`. `shapeCast` and `closestPoint` skip meshes and heightfields.
+`QueryFilter` fields: `mask` (matched against each collider's category), `excludeBody` and `excludeBody2` (body handles; 0, the default, for none, and a dead handle excludes nothing), `includeSensors` (default `false`), `excludeStatic`, `excludeDynamic`. `shapeCast` and `closestPoint` skip meshes and heightfields.
 
 ## Events
 
-`world.events` is an `EventQueue` of parallel arrays, filled by the fixed steps of the last `step(dt)`: `type`, `colliderA`, `colliderB`, `bodyA`, `bodyB`, `point` (3 per event), `normal` (3 per event, from A to B), `impulse` (total normal impulse over the step in N·s; for a joint break, the force or torque that broke it) and `speed` (approach speed when a contact began), for `count` events.
+`world.events` is an `EventQueue` of parallel arrays, filled by the fixed steps of the last `step(dt)`: `type`, `colliderA`, `colliderB`, `bodyA`, `bodyB` (handles, taken when the event was raised: a body destroyed since leaves a dead handle there, never the handle of the body that took its slot), `point` (3 per event), `normal` (3 per event, from A to B), `impulse` (total normal impulse over the step in N·s; for a joint break, the force or torque that broke it) and `speed` (approach speed when a contact began), for `count` events.
 
 | Type | When |
 | --- | --- |
 | `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_END` | Two colliders start or stop touching. |
 | `EVENT_CONTACT_PERSIST` | Every step they keep touching, for colliders created with `events: { persist: true }`, or for all with the world option `persistEvents`. |
 | `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT` | A collider enters or leaves a sensor. |
-| `EVENT_JOINT_BREAK` | A joint broke; its handle is in `colliderA`. |
+| `EVENT_JOINT_BREAK` | A joint broke; its handle is in `colliderA` (and 0 in `colliderB`). |
 
 The queue holds `maxEvents` (default 4 096); events beyond it are counted in `dropped`.
 
@@ -231,7 +247,7 @@ world.restore(start);
 for (let i = 0; i < 600; i++) { world.fixedStep(); world.events.clear(); if (world.hash() !== hashes[i]) throw new Error(`replay diverged at step ${i}`); }
 ```
 
-`hash()` is a 32-bit FNV-1a of every body's pose, velocity and sleep state. `snapshot(out?)` copies the complete simulation state, including warm-start impulses, the broad-phase trees, free lists and sleep timers, into `out` (`snapshotSize` bytes) or a new array; `restore(buf)` brings the same world back to it. A snapshot belongs to the world that took it (same shapes).
+`hash()` is a 32-bit FNV-1a of every body's pose, velocity and sleep state. `snapshot(out?)` copies the complete simulation state, including warm-start impulses, the broad-phase trees, free lists, handle generations and sleep timers, into `out` (`snapshotSize` bytes) or a new array; `restore(buf)` brings the same world back to it: handles live at the snapshot live again, later ones are dead, and the same calls hand out the same handles. A snapshot belongs to the world that took it (same shapes).
 
 ## World options
 
@@ -263,4 +279,4 @@ for (let i = 0; i < 600; i++) { world.fixedStep(); world.events.clear(); if (wor
 
 ## Profiling
 
-`world.setClock(() => performance.now())` makes each fixed step add the time of each phase to `world.timings`, indexed by `PHASE_BROAD`, `PHASE_NARROW`, `PHASE_SOLVER`, `PHASE_POSITIONS`, `PHASE_EVENTS`, `PHASE_ISLANDS` and `PHASE_SLEEP` (names in `PHASE_NAMES`). `world.counters` accumulates the work done, which is deterministic: narrow-phase pair calls (`COUNT_NARROW`), constraints prepared (`COUNT_CONSTRAINTS`), constraint visits in the velocity passes (`COUNT_VISITS`) and passes (`COUNT_PASSES`). Neither is simulation state. `world.stats` returns body, awake, collider, contact, manifold, constraint and joint counts in a new object on every read, so read it for a report, not every frame. `node tools/bench-physics.ts` prints all of them per phase of a run ([tools](../reference/tools.md#bench-physicsts)).
+`world.setClock(() => performance.now())` makes each fixed step add the time of each phase to `world.timings`, indexed by `PHASE_BROAD`, `PHASE_NARROW`, `PHASE_SOLVER`, `PHASE_POSITIONS`, `PHASE_EVENTS`, `PHASE_ISLANDS` and `PHASE_SLEEP` (names in `PHASE_NAMES`). `world.counters` accumulates the work done, which is deterministic: narrow-phase pair calls (`COUNT_NARROW`), constraints prepared (`COUNT_CONSTRAINTS`), constraint visits in the velocity passes (`COUNT_VISITS`) and passes (`COUNT_PASSES`). Neither is simulation state. `world.stats` returns body, awake, collider, contact, manifold, constraint and joint counts and `generationWraps` in a new object on every read, so read it for a report, not every frame. `node tools/bench-physics.ts` prints all of them per phase of a run ([tools](../reference/tools.md#bench-physicsts)).

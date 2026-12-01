@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { World, S, rng, axisAngle, discStack, table } from './helpers.ts';
+import { World, S, rng, axisAngle, discStack, table, slot } from './helpers.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PHYSICS = resolve(HERE, '../../src/physics');
@@ -73,8 +73,8 @@ test('restore undoes bodies created and destroyed after the snapshot', () => {
   w.restore(snap);
   // Mutate: add bodies, delete some, then go back.
   const extra = w.createBody({ shape: S.sphere(0.04), position: [0, 1, 0] });
-  w.destroyBody(5);
-  w.destroyBody(9);
+  w.destroyBody(w.bodies.handle[5]);
+  w.destroyBody(w.bodies.handle[9]);
   for (let i = 0; i < 30; i++) w.step(1 / 60);
   w.destroyBody(extra);
   w.restore(snap);
@@ -91,7 +91,7 @@ test('sleeping and waking survive a restore', () => {
   const ref: number[] = [];
   const ball = w.createBody({ shape: S.sphere(0.01), position: [0.005, 0.1, 0], density: 7800 });
   for (let i = 0; i < 90; i++) { w.step(1 / 60); ref.push(w.hash()); }
-  assert.ok(discs.some(c => w.isAwake(c)) || w.bodies.sleepTime[discs[0]] > 0, 'impact woke the stack');
+  assert.ok(discs.some(c => w.isAwake(c)) || w.bodies.sleepTime[slot(w, discs[0])] > 0, 'impact woke the stack');
   w.restore(snap);
   const ball2 = w.createBody({ shape: S.sphere(0.01), position: [0.005, 0.1, 0], density: 7800 });
   assert.equal(ball2, ball);
@@ -100,8 +100,8 @@ test('sleeping and waking survive a restore', () => {
 
 // ---- source scan ------------------------------------------------------------
 
-/** Math members allowed on the step path: exact in IEEE 754 or correctly rounded. */
-const ALLOWED = new Set(['sqrt', 'abs', 'min', 'max', 'floor', 'ceil', 'trunc', 'round', 'sign', 'imul', 'fround', 'PI', 'SQRT1_2', 'SQRT2']);
+/** Math members allowed on the step path: exact in IEEE 754 or correctly rounded (clz32: an integer result, as in tools/check-architecture.ts's MATH_ALLOWED; src/core/handle.ts's handleSplit uses it). */
+const ALLOWED = new Set(['sqrt', 'abs', 'min', 'max', 'floor', 'ceil', 'trunc', 'round', 'sign', 'imul', 'clz32', 'fround', 'PI', 'SQRT1_2', 'SQRT2']);
 
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, '""');

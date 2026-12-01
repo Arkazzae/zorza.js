@@ -3,14 +3,14 @@
 // that must move, slow motion that must keep going, and spawned overlap.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, pos, DISC_R, DISC_H, DISC_MASS } from './helpers.ts';
+import { World, S, pos, DISC_R, DISC_H, DISC_MASS, slot } from './helpers.ts';
 import { Convex } from '../../src/physics/convex.ts';
 import { ManifoldBuilder, NP, NP_FACE_TOL, NP_ID_BASE, NP_SPEC } from '../../src/physics/manifold.ts';
 import { collideConvexPair } from '../../src/physics/narrowphase.ts';
 
 const ground = (w: World): number => w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0], friction: 0.5 });
-const vy = (w: World, b: number): number => w.bodies.vel[6 * b + 1];
-const speed = (w: World, b: number): number => Math.hypot(w.bodies.vel[6 * b], w.bodies.vel[6 * b + 1], w.bodies.vel[6 * b + 2]);
+const vy = (w: World, b: number): number => w.bodies.vel[6 * slot(w, b) + 1];
+const speed = (w: World, b: number): number => Math.hypot(w.bodies.vel[6 * slot(w, b)], w.bodies.vel[6 * slot(w, b) + 1], w.bodies.vel[6 * slot(w, b) + 2]);
 const step = (w: World, n: number, f?: (i: number) => void): void => { for (let i = 0; i < n; i++) { f?.(i); w.step(1 / 60); } };
 
 function deepest(w: World): number {
@@ -60,7 +60,7 @@ test('a light body pushed sideways under a 10× heavier one carries it, slipping
   const bound = 0.25 / (2 * 0.5 * 9.81);
   assert.ok(pos(w, light)[0] > 0.4, `light block moved to ${pos(w, light)[0]}`);
   assert.ok(dx > 0.3 * bound && dx < 1.05 * bound, `heavy block slipped ${dx} (friction limit ${bound})`);
-  assert.ok(Math.abs(w.bodies.vel[6 * heavy] - 0.5) < 0.01, `heavy block moves with the light one: ${w.bodies.vel[6 * heavy]}`);
+  assert.ok(Math.abs(w.bodies.vel[6 * slot(w, heavy)] - 0.5) < 0.01, `heavy block moves with the light one: ${w.bodies.vel[6 * slot(w, heavy)]}`);
   assert.ok(Math.abs(pos(w, heavy)[1] - 0.6) < 1e-3, `heavy block height ${pos(w, heavy)[1]}`);
 });
 
@@ -113,7 +113,7 @@ test('a see-saw with unequal loads tips the right way at the expected angular ac
   // Torque about the pivot over the total moment of inertia (loads as point masses at deck height).
   const I = 2 * (4 + 0.0016) / 12 + m1 * (d1 * d1 + 0.07 * 0.07) + m2 * (d2 * d2 + 0.07 * 0.07) + (0.05 * 0.05 * 2 / 3) * (m1 + m2) / 2;
   const alpha = 9.81 * (m1 * d1 - m2 * d2) / I;
-  const wz = w.bodies.vel[6 * plank + 5];
+  const wz = w.bodies.vel[6 * slot(w, plank) + 5];
   assert.ok(wz > 0, 'heavier side goes down (counter-clockwise about +z)');
   assert.ok(Math.abs(wz / 0.1 - alpha) / alpha < 0.05, `angular acceleration ${wz / 0.1} vs ${alpha}`);
 });

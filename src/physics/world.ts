@@ -13,8 +13,18 @@
 //   8. contact events with the step's impulses.
 // Nothing here allocates once the scene exists; every loop runs in index
 // order, so equal inputs give bit-identical results (ARCHITECTURE §12).
+//
+// Handles: bodies, colliders and joints are handed to the game as §15 handles
+// (src/core/handle.ts: slot and generation in one small integer). Every public
+// method that takes one decodes it with one comparison against the slot's
+// live handle and works on the slot; everything inside the module, the step
+// included, works on slots only. A handle whose body, collider or joint was
+// destroyed is dead: reads answer a fixed value (false, 0, −1, or `out` left
+// as it was), writes and removals do nothing, as Scene does with its handles;
+// creating something on a dead body throws.
 
 import { assertFiniteArray, fail } from '../core/assert.ts';
+import { handleSplit, MAX_HANDLE_SLOTS } from '../core/handle.ts';
 import { AabbTree, PairTable } from './broadphase.ts';
 import { resolveConfig, type WorldConfig, type WorldOptions } from './config.ts';
 import { Convex } from './convex.ts';
@@ -125,11 +135,22 @@ export interface WorldStats {
   overflow: number;
   /** Fixed steps run by the last step(dt). */
   steps: number;
+  /** Times a body, collider or joint slot's handle generation wrapped (from generationLimit back to 1) since the world was created. */
+  generationWraps: number;
 }
 
 export class World {
   readonly config: WorldConfig;
   readonly state = new StateRegistry();
+  /**
+   * Reuses of one body, collider or joint slot before its handles repeat
+   * (src/core/handle.ts): a handle kept across that many destroys of its slot
+   * names whatever lives there then. Set by the largest of maxBodies,
+   * maxColliders and maxJoints: 131 071 with the defaults.
+   */
+  readonly generationLimit: number;
+  /** Low bits of a handle: its slot. */
+  private readonly slotMask: number;
   readonly bodies: BodyStore;
   readonly colliders: ColliderStore;
   readonly contacts: ContactStore;
@@ -169,9 +190,17 @@ export class World {
   constructor(options: WorldOptions = {}) {
     const cfg = this.config = resolveConfig(options);
     const reg = this.state;
+    // One split for the three kinds of handle. Slots start at 0 (slot order is
+    // the step's iteration order, and hash() and writeTransforms read slots),
+    // so the split is that of the largest slot index.
+    const most = Math.max(cfg.maxBodies, cfg.maxColliders, cfg.maxJoints);
+    if (!(most <= MAX_HANDLE_SLOTS + 1)) fail(`physics: maxBodies, maxColliders and maxJoints are at most ${MAX_HANDLE_SLOTS + 1} (24 slot bits of a handle), got ${most}`);
+    const split = handleSplit(most > 1 ? most - 1 : 1);
+    this.slotMask = (1 << split.slotBits) - 1;
+    this.generationLimit = split.genLimit;
     this.scalars = reg.f64(8);
-    this.bodies = new BodyStore(reg, cfg.maxBodies);
-    this.colliders = new ColliderStore(reg, cfg.maxColliders);
+    this.bodies = new BodyStore(reg, cfg.maxBodies, split);
+    this.colliders = new ColliderStore(reg, cfg.maxColliders, split);
     this.contacts = new ContactStore(reg, cfg.maxContacts, cfg.maxManifolds);
     this.staticTree = new AabbTree(reg, cfg.maxColliders * 2);
     this.movingTree = new AabbTree(reg, cfg.maxColliders * 2);
@@ -179,7 +208,7 @@ export class World {
     this.moveBuf = reg.i32(cfg.maxColliders);
     this.moveMeta = reg.i32(1);
     this.overflowCount = reg.i32(1);
-    this.joints = new JointStore(reg, cfg.maxJoints);
+    this.joints = new JointStore(reg, cfg.maxJoints, split);
     this.events = new EventQueue(cfg.maxEvents);
     this.solver = new ContactSolver(cfg.maxManifolds);
 
@@ -280,19 +309,25 @@ export class World {
     B.prevPos[3 * b] = B.pos[3 * b]; B.prevPos[3 * b + 1] = B.pos[3 * b + 1]; B.prevPos[3 * b + 2] = B.pos[3 * b + 2];
     for (let i = 0; i < 4; i++) B.prevRot[4 * b + i] = B.rot[4 * b + i];
     this.syncBodyColliders(b, true);
-    return b;
+    return B.handle[b];
   }
 
-
-  destroyBody(b: number): void {
+  /**
+   * Removes the body with its colliders, contacts and joints (joints are
+   * destroyed with it, not broken: their handles die too) and wakes what
+   * rested on it. Its handle, and its colliders' and joints' handles, are dead
+   * from this call on. False (nothing done) for a dead handle.
+   */
+  destroyBody(handle: number): boolean {
     const B = this.bodies;
-    if (!B.live[b]) return;
-    this.wakeBody(b);
+    const b = this.slotOf(handle);
+    if (b < 0) return false;
+    this.wake(b);
     this.joints.destroyBodyJoints(this, b);
     // Whatever rested on it must start moving (a static or sleeping support may vanish).
     for (let e = B.contactHead[b]; e >= 0; e = this.contacts.edgeNext[e]) {
       const k = e >> 1, o = this.contacts.bodyA[k] === b ? this.contacts.bodyB[k] : this.contacts.bodyA[k];
-      if (B.type[o] === BODY_DYNAMIC) this.wakeBody(o);
+      if (B.type[o] === BODY_DYNAMIC) this.wake(o);
     }
     // Contacts first (they reference colliders), then colliders.
     while (B.contactHead[b] >= 0) this.destroyContact(B.contactHead[b] >> 1, true);
@@ -308,17 +343,54 @@ export class World {
     for (let i = 0; i < 3; i++) B.invMassVec[3 * b + i] = 0;
     for (let i = 0; i < 6; i++) B.invInertiaWorld[6 * b + i] = 0;
     B.free(b);
+    return true;
   }
 
-  isValid(b: number): boolean { return b >= 0 && b < this.bodies.high && this.bodies.live[b] === 1; }
+  // ---- handles ------------------------------------------------------------------
 
-  addCollider(b: number, shape: Shape, def: ColliderDef = {}): number {
+  /** True while the body lives (Scene's isAlive): false from destroyBody on, also after its slot was reused. */
+  isValid(body: number): boolean { return this.slotOf(body) >= 0; }
+  /** True while the collider lives (removeCollider or destroying its body kill it). */
+  isColliderValid(collider: number): boolean { return this.colliderSlotOf(collider) >= 0; }
+  /** True while the joint lives: until destroyJoint or the destruction of one of its bodies (a broken joint lives on). */
+  isJointValid(joint: number): boolean { return this.jointSlotOf(joint) >= 0; }
+
+  /**
+   * Slot of a live body handle, or −1: where writeTransforms puts the body
+   * (offset + slot · stride) and the index of the body's entries in the
+   * `bodies` store. A fresh world hands out slots 0, 1, 2 … in creation order;
+   * a destroyed body's slot is reused by the next createBody.
+   */
+  slotOf(body: number): number {
+    const s = body & this.slotMask;
+    return body > 0 && s < this.bodies.high && this.bodies.handle[s] === body ? s : -1;
+  }
+  /** Slot of a live collider handle in the `colliders` store, or −1. */
+  colliderSlotOf(collider: number): number {
+    const s = collider & this.slotMask;
+    return collider > 0 && s < this.colliders.high && this.colliders.handle[s] === collider ? s : -1;
+  }
+  /** Slot of a live joint handle in the `joints` store, or −1. */
+  jointSlotOf(joint: number): number {
+    const s = joint & this.slotMask;
+    return joint > 0 && s < this.joints.high && this.joints.handle[s] === joint ? s : -1;
+  }
+  /** Handle of the body a live collider belongs to, or 0. */
+  getColliderBody(collider: number): number {
+    const c = this.colliderSlotOf(collider);
+    return c < 0 ? 0 : this.bodies.handle[this.colliders.body[c]];
+  }
+
+  /** Adds a collider to a live body and returns its handle; throws for a dead body handle. */
+  addCollider(body: number, shape: Shape, def: ColliderDef = {}): number {
     if (shape.type === SHAPE_COMPOUND) fail('physics: add compound children one by one or pass the compound to createBody');
+    const b = this.slotOf(body);
+    if (b < 0) fail('physics: addCollider needs a live body');
     const c = this.addColliderInternal(b, shape, def, def.position, def.rotation);
     this.updateMass(b);
     this.syncBodyColliders(b, true);
-    this.wakeBody(b);
-    return c;
+    this.wake(b);
+    return this.colliders.handle[c];
   }
 
   private addColliderInternal(b: number, shape: Shape, def: ColliderMaterial & { events?: ColliderDef['events'] }, position: ArrayLike<number> | undefined, rotation: ArrayLike<number> | undefined): number {
@@ -357,18 +429,20 @@ export class World {
     return c;
   }
 
-  removeCollider(c: number): void {
+  /** Removes a collider; its handle is dead from this call on. False (nothing done) for a dead handle. */
+  removeCollider(collider: number): boolean {
     const C = this.colliders, B = this.bodies;
-    if (!C.live[c]) return;
+    const c = this.colliderSlotOf(collider);
+    if (c < 0) return false;
     const b = C.body[c];
-    this.wakeBody(b);
+    this.wake(b);
     // Destroy contacts that use this collider.
     for (let e = B.contactHead[b]; e >= 0;) {
       const k = e >> 1;
       const next = this.contacts.edgeNext[e];
       if (this.contacts.colliderA[k] === c || this.contacts.colliderB[k] === c) {
         const o = this.contacts.bodyA[k] === b ? this.contacts.bodyB[k] : this.contacts.bodyA[k];
-        if (B.type[o] === BODY_DYNAMIC) this.wakeBody(o);
+        if (B.type[o] === BODY_DYNAMIC) this.wake(o);
         this.destroyContact(k, true);
         e = B.contactHead[b];
         continue;
@@ -385,6 +459,7 @@ export class World {
     C.free(c);
     this.updateMass(b);
     this.syncBodyColliders(b, true);
+    return true;
   }
 
   private destroyColliderProxy(c: number): void {
@@ -474,6 +549,13 @@ export class World {
     this.setOrigin(b, ox, oy, oz);
   }
 
+  /** Internal (slot b): the body origin (world) into out[0..3). */
+  originInto(b: number, out: Float64Array | Float32Array | number[]): void {
+    const t = this.tmp;
+    this.originOf(b, t, 0);
+    out[0] = t[0]; out[1] = t[1]; out[2] = t[2];
+  }
+
   /** Writes the body origin (world) into out[o..]. */
   private originOf(b: number, out: Float64Array, o: number): void {
     const B = this.bodies;
@@ -501,7 +583,7 @@ export class World {
     if (L & LOCK_RX) v[o + 3] = 0; if (L & LOCK_RY) v[o + 4] = 0; if (L & LOCK_RZ) v[o + 5] = 0;
   }
 
-  /** World inverse inertia (rotation locks applied) of body b into out[o..o+6). */
+  /** World inverse inertia (rotation locks applied) of the body in slot b into out[o..o+6) (internal). */
   worldInvInertia(b: number, out: Float64Array, o: number): void {
     const B = this.bodies;
     const m = this.invM;
@@ -625,40 +707,66 @@ export class World {
   }
 
   // ---- body state access --------------------------------------------------------
+  // Reads of a dead handle return false and leave `out` as it was (or answer
+  // 0 / false); writes through one do nothing.
 
-  getPosition(b: number, out: Float64Array | Float32Array | number[]): void {
-    const t = this.tmp;
-    this.originOf(b, t, 0);
-    out[0] = t[0]; out[1] = t[1]; out[2] = t[2];
+  /** Body origin into out[0..3); false (out unchanged) for a dead handle. */
+  getPosition(body: number, out: Float64Array | Float32Array | number[]): boolean {
+    const b = this.slotOf(body);
+    if (b < 0) return false;
+    this.originInto(b, out);
+    return true;
   }
 
-  getRotation(b: number, out: Float64Array | Float32Array | number[]): void {
+  getRotation(body: number, out: Float64Array | Float32Array | number[]): boolean {
+    const b = this.slotOf(body);
+    if (b < 0) return false;
     const r = this.bodies.rot, o = 4 * b;
     out[0] = r[o]; out[1] = r[o + 1]; out[2] = r[o + 2]; out[3] = r[o + 3];
+    return true;
   }
 
-  getCenterOfMass(b: number, out: Float64Array | Float32Array | number[]): void {
+  getCenterOfMass(body: number, out: Float64Array | Float32Array | number[]): boolean {
+    const b = this.slotOf(body);
+    if (b < 0) return false;
     const p = this.bodies.pos, o = 3 * b;
     out[0] = p[o]; out[1] = p[o + 1]; out[2] = p[o + 2];
+    return true;
   }
 
-  getLinearVelocity(b: number, out: Float64Array | Float32Array | number[]): void {
+  getLinearVelocity(body: number, out: Float64Array | Float32Array | number[]): boolean {
+    const b = this.slotOf(body);
+    if (b < 0) return false;
     const v = this.bodies.vel, o = 6 * b;
     out[0] = v[o]; out[1] = v[o + 1]; out[2] = v[o + 2];
+    return true;
   }
 
-  getAngularVelocity(b: number, out: Float64Array | Float32Array | number[]): void {
+  getAngularVelocity(body: number, out: Float64Array | Float32Array | number[]): boolean {
+    const b = this.slotOf(body);
+    if (b < 0) return false;
     const v = this.bodies.vel, o = 6 * b + 3;
     out[0] = v[o]; out[1] = v[o + 1]; out[2] = v[o + 2];
+    return true;
   }
 
-  getMass(b: number): number { return this.bodies.mass[b]; }
+  /** Mass (kg); 0 for static and kinematic bodies and for a dead handle. */
+  getMass(body: number): number {
+    const b = this.slotOf(body);
+    return b < 0 ? 0 : this.bodies.mass[b];
+  }
 
-  isAwake(b: number): boolean { return (this.bodies.flags[b] & BF_AWAKE) !== 0; }
+  /** False for a sleeping body, a static one and a dead handle. */
+  isAwake(body: number): boolean {
+    const b = this.slotOf(body);
+    return b >= 0 && (this.bodies.flags[b] & BF_AWAKE) !== 0;
+  }
 
   /** Teleports the body origin; wakes it and refreshes its contacts' broad-phase pairs. */
-  setTransform(b: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void {
+  setTransform(body: number, position: ArrayLike<number>, rotation?: ArrayLike<number>): void {
     const B = this.bodies;
+    const b = this.slotOf(body);
+    if (b < 0) return;
     if (rotation) {
       const t = this.tmp;
       t[0] = rotation[0]; t[1] = rotation[1]; t[2] = rotation[2]; t[3] = rotation[3];
@@ -669,31 +777,34 @@ export class World {
     for (let i = 0; i < 3; i++) B.prevPos[3 * b + i] = B.pos[3 * b + i];
     for (let i = 0; i < 4; i++) B.prevRot[4 * b + i] = B.rot[4 * b + i];
     this.syncBodyColliders(b, true);
-    this.wakeBody(b);
+    this.wake(b);
     if (B.type[b] === BODY_STATIC) this.wakeTouching(b);
   }
 
-  setLinearVelocity(b: number, x: number, y: number, z: number): void {
+  setLinearVelocity(body: number, x: number, y: number, z: number): void {
     const B = this.bodies;
-    if (B.type[b] === BODY_STATIC) return;
+    const b = this.slotOf(body);
+    if (b < 0 || B.type[b] === BODY_STATIC) return;
     B.vel[6 * b] = x; B.vel[6 * b + 1] = y; B.vel[6 * b + 2] = z;
     this.applyLockVelocity(b);
-    if (x !== 0 || y !== 0 || z !== 0) this.wakeBody(b);
+    if (x !== 0 || y !== 0 || z !== 0) this.wake(b);
   }
 
-  setAngularVelocity(b: number, x: number, y: number, z: number): void {
+  setAngularVelocity(body: number, x: number, y: number, z: number): void {
     const B = this.bodies;
-    if (B.type[b] === BODY_STATIC) return;
+    const b = this.slotOf(body);
+    if (b < 0 || B.type[b] === BODY_STATIC) return;
     B.vel[6 * b + 3] = x; B.vel[6 * b + 4] = y; B.vel[6 * b + 5] = z;
     this.applyLockVelocity(b);
-    if (x !== 0 || y !== 0 || z !== 0) this.wakeBody(b);
+    if (x !== 0 || y !== 0 || z !== 0) this.wake(b);
   }
 
   /** Force (N) at a world point, or at the centre of mass when the point is omitted. Acts during the next fixed step, then is cleared. */
-  applyForce(b: number, fx: number, fy: number, fz: number, point?: ArrayLike<number>): void {
+  applyForce(body: number, fx: number, fy: number, fz: number, point?: ArrayLike<number>): void {
     const B = this.bodies;
-    if (B.type[b] !== BODY_DYNAMIC) return;
-    this.wakeBody(b);
+    const b = this.slotOf(body);
+    if (b < 0 || B.type[b] !== BODY_DYNAMIC) return;
+    this.wake(b);
     const f = B.force, o = 6 * b;
     f[o] += fx; f[o + 1] += fy; f[o + 2] += fz;
     if (point) {
@@ -702,33 +813,40 @@ export class World {
     }
   }
 
-  applyTorque(b: number, tx: number, ty: number, tz: number): void {
+  applyTorque(body: number, tx: number, ty: number, tz: number): void {
     const B = this.bodies;
-    if (B.type[b] !== BODY_DYNAMIC) return;
-    this.wakeBody(b);
+    const b = this.slotOf(body);
+    if (b < 0 || B.type[b] !== BODY_DYNAMIC) return;
+    this.wake(b);
     const f = B.force, o = 6 * b;
     f[o + 3] += tx; f[o + 4] += ty; f[o + 5] += tz;
   }
 
   /** Impulse (N·s) at a world point, or at the centre of mass. */
-  applyImpulse(b: number, jx: number, jy: number, jz: number, point?: ArrayLike<number>): void {
+  applyImpulse(body: number, jx: number, jy: number, jz: number, point?: ArrayLike<number>): void {
     const B = this.bodies;
-    if (B.type[b] !== BODY_DYNAMIC) return;
-    this.wakeBody(b);
+    const b = this.slotOf(body);
+    if (b < 0 || B.type[b] !== BODY_DYNAMIC) return;
+    this.wake(b);
     const im = B.invMass[b], L = B.locks[b], v = B.vel, o = 6 * b;
     if (!(L & LOCK_TX)) v[o] += im * jx;
     if (!(L & LOCK_TY)) v[o + 1] += im * jy;
     if (!(L & LOCK_TZ)) v[o + 2] += im * jz;
     if (point) {
       const rx = point[0] - B.pos[3 * b], ry = point[1] - B.pos[3 * b + 1], rz = point[2] - B.pos[3 * b + 2];
-      this.applyAngularImpulse(b, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
+      this.angularImpulse(b, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
     }
   }
 
-  applyAngularImpulse(b: number, jx: number, jy: number, jz: number): void {
+  applyAngularImpulse(body: number, jx: number, jy: number, jz: number): void {
+    const b = this.slotOf(body);
+    if (b >= 0) this.angularImpulse(b, jx, jy, jz);
+  }
+
+  private angularImpulse(b: number, jx: number, jy: number, jz: number): void {
     const B = this.bodies;
     if (B.type[b] !== BODY_DYNAMIC) return;
-    this.wakeBody(b);
+    this.wake(b);
     const I = this.tmp;
     this.worldInvInertia(b, I, 10);
     const v = B.vel, o = 6 * b + 3;
@@ -741,9 +859,10 @@ export class World {
    * Sets a kinematic body's velocities so that it reaches the target origin
    * and rotation after `dt` seconds.
    */
-  moveKinematic(b: number, position: ArrayLike<number>, rotation: ArrayLike<number> | null, dt: number): void {
+  moveKinematic(body: number, position: ArrayLike<number>, rotation: ArrayLike<number> | null, dt: number): void {
     const B = this.bodies;
-    if (B.type[b] !== BODY_KINEMATIC || !(dt > 0)) return;
+    const b = this.slotOf(body);
+    if (b < 0 || B.type[b] !== BODY_KINEMATIC || !(dt > 0)) return;
     const t = this.tmp;
     this.originOf(b, t, 0);
     let wx = 0, wy = 0, wz = 0;
@@ -768,13 +887,26 @@ export class World {
     B.vel[6 * b + 1] = (position[1] - t[1]) / dt;
     B.vel[6 * b + 2] = (position[2] - t[2]) / dt;
     B.vel[6 * b + 3] = wx; B.vel[6 * b + 4] = wy; B.vel[6 * b + 5] = wz;
-    this.wakeBody(b);
+    this.wake(b);
   }
 
-  setGravityScale(b: number, s: number): void { this.bodies.gravityScale[b] = s; this.wakeBody(b); }
-  setDamping(b: number, linear: number, angular: number): void { this.bodies.linearDamping[b] = linear; this.bodies.angularDamping[b] = angular; }
-  setLocks(b: number, locks: number): void { this.bodies.locks[b] = locks; this.applyLockVelocity(b); this.wakeBody(b); }
-  setBullet(b: number, on: boolean): void { if (on) this.bodies.flags[b] |= BF_CCD | BF_BULLET; else this.bodies.flags[b] &= ~(BF_CCD | BF_BULLET); }
+  setGravityScale(body: number, s: number): void {
+    const b = this.slotOf(body);
+    if (b >= 0) { this.bodies.gravityScale[b] = s; this.wake(b); }
+  }
+  setDamping(body: number, linear: number, angular: number): void {
+    const b = this.slotOf(body);
+    if (b >= 0) { this.bodies.linearDamping[b] = linear; this.bodies.angularDamping[b] = angular; }
+  }
+  setLocks(body: number, locks: number): void {
+    const b = this.slotOf(body);
+    if (b >= 0) { this.bodies.locks[b] = locks; this.applyLockVelocity(b); this.wake(b); }
+  }
+  setBullet(body: number, on: boolean): void {
+    const b = this.slotOf(body);
+    if (b < 0) return;
+    if (on) this.bodies.flags[b] |= BF_CCD | BF_BULLET; else this.bodies.flags[b] &= ~(BF_CCD | BF_BULLET);
+  }
 
   // ---- queries ------------------------------------------------------------------
 
@@ -801,32 +933,77 @@ export class World {
 
   // ---- joints -------------------------------------------------------------------
 
-  /** Creates a joint between two bodies (see JointDef); returns its handle. */
-  createJoint(def: JointDef): number { return this.joints.create(this, def); }
-  destroyJoint(j: number): void { this.joints.destroy(this, j); }
-  setJointMotor(j: number, speed: number, maxForce: number, enable = true): void { this.joints.setMotor(j, speed, maxForce, enable); this.wakeJoint(j); }
-  setJointLimits(j: number, lower: number, upper: number, enable = true): void { this.joints.setLimits(j, lower, upper, enable); this.wakeJoint(j); }
-  setJointSpring(j: number, hertz: number, dampingRatio: number, length?: number): void { this.joints.setSpring(j, hertz, dampingRatio, length); this.wakeJoint(j); }
-  /** Hinge angle (rad), slider translation (m), cone-twist twist (rad), or anchor distance (m). */
-  getJointValue(j: number): number { return this.joints.value(this, j); }
-  /** World anchors: A's at out[0..3), B's at out[3..6). */
-  getJointAnchors(j: number, out: Float64Array | Float32Array | number[]): void { this.joints.anchors(this, j, out); }
-  /** Peak constraint force (N) and torque (N·m) of the last fixed step. */
-  getJointForce(j: number): number { return this.joints.force[2 * j]; }
-  getJointTorque(j: number): number { return this.joints.force[2 * j + 1]; }
-  isJointBroken(j: number): boolean { return this.joints.isBroken(j); }
-  private wakeJoint(j: number): void { this.wakeBody(this.joints.bodyA[j]); this.wakeBody(this.joints.bodyB[j]); }
+  /** Creates a joint between two different live bodies (see JointDef; throws otherwise); returns its handle. */
+  createJoint(def: JointDef): number {
+    const a = this.slotOf(def.bodyA), b = this.slotOf(def.bodyB);
+    if (a < 0 || b < 0 || a === b) fail('physics: a joint needs two different live bodies');
+    return this.joints.handle[this.joints.create(this, def, a, b)];
+  }
+  /** Destroys a joint (broken or not); its handle is dead from this call on. False (nothing done) for a dead handle. */
+  destroyJoint(joint: number): boolean {
+    const j = this.jointSlotOf(joint);
+    if (j < 0) return false;
+    this.joints.destroy(this, j);
+    return true;
+  }
+  setJointMotor(joint: number, speed: number, maxForce: number, enable = true): void {
+    const j = this.jointSlotOf(joint);
+    if (j >= 0) { this.joints.setMotor(j, speed, maxForce, enable); this.wakeJoint(j); }
+  }
+  setJointLimits(joint: number, lower: number, upper: number, enable = true): void {
+    const j = this.jointSlotOf(joint);
+    if (j >= 0) { this.joints.setLimits(j, lower, upper, enable); this.wakeJoint(j); }
+  }
+  setJointSpring(joint: number, hertz: number, dampingRatio: number, length?: number): void {
+    const j = this.jointSlotOf(joint);
+    if (j >= 0) { this.joints.setSpring(j, hertz, dampingRatio, length); this.wakeJoint(j); }
+  }
+  /** Hinge angle (rad), slider translation (m), cone-twist twist (rad), or anchor distance (m); 0 for a dead handle. */
+  getJointValue(joint: number): number {
+    const j = this.jointSlotOf(joint);
+    return j < 0 ? 0 : this.joints.value(this, j);
+  }
+  /** World anchors: A's at out[0..3), B's at out[3..6); false (out unchanged) for a dead handle. */
+  getJointAnchors(joint: number, out: Float64Array | Float32Array | number[]): boolean {
+    const j = this.jointSlotOf(joint);
+    if (j < 0) return false;
+    this.joints.anchors(this, j, out);
+    return true;
+  }
+  /** Peak constraint force (N) and torque (N·m) of the last fixed step; 0 for a dead handle. */
+  getJointForce(joint: number): number {
+    const j = this.jointSlotOf(joint);
+    return j < 0 ? 0 : this.joints.force[2 * j];
+  }
+  getJointTorque(joint: number): number {
+    const j = this.jointSlotOf(joint);
+    return j < 0 ? 0 : this.joints.force[2 * j + 1];
+  }
+  /** True for a live joint that broke; false for an intact one and for a dead handle. */
+  isJointBroken(joint: number): boolean {
+    const j = this.jointSlotOf(joint);
+    return j >= 0 && this.joints.isBroken(j);
+  }
+  private wakeJoint(j: number): void { this.wake(this.joints.bodyA[j]); this.wake(this.joints.bodyB[j]); }
 
-  private staticAnchor = -1;
-  /** A shared static body without colliders, for attaching joints to the world. */
+  /** Handle of the shared static anchor (0: none yet). */
+  private staticAnchor = 0;
+  /** A shared static body without colliders, for attaching joints to the world (created again if it was destroyed). */
   staticBody(): number {
-    if (this.staticAnchor < 0 || !this.bodies.live[this.staticAnchor]) this.staticAnchor = this.createBody({ type: 'static' });
+    if (!this.isValid(this.staticAnchor)) this.staticAnchor = this.createBody({ type: 'static' });
     return this.staticAnchor;
   }
 
   // ---- sleeping -----------------------------------------------------------------
 
-  wakeBody(b: number): void {
+  /** Wakes the body's island (no-op for a dead handle). */
+  wakeBody(body: number): void {
+    const b = this.slotOf(body);
+    if (b >= 0) this.wake(b);
+  }
+
+  /** Internal (slot b): wakes the body's island. */
+  wake(b: number): void {
     const B = this.bodies;
     if (B.type[b] === BODY_STATIC) return;
     if (B.flags[b] & BF_AWAKE) { B.sleepTime[b] = 0; return; }
@@ -867,14 +1044,15 @@ export class World {
     for (let e = B.contactHead[b]; e >= 0; e = K.edgeNext[e]) {
       const k = e >> 1;
       const other = (e & 1) === 0 ? K.bodyB[k] : K.bodyA[k];
-      this.wakeBody(other);
+      this.wake(other);
     }
   }
 
-  /** Puts b's island to sleep at once (when sleeping is allowed). */
-  sleepBody(b: number): void {
+  /** Puts the body's island to sleep at once (when sleeping is allowed); no-op for a dead handle. */
+  sleepBody(body: number): void {
     const B = this.bodies;
-    if (B.type[b] === BODY_STATIC || !(B.flags[b] & BF_AWAKE)) return;
+    const b = this.slotOf(body);
+    if (b < 0 || B.type[b] === BODY_STATIC || !(B.flags[b] & BF_AWAKE)) return;
     B.sleepTime[b] = this.config.timeToSleep;
   }
 
@@ -978,15 +1156,25 @@ export class World {
     K.free(k);
   }
 
+  /**
+   * Events name colliders and bodies by handle, not slot: the game reads the
+   * queue after the step, when a destroy may have handed a slot to another
+   * body (an end event raised by destroyBody carries the handles it killed).
+   */
+  private pushEvent(type: number, ca: number, cb: number, ba: number, bb: number): number {
+    const C = this.colliders.handle, B = this.bodies.handle;
+    return this.events.push(type, C[ca], C[cb], B[ba], B[bb]);
+  }
+
   private emitEnd(k: number): void {
     const K = this.contacts, C = this.colliders;
     const a = K.colliderA[k], b = K.colliderB[k];
     if (K.flags[k] & KF_SENSOR) {
-      this.events.push(EVENT_SENSOR_EXIT, a, b, K.bodyA[k], K.bodyB[k]);
+      this.pushEvent(EVENT_SENSOR_EXIT, a, b, K.bodyA[k], K.bodyB[k]);
       return;
     }
     if (!((C.flags[a] | C.flags[b]) & CF_EV_END)) return;
-    this.events.push(EVENT_CONTACT_END, a, b, K.bodyA[k], K.bodyB[k]);
+    this.pushEvent(EVENT_CONTACT_END, a, b, K.bodyA[k], K.bodyB[k]);
   }
 
   /** Queries each moved collider's fat box against the trees and creates new contacts. */
@@ -1025,7 +1213,7 @@ export class World {
     return A[oa] <= Bx[ob + 3] && A[oa + 3] >= Bx[ob] && A[oa + 1] <= Bx[ob + 4] && A[oa + 4] >= Bx[ob + 1] && A[oa + 2] <= Bx[ob + 5] && A[oa + 5] >= Bx[ob + 2];
   }
 
-  /** Loads collider c into a narrow-phase proxy. */
+  /** Internal (slot c): loads collider c into a narrow-phase proxy. */
   setProxy(P: Convex, c: number): void {
     const C = this.colliders;
     const s = this.shapes[C.shape[c]];
@@ -1095,7 +1283,7 @@ export class World {
       void shA;
       if (flags & KF_SENSOR) {
         const was = (flags & KF_TOUCHING) !== 0;
-        if (touching && !was) { K.flags[k] = flags | KF_TOUCHING; this.events.push(EVENT_SENSOR_ENTER, ca, cb, ba, bb); }
+        if (touching && !was) { K.flags[k] = flags | KF_TOUCHING; this.pushEvent(EVENT_SENSOR_ENTER, ca, cb, ba, bb); }
         else if (!touching && was) { K.flags[k] = flags & ~KF_TOUCHING; this.emitEnd(k); }
         continue;
       }
@@ -1103,8 +1291,8 @@ export class World {
       K.flags[k] = touching ? flags | KF_GEOM : flags & ~KF_GEOM;
       if (touching) {
         // Touching a sleeping body wakes its island.
-        if (!awakeA && B.type[ba] === BODY_DYNAMIC) this.wakeBody(ba);
-        if (!awakeB && B.type[bb] === BODY_DYNAMIC) this.wakeBody(bb);
+        if (!awakeA && B.type[ba] === BODY_DYNAMIC) this.wake(ba);
+        if (!awakeB && B.type[bb] === BODY_DYNAMIC) this.wake(bb);
       }
     }
   }
@@ -1743,7 +1931,7 @@ export class World {
     continuousCollision(this);
   }
 
-  /** Refreshes a body's collider poses and broad-phase boxes after its pose changed in place. */
+  /** Internal (slot b): refreshes a body's collider poses and broad-phase boxes after its pose changed in place. */
   syncBody(b: number): void { this.syncBodyColliders(b, false); }
 
   private updateSleep(): void {
@@ -1823,7 +2011,7 @@ export class World {
     return x;
   }
 
-  /** Joins the islands of two awake dynamic bodies (used by joints too). */
+  /** Internal (slots): joins the islands of two awake dynamic bodies (used by joints too). */
   union(a: number, b: number): void {
     const ra = this.find(a), rb = this.find(b);
     if (ra === rb) return;
@@ -1874,14 +2062,14 @@ export class World {
       if (touching && !was) {
         K.flags[k] = f | KF_TOUCHING;
         if ((C.flags[a] | C.flags[b]) & CF_EV_BEGIN) {
-          const e = ev.push(EVENT_CONTACT_BEGIN, a, b, K.bodyA[k], K.bodyB[k]);
+          const e = this.pushEvent(EVENT_CONTACT_BEGIN, a, b, K.bodyA[k], K.bodyB[k]);
           if (e >= 0) { this.fillEvent(e, k, M); ev.impulse[e] = total; K.beginEvent[k] = e; }
         }
       } else if (!touching && was) {
         K.flags[k] = f & ~KF_TOUCHING;
         this.emitEnd(k);
       } else if (touching && this.lastInner && (persistAll || ((C.flags[a] | C.flags[b]) & CF_EV_PERSIST))) {
-        const e = ev.push(EVENT_CONTACT_PERSIST, a, b, K.bodyA[k], K.bodyB[k]);
+        const e = this.pushEvent(EVENT_CONTACT_PERSIST, a, b, K.bodyA[k], K.bodyB[k]);
         if (e >= 0) { this.fillEvent(e, k, M); ev.impulse[e] = K.stepImpulse[k]; }
       }
       // Per-step accumulators start from zero next step.
@@ -1912,10 +2100,12 @@ export class World {
   // ---- output -----------------------------------------------------------------------
 
   /**
-   * Writes body transforms for rendering: for each body index i in [0, count),
-   * origin xyz and quaternion xyzw at out[offset + i·stride]. Bodies that do
-   * not exist are skipped. With `interpolate`, poses blend from the previous
-   * fixed step by `alpha`.
+   * Writes body transforms for rendering, a bulk contract like Scene's
+   * `transforms`: for each body slot s (slotOf(handle)) in [0, returned
+   * count), origin xyz and quaternion xyzw at out[offset + s·stride]. Free
+   * slots are skipped (their floats keep what they held). With `interpolate`,
+   * poses blend from the previous fixed step by `alpha`. Returns the number of
+   * body slots (one past the highest slot ever used).
    */
   writeTransforms(out: Float32Array | Float64Array, stride = 7, offset = 0, interpolate = false): number {
     const B = this.bodies, high = B.high, a = this.scalars[S_ALPHA];
@@ -1946,12 +2136,14 @@ export class World {
 
   /**
    * Writes 3×4 row-major model matrices (ARCHITECTURE §2 GPU layout) of the
-   * listed bodies: out[offset + i·12 ..] for bodies[i].
+   * listed body handles: out[offset + i·12 ..] for bodies[i]. A dead handle's
+   * 12 floats are left as they were.
    */
   writeMatrices(bodies: ArrayLike<number>, count: number, out: Float32Array | Float64Array, offset = 0): void {
     const B = this.bodies, t = this.tmp;
     for (let i = 0; i < count; i++) {
-      const b = bodies[i];
+      const b = this.slotOf(bodies[i]);
+      if (b < 0) continue;
       const o = offset + 12 * i;
       quatToMat3(B.rot, 4 * b, t, 4);
       this.originOf(b, t, 0);
@@ -2011,12 +2203,19 @@ export class World {
       bodies: B.count, awakeBodies: awake, colliders: this.colliders.count, contacts: this.contacts.count,
       manifolds: this.contacts.mmeta[1], constraints: this.solver.count, joints: this.joints.count,
       overflow: this.overflowCount[0], steps: this.lastSteps,
+      generationWraps: B.meta[3] + this.colliders.meta[3] + this.joints.meta[3],
     };
   }
 
-  /** Iterates live contacts of a body: returns the next edge (start with −2). */
-  nextContactEdge(b: number, edge: number): number {
-    return edge === -2 ? this.bodies.contactHead[b] : this.contacts.edgeNext[edge];
+  /**
+   * Iterates the live contacts of a body: returns the next edge (start with
+   * −2; −1 ends, and a dead handle gives −1 at once). Edge e is contact
+   * e >> 1 of the `contacts` store, whose entries name slots.
+   */
+  nextContactEdge(body: number, edge: number): number {
+    if (edge !== -2) return this.contacts.edgeNext[edge];
+    const b = this.slotOf(body);
+    return b < 0 ? -1 : this.bodies.contactHead[b];
   }
 }
 

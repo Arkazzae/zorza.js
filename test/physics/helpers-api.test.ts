@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, ground, run, pos } from './helpers.ts';
+import { World, S, ground, run, pos, slot } from './helpers.ts';
 import { stack, pyramid, chain, ragdoll } from '../../src/physics/builders.ts';
 import { CharacterController } from '../../src/physics/character.ts';
 import { debugDraw, DEBUG_AABBS, DEBUG_CONTACTS, DEBUG_JOINTS, DEBUG_SHAPES } from '../../src/physics/debug-draw.ts';
@@ -30,7 +30,7 @@ test('ragdoll falls onto the ground and comes to rest in one piece', () => {
   const rd = ragdoll(w, [0, 0.5, 0]);
   w.applyImpulse(rd.bodies.torso, 30, 0, 10);
   let maxSpeed = 0;
-  run(w, 600, () => { for (const b of Object.values(rd.bodies)) maxSpeed = Math.max(maxSpeed, Math.hypot(w.bodies.vel[6 * b], w.bodies.vel[6 * b + 1], w.bodies.vel[6 * b + 2])); });
+  run(w, 600, () => { for (const b of Object.values(rd.bodies)) maxSpeed = Math.max(maxSpeed, Math.hypot(w.bodies.vel[6 * slot(w, b)], w.bodies.vel[6 * slot(w, b) + 1], w.bodies.vel[6 * slot(w, b) + 2])); });
   assert.ok(maxSpeed < 12, `parts reached ${maxSpeed} m/s`);
   const a = [0, 0, 0, 0, 0, 0];
   for (const j of rd.joints) { w.getJointAnchors(j, a); assert.ok(Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]) < 0.02, `joint gap ${Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2])}`); }

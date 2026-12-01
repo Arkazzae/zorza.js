@@ -3,7 +3,10 @@
 // The broad-phase trees are walked with an explicit stack, candidates are
 // tested exactly (analytic ray routines for every primitive, GJK for shape
 // casts, overlaps and distances), and results go into caller-owned hit
-// records, so queries can run every frame without allocating.
+// records, so queries can run every frame without allocating. Hit records,
+// overlap lists and the filter name colliders and bodies by handle
+// (src/core/handle.ts); the filter's bodies are decoded to slots once per
+// query, and a hit's handles are read only when it becomes the best one.
 
 import { fail } from '../core/assert.ts';
 import type { AabbTree } from './broadphase.ts';
@@ -18,9 +21,9 @@ import type { World } from './world.ts';
 export class QueryFilter {
   /** Colliders whose category shares a bit with this mask are tested. */
   mask = 0xffffffff;
-  /** Bodies to ignore (−1 = none). */
-  excludeBody = -1;
-  excludeBody2 = -1;
+  /** Body handles to ignore (0 = none; a dead handle ignores nothing). */
+  excludeBody = 0;
+  excludeBody2 = 0;
   includeSensors = false;
   /** Skip colliders of static bodies. */
   excludeStatic = false;
@@ -30,8 +33,9 @@ export class QueryFilter {
 
 export class RayHit {
   hit = false;
-  collider = -1;
-  body = -1;
+  /** Collider and body handles of the hit (0 before the first hit). */
+  collider = 0;
+  body = 0;
   /** Distance along the (unit) ray direction. */
   distance = 0;
   readonly point = new Float64Array(3);
@@ -42,8 +46,9 @@ export class RayHit {
 
 export class ShapeHit {
   hit = false;
-  collider = -1;
-  body = -1;
+  /** Collider and body handles of the hit (0 before the first hit). */
+  collider = 0;
+  body = 0;
   /** Distance travelled along the unit direction before contact. */
   distance = 0;
   /** Contact point and normal (pointing from the hit collider towards the cast shape). */
@@ -55,8 +60,9 @@ export class ShapeHit {
 
 export class PointHit {
   hit = false;
-  collider = -1;
-  body = -1;
+  /** Collider and body handles of the hit (0 before the first hit). */
+  collider = 0;
+  body = 0;
   /** Distance from the query point to the surface (0 when inside). */
   distance = 0;
   readonly point = new Float64Array(3);
@@ -75,13 +81,21 @@ const T = new Float64Array(16);
 const rayOut = new Float64Array(8); // t, nx, ny, nz, triangle
 const seed = new Float64Array(3);
 
+/** Slots of the filter's excluded bodies for the running query (−1: none); set once per query by useFilter. */
+let excludeA = -1, excludeB = -1;
+
+function useFilter(w: World, f: QueryFilter): void {
+  excludeA = w.slotOf(f.excludeBody);
+  excludeB = w.slotOf(f.excludeBody2);
+}
+
 function passes(w: World, c: number, f: QueryFilter): boolean {
   const C = w.colliders, B = w.bodies;
   if (!C.live[c]) return false;
   if ((C.category[c] & f.mask) === 0) return false;
   if (!f.includeSensors && (C.flags[c] & CF_SENSOR)) return false;
   const b = C.body[c];
-  if (b === f.excludeBody || b === f.excludeBody2) return false;
+  if (b === excludeA || b === excludeB) return false;
   const t = B.type[b];
   if (f.excludeStatic && t === 0) return false;
   if (f.excludeDynamic && t === 2) return false;
@@ -288,6 +302,7 @@ const orig = new Float64Array(3);
  */
 export function rayCast(w: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit, filter: QueryFilter | null = null): boolean {
   const f = filter ?? DEFAULT_FILTER;
+  useFilter(w, f);
   hit.hit = false;
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(l > 0)) return false;
@@ -327,7 +342,7 @@ function rayTree(w: World, tree: AabbTree, f: QueryFilter, best: number, hit: Ra
         const t = rayOut[0];
         if (t <= best) {
           best = t;
-          hit.hit = true; hit.collider = c; hit.body = w.colliders.body[c]; hit.distance = t; hit.triangle = rayOut[4];
+          hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = t; hit.triangle = rayOut[4];
           hit.point[0] = ox + dx * t; hit.point[1] = oy + dy * t; hit.point[2] = oz + dz * t;
           const nl = Math.sqrt(rayOut[1] * rayOut[1] + rayOut[2] * rayOut[2] + rayOut[3] * rayOut[3]) || 1;
           hit.normal[0] = rayOut[1] / nl; hit.normal[1] = rayOut[2] / nl; hit.normal[2] = rayOut[3] / nl;
@@ -340,16 +355,17 @@ function rayTree(w: World, tree: AabbTree, f: QueryFilter, best: number, hit: Ra
   return best;
 }
 
-/** Tests one collider against a ray without the broad phase (used by tests and character code). */
-export function rayCastCollider(w: World, c: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit): boolean {
+/** Tests one collider (handle) against a ray without the broad phase; false for a dead handle. */
+export function rayCastCollider(w: World, collider: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit): boolean {
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
   hit.hit = false;
-  if (!(l > 0)) return false;
+  const c = w.colliderSlotOf(collider);
+  if (!(l > 0) || c < 0) return false;
   dirU[0] = dx / l; dirU[1] = dy / l; dirU[2] = dz / l;
   orig[0] = ox; orig[1] = oy; orig[2] = oz;
   if (!rayCollider(w, c, orig, dirU, maxDistance)) return false;
   const t = rayOut[0];
-  hit.hit = true; hit.collider = c; hit.body = w.colliders.body[c]; hit.distance = t; hit.triangle = rayOut[4];
+  hit.hit = true; hit.collider = collider; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = t; hit.triangle = rayOut[4];
   hit.point[0] = ox + dirU[0] * t; hit.point[1] = oy + dirU[1] * t; hit.point[2] = oz + dirU[2] * t;
   const nl = Math.sqrt(rayOut[1] * rayOut[1] + rayOut[2] * rayOut[2] + rayOut[3] * rayOut[3]) || 1;
   hit.normal[0] = rayOut[1] / nl; hit.normal[1] = rayOut[2] / nl; hit.normal[2] = rayOut[3] / nl;
@@ -390,12 +406,13 @@ function probeDistance(w: World, c: number): number {
 
 /**
  * Colliders overlapping a convex shape at the given pose (touching counts).
- * Writes collider indices to out and returns the count (at most out.length).
+ * Writes collider handles to out and returns the count (at most out.length).
  * Meshes and heightfields are tested triangle by triangle.
  */
 export function overlapShape(w: World, s: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, out: Int32Array, filter: QueryFilter | null = null): number {
   if (!s.isConvex) fail('physics: overlapShape needs a convex shape');
   const f = filter ?? DEFAULT_FILTER;
+  useFilter(w, f);
   setProbe(s, position, rotation);
   const a = shapeAabb;
   let n = 0;
@@ -416,15 +433,16 @@ export function overlapShape(w: World, s: Shape, position: ArrayLike<number>, ro
       } else if (cs.type === SHAPE_MESH || cs.type === SHAPE_HEIGHTFIELD) {
         hitIt = overlapTriangles(w, c, cs, probe, shapeAabb);
       } else hitIt = probeDistance(w, c) <= 0;
-      if (hitIt) out[n++] = c;
+      if (hitIt) out[n++] = w.colliders.handle[c];
     }
   }
   return n;
 }
 
-/** Colliders whose (tight) boxes overlap the box; returns the count written to out. */
+/** Colliders whose (tight) boxes overlap the box: their handles to out; returns the count. */
 export function overlapAabb(w: World, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array, filter: QueryFilter | null = null): number {
   const f = filter ?? DEFAULT_FILTER, A = w.colliders.aabb;
+  useFilter(w, f);
   let n = 0;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
@@ -433,7 +451,7 @@ export function overlapAabb(w: World, minX: number, minY: number, minZ: number, 
       const c = tree.data[cand[i]];
       if (!passes(w, c, f)) continue;
       const o = 6 * c;
-      if (A[o] <= maxX && A[o + 3] >= minX && A[o + 1] <= maxY && A[o + 4] >= minY && A[o + 2] <= maxZ && A[o + 5] >= minZ) out[n++] = c;
+      if (A[o] <= maxX && A[o + 3] >= minX && A[o + 1] <= maxY && A[o + 4] >= minY && A[o + 2] <= maxZ && A[o + 5] >= minZ) out[n++] = w.colliders.handle[c];
     }
   }
   return n;
@@ -447,6 +465,7 @@ export function overlapAabb(w: World, minX: number, minY: number, minZ: number, 
 export function shapeCast(w: World, s: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, dx: number, dy: number, dz: number, maxDistance: number, hit: ShapeHit, filter: QueryFilter | null = null): boolean {
   if (!s.isConvex) fail('physics: shapeCast needs a convex shape');
   const f = filter ?? DEFAULT_FILTER;
+  useFilter(w, f);
   hit.hit = false;
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(l > 0)) return false;
@@ -502,7 +521,7 @@ export function shapeCast(w: World, s: Shape, position: ArrayLike<number>, rotat
       }
       if (found && t <= best) {
         best = t;
-        hit.hit = true; hit.collider = c; hit.body = w.colliders.body[c]; hit.distance = t; hit.startsOverlapping = startIn;
+        hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = t; hit.startsOverlapping = startIn;
         const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         hit.normal[0] = nx / nl; hit.normal[1] = ny / nl; hit.normal[2] = nz / nl;
       }
@@ -517,6 +536,7 @@ export function shapeCast(w: World, s: Shape, position: ArrayLike<number>, rotat
  */
 export function closestPoint(w: World, x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter: QueryFilter | null = null): boolean {
   const f = filter ?? DEFAULT_FILTER;
+  useFilter(w, f);
   hit.hit = false;
   probe.type = SHAPE_SPHERE; probe.radius = 0; probe.hull = null;
   probe.m[0] = 1; probe.m[1] = 0; probe.m[2] = 0; probe.m[3] = 0; probe.m[4] = 1; probe.m[5] = 0; probe.m[6] = 0; probe.m[7] = 0; probe.m[8] = 1;
@@ -537,7 +557,7 @@ export function closestPoint(w: World, x: number, y: number, z: number, maxDista
         const dd = d > 0 ? d : 0;
         if (dd <= best) {
           best = dd;
-          hit.hit = true; hit.collider = c; hit.body = w.colliders.body[c]; hit.distance = dd; hit.inside = d < 0;
+          hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = dd; hit.inside = d < 0;
           hit.point[0] = x - nx * d; hit.point[1] = y - ny * d; hit.point[2] = z - nz * d;
           hit.normal[0] = nx; hit.normal[1] = ny; hit.normal[2] = nz;
         }
@@ -547,7 +567,7 @@ export function closestPoint(w: World, x: number, y: number, z: number, maxDista
       const dd = d > 0 ? d : 0;
       if (dd <= best) {
         best = dd;
-        hit.hit = true; hit.collider = c; hit.body = w.colliders.body[c]; hit.distance = dd; hit.inside = d <= 0;
+        hit.hit = true; hit.collider = w.colliders.handle[c]; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = dd; hit.inside = d <= 0;
         if (gr.distance > 0) {
           // gr.n points from the probe (A) to the collider core (B).
           hit.normal[0] = -gr.n[0]; hit.normal[1] = -gr.n[1]; hit.normal[2] = -gr.n[2];

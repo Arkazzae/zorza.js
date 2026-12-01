@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, run, pos, rng, axisAngle } from './helpers.ts';
+import { World, S, run, pos, rng, axisAngle, slot } from './helpers.ts';
 import { meshQuery } from '../../src/physics/mesh.ts';
 import { triangleMesh } from '../../src/physics/mesh-builder.ts';
 import { heightfield, heightfieldTriangle } from '../../src/physics/heightfield.ts';
@@ -49,7 +49,7 @@ test('a box slides across a finely tessellated mesh without catching on internal
   w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i), friction: 0 });
   const b = w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [-3, 0.1, 0.03], linearVelocity: [3, 0, 1], friction: 0 });
   let maxDy = 0, minV = Infinity;
-  run(w, 90, () => { maxDy = Math.max(maxDy, Math.abs(pos(w, b)[1] - 0.1)); minV = Math.min(minV, Math.hypot(w.bodies.vel[6 * b], w.bodies.vel[6 * b + 2])); });
+  run(w, 90, () => { maxDy = Math.max(maxDy, Math.abs(pos(w, b)[1] - 0.1)); minV = Math.min(minV, Math.hypot(w.bodies.vel[6 * slot(w, b)], w.bodies.vel[6 * slot(w, b) + 2])); });
   assert.ok(maxDy < 1e-3, `vertical jitter ${maxDy}`);
   assert.ok(minV > 0.99 * Math.hypot(3, 1), `slowed to ${minV}`);
 });

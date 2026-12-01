@@ -14,6 +14,7 @@
 // arithmetic-only atan2 in math.ts, so joints stay bit-reproducible.
 
 import { fail } from '../core/assert.ts';
+import { nextGeneration, type HandleSplit } from '../core/handle.ts';
 import { atan2, quatMul, quatMulConjA, quatNormalize, quatRotate, quatRotateInv, solveSym } from './math.ts';
 import type { StateRegistry } from './state.ts';
 import { BF_AWAKE, BODY_DYNAMIC } from './store.ts';
@@ -37,6 +38,7 @@ const NIMP = 15;
 
 export interface JointDef {
   type: JointType;
+  /** Body handles (two different live bodies). */
   bodyA: number;
   bodyB: number;
   /** World anchor (default: bodyB's origin). */
@@ -103,11 +105,19 @@ export class JointStore {
   readonly edgePrev: Int32Array;
   readonly userData: Float64Array;
   readonly nextFree: Int32Array;
-  /** [high, freeHead, count] */
-  private readonly meta: Int32Array;
+  /** [high, freeHead, count, generation wraps] */
+  readonly meta: Int32Array;
+  /** The live handle of each slot (src/core/handle.ts), 0 while the slot is free. */
+  readonly handle: Int32Array;
+  /** Generation of the slot's current handle, or of its next one while the slot is free (1 … genLimit). */
+  readonly gen: Int32Array;
+  readonly slotBits: number;
+  readonly genLimit: number;
 
-  constructor(reg: StateRegistry, n: number) {
+  constructor(reg: StateRegistry, n: number, split: HandleSplit) {
     this.capacity = n;
+    this.slotBits = split.slotBits;
+    this.genLimit = split.genLimit;
     this.live = reg.u8(n);
     this.type = reg.u8(n);
     this.flags = reg.u8(n);
@@ -124,17 +134,23 @@ export class JointStore {
     this.edgePrev = reg.i32(2 * n, -1);
     this.userData = reg.f64(n);
     this.nextFree = reg.i32(n, -1);
-    this.meta = reg.i32(3);
+    this.meta = reg.i32(4);
     this.meta[1] = -1;
+    this.handle = reg.i32(n);
+    this.gen = reg.i32(n, 1);
   }
 
   get count(): number { return this.meta[2]; }
   get high(): number { return this.meta[0]; }
 
-  create(w: World, def: JointDef): number {
+  /**
+   * Creates a joint between the bodies in slots a and b (World.createJoint
+   * checks the handles); returns its slot.
+   */
+  create(w: World, def: JointDef, a: number, b: number): number {
     const B = w.bodies;
-    const a = def.bodyA, b = def.bodyB;
-    if (!w.isValid(a) || !w.isValid(b) || a === b) fail('physics: a joint needs two different live bodies');
+    const t = TYPES[def.type];
+    if (t === undefined) fail(`physics: unknown joint type ${def.type}`);
     let j = this.meta[1];
     if (j >= 0) this.meta[1] = this.nextFree[j];
     else {
@@ -144,8 +160,7 @@ export class JointStore {
     }
     this.meta[2]++;
     this.live[j] = 1;
-    const t = TYPES[def.type];
-    if (t === undefined) fail(`physics: unknown joint type ${def.type}`);
+    this.handle[j] = (this.gen[j] << this.slotBits) | j;
     this.type[j] = t;
     this.bodyA[j] = a; this.bodyB[j] = b;
     let f = def.collideConnected ? JF_COLLIDE : 0;
@@ -155,7 +170,7 @@ export class JointStore {
     this.flags[j] = f;
     // World anchors and frame.
     const oA = [0, 0, 0], oB = [0, 0, 0];
-    w.getPosition(a, oA); w.getPosition(b, oB);
+    w.originInto(a, oA); w.originInto(b, oB);
     const pa = def.anchorA ?? def.anchor ?? oB;
     const pb = def.anchorB ?? def.anchor ?? oB;
     const axis = def.axis ?? [1, 0, 0];
@@ -197,14 +212,15 @@ export class JointStore {
       if (B.jointHead[body] >= 0) this.edgePrev[B.jointHead[body]] = e;
       B.jointHead[body] = e;
     }
-    w.wakeBody(a); w.wakeBody(b);
+    w.wake(a); w.wake(b);
     return j;
   }
 
+  /** Destroys the joint in slot j (no-op when it is free) and bumps its generation. */
   destroy(w: World, j: number): void {
     if (!this.live[j]) return;
     const B = w.bodies;
-    w.wakeBody(this.bodyA[j]); w.wakeBody(this.bodyB[j]);
+    w.wake(this.bodyA[j]); w.wake(this.bodyB[j]);
     for (let side = 0; side < 2; side++) {
       const e = 2 * j + side, body = side === 0 ? this.bodyA[j] : this.bodyB[j];
       const p = this.edgePrev[e], n = this.edgeNext[e];
@@ -217,6 +233,10 @@ export class JointStore {
     this.nextFree[j] = this.meta[1];
     this.meta[1] = j;
     this.meta[2]--;
+    this.handle[j] = 0;
+    const g = nextGeneration(this.gen[j], this.genLimit);
+    if (g === 1) this.meta[3]++;
+    this.gen[j] = g;
   }
 
   destroyBodyJoints(w: World, b: number): void {
@@ -242,8 +262,8 @@ export class JointStore {
       const a = this.bodyA[j], b = this.bodyB[j];
       const wa = (B.flags[a] & BF_AWAKE) !== 0, wb = (B.flags[b] & BF_AWAKE) !== 0;
       if (wa !== wb) {
-        if (!wa && B.type[a] === BODY_DYNAMIC) w.wakeBody(a);
-        if (!wb && B.type[b] === BODY_DYNAMIC) w.wakeBody(b);
+        if (!wa && B.type[a] === BODY_DYNAMIC) w.wake(a);
+        if (!wb && B.type[b] === BODY_DYNAMIC) w.wake(b);
       }
     }
   }
@@ -665,9 +685,10 @@ export class JointStore {
       if (fo > P[po + J_BREAK_FORCE] || tq > P[po + J_BREAK_TORQUE]) {
         this.flags[j] |= JF_BROKEN;
         for (let i = 0; i < NIMP; i++) this.impulse[NIMP * j + i] = 0;
-        const e = w.events.push(EVENT_JOINT_BREAK, j, -1, this.bodyA[j], this.bodyB[j]);
+        // Handles, not slots: the game may read the queue after a slot was reused.
+        const e = w.events.push(EVENT_JOINT_BREAK, this.handle[j], 0, w.bodies.handle[this.bodyA[j]], w.bodies.handle[this.bodyB[j]]);
         if (e >= 0) w.events.impulse[e] = fo > P[po + J_BREAK_FORCE] ? fo : tq;
-        w.wakeBody(this.bodyA[j]); w.wakeBody(this.bodyB[j]);
+        w.wake(this.bodyA[j]); w.wake(this.bodyB[j]);
       }
     }
   }

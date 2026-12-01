@@ -102,6 +102,7 @@ test('joints disable collision between their bodies unless asked', () => {
   w.createJoint({ type: 'ball', bodyA: a, bodyB: b, anchor: [0, 0.35, 0] });
   run(w, 5);
   let touching = false;
-  for (let k = 0; k < w.contacts.high; k++) if (w.contacts.live[k] && ((w.contacts.bodyA[k] === a && w.contacts.bodyB[k] === b) || (w.contacts.bodyA[k] === b && w.contacts.bodyB[k] === a))) touching = true;
+  const sa = w.slotOf(a), sb = w.slotOf(b);
+  for (let k = 0; k < w.contacts.high; k++) if (w.contacts.live[k] && ((w.contacts.bodyA[k] === sa && w.contacts.bodyB[k] === sb) || (w.contacts.bodyA[k] === sb && w.contacts.bodyB[k] === sa))) touching = true;
   assert.ok(!touching, 'no contact between jointed bodies');
 });

@@ -20,7 +20,7 @@ import { World, PHASE_COUNT, PHASE_NAMES } from '../src/physics/world.ts';
 import type { WorldOptions } from '../src/physics/config.ts';
 import * as S from '../src/physics/shapes.ts';
 import { RayHit } from '../src/physics/queries.ts';
-import { BODY_DYNAMIC } from '../src/physics/store.ts';
+import { BF_AWAKE, BODY_DYNAMIC } from '../src/physics/store.ts';
 import { COUNT_CONSTRAINTS, COUNT_NARROW, COUNT_PASSES, COUNT_SIZE, COUNT_VISITS } from '../src/physics/solver.ts';
 
 const { values } = parseArgs({ options: { scene: { type: 'string' }, steps: { type: 'string' }, json: { type: 'boolean' }, options: { type: 'string' } } });
@@ -175,7 +175,8 @@ function phaseStats(wall: number[], cpu: number[], parts: Float64Array, work: Fl
 function dynamicAwake(w: World): number {
   const B = w.bodies;
   let n = 0;
-  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === BODY_DYNAMIC && w.isAwake(b)) n++;
+  // Slots, not handles: read the store's flags directly.
+  for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE)) n++;
   return n;
 }
 

@@ -73,7 +73,7 @@ test('ray casts match per-collider brute force and sphere tracing', () => {
     // Brute force over every collider, two independent ways.
     let bestAnalytic = Infinity, bestTrace = Infinity, traceCollider = -1;
     for (let c = 0; c < w.colliders.high; c++) {
-      if (rayCastCollider(w, c, o[0], o[1], o[2], d[0], d[1], d[2], 20, one) && one.distance < bestAnalytic) bestAnalytic = one.distance;
+      if (rayCastCollider(w, w.colliders.handle[c], o[0], o[1], o[2], d[0], d[1], d[2], 20, one) && one.distance < bestAnalytic) bestAnalytic = one.distance;
       const t = trace(w, c, o, d, 20);
       if (t < bestTrace) { bestTrace = t; traceCollider = c; }
     }
@@ -115,7 +115,7 @@ test('ray filters: mask, excluded body, sensors', () => {
   f.mask = 0xffffffff; f.excludeBody = a;
   w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
   assert.equal(hit.body, b);
-  f.excludeBody = -1; f.includeSensors = true;
+  f.excludeBody = 0; f.includeSensors = true;
   w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f);
   assert.ok(Math.abs(hit.distance - 0.5) < 1e-12);
 });
@@ -139,7 +139,8 @@ test('sphere casts, overlaps and closest points match brute force', () => {
       if (Math.abs(s) < 1e-6) continue;
       // Hull SDF is exact inside only; outside it is a lower bound, so only trust it to say "not overlapping" there via the narrow phase.
       if (w.shapes[w.colliders.shape[c]].kind === 'hull' && s > 0 && s < 0.2) continue;
-      assert.equal(got.has(c), s <= 0, `point ${k}, collider ${c}: overlap ${got.has(c)}, distance ${s}`);
+      const h = w.colliders.handle[c];
+      assert.equal(got.has(h), s <= 0, `point ${k}, collider ${c}: overlap ${got.has(h)}, distance ${s}`);
     }
     if (n > 0) continue;
     // Sweep: the ball centre traces the collider inflated by R.
@@ -157,7 +158,7 @@ test('sphere casts, overlaps and closest points match brute force', () => {
     for (let c = 0; c < w.colliders.high; c++) if (w.shapes[w.colliders.shape[c]].kind !== 'hull') near = Math.min(near, Math.max(0, sdf(w, c, o)));
     assert.ok(ph.hit);
     assert.ok(ph.distance <= near + 1e-6, `closest ${ph.distance} vs ${near}`);
-    assert.ok(Math.abs(sdf(w, ph.collider, ph.point)) < 1e-6, 'closest point lies on the surface');
+    assert.ok(Math.abs(sdf(w, w.colliderSlotOf(ph.collider), ph.point)) < 1e-6, 'closest point lies on the surface');
   }
   assert.ok(casts > 40, `only ${casts} casts compared`);
 });
@@ -175,7 +176,7 @@ test('box cast lands flat on a plane and an AABB overlap matches brute force', (
   const want: number[] = [];
   for (let c = 0; c < s.colliders.high; c++) {
     const a = s.colliders.aabb.subarray(6 * c, 6 * c + 6);
-    if (a[0] <= 1 && a[3] >= -1 && a[1] <= 2 && a[4] >= -1 && a[2] <= 1.5 && a[5] >= -1) want.push(c);
+    if (a[0] <= 1 && a[3] >= -1 && a[1] <= 2 && a[4] >= -1 && a[2] <= 1.5 && a[5] >= -1) want.push(s.colliders.handle[c]);
   }
-  assert.deepEqual(Array.from(out.subarray(0, n)).sort((x, y) => x - y), want);
+  assert.deepEqual(Array.from(out.subarray(0, n)).sort((x, y) => x - y), want.sort((x, y) => x - y));
 });

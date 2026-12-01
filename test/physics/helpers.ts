@@ -34,9 +34,16 @@ export function rot(w: World, b: number): number[] {
   return q;
 }
 
+/** Slot of a live body handle: the index of its entries in w.bodies. Throws for a dead handle. */
+export function slot(w: World, b: number): number {
+  const s = w.slotOf(b);
+  if (s < 0) throw new Error(`dead body handle ${b}`);
+  return s;
+}
+
 export function speed(w: World, b: number): number {
-  const v = w.bodies.vel, o = 6 * b;
-  return Math.hypot(v[o], v[o + 1], v[o + 2]) + w.bodies.extent[b] * Math.hypot(v[o + 3], v[o + 4], v[o + 5]);
+  const s = slot(w, b), v = w.bodies.vel, o = 6 * s;
+  return Math.hypot(v[o], v[o + 1], v[o + 2]) + w.bodies.extent[s] * Math.hypot(v[o + 3], v[o + 4], v[o + 5]);
 }
 
 /** World +Y component of the body's local Y axis (1 = upright). */

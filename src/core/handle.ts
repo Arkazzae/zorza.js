@@ -9,14 +9,20 @@
 // never allocates. Slot and generation share those bits, and each owner picks
 // the split from the most slots it will ever need (handleSplit): a scene from
 // SceneOptions.maxInstances, anchors and animation instances from
-// MAX_SMALL_SLOTS; audio voices use 10 slot bits (src/audio/voice.ts).
+// MAX_SMALL_SLOTS, a physics world from the largest of its body, collider and
+// joint capacities (its slots start at 0, so it passes the largest slot
+// index); audio voices use 10 slot bits (src/audio/voice.ts). handleSplit uses
+// integer arithmetic only (no Math.log2 or **), so the deterministic physics
+// module (ARCHITECTURE §12) gets the same split in every JavaScript engine.
 //
 // The limit: a slot's generation wraps after genLimit reuses of that slot,
-// and a handle kept that long names whatever lives in the slot then. Owners
-// hand out free slots oldest first, so a slot is reused as late as possible;
-// a game that keeps handles of things that may be removed for longer than
-// genLimit reuses of one slot must drop or re-check them (for example when it
-// removes them, or with isAlive at a fixed interval shorter than that).
+// and a handle kept that long names whatever lives in the slot then. Scenes,
+// anchors and animation instances hand out free slots oldest first, so a slot
+// is reused as late as possible (physics keeps its last-in-first-out free
+// lists: slot order decides its iteration order, ARCHITECTURE §12); a game
+// that keeps handles of things that may be removed for longer than genLimit
+// reuses of one slot must drop or re-check them (for example when it removes
+// them, or with isAlive at a fixed interval shorter than that).
 //
 // Epochs (scene instances): the slot itself counts its generations without
 // wrapping, in the 32-bit word that holds its generation anyway; the handle
@@ -42,16 +48,23 @@ export interface HandleSplit {
   readonly genLimit: number;
 }
 
-/** The split for an owner with at most `maxSlots` live slots (slot 0 reserved): the fewest slot bits, the rest for the generation. */
+/** Most slots a split allows: 24 slot bits, leaving 6 for the generation. */
+export const MAX_HANDLE_SLOTS = 0xffffff;
+
+/**
+ * The split for an owner with at most `maxSlots` live slots (slot 0 reserved): the fewest slot bits, the rest for the generation.
+ * An owner whose slots start at 0 passes its largest slot index instead (the bits are the same).
+ * Integer arithmetic only: the slot bits are the bit length of ⌈maxSlots⌉, which is ⌈log2(maxSlots + 1)⌉.
+ */
 export function handleSplit(maxSlots: number): HandleSplit {
-  if (!(maxSlots >= 1 && maxSlots <= 2 ** 24 - 1)) throw new Error(`handles: ${maxSlots} slots is outside 1 … 16 777 215`);
-  const slotBits = Math.max(1, Math.ceil(Math.log2(maxSlots + 1)));
-  return { slotBits, genLimit: 2 ** (HANDLE_BITS - slotBits) - 1 };
+  if (!(maxSlots >= 1 && maxSlots <= MAX_HANDLE_SLOTS)) throw new Error(`handles: ${maxSlots} slots is outside 1 … 16 777 215`);
+  const slotBits = 32 - Math.clz32(Math.ceil(maxSlots));
+  return { slotBits, genLimit: (1 << (HANDLE_BITS - slotBits)) - 1 };
 }
 
 /** Split of the small handle spaces: 65 535 slots, generations repeat after 16 383 reuses. */
 export const SMALL_SPLIT = handleSplit(MAX_SMALL_SLOTS);
-export const SMALL_SLOT_MASK = 2 ** SMALL_SPLIT.slotBits - 1;
+export const SMALL_SLOT_MASK = (1 << SMALL_SPLIT.slotBits) - 1;
 
 /** The generation after `gen` in a space whose generations end at genLimit (skips 0). */
 export function nextGeneration(gen: number, genLimit: number): number {

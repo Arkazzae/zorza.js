@@ -14,9 +14,16 @@ export class EventQueue {
   count = 0;
   dropped = 0;
   readonly type: Uint8Array;
-  /** Colliders (contact and sensor events) or the joint handle in colliderA (joint events). */
+  /**
+   * Collider handles (contact and sensor events), or the joint handle in
+   * colliderA and 0 in colliderB (joint events). Handles, not slots, written
+   * when the event is raised: one may be dead by the time the game reads it
+   * (a body destroyed since; World.isColliderValid), but does not name the
+   * object that reused its slot (World.generationLimit).
+   */
   readonly colliderA: Int32Array;
   readonly colliderB: Int32Array;
+  /** Body handles. */
   readonly bodyA: Int32Array;
   readonly bodyB: Int32Array;
   /** Representative contact point (deepest point), world. */
@@ -43,7 +50,7 @@ export class EventQueue {
 
   clear(): void { this.count = 0; this.dropped = 0; }
 
-  /** Returns the slot index, or −1 when full. */
+  /** Appends an event (handles); returns its index in the queue, or −1 when full. */
   push(type: number, ca: number, cb: number, ba: number, bb: number): number {
     const i = this.count;
     if (i >= this.capacity) { this.dropped++; return -1; }

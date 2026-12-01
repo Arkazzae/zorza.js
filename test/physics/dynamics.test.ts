@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, S, ground, run, pos, axisAngle } from './helpers.ts';
+import { World, S, ground, run, pos, axisAngle, slot } from './helpers.ts';
 
 test('free fall: distance matches ½gt² up to the integrator offset', () => {
   const w = new World();
@@ -21,7 +21,7 @@ test('bounce: rebound height follows e²·h', () => {
     const b = w.createBody({ shape: S.sphere(r), position: [0, r + h0, 0], restitution: e });
     let bounced = false, apex = 0;
     run(w, 240, () => {
-      const y = pos(w, b)[1] - r, vy = w.bodies.vel[6 * b + 1];
+      const y = pos(w, b)[1] - r, vy = w.bodies.vel[6 * slot(w, b) + 1];
       if (!bounced && vy > 0) bounced = true;
       if (bounced) apex = Math.max(apex, y);
     });
@@ -63,14 +63,15 @@ test('collision conserves linear and angular momentum', () => {
   const momentum = (): number[] => {
     const B = w.bodies;
     const out = [0, 0, 0, 0, 0, 0];
-    for (const i of [a, b]) {
+    for (const h of [a, b]) {
+      const i = slot(w, h);
       const m = B.mass[i], v = B.vel, p = B.pos;
       const vx = v[6 * i], vy = v[6 * i + 1], vz = v[6 * i + 2];
       out[0] += m * vx; out[1] += m * vy; out[2] += m * vz;
       // Angular momentum about the origin: r × mv + I_world ω.
       const rx = p[3 * i], ry = p[3 * i + 1], rz = p[3 * i + 2];
       out[3] += m * (ry * vz - rz * vy); out[4] += m * (rz * vx - rx * vz); out[5] += m * (rx * vy - ry * vx);
-      const L = worldL(w, i);
+      const L = worldL(w, h);
       out[3] += L[0]; out[4] += L[1]; out[5] += L[2];
     }
     return out;
@@ -81,7 +82,7 @@ test('collision conserves linear and angular momentum', () => {
   assert.ok(touched, 'begin event');
   const after = momentum();
   // The bodies must actually have exchanged momentum.
-  assert.ok(Math.abs(w.bodies.vel[6 * a] - 3) > 0.5);
+  assert.ok(Math.abs(w.bodies.vel[6 * slot(w, a)] - 3) > 0.5);
   // Linear momentum: impulses are equal and opposite, so it is exact to rounding.
   for (let k = 0; k < 3; k++) assert.ok(Math.abs(after[k] - before[k]) <= 1e-9 * Math.max(1, Math.abs(before[k])), `p[${k}]: ${before[k]} → ${after[k]}`);
   // Angular momentum: the position projection that removes overlap moves the
@@ -91,9 +92,9 @@ test('collision conserves linear and angular momentum', () => {
   assert.ok(dL <= 0.01 * Ln, `ΔL ${dL} of ${Ln}`);
 });
 
-/** World angular momentum I_world·ω of body i. */
-function worldL(w: World, i: number): number[] {
-  const B = w.bodies;
+/** World angular momentum I_world·ω of a body (handle). */
+function worldL(w: World, body: number): number[] {
+  const B = w.bodies, i = slot(w, body);
   const q = B.rot.subarray(4 * i, 4 * i + 4);
   const [x, y, z, s] = q;
   const R = [
@@ -115,7 +116,7 @@ test('free spinning asymmetric body keeps its angular momentum', () => {
   const b = w.createBody({ shape: S.box(0.3, 0.1, 0.05), angularVelocity: [0.5, 4, 0.3], rotation: axisAngle(0.6, 0, 0.8, 0.4) });
   const L0 = worldL(w, b);
   const n0 = Math.hypot(...L0);
-  const energy = (): number => { const L = worldL(w, b); const v = w.bodies.vel; return 0.5 * (L[0] * v[6 * b + 3] + L[1] * v[6 * b + 4] + L[2] * v[6 * b + 5]); };
+  const energy = (): number => { const L = worldL(w, b); const v = w.bodies.vel, o = 6 * slot(w, b); return 0.5 * (L[0] * v[o + 3] + L[1] * v[o + 4] + L[2] * v[o + 5]); };
   const e0 = energy();
   let maxErr = 0;
   run(w, 300, () => { const L = worldL(w, b); maxErr = Math.max(maxErr, Math.hypot(L[0] - L0[0], L[1] - L0[1], L[2] - L0[2]) / n0); });
@@ -145,7 +146,7 @@ test('planar mode keeps bodies in their plane', () => {
   run(w, 240);
   for (const b of bodies) {
     assert.ok(Math.abs(pos(w, b)[2]) < 1e-12);
-    const q = w.bodies.rot.subarray(4 * b, 4 * b + 4);
+    const q = w.bodies.rot.subarray(4 * slot(w, b), 4 * slot(w, b) + 4);
     assert.ok(Math.abs(q[0]) < 1e-12 && Math.abs(q[1]) < 1e-12, 'rotation only about z');
   }
 });
@@ -156,15 +157,15 @@ test('damping, gravity scale, forces and impulses', () => {
   w.setLinearVelocity(a, 1, 0, 0);
   run(w, 60);
   // v(t) = v0 / (1 + h c)^(n) ≈ e^{-ct}
-  const v = w.bodies.vel[6 * a];
+  const v = w.bodies.vel[6 * slot(w, a)];
   assert.ok(Math.abs(v - Math.exp(-1)) < 0.01, `damped speed ${v}`);
   const b = w.createBody({ shape: S.sphere(0.1), density: 1000 });
   const m = w.getMass(b);
   w.applyImpulse(b, 2 * m, 0, 0);
-  assert.ok(Math.abs(w.bodies.vel[6 * b] - 2) < 1e-12);
+  assert.ok(Math.abs(w.bodies.vel[6 * slot(w, b)] - 2) < 1e-12);
   w.applyForce(b, m, 0, 0);
   w.step(1 / 60);
-  assert.ok(Math.abs(w.bodies.vel[6 * b] - (2 + 1 / 60)) < 1e-9);
+  assert.ok(Math.abs(w.bodies.vel[6 * slot(w, b)] - (2 + 1 / 60)) < 1e-9);
   const g = new World();
   const c = g.createBody({ shape: S.sphere(0.1), gravityScale: 0, position: [0, 1, 0] });
   run(g, 60);

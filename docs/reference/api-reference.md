@@ -294,7 +294,7 @@ Options: `verify` (default `true`) checks the CRC-32 of every section and every 
 
 ## Physics
 
-`src/physics/index.ts`. Not re-exported from `src/engine.ts`; it needs neither the renderer nor the browser and also runs under Node. Units, frame and quaternion order follow [§2](../../ARCHITECTURE.md#2-conventions). Body, collider and joint handles are slot indices without a generation. Errors are `EngineError`s. Task-oriented introduction: [physics guide](../guides/physics.md).
+`src/physics/index.ts`. Not re-exported from `src/engine.ts`; it needs neither the renderer nor the browser and also runs under Node. Units, frame and quaternion order follow [§2](../../ARCHITECTURE.md#2-conventions). Body, collider and joint handles have the [§15](../../ARCHITECTURE.md#15-instance-lifecycle-and-attachments-srccorehandlets-srcrenderdynamic-drawsts-srcscene-srcanim) shape (slot and generation, never 0); with a dead handle reads answer false, 0 or −1 (or return false and leave `out` unchanged), writes and removals do nothing, and creating something on a dead body throws ([guide](../guides/physics.md#handles), [§12](../../ARCHITECTURE.md#handles)). Errors are `EngineError`s. Task-oriented introduction: [physics guide](../guides/physics.md).
 
 ```ts
 new World(options?: WorldOptions): World
@@ -306,29 +306,33 @@ world.writeTransforms(out: Float32Array | Float64Array, stride = 7, offset = 0, 
 
 | `World` member | Signature or type |
 | --- | --- |
-| `config`, `events`, `shapes`, `bodies`, `colliders`, `contacts`, `joints` | The resolved `WorldConfig`; the `EventQueue`; the shapes in use; the structure-of-arrays stores (read-only use). |
+| `config`, `events`, `shapes`, `bodies`, `colliders`, `contacts`, `joints` | The resolved `WorldConfig`; the `EventQueue`; the shapes in use; the structure-of-arrays stores (read-only use), indexed by slot, whose references to each other are slots too (`bodies.handle[slot]` is a slot's live handle, 0 while free). |
+| `generationLimit` | Reuses of one slot before its handles repeat (131 071 with the default capacities). |
 | `time`, `stepCount`, `alpha` | Simulated seconds, fixed steps run, interpolation fraction. |
 | `step(dt)`, `fixedStep()` | See the guide: `step` clears and refills `events`; `fixedStep` does not clear them. |
-| `createBody(def?)`, `destroyBody(b)`, `isValid(b)`, `staticBody()` | `staticBody()` is a shared static body to join things to the world. |
-| `addCollider(b, shape, def?: ColliderDef): number`, `removeCollider(c)` | Returns a collider handle. |
-| `getPosition(b, out)`, `getRotation(b, out)`, `getCenterOfMass(b, out)`, `getLinearVelocity(b, out)`, `getAngularVelocity(b, out)` | `out`: `Float64Array`, `Float32Array` or `number[]`. |
-| `getMass(b)`, `isAwake(b)` | |
+| `createBody(def?): number`, `destroyBody(b): boolean`, `isValid(b): boolean`, `staticBody(): number` | `destroyBody` is false for a dead handle; `staticBody()` is a shared static body to join things to the world. |
+| `slotOf(b)`, `colliderSlotOf(c)`, `jointSlotOf(j)`: `number` | Slot of a live handle, or −1 (`writeTransforms` and the stores). |
+| `isColliderValid(c)`, `isJointValid(j)`: `boolean`; `getColliderBody(c): number` | Liveness of collider and joint handles; a collider's body handle, 0 for a dead collider. |
+| `addCollider(b, shape, def?: ColliderDef): number`, `removeCollider(c): boolean` | Returns a collider handle; throws for a dead body. `removeCollider` is false for a dead handle. |
+| `getPosition(b, out)`, `getRotation(b, out)`, `getCenterOfMass(b, out)`, `getLinearVelocity(b, out)`, `getAngularVelocity(b, out)`: `boolean` | `out`: `Float64Array`, `Float32Array` or `number[]`; false and `out` unchanged for a dead handle. |
+| `getMass(b)`, `isAwake(b)` | 0 and false for a dead handle. |
 | `setTransform(b, position, rotation?)`, `setLinearVelocity(b, x, y, z)`, `setAngularVelocity(b, x, y, z)` | |
 | `applyForce(b, fx, fy, fz, point?)`, `applyTorque(b, tx, ty, tz)`, `applyImpulse(b, jx, jy, jz, point?)`, `applyAngularImpulse(b, jx, jy, jz)` | Forces act during the next fixed step; `point` is in world space. |
 | `moveKinematic(b, position, rotation \| null, dt)` | |
 | `setGravityScale(b, s)`, `setDamping(b, linear, angular)`, `setLocks(b, bits)`, `setBullet(b, on)` | |
 | `wakeBody(b)`, `sleepBody(b)` | Per island. |
-| `createJoint(def)`, `destroyJoint(j)`, `setJointMotor(j, speed, maxForce, enable = true)`, `setJointLimits(j, lower, upper, enable = true)`, `setJointSpring(j, hertz, dampingRatio, length?)` | |
-| `getJointValue(j)`, `getJointAnchors(j, out)`, `getJointForce(j)`, `getJointTorque(j)`, `isJointBroken(j)` | |
+| `createJoint(def)`, `destroyJoint(j): boolean`, `setJointMotor(j, speed, maxForce, enable = true)`, `setJointLimits(j, lower, upper, enable = true)`, `setJointSpring(j, hertz, dampingRatio, length?)` | `createJoint` throws unless `def.bodyA` and `def.bodyB` are two different live bodies; `destroyJoint` is false for a dead handle. |
+| `getJointValue(j)`, `getJointAnchors(j, out): boolean`, `getJointForce(j)`, `getJointTorque(j)`, `isJointBroken(j)` | 0, false (`out` unchanged), 0, 0 and false for a dead handle. |
 | `rayCast(ox, oy, oz, dx, dy, dz, maxDistance, hit: RayHit, filter: QueryFilter \| null = null): boolean` | |
 | `shapeCast(shape, position, rotation, dx, dy, dz, maxDistance, hit: ShapeHit, filter?): boolean` | Convex shapes; skips meshes and heightfields. |
 | `overlapShape(shape, position, rotation, out: Int32Array, filter?): number` | Writes collider handles, returns how many. |
 | `overlapAabb(minX, minY, minZ, maxX, maxY, maxZ, out: Int32Array, filter?): number` | Writes collider handles, returns how many. |
 | `closestPoint(x, y, z, maxDistance, hit: PointHit, filter?): boolean` | Skips meshes and heightfields. |
-| `writeTransforms(out, stride = 7, offset = 0, interpolate = false): number` | x y z qx qy qz qw at `offset + handle · stride`; returns the number of body slots. |
-| `writeMatrices(bodies, count, out, offset = 0)` | 12 floats per listed body: a 3×4 row-major matrix. |
+| `writeTransforms(out, stride = 7, offset = 0, interpolate = false): number` | x y z qx qy qz qw at `offset + slotOf(handle) · stride`; returns the number of body slots. |
+| `writeMatrices(bodies, count, out, offset = 0)` | 12 floats per listed body handle: a 3×4 row-major matrix; a dead handle's floats are left as they were. |
+| `nextContactEdge(b, edge): number` | Walks a body's contacts: start with −2, −1 ends (at once for a dead handle); contact `edge >> 1` of `contacts`. |
 | `hash(): number`, `snapshot(out?: Uint8Array): Uint8Array`, `snapshotSize`, `restore(buf)` | Determinism and replays. |
-| `setClock(clock \| null)`, `timings`, `counters`, `stats: WorldStats` | Profiling: `timings[PHASE_*]` in the clock's unit, `counters[COUNT_*]`, and `bodies`, `awakeBodies`, `colliders`, `contacts`, `manifolds`, `constraints`, `joints`, `overflow`, `steps`. |
+| `setClock(clock \| null)`, `timings`, `counters`, `stats: WorldStats` | Profiling: `timings[PHASE_*]` in the clock's unit, `counters[COUNT_*]`, and `bodies`, `awakeBodies`, `colliders`, `contacts`, `manifolds`, `constraints`, `joints`, `overflow`, `steps`, `generationWraps`. |
 
 | Export | Kind | Meaning |
 | --- | --- | --- |
@@ -339,10 +343,10 @@ world.writeTransforms(out: Float32Array | Float64Array, stride = 7, offset = 0, 
 | `sphere`, `box`, `capsule`, `cylinder`, `convexHull`, `hullFromData`, `buildHull`, `HullData`, `compound` | functions, type | Convex and compound shapes. |
 | `plane`, `triangleMesh`, `MeshOptions`, `MeshData`, `heightfield`, `HeightfieldData` | functions, types | Shapes for static and kinematic bodies. |
 | `SHAPE_SPHERE`, `SHAPE_CAPSULE`, `SHAPE_BOX`, `SHAPE_CYLINDER`, `SHAPE_HULL`, `SHAPE_PLANE`, `SHAPE_MESH`, `SHAPE_HEIGHTFIELD`, `SHAPE_COMPOUND` | constants | `Shape.type` values. |
-| `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC` | constants | `world.bodies.type` values. |
+| `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC` | constants | `world.bodies.type` values (`world.bodies.type[world.slotOf(b)]`). |
 | `LOCK_TX`, `LOCK_TY`, `LOCK_TZ`, `LOCK_RX`, `LOCK_RY`, `LOCK_RZ` | constants | `locks` bits. |
-| `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK` | class, constants | `count`, `dropped`, `capacity`, `clear()`, and the arrays `type`, `colliderA`, `colliderB`, `bodyA`, `bodyB`, `point`, `normal`, `impulse`, `speed`. |
-| `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit` | classes | Allocate once and reuse. `rayCastCollider(world, collider, ox, oy, oz, dx, dy, dz, maxDistance, hit)` tests one collider without the broad phase. |
+| `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK` | class, constants | `count`, `dropped`, `capacity`, `clear()`, and the arrays `type`, `colliderA`, `colliderB`, `bodyA`, `bodyB` (handles; a joint break has the joint's handle in `colliderA` and 0 in `colliderB`), `point`, `normal`, `impulse`, `speed`. |
+| `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit` | classes | Allocate once and reuse. The hit records' `collider` and `body` are handles (0 before a hit), and so are `QueryFilter.excludeBody` and `excludeBody2` (0, the default, for none). `rayCastCollider(world, collider, ox, oy, oz, dx, dy, dz, maxDistance, hit)` tests one collider (a handle; false for a dead one) without the broad phase. |
 | `CharacterController`, `CharacterOptions` | class, type | `move(dx, dy, dz, dt): number` (the distance moved), `setPosition(x, y, z)`, `position`, `velocity`, `grounded`, `groundNormal`, `body`. |
 | `stack`, `pyramid`, `chain`, `ChainOptions`, `ragdoll`, `Ragdoll`, `axisAngle`, `rotationFromTo` | functions, types | Set-up helpers. |
 | `debugDraw`, `DEBUG_SHAPES`, `DEBUG_AABBS`, `DEBUG_CONTACTS`, `DEBUG_JOINTS`, `DEBUG_COLORS` | function, constants | `debugDraw(world, out, colors?, flags?, maxTriangles = 2000): number` (segments written). |

@@ -110,7 +110,7 @@ export function debugDraw(w: World, out: Float32Array, colors: Uint32Array | nul
     W.color = DEBUG_COLORS.joint;
     for (let j = 0; j < J.high; j++) {
       if (!J.live[j] || J.isBroken(j)) continue;
-      w.getJointAnchors(j, anchors);
+      J.anchors(w, j, anchors);
       const a = J.bodyA[j], b = J.bodyB[j];
       W.line(B.pos[3 * a], B.pos[3 * a + 1], B.pos[3 * a + 2], anchors[0], anchors[1], anchors[2]);
       W.line(anchors[0], anchors[1], anchors[2], anchors[3], anchors[4], anchors[5]);

@@ -3,7 +3,9 @@
 // defaults are the module's own. Native cylinder; continuous collision per
 // body (BodyDef.ccd); ball joints (createJoint type 'ball'); ray casts =
 // world.rayCast into a reused RayHit; bodies with a spawn step are created
-// when the runner adds them (spawn()).
+// when the runner adds them (spawn()). `ids` maps a scene body index to its
+// body handle (slot and generation, ARCHITECTURE §15); 0, never a live
+// handle, until the body is created.
 
 import * as P from '../../../src/physics/index.ts';
 import type { PhysicsAdapter, Settings } from '../runner.ts';
@@ -42,7 +44,7 @@ export function createAdapter(): PhysicsAdapter {
       current = scene;
       shapes.clear();
       // Bodies with a spawn step join the world later (spawn()).
-      ids = scene.bodies.map(b => (b.spawnStep ? -1 : make(b)));
+      ids = scene.bodies.map(b => (b.spawnStep ? 0 : make(b)));
       for (const j of scene.joints) world.createJoint({ type: 'ball', bodyA: ids[j.a], bodyB: ids[j.b], anchor: j.anchor });
     },
     spawn(i) { ids[i] = make(current!.bodies[i]); },
