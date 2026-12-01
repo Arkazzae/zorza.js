@@ -34,9 +34,30 @@ export interface CpuSplit {
   cluster: number;
   /** Instance lifecycle: the removal flush, the attachment resolver and the anchor projection. */
   lifecycle: number;
+  /** Particles (ARCHITECTURE §18): spawning, emitter culling, the CPU sort of sorted kinds and the uploads. */
+  particles: number;
 }
 
-const SPLIT_COUNT = 12;
+const SPLIT_COUNT = 13;
+
+/** Particles of the frame's scene (ARCHITECTURE §18); all 0 in a scene without SceneOptions.particles. */
+export interface ParticleStats {
+  /** Emitters that exist, removed ones whose particles still live included. */
+  emitters: number;
+  /** Particles alive (to 1/240 s: a particle counts until the bucket of its death time is passed; one the ground kills counts to the end of its life). */
+  live: number;
+  /** Particles the GPU drew this frame: the windows of the emitters in view (sorted kinds: their live particles). */
+  drawn: number;
+  /** Spawned this frame, and dropped this frame because their emitter's ring was full. */
+  spawned: number;
+  dropped: number;
+  /** Particles of sorted kinds placed and sorted on the CPU this frame. */
+  sorted: number;
+  /** Draw calls this frame (one per emitter in view with particles). */
+  draws: number;
+  /** Bytes written with writeBuffer this frame: new particles, sorted orders, the particle clock. */
+  uploadBytes: number;
+}
 
 export interface Stats {
   frame: number;
@@ -162,6 +183,8 @@ export interface Stats {
   opaqueDepth: number;
   /** Bytes of the opaqueColor target, every level (0 until a frame splits; also in targetBytes). */
   opaqueColorBytes: number;
+  /** Particles (ARCHITECTURE §18). Their draws, triangles and bytes are also in drawCalls, triangles and uploadBytes. */
+  particles: ParticleStats;
 }
 
 export interface StatsHistory {
@@ -177,7 +200,7 @@ export interface StatsHistory {
 }
 
 function split(): CpuSplit {
-  return { update: 0, frame: 0, transforms: 0, cull: 0, sort: 0, drawList: 0, encode: 0, render: 0, total: 0, shadow: 0, cluster: 0, lifecycle: 0 };
+  return { update: 0, frame: 0, transforms: 0, cull: 0, sort: 0, drawList: 0, encode: 0, render: 0, total: 0, shadow: 0, cluster: 0, lifecycle: 0, particles: 0 };
 }
 
 export function createStats(): Stats {
@@ -198,6 +221,7 @@ export function createStats(): Stats {
     instancesAlive: 0, instanceSlots: 0, instanceSlotsFree: 0, instancesSpawned: 0, instancesRemoved: 0, dynamicSortRebuilds: 0, instanceGenerationWraps: 0,
     attachments: 0, attachmentsVisited: 0, attachmentsResolved: 0, attachmentsSheared: 0, anchors: 0, anchorsVisible: 0,
     opaqueColor: 0, opaqueDepth: 0, opaqueColorBytes: 0,
+    particles: { emitters: 0, live: 0, drawn: 0, spawned: 0, dropped: 0, sorted: 0, draws: 0, uploadBytes: 0 },
   };
 }
 
@@ -242,6 +266,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   h.split[9 * RING + i] = cpu.shadow;
   h.split[10 * RING + i] = cpu.cluster;
   h.split[11 * RING + i] = cpu.lifecycle;
+  h.split[12 * RING + i] = cpu.particles;
   h.pass[i] = stats.gpuMs.main;
   h.pass[RING + i] = stats.gpuMs.output;
   h.pass[2 * RING + i] = stats.gpuMs.shadow;
@@ -268,6 +293,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   m.shadow = mean(h, h.split, 9 * RING);
   m.cluster = mean(h, h.split, 10 * RING);
   m.lifecycle = mean(h, h.split, 11 * RING);
+  m.particles = mean(h, h.split, 12 * RING);
   stats.gpuPassMean.main = mean(h, h.pass, 0);
   stats.gpuPassMean.output = mean(h, h.pass, RING);
   stats.gpuPassMean.shadow = mean(h, h.pass, 2 * RING);

@@ -95,6 +95,33 @@ export interface SkinnedSet {
   readonly placement: Float32Array;
 }
 
+/**
+ * Particle fountains (scene particles100k): one effect every engine draws its own usual way (ARCHITECTURE §18 for
+ * Zorza's; Babylon.js's GPUParticleSystem; three.js particles moved on the CPU). Each fountain spawns `rate` particles a
+ * second at its position, each living a uniform time in `life`, leaving in a cone of half-angle `spread` around +Y at a
+ * uniform speed in `speed`, falling under `gravity` with no drag and no collision, its size and colour linear over its
+ * life from the first to the second value; additive blending; the sprite is a round soft dot, alpha (1 − r²)².
+ */
+export interface ParticleSet {
+  readonly count: number;
+  /** Fountain positions, 3 floats each. */
+  readonly positions: Float32Array;
+  readonly rate: number;
+  /** The most alive at once per fountain: rate × the longest life, rounded up, and a margin. */
+  readonly capacity: number;
+  readonly life: readonly [number, number];
+  readonly speed: readonly [number, number];
+  readonly spread: number;
+  readonly gravity: readonly [number, number, number];
+  /** World size (the billboard's width) at birth and at death. */
+  readonly size: readonly [number, number];
+  /** Linear RGB and alpha at birth and at death. */
+  readonly colorStart: readonly [number, number, number, number];
+  readonly colorEnd: readonly [number, number, number, number];
+  /** The dot as RGBA8 (white, straight alpha), for engines that draw particles from a texture. */
+  readonly sprite: TextureData;
+}
+
 export interface CameraPose {
   eye: Float64Array;
   target: Float64Array;
@@ -127,6 +154,8 @@ export interface Scene {
   readonly lightsMove: boolean;
   readonly instances: InstanceSet | null;
   readonly skinned: SkinnedSet | null;
+  /** Particle fountains (scene particles100k only). */
+  readonly particles?: ParticleSet;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */
   readonly fovY: number;
   readonly near: number;

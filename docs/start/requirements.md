@@ -71,7 +71,7 @@ None of these is in 0.3.1. Most are written down in [ARCHITECTURE.md](../../ARCH
 | A reduced WebGL 2 compatibility tier for browsers without WebGPU | Planned: the same game code and packs, the core image (PBR, instancing, skinning, shadows, bloom), no compute shaders and no performance promises. Not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules), [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
 | A transparent canvas, for a scene composited over page content | Planned beside the compatibility tier, not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules). |
 | Liquids | Planned, no design written down yet. |
-| Particles | Planned. [§18](../../ARCHITECTURE.md#18-particles-srcfx). |
+| Particles: volume emitters, mesh particles, ribbons, a compute variant with world collisions, the `unlit` hook | Planned (billboard particles are built: [Particles](../guides/particles.md)). [§18](../../ARCHITECTURE.md#18-particles-srcfx-shadersparticleswgslts). |
 | Vertex deformation | Planned. [§19](../../ARCHITECTURE.md#19-vertex-deformation-srcrender-shaders). |
 | Levels of detail | Planned, no design written down yet. |
 | Texture compression | Planned, no design written down yet. The BC, ASTC and ETC2 device features are requested and reported, but pack images (PNG, JPEG, WebP) are uploaded uncompressed. |

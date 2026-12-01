@@ -51,6 +51,7 @@ engine.start(scene, camera, update, () => {
 | `shadow` | Shadow views: fitting, per-view chunk and caster culling, change detection, view uploads. |
 | `cluster` | Clustered light assignment and the changed-range upload of the cluster buffers. |
 | `lifecycle` | The removal flush, the attachment resolver and the anchor projection. |
+| `particles` | Particles: spawning, emitter culling, the CPU sort of sorted kinds and the uploads (part of `render`, not of `frame`). |
 | `total` | The whole of `engine.frame` as the engine measures it: update, lifecycle, render and the anchor projection. |
 
 `cpuMsP50`, `cpuMsP95` and `cpuMsMax` are percentiles of `cpuMs.total` over the ring.
@@ -141,6 +142,20 @@ The three byte counters are the engine's, scene bytes included. After `scene.des
 | `attachmentsResolved` | count | Rows it recomputed. |
 | `attachmentsSheared` | count | Rows recomputed this frame under a stretched parent whose exact transform has shear, which the child's rotation and per-axis scale leave out ([per-axis scale](../guides/scenes-and-instances.md#per-axis-scale-and-mirrors)). |
 | `anchors`, `anchorsVisible` | count | Anchors registered, and visible after this frame's projection. |
+
+## Particles
+
+`stats.particles`, all 0 in a scene without `SceneOptions.particles` ([particles](../guides/particles.md)). Their draws, triangles and bytes are also counted in `drawCalls`, `triangles` and `uploadBytes`.
+
+| Field | Unit | Meaning |
+| --- | --- | --- |
+| `emitters` | count | Emitters that exist, removed ones whose particles still live included. |
+| `live` | count | Particles alive, to 1/240 s. One the ground kills counts until the end of its lifetime. |
+| `drawn` | count | Particles the GPU drew this frame: the windows of the emitters in view (sorted kinds: their live particles). Above `live` when lifetimes vary: a particle past its own life is drawn as an empty quad until every particle spawned before it has died. |
+| `spawned`, `dropped` | count | This frame; dropped because their emitter's ring was full. |
+| `sorted` | count | Particles of sorted kinds placed and sorted on the CPU this frame. |
+| `draws` | count | Draw calls: one per emitter in view with particles. |
+| `uploadBytes` | bytes | Written this frame: the new particles (32 B each), the sorted orders (4 B a particle) and the particle clock (16 B). |
 
 ## The test harness record
 

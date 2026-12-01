@@ -16,7 +16,8 @@ node tools/bench.ts --scenes instances100k,load --engines zorza,three-webgpu --r
 node tools/bench.ts --suite quality       # pictures, not timings (≈10 min): see "Quality suite" below; not part of the default
 ```
 
-Options: `--scenes a,b` (`static10k,instances100k,skinned200,lights500,static10k:merge=0,load`),
+Options: `--scenes a,b` (`static10k,instances100k,skinned200,lights500,static10k:merge=0,load`;
+`particles100k` runs only when named),
 `--engines a,b` (`null,zorza,three-webgpu,three-webgl,babylon-webgpu,babylon-webgpu:snapshot=fast,babylon-webgl,playcanvas-webgpu,playcanvas-webgl`),
 `--res 1920x1080,2560x1664`, `--reps N`, `--load-reps N`, `--quick`,
 `--no-load`, `--no-heap`, `--capped-only`, `--uncapped-only`, `--all-modes-every-res`,
@@ -60,7 +61,7 @@ the engine tree hash, the browser, the vendor versions and the machine.
 
 | Path | Role |
 | --- | --- |
-| `shared/` | Engine-neutral scene description (`types.ts`), procedural meshes and textures, seeded RNG, the four frame scenes (`scenes.ts`), the load scene's lights and camera, the spatial static merge (`merge.ts`) and the TRS→mat4 conversion every competitor uses (`math.ts`). |
+| `shared/` | Engine-neutral scene description (`types.ts`), procedural meshes and textures, seeded RNG, the frame scenes (`scenes.ts`), the load scene's lights and camera, the spatial static merge (`merge.ts`) and the TRS→mat4 conversion every competitor uses (`math.ts`). |
 | `harness/` | The page: owns the frame loop for every engine, times the three parts of a frame, the GPU timer (`gpu-timer.ts`), the `__bench` API the driver calls. |
 | `adapters/` | One adapter per engine (`zorza.ts`, `three-common.ts`, `babylon-common.ts`, `playcanvas-common.ts`) and one bundle entry per backend; `null.ts` is the floor. |
 | `pages/index.html` | The single page (`?engine=…&scene=…&w=…&h=…`). |
@@ -91,6 +92,19 @@ at the same frame.
 | `lights500` | 100 m ground, 400 boxes and spheres, lit only by 500 point lights of 5–8 m range | every light moves on its own circle |
 | `static10k:merge=0` | `static10k` with every static drawn on its own (no spatial merge in any engine): the draw-call stress case | as `static10k` |
 | `load` | 8 sculptures × ≈62k vertices / 122k triangles, 4 PBR materials × 3 PNG textures at 2048² (base colour, normal, ORM); one 53 MiB GLB, or four packs of 9–9.5 MiB (37.6 MiB) made by `tools/pack.ts` from the same models | first correct frame |
+| `particles100k` | 4 particle fountains over a 60 m ground, 1 point light: each spawns 12,500 particles a second living 1.6–2.4 s (25,000 alive per fountain, 100,000 in all), leaving in a cone of half-angle 0.35 rad around +Y at 6–9 m/s, falling under gravity (no drag, no collision); size 0.14 → 0.05 m and colour orange → violet (alpha 1 → 0) linear over the life; additive; camera-facing round soft dot, alpha (1 − r²)² | nothing in the shared update: each engine moves its own particles (engine work, timed in sync or render); the camera swings slowly |
+
+`particles100k` is the one scene whose motion is not a function of the frame
+index: every engine's particle clock advances 1/60 s per rendered frame and
+keeps running, and the random draws are each engine's own. All engines start
+empty at build and reach the steady state after 2.4 s, so frame 180 (3 s) and
+the frame rendered again after the windows show the same statistically
+stationary field, not the same pixels. With 25,000 small particles per
+fountain the 64×36 thumbnails below still match closely. In the first runs
+(Linux, RTX 4070 SUPER, 24 launches) the frame rendered again after the
+windows matched with correlation ≥ 0.999 and a mean absolute difference
+≤ 0.34 of 255. Babylon's unseeded launches matched each other within 0.31 of
+255.
 
 ## What is measured
 
@@ -131,7 +145,8 @@ rate. So every launch, capped or uncapped:
    pixels and match this engine's frame 180 from its first valid launch of the
    same scene and resolution (64×36 luminance thumbnails, correlation ≥ 0.98
    and mean absolute difference ≤ 3 of 255; every scene is a function of the
-   frame index, so the picture is the same in every launch);
+   frame index, so the picture is the same in every launch; `particles100k`
+   shows a field with the same statistics, see *Scenes*);
 2. after each window, checks that no WebGPU device was lost, no WebGL context
    was lost and the page logged no error (`bench/harness/health.ts` watches
    every device and context the engine creates; uncaptured WebGPU errors are
@@ -237,6 +252,39 @@ Where an engine cannot match:
   whole of the brightness gap in the load scene's screenshots, where 87 % of
   the frame is background (mean luma 17 against 11–12, correlation 1.00).
 - **Dither.** Zorza dithers its output by ±1 LSB (its default); the others do not.
+- **Particles: blending.** Babylon tone-maps and gamma-encodes each particle in
+  its fragment shader, then adds it into the 8-bit canvas. Zorza and three add
+  linear colour in their HDR target and tone-map the sum. So Babylon's dense
+  fountain cores clip to white, and its faint violet fringe reads paler. That is
+  its normal path (as for every Babylon material here), so it is kept.
+- **Particles: colours.** Babylon's particle shader treats colour as
+  gamma-encoded (it applies pow 2.2 before image processing). The adapter
+  passes pow(c, 1/2.2) through a 17-stop colour gradient, so the colour stays
+  linear over the life in linear space; alpha is passed unchanged.
+- **Particles: cone.** Babylon's cone emitter takes the direction from a start
+  point spread uniformly in radius over the cone's disc, so tan θ is uniform.
+  Zorza and three are uniform in solid angle. The edge angle is the same (0.35
+  rad), but Babylon's spray has a denser core: the median angle is 0.18 rad,
+  against 0.25. The `direction1`/`direction2` alternative spans a box of
+  unnormalised directions (a square spray, with speed growing towards the
+  corners), so it was not used.
+- **Particles: integration.** Babylon integrates with an explicit Euler step
+  per frame (position += velocity × dt, then velocity += gravity × dt), which
+  leaves a particle about ½·g·t·dt higher than the exact path at age t: 0.16 m
+  at 2 s. Zorza and three evaluate p₀ + v₀t + ½gt² exactly. Babylon also
+  starts all of a frame's new particles together at age 0; Zorza and three
+  spread them over the frame's interval at the rate.
+- **Particles: randomness.** Each engine draws its own random numbers. Zorza
+  and three are seeded, so every launch draws the same field. Babylon's come
+  from random textures and `Math.random` seeds, so each launch draws a
+  different field with the same statistics.
+- **Particles: what is drawn and uploaded per frame.** three draws exactly the
+  live particles (≈100,000 instances) and uploads all of them (≈3.2 MB).
+  Babylon draws all 120,000 slots, the dead ones culled in the vertex shader,
+  and uploads only uniforms. Zorza draws its emitters' ring windows (120,000
+  instances, the dead ones degenerate) and uploads only the new particles'
+  spawn records (≈27 KB). Zorza computes the dot in the shader; three and
+  Babylon sample a 64×64 RGBA8 texture with mipmaps.
 
 ## How each engine is used (competent practice, not strawmen)
 
@@ -307,6 +355,47 @@ by default in PlayCanvas 2.x; shadows, cookies and area lights off). For
 `lights500`, `lighting.maxLights` is raised to 501: PlayCanvas's default of 255
 silently drops the remaining lights (the first run of this suite showed dark
 holes); 24×4×24 cells, 255 lights per cell.
+
+**Particles (`particles100k`).** Each engine draws the fountains its own usual
+way, and its particle clock advances 1/60 s per rendered frame:
+
+- **Zorza.js**: its particle module (ARCHITECTURE §18): one particle kind with
+  the scene, `addEmitter` per fountain. The CPU writes only the new particles'
+  spawn records into a ring per emitter; the vertex shader computes the motion
+  in closed form. One draw per emitter; the dot is computed in the shader (no
+  texture). The engine clock is `fixedDt: 1/60`.
+- **three.js** (WebGPURenderer): three has no particle system, so the adapter
+  does what three users do: it simulates on the CPU every frame, in `sync`,
+  counted as engine CPU. Per fountain a ring of spawn records (birth time,
+  life, start velocity; seeded RNG, directions uniform in the cone's solid
+  angle) is filled on the rate's time schedule. Every live particle's
+  closed-form position, size and colour are then written, compacted, into two
+  instanced `vec4` attributes (position + size, RGBA), uploaded with
+  `addUpdateRange` over the live part: 32 B × 100,000 ≈ 3.2 MB a frame. They
+  are drawn as one instanced `Sprite` (`count` = live particles) with a
+  `SpriteNodeMaterial` (`positionNode`, `scaleNode`, `colorNode` = the dot
+  texture × the colour attribute), `AdditiveBlending`, `depthWrite` off, and
+  `frustumCulled` off. That is the CPU-driven form of the instanced-sprite
+  pattern in three's `SpriteNodeMaterial` documentation; `Sprite.count` exists
+  only in the WebGPURenderer, so `three-webgl` throws on this scene (not
+  measured).
+- **Babylon.js**: one `GPUParticleSystem` per fountain. On WebGPU it runs
+  `ComputeShaderParticleSystem` (a compute pass updates the particles); on
+  WebGL2 it would run `WebGL2ParticleSystem` (transform feedback). Settings:
+  `capacity` 31,000 with `emitRateControl` (30,000 slots = `emitRate` ×
+  `maxLifeTime`; every particle lives its own life and dead slots are culled in
+  the vertex shader, so 25,000 are alive). In the default mode, without it,
+  every dead particle would respawn at once and all 31,000 would be alive. The
+  rest: `createConeEmitter(1, 2 × spread)` with `emitFromSpawnPointOnly` and
+  `radiusRange` 1, `minEmitPower`/`maxEmitPower` = the speed range, `gravity`,
+  a size gradient (0.14 → 0.05), a colour gradient, `BLENDMODE_ADD`, billboard
+  mode ALL, and the dot as a `RawTexture`. Babylon steps particles by
+  `updateSpeed` × the scene's animation ratio, which follows real frame time.
+  So `scene.useConstantAnimationDeltaTime` fixes the ratio at 0.96, and
+  `updateSpeed` = 1/57.6 makes one frame 1/60 s whatever the frame rate.
+  `babylon-webgpu:snapshot=fast` was not run on this scene.
+- **PlayCanvas**: its particle system is not wired into the adapter; the
+  adapter throws on this scene (not measured).
 
 ### Clean and dirty launches
 

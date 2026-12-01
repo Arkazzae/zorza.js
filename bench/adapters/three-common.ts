@@ -14,19 +14,106 @@
 //              AnimationMixer writes too); three does the hierarchy and bone
 //              matrices in render();
 //   lights     PointLight with decay 2 and distance = range (the same falloff
-//              as zorza); WebGPU: ClusteredLighting addon for many lights.
+//              as zorza); WebGPU: ClusteredLighting addon for many lights;
+//   particles  (WebGPU only) simulated on the CPU every frame, the usual three
+//              way (three has no particle system): a ring of spawn records per
+//              fountain, every live particle's position, size and colour
+//              written into two instanced attributes, drawn as one instanced
+//              Sprite (Sprite.count) with a SpriteNodeMaterial reading them.
 // Colour: NeutralToneMapping (Khronos PBR Neutral), sRGB output, MSAA 4×
 // (antialias: true), anisotropy 8, no environment, no shadows.
 
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
-import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
+import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
+import { createRng } from '../shared/rng.ts';
 import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
 
 export interface ThreeExtras {
   ClusteredLighting?: any;
   GLTFLoader: any;
+}
+
+/** Seconds of particle time per rendered frame (the harness's 60 frames per simulated second). */
+const PARTICLE_DT = 1 / 60;
+
+/**
+ * CPU particles for scene particles100k: per fountain a ring of spawn records (birth time, life, start velocity), in
+ * spawn order; every frame spawns at the rate (an exact time schedule, so a frame's particles are spread over its
+ * interval), drops the records older than the longest life, and writes each live particle (closed-form ballistic
+ * position, size and colour linear over its life) compacted into the instanced attributes. Allocation-free per frame.
+ */
+interface CpuParticles {
+  readonly set: ParticleSet;
+  readonly capacity: number;
+  readonly birth: Float64Array[];
+  readonly life: Float32Array[];
+  readonly vel: Float32Array[];
+  readonly head: Int32Array;
+  readonly tail: Int32Array;
+  readonly next: Float64Array;
+  readonly rng: (() => number)[];
+  readonly spreadSpan: number;
+  /** Instanced attributes: xyz + size, and linear RGBA (straight alpha). */
+  readonly posSize: any;
+  readonly color: any;
+  readonly sprite: any;
+  time: number;
+  alive: number;
+}
+
+function stepParticles(p: CpuParticles): void {
+  const s = p.set, C = p.capacity;
+  const t = (p.time += PARTICLE_DT);
+  const interval = 1 / s.rate;
+  const lifeMin = s.life[0], lifeSpan = s.life[1] - s.life[0], lifeMax = s.life[1];
+  const speedMin = s.speed[0], speedSpan = s.speed[1] - s.speed[0];
+  const gx = 0.5 * s.gravity[0], gy = 0.5 * s.gravity[1], gz = 0.5 * s.gravity[2];
+  const size0 = s.size[0], sizeD = s.size[1] - s.size[0];
+  const c0 = s.colorStart, c1 = s.colorEnd;
+  const r0 = c0[0], g0 = c0[1], b0 = c0[2], a0 = c0[3];
+  const rD = c1[0] - r0, gD = c1[1] - g0, bD = c1[2] - b0, aD = c1[3] - a0;
+  const out = p.posSize.array as Float32Array, col = p.color.array as Float32Array;
+  let n = 0;
+  for (let f = 0; f < s.count; f++) {
+    const birth = p.birth[f], life = p.life[f], vel = p.vel[f], rng = p.rng[f];
+    let head = p.head[f], tail = p.tail[f], next = p.next[f];
+    // Spawn: the particles due since the last frame, each at its own time on the schedule.
+    while (next <= t) {
+      if (head - tail >= C) tail++; // full ring: the oldest record goes (the capacity's margin keeps this from happening)
+      const i = head % C;
+      head++;
+      birth[i] = next;
+      life[i] = lifeMin + lifeSpan * rng();
+      const ct = 1 - rng() * p.spreadSpan, st = Math.sqrt(Math.max(0, 1 - ct * ct)), phi = 6.283185307179586 * rng();
+      const speed = speedMin + speedSpan * rng();
+      vel[i * 3] = st * Math.cos(phi) * speed; vel[i * 3 + 1] = ct * speed; vel[i * 3 + 2] = st * Math.sin(phi) * speed;
+      next += interval;
+    }
+    // Records older than the longest life are dead whatever their own life was.
+    while (tail < head && t - birth[tail % C] >= lifeMax) tail++;
+    p.head[f] = head; p.tail[f] = tail; p.next[f] = next;
+    const px = s.positions[f * 3], py = s.positions[f * 3 + 1], pz = s.positions[f * 3 + 2];
+    let i = tail % C;
+    for (let k = tail; k < head; k++) {
+      const age = t - birth[i], L = life[i];
+      if (age < L) {
+        const u = age / L, h = age * age, v = i * 3, o = n * 4;
+        out[o] = px + vel[v] * age + gx * h;
+        out[o + 1] = py + vel[v + 1] * age + gy * h;
+        out[o + 2] = pz + vel[v + 2] * age + gz * h;
+        out[o + 3] = size0 + sizeD * u;
+        col[o] = r0 + rD * u; col[o + 1] = g0 + gD * u; col[o + 2] = b0 + bD * u; col[o + 3] = a0 + aD * u;
+        n++;
+      }
+      if (++i === C) i = 0;
+    }
+  }
+  p.alive = n;
+  p.sprite.count = n;
+  p.posSize.clearUpdateRanges(); p.posSize.addUpdateRange(0, n * 4); p.posSize.needsUpdate = true;
+  p.color.clearUpdateRanges(); p.color.addUpdateRange(0, n * 4); p.color.needsUpdate = true;
 }
 
 export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', extras: ThreeExtras): Adapter {
@@ -39,6 +126,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let chars = 0, J = 0;
   let lights: any[] = [];
   let lightsMove = false;
+  let particles: CpuParticles | null = null;
   const notes: string[] = [];
   let merge = true;
   let width = 0, height = 0;
@@ -186,6 +274,45 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       } else if (s.lights.length > 16) {
         notes.push('no many-light path in WebGLRenderer: every light is a uniform in every shader (forward, unrolled)');
       }
+      // Particles: CPU simulation into two instanced attributes, one instanced Sprite (WebGPURenderer only).
+      particles = null;
+      if (s.particles) {
+        if (backend !== 'webgpu') {
+          throw new Error('three-webgl adapter: scene particles100k is not supported (instanced Sprite.count and SpriteNodeMaterial are WebGPURenderer-only; the WebGLRenderer would need a custom ShaderMaterial)');
+        }
+        const ps = s.particles, TSL = THREE.TSL;
+        const cap = ps.capacity, total = ps.count * cap;
+        const t = ps.sprite;
+        const dot = new THREE.DataTexture(t.pixels, t.width, t.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+        dot.colorSpace = t.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        dot.magFilter = THREE.LinearFilter; dot.minFilter = THREE.LinearMipmapLinearFilter; dot.generateMipmaps = true;
+        dot.wrapS = dot.wrapT = THREE.ClampToEdgeWrapping; dot.flipY = false;
+        dot.needsUpdate = true;
+        const posSize = new THREE.InstancedBufferAttribute(new Float32Array(total * 4), 4);
+        posSize.setUsage(THREE.DynamicDrawUsage);
+        const color = new THREE.InstancedBufferAttribute(new Float32Array(total * 4), 4);
+        color.setUsage(THREE.DynamicDrawUsage);
+        const material = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending });
+        const at = TSL.instancedDynamicBufferAttribute(posSize);
+        material.positionNode = at.xyz;
+        material.scaleNode = at.w;
+        material.colorNode = TSL.texture(dot).mul(TSL.instancedDynamicBufferAttribute(color));
+        const sprite = new THREE.Sprite(material);
+        sprite.frustumCulled = false; // the instances are spread over the scene; the sprite's own position means nothing
+        sprite.count = 0;
+        scene3.add(sprite);
+        particles = {
+          set: ps, capacity: cap,
+          birth: Array.from({ length: ps.count }, () => new Float64Array(cap)),
+          life: Array.from({ length: ps.count }, () => new Float32Array(cap)),
+          vel: Array.from({ length: ps.count }, () => new Float32Array(cap * 3)),
+          head: new Int32Array(ps.count), tail: new Int32Array(ps.count), next: new Float64Array(ps.count),
+          rng: Array.from({ length: ps.count }, (_, f) => createRng(0x5eed + f)),
+          spreadSpan: 1 - Math.cos(ps.spread),
+          posSize, color, sprite, time: 0, alive: 0,
+        };
+        notes.push('particles: CPU-simulated every frame in sync (spawn on the rate schedule into a ring per fountain, closed-form ballistic position, size and colour lerp, live particles written compacted), counted as engine CPU; two instanced vec4 attributes (position+size, RGBA) uploaded with addUpdateRange over the live part; one instanced Sprite (count = live) with SpriteNodeMaterial, additive, depthWrite off, the RGBA8 dot texture');
+      }
       setupCamera(s.fovY, s.near, s.far);
     },
     sync(_frame: number, pose: CameraPose) {
@@ -207,6 +334,8 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         const p = arrays.lightPositions;
         for (let i = 0; i < lights.length; i++) lights[i].position.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       }
+      // One frame of particle time per call (an own clock, not the frame index: renderAt repeats a frame late).
+      if (particles) stepParticles(particles);
     },
     render() {
       renderer.render(scene3, camera);
@@ -225,6 +354,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         msaa: 4, hdrTarget: backend === 'webgpu', toneMapping: 'NeutralToneMapping (PBR Neutral)',
         lightPath: extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
         geometries: renderer?.info?.memory?.geometries, textures: renderer?.info?.memory?.textures,
+        ...(particles ? { particles: { alive: particles.alive, time: particles.time, uploadBytes: particles.alive * 32 } } : {}),
         notes,
       };
     },

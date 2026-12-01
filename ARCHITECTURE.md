@@ -1,6 +1,6 @@
 # Zorza.js — architecture contract
 
-> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs, the glTF packer and the mesh builder, animation, audio, input, physics (§12), instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), the tools, the example pages and the benchmark suite (`bench/`). Sections 16 to 21 describe planned modules, apart from the parts of them that are built: the anchors of §16, the exponential squared distance fog of §17, and of §20 the material feature word and the split of the main pass.
+> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs, the glTF packer and the mesh builder, animation, audio, input, physics (§12), instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), particles (§18), the tools, the example pages and the benchmark suite (`bench/`). Sections 16 to 21 describe planned modules, apart from the parts of them that are built: the anchors of §16, the exponential squared distance fog of §17, the particles of §18 (not their compute variant, volume emitters, mesh particles or the `unlit` hook), and of §20 the material feature word and the split of the main pass.
 
 This file fixes the conventions every module must share and says how the parts fit. If code needs to deviate, change this file in the same change and say so.
 
@@ -60,7 +60,7 @@ zorza.js/
   test/
 ```
 
-Dependency direction: `core` ← `gpu` ← `render` ← `engine`; `asset`, `anim`, `physics`, `audio`, `input` depend on `core` only (plus `gpu` for uploads). `physics` and `audio` are usable on their own, without a renderer; `tools/` never imports browser-only modules, and `src/` never imports `node:` modules. The pack **format** module (`src/asset/pack-format.ts`) is pure and shared by the runtime reader and the Node writer; the clip compressor (`src/anim/compress.ts`, a load-time and packer module, never on the frame path) imports its quantisers so encoder and reader agree bit for bit. The rest of `anim` imports `asset` with `import type` only. `src/asset/vertex-streams.ts` (normals, tangents, skin influences and the quantisation into the §5 layouts) is shared the same way by the packer and the mesh builder. `src/asset/pack-reader.ts` and `src/asset/mesh-builder.ts` return the renderer's content records, so they import `src/render/content-types.ts` with `import type` only (erased at build, no runtime dependency). `src/scene/attachments.ts` and `lifecycle.ts` work on the renderer's dynamic set (they import `render/dynamic-draws.ts`) and read animation instances through a structural type; `src/ui/anchors.ts` depends on `core` only and reads the scene through structural types; `engine.ts` runs both. `src/index.ts` and the entry files of the modules (`src/core/index.ts`, `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/asset/pack-reader.ts`) are what `package.json` exports (§10).
+Dependency direction: `core` ← `gpu` ← `render` ← `engine`; `asset`, `anim`, `physics`, `audio`, `input` depend on `core` only (plus `gpu` for uploads). `physics` and `audio` are usable on their own, without a renderer; `tools/` never imports browser-only modules, and `src/` never imports `node:` modules. The pack **format** module (`src/asset/pack-format.ts`) is pure and shared by the runtime reader and the Node writer; the clip compressor (`src/anim/compress.ts`, a load-time and packer module, never on the frame path) imports its quantisers so encoder and reader agree bit for bit. The rest of `anim` imports `asset` with `import type` only. `src/asset/vertex-streams.ts` (normals, tangents, skin influences and the quantisation into the §5 layouts) is shared the same way by the packer and the mesh builder. `src/asset/pack-reader.ts` and `src/asset/mesh-builder.ts` return the renderer's content records, so they import `src/render/content-types.ts` with `import type` only (erased at build, no runtime dependency). `src/scene/attachments.ts` and `lifecycle.ts` work on the renderer's dynamic set (they import `render/dynamic-draws.ts`) and read animation instances through a structural type; `src/ui/anchors.ts` depends on `core` only and reads the scene through structural types; `engine.ts` runs both. `fx` (particles, §18) depends on `core`, `gpu`, `render` and `shaders`, and reads the camera through its type; `render` reaches it only through a structural hook of its own (`SceneEffects` in `renderer.ts`, `LateDraws` in `forward-pass.ts`), which `engine.ts` fills when it builds a scene with particles. `src/index.ts` and the entry files of the modules (`src/core/index.ts`, `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/asset/pack-reader.ts`) are what `package.json` exports (§10).
 
 ## 4. Math (`src/core/math/`)
 
@@ -165,7 +165,7 @@ The renderer owns the exact byte layout in one place (`src/render/instance-layou
 
 ## 7. Rendering (`src/render/`)
 
-The frame is a fixed list of pass modules. Each exports `init`, `resize`, `execute`. In order: animation on the CPU (clip sampling, layers, IK and springs, joint matrices written to one buffer); the shadow views (see Shadows); the main pass in HDR with MSAA (static chunk bundles, then dynamic instances, opaque and mask first, blended (additive included) far to near; particles will draw here, §18), resolved to the scene colour texture, or on a frame that needs the opaque scene's colour two passes, part A and part B, with `opaqueColor` between them (§20, Frame slots; nothing asks for it yet but a test switch); the post chain; and one full-screen output pass (see Post-processing).
+The frame is a fixed list of pass modules. Each exports `init`, `resize`, `execute`. In order: animation on the CPU (clip sampling, layers, IK and springs, joint matrices written to one buffer); the shadow views (see Shadows); the main pass in HDR with MSAA (static chunk bundles, then dynamic instances, opaque and mask first, blended (additive included) far to near, then the particles, §18), resolved to the scene colour texture, or on a frame that needs the opaque scene's colour two passes, part A and part B, with `opaqueColor` between them (§20, Frame slots; nothing asks for it yet but a test switch); the post chain; and one full-screen output pass (see Post-processing).
 
 - Scene colour: `rg11b10ufloat` when `caps.hdrCompact`, else `rgba16float`. MSAA 4× on medium and above, 1× on low.
 - Material model v1: metallic-roughness PBR (GGX), base colour, normal, ORM (R occlusion, G roughness, B metallic), emissive, alpha mode `opaque | mask | blend | additive` (additive: below), double-sided flag. Each texture may be placed by a texture transform (`KHR_texture_transform`): where a material's textures share one, it is in uv0 and costs nothing per frame; a normal, ORM or emissive texture placed differently from the material's uv0 is placed in the fragment shader of the variants compiled for it (§6, §8). `KHR_materials_specular` changes the strength and the f0 colour of the dielectric's specular reflection (`MaterialDesc.specular`; below).
@@ -408,7 +408,7 @@ Engine: stats, knobs, caps, clock, post (PostSettings, §7), setColorLut(ColorLu
 Post:   createPostSettings(), generateLut(size, fn), lutFromStrip(pixels, w, h), lutFromImage(bitmap), neutralLut(size?), neutralStrip(size?),
         sceneColorForDisplay(out, srgb, toneMapper?, exposure?) (§17)
 SceneOptions: dynamicCapacity, maxInstances, jointCapacity, maxLights, mergeStatics, chunkSize, keepMergedSources, lightCulling ('auto' | 'flat' | 'clustered'),
-        fog?: FogDesc { color?, density? } (§17)
+        fog?: FogDesc { color?, density? } (§17), particles?: ParticleKindDesc[] (§18)
 Scene:  spawn(mesh | name, { materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }) → handle (§15)
         despawn(h) → bool, isAlive(h), handleEpoch(h) → epoch | −1, isAliveSince(h, epoch),
         slotOf(h) → slot | −1, instancesAlive, maxInstances, generationLimit
@@ -422,12 +422,16 @@ Scene:  spawn(mesh | name, { materials?, tint?, lightMask?, jointOffset?, visibl
         attach(child, parent, { offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }) → bool,
         detach(child) → bool, setAttachmentOffset(child, offset) → bool, parentOf(child) → handle | 0,
         anchors, addAnchor(x, y, z), addInstanceAnchor(h, x, y, z), setAnchorPosition(a, x, y, z), removeAnchor(a),
-        exposure, envIntensity, clearColor (linear RGB background, default (0.012, 0.010, 0.009)), fog (Fog | null, §17), meshIndex(name), internal, attachments,
+        exposure, envIntensity, clearColor (linear RGB background, default (0.012, 0.010, 0.009)), fog (Fog | null, §17),
+        particles (Particles | null, §18), meshIndex(name), internal, attachments,
         destroy(), destroyed
 Anchors (§16): ANCHOR_FIELDS, A_X, A_Y, A_DEPTH, A_VISIBLE, anchorOffset(anchors, a), isAnchorAlive(anchors, a),
         createAnchorElements(anchors, capacity?, threshold?), bindAnchorElement(e, a, element), rebindAnchorElement(e, i, a),
         applyAnchorElements(e) → style writes
 Handles: DEFAULT_MAX_INSTANCES, MAX_ATTACH_DEPTH
+Particles (§18): kinds, kindIndex(name), addEmitter(kind, { rate?, position?, rotation?, attach?, offset? }) → handle | 0,
+        removeEmitter(h, immediate?), isEmitterAlive(h), setEmitterTransform(h, px, py, pz, qx, qy, qz, qw), setEmitterPosition,
+        setEmitterRate(h, rate), stopEmitter(h), burst(h, n), attachEmitter(h, instance, offset?), detachEmitter(h), timeScale, time, emitters
 Animation (src/anim): AnimWorld.remove(inst), get(id), version; AnimInstance.id (a handle), alive, version; JointSink.freeJoints?
 Content: pack-reader's Pack.content() and placeModel() produce SceneContent (src/render/content-types.ts);
         buildMesh(MeshInput) → MeshDesc, buildMeshes(MeshInput) → MeshDesc[] (src/asset/mesh-builder.ts) from plain arrays
@@ -752,18 +756,96 @@ Built so far: exponential squared distance fog (below). The sky, height fog, the
 - **The sun moves in steps.** A continuously moving sun would re-fit the shadow cascades and invalidate the static shadow cache every frame (§7). The sun direction is therefore quantised to a step the game chooses; each step costs one refresh of the static cascade depth, and frames between steps cost nothing extra.
 - **Baked lightmaps cannot follow the sun.** A game that wants both bakes a few sun positions into separate light layers and cross-fades their intensities, or uses no lightmaps outdoors.
 
-## 18. Particles (`src/fx/`)
+## 18. Particles (`src/fx/`, `shaders/particles.wgsl.ts`)
 
-Used unchanged by: a board game (sparks, dust in a light beam), a shooter (muzzle flash, smoke, impacts), an outdoor game (rain, snow).
+Used unchanged by: a board game (sparks, dust in a light beam), a shooter (muzzle flash, smoke, impacts), an outdoor game (rain, snow), a farming game (flames, drops, stones, shards).
 
-- **Base path, no compute and no per-frame simulation on the CPU:** a particle is a spawn record (time, seed, start position, start velocity, emitter). The vertex shader computes where it is now in closed form (velocity, acceleration, drag approximation, turbulence from the seed) and reads size and colour over life from a small curve texture. Emitters append spawn records to a ring buffer, so only new particles are uploaded, and a particle that is alive costs no JavaScript.
+**Built (2026-12-01):** the base path below, with billboards, soft fading and fog. Not built: volume emitters, mesh particles, ribbons, the compute variant and the `unlit` hook (Planned, at the end).
+
+- **Base path, no compute and no per-frame simulation on the CPU.** A particle is a spawn record of 32 bytes, two `vec4`: start position and spawn time, start velocity and a 32-bit seed. The vertex shader computes where the particle is now in closed form. The seed's hash chain gives the rest: lifetime, size, rotation, spin, first sprite frame and turbulence phases (h0 … h5 of `pcg`). Size and colour over life are 32 samples each in the kind's uniform block, interpolated linearly. Emitters write records only for newly spawned particles, so a particle that is alive costs no JavaScript.
+- **Kinds and emitters.** A scene declares kinds of emitter when it is built (`SceneOptions.particles`: `ParticleKindDesc[]`). A kind is everything that decides a pipeline or a parameter block: motion, look, blending, sorting, softness, capacity and `maxEmitters`. `compileKind` (`particle-kinds.ts`) validates each description at load and fails with an `EngineError` naming the kind and the field. Each set of kind features is one pipeline: sorted, velocity-aligned, sprite sheet, ground kill or bounce, drag, turbulence, lit, textured, fog, plus the soft twin where the tier has scene depth. The pipelines compile while the scene loads (`beginLoad`/`endLoad`), so a scene built after the first frame adds no late compile. They are named after their features (`particles.velocity.bounce.rg11b10ufloat.x4`, …) and shared by every scene through the engine's cache. Emitters of those kinds are added and removed at run time (`scene.particles.addEmitter`, `removeEmitter`). This takes a free emitter slot of the kind, oldest first, and compiles and allocates nothing. With every slot in use, `addEmitter` returns 0. Emitter handles have the §15 shape: one handle space over all the kinds' slots, the generation advancing at removal.
+- **The ring.** Each emitter owns `capacity` records at slot × capacity in its kind's record buffer: `maxEmitters × capacity × 32` bytes of storage, made at build in the scene's scope. A frame spawns on the CPU:
+  - a stream at the emitter's rate, through an accumulator, the spawn times spread over the frame's interval and the start points along the emitter's path since the last frame;
+  - bursts (`burst(h, n)`) at its current pose.
+
+  Each particle draws its start point from the kind's shape (point, ball or sphere surface, box, disc, cone mouth) and its direction from a cone of half-angle `spread` around `direction`. With `radial` the direction runs from the shape's centre instead; on a cone the direction tilts outward with the distance from the axis. Its speed comes from the range, and it inherits `inherit` × the emitter's velocity (its displacement over the frame's time). The randoms are a Weyl sequence through the same hash, per emitter, so a run repeats. Only the new records are uploaded: one `writeBuffer`, two across the ring's wrap. A spawn that finds the ring full is dropped and counted (`stats.particles.dropped`).
+- **Motion, in closed form** (`PARTICLE_MOTION_WGSL`; the CPU mirror is `particle-motion.ts`).
+  - *Gravity and linear drag k.* x(t) = p₀ + v₀·t·S + g·t²·R and v(t) = v₀·e^(−kt) + g·t·S, with S = (1 − e^(−kt))/(kt) and R = (1 − S)/(kt). Below kt = 0.5 these are their Taylor series to the 12th term, so the form holds at every k, 0 included (S = 1, R = ½: the parabola), and never divides by k. The first form tried, (g/k)·t + (v₀ − g/k)(1 − e^(−kt))/k, cancels two terms of size g·t/k, and in float32 at k = 10⁻⁹ that is hundreds of metres.
+  - *A ground plane at y = height.* A particle either dies below it (`kill`), or bounces on it with restitution e ≤ 0.95 and horizontal friction μ (drag 0). After the first landing, found from the parabola, the hops last T₁·eⁿ. The hop that holds a time is n = ⌊log(1 − τ(1 − e)/T₁)/log e⌋, and the distance covered before it is a geometric series in μe. After the series' sum, T₁/(1 − e), the particle rests. Drag with a bounce is refused at load: a hop under drag has no closed-form landing.
+  - *Turbulence.* A sinusoidal wander per axis that starts at 0, with phases from the seed.
+
+  The velocity the shader returns is the derivative of the position, so velocity-aligned billboards follow the path.
+- **The particle clock** is the scene's (`Particles.time`), advanced by the frame's dt × `timeScale` (0 holds every particle where it is and spawns nothing; the viewer holds it with its shot mode). It is kept in double precision. The GPU gets it, and every spawn time, modulo `PARTICLE_PERIOD` (1 024 s): age = now − t₀, plus the period when negative. So the age keeps 0.12 ms steps however long the game runs, where an absolute float32 time would step 4 ms after ten hours. Lifetimes are capped at 256 s.
+- **Drawing.** Each emitter in view is one instanced draw of 4 vertices (a strip) over its window, the particles younger than the kind's longest life. `firstInstance` = slot × 2·capacity + tail mod capacity, so `instance_index` alone gives the shader the slot and the ring position across the wrap, and a draw needs no binding of its own. A particle past its own shorter life is a degenerate quad until the window passes it: `stats.particles.drawn` against `live`, 120 000 against 99 900 in `particles100k`, lifetimes 1.6–2.4 s.
+  - *Billboards.* Camera-facing, with a rotation and a spin, or velocity-aligned: across the velocity and the view, longer by speed × `stretch`. Sizes are in world units.
+  - *Sprites.* Untextured kinds draw a round soft dot, alpha (1 − r²)². A textured kind samples one of the scene's textures, optionally a sheet of columns × rows frames played at `fps` or once over the life, from a random first frame if asked.
+  - *Where.* At the end of the main pass, after the scene's blended items (`LateDraws` in `forward-pass.ts`; at the end of part B on a frame that splits): in HDR, with MSAA, inside the dynamic-resolution sub-rectangle, depth-tested, writing no depth.
+- **Blending and fog.** The engine's one blend state (§20: one, one-minus-src-alpha). The shader returns premultiplied colour, and an additive kind returns alpha 0, so additive and premultiplied particles need no pipeline state of their own. A fogged kind (every kind in a scene with fog unless `fog: false`) passes its colour through §17's `applyFog`, so the fog algebra for blended items holds. A premultiplied particle fades to the fog colour × its alpha, and the light an additive one adds fades out, c·(1 − f) at alpha 0.
+- **Order.** Additive particles need none. Premultiplied ones draw in spawn order unless the kind asks for `sort`. Then each frame the CPU places every live particle of each such emitter in view with the mirror, sorts them far to near (the radix sort of `sort.ts` on the bits of the float distance), and uploads 4 bytes per particle. Emitters draw far to near by the centre of their culling box. A particle is not sorted against another emitter's particles or against the scene's blended items, which all draw before it: smoke behind glass draws over the glass.
+- **Culling.** Per emitter, the box of its particles' start points over the current lifetime and the last one, grown by the farthest a particle can be from its start: v_max·L + ½|g|·L² + 1.8 × the turbulence amplitude + the half diagonal of the largest billboard + ½ × stretch × (v_max + |g|·L), L the longest life. This holds because |v(t)| ≤ |v₀| + |g|·t under drag and through bounces. The box is tested against the frustum's five planes. An emitter out of view encodes no draw, sorts nothing and does not ask for the split.
+- **Soft fading, where a scene-depth texture exists.** That is the high and ultra tiers: depth of field, MSAA, `opaqueColor` `'exact'`. There a kind with `soft` > 0 also compiles a twin with a third group, the single-sampled depth of part A (`fs_particle_soft`). A frame with such an emitter in view asks for the split of §20 with part A's depth (`prepareSplit`'s `readerDepth`, beside the test switches). Part A draws the solids, the nearest-sample resolve makes its depth single-sampled, and part B draws the blended items and then the particles, each fading by clamp((near/d_scene − near/z)/soft, 0, 1) over `soft` metres in front of a surface. On other tiers, on `'previous'`, and on frames without a soft emitter in view, soft kinds draw with their plain pipeline: hard edges where a billboard cuts a surface. The split for this depth also resolves part A into `opaqueColor` and allocates it on its first frame (piece G2's design; 11 MB at 1920×1080). A split that skips the colour when only depth is read is left for later. Cost: Measured.
+- **Lit kinds** (`lit: true`; unlit, emissive, is the default). Per fragment: the environment at its last level (as the forward shader's diffuse ambient) and the first directional light with a wrapped Lambert ((n·l)/2 + ½)²/π, on a normal bent from the view direction towards the billboard's corner, so a puff shades like a ball. No shadows, received or cast. Particles never cast shadows.
+- **Attachment.** `attachEmitter(h, instance, offset?)` makes an emitter follow a scene instance at an offset in its frame (position scaled by its uniform scale; per-axis ratios are not applied), read from its transform slot after the attachment resolver. The instance's removal removes the emitter, which drains.
+- **Removal.** `removeEmitter(h)` kills the handle at once and stops spawning. The particles live out their lives, and the slot is reused once the last one dies. `removeEmitter(h, true)` clears them and frees the slot now.
+- **Stats.** `stats.particles`: emitters, live (to 1/240 s, from buckets of death times; a particle the ground kills counts to the end of its life), drawn, spawned and dropped this frame, sorted, draws and bytes uploaded. `cpuMs.particles` and `cpuMean.particles` give the CPU time; draws, triangles and bytes are also in `drawCalls`, `triangles` and `uploadBytes`.
+- **A scene without particles** compiles, allocates, uploads and draws nothing of them, and its game never loads the module (Measured, *Download*). No module, pipeline, buffer or call is added, and no forward or shadow module text changes. The renderer's added cost is one comparison per frame and a pointer it clears.
+
+**Verified.**
+- *Motion.* Under Node (`test/fx/motion.test.ts`), the closed form against RK4 for gravity and drag over 200 random cases is within 10⁻⁹ m and 10⁻⁹ m/s. Across the series' branch it is within 10⁻¹¹ m. Against hop-by-hop simulation of bounces over 400 random cases, the rest after them included, it is within 10⁻⁶ m. The kill, the gravity-free bounce, and velocity as the derivative of position for every mode are checked too.
+- *The shader's own text* (`PARTICLE_MOTION_WGSL`, interpreted in float32 by `test/fx/wgsl-eval.ts`) is the mirror within 1.3 × 10⁻⁵ m (7.5 × 10⁻⁷ relative) over 900 cases of every mode, drag down to 10⁻⁹ included. Its `pcg` equals the CPU's bit for bit.
+- *The system* (`test/fx/particles.test.ts`, the fake WebGPU), checked case by case:
+  - the stream's rate and its uploads, one write or two across the wrap;
+  - the draw's instance range against the shader's index arithmetic: exactly the window's ring positions;
+  - bursts and drops;
+  - handles, draining, immediate removal and reuse;
+  - an attached emitter inheriting its instance's velocity and removed with it;
+  - a sorted kind's uploaded order re-placed with the mirror: far to near;
+  - soft emitters splitting the main pass on high and not on medium or low, nor when out of view;
+  - culling and the far-to-near draw order;
+  - curves, validation, and the GPU age across the clock's wrap;
+  - the live count at 30 Hz, at the clock's 0.1 s steps and at five times the clock's speed;
+  - `engine.destroy` while a scene's particle pipelines compile;
+  - teardown to the byte.
+- *Allocation* (`test/fx/alloc.test.ts`, a child process with `--expose-gc`). Eight times the spawns (from 32 to 253 a frame, 17 500 live) or four times the sorted particles allocate no more per frame. What is left, 2–19 B a frame under Node 26, moves with V8's inlining. The spawn path writes out the hash rather than calling it, because a call V8 does not inline boxes each u32 above 2³⁰ it is passed, per particle.
+- *On the GPU.* RTX 4070 SUPER, Chrome 158, Linux.
+  - Viewer scenes without particles (`tier=high&shot=1`, 1920×1080) are pixel-identical to the build without particles: 0 pixels differ, with the same pipeline, draw and buffer-byte counts, no GPU error and no late compile. That held for nine scenes against 8dedcba (`materials`, `shadows`, `stress`, `fog`, `sun`, `post`, `dynres`, `unlit`, `stretch`), and again for nine after the rebase onto 95ff436 (`materials`, `shadows`, `stress`, `fog`, `additive`, `uvanim`, `sun`, `unlit`, `stretch`).
+  - `scene=particles` draws additive fire with colour and size over life, sorted lit smoke from a sprite sheet, velocity-aligned sparks bouncing on the floor, a timed radial burst, a trail attached to a moving cube and soft mist on the floor (39 pipelines on high, 0 GPU errors, 0 late compiles). Two shots are identical, and so are the shots before and after the rebase, the latter in the strict sandbox (`--mode opaque`), where the module arrives by `import()`. `soft=0` differs from it only where the mist and the fire meet surfaces (178 568 pixels at 1280×720, by up to 55 of 255). It runs on low, medium, ultra, at scale 0.7 and with fog; shots after 1, 2.5 and 5 s were looked at.
+
+**Measured.**
+- *Against the references.* `bench/` scene `particles100k`: four fountains of 25 000 live particles, 100 000 in all, additive (bench/README.md, *Particles*). In Zorza, three.js (CPU simulation into instanced sprites, the usual approach without a particle system) and Babylon.js (`GPUParticleSystem`, a compute pass on WebGPU), on the RTX 4070 SUPER, the desktop in use, every launch dirty, three repetitions:
+
+  | | uncapped fps | GPU frame span | engine CPU per frame | uploaded per frame |
+  | --- | ---: | ---: | ---: | ---: |
+  | Zorza | 2 563 (2 537–2 616) | 0.20 ms | 0.263 ms | 26 640 B |
+  | three.js (WebGPU) | 405 (395–407) | 0.27 ms | 2.065 ms | ≈ 3.2 MB |
+  | Babylon.js (WebGPU) | 1 905 (1 553–2 102) | 0.33 ms | 0.505 ms | uniforms only |
+
+  Zorza's particle CPU per frame (`cpuMean.particles`), 832 spawns a frame and four draws, was 0.11–0.14 ms (one launch at 0.26). These figures are from the tree before the rebase onto the additive material mode and per-instance UV animation; neither touches the particle path. The GPU spans rest on few timestamp samples (6–12 per window in Zorza and Babylon.js). Babylon.js's gap is under the bench's ~1.5× rule for a tie.
+- *Soft particles.* `scene=particles`, high tier, 1920×1080, uncapped (`--disable-gpu-vsync --disable-frame-rate-limit`, 6 000 frames), three launches each, alternating with the order rotated, load average 4–9.
+  - With soft fading (the split) the GPU frame span was 0.401–0.408 ms, the depth resolve in the gap taking 0.032–0.034 ms. With every kind built without `soft` (`soft=0`) it was 0.334–0.335 ms.
+  - So on this immediate GPU soft fading costs +0.07 ms, and 19.4 MB more of render targets (`opaqueColor` and the resolved scene depth).
+  - Capped launches here measure the GPU's clock state rather than the work (§20, Open).
+  - On a tile GPU the split's store and load of MSAA colour and depth is what Frame slots estimates (133 MB a frame at 1920×1080). Not measured.
+- *Sorting.* Under Node (Intel i7-12700K, Node 26, load average 8–10), one sorted emitter costs 45–46 ns per particle a frame more than the same emitter unsorted: 2 500, 10 000 and 30 000 live particles (window 3 000 to 36 000) took 0.14, 0.55 and 1.69 ms against 0.002–0.022 ms. That covers placing each particle with the mirror, the radix sort and writing the order.
+- *Download.* `src/engine.ts` imports the module with `import()` in `createScene`, only for a scene that declares particles. A Vite build of a page that imports only `createEngine` (`tools/check-package.ts`) is 254.5 kB minified (251.4 kB before the particles: the renderer's hook and the stats) plus a 37.9 kB chunk that loads with the first such scene.
+- **Not measured on Apple silicon.**
+
+**Planned, not built.**
 - **Volume emitters** fill a box that follows the camera with particles that wrap around its edges (precipitation, floating dust) with no uploads at all.
-- Billboards facing the camera or aligned to velocity; mesh particles later. Additive and premultiplied blending need no sorting; sorted alpha blending is per emitter.
-- Drawn in the main pass after opaque geometry, in HDR, inside the dynamic-resolution sub-rectangle, with fog applied. Soft fading against scene depth is available only on tiers that have a scene-depth texture.
-- Collision is limited to a ground plane or height in the base path. Stateful simulation (collisions with the world, attraction) is an optional compute variant behind a knob.
-- An emitter may shade its billboards with an `unlit` hook (§20) instead of the curve texture; the closed-form motion stays the engine's.
-- Emitter handles follow §15. Stats: live particles, spawned this frame, bytes uploaded, draw calls.
+- **Mesh particles and ribbons** (trails as strips).
+- **Stateful simulation** (collisions with the world, attraction) is an optional compute variant behind a knob; collision in the base path stays a ground plane.
+- **The `unlit` hook.** An emitter may shade its billboards with an `unlit` hook (§20) instead of the curves; the closed-form motion stays the engine's.
 - The liquids of §21 emit their spray here as spawn records, while the particle liquid itself keeps a buffer of its own (§21, Layer 4).
+- **Limits of what is built.**
+  - Particles are in world space; an emitter moving with a parent does not carry its particles.
+  - A stream's particles start along the path from the emitter's last position, so a teleported emitter smears one frame's particles along the jump: set its position before the stream starts, or remove it and add another.
+  - Particles past their own life still cost a vertex invocation until their emitter's window passes them (20 % of the drawn instances in `particles100k`).
+  - No per-emitter tint.
+  - No frame blending in sprite sheets.
+  - No sorting against the scene's blended items or between emitters' particles.
+  - No bounce under drag.
+  - Attachment uses the uniform scale only.
+  - A split for soft particles also makes `opaqueColor`.
 
 ## 19. Vertex deformation (`src/render/`, `shaders/`)
 

@@ -99,12 +99,12 @@ describe('rules on generated trees', () => {
       'src/core/c.ts': `export const c = 1;\n`,
       'src/scene/s.ts': `import { x } from '../render/b.ts';\nimport { spawn } from '../render/dynamic-draws.ts';\nexport const s = [x, spawn];\n`,
       'src/render/dynamic-draws.ts': `export const spawn = 1;\n`,
-      'src/fx/p.ts': `import { c } from '../core/c.ts';\nexport const p = c;\n`,
+      'src/text/p.ts': `import { c } from '../core/c.ts';\nexport const p = c;\n`,
       'shaders/s.wgsl.ts': `import { x } from '../src/render/b.ts';\nimport { B } from '../src/render/bindings.ts';\nexport default \`\${x}\${B}\`;\n`,
       'src/render/bindings.ts': `export const B = 1;\n`,
     });
-    assert.deepEqual(brief(v), ['shaders/s.wgsl.ts:1 direction', 'src/core/a.ts:1 direction', 'src/fx/p.ts:1 direction', 'src/scene/s.ts:1 direction']);
-    assert.match(v.find(x => x.file === 'src/fx/p.ts')!.message, /no row in the module table/);
+    assert.deepEqual(brief(v), ['shaders/s.wgsl.ts:1 direction', 'src/core/a.ts:1 direction', 'src/scene/s.ts:1 direction', 'src/text/p.ts:1 direction']);
+    assert.match(v.find(x => x.file === 'src/text/p.ts')!.message, /no row in the module table/);
   });
 
   test('type-only: runtime imports where §3 allows import type only; `import { type A }` stays a runtime import', () => {

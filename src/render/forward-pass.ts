@@ -49,6 +49,15 @@ export function createSplitRequest(): SplitRequest {
   return { force: false, depth: false, show: false, skipBlended: false };
 }
 
+/**
+ * What the main pass draws after the blended items, in the one pass or at the end of part B (ARCHITECTURE §18:
+ * particles, src/fx). It sets every state it draws with. `depth`: part A's depth was made single-sampled this frame
+ * (targets.sceneDepthView), so a reader of it may draw.
+ */
+export interface LateDraws {
+  encode(p: GPURenderPassEncoder, t: RenderTargets, depth: boolean): void;
+}
+
 export interface ForwardPass {
   /** The one main pass of a frame that does not split; the renderer sets its depth store from the scene depth's readers. */
   readonly color: GPURenderPassColorAttachment;
@@ -88,6 +97,8 @@ export interface ForwardPass {
   depthResolve: DepthResolvePass | null;
   /** What the output pass reads in place of the scene colour (SplitRequest.show), else null. */
   shown: GPUTextureView | null;
+  /** Drawn after the blended items this frame (the scene's particles), set by the renderer; null: nothing. */
+  late: LateDraws | null;
 }
 
 /** Default background of the scene target (linear, scene-referred; Scene.clearColor). */
@@ -130,7 +141,7 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     copySize: { width: 1, height: 1, depthOrArrayLayers: 1 },
     batches: [], pending: [],
     split: false, opaqueDepth: false, skipBlended: false, timerMask: 0,
-    targetsLayout: null, targetsSampler: null, targetsGroup: null, targetsView: null, depthResolve: null, shown: null,
+    targetsLayout: null, targetsSampler: null, targetsGroup: null, targetsView: null, depthResolve: null, shown: null, late: null,
   };
 }
 
@@ -185,13 +196,15 @@ export function resizeForwardPass(pass: ForwardPass, t: RenderTargets): void {
  * before the output pass is rebound: decides whether this frame splits the main pass and points the
  * two parts at the targets. The first frame that splits allocates opaqueColor (the engine's, like the
  * other targets) and makes group 3; a resize remakes them; a steady frame allocates nothing. A change of
- * what the output pass reads sets post.outputDirty. Never splits under knobs.opaqueColor 'previous'.
+ * what the output pass reads sets post.outputDirty. Never splits under knobs.opaqueColor 'previous'. `readerDepth`: an
+ * item in view this frame reads part A's depth (a soft particle, ARCHITECTURE §18), as SplitRequest.depth asks.
  */
 export function prepareSplit(
   device: GPUDevice, cache: PipelineCache, mem: GpuMemory, pass: ForwardPass, t: RenderTargets, post: PostChain,
-  req: SplitRequest, knobs: QualityKnobs,
+  req: SplitRequest, knobs: QualityKnobs, readerDepth = false,
 ): void {
-  const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show);
+  const wantsDepth = req.depth || readerDepth;
+  const split = knobs.opaqueColor === 'exact' && (req.force || wantsDepth || req.show);
   pass.split = split;
   pass.skipBlended = req.skipBlended;
   pass.timerMask = 0;
@@ -228,7 +241,7 @@ export function prepareSplit(
     pass.depthB.depthStoreOp = post.needsDepth ? 'store' : 'discard';
     // Part A's depth for a part-B reader, where the tier has scene depth: under MSAA the nearest-sample
     // resolve into the shared scene depth (post-depth-pass.ts), which depth of field resolves again after part B.
-    if (req.depth && t.depthReadable && t.sampleCount > 1 && post.depth !== null) {
+    if (wantsDepth && t.depthReadable && t.sampleCount > 1 && post.depth !== null) {
       ensureSceneDepth(device, mem, t);
       bindDepthResolve(device, post.depth, t);
       pass.depthResolve = post.depth;
@@ -272,6 +285,7 @@ export function executeForwardPass(
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(p, pass, vis.blendCount);
     triangles += encodeDraws(p, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources);
+    if (pass.late !== null) pass.late.encode(p, t, false);
   }
   p.end();
   return triangles;
@@ -318,6 +332,7 @@ function executeSplit(
     // Executing bundles clears the pass's bindings.
     if (vis.blendCount > 0) b.setBindGroup(3, group);
     triangles += encodeDraws(b, dyn.list, dyn.opaqueEnd, dyn.list.count, dynResources);
+    if (pass.late !== null) pass.late.encode(b, t, pass.opaqueDepth);
   }
   b.end();
   return triangles;

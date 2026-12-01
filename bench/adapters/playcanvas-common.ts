@@ -129,6 +129,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       notes.push('clustered lighting (PlayCanvas default for omni/spot lights), shadows/cookies/area lights off');
     },
     async build(s: Scene, a: FrameArrays) {
+      // Not measured: PlayCanvas's particle system is not wired into this adapter (scene particles100k).
+      if (s.particles) throw new Error('playcanvas adapter: scene particles100k is not supported (no particle system wired in)');
       arrays = a;
       const textures = s.textures.map(t => new pc.Texture(device, {
         width: t.width, height: t.height, format: t.srgb ? pc.PIXELFORMAT_SRGBA8 : pc.PIXELFORMAT_RGBA8, mipmaps: true,

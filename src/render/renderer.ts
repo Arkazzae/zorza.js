@@ -40,7 +40,7 @@ import {
 import { toneMapperId } from './post-settings.ts';
 import {
   createSplitRequest, DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
-  resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type SplitRequest,
+  resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
@@ -181,6 +181,23 @@ export interface SceneOptions {
   stretch?: boolean | readonly (number | string)[];
 }
 
+/**
+ * What a scene draws beyond its content: its particles (ARCHITECTURE §18, src/fx), which the engine sets after the
+ * build. renderFrame prepares it once the camera is final, before it decides whether the main pass splits, and draws
+ * it at the end of the main pass; the stats it keeps are written by prepare.
+ */
+export interface SceneEffects extends LateDraws {
+  /** Spawns, uploads, culls and sorts for this frame; writes stats.particles. */
+  prepare(camera: Camera, t: FrameTime): void;
+  /** Set by prepare: something drawn this frame reads part A's depth (a soft particle in view). */
+  readonly wantsDepth: boolean;
+  /** Set by prepare: this frame's draw calls, triangles, bytes written and CPU ms. */
+  readonly draws: number;
+  readonly triangles: number;
+  readonly uploadBytes: number;
+  readonly ms: number;
+}
+
 export interface RenderScene {
   /** The scene's GPU memory scope (a child of the renderer's): everything the scene created, released by releaseRenderScene. */
   readonly mem: GpuMemory;
@@ -223,6 +240,8 @@ export interface RenderScene {
   readonly clearColor: Float64Array;
   /** The fog of a scene built with one (SceneOptions.fog), written to the frame uniform every frame; else null. */
   readonly fog: Fog | null;
+  /** Its particles (set by the engine when the scene has SceneOptions.particles), else null: nothing is prepared or drawn. */
+  effects: SceneEffects | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -376,7 +395,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog,
+    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, effects: null,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -568,10 +587,15 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     resizeForwardPass(r.fpass, r.targets);
     r.post.outputDirty = true;
   }
+  updateCamera(camera, w / h);
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform.
   preparePost(device, r.mem, r.post, r.targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs);
+  // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
+  const fx = scene.effects;
+  if (fx !== null) fx.prepare(camera, t);
   // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
-  prepareSplit(device, r.cache, r.mem, r.fpass, r.targets, r.post, scene.split, r.knobs);
+  prepareSplit(device, r.cache, r.mem, r.fpass, r.targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth);
+  r.fpass.late = fx;
   if (r.post.outputDirty) {
     resizeOutputPass(device, r.output, r.targets, r.post.inputs, r.fpass.shown);
     r.post.outputDirty = false;
@@ -579,7 +603,6 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The main pass keeps its depth only on frames something reads the scene depth.
   r.fpass.depth.depthStoreOp = r.post.needsDepth ? 'store' : 'discard';
   const rw = r.targets.renderWidth, rh = r.targets.renderHeight;
-  updateCamera(camera, w / h);
 
   const f = r.frame.f32, u = r.frame.u32;
   f.set(camera.viewProj, F_VIEW_PROJ);
@@ -652,6 +675,16 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   cpu.drawList = dyn.msWrite;
   cpu.encode = c4 - c3;
   cpu.render = c4 - c0;
+  let fxDraws = 0, fxTriangles = 0;
+  if (fx !== null) {
+    // Prepared between c0 and c1: its own split, not the frame setup's.
+    cpu.frame -= fx.ms;
+    cpu.particles = fx.ms; fxDraws = fx.draws; fxTriangles = fx.triangles; uploadBytes += fx.uploadBytes;
+  } else if (cpu.particles !== 0 || stats.particles.emitters !== 0) {
+    cpu.particles = 0;
+    const sp = stats.particles;
+    sp.emitters = 0; sp.live = 0; sp.drawn = 0; sp.spawned = 0; sp.dropped = 0; sp.sorted = 0; sp.draws = 0; sp.uploadBytes = 0;
+  }
   stats.uploadBytes = uploadBytes + 0;
   stats.width = w; stats.height = h;
   stats.chunks = scene.world.chunkCount;
@@ -659,12 +692,12 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.staticDraws = staticDraws;
   stats.staticDrawsTotal = scene.world.totalDraws;
   stats.dynamicDraws = dyn.list.count;
-  stats.drawCalls = staticDraws + dyn.list.count;
+  stats.drawCalls = staticDraws + dyn.list.count + fxDraws;
   stats.bundlesExecuted = scene.vis.visibleCount + scene.vis.blendCount;
   stats.staticTriangles = staticTriangles;
   stats.staticTrianglesTotal = scene.world.totalTriangles;
   stats.dynamicTriangles = dynTriangles;
-  stats.triangles = staticTriangles + dynTriangles;
+  stats.triangles = staticTriangles + dynTriangles + fxTriangles;
   stats.staticInstances = scene.world.records;
   stats.dynamicInstances = dyn.alive;
   stats.instancesAlive = dyn.alive;
@@ -741,6 +774,8 @@ export function finishFrameStats(r: Renderer, clock: { frame: number; frameMs: n
  */
 export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
   releaseBundleBatches(r.fpass);
+  r.fpass.late = null;
+  scene.effects = null;
   r.submitList[0] = null as unknown as GPUCommandBuffer;
   releaseScope(scene.mem);
 }
@@ -749,6 +784,7 @@ export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
 export function releaseRenderer(r: Renderer): void {
   r.timer.released = true;
   releaseBundleBatches(r.fpass);
+  r.fpass.late = null;
   r.submitList[0] = null as unknown as GPUCommandBuffer;
   r.canvasTextures.fill(null);
   r.canvasViews.fill(null);

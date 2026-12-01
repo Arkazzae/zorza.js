@@ -14,7 +14,11 @@
 //              Babylon composes the hierarchy and uploads the bone texture;
 //   lights     PointLight; materials use useGLTFLightFalloff (the same falloff
 //              as zorza) and Lambert diffuse; many lights go through
-//              ClusteredLightContainer (Babylon's clustered path).
+//              ClusteredLightContainer (Babylon's clustered path);
+//   particles  one GPUParticleSystem per fountain (ComputeShaderParticleSystem
+//              on WebGPU, transform feedback on WebGL2) with emitRateControl,
+//              a cone emitter, size and colour gradients, additive blending;
+//              its clock stepped 1/60 s per rendered frame.
 // PBRMaterial, tone mapping KHR PBR Neutral in the material (image processing
 // not as a post-process), MSAA 4× (antialias: true), anisotropy 8, no
 // environment texture, no shadows.
@@ -46,6 +50,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let prefetched: Promise<ArrayBuffer> | null = null;
   let materials: any[] = [];
   let drawCallsLast = 0, drawCallsTotal = 0;
+  let particleSystems: any[] = [];
 
   function pbr(name: string, color: readonly number[], roughness: number, metallic: number, map: any): any {
     const m = new B.PBRMaterial(name, scene);
@@ -223,6 +228,60 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         if (!container.isSupported) throw new Error('babylon: ClusteredLightContainer not supported on this engine');
         notes.push(`ClusteredLightContainer (Babylon's clustered lighting: ${container.horizontalTiles}×${container.verticalTiles} tiles × ${container.depthSlices} depth slices, light batches of 32 on WebGPU)`);
       }
+      // Particles: one GPUParticleSystem per fountain, created and started before whenReadyAsync so its
+      // effects compile with the scene; every system starts empty, like the other engines'.
+      particleSystems = [];
+      if (s.particles) {
+        const ps = s.particles;
+        if (!B.GPUParticleSystem.IsSupported) throw new Error('babylon: GPUParticleSystem is not supported on this engine');
+        // Babylon steps particles by updateSpeed × the scene's animation ratio, which follows real frame time. With
+        // useConstantAnimationDeltaTime the ratio is 16 ms × 60 / 1000 = 0.96 every frame, so this updateSpeed makes
+        // one rendered frame exactly 1/60 s of particle time (the harness's 60 frames per simulated second, capped or not).
+        scene.useConstantAnimationDeltaTime = true;
+        const updateSpeed = (1 / 60) / (16 * 60 / 1000);
+        const t = ps.sprite;
+        const dot = new B.RawTexture(t.pixels, t.width, t.height, B.Constants.TEXTUREFORMAT_RGBA, scene, true, false,
+          B.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, B.Constants.TEXTURETYPE_UNSIGNED_BYTE, undefined, t.srgb);
+        dot.wrapU = dot.wrapV = B.Constants.TEXTURE_CLAMP_ADDRESSMODE;
+        // Babylon's particle shader treats colour × texture as gamma-encoded (toLinearSpace, pow 2.2, before its
+        // image processing), so the linear colours go in as pow(c, 1/2.2); the gradient's stops are dense enough
+        // that its interpolation between them (in gamma space) stays linear in linear space. Alpha is not converted.
+        const stops = 16;
+        for (let i = 0; i < ps.count; i++) {
+          const sys = new B.GPUParticleSystem(`fountain${i}`, { capacity: ps.capacity, emitRateControl: true }, scene);
+          sys.emitter = new B.Vector3(ps.positions[i * 3], ps.positions[i * 3 + 1], ps.positions[i * 3 + 2]);
+          // Cone of directions around +Y with the description's half-angle (angle is the full apex angle). The
+          // direction is normalize(start point on the cone), so the radius must be > 0; spawn point only keeps
+          // the start at the apex (1e-4 of the cone's height), radiusRange 1 fills the cone.
+          const cone = sys.createConeEmitter(1, 2 * ps.spread);
+          cone.emitFromSpawnPointOnly = true;
+          cone.radiusRange = 1;
+          cone.directionRandomizer = 0;
+          sys.emitRate = ps.rate;
+          sys.minLifeTime = ps.life[0]; sys.maxLifeTime = ps.life[1];
+          sys.minEmitPower = ps.speed[0]; sys.maxEmitPower = ps.speed[1];
+          sys.gravity = new B.Vector3(ps.gravity[0], ps.gravity[1], ps.gravity[2]);
+          sys.updateSpeed = updateSpeed;
+          sys.addSizeGradient(0, ps.size[0]);
+          sys.addSizeGradient(1, ps.size[1]);
+          const c0 = ps.colorStart, c1 = ps.colorEnd;
+          for (let k = 0; k <= stops; k++) {
+            const u = k / stops, g = (c: number): number => Math.pow(c, 1 / 2.2);
+            sys.addColorGradient(u, new B.Color4(g(c0[0] + (c1[0] - c0[0]) * u), g(c0[1] + (c1[1] - c0[1]) * u), g(c0[2] + (c1[2] - c0[2]) * u), c0[3] + (c1[3] - c0[3]) * u));
+          }
+          sys.particleTexture = dot;
+          sys.blendMode = B.ParticleSystem.BLENDMODE_ADD;
+          sys.isBillboardBased = true;
+          sys.billboardMode = B.ParticleSystem.BILLBOARDMODE_ALL;
+          sys.preWarmCycles = 0;
+          sys.start();
+          particleSystems.push(sys);
+        }
+        const platform = particleSystems[0]._platform;
+        const platformName = B.ComputeShaderParticleSystem && platform instanceof B.ComputeShaderParticleSystem ? 'ComputeShaderParticleSystem (compute shader update)'
+          : B.WebGL2ParticleSystem && platform instanceof B.WebGL2ParticleSystem ? 'WebGL2ParticleSystem (transform feedback update)' : 'unknown platform';
+        notes.push(`particles: ${ps.count} GPUParticleSystem (${platformName}), capacity ${ps.capacity}, emitRateControl (slots = emitRate × maxLifeTime, each particle lives its own life, dead slots culled in the vertex shader); ConeParticleEmitter angle 2 × spread, radius 1, spawn point only, radiusRange 1 (directions uniform in tan θ, not in solid angle); emitPower = speed range; gravity; size and colour gradients over life (colour in gamma, ${stops + 1} stops); BLENDMODE_ADD; billboard ALL; useConstantAnimationDeltaTime + updateSpeed ${updateSpeed.toFixed(6)} = 1/60 s per frame; explicit Euler step per frame`);
+      }
       setupCamera(s.fovY, s.near, s.far);
       await scene.whenReadyAsync();
       for (const m of materials) m.freeze();
@@ -282,6 +341,13 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         activeMeshes: scene?.getActiveMeshes?.().length,
         msaa: 4, hdrTarget: false, toneMapping: 'KHR PBR Neutral (in material)',
         lightPath: lights.length > 8 ? 'ClusteredLightContainer' : 'forward, lights per material (maxSimultaneousLights 8)',
+        ...(particleSystems.length ? {
+          particles: {
+            // Slots drawn (live and dead), and the particle clock (s) of the first system.
+            slots: particleSystems.reduce((n: number, p: any) => n + p.getActiveCount(), 0),
+            time: particleSystems[0]._actualFrame,
+          },
+        } : {}),
         notes,
       };
     },

@@ -1,0 +1,142 @@
+// The GPU side of a scene's particles (ARCHITECTURE §18): one shader module for every kind, a pipeline per set of
+// kind features (and its soft twin on tiers with scene depth), and per kind a record buffer for all its emitters'
+// rings, its parameter block and a bind group. Everything is made while the scene loads, into the scene's memory
+// scope (src/gpu/resources.ts), so a frame creates nothing but the soft particles' depth bind group, the first frame
+// part A's depth exists and after a resize. The draw is encoded at the end of the main pass (forward-pass.ts LateDraws).
+
+import particlesWgsl, {
+  PARTICLE_DEPTH_GROUP, PARTICLE_FRAGMENT_CONSTANTS, PARTICLE_GROUP, PARTICLE_RECORD_FLOATS, PARTICLE_VERTEX_CONSTANTS, ParticleFrameStruct,
+} from '../../shaders/particles.wgsl.ts';
+import { bindGroupLayout, beginLoad, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
+import { createBuffer, createBufferWithData } from '../gpu/resources.ts';
+import { layoutEntries } from '../render/bindings.ts';
+import { DEPTH_FORMAT } from '../render/forward-pipelines.ts';
+import type { Renderer, RenderScene } from '../render/renderer.ts';
+import type { Kind } from './particle-kinds.ts';
+
+/** The engine's one blend state (ARCHITECTURE §20): premultiplied colour; additive particles return alpha 0. */
+const PREMULTIPLIED: GPUBlendState = {
+  color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+  alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+};
+
+export interface KindGpu {
+  /** maxEmitters × capacity records (PARTICLE_RECORD_FLOATS floats each). */
+  readonly records: GPUBuffer;
+  readonly params: GPUBuffer;
+  /** Sorted kinds: maxEmitters × capacity ring positions; else null (the stand-in is bound). */
+  readonly order: GPUBuffer | null;
+  readonly group: GPUBindGroup;
+  readonly pipeline: GPURenderPipeline;
+  /** On tiers with scene depth, for a kind with `soft`: the pipeline that reads part A's depth. */
+  readonly softPipeline: GPURenderPipeline | null;
+}
+
+export interface ParticleGpu {
+  readonly device: GPUDevice;
+  readonly kinds: KindGpu[];
+  /** The particle clock (ParticleFrameStruct), written every frame. */
+  readonly clock: GPUBuffer;
+  /** The scene's group 0. */
+  readonly frameGroup: GPUBindGroup;
+  readonly depthLayout: GPUBindGroupLayout | null;
+  /** Group 2 of the soft pipelines and the depth view it binds (remade when the view changes). */
+  depthGroup: GPUBindGroup | null;
+  depthView: GPUTextureView | null;
+  /** Shader modules and pipelines this scene's kinds use (named from their features, shared across scenes). */
+  readonly pipelineNames: string[];
+}
+
+/** Whether this tier can draw soft particles: it has scene depth (depth of field), MSAA and the exact split. */
+export function softCapable(r: Renderer): boolean {
+  return r.knobs.depthOfField && r.knobs.msaa > 1 && r.knobs.opaqueColor === 'exact';
+}
+
+function constants(names: readonly string[], k: Kind): Record<string, number> {
+  const f = k.features;
+  const all: Record<string, number> = {
+    SORTED: f.sorted ? 1 : 0, VELOCITY: f.velocity ? 1 : 0, SHEET: f.sheet ? 1 : 0, GROUND: f.ground, DRAG: f.drag ? 1 : 0,
+    TURBULENCE: f.turbulence ? 1 : 0, LIT: f.lit ? 1 : 0, TEXTURED: f.textured ? 1 : 0, FOG: f.fog ? 1 : 0,
+  };
+  const out: Record<string, number> = {};
+  for (const n of names) out[n] = all[n];
+  return out;
+}
+
+/**
+ * Compiles the pipelines of `kinds` and creates their buffers and bind groups in the scene's scope. Load work
+ * (beginLoad/endLoad): a scene built after the first frame adds no late compile. A module whose WGSL fails reports
+ * its errors here.
+ */
+export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: readonly Kind[]): Promise<ParticleGpu> {
+  const device = r.device, cache = r.cache, mem = rs.mem;
+  beginLoad(cache);
+  try {
+    const module = shaderModule(cache, 'particles', particlesWgsl);
+    const kindLayout = bindGroupLayout(cache, 'particles.kind', layoutEntries(PARTICLE_GROUP));
+    const layout = pipelineLayout(cache, 'particles', [r.forward.frameLayout, kindLayout]);
+    const anySoft = kinds.some(k => k.features.soft);
+    const depthLayout = anySoft ? bindGroupLayout(cache, 'particles.depth', layoutEntries(PARTICLE_DEPTH_GROUP)) : null;
+    const softLayout = depthLayout !== null ? pipelineLayout(cache, 'particles.soft', [r.forward.frameLayout, kindLayout, depthLayout]) : null;
+    const names: string[] = [];
+    const pipeline = (k: Kind, soft: boolean): Promise<GPURenderPipeline> => {
+      const name = `particles${k.pipelineKey}${soft ? '.soft' : ''}.${r.colorFormat}.x${r.knobs.msaa}`;
+      names.push(name);
+      return renderPipeline(cache, name, {
+        layout: soft ? softLayout! : layout,
+        vertex: { module, entryPoint: 'vs_particle', constants: constants(PARTICLE_VERTEX_CONSTANTS, k) },
+        fragment: {
+          module, entryPoint: soft ? 'fs_particle_soft' : 'fs_particle', constants: constants(PARTICLE_FRAGMENT_CONSTANTS, k),
+          targets: [{ format: r.colorFormat, blend: PREMULTIPLIED }],
+        },
+        // Four vertices per particle; billboards face the camera, so neither side is culled.
+        primitive: { topology: 'triangle-strip', cullMode: 'none' },
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal' },
+        multisample: { count: r.knobs.msaa },
+      });
+    };
+    const compiling = Promise.all(kinds.map(k => Promise.all([pipeline(k, false), k.features.soft ? pipeline(k, true) : Promise.resolve(null)])));
+    compiling.catch(() => {}); // awaited below, after the compilation report
+    await shaderChecks(cache);
+    const pipelines = await compiling;
+
+    const clock = createBuffer(device, mem, 'particles.clock', ParticleFrameStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const standIn = kinds.some(k => !k.features.sorted) ? createBuffer(device, mem, 'particles.order (none)', 16, GPUBufferUsage.STORAGE) : null;
+    const sampler = device.createSampler({
+      label: 'particles', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+    });
+    const white = r.defaults.white.createView();
+    const gpuKinds = kinds.map((k, i): KindGpu => {
+      const particles = k.maxEmitters * k.capacity;
+      const records = createBuffer(device, mem, `particles.${k.name}.records`, particles * PARTICLE_RECORD_FLOATS * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+      const params = createBufferWithData(device, mem, `particles.${k.name}.params`, k.params, GPUBufferUsage.UNIFORM);
+      const order = k.features.sorted ? createBuffer(device, mem, `particles.${k.name}.order`, particles * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) : null;
+      const group = device.createBindGroup({
+        label: `particles.${k.name}`, layout: kindLayout,
+        entries: [
+          { binding: 0, resource: { buffer: records } },
+          { binding: 1, resource: { buffer: params } },
+          { binding: 2, resource: { buffer: clock } },
+          { binding: 3, resource: k.texture >= 0 ? rs.textures[k.texture].createView() : white },
+          { binding: 4, resource: sampler },
+          { binding: 5, resource: { buffer: order ?? standIn! } },
+        ],
+      });
+      return { records, params, order, group, pipeline: pipelines[i][0], softPipeline: pipelines[i][1] };
+    });
+    return {
+      device, kinds: gpuKinds, clock, frameGroup: rs.frameBindGroup, depthLayout, depthGroup: null, depthView: null, pipelineNames: names,
+    };
+  } finally {
+    endLoad(cache);
+  }
+}
+
+/** Group 2 of the soft pipelines for this frame's depth view: made when the view changed (first soft frame, resize). */
+export function depthGroupFor(g: ParticleGpu, view: GPUTextureView): GPUBindGroup {
+  if (g.depthView !== view || g.depthGroup === null) {
+    g.depthGroup = g.device.createBindGroup({ label: 'particles.depth', layout: g.depthLayout!, entries: [{ binding: 0, resource: view }] });
+    g.depthView = view;
+  }
+  return g.depthGroup;
+}

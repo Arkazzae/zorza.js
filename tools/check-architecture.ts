@@ -115,6 +115,13 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
     { to: 'src/scene/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type; not in §3', exception: true },
   ],
+  'src/fx': [
+    { to: 'src/core', why: '§3: fx depends on core' },
+    { to: 'src/gpu', why: '§3, §18: the particle buffers and pipelines are made through the GPU layer' },
+    { to: 'src/render', why: '§3, §18: particles draw in the main pass with the renderer\'s bindings, targets and stats; render reaches them only through its structural hook (SceneEffects)' },
+    { to: 'shaders', why: '§6, §18: the particle module and the tables generated with it' },
+    { to: 'src/scene/camera.ts', typeOnly: true, why: 'the particle prepare reads the camera through its type; not in §3', exception: true },
+  ],
   'src/ui': [
     { to: 'src/core', why: '§3: anchors.ts depends on core only and reads the scene through structural types' },
   ],

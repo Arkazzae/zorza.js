@@ -34,8 +34,9 @@ import { fail } from './core/assert.ts';
 import { createCamera, type Camera } from './scene/camera.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
-  renderFrame, type RenderScene, type Renderer, type SceneOptions,
+  renderFrame, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
 } from './render/renderer.ts';
+import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
   despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
   setDynamicTint, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions,
@@ -66,7 +67,17 @@ export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { Camera } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
-export type { SceneOptions } from './render/renderer.ts';
+export type { EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
+
+/** How a scene is built (src/render/renderer.ts SceneOptions), and the kinds of particle emitter it can make. */
+export interface SceneOptions extends RenderSceneOptions {
+  /**
+   * Kinds of particle emitter (ARCHITECTURE §18): their pipelines compile and their buffers are made while the scene
+   * loads, and Scene.particles adds and removes emitters of them at run time. Absent: no particles, and nothing of
+   * them is compiled, allocated or drawn.
+   */
+  particles?: readonly ParticleKindDesc[];
+}
 export type { Fog, FogDesc } from './render/fog.ts';
 export type { SpawnOptions } from './render/dynamic-draws.ts';
 export type { LightKind, ShadowDesc } from './render/content-types.ts';
@@ -248,6 +259,8 @@ export interface Scene {
    * frame, at no cost. Fog cannot be added to a scene built without it.
    */
   readonly fog: Fog | null;
+  /** The particles of a scene built with SceneOptions.particles (ARCHITECTURE §18), else null. */
+  readonly particles: Particles | null;
   meshIndex(name: string): number;
   /** Renderer-internal state (for tools and tests). Throws once the scene is destroyed. */
   readonly internal: RenderScene;
@@ -331,7 +344,9 @@ function destroyedScene(what: string): never {
 }
 
 /** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
-function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: Scene, internal: RenderScene) => void): Scene {
+function wrapScene(
+  renderer: Renderer, internal: RenderScene, release: (scene: Scene, internal: RenderScene) => void, fx: ParticleSystem | null = null,
+): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
   let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors() };
@@ -346,6 +361,7 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
     get stretch() { return st !== null && st.dyn.st !== null ? st.dyn.st.ratios : NO_FLOATS; },
     clearColor: internal.clearColor,
     fog: internal.fog,
+    particles: fx !== null ? fx.api : null,
     get instancesAlive() { return st !== null ? st.dyn.alive : 0; },
     maxInstances: internal.dynamic.maxSlots - 1,
     generationLimit: internal.dynamic.genLimit,
@@ -488,6 +504,7 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
       if (s === null) return;
       lightCulling = s.internal.clusters.mode;
       st = null;
+      if (fx !== null) fx.release();
       release(scene, s.internal);
     },
   };
@@ -647,8 +664,28 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         syncMemory(e.renderer);
         fail('createScene: the engine was destroyed while the scene was loading');
       }
+      // Particles (ARCHITECTURE §18): their pipelines and buffers, as load work of this scene.
+      let fx: ParticleSystem | null = null;
+      if (sceneOptions?.particles !== undefined) {
+        try {
+          // Loaded with the first scene that has particles: a game without them does not download the module.
+          const { createParticles } = await import('./fx/particles.ts');
+          fx = await createParticles(e.renderer, internal, sceneOptions.particles);
+        } catch (err) {
+          releaseRenderScene(e.renderer, internal);
+          syncMemory(e.renderer);
+          if (st === null) fail('createScene: the engine was destroyed while the scene was loading');
+          throw err;
+        }
+        if (st === null) {
+          releaseRenderScene(e.renderer, internal);
+          syncMemory(e.renderer);
+          fail('createScene: the engine was destroyed while the scene was loading');
+        }
+        internal.effects = fx;
+      }
       stats.sceneBuildMs = internal.buildMs;
-      const scene = wrapScene(e.renderer, internal, releaseScene);
+      const scene = wrapScene(e.renderer, internal, releaseScene, fx);
       scenes.add(scene);
       syncMemory(e.renderer);
       return scene;

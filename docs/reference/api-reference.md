@@ -25,6 +25,7 @@ Animation, audio, input, physics and math are separate modules with entries of t
 - [Scene](#scene)
 - [Camera](#camera)
 - [Post](#post)
+- [Particles](#particles)
 - [Anchors](#anchors)
 - [Lights and content](#lights-and-content)
 - [Meshes built in code](#meshes-built-in-code)
@@ -98,6 +99,7 @@ Every frame runs in this order: the game's `update`, the removal flush, the atta
 | `keepMergedSources` | `false` | Keep meshes on the GPU even when every placement of them was merged into static geometry. Without it, spawning such a mesh fails. |
 | `lightCulling` | `'auto'` | `'flat'`, `'clustered'` or `'auto'`; see [lights](../guides/lights-and-shadows.md#many-lights). |
 | `fog` | none | A `FogDesc` `{ color?, density? }`: the scene is built with fog and has a live `scene.fog`. Without it the scene has no fog and cannot gain it. See [fog](../guides/fog.md). |
+| `particles` | none | `ParticleKindDesc[]`: the kinds of particle emitter the scene can make. Their pipelines compile and their buffers are made while it loads; `scene.particles` adds emitters of them at run time. Without it the scene has no particles and nothing of them is compiled, allocated or drawn. See [Particles](#particles) and the [particles guide](../guides/particles.md). |
 | `stretch` | none | Meshes (indices or names; `true`: every mesh) whose dynamic instances may take a per-axis scale, mirrors included (`setScale`). Every instance of a listed mesh draws through its stretch pipelines, its proportions 1 until set; their stretch and mirror pipelines are compiled while the scene loads and the dynamic set keeps 16 more bytes per slot. Instances of other meshes, and a scene without it, are exactly what they were. See [per-axis scale](../guides/scenes-and-instances.md#per-axis-scale-and-mirrors). |
 
 ## Scene
@@ -142,6 +144,7 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `envIntensity` | `number` (default 1) | Intensity of the environment lighting. |
 | `clearColor` | `Float64Array` (3) | Background where nothing is drawn: linear scene-referred RGB, default `(0.012, 0.010, 0.009)`. Write the components. |
 | `fog` | `Fog \| null` (read-only reference) | The fog of a scene built with `SceneOptions.fog`, else `null`: `color` (`Float64Array` (3), linear scene-referred RGB; write the components) and `density` (per metre, along the view depth). Write the fields at any time; the next frame applies them at no cost. See [fog](../guides/fog.md). |
+| `particles` | `Particles \| null` (read-only reference) | The particles of a scene built with `SceneOptions.particles`, else `null`. See [Particles](#particles). On a destroyed scene its queries and writes do nothing and `addEmitter` throws. |
 | `meshIndex` | `(name) => number` | Index of a mesh by name; fails for an unknown name. |
 | `internal`, `attachments` | read-only | Renderer and attachment state for tools and tests. Throw once the scene is destroyed. |
 | `destroy()`, `destroyed` | | Releases everything the scene owns. After it, queries and writes are no-ops with the dead-handle answer and calls that create something throw. A second call does nothing. |
@@ -244,6 +247,63 @@ Each kind of motion decays exponentially and moves the pose by exactly what the 
 | `sceneColorForDisplay` | `(out: Float64Array, srgb: ArrayLike<number>, toneMapper = 'neutral', exposure = 1) => Float64Array` | The linear scene colour that the output pass shows as the sRGB colour `srgb` (components in [0, 1]) under that tone mapper and exposure: for a fog or clear colour known by its displayed value. Exact with bloom, the LUT, vignette and grain off; a colour the curve cannot produce gives the nearest it reaches. See [fog](../guides/fog.md#fog-and-tone-mapping). |
 
 `ToneMapper` is `'neutral' | 'aces' | 'agx' | 'none'`.
+
+## Particles
+
+`scene.particles` (`Particles`, from `src/fx/particles.ts`; ARCHITECTURE §18). Emitter handles have the shape of instance handles; `0` is never a live handle, and every call with a dead handle does nothing. Every method is allocation-free.
+
+| Member | Signature | Meaning |
+| --- | --- | --- |
+| `kinds` | `readonly string[]` | The kinds' names, in `SceneOptions.particles` order. |
+| `kindIndex` | `(name) => number` | Index of a kind; an `EngineError` for an unknown name. |
+| `addEmitter` | `(kind: number \| string, options?: EmitterOptions) => number` | An emitter of the kind; returns its handle, or 0 when every emitter of the kind is in use (`maxEmitters`; a removed emitter is in use until its last particle dies, unless removed at once). Compiles and allocates nothing. |
+| `removeEmitter` | `(emitter, immediate = false) => boolean` | The handle is dead at once and nothing more spawns; the particles live out their lives, or with `immediate` vanish now. False for a dead handle. |
+| `isEmitterAlive` | `(emitter) => boolean` | |
+| `setEmitterTransform` | `(emitter, px, py, pz, qx, qy, qz, qw) => void` | World position and rotation (unit quaternion). New particles start along the path from the last position and inherit the move's velocity by the kind's `inherit`; the first call after `addEmitter` places it without a path. |
+| `setEmitterPosition` | `(emitter, px, py, pz) => void` | The same with the rotation kept. |
+| `setEmitterRate` | `(emitter, rate) => void` | Particles per second from now on; 0 stops the stream. |
+| `stopEmitter` | `(emitter) => void` | `setEmitterRate(emitter, 0)`. |
+| `burst` | `(emitter, count) => void` | Spawns `count` particles in the next frame at the emitter's pose. Beyond the ring's room they are dropped (`stats.particles.dropped`). |
+| `attachEmitter` | `(emitter, instance, offset?: ArrayLike<number>) => boolean` | Follow a scene instance at `offset` in its frame: `[px, py, pz]` or `[px, py, pz, qx, qy, qz, qw]`, the position scaled by the instance's uniform scale. When the instance is removed the emitter is removed, its particles living out their lives. False for a dead emitter or instance. |
+| `detachEmitter` | `(emitter) => boolean` | Stop following; the emitter stays where it is. |
+| `timeScale` | `number` (default 1) | Multiplies the frame time the particle clock advances by; 0 holds every particle and spawns nothing. |
+| `time` | `number` (read-only) | The particle clock, seconds. |
+| `emitters` | `number` (read-only) | Emitters that exist, removed ones still draining included. |
+
+`EmitterOptions`: `rate` (default the kind's), `position` (`[x, y, z]`, default the origin), `rotation` (`[x, y, z, w]`), `attach` (an instance handle) and `offset` (as for `attachEmitter`).
+
+`ParticleKindDesc`, one entry of `SceneOptions.particles`. Every field is checked when the scene is built, and a bad one fails with an `EngineError` naming the kind and the field.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | Unique among the scene's kinds. |
+| `capacity` | required | Particles one emitter holds at once (its ring). Spawns beyond it are dropped. |
+| `maxEmitters` | 4 | Emitters of this kind that can exist at once; `maxEmitters × capacity × 32` bytes of GPU buffer, at most 4 194 304 particles. |
+| `rate` | 0 | Particles per second of a new emitter. |
+| `life` | required | Seconds, a number or `[min, max]`; above 0, at most 256. |
+| `shape` | `{ kind: 'point' }` | Start points in the emitter's frame: `{ kind: 'sphere', radius, surface? }`, `{ kind: 'box', size: [x, y, z] }` (full extents), `{ kind: 'disc', radius }` or `{ kind: 'cone', radius, angle }` (a disc across `direction`, directions tilted outward by up to `angle` at the rim). |
+| `direction` | `[0, 1, 0]` | Direction in the emitter's frame. |
+| `spread` | 0 | Half-angle of the cone of directions around it, radians (π: every direction). |
+| `radial` | `false` | Directions from the shape's centre through each start point instead. |
+| `speed` | 0 | m/s, a number or a range. |
+| `inherit` | 0 | Share of the emitter's own velocity a particle starts with. |
+| `gravity` | `[0, 0, 0]` | Acceleration, m/s². |
+| `drag` | 0 | Linear drag, 1/s. Not with a bouncing ground. |
+| `turbulence` | none | `{ amplitude, frequency }`: a sinusoidal wander per axis (metres, Hz). |
+| `ground` | none | A plane at `height` (default 0): particles bounce on it (`bounce`, the vertical speed kept, at most 0.95, default 0.4; `friction`, the horizontal speed kept per bounce, default 0.8), or with `kill: true` die on reaching it. |
+| `size` | required | Billboard width, metres, a number or a range. |
+| `sizeOverLife` | 1 | Keys `[t, factor]`, t from 0 to 1. |
+| `color` | white | One linear RGBA (above 1 for light; straight alpha), or keys `[t, r, g, b, a]`. |
+| `rotation`, `spin` | 0 | First rotation (radians) and spin (radians per second) of camera-facing billboards, numbers or ranges. |
+| `align` | `'camera'` | `'velocity'`: stretched along the velocity. |
+| `stretch` | 0 | Velocity-aligned billboards are longer by speed × stretch metres. |
+| `blend` | `'additive'` | `'premultiplied'`: hides what is behind by its alpha. |
+| `sort` | `false` | Premultiplied kinds: each emitter's particles drawn far to near, sorted on the CPU every frame. |
+| `texture` | none | Index into the scene's textures; without one, a round soft dot. |
+| `sheet` | none | `{ columns, rows, frames?, fps?, randomStart? }`: the texture is a sheet of frames, played at `fps` (0: once over the life). |
+| `soft` | 0 | Fade over this many metres in front of surfaces (high and ultra tiers). |
+| `lit` | `false` | Shade with the environment and the first directional light. |
+| `fog` | `true` | In a scene with fog, whether these particles are fogged. |
 
 ## Anchors
 

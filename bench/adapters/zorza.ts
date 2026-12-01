@@ -110,10 +110,25 @@ export function createAdapter(): Adapter {
       instanceCount = s.instances?.count ?? 0;
       chars = s.skinned?.count ?? 0;
       J = s.skinned?.jointCount ?? 0;
+      // Particles (scene particles100k): one kind for the fountains, its pipeline compiled with the scene; the
+      // engine spawns them and the vertex shader moves them (ARCHITECTURE §18). The dot is the shader's own (no texture).
+      const ps = s.particles;
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, instanceCount + chars), jointCapacity: Math.max(1, chars * J),
         maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
+        ...(ps ? {
+          particles: [{
+            name: 'fountain', capacity: ps.capacity, maxEmitters: ps.count, rate: ps.rate, life: ps.life, speed: ps.speed, spread: ps.spread,
+            gravity: ps.gravity, size: [ps.size[0], ps.size[0]], sizeOverLife: [[0, 1], [1, ps.size[1] / ps.size[0]]],
+            color: [[0, ps.colorStart[0], ps.colorStart[1], ps.colorStart[2], ps.colorStart[3]], [1, ps.colorEnd[0], ps.colorEnd[1], ps.colorEnd[2], ps.colorEnd[3]]],
+            blend: 'additive',
+          }],
+        } : {}),
       });
+      if (ps) {
+        for (let i = 0; i < ps.count; i++) es.particles!.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
+        notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
+      }
       es.envIntensity = 0;
       es.exposure = 1;
       device = es.internal.dynamic.device;
@@ -160,7 +175,7 @@ export function createAdapter(): Adapter {
       return {
         drawCalls: st.drawCalls, triangles: st.triangles, staticDraws: st.staticDraws, staticDrawsTotal: st.staticDrawsTotal,
         chunks: st.chunks, chunksVisible: st.chunksVisible, dynamicDraws: st.dynamicDraws, dynamicVisible: st.dynamicVisible,
-        dynamicInstances: st.dynamicInstances, uploadBytes: st.uploadBytes,
+        dynamicInstances: st.dynamicInstances, uploadBytes: st.uploadBytes, particles: { ...st.particles },
         gpuBufferBytes: st.bufferBytes, gpuTextureBytes: st.textureBytes, gpuTargetBytes: st.targetBytes,
         msaa: st.msaa, hdrTarget: true, colorFormat: st.colorFormat, toneMapping: 'PBR Neutral (output pass)',
         lightPath: es && (es as unknown as { lightCulling?: string }).lightCulling !== undefined

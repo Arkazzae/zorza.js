@@ -5,10 +5,10 @@
 
 import { createRng, srgb } from './rng.ts';
 import { box, builder, capsule, cylinder, finish, plane, sphere, torus, triangleCount } from './geometry.ts';
-import { checker, planks, uvGrid } from './textures.ts';
-import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
+import { checker, planks, softDot, uvGrid } from './textures.ts';
+import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -361,8 +361,42 @@ export function buildLights500(): Scene {
   };
 }
 
+// ---------------------------------------------------------------------------
+// particles100k: four fountains of 25,000 live particles each over a lit ground, under a slowly turning camera.
+
+export function buildParticles100k(): Scene {
+  const textures: TextureData[] = [checker('checker', 256, 8, [150, 146, 140], [90, 86, 80])];
+  const materials: MaterialData[] = [{ name: 'ground', color: [1, 1, 1], roughness: 0.8, metallic: 0, map: 0 }];
+  const meshes: MeshData[] = [];
+  const st = new StaticList();
+  const b = builder(); plane(b, 60, 60, 4, 4, 10); meshes.push(finish(b, 'ground'));
+  st.add(0, 0, 0, 0, 0);
+  const statics = st.done();
+  const lights: LightData[] = [{ color: [1, 0.95, 0.9], intensity: 400, range: 60 }];
+  // 12,500 a second living 1.6–2.4 s (2 s on average): 25,000 alive per fountain, 100,000 in all.
+  const particles: ParticleSet = {
+    count: 4, positions: Float32Array.from([-7, 0.2, -4, 7, 0.2, -4, -7, 0.2, 6, 7, 0.2, 6]),
+    rate: 12500, capacity: 31000, life: [1.6, 2.4], speed: [6, 9], spread: 0.35, gravity: [0, -9.81, 0],
+    size: [0.14, 0.05], colorStart: [1, 0.55, 0.15, 1], colorEnd: [0.25, 0.08, 0.9, 0],
+    sprite: softDot('dot', 64),
+  };
+  return {
+    name: 'particles100k', meshes, textures, materials, statics, lights, lightPositions: Float32Array.from([0, 12, 0]), lightsMove: false,
+    instances: null, skinned: null, particles, fovY: FOV, near: 0.1, far: 500, clear: CLEAR, chunkSize: 16,
+    triangles: staticTriangles(meshes, statics),
+    camera(frame, out) {
+      const a = 0.25 * Math.sin(frame / 600);
+      setPose(out, 30 * Math.sin(a), 11, 30 * Math.cos(a), 0, 3.5, 1);
+    },
+    update() {
+      // The particles move inside each engine: their simulation is engine work.
+    },
+  };
+}
+
 export function buildScene(name: string): Scene {
   switch (name) {
+    case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
     case 'instances100k': return buildInstances100k();
     case 'skinned200': return buildSkinned200();
