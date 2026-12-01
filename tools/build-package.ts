@@ -1,7 +1,7 @@
 // Builds the npm package of the engine into package/: JavaScript and .d.ts
 // declarations for every file the package entries reach, a package.json for
-// publication, README.md and LICENSE. The publish workflow runs it, then
-// tools/check-package.ts, then `npm publish ./package`.
+// publication, README.md, LICENSE and THIRD_PARTY_NOTICES.md. The publish
+// workflow runs it, then tools/check-package.ts, then `npm publish ./package`.
 //
 //   TSC=/path/to/tsc node tools/build-package.ts [--out <dir>]
 //
@@ -37,6 +37,13 @@ const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const PACKAGE_DIR = 'package';
 /** The directory inside the package that holds the built files, mirroring the repository (dist/src, dist/shaders). */
 export const DIST = 'dist';
+/**
+ * The notices and licence texts of the code ported from other projects. npm puts README.md and LICENSE in every
+ * tarball by itself but not this, so the published "files" names it, as the repository's does for a git install.
+ */
+export const NOTICES = 'THIRD_PARTY_NOTICES.md';
+/** Files copied unchanged from the repository root into the package. */
+export const ROOT_FILES: readonly string[] = ['README.md', 'LICENSE', NOTICES];
 
 /** The fields of the repository's package.json this script reads. */
 export interface RepoManifest {
@@ -96,7 +103,7 @@ export function publishedManifest(repo: RepoManifest): Record<string, unknown> {
   }
   exports['./package.json'] = './package.json';
   out.exports = exports;
-  out.files = [DIST];
+  out.files = [DIST, NOTICES];
   out.sideEffects = false;
   return out;
 }
@@ -283,12 +290,12 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   // The rest of the package.
   const manifest = publishedManifest(repo);
   await writeFile(join(outDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  for (const file of ['README.md', 'LICENSE']) await copyFile(join(root, file), join(outDir, file));
+  for (const file of ROOT_FILES) await copyFile(join(root, file), join(outDir, file));
 
   // What was written must be exactly what the sources map to, and every relative specifier must
   // name a file of the package.
   const files = listFiles(outDir).sort();
-  const expected = new Set<string>(['package.json', 'README.md', 'LICENSE']);
+  const expected = new Set<string>(['package.json', ...ROOT_FILES]);
   for (const s of sources) {
     if (!s.endsWith('.d.ts')) expected.add(jsPathOf(s));
     if (options.tsc) expected.add(declarationPathOf(s));

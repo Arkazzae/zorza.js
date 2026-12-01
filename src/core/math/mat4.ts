@@ -1,5 +1,9 @@
 // Column-major 4×4 matrices on Float32Array(16), column vectors:
 // element (row r, column c) is m[c * 4 + r]; mul(out, a, b) computes a · b.
+//
+// invert matches gl-matrix v3.4.4's mat4.invert, MIT License, Copyright (c)
+// 2015-2025, Brandon Jones, Colin MacKenzie IV; full notice in
+// THIRD_PARTY_NOTICES.md.
 
 export type Mat4 = Float32Array;
 export type Mat4Like = ArrayLike<number>;

@@ -2,6 +2,10 @@
 // steps need no update, surface-area insertion cost, AVL rotations to keep
 // the height logarithmic. All nodes live in registered typed arrays, so a
 // snapshot restores the exact tree and therefore the exact pair order.
+//
+// The tree matches Box2D v2.4.1's b2DynamicTree (b2_dynamic_tree.cpp), in 3D
+// with surface area in place of perimeter. MIT License, Copyright (c) 2019
+// Erin Catto; full notice in THIRD_PARTY_NOTICES.md.
 
 import { fail } from '../core/assert.ts';
 import type { StateRegistry } from './state.ts';

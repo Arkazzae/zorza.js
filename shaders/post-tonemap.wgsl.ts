@@ -1,6 +1,13 @@
 // Tone mapping operators for the output pass. Every constant comes from
 // src/render/post-tonemap.ts, which also holds the CPU reference
 // implementations the tests check.
+//
+// Ported code, full notices in THIRD_PARTY_NOTICES.md: pbrNeutral translated
+// from GLSL into WGSL from Khronos's reference implementation
+// (PBR_Neutral/pbrNeutral.glsl), Apache License 2.0, Copyright 2024 The
+// Khronos Group, Inc.; acesFitted from Baking Lab's ACES.hlsl, MIT License,
+// Copyright (c) 2016 MJP; agx from the minimal AgX of Benjamin Wrensch, MIT
+// License, Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch).
 
 import {
   ACES_FIT, ACES_INPUT_WGSL, ACES_OUTPUT_WGSL, AGX_INSET_COLUMNS, AGX_MAX_EV, AGX_MIN_EV, AGX_OUTSET_COLUMNS, AGX_POLY,

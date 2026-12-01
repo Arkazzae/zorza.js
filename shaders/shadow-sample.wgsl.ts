@@ -8,6 +8,10 @@
 // towards the light (constant bias). Casters add a slope-scaled bias in the
 // depth pipeline (shadow-pipelines.ts). textureSampleCompareLevel because the
 // light loops are non-uniform control flow.
+//
+// shadowPcf follows SampleShadowMapOptimizedPCF (the 5×5 case) of MJP's
+// Shadows sample, Shadows/Mesh.hlsl, MIT License, Copyright (c) 2016 MJP; full
+// notice in THIRD_PARTY_NOTICES.md.
 
 export default /* wgsl */ `
 fn shadowTap(uv: vec2f, rect: vec4f, page: i32, depth: f32) -> f32 {

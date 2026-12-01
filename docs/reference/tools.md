@@ -194,8 +194,8 @@ Builds the package that npm receives, into `package/` (git-ignored; `--out` pick
 
 - **JavaScript:** the types removed as by `build.ts`, and relative `.ts` specifiers rewritten to `.js`, which keeps every line and column of the source;
 - **declarations:** `tsc --declaration --emitDeclarationOnly` with the browser options of `typecheck.ts`, the same specifier rewrite (the compiler keeps `.ts` in them), and the sources' `/// <reference path>` directives, which the compiler drops; `src/gpu/webgpu-constants.d.ts` is copied;
-- **`package.json`:** `name`, `version`, `description`, `keywords`, `homepage`, `bugs`, `license`, `repository` and `type` from the repository's, `exports` with `{ "types", "default" }` per entry, `types`, `files: ["dist"]`, `sideEffects: false`; no scripts, dependencies or `engines`;
-- `README.md` and `LICENSE`.
+- **`package.json`:** `name`, `version`, `description`, `keywords`, `homepage`, `bugs`, `license`, `repository` and `type` from the repository's, `exports` with `{ "types", "default" }` per entry, `types`, `files: ["dist", "THIRD_PARTY_NOTICES.md"]` (npm adds `README.md` and `LICENSE` by itself, not the notices), `sideEffects: false`; no scripts, dependencies or `engines`;
+- `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 It then checks that the files written are exactly those, that every relative specifier in them names a file of the package, and that no declaration has a multi-line string as its type (an exported WGSL text left untyped; ARCHITECTURE §6). It prints `build-package: zorzajs@<version>: N sources -> N files (N kB JavaScript, N kB declarations; TypeScript <version>) -> package (N ms)`. Exit status 1, with the reason, when `TSC` is not set or not TypeScript 6.0 or newer, a source does not strip, the compiler reports an error, or a check fails.
 
@@ -209,7 +209,7 @@ Checks the package `build-package.ts` wrote (`--package`, default `package/`) th
 
 | Check | Passes when |
 | --- | --- |
-| contents | The tarball holds `package.json`, `README.md`, `LICENSE` and `dist/` only, every `exports` target is in it, and every `.js` has its `.d.ts`. Prints the file count and the packed and unpacked sizes. |
+| contents | The tarball holds `package.json`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and `dist/` only, and all four of those files, every `exports` target is in it, and every `.js` has its `.d.ts`. Prints the file count and the packed and unpacked sizes. |
 | Node | Plain Node imports all eight entries, `vec3.cross` gives the expected vector, a ball dropped on a box rests on it after 120 physics steps, and a model of a box and a sphere from `zorzajs/geometry` builds into the expected mesh. |
 | TypeScript, per version | `tsc` reports no error for a file that imports every entry, with `"moduleResolution"` `"bundler"` and with `"nodenext"`, and for one that imports `core` and `physics` without `lib.dom`. The settings are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noImplicitReturns`, `verbatimModuleSyntax`, `isolatedModules` and `"skipLibCheck": false`, without `allowImportingTsExtensions` or `erasableSyntaxOnly`. |
 | Vite | `vite build` of a page that imports only `createEngine`, and of one that imports only `createOrbit`, `EngineError` and `vec3`, succeeds. Prints the size of each, minified and with gzip. |

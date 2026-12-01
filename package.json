@@ -33,7 +33,8 @@
   },
   "files": [
     "src",
-    "shaders"
+    "shaders",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "sideEffects": false,
   "engines": {

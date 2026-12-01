@@ -19,7 +19,11 @@
 //
 // three.js's tone mappers are ported from the vendored r187 sources, the line
 // of each named; Zorza's come from src/render/post-tonemap.ts, the same
-// functions its tests check against the shader.
+// functions its tests check against the shader. The ported code is three.js's
+// (MIT License, Copyright © 2010-2026 three.js authors), and threeNeutral is
+// Khronos's PBR Neutral reference implementation translated from GLSL into
+// TypeScript (Apache License 2.0, Copyright 2024 The Khronos Group, Inc.), by
+// way of three.js; full notices in THIRD_PARTY_NOTICES.md.
 
 import { linearToSrgb, toneMapAces, toneMapAgx, toneMapNeutral, ACES_FIT, ACES_INPUT_ROWS, ACES_OUTPUT_ROWS, AGX_INSET_COLUMNS, AGX_MAX_EV, AGX_MIN_EV, AGX_OUTSET_COLUMNS, AGX_POLY } from '../../src/render/post-tonemap.ts';
 

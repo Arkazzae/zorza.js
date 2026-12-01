@@ -29,7 +29,10 @@ export function luminance(r: number, g: number, b: number): number {
 
 /**
  * Khronos PBR Neutral tone mapping, reference CPU implementation matching
- * shaders/output.wgsl.ts (used by tests and tools).
+ * shaders/output.wgsl.ts (used by tests and tools). Translated from GLSL into
+ * TypeScript from Khronos's reference implementation
+ * (PBR_Neutral/pbrNeutral.glsl), Apache License 2.0, Copyright 2024 The
+ * Khronos Group, Inc.; full notice in THIRD_PARTY_NOTICES.md.
  */
 export function pbrNeutral(out: Float32Array, r: number, g: number, b: number): Float32Array {
   const startCompression = 0.8 - 0.04;

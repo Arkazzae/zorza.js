@@ -32,8 +32,8 @@ Every page of these docs imports by relative path, as the example pages do. In a
 
 | Install | Files | Needs |
 | --- | --- | --- |
-| npm, 0.4.0 and later | `dist/`: JavaScript modules, which are the sources with the types removed (same lines and columns, comments kept), and `.d.ts` declarations; each entry is the file beside its source path, so `src/index.ts` is `dist/src/index.js` with `dist/src/index.d.ts`. Also `package.json`, `README.md` and `LICENSE`. | No TypeScript settings ([TypeScript](#typescript)), any bundler ([Vite](#vite)), and plain Node for code that uses no browser API ([Node](#node)). |
-| npm before 0.4.0, and every git tag | `src/` and `shaders/`: the TypeScript sources, which `exports` point at. | TypeScript 6.0 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite ([TypeScript for the sources](#typescript-for-the-sources)). |
+| npm, 0.4.0 and later | `dist/`: JavaScript modules, which are the sources with the types removed (same lines and columns, comments kept), and `.d.ts` declarations; each entry is the file beside its source path, so `src/index.ts` is `dist/src/index.js` with `dist/src/index.d.ts`. Also `package.json`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`. | No TypeScript settings ([TypeScript](#typescript)), any bundler ([Vite](#vite)), and plain Node for code that uses no browser API ([Node](#node)). |
+| npm before 0.4.0, and every git tag | `src/` and `shaders/`: the TypeScript sources, which `exports` point at. From 0.4.0 also `THIRD_PARTY_NOTICES.md`. | TypeScript 6.0 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite ([TypeScript for the sources](#typescript-for-the-sources)). |
 
 Nothing is built when the package is installed, and nothing runs: npm gets the JavaScript built for the release, and git gets the sources. Why is at the [end of this page](#why-npm-gets-javascript-and-git-the-sources).
 

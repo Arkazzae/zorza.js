@@ -2,8 +2,9 @@
 // would meet it: packs it, installs the tarball into throwaway projects in a
 // temporary directory and checks
 //
-//   contents   the tarball holds package.json, README.md, LICENSE and dist/
-//              only, every export target is in it, every .js has its .d.ts;
+//   contents   the tarball holds package.json, README.md, LICENSE,
+//              THIRD_PARTY_NOTICES.md and dist/ only, every export target is
+//              in it, every .js has its .d.ts;
 //   types      tsc --noEmit on a file that imports every entry, with a strict
 //              consumer tsconfig (strict, noUncheckedIndexedAccess,
 //              exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature,
@@ -32,17 +33,38 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { PACKAGE_DIR } from './build-package.ts';
+import { PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The versions CI checks with; --typescript and --vite override them. */
 export const TYPESCRIPT_VERSIONS: readonly string[] = ['6.0.3', '7.0.2'];
 export const VITE_VERSION = '8.4.0';
 
-/** Paths a published tarball may hold: the manifest, the readme, the licence and the built files. */
+/** Paths a published tarball must hold besides the built files: manifest, readme, licence and third-party notices. */
+export const REQUIRED_IN_TARBALL: readonly string[] = ['package.json', ...ROOT_FILES];
+
+/** Paths a published tarball may hold: those it must hold and the built files. */
 export function allowedInTarball(path: string): boolean {
-  return path === 'package.json' || path === 'README.md' || path === 'LICENSE'
+  return REQUIRED_IN_TARBALL.includes(path)
     || (path.startsWith('dist/') && (path.endsWith('.js') || path.endsWith('.d.ts')));
+}
+
+/**
+ * What is wrong with a tarball's file list (paths as `npm pack --json` gives them) for its manifest's "exports":
+ * a path it may not hold, one of REQUIRED_IN_TARBALL missing, an export target missing, a .js without its .d.ts.
+ */
+export function tarballProblems(
+  paths: readonly string[], exportsMap: Readonly<Record<string, string | Readonly<Record<string, string>>>>,
+): string[] {
+  const problems: string[] = [];
+  for (const p of paths) if (!allowedInTarball(p)) problems.push(`unexpected ${p}`);
+  for (const p of REQUIRED_IN_TARBALL) if (!paths.includes(p)) problems.push(`missing ${p}`);
+  for (const [subpath, target] of Object.entries(exportsMap)) {
+    const targets = typeof target === 'string' ? [target] : Object.values(target);
+    for (const t of targets) if (!paths.includes(t.slice(2))) problems.push(`exports["${subpath}"] names ${t}, which the tarball lacks`);
+  }
+  for (const p of paths) if (p.endsWith('.js') && !paths.includes(`${p.slice(0, -3)}.d.ts`)) problems.push(`${p} has no .d.ts`);
+  return problems;
 }
 
 /** The strict settings a consumer may use; none of them may report an error inside the package. */
@@ -236,22 +258,15 @@ function checkContents(packageDir: string, packDir: string): { outcome: Outcome;
   const info = (Array.isArray(parsed) ? parsed : Object.values(parsed))[0];
   if (!info) throw new Error(`npm pack printed no result:\n${out}`);
   const paths = info.files.map(f => f.path);
-  const problems: string[] = [];
-  for (const p of paths) if (!allowedInTarball(p)) problems.push(`unexpected ${p}`);
-  for (const p of ['package.json', 'README.md', 'LICENSE']) if (!paths.includes(p)) problems.push(`missing ${p}`);
   const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as { exports: Record<string, string | Record<string, string>> };
-  for (const [subpath, target] of Object.entries(manifest.exports)) {
-    const targets = typeof target === 'string' ? [target] : Object.values(target);
-    for (const t of targets) if (!paths.includes(t.slice(2))) problems.push(`exports["${subpath}"] names ${t}, which the tarball lacks`);
-  }
-  for (const p of paths) if (p.endsWith('.js') && !paths.includes(`${p.slice(0, -3)}.d.ts`)) problems.push(`${p} has no .d.ts`);
+  const problems = tarballProblems(paths, manifest.exports);
   const tarball = join(packDir, info.filename);
   return {
     tarball,
     outcome: {
       name: 'contents', ok: problems.length === 0,
       detail: `${info.filename}: ${info.entryCount} files, ${kB(info.size)} packed, ${kB(info.unpackedSize)} unpacked`
-        + (problems.length ? `\n  ${problems.slice(0, 20).join('\n  ')}${problems.length > 20 ? `\n  … ${problems.length - 20} more` : ''}` : '; only package.json, README.md, LICENSE and dist/'),
+        + (problems.length ? `\n  ${problems.slice(0, 20).join('\n  ')}${problems.length > 20 ? `\n  … ${problems.length - 20} more` : ''}` : `; only ${REQUIRED_IN_TARBALL.join(', ')} and dist/`),
     },
   };
 }

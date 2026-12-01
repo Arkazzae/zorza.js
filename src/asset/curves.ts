@@ -5,8 +5,9 @@
 //
 // Ported from three.js r187 (src/extras/core/Curve.js, src/extras/curves/CatmullRomCurve3.js,
 // QuadraticBezierCurve3.js, CubicBezierCurve3.js, src/extras/core/Interpolations.js), MIT License, Copyright ©
-// 2010-2026 three.js authors. The arithmetic keeps three's order of operations so results agree to the last bit
-// where the JavaScript engine's Math functions do. Load-time code: it allocates.
+// 2010-2026 three.js authors; full notice in THIRD_PARTY_NOTICES.md. The arithmetic keeps three's order of
+// operations so results agree to the last bit where the JavaScript engine's Math functions do. Load-time code: it
+// allocates.
 
 import { fail } from '../core/assert.ts';
 

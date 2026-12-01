@@ -58,7 +58,10 @@ export const COUNT_NARROW = 0, COUNT_CONSTRAINTS = 1, COUNT_VISITS = 2, COUNT_PA
 
 export interface Softness { biasRate: number; massScale: number; impulseScale: number }
 
-/** Soft constraint coefficients for stiffness `hertz`, damping ratio `zeta`, substep h. */
+/**
+ * Soft constraint coefficients for stiffness `hertz`, damping ratio `zeta`, substep h. Matches Box2D v3.0.0's
+ * b2MakeSoft (src/solver.h), MIT License, Copyright (c) 2022 Erin Catto; full notice in THIRD_PARTY_NOTICES.md.
+ */
 export function makeSoft(out: Softness, hertz: number, zeta: number, h: number): Softness {
   if (hertz === 0) { out.biasRate = 0; out.massScale = 1; out.impulseScale = 0; return out; }
   const omega = 6.283185307179586 * hertz;

@@ -77,3 +77,5 @@ The entries are `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zo
 ## License
 
 [MIT](LICENSE)
+
+Some files contain code ported from other projects under their own licenses, which [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists with their full texts; the npm package and git installs include it.

@@ -8,11 +8,12 @@
 // glTF's (ARCHITECTURE §2), and three's generators assume its image textures' default flipY, which puts the
 // origin at the bottom left, so this way an image lands on each face as it does in three.js.
 //
-// Ported from three.js r187 (src/geometries/*.js), MIT License, Copyright © 2010-2026 three.js authors. The
-// arithmetic keeps three's order of operations, so the float32 arrays equal three's bit for bit (uvs once v is
-// flipped) where the JavaScript engine's Math functions agree: bench/geometry/three-primitives.ts compares them with
-// the vendored three in Node (all 33 of its calls equal), and test/asset/primitives.test.ts checks fingerprints of
-// three's arrays (counts, groups and triangles exactly, the floats within a tolerance) without it.
+// Ported from three.js r187 (src/geometries/*.js), MIT License, Copyright © 2010-2026 three.js authors; full notice
+// in THIRD_PARTY_NOTICES.md. The arithmetic keeps three's order of operations, so the float32 arrays equal three's
+// bit for bit (uvs once v is flipped) where the JavaScript engine's Math functions agree:
+// bench/geometry/three-primitives.ts compares them with the vendored three in Node (all 33 of its calls equal), and
+// test/asset/primitives.test.ts checks fingerprints of three's arrays (counts, groups and triangles exactly, the
+// floats within a tolerance) without it.
 //
 // Segment counts are rounded down; where three clamps one to a minimum the same minimum applies, and where three
 // would compute NaN (no segments, a zero radius under a division) this fails with an EngineError instead.

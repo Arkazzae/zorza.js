@@ -3,6 +3,15 @@
 // shaders/post-tonemap.wgsl.ts, so the two cannot drift apart. Inputs are
 // linear Rec.709/sRGB-primaries scene values after exposure; outputs are
 // linear display values in [0, 1] that the output pass encodes to sRGB.
+//
+// Ported code, full notices in THIRD_PARTY_NOTICES.md:
+//   PBR Neutral  translated from GLSL into TypeScript from Khronos's reference
+//                implementation (PBR_Neutral/pbrNeutral.glsl), Apache License
+//                2.0, Copyright 2024 The Khronos Group, Inc.;
+//   ACES fitted  Baking Lab's ACES.hlsl (Stephen Hill's fit), MIT License,
+//                Copyright (c) 2016 MJP;
+//   AgX          the minimal AgX of Benjamin Wrensch, MIT License, Copyright
+//                (c) 2024 Missing Deadlines (Benjamin Wrensch).
 
 /** Tone mapper ids written to the post uniform. 0 and 1 match TONEMAP_PBR_NEUTRAL / TONEMAP_NONE in frame-uniforms.ts. */
 export const TONEMAP_NEUTRAL = 0;

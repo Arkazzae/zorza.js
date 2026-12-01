@@ -1,5 +1,11 @@
 // Quaternions [x, y, z, w] on Float32Array. Callers keep them normalised
 // unless a function name says otherwise.
+//
+// rotateX, rotateY and rotateZ match gl-matrix v3.4.4's (MIT License,
+// Copyright (c) 2015-2025, Brandon Jones, Colin MacKenzie IV); fromEuler and
+// fromMat4 have the formulas of three.js r187's Quaternion.setFromEuler and
+// Quaternion.setFromRotationMatrix (MIT License, Copyright © 2010-2026 three.js
+// authors). Full notices in THIRD_PARTY_NOTICES.md.
 
 import { fail } from '../assert.ts';
 

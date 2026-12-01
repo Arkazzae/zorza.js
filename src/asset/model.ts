@@ -17,6 +17,9 @@
 // outside. Everything is baked into one static mesh, drawn in one draw call per material: a part that has to move
 // on its own at run time is a mesh of its own (build it from a model of its own and attach it with scene.attach).
 // Load-time code: it allocates and validates, failing with an EngineError that names the part.
+//
+// quatFromEuler and the local matrix follow three.js r187's Quaternion.setFromEuler and Matrix4.compose, MIT
+// License, Copyright © 2010-2026 three.js authors; full notice in THIRD_PARTY_NOTICES.md.
 
 import { fail } from '../core/assert.ts';
 import { srgbToLinear } from '../core/math/color.ts';

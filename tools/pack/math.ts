@@ -92,7 +92,11 @@ export function mat4InvertAffine(m: Mat4): Mat4 | null {
   return out;
 }
 
-/** Inverse-transpose of the upper-left 3×3 block, as a column-major 3×3 array, or null if singular. */
+/**
+ * Inverse-transpose of the upper-left 3×3 block, as a column-major 3×3 array, or null if singular. The inverse
+ * uses the cofactors of gl-matrix v3.4.4's mat3.invert, MIT License, Copyright (c) 2015-2025, Brandon Jones,
+ * Colin MacKenzie IV; full notice in THIRD_PARTY_NOTICES.md.
+ */
 export function normalMatrix(m: Mat4): Float64Array | null {
   const a00 = m[0], a01 = m[1], a02 = m[2];
   const a10 = m[4], a11 = m[5], a12 = m[6];
