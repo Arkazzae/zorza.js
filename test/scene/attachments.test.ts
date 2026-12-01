@@ -76,7 +76,8 @@ function setup(capacity = 64): { dyn: DynamicSet; att: Attachments; spawn: () =>
   ensureSlots(att, dyn.capacity);
   return {
     dyn, att, arena,
-    spawn: () => dyn.handles[spawnDynamic(dyn, arena, materials, 0)],
+    // The slot first: a spawn that grows storage replaces dyn.handles.
+    spawn: () => { const slot = spawnDynamic(dyn, arena, materials, 0); return dyn.handles[slot]; },
     flush: () => { flushRemovals(dyn, arena, att); },
   };
 }

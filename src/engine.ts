@@ -306,7 +306,9 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
     spawn(mesh, options) {
       const s = st ?? destroyedScene('spawn');
       const index = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
-      return s.dyn.handles[spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, options)];
+      // The slot first: a spawn that grows storage replaces dyn.handles, so the array is read after it.
+      const slot = spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, options);
+      return s.dyn.handles[slot];
     },
     despawn(h) {
       return st !== null && despawnDynamic(st.dyn, h);

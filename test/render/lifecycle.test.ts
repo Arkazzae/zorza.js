@@ -30,7 +30,8 @@ test('handles: dead at despawn, slot freed at the flush, reused before storage g
   const { device } = countingDevice();
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8);
   const att = createAttachments();
-  const spawn = (mesh = 0): number => set.handles[spawnDynamic(set, arena, materials, mesh)];
+  // The slot first: a spawn that grows storage replaces set.handles.
+  const spawn = (mesh = 0): number => { const slot = spawnDynamic(set, arena, materials, mesh); return set.handles[slot]; };
   const handleSlot = (h: number): number => h & set.slotMask;
   const a = spawn(), b = spawn(1), c = spawn();
   assert.ok(a > 0 && b > 0 && c > 0);
@@ -94,7 +95,7 @@ test('epochs: a handle kept across a wrap of its slot is told apart from the lat
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8, 2 ** 24 - 1);
   assert.equal(set.genLimit, 63);
   const att = createAttachments();
-  const spawn = (): number => set.handles[spawnDynamic(set, arena, materials, 0)];
+  const spawn = (): number => { const slot = spawnDynamic(set, arena, materials, 0); return set.handles[slot]; };
   const cycle = (h: number): number => { despawnDynamic(set, h); flushRemovals(set, arena, att); return spawn(); };
   const kept = spawn();
   const keptEpoch = handleEpoch(set, kept);
@@ -153,7 +154,7 @@ test('epochs at the default split: 16 383 reuses before a wrap, the epoch counts
   const { device } = countingDevice();
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8);
   const att = createAttachments();
-  const spawn = (): number => set.handles[spawnDynamic(set, arena, materials, 0)];
+  const spawn = (): number => { const slot = spawnDynamic(set, arena, materials, 0); return set.handles[slot]; };
   const kept = spawn(), epoch = handleEpoch(set, kept);
   let h = kept;
   for (let k = 0; k < set.genLimit; k++) { despawnDynamic(set, h); flushRemovals(set, arena, att); h = spawn(); }
@@ -603,7 +604,7 @@ test('despawn is O(1) and the flush O(1) per instance: their time per instance d
     const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, live + 4096, 2 * live + 8192);
     const att = createAttachments();
     const hs = new Int32Array(live);
-    for (let i = 0; i < live; i++) hs[i] = set.handles[spawnDynamic(set, arena, materials, i & 1)];
+    for (let i = 0; i < live; i++) { const slot = spawnDynamic(set, arena, materials, i & 1); hs[i] = set.handles[slot]; }
     let x = 12345, despawn = Infinity, flush = Infinity;
     for (let round = 0; round < 40; round++) {
       const picks = new Int32Array(4096);
@@ -613,7 +614,11 @@ test('despawn is O(1) and the flush O(1) per instance: their time per instance d
       const t1 = performance.now();
       flushRemovals(set, arena, att);
       const t2 = performance.now();
-      for (let k = 0; k < picks.length; k++) if (liveSlot(set, hs[picks[k]]) < 0) hs[picks[k]] = set.handles[spawnDynamic(set, arena, materials, picks[k] & 1)];
+      for (let k = 0; k < picks.length; k++) {
+        if (liveSlot(set, hs[picks[k]]) >= 0) continue;
+        const slot = spawnDynamic(set, arena, materials, picks[k] & 1);
+        hs[picks[k]] = set.handles[slot];
+      }
       // The fastest round: the least disturbed by other work on the machine.
       despawn = Math.min(despawn, (t1 - t0) / picks.length); flush = Math.min(flush, (t2 - t1) / picks.length);
     }

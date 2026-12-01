@@ -144,8 +144,11 @@ for (let i = 0; i < LIVE; i++) spawnOne(i);
 const parents = new Int32Array(PAIRS), children = new Int32Array(PAIRS);
 const ATTACH: AttachOptions = { offset: [0, 1, 0, 1, 0, 0, 0, 1] }, KEEP: AttachOptions = { keepWorld: true, onParentRemoved: 'detach' };
 for (let i = 0; i < PAIRS; i++) {
-  parents[i] = set.handles[spawnDynamic(set, arena, materials, 0)];
-  children[i] = set.handles[spawnDynamic(set, arena, materials, 2)];
+  // The slot first, as spawnOne does: a spawn that grows storage replaces set.handles.
+  const parent = spawnDynamic(set, arena, materials, 0);
+  parents[i] = set.handles[parent];
+  const child = spawnDynamic(set, arena, materials, 2);
+  children[i] = set.handles[child];
   attach(att, set, children[i], parents[i], ATTACH);
 }
 const firstParent = liveSlot(set, parents[0]);
