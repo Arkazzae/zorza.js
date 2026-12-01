@@ -2,6 +2,8 @@
 
 What the suites in `bench/` measure, how to run them, and how to read what they print. The engine is judged against three.js, Babylon.js and PlayCanvas on speed, against three.js and Babylon.js on the picture, and its physics module against Rapier, Havok, Jolt and cannon-es. The details, every fairness decision and the methodology are in [bench/README.md](../../bench/README.md); this page is the map. For someone changing the renderer or checking a claim about its performance.
 
+The plan for the 0.5.0 performance release, with the gate it sets on these suites, is [plan-0.5.0.md](plan-0.5.0.md).
+
 The render and quality suites run in headless Chrome on the real GPU, which on Linux needs the gamescope set-up of [GPU testing](gpu-testing.md); the physics suite needs no GPU. CI runs none of them.
 
 ## Running the suites
