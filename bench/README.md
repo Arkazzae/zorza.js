@@ -606,9 +606,9 @@ machine's GPU.
 
 | Path | Role |
 | --- | --- |
-| `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, which models calibrate the tolerance and which engines are unsteady on which model; the cases that draw a listed model again with copies at depth and fog; the extensions that cannot change the picture; the pinned commit. |
+| `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, which models calibrate the tolerance and which engines are unsteady on which model; the cases that draw a listed model again with copies at depth and fog, or side by side and scaled per axis; the extensions that cannot change the picture; the pinned commit. |
 | `fetch-models.sh`, `quality/glb-from-gltf.ts` | Downloads the listed models, each with its `LICENSE.md` and `metadata.json`, at that commit; assembles the GLB of a model that exists only as `.gltf` (tested in `test/bench/quality-glb-from-gltf.test.ts`). |
-| `quality/fit.ts` | Camera, lights, animation moment and the copies at depth, computed in Node from the GLB itself (tested in `test/bench/quality-fit.test.ts` and `quality-fog.test.ts`). |
+| `quality/fit.ts` | Camera, lights, animation moment and the copies (at depth, or side by side and scaled per axis), computed in Node from the GLB itself (tested in `test/bench/quality-fit.test.ts`, `quality-fog.test.ts` and `quality-scale.test.ts`). |
 | `quality/fog.ts`, `quality/fog-recipe.ts` | The fog each reference adapter gives its engine; the fog colour an HDR-mixing engine needs to match three.js's WebGLRenderer, and what it cannot match (`node bench/quality/fog-recipe.ts`; tested in `test/bench/quality-fog.test.ts` and `quality-fog-recipe.test.ts`). |
 | `quality/adapters/*.ts`, `quality/entries/*.ts` | One adapter per engine and one bundle entry per reference, and one for three.js's WebGLRenderer, which only a run with `--references` draws. |
 | `quality/page.ts`, `pages/quality.html` | The page: one engine, one model, one still picture. |
@@ -633,10 +633,12 @@ settings, alpha modes, emissive strength, unlit, texture transform, vertex
 colours, clearcoat, transmission, volume, ior, specular, negative scale and
 orientation, node animation, skinning, morph targets, a second UV set,
 `EXT_mesh_gpu_instancing`, and one file that lists material extensions as
-required. Models Zorza is expected to fail are in the set on purpose. Three
-more cases draw two of these files again under other conditions (`model` in
+required. Models Zorza is expected to fail are in the set on purpose. Four
+more cases draw three of these files again under other conditions (`model` in
 `quality/models.ts`, which names the file; nothing more is fetched): three
-copies at depth, without fog and with exponential-squared fog (*Fog*, below).
+copies at depth, without fog and with exponential-squared fog (*Fog*, below),
+and four copies side by side, each scaled per axis, mirrors included
+(*Per-axis scale*, below).
 
 **Engines.** Zorza through `tools/pack.ts` and its public API (the pack reader,
 `createScene`, `src/anim` for skinned models), as `adapters/zorza.ts` of the
@@ -1275,6 +1277,64 @@ mix pulls them straight towards C. The largest over every fog colour, lit
 colour and factor is 146.92 (the dark fog #3a4250 on the warm emissive at
 f 0.9); for the light fog #e0e8f0 129.80 (black at f 0.25). Only mixing in
 display values reproduces WebGLRenderer at every distance.
+
+**Per-axis scale.** One case draws a listed model four times side by side, each
+copy scaled per axis about the file's origin, mirrors included
+(`CompareNormalStretch`; `copies.scales` in `quality/models.ts`, `fit.ts`
+`CopiesSpec`): copy k is translate(offset k) · scale(s k) · the file's scene,
+which every engine gets as `SceneSpec.copies` and `copyScales`. The copies
+stand in the plane through the file's box centre that faces the camera
+(`copyOffsets` with layout `'across'`, two columns), cells one bounding
+diameter of the largest scaled box apart, each scaled copy centred on its
+cell, all at one distance; the camera is framed by the copies' own boxes
+(`fitCamera` with `parts`), and `test/bench/quality-scale.test.ts` checks that
+the copies do not overlap on screen. The file is `CompareNormal`: a smooth and
+a normal-mapped glossy sphere side by side, without tangents in the file
+(three.js and Babylon.js derive the tangent frame from screen derivatives,
+the packer generates MikkTSpace tangents), so a normal or tangent frame
+carried wrongly through the scale shows in the highlights and the relief, and
+a mirror's winding in which faces are drawn. Seen from yaw 30°, pitch 20°, so
+the stretch along z shows.
+
+| copy | scale (x, y, z) | what it shows |
+| --- | --- | --- |
+| top left | (1.5, 0.7, 1) | stretched along x, squashed along y |
+| top right | (0.8, 1.3, 2.2) | stretched along z and y |
+| bottom left | (−1, 1.4, 0.8) | mirrored on x (the two spheres change sides), stretched along y |
+| bottom right | (−1.2, −0.8, −1.5) | mirrored on all three axes, by unequal amounts |
+
+Each reference scales the copy's root node, not an instance matrix: both
+engines choose the winding per mesh from its world matrix's determinant (read
+in the vendored sources, not run), so neither three.js's `InstancedMesh` nor
+Babylon.js's thin instances would turn it for one mirrored instance. three.js multiplies `Object3D.scale` of each clone; its
+pipeline takes `frontFace` from the sign of the world matrix's determinant
+(`renderers/webgpu/utils/WebGPUPipelineUtils.js` `_getPrimitiveState`, also in
+the render object's cache key, `WebGPUBackend.js`), and normals go through
+`mat3(modelWorldMatrix).inverse().transpose()` (`nodes/accessors/Normal.js`
+`transformNormal`). Babylon.js multiplies `scaling` of each clone of
+`__root__`; a mesh whose world matrix has a negative determinant flips its
+side orientation (`Meshes/mesh.pure.js`), and the children take the root's
+non-uniform scaling state (`Meshes/transformNode.pure.js` `computeWorldMatrix`)
+and with it the inverse-transpose normal matrix (`NONUNIFORMSCALING`). Zorza
+lists the model's meshes in `SceneOptions.stretch`, spawns them once per copy
+and places each with `Scene.setTransformAxes` (offset, identity rotation, the
+copy's scale), so every copy draws through the stretch and mirror twin
+pipelines (ARCHITECTURE §5); placed statics would be merged, their scale
+baked on the CPU by the packer's rule. The case is not a calibration model.
+
+Run on the RTX 4070 SUPER (Chrome 158, Linux), tolerance from release-0.2.0b
+(mean 6.17, local 18.46): Zorza agrees with both references, mean and local
+difference 1.64 and 6.67 against three.js and 2.57 and 6.17 against
+Babylon.js, the references 2.13 and 4.91 apart (`CompareNormal` itself: 0.92
+and 4.98, 2.28 and 7.60, the references 2.04 and 7.64). Its 40 pipelines are
+the 32 of `CompareNormal` and 8 more: the stretch and mirror twins of its two
+materials and the 4 stretch depth pipelines, none compiled late. The case catches
+each of these faults put into the stretch path for one run (both references
+differ): the normal carried as a vector (n ⊙ r instead of the cofactor), mean
+22.00 and 21.45, local 53.97 and 51.77; the mirror twins' front faces left
+counter-clockwise, 27.96 and 28.26, 149.57 and 147.64; the normal not negated
+for a mirror, 41.27 and 40.53, 173.27 and 171.45; the bitangent sign not
+flipped for a mirror, 4.93 and 5.59 (within the mean), local 27.48 and 26.70.
 
 **Reading a report.** A verdict is about the picture, not about the feature
 the model is named after.

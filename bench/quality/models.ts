@@ -174,4 +174,16 @@ export const MODELS: readonly ModelSpec[] = [
     fog: { color: FOG_COLOR, density: 0.032 },
     reason: 'exponential-squared fog on KHR_materials_unlit surfaces, which are fogged like lit ones, at three distances',
   },
+
+  // Per-axis scale and mirrors: a listed model drawn four times side by side, each copy scaled per axis about the
+  // file's origin (bench/README.md, Per-axis scale). Smooth and normal-mapped glossy spheres, so a normal or tangent
+  // frame carried wrongly through the scale shows in the highlights, and a mirror's winding in which faces are drawn.
+  {
+    name: 'CompareNormalStretch', model: 'CompareNormal', feature: 'scale and orientation', view: [30, 20],
+    copies: {
+      count: 4, spacing: 1, layout: 'across', columns: 2,
+      scales: [[1.5, 0.7, 1], [0.8, 1.3, 2.2], [-1, 1.4, 0.8], [-1.2, -0.8, -1.5]],
+    },
+    reason: 'per-axis scale on a smooth and a normal-mapped sphere: stretched along each axis, mirrored on one axis and on all three, the mirrors unequal too',
+  },
 ];

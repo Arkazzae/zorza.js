@@ -71,14 +71,22 @@ export function createThreeAdapter(THREE: any, GLTFLoader: any, backend: 'webgpu
       for (const o of drop) o.removeFromParent();
       if (drop.length) notes.push(`${drop.length} light(s) or camera(s) stored in the file left out`);
       notes.push(`anisotropy 8 on ${textures} texture(s) (GLTFLoader's default is 1); frustum culling off`);
-      // Copies (fit.ts copyOffsets): clones share geometry and materials; each moves by its offset from where the file puts it.
+      // Copies (fit.ts copyOffsets): clones share geometry and materials; each moves by its offset from where the file puts it
+      // and, when the case scales them (SceneSpec.copyScales), its root's scale is multiplied by the copy's per axis: the
+      // node scale, so a mirror's winding follows the world matrix's determinant (WebGPUPipelineUtils frontFace) and
+      // normals the inverse transpose (nodes/accessors/Normal.js transformNormal). Every clone is made before any moves.
       if (spec.copies) {
+        const p0 = gltf.scene.position.clone(), s0 = gltf.scene.scale.clone();
+        const roots = spec.copies.map((_, k) => (k === 0 ? gltf.scene : gltf.scene.clone()));
         spec.copies.forEach((t, k) => {
-          const copy = k === 0 ? gltf.scene : gltf.scene.clone();
-          copy.position.set(copy.position.x + t[0], copy.position.y + t[1], copy.position.z + t[2]);
+          const copy = roots[k], s = spec.copyScales?.[k] ?? [1, 1, 1];
+          copy.position.set(p0.x + t[0], p0.y + t[1], p0.z + t[2]);
+          copy.scale.set(s0.x * s[0], s0.y * s[1], s0.z * s[2]);
           if (k > 0) scene.add(copy);
         });
-        notes.push(`${spec.copies.length} copies at depth (Object3D.clone: shared geometry and materials)`);
+        notes.push(spec.copyScales
+          ? `${spec.copies.length} copies scaled per axis (Object3D.clone: shared geometry and materials; the root's Object3D.scale, mirrors by negative components)`
+          : `${spec.copies.length} copies at depth (Object3D.clone: shared geometry and materials)`);
       }
       if (spec.fog) {
         // FogExp2 takes the colour in the working colour space (linear sRGB). WebGPURenderer mixes it so, before tone

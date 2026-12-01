@@ -74,15 +74,38 @@ export interface SceneSpec {
    * placement (copyOffsets). Absent: drawn once, where the file puts it.
    */
   copies?: [number, number, number][];
+  /**
+   * With `copies`, when the case scales them (CopiesSpec.scales): per copy, its scale per axis,
+   * negative on a mirrored axis. Copy k is translate(copies[k]) · scale(copyScales[k]) · the file's
+   * scene: its root node scaled about the file's origin, then moved. Absent: every copy at scale 1.
+   */
+  copyScales?: [number, number, number][];
   /** Fog over the scene (absent: none). */
   fog?: FogSpec;
 }
 
-/** Copies of one model, receding from the camera (copyOffsets). */
+/** Copies of one model (copyOffsets). */
 export interface CopiesSpec {
   count: number;
-  /** Distance from one copy to the next, in diameters of the bounding sphere of the file's box. */
+  /**
+   * Distance from one copy to the next, in diameters of the bounding sphere of the file's box (with
+   * `scales`, of the largest scaled box).
+   */
   spacing: number;
+  /**
+   * Where the copies stand. 'depth' (the default): each next one further along the horizontal
+   * direction the camera looks in, so what changes from copy to copy is the distance. 'across': side
+   * by side in the plane that faces the camera, in rows of `columns` (default: one row), left to
+   * right and top to bottom, all at one distance.
+   */
+  layout?: 'depth' | 'across';
+  columns?: number;
+  /**
+   * Per copy, a scale per axis (negative on a mirrored axis, none 0) of the whole model about the
+   * file's origin, as a scale of its root node: copy k is translate(offset k) · scale(scales[k]) ·
+   * the file's scene (SceneSpec.copyScales). Absent: 1.
+   */
+  scales?: readonly (readonly [number, number, number])[];
 }
 
 /** Default camera direction (yaw, pitch in degrees): three quarters from the front, a little above. */
@@ -272,14 +295,19 @@ function viewBasis(yawDeg: number, pitchDeg: number): { right: Vec3; up: Vec3; b
  * corners of the box inside the frame, moved back by FIT_MARGIN. The near and far planes sit one
  * bounding-sphere diameter in front of and behind the centre: tight, so depth resolves coplanar
  * decals the same way in every engine, and still wide enough for a pose that leaves the rest box.
+ * With `parts` (boxes inside `bounds`, such as copies side by side), the frame holds their corners
+ * instead of the corners of `bounds`, which is tighter where the parts do not fill their union box.
  */
-export function fitCamera(bounds: Bounds, aspect: number, yawDeg: number = DEFAULT_VIEW[0], pitchDeg: number = DEFAULT_VIEW[1], fovY: number = FOV_Y): CameraSpec {
+export function fitCamera(
+  bounds: Bounds, aspect: number, yawDeg: number = DEFAULT_VIEW[0], pitchDeg: number = DEFAULT_VIEW[1], fovY: number = FOV_Y,
+  parts: readonly Bounds[] = [bounds],
+): CameraSpec {
   const c = centreOf(bounds), radius = radiusOf(bounds);
   const { right, up, back } = viewBasis(yawDeg, pitchDeg);
   const ty = Math.tan(fovY / 2), tx = ty * aspect;
   let distance = 0;
-  for (let k = 0; k < 8; k++) {
-    const p: Vec3 = [(k & 1 ? bounds.max[0] : bounds.min[0]) - c[0], (k & 2 ? bounds.max[1] : bounds.min[1]) - c[1], (k & 4 ? bounds.max[2] : bounds.min[2]) - c[2]];
+  for (const b of parts) for (let k = 0; k < 8; k++) {
+    const p: Vec3 = [(k & 1 ? b.max[0] : b.min[0]) - c[0], (k & 2 ? b.max[1] : b.min[1]) - c[1], (k & 4 ? b.max[2] : b.min[2]) - c[2]];
     const z = dot(p, back);
     distance = Math.max(distance, z + Math.abs(dot(p, right)) / tx, z + Math.abs(dot(p, up)) / ty);
   }
@@ -355,33 +383,81 @@ export function animationSpec(doc: GlbDoc, select: number | 'all' = 0, fraction:
 // ---------------------------------------------------------------------------
 // Copies at depth
 
-/**
- * Translations of `count` copies of a model whose box is `bounds`, the first where the file puts
- * it and each next one `spacing` bounding-sphere diameters further along the horizontal direction
- * the camera looks in (yaw only: the copies stand on one level). Seen from above the horizon (a
- * positive pitch), each copy shows above the one in front of it; the model list picks a pitch at
- * which they do not overlap. What changes from copy to copy is the distance alone.
- */
-export function copyOffsets(bounds: Bounds, copies: CopiesSpec, yawDeg: number = DEFAULT_VIEW[0]): [number, number, number][] {
-  if (!(Number.isInteger(copies.count) && copies.count >= 1)) throw new Error(`copies: count ${copies.count} is not a positive integer`);
-  if (!(copies.spacing > 0)) throw new Error(`copies: spacing ${copies.spacing} is not positive`);
-  const yaw = (yawDeg * Math.PI) / 180;
-  const step = copies.spacing * 2 * radiusOf(bounds);
-  // The camera looks along −back; back's horizontal part is (sin yaw, 0, cos yaw) (viewBasis).
-  const away: Vec3 = [-Math.sin(yaw), 0, -Math.cos(yaw)];
-  // + 0 turns the first copy's −0 into 0.
-  return Array.from({ length: copies.count }, (_, k): [number, number, number] => [away[0] * step * k + 0, away[1] * step * k + 0, away[2] * step * k + 0]);
+/** The box of `bounds` scaled per axis about the origin: a negative axis swaps its two ends. */
+export function scaleBounds(bounds: Bounds, s: readonly number[]): Bounds {
+  const min: [number, number, number] = [0, 0, 0], max: [number, number, number] = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    const a = bounds.min[k] * s[k], b = bounds.max[k] * s[k];
+    min[k] = Math.min(a, b) + 0;
+    max[k] = Math.max(a, b) + 0;
+  }
+  return { min, max };
 }
 
-/** The box that holds every copy of `bounds` moved by `offsets`. */
-export function boundsOfCopies(bounds: Bounds, offsets: readonly (readonly [number, number, number])[]): Bounds {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const o of offsets) {
-    for (let k = 0; k < 3; k++) {
-      min[k] = Math.min(min[k], bounds.min[k] + o[k]);
-      max[k] = Math.max(max[k], bounds.max[k] + o[k]);
-    }
+/** The case's scales, checked: one per copy, three finite non-zero numbers each. */
+function checkedScales(copies: CopiesSpec): readonly (readonly [number, number, number])[] | null {
+  const scales = copies.scales;
+  if (scales === undefined) return null;
+  if (scales.length !== copies.count) throw new Error(`copies: ${scales.length} scales for ${copies.count} copies`);
+  for (const s of scales) {
+    if (s.length !== 3 || !s.every((v) => Number.isFinite(v) && v !== 0)) throw new Error(`copies: scale (${s.join(', ')}) is not three finite non-zero numbers`);
   }
+  return scales;
+}
+
+/**
+ * Translations of `count` copies of a model whose box is `bounds`. Layout 'depth' (the default):
+ * the first where the file puts it and each next one `spacing` bounding-sphere diameters further
+ * along the horizontal direction the camera looks in (yaw only: the copies stand on one level).
+ * Seen from above the horizon (a positive pitch), each copy shows above the one in front of it; the
+ * model list picks a pitch at which they do not overlap. What changes from copy to copy is the
+ * distance alone. Layout 'across': a grid of `columns` in the plane through the file's box centre
+ * that faces the camera (the camera's right and up, from yaw and pitch), cells `spacing` diameters
+ * of the largest (scaled) box apart, each copy's own scaled box centred on its cell, so every copy is
+ * at one distance and none is in front of another. With `scales`, the offsets are those of the
+ * scaled copies (translate(offset) · scale(s) · the file's scene).
+ */
+export function copyOffsets(
+  bounds: Bounds, copies: CopiesSpec, yawDeg: number = DEFAULT_VIEW[0], pitchDeg: number = DEFAULT_VIEW[1],
+): [number, number, number][] {
+  if (!(Number.isInteger(copies.count) && copies.count >= 1)) throw new Error(`copies: count ${copies.count} is not a positive integer`);
+  if (!(copies.spacing > 0)) throw new Error(`copies: spacing ${copies.spacing} is not positive`);
+  const layout = copies.layout ?? 'depth';
+  if (layout !== 'depth' && layout !== 'across') throw new Error(`copies: layout ${layout} is not 'depth' or 'across'`);
+  const scales = checkedScales(copies);
+  const boxes = Array.from({ length: copies.count }, (_, k) => (scales ? scaleBounds(bounds, scales[k]) : bounds));
+  const step = copies.spacing * 2 * Math.max(...boxes.map(radiusOf));
+  if (layout === 'depth') {
+    const yaw = (yawDeg * Math.PI) / 180;
+    // The camera looks along −back; back's horizontal part is (sin yaw, 0, cos yaw) (viewBasis).
+    const away: Vec3 = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+    // + 0 turns the first copy's −0 into 0.
+    return Array.from({ length: copies.count }, (_, k): [number, number, number] => [away[0] * step * k + 0, away[1] * step * k + 0, away[2] * step * k + 0]);
+  }
+  const columns = copies.columns ?? copies.count;
+  if (!(Number.isInteger(columns) && columns >= 1)) throw new Error(`copies: columns ${columns} is not a positive integer`);
+  const rows = Math.ceil(copies.count / columns);
+  const { right, up } = viewBasis(yawDeg, pitchDeg);
+  const c = centreOf(bounds);
+  return boxes.map((box, k): [number, number, number] => {
+    const x = (k % columns - (columns - 1) / 2) * step, y = ((rows - 1) / 2 - Math.floor(k / columns)) * step;
+    const own = centreOf(box);
+    return [0, 1, 2].map((i) => right[i] * x + up[i] * y + c[i] - own[i] + 0) as [number, number, number];
+  });
+}
+
+/** The box that holds every copy of `bounds` moved by `offsets`, each scaled first by its `scales` entry when given. */
+export function boundsOfCopies(
+  bounds: Bounds, offsets: readonly (readonly [number, number, number])[], scales?: readonly (readonly number[])[],
+): Bounds {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  offsets.forEach((o, j) => {
+    const b = scales ? scaleBounds(bounds, scales[j]) : bounds;
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], b.min[k] + o[k]);
+      max[k] = Math.max(max[k], b.max[k] + o[k]);
+    }
+  });
   return { min, max };
 }
 
@@ -393,18 +469,26 @@ export function viewDepth(camera: CameraSpec, p: readonly number[]): number {
 
 /**
  * The whole scene of one model, from its file and the choices the model list makes. With `copies`
- * the model is drawn that many times at depth (copyOffsets), and camera and lights are fitted to the
- * box of all of them; only a model without animation can be copied, since the adapters copy what
- * they loaded as it stands.
+ * the model is drawn that many times (copyOffsets), at depth or side by side, scaled per copy when
+ * the case says so, and camera and lights are fitted to the box of all of them; only a model without
+ * animation can be copied, since the adapters copy what they loaded as it stands.
  */
 export function fitScene(
   doc: GlbDoc, aspect: number, view: readonly [number, number] = DEFAULT_VIEW, select: number | 'all' = 0, fraction: number = DEFAULT_TIME, copies?: CopiesSpec,
 ): SceneSpec & { bounds: Bounds } {
   const own = sceneBounds(doc);
   const animation = animationSpec(doc, select, fraction);
-  const offsets = copies ? copyOffsets(own, copies, view[0]) : null;
+  const offsets = copies ? copyOffsets(own, copies, view[0], view[1]) : null;
   if (offsets && (animation || (doc.json.skins ?? []).length)) throw new Error('copies of an animated or skinned model are not supported');
-  const bounds = offsets ? boundsOfCopies(own, offsets) : own;
-  const camera = fitCamera(bounds, aspect, view[0], view[1]);
-  return { bounds, camera, lights: fitLights(bounds, camera), animation, ...(offsets ? { copies: offsets } : {}) };
+  const scales = copies?.scales;
+  const bounds = offsets ? boundsOfCopies(own, offsets, scales) : own;
+  // Copies side by side are framed by their own boxes: the grid's plane faces the camera, so their union box, aligned
+  // with the axes, is much deeper than they are at most yaws. Copies at depth are framed by the union box as before.
+  const parts = offsets && copies?.layout === 'across' ? offsets.map((o, k) => boundsOfCopies(own, [o], scales ? [scales[k]] : undefined)) : undefined;
+  const camera = fitCamera(bounds, aspect, view[0], view[1], FOV_Y, parts);
+  return {
+    bounds, camera, lights: fitLights(bounds, camera), animation,
+    ...(offsets ? { copies: offsets } : {}),
+    ...(offsets && scales ? { copyScales: scales.map((s): [number, number, number] => [s[0], s[1], s[2]]) } : {}),
+  };
 }

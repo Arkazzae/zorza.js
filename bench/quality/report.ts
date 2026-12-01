@@ -307,7 +307,10 @@ export function formatReport(r: QualityResult): string {
     L.push(`${m.feature}${m.calibration ? ' (calibration model)' : ''}: ${m.reason}.`, '');
     if (m.model) L.push(`Draws ${m.model}'s file.`, '');
     if (m.sceneError) L.push(`No camera could be fitted: ${m.sceneError}`, '');
-    if (m.scene?.copies) L.push(`${m.scene.copies.length} copies at depth, each moved by ${m.scene.copies.map((t) => `(${t.map((v) => f(v)).join(', ')})`).join(', ')}.`, '');
+    const scales = m.scene?.copyScales;
+    if (m.scene?.copies && scales) {
+      L.push(`${m.scene.copies.length} copies side by side, each scaled per axis about the file's origin, then moved: ${m.scene.copies.map((t, k) => `scale (${scales[k].map((v) => f(v)).join(', ')}) by (${t.map((v) => f(v)).join(', ')})`).join('; ')}.`, '');
+    } else if (m.scene?.copies) L.push(`${m.scene.copies.length} copies at depth, each moved by ${m.scene.copies.map((t) => `(${t.map((v) => f(v)).join(', ')})`).join(', ')}.`, '');
     if (m.scene?.fog) L.push(`Fog: ${describeFog(m.scene.fog)}.`, '');
     if (m.scene?.animation) L.push(`Animation ${m.scene.animation.names.map((n) => `'${n}'`).join(', ')} at ${f(m.scene.animation.time, 3)} s of ${f(m.scene.animation.duration, 3)} s.`, '');
     if (m.extensionsUsed?.length) L.push(`Extensions used: ${m.extensionsUsed.join(', ')}.`, '');

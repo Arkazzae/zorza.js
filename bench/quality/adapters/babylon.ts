@@ -130,16 +130,25 @@ export function createBabylonAdapter(B: any, registeredGLTFExtensions?: Readonly
       if (dropped) notes.push(`${dropped} light(s) or camera(s) stored in the file left out`);
 
       // Copies (fit.ts copyOffsets): the loader's root cloned with its hierarchy (meshes cloned, not instanced, sharing
-      // geometry and materials) and moved by its offset; the root carries no transform in a right-handed scene.
+      // geometry and materials) and moved by its offset; the root carries no transform in a right-handed scene. When the
+      // case scales them (SceneSpec.copyScales), the root's scaling is multiplied by the copy's per axis: the node scale,
+      // so a mirror's winding follows each mesh's world determinant and its children take the non-uniform scaling state
+      // (TransformNode.computeWorldMatrix), whose normals go through the inverse transpose. Every clone is made before
+      // any moves.
       if (spec.copies) {
         const root = scene.meshes.find((m: any) => m.name === '__root__' && !m.parent);
         if (!root) throw new Error('babylon: no __root__ node to copy');
+        const p0 = root.position.clone(), s0 = root.scaling.clone();
+        const roots = spec.copies.map((_, k) => (k === 0 ? root : root.instantiateHierarchy(null, { doNotInstantiate: true })));
         spec.copies.forEach((t, k) => {
-          const copy = k === 0 ? root : root.instantiateHierarchy(null, { doNotInstantiate: true });
+          const copy = roots[k], s = spec.copyScales?.[k] ?? [1, 1, 1];
           copy.setEnabled(true);
-          copy.position.addInPlace(new B.Vector3(t[0], t[1], t[2]));
+          copy.position = p0.add(new B.Vector3(t[0], t[1], t[2]));
+          copy.scaling = s0.multiply(new B.Vector3(s[0], s[1], s[2]));
         });
-        notes.push(`${spec.copies.length} copies at depth (instantiateHierarchy with doNotInstantiate: clones sharing geometry and materials)`);
+        notes.push(spec.copyScales
+          ? `${spec.copies.length} copies scaled per axis (instantiateHierarchy with doNotInstantiate: clones sharing geometry and materials; the root's scaling, mirrors by negative components)`
+          : `${spec.copies.length} copies at depth (instantiateHierarchy with doNotInstantiate: clones sharing geometry and materials)`);
       }
       if (spec.fog) {
         // Babylon's PBR shader raises the fog visibility to the power 2.2 and decodes the colour with it (fog.ts

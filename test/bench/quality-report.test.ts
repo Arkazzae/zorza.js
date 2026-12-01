@@ -206,6 +206,15 @@ test('a fog case\'s section names the file it draws, its copies and its fog', ()
   assert.doesNotMatch(formatReport(result([model('Plain', 'agrees')])), /Draws |copies at depth|Fog: /);
 });
 
+test('a per-axis scale case\'s section names each copy\'s scale and offset', () => {
+  const m = model('CardStretch', 'agrees', { model: 'Card' });
+  m.scene!.copies = [[-1.5, 1, 0.25], [1.5, -1, -0.25]];
+  m.scene!.copyScales = [[1.5, 0.7, 1], [-1.2, -0.8, -1.5]];
+  const text = formatReport(result([m]));
+  assert.match(text, /2 copies side by side, each scaled per axis about the file's origin, then moved: scale \(1\.50, 0\.70, 1\.00\) by \(-1\.50, 1\.00, 0\.25\); scale \(-1\.20, -0\.80, -1\.50\) by \(1\.50, -1\.00, -0\.25\)\./);
+  assert.doesNotMatch(text, /copies at depth/);
+});
+
 test('an animated model\'s section names the clip and the moment', () => {
   const m = model('Walker', 'agrees');
   m.scene!.animation = { indices: [0], names: ['Walk'], duration: 2, time: 0.7 };
