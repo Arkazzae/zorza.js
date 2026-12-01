@@ -92,8 +92,9 @@ function nodeRunAsync(o: SuiteOptions, engine: string, scene: string, settings: 
   return new Promise(ok => {
     const child = spawn(process.execPath, ['--expose-gc', join(o.benchDir, 'physics', 'node-run.ts'), '--engine', engine, '--scene', scene, '--settings', JSON.stringify(settings), ...mode], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
-    child.stdout.on('data', (d: Buffer) => { out += d; });
-    child.stderr.on('data', (d: Buffer) => { err = (err + d).slice(-2000); });
+    // setEncoding decodes across reads, so a character split between two reads survives.
+    child.stdout.setEncoding('utf8').on('data', (d: string) => { out += d; });
+    child.stderr.setEncoding('utf8').on('data', (d: string) => { err = (err + d).slice(-2000); });
     child.on('close', status => {
       const line = out.trim().split('\n').pop() ?? '';
       try { ok(JSON.parse(line)); } catch { ok({ engine, scene, settings, error: `exit ${status}: ${err.split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 600)}` }); }

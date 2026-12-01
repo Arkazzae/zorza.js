@@ -93,7 +93,8 @@ async function launchChrome(flags: string[], profile: string, headful: boolean):
   ];
   const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
-  proc.stderr?.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-20000); });
+  // setEncoding decodes across reads, so a character split between two reads survives.
+  proc.stderr?.setEncoding('utf8').on('data', (d: string) => { err = (err + d).slice(-20000); });
   const portFile = join(profile, 'DevToolsActivePort');
   for (let i = 0; i < 300; i++) {
     const text = await readFile(portFile, 'utf8').catch(() => '');

@@ -14,7 +14,8 @@ export function run(cmd: string, args: string[], input?: Buffer): Promise<RunRes
     const out: Buffer[] = [];
     let err = '';
     p.stdout.on('data', (d: Buffer) => out.push(d));
-    p.stderr.on('data', (d: Buffer) => { err += d.toString(); if (err.length > 4e6) err = err.slice(-2e6); });
+    // setEncoding decodes across reads, so a character split between two reads survives.
+    p.stderr.setEncoding('utf8').on('data', (d: string) => { err += d; if (err.length > 4e6) err = err.slice(-2e6); });
     p.on('error', e => reject(new Error(`${cmd}: ${e.message} (is it installed?)`)));
     p.on('close', code => resolve({ code: code ?? -1, stdout: Buffer.concat(out), stderr: err }));
     if (input && p.stdin) { p.stdin.end(input); }

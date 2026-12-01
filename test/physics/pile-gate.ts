@@ -546,7 +546,8 @@ function runWorker(args: string[]): Promise<Result> {
   return new Promise((ok, fail) => {
     const p = spawn(process.execPath, [SELF, '--worker', ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
-    p.stdout.on('data', c => { out += c; });
+    // setEncoding decodes across reads, so a character split between two reads survives.
+    p.stdout.setEncoding('utf8').on('data', (c: string) => { out += c; });
     p.on('close', code => {
       if (code !== 0) { fail(new Error(`worker ${args.join(' ')} exited with ${code}`)); return; }
       ok(JSON.parse(out.trim().split('\n').pop()!, (_k, v) => (v === 'Infinity' ? Infinity : v)));

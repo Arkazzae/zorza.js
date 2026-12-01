@@ -470,7 +470,8 @@ async function launchChrome(width: number, height: number, uncapped: boolean): P
   ];
   const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
-  proc.stderr?.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-8000); });
+  // setEncoding decodes across reads, so a character split between two reads survives.
+  proc.stderr?.setEncoding('utf8').on('data', (d: string) => { err = (err + d).slice(-8000); });
   for (let i = 0; i < 300; i++) {
     const text = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     if (text.includes('\n')) {
@@ -568,14 +569,15 @@ async function traceGc(b: Browser, body: () => Promise<void>): Promise<{ minor: 
   const done = new Promise<string>(ok => { const off = b.cdp.on(m => { if (m.method === 'Tracing.tracingComplete') { off(); ok(m.params.stream); } }); });
   await b.cdp.send('Tracing.end');
   const handle = await done;
-  let text = '';
+  // Decoded once, whole: a base64 chunk can end inside a multi-byte character.
+  const parts: Buffer[] = [];
   for (;;) {
     const r = await b.cdp.send('IO.read', { handle, size: 1 << 22 });
-    text += r.base64Encoded ? Buffer.from(r.data, 'base64').toString() : r.data;
+    parts.push(Buffer.from(r.data, r.base64Encoded ? 'base64' : 'utf8'));
     if (r.eof) break;
   }
   await b.cdp.send('IO.close', { handle });
-  const trace = JSON.parse(text);
+  const trace = JSON.parse(Buffer.concat(parts).toString('utf8'));
   const events: any[] = Array.isArray(trace) ? trace : trace.traceEvents ?? [];
   const renderers = new Set<number>();
   for (const e of events) if (e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain') renderers.add(e.pid);

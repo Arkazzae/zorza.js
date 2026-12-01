@@ -96,6 +96,18 @@ describe('checkModuleSyntax', () => {
     assert.equal(error.line, 2);
     assert.match(error.message, /decorators are not allowed/);
   });
+
+  test('decodes its input whole, so a character split between two pipe reads fails no module', () => {
+    // Strip mode keeps byte offsets by erasing each non-ASCII character of a
+    // type with a space of the same UTF-8 length (U+00A0 for ±, U+2002 for →),
+    // in code, outside any comment or string. 2.5 MB of them cross dozens of
+    // pipe reads and 3 of every 5 byte offsets fall inside a character, so a
+    // checker that decoded each read on its own would find U+FFFD in code.
+    const code = stripFile(`interface Gain {\n  /** ${'±→'.repeat(500_000)} */\n  db: number;\n}\nexport const ok = 1;\n`, 'src/gain.ts');
+    assert.equal(code.match(/ /g)?.length, 500_000);
+    assert.equal(code.match(/ /g)?.length, 500_000);
+    assert.deepEqual(checkModuleSyntax([{ file: 'src/gain.ts', code }, { file: 'src/ok.ts', code: 'export const a = 1;\n' }]), []);
+  });
 });
 
 describe('build', () => {
