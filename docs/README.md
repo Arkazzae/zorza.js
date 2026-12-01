@@ -5,15 +5,16 @@ Zorza.js is a WebGPU game engine for the web, written in TypeScript with no depe
 > [!TIP]
 > **New to Zorza?** Follow the [Quick start](start/quick-start.md): `node tools/build.ts`, `node tools/serve.ts --mode plain`, then a spinning crate on screen from a short TypeScript page. Before promising a game to a platform, read [Requirements](start/requirements.md) for the browsers it has been tested in and the features that are planned and not built.
 
-The engine has no package entry yet. Pages import it by relative path from this repository, and every example in these docs does the same.
+A game in its own repository installs the engine from a git tag and imports it as `zorzajs` ([Installing](start/installing.md)). The examples in these docs import by relative path, as the example pages in this repository do: a page there is served from `dist/` with no bundler to resolve a package name. In a game, `../../src/engine.ts` becomes `zorzajs`, and `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio`, `input` and `core`).
 
 ## Start
 
-Install nothing, run the viewer, write a first game.
+Run the viewer, write a first game, install the engine in a game of your own.
 
 | Guide | Scope |
 | --- | --- |
 | [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 15 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
+| [Installing](start/installing.md) | The package entries (`zorzajs`, `zorzajs/anim`, `/audio`, `/input`, `/asset`, `/core`), installing from a git tag with npm 12 (`allow-git=root`) or pnpm, pinning and updating, the TypeScript settings (6.0+, `allowImportingTsExtensions`, unsupported checks), WebGPU types, Vite, Node, `v0.2.0` |
 | [Requirements](start/requirements.md) | WebGPU and the other browser features used, where 0.1.0 and 0.2.0 were tested, Node 24 and `ffmpeg`, the planned WebGL 2 tier and transparent canvas, planned modules, restrictive embeds in brief, the design budgets |
 
 ## Guides

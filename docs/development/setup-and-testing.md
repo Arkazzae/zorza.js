@@ -43,7 +43,7 @@ From [ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules); `node tools/ch
 | --- | --- |
 | `npm test` | Runs every `test/**/*.test.ts` with `node --test`. Needs no GPU and no browser. |
 | `node tools/check-architecture.ts` | Fails, naming file, line and rule, where the sources break the module table, the ground rules or the determinism rules. `--exceptions` lists the imports the table accepts beyond §3, with reasons. `npm run check-architecture` runs it too. |
-| `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine; `TSC=/path/to/tsc` picks one. It prints a notice and skips when it finds none. CI uses TypeScript 6.0.3; TypeScript 7 is not supported yet, so set `TSC` when both are installed. |
+| `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine; `TSC=/path/to/tsc` picks one. It prints a notice and skips when it finds none. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`, because games type-check the engine's sources with their own settings ([installing](../start/installing.md#typescript)). CI uses TypeScript 6.0.3; 7.0.2 passes too. |
 | `node tools/build.ts [--watch]` | Type-strips `src/`, `shaders/` and `examples/` into `dist/`. |
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` at `http://localhost:4180/`. |
 | `node tools/shot.ts --page examples/...` | Runs a page in headless Chrome and prints JSON ([GPU testing](gpu-testing.md)). |

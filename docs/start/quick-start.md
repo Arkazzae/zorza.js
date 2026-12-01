@@ -6,7 +6,7 @@ From a clean checkout to a spinning crate on screen, then to the same scene load
 
 - **Node.js 24 or newer.** Node runs the `.ts` tools and strips types for the browser; there is no install step and no `node_modules`.
 - **A browser with WebGPU.** Chrome is what the engine is tested in; see [requirements](requirements.md). Without WebGPU, `createEngine` throws an `EngineError` ("WebGPU is not available in this browser.").
-- The engine has no package entry yet, so pages import it by relative path from this repository, always with the `.ts` extension. `tools/build.ts` rewrites those to `.js` in `dist/`.
+- Pages in this repository import the engine by relative path, always with the `.ts` extension, and `tools/build.ts` rewrites those to `.js` in `dist/`. A game in its own repository installs the engine instead and imports `zorzajs` ([Installing](installing.md)).
 
 ## 1. See the viewer
 
@@ -23,7 +23,7 @@ The animation, audio, input and lifecycle pages are under `examples/` too; they 
 
 ## 2. A minimal game
 
-`tools/build.ts` builds `src/`, `shaders/` and `examples/`, so until the engine has a package entry a page of your own lives under `examples/`. Create `examples/hello/index.html`:
+`tools/build.ts` builds `src/`, `shaders/` and `examples/`, so a first page that uses this checkout lives under `examples/`. (In a game of your own, with the engine [installed](installing.md), the imports below become `from 'zorzajs'`; the two helpers from `examples/shared/` are example code that is not in the package.) Create `examples/hello/index.html`:
 
 ```html
 <!doctype html>

@@ -38,6 +38,7 @@ The tools that drive a browser (`tools/shot.ts` and `tools/bench.ts`) start Chro
 | Node.js 24 or newer | `package.json` says `"node": ">=24"`. Node runs the `.ts` sources and tools directly. The contribution workflow runs on Node 26. |
 | Nothing else to install | No runtime or build-time packages and no WebAssembly. A TypeScript compiler is optional, for `node tools/typecheck.ts`. |
 | `ffmpeg` and `ffprobe` | Only for the audio tools in `tools/audio/`. |
+| For a game that installs the package | TypeScript 6.0 or newer and a bundler that compiles TypeScript in `node_modules`, such as Vite; npm 12 also needs `allow-git=root`. See [Installing](installing.md). |
 | A glTF binary (GLB) | Only for packing; see the [pack guide](../guides/assets-and-packs.md). |
 
 ## Planned, not built

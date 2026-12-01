@@ -52,6 +52,7 @@ zorza.js/
     fx/        particles, fire, light shafts
     ui/        anchors for HTML interfaces (world-anchored DOM), profiler overlay
     engine.ts  public entry point
+    index.ts   package entry: re-exports engine.ts and the public parts of the modules (§10)
   shaders/     WGSL as TypeScript modules (see §6)
   tools/       build.ts, serve.ts, shot.ts, pack.ts, typecheck.ts, check-architecture.ts
   bench/       the same scenes built in this engine and in competing engines
@@ -59,7 +60,7 @@ zorza.js/
   test/
 ```
 
-Dependency direction: `core` ← `gpu` ← `render` ← `engine`; `asset`, `anim`, `physics`, `audio`, `input` depend on `core` only (plus `gpu` for uploads). `physics` and `audio` are usable on their own, without a renderer; `tools/` never imports browser-only modules, and `src/` never imports `node:` modules. The pack **format** module (`src/asset/pack-format.ts`) is pure and shared by the runtime reader and the Node writer; the clip compressor (`src/anim/compress.ts`, a load-time and packer module, never on the frame path) imports its quantisers so encoder and reader agree bit for bit. The rest of `anim` imports `asset` with `import type` only. `src/asset/pack-reader.ts` returns the renderer's content records, so it imports `src/render/content-types.ts` with `import type` only (erased at build, no runtime dependency). `src/scene/attachments.ts` and `lifecycle.ts` work on the renderer's dynamic set (they import `render/dynamic-draws.ts`) and read animation instances through a structural type; `src/ui/anchors.ts` depends on `core` only and reads the scene through structural types; `engine.ts` runs both.
+Dependency direction: `core` ← `gpu` ← `render` ← `engine`; `asset`, `anim`, `physics`, `audio`, `input` depend on `core` only (plus `gpu` for uploads). `physics` and `audio` are usable on their own, without a renderer; `tools/` never imports browser-only modules, and `src/` never imports `node:` modules. The pack **format** module (`src/asset/pack-format.ts`) is pure and shared by the runtime reader and the Node writer; the clip compressor (`src/anim/compress.ts`, a load-time and packer module, never on the frame path) imports its quantisers so encoder and reader agree bit for bit. The rest of `anim` imports `asset` with `import type` only. `src/asset/pack-reader.ts` returns the renderer's content records, so it imports `src/render/content-types.ts` with `import type` only (erased at build, no runtime dependency). `src/scene/attachments.ts` and `lifecycle.ts` work on the renderer's dynamic set (they import `render/dynamic-draws.ts`) and read animation instances through a structural type; `src/ui/anchors.ts` depends on `core` only and reads the scene through structural types; `engine.ts` runs both. `src/index.ts` and the entry files of the modules (`src/core/index.ts`, `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/asset/pack-reader.ts`) are what `package.json` exports (§10).
 
 ## 4. Math (`src/core/math/`)
 
@@ -356,6 +357,17 @@ engine.start(scene, camera, (dt, time) => { game.update(dt) })    // start(scene
 ```
 
 Games never touch `GPUDevice` directly. Anything a game needs per frame is a method that writes into engine-owned typed arrays.
+
+**Package entry.** A game imports the engine by name. `package.json` `exports` map each entry to its TypeScript source; there is no build step at install and no install script (pnpm 10 refuses a git dependency with a `prepare` script unless the game allowlists it, and npm 12 warns that it blocked one the game has not approved), and no declaration files (they need the TypeScript compiler, which §1 rules out), so a game's compiler checks the sources and needs TypeScript 6+ with `allowImportingTsExtensions` (docs/start/installing.md). `sideEffects` is false: no module of `src/` does anything at load but fill its own tables, so a bundler drops every module a game does not use, and `src/index.ts` and `src/core/index.ts` hold nothing but re-exports.
+
+| Import | Source | Contents |
+| --- | --- | --- |
+| `zorzajs` | `src/index.ts` | everything `src/engine.ts` exports, the pack reader (`fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `Pack`, `PackError`, `PackContent`, `SkeletonData`, `ClipData`), `EngineError`, `MaterialSpecular`, the orbit camera (`createOrbit`, `applyOrbit`, `attachOrbit`); the public mesh builder will be added here |
+| `zorzajs/anim`, `/audio`, `/input` | the modules' `index.ts` | as they export it; none of them loads the renderer |
+| `zorzajs/asset` | `src/asset/pack-reader.ts` | the pack reader without the renderer |
+| `zorzajs/core` | `src/core/index.ts` | `vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar` as namespaces (§4), `EngineError`, `Clock` |
+
+Paths inside the package are not exported. The WebGPU flag globals that TypeScript's `lib.dom` lacks (`GPUBufferUsage`, `GPUTextureUsage`, `GPUShaderStage`, `GPUMapMode`, `GPUColorWrite`) are declared in `src/gpu/webgpu-constants.d.ts`, which `src/gpu/gpu.ts` references, so a game needs no WebGPU type package. `test/package/entry.test.ts` checks the map, these names, that every entry imports under Node (no browser-only global at module load), that everything an entry reaches is in `files`, and that every flag the sources use is declared on every path that uses it.
 
 Current surface of `src/engine.ts`:
 

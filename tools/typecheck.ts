@@ -5,10 +5,15 @@
 //   node tools/typecheck.ts            (TSC=/path/to/tsc or tsc.js overrides the search)
 //
 // Browser code (src/, shaders/, examples/) is checked against lib.dom, which
-// includes the WebGPU types. tools/ and test/ need @types/node and are checked
-// only when it is found.
+// includes the WebGPU types; the flag globals it lacks (GPUBufferUsage and the
+// rest) are declared by src/gpu/webgpu-constants.d.ts. Games type-check the
+// engine's sources with their own compiler and options (package.json "exports"
+// point at src/, docs/start/installing.md), so browser code is also checked
+// with noUnusedLocals and noUnusedParameters, which Vite's TypeScript template
+// turns on. tools/ and test/ need @types/node and are checked only when it is
+// found.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,30 +21,6 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 interface Compiler { command: string[]; version: number[]; label: string }
-
-// TypeScript's lib.dom (6.0) types the WebGPU interfaces but not the constant
-// namespaces the spec exposes as globals; without these every usage flag errors.
-const WEBGPU_CONSTANTS = `
-declare var GPUBufferUsage: { readonly MAP_READ: number; readonly MAP_WRITE: number; readonly COPY_SRC: number; readonly COPY_DST: number; readonly INDEX: number; readonly VERTEX: number; readonly UNIFORM: number; readonly STORAGE: number; readonly INDIRECT: number; readonly QUERY_RESOLVE: number };
-declare var GPUTextureUsage: { readonly COPY_SRC: number; readonly COPY_DST: number; readonly TEXTURE_BINDING: number; readonly STORAGE_BINDING: number; readonly RENDER_ATTACHMENT: number; readonly TRANSIENT_ATTACHMENT: number };
-declare var GPUShaderStage: { readonly VERTEX: number; readonly FRAGMENT: number; readonly COMPUTE: number };
-declare var GPUMapMode: { readonly READ: number; readonly WRITE: number };
-declare var GPUColorWrite: { readonly RED: number; readonly GREEN: number; readonly BLUE: number; readonly ALPHA: number; readonly ALL: number };
-`;
-
-/** lib.dom.d.ts next to the compiler, when it can be located. */
-function libDom(tsc: Compiler): string | null {
-  const entry = tsc.command[tsc.command.length - 1];
-  for (const candidate of [join(dirname(entry), 'lib.dom.d.ts'), join(dirname(entry), '..', 'lib', 'lib.dom.d.ts')]) {
-    if (existsSync(candidate)) return candidate;
-  }
-  try {
-    const real = realpathSync(entry);
-    const candidate = join(dirname(real), '..', 'lib', 'lib.dom.d.ts');
-    if (existsSync(candidate)) return candidate;
-  } catch { /* not a file */ }
-  return null;
-}
 
 // Editors ship TypeScript for their language service; the CLI entry is lib/_tsc.js
 // (TypeScript 5.5+, where lib/tsc.js is only a wrapper that editors leave out) or lib/tsc.js.
@@ -129,15 +110,15 @@ function main(): number {
     ...(atLeast(tsc.version, 5, 8) ? { erasableSyntaxOnly: true } : {}),
   };
   const projects: { name: string; dirs: string[]; options: Record<string, unknown> }[] = [
-    { name: 'browser', dirs: ['src', 'shaders', 'examples'], options: { lib: ['es2023', 'dom', 'dom.iterable'], types: [] } },
+    {
+      name: 'browser', dirs: ['src', 'shaders', 'examples'],
+      options: { lib: ['es2023', 'dom', 'dom.iterable'], types: [], noUnusedLocals: true, noUnusedParameters: true },
+    },
   ];
   const typesNode = globalModules().map(d => join(d, '@types')).find(d => existsSync(join(d, 'node', 'package.json')));
   if (typesNode) projects.push({ name: 'node', dirs: ['tools', 'test'], options: { lib: ['es2023'], types: ['node'], typeRoots: [typesNode] } });
 
   const temp = mkdtempSync(join(tmpdir(), 'zorza-typecheck-'));
-  const dom = libDom(tsc);
-  const addConstants = dom !== null && !/declare var GPUBufferUsage\b/.test(readFileSync(dom, 'utf8'));
-  if (addConstants) writeFileSync(join(temp, 'webgpu-constants.d.ts'), WEBGPU_CONSTANTS);
   let status = 0;
   try {
     for (const project of projects) {
@@ -146,7 +127,7 @@ function main(): number {
       const config = join(temp, `tsconfig.${project.name}.json`);
       writeFileSync(config, JSON.stringify({
         compilerOptions: { ...compilerOptions, ...project.options },
-        include: [...dirs.map(d => join(ROOT, d, '**', '*.ts')), ...(addConstants && project.name === 'browser' ? [join(temp, 'webgpu-constants.d.ts')] : [])],
+        include: dirs.map(d => join(ROOT, d, '**', '*.ts')),
       }, null, 2));
       const started = performance.now();
       const run = spawnSync(tsc.command[0], [...tsc.command.slice(1), '-p', config, '--pretty', String(Boolean(process.stdout.isTTY))], { encoding: 'utf8', cwd: ROOT, maxBuffer: 1 << 26 });
@@ -156,7 +137,6 @@ function main(): number {
       console.log(`typecheck: ${project.name} code (${dirs.join(', ')}): ${errors} error${errors === 1 ? '' : 's'} — TypeScript ${version}, ${tsc.label} (${Math.round(performance.now() - started)} ms)`);
       if (run.status !== 0) status = 1;
     }
-    if (addConstants) console.log('typecheck: declared GPUBufferUsage, GPUTextureUsage, GPUShaderStage, GPUMapMode and GPUColorWrite, which this lib.dom lacks.');
     if (!typesNode) console.log('typecheck: tools/ and test/ skipped: they need @types/node, which is not on this machine.');
   } finally {
     rmSync(temp, { recursive: true, force: true });

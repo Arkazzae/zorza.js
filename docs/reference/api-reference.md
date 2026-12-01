@@ -2,16 +2,22 @@
 
 Signatures and defaults of the engine's public API, as `src/engine.ts` exports it, plus the pack reader that produces the renderer's content. For a task-oriented introduction see the [guides](../README.md#guides); for the contract behind the API see [ARCHITECTURE.md §10](../../ARCHITECTURE.md#10-public-api-shape).
 
-The engine has no package entry yet (`package.json` has no `exports`, and nothing usable is published to npm). Import by relative path, with the `.ts` extension, from the repository:
+A game that [installs the package](../start/installing.md) imports everything on this page from `zorzajs` (`src/index.ts`, which re-exports `src/engine.ts` and adds the pack reader, `EngineError`, `MaterialSpecular` and the orbit camera):
+
+```ts
+import { createEngine, lookAt, fetchPackStream, placeModel, EngineError } from 'zorzajs';
+```
+
+Pages inside this repository import by relative path, with the `.ts` extension; `tools/build.ts` turns those into `.js` in `dist/`:
 
 ```ts
 import { createEngine, lookAt } from '../../src/engine.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 ```
 
-`tools/build.ts` turns `.ts` specifiers into `.js` in `dist/`. Animation, audio and input are separate modules with their own entry files (`src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`); they are listed at the end of this page and covered by their guides.
+Animation, audio, input and math are separate modules with entries of their own (`zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/core`; in the repository `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/core/index.ts`); they are listed at the end of this page and covered by their guides.
 
-`EngineError` (thrown for invalid content and for calls on a destroyed engine or scene) is defined in `src/core/assert.ts` and is not re-exported from `src/engine.ts`. Match it by `error.name === 'EngineError'`.
+`EngineError` (thrown for invalid content and for calls on a destroyed engine or scene) is defined in `src/core/assert.ts`. It is exported by `zorzajs` and `zorzajs/core`, not by `src/engine.ts`; code that imports `src/engine.ts` matches it by `error.name === 'EngineError'`.
 
 ## Contents
 
@@ -209,7 +215,7 @@ interface SceneContent {
 
 `MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it; build one by hand only through a generator such as `examples/shared/mesh-gen.ts`. `MeshDesc.morph` (a `MorphDesc`) holds morph targets: `targetCount`, `attributes` (1 position; 2 with normal; 3 with tangent), `deltas` (snorm16 pairs, `targetCount × vertexCount × words × 4` bytes), `scales` (three per target) and default `weights`. A mesh with it is never merged, draws with pipeline variants of its own, and is culled with `boundsMin`/`boundsMax`, which must hold every shape its weights can give it.
 
-`MaterialDesc.specular` (a `MaterialSpecular`: `factor`, `colorFactor`, `texture`, `colorTexture`, `uv`; the type lives in `src/render/content-types.ts` and is not re-exported from `src/engine.ts`) is `KHR_materials_specular`; see the [materials guide](../guides/materials-and-textures.md#specular-khr_materials_specular). `TextureDesc.usage` is `'baseColor'`, `'emissive'`, `'normal'`, `'orm'` or `'specular'` (sRGB: colour in RGB, weight in A).
+`MaterialDesc.specular` (a `MaterialSpecular`: `factor`, `colorFactor`, `texture`, `colorTexture`, `uv`; the type lives in `src/render/content-types.ts`; `zorzajs` exports it, `src/engine.ts` does not) is `KHR_materials_specular`; see the [materials guide](../guides/materials-and-textures.md#specular-khr_materials_specular). `TextureDesc.usage` is `'baseColor'`, `'emissive'`, `'normal'`, `'orm'` or `'specular'` (sRGB: colour in RGB, weight in A).
 
 `LightDesc`:
 
@@ -231,7 +237,7 @@ interface SceneContent {
 
 ## Pack reader
 
-`src/asset/pack-reader.ts`. No `node:` imports; it also runs under Node.
+`src/asset/pack-reader.ts`, exported by `zorzajs` and, without the renderer, by `zorzajs/asset`. No `node:` imports; it also runs under Node.
 
 | Export | Signature | Meaning |
 | --- | --- | --- |
@@ -255,12 +261,12 @@ Options: `verify` (default `true`) checks the CRC-32 of every section and every 
 
 ## Other modules
 
-These are not re-exported from `src/engine.ts`. Each has an entry file and a guide.
+These are not re-exported from `src/engine.ts`. Each has a package entry, an entry file in the repository and a guide; animation, audio, input and math run without the renderer.
 
-| Module | Entry | Main exports | Guide |
-| --- | --- | --- | --- |
-| Animation | `src/anim/index.ts` | `createSkeleton`, `createClip`, `clipMask`, `compileGraph`, `createAnimWorld` (with `AnimWorld.bindMorph`), `createTwoBoneIK`, `createLookAt`, `createSpringChain`, `createMask` | [Animation](../guides/animation.md) |
-| Audio | `src/audio/index.ts` | `createAudio`, `ZorzaAudio` (with `music` and `dialogue`), `scanLibrary`, `generateImpulse`, `dbToGain`, `gainToDb` | [Audio](../guides/audio.md) |
-| Input | `src/input/index.ts` | `createInput`, `createActionMap`, `createLook`, `createTouchControls`, `createGestures`, the picking helpers, `Key` | [Input](../guides/input.md) |
-| Math | `src/core/math/` | `vec3`, `quat`, `mat4`, `color` and others, as namespaced modules that write into an `out` argument | [Conventions](../../ARCHITECTURE.md#2-conventions) |
-| Orbit camera | `src/scene/orbit.ts` | `createOrbit`, `applyOrbit`, `attachOrbit` | The example pages use it for mouse orbiting. |
+| Module | Package entry | Entry file | Main exports | Guide |
+| --- | --- | --- | --- | --- |
+| Animation | `zorzajs/anim` | `src/anim/index.ts` | `createSkeleton`, `createClip`, `clipMask`, `compileGraph`, `createAnimWorld` (with `AnimWorld.bindMorph`), `createTwoBoneIK`, `createLookAt`, `createSpringChain`, `createMask` | [Animation](../guides/animation.md) |
+| Audio | `zorzajs/audio` | `src/audio/index.ts` | `createAudio`, `ZorzaAudio` (with `music` and `dialogue`), `scanLibrary`, `generateImpulse`, `dbToGain`, `gainToDb` | [Audio](../guides/audio.md) |
+| Input | `zorzajs/input` | `src/input/index.ts` | `createInput`, `createActionMap`, `createLook`, `createTouchControls`, `createGestures`, the picking helpers, `Key` | [Input](../guides/input.md) |
+| Math | `zorzajs/core` | `src/core/index.ts` (the modules in `src/core/math/`) | `vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color` and `scalar`, as namespaces whose functions write into an `out` argument; `EngineError` | [Conventions](../../ARCHITECTURE.md#2-conventions) |
+| Orbit camera | `zorzajs` | `src/scene/orbit.ts` | `createOrbit`, `applyOrbit`, `attachOrbit` | The example pages use it for mouse orbiting. |

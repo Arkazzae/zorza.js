@@ -56,7 +56,18 @@ A browser with WebGPU. A reduced WebGL 2 mode for older browsers is planned. A t
 
 ## npm
 
-The package name `zorzajs` is reserved, but nothing usable is published there yet. Use this repository until the first npm release.
+The package name `zorzajs` is reserved, but nothing usable is published there yet. Until the first npm release, a game installs the package from a git tag of this repository and imports it by name:
+
+```sh
+npm install github:Arkazzae/zorza.js#v0.3.0     # a release after v0.2.0; npm 12 needs allow-git=root in the game's .npmrc
+```
+
+```ts
+import { createEngine, fetchPackStream } from 'zorzajs';
+import { createAnimWorld } from 'zorzajs/anim';
+```
+
+The package is the TypeScript source, with entries `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/asset` and `zorzajs/core`. It needs TypeScript 6 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite. [Installing](docs/start/installing.md) has the settings, how to pin and update a release, and what to do on `v0.2.0`, which has no package entry.
 
 ## Name
 

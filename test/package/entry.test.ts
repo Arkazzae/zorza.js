@@ -1,0 +1,230 @@
+// The package entry a game installs (package.json "exports", ARCHITECTURE §10,
+// docs/start/installing.md): the exports map, the public names of §10 on each
+// entry, that every entry imports under Node (nothing touches a browser-only
+// global at module load), that every file an entry reaches is in "files", and
+// that the WebGPU flag globals the sources use are declared for a game's own
+// type check. Specifiers go through import.meta.resolve, so Node resolves them
+// with the package's own exports map (self-reference by name).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { findImports, ID, lex, PUNCT, STR, type Token } from '../../tools/check-architecture.ts';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+  name: string; exports: Record<string, string>; files: string[]; sideEffects: unknown; scripts?: Record<string, string>;
+  dependencies?: object; devDependencies?: object; peerDependencies?: object; optionalDependencies?: object;
+};
+
+/** Subpath → the source file it serves. */
+const ENTRIES: Readonly<Record<string, string>> = {
+  '.': 'src/index.ts',
+  './anim': 'src/anim/index.ts',
+  './audio': 'src/audio/index.ts',
+  './input': 'src/input/index.ts',
+  './asset': 'src/asset/pack-reader.ts',
+  './core': 'src/core/index.ts',
+};
+
+const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
+
+/**
+ * The public names of ARCHITECTURE §10 and of docs/reference/api-reference.md, per entry. Values are
+ * checked on the module Node loads; types (and values) on the entry's export declarations.
+ */
+const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readonly string[] }>> = {
+  '.': {
+    values: [
+      'createEngine', 'lookAt', 'updateCamera', 'createPostSettings', 'generateLut', 'lutFromStrip', 'lutFromImage', 'neutralLut',
+      'neutralStrip', 'ANCHOR_FIELDS', 'A_X', 'A_Y', 'A_DEPTH', 'A_VISIBLE', 'anchorOffset', 'isAnchorAlive', 'createAnchorElements',
+      'bindAnchorElement', 'rebindAnchorElement', 'applyAnchorElements', 'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
+      'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
+    ],
+    types: [
+      'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'SpawnOptions', 'AttachOptions', 'Attachments', 'JointSource',
+      'Camera', 'Stats', 'CpuSplit', 'Tier', 'QualityKnobs', 'PostSettings', 'ToneMapper', 'ColorLut', 'LightDesc', 'LightKind',
+      'ShadowDesc', 'LightCulling', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
+      'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'OpenPackOptions',
+      'StreamPackOptions', 'SkeletonData', 'ClipData', 'Orbit',
+    ],
+  },
+  './anim': {
+    values: ['createSkeleton', 'createClip', 'clipMask', 'compileGraph', 'createAnimWorld', 'createTwoBoneIK', 'createLookAt', 'createSpringChain', 'createMask'],
+    types: ['AnimWorld', 'AnimInstance', 'JointSink', 'Skeleton', 'Pose'],
+  },
+  './audio': { values: ['createAudio', 'ZorzaAudio', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'], types: ['CreateAudioOptions'] },
+  './input': {
+    values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'Key'],
+    types: ['Input', 'ActionMap', 'Look'],
+  },
+  './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError'], types: ['PackContent'] },
+  './core': {
+    values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
+    types: ['Clock'],
+  },
+};
+
+const isId = (t: Token | undefined, v: string): boolean => t !== undefined && t.type === ID && t.value === v;
+const isPunct = (t: Token | undefined, v: string): boolean => t !== undefined && t.type === PUNCT && t.value === v;
+const rel = (abs: string): string => relative(ROOT, abs).split(sep).join('/');
+
+/** Every name a module's export declarations give it, following `export * from` (types included). */
+function exportedNames(file: string, seen = new Set<string>()): Set<string> {
+  const names = new Set<string>();
+  if (seen.has(file)) return names;
+  seen.add(file);
+  const t = lex(readFileSync(file, 'utf8'));
+  for (let i = 0; i < t.length; i++) {
+    if (!isId(t[i], 'export') || isPunct(t[i - 1], '.')) continue;
+    let j = i + 1;
+    if (isId(t[j], 'type') && (isPunct(t[j + 1], '{') || isPunct(t[j + 1], '*'))) j++;
+    if (isPunct(t[j], '*')) {
+      if (isId(t[j + 1], 'as')) names.add(t[j + 2].value);
+      else for (const n of exportedNames(resolve(dirname(file), t[j + 2].value), seen)) if (n !== 'default') names.add(n);
+      continue;
+    }
+    if (isPunct(t[j], '{')) {
+      // `{ A, type B, C as D }`: the last identifier of each comma-separated item is the exported name.
+      let last: string | null = null;
+      for (j++; !isPunct(t[j], '}'); j++) {
+        if (isPunct(t[j], ',')) { if (last !== null) names.add(last); last = null; } else if (t[j].type === ID) last = t[j].value;
+      }
+      if (last !== null) names.add(last);
+      continue;
+    }
+    while (['declare', 'default', 'async', 'abstract'].includes(t[j]?.value ?? '') && t[j].type === ID) j++;
+    if (['function', 'class', 'interface', 'type', 'const', 'let', 'var'].includes(t[j]?.value ?? '')) {
+      let k = j + 1;
+      if (isPunct(t[k], '*')) k++;
+      if (t[k]?.type === ID) names.add(t[k].value);
+    }
+  }
+  return names;
+}
+
+/** Every file a program that imports `entry` loads: relative imports of every form (type-only too) and `/// <reference path>`. */
+function reach(entry: string): Set<string> {
+  const seen = new Set<string>([entry]);
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    const code = readFileSync(file, 'utf8');
+    const specs = findImports(lex(code)).map(r => r.specifier);
+    for (const m of code.matchAll(/^\/\/\/\s*<reference\s+path="([^"]+)"\s*\/>/gm)) specs.push(m[1]);
+    for (const s of specs) {
+      if (!s.startsWith('./') && !s.startsWith('../')) continue;
+      const target = resolve(dirname(file), s);
+      assert.ok(existsSync(target), `${rel(file)}: '${s}' names no file`);
+      if (!seen.has(target)) { seen.add(target); queue.push(target); }
+    }
+  }
+  return seen;
+}
+
+test('package.json: the exports map, no build step, no dependencies', () => {
+  assert.deepEqual(pkg.exports, {
+    ...Object.fromEntries(Object.entries(ENTRIES).map(([k, v]) => [k, `./${v}`])),
+    './package.json': './package.json',
+  });
+  for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+    assert.equal(pkg[field], undefined, `${field}: the engine has none (ARCHITECTURE §1)`);
+  }
+  // A git install must work without running anything: pnpm 10 refuses to install a git dependency
+  // that has one of these unless the game allowlists it, and npm 12 reports them as blocked unless
+  // the game approves them.
+  for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
+    assert.equal(pkg.scripts?.[script], undefined, `scripts.${script}`);
+  }
+  assert.equal(pkg.sideEffects, false);
+  assert.deepEqual([...pkg.files].sort(), ['shaders', 'src']);
+});
+
+test('every subpath resolves through the exports map, and deep paths do not', () => {
+  for (const [subpath, file] of Object.entries(ENTRIES)) {
+    assert.equal(import.meta.resolve(specifier(subpath)), pathToFileURL(join(ROOT, file)).href, specifier(subpath));
+  }
+  assert.equal(import.meta.resolve(`${pkg.name}/package.json`), pathToFileURL(join(ROOT, 'package.json')).href);
+  assert.throws(() => import.meta.resolve(`${pkg.name}/src/engine.ts`), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
+});
+
+test('every entry imports under Node: no browser-only global is read at module load', async () => {
+  for (const subpath of Object.keys(ENTRIES)) {
+    const url = import.meta.resolve(specifier(subpath));
+    const module = await import(url) as Record<string, unknown>;
+    assert.ok(Object.keys(module).length > 0, specifier(subpath));
+  }
+});
+
+test('each entry exports the public names of ARCHITECTURE §10', async () => {
+  for (const [subpath, { values, types }] of Object.entries(PUBLIC)) {
+    const name = specifier(subpath);
+    const module = await import(import.meta.resolve(name)) as Record<string, unknown>;
+    // An `export *` name that two sources both export is dropped silently: the runtime check catches it.
+    for (const v of values) assert.ok(v in module, `${name} does not export ${v}`);
+    const declared = exportedNames(join(ROOT, ENTRIES[subpath]));
+    for (const n of [...values, ...types]) assert.ok(declared.has(n), `${name} does not declare ${n}`);
+  }
+});
+
+test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
+  for (const file of ['src/index.ts', 'src/core/index.ts']) {
+    const t = lex(readFileSync(join(ROOT, file), 'utf8'));
+    for (let i = 0; i < t.length;) {
+      assert.ok(isId(t[i], 'export'), `${file}:${t[i].line}: only \`export … from\` statements belong in an entry`);
+      let depth = 0, from = false;
+      for (; i < t.length; i++) {
+        if (isPunct(t[i], '{')) depth++;
+        else if (isPunct(t[i], '}')) depth--;
+        else if (depth === 0 && isId(t[i], 'from') && t[i + 1]?.type === STR) from = true;
+        else if (depth === 0 && isPunct(t[i], ';')) { i++; break; }
+      }
+      assert.ok(from, `${file}: an export without \`from\``);
+    }
+  }
+});
+
+test('every file an entry reaches is in "files", so a git install has it', () => {
+  for (const file of Object.values(ENTRIES)) {
+    for (const reached of reach(join(ROOT, file))) {
+      const path = rel(reached);
+      assert.ok(pkg.files.some(dir => path.startsWith(`${dir}/`)), `${file} reaches ${path}, which "files" leaves out`);
+    }
+  }
+});
+
+test('the WebGPU flag globals the sources use are declared, on every path that uses them', () => {
+  const declarations = readFileSync(join(ROOT, 'src/gpu/webgpu-constants.d.ts'), 'utf8');
+  const declared = new Set<string>();
+  for (const m of declarations.matchAll(/interface (GPU\w+) \{([^}]*)\}/g)) {
+    assert.match(declarations, new RegExp(`declare var ${m[1]}: ${m[1]};`));
+    for (const member of m[2].matchAll(/readonly (\w+): number;/g)) declared.add(`${m[1]}.${member[1]}`);
+  }
+  const flags = /\b(GPU(?:BufferUsage|TextureUsage|ShaderStage|MapMode|ColorWrite))\.([A-Z_]+)\b/g;
+  const users = new Set<string>();
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else if (e.name.endsWith('.ts') && !e.name.endsWith('.d.ts')) {
+        const code = lex(readFileSync(path, 'utf8')).filter(t => t.type !== STR).map(t => t.value).join(' ').replace(/ \. /g, '.');
+        for (const m of code.matchAll(flags)) {
+          users.add(path);
+          assert.ok(declared.has(`${m[1]}.${m[2]}`), `${rel(path)} uses ${m[1]}.${m[2]}, which src/gpu/webgpu-constants.d.ts does not declare`);
+        }
+      }
+    }
+  };
+  walk(join(ROOT, 'src'));
+  walk(join(ROOT, 'shaders'));
+  assert.ok(users.size > 0);
+  // A game's compiler sees the declarations only through a `/// <reference path>` (src/gpu/gpu.ts holds it).
+  const constants = join(ROOT, 'src/gpu/webgpu-constants.d.ts');
+  for (const file of Object.values(ENTRIES)) {
+    const reached = reach(join(ROOT, file));
+    const using = [...reached].filter(f => users.has(f));
+    if (using.length > 0) assert.ok(reached.has(constants), `${file} reaches ${rel(using[0])}, but no reference brings in src/gpu/webgpu-constants.d.ts`);
+  }
+});

@@ -1,3 +1,4 @@
+/// <reference path="./webgpu-constants.d.ts" />
 // Device, canvas context and the single error channel of the engine.
 
 import { capsFromDevice, requestableFeatures, type Caps } from './caps.ts';

@@ -9,6 +9,20 @@
     "url": "git+https://github.com/Arkazzae/zorza.js.git"
   },
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./anim": "./src/anim/index.ts",
+    "./audio": "./src/audio/index.ts",
+    "./input": "./src/input/index.ts",
+    "./asset": "./src/asset/pack-reader.ts",
+    "./core": "./src/core/index.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "shaders"
+  ],
+  "sideEffects": false,
   "engines": {
     "node": ">=24"
   },

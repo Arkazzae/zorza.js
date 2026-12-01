@@ -118,6 +118,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/engine.ts': [
     { to: 'src/*', why: '§3: engine.ts is the public entry point and runs the modules' },
   ],
+  'src/index.ts': [
+    { to: 'src/*', why: '§3, §10: the package entry (package.json "exports" ".") re-exports engine.ts and the public parts of the modules' },
+  ],
   shaders: [
     {
       to: 'src/render', why: '§5, §6: WGSL declarations are generated from the binding, struct and constant tables; §3 does not place shaders',

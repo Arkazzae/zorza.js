@@ -463,7 +463,7 @@ export function compileGraph(desc: GraphDesc, skel: Skeleton, clips: ClipSet): A
         exitTime, offset: td.offset ?? 0, interruptible: td.interruptible !== false,
       });
     }
-    const outgoing = states.map((_, s) => Int32Array.from(transitions.map((t, i) => i).filter((i) => {
+    const outgoing = states.map((_, s) => Int32Array.from(transitions.map((_, i) => i).filter((i) => {
       const src = sources[i];
       return transitions[i].to !== s && (src === null || src.includes(s));
     })));

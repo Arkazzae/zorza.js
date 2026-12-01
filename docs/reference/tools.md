@@ -159,7 +159,7 @@ Reads the sources and fails, naming file, line and rule, where they break the mo
 node tools/typecheck.ts            # TSC=/path/to/tsc or tsc.js picks the compiler
 ```
 
-Strict `--noEmit` check of the browser code (`src/`, `shaders/`, `examples/`) against `lib.dom`, which includes the WebGPU types. `tools/` and `test/` are checked as well when `@types/node` is found. The engine installs nothing: the tool uses a TypeScript compiler already on the machine (the newest it finds), prints a notice and exits 0 when it finds none, and `TSC` overrides the search. CI uses TypeScript 6.0.3; TypeScript 7 is not supported yet, so set `TSC` when both are installed.
+Strict `--noEmit` check of the browser code (`src/`, `shaders/`, `examples/`) against `lib.dom`, which includes the WebGPU interfaces; the flag globals it lacks (`GPUBufferUsage` and the rest) are declared in `src/gpu/webgpu-constants.d.ts`. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`: a game type-checks the engine's sources with its own settings, and Vite's TypeScript template turns both on ([installing](../start/installing.md#typescript)). `tools/` and `test/` are checked as well when `@types/node` is found. The engine installs nothing: the tool uses a TypeScript compiler already on the machine (the newest it finds), prints a notice and exits 0 when it finds none, and `TSC` overrides the search. CI uses TypeScript 6.0.3; 7.0.2 passes too.
 
 ## chrome-gamescope.sh
 
