@@ -137,7 +137,7 @@ export function foldUv(f: Float32Array, o: number, uv: Float32Array, ui: number)
   f[o + I_UV0 + 1] *= sv;
 }
 
-export const INSTANCE_FLAGS_WGSL = /* wgsl */ `
+export const INSTANCE_FLAGS_WGSL: string = /* wgsl */ `
 const INSTANCE_FLAG_LIGHTMAP: u32 = ${INSTANCE_FLAG_LIGHTMAP}u;
 const INSTANCE_FLAG_ATLAS_SHIFT: u32 = ${INSTANCE_FLAG_ATLAS_SHIFT}u;
 `;

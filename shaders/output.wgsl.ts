@@ -123,4 +123,4 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   }
   return vec4f(srgb, 1.0);
 }
-`;
+` as string;

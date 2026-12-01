@@ -1,10 +1,12 @@
-// The package entry a game installs (package.json "exports", ARCHITECTURE §10,
-// docs/start/installing.md): the exports map, the public names of §10 on each
-// entry, that every entry imports under Node (nothing touches a browser-only
-// global at module load), that every file an entry reaches is in "files", and
-// that the WebGPU flag globals the sources use are declared for a game's own
-// type check. Specifiers go through import.meta.resolve, so Node resolves them
-// with the package's own exports map (self-reference by name).
+// The package entry of the repository (package.json "exports", ARCHITECTURE §10,
+// docs/start/installing.md), which a git install gets as it is: the exports map
+// on the TypeScript sources, the public names of §10 on each entry, that every
+// entry imports under Node (nothing touches a browser-only global at module
+// load), that every file an entry reaches is in "files", and that the WebGPU
+// flag globals the sources use are declared for a game's own type check.
+// Specifiers go through import.meta.resolve, so Node resolves them with the
+// package's own exports map (self-reference by name). The npm package is built
+// from these entries by tools/build-package.ts (test/tools/build-package.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -132,13 +134,13 @@ function reach(entry: string): Set<string> {
   return seen;
 }
 
-test('package.json: the exports map, no build step, no dependencies', () => {
+test('package.json: the exports map on the sources, nothing run at install, no dependencies', () => {
+  // TypeScript reads the exports map; "types" names the main entry for tools that read only that field.
+  assert.equal(pkg.types, pkg.exports['.']);
   assert.deepEqual(pkg.exports, {
     ...Object.fromEntries(Object.entries(ENTRIES).map(([k, v]) => [k, `./${v}`])),
     './package.json': './package.json',
   });
-  // TypeScript reads the exports map; "types" names the main entry for tools that read only that field.
-  assert.equal(pkg.types, pkg.exports['.']);
   for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
     assert.equal(pkg[field], undefined, `${field}: the engine has none (ARCHITECTURE §1)`);
   }

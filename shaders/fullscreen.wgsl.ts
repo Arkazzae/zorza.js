@@ -15,4 +15,4 @@ fn vs_fullscreen(@builtin(vertex_index) i: u32) -> FullscreenOut {
   o.uv = p;
   return o;
 }
-`;
+` as string;

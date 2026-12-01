@@ -40,9 +40,9 @@ The tools that drive a browser (`tools/shot.ts` and `tools/bench.ts`) start Chro
 | Need | Detail |
 | --- | --- |
 | Node.js 24 or newer | `package.json` says `"node": ">=24"`. Node runs the `.ts` sources and tools directly. The contribution workflow runs on Node 26. The package a game installs is browser code, so this is about the tools and working on the engine. |
-| Nothing else to install | No runtime or build-time packages and no WebAssembly. A TypeScript compiler is optional, for `node tools/typecheck.ts`. |
+| Nothing else to install | No runtime or build-time packages and no WebAssembly. A TypeScript compiler is optional, for `node tools/typecheck.ts`, and is needed only to build the npm package (`node tools/build-package.ts`), which the publish workflow does with a compiler it installs for that run. |
 | `ffmpeg` and `ffprobe` | Only for the audio tools in `tools/audio/`. |
-| For a game that installs the package | `npm install zorzajs`, TypeScript 6.0 or newer and a bundler that compiles TypeScript in `node_modules`, such as Vite. An install from a git tag with npm 12 also needs `allow-git=root`. See [Installing](installing.md). |
+| For a game that installs the package | `npm install zorzajs`. From 0.4.0 the npm package is JavaScript with declarations: any bundler, no TypeScript settings, and TypeScript 6.0 or newer for the types of the renderer. The npm releases before 0.4.0 and an install from a git tag are the sources: TypeScript 6.0 or newer with `allowImportingTsExtensions` and a bundler that compiles TypeScript in `node_modules`, such as Vite. An install from a git tag with npm 12 also needs `allow-git=root`. See [Installing](installing.md). |
 | A glTF binary (GLB) | Only for packing; see the [pack guide](../guides/assets-and-packs.md). |
 
 ## Planned, not built

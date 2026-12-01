@@ -14,11 +14,11 @@
 import { MORPH_BINDINGS, bindingsWgsl } from '../src/render/bindings.ts';
 
 /** Group 2's two morph bindings. Needs the forward or shadow declarations of group 2 before it. */
-export const MORPH_DECLARATIONS_WGSL = /* wgsl */ `
+export const MORPH_DECLARATIONS_WGSL: string = /* wgsl */ `
 ${bindingsWgsl(2, MORPH_BINDINGS)}`;
 
 /** Position only: what shadow depth needs. Needs Fetched (VERTEX_FETCH_WGSL). */
-export const MORPH_POSITION_WGSL = /* wgsl */ `
+export const MORPH_POSITION_WGSL: string = /* wgsl */ `
 // The bind-space position moved by the instance's active morph targets.
 fn morphPosition(f: Fetched, vi: u32, p: vec3f) -> vec3f {
   let b = bitcast<u32>(f.inst.posScale.w);
@@ -35,7 +35,7 @@ fn morphPosition(f: Fetched, vi: u32, p: vec3f) -> vec3f {
 `;
 
 /** Position, normal and tangent: what the forward pass needs. Needs Fetched (VERTEX_FETCH_WGSL). */
-export const MORPH_VERTEX_WGSL = /* wgsl */ `
+export const MORPH_VERTEX_WGSL: string = /* wgsl */ `
 struct Morphed {
   position: vec3f,
   // Not unit length: finishVertex normalises after the instance (and joint) rotation.

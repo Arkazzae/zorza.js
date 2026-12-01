@@ -1,0 +1,364 @@
+// Checks the npm package that tools/build-package.ts wrote, the way a game
+// would meet it: packs it, installs the tarball into throwaway projects in a
+// temporary directory and checks
+//
+//   contents   the tarball holds package.json, README.md, LICENSE and dist/
+//              only, every export target is in it, every .js has its .d.ts;
+//   types      tsc --noEmit on a file that imports every entry, with a strict
+//              consumer tsconfig (strict, noUncheckedIndexedAccess,
+//              exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature,
+//              skipLibCheck false, and neither allowImportingTsExtensions nor
+//              erasableSyntaxOnly), under moduleResolution bundler and
+//              nodenext, and core and physics under nodenext without lib.dom,
+//              with every TypeScript version asked for;
+//   node       plain Node imports every entry, steps a small physics world and
+//              calls the math;
+//   vite       a Vite build of a page that imports only createEngine, and of
+//              one that imports only createOrbit, EngineError and vec3, with
+//              their sizes.
+//
+//   node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
+//
+// --out keeps the tarball it checked in that directory: the publish workflow
+// uploads exactly that file and publishes it.
+//
+// TypeScript and Vite are installed from npm into the temporary directory,
+// never into the repository (ARCHITECTURE §1), so the check needs the network.
+// Exits non-zero when any check fails.
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { gzipSync } from 'node:zlib';
+import { PACKAGE_DIR } from './build-package.ts';
+
+const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** The versions CI checks with; --typescript and --vite override them. */
+export const TYPESCRIPT_VERSIONS: readonly string[] = ['6.0.3', '7.0.2'];
+export const VITE_VERSION = '8.4.0';
+
+/** Paths a published tarball may hold: the manifest, the readme, the licence and the built files. */
+export function allowedInTarball(path: string): boolean {
+  return path === 'package.json' || path === 'README.md' || path === 'LICENSE'
+    || (path.startsWith('dist/') && (path.endsWith('.js') || path.endsWith('.d.ts')));
+}
+
+/** The strict settings a consumer may use; none of them may report an error inside the package. */
+export const STRICT_CONSUMER: Readonly<Record<string, unknown>> = {
+  target: 'ES2023',
+  strict: true,
+  noUncheckedIndexedAccess: true,
+  exactOptionalPropertyTypes: true,
+  noPropertyAccessFromIndexSignature: true,
+  noImplicitOverride: true,
+  noImplicitReturns: true,
+  noFallthroughCasesInSwitch: true,
+  noUnusedLocals: true,
+  noUnusedParameters: true,
+  noUncheckedSideEffectImports: true,
+  verbatimModuleSyntax: true,
+  isolatedModules: true,
+  forceConsistentCasingInFileNames: true,
+  skipLibCheck: false,
+  noEmit: true,
+  types: [],
+};
+
+/** The consumer configurations: name → [compiler options, file]. */
+export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string, unknown>; file: string; what: string }>> = {
+  bundler: {
+    options: { module: 'preserve', moduleResolution: 'bundler', lib: ['ES2023', 'DOM', 'DOM.Iterable'] },
+    file: 'consumer.ts', what: 'every entry, lib.dom',
+  },
+  nodenext: {
+    options: { module: 'nodenext', moduleResolution: 'nodenext', lib: ['ES2023', 'DOM', 'DOM.Iterable'] },
+    file: 'consumer.ts', what: 'every entry, lib.dom',
+  },
+  'nodenext, no DOM': {
+    options: { module: 'nodenext', moduleResolution: 'nodenext', lib: ['ES2023'] },
+    file: 'consumer-node.ts', what: 'core and physics, no lib.dom',
+  },
+};
+
+// A game's code: each entry imported by name, values and types used, so the
+// declarations are read the way a game reads them.
+const CONSUMER_TS = `import {
+  applyOrbit, createEngine, createOrbit, EngineError, fetchPackStream, placeModel,
+  type Camera, type Engine, type LightDesc, type PackContent, type Scene, type SceneContent,
+} from 'zorzajs';
+import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
+import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
+import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
+import { box, sphere, World, type BodyDef } from 'zorzajs/physics';
+import { openPack, type PackContent as AssetContent } from 'zorzajs/asset';
+import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
+
+export interface Game { engine: Engine; scene: Scene; camera: Camera; input: Input; anim: AnimWorld; world: World }
+
+export async function start(canvas: HTMLCanvasElement, url: string): Promise<Game> {
+  const engine: Engine = await createEngine(canvas);
+  const pack = await fetchPackStream(url);
+  const content: PackContent = await pack.content();
+  const asset: AssetContent = content;
+  const sceneContent: SceneContent = {
+    meshes: asset.meshes, textures: asset.textures, materials: asset.materials, statics: placeModel(content, 'level', [0, 0, 0]), lights: [],
+  };
+  const scene: Scene = await engine.createScene(sceneContent);
+  const camera = engine.createCamera();
+  const orbit = createOrbit();
+  applyOrbit(orbit, camera);
+  const light: LightDesc | undefined = undefined;
+  if (light) scene.setLight(0, light);
+  const input = createInput();
+  createActionMap(input);
+  const anim = createAnimWorld();
+  const world = new World();
+  const def: BodyDef = { shape: sphere(0.5), mass: 1, position: [0, 2, 0] };
+  world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
+  world.createBody(def);
+  return { engine, scene, camera, input, anim, world };
+}
+
+export function audio(options: CreateAudioOptions): number {
+  createAudio(options);
+  return dbToGain(-6);
+}
+
+export function math(clock: Clock | null): number {
+  const up = vec3.cross(vec3.create(), vec3.create(1, 0, 0), vec3.create(0, 1, 0));
+  const m = mat4.create();
+  const q = quat.create();
+  const first: number | undefined = up[0];
+  return (first ?? 0) + m[0]! + q[3]! + scalar.clamp(2, 0, 1) + (clock === null ? 0 : 1) + Key.Space;
+}
+
+export function fail(message: string): never {
+  throw new EngineError(message);
+}
+
+export const reader: typeof openPack = openPack;
+`;
+
+const CONSUMER_NODE_TS = `import { quat, vec3 } from 'zorzajs/core';
+import { box, RayHit, sphere, World } from 'zorzajs/physics';
+
+export function run(): number {
+  const world = new World();
+  world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
+  const ball = world.createBody({ shape: sphere(0.5), mass: 1, position: [0, 2, 0] });
+  for (let i = 0; i < 60; i++) world.step(1 / 60);
+  const p = new Float64Array(3);
+  world.getPosition(ball, p);
+  const hit = new RayHit();
+  world.rayCast(0, 10, 0, 0, -1, 0, 20, hit);
+  const q = quat.create();
+  return vec3.length(vec3.create(p[0], p[1], p[2])) + q[3]! + hit.distance;
+}
+`;
+
+// Plain Node: every entry at module load, then the math and a physics step.
+const NODE_CHECK = `import * as root from 'zorzajs';
+import * as anim from 'zorzajs/anim';
+import * as audio from 'zorzajs/audio';
+import * as input from 'zorzajs/input';
+import * as asset from 'zorzajs/asset';
+import { vec3 } from 'zorzajs/core';
+import { World, box, sphere } from 'zorzajs/physics';
+
+const cross = vec3.cross(vec3.create(), vec3.create(1, 0, 0), vec3.create(0, 1, 0));
+const world = new World();
+world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
+const ball = world.createBody({ shape: sphere(0.5), mass: 1, position: [0, 2, 0] });
+for (let i = 0; i < 120; i++) world.step(1 / 60);
+const p = new Float64Array(3);
+world.getPosition(ball, p);
+process.stdout.write(JSON.stringify({
+  cross: Array.from(cross), y: p[1], steps: world.stepCount,
+  functions: [root.createEngine, anim.createAnimWorld, audio.createAudio, input.createInput, asset.openPack].map(f => typeof f),
+}));
+`;
+
+const page = (script: string): string =>
+  `<!doctype html>\n<html><head><meta charset="utf-8"><title>check</title></head>\n<body><canvas></canvas><script type="module" src="./${script}"></script></body></html>\n`;
+const VITE_PAGES: Readonly<Record<string, { what: string; main: string }>> = {
+  engine: {
+    what: 'createEngine only',
+    main: `import { createEngine } from 'zorzajs';\nconst canvas = document.querySelector('canvas');\ncreateEngine(canvas).then(engine => console.log(engine.caps));\n`,
+  },
+  small: {
+    what: 'createOrbit, EngineError and vec3',
+    main: `import { createOrbit, EngineError } from 'zorzajs';\nimport { vec3 } from 'zorzajs/core';\nconsole.log(createOrbit(), new EngineError('x'), vec3.create(1, 2, 3));\n`,
+  },
+};
+
+interface Outcome { name: string; ok: boolean; detail: string }
+
+function run(command: string, args: readonly string[], cwd: string): SpawnSyncReturns<string> {
+  // npm is npm.cmd on Windows, which only a shell runs.
+  return spawnSync(command, args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28, shell: process.platform === 'win32' && command === 'npm' });
+}
+
+function npm(args: readonly string[], cwd: string): string {
+  const r = run('npm', [...args, '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], cwd);
+  if (r.status !== 0) throw new Error(`npm ${args.join(' ')} failed (exit ${r.status}):\n${r.stderr || r.stdout || r.error?.message}`);
+  return r.stdout;
+}
+
+const kB = (n: number): string => `${(n / 1000).toFixed(1)} kB`;
+const errorCount = (output: string): number => (output.match(/error TS\d+/g) ?? []).length;
+
+function listFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) listFiles(path, out); else out.push(path);
+  }
+  return out;
+}
+
+function checkContents(packageDir: string, packDir: string): { outcome: Outcome; tarball: string } {
+  const out = npm(['pack', packageDir, '--pack-destination', packDir, '--json'], packDir);
+  type PackInfo = { filename: string; size: number; unpackedSize: number; entryCount: number; files: { path: string }[] };
+  // npm 11 prints an array of results, npm 12 an object keyed by package name.
+  const parsed = JSON.parse(out) as PackInfo[] | Record<string, PackInfo>;
+  const info = (Array.isArray(parsed) ? parsed : Object.values(parsed))[0];
+  if (!info) throw new Error(`npm pack printed no result:\n${out}`);
+  const paths = info.files.map(f => f.path);
+  const problems: string[] = [];
+  for (const p of paths) if (!allowedInTarball(p)) problems.push(`unexpected ${p}`);
+  for (const p of ['package.json', 'README.md', 'LICENSE']) if (!paths.includes(p)) problems.push(`missing ${p}`);
+  const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as { exports: Record<string, string | Record<string, string>> };
+  for (const [subpath, target] of Object.entries(manifest.exports)) {
+    const targets = typeof target === 'string' ? [target] : Object.values(target);
+    for (const t of targets) if (!paths.includes(t.slice(2))) problems.push(`exports["${subpath}"] names ${t}, which the tarball lacks`);
+  }
+  for (const p of paths) if (p.endsWith('.js') && !paths.includes(`${p.slice(0, -3)}.d.ts`)) problems.push(`${p} has no .d.ts`);
+  const tarball = join(packDir, info.filename);
+  return {
+    tarball,
+    outcome: {
+      name: 'contents', ok: problems.length === 0,
+      detail: `${info.filename}: ${info.entryCount} files, ${kB(info.size)} packed, ${kB(info.unpackedSize)} unpacked`
+        + (problems.length ? `\n  ${problems.slice(0, 20).join('\n  ')}${problems.length > 20 ? `\n  … ${problems.length - 20} more` : ''}` : '; only package.json, README.md, LICENSE and dist/'),
+    },
+  };
+}
+
+function checkTypes(consumer: string, temp: string, versions: readonly string[]): Outcome[] {
+  writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
+  writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS);
+  const outcomes: Outcome[] = [];
+  for (const version of versions) {
+    const prefix = join(temp, `typescript-${version}`);
+    mkdirSync(prefix, { recursive: true });
+    try {
+      npm(['install', '--prefix', prefix, `typescript@${version}`], temp);
+    } catch (error) {
+      outcomes.push({ name: `TypeScript ${version}`, ok: false, detail: (error as Error).message });
+      continue;
+    }
+    const tsc = join(prefix, 'node_modules', 'typescript', 'bin', 'tsc');
+    for (const [name, { options, file, what }] of Object.entries(CONSUMER_CONFIGS)) {
+      const config = join(consumer, `tsconfig.${name.toLowerCase().replace(/[^a-z]+/g, '-')}.json`);
+      writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options }, files: [file] }, null, 2));
+      const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
+      const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
+      const errors = errorCount(output);
+      outcomes.push({
+        name: `TypeScript ${version}, ${name}`, ok: r.status === 0 && errors === 0,
+        detail: `${what}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
+      });
+    }
+  }
+  return outcomes;
+}
+
+function checkNode(consumer: string): Outcome {
+  writeFileSync(join(consumer, 'node-check.js'), NODE_CHECK);
+  const r = run(process.execPath, ['node-check.js'], consumer);
+  if (r.status !== 0) return { name: 'Node', ok: false, detail: `node-check.js failed:\n${r.stderr || r.stdout}` };
+  const out = JSON.parse(r.stdout) as { cross: number[]; y: number; steps: number; functions: string[] };
+  const ok = out.cross.join() === '0,0,1' && out.steps === 120 && out.y > 0.45 && out.y < 0.55 && out.functions.every(f => f === 'function');
+  return {
+    name: 'Node', ok,
+    detail: `Node ${process.versions.node}: 7 entries imported; vec3.cross(x, y) = [${out.cross.join(', ')}]; a ball dropped from y = 2 rests at y = ${out.y.toFixed(3)} after ${out.steps} steps`,
+  };
+}
+
+function checkVite(tarball: string, temp: string, version: string): Outcome[] {
+  const project = join(temp, 'vite');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'zorza-package-check-vite', version: '0.0.0', private: true, type: 'module' }));
+  try {
+    npm(['install', tarball, `vite@${version}`], project);
+  } catch (error) {
+    return [{ name: `Vite ${version}`, ok: false, detail: (error as Error).message }];
+  }
+  const vite = join(project, 'node_modules', 'vite', 'bin', 'vite.js');
+  const outcomes: Outcome[] = [];
+  for (const [name, { what, main }] of Object.entries(VITE_PAGES)) {
+    const root = join(project, name);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'index.html'), page('main.js'));
+    writeFileSync(join(root, 'main.js'), main);
+    const outDir = join(project, 'out', name);
+    const r = run(process.execPath, [vite, 'build', root, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn'], project);
+    if (r.status !== 0) { outcomes.push({ name: `Vite ${version}, ${name}`, ok: false, detail: `${what}: vite build failed:\n${r.stderr || r.stdout}` }); continue; }
+    const scripts = existsSync(join(outDir, 'assets')) ? listFiles(join(outDir, 'assets')).filter(f => f.endsWith('.js')) : [];
+    let bytes = 0, gzip = 0;
+    for (const f of scripts) { const code = readFileSync(f); bytes += statSync(f).size; gzip += gzipSync(code).length; }
+    outcomes.push({
+      name: `Vite ${version}, ${name}`, ok: scripts.length > 0,
+      detail: `${what}: ${scripts.length} script${scripts.length === 1 ? '' : 's'}, ${kB(bytes)} minified, ${kB(gzip)} with gzip`,
+    });
+  }
+  return outcomes;
+}
+
+function main(): number {
+  const { values } = parseArgs({
+    options: {
+      package: { type: 'string', default: join(ENGINE_ROOT, PACKAGE_DIR) },
+      typescript: { type: 'string', default: TYPESCRIPT_VERSIONS.join(',') },
+      vite: { type: 'string', default: VITE_VERSION },
+      keep: { type: 'boolean', default: false },
+      out: { type: 'string' },
+    },
+  });
+  const packageDir = resolve(values.package);
+  if (!existsSync(join(packageDir, 'package.json'))) {
+    console.error(`check-package: no package at ${packageDir}; build it first with TSC=/path/to/tsc node tools/build-package.ts`);
+    return 1;
+  }
+  const temp = mkdtempSync(join(tmpdir(), 'zorza-check-package-'));
+  const outcomes: Outcome[] = [];
+  const report = (o: Outcome): void => {
+    outcomes.push(o);
+    console.log(`check-package: ${o.ok ? 'ok  ' : 'FAIL'} ${o.name}: ${o.detail}`);
+  };
+  try {
+    const packDir = values.out ? resolve(values.out) : temp;
+    mkdirSync(packDir, { recursive: true });
+    const { outcome, tarball } = checkContents(packageDir, packDir);
+    report(outcome);
+    if (values.out) console.log(`check-package: tarball ${tarball}`);
+    const consumer = join(temp, 'consumer');
+    mkdirSync(consumer, { recursive: true });
+    writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'zorza-package-check', version: '0.0.0', private: true, type: 'module' }));
+    npm(['install', tarball], consumer);
+    report(checkNode(consumer));
+    for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
+    for (const o of checkVite(tarball, temp, values.vite)) report(o);
+  } catch (error) {
+    report({ name: 'run', ok: false, detail: (error as Error).message });
+  } finally {
+    if (values.keep) console.log(`check-package: kept ${temp}`);
+    else rmSync(temp, { recursive: true, force: true });
+  }
+  const failed = outcomes.filter(o => !o.ok).length;
+  console.log(failed === 0 ? `check-package: passed (${outcomes.length} checks)` : `check-package: FAILED (${failed} of ${outcomes.length} checks)`);
+  return failed === 0 ? 0 : 1;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main();

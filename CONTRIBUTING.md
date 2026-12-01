@@ -10,7 +10,7 @@ Enable the local check after cloning:
 git config core.hooksPath .githooks
 ```
 
-The contribution workflow checks pushed commits, pull request commits, and edited PR titles, then runs the tests, the architecture check, the type check and the build.
+The contribution workflow checks pushed commits, pull request commits, and edited PR titles, then runs the tests, the architecture check, the type check and the build; a second job builds the npm package and checks it as a game installs it.
 
 The engine has no dependencies and no install step. Node.js 24 or newer runs the TypeScript sources and tools directly:
 
@@ -18,8 +18,10 @@ The engine has no dependencies and no install step. Node.js 24 or newer runs the
 | --- | --- |
 | `npm test` | Runs every `test/**/*.test.ts` with `node --test`. |
 | `node tools/check-architecture.ts` | Reads the sources and fails, naming file, line and rule, where they break the module table of ARCHITECTURE §3 (encoded in the tool), the rules of §1 (zero dependencies, erasable TypeScript, relative imports ending in `.ts`) or the determinism of §12. `npm run check-architecture` runs it too; `--exceptions` lists the imports the table accepts beyond §3, with their reasons. |
-| `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine (`TSC=/path/to/tsc` picks one). It prints a notice and skips when none is found, and otherwise uses the newest one. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`, because games type-check the engine's sources with their own settings ([installing](docs/start/installing.md#typescript)). CI uses TypeScript 6.0.3; 7.0.2 passes too. |
+| `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine (`TSC=/path/to/tsc` picks one). It prints a notice and skips when none is found, and otherwise uses the newest one. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`, because games that install from a git tag type-check the engine's sources with their own settings ([installing](docs/start/installing.md#typescript-for-the-sources)). CI uses TypeScript 6.0.3; 7.0.2 passes too. |
 | `node tools/build.ts [--watch]` | Strips the types from `src/`, `shaders/` and `examples/` into `dist/`. |
+| `TSC=/path/to/tsc node tools/build-package.ts` | Builds the npm package into the git-ignored `package/`: JavaScript and `.d.ts` declarations for every file the entries reach, and a `package.json` for publication. It needs a TypeScript compiler, given by `TSC`, and stops when none is given. |
+| `node tools/check-package.ts` | Packs `package/`, installs the tarball into a temporary project with TypeScript 6.0.3 and 7.0.2 and Vite from npm (never into the repository), and checks it with strict consumer settings, plain Node and a Vite build. Needs the network. |
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` at `http://localhost:4180/`, by default inside a strict sandbox: an iframe with an opaque origin. |
 | `node tools/shot.ts --page examples/audio/index.html` | Runs a page from `dist/` in headless Chrome inside that sandbox and prints its results as JSON. It exits non-zero on any page error. Set `CHROME=/path/to/chrome` when Chrome is not in its usual place; on Linux see below. |
 | `node tools/pack.ts <model.glb> --out <pack.bin>` | Converts glTF binaries into a pack. `--inspect <pack.bin>` verifies one. |

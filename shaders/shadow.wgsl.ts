@@ -20,7 +20,7 @@ import { MATERIAL_DRAW_WGSL, VERTEX_FETCH_WGSL } from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_POSITION_WGSL } from './morph.wgsl.ts';
 import { depthStretchPiece } from './stretch.wgsl.ts';
 
-export const shadowDepthWgsl = /* wgsl */ `
+export const shadowDepthWgsl: string = /* wgsl */ `
 ${MATERIAL_DRAW_WGSL}
 
 struct ShadowView {
@@ -103,7 +103,7 @@ export const shadowDepthStretchWgsl: string = shadowDepthWgsl + depthStretchPiec
 /** The morph depth module plus the stretched caster entry points, morph ones included. */
 export const shadowDepthMorphStretchWgsl: string = shadowDepthMorphWgsl + depthStretchPiece(true);
 
-export const shadowTileWgsl = /* wgsl */ `
+export const shadowTileWgsl: string = /* wgsl */ `
 @vertex
 fn vs_tile(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));

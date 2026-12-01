@@ -136,14 +136,14 @@ fn specularFootprint(n: vec3f) -> f32 {
 fn footprintRoughness(a: f32, k: f32) -> f32 {
   return sqrt(sqrt(min(a * a + k * ${f(1 / FOOTPRINT_KERNEL)}, 1.0)));
 }
-`;
+` as string;
 
 /**
  * The BRDF with KHR_materials_specular, for the forward module of materials that have it
  * (forward.wgsl.ts forwardSpecularWgsl), which places it after the text above; the default
  * text does not contain it. brdfTermsSpecular stays in the translatable subset (brdf.test.ts).
  */
-export const PBR_SPECULAR_WGSL = /* wgsl */ `
+export const PBR_SPECULAR_WGSL: string = /* wgsl */ `
 // glTF's mix(dielectric_brdf, metal_brdf, metallic) with KHR_materials_specular. The dielectric's f0 is
 // d0 = min(f0 from the ior × specular colour, 1) × s and its f90 the specular weight s; f0 and f90 here are
 // those mixed with the metal's by metallic. Its diffuse part is weighted by 1 − max over the channels of its

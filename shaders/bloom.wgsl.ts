@@ -83,4 +83,4 @@ fn fs_bloom_up(v: FullscreenOut) -> @location(0) vec4f {
   s += tap(v.uv - o, one) + tap(v.uv + o, one) + tap(v.uv + vec2f(o.x, -o.y), one) + tap(v.uv + vec2f(-o.x, o.y), one);
   return vec4f(s * (1.0 / 16.0), 1.0);
 }
-`;
+` as string;

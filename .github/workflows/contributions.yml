@@ -53,3 +53,21 @@ jobs:
           printf '%s\n' "$out" | grep -q '^typecheck: browser code.* TypeScript 6\.0\.3,'
       - name: Build
         run: node tools/build.ts
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      # The npm package as the publish workflow builds it, checked as a game installs it.
+      - name: Build the npm package
+        run: |
+          set -eu
+          npm install --global --prefix "$RUNNER_TEMP/typescript" --ignore-scripts --no-audit --no-fund typescript@6.0.3
+          TSC="$RUNNER_TEMP/typescript/bin/tsc" node tools/build-package.ts
+      - name: Check the npm package
+        run: node tools/check-package.ts

@@ -1,6 +1,6 @@
 # Tools
 
-Every command-line tool in `tools/`, with its flags, defaults, output and exit codes. All of them run with Node 24 or newer, directly on their `.ts` source, and need no installed packages. The contract is in [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-tools-tools); this page follows the code. For a task-oriented walk-through see the [pack guide](../guides/assets-and-packs.md), the [quick start](../start/quick-start.md) and [GPU testing](../development/gpu-testing.md).
+Every command-line tool in `tools/`, with its flags, defaults, output and exit codes. All of them run with Node 24 or newer, directly on their `.ts` source, and need no installed packages; `build-package.ts` needs a TypeScript compiler named by `TSC`, and `check-package.ts` downloads TypeScript and Vite into a temporary directory. The contract is in [ARCHITECTURE.md §9](../../ARCHITECTURE.md#9-tools-tools); this page follows the code. For a task-oriented walk-through see the [pack guide](../guides/assets-and-packs.md), the [quick start](../start/quick-start.md) and [GPU testing](../development/gpu-testing.md).
 
 | Tool | Purpose |
 | --- | --- |
@@ -12,6 +12,8 @@ Every command-line tool in `tools/`, with its flags, defaults, output and exit c
 | [`bench-physics.ts`](#bench-physicsts) | Times the physics module's step, phase by phase |
 | [`check-architecture.ts`](#check-architecturets) | Checks the sources against the module table and the ground rules |
 | [`typecheck.ts`](#typecheckts) | Strict type check with a TypeScript compiler found on the machine |
+| [`build-package.ts`](#build-packagets) | Builds the npm package: JavaScript, declarations and its `package.json` |
+| [`check-package.ts`](#check-packagets) | Checks the built package as a game installs it |
 | [`chrome-gamescope.sh`](#chrome-gamescopesh) | Chrome inside a headless gamescope session (Linux) |
 | [`audio/`](#audio-tools) | Audio sprites, manifests, envelopes and loudness reports (need ffmpeg) |
 | [`brdf-fit.ts`](#brdf-fitts) | Refits the constants of the multiple-scattering compensation |
@@ -180,7 +182,39 @@ Reads the sources and fails, naming file, line and rule, where they break the mo
 node tools/typecheck.ts            # TSC=/path/to/tsc or tsc.js picks the compiler
 ```
 
-Strict `--noEmit` check of the browser code (`src/`, `shaders/`, `examples/`) against `lib.dom`, which includes the WebGPU interfaces; the flag globals it lacks (`GPUBufferUsage` and the rest) are declared in `src/gpu/webgpu-constants.d.ts`. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`: a game type-checks the engine's sources with its own settings, and Vite's TypeScript template turns both on ([installing](../start/installing.md#typescript)). `tools/` and `test/` are checked as well when `@types/node` is found. The engine installs nothing: the tool uses a TypeScript compiler already on the machine (the newest it finds), prints a notice and exits 0 when it finds none, and `TSC` overrides the search. CI uses TypeScript 6.0.3; 7.0.2 passes too.
+Strict `--noEmit` check of the browser code (`src/`, `shaders/`, `examples/`) against `lib.dom`, which includes the WebGPU interfaces; the flag globals it lacks (`GPUBufferUsage` and the rest) are declared in `src/gpu/webgpu-constants.d.ts`. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`: a game that installs from a git tag type-checks the engine's sources with its own settings, and Vite's TypeScript template turns both on ([installing](../start/installing.md#typescript-for-the-sources)). `build-package.ts` emits the npm package's declarations with the same options. `tools/` and `test/` are checked as well when `@types/node` is found. The engine installs nothing: the tool uses a TypeScript compiler already on the machine (the newest it finds), prints a notice and exits 0 when it finds none, and `TSC` overrides the search. CI uses TypeScript 6.0.3; 7.0.2 passes too.
+
+## build-package.ts
+
+```sh
+TSC=/path/to/tsc node tools/build-package.ts [--out <dir>]      # TSC may also name a tsc.js
+```
+
+Builds the package that npm receives, into `package/` (git-ignored; `--out` picks another directory, which must be new, empty or an earlier build). The entries are the repository's `exports`; every file they reach through relative imports (type-only ones too) and `/// <reference path>` is built, under `dist/` beside its source path (`src/index.ts` becomes `dist/src/index.js` and `dist/src/index.d.ts`):
+
+- **JavaScript:** the types removed as by `build.ts`, and relative `.ts` specifiers rewritten to `.js`, which keeps every line and column of the source;
+- **declarations:** `tsc --declaration --emitDeclarationOnly` with the browser options of `typecheck.ts`, the same specifier rewrite (the compiler keeps `.ts` in them), and the sources' `/// <reference path>` directives, which the compiler drops; `src/gpu/webgpu-constants.d.ts` is copied;
+- **`package.json`:** `name`, `version`, `description`, `keywords`, `homepage`, `bugs`, `license`, `repository` and `type` from the repository's, `exports` with `{ "types", "default" }` per entry, `types`, `files: ["dist"]`, `sideEffects: false`; no scripts, dependencies or `engines`;
+- `README.md` and `LICENSE`.
+
+It then checks that the files written are exactly those, that every relative specifier in them names a file of the package, and that no declaration has a multi-line string as its type (an exported WGSL text left untyped; ARCHITECTURE §6). It prints `build-package: zorzajs@<version>: N sources -> N files (N kB JavaScript, N kB declarations; TypeScript <version>) -> package (N ms)`. Exit status 1, with the reason, when `TSC` is not set or not TypeScript 6.0 or newer, a source does not strip, the compiler reports an error, or a check fails.
+
+## check-package.ts
+
+```sh
+node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
+```
+
+Checks the package `build-package.ts` wrote (`--package`, default `package/`) the way a game meets it. It packs it with `npm pack` and installs the tarball into projects in a temporary directory, with TypeScript and Vite from npm, and prints one line per check:
+
+| Check | Passes when |
+| --- | --- |
+| contents | The tarball holds `package.json`, `README.md`, `LICENSE` and `dist/` only, every `exports` target is in it, and every `.js` has its `.d.ts`. Prints the file count and the packed and unpacked sizes. |
+| Node | Plain Node imports all seven entries, `vec3.cross` gives the expected vector, and a ball dropped on a box rests on it after 120 physics steps. |
+| TypeScript, per version | `tsc` reports no error for a file that imports every entry, with `"moduleResolution"` `"bundler"` and with `"nodenext"`, and for one that imports `core` and `physics` without `lib.dom`. The settings are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noImplicitReturns`, `verbatimModuleSyntax`, `isolatedModules` and `"skipLibCheck": false`, without `allowImportingTsExtensions` or `erasableSyntaxOnly`. |
+| Vite | `vite build` of a page that imports only `createEngine`, and of one that imports only `createOrbit`, `EngineError` and `vec3`, succeeds. Prints the size of each, minified and with gzip. |
+
+`--out` packs into that directory and keeps the tarball there (the publish workflow uploads and publishes exactly that file). `--keep` leaves the temporary directory and prints its path. The last line is `check-package: passed (N checks)`, or `check-package: FAILED (N of N checks)` with exit status 1. Needs the network.
 
 ## chrome-gamescope.sh
 

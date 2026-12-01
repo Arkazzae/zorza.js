@@ -93,4 +93,4 @@ fn cascadeShadow(first: u32, P: vec3f, ng: vec3f, L: vec3f, viewDepth: f32) -> f
   }
   return s;
 }
-`;
+` as string;

@@ -10,7 +10,7 @@ import { MaterialStruct } from '../src/render/material-layout.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
 
 /** Structs and bindings of groups 1 (material) and 2 (draw). */
-export const MATERIAL_DRAW_WGSL = /* wgsl */ `
+export const MATERIAL_DRAW_WGSL: string = /* wgsl */ `
 ${MaterialStruct.wgsl}
 ${InstanceStruct.wgsl}
 ${INSTANCE_FLAGS_WGSL}
@@ -19,7 +19,7 @@ ${bindingsWgsl(2, DRAW_GROUP)}
 `;
 
 /** Vertex inputs and the instance_index → drawOrder → record → transform fetch. Needs group 2. */
-export const VERTEX_FETCH_WGSL = /* wgsl */ `
+export const VERTEX_FETCH_WGSL: string = /* wgsl */ `
 struct StaticIn {
   @location(0) position: vec4f,       // unorm16x4: xyz in mesh AABB, w bitangent sign
   @location(1) normalTangent: vec4f,  // snorm16x4: octahedral normal xy, tangent zw
@@ -100,4 +100,4 @@ fn octDecode(e: vec2f) -> vec3f {
 fn layerIntensity(layer: u32) -> f32 {
   return frame.layers[layer >> 2u][layer & 3u];
 }
-`;
+` as string;

@@ -19,4 +19,4 @@ fn fs_resolve_depth(v: FullscreenOut) -> @builtin(frag_depth) f32 {
   for (var i = 1; i < i32(textureNumSamples(depthMs)); i++) { d = max(d, textureLoad(depthMs, p, i)); }
   return d;
 }
-`;
+` as string;

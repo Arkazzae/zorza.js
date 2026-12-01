@@ -6,12 +6,14 @@
 //
 // Browser code (src/, shaders/, examples/) is checked against lib.dom, which
 // includes the WebGPU types; the flag globals it lacks (GPUBufferUsage and the
-// rest) are declared by src/gpu/webgpu-constants.d.ts. Games type-check the
-// engine's sources with their own compiler and options (package.json "exports"
-// point at src/, docs/start/installing.md), so browser code is also checked
-// with noUnusedLocals and noUnusedParameters, which Vite's TypeScript template
-// turns on. tools/ and test/ need @types/node and are checked only when it is
-// found.
+// rest) are declared by src/gpu/webgpu-constants.d.ts. A game that installs the
+// engine from a git tag type-checks its sources with its own compiler and
+// options (the repository's package.json "exports" point at src/,
+// docs/start/installing.md), so browser code is also checked with
+// noUnusedLocals and noUnusedParameters, which Vite's TypeScript template turns
+// on. tools/build-package.ts emits the npm package's declarations with these
+// same options. tools/ and test/ need @types/node and are checked only when it
+// is found.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -20,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-interface Compiler { command: string[]; version: number[]; label: string }
+export interface Compiler { command: string[]; version: number[]; label: string }
 
 // Editors ship TypeScript for their language service; the CLI entry is lib/_tsc.js
 // (TypeScript 5.5+, where lib/tsc.js is only a wrapper that editors leave out) or lib/tsc.js.
@@ -41,7 +43,8 @@ const globalModules = (): string[] => [
   join(homedir(), '.npm-global/lib/node_modules'), join(process.env.APPDATA ?? '', 'npm/node_modules'),
 ];
 
-function probe(command: string[], label: string): Compiler | null {
+/** Runs `command --version`; the compiler and its version, or null when it is not a working tsc. */
+export function probe(command: string[], label: string): Compiler | null {
   const run = spawnSync(command[0], [...command.slice(1), '--version'], { encoding: 'utf8' });
   const m = /Version (\d+)\.(\d+)\.(\d+)/.exec(run.stdout ?? '');
   return run.status === 0 && m ? { command, version: [Number(m[1]), Number(m[2]), Number(m[3])], label } : null;
@@ -71,7 +74,31 @@ function findCompilers(): Compiler[] {
 }
 
 const newer = (a: number[], b: number[]): boolean => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2];
-const atLeast = (v: number[], major: number, minor: number): boolean => v[0] > major || (v[0] === major && v[1] >= minor);
+export const atLeast = (v: number[], major: number, minor: number): boolean => v[0] > major || (v[0] === major && v[1] >= minor);
+
+/** The options every project is checked with, for a compiler of this version. */
+export function baseCompilerOptions(version: number[]): Record<string, unknown> {
+  return {
+    target: 'es2023',
+    module: atLeast(version, 5, 4) ? 'preserve' : 'esnext',
+    moduleResolution: 'bundler',
+    allowImportingTsExtensions: true,
+    noEmit: true,
+    strict: true,
+    verbatimModuleSyntax: true,
+    isolatedModules: true,
+    noImplicitOverride: true,
+    noFallthroughCasesInSwitch: true,
+    forceConsistentCasingInFileNames: true,
+    skipLibCheck: true,
+    ...(atLeast(version, 5, 8) ? { erasableSyntaxOnly: true } : {}),
+  };
+}
+
+/** Added for the browser code: src/, shaders/ and examples/. */
+export const BROWSER_OPTIONS: Readonly<Record<string, unknown>> = {
+  lib: ['es2023', 'dom', 'dom.iterable'], types: [], noUnusedLocals: true, noUnusedParameters: true,
+};
 
 function hasTs(dir: string): boolean {
   if (!existsSync(dir)) return false;
@@ -94,26 +121,9 @@ function main(): number {
     console.log(`typecheck: TypeScript ${version} is too old (5.0+ needed for moduleResolution "bundler"); skipped.`);
     return 0;
   }
-  const compilerOptions: Record<string, unknown> = {
-    target: 'es2023',
-    module: atLeast(tsc.version, 5, 4) ? 'preserve' : 'esnext',
-    moduleResolution: 'bundler',
-    allowImportingTsExtensions: true,
-    noEmit: true,
-    strict: true,
-    verbatimModuleSyntax: true,
-    isolatedModules: true,
-    noImplicitOverride: true,
-    noFallthroughCasesInSwitch: true,
-    forceConsistentCasingInFileNames: true,
-    skipLibCheck: true,
-    ...(atLeast(tsc.version, 5, 8) ? { erasableSyntaxOnly: true } : {}),
-  };
+  const compilerOptions = baseCompilerOptions(tsc.version);
   const projects: { name: string; dirs: string[]; options: Record<string, unknown> }[] = [
-    {
-      name: 'browser', dirs: ['src', 'shaders', 'examples'],
-      options: { lib: ['es2023', 'dom', 'dom.iterable'], types: [], noUnusedLocals: true, noUnusedParameters: true },
-    },
+    { name: 'browser', dirs: ['src', 'shaders', 'examples'], options: BROWSER_OPTIONS },
   ];
   const typesNode = globalModules().map(d => join(d, '@types')).find(d => existsSync(join(d, 'node', 'package.json')));
   if (typesNode) projects.push({ name: 'node', dirs: ['tools', 'test'], options: { lib: ['es2023'], types: ['node'], typeRoots: [typesNode] } });
@@ -144,4 +154,4 @@ function main(): number {
   return status;
 }
 
-process.exitCode = main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main();

@@ -14,4 +14,4 @@ ${fullscreen}
 fn fs_downsample(v: FullscreenOut) -> @location(0) vec4f {
   return textureSampleLevel(src, srcSampler, v.uv, 0.0);
 }
-`;
+` as string;

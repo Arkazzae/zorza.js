@@ -7,7 +7,7 @@
 // from the fragment's own position as the light clusters and the cascades read it, so it needs no varying and holds
 // at every sample count and render scale (z is the pixel centre's, the viewport only moves x and y). The fog is mixed
 // into linear scene-referred HDR, before exposure and tone mapping, as three.js's WebGPU renderer does.
-export const FOG_WGSL = /* wgsl */ `
+export const FOG_WGSL: string = /* wgsl */ `
 // Fog (ARCHITECTURE §17): the share of fog in front of this fragment, 1 − exp(−(density · view depth)²).
 fn fogFactor(clip: vec4f) -> f32 {
   // The floor keeps the depth finite where an MSAA edge extrapolates z to 0 or below at the horizon: such a

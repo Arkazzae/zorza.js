@@ -46,4 +46,4 @@ fn fs_exposure(v: FullscreenOut) -> @location(0) vec4f {
   state[3] = metered;
   return vec4f(0.0);
 }
-`;
+` as string;

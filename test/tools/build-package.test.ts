@@ -1,0 +1,219 @@
+// The npm package build (tools/build-package.ts): the file map from sources to
+// dist/, the published package.json, the specifier rewrite in JavaScript and in
+// declarations, and a JavaScript-only build of the real entries: positions kept,
+// no `.ts` specifier left, and every entry importable under Node from the built
+// files. The declarations need a compiler and the network-free test suite has
+// none; tools/check-package.ts checks them (CI runs it on every pull request).
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rewriteSpecifiers } from '../../tools/build.ts';
+import {
+  buildPackage, compilerFromEnv, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
+  publishedManifest, reachedFiles, referenceDirectives, type PackageResult, type RepoManifest,
+} from '../../tools/build-package.ts';
+import { allowedInTarball } from '../../tools/check-package.ts';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repo = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as RepoManifest;
+
+const ENTRIES: Readonly<Record<string, string>> = {
+  '.': 'src/index.ts',
+  './anim': 'src/anim/index.ts',
+  './audio': 'src/audio/index.ts',
+  './input': 'src/input/index.ts',
+  './physics': 'src/physics/index.ts',
+  './asset': 'src/asset/pack-reader.ts',
+  './core': 'src/core/index.ts',
+};
+
+describe('the file map', () => {
+  test('entries come from the repository exports, without ./package.json', () => {
+    assert.deepEqual(entriesOf(repo), ENTRIES);
+  });
+
+  test('an export that is not a .ts module under src/ or shaders/ is refused', () => {
+    for (const target of ['./src/gpu/webgpu-constants.d.ts', './dist/src/index.js', './README.md', './tools/build.ts']) {
+      assert.throws(() => entriesOf({ name: 'x', version: '0.0.0', exports: { '.': target } }), /must name a \.ts file/, target);
+    }
+    assert.throws(() => entriesOf({ name: 'x', version: '0.0.0', exports: { './core': './src/core/index.ts' } }), /no "\." entry/);
+  });
+
+  test('sources map to dist/ beside each other, so relative imports between src/ and shaders/ hold', () => {
+    assert.equal(jsPathOf('src/index.ts'), `${DIST}/src/index.js`);
+    assert.equal(jsPathOf('shaders/pbr.wgsl.ts'), `${DIST}/shaders/pbr.wgsl.js`);
+    assert.equal(declarationPathOf('src/anim/index.ts'), `${DIST}/src/anim/index.d.ts`);
+    assert.equal(declarationPathOf('shaders/pbr.wgsl.ts'), `${DIST}/shaders/pbr.wgsl.d.ts`);
+    assert.equal(declarationPathOf('src/gpu/webgpu-constants.d.ts'), `${DIST}/src/gpu/webgpu-constants.d.ts`);
+    assert.throws(() => jsPathOf('src/gpu/webgpu-constants.d.ts'));
+  });
+
+  test('the entries reach the WebGPU flag declarations and the shaders, and nothing outside src/ and shaders/', () => {
+    const reached = reachedFiles(ROOT, Object.values(ENTRIES));
+    assert.ok(reached.includes('src/gpu/webgpu-constants.d.ts'));
+    assert.ok(reached.some(f => f.startsWith('shaders/')));
+    for (const f of reached) assert.match(f, /^(src|shaders)\/.+\.ts$/);
+    for (const f of Object.values(ENTRIES)) assert.ok(reached.includes(f));
+  });
+
+  test('the reference directive of src/gpu/gpu.ts is found as written', () => {
+    return readFile(join(ROOT, 'src/gpu/gpu.ts'), 'utf8').then(code => {
+      assert.deepEqual(referenceDirectives(code), ['/// <reference path="./webgpu-constants.d.ts" />']);
+    });
+  });
+});
+
+describe('the published package.json', () => {
+  const published = publishedManifest(repo) as Record<string, unknown> & { exports: Record<string, unknown> };
+
+  test('keeps the identity of the repository package', () => {
+    for (const field of ['name', 'version', 'description', 'license', 'repository', 'homepage', 'bugs', 'keywords']) {
+      assert.deepEqual(published[field], repo[field], field);
+    }
+    assert.equal(published.type, 'module');
+  });
+
+  test('maps each entry to its declarations and its JavaScript, "types" first', () => {
+    const expected: Record<string, unknown> = {};
+    for (const [subpath, source] of Object.entries(ENTRIES)) {
+      expected[subpath] = { types: `./${DIST}/${source.slice(0, -3)}.d.ts`, default: `./${DIST}/${source.slice(0, -3)}.js` };
+    }
+    expected['./package.json'] = './package.json';
+    assert.deepEqual(published.exports, expected);
+    for (const subpath of Object.keys(ENTRIES)) assert.deepEqual(Object.keys(published.exports[subpath] as object), ['types', 'default']);
+    assert.equal(published.types, (published.exports['.'] as { types: string }).types);
+  });
+
+  test('ships dist/ only, free of side effects, with nothing to install or run', () => {
+    assert.deepEqual(published.files, [DIST]);
+    assert.equal(published.sideEffects, false);
+    for (const field of ['scripts', 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'engines', 'private']) {
+      assert.equal(published[field], undefined, field);
+    }
+  });
+
+  test('the tarball filter accepts the manifest, readme, licence and dist/ only', () => {
+    for (const p of ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts']) assert.ok(allowedInTarball(p), p);
+    for (const p of ['src/index.ts', 'test/package/entry.test.ts', 'tools/build.ts', 'examples/viewer/main.ts', 'dist/src/index.ts', 'dist/x.map']) {
+      assert.ok(!allowedInTarball(p), p);
+    }
+  });
+});
+
+describe('specifiers in declarations', () => {
+  test('the rewrite turns every relative .ts specifier of tsc output into .js and keeps the length', () => {
+    const dts = [
+      `export * from './engine.ts';`,
+      `export { EngineError } from './core/assert.ts';`,
+      `import { type Caps } from './caps.ts';`,
+      `export type { MaterialSpecular } from '../render/content-types.ts';`,
+      `    readonly camera: import("./scene/camera.ts").Camera;`,
+      `/// <reference path="./webgpu-constants.d.ts" />`,
+    ].join('\n');
+    const out = rewriteSpecifiers(dts);
+    assert.equal(out.length, dts.length);
+    assert.deepEqual(leftoverTsSpecifiers(dts), ['./engine.ts', './core/assert.ts', './caps.ts', '../render/content-types.ts', './scene/camera.ts']);
+    assert.deepEqual(leftoverTsSpecifiers(out), []);
+    assert.ok(out.includes(`import("./scene/camera.js").Camera`));
+    assert.ok(out.includes('/// <reference path="./webgpu-constants.d.ts" />'));
+  });
+});
+
+describe('text repeated in declarations', () => {
+  test('a declared type that is a multi-line string is found, by export name', () => {
+    const dts = [
+      'export declare const FOG_WGSL = "\\nfn fogFactor(clip: vec4f) -> f32 {\\n}\\n";',
+      'declare const _default: "\\nstruct FullscreenOut {\\n}\\n";',
+      'export default _default;',
+      'export declare const PBR_SPECULAR_WGSL: string;',
+      'export declare const DEFAULT_SAMPLER_KEY = "repeat|repeat|linear|linear|linear";',
+      'export declare const ESCAPED = "a\\\\nb";',
+    ].join('\n');
+    assert.deepEqual(multilineLiteralTypes(dts), ['FOG_WGSL', '_default']);
+  });
+
+  test('every exported WGSL text in shaders/ and src/ is typed string, not inferred as its own text', async () => {
+    const files = reachedFiles(ROOT, Object.values(ENTRIES)).filter(f => !f.endsWith('.d.ts'));
+    for (const file of files) {
+      const code = await readFile(join(ROOT, file), 'utf8');
+      for (const m of code.matchAll(/^export const (\w+) = \/\* wgsl \*\/ `/gm)) assert.fail(`${file}: ${m[1]} needs ": string"`);
+      if (/^export default \/\* wgsl \*\/ `/m.test(code)) assert.match(code, /^` as string;$/m, `${file}: the default export needs "as string"`);
+    }
+  });
+});
+
+describe('a JavaScript-only build of the entries', () => {
+  let dir: string;
+  let result: PackageResult;
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'zorza-build-package-'));
+    result = await buildPackage({ root: ROOT, outDir: join(dir, 'package'), tsc: null });
+  });
+  after(async () => { await rm(dir, { recursive: true, force: true }); });
+
+  test('writes the .js of every source the entries reach, the manifest, README.md and LICENSE, and nothing else', () => {
+    const expected = ['LICENSE', 'README.md', 'package.json', ...result.sources.filter(s => !s.endsWith('.d.ts')).map(jsPathOf)].sort();
+    assert.deepEqual(result.files, expected);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
+  });
+
+  test('every .js keeps the line and column of its source, and no relative .ts specifier is left', async () => {
+    for (const source of result.sources.filter(s => !s.endsWith('.d.ts'))) {
+      const ts = await readFile(join(ROOT, source), 'utf8');
+      const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
+      assert.equal(js.length, ts.length, source);
+      assert.deepEqual(js.split('\n').map(l => l.length), ts.split('\n').map(l => l.length), source);
+      assert.deepEqual(leftoverTsSpecifiers(js), [], source);
+    }
+  });
+
+  test('every entry imports under Node from the built files, and the math and physics run', async () => {
+    const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string } | string> };
+    const modules: Record<string, Record<string, unknown>> = {};
+    for (const [subpath, target] of Object.entries(manifest.exports)) {
+      if (typeof target === 'string') continue;
+      modules[subpath] = await import(pathToFileURL(join(result.outDir, target.default)).href) as Record<string, unknown>;
+      assert.ok(Object.keys(modules[subpath]).length > 0, subpath);
+    }
+    const core = modules['./core'] as { vec3: { create(x?: number, y?: number, z?: number): Float32Array; cross(o: Float32Array, a: Float32Array, b: Float32Array): Float32Array } };
+    assert.deepEqual([...core.vec3.cross(core.vec3.create(), core.vec3.create(1, 0, 0), core.vec3.create(0, 1, 0))], [0, 0, 1]);
+    type World = { createBody(def: object): number; step(dt: number): void; getPosition(b: number, out: Float64Array): boolean };
+    const physics = modules['./physics'] as { World: new () => World; box(x: number, y: number, z: number): unknown; sphere(r: number): unknown };
+    const world = new physics.World();
+    world.createBody({ type: 'static', shape: physics.box(10, 0.5, 10), position: [0, -0.5, 0] });
+    const ball = world.createBody({ shape: physics.sphere(0.5), mass: 1, position: [0, 2, 0] });
+    for (let i = 0; i < 120; i++) world.step(1 / 60);
+    const p = new Float64Array(3);
+    world.getPosition(ball, p);
+    assert.ok(Math.abs(p[1] - 0.5) < 0.05, `the ball rests on the ground, at y = ${p[1]}`);
+  });
+
+  test('a second build replaces the first', async () => {
+    const again = await buildPackage({ root: ROOT, outDir: result.outDir, tsc: null });
+    assert.deepEqual(again.files, result.files);
+  });
+});
+
+describe('safety', () => {
+  test('refuses to empty the repository, a part of it, or an unrelated directory', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'zorza-build-package-guard-'));
+    try {
+      await mkdir(join(dir, 'other'));
+      await writeFile(join(dir, 'other', 'keep.txt'), 'mine');
+      for (const outDir of [ROOT, join(ROOT, 'src'), join(ROOT, 'tools', 'x'), dirname(ROOT), join(dir, 'other')]) {
+        await assert.rejects(buildPackage({ root: ROOT, outDir, tsc: null }), /refusing to empty/, outDir);
+      }
+      assert.equal(await readFile(join(dir, 'other', 'keep.txt'), 'utf8'), 'mine');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('without TSC the build stops and says how to give a compiler', () => {
+    assert.throws(() => compilerFromEnv(undefined), /TSC is not set/);
+    assert.throws(() => compilerFromEnv(''), /TSC is not set/);
+  });
+});

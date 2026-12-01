@@ -1,6 +1,6 @@
 # Documentation
 
-Zorza.js is a WebGPU game engine for the web, written in TypeScript with no dependencies. It is built for games, with web projects as a secondary use: nothing allocates in the frame loop, every shader pipeline exists before the first frame, assets are converted ahead of time to a binary pack whose buffers go to the GPU as they are, and cost follows what is visible and what changed. Rendering, shadows, clustered lights, post-processing, animation, audio, input and physics are in the repository today. This is version 0.3.1 (the engine of 0.3.0, with new package metadata and documentation), and the API will change.
+Zorza.js is a WebGPU game engine for the web, written in TypeScript with no dependencies. It is built for games, with web projects as a secondary use: nothing allocates in the frame loop, every shader pipeline exists before the first frame, assets are converted ahead of time to a binary pack whose buffers go to the GPU as they are, and cost follows what is visible and what changed. Rendering, shadows, clustered lights, post-processing, animation, audio, input and physics are in the repository today. This is the development version of 0.4.0 (`0.4.0-dev`), and the API will change.
 
 > [!TIP]
 > **New to Zorza?** Follow the [Quick start](start/quick-start.md): `node tools/build.ts`, `node tools/serve.ts --mode plain`, then a spinning crate on screen from a short TypeScript page. Before promising a game to a platform, read [Requirements](start/requirements.md) for the browsers it has been tested in and the features that are planned and not built.
@@ -14,7 +14,7 @@ Run the viewer, write a first game, install the engine in a game of your own.
 | Guide | Scope |
 | --- | --- |
 | [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 17 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
-| [Installing](start/installing.md) | The package entries (`zorzajs`, `zorzajs/anim`, `/audio`, `/input`, `/physics`, `/asset`, `/core`), installing from npm, pinning with `--save-exact` and updating with `zorzajs@latest`, installing from a git tag with npm 12 (`allow-git=root`) or pnpm, the TypeScript settings (6.0+, `allowImportingTsExtensions`, unsupported checks), WebGPU types, Vite, Node, `v0.2.0` |
+| [Installing](start/installing.md) | The package entries (`zorzajs`, `zorzajs/anim`, `/audio`, `/input`, `/physics`, `/asset`, `/core`), what each install gives (npm from 0.4.0: JavaScript and declarations; npm releases before 0.4.0 and git tags: the sources), installing from npm, pinning with `--save-exact` and updating with `zorzajs@latest`, installing from a git tag with npm 12 (`allow-git=root`) or pnpm, the TypeScript settings (none for the npm package from 0.4.0; 6.0+, `allowImportingTsExtensions` and unsupported checks for the sources), WebGPU types, Vite and other bundlers, Node, `v0.2.0` |
 | [Requirements](start/requirements.md) | WebGPU and the other browser features used, where 0.1.0, 0.2.0 and 0.3.0 were tested (0.3.1 is the same engine), Node 24 and `ffmpeg`, the planned WebGL 2 tier and transparent canvas, planned modules, restrictive embeds in brief, the design budgets |
 
 ## Guides

@@ -4,7 +4,7 @@ How a game in its own repository uses the engine as a package: the install line,
 
 ## What the package offers
 
-The package is named `zorzajs`. It is published on npm from version 0.3.0, and this repository's git tags install the same files. Its `exports` map has these entries:
+The package is named `zorzajs`. It is published on npm from version 0.3.0. From 0.4.0 the npm package is JavaScript with type declarations, built from the sources when a release is published, while a git tag of this repository installs the TypeScript sources themselves, as the npm releases before 0.4.0 do ([what each install gives](#what-each-install-gives)). Both have the same `exports` entries:
 
 | Import | Source | Contents |
 | --- | --- | --- |
@@ -27,7 +27,14 @@ Every page of these docs imports by relative path, as the example pages do. In a
 
 `zorzajs/anim`, `audio`, `input`, `physics`, `asset` and `core` never load the renderer, and the package is marked free of side effects, so a bundle contains only what the game imports.
 
-The package is the TypeScript source itself: `exports` point at `.ts` files, nothing is built when it is installed, and nothing runs. Why is at the [end of this page](#why-typescript-sources-and-no-build-step).
+### What each install gives
+
+| Install | Files | Needs |
+| --- | --- | --- |
+| npm, 0.4.0 and later | `dist/`: JavaScript modules, which are the sources with the types removed (same lines and columns, comments kept), and `.d.ts` declarations; each entry is the file beside its source path, so `src/index.ts` is `dist/src/index.js` with `dist/src/index.d.ts`. Also `package.json`, `README.md` and `LICENSE`. | No TypeScript settings ([TypeScript](#typescript)), any bundler ([Vite](#vite)), and plain Node for code that uses no browser API ([Node](#node)). |
+| npm before 0.4.0, and every git tag | `src/` and `shaders/`: the TypeScript sources, which `exports` point at. | TypeScript 6.0 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite ([TypeScript for the sources](#typescript-for-the-sources)). |
+
+Nothing is built when the package is installed, and nothing runs: npm gets the JavaScript built for the release, and git gets the sources. Why is at the [end of this page](#why-npm-gets-javascript-and-git-the-sources).
 
 ## Install from npm
 
@@ -35,19 +42,19 @@ The package is the TypeScript source itself: `exports` point at `.ts` files, not
 npm install zorzajs
 ```
 
-`package.json` gets `"zorzajs": "^0.3.1"` (the newest release when you install), and `package-lock.json` records the exact version, so `npm ci` installs the same code. With pnpm, `pnpm add zorzajs`. The package has no install scripts and no dependencies, so npm's script approval (`allowScripts`, `npm approve-scripts`) is not involved and nothing else is downloaded.
+`package.json` gets `"zorzajs": "^0.3.0"` (the newest release when you install), and `package-lock.json` records the exact version, so `npm ci` installs the same code. With pnpm, `pnpm add zorzajs`. The package has no install scripts and no dependencies, so npm's script approval (`allowScripts`, `npm approve-scripts`) is not involved and nothing else is downloaded.
 
-`"engines"` says Node.js 24 or newer. That is for the repository's tools and for working on the engine. The package itself is browser code that the game's bundler compiles, so the game's build needs only the Node version its bundler needs. Under an older Node, npm 12.2.0 warns (`EBADENGINE`) and installs the package anyway; with `engine-strict` set, it refuses.
+From 0.4.0 the npm package has no `"engines"` field. In earlier releases, and in a git install, `"engines"` says Node.js 24 or newer. That is for the repository's tools and for working on the engine. The package itself is browser code that the game's bundler compiles, so the game's build needs only the Node version its bundler needs. Under an older Node, npm 12.2.0 warns (`EBADENGINE`) and installs the package anyway; with `engine-strict` set, it refuses.
 
 ### Pinning a release and moving to a newer one
 
 | Command | `package.json` gets | Installs |
 | --- | --- | --- |
-| `npm install zorzajs` | `"^0.3.1"` | The newest release. In 0.x, `^0.3.1` accepts later 0.3 releases and nothing from 0.4. |
-| `npm install zorzajs@0.3.1` | `"^0.3.1"` | That release; the range is the same as above, so `npm update` can move it within 0.3. |
-| `npm install --save-exact zorzajs@0.3.1` | `"0.3.1"` | That release only. `npm update` leaves it. |
+| `npm install zorzajs` | `"^0.3.0"` | The newest release. In 0.x, `^0.3.0` accepts later 0.3 releases and nothing from 0.4. |
+| `npm install zorzajs@0.3.0` | `"^0.3.0"` | That release; the range is the same as above, so `npm update` can move it within 0.3. |
+| `npm install --save-exact zorzajs@0.3.0` | `"0.3.0"` | That release only. `npm update` leaves it. |
 
-The API changes between releases before 1.0. Read the release notes before moving. To move to the newest release:
+The API changes between releases before 1.0. Read the release notes before moving. Moving from 0.3 to 0.4 also moves from the sources to the built package: the TypeScript settings that only the sources need can then go. To move to the newest release:
 
 ```sh
 npm install zorzajs@latest
@@ -55,11 +62,15 @@ npm install zorzajs@latest
 
 It writes `^` and the new version, also over a pinned one; add `--save-exact` to keep the pin. (Checked with npm 12.2.0.)
 
+Pre-releases (a version such as `0.4.0-alpha.1`) are published under the dist-tag `next`, never `latest`, so `npm install zorzajs` and `zorzajs@latest` never install one; `npm install zorzajs@next` or the exact version does. A development version (`0.4.0-dev`) is never published.
+
 A game that installed from a git tag moves to npm with `npm uninstall zorzajs`, then `npm install zorzajs`. The `allow-git=root` line below can then go, unless another dependency is a git one.
 
 ## Install from a git tag
 
-Git tags are the alternative to npm, and the only way to install a commit that has no release. Releases are git tags (`v0.1.0`, `v0.2.0`, `v0.3.0`, `v0.3.1`, …). The package entry is in `v0.3.0` and later, and the commands below install `v0.3.1`. For `v0.2.0`, see [before the package entry](#before-the-package-entry-v020).
+Git tags are the alternative to npm, and the only way to install a commit that has no release. Releases are git tags (`v0.1.0`, `v0.2.0`, `v0.3.0`, …). The package entry is in `v0.3.0` and later, and the commands below install `v0.3.0`. For `v0.2.0`, see [before the package entry](#before-the-package-entry-v020).
+
+A git install gets the TypeScript sources at every tag, also from 0.4.0 on: the JavaScript and declarations are built only for npm. It needs the [TypeScript settings for the sources](#typescript-for-the-sources) and a bundler that compiles TypeScript in `node_modules`.
 
 **npm 12** refuses git dependencies by default. Allow the ones your own `package.json` names, in a `.npmrc` next to it, and commit that file, because `npm ci` on another machine needs it too:
 
@@ -70,24 +81,24 @@ allow-git=root
 Then:
 
 ```sh
-npm install github:Arkazzae/zorza.js#v0.3.1
+npm install github:Arkazzae/zorza.js#v0.3.0
 ```
 
-`package.json` gets `"zorzajs": "github:Arkazzae/zorza.js#v0.3.1"`, and `package-lock.json` records the commit the tag named. The package has no install scripts, so npm's script approval is not involved here either.
+`package.json` gets `"zorzajs": "github:Arkazzae/zorza.js#v0.3.0"`, and `package-lock.json` records the commit the tag named. The package has no install scripts, so npm's script approval is not involved here either.
 
 **pnpm 10** needs no settings:
 
 ```sh
-pnpm add github:Arkazzae/zorza.js#v0.3.1
+pnpm add github:Arkazzae/zorza.js#v0.3.0
 ```
 
 ### Pinning a git install and moving to a newer one
 
 | Reference | Pins | Note |
 | --- | --- | --- |
-| `#v0.3.1` | A release. | The lock file keeps the commit, so `npm ci` installs the same code even if the tag were moved. |
+| `#v0.3.0` | A release. | The lock file keeps the commit, so `npm ci` installs the same code even if the tag were moved. |
 | `#<commit>` | One commit. | A full or short hash. For a fix that has no release yet. |
-| `#semver:^0.3.1` | The newest tag in the range when installed. | npm picks the tag by its name, then requires the `version` in that commit's `package.json` to be in the range too, and stops with `EALLOWGIT` when it is not; a release tag carries its own version. In 0.x, `^0.3.1` stays within 0.3. |
+| `#semver:^0.3.0` | The newest tag in the range when installed. | npm picks the tag by its name, then requires the `version` in that commit's `package.json` to be in the range too, and stops with `EALLOWGIT` when it is not; a release tag carries its own version. In 0.x, `^0.3.0` stays within 0.3. |
 | `#dev` | Nothing. | The development branch; the API changes there without notice. |
 
 To move to a newer release with npm, remove the dependency and add it at the new tag (`v0.4.0` here stands for that later release):
@@ -101,7 +112,15 @@ With `allow-git=root`, npm 12 cannot change the reference of a git dependency in
 
 ## TypeScript
 
-The package has no declaration files, so a game's compiler checks the engine's sources with the game's own `tsconfig.json`. `skipLibCheck` applies only to `.d.ts` files, so it does not skip them.
+### The npm package (0.4.0 and later)
+
+Nothing to set. The package carries its declarations, and `exports` gives each entry a `types` condition, so the compiler reads the `.d.ts` files and never the engine's sources: `allowImportingTsExtensions` and `erasableSyntaxOnly` are not needed, and the strict checks a game turns on report nothing inside the package, with `skipLibCheck` on or off. `tools/check-package.ts` checks this on every pull request and before every release, with TypeScript 6.0.3 and 7.0.2, `"moduleResolution"` `"bundler"` and `"nodenext"`, and `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noImplicitReturns`, `verbatimModuleSyntax`, `isolatedModules` and `"skipLibCheck": false`.
+
+The declarations use types of `lib.dom` (the WebGPU interfaces, `ImageBitmap`, `ReadableStream` and more), so a game needs TypeScript 6.0 or newer (`lib.dom` has the WebGPU interfaces from 6.0 on) and `"DOM"` in `"lib"`. Only `zorzajs/core` and `zorzajs/physics` type-check without `lib.dom`, for code that runs under Node; `zorzajs/anim` does not, because it shares the pack reader's types.
+
+### TypeScript for the sources
+
+The npm releases before 0.4.0 and every git tag have no declaration files, so a game's compiler checks the engine's sources with the game's own `tsconfig.json`. `skipLibCheck` applies only to `.d.ts` files, so it does not skip them.
 
 | Need | Why |
 | --- | --- |
@@ -110,9 +129,9 @@ The package has no declaration files, so a game's compiler checks the engine's s
 | `"lib"` with `"DOM"` | The engine uses DOM types, the modules without a renderer too: audio and input are browser APIs, the pack reader uses `DecompressionStream`, animation uses `performance`. |
 | `"moduleResolution": "bundler"` or `"nodenext"` | Both read the `exports` map; both were tested. |
 
-Supported checks: the engine's own type check (`tools/typecheck.ts`) uses `strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`, `isolatedModules` and `erasableSyntaxOnly`, so a game may turn on any of them. Not supported, because they report errors inside the engine that a game cannot fix: `noUncheckedIndexedAccess` (about 6 500), `noPropertyAccessFromIndexSignature` (150) and `exactOptionalPropertyTypes` (19).
+Supported checks: the engine's own type check (`tools/typecheck.ts`) uses `strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `verbatimModuleSyntax`, `isolatedModules` and `erasableSyntaxOnly`, so a game may turn on any of them. Not supported with the sources, because they report errors inside the engine that a game cannot fix: `noUncheckedIndexedAccess` (about 6 500), `noPropertyAccessFromIndexSignature` (150) and `exactOptionalPropertyTypes` (19). The npm package of 0.4.0 and later allows all three.
 
-A configuration that passes with TypeScript 6.0.3 and 7.0.2 (Vite's `vanilla-ts` template):
+A configuration that passes with TypeScript 6.0.3 and 7.0.2 (Vite's `vanilla-ts` template), for the sources and for the npm package alike:
 
 ```json
 {
@@ -141,22 +160,24 @@ A configuration that passes with TypeScript 6.0.3 and 7.0.2 (Vite's `vanilla-ts`
 
 ### WebGPU types
 
-Nothing to add. `lib.dom` types the WebGPU interfaces (`GPUDevice` and the rest), and the five flag objects it lacks (`GPUBufferUsage`, `GPUTextureUsage`, `GPUShaderStage`, `GPUMapMode`, `GPUColorWrite`) are declared by the package in `src/gpu/webgpu-constants.d.ts`, which reaches the compiler with the renderer. `@webgpu/types` is optional. If you add it to `"types"`, its declarations merge with the package's, but keep `"skipLibCheck": true`: it and `lib.dom` declare the same interfaces, and without that setting the compiler reports about 180 conflicts between the two `.d.ts` files.
+Nothing to add. `lib.dom` types the WebGPU interfaces (`GPUDevice` and the rest), and the five flag objects it lacks (`GPUBufferUsage`, `GPUTextureUsage`, `GPUShaderStage`, `GPUMapMode`, `GPUColorWrite`) are declared by the package in `src/gpu/webgpu-constants.d.ts` (`dist/src/gpu/webgpu-constants.d.ts` in the npm package of 0.4.0 and later), which reaches the compiler with the renderer. `@webgpu/types` is optional. If you add it to `"types"`, its declarations merge with the package's, but keep `"skipLibCheck": true`: it and `lib.dom` declare the same interfaces, and without that setting the compiler reports about 180 conflicts between the two `.d.ts` files.
 
 ## Vite
 
-No settings. Vite compiles the package's TypeScript in `node_modules`, in the dev server (which pre-bundles each entry) and in `vite build`. Tested with Vite 8.4.0. A page that imports only `createEngine` builds to 249 kB minified, 87 kB with gzip (version 0.3.1, installed from its npm tarball), the same bytes as when the page imports `src/engine.ts` by path, so the entry costs nothing; one that imports only `createOrbit`, `EngineError` and `vec3` builds to under 1 kB. Vitest 5.1 runs tests that import the engine without settings.
+No settings. From npm (0.4.0 and later) Vite bundles the package's JavaScript; from the sources (npm releases before 0.4.0, git tags) it compiles their TypeScript in `node_modules`, in the dev server (which pre-bundles each entry) and in `vite build`. Tested with Vite 8.4.0. A page that imports only `createEngine` builds to 250 kB minified, 88 kB with gzip (the npm package of 0.4.0-dev, installed from its tarball by `tools/check-package.ts`), byte for byte the bundle Vite makes when the page imports `src/engine.ts` by path, so neither the entry nor the built JavaScript costs anything; one that imports only `createOrbit`, `EngineError` and `vec3` builds to under 1 kB. Vitest 5.1 runs tests that import the engine without settings.
 
-Another bundler must compile TypeScript inside `node_modules` for this package.
+Any other bundler works with the npm package of 0.4.0 and later, which is plain JavaScript modules. With the sources, it must compile TypeScript inside `node_modules`.
 
 ## Node
 
-Node strips types from `.ts` files except under `node_modules`: `import('zorzajs/core')` from a game's own Node script fails with `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` ("Stripping types is currently unsupported for files under node_modules"; Node 26.11), whether the package came from npm or from a git tag. Code that needs the engine outside the browser, such as game logic on a server or in tests, goes through the bundler: Vitest as it is, or a Vite library build whose output runs under Node. Such a build of code that imports `zorzajs/core`, `anim`, `audio`, `input` and `asset` was tested under Node 26.
+From npm (0.4.0 and later) the package is JavaScript, so a game's own Node script imports it directly, for game logic on a server or in tests. Every entry loads under Node, `zorzajs` itself included, because no module reads a browser global when it loads; the code that uses no browser API, such as the math and the physics, runs there. `tools/check-package.ts` imports all seven entries under Node 26, calls the math and steps a physics world.
+
+With the sources (npm releases before 0.4.0, git tags) it does not: Node strips types from `.ts` files except under `node_modules`, so `import('zorzajs/core')` from a game's own Node script fails with `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` ("Stripping types is currently unsupported for files under node_modules"; Node 26.11). Code that needs the engine outside the browser then goes through the bundler: Vitest as it is, or a Vite library build whose output runs under Node. Such a build of code that imports `zorzajs/core`, `anim`, `audio`, `input` and `asset` was tested under Node 26.
 
 The tools (`tools/pack.ts`, the audio tools) are not in the package. Run them from a clone of this repository at the tag of the version installed:
 
 ```sh
-git clone --depth 1 --branch v0.3.1 https://github.com/Arkazzae/zorza.js.git zorza
+git clone --depth 1 --branch v0.3.0 https://github.com/Arkazzae/zorza.js.git zorza
 node zorza/tools/pack.ts level.glb --out public/level.bin
 ```
 
@@ -170,8 +191,9 @@ At `v0.2.0` `package.json` has no `exports`, so `import … from 'zorzajs'` does
 
 That release also has no `files` list, so the installed copy holds the whole repository (about 5 MB, with the tests, benchmarks and docs). Checked with TypeScript 7.0.2 and Vite 8.4.0.
 
-## Why TypeScript sources and no build step
+## Why npm gets JavaScript and git the sources
 
-- Shipping JavaScript from a git dependency takes a `prepare` script that builds it at install. pnpm 10 refuses to install a git dependency that has one unless the game allowlists it (`ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`). npm 12.2.0 ran the script while packing the clone, then warned that it had blocked it because the game had not approved it (`allowScripts`); by npm's source, an install with `--ignore-scripts` skips it.
-- Declaration files need the TypeScript compiler, a dependency the engine does not take (ARCHITECTURE §1). A JavaScript build would still point the types at the sources, with every requirement under [TypeScript](#typescript) above.
-- What Vite builds from the sources is byte for byte what it builds from the JavaScript `tools/build.ts` writes, so there is nothing to gain at run time.
+- A git dependency is the repository as it is. Shipping JavaScript from it takes a `prepare` script that builds it at install. pnpm 10 refuses to install a git dependency that has one unless the game allowlists it (`ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`). npm 12.2.0 ran the script while packing the clone, then warned that it had blocked it because the game had not approved it (`allowScripts`); by npm's source, an install with `--ignore-scripts` skips it. So the repository's `exports` point at the sources, and a git install has every requirement under [TypeScript for the sources](#typescript-for-the-sources).
+- An npm release is built once, when it is published, and never at install. The publish workflow runs `tools/build-package.ts`, which removes the types as `tools/build.ts` does (so line and column numbers match the sources and no source maps are needed) and has the TypeScript compiler write the declarations. The workflow installs the compiler for that run only, so the repository still takes no dependency (ARCHITECTURE §1). `tools/check-package.ts` then installs the tarball into a throwaway project and checks it with strict TypeScript settings, plain Node and Vite before `npm publish`.
+- The sources are not in the npm package: they would make the download about 0.5 MB larger (0.72 MB to 1.22 MB) and the installed package about 2 MB larger (2.6 MB to 4.7 MB), and the JavaScript already has their lines, columns and comments, and the declarations their documentation comments.
+- What Vite builds from the JavaScript is byte for byte what it builds from the sources, so there is nothing to gain or lose at run time.

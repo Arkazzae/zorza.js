@@ -43,8 +43,10 @@ From [ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules); `node tools/ch
 | --- | --- |
 | `npm test` | Runs every `test/**/*.test.ts` with `node --test`. Needs no GPU and no browser. |
 | `node tools/check-architecture.ts` | Fails, naming file, line and rule, where the sources break the module table, the ground rules or the determinism rules. `--exceptions` lists the imports the table accepts beyond §3, with reasons. `npm run check-architecture` runs it too. |
-| `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine; `TSC=/path/to/tsc` picks one. It prints a notice and skips when it finds none. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`, because games type-check the engine's sources with their own settings ([installing](../start/installing.md#typescript)). CI uses TypeScript 6.0.3; 7.0.2 passes too. |
+| `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine; `TSC=/path/to/tsc` picks one. It prints a notice and skips when it finds none. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`, because games that install from a git tag type-check the engine's sources with their own settings ([installing](../start/installing.md#typescript-for-the-sources)). CI uses TypeScript 6.0.3; 7.0.2 passes too. |
 | `node tools/build.ts [--watch]` | Type-strips `src/`, `shaders/` and `examples/` into `dist/`. |
+| `TSC=/path/to/tsc node tools/build-package.ts` | Builds the npm package into the git-ignored `package/`: JavaScript and `.d.ts` declarations for every file the entries reach, and a `package.json` for publication. Needs `TSC`. |
+| `node tools/check-package.ts` | Checks the built package as a game installs it: the tarball's contents, strict type checks with TypeScript 6.0.3 and 7.0.2, plain Node, a Vite build. Installs those from npm into a temporary directory, so it needs the network. |
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` at `http://localhost:4180/`. |
 | `node tools/shot.ts --page examples/...` | Runs a page in headless Chrome and prints JSON ([GPU testing](gpu-testing.md)). |
 | `node tools/pack.ts` | The packer. |
@@ -59,7 +61,14 @@ npm install --prefix /tmp/ts --ignore-scripts typescript@6.0.3
 TSC=/tmp/ts/node_modules/.bin/tsc node tools/typecheck.ts
 ```
 
-The tool reports `typecheck: browser code (src, shaders, examples): 0 errors`. `tools/` and `test/` are checked as well when `@types/node` is found.
+The tool reports `typecheck: browser code (src, shaders, examples): 0 errors`. `tools/` and `test/` are checked as well when `@types/node` is found. The same `TSC` builds the npm package:
+
+```sh
+TSC=/tmp/ts/node_modules/.bin/tsc node tools/build-package.ts
+node tools/check-package.ts
+```
+
+The first prints `build-package: zorzajs@<version>: N sources -> N files (…) -> package`, the second one line per check and `check-package: passed (10 checks)`. Run both after changing an entry, `package.json` or anything a declaration shows.
 
 ## Before a pull request
 
@@ -90,12 +99,14 @@ For example `fix(audio): keep a looped voice aligned after a seek`. Merge commit
 
 ## Continuous integration
 
-`.github/workflows/contributions.yml` runs on pushes to `main` and on pull requests against it (opened, edited, synchronised, reopened). One job, on Ubuntu with Node 26:
+`.github/workflows/contributions.yml` runs on pushes to `main` and on pull requests against it (opened, edited, synchronised, reopened). Two jobs, on Ubuntu with Node 26. The first:
 
 1. **Commits and title.** `.githooks/commit-msg` on the pull request title and on every commit in the range.
 2. **`npm test`.**
 3. **`node tools/check-architecture.ts`.**
 4. **Type check.** Installs TypeScript 6.0.3 into a temporary prefix, runs `tools/typecheck.ts` with `TSC` set, and requires its output to say it used TypeScript 6.0.3, so a skipped check fails the job.
 5. **`node tools/build.ts`.**
+
+The second, `package`, installs TypeScript 6.0.3 into a temporary prefix, builds the npm package with `tools/build-package.ts` and checks it with `tools/check-package.ts`, so a change that would break the published package fails before a release. `.github/workflows/publish.yml` (a `v*` tag, or a manual run on `main`) has two jobs. The first, without the publishing token, checks that a tag names the version in `package.json` and refuses a version with `-dev`, runs the tests, the architecture check and the same two steps, and uploads the tarball `tools/check-package.ts --out` checked. The second, the only job with `id-token: write`, downloads that tarball, checks its name, digest and inner `package.json` against `package.json` and the ref, and publishes it with provenance, under the dist-tag `next` for a pre-release (a version with `-`) and `latest` otherwise; it installs nothing.
 
 CI does not run benchmarks, the quality suite or any browser: those need a GPU and take hours ([benchmarks and quality](benchmarks-and-quality.md)).

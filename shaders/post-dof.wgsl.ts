@@ -106,4 +106,4 @@ fn fs_dof_gather(v: FullscreenOut) -> @location(0) vec4f {
   let blend = max(smoothstep(0.5, 1.5, cAbs), clamp(2.0 * nearW / wsum, 0.0, 1.0));
   return vec4f(sum / wsum * blend, blend);
 }
-`;
+` as string;

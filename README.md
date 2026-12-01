@@ -2,7 +2,7 @@
 
 A WebGPU game engine for the web, written in TypeScript with no dependencies.
 
-> **Early development.** This is version 0.3.1, and the API will change. Version 0.3.1 has the engine of 0.3.0 unchanged; only the package metadata and the documentation changed. 0.3.0 was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU. It has not been measured on Apple silicon since 0.1.0.
+> **Early development.** This is the development version of 0.4.0 (`0.4.0-dev`), and the API will change. Version 0.3.1 has the engine of 0.3.0 unchanged; only the package metadata and the documentation changed. 0.3.0 was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU. It has not been measured on Apple silicon since 0.1.0.
 
 ## Design
 
@@ -68,7 +68,7 @@ import { createEngine, fetchPackStream } from 'zorzajs';
 import { createAnimWorld } from 'zorzajs/anim';
 ```
 
-The package is the TypeScript source, with entries `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/asset` and `zorzajs/core`. It needs TypeScript 6 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite. [Installing](docs/start/installing.md) has the settings, how to pin and update a release, how to install from a git tag of this repository instead, and what to do on `v0.2.0`, which has no package entry.
+The entries are `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/asset` and `zorzajs/core`. From 0.4.0 the npm package is JavaScript with TypeScript declarations: it needs no TypeScript settings, works in any bundler, and imports in plain Node. Before 0.4.0 the npm package is the TypeScript source, as an install from a git tag of this repository is: it needs TypeScript 6 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite. [Installing](docs/start/installing.md) has the settings, how to pin and update a release, how to install from a git tag of this repository instead, and what to do on `v0.2.0`, which has no package entry.
 
 ## Name
 
