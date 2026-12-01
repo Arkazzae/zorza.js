@@ -17,12 +17,12 @@ import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
-import { DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
+import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
   I_POS_SCALE, I_TRANSFORM, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeTransform,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, FEATURE_FOG, FEATURE_LOW, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import { checkMorphWeights, createStaticMorphBlocks, type MorphMeshes } from './morph.ts';
 import { mergeStatics, type MergedStatic } from './static-merge.ts';
@@ -100,6 +100,8 @@ interface Item {
   geometry: number;
   material: number;
   variant: number;
+  /** Where the variant sorts inside its chunk (drawOrder). */
+  order: number;
   bindGroup: number;
   blend: boolean;
   transform: number;
@@ -109,6 +111,20 @@ interface Item {
   lightMask: number;
   /** Header vec4 of the instance's morph block (morph.ts), 0 for a mesh without targets. */
   morph: number;
+}
+
+/**
+ * Where a variant's draws go inside a chunk: its number, except that a fog word (materials.ts FEATURE_FOG) sorts where
+ * the same word without fog would. Variant numbers of words above bit 11 follow the order scene builds met them, not
+ * the word, so a scene with fog would otherwise draw its statics in another order than the same scene without fog,
+ * with other overdraw: on the viewer's `stress` at 3840×2160 that cost 0.2–0.4 ms of 4.3, as much as the fog
+ * (ARCHITECTURE §17). A scene without fog sorts by the variant number, as it always did.
+ */
+export function drawOrder(forward: ForwardPipelines, variant: number): number {
+  const word = forward.features.words[(variant / BASE_VARIANTS) | 0];
+  if ((word & FEATURE_FOG) === 0) return variant;
+  const fogless = word & ~FEATURE_FOG;
+  return (fogless & ~FEATURE_LOW) === 0 ? fogless * BASE_VARIANTS + (variant % BASE_VARIANTS) : variant;
 }
 
 export interface StaticWorldInput {
@@ -150,9 +166,9 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const alpha = materials.alphaOf[material];
       // The feature word's index, given when the scene's variants were numbered (renderer.ts forwardVariantsFor).
       const index = featureIndexOf(forward.features, materials.featuresOf[material] | arena.geometry.features[geometry]);
+      const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
       items.push({
-        chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph,
-        variant: variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]),
+        chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph, variant, order: drawOrder(forward, variant),
         bindGroup: materials.bindGroupOf[material], blend: alpha === ALPHA_BLEND,
         tint: Float32Array.from(tint ?? [1, 1, 1, 1]),
       });
@@ -190,7 +206,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
 
   // Chunk-major order; inside a chunk, solid by state then blend by state.
   items.sort((a, b) => a.chunk - b.chunk || Number(a.blend) - Number(b.blend)
-    || a.variant - b.variant || a.bindGroup - b.bindGroup || a.geometry - b.geometry);
+    || a.order - b.order || a.bindGroup - b.bindGroup || a.geometry - b.geometry);
   const n = Math.max(1, items.length);
   const f = new Float32Array(n * INSTANCE_FLOATS);
   const u = new Uint32Array(f.buffer);

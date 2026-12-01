@@ -194,6 +194,18 @@ test('without a tolerance the report says nothing was judged, and why', () => {
   assert.match(text, /--tolerance-from/);
 });
 
+test('a fog case\'s section names the file it draws, its copies and its fog', () => {
+  const m = model('CardFog', 'differs', { model: 'Card' });
+  m.scene!.copies = [[0, 0, 0], [0, 0, -12.5], [0, 0, -25]];
+  m.scene!.fog = { color: [0.25, 0.3, 0.38], density: 0.027, exempt: ['MatCutoff75'] };
+  const text = formatReport(result([m]));
+  assert.match(text, /Draws Card's file\./);
+  assert.match(text, /3 copies at depth, each moved by \(0\.00, 0\.00, 0\.00\), \(0\.00, 0\.00, -12\.50\), \(0\.00, 0\.00, -25\.00\)\./);
+  assert.match(text, /Fog: exp2 fog, density 0\.027 per unit, linear colour \(0\.250, 0\.300, 0\.380\), without fog: MatCutoff75\./);
+  assert.ok(NOT_EQUALISED.some((s) => /Fog distance/.test(s)), 'the distance each engine fogs by is listed as not equalised');
+  assert.doesNotMatch(formatReport(result([model('Plain', 'agrees')])), /Draws |copies at depth|Fog: /);
+});
+
 test('an animated model\'s section names the clip and the moment', () => {
   const m = model('Walker', 'agrees');
   m.scene!.animation = { indices: [0], names: ['Walk'], duration: 2, time: 0.7 };
@@ -228,7 +240,7 @@ test('the model list keeps its own rules', () => {
   assert.ok(MODELS.filter((m) => m.calibration).length >= MIN_SAMPLE, 'enough calibration models for a tolerance');
   const features = new Set(MODELS.map((m) => m.feature));
   for (const f of ['metallic-roughness', 'normal maps', 'texture coordinates and samplers', 'alpha modes', 'emissive strength', 'unlit', 'texture transform',
-    'vertex colours', 'clearcoat', 'transmission', 'volume', 'ior', 'scale and orientation', 'node animation', 'skinning', 'morph targets', 'multiple UV sets', 'instancing']) {
+    'vertex colours', 'clearcoat', 'transmission', 'volume', 'ior', 'scale and orientation', 'node animation', 'skinning', 'morph targets', 'multiple UV sets', 'instancing', 'fog']) {
     assert.ok(features.has(f as never), `no model for ${f}`);
   }
 });

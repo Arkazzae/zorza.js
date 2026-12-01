@@ -6,5 +6,5 @@ import { createThreeAdapter } from '../adapters/three.ts';
 import type { QualityAdapter } from '../adapter.ts';
 
 export function createAdapter(): QualityAdapter {
-  return createThreeAdapter(THREE, GLTFLoader);
+  return createThreeAdapter(THREE, GLTFLoader, 'webgpu');
 }

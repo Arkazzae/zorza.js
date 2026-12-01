@@ -13,7 +13,7 @@ Run the viewer, write a first game, install the engine in a game of your own.
 
 | Guide | Scope |
 | --- | --- |
-| [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 15 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
+| [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 16 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
 | [Installing](start/installing.md) | The package entries (`zorzajs`, `zorzajs/anim`, `/audio`, `/input`, `/asset`, `/core`), installing from a git tag with npm 12 (`allow-git=root`) or pnpm, pinning and updating, the TypeScript settings (6.0+, `allowImportingTsExtensions`, unsupported checks), WebGPU types, Vite, Node, `v0.2.0` |
 | [Requirements](start/requirements.md) | WebGPU and the other browser features used, where 0.1.0 and 0.2.0 were tested, Node 24 and `ffmpeg`, the planned WebGL 2 tier and transparent canvas, planned modules, restrictive embeds in brief, the design budgets |
 
@@ -26,6 +26,7 @@ How to do things, built only from what exists in the code today.
 | [Scenes and instances](guides/scenes-and-instances.md) | Statics and dynamic instances, `spawn` and its options, handles and the `generationLimit` of 16 383, `handleEpoch` and `isAliveSince`, the `transforms` array and `markMoved`, `setMorphWeights`, `despawn` and the frame's flush, `attach` and its policies, anchors and `applyAnchorElements`, teardown |
 | [Materials and textures](guides/materials-and-textures.md) | The PBR model, every `MaterialDesc` field, alpha modes, `MaterialSampler`, texture transforms, unlit and vertex colours, `KHR_materials_specular`, what the packer does with each glTF extension and which it refuses |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot and directional lights, the 8 light layers and channel masks, `ShadowDesc` fields and defaults, shadow views per tier, the static shadow cache and `moveThreshold`, clustered lighting from 12 lights |
+| [Fog](guides/fog.md) | `SceneOptions.fog` and the live `scene.fog`, choosing a density, the view depth as distance, `MaterialDesc.fog: false` for a sky dome, translucent surfaces, fog before tone mapping and `sceneColorForDisplay` for colours ported from three.js's `WebGLRenderer`, cost |
 | [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Every `PostSettings` field with its default, tone mappers, bloom, depth of field, auto exposure, colour LUTs (`generateLut`, `lutFromStrip`), dynamic resolution and `targetGpuMs`, the four tiers' knobs |
 | [Geometry built in code](guides/geometry-in-code.md) | `buildMesh` and `buildMeshes`: arrays in, `MeshDesc` out; smooth normals and generated tangents, vertex colours, skinned meshes, submeshes, precision, the 65 535-vertex limit and `wideIndices`, every error, how it compares with the packer |
 | [Assets and packs](guides/assets-and-packs.md) | `tools/pack.ts` flags, `--group`, what is baked, instancing expansion, morph targets, node animation, warnings, `fetchPackStream`, `openPack`, `openPackStream`, `PackContent`, merging several packs, culling bounds, no HTTP ranges |
@@ -62,4 +63,4 @@ Also: [CONTRIBUTING.md](../CONTRIBUTING.md), [bench/README.md](../bench/README.m
 
 ## Not built yet
 
-[ARCHITECTURE.md](../ARCHITECTURE.md) also describes modules that do not exist in the code: engine-drawn text and interface (§16, apart from anchors), sky and fog (§17), particles (§18), vertex deformation (§19), custom shaders and glass (§20), a WebGL 2 compatibility tier and a transparent canvas (§1). These docs describe only what exists and mark planned features as planned.
+[ARCHITECTURE.md](../ARCHITECTURE.md) also describes modules that do not exist in the code: engine-drawn text and interface (§16, apart from anchors), the sky, height fog and a moving sun (§17; distance fog is built), particles (§18), vertex deformation (§19), custom shaders and glass (§20), a WebGL 2 compatibility tier and a transparent canvas (§1). These docs describe only what exists and mark planned features as planned.

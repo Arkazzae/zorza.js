@@ -59,8 +59,11 @@ const ALL_ENGINES = ['null', 'zorza', 'three-webgpu', 'three-webgl', 'babylon-we
 const BUNDLES = ['three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
 /** Physics bundles (bench/physics/entries): competitors for the browser runs, and the engine module for its size. */
 const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'engine-size'];
-/** Quality bundles (bench/quality/entries): the two reference engines with their glTF loaders. */
-const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu'];
+/**
+ * Quality bundles (bench/quality/entries): the two reference engines with their glTF loaders, and
+ * three.js's WebGLRenderer, which --references can put in place of one (bench/README.md, Fog).
+ */
+const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
 const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'];
 
 /**
@@ -1080,6 +1083,7 @@ async function main(): Promise<void> {
       suite: { type: 'string', default: 'all' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
       seeds: { type: 'string' }, 'seed-timing': { type: 'string' }, 'physics-jobs': { type: 'string' },
       models: { type: 'string' }, 'tolerance-from': { type: 'string' }, previous: { type: 'string' }, 'launch-when': { type: 'string' },
+      references: { type: 'string' },
     },
   });
   const quick = values.quick;
@@ -1172,6 +1176,7 @@ async function main(): Promise<void> {
       name, models: values.models?.split(','), retries,
       ...(values.res ? resolutions[0] : { width: 1280, height: 960 }),
       toleranceFrom: values['tolerance-from'], previous: values.previous, launchWhen: values['launch-when'],
+      references: values.references?.split(','),
       engineHash: values['skip-build'] ? `unknown (browser code reused from an earlier build; current tree ${tree})` : tree,
       engineRoot: ENGINE_ROOT, benchDir: BENCH,
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, decodePng, encodePng, vendorVersions, adapterProbe: ADAPTER_PROBE },

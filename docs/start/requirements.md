@@ -52,7 +52,7 @@ These are written down in [ARCHITECTURE.md](../../ARCHITECTURE.md) and do not ex
 | A reduced WebGL 2 compatibility tier for browsers without WebGPU | Planned: the same game code and packs, the core image (PBR, instancing, skinning, shadows, bloom), no compute shaders and no performance promises. Not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules), [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
 | A transparent canvas, for a scene composited over page content | Planned beside the compatibility tier, not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules). |
 | Engine-drawn text and interface | Planned and optional. Games build their interface in HTML over the canvas; anchors pin elements to the scene. [§16](../../ARCHITECTURE.md#16-text-and-user-interface-srctext-srcui). |
-| Sky, fog and a moving sun; particles; vertex deformation | Planned. [§17](../../ARCHITECTURE.md#17-atmosphere-sky-fog-and-a-moving-sun-srcrender), [§18](../../ARCHITECTURE.md#18-particles-srcfx), [§19](../../ARCHITECTURE.md#19-vertex-deformation-srcrender-shaders). |
+| Sky, height fog and a moving sun; particles; vertex deformation | Planned (exponential squared distance fog is built: [Fog](../guides/fog.md)). [§17](../../ARCHITECTURE.md#17-atmosphere-sky-fog-and-a-moving-sun-srcrender), [§18](../../ARCHITECTURE.md#18-particles-srcfx), [§19](../../ARCHITECTURE.md#19-vertex-deformation-srcrender-shaders). |
 | Custom shaders and materials, glass with refraction | Planned. [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
 | Networking and multiplayer | Not part of the engine's specification. |
 | An npm package | The name `zorzajs` is reserved, but nothing usable is published. Use the repository. |

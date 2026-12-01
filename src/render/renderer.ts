@@ -49,6 +49,7 @@ import { createShadowPipelines, ensureShadowMorph, fillShadowDepth, type ShadowP
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
+import { createFog, writeFogUniforms, type Fog, type FogDesc } from './fog.ts';
 
 /** Joints 0..255 stay identity: unrigged skinned instances use them (uint8 joint indices). */
 export const IDENTITY_JOINTS = 256;
@@ -162,6 +163,11 @@ export interface SceneOptions {
    * grid built on the CPU each frame, 'auto' (default) picks clusters from CLUSTER_THRESHOLD local lights.
    */
   lightCulling?: LightCulling;
+  /**
+   * Fog (ARCHITECTURE §17; fog.ts): given, the scene compiles the fog variants of its materials (but those with
+   * MaterialDesc.fog false) and has a live Scene.fog; absent, it has no fog and costs nothing for it.
+   */
+  fog?: FogDesc;
 }
 
 export interface RenderScene {
@@ -204,6 +210,8 @@ export interface RenderScene {
   envIntensity: number;
   /** Background the scene target is cleared to: linear scene-referred RGB, exposed and tone-mapped like the scene. */
   readonly clearColor: Float64Array;
+  /** The fog of a scene built with one (SceneOptions.fog), written to the frame uniform every frame; else null. */
+  readonly fog: Fog | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -235,9 +243,10 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     }
     if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
   }
+  const fog = opts.fog === undefined ? null : createFog(opts.fog);
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
-  const variants = forwardVariantsFor(content, r.forward);
+  const variants = forwardVariantsFor(content, r.forward, fog !== null);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
@@ -250,6 +259,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
+    fog !== null,
   );
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
@@ -344,7 +354,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR),
+    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -356,21 +366,22 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
  * Forward variants a scene's content can draw with: each material's alpha mode and sidedness, on each vertex layout
  * of its meshes, with the feature word of the material on each kind of geometry of that layout (vertex colours,
  * morph targets) the meshes have (spawn may put any material on any mesh; merged statics keep their sources'
- * colours). A word with a bit above 11 gets its index from the engine's table here, at load, so the static world
- * and every spawn find it there; content with such a word needs `fp`.
+ * colours), and in a scene with fog (`fog`) with the fog bit unless the material opts out. A word with a bit above 11
+ * gets its index from the engine's table here, at load, so the static world and every spawn find it there; content
+ * with such a word needs `fp`.
  */
-export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines | null = null): Set<number> {
+export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines | null = null, fog = false): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
   for (const m of content.meshes) kinds.add(geometryFeatures(m) | (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
   const out = new Set<number>();
   for (const [i, m] of content.materials.entries()) {
-    const features = materialFeatures(m);
+    const features = materialFeatures(m, fog);
     for (const k of kinds) {
       const word = features | (k & ~1);
       const index = (word & ~FEATURE_LOW) === 0 ? word
         : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
-          : fail('forwardVariantsFor: content with morph targets needs the forward pipelines');
+          : fail('forwardVariantsFor: content with morph targets or fog needs the forward pipelines');
       out.add(variantOf(index, k & 1, alphaClass(m), m.doubleSided ? 1 : 0));
     }
   }
@@ -576,7 +587,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
   prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
-  uploadFrameUniforms(device, r.frame);
+  if (scene.fog !== null) writeFogUniforms(f, scene.fog);
+  uploadFrameUniforms(device, r.frame, scene.fog !== null);
   const c3 = performance.now();
 
   const encoder = device.createCommandEncoder();

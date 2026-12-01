@@ -80,6 +80,7 @@ Every frame runs in this order: the game's `update`, the removal flush, the atta
 | `chunkSize` | 16 | Edge of the static chunk grid, in metres. Must be positive. |
 | `keepMergedSources` | `false` | Keep meshes on the GPU even when every placement of them was merged into static geometry. Without it, spawning such a mesh fails. |
 | `lightCulling` | `'auto'` | `'flat'`, `'clustered'` or `'auto'`; see [lights](../guides/lights-and-shadows.md#many-lights). |
+| `fog` | none | A `FogDesc` `{ color?, density? }`: the scene is built with fog and has a live `scene.fog`. Without it the scene has no fog and cannot gain it. See [fog](../guides/fog.md). |
 
 ## Scene
 
@@ -117,6 +118,7 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `exposure` | `number` (default 1) | Manual exposure multiplier; multiplied by auto exposure when that is on. |
 | `envIntensity` | `number` (default 1) | Intensity of the environment lighting. |
 | `clearColor` | `Float64Array` (3) | Background where nothing is drawn: linear scene-referred RGB, default `(0.012, 0.010, 0.009)`. Write the components. |
+| `fog` | `Fog \| null` (read-only reference) | The fog of a scene built with `SceneOptions.fog`, else `null`: `color` (`Float64Array` (3), linear scene-referred RGB; write the components) and `density` (per metre, along the view depth). Write the fields at any time; the next frame applies them at no cost. See [fog](../guides/fog.md). |
 | `meshIndex` | `(name) => number` | Index of a mesh by name; fails for an unknown name. |
 | `internal`, `attachments` | read-only | Renderer and attachment state for tools and tests. Throw once the scene is destroyed. |
 | `destroy()`, `destroyed` | | Releases everything the scene owns. After it, queries and writes are no-ops with the dead-handle answer and calls that create something throw. A second call does nothing. |
@@ -179,6 +181,7 @@ The projection is reverse-Z with an infinite far plane (near maps to 1, far to 0
 | `neutralStrip` | `(size = 32) => { width, height, pixels }` | The neutral horizontal strip (RGBA8) an artist grades in an image editor. |
 | `lutFromStrip` | `(pixels, width, height) => ColorLut` | Reads strip pixels (RGBA8, top row first). Horizontal and vertical strips are accepted. |
 | `lutFromImage` | `(image: ImageBitmap) => ColorLut` | Reads a decoded strip image. Browser only, load time. |
+| `sceneColorForDisplay` | `(out: Float64Array, srgb: ArrayLike<number>, toneMapper = 'neutral', exposure = 1) => Float64Array` | The linear scene colour that the output pass shows as the sRGB colour `srgb` (components in [0, 1]) under that tone mapper and exposure: for a fog or clear colour known by its displayed value. Exact with bloom, the LUT, vignette and grain off; a colour the curve cannot produce gives the nearest it reaches. See [fog](../guides/fog.md#fog-and-tone-mapping). |
 
 `ToneMapper` is `'neutral' | 'aces' | 'agx' | 'none'`.
 

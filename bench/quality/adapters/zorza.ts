@@ -12,6 +12,7 @@ import { fetchPackStream, placeModel } from '../../../src/asset/pack-reader.ts';
 import { clipMask, compileGraph, createAnimWorld, createClip, createSkeleton, type AnimClip, type AnimWorld, type LayerDesc } from '../../../src/anim/index.ts';
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
+import { describeFog } from '../fog.ts';
 
 export function createAdapter(): QualityAdapter {
   let engine: Engine;
@@ -60,14 +61,29 @@ export function createAdapter(): QualityAdapter {
             skinned.push({ mesh, skeleton: tm.skeleton, morphSkeleton: morph ? morph.skeleton : -1, firstWeight: morph ? morph.firstWeight : 0 });
           }
         });
-        statics.push(...placeModel(pc, name, [0, 0, 0]).filter((s) => !animatedMorph.has(s.mesh)));
+        // Copies (fit.ts copyOffsets) are placed like the model, once per offset; fit.ts allows them only without animation.
+        for (const t of spec.copies ?? [[0, 0, 0]]) statics.push(...placeModel(pc, name, t).filter((s) => !animatedMorph.has(s.mesh)));
+      }
+      if (spec.copies) {
+        if (skinned.length) throw new Error('zorza: copies of a skinned or morph-animated model are not supported');
+        notes.push(`${spec.copies.length} copies at depth (placeModel at each offset)`);
+      }
+      // Fog (ARCHITECTURE §17): the case's colour and density as given (both are the engine's convention: linear,
+      // mixed before exposure and tone mapping, at the view depth), and the exempt glTF materials opted out by name.
+      let materials = pc.materials;
+      if (spec.fog) {
+        const exempt = new Set(spec.fog.exempt ?? []);
+        for (const name of exempt) if (!materials.some((m) => m.name === name)) throw new Error(`zorza: no material '${name}' to draw without fog`);
+        materials = materials.map((m) => (exempt.has(m.name) ? { ...m, fog: false } : m));
+        notes.push(`${describeFog(spec.fog)}: SceneOptions.fog at the view depth${exempt.size ? '; MaterialDesc.fog false on the exempt' : ''}`);
       }
       const lights: LightDesc[] = spec.lights.map((l) => ({ kind: 'point', position: l.position, color: l.color, intensity: l.intensity, range: l.range, layer: 0 }));
-      const content: SceneContent = { meshes: pc.meshes, textures: pc.textures, materials: pc.materials, statics, lights };
+      const content: SceneContent = { meshes: pc.meshes, textures: pc.textures, materials, statics, lights };
       const skeletonIds = [...new Set(skinned.flatMap((s) => [s.skeleton, s.morphSkeleton]).filter((s) => s >= 0))];
       const joints = skeletonIds.reduce((n, s) => n + pack.toc.skeletons[s].jointCount, 0);
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, skinned.length), jointCapacity: Math.max(1, joints), maxLights: Math.max(1, lights.length),
+        ...(spec.fog ? { fog: { color: spec.fog.color, density: spec.fog.density } } : {}),
       });
       es.envIntensity = 0;
       es.exposure = 1;

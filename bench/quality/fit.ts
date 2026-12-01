@@ -44,11 +44,45 @@ export interface AnimationSpec {
   time: number;
 }
 
+/**
+ * Exponential-squared fog: a surface at distance d from the camera is mixed towards `color` by
+ * f = 1 − exp(−(density · d)²) (three.js FogExp2, Babylon.js FOGMODE_EXP2). The background is never
+ * fogged. Each reference adapter turns this into its engine's own convention and records how in its
+ * notes (bench/README.md, Fog); what d is (view depth or distance from the camera) differs between
+ * them and is not equalised.
+ */
+export interface FogSpec {
+  /**
+   * Linear Rec. 709 (sRGB primaries), scene-referred: the colour is mixed into the lit surface colour
+   * before exposure and tone mapping, as both reference engines mix it, so a fully fogged surface
+   * shows the tone-mapped colour, not this one.
+   */
+  color: [number, number, number];
+  /** Per scene unit. */
+  density: number;
+  /** Materials (glTF material names) drawn without fog: three.js `material.fog = false`, Babylon.js `material.fogEnabled = false`. */
+  exempt?: string[];
+}
+
 export interface SceneSpec {
   camera: CameraSpec;
   lights: LightSpec[];
   /** null: the file has no animation and is drawn as it is. */
   animation: AnimationSpec | null;
+  /**
+   * The model drawn several times: one world translation per copy, added to the file's own
+   * placement (copyOffsets). Absent: drawn once, where the file puts it.
+   */
+  copies?: [number, number, number][];
+  /** Fog over the scene (absent: none). */
+  fog?: FogSpec;
+}
+
+/** Copies of one model, receding from the camera (copyOffsets). */
+export interface CopiesSpec {
+  count: number;
+  /** Distance from one copy to the next, in diameters of the bounding sphere of the file's box. */
+  spacing: number;
 }
 
 /** Default camera direction (yaw, pitch in degrees): three quarters from the front, a little above. */
@@ -318,9 +352,59 @@ export function animationSpec(doc: GlbDoc, select: number | 'all' = 0, fraction:
   return { indices, names, duration, time: fraction * duration };
 }
 
-/** The whole scene of one model, from its file and the two choices the model list makes. */
-export function fitScene(doc: GlbDoc, aspect: number, view: readonly [number, number] = DEFAULT_VIEW, select: number | 'all' = 0, fraction: number = DEFAULT_TIME): SceneSpec & { bounds: Bounds } {
-  const bounds = sceneBounds(doc);
+// ---------------------------------------------------------------------------
+// Copies at depth
+
+/**
+ * Translations of `count` copies of a model whose box is `bounds`, the first where the file puts
+ * it and each next one `spacing` bounding-sphere diameters further along the horizontal direction
+ * the camera looks in (yaw only: the copies stand on one level). Seen from above the horizon (a
+ * positive pitch), each copy shows above the one in front of it; the model list picks a pitch at
+ * which they do not overlap. What changes from copy to copy is the distance alone.
+ */
+export function copyOffsets(bounds: Bounds, copies: CopiesSpec, yawDeg: number = DEFAULT_VIEW[0]): [number, number, number][] {
+  if (!(Number.isInteger(copies.count) && copies.count >= 1)) throw new Error(`copies: count ${copies.count} is not a positive integer`);
+  if (!(copies.spacing > 0)) throw new Error(`copies: spacing ${copies.spacing} is not positive`);
+  const yaw = (yawDeg * Math.PI) / 180;
+  const step = copies.spacing * 2 * radiusOf(bounds);
+  // The camera looks along −back; back's horizontal part is (sin yaw, 0, cos yaw) (viewBasis).
+  const away: Vec3 = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+  // + 0 turns the first copy's −0 into 0.
+  return Array.from({ length: copies.count }, (_, k): [number, number, number] => [away[0] * step * k + 0, away[1] * step * k + 0, away[2] * step * k + 0]);
+}
+
+/** The box that holds every copy of `bounds` moved by `offsets`. */
+export function boundsOfCopies(bounds: Bounds, offsets: readonly (readonly [number, number, number])[]): Bounds {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const o of offsets) {
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], bounds.min[k] + o[k]);
+      max[k] = Math.max(max[k], bounds.max[k] + o[k]);
+    }
+  }
+  return { min, max };
+}
+
+/** Depth of a point in front of the camera, along its view axis (what three.js's fog takes as distance). */
+export function viewDepth(camera: CameraSpec, p: readonly number[]): number {
+  const v = normalize([camera.target[0] - camera.eye[0], camera.target[1] - camera.eye[1], camera.target[2] - camera.eye[2]]);
+  return (p[0] - camera.eye[0]) * v[0] + (p[1] - camera.eye[1]) * v[1] + (p[2] - camera.eye[2]) * v[2];
+}
+
+/**
+ * The whole scene of one model, from its file and the choices the model list makes. With `copies`
+ * the model is drawn that many times at depth (copyOffsets), and camera and lights are fitted to the
+ * box of all of them; only a model without animation can be copied, since the adapters copy what
+ * they loaded as it stands.
+ */
+export function fitScene(
+  doc: GlbDoc, aspect: number, view: readonly [number, number] = DEFAULT_VIEW, select: number | 'all' = 0, fraction: number = DEFAULT_TIME, copies?: CopiesSpec,
+): SceneSpec & { bounds: Bounds } {
+  const own = sceneBounds(doc);
+  const animation = animationSpec(doc, select, fraction);
+  const offsets = copies ? copyOffsets(own, copies, view[0]) : null;
+  if (offsets && (animation || (doc.json.skins ?? []).length)) throw new Error('copies of an animated or skinned model are not supported');
+  const bounds = offsets ? boundsOfCopies(own, offsets) : own;
   const camera = fitCamera(bounds, aspect, view[0], view[1]);
-  return { bounds, camera, lights: fitLights(bounds, camera), animation: animationSpec(doc, select, fraction) };
+  return { bounds, camera, lights: fitLights(bounds, camera), animation, ...(offsets ? { copies: offsets } : {}) };
 }

@@ -20,7 +20,9 @@
 // only by a scene that has such a mesh (test/render/morph.test.ts).
 // forwardSpecularWgsl(placed, extended, morph) is any of these with the code
 // for KHR_materials_specular, made from it by the edits at the end of this file
-// (test/render/specular.test.ts). forwardModuleWgsl(features) and
+// (test/render/specular.test.ts). forwardFogWgsl(features) is any of these with
+// the fog of ARCHITECTURE §17 (shaders/fog.wgsl.ts), made likewise by edits
+// (test/render/fog.test.ts). forwardModuleWgsl(features) and
 // forwardModuleName(features) are the one entry the pipelines use: the text and
 // the name of the module with the given module-level features (MODULE_*), the
 // default text without any.
@@ -30,7 +32,9 @@ import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
   MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialFloatsWgsl,
 } from '../src/render/material-layout.ts';
+import { FrameFogStruct, FrameStruct } from '../src/render/frame-uniforms.ts';
 import common from './common.wgsl.ts';
+import { FOG_WGSL } from './fog.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
 import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
@@ -453,6 +457,18 @@ export const FORWARD_SPECULAR_EDITS: readonly (readonly [string, string, number]
 
 const specularText: (string | null)[] = [null, null, null, null, null, null];
 
+/** `text` with each [anchor, replacement, occurrences] of `edits` made; fails unless every anchor occurs as listed. */
+function editText(text: string, edits: readonly (readonly [string, string, number])[], what: string): string {
+  for (const [anchor, replacement, count] of edits) {
+    const parts = text.split(anchor);
+    if (parts.length !== count + 1) {
+      throw new Error(`forward.wgsl.ts: the ${what} edit expects ${count} of ${JSON.stringify(anchor)}, the text has ${parts.length - 1}`);
+    }
+    text = parts.join(replacement);
+  }
+  return text;
+}
+
 /**
  * The forward module for KHR_materials_specular materials: the default, placed, extended, placed extended, morph
  * or placed morph text (morph implies extended) with FORWARD_SPECULAR_EDITS; built when first asked for.
@@ -461,15 +477,35 @@ export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = 
   const k = (placed ? 1 : 0) + (morph ? 4 : extended ? 2 : 0);
   const cached = specularText[k];
   if (cached !== null) return cached;
-  let text = morph ? forwardMorphWgsl(placed) : extended ? forwardExtendedWgsl(placed) : placed ? forwardPlacedWgsl() : forwardWgsl(false);
-  for (const [anchor, replacement, count] of FORWARD_SPECULAR_EDITS) {
-    const parts = text.split(anchor);
-    if (parts.length !== count + 1) {
-      throw new Error(`forward.wgsl.ts: the specular edit expects ${count} of ${JSON.stringify(anchor)}, the text has ${parts.length - 1}`);
-    }
-    text = parts.join(replacement);
-  }
-  return specularText[k] = text;
+  const text = morph ? forwardMorphWgsl(placed) : extended ? forwardExtendedWgsl(placed) : placed ? forwardPlacedWgsl() : forwardWgsl(false);
+  return specularText[k] = editText(text, FORWARD_SPECULAR_EDITS, 'specular');
+}
+
+// Fog (ARCHITECTURE §17; shaders/fog.wgsl.ts). The fog module of a text is that text with the edits below, made by
+// replacing text as the specular edits are, so every text without fog stays as it is: the frame block gains the fog
+// field after its last one (FrameFogStruct, from the same field list as FrameStruct), the fog functions go
+// before the fragment entry points, and each entry point passes what shadeSurface returns through applyFog. Unlit
+// materials return early from shadeSurface and are fogged there like any other; a blended fragment is fogged as a
+// premultiplied colour. A material that opts out (MaterialDesc.fog false) draws with the text without fog.
+/** [anchor, replacement, occurrences]: what turns a forward text into its fog text. */
+export const FORWARD_FOG_EDITS: readonly (readonly [string, string, number])[] = [
+  [FrameStruct.wgsl, FrameFogStruct.wgsl, 1],
+  ['\n@fragment\nfn fs_opaque(', `\n${FOG_WGSL}\n@fragment\nfn fs_opaque(`, 1],
+  ['  return vec4f(shadeSurface(in, s), 1.0);', '  return applyFog(vec4f(shadeSurface(in, s), 1.0), in.clip);', 2],
+  [
+    '  return vec4f(shadeSurface(in, s) * s.alpha, s.alpha);',
+    '  return applyFog(vec4f(shadeSurface(in, s) * s.alpha, s.alpha), in.clip);', 1,
+  ],
+];
+
+const fogText = new Map<number, string>();
+
+/** The text of the module with `features` (MODULE_*, without MODULE_FOG) and the fog; built when first asked for. */
+export function forwardFogWgsl(features: number): string {
+  const base = features & ~MODULE_FOG;
+  let text = fogText.get(base);
+  if (text === undefined) fogText.set(base, text = editText(forwardModuleWgsl(base), FORWARD_FOG_EDITS, 'fog'));
+  return text;
 }
 
 /**
@@ -480,15 +516,17 @@ export const MODULE_PLACED = 1;
 export const MODULE_EXTENDED = 2;
 export const MODULE_MORPH = 4;
 export const MODULE_SPECULAR = 8;
+export const MODULE_FOG = 16;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended ? '.extended' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended ? '.extended' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}`;
 }
 
 /** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
 export function forwardModuleWgsl(features: number): string {
+  if (features & MODULE_FOG) return forwardFogWgsl(features);
   const placed = (features & MODULE_PLACED) !== 0, morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   if (features & MODULE_SPECULAR) return forwardSpecularWgsl(placed, extended, morph);
   if (morph) return forwardMorphWgsl(placed);

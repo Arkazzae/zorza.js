@@ -3,6 +3,7 @@
 
 import { BEYOND, DIFFERENCE_GAIN, LIT_LUMA, TILE, type Difference, type TileSums } from './metrics.ts';
 import type { SceneSpec } from './fit.ts';
+import { describeFog } from './fog.ts';
 import { UNSTEADY_LAUNCHES } from './models.ts';
 import { GROUP_MARK, MIN_SAMPLE, QUALIFIED_MARK, VERDICTS, type FeatureSummary, type Judgement, type Tolerance } from './verdict.ts';
 
@@ -84,6 +85,8 @@ export interface Licence {
 
 export interface ModelResult {
   name: string;
+  /** A case that draws another listed model's file (models.ts `model`): that model. */
+  model?: string;
   feature: string;
   reason: string;
   calibration: boolean;
@@ -161,6 +164,7 @@ export const NOT_EQUALISED: readonly string[] = [
   'Blend order: each engine sorts blended surfaces by its own rule.',
   'Animation: each engine samples key frames and skins with its own code, Zorza through src/anim.',
   'Environment: none in any engine, so a material feature that shows mostly in reflections is tested only by what three point lights reveal of it.',
+  'Fog distance (fog cases): three.js takes the view depth, Babylon.js the distance from the camera, which is longer off the view axis (up to 9.5 % in the corners of the frame). The fog formula and colour are equalised (bench/README.md, Fog).',
 ];
 
 const f = (v: number, d = 2): string => (Number.isFinite(v) ? v.toFixed(d) : v === Infinity ? '∞' : 'n/a');
@@ -301,7 +305,10 @@ export function formatReport(r: QualityResult): string {
   for (const m of r.models) {
     L.push(`### ${m.name}: ${m.verdict.overall}${marks(m.verdict)}`, '');
     L.push(`${m.feature}${m.calibration ? ' (calibration model)' : ''}: ${m.reason}.`, '');
+    if (m.model) L.push(`Draws ${m.model}'s file.`, '');
     if (m.sceneError) L.push(`No camera could be fitted: ${m.sceneError}`, '');
+    if (m.scene?.copies) L.push(`${m.scene.copies.length} copies at depth, each moved by ${m.scene.copies.map((t) => `(${t.map((v) => f(v)).join(', ')})`).join(', ')}.`, '');
+    if (m.scene?.fog) L.push(`Fog: ${describeFog(m.scene.fog)}.`, '');
     if (m.scene?.animation) L.push(`Animation ${m.scene.animation.names.map((n) => `'${n}'`).join(', ')} at ${f(m.scene.animation.time, 3)} s of ${f(m.scene.animation.duration, 3)} s.`, '');
     if (m.extensionsUsed?.length) L.push(`Extensions used: ${m.extensionsUsed.join(', ')}.`, '');
     for (const u of m.unsteady ?? []) L.push(`Unsteady in ${u.engine} (${u.seen}): launched ${1 + (m.engines[u.engine]?.more?.length ?? 0)} time(s) in this run.`, '');

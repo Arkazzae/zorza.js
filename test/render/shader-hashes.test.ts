@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import forwardWgsl, { forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
+import forwardWgsl, { forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthMorphWgsl, shadowDepthWgsl, shadowTileWgsl } from '../../shaders/shadow.wgsl.ts';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -76,6 +76,36 @@ test('module texts: the feature word changed the placed and specular texts in th
     assert.notEqual(t, text, name);
     assert.equal(sha(t), before, name);
   }
+});
+
+/**
+ * The fog modules (ARCHITECTURE §17, 2026-12-01): each module text above with FORWARD_FOG_EDITS, created only by a scene
+ * built with fog. Fog changed none of the fifteen texts above (the first test); test/render/fog.test.ts checks that each
+ * fog text, its edits undone, is its text without fog byte for byte.
+ */
+const FOG_FIXTURE: Record<string, string> = {
+  'forward.fog': 'c2886b19654c5cc7cab605203ebbc4007637fd411bfb7651d297690645de1c01',
+  'forward.placed.fog': 'ff07874659a9a4f66150a3a5175d864f3b93143a286381c6ac2d2516ad49dd14',
+  'forward.extended.fog': '28535de569a7f2f0455d0b539a7d53470367ea0c5db8d66ff4ef04068de418bf',
+  'forward.placed.extended.fog': 'bdad57b9e12e7ba85bf18af702843c424742d0b893b23ae17631bdb455cfeb1c',
+  'forward.morph.fog': '425c6439804a563b3bbf108068785b72d7071371971d3c66baf2555b50cc3448',
+  'forward.placed.morph.fog': 'e51ad080666da14d52bba9f0967d627a96f7923b3513de518dba94aefe9c817b',
+  'forward.specular.fog': '9da3693acad819f8dcd731d93d857d60c9f2775f99b573fed379399c1735808c',
+  'forward.placed.specular.fog': 'f1b8a4efea6d60638783148b4a0ab09f8f538a0887273756a129ac0460ce9ce9',
+  'forward.extended.specular.fog': 'f1178f334a89fc795728c87f5675093b63601e98d7338b2e95ae1f06ccd414c1',
+  'forward.placed.extended.specular.fog': 'bcae72c1753db248a6597b90ac7c10306fa5dca6f47c8ab0cf4e66cf82622de6',
+  'forward.morph.specular.fog': 'a2527a0d247ccf14ffe081332286ab67b3bbcae692d2a153f7945464ecc3d927',
+  'forward.placed.morph.specular.fog': '75e622043cb58943426ff041dd7f970cedf4045a94eefd68576fb669f6f3f271',
+};
+
+test('module texts: every fog module hashes as its fixture says', () => {
+  const texts = new Map<string, string>();
+  for (let f = 0; f < 16; f++) {
+    const features = (f & MODULE_MORPH ? f | MODULE_EXTENDED : f) | MODULE_FOG;
+    texts.set(forwardModuleName(features), forwardModuleWgsl(features));
+  }
+  assert.deepEqual([...texts.keys()].sort(), Object.keys(FOG_FIXTURE).sort());
+  for (const [name, text] of texts) assert.equal(sha(text), FOG_FIXTURE[name], name);
 });
 
 test('module features: names and texts compose; the default text without any', () => {
