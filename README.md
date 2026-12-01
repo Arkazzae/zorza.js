@@ -19,7 +19,7 @@ Zorza is built around a few simple constraints:
 | Area | Import | Notes |
 | --- | --- | --- |
 | Renderer | `zorzajs` | Forward HDR PBR (GGX with multiple scattering and specular AA), `KHR_materials_specular`, unlit, vertex colors, texture transforms, morph targets, instancing with per-axis scale and mirrors, culled static chunks |
-| Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, exp² fog, bloom, DoF, auto exposure, LUTs, dynamic resolution, GPU billboard particles |
+| Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, hemisphere ambient light, exp² fog, bloom, DoF, auto exposure, LUTs, dynamic resolution, GPU billboard particles |
 | Scene lifecycle | `zorzajs` | Generation-checked instance handles, in-place material swaps, parent/joint attachments, HTML anchors, single-call `destroy()` |
 | Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer, Three.js-compatible primitives and curves, `createModel`, `buildMesh` |
 | Animation | `zorzajs/anim` | Skeletons, clips, layered state graphs, morph weights, two-bone IK, look-at, spring bones |

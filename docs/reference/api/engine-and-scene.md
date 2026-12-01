@@ -19,7 +19,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
 | `fixedDt` | `number` | `0` | If `> 0`, advances clock by exact `fixedDt` seconds per frame |
 | `timestamps` | `boolean` | auto (`caps.timestampQuery`) | Set `false` to disable GPU timestamp queries |
-| `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss |
+| `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss; bad values found in a live record during a frame (`scene.ambient`), once per bad value, without throwing |
 | `gpu` | `{ powerPreference?, disableFeatures? }` | `'high-performance'`, none | Optional WebGPU device overrides |
 
 ### `Engine`
@@ -46,6 +46,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
 | `fog` | none | `{ color?, density? }` enables fog variants and live `scene.fog` |
+| `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
 | `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
 
@@ -71,6 +72,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `attach`, `detach`, `setAttachmentOffset`, `parentOf` | hierarchy management | Max depth `MAX_ATTACH_DEPTH` (`8`) |
 | `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor`, `anchors` | HTML anchor management | See [Anchors](#anchors) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`) |
+| `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
 
 `SpawnOptions` accepts `{ materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`. `AttachOptions` accepts `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`. Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.

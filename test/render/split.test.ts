@@ -17,7 +17,7 @@ import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
 import { createSplitRequest, initForwardPass, prepareSplit } from '../../src/render/forward-pass.ts';
 import { allocatedSize, createTargets } from '../../src/render/targets.ts';
 import { TIERS } from '../../src/render/quality.ts';
-import { PASS_COUNT, PASS_GLASS, type PostChain } from '../../src/render/post-chain.ts';
+import { PASS_AMBIENT, PASS_COUNT, PASS_GLASS, type PostChain } from '../../src/render/post-chain.ts';
 import { createMemory, mipCount } from '../../src/gpu/resources.ts';
 import { BASE_VARIANTS, featureIndex } from '../../src/render/forward-pipelines.ts';
 import { FEATURE_GLASS } from '../../src/render/materials.ts';
@@ -146,7 +146,8 @@ test('a frame that does not split encodes the one main pass as before and alloca
     assert.equal(s.opaqueColorBytes, 0);
     assert.equal(s.gpuMs.glass, 0);
     assert.ok(![...r.fake.live].some(x => x.label === 'opaque colour'));
-    assert.equal(PASS_COUNT, PASS_GLASS + 1);
+    assert.equal(PASS_AMBIENT, PASS_GLASS + 1);
+    assert.equal(PASS_COUNT, PASS_AMBIENT + 1);
   } finally {
     r.engine.destroy();
     r.fake.restore();

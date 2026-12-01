@@ -1,8 +1,9 @@
-// Group 0 resources other than the uniform buffers: the environment cube,
-// the comparison sampler and the dummies a scene binds when it has no shadow
-// atlas (shadow-maps.ts), no light clusters (cluster-lights.ts), no lightmaps
-// or no probes. Until baked cubemaps exist the environment is a small
-// procedural studio gradient.
+// Group 0 resources other than the uniform buffers: the environment cube and
+// its irradiance cube, the comparison sampler and the dummies a scene binds
+// when it has no shadow atlas (shadow-maps.ts), no light clusters
+// (cluster-lights.ts), no lightmaps or no probes. Until environments of their
+// own exist (ARCHITECTURE §23, piece A3) the environment is a small procedural
+// studio gradient, both cubes filled on the CPU at start-up.
 
 import { createBuffer, createTexture, toHalf, type GpuMemory } from '../gpu/resources.ts';
 import { fail } from '../core/assert.ts';
@@ -11,6 +12,13 @@ import { LIGHT_LAYERS } from './frame-uniforms.ts';
 
 export const ENV_SIZE = 32;
 export const ENV_MIPS = 6; // 32 … 1
+/** Face size of the environment's irradiance cube (ARCHITECTURE §23, decision 2), which the ambient pass reads. */
+export const IRRADIANCE_SIZE = 16;
+/** Face size of the CPU cube of the radiance function the irradiance is integrated over (§23, piece A1). */
+export const IRRADIANCE_SOURCE_SIZE = 32;
+
+/** Radiance along a unit direction (linear RGB into out[0..2]). */
+export type RadianceFn = (out: Float64Array, x: number, y: number, z: number) => void;
 
 export interface FrameResources {
   env: GPUTexture;
@@ -30,6 +38,14 @@ export interface FrameResources {
   emptyClusterLights: GPUBuffer;
   /** Black 1×1 bloom stand-in for the output pass. */
   black: GPUTexture;
+  /**
+   * The environment's irradiance cube (ARCHITECTURE §23): IRRADIANCE_SIZE², one level, each texel E/π at its centre
+   * direction (the cosine-weighted mean radiance). Read by the ambient pass of every scene, never by the forward text.
+   */
+  irradiance: GPUTexture;
+  irradianceView: GPUTextureView;
+  /** Counts refills of the environment (none yet: piece A3's env.update): a scene remakes its ambient cube when it moves. */
+  envVersion: number;
 }
 
 /**
@@ -52,7 +68,7 @@ export function cubeDirection(out: Float64Array, face: number, sc: number, tc: n
 }
 
 /** Placeholder studio environment: dim gradient sky/ground, one cool and one warm soft highlight. */
-function radiance(out: Float64Array, x: number, y: number, z: number): void {
+export function studioRadiance(out: Float64Array, x: number, y: number, z: number): void {
   const up = Math.max(0, y), down = Math.max(0, -y), side = 1 - Math.abs(y);
   let r = 0.16 * up + 0.24 * side + 0.07 * down;
   let g = 0.12 * up + 0.19 * side + 0.05 * down;
@@ -80,7 +96,7 @@ export function buildEnvironmentData(): Uint16Array[] {
   for (let i = 0; i < N; i++) {
     const yy = 1 - (2 * (i + 0.5)) / N, rr = Math.sqrt(1 - yy * yy), phi = i * 2.399963229728653;
     samples[i * 3] = Math.cos(phi) * rr; samples[i * 3 + 1] = yy; samples[i * 3 + 2] = Math.sin(phi) * rr;
-    radiance(c, samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]);
+    studioRadiance(c, samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]);
     sampleRadiance[i * 3] = c[0]; sampleRadiance[i * 3 + 1] = c[1]; sampleRadiance[i * 3 + 2] = c[2];
   }
   for (let level = 0; level < ENV_MIPS; level++) {
@@ -98,7 +114,7 @@ export function buildEnvironmentData(): Uint16Array[] {
           cubeDirection(dir, face, ((tx + 0.5) / size) * 2 - 1, ((ty + 0.5) / size) * 2 - 1);
           let r = 0, g = 0, b = 0;
           if (power === 0) {
-            radiance(c, dir[0], dir[1], dir[2]);
+            studioRadiance(c, dir[0], dir[1], dir[2]);
             r = c[0]; g = c[1]; b = c[2];
           } else {
             let wsum = 0;
@@ -111,7 +127,7 @@ export function buildEnvironmentData(): Uint16Array[] {
               r += sampleRadiance[i * 3] * wgt; g += sampleRadiance[i * 3 + 1] * wgt; b += sampleRadiance[i * 3 + 2] * wgt; wsum += wgt;
             }
             if (wsum > 0) { r /= wsum; g /= wsum; b /= wsum; }
-            else { radiance(c, dir[0], dir[1], dir[2]); r = c[0]; g = c[1]; b = c[2]; }
+            else { studioRadiance(c, dir[0], dir[1], dir[2]); r = c[0]; g = c[1]; b = c[2]; }
           }
           const o = ((face * size + ty) * size + tx) * 4;
           data[o] = toHalf(r); data[o + 1] = toHalf(g); data[o + 2] = toHalf(b); data[o + 3] = toHalf(1);
@@ -123,13 +139,85 @@ export function buildEnvironmentData(): Uint16Array[] {
   return levels;
 }
 
-/** Fills the environment cube (start-up; CPU work, so it runs while the pipelines compile). */
+/** Exact solid angle of texel (x, y) of a cube face of size S (the integral of the face's area element over it). */
+export function texelSolidAngle(size: number, x: number, y: number): number {
+  const x0 = (x / size) * 2 - 1, x1 = ((x + 1) / size) * 2 - 1, y0 = (y / size) * 2 - 1, y1 = ((y + 1) / size) * 2 - 1;
+  return cornerArea(x0, y0) - cornerArea(x0, y1) - cornerArea(x1, y0) + cornerArea(x1, y1);
+}
+
+function cornerArea(x: number, y: number): number {
+  return Math.atan2(x * y, Math.sqrt(x * x + y * y + 1));
+}
+
+/**
+ * The irradiance cube of a radiance function (ARCHITECTURE §23, piece A1): RGB triples, face-major, rows top to
+ * bottom, `size`² per face, each E/π at its texel's centre direction, the cosine-weighted sum of the function at the
+ * texel centres of a `sourceSize`² cube, each weighted by its exact solid angle, divided by π. A uniform radiance L
+ * gives L everywhere (to rounding), and so does a linear one, a + b·(d·u), give a + ⅔·b·(n·u).
+ */
+export function irradianceData(radiance: RadianceFn = studioRadiance, size = IRRADIANCE_SIZE, sourceSize = IRRADIANCE_SOURCE_SIZE): Float64Array {
+  const n = sourceSize * sourceSize * 6;
+  // Each source texel once: its direction, and its radiance × solid angle (one array per component: the loop below
+  // runs 9.4 M times at the default sizes).
+  const dx = new Float64Array(n), dy = new Float64Array(n), dz = new Float64Array(n);
+  const wr = new Float64Array(n), wg = new Float64Array(n), wb = new Float64Array(n);
+  const d = new Float64Array(3), c = new Float64Array(3);
+  for (let face = 0, i = 0; face < 6; face++) {
+    for (let y = 0; y < sourceSize; y++) {
+      for (let x = 0; x < sourceSize; x++, i++) {
+        cubeDirection(d, face, ((x + 0.5) / sourceSize) * 2 - 1, ((y + 0.5) / sourceSize) * 2 - 1);
+        radiance(c, d[0], d[1], d[2]);
+        const w = texelSolidAngle(sourceSize, x, y);
+        dx[i] = d[0]; dy[i] = d[1]; dz[i] = d[2];
+        wr[i] = c[0] * w; wg[i] = c[1] * w; wb[i] = c[2] * w;
+      }
+    }
+  }
+  const out = new Float64Array(size * size * 6 * 3);
+  for (let face = 0, o = 0; face < 6; face++) {
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++, o += 3) {
+        cubeDirection(d, face, ((x + 0.5) / size) * 2 - 1, ((y + 0.5) / size) * 2 - 1);
+        const nx = d[0], ny = d[1], nz = d[2];
+        let r = 0, g = 0, b = 0;
+        for (let i = 0; i < n; i++) {
+          const cos = nx * dx[i] + ny * dy[i] + nz * dz[i];
+          if (cos <= 0) continue;
+          r += wr[i] * cos; g += wg[i] * cos; b += wb[i] * cos;
+        }
+        out[o] = r / Math.PI; out[o + 1] = g / Math.PI; out[o + 2] = b / Math.PI;
+      }
+    }
+  }
+  return out;
+}
+
+/** RGB triples as rgba16float texels (alpha 1), for writeTexture. */
+export function halfTexels(rgb: Float64Array): Uint16Array {
+  const texels = rgb.length / 3, out = new Uint16Array(texels * 4);
+  const one = toHalf(1);
+  for (let i = 0; i < texels; i++) {
+    out[i * 4] = toHalf(rgb[i * 3]); out[i * 4 + 1] = toHalf(rgb[i * 3 + 1]); out[i * 4 + 2] = toHalf(rgb[i * 3 + 2]); out[i * 4 + 3] = one;
+  }
+  return out;
+}
+
+/**
+ * The studio's irradiance cube as rgba16float texels: a constant of the engine, so it is computed once per page
+ * (1 536 texels × 6 144 source texels: 20 ms warm, 40–70 ms on a first, cold call, on an i7-12700K) and reused by every engine created after.
+ */
+let studioIrradiance: Uint16Array | null = null;
+
+/** Fills the environment cube and its irradiance cube (start-up; CPU work, so it runs while the pipelines compile). */
 export function writeEnvironment(device: GPUDevice, res: FrameResources): void {
   const levels = buildEnvironmentData();
   for (let level = 0; level < ENV_MIPS; level++) {
     const size = ENV_SIZE >> level;
     device.queue.writeTexture({ texture: res.env, mipLevel: level }, levels[level], { bytesPerRow: size * 8, rowsPerImage: size }, [size, size, 6]);
   }
+  studioIrradiance ??= halfTexels(irradianceData());
+  const s = IRRADIANCE_SIZE;
+  device.queue.writeTexture({ texture: res.irradiance }, studioIrradiance, { bytesPerRow: s * 8, rowsPerImage: s }, [s, s, 6]);
 }
 
 /** Group 0 resources; the environment cube is created empty and filled by writeEnvironment. */
@@ -141,6 +229,10 @@ export function createFrameResources(device: GPUDevice, mem: GpuMemory): FrameRe
   const shadowAtlas = createTexture(device, mem, { label: 'shadow atlas (dummy)', size: [1, 1], format: 'depth32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
   const emptyLightmaps = createTexture(device, mem, { label: 'lightmaps (empty)', size: [1, 1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
   const black = createTexture(device, mem, { label: 'black', size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+  const irradiance = createTexture(device, mem, {
+    label: 'environment irradiance', size: [IRRADIANCE_SIZE, IRRADIANCE_SIZE, 6], format: 'rgba16float',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  });
   // New textures are zero-initialised by WebGPU, so the dummies are black / depth 0.
   return {
     env,
@@ -158,6 +250,9 @@ export function createFrameResources(device: GPUDevice, mem: GpuMemory): FrameRe
     emptyClusterGrid: createBuffer(device, mem, 'cluster grid (empty)', 64, GPUBufferUsage.STORAGE),
     emptyClusterLights: createBuffer(device, mem, 'cluster lights (empty)', 64, GPUBufferUsage.STORAGE),
     black,
+    irradiance,
+    irradianceView: irradiance.createView({ dimension: 'cube' }),
+    envVersion: 0,
   };
 }
 

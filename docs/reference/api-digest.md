@@ -50,6 +50,7 @@ Scene.attach(child, parent, { offset?, keepWorld?, joint?, onParentRemoved? }); 
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
 Scene.setLight(i, desc);  setLightPosition(i, x, y, z);  setLightDirection(i, x, y, z);  setLayerIntensity(layer, v);  lightCulling
 Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
+Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction = [0, 1, 0] }   // HemisphereLight; first values: SceneOptions.ambient
 Scene.particles: addEmitter(kind, opts?), removeEmitter(e, immediate?), setEmitterTransform/Position/Rate, stopEmitter, burst, attach/detachEmitter, timeScale
 Scene.addAnchor(x, y, z);  addInstanceAnchor(h, x, y, z);  setAnchorPosition(a, x, y, z);  removeAnchor(a)
 createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)

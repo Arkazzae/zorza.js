@@ -300,11 +300,12 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
     direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 
-  // Indirect: baked per-layer lightmaps when present, else the environment cube. An environment
-  // at intensity 0 contributes exactly nothing, so it is not sampled (a uniform branch).
+  // Indirect: baked per-layer lightmaps when present, else the scene's ambient cube (the environment's
+  // irradiance × envIntensity and the hemisphere, E/π; ARCHITECTURE §23). A black cube (frame.time.w 0)
+  // and an environment at intensity 0 contribute exactly nothing, so they are not sampled (uniform branches).
   let lightmapped = (in.ids.y & INSTANCE_FLAG_LIGHTMAP) != 0u;
   let envOn = frame.exposure.y > 0.0;
-  if (!lightmapped && !envOn) { return direct + s.emissive; }
+  if (!lightmapped && frame.time.w == 0.0) { return direct + s.emissive; }
   let maxMip = frame.exposure.z;
   var indirectDiffuse = vec3f(0.0);
   if (lightmapped) {
@@ -316,7 +317,7 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
     }
     indirectDiffuse = lm;
   } else {
-    indirectDiffuse = textureSampleLevel(envCube, envSampler, N, maxMip).rgb * frame.exposure.y;
+    indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;
   }
   var prefiltered = vec3f(0.0);
   if (envOn) {

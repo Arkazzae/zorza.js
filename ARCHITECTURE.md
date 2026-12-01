@@ -73,7 +73,7 @@ Detailed byte layouts, feature bits, and measurements live in [GPU and shaders i
 
 Generated from single-source tables (`src/render/bindings.ts`, `output-bindings.ts`):
 
-- Group 0 (frame, bound once per frame): frame uniforms, light list, shadow atlas plus comparison sampler, environment cube, lightmap array, cluster grid, and cluster light indices.
+- Group 0 (frame, bound once per frame): frame uniforms, light list, shadow atlas plus comparison sampler, environment cube, lightmap array, cluster grid, cluster light indices, and the scene's ambient cube (binding 10, §23 A1).
 - Group 1 (material, shared per texture set, sampler, and features): material parameter storage array, 1 sampler, baseColor/normal/ORM/emissive textures, plus bindings 6–7 for `KHR_materials_specular`.
 - Group 2 (draw, per draw list): instance records, transforms (with optional trailing stretch region), joint matrices, and draw order, plus bindings 4–5 for morph deltas and per-instance morph blocks.
 - Group 3 (`TARGETS_GROUP`): `opaqueColor` texture and sampler for split-pass readers, bound only in Part B.
@@ -105,9 +105,11 @@ WGSL modules (`shaders/*.wgsl.ts`) export explicitly typed `: string` constants 
 
 Full BRDF equations, tuning numbers, and benchmarks live in [Rendering pipeline internals](docs/architecture/rendering-pipeline.md).
 
-Each frame runs CPU animation, shadow passes, the main HDR MSAA pass (static chunk bundles, dynamic opaque/mask, blended and additive far-to-near, particles, split into Part A, `opaqueColor`, and Part B when needed), post-processing (depth resolve, DoF, bloom, auto exposure), and a single full-screen output pass.
+Each frame runs CPU animation, shadow passes, the ambient passes (only on frames that change the scene's ambient light), the main HDR MSAA pass (static chunk bundles, dynamic opaque/mask, blended and additive far-to-near, particles, split into Part A, `opaqueColor`, and Part B when needed), post-processing (depth resolve, DoF, bloom, auto exposure), and a single full-screen output pass.
 
 Shading uses glTF 2.0 metallic-roughness GGX with analytic multiple-scattering compensation (Turquin 2019, no LUT), closed-form slope-space specular anti-aliasing, `KHR_materials_specular`, unlit materials, vertex colors, and premultiplied or additive blending (roughness clamped at `0.045`). Single-placement statics up to 16,384 vertices merge per 16 m chunk and material into pre-recorded render bundles; dynamic instances use branchless per-segment sphere culling and instanced draws; blended items radix-sort far-to-near.
+
+Ambient light (§23 A1): each scene's hemisphere (`scene.ambient`, three.js's `HemisphereLight`) and the environment's diffuse light share a per-scene 16² ambient cube, which six tiny passes remake only when `envIntensity` or the record changes; `frame.time.w = 0` skips both environment lookups when nothing is lit. See [Rendering pipeline internals](docs/architecture/rendering-pipeline.md#ambient-light-23-piece-a1).
 
 ### Shadows
 
@@ -205,5 +207,5 @@ Built for opaque-origin sandboxed iframes (strict CSP, no storage, no `SharedArr
 | §20 | Custom shaders (5-rung ladder) and refractive glass | Feature word + split pass built / Rest RFC | [RFC 20: Custom shaders and glass](docs/design/20-custom-shaders.md) |
 | §21 | 7-layer liquids (buoyancy, water, ripples, PBF, SSR) | RFC | [RFC 21: Liquids](docs/design/21-liquids.md) |
 | §22 | Editing a built scene (`SceneOptions.editable`) | RFC | [RFC 22: Scene editing](docs/design/22-scene-editing.md) |
-| §23 | Ambient hemisphere light and reflection environments (IBL) | RFC | [RFC 23: Environments](docs/design/23-environments.md) |
+| §23 | Ambient hemisphere light and reflection environments (IBL) | Hemisphere + ambient cube built (A1) / Environments RFC | [Rendering pipeline internals](docs/architecture/rendering-pipeline.md#ambient-light-23-piece-a1), [RFC 23: Environments](docs/design/23-environments.md) |
 | — | Owner Decisions 1–26 ledger | Ledger | [Decisions](docs/architecture/decisions.md) |

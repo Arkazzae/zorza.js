@@ -38,6 +38,13 @@
 //                    instance, one swapping in and out of it), a scrolling alpha-tested grille, an unlit falling sheet;
 //                    track=still|const draws the build-time placements (never set, or set every frame), static=1 the same
 //                    materials unanimated at the transforms of time at=s (default the hold time), tile=0 without tiling
+//   scene=daylight   the city of scene=sun on a bright day: its sun and a hemisphere ambient light (Scene.ambient,
+//                    ARCHITECTURE §23), no fill lights, no environment
+//   env=x       Scene.envIntensity after the scene's own setup (env=0: the environment off, as the bench runs)
+//   ambient=I ambientsky=r,g,b ambientground=r,g,b ambientdir=x,y,z   Scene.ambient after the scene's own setup
+//               (intensity, linear colours, direction towards the sky)
+//   ambientpulse=1   test: nudge Scene.ambient.direction every frame, so every frame remakes the ambient cube (its GPU
+//                    time is stats.gpuMs.ambient and gpuPassMean.ambient; the picture does not change)
 //   fog=1|0     build any scene with fog (SceneOptions.fog; colour 0.35,0.38,0.42, density 0.03 unless the scene has its
 //               own), or scene=fog without it; fogdensity=d fogcolor=r,g,b (linear);
 //               with ab=fog the scene is built a second time without fog and the two are drawn in turn (ab= below);
@@ -69,7 +76,8 @@
 //                     with ab=passRepeat the GPU span difference / (N − 1) is one execution's cost
 //   ab=field,…        measurement: every 120 frames switch these post settings between their
 //                     configured value and off (0 / false); `split` among them forces the main pass
-//                     split on and off (on first, the A/B of split=1). stats.abGpu = [on count, off count,
+//                     split on and off (on first, the A/B of split=1); `ambient` turns ambientpulse on and
+//                     off (the A/B of a frame that remakes the ambient cube). stats.abGpu = [on count, off count,
 //                     then for on and for off: 5 series of up to 2048 ms each: frame span, bloom,
 //                     dof, depth, output pass], skipping the first 20 frames after each switch
 // In shot mode the grain pattern is held with the simulation (hold), auto exposure snaps, and
@@ -107,6 +115,7 @@ import { buildSwapScene } from '../shared/scene-swap.ts';
 import { buildProceduralScene } from '../shared/scene-procedural.ts';
 import { buildPrimitivesScene } from '../shared/scene-primitives.ts';
 import { buildWaterScene } from '../shared/scene-water.ts';
+import { buildDaylightScene } from '../shared/scene-daylight.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -234,6 +243,7 @@ async function main(): Promise<void> {
       track: params.get('track') ?? 'moving', static: params.get('static') === '1', tile: params.get('tile') !== '0',
       at: params.has('at') ? Number(params.get('at')) : hold / 60,
     })],
+    ['daylight', buildDaylightScene],
   ]);
   const build = builders.get(sceneName);
   // A typeof test, not a truthiness test, and every call of `build` below in this function, not in a closure:
@@ -272,6 +282,12 @@ async function main(): Promise<void> {
   }
   splitRequest.skipBlended = params.get('blend') === '0';
   demo.setup(scene);
+  if (params.has('env')) scene.envIntensity = Number(params.get('env'));
+  if (params.has('ambient')) scene.ambient.intensity = Number(params.get('ambient'));
+  for (const [key, field] of [['ambientsky', scene.ambient.sky], ['ambientground', scene.ambient.ground], ['ambientdir', scene.ambient.direction]] as const) {
+    const v = params.get(key)?.split(',').map(Number);
+    if (v && v.length === 3) field.set(v);
+  }
   const clear = params.get('clear')?.split(',').map(Number);
   if (clear && clear.length === 3 && clear.every(Number.isFinite)) scene.clearColor.set(clear);
   Object.assign(engine.post, demo.post ?? {});
@@ -300,12 +316,16 @@ async function main(): Promise<void> {
   const abNames = (params.get('ab') ?? '').split(',');
   const abFields = abNames.filter(k => k in engine.post) as (keyof PostSettings)[];
   const abSplit = abNames.includes('split');
+  // ambientpulse=1 (and the on phase of ab=ambient): the ambient direction moves by 10⁻⁶ every frame.
+  const abAmbient = abNames.includes('ambient');
+  let pulse = params.get('ambientpulse') === '1' || abAmbient;
+  const pulseBase = scene.ambient.direction[0];
   const post = engine.post as unknown as Record<string, number | boolean | string>;
   const abOn = abFields.map(k => post[k]);
   const AB_MAX = 2048;
   const abGpu = new Float32Array(2 + 2 * 5 * AB_MAX);
   let abSamples = 0;
-  if (abFields.length || abSplit || plain) Object.defineProperty(engine.stats, 'abGpu', { value: abGpu, enumerable: true });
+  if (abFields.length || abSplit || plain || abAmbient) Object.defineProperty(engine.stats, 'abGpu', { value: abGpu, enumerable: true });
   const maxLights = params.get('lights');
   if (maxLights !== null) scene.internal.lights.count = Math.min(scene.internal.lights.count, Number(maxLights));
 
@@ -331,18 +351,21 @@ async function main(): Promise<void> {
       engine.post.grainSeed = f;
       if (fixedCam) applyOrbit(orbit, camera); else demo.shotCamera(camera, f);
       curDemo.update(curScene, f / 60, dt);
+      if (pulse) curScene.ambient.direction[0] = pulseBase + (frame & 1) * 1e-6;
     } else {
       if (auto) demo.shotCamera(camera, time * 60);
       else { updateOrbit(orbit, dt); applyOrbit(orbit, camera); }
       curDemo.update(curScene, time, dt);
+      if (pulse) curScene.ambient.direction[0] = pulseBase + (frame & 1) * 1e-6;
     }
   };
   const after = (): void => {
     harness.frame = engine.clock.frame;
     // Every pipeline and shader module must exist before the first frame (ARCHITECTURE §1).
     if (s.lateCompiles > 0 && !harness.error) fail(`${s.lateCompiles} pipeline(s) or shader module(s) created after the first frame`);
-    if (abFields.length || abSplit || plain) {
+    if (abFields.length || abSplit || plain || abAmbient) {
       const f = engine.clock.frame, on = Math.floor(f / 120) % 2 === 0;
+      if (abAmbient) pulse = on;
       if (f % 120 === 0) {
         for (let i = 0; i < abFields.length; i++) post[abFields[i]] = on ? abOn[i] : typeof abOn[i] === 'boolean' ? false : 0;
         if (abSplit) splitRequest.force = on;

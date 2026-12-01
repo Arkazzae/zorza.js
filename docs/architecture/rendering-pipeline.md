@@ -14,6 +14,20 @@ Direct specular anti-aliasing (Decision 17) convolves GGX in slope space with a 
 
 Additive materials (`alphaMode: 'additive'`) draw in the blend pass under `(one, one-minus-src-alpha)` with `fs_additive` outputting `(color * alpha, 0)` so destination alpha stays intact. Under fog they emit `(color * alpha * (1 - f), 0)`, fading out instead of turning fog-colored.
 
+## Ambient light (§23 piece A1)
+
+Built 2026-12-01 in `src/render/ambient.ts`, `shaders/ambient.wgsl.ts`, and `irradianceData` in `src/render/environment.ts` (design: [RFC 23](../design/23-environments.md)).
+
+Every scene has a live hemisphere record, `scene.ambient` (`sky`, `ground`, `intensity`, `direction`, first values from `SceneOptions.ambient`), matching three.js's `HemisphereLight`: `E(n) = intensity × mix(ground, sky, ½(n·d) + ½)`, in a directional light's units with linear colours, diffuse only, without shadows, and not on lightmapped instances.
+
+The hemisphere reaches shading through a per-scene 16² `rgba16float` ambient cube (group 0 binding 10, in the scene's scope with its 48 B uniform, 12,288 B in all) whose texels hold `envIntensity` × the environment's irradiance (E/π) plus the hemisphere's E/π. The studio's 16² irradiance cube (engine scope) is integrated on the CPU at engine creation from a 32² cube of its radiance with exact texel solid angles; that is 40–70 ms of main-thread work on a first, cold call (i7-12700K under load; 20 ms warm), issued while the pipelines compile and cached for later engines on the page.
+
+The forward text's diffuse indirect term reads the cube by the shading normal at level 0, in place of the environment cube's 1×1 last level × `envIntensity`; specular still reads the environment cube. When nothing is lit, `frame.time.w = 0` skips both lookups. There is no feature bit or variant: three lines of every forward text changed (`test/render/ambient-lines.ts`). Lit particles read the cube too.
+
+Six render passes (one per face, the face as the instance index, each texel's unnormalised direction interpolated across a full-screen triangle, a nearest sampler on the irradiance) remake the cube after the shadow passes, on the scene's first lit frame and on frames where `envIntensity`, a field of the record, or the environment's version changed (eleven numbers and a counter compared per frame), and never while the cube would be black. A bad live write never throws there: the cube keeps its last valid light, and the problem goes once per bad record to `EngineOptions.onError` through `Gpu.onError`, the engine's error channel (else the console); a valid write recovers. The passes use GPU timer slot 7.
+
+`test/render/ambient.test.ts` checks the face table, the pass's WGSL against three.js's formula, the hemisphere at 16² (within 1.14 %), the irradiance cube (exact for uniform and linear radiance; 0.10 % mean and 0.80 % worst against the studio's exact convolution, where the old 1×1 level was 9.3 % and 32 % off), passes counted frame by frame, validation and reports, zero allocation, and teardown. On an RTX 4070 SUPER at 1080p, with `envIntensity` 0 all 23 viewer scenes were pixel-identical (same draws and triangles, one more pipeline, +24,576 texture and +112 buffer bytes) and quality-suite pictures byte-identical. With the environment on, pictures changed only on environment-lit surfaces (mean ≤ 0.47 and max ≤ 20 of 255, signed mean −0.26 to +0.34, axis-facing surfaces 0–1). Steady-frame GPU span stayed within launch spread at 1080p and 4K; a frame that remakes the cube costs 0.02–0.07 ms (`gpuPassMean.ambient`).
+
 ## Static chunks and dynamic culling
 
 `static-world.ts` partitions static placements onto a `chunkSize` (default `16 m`) 3D grid. Single-placement meshes up to `16,384` vertices (`MERGE_MAX_VERTICES`) merge per chunk and material into pre-recorded render bundles (opaque+mask and blend), while multi-placement or oversized statics stay instanced. Visible chunks execute via preallocated binary-decomposed bundle arrays.
@@ -56,5 +70,6 @@ Every effect toggles through `PostStruct` uniform bits (never pipeline variants)
 | `4` | Depth of field |
 | `5` | Depth resolve |
 | `6` | Split gap between Main Part A and Part B (`opaqueColor` / glass chain) |
+| `7` | Ambient passes (first face begin → last face end; only on frames that remake the scene's ambient cube) |
 
 Unused slots must never set their bit in `timer.frameMask`. Because passes overlap on tile GPUs, compare builds using the frame span `stats.gpuMsMean`.

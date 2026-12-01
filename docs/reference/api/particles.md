@@ -43,4 +43,4 @@ Validated at `createScene` (invalid values throw `EngineError` naming kind and f
 | `blend`, `sort` | `'additive'`, `false` | `'additive'` or `'premultiplied'`; `sort: true` sorts live particles per emitter on CPU |
 | `texture`, `sheet` | none | Texture index in `SceneContent.textures`; sprite sheet `{ columns, rows, frames?, fps?, randomStart? }` |
 | `soft` | `0` | Depth fade distance in meters (`high`/`ultra` tiers) |
-| `lit`, `fog` | `false`, `true` | Shade with environment + first directional light; apply scene fog |
+| `lit`, `fog` | `false`, `true` | Shade with the ambient light (environment diffuse + `scene.ambient`) + first directional light; apply scene fog |

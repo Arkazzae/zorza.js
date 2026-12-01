@@ -2,9 +2,11 @@
 // will ever use; createRenderScene uploads content and records one pair of
 // render bundles per static chunk; renderFrame is the allocation-free
 // per-frame path:
-//   camera + frame uniforms → lights → static chunk culling → dynamic
-//   transforms/cull/sort/draw order → joints → forward pass (visible bundles +
-//   dynamic draws, MSAA resolve) → post chain (post-chain.ts) → output pass.
+//   ambient check → camera + frame uniforms → lights → static chunk culling →
+//   dynamic transforms/cull/sort/draw order → joints → shadow passes → the
+//   ambient passes on a frame that changed the ambient light (ambient.ts) →
+//   forward pass (visible bundles + dynamic draws, MSAA resolve) → post chain
+//   (post-chain.ts) → output pass.
 
 import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
@@ -37,7 +39,8 @@ import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
 import {
-  createPostChain, executePost, initPostPipelines, preparePost, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS, type PostChain,
+  createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
+  type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
 import {
@@ -53,6 +56,10 @@ import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, typ
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
 import { createFog, writeFogUniforms, type Fog, type FogDesc } from './fog.ts';
+import {
+  createAmbient, createAmbientCube, encodeAmbient, initAmbientPass, prepareAmbient, type Ambient, type AmbientCube, type AmbientDesc,
+  type AmbientPass,
+} from './ambient.ts';
 
 /** Joints 0..255 stay identity: unrigged skinned instances use them (uint8 joint indices). */
 export const IDENTITY_JOINTS = 256;
@@ -82,6 +89,10 @@ export interface Renderer {
   readonly output: OutputPass;
   /** Post chain: dynamic resolution, bloom, depth of field, auto exposure, the post settings and LUT. */
   readonly post: PostChain;
+  /** The pipeline that makes scenes' ambient cubes (ambient.ts). */
+  readonly ambient: AmbientPass;
+  /** Reports a problem found during a frame without throwing: the engine's onError (Gpu.onError), else the console. */
+  readonly reportError: (message: string) => void;
   readonly mips: MipGenerator;
   readonly frame: FrameUniforms;
   readonly res: FrameResources;
@@ -116,11 +127,12 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     createMipGenerator(cache),
     initPostPipelines(cache, mem, post, colorFormat, sampleCount),
     knobs.shadowMapSize > 0 ? createShadowPipelines(cache, forward) : Promise.resolve(null),
+    initAmbientPass(cache),
   ]);
   compiled.catch(() => {}); // awaited below, after the compilation reports (clearer errors)
   writeEnvironment(device, res);
   await shaderChecks(cache);
-  const [, output, mips, , shadowPipelines] = await compiled;
+  const [, output, mips, , shadowPipelines, ambient] = await compiled;
   // Scenes add the forward variants their materials need while they load; the cache is frozen at
   // the first frame (renderFrame), and anything compiled after it is a hitch and is counted.
   const stats = createStats();
@@ -128,7 +140,11 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   stats.colorFormat = colorFormat;
   stats.timestampQuery = timer.enabled;
   return {
-    gpu, device, cache, mem, knobs, colorFormat, forward, shadowPipelines, output, post, mips, frame, res,
+    gpu, device, cache, mem, knobs, colorFormat, forward, shadowPipelines, output, post, ambient, mips, frame, res,
+    reportError: (message: string): void => {
+      if (gpu.onError !== null) gpu.onError(message);
+      else console.error('[zorza]', message);
+    },
     defaults: createMaterialDefaults(device, mem, knobs.anisotropy),
     targets: createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField),
     fpass: initForwardPass(timer.writes[PASS_MAIN]),
@@ -171,6 +187,13 @@ export interface SceneOptions {
    * MaterialDesc.fog false) and has a live Scene.fog; absent, it has no fog and costs nothing for it.
    */
   fog?: FogDesc;
+  /**
+   * The hemisphere ambient light's first values (ARCHITECTURE §23; ambient.ts): sky and ground (linear RGB, default
+   * white), intensity (a directional light's units, default 0: off) and direction (towards the sky, default +Y). Every
+   * scene has the live record Scene.ambient whatever is given here; a scene whose ambient light and environment are
+   * both off draws exactly what it did before the record existed.
+   */
+  ambient?: AmbientDesc;
   /**
    * Meshes (indices or names; true: every mesh) whose dynamic instances may take a per-axis scale, mirrors included
    * (Scene.setScale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
@@ -242,6 +265,10 @@ export interface RenderScene {
   readonly clearColor: Float64Array;
   /** The fog of a scene built with one (SceneOptions.fog), written to the frame uniform every frame; else null. */
   readonly fog: Fog | null;
+  /** The hemisphere (Scene.ambient), compared every frame and put into the ambient cube when it changes. */
+  readonly ambient: Ambient;
+  /** The scene's ambient cube (group 0 binding 10) and what makes it. */
+  readonly ambientCube: AmbientCube;
   /** Its particles (set by the engine when the scene has SceneOptions.particles), else null: nothing is prepared or drawn. */
   effects: SceneEffects | null;
   readonly lightmapLayers: number;
@@ -276,6 +303,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
   }
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
+  const ambient = createAmbient(opts.ambient);
   // Meshes whose instances may take a per-axis scale: the listed ones, and those of instanced statics placed with one.
   const { listed, twins } = stretchMeshes(content, opts.stretch, opts.mergeStatics !== false);
   // Statics with a material that reads group 3 (the engine's glass) are spawned into the dynamic set (static-world.ts);
@@ -348,6 +376,8 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
   const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
   const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
+  // The ambient cube exists before group 0 too, and is never replaced: bundles capture group 0.
+  const ambientCube = createAmbientCube(device, mem, r.ambient, r.res.irradianceView, r.timer.writes[PASS_AMBIENT]);
 
   const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
   const joints = new Float32Array(jointCount * JOINT_FLOATS);
@@ -369,6 +399,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
       { binding: 7, resource: { buffer: r.res.emptyProbes } },
       { binding: 8, resource: { buffer: clusters.gridBuffer } },
       { binding: 9, resource: { buffer: clusters.listBuffer } },
+      { binding: 10, resource: ambientCube.view },
     ],
   });
 
@@ -412,7 +443,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, effects: null,
+    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -596,6 +627,9 @@ export interface FrameTime {
 export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime): void {
   const device = r.device, stats = r.stats;
   const c0 = performance.now();
+  // A bad write to Scene.ambient is reported once (r.reportError) and the cube keeps its last valid light.
+  const ambientCube = scene.ambientCube;
+  prepareAmbient(device, ambientCube, scene.ambient, scene.envIntensity, r.res.envVersion, r.reportError);
   if (!r.cache.frozen) freeze(r.cache);
   const canvas = r.gpu.canvas;
   const w = canvas.width, h = canvas.height;
@@ -627,7 +661,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f.set(camera.proj, F_PROJ);
   f.set(camera.invViewProj, F_INV_VIEW_PROJ);
   f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
-  f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = 0;
+  f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = ambientCube.lit ? 1 : 0;
   f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
   f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
   for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
@@ -669,11 +703,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const encoder = device.createCommandEncoder();
   setClearColor(r.fpass, scene.clearColor[0], scene.clearColor[1], scene.clearColor[2]);
   const shadowPasses = encodeShadows(scene.shadows, encoder);
+  const ambientMade = ambientCube.dirty;
+  if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
   const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, r.targets);
   executePost(r.post, encoder, r.targets);
   executeOutputPass(r.output, encoder, canvasView(r));
   // Timer slots written this frame; a pass that did not run must not feed the span.
-  r.timer.frameMask = (1 << PASS_MAIN) | (1 << PASS_OUTPUT) | r.post.passMask | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask;
+  r.timer.frameMask = (1 << PASS_MAIN) | (1 << PASS_OUTPUT) | r.post.passMask | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask
+    | (ambientMade ? 1 << PASS_AMBIENT : 0);
   resolveTimer(r.timer, encoder);
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
@@ -746,6 +783,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.gpuMs.depth = r.timer.ms[PASS_DEPTH];
   stats.gpuMs.shadow = r.timer.ms[PASS_SHADOW];
   stats.gpuMs.glass = r.timer.ms[PASS_GLASS];
+  stats.gpuMs.ambient = r.timer.ms[PASS_AMBIENT];
   stats.opaqueColor = r.fpass.split ? 1 : 0;
   stats.opaqueDepth = r.fpass.opaqueDepth ? 1 : 0;
   stats.opaqueColorBytes = r.targets.opaqueColorBytes;
@@ -788,8 +826,8 @@ export function finishFrameStats(r: Renderer, clock: { frame: number; frameMs: n
 /**
  * Releases what a scene owns (its scope: every buffer and texture it created, grown ones included)
  * and drops the references the renderer kept to its bundles and to the last command buffer, which
- * may have drawn it. Shared objects (pipelines, layouts, the frame uniform, the environment and the
- * stand-ins) are the renderer's and stay.
+ * may have drawn it. Shared objects (pipelines, layouts, the frame uniform, the environment, its irradiance
+ * cube and the stand-ins) are the renderer's and stay; the scene's ambient cube is its own.
  */
 export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
   releaseBundleBatches(r.fpass);

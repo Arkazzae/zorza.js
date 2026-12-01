@@ -9,7 +9,10 @@ export interface GpuOptions {
   powerPreference?: GPUPowerPreference;
   /** Feature names to leave off even when offered (testing fallbacks). */
   disableFeatures?: readonly string[];
-  /** Called for every uncaptured GPU error and for device loss. */
+  /**
+   * Called for every uncaptured GPU error and for device loss; also the engine's channel for problems found
+   * during a frame that must not throw there (Gpu.onError).
+   */
   onError?: (message: string) => void;
 }
 
@@ -27,6 +30,12 @@ export interface Gpu {
   lost: boolean;
   /** The device's uncapturederror listener (removed by destroyGpu). */
   readonly onUncapturedError: (e: Event) => void;
+  /**
+   * The engine's error callback (GpuOptions.onError), or null. Code that finds a problem during a frame and must
+   * not throw there (a bad value in a live record, ARCHITECTURE §1) reports it here, else on the console; such a
+   * report does not count as a GPU error.
+   */
+  readonly onError: ((message: string) => void) | null;
 }
 
 export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}): Promise<Gpu> {
@@ -59,6 +68,7 @@ export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, opt
     caps: capsFromDevice(device, adapter),
     errorCount: 0, lastError: '', lost: false,
     onUncapturedError: (e: Event) => report((e as GPUUncapturedErrorEvent).error.message),
+    onError: options.onError ?? null,
   };
   device.addEventListener('uncapturederror', gpu.onUncapturedError);
   device.lost.then(info => {

@@ -60,6 +60,7 @@ import type { PostSettings } from './render/post-settings.ts';
 import { setColorLut } from './render/post-chain.ts';
 import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
+import type { Ambient } from './render/ambient.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -91,6 +92,7 @@ export interface SceneOptions extends RenderSceneOptions {
   particles?: readonly ParticleKindDesc[];
 }
 export type { Fog, FogDesc } from './render/fog.ts';
+export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { SpawnOptions } from './render/dynamic-draws.ts';
 export type { LightKind, ShadowDesc } from './render/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
@@ -116,6 +118,10 @@ export interface EngineOptions {
   fixedDt?: number;
   /** Disable timestamp queries even when available. */
   timestamps?: boolean;
+  /**
+   * Uncaptured GPU errors and device loss (each counted in stats.gpuErrors), and problems found during a frame that
+   * must not throw there, such as a bad value written to Scene.ambient (reported once per bad value). Default: the console.
+   */
   onError?: (message: string) => void;
   gpu?: Omit<GpuOptions, 'onError'>;
 }
@@ -302,6 +308,17 @@ export interface Scene {
    * frame, at no cost. Fog cannot be added to a scene built without it.
    */
   readonly fog: Fog | null;
+  /**
+   * The hemisphere ambient light (ARCHITECTURE §23), three.js's HemisphereLight: irradiance intensity × mix(ground,
+   * sky, ½·(n·direction) + ½), diffuse only, no shadows, added to the environment's. A plain record, always present
+   * (first values from SceneOptions.ambient; intensity 0 is off): write `intensity` and the components of `sky`,
+   * `ground` (linear RGB) and `direction` (towards the sky) at any time; the next frame remakes the scene's ambient
+   * cube (six passes of 16² pixels) once, and frames without a change cost nothing. The arrays cannot be replaced. A
+   * bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid
+   * ambient light, and the problem, naming the field and value, goes once to EngineOptions.onError (else the console)
+   * until the value is corrected. SceneOptions.ambient is checked at createScene, which throws naming the field.
+   */
+  readonly ambient: Ambient;
   /** The particles of a scene built with SceneOptions.particles (ARCHITECTURE §18), else null. */
   readonly particles: Particles | null;
   meshIndex(name: string): number;
@@ -404,6 +421,7 @@ function wrapScene(
     get stretch() { return st !== null && st.dyn.st !== null ? st.dyn.st.ratios : NO_FLOATS; },
     clearColor: internal.clearColor,
     fog: internal.fog,
+    ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
     get instancesAlive() { return st !== null ? st.dyn.alive : 0; },
     maxInstances: internal.dynamic.maxSlots - 1,

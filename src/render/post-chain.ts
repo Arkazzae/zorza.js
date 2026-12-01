@@ -39,7 +39,12 @@ export const PASS_DEPTH = 5;
  * Its bit is set only on frames that split.
  */
 export const PASS_GLASS = 6;
-export const PASS_COUNT = 7;
+/**
+ * The ambient passes (ambient.ts, ARCHITECTURE §23): from the beginning of the first face to the end of the last, on
+ * the frames that make the scene's ambient cube; its bit is set only then.
+ */
+export const PASS_AMBIENT = 7;
+export const PASS_COUNT = 8;
 
 /** Smallest fixed render scale a game may request with dynamic resolution off. */
 export const MIN_FIXED_SCALE = 0.25;

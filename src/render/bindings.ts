@@ -31,6 +31,9 @@ export const FRAME_GROUP: readonly BindingDef[] = [
   { binding: 8, wgsl: 'var<storage, read> clusterGrid: array<vec2u>', visibility: FRAGMENT, entry: { buffer: { type: 'read-only-storage' } } },
   // Clustered lighting: light indices referenced by clusterGrid, ascending within a cluster.
   { binding: 9, wgsl: 'var<storage, read> clusterLights: array<u32>', visibility: FRAGMENT, entry: { buffer: { type: 'read-only-storage' } } },
+  // The scene's ambient cube (ambient.ts, ARCHITECTURE §23): the environment's irradiance × envIntensity and the
+  // hemisphere, E/π, one level; read at level 0 by the shading normal when frame.time.w says it is not black.
+  { binding: 10, wgsl: 'var ambientCube: texture_cube<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: 'cube' } } },
 ];
 
 /** Group 1 — material: one bind group per distinct texture set. */

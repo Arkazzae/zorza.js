@@ -86,8 +86,8 @@ export const GROUND_BOUNCE = 2;
 export const PARTICLE_VERTEX_CONSTANTS = ['SORTED', 'VELOCITY', 'SHEET', 'GROUND', 'DRAG', 'TURBULENCE', 'LIT'] as const;
 export const PARTICLE_FRAGMENT_CONSTANTS = ['TEXTURED', 'LIT', 'FOG'] as const;
 
-/** The group-0 bindings the module reads: the frame block, the lights and the environment (lit kinds). */
-const FRAME_BINDINGS = FRAME_GROUP.filter(b => b.binding === 0 || b.binding === 1 || b.binding === 4 || b.binding === 5);
+/** The group-0 bindings the module reads: the frame block, the lights and the scene's ambient cube (lit kinds). */
+const FRAME_BINDINGS = FRAME_GROUP.filter(b => b.binding === 0 || b.binding === 1 || b.binding === 5 || b.binding === 10);
 
 /**
  * The particle motion and the seed's random chain, shared word for word by the shader and its tests (the tests
@@ -239,7 +239,7 @@ override SHEET: bool = false;
 override GROUND: u32 = 0u;
 override DRAG: bool = false;
 override TURBULENCE: bool = false;
-// Ambient light from the environment and the first directional light, per fragment.
+// Ambient light from the scene's ambient cube (the environment and the hemisphere) and the first directional light, per fragment.
 override LIT: bool = false;
 // A sprite texture; without one, a round soft dot.
 override TEXTURED: bool = false;
@@ -362,8 +362,8 @@ fn shadeParticle(in: VsOut) -> vec4f {
   if (LIT) {
     let n = normalize(in.normal);
     var light = vec3f(0.0);
-    if (frame.exposure.y > 0.0) {
-      light += textureSampleLevel(envCube, envSampler, n, frame.exposure.z).rgb * frame.exposure.y;
+    if (frame.time.w > 0.0) {
+      light += textureSampleLevel(ambientCube, envSampler, n, 0.0).rgb;
     }
     if (frame.directional.x > 0u) {
       let sun = lights[frame.directional.y];

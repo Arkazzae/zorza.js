@@ -246,6 +246,8 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
       clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], particles: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
+      // The record stays readable and writable; nothing reads it any more.
+      ambient: [[], { check: (v) => (v as Scene['ambient']).sky.length === 3 && (v as Scene['ambient']).intensity === 0 }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
       lightCulling: [[], { returns: 'auto' }],
       spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }], addAnchor: [[0, 0, 0], { throws: true }],

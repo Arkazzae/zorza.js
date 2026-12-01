@@ -87,7 +87,7 @@ export interface ParticleKindDesc {
   readonly sheet?: { readonly columns: number; readonly rows: number; readonly frames?: number; readonly fps?: number; readonly randomStart?: boolean };
   /** Fade out over this many metres in front of the scene's surfaces (soft particles; tiers with scene depth only; default 0). */
   readonly soft?: number;
-  /** Shade with the environment and the first directional light instead of the plain colour (default false: emissive). */
+  /** Shade with the ambient light (environment and hemisphere) and the first directional light instead of the plain colour (default false: emissive). */
   readonly lit?: boolean;
   /** In a scene with fog, whether these particles are fogged (default true). */
   readonly fog?: boolean;

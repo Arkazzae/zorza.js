@@ -74,7 +74,7 @@ Particles live in world space and spread new spawns along the emitter's movement
 
 `size` (meters, number or range) multiplies by `sizeOverLife` `[t, factor]` keys. `color` takes linear RGBA (values above `1` trigger bloom) or `[t, r, g, b, a]` keys. Billboards default to camera-facing (`align: 'camera'` with `rotation` and `spin`); switch to `align: 'velocity'` and `stretch` for sparks, rain, and tracers.
 
-Without a `texture`, particles render as soft round dots. Pass a texture index from `SceneContent.textures` (straight alpha) and optional `sheet: { columns, rows, frames?, fps?, randomStart? }` for animated sprites (`fps: 0` plays once over lifetime). Particles are emissive by default; `lit: true` shades smoke and dust from the environment and first directional light (no shadows).
+Without a `texture`, particles render as soft round dots. Pass a texture index from `SceneContent.textures` (straight alpha) and optional `sheet: { columns, rows, frames?, fps?, randomStart? }` for animated sprites (`fps: 0` plays once over lifetime). Particles are emissive by default; `lit: true` shades smoke and dust with the scene's ambient light (the environment's diffuse light and `scene.ambient`) and the first directional light (no shadows).
 
 `'additive'` (the default) works best for fire, sparks, and glows since order doesn't matter. `'premultiplied'` is for smoke, dust, and debris; add `sort: true` only when thick overlapping puffs visibly pop (sorting runs on the CPU per visible emitter and uploads 4 bytes per particle). Setting `soft: 0.5` fades billboards smoothly over 0.5 m near solid surfaces on `high` and `ultra` tiers (ignored on `low` and `medium`). In fogged scenes, particles take fog by default unless you set `fog: false`.
 

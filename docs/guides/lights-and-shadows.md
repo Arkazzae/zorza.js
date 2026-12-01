@@ -52,6 +52,52 @@ Every light belongs to one of 8 **layers** (`0–7`). Calling `scene.setLayerInt
 
 **Channels** (`LightDesc.channels` and `SpawnOptions.lightMask` / `StaticInstanceDesc.lightMask`) are bitmasks with all bits set by default. A light affects an instance only when their masks share a bit, so you can keep a room's lamp from bleeding through walls or isolate a character's rim light.
 
+## Ambient light (hemisphere)
+
+Every scene has a hemisphere light, `scene.ambient`: a sky colour above, a ground colour below, and a blend of the two on surfaces that face sideways. It lights an outdoor scene softly, so the sides of buildings in the sun's shadow aren't black, without any fill lights. It's three.js's `HemisphereLight` with the same formula and units:
+
+```
+irradiance(n) = intensity × mix(ground, sky, ½ · (n · direction) + ½)
+```
+
+Here `n` is the shading normal (normal map included) and `direction` points towards the sky. `intensity` is in a directional light's units, so a surface facing the sky receives what a sun of that intensity straight overhead would give it. Colours are linear RGB.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `sky` | `[1, 1, 1]` | Linear RGB towards `direction` (`Float64Array(3)`; write the components) |
+| `ground` | `[1, 1, 1]` | Linear RGB away from it |
+| `intensity` | `0` (off) | `≥ 0` |
+| `direction` | `[0, 1, 0]` | Towards the sky; any non-zero length, normalised |
+
+```ts
+import { color } from 'zorzajs/core';
+
+const scene = await engine.createScene(content, {
+  ambient: { sky: [0.43, 0.58, 0.83], ground: [0.22, 0.17, 0.11], intensity: 2 }, // linear RGB
+});
+scene.envIntensity = 0; // turn the built-in studio environment off outdoors
+// Later, at any time; the next frame applies it:
+scene.ambient.intensity = 0.6; // dusk
+scene.ambient.sky.set(color.fromHex(new Float32Array(3), 0x87ceeb)); // a three.js hex colour, converted from sRGB
+```
+
+The hemisphere is diffuse only: it brightens base colour × (1 − metallic), so a pure metal shows none of it, and it has no specular highlight and casts no shadows (the shaded side of a building gets it as fully as the sunlit side). It adds to the environment's diffuse light (`scene.envIntensity` × the built-in environment), as three.js adds a hemisphere to `scene.environment`. Lightmapped statics don't receive it (their bake holds their indirect light), and lit particles (`lit: true`) do.
+
+It costs nothing while nothing changes. The hemisphere and the environment's diffuse light share one 16² cube texture per scene (12 KiB), which the shader reads once per pixel in place of the environment lookup it did before. Writing a field of `scene.ambient` or `scene.envIntensity` remakes that cube on the next frame with six render passes of 256 pixels, measured at 0.02–0.07 ms of GPU time on an RTX 4070 SUPER (`stats.gpuMs.ambient`), so animating it every frame (a day cycle) is fine. With `intensity` 0 and `envIntensity` 0 the scene has no ambient light and the shader skips the lookup.
+
+A negative or non-finite colour or intensity, or a zero-length direction, in `SceneOptions.ambient` makes `createScene` throw an `EngineError` naming the field. Written to `scene.ambient` later, it never throws in a frame: the scene keeps its last valid ambient light, the problem (field and value) goes once to `EngineOptions.onError` (else the console), and the next valid write applies as usual. The arrays (`sky`, `ground`, `direction`) can't be replaced; write their components.
+
+### Porting a hemisphere light
+
+| From | To `scene.ambient` |
+| --- | --- |
+| three.js `new HemisphereLight(skyColor, groundColor, intensity)` | The same numbers: `sky` and `ground` converted from sRGB (`color.fromHex`), `intensity` unchanged; `direction` is the light's position normalised (three.js's default `(0, 1, 0)` is the default here) |
+| three.js `new AmbientLight(color, intensity)` | `sky` and `ground` both the colour (converted), the same `intensity` |
+| Babylon.js `new HemisphericLight(name, direction)` | Same `direction`; `sky` is its `diffuse`, `ground` its `groundColor` (black unless set); `intensity × π`, because Babylon.js leaves out the `1/π` that three.js and Zorza apply to diffuse light. Its specular term has no equivalent: set `specular` to black in Babylon.js to compare, and use an environment for reflections |
+| Two or three directional fill lights standing in for sky light | One hemisphere (sky colour above, a darker ground below), keeping the sun as the only directional light |
+
+Several three.js hemisphere lights with the same direction add up to one (sum their colours × intensities); lights with different directions don't fit one record.
+
 ## Shadows
 
 Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`) on a light.
@@ -89,4 +135,4 @@ Set `moveThreshold` (say `0.2` m) on gently swaying lamps so they don't blow the
 
 With fewer than 12 local lights, fragments walk the light list directly (`flat`). At 12 or more local lights, `lightCulling: 'auto'` switches to a `16 × 9 × 24` screen-space depth grid built on the CPU with zero allocations and bit-identical output. You can override this at build time via `SceneOptions.lightCulling` or live via `scene.lightCulling = 'flat' | 'clustered' | 'auto'` (switching to `'clustered'` requires `lightCulling: 'clustered'` or `maxLights >= 12` at scene build). If too many overlapping lights near the camera fill the cluster index buffer (`stats.clusterOverflow > 0`), the renderer drops back to flat shading for 30 frames.
 
-Try `examples/viewer/index.html` with `?scene=shadows`, `?scene=sun`, or `?scene=lights500` (useful flags: `shadows=0`, `shadowcache=0`, `shadowdebug=live|cache`, `lights=N`, `cluster=flat|clustered|auto`).
+Try `examples/viewer/index.html` with `?scene=shadows`, `?scene=sun`, `?scene=daylight` (the city of `sun` under a hemisphere, with no fill light and no environment), or `?scene=lights500` (useful flags: `shadows=0`, `shadowcache=0`, `shadowdebug=live|cache`, `lights=N`, `cluster=flat|clustered|auto`; on any scene, `env=0` turns the environment off and `ambient=I&ambientsky=r,g,b&ambientground=r,g,b&ambientdir=x,y,z` sets the hemisphere).

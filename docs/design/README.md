@@ -13,6 +13,6 @@ Owner decisions referenced by number below are recorded in [Decisions](../archit
 | [20: Custom shaders and glass](20-custom-shaders.md) | 5-rung shader ladder & refractive glTF glass (`src/render/`, `shaders/`) | Feature word (W), split pass (G2) and glass routing (G1) built; rest planned |
 | [21: Liquids](21-liquids.md) | 7-layer liquids: buoyancy, water, ripples, PBF, SSR | Planned (CPU prototypes measured) |
 | [22: Scene editing](22-scene-editing.md) | Staged atomic runtime scene edits (`SceneOptions.editable`) | Planned (Node prototypes measured) |
-| [23: Environments](23-environments.md) | Hemisphere ambient, 16² ambient cube, GPU IBL environments | Planned (CPU prototypes measured) |
+| [23: Environments](23-environments.md) | Hemisphere ambient, 16² ambient cube, GPU IBL environments | A1 (hemisphere + ambient cube) built; environments planned |
 
 Two longer-term platform specs also live in [ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules) and remain unscheduled. A WebGL 2 compatibility tier will run the same game code and `.bin` packs through the core PBR, instancing, skinning, shadow, and bloom pipeline without compute shaders. An opt-in transparent canvas mode at `createEngine` will clear an `rgba16float` scene color target to alpha `0`, unpremultiply and re-premultiply around tone mapping, and present with `'premultiplied'` canvas alpha, paying nothing when the canvas stays opaque.

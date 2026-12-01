@@ -58,7 +58,8 @@ Everything else matches three.js: right-handed `+Y` up, meters, radians, counter
 | `bumpMap` + `bumpScale` | `normalMapFromHeight(height, { strength })` | Load-time Sobel pass; `strength ≈ bumpScale / width` |
 | `texture.repeat`, `texture.offset` | `MaterialDesc.uvScaleOffset: [rx, ry, ox, 1 - ry - oy]` | Per-instance animation: `scene.setUvTransform` + `spriteCell`; per-material animation every frame (water): `animatedUv` + `scene.setTextureTransform` ([animating a material](materials-and-textures.md#animating-a-material)) |
 | `DirectionalLight`, `PointLight`, `SpotLight` | `LightDesc` in `content.lights` + `setLight*` | `range` required on point/spot; `innerAngle`/`outerAngle` are half-angles in radians |
-| `AmbientLight` | `scene.envIntensity` | Scales built-in environment lighting |
+| `AmbientLight(color, intensity)` | `scene.ambient` with `sky` = `ground` = the colour | Colours converted from sRGB; it adds to the built-in environment's light (`scene.envIntensity`, `0` turns that off) |
+| `HemisphereLight(sky, ground, intensity)` | `scene.ambient` (first values in `SceneOptions.ambient`) | Same formula and numbers, colours converted from sRGB ([ambient light](lights-and-shadows.md#ambient-light-hemisphere)) |
 | `FogExp2(color, density)` | `SceneOptions.fog: { color, density }` + `scene.fog` | Use `sceneColorForDisplay` for `WebGLRenderer` colors |
 | `Points` / particle sprites | `SceneOptions.particles` + `scene.particles` | GPU billboard emitters with shapes, bounce, soft fade |
 | `GLTFLoader` | `tools/pack.ts` + `fetchPackStream` + `placeModel` | Ahead-of-time `.bin` packs |

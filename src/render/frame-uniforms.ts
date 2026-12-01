@@ -21,7 +21,8 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   ['invViewProj', 'mat4x4f'],
   // xyz camera position, w near plane distance
   ['camera', 'vec4f'],
-  // x seconds, y dt, z frame index as float (for noise), w unused
+  // x seconds, y dt, z frame index as float (for noise), w 1 when the scene's ambient cube holds light, else 0
+  // (ambient.ts, ARCHITECTURE §23): at 0 the forward text reads neither the ambient cube nor the environment
   ['time', 'vec4f'],
   // render target: width, height, 1/width, 1/height
   ['viewport', 'vec4f'],
