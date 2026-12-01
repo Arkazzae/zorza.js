@@ -40,7 +40,7 @@ import type { AnimClip } from '../../src/anim/clip.ts';
 import { createPose, restPose } from '../../src/anim/pose.ts';
 import { createSkeleton } from '../../src/anim/skeleton.ts';
 import { computeModel, writeSkin } from '../../src/anim/skinning.ts';
-import type { QuantRanges } from './geometry.ts';
+import type { QuantRanges } from '../../src/asset/vertex-streams.ts';
 import { sampledSectionToClipData, skeletonInput } from './skin.ts';
 import type { BuiltClip, BuiltSkeleton } from './skin.ts';
 

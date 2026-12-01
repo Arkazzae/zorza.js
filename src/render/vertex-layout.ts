@@ -1,6 +1,9 @@
 // The two vertex layouts of ARCHITECTURE §5, as GPU descriptors plus a pure
-// encoder/decoder. Pure on purpose: tools/pack.ts and the procedural
-// generators produce bytes with encodeVertices, the renderer only uploads them.
+// encoder/decoder. The static merge re-encodes merged geometry with
+// encodeVertices (render does not import asset); packs and meshes built in
+// code are encoded by src/asset/vertex-streams.ts, which agrees with it
+// except where a value falls exactly on a rounding tie. Tests and tools
+// decode with decodeVertices.
 //
 // static  (24 B): position unorm16x4 · normalTangent snorm16x4 · uv unorm16x4
 // skinned (32 B): static · joints uint8x4 · weights unorm8x4

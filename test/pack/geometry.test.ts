@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyErrors, quantizeStreams, removeDegenerateTriangles, weldVertices } from '../../tools/pack/geometry.ts';
-import type { QuantRanges } from '../../tools/pack/geometry.ts';
-import { packInfluences } from '../../tools/pack/primitives.ts';
-import type { VertexStreams } from '../../tools/pack/primitives.ts';
-import { generateTangents } from '../../tools/pack/tangents.ts';
+import { removeDegenerateTriangles, weldVertices } from '../../tools/pack/geometry.ts';
+import { emptyErrors, generateTangents, packInfluences, quantizeStreams } from '../../src/asset/vertex-streams.ts';
+import type { QuantRanges, VertexStreams } from '../../src/asset/vertex-streams.ts';
 import { mulberry32 } from './fixtures.ts';
 
 const RANGES: QuantRanges = { positionOffset: [0, 0, 0], positionScale: [1, 1, 1], uv0Offset: [0, 0], uv0Scale: [1, 1] };

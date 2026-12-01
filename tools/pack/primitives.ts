@@ -5,37 +5,10 @@
 
 import { GlbError, accessorFormat, readFloatAccessor, readUintAccessor } from './glb.ts';
 import type { Glb } from './glb.ts';
-import { mat4Det3, normalMatrix, normalize3, transform3, transformPoint, transformVector } from './math.ts';
+import { mat4Det3, normalMatrix, transform3, transformPoint, transformVector } from './math.ts';
 import type { Mat4 } from './math.ts';
-
-export interface VertexStreams {
-  count: number;
-  position: Float32Array;
-  normal: Float32Array;
-  /** xyz unit tangent, w = bitangent sign ±1. */
-  tangent: Float32Array | null;
-  uv0: Float32Array | null;
-  uv1: Float32Array | null;
-  /** COLOR_0 as linear RGBA floats, 4 per vertex (A = 1 for a VEC3 accessor); null without COLOR_0. */
-  color: Float32Array | null;
-  /** 4 joint indices per vertex, already remapped to the packed skeleton order. */
-  joints: Uint8Array | null;
-  /** 4 weights per vertex summing to exactly 255. */
-  weights: Uint8Array | null;
-  /** Morph target deltas (glTF primitive targets) in the same space as the other streams; absent without targets. */
-  morph?: MorphStreams | null;
-}
-
-/** Floats per vertex and target in MorphStreams.data: position, normal and tangent deltas, xyz each. */
-export const MORPH_FLOATS = 9;
-
-export interface MorphStreams {
-  targets: number;
-  /** What the deltas hold: 1 position; 2 position and normal; 3 position, normal and tangent (the rest is 0). */
-  attributes: number;
-  /** count × targets × MORPH_FLOATS, vertex-major: vertex v, target t at (v · targets + t) · 9. */
-  data: Float32Array;
-}
+import { MORPH_FLOATS, faceNormal, fixNormals, gatherStreams, normalize3, packInfluences } from '../../src/asset/vertex-streams.ts';
+import type { MorphStreams, VertexStreams } from '../../src/asset/vertex-streams.ts';
 
 export type TangentSource = 'source' | 'generated' | 'arbitrary';
 
@@ -89,62 +62,6 @@ function triangleList(glb: Glb, mode: number, idx: Uint32Array, where: string): 
     }
   }
   return out;
-}
-
-/** Top-4 influences by weight, renormalised to sum to exactly 255 by largest remainder. */
-export function packInfluences(
-  joints: ArrayLike<number>,
-  weights: ArrayLike<number>,
-  outJoints: Uint8Array,
-  outWeights: Uint8Array,
-  o: number,
-): { unweighted: boolean; dropped: number } {
-  // Merge repeated joints first, so a joint split over two slots counts once.
-  const js: number[] = [];
-  const ws: number[] = [];
-  for (let i = 0; i < weights.length; i++) {
-    const w = weights[i];
-    if (!(w > 0)) continue;
-    const k = js.indexOf(joints[i]);
-    if (k >= 0) ws[k] += w;
-    else {
-      js.push(joints[i]);
-      ws.push(w);
-    }
-  }
-  const order: number[] = [];
-  for (let i = 0; i < js.length; i++) order.push(i);
-  // Stable sort by descending weight.
-  order.sort((a, b) => ws[b] - ws[a] || a - b);
-  const keep = order.slice(0, 4);
-  const dropped = Math.max(0, order.length - 4);
-  let sum = 0;
-  for (const i of keep) sum += ws[i];
-  for (let s = 0; s < 4; s++) {
-    outJoints[o + s] = 0;
-    outWeights[o + s] = 0;
-  }
-  if (!(sum > 0)) {
-    outWeights[o] = 255;
-    return { unweighted: true, dropped };
-  }
-  const floors = [0, 0, 0, 0];
-  const fracs = [0, 0, 0, 0];
-  let total = 0;
-  for (let s = 0; s < keep.length; s++) {
-    const exact = (ws[keep[s]] / sum) * 255;
-    floors[s] = Math.floor(exact);
-    fracs[s] = exact - floors[s];
-    total += floors[s];
-  }
-  let remainder = 255 - total;
-  const bySlot = [0, 1, 2, 3].slice(0, keep.length).sort((a, b) => fracs[b] - fracs[a] || a - b);
-  for (let k = 0; remainder > 0; k = (k + 1) % bySlot.length, remainder--) floors[bySlot[k]]++;
-  for (let s = 0; s < keep.length; s++) {
-    outWeights[o + s] = floors[s];
-    outJoints[o + s] = floors[s] > 0 ? js[keep[s]] : 0;
-  }
-  return { unweighted: false, dropped };
 }
 
 export function extractPrimitive(
@@ -393,35 +310,6 @@ function sequential(n: number): Uint32Array {
   return out;
 }
 
-/** Copies the vertices at `sourceIndex` (one per output vertex) into new streams. */
-export function gatherStreams(s: VertexStreams, sourceIndex: ArrayLike<number>): VertexStreams {
-  const n = sourceIndex.length;
-  const pick = <T extends Float32Array | Uint8Array>(src: T | null, k: number, make: (len: number) => T): T | null => {
-    if (!src) return null;
-    const out = make(n * k);
-    for (let i = 0; i < n; i++) {
-      const from = sourceIndex[i] * k;
-      for (let c = 0; c < k; c++) out[i * k + c] = src[from + c];
-    }
-    return out;
-  };
-  const f32 = (len: number) => new Float32Array(len);
-  const u8 = (len: number) => new Uint8Array(len);
-  const m = s.morph;
-  return {
-    count: n,
-    position: pick(s.position, 3, f32) as Float32Array,
-    normal: s.normal.length ? (pick(s.normal, 3, f32) as Float32Array) : new Float32Array(0),
-    tangent: pick(s.tangent, 4, f32),
-    uv0: pick(s.uv0, 2, f32),
-    uv1: pick(s.uv1, 2, f32),
-    color: pick(s.color, 4, f32),
-    joints: pick(s.joints, 4, u8),
-    weights: pick(s.weights, 4, u8),
-    ...(m ? { morph: { targets: m.targets, attributes: m.attributes, data: pick(m.data, m.targets * MORPH_FLOATS, f32) as Float32Array } } : {}),
-  };
-}
-
 function unweld(s: VertexStreams, indices: Uint32Array): VertexStreams {
   return gatherStreams(s, indices);
 }
@@ -440,14 +328,6 @@ function flatNormalsFor(p: Float32Array, idx: Uint32Array): Float32Array {
     }
   }
   return out;
-}
-
-function faceNormal(p: Float32Array, a: number, b: number, c: number, out: number[]): void {
-  const ax = p[b * 3] - p[a * 3], ay = p[b * 3 + 1] - p[a * 3 + 1], az = p[b * 3 + 2] - p[a * 3 + 2];
-  const bx = p[c * 3] - p[a * 3], by = p[c * 3 + 1] - p[a * 3 + 1], bz = p[c * 3 + 2] - p[a * 3 + 2];
-  out[0] = ay * bz - az * by;
-  out[1] = az * bx - ax * bz;
-  out[2] = ax * by - ay * bx;
 }
 
 /**
@@ -536,49 +416,4 @@ function bakeMorph(s: VertexStreams, m: Mat4, nm: Float64Array | null): void {
       }
     }
   }
-}
-
-/**
- * Normalises normals; zero-length ones get the area-weighted normal of their
- * faces (or +Y if they have none). Returns the number of fixed vertices.
- */
-function fixNormals(s: VertexStreams, indices: Uint32Array): number {
-  const bad: number[] = [];
-  for (let i = 0; i < s.count; i++) {
-    const x = s.normal[i * 3], y = s.normal[i * 3 + 1], z = s.normal[i * 3 + 2];
-    const l = Math.hypot(x, y, z);
-    if (l > 1e-12) {
-      s.normal[i * 3] = x / l;
-      s.normal[i * 3 + 1] = y / l;
-      s.normal[i * 3 + 2] = z / l;
-    } else {
-      bad.push(i);
-    }
-  }
-  if (bad.length === 0) return 0;
-  const acc = new Float64Array(s.count * 3);
-  const n = [0, 0, 0];
-  for (let t = 0; t < indices.length; t += 3) {
-    faceNormal(s.position, indices[t], indices[t + 1], indices[t + 2], n);
-    for (let k = 0; k < 3; k++) {
-      const v = indices[t + k];
-      acc[v * 3] += n[0];
-      acc[v * 3 + 1] += n[1];
-      acc[v * 3 + 2] += n[2];
-    }
-  }
-  for (const i of bad) {
-    n[0] = acc[i * 3];
-    n[1] = acc[i * 3 + 1];
-    n[2] = acc[i * 3 + 2];
-    if (!(normalize3(n) > 0)) {
-      n[0] = 0;
-      n[1] = 1;
-      n[2] = 0;
-    }
-    s.normal[i * 3] = n[0];
-    s.normal[i * 3 + 1] = n[1];
-    s.normal[i * 3 + 2] = n[2];
-  }
-  return bad.length;
 }

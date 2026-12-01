@@ -27,6 +27,7 @@ Animation, audio, input and math are separate modules with entries of their own 
 - [Post](#post)
 - [Anchors](#anchors)
 - [Lights and content](#lights-and-content)
+- [Meshes built in code](#meshes-built-in-code)
 - [Stats](#stats)
 - [Pack reader](#pack-reader)
 - [Other modules](#other-modules)
@@ -198,7 +199,7 @@ Anchors pin HTML elements to points in the scene. Handles have the same shape as
 
 ## Lights and content
 
-`SceneContent` is what `createScene` takes. The pack reader produces it ([below](#pack-reader)); the example pages build it by hand with helpers from `examples/shared/`.
+`SceneContent` is what `createScene` takes. The pack reader produces it ([below](#pack-reader)); the example pages build it by hand with helpers from `examples/shared/`, their meshes with [`buildMesh`](#meshes-built-in-code).
 
 ```ts
 interface SceneContent {
@@ -213,7 +214,7 @@ interface SceneContent {
 
 `StaticInstanceDesc`: `mesh`, `position`, `rotation` (unit quaternion), `scale` (uniform), and optionally `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights` (fixed, for a mesh with morph targets). Statics never move after `createScene`.
 
-`MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it; build one by hand only through a generator such as `examples/shared/mesh-gen.ts`. `MeshDesc.morph` (a `MorphDesc`) holds morph targets: `targetCount`, `attributes` (1 position; 2 with normal; 3 with tangent), `deltas` (snorm16 pairs, `targetCount × vertexCount × words × 4` bytes), `scales` (three per target) and default `weights`. A mesh with it is never merged, draws with pipeline variants of its own, and is culled with `boundsMin`/`boundsMax`, which must hold every shape its weights can give it.
+`MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it, and so do [`buildMesh` and `buildMeshes`](#meshes-built-in-code) from plain arrays, rather than writing the vertex bytes yourself. `MeshDesc.morph` (a `MorphDesc`) holds morph targets: `targetCount`, `attributes` (1 position; 2 with normal; 3 with tangent), `deltas` (snorm16 pairs, `targetCount × vertexCount × words × 4` bytes), `scales` (three per target) and default `weights`. A mesh with it is never merged, draws with pipeline variants of its own, and is culled with `boundsMin`/`boundsMax`, which must hold every shape its weights can give it.
 
 `MaterialDesc.specular` (a `MaterialSpecular`: `factor`, `colorFactor`, `texture`, `colorTexture`, `uv`; the type lives in `src/render/content-types.ts`; `zorzajs` exports it, `src/engine.ts` does not) is `KHR_materials_specular`; see the [materials guide](../guides/materials-and-textures.md#specular-khr_materials_specular). `TextureDesc.usage` is `'baseColor'`, `'emissive'`, `'normal'`, `'orm'` or `'specular'` (sRGB: colour in RGB, weight in A).
 
@@ -230,6 +231,37 @@ interface SceneContent {
 | `layer` | Light layer 0 to 7. |
 | `channels` | Channel mask (bit i = channel i); default all. Matched against an instance's `lightMask`. |
 | `castShadows`, `shadow` | Shadow maps for this light, and its `ShadowDesc`. See [lights and shadows](../guides/lights-and-shadows.md). |
+
+## Meshes built in code
+
+`src/asset/mesh-builder.ts`, exported from `src/engine.ts`. Load-time calls: they allocate and validate. See the [geometry guide](../guides/geometry-in-code.md).
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `buildMesh` | `(input: MeshInput) => MeshDesc` | One mesh from plain arrays, encoded by the packer's code: the static layout, or the skinned one with `joints` and `weights`; uint16 indices; vertices and triangles in the input's order. Fails above 65 535 vertices unless `input.wideIndices` is `true` (then uint32 indices). |
+| `buildMeshes` | `(input: MeshInput) => MeshDesc[]` | `[buildMesh(input)]` up to 65 535 vertices; above, meshes named `<name>/0`, `<name>/1`, … of at most 65 535 vertices each with uint16 indices, sharing the whole input's quantisation box and uv range. |
+| `MeshInput` | type | The input below. |
+| `SubmeshInput` | type | `{ firstIndex, indexCount, material }`: a range of `MeshInput.indices`, `firstIndex` and `indexCount` multiples of 3. |
+| `SubmeshDesc` | type | `MeshDesc.submeshes` entries: `firstIndex`, `indexCount`, `material`, optional `baseVertex`. |
+
+`MeshInput` (*n* = `positions.length / 3`; number arrays or typed arrays; floats rounded to float32 first):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | `string` | required | The mesh's name, for errors and `scene.spawn(name)`. |
+| `positions` | `ArrayLike<number>`, 3*n* | required | Metres. |
+| `indices` | `ArrayLike<number>`, multiple of 3 | required | Triangle list, counter-clockwise front faces. |
+| `normals` | 3*n* | smooth: area-weighted over the triangles at each vertex | Normalised; a zero normal fails. |
+| `uvs` | 2*n* | 0 | uv0, any range. |
+| `tangents` | 4*n* | generated from uv0 as the packer does (close to, not identical with, MikkTSpace); a vertex at a mirrored UV seam is split, its copy appended | xyz and the bitangent sign w; made perpendicular to the normal; zero or parallel fails. |
+| `lightmapUvs` | 2*n* | 0 | In [0, 1]; not with `colors`. |
+| `colors` | 4*n* | none | Linear RGBA: `Uint8Array` or `Uint8ClampedArray` 0–255, else floats in [0, 1]; sets `MeshDesc.vertexColors`. Not with `lightmapUvs`. |
+| `joints`, `weights` | 4*n* each | none | Skinned layout. Joints are integers 0–255; weights not negative and not all 0 per vertex, normalised to sum 255 in 8 bits, slots ordered by weight. |
+| `submeshes` | `readonly SubmeshInput[]` | one range over all indices | Not with `material`. |
+| `material` | `number` | 0 | The material of the one range. |
+| `wideIndices` | `boolean` | `false` | `buildMesh` only: more than 65 535 vertices in one mesh, with uint32 indices. |
+
+The result: `aabbMin`/`aabbMax` are the box of the positions (the dequantisation box), `uvMin`/`uvMax` the uv0 range, `indicesChecked` is `true`; no `boundsMin`/`boundsMax` and no `morph` (add them to the record when a skinned mesh's poses or morph targets need them). Invalid input throws an `EngineError` naming the function, the mesh and the field.
 
 ## Stats
 

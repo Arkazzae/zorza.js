@@ -4,7 +4,7 @@
 // (ARCHITECTURE.md §8, src/asset/texture-transform.ts).
 
 import type { UvBake } from '../../src/asset/texture-transform.ts';
-import type { VertexStreams } from './primitives.ts';
+import type { VertexStreams } from '../../src/asset/vertex-streams.ts';
 
 /**
  * Replaces uv0 by matrix · TEXCOORD_<texCoord>. Returns false, leaving the part without uv0, when

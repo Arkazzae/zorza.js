@@ -183,27 +183,3 @@ export function transform3(n: Float64Array, x: number, y: number, z: number, out
   out[1] = n[1] * x + n[4] * y + n[7] * z;
   out[2] = n[2] * x + n[5] * y + n[8] * z;
 }
-
-export function normalize3(v: number[]): number {
-  const l = Math.hypot(v[0], v[1], v[2]);
-  if (l > 0) {
-    v[0] /= l;
-    v[1] /= l;
-    v[2] /= l;
-  }
-  return l;
-}
-
-/** A unit vector perpendicular to the unit vector (x, y, z), chosen deterministically. */
-export function anyPerpendicular(x: number, y: number, z: number, out: number[]): void {
-  // Cross with the coordinate axis least aligned with n.
-  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
-  if (ax <= ay && ax <= az) {
-    out[0] = 0; out[1] = z; out[2] = -y; // n × (1,0,0) = (0, z, −y)
-  } else if (ay <= az) {
-    out[0] = -z; out[1] = 0; out[2] = x; // n × (0,1,0) = (−z, 0, x)
-  } else {
-    out[0] = y; out[1] = -x; out[2] = 0; // n × (0,0,1) = (y, −x, 0)
-  }
-  normalize3(out);
-}
