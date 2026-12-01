@@ -11,11 +11,9 @@ engine.start(scene, camera, update, () => {
 });
 ```
 
-- **Rolling stats:** Means and percentiles compute over a 240-frame ring and refresh every 30 frames. Compare means rather than noisy single-frame values.
-- **CPU timers:** `performance.now()` rounds to `0.1 ms` unless cross-origin isolated.
-- **GPU timers:** Require `timestamp-query` (and `timestamps !== false`); quantize to `65.5 µs` and arrive a few frames late. Compare builds with `gpuMsMean` (total frame span), not individual overlapping passes on tile GPUs.
+Rolling means and percentiles compute over a 240-frame ring and refresh every 30 frames, so compare means instead of noisy single-frame readings. CPU timers come from `performance.now()`, which rounds to `0.1 ms` unless the page is cross-origin isolated. GPU timers need `timestamp-query` (and `timestamps !== false`), quantize to `65.5 µs`, and arrive a few frames late; compare builds using `gpuMsMean` (the full frame span) rather than individual overlapping passes on tile GPUs.
 
-## Frame & device
+## Frame and device
 
 | Field | Unit | Meaning |
 | --- | --- | --- |
@@ -27,7 +25,7 @@ engine.start(scene, camera, update, () => {
 | `sceneBuildMs` | ms | CPU duration of last `createScene` |
 | `pipelines`, `lateCompiles`, `gpuErrors` | count | Total pipelines; post-frame-1 compiles (must stay `0`); uncaptured GPU errors (must stay `0`) |
 
-## CPU split (`cpuMs` & `cpuMean`)
+## CPU split (`cpuMs` and `cpuMean`)
 
 Both records share the `CpuSplit` layout (in ms); `cpuMsP50`, `cpuMsP95`, and `cpuMsMax` track `cpuMs.total`:
 
@@ -47,7 +45,7 @@ Both records share the `CpuSplit` layout (in ms); `cpuMsP50`, `cpuMsP95`, and `c
 | `render` | Total renderer CPU time |
 | `total` | Total `engine.frame` CPU time |
 
-## GPU timing & resolution
+## GPU timing and resolution
 
 | Field | Unit | Meaning |
 | --- | --- | --- |
@@ -71,10 +69,12 @@ Both records share the `CpuSplit` layout (in ms); `cpuMsP50`, `cpuMsP95`, and `c
 
 ## Shadows, clusters, lifecycle, and particles
 
-- **Shadows:** `shadowViews`, `shadowViewsUpdated`, `shadowStaticRenders`, `shadowDraws`, `shadowPasses`, `shadowCacheHits`, `shadowCacheMisses`, `shadowViewsIdle`, `shadowCacheHitRate` (`0–1`), `shadowBytes`.
-- **Clusters:** `clustered` (`0 | 1`), `clusterEntries`, `clusterOverflow`, `clusterUploadBytes`.
-- **Lifecycle & attachments:** `instancesAlive`, `instanceSlots`, `instanceSlotsFree`, `instancesSpawned`, `instancesRemoved`, `dynamicSortRebuilds`, `instanceGenerationWraps`, `attachments`, `attachmentsVisited`, `attachmentsResolved`, `attachmentsSheared`, `anchors`, `anchorsVisible`.
-- **Particles (`stats.particles`):** `emitters`, `live`, `drawn`, `spawned`, `dropped`, `sorted`, `draws`, `uploadBytes`.
+| Area | Fields |
+| --- | --- |
+| Shadows | `shadowViews`, `shadowViewsUpdated`, `shadowStaticRenders`, `shadowDraws`, `shadowPasses`, `shadowCacheHits`, `shadowCacheMisses`, `shadowViewsIdle`, `shadowCacheHitRate` (`0–1`), `shadowBytes` |
+| Clusters | `clustered` (`0 \| 1`), `clusterEntries`, `clusterOverflow`, `clusterUploadBytes` |
+| Lifecycle & attachments | `instancesAlive`, `instanceSlots`, `instanceSlotsFree`, `instancesSpawned`, `instancesRemoved`, `dynamicSortRebuilds`, `instanceGenerationWraps`, `attachments`, `attachmentsVisited`, `attachmentsResolved`, `attachmentsSheared`, `anchors`, `anchorsVisible` |
+| Particles (`stats.particles`) | `emitters`, `live`, `drawn`, `spawned`, `dropped`, `sorted`, `draws`, `uploadBytes` |
 
 ## Test harness record (`__zorza`)
 

@@ -1,15 +1,10 @@
 # Quick start
 
-Get the built-in viewer running, render a spinning crate with the public API, and load a binary asset pack.
-
-## Prerequisites
-
-- **Node.js 24+** (runs the TypeScript tools directly with no install step)
-- **A browser with WebGPU** served from `localhost` or `https://` ([Requirements](requirements.md))
+You need Node.js 24+ (for the CLI tools) and a WebGPU browser running on `localhost` or `https://` ([Requirements](requirements.md)).
 
 ## 1. Run the viewer
 
-From a clone of this repository:
+From a clone of this repository, build and start the dev server:
 
 ```sh
 node tools/build.ts
@@ -18,15 +13,13 @@ node tools/serve.ts --mode plain
 
 Open `http://localhost:4180/examples/viewer/index.html?scene=materials`.
 
-- Switch scenes with `?scene=<name>`: `materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `particles`, `swap`, `procedural`, `primitives`, `pack` (with `&file=<url>`).
-- Switch quality tier with `&tier=low|medium|high|ultra`.
-- Controls: left-drag to orbit, right-drag or Shift-drag to pan, scroll wheel to zoom.
+Drag to orbit, right-drag or Shift-drag to pan, and scroll to zoom. You can swap `?scene=` to any of the 23 built-in scenes (`materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `particles`, `swap`, `procedural`, `primitives`, or `pack` with `&file=<url>`) and add `&tier=low|medium|high|ultra` to test quality tiers.
 
-Without `--mode plain`, `tools/serve.ts` runs in `opaque` mode (a sandboxed iframe matching restrictive game hosts). Open `http://localhost:4180/` to browse all example pages (`viewer`, `anim`, `audio`, `input`, `lifecycle`).
+If you omit `--mode plain`, `tools/serve.ts` wraps pages in an opaque-origin sandbox iframe to match restrictive game hosts. Open `http://localhost:4180/` in that mode to browse all five example pages (`viewer`, `anim`, `audio`, `input`, `lifecycle`).
 
 ## 2. Render a spinning crate
 
-In a Vite / TypeScript project after `npm install zorzajs` ([Installing](installing.md)), create a canvas and run this script:
+In your own Vite or TypeScript project after `npm install zorzajs` ([Installing](installing.md)), put a `<canvas id="view">` on the page and run:
 
 ```ts
 import {
@@ -136,23 +129,17 @@ main().catch((err) => {
 });
 ```
 
-Key concepts shown above:
+Notice how the scene splits into static and dynamic pieces. The ground goes into `content.statics`, so `createScene` merges it into culled chunk geometry and won't let you spawn it later (unless you pass `keepMergedSources: true`). The crate stays unplaced at build time and gets created with `scene.spawn('crate')`, returning a small integer handle you pass to `setTransform`. Keep the `update` callback free of allocations so garbage collection never interrupts a frame.
 
-- **`createEngine(canvas, options)`** initializes WebGPU, configures the canvas, and compiles base pipelines.
-- **`geometry.box` / `geometry.plane` + `buildMesh`** build GPU-ready `MeshDesc` records with Three.js-compatible dimensions.
-- **`content.statics`** holds immovable world geometry (merged into culled chunks at scene build).
-- **`scene.spawn('crate')`** creates a dynamic instance and returns an integer handle. A mesh merged into statics cannot also be spawned unless `keepMergedSources: true` is set in `SceneOptions`.
-- **`engine.start(scene, camera, update)`** runs the frame loop. Keep `update` allocation-free to avoid GC hitches.
+## 3. Load a glTF model from a pack
 
-## 3. Load a glTF model via an asset pack
-
-Convert a `.glb` file into a `.bin` pack ahead of time:
+Zorza packs glTF files ahead of time instead of parsing them in the browser:
 
 ```sh
 node tools/pack.ts level.glb --out public/level.bin --stats
 ```
 
-Stream it in the browser and place its static meshes:
+Stream the pack at runtime, build the scene, and free the decoded CPU buffers once they're on the GPU:
 
 ```ts
 import { fetchPackStream, placeModel } from 'zorzajs';
@@ -167,18 +154,14 @@ const scene = await engine.createScene({
   statics: placeModel(content, 'level', [0, 0, 0]),
   lights,
 });
-pack.release(); // free decoded CPU buffers after GPU upload
+pack.release();
 ```
 
-When switching levels or unmounting the canvas, release all GPU resources with one call:
+When switching levels or unmounting the canvas, one call frees everything:
 
 ```ts
 scene.destroy();
 engine.destroy();
 ```
 
-## Next steps
-
-- Build a playable mini-scene with controls and physics in [Your first game](first-game.md).
-- Check coordinate axes, units, and color spaces in [Conventions](conventions.md).
-- Coming from three.js? See [Coming from three.js](../guides/coming-from-three.md).
+From here, try [Your first game](first-game.md) to wire up input and physics, read [Conventions](conventions.md) for axes and color spaces, or check [Coming from three.js](../guides/coming-from-three.md) if you're porting an existing project.

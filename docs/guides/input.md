@@ -1,12 +1,10 @@
 # Input
 
-Frame-snapshotted keyboard, pointer, gamepad, touch controls, gestures, action maps with layered contexts, look controls, orbit camera, ray picking, and deterministic replay (`zorzajs/input`, plus orbit camera in `zorzajs`).
+`zorzajs/input` snapshots keyboard, pointer, gamepad, touch, and gesture state once per frame without allocating. It works with or without the renderer (the orbit camera lives in `zorzajs` itself).
 
-Every per-frame query is allocation-free and works with or without the renderer.
+## Frame snapshots and action maps
 
-## Frame model and action maps
-
-DOM listeners push raw events into a queue; `input.beginFrame(now)` applies them once per frame into a stable snapshot so `pressed` and `released` stay true for exactly one frame.
+DOM listeners append raw events into a queue. Calling `input.beginFrame(now)` at the top of your update applies them in order into one consistent snapshot, so `pressed` and `released` stay true for exactly one frame.
 
 ```ts
 import { createActionMap, createInput, createLook } from 'zorzajs/input';
@@ -38,24 +36,17 @@ engine.start(scene, camera, () => {
 });
 ```
 
-### `createInput` options
+`createInput` defaults to `preventContextMenu`, `preventWheel`, `touchAction`, `capture`, `coalesced`, and `focusOnPointerDown` all on, `preventKeys: 'bound'`, and per-frame queue capacities of `1024` events, `1024` samples, and `16` pointers. Set `fixedStep: true` and call `input.beginTick()` per tick if your simulation runs on a fixed accumulator so button edges don't get missed or double-fired. Any focused element matching `uiSelector` (inputs, textareas, selects, buttons, contenteditable, `[role="textbox"]`, `[data-input-ui]`) automatically keeps typing and clicks out of gameplay.
 
-- `element`: pointer/wheel target (omit for keyboard/gamepad-only or headless replay).
-- `fixedStep` (`false`): latches button edges across fixed ticks; call `input.beginTick()` per tick.
-- `preventContextMenu`, `preventWheel`, `touchAction`, `capture`, `coalesced`, `focusOnPointerDown`: all default `true`.
-- `preventKeys`: `'bound'` *(default)*, `'all'`, or `'none'`.
-- `uiSelector`: elements matching this CSS selector (default: `input`, `textarea`, `select`, `button`, `contenteditable`, `[role="textbox"]`, `[data-input-ui]`) automatically keep keyboard/pointer focus out of gameplay.
-- `events`, `samples`, `pointers`: per-frame capacities (`1024`, `1024`, `16`).
-
-### Direct device queries and claims
+If you'd rather read devices directly or temporarily claim a device for a menu:
 
 ```ts
 import { CLAIM_KEYBOARD, Key } from 'zorzajs/input';
 
-if (input.keyboard.held(Key.KeyW)) { /* false when a DOM field or claim owns keyboard */ }
+if (input.keyboard.held(Key.KeyW)) { /* false while a DOM input or claim owns keyboard */ }
 input.keyboard.pressed(Key.Space);
 input.mouse.x; input.mouse.ndcX; input.mouse.dx; input.mouse.scrollY; input.mouse.pressed(0);
-input.pads.stickX(-1, 0); // -1 = most-deflected pad, stick 0 = left
+input.pads.stickX(-1, 0); // -1 picks the most-deflected pad; stick 0 is left
 input.pads.rumble(0, 0.6, 0.2, 200);
 input.claim(CLAIM_KEYBOARD); // also CLAIM_POINTER, CLAIM_GAMEPAD, CLAIM_ALL
 ```
@@ -64,28 +55,22 @@ input.claim(CLAIM_KEYBOARD); // also CLAIM_POINTER, CLAIM_GAMEPAD, CLAIM_ALL
 
 | Spec | Meaning |
 | --- | --- |
-| `KeyW`, `Space`, `ShiftLeft`, `Shift` | Keyboard codes (`Shift`/`Control`/`Alt`/`Meta` match either side) |
+| `KeyW`, `Space`, `ShiftLeft`, `Shift` | Keyboard codes (`Shift`, `Control`, `Alt`, `Meta` match either side) |
 | `MouseLeft`, `MouseRight`, `Pointer` | Mouse buttons or primary pointer contact |
 | `WheelUp`, `WheelDown`, `WheelX`, `WheelY` | Wheel pulses or signed notch deltas |
-| `MouseX`, `MouseY`, `MouseDelta` | Pointer motion in CSS pixels |
+| `MouseX`, `MouseY`, `MouseDelta` | Pointer delta in CSS pixels |
 | `PadA`, `PadLB`, `PadRT`, `PadLStick`, `PadLY+` | Standard gamepad controls (`@1` selects pad index) |
 | `Touch:name` | Registered virtual touch control |
 | `Control+KeyS`, `PadLB+PadA` | Chorded modifiers |
 | `2d(KeyW,KeyS,KeyA,KeyD)`, `1d(KeyQ,KeyE)` | Composite axes |
 
-- Query actions via `pressed`, `released`, `active`, `value`, `x`, `y`, `tapped`, `doubleTapped`, `longPressed`, `heldTime`.
-- Higher-priority contexts consume controls (`consume`) or block lower contexts (`exclusive`).
-- Rebinding API: `map.setBinding(action, slot, spec, { policy })`, `map.capture(action, slot)`, `map.conflicts(action)`, `map.save()`, `map.load(saved)`.
+Query actions with `pressed`, `released`, `active`, `value`, `x`, `y`, `tapped`, `doubleTapped`, `longPressed`, and `heldTime`. Higher-priority contexts consume controls (`consume`) or block lower contexts (`exclusive`). For settings screens, use `map.setBinding(action, slot, spec, { policy })`, `map.capture(action, slot)`, `map.conflicts(action)`, `map.save()`, and `map.load(saved)`.
 
-## Look helper (`createLook`)
+## Look helper and orbit camera
 
-Unifies pointer lock, mouse drag, gamepad stick, and touch drag into `look.yaw`, `look.pitch`, `yawDelta`, `pitchDelta`, and `look.forward(out)` (`+yaw` left, `+pitch` up, `0,0` faces `-Z`).
+`createLook(input, options)` unifies pointer lock, mouse drag, gamepad stick, and touch drag into `look.yaw`, `look.pitch`, `yawDelta`, `pitchDelta`, and `look.forward(out)` (`+yaw` left, `+pitch` up, `0,0` looks down `-Z`). If pointer lock is blocked (common in sandboxed iframes), `createLook` sets `look.lockAvailable = false` and falls back to drag using the same sensitivity, so your game code doesn't need to branch.
 
-If pointer lock is blocked (common in sandboxed iframes), `createLook` sets `look.lockAvailable = false` and falls back to drag using the same sensitivity, so your game code does not need to branch.
-
-## Orbit camera (`zorzajs`)
-
-Standalone viewer/editor/strategy orbit controller (does not require `createInput`):
+For viewers, editors, or strategy cameras, `zorzajs` also exports a standalone orbit controller that listens to the canvas itself (no `createInput` needed):
 
 ```ts
 import { applyOrbit, attachOrbit, createOrbit, focusOrbit, updateOrbit } from 'zorzajs';
@@ -99,15 +84,15 @@ const orbit = createOrbit(0.6, 0.35, 12, {
 const detach = attachOrbit(orbit, canvas);
 
 engine.start(scene, camera, (dt) => {
-  updateOrbit(orbit, dt); // frame-rate independent easing & flick glide
+  updateOrbit(orbit, dt); // frame-rate independent easing and flick glide
   applyOrbit(orbit, camera);
 });
 
-// Frame an object of radius r:
+// Frame a sphere of radius r:
 focusOrbit(orbit, x, y, z, r / Math.sin(camera.fovY / 2));
 ```
 
-Left-drag / 1 finger rotates; right-drag / Shift-drag / 2 fingers pan; wheel / middle-drag / pinch zoom. Set `enableKeys: true` for arrow-key rotation, Shift+arrows pan, and `+`/`-` zoom. Call `stopOrbit(orbit)` to halt momentum. Full field table: [Engine and scene API](../reference/api/engine-and-scene.md#orbit-camera).
+Left-drag or one finger orbits; right-drag, Shift-drag, or two fingers pan; wheel, middle-drag, or pinch zooms. Turn on `enableKeys: true` for arrow rotation, Shift+arrow pan, and `+`/`-` zoom, and call `stopOrbit(orbit)` to halt momentum. Full field table: [Orbit camera](../reference/api/engine-and-scene.md#orbit-camera).
 
 ## Touch controls and gestures
 
@@ -124,7 +109,7 @@ createTouchOverlay(touch, input, document.getElementById('stage')!); // auto-hid
 const gestures = createGestures(input); // tap, doubleTap, longPress, dragging, pinching, scale, rotation, panX
 ```
 
-## Ray picking (without physics)
+## Ray picking without physics
 
 Test pointer rays against typed-array spheres, boxes, OBBs, and planes:
 
@@ -147,7 +132,7 @@ if (hover.changed) highlight(hover.id, hover.left);
 if (drag.moved) scene.setPosition(crate, startX + drag.offset[0], 0, startZ + drag.offset[2]);
 ```
 
-Update moving pick shapes with `setBox`, `setSphere`, and `setObb`. For custom raycasts use `rayFromCamera`, `rayFromCss`, `rayFromNdc`, and `pick(list, ray, hit, mask)`.
+Move shapes with `setBox`, `setSphere`, and `setObb`, or cast custom rays with `rayFromCamera`, `rayFromCss`, `rayFromNdc`, and `pick(list, ray, hit, mask)`.
 
 ## Recording and replay
 
@@ -164,4 +149,4 @@ const headless = createInput({ element: null, window: null, document: null, navi
 headless.replay(bytes, { onEnd: () => console.log(headless.stateHash()) });
 ```
 
-Use `InputScript` to synthesize deterministic input recordings for automated tests (see `examples/input/index.html?script=1`).
+Use `InputScript` to author deterministic input scripts for automated tests (`examples/input/index.html?script=1`).

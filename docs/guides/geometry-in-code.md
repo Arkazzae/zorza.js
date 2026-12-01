@@ -1,22 +1,20 @@
 # Geometry in code
 
-Build meshes procedurally using Three.js-compatible primitives, 3D curves, and hierarchical multi-part models (`createModel`).
+When you want procedural props, greybox levels, or primitives without touching a 3D editor, use the built-in geometry generators, 3D curves, and `createModel()`. For arbitrary raw vertex and index arrays (`buildMesh` and `buildMeshes`), see [Custom meshes](custom-meshes.md).
 
-For building arbitrary meshes directly from raw vertex/index arrays (`buildMesh` and `buildMeshes`), see [Custom meshes](custom-meshes.md).
-
-All functions here are load-time helpers exported from `zorzajs` (primitives under the `geometry` namespace) and from `zorzajs/geometry` (bare names, works in Node without the renderer).
+All of these are load-time helpers exported from `zorzajs` (primitives under the `geometry` namespace) and from `zorzajs/geometry` (bare names, works in Node without the renderer).
 
 ## Primitives
 
-Every primitive matches the parameter order, defaults, vertex layout, and material groups of Three.js r187 — except `v = 1 - three.v` so images land upright without vertical texture flipping.
+Every primitive uses the same parameter order, defaults, vertex layout, and material groups as Three.js r187, except `v = 1 - three.v` so images land right-side up without vertical texture flipping.
 
-| Function | Parameters (with defaults) |
+| Function | Parameters and defaults |
 | --- | --- |
-| `geometry.box` | `(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1)` — groups 0–5: `+x, -x, +y, -y, +z, -z` |
+| `geometry.box` | `(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1)` (groups 0–5: `+x, -x, +y, -y, +z, -z`) |
 | `geometry.sphere` | `(radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = 2π, thetaStart = 0, thetaLength = π)` |
-| `geometry.cylinder` | `(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π)` — groups: side, top, bottom |
+| `geometry.cylinder` | `(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π)` (groups: side, top, bottom) |
 | `geometry.cone` | `(radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π)` |
-| `geometry.capsule` | `(radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1)` (`height` = straight section) |
+| `geometry.capsule` | `(radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1)` (`height` is the straight middle section) |
 | `geometry.plane` | `(width = 1, height = 1, widthSegments = 1, heightSegments = 1)` (XY plane facing `+Z`) |
 | `geometry.circle` | `(radius = 1, segments = 32, thetaStart = 0, thetaLength = 2π)` |
 | `geometry.ring` | `(innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = 2π)` |
@@ -27,7 +25,7 @@ Every primitive matches the parameter order, defaults, vertex layout, and materi
 | `geometry.tetrahedron`, `octahedron`, `icosahedron`, `dodecahedron` | `(radius = 1, detail = 0)` |
 | `geometry.polyhedron` | `(vertices, indices, radius = 1, detail = 0)` |
 
-Each generator returns a `Geometry` (`{ positions, normals, uvs, indices, groups }`) that spreads directly into `buildMesh`:
+Each call returns a plain `Geometry` (`{ positions, normals, uvs, indices, groups }`) that spreads straight into `buildMesh`:
 
 ```ts
 import { buildMesh, geometry } from 'zorzajs';
@@ -36,16 +34,11 @@ const crate = buildMesh({ name: 'crate', ...geometry.box(1, 1, 1), material: 2 }
 const ball = buildMesh({ name: 'ball', ...geometry.sphere(0.5, 24, 12) });
 ```
 
-> [!NOTE]
-> `zorzajs/physics` also exports `box`, `sphere`, `capsule`, `cylinder`, and `plane` (taking half-extents). When importing both in one file, use `import { geometry } from 'zorzajs'` or `import * as geometry from 'zorzajs/geometry'`.
+Watch out if you also import `zorzajs/physics` in the same file: physics exports `box`, `sphere`, `capsule`, `cylinder`, and `plane` taking half-extents. Keep `geometry` namespaced (`import { geometry } from 'zorzajs'` or `import * as geometry from 'zorzajs/geometry'`).
 
 ## Curves
 
-Pass any curve (`{ getPoint(t): [x, y, z] | { x, y, z } }` for `t ∈ [0, 1]`) into `geometry.tube`:
-
-- `geometry.catmullRomCurve(points, closed = false, curveType = 'centripetal' | 'chordal' | 'catmullrom', tension = 0.5)`
-- `geometry.quadraticBezierCurve(v0, v1, v2)`
-- `geometry.cubicBezierCurve(v0, v1, v2, v3)`
+Pass any object with `getPoint(t): [x, y, z] | { x, y, z }` (`t` in `[0, 1]`) into `geometry.tube`, or use one of the built-in curve helpers (`catmullRomCurve`, `quadraticBezierCurve`, `cubicBezierCurve`):
 
 ```ts
 const rail = geometry.tube(
@@ -65,7 +58,7 @@ const spiral = geometry.tube(
 
 ## Multi-part models (`createModel`)
 
-`createModel()` composes positioned, rotated, scaled, and nested groups of parts into one `MeshDesc` with one submesh per material (the Zorza equivalent of a static Three.js `Group`):
+`createModel()` is Zorza's answer to a static Three.js `Group`. You place parts and nested groups with positions, rotations, and scales, and `.build(name)` bakes the whole tree into one `MeshDesc` with one submesh per material:
 
 ```ts
 import { createModel, geometry } from 'zorzajs';
@@ -82,20 +75,17 @@ const wheel = createModel().add(geometry.cylinder(0.3, 0.3, 0.1, 16), {
 });
 
 for (const side of [1, -1]) {
-  const axle = cart.group({ position: [0, 0.3, 0], scale: [1, 1, side] }); // mirrors far side
+  const axle = cart.group({ position: [0, 0.3, 0], scale: [1, 1, side] }); // mirrors the far side
   for (const x of [-0.7, 0.7]) axle.add(wheel, { position: [x, 0, 0.55] });
 }
 
 const mesh = cart.build('cart');
 ```
 
-### Model options
+Transforms apply in Three.js order (scale, rotate, translate, then parent groups). Pass `rotation` as Euler radians `[x, y, z]` (`'XYZ'` default) or `[x, y, z, order]`, or `quaternion: [x, y, z, w]`, and `scale` as a number or `[sx, sy, sz]` (odd negative axes flip triangle winding and transform normals by the inverse transpose automatically).
 
-- **Transforms:** Applied as `scale → rotation → position`, then parent groups. Accepts `rotation` as Euler radians `[x, y, z]` (`'XYZ'` default) or `[x, y, z, order]`, or `quaternion: [x, y, z, w]`, and `scale` as number or `[sx, sy, sz]` (non-zero; odd negative axes flip triangle winding and transform normals via inverse transpose).
-- **Per-group materials:** Pass a single material index or an array matching `geometry.groups`. Triangles outside listed groups are omitted.
-- **Vertex colors:** Pass `color` as sRGB hex (`0xff8800`, `'#ff8800'`, `'#f80'`, converted to linear) or linear `[r, g, b]` / `[r, g, b, a]`. Multiplies the material's `baseColorFactor` (pair with a white material).
-- **Flat shading:** Set `flat: true` on a part or in `model.build(name, { flat: true })` to split vertices per triangle with face normals.
-- **Splitting > 65,535 vertices:** Call `buildMeshes(model.toMeshInput(name, options))` or pass `{ wideIndices: true }` to `model.build()`.
-- **Moving sub-parts:** Build independently moving parts (doors, turrets, spinning wheels) as separate meshes and join them at runtime with `scene.attach()` ([Attachments](attachments-and-anchors.md)).
+Pass a single `material` index or one per `geometry.groups` entry (triangles outside listed groups are skipped). Pass `color` as sRGB hex (`0xff8800`, `'#ff8800'`, `'#f80'`, auto-converted to linear) or linear `[r, g, b, a?]` to bake vertex colors (pair with a white material). Set `flat: true` on a part or on `model.build(name, { flat: true })` for faceted face normals. If a model exceeds 65,535 vertices, pass `{ wideIndices: true }` to `build()` or split it via `buildMeshes(model.toMeshInput(name, options))`.
 
-See `examples/viewer/index.html?scene=primitives` for all primitives and sample models.
+Parts that need to move independently at runtime (turrets, doors, spinning wheels) should be built as separate meshes and linked with `scene.attach()` ([Attachments](attachments-and-anchors.md)).
+
+Open `examples/viewer/index.html?scene=primitives` to inspect all primitives and two sample models.

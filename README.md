@@ -1,32 +1,34 @@
 # Zorza.js
 
-A dependency-free WebGPU 3D game engine written in TypeScript.
+A WebGPU 3D game engine written in TypeScript with zero dependencies.
 
-> **Pre-1.0 (`0.4.0-dev`).** The API is still evolving.
+> Pre-1.0 (`0.4.0-dev`). The API is still moving.
 
-## Core principles
+## How it works
 
-- **Zero frame-loop allocations.** Runtime state lives in pre-sized typed arrays to avoid GC pauses.
-- **No runtime shader compilation.** Every pipeline compiles during `createEngine` or `createScene`, before the first frame.
-- **Ahead-of-time assets.** `tools/pack.ts` converts glTF binaries into `.bin` packs whose vertex and index buffers upload directly to the GPU without browser parsing.
-- **Work scales with visibility and changes.** Unmoved instances, static chunks outside the frustum, and unchanged shadow views cost nothing.
-- **Zero dependencies.** No runtime or build-time npm packages and no WebAssembly.
+Zorza is built around a few simple constraints:
 
-## Included modules
+- Nothing allocates in the frame loop. Runtime state lives in pre-sized typed arrays so garbage collection stays out of your frames.
+- Shaders don't compile mid-game. Every pipeline finishes compiling during `createEngine` or `createScene`, before frame one.
+- Assets are packed ahead of time. `tools/pack.ts` turns glTF binaries into `.bin` packs whose buffers upload straight to the GPU without parsing in the browser.
+- Frame cost follows what's visible and what changed, not total scene size.
+- Zero runtime or build dependencies, and no WebAssembly.
 
-| Module | Package entry | Status |
+## What's in the box
+
+| Area | Import | Notes |
 | --- | --- | --- |
-| Renderer: forward HDR PBR, multiple-scattering GGX, specular AA, `KHR_materials_specular`, unlit, vertex colors, texture transforms, glTF samplers, morph targets, instancing with per-axis scale and mirrors, culled static chunks | `zorzajs` | Working |
-| Lighting & FX: cascaded/spot/point shadows with static cache, clustered lights, exp² fog, post-processing (bloom, DoF, auto exposure, LUTs, dynamic resolution), GPU particles | `zorzajs` | Working |
-| Lifecycle: generation-checked instance handles, material swaps, attachments, HTML anchors, single-call `destroy()` | `zorzajs` | Working |
-| Assets & geometry: streaming `.bin` pack reader, glTF packer, Three.js-compatible primitives, curves, `createModel`, `buildMesh` | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Working |
-| Animation: skeletons, clips, layered graphs, morph weights, two-bone IK, look-at, spring bones | `zorzajs/anim` | Working |
-| Audio: buses, ducking, snapshots, spatial sound, reverb, music stems, dialogue queues | `zorzajs/audio` | Working |
-| Input: action maps, contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay | `zorzajs/input` | Working |
-| Physics: 3D rigid bodies, joints, queries, character controller, bit-exact deterministic step | `zorzajs/physics` | Working (dense poured piles do not yet come to rest; see [ARCHITECTURE.md §12](ARCHITECTURE.md#12-physics-srcphysics)) |
-| Math & core: allocation-free `vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar`, `EngineError` | `zorzajs/core` | Working |
+| Renderer | `zorzajs` | Forward HDR PBR (GGX with multiple scattering and specular AA), `KHR_materials_specular`, unlit, vertex colors, texture transforms, morph targets, instancing with per-axis scale and mirrors, culled static chunks |
+| Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, exp² fog, bloom, DoF, auto exposure, LUTs, dynamic resolution, GPU billboard particles |
+| Scene lifecycle | `zorzajs` | Generation-checked instance handles, in-place material swaps, parent/joint attachments, HTML anchors, single-call `destroy()` |
+| Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer, Three.js-compatible primitives and curves, `createModel`, `buildMesh` |
+| Animation | `zorzajs/anim` | Skeletons, clips, layered state graphs, morph weights, two-bone IK, look-at, spring bones |
+| Audio | `zorzajs/audio` | Buses, ducking, snapshots, spatial audio, procedural reverb, music stems, dialogue queues |
+| Input | `zorzajs/input` | Action maps, layered contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay |
+| Physics | `zorzajs/physics` | 3D rigid bodies, 7 joint types, queries, character controller, bit-exact deterministic step (dense poured piles don't settle cleanly yet; see [ARCHITECTURE.md §12](ARCHITECTURE.md#12-physics-srcphysics)) |
+| Math & core | `zorzajs/core` | Allocation-free `vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar` and `EngineError` |
 
-Animation, audio, input, physics, asset loading, geometry builders, and math all work without the renderer.
+Animation, audio, input, physics, asset loading, geometry builders, and math all work standalone without the renderer.
 
 ## Install
 
@@ -40,11 +42,11 @@ import { createAnimWorld } from 'zorzajs/anim';
 import { World, box } from 'zorzajs/physics';
 ```
 
-The npm package ships compiled JavaScript and `.d.ts` declarations (`sideEffects: false`) with zero dependencies. It works in any bundler and imports directly in Node. See [Installing](docs/start/installing.md) for subpath imports, git-tag installs, and TypeScript configuration.
+The npm package ships compiled JavaScript and `.d.ts` declarations (`sideEffects: false`), so it works in any bundler and imports directly in Node. See [Installing](docs/start/installing.md) for subpath imports, TypeScript 6+ details, and git-tag installs.
 
-## Try the repository locally
+## Try the examples locally
 
-Node.js 24 or newer is the only requirement. There is no install step.
+You only need Node.js 24 or newer. There's no install step.
 
 ```sh
 node tools/build.ts
@@ -53,29 +55,31 @@ node tools/serve.ts --mode plain
 
 Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser.
 
-Viewer scenes (`?scene=`): `materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `particles`, `swap`, `procedural`, `primitives`, and `pack` (with `&file=<url>`). Additional example pages live under `examples/` (`anim`, `audio`, `input`, `lifecycle`).
+You can switch `?scene=` to any of the 23 built-in scenes (`materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `particles`, `swap`, `procedural`, `primitives`, or `pack` with `&file=<url>`). There are also dedicated pages for animation, audio, input, and lifecycle under `examples/`.
 
-## Documentation
+## Docs
 
-- [Documentation index](docs/README.md) — start here for all guides and references.
-- [Quick start](docs/start/quick-start.md) — run the viewer and render your first scene.
-- [Conventions](docs/start/conventions.md) — coordinate system, units, colors, and frame order.
-- [Coming from three.js](docs/guides/coming-from-three.md) — class-by-class migration table.
-- [API digest](docs/reference/api-digest.md) — the entire public API on one screen.
-- [API reference](docs/reference/api-reference.md) — detailed module signatures and defaults.
-- [Architecture](ARCHITECTURE.md) — system contract, invariants, and module boundaries.
-- [Contributing](CONTRIBUTING.md) — tests, architecture checks, and commit rules.
+Start at the [documentation index](docs/README.md), or jump straight to:
 
-## Benchmarks and quality
+- [Quick start](docs/start/quick-start.md) to run the viewer and render your first scene
+- [Your first game](docs/start/first-game.md) for a walkthrough combining rendering, input, and physics
+- [Conventions](docs/start/conventions.md) for axes, units, colors, and frame order
+- [Coming from three.js](docs/guides/coming-from-three.md) if you already know three.js
+- [API digest](docs/reference/api-digest.md) for the whole public API on one screen
+- [API reference](docs/reference/api-reference.md) for detailed module tables
+- [Architecture](ARCHITECTURE.md) for system invariants and module boundaries
+- [Contributing](CONTRIBUTING.md) for tests, checks, and commit rules
 
-Zorza is benchmarked against three.js, Babylon.js, and PlayCanvas on identical scenes, and its physics module against Rapier, Havok, Jolt, and cannon-es. A separate quality suite compares rendered Khronos glTF sample models pixel by pixel against three.js and Babylon.js.
+## Benchmarks and visual quality
 
-See [bench/README.md](bench/README.md) for methodology and commands. Published results will include scenes where Zorza loses.
+We benchmark Zorza against three.js, Babylon.js, and PlayCanvas on identical scenes, and its physics module against Rapier, Havok, Jolt, and cannon-es. A separate quality suite compares rendered Khronos glTF sample models pixel by pixel against three.js and Babylon.js.
+
+Methodology and commands live in [bench/README.md](bench/README.md). Published results will include scenes where Zorza loses.
 
 ## Requirements
 
-A WebGPU-capable browser in a secure context (`https://` or `localhost`). See [Requirements](docs/start/requirements.md).
+A browser with WebGPU running in a secure context (`https://` or `localhost`). See [Requirements](docs/start/requirements.md).
 
 ## Name and license
 
-*Zorza* is Polish for aurora. Licensed under [MIT](LICENSE). Some files contain code ported from other projects under their own licenses; [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their full texts, and the npm package and git installs include it.
+*Zorza* is Polish for aurora. [MIT](LICENSE).

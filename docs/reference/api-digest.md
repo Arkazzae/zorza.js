@@ -1,6 +1,6 @@
 # API digest
 
-Complete public API on one screen — signatures and defaults only. Keep it beside you while coding or paste it into an LLM context. For full tables see [API reference](api-reference.md).
+The full public API on one screen: signatures and defaults only. Keep it open beside your editor or paste it into an LLM context. For full parameter tables, see [API reference](api-reference.md).
 
 All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 

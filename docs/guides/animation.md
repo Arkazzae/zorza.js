@@ -1,20 +1,18 @@
 # Animation
 
-Skeletons, clips, layered state graphs, multi-clip playback, morph target weights, two-bone IK, look-at, spring bones, and joint attachments (`zorzajs/anim`).
+`zorzajs/anim` runs skeleton evaluation, layered state machines, morph weights, two-bone IK, look-at, and spring bones on the CPU, writing 3×4 skinning matrices into your scene's joint buffer. It has no renderer dependency, so you can also test or run it standalone.
 
-The animation module runs on the CPU with zero renderer dependencies and writes 3×4 skinning matrices into the scene's joint buffer.
+## Building blocks
 
-## Core objects
-
-| Object | Created with | Role |
+| Piece | Created with | Role |
 | --- | --- | --- |
-| **Skeleton** | `createSkeleton(await pack.skeleton(i))` | Joint names, parent-first hierarchy, inverse bind matrices, rest pose (shared across instances) |
-| **Clip** | `createClip(skeleton, data)` | Sampled (`sampled-f32`) or compressed (`reduced-q16`) animation tracks |
-| **Graph** | `compileGraph(desc, skeleton, clips)` | Compiled layered state machine and blend trees (shared across instances) |
-| **World** | `createAnimWorld(options?)` | Batched evaluator for all animated instances |
-| **Instance** | `world.add(skeleton, { graph, sink: scene })` | One animated character: graph state, local pose, model-space matrices, joint buffer slice |
+| Skeleton | `createSkeleton(await pack.skeleton(i))` | Joint names, parent-first hierarchy, inverse bind matrices, rest pose (shared across instances) |
+| Clip | `createClip(skeleton, data)` | Sampled (`sampled-f32`) or compressed (`reduced-q16`) animation tracks |
+| Graph | `compileGraph(desc, skeleton, clips)` | Compiled layered state machine and blend trees (shared across instances) |
+| World | `createAnimWorld(options?)` | Evaluates every animated instance in batched stages |
+| Instance | `world.add(skeleton, { graph, sink: scene })` | One animated character: graph state, local pose, model-space matrices, joint buffer slice |
 
-## From pack to animated character
+## From a pack to a walking character
 
 ```ts
 import { compileGraph, createAnimWorld, createClip, createSkeleton } from 'zorzajs/anim';
@@ -63,7 +61,7 @@ const speedParam = graph.param('speed');
 const waveParam = graph.param('wave');
 ```
 
-Per frame in `update(dt)`:
+Each frame inside `update(dt)`, update parameters and transforms before calling `world.update(dt)`:
 
 ```ts
 world.setParam(hero, speedParam, moving ? 1 : 0);
@@ -73,17 +71,17 @@ scene.setTransform(body, x, 0, z, 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1)
 world.update(dt);
 ```
 
-`setWorldTransform` supplies the character's world pose for IK, look-at, and spring targets; `scene.setTransform` positions the rendered mesh. Call `world.update(dt)` inside `update` so updated joints upload before the frame renders.
+`setWorldTransform` tells the animation world where the character stands so IK, look-at, and spring targets convert from world space correctly; `scene.setTransform` positions the rendered mesh. Calling `world.update(dt)` inside `update` ensures fresh joints upload before the renderer draws.
 
-## State graphs, layers, and events
+## Graphs, layers, and events
 
-- **`params`:** `'float'`, `'bool'`, or `'trigger'` (or `{ type, value }`). Look up indices once at load via `graph.param(name)`.
-- **`layers`:** Layer 0 is the base. Additional layers set `blend: 'override'` (replaces masked joints) or `'additive'` (adds pose deltas against `reference: 'first' | 'rest' | { clip, time }`), with numeric or parameter-driven `weight` and `mask` (`['spine']` or `createMask(skeleton, [...])`).
-- **`states`:** Clip name, `{ motion, speed, loop }`, 1D blend tree `{ blend1d: 'speed', points: [{ at, motion }] }`, or weighted blend `{ blend: [{ weight, motion }] }` (children share phase).
-- **`transitions`:** `from` (state, list, or `'*'`), `to`, `duration` (default `0.25 s`), `easing` (`'linear'`, `'smooth'`, `'in'`, `'out'`, `'in-out'`), `when` conditions (`'flag'`, `'!flag'`, `'speed > 0.5'`), `trigger`, `exitTime`, `offset`, `interruptible`.
-- **`rootMotion`:** `{ joint, axes: 'xz' | 'xyz' }`, read via `world.rootMotionWorld(inst, out)`.
-- **Imperative control:** `world.crossfade(inst, layerIdx, stateIdx, seconds, easing?)` and `world.setVisible(inst, false)` (hidden instances keep advancing graph time/events without evaluating poses or skinning).
-- **Events:** Read from the preallocated `world.events` queue right after `world.update(dt)`:
+A graph is plain data compiled once at load. Declare `params` as `'float'`, `'bool'`, or `'trigger'` (or `{ type, value }`), and cache indices with `graph.param(name)` so per-frame writes avoid string lookups.
+
+Layer 0 is the base layer. Additional layers use `blend: 'override'` (replacing masked joints) or `blend: 'additive'` (adding deltas relative to `reference: 'first' | 'rest' | { clip, time }`), weighted by a number or float parameter name and masked with joint names like `['spine']` or `createMask(skeleton, [...])`. States can play a clip (`'walk'` or `{ motion, speed, loop }`), a 1D blend tree (`{ blend1d: 'speed', points: [{ at, motion }] }`), or a weighted blend (`{ blend: [{ weight, motion }] }`) whose children stay phase-locked.
+
+Transitions accept `from` (a state, a list, or `'*'`), `to`, `duration` (default `0.25 s`), `easing` (`'linear'`, `'smooth'`, `'in'`, `'out'`, `'in-out'`), `when` guards (`'flag'`, `'!flag'`, `'speed > 0.5'`), `trigger`, `exitTime`, `offset`, and `interruptible`. For game-driven blends, call `world.crossfade(inst, layerIdx, stateIdx, seconds, easing?)`. For root motion, configure `rootMotion: { joint, axes: 'xz' | 'xyz' }` and read displacement via `world.rootMotionWorld(inst, out)`. Hiding an instance with `world.setVisible(inst, false)` skips pose evaluation and skinning while keeping graph clocks and events running.
+
+Read clip and state events right after `world.update(dt)` from the preallocated `world.events` queue:
 
 ```ts
 const q = world.events;
@@ -94,9 +92,9 @@ for (let i = 0; i < q.count; i++) {
 }
 ```
 
-### Playing multiple clips together (`clipMask`)
+### Playing multiple clips on one skeleton
 
-When a glTF file stores separate clips per sub-object, layer them using `clipMask(skeleton, clip)` so each override layer only affects joints driven by that clip:
+When a glTF asset animates separate objects in separate clips, layer them using `clipMask(skeleton, clip)` so each override layer only writes the joints its clip touches:
 
 ```ts
 import { clipMask } from 'zorzajs/anim';
@@ -121,7 +119,7 @@ const combined = compileGraph(
 
 ## Morph targets
 
-Clips with glTF `weights` channels evaluate into `Pose.w` alongside joint transforms. Bind a morphed scene instance once at load so `world.update(dt)` forwards changed weights automatically:
+Clips with glTF `weights` channels evaluate into `Pose.w` alongside joint transforms. Bind the spawned instance once at load so `world.update(dt)` forwards changed weights automatically:
 
 ```ts
 const tocModel = pack.toc.models[pack.modelIndex('face')];
@@ -142,7 +140,7 @@ if (morph && morph.skeleton >= 0) {
 
 ## Procedural layers: IK, look-at, and spring bones
 
-Added per instance and evaluated in registration order after the graph. All targets are world-space `Float32Array`s mutated in place:
+Procedural layers attach per instance and run after the graph in registration order. All targets are world-space `Float32Array`s you mutate in place:
 
 ```ts
 const arm = world.addTwoBoneIK(hero, { root: 'upper_arm.R', mid: 'forearm.R', end: 'hand.R' });
@@ -167,20 +165,12 @@ world.addSpringChain(hero, {
 });
 ```
 
-- `addTwoBoneIK`: `root`, `mid`, `end`, `weight` (1), `maxReach` (0.999); runtime `target`, `pole`, `endRotation`, `weight`, `enabled`.
-- `addLookAt`: `chain`, `forward` (`+Z`), `up` (`+Y`), `eyeOffset`, `maxYaw` (`70°`), `maxPitch` (`40°`), `smoothing` (`8` 1/s), `weight`, `enabled`.
-- `addSpringChain`: `joints`, `tailLength`, `stiffness` (`80`), `damping` (`5`), `gravity` (`[0, -9.81, 0]`), `radius` (`0.02` m), `colliders` (spheres/capsules), `substep` (`1/120`), `maxSubsteps` (`8`), `weight`.
+`addTwoBoneIK` takes `root`, `mid`, `end`, `weight` (default `1`), and `maxReach` (`0.999`), exposing runtime `target`, `pole`, `endRotation`, `weight`, and `enabled`. `addLookAt` takes `chain`, `forward` (`+Z`), `up` (`+Y`), `eyeOffset`, `maxYaw` (`70°`), `maxPitch` (`40°`), and `smoothing` (`8` 1/s). `addSpringChain` takes `joints`, `tailLength`, `stiffness` (`80`), `damping` (`5`), `gravity` (`[0, -9.81, 0]`), `radius` (`0.02` m), `colliders` (spheres or capsules), `substep` (`1/120`), `maxSubsteps` (`8`), and `weight`.
 
-## Attaching to joints and removal
+## Joint attachments, removal, and stats
 
-To attach a prop to a joint (sword in hand, lamp on a node-animated wheel), pass `joint: { source: hero, index: handIndex }` to `scene.attach()` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
+To pin a weapon or prop to a joint (including node-animated wheels), pass `joint: { source: hero, index: handIndex }` to `scene.attach()` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)). When removing a character, call both `scene.despawn(body)` and `world.remove(hero)` so its joint buffer slice returns to the pool.
 
-To remove an animated character, call both `scene.despawn(body)` and `world.remove(hero)` (which frees its joint buffer slice).
-
-## Stats and tuning
-
-- `world.stats` reports `instances`, `evaluated`, `invisible`, `unchanged`, `jointsWritten`, `events`, `eventsDropped`, and per-stage `ms` / 240-frame `mean`.
-- `createAnimWorld({ trackChanges: true })` uploads only changed joint ranges; `{ timings: false }` disables `performance.now()` calls (recommended under Node).
-- `compressClip()` (`src/anim/compress.ts`) compresses runtime-generated clips into `reduced-q16`.
+Inspect `world.stats` for `instances`, `evaluated`, `invisible`, `unchanged`, `jointsWritten`, `events`, and per-stage timings. Pass `{ trackChanges: true }` to `createAnimWorld` to upload only changed joint ranges, and `{ timings: false }` under Node to avoid `performance.now()` allocations. If you construct clips in code, `compressClip()` in `src/anim/compress.ts` compresses them to `reduced-q16`.
 
 See `examples/anim/index.html?demo=clips|blend|ik|lookat|springs|crowd`.

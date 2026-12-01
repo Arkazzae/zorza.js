@@ -1,10 +1,10 @@
 # Audio
 
-Web Audio API engine with buses, voice pooling, spatial audio, ducking, snapshots, procedural reverb, music stems, and dialogue queues (`zorzajs/audio`).
+`zorzajs/audio` wraps the Web Audio API in a standalone game audio engine with buses, voice pooling, spatial audio, ducking, snapshots, procedural reverb, music stems, and dialogue queues. It doesn't depend on the renderer and never fetches files on its own.
 
-Standalone with zero renderer dependency. The module never fetches files on its own; it creates its `AudioContext` lazily, unlocks on the first user gesture, and suspends automatically when the page hides.
+The `AudioContext` initializes lazily, stays suspended until the player's first gesture, and suspends automatically when the tab hides.
 
-## Basic setup
+## Playing a first sound
 
 ```ts
 import { createAudio } from 'zorzajs/audio';
@@ -31,49 +31,42 @@ await audio.load(['door/open', 'lamp/hum'], (p) => console.log(`${p.done}/${p.to
 audio.play('door/open', { volume: 0.8 });
 const hum = audio.play('lamp/hum', { x: 2, y: 1, z: 0 });
 
-// Per frame, after camera update:
+// Per frame, after updating the camera:
 audio.setListenerFromView(camera.view);
 audio.update(dt);
 ```
 
-- Call `audio.update(dt)` every frame to advance fades, queues, ducking, voice virtualization, music, and dialogue.
-- Call `audio.unlock()` inside your own input handler if needed (the module also listens for user gestures). Before unlock, one-shots drop and loops/streams queue (configurable via `whenLocked` and `queueTimeout`).
+Call `audio.update(dt)` once per frame to run fades, queues, ducking, virtualization, music, and dialogue. If your game intercepts input itself, call `audio.unlock()` inside a user gesture. Before unlock, one-shots drop and loops or streams queue (configurable via `whenLocked` and `queueTimeout`).
 
 ## Defining and loading sounds
 
-`audio.define(name, def)` registers a sound at load time. Sources can be URL strings, `{ url, format }`, `{ bytes, key?, format? }`, `{ sprite, region }`, or ordered format-fallback lists (first browser-supported format wins).
+Register sounds at load time with `audio.define(name, def)`. Sources accept URL strings, `{ url, format }`, `{ bytes, key?, format? }`, `{ sprite, region }`, or ordered format-fallback lists where the first browser-supported codec wins.
 
 | `SoundDef` field | Default | Meaning |
 | --- | --- | --- |
-| `src`, `variants`, `languages` | one required | Single source, multiple takes, or per-language map |
-| `stream` | `false` | Stream via `<audio>` element (for long music/ambience; URL sources only) |
+| `src`, `variants`, `languages` | one required | Single clip, multiple takes, or per-language map |
+| `stream` | `false` | Stream via `<audio>` instead of decoding (for long music or ambience; URLs only) |
 | `bus` | `'effects'` | Target bus name |
 | `volume`, `rate` | `1`, `1` | Linear gain and playback rate |
-| `loop`, `loopStart`, `loopEnd` | `false` | Looping and optional loop region (seconds) |
+| `loop`, `loopStart`, `loopEnd` | `false` | Looping and optional loop region in seconds |
 | `select` | `'random'` | Variant selection: `'random'`, `'round-robin'`, or `'shuffle'` |
-| `pitchJitter`, `volumeJitter` | `0` | Per-play random variation (± cents, ± dB) |
-| `maxInstances`, `steal`, `cooldown` | `32`, `'oldest'`, `0` | Per-sound voice cap, steal policy (`'oldest' \| 'quietest' \| 'refuse'`), re-trigger delay (s) |
-| `priority`, `virtualize` | `128`, `true` (loops) | Global channel priority (`0–255`); virtualize inaudible loops |
+| `pitchJitter`, `volumeJitter` | `0` | Per-play randomization (± cents, ± dB) |
+| `maxInstances`, `steal`, `cooldown` | `32`, `'oldest'`, `0` | Per-sound voice cap, steal rule (`'oldest' \| 'quietest' \| 'refuse'`), re-trigger delay (s) |
+| `priority`, `virtualize` | `128`, `true` (loops) | Channel priority (`0–255`); virtualize inaudible loops |
 | `spatial`, `distance`, `cone` | `'none'`, inverse (`ref: 1, max: 10000, rolloff: 1`), none | Spatial mode (`'none' \| 'stereo' \| 'equalpower' \| 'hrtf'`), distance model (`'linear' \| 'inverse' \| 'exponential'`), directional cone |
 | `fadeOut`, `envelope`, `preload` | `0`, `false`, `false` | Default stop fade, loudness envelope, eager load |
 
-- **Sprites & libraries:** Use `audio.defineSprite(name, howlerJson, def?, src?)` or `audio.defineLibrary(entries, rules, options)` with `scanLibrary()` (see [`tools/audio/`](../reference/tools.md#audio-tools) to generate sprites, manifests, envelopes, and loudness reports).
-- **Procedural buffers:** Register an `AudioBuffer` directly with `audio.registerBuffer(name, buffer, def)`.
-- **Loading:** `load(names, onProgress?)`, `loadAll()`, `isLoaded(name)`, and `unload(names)`.
+For packed audio sprites, call `audio.defineSprite(name, howlerJson, def?, src?)`. For folders of clips, pass `scanLibrary()` output to `audio.defineLibrary(entries, rules, options)` (the CLI scripts under [`tools/audio/`](../reference/tools.md#audio-tools) generate sprites, manifests, envelopes, and loudness reports). You can also register procedural `AudioBuffer`s with `audio.registerBuffer(name, buffer, def)`. Manage memory with `load(names, onProgress?)`, `loadAll()`, `isLoaded(name)`, and `unload(names)`.
 
 ## Voices and events
 
-`audio.play(name, options)` returns a generation-checked voice handle (`0` if refused).
+`audio.play(name, options)` returns a generation-checked voice handle (`0` if refused). Voices pool up to `maxVoices` (`48` real channels) and `maxVirtualVoices` (`128` records). Control live voices with `isPlaying`, `state`, `position`, `duration`, `stop`, `stopSound`, `stopAll`, `pause`, `resume`, `seek`, `setLoop`, `setVolume`, `fade`, `setRate`, `setDetune`, `setPan`, `setPosition`, `setOrientation`, and `setDistance`.
 
-- **Playback control:** `isPlaying`, `state`, `position`, `duration`, `stop`, `stopSound`, `stopAll`, `pause`, `resume`, `seek`, `setLoop`.
-- **Modulation:** `setVolume(h, v, time?, curve?)`, `fade(h, to, time, curve?, from?)`, `setRate`, `setDetune`, `setPan`.
-- **Spatial:** `setPosition(h, x, y, z)`, `setOrientation(h, x, y, z)`, `setDistance(h, ref, max, rolloff)`.
-- **Voice limits:** Default `maxVoices: 48` real channels, `maxVirtualVoices: 128` records.
-- **Events:** Read the preallocated `audio.events` queue right after `audio.update(dt)` (`EV_ENDED`, `EV_STOPPED`, `EV_STOLEN`, `EV_VIRTUAL`, `EV_REAL`, `EV_REFUSED`, `EV_EXPIRED`, `EV_STALLED`, `EV_ERROR`, `EV_UNLOCKED`, `EV_STATE`).
+Read voice lifecycle events from the preallocated `audio.events` queue right after `audio.update(dt)` (`EV_ENDED`, `EV_STOPPED`, `EV_STOLEN`, `EV_VIRTUAL`, `EV_REAL`, `EV_REFUSED`, `EV_EXPIRED`, `EV_STALLED`, `EV_ERROR`, `EV_UNLOCKED`, `EV_STATE`).
 
 ## Buses, ducking, snapshots, and reverb
 
-Default bus hierarchy under `master`: `music`, `ambience`, `effects`, `voice`, `interface`, plus `reverb` return. A `-1 dBFS` master limiter is enabled by default (`limiter: false` disables).
+Default buses sit under `master`: `music`, `ambience`, `effects`, `voice`, `interface`, and the `reverb` return. A `-1 dBFS` master limiter is active by default (`limiter: false` removes it).
 
 ```ts
 audio.createBus('weapons', { parent: 'effects', volume: 0.9, reverbSend: 0.2 });
@@ -84,12 +77,12 @@ audio.defineSnapshot('underwater', { '*': { lowpass: 600 }, music: { volumeDb: -
 audio.applySnapshot('underwater', 0.5); // later: audio.clearSnapshot(0.5)
 audio.setReverb('hall');                // small-room, medium-room, large-room, stone-room, hall, outdoors
 audio.setMasterVolume(0.8);
-audio.setHostVolume(0.5);               // separate platform/embed volume multiplier
+audio.setHostVolume(0.5);               // separate platform volume multiplier
 ```
 
 ## Music and dialogue
 
-### Music (`audio.music`)
+`audio.music` handles crossfades, sample-aligned intros, and synchronized stem layers on the `music` bus:
 
 ```ts
 audio.music.define('town', { sound: 'music/town' });
@@ -100,11 +93,9 @@ audio.music.setStemVolume(1, 0.8, 1);
 audio.music.stop(2);
 ```
 
-For gapless intro-to-loop playback, a single decoded sound with `loopStart`/`loopEnd` avoids any seam.
+For gapless intro-to-loop playback, a single decoded sound with `loopStart` and `loopEnd` avoids any seam between files.
 
-### Dialogue (`audio.dialogue`)
-
-Prioritized single-floor queue with subtitles, automatic music (`-9 dB`) and ambience (`-6 dB`) ducking, localization, and real-time mouth-open loudness envelopes:
+`audio.dialogue` manages a prioritized single-speaker queue with subtitles, automatic music (`-9 dB`) and ambience (`-6 dB`) ducking, localization, and real-time loudness envelopes for lip-sync:
 
 ```ts
 audio.dialogue.define('hello', {
@@ -113,13 +104,11 @@ audio.dialogue.define('hello', {
   text: { en: 'Welcome.', pl: 'Witajcie.' },
 });
 await audio.load(audio.dialogue.soundsOf(['hello']));
-audio.dialogue.onSubtitle = (e) => showSubtitle(e.phase, e.text); // record is reused: copy fields you keep
+audio.dialogue.onSubtitle = (e) => showSubtitle(e.phase, e.text); // record is reused; copy what you keep
 audio.dialogue.say('hello', { priority: 60 });
 
-// Per frame for lip-sync:
+// Per frame for jaw animation:
 const mouth = audio.dialogue.mouth('guide');
 ```
 
-Switch languages at runtime with `audio.setLanguage(lang, fallback?, keep?)`.
-
-See `examples/audio/index.html` (offline `OfflineAudioContext` verification suite).
+Switch languages at runtime via `audio.setLanguage(lang, fallback?, keep?)`. See `examples/audio/index.html` for the `OfflineAudioContext` verification suite.

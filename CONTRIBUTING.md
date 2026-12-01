@@ -1,46 +1,42 @@
 # Contributing
 
-There is no install step and no `node_modules`. Node.js 24 or newer runs all TypeScript sources and CLI tools directly.
+There is no `npm install` step and no `node_modules`. Node.js 24+ runs every TypeScript file and CLI tool directly.
 
-## Setup
+After cloning, turn on the repo's commit-message hook so CI checks don't surprise you later:
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-This enables the local commit-message hook enforced by CI.
-
 ## Commit messages and PR titles
 
-Use `type(scope): subject`:
+Format subjects as `type(scope): subject`, where `scope` is optional and lowercase (`a-z`, `0-9`, `-`). Keep the whole line under 72 characters, start the description with a lowercase letter or digit, and leave off the trailing period:
 
-- **Types:** `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`, `perf`
-- **Scope:** optional, lowercase (`a-z`, `0-9`, `-`)
-- **Subject:** starts with a lowercase letter or digit, max 72 characters total, no trailing period
+```
+fix(audio): keep a looped voice aligned after a seek
+```
 
-Example: `fix(audio): keep a looped voice aligned after a seek`
+Allowed types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`, and `perf`. Describe the change in your own words under your own Git identity. Don't add AI tool attributions, signatures, or generated-by trailers; human `Co-authored-by` trailers are fine.
 
-Write commit messages and PR titles in your own words. Omit AI tool attributions, signatures, and generated-by trailers. Use your own Git identity; human `Co-authored-by` trailers are welcome.
+## Everyday commands
 
-## Commands
-
-| Command | Purpose |
+| Command | What it does |
 | --- | --- |
-| `npm test` | Run all unit tests (`test/**/*.test.ts`) with `node --test`. |
-| `npm run check-architecture` | Enforce module import boundaries, zero dependencies, erasable TS, `.ts` extensions, and physics determinism (`--exceptions` prints allowed exceptions). |
-| `npm run typecheck` | Run strict browser type checking using a local `tsc` (`TSC=/path/to/tsc`). Skips if none is found. |
-| `node tools/build.ts [--watch]` | Type-strip `src/`, `shaders/`, and `examples/` into `dist/`. |
-| `TSC=/path/to/tsc node tools/build-package.ts` | Build the publishable npm package into `package/` (git-ignored). |
-| `node tools/check-package.ts` | Pack `package/` and verify it against TypeScript 6/7, Node, and Vite in a temp directory (requires network). |
-| `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serve `dist/` at `http://localhost:4180/` (default `opaque` iframe sandbox). |
-| `node tools/shot.ts --page examples/<name>/index.html` | Run a page in Chrome via CDP, capture a screenshot, and print stats JSON. Exits non-zero on any error. |
-| `node tools/pack.ts <model.glb> --out <pack.bin>` | Pack GLB files into a `.bin` asset pack (`--inspect <pack.bin>` verifies). |
-| `node tools/bench.ts --quick` | Run render and physics benchmarks against competing engines (`sh bench/fetch-vendors.sh` first). |
-| `node tools/bench.ts --suite quality` | Run the 45-case glTF visual comparison suite (`sh bench/fetch-models.sh` first). |
+| `npm test` | Runs all unit tests (`test/**/*.test.ts`) with `node --test`. |
+| `npm run check-architecture` | Checks module import direction, zero dependencies, erasable TS, `.ts` extensions, and physics determinism. Pass `--exceptions` to see recorded exceptions. |
+| `npm run typecheck` | Runs strict browser type-checking with a local `tsc` (`TSC=/path/to/tsc`). Skips if none is found. |
+| `node tools/build.ts [--watch]` | Strips types from `src/`, `shaders/`, and `examples/` into `dist/`. |
+| `TSC=/path/to/tsc node tools/build-package.ts` | Builds the publishable npm package into `package/` (git-ignored). |
+| `node tools/check-package.ts` | Packs `package/` and tests the tarball against TypeScript 6/7, Node, and Vite in a temp folder (needs network). |
+| `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` on `http://localhost:4180/` (defaults to an `opaque` sandbox iframe). |
+| `node tools/shot.ts --page examples/<name>/index.html` | Runs a page in Chrome via CDP, saves a screenshot, and prints JSON stats. Exits non-zero on any error. |
+| `node tools/pack.ts <model.glb> --out <pack.bin>` | Packs GLB files into a `.bin` asset pack (`--inspect <pack.bin>` verifies one). |
+| `node tools/bench.ts --quick` | Runs render and physics benchmarks (`sh bench/fetch-vendors.sh` first). |
+| `node tools/bench.ts --suite quality` | Runs the 45-case glTF visual suite (`sh bench/fetch-models.sh` first). |
 
-## Linux GPU testing
+## Running GPU tests on Linux
 
-On macOS, headless Chrome uses the hardware Metal adapter directly. On Linux, plain headless Chrome has no hardware WebGPU adapter, so run Chrome inside a headless [gamescope](https://github.com/ValveSoftware/gamescope) session:
+On macOS, headless Chrome uses the hardware Metal adapter out of the box. On Linux, headless Chrome only exposes software WebGPU, so run Chrome inside a headless [gamescope](https://github.com/ValveSoftware/gamescope) session:
 
 ```sh
 export CHROME=tools/chrome-gamescope.sh CHROME_HEADLESS=0
@@ -48,13 +44,13 @@ export CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle
 node tools/shot.ts --page examples/viewer/index.html
 ```
 
-Set `CHROME_BIN=/path/to/chrome` to pick a specific binary. Check `adapter.fallback` in the JSON output; `tools/bench.ts` refuses software adapters. See [GPU testing](docs/development/gpu-testing.md) for details.
+Set `CHROME_BIN=/path/to/chrome` to pick a specific Chrome binary. Check `adapter.fallback` in the JSON output (`tools/bench.ts` refuses software adapters). More details live in [GPU testing](docs/development/gpu-testing.md).
 
-## Before opening a pull request
+## Before opening a PR
 
 1. Run `npm test`, `npm run check-architecture`, `npm run typecheck`, and `node tools/build.ts`.
-2. For browser or rendering changes, run the affected pages with `tools/shot.ts` and confirm zero console/GPU errors and flat heap growth.
-3. For rendering or material changes, verify the relevant models pass in `node tools/bench.ts --suite quality`.
-4. If you changed package exports or public declarations, run `build-package.ts` and `check-package.ts`.
+2. If you touched browser or renderer code, run the affected example pages through `tools/shot.ts` and check for zero errors and flat heap growth.
+3. If you changed rendering or materials, verify the matching models pass in `node tools/bench.ts --suite quality`.
+4. If you changed package exports or public types, run `build-package.ts` and `check-package.ts`.
 
-For repository layout, CI workflow details, and coding rules, see [Setup and testing](docs/development/setup-and-testing.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+For the full repository layout and CI details, read [Setup and testing](docs/development/setup-and-testing.md) and [ARCHITECTURE.md](ARCHITECTURE.md).

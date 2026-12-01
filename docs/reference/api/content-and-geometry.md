@@ -1,8 +1,6 @@
 # Content, Geometry, Models, and Normal Maps API
 
-Exported from `zorzajs` (primitives under `geometry.*`) and `zorzajs/geometry` (bare primitive/curve/model/builder names, works under Node).
-
----
+Exported from `zorzajs` (with primitives under `geometry.*`) and `zorzajs/geometry` (bare primitive, curve, model, and builder names; runs under Node as well).
 
 ## Scene content (`SceneContent`)
 
@@ -17,13 +15,13 @@ interface SceneContent {
 }
 ```
 
-- **`StaticInstanceDesc`:** `mesh`, `position`, `rotation` (unit quat), `scale` (number or `[sx, sy, sz]`, non-zero), optional `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights`.
-- **`MaterialDesc`:** Required: `name`, `baseColorFactor`, `emissiveFactor`, `roughnessFactor`, `metallicFactor`, `normalScale`, `occlusionStrength`, `alphaMode` (`'opaque' | 'mask' | 'blend' | 'additive'`), `alphaCutoff`, `doubleSided`. Optional: `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `unlit`, `specular` (`MaterialSpecular`), `fog`, `wrap` (`'repeat' | 'clamp'`), `sampler` (`MaterialSampler`), `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked`.
-- **`TextureDesc`:** `name`, `usage` (`'baseColor' | 'emissive' | 'normal' | 'orm' | 'specular'`), `colorSpace` (`'srgb' | 'linear'`), optional `mipmaps` (`true`), and either `image` (`ImageBitmap | HTMLCanvasElement | OffscreenCanvas | ImageData | TexturePixels`) or `bytes` + `mime`.
-- **`LightDesc`:** `kind` (`'point' | 'spot' | 'directional'`), `position`, `range`, `color`, `intensity`, `layer` (`0–7`), optional `direction` (`[0, -1, 0]`), `innerAngle`, `outerAngle`, `channels`, `castShadows`, `shadow` (`ShadowDesc`).
-- **`MeshDesc`:** Quantized `static` (24 B) or `skinned` (32 B) vertex buffer, indices (`uint16`/`uint32`), `aabbMin`/`aabbMax`, `uvMin`/`uvMax`, `submeshes`, optional `boundsMin`/`boundsMax`, `vertexColors`, `morph` (`MorphDesc`), `indicesChecked`.
-
----
+| Descriptor | Fields |
+| --- | --- |
+| `StaticInstanceDesc` | `mesh`, `position`, `rotation` (unit quat), `scale` (number or `[sx, sy, sz]`, non-zero), optional `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights` |
+| `MaterialDesc` | Required: `name`, `baseColorFactor`, `emissiveFactor`, `roughnessFactor`, `metallicFactor`, `normalScale`, `occlusionStrength`, `alphaMode` (`'opaque' \| 'mask' \| 'blend' \| 'additive'`), `alphaCutoff`, `doubleSided`. Optional: `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `unlit`, `specular` (`MaterialSpecular`), `fog`, `wrap` (`'repeat' \| 'clamp'`), `sampler` (`MaterialSampler`), `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` |
+| `TextureDesc` | `name`, `usage` (`'baseColor' \| 'emissive' \| 'normal' \| 'orm' \| 'specular'`), `colorSpace` (`'srgb' \| 'linear'`), optional `mipmaps` (`true`), plus either `image` (`ImageBitmap \| HTMLCanvasElement \| OffscreenCanvas \| ImageData \| TexturePixels`) or `bytes` + `mime` |
+| `LightDesc` | `kind` (`'point' \| 'spot' \| 'directional'`), `position`, `range`, `color`, `intensity`, `layer` (`0–7`), optional `direction` (`[0, -1, 0]`), `innerAngle`, `outerAngle`, `channels`, `castShadows`, `shadow` (`ShadowDesc`) |
+| `MeshDesc` | Quantized `static` (24 B) or `skinned` (32 B) vertex buffer, indices (`uint16`/`uint32`), `aabbMin`/`aabbMax`, `uvMin`/`uvMax`, `submeshes`, optional `boundsMin`/`boundsMax`, `vertexColors`, `morph` (`MorphDesc`), `indicesChecked` |
 
 ## Mesh builders (`buildMesh`, `buildMeshes`)
 
@@ -49,9 +47,7 @@ interface SceneContent {
 | `material` | `number` | `0` | Single-submesh material index |
 | `wideIndices` | `boolean` | `false` | `buildMesh` only |
 
----
-
-## Primitives & curves (`geometry.*` / `zorzajs/geometry`)
+## Primitives and curves (`geometry.*` / `zorzajs/geometry`)
 
 Parameters, order, and defaults match Three.js r187 (with `v = 1 - three.v`). Every primitive returns `Geometry` (`{ positions, normals, uvs, indices, groups }`).
 
@@ -74,8 +70,6 @@ Parameters, order, and defaults match Three.js r187 (with `v = 1 - three.v`). Ev
 | `catmullRomCurve` | `(points: Vec3Like[], closed = false, curveType = 'centripetal', tension = 0.5)` |
 | `quadraticBezierCurve`, `cubicBezierCurve` | `(v0, v1, v2)`, `(v0, v1, v2, v3)` |
 
----
-
 ## Models (`createModel`)
 
 - `createModel() => Model`
@@ -84,11 +78,7 @@ Parameters, order, and defaults match Three.js r187 (with `v = 1 - three.v`). Ev
 - `Model.toMeshInput(name, options?: BuildOptions) => BakedMeshInput`
 - `Model.build(name, options?: BuildOptions) => MeshDesc`
 
-`Transform`: `position`, `rotation` (`[x, y, z]` or `[x, y, z, order]`), `quaternion` (`[x, y, z, w]`), `scale` (number or `[sx, sy, sz]`, non-zero).
-`PartOptions` extends `Transform`: `material` (`number | number[]`), `color` (`0xRRGGBB | '#rrggbb' | '#rgb' | [r,g,b,a?]`), `flat`.
-`BuildOptions`: `flat` (`false`), `colors` (auto if any part colored), `wideIndices` (`false`).
-
----
+`Transform` accepts `position`, `rotation` (`[x, y, z]` or `[x, y, z, order]`), `quaternion` (`[x, y, z, w]`), and `scale` (number or `[sx, sy, sz]`, non-zero). `PartOptions` extends `Transform` with `material` (`number | number[]`), `color` (`0xRRGGBB | '#rrggbb' | '#rgb' | [r,g,b,a?]`), and `flat`. `BuildOptions` accepts `flat` (`false`), `colors` (auto-enabled if any part is colored), and `wideIndices` (`false`).
 
 ## Normal maps (`normalMapFromHeight`)
 
@@ -96,5 +86,4 @@ Parameters, order, and defaults match Three.js r187 (with `v = 1 - three.v`). Ev
 normalMapFromHeight(height: HeightSource, options: NormalMapOptions): TexturePixels
 ```
 
-- `HeightSource`: `{ width, height, data }` (`Float32Array` 1/texel, `Uint8Array` 1/texel or 4/texel RGBA), `ImageData`, `HTMLCanvasElement`, `OffscreenCanvas`, or `ImageBitmap`.
-- `NormalMapOptions`: `strength` (required, relief depth as fraction of texture width), `wrap` (`'repeat' | 'clamp'`, default `'repeat'`), `channel` (`'r' | 'g' | 'b' | 'a'`, default `'r'`), `invertY` (`false`, keeps +Y green up).
+`HeightSource` accepts `{ width, height, data }` (`Float32Array` 1/texel, `Uint8Array` 1/texel or 4/texel RGBA), `ImageData`, `HTMLCanvasElement`, `OffscreenCanvas`, or `ImageBitmap`. `NormalMapOptions` takes `strength` (required relief depth as a fraction of texture width), `wrap` (`'repeat' | 'clamp'`, default `'repeat'`), `channel` (`'r' | 'g' | 'b' | 'a'`, default `'r'`), and `invertY` (`false`, keeping +Y green up).

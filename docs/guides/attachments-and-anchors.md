@@ -1,10 +1,10 @@
 # Attachments and anchors
 
-Attach dynamic instances to other instances or skeleton joints, and pin HTML overlay elements to 3D world points or moving objects.
+Attachments link one dynamic instance to another (or to a skeleton joint) so it moves along automatically. Anchors project 3D points into CSS pixels so you can pin HTML labels and HUD elements over the canvas.
 
 ## Instance attachments
 
-An attachment makes a child instance inherit its parent's world transform, composed with an offset in parent space:
+An attachment composes a child's local offset onto its parent's world transform:
 
 ```ts
 const cart = scene.spawn('cart');
@@ -15,28 +15,25 @@ scene.attach(crate, cart, {
   offset: [0.3, 0.42, 0, 1, 0, 0.17, 0, 0.985],
 });
 
-scene.setPosition(cart, 4, 0, 1); // crate moves automatically
+scene.setPosition(cart, 4, 0, 1); // the crate follows automatically
 scene.setAttachmentOffset(crate, [0.3, 0.6, 0, 1, 0, 0, 0, 1]);
-scene.detach(crate); // keeps its current world transform
+scene.detach(crate); // stays at its current world pose
 ```
 
 | `AttachOptions` field | Default | Meaning |
 | --- | --- | --- |
-| `offset` | identity | `[px, py, pz, scale, qx, qy, qz, qw]` in parent space (plus 3 optional per-axis scale factors `[sx, sy, sz]` for stretched meshes). |
-| `keepWorld` | `false` | Computes `offset` automatically so the child stays at its current world pose. Overrides `offset`. |
-| `joint` | none | `{ source, index }` to follow joint `index` of an animated `AnimInstance` that skins `parent`. |
-| `onParentRemoved` | `'remove'` | `'remove'` despawns children with the parent (cascades in one flush); `'detach'` leaves children in place. |
+| `offset` | identity | `[px, py, pz, scale, qx, qy, qz, qw]` in parent space (add 3 per-axis factors `[sx, sy, sz]` for stretched meshes). |
+| `keepWorld` | `false` | Calculates `offset` so the child stays where it is right now. Overrides `offset`. |
+| `joint` | none | `{ source, index }` to follow joint `index` of an `AnimInstance` skinning `parent`. |
+| `onParentRemoved` | `'remove'` | `'remove'` despawns children with the parent in the same flush; `'detach'` leaves them behind. |
 
-### Rules and limits
+`attach` returns `false` if either handle is dead, and throws `EngineError` on cycles or chains deeper than `MAX_ATTACH_DEPTH` (`8`). Re-attaching replaces the old parent, and `scene.parentOf(child)` returns the parent handle (or `0`).
 
-- `attach` returns `false` if either handle is dead, and throws `EngineError` on cycles or chains deeper than `MAX_ATTACH_DEPTH` (`8`).
-- Re-attaching a child replaces its previous attachment. `scene.parentOf(child)` returns the parent handle or `0`.
-- The resolver runs once per frame after `update` and the removal flush, composing chains in `Float64` so rounding to `Float32` happens once. When no parent moved, `stats.attachmentsVisited` is `0`.
-- **Stretched parents:** A child of a mesh listed in `SceneOptions.stretch` must also be listed in `stretch`. Position, mirrors, and axis lengths stay exact; oblique shear is dropped and counted in `stats.attachmentsSheared`.
+The resolver runs once per frame after `update` and the removal flush, composing chains in `Float64` so float rounding happens once. When no parent moved, it skips the whole pass (`stats.attachmentsVisited === 0`). If a parent's mesh is listed in `SceneOptions.stretch`, its child's mesh must also be listed in `stretch`; position, mirrors, and axis lengths stay exact while oblique shear is dropped and counted in `stats.attachmentsSheared`.
 
 ### Attaching to skeleton joints
 
-Pass the skinned scene instance as `parent` and the `AnimInstance` + joint index in `joint`:
+Pass the skinned scene instance as `parent` and the `AnimInstance` plus joint index in `joint`:
 
 ```ts
 const hand = skeleton.index.get('hand.R')!;
@@ -49,13 +46,13 @@ scene.attach(lamp, characterInstance, {
 });
 ```
 
-Node-animated glTF models (packed into a `nodes` skeleton) work the same way using the original glTF node names.
+Node-animated glTF models packed into a `nodes` skeleton work the exact same way using the original glTF node names.
 
 ## Anchors for HTML interfaces
 
-Build HUDs, nameplates, and tooltips in HTML over the canvas, and let the engine project their 3D anchor points to CSS pixels each frame.
+Rather than rendering text on the GPU, you can build crisp HUDs and tooltips in normal HTML over the canvas and let Zorza project their 3D coordinates every frame.
 
-Place an overlay `<div id="labels">` over your canvas (`position: absolute; inset: 0; pointer-events: none`), then bind elements to anchors:
+Put an overlay `<div id="labels">` on top of your canvas (`position: absolute; inset: 0; pointer-events: none`), then bind elements to anchors:
 
 ```ts
 import {
@@ -65,7 +62,7 @@ import {
 } from 'zorzajs';
 
 const overlay = document.getElementById('labels')!;
-const anchor = scene.addInstanceAnchor(crate, 0, 0.8, 0); // 0.8 m above crate origin
+const anchor = scene.addInstanceAnchor(crate, 0, 0.8, 0); // 0.8 m above the crate
 const labels = createAnchorElements(scene.anchors, 16);
 
 const el = document.createElement('div');
@@ -76,18 +73,15 @@ overlay.append(el);
 const slot = bindAnchorElement(labels, anchor, el);
 
 engine.start(scene, camera, update, () => {
-  applyAnchorElements(labels); // only writes DOM styles when position changes > 0.1 CSS px
+  applyAnchorElements(labels); // skips DOM writes if movement <= 0.1 CSS px
 });
 ```
 
-### Managing anchors
+Use `scene.addAnchor(x, y, z)` and `scene.setAnchorPosition(anchor, x, y, z)` for fixed world points, or `scene.addInstanceAnchor(handle, ox, oy, oz)` to track a moving instance (it hides automatically once the instance despawns). Call `rebindAnchorElement(labels, slot, newAnchor)` to recycle a DOM element, and `scene.removeAnchor(anchor)` when you're done with an anchor.
 
-- **World anchor:** `scene.addAnchor(x, y, z)` and `scene.setAnchorPosition(anchor, x, y, z)`.
-- **Instance anchor:** `scene.addInstanceAnchor(handle, ox, oy, oz)` tracks the instance's position, rotation, and scale; becomes invisible when the instance is despawned.
-- **Rebinding and cleanup:** Call `rebindAnchorElement(labels, slot, newAnchor)` to reuse a DOM element, and `scene.removeAnchor(anchor)` to free the anchor slot.
-- **Coordinates:** Reported in CSS pixels matching `engine.resize(cssWidth, cssHeight, dpr)`, regardless of device pixel ratio or `post.renderScale`. Center a label using an inner wrapper or CSS margin/transform.
-- **Occlusion:** HTML renders on top of the WebGPU canvas. If you need 3D occlusion, test visibility with `pick()` from `zorzajs/input` or `world.rayCast()` from `zorzajs/physics`.
-- **Reading raw values without the DOM helper:**
+Anchor positions are always in CSS pixels matching `engine.resize(cssWidth, cssHeight, dpr)`, regardless of device pixel ratio or `post.renderScale`. Because HTML sits over the WebGPU canvas, scene meshes won't occlude labels automatically; if you need occlusion, raycast against simplified shapes with `pick()` from `zorzajs/input` or `world.rayCast()` from `zorzajs/physics`.
+
+If you'd rather position elements yourself without the DOM helper, read `scene.anchors.out` directly:
 
 ```ts
 import { A_DEPTH, A_VISIBLE, A_X, A_Y, anchorOffset } from 'zorzajs';

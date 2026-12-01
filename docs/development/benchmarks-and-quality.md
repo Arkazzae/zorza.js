@@ -1,35 +1,26 @@
 # Benchmarks and quality
 
-Quick guide for engine developers: which suite to run after a change, and where the full methodology lives.
+Quick map for deciding which suite to run after a change. Full commands, flags, and methodology live under [`bench/`](../../bench/README.md):
 
-## Suite documentation
+- Overview, flags, and Linux setup: [bench/README.md](../../bench/README.md)
+- Render suite (CPU, GPU, heap, load): [bench/render.md](../../bench/render.md)
+- Physics suite, `bench-physics.ts`, and `pile-gate.ts`: [bench/physics/README.md](../../bench/physics/README.md)
+- Visual quality suite (45 glTF cases): [bench/quality/README.md](../../bench/quality/README.md)
+- 0.5.0 performance release plan and gates: [Plan 0.5.0](plan-0.5.0.md)
 
-| Suite | Full specification |
-| --- | --- |
-| Overview, CLI flags, Linux setup | [bench/README.md](../../bench/README.md) |
-| Render benchmark (CPU/GPU/heap/load) | [bench/render.md](../../bench/render.md) |
-| Physics suite, `bench-physics.ts`, `pile-gate.ts` | [bench/physics/README.md](../../bench/physics/README.md) |
-| Visual quality suite (45 glTF cases) | [bench/quality/README.md](../../bench/quality/README.md) |
-| 0.5.0 performance release plan & gates | [Plan 0.5.0](plan-0.5.0.md) |
-
-CI runs none of these suites (the render and quality suites need a hardware GPU and take minutes to hours). On Linux, configure the gamescope wrapper in [GPU testing](gpu-testing.md) before running browser suites.
+CI doesn't run any of these suites because the GPU runs need real hardware and take minutes to hours. On Linux, configure the gamescope wrapper in [GPU testing](gpu-testing.md) first.
 
 ## When to run what
 
-| What you changed | Run |
+| What you changed | What to run |
 | --- | --- |
-| Rendering or material feature | Quality suite on affected models before and after:<br>`node tools/bench.ts --suite quality --models A,B --tolerance-from <run>` |
+| Rendering or material feature | Quality suite on the affected models before and after: `node tools/bench.ts --suite quality --models A,B --tolerance-from <run>` |
 | Culling, sorting, uploads, instancing, shadows, or lights | `node tools/bench.ts --quick --suite render` on a quiet machine, plus `tools/shot.ts` on affected viewer scenes |
-| Code on the per-frame path | `tools/shot.ts` (`heap.growthBytes` over 300 frames) and the render suite's 900-frame heap window |
-| Asset packing or pack reader | `node tools/bench.ts --suite render --scenes load --engines zorza` and `node tools/pack.ts --inspect` |
+| Anything on the per-frame path | `tools/shot.ts` (`heap.growthBytes` over 300 frames) and the render suite's 900-frame heap trace |
+| Packing or pack reader | `node tools/bench.ts --suite render --scenes load --engines zorza` and `node tools/pack.ts --inspect` |
 | Physics solver, narrow phase, or sleeping | `npm test`, `node tools/bench-physics.ts`, and `node test/physics/pile-gate.ts --json` before/after + `--compare` |
-| Publishable speed claim | `node tools/bench.ts --strict` on an idle machine (both render and physics suites) |
+| Publishable speed numbers | `node tools/bench.ts --strict` on an idle machine |
 
-## Verification gate
+## Merge gate for rendering changes
 
-Per [ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules), a rendering or material change is ready to merge when:
-
-1. Every quality-suite model listed for the feature has verdict `agrees` against both three.js and Babylon.js.
-2. Zero previously agreeing models regress.
-3. Any `*` (packer/reader warning) or `†` (disputed-tile) agreements are reviewed and documented.
-4. `tools/shot.ts` reports zero console/GPU errors, zero `lateCompiles`, and flat heap growth over 300 frames.
+Per [ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules), a rendering or material feature is ready when every quality-suite model for it hits `agrees` against both three.js and Babylon.js, zero previously agreeing models regress, any `*` or `†` marks are reviewed, and `tools/shot.ts` reports zero errors, zero `lateCompiles`, and flat heap growth over 300 frames.

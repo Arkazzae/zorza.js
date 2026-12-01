@@ -1,6 +1,6 @@
 # Pack Reader API
 
-Exported from `zorzajs` and `zorzajs/asset` (`src/asset/pack-reader.ts`). Pure TypeScript — runs in both browser and Node.
+Exported from `zorzajs` and `zorzajs/asset` (`src/asset/pack-reader.ts`). Pure TypeScript that runs in both browsers and Node.
 
 ## Functions & errors
 

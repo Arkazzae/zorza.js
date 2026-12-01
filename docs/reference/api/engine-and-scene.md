@@ -2,9 +2,7 @@
 
 Exported from `zorzajs` (`src/index.ts` / `src/engine.ts`).
 
----
-
-## Engine & support checks
+## Engine and support checks
 
 ```ts
 createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions): Promise<Engine>
@@ -12,7 +10,7 @@ checkSupport(options?: { powerPreference?: GPUPowerPreference }): Promise<WebGPU
 isWebGPUAvailable(): Promise<boolean>
 ```
 
-`checkSupport()` tests adapter availability without throwing and returns `{ supported, status, message }` (`status`: `'ok' | 'fallback-adapter' | 'insecure-context' | 'no-webgpu' | 'no-adapter'`). `isWebGPUAvailable()` returns `(await checkSupport()).supported`.
+`checkSupport()` tests adapter availability without throwing and returns `{ supported, status, message }` (`status` is `'ok' | 'fallback-adapter' | 'insecure-context' | 'no-webgpu' | 'no-adapter'`). `isWebGPUAvailable()` returns `(await checkSupport()).supported`.
 
 ### `EngineOptions`
 
@@ -51,8 +49,6 @@ isWebGPUAvailable(): Promise<boolean>
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
 | `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
 
----
-
 ## Scene
 
 | Member | Signature / Type | Meaning |
@@ -76,20 +72,15 @@ isWebGPUAvailable(): Promise<boolean>
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
 
-- **`SpawnOptions`:** `{ materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`.
-- **`AttachOptions`:** `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`.
-- **Helpers:** `writeScale(transforms, stretch, slot, sx, sy, sz) => 0 | 1` (mirror parity); `spriteCell(out, cols, rows, frame) => out`.
+`SpawnOptions` accepts `{ materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`. `AttachOptions` accepts `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`. Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
 
----
-
-## Camera & Orbit camera
+## Camera and Orbit camera
 
 ### `Camera`
 
-Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), `planes` (`Float32Array(24)`). Writable scalars: `fovY` (rad), `near` (m), `aspect`.
+Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), and `planes` (`Float32Array(24)`). Writable scalars: `fovY` (rad), `near` (m), and `aspect`.
 
-- `lookAt(camera, ex, ey, ez, tx, ty, tz)` — sets eye and target.
-- `updateCamera(camera, aspect)` — recomputes matrices immediately (for picking before render).
+Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `updateCamera(camera, aspect)` if you need recomputed matrices before the next render (for example, for picking).
 
 ### Orbit camera
 
@@ -104,13 +95,11 @@ Exported from `zorzajs` (`src/scene/orbit.ts`).
 | `focusOrbit` | `(orbit, x, y, z, distance?, time?) => void` (frames target with easing time constant) |
 | `stopOrbit` | `(orbit) => void` (cancels active momentum) |
 
-**`Orbit` fields & defaults:** `yaw` (`0.6`), `pitch` (`0.35`), `distance` (`6`), `target` (origin), `minDistance`/`maxDistance` (`0.5`/`100`), `minPitch`/`maxPitch` (`-1.45`/`1.45`), `minYaw`/`maxYaw` (`±∞`), `minTarget`/`maxTarget` (`±∞`), `damping` (`0` s), `inertia` (`0` s), `enableRotate`/`enablePan`/`enableZoom` (`true`), `enableKeys` (`false`), `rotateSpeed` (`0.005`), `panSpeed` (`1`), `zoomSpeed` (`0.001`), `zoomToCursor` (`false`), `fovY` (`50°`).
+Default `Orbit` fields: `yaw` (`0.6`), `pitch` (`0.35`), `distance` (`6`), `target` (origin), `minDistance`/`maxDistance` (`0.5`/`100`), `minPitch`/`maxPitch` (`-1.45`/`1.45`), `minYaw`/`maxYaw` (`±∞`), `minTarget`/`maxTarget` (`±∞`), `damping` (`0` s), `inertia` (`0` s), `enableRotate`/`enablePan`/`enableZoom` (`true`), `enableKeys` (`false`), `rotateSpeed` (`0.005`), `panSpeed` (`1`), `zoomSpeed` (`0.001`), `zoomToCursor` (`false`), and `fovY` (`50°`).
 
----
+## Post and LUT helpers
 
-## Post & LUT helpers
-
-`engine.post` fields and defaults are listed in [Post-processing and quality tiers](../../guides/post-processing-and-quality.md#post-settings-enginepost).
+`engine.post` fields and defaults are listed in [Post-processing and quality tiers](../../guides/post-processing-and-quality.md#enginepost-settings).
 
 | Export | Signature |
 | --- | --- |
@@ -119,8 +108,6 @@ Exported from `zorzajs` (`src/scene/orbit.ts`).
 | `neutralLut`, `neutralStrip` | `(size = 32) => ColorLut`, `(size = 32) => { width, height, pixels }` |
 | `lutFromStrip`, `lutFromImage` | `(pixels, w, h) => ColorLut`, `(bitmap: ImageBitmap) => ColorLut` |
 | `sceneColorForDisplay` | `(out: Float64Array, srgb, toneMapper = 'neutral', exposure = 1) => Float64Array` |
-
----
 
 ## Anchors
 

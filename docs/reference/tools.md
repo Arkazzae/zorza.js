@@ -1,6 +1,6 @@
 # CLI tools reference
 
-Every command-line script in `tools/`. All run directly on Node.js 24+ with zero installed dependencies (`build-package.ts` requires `TSC=/path/to/tsc`; `check-package.ts` fetches TypeScript and Vite into a temp directory; `tools/audio/*` require `ffmpeg`/`ffprobe`).
+Every command-line script in `tools/`. All run directly on Node.js 24+ with zero installed dependencies (`build-package.ts` needs `TSC=/path/to/tsc`, `check-package.ts` fetches TypeScript and Vite into a temp directory, and `tools/audio/*` need `ffmpeg` and `ffprobe`).
 
 | Tool | Purpose |
 | --- | --- |
@@ -20,21 +20,17 @@ Every command-line script in `tools/`. All run directly on Node.js 24+ with zero
 
 Library helpers (not CLI commands): `tools/chrome.ts` (reads `CHROME`, `CHROME_FLAGS`, `CHROME_HEADLESS`) and `tools/png.ts` (dependency-free PNG codec).
 
----
-
 ## `build.ts`
 
 ```sh
 node tools/build.ts [--watch] [--root <dir>] [--out <dir>]
 ```
 
-Type-strips `.ts` files under `src/`, `shaders/`, and `examples/` into `dist/`, rewriting relative `.ts` specifiers to `.js` while preserving line/column numbers (no source maps needed). Copies HTML/JSON/images unchanged. Exits `1` on non-erasable syntax (`enum`, `namespace`, parameter properties, decorators).
+Type-strips `.ts` files under `src/`, `shaders/`, and `examples/` into `dist/`, rewriting relative `.ts` specifiers to `.js` while preserving line and column numbers so you don't need source maps. Copies HTML, JSON, and images unchanged, and exits `1` on non-erasable syntax (`enum`, `namespace`, parameter properties, decorators).
 
 - `--watch`: rebuild on file changes
 - `--root <dir>`: repository root (default: repo)
 - `--out <dir>`: output directory (default: `<root>/dist`)
-
----
 
 ## `serve.ts`
 
@@ -54,8 +50,6 @@ node tools/serve.ts [--port 4180] [--mode opaque|origin|plain] [--root dist]
 
 URLs: `http://localhost:4180/examples/viewer/index.html` (`plain`) or `http://localhost:4180/?page=examples/viewer/index.html` (`opaque`/`origin`). `GET /_serve/stats` returns request counts as JSON (`?reset=1` clears).
 
----
-
 ## `pack.ts`
 
 ```sh
@@ -66,14 +60,12 @@ node tools/pack.ts --inspect <file.bin>
 
 - `--out <file.bin>`: single output pack.
 - `--out-dir <dir> --group <name> <glb...>`: one standalone pack `<dir>/<name>.bin` per group.
-- `--stats`: print model/mesh sizes, instancing expansion, node animation skeletons, UV errors, and morph stats.
-- `--order priority|input`: section ordering (`priority` default: geometry/skeletons → small images/clips → large images).
+- `--stats`: print model and mesh sizes, instancing expansion, node animation skeletons, UV errors, and morph stats.
+- `--order priority|input`: section ordering (`priority` is the default: geometry and skeletons first, then small images and clips, then large images).
 - `--no-node-animation`: bake node-animated models at rest pose as static geometry.
-- `--inspect <file.bin>`: print header/TOC/models and verify every section length and CRC-32.
+- `--inspect <file.bin>`: print header, TOC, and models, verifying every section length and CRC-32.
 
-Exit codes: `0` success, `1` refused input (prints file and feature), `2` usage error. Warns on packs > 16 MiB.
-
----
+Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.
 
 ## `shot.ts`
 
@@ -83,11 +75,9 @@ node tools/shot.ts --page <path-in-dist> [--out <png>] [--frames 300] [--mode op
                    [--root dist] [--ranges media|all] [--headful]
 ```
 
-Serves `--root`, launches Chrome via CDP, waits for `globalThis.__zorza.ready`, runs `--frames`, saves a screenshot of the largest canvas (default `.shots/<page>-<mode>.png`), and prints a single JSON object (`ok`, `error`, `adapter`, `frameIntervalMs`, `stats`, `heap.growthBytes`, `requests`, `gpuErrors`, `console`, `exceptions`, `screenshot`).
+Serves `--root`, launches Chrome via CDP, waits for `globalThis.__zorza.ready`, runs `--frames`, saves a screenshot of the largest canvas (default `.shots/<page>-<mode>.png`), and prints one JSON object (`ok`, `error`, `adapter`, `frameIntervalMs`, `stats`, `heap.growthBytes`, `requests`, `gpuErrors`, `console`, `exceptions`, `screenshot`).
 
-Exit code `0` if `ok === true`, else `1` (fails on exceptions, console errors, GPU errors, `__zorza.error`, stalled frames for 5 s, or timeout). Set `SHOT_DEBUG=1` for stderr diagnostics.
-
----
+Exits `0` if `ok === true`, else `1` (failing on exceptions, console errors, GPU errors, `__zorza.error`, stalled frames for 5 s, or timeout). Set `SHOT_DEBUG=1` for stderr diagnostics.
 
 ## `bench.ts`
 
@@ -98,8 +88,6 @@ node tools/bench.ts [--suite all|render|physics|quality] [--quick] [--scenes a,b
 
 Full flag tables and methodology: [bench/README.md](../../bench/README.md), [bench/render.md](../../bench/render.md), [bench/physics/README.md](../../bench/physics/README.md), and [bench/quality/README.md](../../bench/quality/README.md).
 
----
-
 ## `bench-physics.ts`
 
 ```sh
@@ -107,8 +95,6 @@ node tools/bench-physics.ts [--scene name] [--steps n] [--json] [--options '<Wor
 ```
 
 Runs Zorza's physics module standalone in Node (240-step JIT warmup copy, then timed run) across 6 scenes (`pour`, `bin`, `columns`, `pen`, `resting`, `rays`), reporting active vs. settled wall/CPU medians, per-phase timings (`World.setClock`), and deterministic `World.counters`.
-
----
 
 ## `check-architecture.ts`
 
@@ -118,17 +104,13 @@ node tools/check-architecture.ts [--root <dir>] [--exceptions]
 
 Checks 9 rules: `direction`, `type-only`, `cycle`, `node` (no `node:` in browser code), `package` (zero deps outside `bench/`), `browser` (no browser globals reachable from `tools/`), `erasable`, `extension` (relative imports end in `.ts`), and `determinism` (strict arithmetic in `src/physics/` and `src/asset/pack-format.ts`). Exit codes: `0` pass, `1` violation, `2` bad `--root`.
 
----
-
 ## `typecheck.ts`
 
 ```sh
 TSC=/path/to/tsc node tools/typecheck.ts
 ```
 
-Runs strict `tsc --noEmit` on `src/`, `shaders/`, and `examples/` (with `noUnusedLocals` and `noUnusedParameters`, plus `tools/` and `test/` if `@types/node` is found). Uses `TSC` env var or the newest `tsc` on the machine; skips and exits `0` if none is found.
-
----
+Runs strict `tsc --noEmit` on `src/`, `shaders/`, and `examples/` (with `noUnusedLocals` and `noUnusedParameters`, plus `tools/` and `test/` if `@types/node` is found). Uses the `TSC` env var or the newest `tsc` on the machine; skips and exits `0` if none is found.
 
 ## `build-package.ts`
 
@@ -136,9 +118,7 @@ Runs strict `tsc --noEmit` on `src/`, `shaders/`, and `examples/` (with `noUnuse
 TSC=/path/to/tsc node tools/build-package.ts [--out <dir>]
 ```
 
-Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js`, `tsc` `.d.ts` declarations with `.ts → .js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`. Verifies every export target and fails if any declaration embeds a multiline WGSL string. Requires TypeScript 6.0+.
-
----
+Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js`, `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`. Verifies every export target and fails if any declaration embeds a multiline WGSL string. Requires TypeScript 6.0+.
 
 ## `check-package.ts`
 
@@ -146,9 +126,7 @@ Builds the publishable npm package into `package/` (or `--out`): type-stripped `
 node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
 ```
 
-Packs `--package` (`package/`) with `npm pack`, installs the tarball into a temp directory, and runs 10 checks: tarball contents (only `package.json`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and `dist/`, each of the four files present), plain Node import/execution across all 8 entries, strict `tsc --noEmit` under `bundler` and `nodenext` (plus Node-only `core`/`physics` without `lib.dom`) for each TS version, and Vite production bundling. `--out` retains the verified tarball; `--keep` preserves the temp directory.
-
----
+Packs `--package` (`package/`) with `npm pack`, installs the tarball into a temp directory, and runs 10 checks: tarball contents (only `package.json`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `dist/`, with all four files present), plain Node import and execution across all 8 entries, strict `tsc --noEmit` under `bundler` and `nodenext` (plus Node-only `core`/`physics` without `lib.dom`) for each TS version, and Vite production bundling. `--out` keeps the verified tarball; `--keep` preserves the temp directory.
 
 ## `chrome-gamescope.sh`
 
@@ -156,8 +134,6 @@ Headless Linux gamescope wrapper for `tools/shot.ts` and `tools/bench.ts`. Passe
 
 - `CHROME_BIN`: Chrome binary (default `google-chrome-stable`)
 - `GAMESCOPE_SIZE`: session dimensions at 60 Hz (default `2560x1664`)
-
----
 
 ## Audio tools
 
@@ -169,8 +145,6 @@ Scripts in `tools/audio/` require `ffmpeg` and `ffprobe` (`FFMPEG` / `FFPROBE` e
 | `node tools/audio/manifest.ts <dir> --out <manifest.json>` | `--prefix audio/`, `--languages pl` | `{ files, entries }` for `audio.defineLibrary()` (skips `_` and `.` prefixes) |
 | `node tools/audio/envelope.ts <inputs...> --out <envelopes.json>` | `--rate 100`, `--root <dir>`, `--encoding u8\|f32` | Precomputed dialogue loudness envelopes for `audio.dialogue.mouth()` |
 | `node tools/audio/loudness.ts <inputs...>` | `--target=-16` *(use `=`)*, `--json <report.json>`, `--root <dir>`, `--concurrency 6` | EBU R128 integrated loudness (LUFS), range, true peak, and gain offset per file/folder |
-
----
 
 ## `brdf-fit.ts`
 

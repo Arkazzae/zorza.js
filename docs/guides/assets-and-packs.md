@@ -1,29 +1,21 @@
 # Assets and packs
 
-Convert prepared glTF binaries (`.glb`) into GPU-ready `.bin` packs ahead of time, stream them in the browser without HTTP range requests, and assemble scenes from one or more packs.
-
-## Pipeline
+Zorza doesn't parse glTF files in the browser. Instead, you convert prepared `.glb` files into binary `.bin` packs at build time with `tools/pack.ts`, then stream them straight to the GPU without HTTP range requests.
 
 ```
 art tools ──▶ prepared .glb ──tools/pack.ts──▶ .bin pack (ZRZ1) ──src/asset──▶ GPU
 ```
 
-Prepare standard glTF 2.0 `.glb` files at final triangle counts, real-world scale (meters, `+Y` up), embedded PNG/JPEG/WebP textures, and MikkTSpace tangents if your normal maps require them.
-
-`tools/pack.ts` quantizes vertex streams, generates missing tangents, optimizes index cache order, compresses sections with `deflate-raw`, and stores encoded image bytes directly (the browser decodes images).
+Export standard glTF 2.0 `.glb` files at final triangle counts, real-world meters (`+Y` up), embedded PNG/JPEG/WebP textures, and MikkTSpace tangents if your normal maps require them. `tools/pack.ts` quantizes vertex streams, generates missing tangents, optimizes index cache order, compresses sections with `deflate-raw`, and stores images as raw encoded bytes for the browser to decode.
 
 ## Packing (`tools/pack.ts`)
 
-Single pack from one or more GLBs:
+Pack one or more GLBs into a single file, or split them into priority-ordered groups with `--group`:
 
 ```sh
 node tools/pack.ts level.glb props.glb --out public/level.bin --stats
 node tools/pack.ts --inspect public/level.bin
-```
 
-Multiple priority-ordered packs with `--group`:
-
-```sh
 node tools/pack.ts --out-dir public/packs \
   --group room room.glb \
   --group characters hero.glb guide.glb \
@@ -34,31 +26,25 @@ node tools/pack.ts --out-dir public/packs \
 | --- | --- |
 | `--out <file.bin>` | Write one pack from all inputs |
 | `--out-dir <dir> --group <name> <glb...>` | Write `<dir>/<name>.bin` per group (shared images duplicate across groups with a warning) |
-| `--stats` | Print per-model/mesh byte counts, instancing expansion, node animation skeletons, UV errors, and morph stats |
-| `--order priority\|input` | `priority` *(default)* puts geometry & skeletons first, then small images & clips, then large images |
-| `--no-node-animation` | Bake node-animated models at rest pose as static geometry |
-| `--inspect <file.bin>` | Print TOC and verify every section's length and CRC-32 |
+| `--stats` | Print per-model/mesh byte counts, instancing expansion, node-animation skeletons, UV errors, and morph stats |
+| `--order priority\|input` | `priority` (default) puts geometry and skeletons first, then small images and clips, then large images |
+| `--no-node-animation` | Bake node-animated models at rest pose as static scenery |
+| `--inspect <file.bin>` | Print the TOC and verify every section's length and CRC-32 |
 
-- **Model naming:** Taken from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (must be unique per pack).
-- **Size warning:** Keep packs `≤ 16 MiB` (packer warns above 16 MiB); split larger games with `--group`.
-- **Warnings:** Always read `warning:` stderr lines — ignored glTF features warn rather than failing silently. Unsupported `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, or non-PNG/JPEG/WebP images fail with exit code `1`.
+Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, or non-PNG/JPEG/WebP images fail with exit code `1`.
 
-### Special glTF features handled by the packer
+### How special glTF features pack
 
-- **> 65,535 vertices:** Splits automatically into `<mesh>/0`, `<mesh>/1`, ... sharing one quantization box so seams stay exact with `uint16` indices.
-- **`EXT_mesh_gpu_instancing`:** Expands instances into model-space geometry parts (`<node>[k]`) at pack time (up to `2²⁶` vertices; skinned instanced nodes are rejected).
-- **Node animation:** Non-skinned animated nodes convert automatically into a skeleton named `nodes` (up to 256 joints; joint 0 = `(root)`), so you can animate and attach objects to animated wheels or doors like any character. Disable with `--no-node-animation`.
-- **Morph targets:** Packed as one mesh per morphed node (`<model>#morph:<node>` if multiple meshes) with `snorm16` deltas, widened culling bounds across clip/default weight ranges, and `sampled-f32` clip weight tracks.
-- **Materials:** See [glTF material handling](materials-and-textures.md#gltf-material-handling-in-toolspackts).
+Groups over 65,535 vertices split into `<mesh>/0`, `<mesh>/1`, ... sharing one quantization box so seams stay exact with `uint16` indices. `EXT_mesh_gpu_instancing` expands into model-space geometry parts (`<node>[k]`) up to `2²⁶` vertices (skinned instanced nodes are rejected). Non-skinned animated nodes become a synthesized skeleton named `nodes` (up to 256 joints, joint 0 = `(root)`) so you can animate and attach objects to moving wheels or doors like any character. Morph targets pack as one mesh per morphed node (`<model>#morph:<node>`) with `snorm16` deltas, widened culling bounds, and `sampled-f32` clip weight tracks. For material rules, see [glTF material handling](materials-and-textures.md#gltf-material-handling-in-toolspackts).
 
 ## Loading in the browser
 
-Both streaming and whole-buffer loading return the same `Pack` object and require **no HTTP Range requests** (the TOC sits at byte 32):
+Because the table of contents sits at byte 32, both streaming and whole-buffer loads work without HTTP `Range` requests:
 
 ```ts
 import { fetchPackStream, openPack, openPackStream } from 'zorzajs';
 
-// Streamed (resolves as soon as header + TOC arrive):
+// Streamed (resolves once header + TOC arrive):
 const pack = await fetchPackStream(new URL('./level.bin', import.meta.url).href, {
   onProgress: (loaded, total) => updateBar(loaded / total),
 });
@@ -66,14 +52,13 @@ const pack = await fetchPackStream(new URL('./level.bin', import.meta.url).href,
 // Or from an ArrayBuffer (zero-copy views on raw sections):
 const whole = await openPack(await (await fetch(url)).arrayBuffer());
 
-// Or from an existing ReadableStream:
+// Or from any ReadableStream:
 const streamed = await openPackStream((await fetch(url)).body!);
 ```
 
-- `verify` (default `true`) checks every section's CRC-32 and index bounds; corrupt or truncated packs throw `PackError`.
-- In stream mode, call `pack.release()` after `createScene()` finishes uploading to free decoded CPU buffers.
+`verify` (default `true`) checks every section's CRC-32 and vertex index bounds, throwing `PackError` on corrupt or truncated files. In stream mode, call `pack.release()` after `createScene()` finishes uploading so decoded CPU buffers are freed.
 
-## Building a scene from packs
+## Turning packs into a scene
 
 ```ts
 import { fetchPackStream, placeModel } from 'zorzajs';
@@ -92,9 +77,7 @@ const scene = await engine.createScene({
 pack.release();
 ```
 
-- `placeModel(content, modelName, position, rotation?, scale?)` generates `StaticInstanceDesc[]` for every static-layout mesh in the model (skipping skinned meshes).
-- Spawn dynamic or skinned meshes by index (`content.models.get('hero')!.meshes[0]`) or by name (`content.meshes.map(m => m.name)`).
-- Load skeletons and clips separately via `pack.skeleton(index)` and `pack.clip(index)` / `pack.reducedClip(index)` ([Animation](animation.md)).
+`placeModel` creates static placements for every static-layout mesh in the model and skips skinned meshes. Spawn dynamic or skinned meshes by index (`content.models.get('hero')!.meshes[0]`) or name (`content.meshes.map(m => m.name)`). Skeletons and clips load separately via `pack.skeleton(i)` and `pack.clip(i)` / `pack.reducedClip(i)` ([Animation](animation.md)).
 
 ### Merging multiple packs into one scene
 
@@ -144,7 +127,7 @@ function appendPack(into: Combined, from: PackContent) {
 
 ## Widening skinned culling bounds
 
-The packer widens skinned culling bounds to cover every clip played alone. If IK, look-at, springs, or layered blends move limbs outside that box, widen `boundsMin`/`boundsMax` before `createScene`:
+The packer widens skinned bounds to hold every clip played alone. If IK, springs, or blended layers stretch limbs outside that box, pad `boundsMin`/`boundsMax` before `createScene`:
 
 ```ts
 const pad = (v: ArrayLike<number>, d: number): number[] => [v[0] + d, v[1] + d, v[2] + d];
@@ -155,9 +138,4 @@ const meshes = content.meshes.map((m) =>
 );
 ```
 
-## Pre-ship checklist
-
-- Every pack is `≤ 16 MiB` and passes `node tools/pack.ts --inspect`.
-- Packer and `PackContent.warnings` have been reviewed.
-- No URL is fetched twice; URLs are built relative to `import.meta.url`.
-- Verified under `node tools/serve.ts --mode opaque` ([Restrictive embeds](restrictive-embeds.md)).
+Before shipping, confirm every pack is `≤ 16 MiB`, passes `tools/pack.ts --inspect`, has no unexpected warnings, builds URLs relative to `import.meta.url`, and runs cleanly under `node tools/serve.ts --mode opaque`.

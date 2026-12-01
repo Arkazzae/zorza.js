@@ -1,14 +1,12 @@
 # Physics
 
-3D rigid-body physics in pure TypeScript with zero WebAssembly and zero renderer dependencies (`zorzajs/physics`). Runs identically in browsers and Node.
+`zorzajs/physics` is a pure TypeScript 3D rigid-body engine with no WebAssembly and no renderer dependency, so it runs identically in browsers and Node. Units are meters, kilograms, and seconds (`+Y` up, right-handed, quaternions `[x, y, z, w]`, default gravity `(0, -9.81, 0)`), and stepping allocates nothing once the world is created.
 
-For joints, ray/shape queries, contact events, CCD, the character controller, builders, and deterministic replays, see [Physics: joints, queries, and replays](physics-joints-and-queries.md).
-
-Units are meters, kilograms, and seconds (`+Y` up, right-handed, quaternions `[x, y, z, w]`, default gravity `(0, -9.81, 0)`). Once constructed, stepping allocates nothing.
+For joints, ray and shape queries, contact events, CCD, `CharacterController`, builders, and deterministic replays, see [Physics: joints, queries, and replays](physics-joints-and-queries.md).
 
 ## Creating a world and syncing with a scene
 
-Physics handles and scene instance handles are separate integers. Step the world and copy interpolated poses into your scene each frame:
+Physics handles and scene instance handles are separate integers. Advance the physics world each frame and copy interpolated poses over to the scene:
 
 ```ts
 import { World, axisAngle, box, cylinder } from 'zorzajs/physics';
@@ -16,7 +14,7 @@ import { World, axisAngle, box, cylinder } from 'zorzajs/physics';
 const world = new World(); // 1/60 s fixed step, 4 substeps, gravity (0, -9.81, 0)
 world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] }); // top at y = 0
 
-const crateShape = box(0.5, 0.5, 0.5); // half extents -> 1 m cube
+const crateShape = box(0.5, 0.5, 0.5); // half extents = 1 m cube
 const bodies: number[] = [];
 const instances: number[] = [];
 for (let i = 0; i < 5; i++) {
@@ -59,78 +57,69 @@ engine.start(scene, camera, (dt) => {
 
 ## Stepping
 
-| Method / field | Behavior |
-| --- | --- |
-| `world.step(dt)` | Accumulates `dt * timeScale`, clears `world.events`, and runs up to `maxStepsPerCall` (`8`) fixed steps (dropping excess time). |
-| `world.fixedStep()` | Runs exactly one fixed step without touching the accumulator or clearing `world.events`. |
-| `world.alpha`, `time`, `stepCount` | Interpolation fraction `[0, 1)`, elapsed simulation seconds, total fixed steps. |
-| `world.writeTransforms(out, stride = 7, offset = 0, interpolate = false)` | Writes `px, py, pz, qx, qy, qz, qw` at `offset + slotOf(body) * stride`; returns slot high-water count. |
-| `world.writeMatrices(bodies, count, out, offset = 0)` | Writes packed 3×4 row-major matrices (12 floats/body) for the listed handles. |
+`world.step(dt)` adds `dt * timeScale` to an internal accumulator, clears `world.events`, and runs up to `maxStepsPerCall` (`8`) fixed steps, dropping any leftover spiral-of-death time. If you drive fixed steps yourself, call `world.fixedStep()` (which doesn't touch the accumulator or clear `world.events`).
+
+`world.writeTransforms(out, stride = 7, offset = 0, interpolate = false)` writes `px, py, pz, qx, qy, qz, qw` at `offset + slotOf(body) * stride` and returns the slot high-water count. `world.writeMatrices(bodies, count, out, offset = 0)` writes 3×4 row-major matrices (12 floats per body) for a specific list of handles.
 
 ## Bodies (`BodyDef`)
 
-`world.createBody(def)` validates inputs (throwing `EngineError` on non-finite values, zero quaternion, or exceeding `maxBodies`) and returns a body handle.
+`world.createBody(def)` validates inputs at creation (throwing `EngineError` on non-finite numbers, a zero quaternion, or exceeding `maxBodies`) and returns a body handle.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `type` | `'dynamic'` | `'dynamic'`, `'kinematic'` (velocity-driven, pushes dynamics), or `'static'` |
-| `position`, `rotation` | origin, identity | World pose of body origin |
+| `position`, `rotation` | origin, identity | World pose of the body origin |
 | `shape`, `shapePosition`, `shapeRotation` | none, origin, identity | Initial collider (`compound` creates one collider per child) |
 | `density`, `mass`, `centerOfMass` | `1000` kg/m³, auto, auto | `mass` overrides density and scales inertia proportionally |
-| `friction`, `restitution` | `0.6`, `0` | Per-collider material properties (`frictionCombine`: `'geometric'`, `restitutionCombine`: `'max'`) |
+| `friction`, `restitution` | `0.6`, `0` | Per-collider material (`frictionCombine`: `'geometric'`, `restitutionCombine`: `'max'`) |
 | `rollingResistance`, `spinningResistance` | `0`, `0` | Length coefficient (m) × normal force capping opposing torque |
 | `linearVelocity`, `angularVelocity` | zero | Initial velocities (m/s, rad/s) |
-| `linearDamping`, `angularDamping`, `gravityScale` | `0`, `0`, `1` | Damping and per-body gravity multiplier |
-| `locks`, `planar` | none | `LOCK_TX/TY/TZ/RX/RY/RZ` bitmask, or `planar: 'xy' \| 'xz' \| 'yz'` for 2D-in-3D |
+| `linearDamping`, `angularDamping`, `gravityScale` | `0`, `0`, `1` | Damping and per-body gravity scale |
+| `locks`, `planar` | none | `LOCK_TX/TY/TZ/RX/RY/RZ` bitmask, or `planar: 'xy' \| 'xz' \| 'yz'` for 2D gameplay |
 | `sensor`, `category`, `mask`, `group` | `false`, `1`, all, `0` | Trigger volume and collision filtering |
 | `events` | begin & end | `{ begin?, persist?, end? }` |
-| `allowSleep`, `awake`, `sleepThreshold` | `true`, `true`, world's | Sleep control |
+| `allowSleep`, `awake`, `sleepThreshold` | `true`, `true`, world's | Island sleep controls |
 | `ccd`, `gyroscopic` | `false`, `true` | Continuous collision sweep; gyroscopic torque term |
 | `userData`, `bodyUserData` | `0` | Caller-defined numeric tags |
 
-**Common body methods:** `destroyBody`, `addCollider`, `removeCollider`, `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity`, `getMass`, `isAwake`, `setTransform`, `setLinearVelocity`, `setAngularVelocity`, `applyForce`, `applyTorque`, `applyImpulse`, `applyAngularImpulse`, `moveKinematic`, `setGravityScale`, `setDamping`, `setLocks`, `setBullet`, `wakeBody`, `sleepBody`.
+Everyday body methods: `destroyBody`, `addCollider`, `removeCollider`, `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity`, `getMass`, `isAwake`, `setTransform`, `setLinearVelocity`, `setAngularVelocity`, `applyForce`, `applyTorque`, `applyImpulse`, `applyAngularImpulse`, `moveKinematic`, `setGravityScale`, `setDamping`, `setLocks`, `setBullet`, `wakeBody`, and `sleepBody`.
 
 ## Handles
 
 Body, collider, and joint handles are separate generation-checked integer spaces (never `0`). Destroying a body automatically destroys its colliders and joints.
 
-- **Dead handles on reads/writes:** Safe no-ops (`isValid` / `isColliderValid` / `isJointValid` → `false`, `slotOf` → `-1`, getters return `0`/`false` leaving `out` unchanged, setters do nothing).
-- **Dead handles on creation:** `addCollider` or `createJoint` with a dead body throws `EngineError`.
-- Generation counters wrap after `world.generationLimit` (`131,071` at defaults) reuses of one slot (LIFO reuse; watch `world.stats.generationWraps`).
+Reads and writes on dead handles are safe no-ops (`isValid` / `isColliderValid` / `isJointValid` return `false`, `slotOf` returns `-1`, getters return `0` or `false` without touching `out`, setters do nothing). Only creation calls on a dead body (`addCollider`, `createJoint`) throw `EngineError`. Generation counters wrap after `world.generationLimit` (`131,071` at defaults) reuses of one slot (LIFO reuse; watch `world.stats.generationWraps`).
 
 ## Shapes
 
-Shapes are immutable and shareable across bodies and worlds:
+Shapes are immutable and can be shared across any number of bodies and worlds:
 
 | Constructor | Notes |
 | --- | --- |
 | `sphere(radius)` | Convex |
-| `box(hx, hy, hz, rounding = 0)` | **Half extents** (outer dimensions preserved when rounded) |
-| `capsule(halfHeight, radius)` | Aligned along local `+Y` (`halfHeight` = half straight section) |
-| `cylinder(halfHeight, radius, rounding = 0)` | Aligned along local `+Y`; dedicated narrow-phase path for thin discs |
-| `convexHull(points, rounding = 0)` | From flat `x,y,z` point cloud (≥ 4 non-coplanar points); reuse via `buildHull` + `hullFromData` |
+| `box(hx, hy, hz, rounding = 0)` | **Half extents** (outer dimensions stay exact when rounded) |
+| `capsule(halfHeight, radius)` | Aligned along local `+Y` (`halfHeight` is half the straight middle) |
+| `cylinder(halfHeight, radius, rounding = 0)` | Aligned along local `+Y`, with a dedicated narrow-phase path for thin discs |
+| `convexHull(points, rounding = 0)` | Flat `x,y,z` point cloud (≥ 4 non-coplanar points); share via `buildHull` + `hullFromData` |
 | `compound(children)` | Array of `{ shape, position?, rotation?, ...material }` |
-| `plane(nx, ny, nz, offset = 0)` | Static/kinematic only (`n · x ≤ offset` solid) |
-| `triangleMesh(vertices, indices, opts?)` | Static/kinematic only; BVH with active-edge filtering (`activeEdgeAngle = 0.05` rad) |
-| `heightfield(cols, rows, heights, cellX, cellZ)` | Static/kinematic only; `heights[k * cols + i]` at `(i * cellX, h, k * cellZ)` |
+| `plane(nx, ny, nz, offset = 0)` | Static or kinematic only (`n · x ≤ offset` is solid) |
+| `triangleMesh(vertices, indices, opts?)` | Static or kinematic only; BVH with active-edge filtering (`activeEdgeAngle = 0.05` rad) |
+| `heightfield(cols, rows, heights, cellX, cellZ)` | Static or kinematic only; `heights[k * cols + i]` at `(i * cellX, h, k * cellZ)` |
 
 ## Filtering and sensors
 
-1. Same non-zero `group`: positive **always** collides; negative **never** collides (ideal for ragdoll parts).
-2. Otherwise: collides if `(a.category & b.mask) !== 0 && (b.category & a.mask) !== 0`.
-3. Colliders on the same body, two static/kinematic bodies, and jointed bodies (unless `collideConnected: true`) never collide.
-4. `sensor: true` emits `EVENT_SENSOR_ENTER` / `EVENT_SENSOR_EXIT` against non-sensor moving bodies without applying impulses.
+Two colliders sharing a non-zero `group` always collide when `group > 0` and never collide when `group < 0` (handy for ragdoll limbs). Otherwise they collide when `(a.category & b.mask) !== 0 && (b.category & a.mask) !== 0`. Colliders on the same body, two static/kinematic bodies, and jointed bodies (unless `collideConnected: true`) never collide. A `sensor: true` collider emits `EVENT_SENSOR_ENTER` and `EVENT_SENSOR_EXIT` against non-sensor moving bodies without pushing them.
 
-## Key `WorldOptions` and profiling
+## `WorldOptions` and profiling
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `gravity`, `timestep` | `(0, -9.81, 0)`, `1/60` | World gravity and fixed step |
 | `substeps`, `collisionSubsteps`, `iterations` | `4`, `2`, `1` | Total solver substeps, collision passes per step, velocity iterations |
-| `maxBodies`, `maxColliders`, `maxJoints`, `maxEvents` | `4096`, `2 × bodies`, `1024`, `4096` | Fixed world capacities (contacts/manifolds grow dynamically) |
+| `maxBodies`, `maxColliders`, `maxJoints`, `maxEvents` | `4096`, `2 × bodies`, `1024`, `4096` | Fixed world capacities (contacts and manifolds grow dynamically) |
 | `enableSleep`, `sleepThreshold`, `timeToSleep`, `sleepDamping` | `true`, `0.05`, `0.5`, `0.3` | Island sleeping parameters |
 | `contactMode`, `supportPass` | `'rigid'`, `true` | Rigid block solver with upward support pass (`'soft'` and `'ngs'` optional) |
-| `contactSlop`, `maxPushVelocity`, `contactHertz` | `10 µm`, `1 m/s`, `30` | Overlap resolution rate and velocity cap |
-| `speculativeDistance`, `maxSpeculativeDistance`, `aabbMargin` | `2 mm`, `0.25 m`, `5 cm` | Absolute tolerances tuned for `1 cm–10 m` objects |
+| `contactSlop`, `maxPushVelocity`, `contactHertz` | `10 µm`, `1 m/s`, `30` | Overlap pushout rate and velocity cap |
+| `speculativeDistance`, `maxSpeculativeDistance`, `aabbMargin` | `2 mm`, `0.25 m`, `5 cm` | Absolute length tolerances tuned for `1 cm–10 m` objects |
 
-Enable per-phase timing with `world.setClock(() => performance.now())` and read `world.timings[PHASE_*]`, deterministic `world.counters[COUNT_*]`, and `world.stats` (allocates a summary object — read for diagnostics, not every frame).
+Turn on per-phase timing with `world.setClock(() => performance.now())` and read `world.timings[PHASE_*]` and deterministic `world.counters[COUNT_*]`. `world.stats` allocates a small summary object on read, so use it for debug overlays or logs rather than inside tight loops.

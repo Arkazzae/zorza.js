@@ -1,8 +1,8 @@
 # Design RFCs
 
-Architecture proposals for upcoming engine modules and extensions (split from the original `ARCHITECTURE.md`). Admission rule: every design must serve at least two unrelated game genres unchanged and run its base path without compute shaders ([ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules)).
+These documents hold architecture proposals for upcoming engine modules and extensions, split out from the main architecture doc. To get admitted here, a design has to serve at least two unrelated game genres without special-casing, and its base path has to run without compute shaders ([ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules)).
 
-See [Decisions](../architecture/decisions.md) for the recorded owner decisions referenced below.
+Owner decisions referenced by number below are recorded in [Decisions](../architecture/decisions.md).
 
 | RFC | Module / feature | Current state |
 | --- | --- | --- |
@@ -15,6 +15,4 @@ See [Decisions](../architecture/decisions.md) for the recorded owner decisions r
 | [22: Scene editing](22-scene-editing.md) | Staged atomic runtime scene edits (`SceneOptions.editable`) | Planned (Node prototypes measured) |
 | [23: Environments](23-environments.md) | Hemisphere ambient, 16² ambient cube, GPU IBL environments | Planned (CPU prototypes measured) |
 
-Two additional long-term platform specs live in [ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules) (unscheduled):
-- **WebGL 2 compatibility tier:** same game code and `.bin` packs, core image (PBR, instancing, skinning, shadows, bloom), no compute shaders.
-- **Transparent canvas:** opt-in at `createEngine`, `rgba16float` scene color cleared to alpha `0`, unpremultiply/re-premultiply around tone mapping, `'premultiplied'` canvas alpha; zero cost when opaque.
+Two longer-term platform specs also live in [ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules) and remain unscheduled. A WebGL 2 compatibility tier will run the same game code and `.bin` packs through the core PBR, instancing, skinning, shadow, and bloom pipeline without compute shaders. An opt-in transparent canvas mode at `createEngine` will clear an `rgba16float` scene color target to alpha `0`, unpremultiply and re-premultiply around tone mapping, and present with `'premultiplied'` canvas alpha, paying nothing when the canvas stays opaque.

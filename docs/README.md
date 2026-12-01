@@ -1,74 +1,74 @@
 # Documentation
 
-Zorza.js documentation is split into four tracks: **Start** (setup and tutorials), **Guides** (task-oriented how-tos), **Reference** (exact APIs, flags, and formats), and **Development** (working on the engine itself).
+The docs are split into four areas: **Start** (setup and tutorials), **Guides** (how to do specific things), **Reference** (exact APIs, flags, and formats), and **Development** (working on the engine).
 
-Code examples in guides use package imports (`zorzajs`, `zorzajs/physics`, etc.). When writing a page directly inside this repository's `examples/` folder without a bundler, replace `zorzajs` with `../../src/index.ts` (or `../../src/engine.ts`) and subpaths like `zorzajs/anim` with `../../src/anim/index.ts`.
+Examples throughout the guides import from package names (`zorzajs`, `zorzajs/physics`, etc.). If you're writing a page inside this repository's `examples/` folder without a bundler, swap `zorzajs` for `../../src/index.ts` (or `../../src/engine.ts`) and subpaths like `zorzajs/anim` for `../../src/anim/index.ts`.
 
 ## Start
 
 | Document | Covers |
 | --- | --- |
-| [Quick start](start/quick-start.md) | Run the viewer locally, render a minimal scene, and load a `.bin` pack |
-| [Your first game](start/first-game.md) | Step-by-step tutorial combining rendering, input, physics, and audio |
-| [Installing](start/installing.md) | npm vs git installs, subpath exports, TypeScript 6+, Vite, and Node usage |
-| [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame-loop order |
-| [Requirements](start/requirements.md) | Browser WebGPU support, tested environments, design budgets, and roadmap |
+| [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
+| [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
+| [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 6+, Vite, and Node |
+| [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
+| [Requirements](start/requirements.md) | Browser WebGPU support, tested environments, and reference budgets |
 
 ## Guides
 
-### Rendering & scene
+### Rendering and scene
 
 | Guide | Covers |
 | --- | --- |
-| [Scenes and instances](guides/scenes-and-instances.md) | Statics vs dynamics, spawning, handles, bulk transforms, scale/mirrors, morphs, UV animation, material swaps, teardown |
-| [Attachments and anchors](guides/attachments-and-anchors.md) | Parent-child hierarchies, joint attachments, and HTML overlay anchors |
-| [Materials and textures](guides/materials-and-textures.md) | PBR shading model, `MaterialDesc`, alpha/additive modes, specular, unlit, samplers, texture transforms, glTF support |
+| [Scenes and instances](guides/scenes-and-instances.md) | Statics vs. dynamics, spawning, handles, bulk transforms, scale and mirrors, morphs, UV animation, material swaps, teardown |
+| [Attachments and anchors](guides/attachments-and-anchors.md) | Parent-child hierarchies, joint attachments, and HTML overlay labels |
+| [Materials and textures](guides/materials-and-textures.md) | PBR shading, `MaterialDesc`, alpha and additive modes, specular, unlit, samplers, texture transforms, glTF packing |
 | [Procedural textures](guides/procedural-textures.md) | Canvas, `ImageData`, raw pixel uploads, and `normalMapFromHeight` |
-| [Lights and shadows](guides/lights-and-shadows.md) | Point/spot/directional lights, layers, channels, shadow cascades/cache, clustered lighting |
-| [Fog](guides/fog.md) | Exponential squared fog, density tuning, sky opt-out, tone mapping, porting from three.js/Babylon.js |
-| [Particles](guides/particles.md) | GPU billboard particle kinds, emitters, shapes, physics bounce, soft particles, sorting, cost |
-| [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, quality tier knobs |
+| [Lights and shadows](guides/lights-and-shadows.md) | Point, spot, and directional lights, layers, channels, shadow cascades and cache, clustered lighting |
+| [Fog](guides/fog.md) | Exponential squared fog, density math, sky opt-out, tone mapping, porting from three.js or Babylon.js |
+| [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
+| [Post-processing and quality tiers](guides/post-processing-and-quality.md) | Tone mapping, bloom, DoF, auto exposure, LUTs, dynamic resolution, tier knobs |
 
-### Geometry & assets
+### Geometry and assets
 
 | Guide | Covers |
 | --- | --- |
 | [Geometry in code](guides/geometry-in-code.md) | Three.js-compatible primitives, curves, and multi-part `createModel` trees |
-| [Custom meshes](guides/custom-meshes.md) | `buildMesh` / `buildMeshes`, vertex precision, tangents, skinning, >65,535 vertices |
-| [Assets and packs](guides/assets-and-packs.md) | glTF → `.bin` packing, streaming loads, merging packs, skinned bounds |
+| [Custom meshes](guides/custom-meshes.md) | `buildMesh` and `buildMeshes`, vertex precision, tangents, skinning, splitting above 65,535 vertices |
+| [Assets and packs](guides/assets-and-packs.md) | glTF to `.bin` packing, streaming loads, merging packs, skinned bounds |
 
-### Subsystems & workflows
+### Subsystems and workflows
 
 | Guide | Covers |
 | --- | --- |
 | [Animation](guides/animation.md) | Skeletons, clips, layered state graphs, morph weights, IK, look-at, spring bones |
 | [Audio](guides/audio.md) | Buses, spatial sound, sprites, ducking, snapshots, reverb, music stems, dialogue |
-| [Input](guides/input.md) | Frame snapshot model, action maps, contexts, look helper, orbit camera, touch, gestures, picking, replay |
+| [Input](guides/input.md) | Frame snapshots, action maps, contexts, look helper, orbit camera, touch, gestures, picking, replay |
 | [Physics](guides/physics.md) | Worlds, fixed stepping, bodies, handles, shapes, filtering, sensors, solver options |
-| [Physics: joints, queries, and replays](guides/physics-joints-and-queries.md) | Joints, ray/shape queries, events, CCD, character controller, builders, determinism |
-| [Coming from three.js](guides/coming-from-three.md) | Direct class and workflow mapping from three.js |
-| [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, no-range loading, sandbox testing |
-| [Performance rules](guides/performance.md) | Zero-allocation game code, per-feature cost model, key stats |
-| [Troubleshooting](guides/troubleshooting.md) | Common errors, WebGPU issues, stale handles, sandbox failures, Linux GPU setup |
+| [Physics: joints, queries, and replays](guides/physics-joints-and-queries.md) | Joints, ray and shape queries, events, CCD, character controller, builders, determinism |
+| [Coming from three.js](guides/coming-from-three.md) | Class and workflow mapping from three.js |
+| [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |
+| [Performance rules](guides/performance.md) | Allocation-free update code, per-feature cost model, key stats |
+| [Troubleshooting](guides/troubleshooting.md) | Common WebGPU, scene, handle, asset, physics, and sandbox errors |
 
 ## Reference
 
 | Document | Covers |
 | --- | --- |
-| [API digest](reference/api-digest.md) | Compact one-screen signature sheet (ideal for quick lookup or LLM context) |
-| [API reference](reference/api-reference.md) | Hub linking to per-module API tables in [`reference/api/`](reference/api/engine-and-scene.md) |
-| [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for all scripts in `tools/` |
-| [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test harness record |
-| [Pack format](reference/pack-format.md) | `ZRZ1` binary pack structure, TOC, codecs, and limits |
-| [Architecture](../ARCHITECTURE.md) | Top-level contract, invariants, module boundaries, and links to deep-dive internals |
+| [API digest](reference/api-digest.md) | The entire public API on one screen |
+| [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
+| [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
+| [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
+| [Pack format](reference/pack-format.md) | `ZRZ1` binary pack layout, TOC, codecs, and limits |
+| [Architecture](../ARCHITECTURE.md) | System contract, invariants, and module boundaries |
 
 ## Development
 
 | Document | Covers |
 | --- | --- |
 | [Setup and testing](development/setup-and-testing.md) | Repo layout, coding rules, local checks, and CI workflows |
-| [GPU testing](development/gpu-testing.md) | Driving Chrome via `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
-| [Benchmarks and quality](development/benchmarks-and-quality.md) | When to run each suite and map to [`bench/`](../bench/README.md) |
+| [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
+| [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [Plan 0.5.0: performance](development/plan-0.5.0.md) | Performance release gate, milestones, and [baseline inventory](development/plan-0.5.0-baseline.md) |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
-| [Design RFCs](design/README.md) | Upcoming module designs (§§16–23) and recorded design decisions |
+| [Design RFCs](design/README.md) | Upcoming module designs (§§16–23) and decision ledger |

@@ -1,10 +1,10 @@
 # Your first game
 
-Build a small interactive scene combining rendering, keyboard controls, rigid-body physics, and a landing sound. Every per-frame call stays allocation-free.
+Let's put together a small playable scene: a floor, a controllable cube, and a stack of crates you can ram into. Everything in the frame loop stays allocation-free.
 
-## 1. Set up the engine and materials
+## 1. Engine and materials
 
-Start with a standard `<canvas id="view">` filling the viewport, then initialize the engine and a pair of materials:
+Start with a full-viewport `<canvas id="view">`, create the engine, and define three simple materials. Colors in Zorza are linear floats, so `color.fromHex` converts sRGB hex codes for us:
 
 ```ts
 import {
@@ -45,9 +45,9 @@ const materials = [
 ];
 ```
 
-## 2. Build the scene
+## 2. Scene, camera, and sun
 
-Create a static floor, a player box, and a stack of physics crates, lit by a shadowed directional sun:
+Place the floor as a static (its top sits at `y = 0`) and leave the player and crate meshes ready to spawn:
 
 ```ts
 const floorMesh = buildMesh({ name: 'floor', ...geometry.box(20, 1, 20), material: 0 });
@@ -83,11 +83,11 @@ resize();
 new ResizeObserver(resize).observe(canvas);
 ```
 
-## 3. Add physics bodies and pair them with scene instances
+## 3. Physics bodies paired with scene instances
 
-Physics and rendering are separate modules. Keep parallel handle arrays to sync poses each frame.
+Physics doesn't know about the renderer. Keep two parallel handle arrays and copy poses over each frame.
 
-Note that `zorzajs/physics` `box(hx, hy, hz)` takes **half extents**, whereas `geometry.box(w, h, d)` takes full sizes:
+Watch one easy gotcha: `zorzajs/physics` `box(hx, hy, hz)` takes **half extents**, whereas `geometry.box(w, h, d)` takes full sizes. An `0.8 m` cube needs `physBox(0.4, 0.4, 0.4)`:
 
 ```ts
 const world = new World();
@@ -96,7 +96,6 @@ world.createBody({ type: 'static', shape: physBox(10, 0.5, 10), position: [0, -0
 const bodyHandles: number[] = [];
 const instanceHandles: number[] = [];
 
-// Player (dynamic cube)
 const playerBody = world.createBody({
   shape: physBox(0.4, 0.4, 0.4),
   mass: 10,
@@ -106,7 +105,6 @@ const playerBody = world.createBody({
 bodyHandles.push(playerBody);
 instanceHandles.push(scene.spawn('player'));
 
-// Stack of crates to push over
 const crateShape = physBox(0.4, 0.4, 0.4);
 for (let row = 0; row < 4; row++) {
   bodyHandles.push(
@@ -115,12 +113,14 @@ for (let row = 0; row < 4; row++) {
   instanceHandles.push(scene.spawn('crate'));
 }
 
-// Preallocated pose buffer: 7 floats (px, py, pz, qx, qy, qz, qw) per body slot
+// Allocate scratch buffers once up front (7 floats per body slot: px py pz qx qy qz qw).
 const poses = new Float32Array(7 * 32);
 const playerVel = new Float64Array(3);
 ```
 
-## 4. Bind keyboard and gamepad controls
+## 4. Controls
+
+Bind WASD and the left gamepad stick to a 2D movement axis, and Space / PadA to jump:
 
 ```ts
 const input = createInput({ element: canvas });
@@ -136,9 +136,9 @@ actions.bind(jump, 'Space');
 actions.bind(jump, 'PadA');
 ```
 
-## 5. Run the frame loop
+## 5. The frame loop
 
-Sample input first, apply forces/impulses, step physics, copy interpolated poses into the scene, and inspect contact events:
+Snapshot input first, apply forces and jump impulses, step physics, copy interpolated poses to the scene, and inspect contact events:
 
 ```ts
 const MOVE_FORCE = 180;
@@ -150,7 +150,7 @@ engine.start(scene, camera, (dt) => {
   const mx = actions.x(move);
   const my = actions.y(move);
   if (mx !== 0 || my !== 0) {
-    // Forward is -Z, right is +X
+    // Forward is -Z, right is +X.
     world.applyForce(playerBody, mx * MOVE_FORCE, 0, -my * MOVE_FORCE);
   }
 
@@ -174,18 +174,13 @@ engine.start(scene, camera, (dt) => {
     );
   }
 
-  // React to hard impacts (trigger audio here with zorzajs/audio)
   const ev = world.events;
   for (let k = 0; k < ev.count; k++) {
     if (ev.type[k] === EVENT_CONTACT_BEGIN && ev.speed[k] > 2.5) {
-      // e.g. audio.play('crate/hit', { volume: Math.min(1, ev.speed[k] / 8) });
+      // Good place to trigger a thud via zorzajs/audio.
     }
   }
 });
 ```
 
-## Where to go next
-
-- Add sound effects and spatial audio: [Audio](../guides/audio.md)
-- Load animated glTF characters: [Assets and packs](../guides/assets-and-packs.md) and [Animation](../guides/animation.md)
-- Keep your update loop GC-free as your game grows: [Performance rules](../guides/performance.md)
+Next up: add sound effects with [Audio](../guides/audio.md), load glTF models via [Assets and packs](../guides/assets-and-packs.md), or read [Performance rules](../guides/performance.md) before scaling up your update loop.

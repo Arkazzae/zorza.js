@@ -1,10 +1,10 @@
 # Particles
 
-GPU-evaluated billboard particles for fire, smoke, sparks, dust, and bursts. The CPU only writes spawn records (32 bytes per newly born particle); the GPU computes every living particle's position, size, and color.
+Zorza evaluates billboard particles on the GPU. Your CPU code only writes a 32-byte record when a particle spawns; after that, living particles cost zero JavaScript unless you explicitly turn on CPU sorting.
 
-## Declaring kinds and spawning emitters
+## Kinds and emitters
 
-Declare particle **kinds** up front in `SceneOptions.particles` so pipelines compile and ring buffers allocate during `createScene`. Add, move, burst, and remove **emitters** at runtime with zero allocations:
+Declare particle **kinds** up front in `SceneOptions.particles` so pipelines compile and ring buffers allocate during `createScene`. At runtime, add, move, burst, and remove **emitters** without allocating:
 
 ```ts
 const scene = await engine.createScene(content, {
@@ -48,60 +48,52 @@ const scene = await engine.createScene(content, {
 
 const p = scene.particles!;
 const brazier = p.addEmitter('fire', { position: [-2.5, 0.6, 0] });
-const hit = p.addEmitter('sparks', { rate: 0 }); // burst-only
+const hit = p.addEmitter('sparks', { rate: 0 }); // bursts only
 
 // On impact (allocation-free):
 p.setEmitterPosition(hit, x, y, z);
 p.burst(hit, 80);
 ```
 
-- `addEmitter` returns a generation-checked handle, or `0` when all `maxEmitters` (default `4`) slots are busy. Dead handles are safe no-ops.
-- Invalid `ParticleKindDesc` fields fail `createScene` with an `EngineError`. Full field reference: [Particles API](../reference/api/particles.md).
+`addEmitter` returns a generation-checked handle, or `0` if every slot up to `maxEmitters` (default `4`) is busy. Dead handles are safe no-ops. Invalid fields in `ParticleKindDesc` fail `createScene` with an `EngineError` (full table: [Particles API](../reference/api/particles.md)).
 
 ## Shapes and motion
 
-| Behavior | Fields |
+| What you want | Fields |
 | --- | --- |
 | Spawn volume | `shape`: `{ kind: 'point' }`, `{ kind: 'sphere', radius, surface? }`, `{ kind: 'box', size: [x, y, z] }`, `{ kind: 'disc', radius }`, `{ kind: 'cone', radius, angle }` |
-| Emission cone | `direction` (default `[0, 1, 0]`), `spread` (half-angle in radians; `Math.PI` = omnidirectional) |
-| Radial burst | `shape: { kind: 'sphere', radius }`, `radial: true` |
-| Speed & emitter velocity | `speed` (number or `[min, max]`), `inherit` (fraction of emitter velocity) |
-| Forces | `gravity: [x, y, z]` (m/s²), `drag` (1/s), `turbulence: { amplitude, frequency }` (m, Hz) |
-| Ground bounce | `ground: { height, bounce, friction }` (`bounce ≤ 0.95`; requires `drag: 0`) |
-| Ground kill | `ground: { height, kill: true }` |
+| Emission cone | `direction` (default `[0, 1, 0]`), `spread` (half-angle in radians; `Math.PI` is every direction) |
+| Radial explosion | `shape: { kind: 'sphere', radius }`, `radial: true` |
+| Speed and emitter motion | `speed` (number or `[min, max]`), `inherit` (share of emitter velocity) |
+| Gravity, drag, wander | `gravity: [x, y, z]` (m/s²), `drag` (1/s), `turbulence: { amplitude, frequency }` (m, Hz) |
+| Floor bounce or kill | `ground: { height, bounce, friction }` (`bounce ≤ 0.95`, needs `drag: 0`) or `{ height, kill: true }` |
 
-- Particles simulate in world space and interpolate birth positions along a moving emitter's path so fast emitters leave smooth trails rather than clumps.
-- Ground bounces solve analytically (exact hop series until rest). Combining `drag > 0` with bouncing is rejected at load.
+Particles live in world space and spread new spawns along the emitter's movement path during the frame, so fast emitters draw smooth trails instead of clumps. Bounces solve analytically as an exact hop series until rest, which is why `drag > 0` and bouncing can't be combined.
 
-## Appearance, blending, and sorting
+## Look, blending, soft fade, and fog
 
-- **Size & color:** `size` (meters, number or range) × `sizeOverLife` `[t, factor]` keys. `color` is linear RGBA (values > 1 drive bloom) or `[t, r, g, b, a]` keys.
-- **Orientation:** `align: 'camera'` (with `rotation` and `spin`) or `'velocity'` (stretched by `speed * stretch`).
-- **Sprites:** Defaults to a soft circular dot. Pass `texture` (index into `SceneContent.textures`, straight alpha) and optional `sheet: { columns, rows, frames?, fps?, randomStart? }` (`fps: 0` plays once over lifetime).
-- **Lighting:** Emissive by default; `lit: true` shades with the environment and first directional light (no shadows).
-- **Blending:**
-  - `'additive'` *(default)* — fire, sparks, glow; order-independent.
-  - `'premultiplied'` — smoke, dust, debris; add `sort: true` for thick overlapping puffs (sorts live particles per emitter on the CPU, +4 B/particle upload). Emitters draw far-to-near after scene blended meshes.
-- **Soft particles:** `soft: 0.5` fades billboards over 0.5 m near scene surfaces on `high` and `ultra` tiers (ignored on `low` and `medium`).
-- **Fog:** Fogged by default in scenes with fog; set `fog: false` for flares or UI-like effects.
+`size` (meters, number or range) multiplies by `sizeOverLife` `[t, factor]` keys. `color` takes linear RGBA (values above `1` trigger bloom) or `[t, r, g, b, a]` keys. Billboards default to camera-facing (`align: 'camera'` with `rotation` and `spin`); switch to `align: 'velocity'` and `stretch` for sparks, rain, and tracers.
 
-## Attaching, removal, and clock
+Without a `texture`, particles render as soft round dots. Pass a texture index from `SceneContent.textures` (straight alpha) and optional `sheet: { columns, rows, frames?, fps?, randomStart? }` for animated sprites (`fps: 0` plays once over lifetime). Particles are emissive by default; `lit: true` shades smoke and dust from the environment and first directional light (no shadows).
+
+`'additive'` (the default) works best for fire, sparks, and glows since order doesn't matter. `'premultiplied'` is for smoke, dust, and debris; add `sort: true` only when thick overlapping puffs visibly pop (sorting runs on the CPU per visible emitter and uploads 4 bytes per particle). Setting `soft: 0.5` fades billboards smoothly over 0.5 m near solid surfaces on `high` and `ultra` tiers (ignored on `low` and `medium`). In fogged scenes, particles take fog by default unless you set `fog: false`.
+
+## Attaching, removal, and pausing
 
 ```ts
 const torch = scene.spawn('torch');
 const flame = p.addEmitter('fire', { attach: torch, offset: [0, 0.4, 0] });
 
 p.removeEmitter(flame);       // stops spawning; live particles finish naturally
-p.removeEmitter(other, true); // clears immediately and frees the emitter slot
+p.removeEmitter(other, true); // wipes live particles and frees the slot right away
 ```
 
-- Removing a parent instance automatically removes attached emitters (draining live particles). A draining emitter holds its slot until its last particle expires.
-- `scene.particles.timeScale = 0` freezes all particle motion and spawning (for pause menus or deterministic screenshots). With `createEngine({ fixedDt })`, per-emitter seeds make particle streams deterministic.
+Despawning a parent instance removes attached emitters automatically (letting live particles drain). Remember that a draining emitter holds its slot until its last particle dies.
 
-## Performance and stats
+Set `scene.particles.timeScale = 0` to freeze particles for a pause menu or screenshot. With `createEngine({ fixedDt })`, per-emitter seeds keep particle output deterministic.
 
-- Scenes without `SceneOptions.particles` load zero particle code (lazy-imported) and pay zero cost.
-- Memory per kind: `maxEmitters × capacity × 32` bytes of GPU ring buffer.
-- Watch `engine.stats.particles` (`emitters`, `live`, `drawn`, `spawned`, `dropped`, `sorted`, `draws`, `uploadBytes`) and `cpuMs.particles`. If `dropped > 0`, raise `capacity` above `rate × maxLife`.
+## Cost and stats
+
+Scenes without `SceneOptions.particles` don't even load the particle chunk (it's dynamically imported). Each kind allocates `maxEmitters × capacity × 32` bytes of GPU ring buffer. Watch `engine.stats.particles` and `cpuMs.particles`; if `dropped > 0`, raise `capacity` above `rate × maxLife`.
 
 See `examples/viewer/index.html?scene=particles`.

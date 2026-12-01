@@ -1,61 +1,51 @@
 # Conventions
 
-Every module in Zorza.js shares one set of mathematical, graphical, and lifecycle conventions.
+Every module in Zorza.js follows the same coordinate, color, handle, and frame-order rules.
 
-## Space and units
+## Space, units, and matrices
 
 | Property | Convention |
 | --- | --- |
-| Units | Meters (length), seconds (time), radians (angles), kilograms (mass) |
-| Coordinate system | Right-handed: **+X right, +Y up, -Z forward** (matches glTF and three.js) |
-| Quaternions | `[x, y, z, w]` (unit length; callers normalize unless noted) |
+| Units | Meters, seconds, radians, kilograms |
+| Axes | Right-handed: **+X right, +Y up, -Z forward** (matches glTF and three.js) |
+| Quaternions | `[x, y, z, w]`, unit length (callers normalize unless a function says otherwise) |
 | Matrices | Column-major `Float32Array(16)`, column vectors (`mat4.mul(out, a, b)` computes `a * b`) |
 | Joint matrices | Row-major 3×4 (`Float32Array(12)` per joint, 3 rows of `vec4`) |
-| Triangle winding | Counter-clockwise (CCW) front faces; back faces culled unless `doubleSided: true` |
+| Winding | Counter-clockwise front faces; back faces are culled unless `doubleSided: true` |
 
-## Clip space and depth
+## Depth and clip space
 
-- **WebGPU NDC:** `z` in `[0, 1]`.
-- **Reverse-Z with infinite far plane:** the camera's near plane maps to `1.0` and infinity maps to `0.0`. There is no far plane parameter on `createCamera(fovY, near)`.
-- **Depth buffer:** `depth32float`, cleared to `0.0`, compare function `greater-equal`.
+Zorza uses WebGPU NDC (`z` in `[0, 1]`) with **reverse-Z** and an infinite far plane. The near plane maps to `1.0` and infinity maps to `0.0`, which is why `createCamera(fovY, near)` has no `far` argument. The depth buffer is `depth32float`, cleared to `0.0`, with compare function `greater-equal`.
 
-## Textures, UVs, and normals
+## UVs and normal maps
 
-- **UV origin:** Top-left `(0, 0)`, V increasing downward (glTF convention). Textures are never vertically flipped on upload.
-- **Primitive UVs:** `geometry.box`, `geometry.sphere`, and the other built-in primitives already invert V relative to three.js so images appear right-side up without flipping.
-- **Normal maps:** Tangent-space **+Y (green up)**, matching glTF. Shaders read R and G and reconstruct Z.
-- **Tangent frame:** MikkTSpace-compatible, `bitangent = sign * cross(normal, tangent)`.
+UVs follow glTF: `(0, 0)` is the top-left of the image and V increases downward. Textures are never flipped on upload. Built-in primitives (`geometry.box`, `geometry.sphere`, etc.) already flip V compared to three.js so images appear right-side up automatically.
+
+Normal maps use tangent-space **+Y (green up)**, matching glTF. Shaders read R and G and reconstruct Z. Tangent frames follow MikkTSpace (`bitangent = sign * cross(normal, tangent)`).
 
 ## Color spaces
 
-- **All runtime numbers are linear scene-referred RGB(A):** `MaterialDesc.baseColorFactor`, `emissiveFactor`, `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `SpawnOptions.tint`, vertex colors, and particle colors.
-- **Converting sRGB hex values:** Use `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core` (or pass hex directly to `Model.add(..., { color: 0xRRGGBB })`, which converts automatically).
-- **Textures:**
-  - `baseColor`, `emissive`, `specular` → `colorSpace: 'srgb'` (alpha remains linear)
-  - `normal`, `orm` → `colorSpace: 'linear'`
-- **Output:** The renderer shades in linear HDR (`rg11b10ufloat` or `rgba16float`) and converts to sRGB in the output pass after exposure and tone mapping.
+Every numeric color you pass into the API is **linear scene-referred RGB(A)**: `baseColorFactor`, `emissiveFactor`, `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `SpawnOptions.tint`, vertex colors, and particle colors. If you have an sRGB hex color like `0xff8800`, convert it with `color.fromHex(out, 0xff8800)` from `zorzajs/core` (the one exception is `Model.add(..., { color: 0xff8800 })`, which converts hex for you).
+
+For textures, mark `baseColor`, `emissive`, and `specular` as `colorSpace: 'srgb'` (alpha stays linear), and `normal` and `orm` as `colorSpace: 'linear'`. The renderer shades in linear HDR (`rg11b10ufloat` or `rgba16float`) and converts to sRGB at the end of the output pass after exposure and tone mapping.
 
 ## Handles
 
-Scene instances, anchors, particle emitters, audio voices, and physics bodies/colliders/joints are all addressed by **generation-checked integer handles** (never `0`):
+Scene instances, anchors, particle emitters, audio voices, and physics bodies, colliders, and joints are all generation-checked integers (never `0`). The low bits hold a slot index and the high bits hold a generation counter.
 
-- Low bits hold the slot index; high bits hold a generation counter.
-- Destroying an object invalidates its handle immediately.
-- Reads and writes on a dead handle are safe no-ops (`isAlive` returns `false`, `slotOf` returns `-1`, setters do nothing).
-- Creating a dependent resource on a dead handle (such as `world.addCollider` on a destroyed body) throws an `EngineError`.
+Destroying an object kills its handle immediately. Any read or write on a dead handle is a safe no-op (`isAlive` returns `false`, `slotOf` returns `-1`, setters do nothing). Only calls that create a dependent object on a dead parent (like `world.addCollider` on a destroyed body) throw an `EngineError`.
 
 ## Frame execution order
 
-Each call to `engine.frame` (or tick of `engine.start`) runs in this exact order:
+Each `engine.frame` call (or tick of `engine.start`) runs in this order:
 
-1. Your `update(dt, time)` callback (sample input, step physics, update animation, mutate transforms/lights/particles).
-2. Removal flush (`despawn` queue drains; cascaded child attachments run).
+1. Your `update(dt, time)` callback (sample input, step physics, update animation, move instances and lights).
+2. Removal flush (`despawn` queue drains and cascades child attachment policies).
 3. Attachment resolver (propagates parent and joint transforms to children).
-4. Renderer (dirty uploads, culling, shadows, light clustering, main pass, particles, post-processing, output pass).
+4. Renderer (dirty GPU uploads, culling, shadows, light clustering, main pass, particles, post-processing, output pass).
 5. Anchor projection (projects 3D anchors into CSS pixel coordinates).
-6. Your optional `after()` callback (apply anchor DOM transforms, read `engine.stats`).
+6. Your optional `after()` callback (apply anchor DOM styles, inspect `engine.stats`).
 
-## Allocation discipline
+## Where allocations happen
 
-- **Load time (`createEngine`, `createScene`, `buildMesh`, `createModel`, `openPack`, `new World`):** allocates and validates strictly, throwing `EngineError` or `PackError` on bad input.
-- **Frame loop (`update`, `setTransform`, `step`, `beginFrame`, `world.update`):** zero heap allocations in steady state. Math helpers in `zorzajs/core` write into caller-supplied `out` buffers (`vec3.add(out, a, b)`).
+Load-time calls (`createEngine`, `createScene`, `buildMesh`, `createModel`, `openPack`, `new World`) allocate freely and validate strictly, throwing `EngineError` or `PackError` on bad input. Per-frame calls (`update`, `setTransform`, `step`, `beginFrame`, `world.update`) don't allocate in steady state, and `zorzajs/core` math functions write into caller-owned `out` arrays.

@@ -1,58 +1,48 @@
 # Physics and audio internals (§12 & §13)
 
-Deep-dive contracts, measured performance, and known limits for `src/physics/` and `src/audio/`.
-
----
+Technical contracts, measured baselines, and known limits for `src/physics/` and `src/audio/`.
 
 ## Physics (`src/physics/`, §12)
 
-Pure TypeScript 3D rigid-body engine (`~10k` lines, zero WASM, zero dependencies, runs identically in browser and Node).
+A pure TypeScript 3D rigid-body engine (~10k lines, zero WASM, zero dependencies) that runs identically in browsers and Node.
 
-### Simulation & solver architecture
+### Simulation and solver
 
-- **Stepping:** Fixed `1/60 s` step (`maxStepsPerCall = 8`), `2` collision substeps × `2` solver substeps (`4` substeps/step). All state lives in `StateRegistry` typed arrays. Steady-state allocation gate: `< 32 B/step` best, `< 128 B` median, `< 64 KiB` retained (`pile1000` over 2,000 steps measured `2,952 B`).
-- **Broad phase:** Dual dynamic AABB trees (static + moving, SAH + AVL). Leaf padding `min(0.25 * thickness, 5 cm) + speculativeDistance`.
-- **Narrow phase:** Analytic sphere-sphere, capsule-capsule, convex-plane; SAT box-box; disc intersection for cylinder cap-on-cap; GJK + EPA with face snapping and clipping to 4-point persistent manifolds with feature IDs.
-- **Contact solver (`contactMode: 'rigid'` default):** Block manifold solve, `10 µm` slop, `maxPushVelocity = 1 m/s`, adaptive relax pass (removes push momentum), bottom-up support pass (stops tall/heavy stacks sinking). Optional `'soft'` and `'ngs'` modes. 2D centroid friction, rolling/spinning resistance, restitution above `0.2 m/s` (approach speed read from the bodies' velocities between substeps, [P3](#toward-piles-that-come-to-rest-piece-p3)), gyroscopic torque, island sleeping, speculative + sweep CCD (`ccd: true`).
-- **Shapes:** Sphere, box, capsule, cylinder (special thin-disc handling), convex hull (`buildHull`), compound, rounded margins, static/kinematic plane, active-edge BVH triangle mesh, on-demand heightfield.
-- **Joints & helpers:** Fixed, ball, hinge, slider, distance, spring, cone-twist (breakable); ray/shape cast, overlaps, closest point (`QueryFilter`, 4,096-event ring); `CharacterController`; builders (`stack`, `pyramid`, `chain`, `ragdoll`); `writeTransforms` (7 f32/body), `writeMatrices` (3×4), `debugDraw`.
+`step(dt)` runs up to `maxStepsPerCall` (`8`) fixed `1/60 s` steps, each split into `2` collision substeps × `2` solver substeps (`4` total substeps). All state lives in `StateRegistry` typed arrays; steady-state allocation stays below `32 B/step` best, `128 B` median, and `64 KiB` retained (`pile1000` over 2,000 steps measured `2,952 B`).
+
+The broad phase maintains two dynamic AABB trees (static and moving, SAH + AVL) with leaf padding `min(0.25 * thickness, 5 cm) + speculativeDistance`. The narrow phase runs analytic routines for sphere-sphere, capsule-capsule, and convex-plane, SAT for box-box, disc intersection for cylinder cap-on-cap, and GJK + EPA with face snapping and clipping to 4-point persistent manifolds with feature IDs for everything else.
+
+The default `contactMode: 'rigid'` solver solves each manifold as a block with `10 µm` slop, `maxPushVelocity = 1 m/s`, an adaptive relax pass (to strip out push momentum), and a bottom-up support pass so tall and heavy stacks don't sink (`'soft'` and `'ngs'` are optional). It includes 2D centroid friction, rolling and spinning resistance, restitution above `0.2 m/s` (with the approach speed read from the bodies' velocities between substeps, [P3](#toward-piles-that-come-to-rest-piece-p3)), gyroscopic torque, island sleeping, speculative plus sweep CCD (`ccd: true`), 7 breakable/motorized joint types, scene queries (`QueryFilter`, 4,096-event ring), `CharacterController`, builders, `writeTransforms` (7 f32/body), `writeMatrices` (3×4), and `debugDraw`.
 
 ### Handles (`#handles`)
 
-Body, collider, and joint handles use the §15 generation-checked integer format (`< 2³⁰`, never `0`). One split (`handleSplit(max(maxBodies, maxColliders, maxJoints) - 1)`) gives 13 slot bits and `generationLimit = 131,071` at defaults.
+Body, collider, and joint handles use the §15 generation-checked integer format (`< 2³⁰`, never `0`). One split (`handleSplit(max(maxBodies, maxColliders, maxJoints) - 1)`) gives 13 slot bits and `generationLimit = 131,071` at defaults. Public calls validate handles in O(1); dead handles are safe no-ops on reads and writes and throw `EngineError` on dependent creation (`addCollider`, `createJoint`). Destroying a body kills its colliders and joints without emitting `EVENT_JOINT_BREAK`.
 
-- Public API validates handles in O(1); dead handles are safe no-ops on reads/writes and throw `EngineError` on dependent creation (`addCollider`, `createJoint`). Destroying a body kills its colliders and joints without emitting `EVENT_JOINT_BREAK`.
-- **LIFO slot reuse (deviation from scene FIFO):** Preserves deterministic iteration order across snapshots and replays. Measured handle overhead: `0.988–1.010×` (within noise).
+Unlike scene instances (FIFO), physics reuses free slots **LIFO** to keep iteration order deterministic across snapshots and replays. Measured handle overhead sits within noise (`0.988–1.010×`).
 
 ### Determinism (`#determinism`)
 
-Enforced across all of `src/physics/` by `tools/check-architecture.ts` (zero exceptions):
+`tools/check-architecture.ts` checks every file in `src/physics/` with zero exceptions: only `+ - * /`, `Math.sqrt`, and exact ECMA-262 Math operations are allowed (trig functions, `**`, `Math.random`, `Date`, `performance`, and `crypto` are rejected). `src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `hash()` (32-bit FNV-1a), `snapshot()`, and `restore()` verified bit-identical between Node 26.11.1 and Chrome 158 across all 11 benchmark scenes. Piece P3 ([below](#toward-piles-that-come-to-rest-piece-p3)) has changed the step since, within these rules (`check-architecture`: 0 violations); its runs repeat bit for bit in Node and a snapshot taken mid-pour restores bit for bit (`test/physics/determinism.test.ts`), but the Node–Chrome comparison hasn't been rerun.
 
-- Permits only `+ - * /`, `Math.sqrt`, and exact ECMA-262 Math operations. Rejects trig functions, `**`, `Math.random`, `Date`, `performance`, and `crypto`.
-- Uses its own double-precision trig (`src/physics/math.ts`: Taylor/Horner `sin`/`cos` within 1 ULP on `±2π` and 2 ULP to 20k rad; arithmetic `atan2`).
-- `hash()` (32-bit FNV-1a), `snapshot()`, and `restore()` verified bit-identical between Node 26.11.1 and Chrome 158 across all 11 benchmark scenes. Piece P3 ([below](#toward-piles-that-come-to-rest-piece-p3)) changed the step since, within these rules (`check-architecture`: 0 violations); its runs repeat bit for bit in Node and a snapshot taken mid-pour restores bit for bit (`test/physics/determinism.test.ts`), but the Node–Chrome comparison has not been rerun.
-
-### Measured baseline & known limits (`#limits`)
+### Measured baseline and known limits (`#limits`)
 
 Measured on i7-12700K (Node 26.11.1, mean ms/step at defaults):
 
 | Scene | Zorza | Rapier | Rapier SIMD | Havok | Jolt | cannon-es |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `pile1000` | `2.30` (0.024 mm overlap, all asleep) | `0.63` | `0.46` | `0.96` | `9.01` | `24.4` |
-| `rest2000` | `0.63` | — | — | `0.11` | `0.22` | — |
-| `cylinders200` | `0.79` | — | `0.73` | — | `7.55` (tuned) | — |
+| `rest2000` | `0.63` | n/a | n/a | `0.11` | `0.22` | n/a |
+| `cylinders200` | `0.79` | n/a | `0.73` | n/a | `7.55` (tuned) | n/a |
 | `cylinderstack20` | `0.066` *(only default that stands)* | fails | fails | fails | fails | fails |
-| `boxstack10` | `0.052` | — | — | `0.019` | `0.039` (tuned) | — |
-| `rays1000` | `1.31` | — | — | `0.30` | `2.49` (tuned) | — |
-| `chain20` | `0.20` (5.7 mm gap) | — | — | `0.046` | — | — |
+| `boxstack10` | `0.052` | n/a | n/a | `0.019` | `0.039` (tuned) | n/a |
+| `rays1000` | `1.31` | n/a | n/a | `0.30` | `2.49` (tuned) | n/a |
+| `chain20` | `0.20` (5.7 mm gap) | n/a | n/a | `0.046` | n/a | n/a |
 
-Measured before piece P3, which leaves every final pose in this table unchanged except `rays1000`'s (274 bodies awake at the end instead of 280). Bundle size: `179.6 KiB` minified / `68.2 KiB` gzip (vs Rapier `1,624 KiB`, Havok `656 KiB`, Jolt `933 KiB`).
+Measured before piece P3, which leaves every final pose in this table unchanged except `rays1000`'s (274 bodies awake at the end instead of 280). Bundle size is `179.6 KiB` minified / `68.2 KiB` gzip (compared to Rapier `1,624 KiB`, Havok `656 KiB`, Jolt `933 KiB`).
 
-**Known limits:**
-- Dense poured piles do not yet settle ([P3](#toward-piles-that-come-to-rest-piece-p3)): in the benchmark suite's own scenes `pour` has 186/200 discs awake at 20 s (≈ `9 ms/step`; deepest overlap 0.98 mm, 63 pairs > 0.1 mm) and `bin` 258/1,000 boxes (≈ `12.5 ms/step`; 1.63 mm, 29 pairs, 14 boxes over the wall as before); before P3 these scenes left 0.71 mm and 47 pairs, 1.44 mm and 22 (piece 1 alone: `pour` 1.15 mm and 30 pairs, `bin` unchanged), single-run differences that the 12-seed medians do not show. Over 12 gate seeds `pour` never sleeps (on 2, only 1–3 discs rolling on their rims stay awake) and `bin` stays awake on 3.
-- `pile1000` mean step time is `2.4–3.6×` slower than Havok/Rapier (`solver.ts#solve` ~40% V8 self-time); tracked in [Plan 0.5.0](../development/plan-0.5.0.md).
-- `shapeCast` and `closestPoint` skip triangle meshes and heightfields.
-- Body/collider/joint capacities are fixed at world construction (`maxBodies` default 4,096, max `2²⁴`).
+Current limits: dense poured piles don't settle yet ([P3](#toward-piles-that-come-to-rest-piece-p3)); `pile1000` mean step time trails Havok/Rapier by 2.4–3.6× (`solver.ts#solve` is ~40% of V8 self-time, tracked in [Plan 0.5.0](../development/plan-0.5.0.md)); `shapeCast` and `closestPoint` skip triangle meshes and heightfields; and world capacities are fixed at construction (`maxBodies` default 4,096, max `2²⁴`).
+
+In the benchmark suite's own scenes, `pour` has 186/200 discs awake at 20 s (≈ `9 ms/step`; deepest overlap 0.98 mm, 63 pairs > 0.1 mm) and `bin` 258/1,000 boxes (≈ `12.5 ms/step`; 1.63 mm, 29 pairs, 14 boxes over the wall as before). Before P3 these scenes left 0.71 mm and 47 pairs, 1.44 mm and 22 (piece 1 alone: `pour` 1.15 mm and 30 pairs, `bin` unchanged), single-run differences that the 12-seed medians don't show. Over 12 gate seeds, `pour` never sleeps (on 2, only 1–3 discs rolling on their rims stay awake) and `bin` stays awake on 3.
 
 ### Toward piles that come to rest (piece P3)
 
@@ -110,15 +100,13 @@ No cost change is resolvable above the noise (5 % treated as noise on this share
 - **Cost:** a dedicated cylinder narrow phase (analytic rim–plane, cap–cap, rim–rim) instead of GJK + EPA, which carry `pour`'s ~2,100 disc pair calls per step.
 - **Freezing quiet bodies inside an awake island**, so the settled part of a heap stops costing solver passes while a few bodies at its edge still move.
 
----
-
 ## Audio (`src/audio/`, §13)
 
 Standalone Web Audio API engine (`zorzajs/audio`, zero renderer dependency):
 
-- **Lifecycle:** Lazy `AudioContext` creation, gesture unlock, auto-suspend on page hide/silence, separate `hostVolume` multiplier for embedding platforms. Never fetches unsolicited URLs.
-- **Sources & playback:** Multi-format selection, decoded `AudioBuffer`s (short SFX) and `<audio>` streams (long music/ambience), Howler-compatible sprites, library scanning (`scanLibrary`), explicit preload/unload cache.
-- **Voices:** Pooled handle-addressed voices (`48` real / `128` virtual default), volume/rate/detune/pan/loop/seek/pause/fades/sample-accurate start, variant selection (`random`/`round-robin`/`shuffle`), pitch/volume jitter, per-sound steal policy (`oldest`/`quietest`/`refuse`), cooldowns, global priority stealing, and virtualization of inaudible loops.
-- **Mixing & spatialization:** 6 default buses (`master`, `music`, `ambience`, `effects`, `voice`, `interface`) + `reverb` send return, master limiter (`-1 dBFS`), per-bus filters/compressors, ducking, snapshots, procedural convolution reverb (`generateImpulse`), and camera-driven equal-power/HRTF spatial audio with distance rolloff and directional cones.
-- **Music & dialogue:** Crossfading tracks, sample-aligned intro+loop, synchronized stems; prioritized dialogue queue with subtitle callbacks, automatic music/ambience ducking, and loudness envelopes for lip-sync (`mouth(speaker)`).
-- **Verification:** Pure logic tested under `node --test` (`test/audio/`); signal-level mixing verified via `OfflineAudioContext` in `examples/audio/index.html`.
+- Lazy `AudioContext` creation with gesture unlock, auto-suspend on tab hide or silence, and a separate `hostVolume` multiplier for embed platforms. Never fetches unsolicited URLs.
+- Multi-format source selection, decoded `AudioBuffer`s for short SFX, `<audio>` streams for long music/ambience, Howler-compatible sprites, `scanLibrary()` folder mapping, and explicit preload/unload caching.
+- Pooled handle-addressed voices (`48` real / `128` virtual default) supporting volume, rate, detune, pan, loop regions, seek, pause, sample-accurate fades and scheduling, variant selection (`random`/`round-robin`/`shuffle`), pitch/volume jitter, per-sound steal policies (`oldest`/`quietest`/`refuse`), cooldowns, global priority stealing, and virtualization of inaudible loops.
+- Six default buses (`master`, `music`, `ambience`, `effects`, `voice`, `interface`) plus a `reverb` send return, `-1 dBFS` master limiter, per-bus filters and compressors, ducking, snapshots, procedural convolution reverb (`generateImpulse`), and camera-driven equal-power/HRTF spatialization with distance rolloff and directional cones.
+- Crossfading music player with sample-aligned intro+loop and synchronized stems; prioritized dialogue queue with subtitle callbacks, automatic music/ambience ducking, and lip-sync loudness envelopes (`mouth(speaker)`).
+- Pure logic tested under `node --test` (`test/audio/`); signal-level mixing verified via `OfflineAudioContext` in `examples/audio/index.html`.

@@ -1,10 +1,8 @@
 # Lights and shadows
 
-Configure point, spot, and directional lights, control groups with layers and channels, tune shadow maps and static shadow caching, and scale to hundreds of local lights with clustering.
+Pass your initial lights in `SceneContent.lights`, then move them or adjust layer brightness per frame without allocating anything.
 
 ## Light types
-
-Put initial lights in `SceneContent.lights` (`LightDesc[]`) and update them allocation-free at runtime with `setLight`, `setLightPosition`, and `setLightDirection`.
 
 | `kind` | Key fields | Falloff |
 | --- | --- | --- |
@@ -12,8 +10,7 @@ Put initial lights in `SceneContent.lights` (`LightDesc[]`) and update them allo
 | `'spot'` | Point fields + `direction` (pointing away from light), `innerAngle`, `outerAngle` | Point falloff × smooth cone (`outerAngle` default `45°`, `innerAngle` default `0.8 × outer`, half-angles in radians) |
 | `'directional'` | `direction` (direction light travels), `color`, `intensity` | None (`position` and `range` are required by the type and ignored) |
 
-- `color` is linear RGB. A scene supports up to 3 directional lights for shading; the first shadowed directional light gets cascades.
-- Size `SceneOptions.maxLights` (default `max(64, content.lights.length)`) at scene build.
+Light colors are linear RGB. Up to 3 directional lights shade a scene, and the first shadowed directional light receives cascades. Set `SceneOptions.maxLights` (default `max(64, content.lights.length)`) at scene build if you plan to add lights later via `scene.setLight`.
 
 ```ts
 import type { LightDesc } from 'zorzajs';
@@ -51,12 +48,13 @@ scene.setLayerIntensity(1, 0.85 + 0.15 * Math.sin(time * 23)); // flicker layer 
 
 ## Layers and channels
 
-- **Layers (`0–7`):** Every light belongs to one layer. `scene.setLayerIntensity(layer, value)` scales all lights in that layer with a single float per frame (ideal for flickers, room switches, or day/night mixes).
-- **Channels (`channels` & `lightMask`):** Bitmasks (default all bits set). A light illuminates an instance only when `(light.channels & instance.lightMask) !== 0`. Use channels to keep interior lights from bleeding across rooms or to isolate character rim lights.
+Every light belongs to one of 8 **layers** (`0–7`). Calling `scene.setLayerIntensity(layer, value)` scales every light in that layer with a single float per frame, which is ideal for flickering lamps, switching rooms off, or blending day and night.
+
+**Channels** (`LightDesc.channels` and `SpawnOptions.lightMask` / `StaticInstanceDesc.lightMask`) are bitmasks with all bits set by default. A light affects an instance only when their masks share a bit, so you can keep a room's lamp from bleeding through walls or isolate a character's rim light.
 
 ## Shadows
 
-Enable with `castShadows: true` and an optional `shadow` (`ShadowDesc`) on a light.
+Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`) on a light.
 
 | Tier | Atlas page size | Max shadowed spot/point lights | Max directional cascades |
 | --- | ---: | ---: | ---: |
@@ -65,42 +63,30 @@ Enable with `castShadows: true` and an optional `shadow` (`ShadowDesc`) on a lig
 | `high` | 1024 | 4 | 4 |
 | `ultra` | 2048 | 4 | 4 |
 
-Shadow views are assigned **at `createScene`** in light-array order (up to 32 total views: 1 per spot, 6 per point, 1 per directional cascade). You can toggle `castShadows` off and on via `setLight`, but you cannot grant shadows to a light that lacked them at build time or change a shadowed light's `kind`.
+Shadow views are handed out **at `createScene`** in light-array order, up to 32 views total (1 per spot, 6 per point, 1 per directional cascade). You can toggle `castShadows` off and on later with `setLight`, but you can't grant shadows to a light that didn't ask for them at build time or change a shadowed light's `kind`.
 
-### `ShadowDesc` options
-
-| Field | Default | Meaning |
+| `ShadowDesc` field | Default | Meaning |
 | --- | --- | --- |
-| `resolution` | `1` (spot/cascade), `0.5` (point cube face) | Fraction of the tier's atlas page in `(0, 1]`, rounded down to a power of two (`0.5` uses 1/4 memory). |
-| `normalBias` | `1.5` | Surface-normal offset in shadow texels (reduces slope acne). |
-| `depthBias` | `0.5` | Toward-light offset in texels (too high causes peter-panning). |
+| `resolution` | `1` (spot/cascade), `0.5` (point face) | Fraction of the tier's atlas page in `(0, 1]`, rounded down to a power of two (`0.5` uses a quarter of the memory). |
+| `normalBias` | `1.5` | Surface-normal offset in shadow texels (fights slope acne). |
+| `depthBias` | `0.5` | Toward-light offset in texels (too high detaches contact shadows). |
 | `near` | `0.05` | Spot/point near plane in meters. |
 | `moveThreshold` | `0` | Spot/point travel distance in meters before static casters re-render. |
 | `cascades` | `4` (capped by tier) | Directional cascade count (`1–4`). |
-| `distance` | `60` | Directional max shadow distance in meters (fades out at end). |
+| `distance` | `60` | Directional max shadow distance in meters (fades out at the end). |
 | `split` | `0.75` | Cascade split distribution (`0` uniform, `1` logarithmic). |
 | `blend` | `0.15` | Cross-fade fraction between adjacent cascades. |
 
-**Casting rules:** Static and dynamic instances cast by default (`castShadows: false` opts out). `mask` materials alpha-test; `blend` and `additive` never cast; casters draw both faces so thin single-sided walls block light. Filtering uses 9-tap 5×5 tent PCF with texel-snapped cascades.
+Static and dynamic instances cast shadows unless `castShadows: false`. `mask` materials alpha-test, while `blend` and `additive` never cast. Casters draw both faces so thin single-sided walls still block light. Filtering uses 9-tap 5×5 tent PCF with texel-snapped cascades to stop shimmering when the camera moves.
 
 ### Static shadow cache
 
-A second shadow atlas caches static caster depth. Each view re-renders statics only when the light moves past `moveThreshold` or a cascade re-fits, and skips the entire pass when neither statics nor dynamic casters inside its volume changed.
+Zorza keeps a second shadow atlas just for static casters. A view re-renders static depth only when its light moves past `moveThreshold` or a cascade re-fits, and skips the shadow pass altogether when neither statics nor dynamic casters inside its volume changed.
 
-- Set `moveThreshold` (for example `0.2` m) on gently swaying lamps so they do not defeat the static cache every frame.
-- Writing unchanged transforms via `setTransform` does not invalidate shadows.
-- Memory is `2 × pageSize² × 4` bytes per atlas page (`8 MiB/page` on `high`, `32 MiB/page` on `ultra`). Watch `stats.shadowBytes`, `shadowViewsUpdated`, `shadowStaticRenders`, and `shadowCacheHitRate`.
+Set `moveThreshold` (say `0.2` m) on gently swaying lamps so they don't blow the cache every frame. Writing unchanged values via `setTransform` doesn't invalidate shadows. Each atlas page costs `2 × pageSize² × 4` bytes (`8 MiB/page` on `high`, `32 MiB/page` on `ultra`), visible in `stats.shadowBytes`, `shadowViewsUpdated`, `shadowStaticRenders`, and `shadowCacheHitRate`.
 
 ## Clustered lighting (many lights)
 
-| `SceneOptions.lightCulling` | Behavior |
-| --- | --- |
-| `'auto'` (default) | Flat light loop below 12 local lights; `16 × 9 × 24` clustered grid at `≥ 12` local lights |
-| `'flat'` | Always walk the full light list |
-| `'clustered'` | Always use the clustered grid (requires `lightCulling: 'clustered'` or `maxLights >= 12` at build) |
+With fewer than 12 local lights, fragments walk the light list directly (`flat`). At 12 or more local lights, `lightCulling: 'auto'` switches to a `16 × 9 × 24` screen-space depth grid built on the CPU with zero allocations and bit-identical output. You can override this at build time via `SceneOptions.lightCulling` or live via `scene.lightCulling = 'flat' | 'clustered' | 'auto'` (switching to `'clustered'` requires `lightCulling: 'clustered'` or `maxLights >= 12` at scene build). If too many overlapping lights near the camera fill the cluster index buffer (`stats.clusterOverflow > 0`), the renderer drops back to flat shading for 30 frames.
 
-Cluster assignment runs allocation-free on the CPU and matches the flat loop bit-for-bit. Toggle at runtime via `scene.lightCulling`. If many overlapping lights near the camera fill the cluster index list (`stats.clusterOverflow > 0`), the frame falls back to the flat loop for 30 frames.
-
-## Viewer scenes
-
-Try `examples/viewer/index.html` with `?scene=shadows`, `?scene=sun`, or `?scene=lights500`. Debug parameters: `shadows=0`, `shadowcache=0`, `shadowdebug=live|cache`, `lights=N`, `cluster=flat|clustered|auto`.
+Try `examples/viewer/index.html` with `?scene=shadows`, `?scene=sun`, or `?scene=lights500` (useful flags: `shadows=0`, `shadowcache=0`, `shadowdebug=live|cache`, `lights=N`, `cluster=flat|clustered|auto`).

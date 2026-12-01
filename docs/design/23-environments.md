@@ -1,40 +1,39 @@
 # RFC 23: Ambient light and reflection environments (`src/render/`, `shaders/`)
 
-**Status:** Planned. 6 pieces (`A1–A6`); full Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38.
+Planned as 6 pieces (`A1–A6`), backed by a full Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38.
 
 ## Design decisions
 
 ### 1. Hemisphere ambient (`scene.ambient`, `SceneOptions.ambient`)
-- Live record `{ sky, ground, intensity = 0, direction = [0, 1, 0] }`.
-- Matches three.js: `E(n) = intensity * mix(ground, sky, 0.5 * (n · d) + 0.5)` (diffuse only, no specular or shadows, skipped on lightmapped instances).
-- Folded into the per-scene ambient cube → **zero forward shader cost and zero feature-word bits**.
+
+A live record `{ sky, ground, intensity = 0, direction = [0, 1, 0] }` matches three.js's formula `E(n) = intensity * mix(ground, sky, 0.5 * (n · d) + 0.5)`. It contributes diffuse light only (no specular or shadows) and is skipped on lightmapped instances. Because it folds into the per-scene ambient cube, it adds zero forward shader cost and uses zero feature-word bits.
 
 ### 2. Per-scene `16²` `rgba16float` ambient cube (`12 KiB`, Group 0 binding 10)
-- `texel(d) = envIntensity * envIrradiance(d) + E(d) / π`.
-- Updated by a 6-face ambient render pass at scene build and only on frames where `envIntensity`, `scene.ambient`, or `env.version` changes.
-- `frame.time.w` flags non-black ambient/env so `envIntensity === 0` with no hemisphere skips both cubemap lookups completely.
-- Prototype diffuse error vs exact cosine convolution: `16²` cube = `0.07–0.19` mean / `0.7–5.4` max (of 255), vs current 1×1 (`8.2–26.2 / 20.8–75.4`) and SH9 (`0.25–7.5 / 2–29.4`).
+
+Each texel stores `texel(d) = envIntensity * envIrradiance(d) + E(d) / π`. A 6-face ambient render pass updates the cube at scene build and only on frames where `envIntensity`, `scene.ambient`, or `env.version` changes. `frame.time.w` flags whether ambient or environment light is active, so `envIntensity === 0` with no hemisphere skips both cubemap lookups completely.
+
+Against exact cosine convolution in the prototype, the `16²` cube measured `0.07–0.19` mean and `0.7–5.4` max error (out of 255), compared to `8.2–26.2` mean / `20.8–75.4` max for the current 1×1 fallback and `0.25–7.5` mean / `2–29.4` max for SH9.
 
 ### 3. Engine `Environment` objects (compute-free GPU render passes)
-- API: `engine.createEnvironment(source, { size?, rotation?, maxRadiance?, dynamic? })`, `env.update(source)`, `env.destroy()` (throws if bound to a live scene), `engine.defaultEnvironment`, `SceneOptions.environment`.
-- Sources: equirectangular LDR (`-srgb`), equirectangular HDR (zero-dep `.hdr` `parseRgbe`), 6 cube faces, procedural built-ins (`'studio'`, `'room'`, `'outdoor'`), and later §20 `background` hooks.
-- Specular cube mip pyramid `S … 8²` (`K = log2(S) - 3`, `r_k = 2^(k - K)`):
-  - `r_k ≥ 0.2`: integrates all texels of the `32²` source mip (`3,072` samples, `0.06–0.41%` error).
-  - `r_k < 0.2`: 512-sample Hammersley filtered importance sampling (`0.85–1.5%` error).
-  - `16²` irradiance uses the same pass at `α = 1`.
-  - Lookup: `lod = K + 0.25 * log2(min(α² + k / κ, 1))` (`K` in `frame.exposure.z`).
-- Tier knob `environmentSize`: `low` 64 (`261 KiB`), `medium` 128 (`1 MiB`), `high`/`ultra` 256 (`4.2 MiB`); default `'studio'` stays 64 (`0.27 MiB`).
-- `dynamic: true` (for [RFC 17](17-atmosphere.md) sky): keeps source + double-buffered specular/irradiance cubes, updates 1 face/frame + budgeted mips, swaps atomically on one frame.
+
+The API exposes `engine.createEnvironment(source, { size?, rotation?, maxRadiance?, dynamic? })`, `env.update(source)`, `env.destroy()` (throws if bound to a live scene), `engine.defaultEnvironment`, and `SceneOptions.environment`. Sources can be equirectangular LDR (`-srgb`), equirectangular HDR via a zero-dependency `.hdr` `parseRgbe` loader, 6 cube faces, procedural built-ins (`'studio'`, `'room'`, `'outdoor'`), or later §20 `background` hooks.
+
+The specular cube mip pyramid runs from `S` down to `8²` (`K = log2(S) - 3`, `r_k = 2^(k - K)`). For `r_k ≥ 0.2`, prefiltering integrates all texels of the `32²` source mip (`3,072` samples, `0.06–0.41%` error). For `r_k < 0.2`, it switches to 512-sample Hammersley filtered importance sampling (`0.85–1.5%` error). The `16²` irradiance cube reuses the same pass at `α = 1`, and the forward lookup evaluates `lod = K + 0.25 * log2(min(α² + k / κ, 1))` with `K` packed in `frame.exposure.z`.
+
+The tier knob `environmentSize` defaults to `64` (`261 KiB`) on `low`, `128` (`1 MiB`) on `medium`, and `256` (`4.2 MiB`) on `high` and `ultra`, while the default `'studio'` environment stays at `64` (`0.27 MiB`). Setting `dynamic: true` (for [RFC 17](17-atmosphere.md) skies) keeps the source plus double-buffered specular and irradiance cubes, updating one face per frame plus budgeted mips before swapping atomically.
 
 ### 4. Energy-compensated environment BRDF
-- Reuses direct `E = specularAlbedo` and `ms = energyCompensation`, adding an analytic fit for Fresnel share `B` (`tools/brdf-fit.ts`: 32 coeffs ≤ `0.005` error for `N·V ≥ 0.02`, 50 coeffs ≤ `0.0015`).
-- Specular: `prefiltered * envIntensity * ms * (f0 * min(E, 1) + (f90 - f0) * B)` → 100% white-metal furnace (vs Karis `45–97.5%`).
-- Diffuse: `base * (1 - metallic) * (1 - S_d) * ambient(N)` (also weights lightmaps).
+
+The environment BRDF reuses the direct-light `E = specularAlbedo` and `ms = energyCompensation` terms and adds an analytic fit for the Fresnel share `B` (`tools/brdf-fit.ts`: 32 coefficients hold error within `0.005` for `N·V ≥ 0.02`; 50 coefficients hold it within `0.0015`).
+
+Specular evaluates `prefiltered * envIntensity * ms * (f0 * min(E, 1) + (f90 - f0) * B)`, which passes a 100% white-metal furnace test (compared to `45–97.5%` under Karis). Diffuse evaluates `base * (1 - metallic) * (1 - S_d) * ambient(N)`, which also weights lightmaps.
 
 ### 5. Compatibility tier
-- Standard render-to-cube-face-level + `textureLod` (`+1` fragment texture unit → `10/16` with specular); CPU prefilter fallback for size `64` if `EXT_color_buffer_float` is absent.
+
+The WebGL 2 compat path uses standard render-to-cube-face-level passes and `textureLod`, adding one fragment texture unit (10 of 16 when specular is active). If `EXT_color_buffer_float` isn't available, it falls back to CPU prefiltering at size `64`.
 
 ## Verification and open items
 
-- New quality suite cases (`HemisphereOnly`, `EnvironmentDiffuse`, `EnvironmentSpecular`, `EnvironmentAndLights` + orientation check) using a deterministic Node-generated `1024×512` smooth sky `.hdr`, 8 fault-injection tests, `ibl=1` bench variant, and off-proof when disabled.
-- Open items: diffuse weight (`1 - S_d` vs direct integrated weight), `log2` vs three.js roughness-to-LOD mapping on harsh HDR peaks, default studio look, 32 vs 50 `B` coefficients, `rgba16float` vs `rg11b10ufloat`, background blurriness, and pack-time prefiltering.
+Verification adds four quality-suite cases (`HemisphereOnly`, `EnvironmentDiffuse`, `EnvironmentSpecular`, `EnvironmentAndLights` plus an orientation check) driven by a deterministic Node-generated `1024×512` smooth sky `.hdr`, along with 8 fault-injection tests, an `ibl=1` benchmark variant, and an off-proof when disabled.
+
+Open items left to settle: whether diffuse weighting uses `1 - S_d` or a direct integrated weight, `log2` vs three.js roughness-to-LOD mapping on harsh HDR peaks, tuning the default studio look, choosing 32 vs 50 `B` coefficients, `rgba16float` vs `rg11b10ufloat`, background blurriness, and pack-time prefiltering.

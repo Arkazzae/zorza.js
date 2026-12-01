@@ -1,6 +1,6 @@
 # RFC 21: Liquids (`src/physics/`, `src/render/`, `shaders/`)
 
-**Status:** Planned. Extensive Node CPU prototypes measured; 11 shippable pieces (`B1–V2`), of which `B1`, `B2`, `P1`, `P2`, and `V1` have no dependencies on RFC 20. Uses zero material feature-word bits.
+Planned as 11 shippable pieces (`B1–V2`) backed by measured Node CPU prototypes. Pieces `B1`, `B2`, `P1`, `P2`, and `V1` don't depend on RFC 20, and the whole design uses zero material feature-word bits.
 
 ## 7 independent layers
 
@@ -15,37 +15,47 @@
 | **7** | Morphs / VAT pack section | Baked fluid meshes (fixed topology via morphs today; changing topology via VAT later) |
 
 ### Layer 3: Buoyancy and drag (`src/physics/`)
-- Volumes (`plane`, `box`, `waves` ≤ 8 Gerstner, `heightfield`), handle space `maxWaters = 16`, `EVENT_WATER_ENTER`/`EXIT`, full snapshot/hash determinism.
-- Exact closed-form submerged volume, centroid, and waterplane area (sphere cap, polyhedron face-clipping for box/hull, analytic + 8-node Gauss–Legendre for cylinder/capsule), 5-point quadratic Simpson plane fit, up to 4 `buoyancySlices`.
-- Applied per solver substep inside `integrateVelocities` with **implicit heave stiffness** (`1 + h_s² ρ_w g A_wp / m`) and **implicit linear/angular drag** (explicit-per-step diverges wildly at shallow drafts).
-- Target: 200 awake bodies ≤ `0.5 ms/step` (≤ `1 ms` on waves), ≤ Jolt buoyancy.
+
+Water volumes support `plane`, `box`, `waves` (up to 8 Gerstner waves), and `heightfield` shapes in a `maxWaters = 16` handle space, with `EVENT_WATER_ENTER`/`EXIT` events and full snapshot/hash determinism.
+
+Submerged volume, centroid, and waterplane area are solved in closed form: sphere caps, polyhedron face-clipping for boxes and hulls, analytic plus 8-node Gauss–Legendre quadrature for cylinders and capsules, a 5-point quadratic Simpson plane fit, and up to 4 `buoyancySlices`. Forces apply per solver substep inside `integrateVelocities` using **implicit heave stiffness** (`1 + h_s² ρ_w g A_wp / m`) and **implicit linear and angular drag**, because explicit per-step buoyancy diverges badly at shallow drafts. Target cost is 200 awake bodies within `0.5 ms/step` (`1 ms` on waves), beating or matching Jolt buoyancy.
 
 ### Layer 1: Water surface (`src/render/`)
-- Flat water uses the §20 glass recipe; wave water ships as a §20 `water` definition + §19 `waves` deformer (≤ 8 Gerstner waves, 256 B globals, physics clock, shore-depth `r16float` texture, Part-A depth for variable thickness and shore foam, snapped-ring `buildWaterGrid` ~33k tris / 17k verts, optional planar mirror pass).
-- Draws as a Part-B solid (class 3, code 15, Decision 25). Benchmarked against three.js `Water2Mesh` and Babylon `WaterMaterial`.
+
+Flat water reuses the §20 glass recipe. Wave water ships as a §20 `water` definition paired with the §19 `waves` deformer: up to 8 Gerstner waves, 256 B globals driven by the physics clock, a shore-depth `r16float` texture, Part-A depth reads for variable thickness and shore foam, a snapped-ring `buildWaterGrid` (~33k triangles / 17k vertices), and an optional planar mirror pass. It draws as a Part-B solid (class 3, code 15, Decision 25) and will be benchmarked against three.js `Water2Mesh` and Babylon `WaterMaterial`.
 
 ### Layer 2: Interactive heightfield (`src/render/`)
-- Müller–Fischer wave equation in render passes (no compute): ping-pong `rg32float` (`textureLoad`, no float filtering) + additive `r16float` splats, ≤ 4 fixed steps/frame.
-- Tier resolutions: `128²` / `256²` / `512²` (`0.28–4.5 MiB`). GPU target: ≤ `0.1 ms` desktop, ≤ `0.3 ms` M5 at `512²` + 64 splats.
+
+The Müller–Fischer wave equation runs purely in render passes with no compute shaders: ping-pong `rg32float` targets sampled with `textureLoad` (no float filtering needed) plus additive `r16float` splats, capped at 4 fixed steps per frame. Tier resolutions are `128²`, `256²`, and `512²` (`0.28–4.5 MiB`), targeting at most `0.1 ms` on desktop and `0.3 ms` on M5 at `512²` with 64 splats.
 
 ### Layer 4: Particle liquid (Decision 24, `src/physics/`)
-- Deterministic CPU PBF (Macklin & Müller 2013) in `Float64`, fixed `2` substeps × `2` Jacobi iterations/step, counting-sort spatial grid, XSPH viscosity, whole-liquid sleeping (`< 25 mm/s`).
-- Two-way rigid coupling via per-collider SDFs and generalized inverse mass position corrections (momentum conserved to `4.6e-14`).
-- Prototype: `~2.7 µs/particle/step` (`2.61 ms` for 1,024; `11.2 ms` for 4,096; `~0.75 KiB/particle`). Target `1.5 µs/particle` via skinned 1×/step neighbor lists and half-pair evaluation → budget ≤ `1,024` main thread / ≤ `4,096` worker. Spray emits as §18 particles.
 
-### Layer 5 & Layer 6: Compute liquid & screen-space renderer
-- **Layer 5:** Optional GPU cosmetic PBF (`262,144` particles × 32 B = `8 MiB`, target ≤ `2 ms` GPU desktop, `compat` = CPU liquid or omit).
-- **Layer 6 (timer slot 7 `liquid`):** Runs after Part A on a `float32x4` (pos + foam) VB in four steps: (1) sphere depth splats → `r32float` + discarded `depth16unorm`; (2) half-res additive `r16float` thickness & foam; (3) separable narrow-range depth filter (≤ 12 px @ 1080p) + 9-tap Gaussian thickness/foam; (4) Part-B full-screen composite writing color, `frag_depth`, and MSAA `sample_mask`.
-- **Layer 6 budgets:** `11.5 B/px` (`24 MB` @ 1080p); target ≤ `1.0 ms` desktop / ≤ `2.5 ms` M5 (16k particles, 25% screen), ≤ Babylon `FluidRenderer`. WebGL 2 fallback: blended lit sphere impostors.
+Deterministic CPU Position-Based Fluids (Macklin & Müller 2013) runs in `Float64` with fixed `2` substeps and `2` Jacobi iterations per step, a counting-sort spatial grid, XSPH viscosity, and whole-liquid sleeping below `25 mm/s`. Two-way rigid coupling uses per-collider SDFs and generalized inverse-mass position corrections, conserving momentum to `4.6e-14`.
+
+The current Node prototype runs at roughly `2.7 µs/particle/step` (`2.61 ms` for 1,024 particles, `11.2 ms` for 4,096, at `~0.75 KiB/particle`). Skinned once-per-step neighbor lists and half-pair evaluation target `1.5 µs/particle`, which gives a budget of up to `1,024` particles on the main thread or `4,096` in a worker. Spray emits as §18 particles.
+
+### Layer 5 and Layer 6: Compute liquid and screen-space renderer
+
+Layer 5 adds optional GPU cosmetic PBF (`262,144` particles × 32 B = `8 MiB`, target at most `2 ms` GPU on desktop, with CPU liquid or omission as its `compat` fallback).
+
+Layer 6 (timer slot 7 `liquid`) runs after Part A over a `float32x4` (position + foam) vertex buffer in four stages:
+
+1. Sphere depth splats into `r32float` with a discarded `depth16unorm` target.
+2. Half-resolution additive `r16float` thickness and foam.
+3. Separable narrow-range depth filter (at most 12 px at 1080p) plus 9-tap Gaussian thickness and foam smoothing.
+4. Full-screen Part-B composite writing color, `frag_depth`, and MSAA `sample_mask`.
+
+Layer 6 memory budget is `11.5 B/px` (`24 MB` at 1080p), targeting at most `1.0 ms` on desktop and `2.5 ms` on M5 for 16k particles covering 25% of the screen, matching or beating Babylon's `FluidRenderer`. The WebGL 2 fallback draws blended lit sphere impostors.
 
 ### Layer 7: Baked simulations
-- Fixed-topology animations already work via §5 morph targets (`120` frames × `4k` verts = `5.5 MiB` raw). Changing-topology VAT (`rgba16float` pos + oct normals, `vat` pack section) planned later.
+
+Fixed-topology fluid animations already work today via §5 morph targets (`120` frames × `4k` vertices = `5.5 MiB` raw). Changing-topology vertex animation textures (`rgba16float` positions plus octahedral normals in a `vat` pack section) are planned later.
 
 ## Open questions (with recommended defaults)
 
-1. CPU-simulated `heightfield` mode (≤ `128²`) for two-way body ripple feedback? *(Rec: yes)*
-2. Conditional 3rd split (Part B1/B2) when screen boxes of liquid and glass overlap? *(Rec: yes, measure first)*
-3. Blended items behind liquid/water hidden by Part-B depth write? *(Rec: accept, matches Decision 20)*
-4. Default water linear drag `1/s`? *(Rec: yes)*
-5. Underwater view via `hdr` screen hook + double-sided inverse-IOR water? *(Rec: later)*
-6. Published CPU liquid bounds (`1,024` / `4,096`) contingent on hitting `1.5 µs/particle`.
+1. Add a CPU-simulated `heightfield` mode (up to `128²`) for two-way body ripple feedback? *(Rec: yes)*
+2. Add a conditional third split (Part B1/B2) when screen boxes of liquid and glass overlap? *(Rec: yes, measure first)*
+3. Accept that blended items behind liquid or water get hidden by Part-B depth writes? *(Rec: accept, matches Decision 20)*
+4. Default water linear drag to `1/s`? *(Rec: yes)*
+5. Handle underwater views via an `hdr` screen hook plus double-sided inverse-IOR water? *(Rec: later)*
+6. Keep published CPU liquid budgets (`1,024` / `4,096`) contingent on hitting `1.5 µs/particle`.

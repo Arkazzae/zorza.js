@@ -1,64 +1,57 @@
 # Requirements
 
-Browser capabilities, developer tools, tested platforms, and reference performance budgets.
+What the player's browser needs, what your dev machine needs, where Zorza has been tested, and the budgets it aims for.
 
 ## Browser
 
-WebGPU is required. Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` to detect missing support and display your own fallback screen. When `createEngine()` fails to obtain an adapter or canvas context, it throws an `EngineError` with the matching reason and remediation text.
+WebGPU is required. Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you want to show your own fallback screen. When `createEngine()` can't get an adapter or canvas context, it throws an `EngineError` with the matching reason and fix.
 
-| Status | Cause | Recommended action |
+| Status | What's missing | What to do |
 | --- | --- | --- |
-| `ok` | Hardware WebGPU adapter available. | Start the engine. |
-| `fallback-adapter` | Software adapter only (`engine.caps.isFallbackAdapter === true`). Engine starts, but runs much slower. | Warn the user or advise enabling hardware acceleration. |
-| `insecure-context` | Page is not served in a secure context (`navigator.gpu` is hidden). | Serve over `https://` in production, or `localhost` during development. |
-| `no-webgpu` | `navigator.gpu` is missing (older browser, WebGPU disabled, or unsupported OS/browser build). | Prompt the user to update their browser or enable WebGPU. |
-| `no-adapter` | `navigator.gpu` exists, but no adapter is offered (hardware acceleration disabled, blocklisted driver, or headless Linux without Vulkan display). | Enable hardware acceleration and update GPU drivers. For Linux CI/testing, see [GPU testing](../development/gpu-testing.md). |
+| `ok` | Nothing; hardware WebGPU adapter available. | Start the engine. |
+| `fallback-adapter` | Hardware adapter (`engine.caps.isFallbackAdapter === true`). The engine starts on software rendering, much slower. | Warn the player or suggest turning on hardware acceleration. |
+| `insecure-context` | Secure context (`navigator.gpu` is hidden over plain HTTP). | Serve over `https://`, or use `localhost` during development. |
+| `no-webgpu` | `navigator.gpu` (older browser, WebGPU disabled, or unsupported OS build). | Ask the player to update their browser or enable WebGPU. |
+| `no-adapter` | Usable GPU adapter (hardware acceleration off, blocklisted driver, or headless Linux without Vulkan display). | Turn on hardware acceleration and update GPU drivers. For Linux testing, see [GPU testing](../development/gpu-testing.md). |
 
-### Additional browser APIs
+Beyond WebGPU, Zorza uses a handful of standard browser APIs:
 
 | Feature | Used by |
 | --- | --- |
 | `DecompressionStream('deflate-raw')` | Inflating compressed `.bin` pack sections |
-| `fetch` streaming (`response.body`) | `fetchPackStream` / `openPackStream` (falls back to `arrayBuffer()` when absent) |
+| `fetch` streaming (`response.body`) | `fetchPackStream` and `openPackStream` (falls back to `arrayBuffer()`) |
 | `createImageBitmap` | Decoding PNG, JPEG, WebP, and canvas textures |
 | Web Audio API | `zorzajs/audio` (optional, standalone) |
 | Pointer, keyboard, gamepad, pointer lock | `zorzajs/input` (optional, standalone) |
 
-`zorzajs/core`, `zorzajs/physics`, `zorzajs/geometry`, and `zorzajs/asset` require no browser DOM and run under Node as well.
+`zorzajs/core`, `zorzajs/physics`, `zorzajs/geometry`, and `zorzajs/asset` don't touch the DOM and run under Node too.
 
-### Optional WebGPU device features
+### Optional WebGPU features
 
-Requested automatically when the adapter supports them, never required (exposed on `engine.caps`):
+The engine requests optional adapter features when available and exposes them on `engine.caps`, but never requires them. `timestamp-query` enables GPU timings in `engine.stats` and GPU-time dynamic resolution (without it, GPU timings report `0` and dynamic resolution watches missed display refreshes). `rg11b10ufloat-renderable` lets the HDR scene target use 32 bits per pixel instead of `rgba16float`. `float32-filterable` and BC/ASTC/ETC2 texture compression are also requested and reported.
 
-- `timestamp-query` — enables GPU pass timings in `engine.stats` and GPU-time dynamic resolution (without it, GPU timings report `0` and dynamic resolution tracks missed display refreshes).
-- `rg11b10ufloat-renderable` — uses 32-bit HDR scene color instead of 64-bit `rgba16float`.
-- `float32-filterable`, `texture-compression-bc`, `texture-compression-astc`, `texture-compression-etc2` — requested and reported on `engine.caps`.
-
-The engine requests the adapter's own limits for buffer size, storage binding size, 2D texture dimensions, array layers, and uniform binding size, while keeping all bind-group layouts within WebGPU default limits.
+Device creation asks for the adapter's real buffer and texture size limits, while bind-group layouts stay inside WebGPU's default limits.
 
 ## Restrictive embeds
 
-Zorza.js is designed to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers only, no HTTP Range requests for non-media). See [Restrictive embeds](../guides/restrictive-embeds.md) and test locally with `node tools/serve.ts --mode opaque`.
+Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers only, `Range` ignored outside media). See [Restrictive embeds](../guides/restrictive-embeds.md) and test with `node tools/serve.ts --mode opaque`.
 
 ## Developer machine
 
 | Tool | Requirement |
 | --- | --- |
-| Node.js | **24+** (`"node": ">=24"` in `package.json`) for repository CLI tools and tests |
+| Node.js | **24+** (`"node": ">=24"`) for repo tools and tests |
 | TypeScript (optional) | **6.0+** for `node tools/typecheck.ts` and `node tools/build-package.ts` |
-| `ffmpeg` / `ffprobe` (optional) | Only for audio asset tools under `tools/audio/` |
+| `ffmpeg` and `ffprobe` (optional) | Only for audio prep scripts in `tools/audio/` |
 | Chrome + `gamescope` (Linux only) | For automated browser tests (`tools/shot.ts`) and benchmarks (`tools/bench.ts`); macOS uses headless Chrome directly |
 
 ## Tested environments
 
-- **Linux desktop (NVIDIA GPU):** Chrome 148 and Chrome for Testing 158 (via `tools/chrome-gamescope.sh`).
-- **macOS (Apple silicon):** Verified on 0.1.0; not re-benchmarked on recent commits.
-
-Other browsers and operating systems have not been systematically tested yet. Run the example pages under `examples/` on any target browser before shipping.
+Recent development has been tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU (via `tools/chrome-gamescope.sh`), and earlier on Chrome with Apple silicon (0.1.0). Other browsers and platforms haven't been systematically tested yet, so run the pages under `examples/` on any browser you plan to ship to.
 
 ## Reference budgets
 
-Design targets for a typical small, mostly static game scene (checked by the benchmark suite, not hard engine caps):
+Targets for a typical small, mostly static scene (these guide our benchmarks, not hard engine caps):
 
 | Budget | High tier (M5 laptop, 2560×1664) | Low tier (~2019 iGPU, 1080p) |
 | --- | ---: | ---: |

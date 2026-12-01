@@ -1,12 +1,10 @@
 # Physics: joints, queries, and replays
 
-Connect bodies with breakable and motorized joints, run ray and shape queries, react to contact events, move players with `CharacterController`, render debug geometry, and replay simulations bit-for-bit (`zorzajs/physics`).
-
-For world setup, bodies, shapes, filtering, and solver options, see [Physics](physics.md).
+Covers joints, scene queries, contact events, continuous collision detection, `CharacterController`, setup builders, debug drawing, and bit-exact replays (`zorzajs/physics`). For world setup, bodies, and shapes, see [Physics](physics.md).
 
 ## Joints
 
-`world.createJoint(def)` takes world-space `anchor` and `axis` at creation and returns a joint handle. Use `world.staticBody()` to anchor a body to the world.
+`world.createJoint(def)` takes world-space `anchor` and `axis` at creation and returns a joint handle. Pass `world.staticBody()` when pinning a body to the world.
 
 ```ts
 import { box, chain, sphere } from 'zorzajs/physics';
@@ -41,21 +39,21 @@ world.createJoint({
 });
 ```
 
-| `type` | Constraint |
+| `type` | What it constrains |
 | --- | --- |
 | `'fixed'` | Welds both bodies rigidly at `anchor` |
 | `'ball'` | Shared `anchor`, free rotation |
-| `'hinge'` | Rotation around `axis`, optional angle limits & motor |
-| `'slider'` | Translation along `axis`, optional limits & motor |
-| `'distance'` | Keeps anchor distance fixed or within `[lower, upper]`; `hertz` adds compliance |
+| `'hinge'` | Rotation around `axis`, with optional angle limits and motor |
+| `'slider'` | Translation along `axis`, with optional limits and motor |
+| `'distance'` | Holds anchor distance fixed or within `[lower, upper]`; `hertz` makes it soft |
 | `'spring'` | Spring-damper (`hertz`, `dampingRatio`, `length`) |
 | `'cone'` | Ball joint with `coneAngle` swing limit and `[twistLower, twistUpper]` twist limit |
 
-**Joint API:** `setJointMotor`, `setJointLimits`, `setJointSpring`, `getJointValue`, `getJointAnchors(j, out)`, `getJointForce`, `getJointTorque`, `isJointBroken`, `destroyJoint`. Setting `breakForce` (N) or `breakTorque` (N·m) emits `EVENT_JOINT_BREAK` when exceeded. Destroying either attached body automatically destroys the joint and wakes the partner.
+Control joints at runtime with `setJointMotor`, `setJointLimits`, `setJointSpring`, `getJointValue`, `getJointAnchors(j, out)`, `getJointForce`, `getJointTorque`, `isJointBroken`, and `destroyJoint`. Setting `breakForce` (N) or `breakTorque` (N·m) breaks the joint and emits `EVENT_JOINT_BREAK` when exceeded. Destroying either attached body automatically destroys the joint and wakes the other body.
 
 ## Scene queries
 
-Preallocate `RayHit`, `ShapeHit`, `PointHit`, `QueryFilter`, and output `Int32Array` buffers once at load:
+Allocate `RayHit`, `ShapeHit`, `PointHit`, `QueryFilter`, and output `Int32Array` buffers once at load time and reuse them every frame:
 
 ```ts
 import { PointHit, QueryFilter, RayHit, ShapeHit, capsule } from 'zorzajs/physics';
@@ -83,25 +81,17 @@ if (world.closestPoint(0, 3, 0, 2, nearest, filter)) {
 }
 ```
 
-- `QueryFilter` fields: `mask`, `excludeBody`, `excludeBody2`, `includeSensors` (`false`), `excludeStatic`, `excludeDynamic`.
-- Pass unit direction vectors to `rayCast` and `shapeCast`.
-- `shapeCast` and `closestPoint` skip triangle meshes and heightfields (`rayCast` supports all shapes, including `rayHit.triangle`).
+`QueryFilter` supports `mask`, `excludeBody`, `excludeBody2`, `includeSensors` (`false`), `excludeStatic`, and `excludeDynamic`. Always pass unit directions to `rayCast` and `shapeCast`. Note that `shapeCast` and `closestPoint` skip triangle meshes and heightfields, while `rayCast` hits everything (filling `rayHit.triangle` on mesh/heightfield hits).
 
-## Events
+## Events and CCD
 
-`world.events` holds parallel typed arrays populated during `world.step(dt)` (up to `maxEvents`, default `4096`; overflow increments `dropped`):
+`world.events` holds parallel typed arrays filled during `world.step(dt)` (up to `maxEvents`, default `4096`; overflow increments `dropped`): `type` (`EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_END`, `EVENT_CONTACT_PERSIST` when opted in, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`), `colliderA`, `colliderB`, `bodyA`, `bodyB` (for `EVENT_JOINT_BREAK`, `colliderA` holds the joint handle and `colliderB` is `0`), `point` (`3i`), `normal` (`3i`, A to B), `impulse` (N·s), and `speed`. `speed` is the impact speed: the fastest closing speed at the contact's points, read from the bodies' velocities between solver substeps. Restitution bounces above `restitutionThreshold` (0.2 m/s) of this same speed.
 
-- `type[i]`: `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_END`, `EVENT_CONTACT_PERSIST` (opt-in via collider `events: { persist: true }` or `WorldOptions.persistEvents`), `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`.
-- `colliderA[i]`, `colliderB[i]`, `bodyA[i]`, `bodyB[i]` (handles; for `EVENT_JOINT_BREAK`, `colliderA` holds the joint handle and `colliderB` is `0`).
-- `point` (`3i`), `normal` (`3i`, A → B), `impulse[i]` (N·s, or break force/torque), `speed[i]` (impact speed: the fastest closing speed at the contact's points, read from the bodies' velocities between solver substeps; restitution bounces above `restitutionThreshold`, 0.2 m/s, of this same speed).
-
-## Continuous collision detection (CCD)
-
-Every body receives speculative contacts automatically. For thin or fast projectiles (bullets, thrown discs), enable `ccd: true` on `BodyDef` (or `world.setBullet(body, true)`) to run an uncapped post-step sweep against static and kinematic geometry and prevent tunneling.
+Every body gets speculative contacts automatically. For fast or thin objects like bullets or thrown discs, enable `ccd: true` on `BodyDef` (or `world.setBullet(body, true)`) to run an uncapped post-step sweep against static and kinematic geometry so they don't tunnel through walls.
 
 ## Character controller
 
-`CharacterController` drives a kinematic capsule with collide-and-slide, slope limiting, ledge stepping, and ground snapping:
+`CharacterController` moves a kinematic capsule with collide-and-slide, slope limits, ledge stepping, and ground snapping:
 
 ```ts
 import { CharacterController } from 'zorzajs/physics';
@@ -123,21 +113,22 @@ function update(dt: number): void {
 }
 ```
 
-Read `hero.position`, `hero.velocity`, `hero.grounded`, `hero.groundNormal`, and `hero.body`; teleport with `hero.setPosition(x, y, z)`.
+Read `hero.position`, `hero.velocity`, `hero.grounded`, `hero.groundNormal`, and `hero.body`, or teleport with `hero.setPosition(x, y, z)`.
 
 ## Builders and debug draw
 
-- **Builders:** `stack`, `pyramid`, `chain`, `ragdoll`, `axisAngle(x, y, z, angle)`, `rotationFromTo(ax, ay, az, bx, by, bz)`.
-- **Debug lines:** `debugDraw(world, outLines, outColors, DEBUG_SHAPES | DEBUG_CONTACTS | DEBUG_JOINTS | DEBUG_AABBS, maxTriangles = 2000)` writes `(x0, y0, z0, x1, y1, z1)` line segments into `outLines` and optional `0xRRGGBB` colors into `outColors`, returning the segment count.
+Setup helpers exported from `zorzajs/physics`: `stack`, `pyramid`, `chain`, `ragdoll`, `axisAngle(x, y, z, angle)`, and `rotationFromTo(ax, ay, az, bx, by, bz)`.
+
+To visualize colliders, contacts, or joints, call `debugDraw(world, outLines, outColors, DEBUG_SHAPES | DEBUG_CONTACTS | DEBUG_JOINTS | DEBUG_AABBS, maxTriangles = 2000)`. It writes `(x0, y0, z0, x1, y1, z1)` line segments into `outLines` and optional `0xRRGGBB` colors into `outColors`, returning the segment count.
 
 ## Determinism, snapshots, and replays
 
-`src/physics/` uses only exact IEEE-754 arithmetic, `Math.sqrt`, and its own double-precision trig (enforced by `tools/check-architecture.ts`). Given identical initial numbers, simulations replay bit-for-bit across machines and JS engines (Node and Chrome).
+`src/physics/` sticks strictly to exact IEEE-754 arithmetic, `Math.sqrt`, and its own double-precision trig (enforced by `tools/check-architecture.ts`). Given identical starting numbers, a simulation replays bit-for-bit identically across machines, Node, and Chrome.
 
-Because native `Math.sin`/`Math.cos` can differ by 1 ULP between V8/OS builds, construct initial quaternions with `axisAngle()` (which uses the deterministic trig) or ship precomputed numbers.
+Because native `Math.sin` and `Math.cos` can differ by 1 ULP across V8 builds, construct starting quaternions with `axisAngle()` (which uses the deterministic trig) or ship precomputed numbers.
 
 ```ts
-const save = world.snapshot(); // exact state: poses, warm starts, broad-phase trees, handles, sleep
+const save = world.snapshot(); // full state: poses, warm starts, broad-phase trees, handles, sleep
 const hashes: number[] = [];
 
 for (let i = 0; i < 600; i++) {
@@ -154,4 +145,4 @@ for (let i = 0; i < 600; i++) {
 }
 ```
 
-Pass a preallocated `Uint8Array(world.snapshotSize)` to `world.snapshot(buf)` for zero-allocation rollback netcode or instant replay buffers.
+Pass a preallocated `Uint8Array(world.snapshotSize)` into `world.snapshot(buf)` for zero-allocation rollback buffers.

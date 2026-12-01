@@ -1,6 +1,6 @@
 # GPU testing
 
-Run browser pages on a real GPU from the command line using `tools/shot.ts`, inspect screenshots and JSON stats, and make your own pages testable.
+You can run browser pages on a real GPU straight from the terminal with `tools/shot.ts`, grab screenshots and JSON stats, and hook your own pages into the same harness.
 
 ## Browser setup (`tools/chrome.ts`)
 
@@ -10,8 +10,9 @@ Run browser pages on a real GPU from the command line using `tools/shot.ts`, ins
 | `CHROME_FLAGS` | Space-separated extra Chrome flags |
 | `CHROME_HEADLESS` | Set `0` to start a windowed Chrome inside a headless compositor (such as gamescope) |
 
-- **macOS:** Plain headless Chrome (`--headless=new`) uses the Metal GPU automatically — no env vars needed.
-- **Linux:** Plain headless Chrome exposes only SwiftShader (software). Use the headless [gamescope](https://github.com/ValveSoftware/gamescope) wrapper (requires `gamescope` installed; shows nothing on the desktop):
+On macOS, plain headless Chrome (`--headless=new`) picks up the Metal GPU on its own, so you don't need any environment variables.
+
+On Linux, plain headless Chrome falls back to SwiftShader (software rendering). Use the headless [gamescope](https://github.com/ValveSoftware/gamescope) wrapper instead, which needs `gamescope` installed and displays nothing on your desktop:
 
 ```sh
 export CHROME=tools/chrome-gamescope.sh CHROME_HEADLESS=0
@@ -20,9 +21,7 @@ node tools/build.ts
 node tools/shot.ts --page examples/viewer/index.html
 ```
 
-Optional wrapper variables: `CHROME_BIN=/path/to/chrome` (default `google-chrome-stable`) and `GAMESCOPE_SIZE=WxH` (default `2560x1664`).
-
-Always verify `adapter.fallback === false` in the JSON output (`tools/bench.ts` refuses software adapters).
+The wrapper also honors `CHROME_BIN=/path/to/chrome` (default `google-chrome-stable`) and `GAMESCOPE_SIZE=WxH` (default `2560x1664`). Always check that `adapter.fallback === false` in the JSON output; `tools/bench.ts` refuses software adapters outright.
 
 ## Running `tools/shot.ts`
 
@@ -33,19 +32,20 @@ node tools/shot.ts --page examples/viewer/index.html \
   --out .shots/materials.png
 ```
 
-`tools/shot.ts` serves `dist/` inside `tools/serve.ts --mode opaque` (opaque-origin sandbox by default), waits for `__zorza.ready`, runs `--frames 300`, saves a screenshot, and outputs JSON. Any exception, console error, GPU validation error, `__zorza.error`, or 5-second frame stall exits non-zero.
+`tools/shot.ts` serves `dist/` through `tools/serve.ts --mode opaque` (the opaque-origin sandbox by default), waits for `__zorza.ready`, runs `--frames 300`, writes the screenshot, and prints a JSON report. Any uncaught exception, console error, GPU validation error, `__zorza.error`, or 5-second frame stall exits non-zero.
 
-Key JSON fields:
-- `ok`, `error` — pass/fail verdict and first failure reason
-- `adapter` — GPU vendor/description and `fallback` boolean
-- `stats` — page's `__zorza.stats` (`cpuMean`, `gpuMsMean`, `drawCalls`, `lateCompiles`, `gpuErrors`)
-- `frameIntervalMs` — display refresh intervals (dropped frames, not exclusive frame cost)
-- `heap.growthBytes` — JS heap + ArrayBuffer growth between forced GCs (should stay ~0)
-- `requests.repeated` — flags duplicate fetches in sandbox mode
+| JSON field | What it reports |
+| --- | --- |
+| `ok`, `error` | Pass/fail verdict and first failure reason |
+| `adapter` | GPU vendor/description and `fallback` boolean |
+| `stats` | Page's `__zorza.stats` (`cpuMean`, `gpuMsMean`, `drawCalls`, `lateCompiles`, `gpuErrors`) |
+| `frameIntervalMs` | Display refresh intervals (catches dropped frames, not exclusive frame cost) |
+| `heap.growthBytes` | JS heap plus ArrayBuffer growth between forced GCs (should stay near 0) |
+| `requests.repeated` | Duplicate fetches caught in sandbox mode |
 
 ## Making your own page testable
 
-Expose `globalThis.__zorza` and set `ready = true` once loading completes and a few steady frames have rendered:
+Expose `globalThis.__zorza` and flip `ready = true` once assets have loaded and a few steady frames have rendered:
 
 ```ts
 interface Harness { ready: boolean; error: string | null; frame: number; stats: object }
@@ -79,7 +79,6 @@ engine.start(scene, camera, update, () => {
 
 ## Pitfalls
 
-- **Rebuild `dist/`:** `tools/shot.ts` serves `dist/`; run `node tools/build.ts` (or `--watch`) after source edits.
-- **Software adapter:** Check `adapter.fallback`; software runs pass but timings are meaningless.
-- **Linux accelerated 2D canvas readback:** Under headless Vulkan/gamescope, `getContext('2d')` without `{ willReadFrequently: true }` reads back as transparent black (see `examples/viewer/` `scene=procedural`).
-- **Linux ANGLE WebGL:** `--use-angle=vulkan` prevents WebGL context creation; WebGL benchmarks require separate `--use-angle=gl` runs.
+Rebuild `dist/` before running `tools/shot.ts` (or keep `node tools/build.ts --watch` running), because the harness serves `dist/`, not `src/`. Always verify `adapter.fallback` is `false` — software runs pass functionally, but their timings mean nothing.
+
+Two Linux-specific quirks to watch for: under headless Vulkan and gamescope, a 2D canvas created without `{ willReadFrequently: true }` reads back as transparent black (see `examples/viewer/` `scene=procedural`). Also, passing `--use-angle=vulkan` blocks WebGL context creation, so WebGL benchmarks need separate runs with `--use-angle=gl`.

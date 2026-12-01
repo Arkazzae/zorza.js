@@ -1,49 +1,43 @@
 # Running in restrictive embeds
 
-How Zorza.js behaves inside opaque-origin sandboxed iframes (strict CSP, no storage, no HTTP cache, ignored `Range` headers), what your game code must follow, and how to test locally.
+Game portals and preview hosts often put your page inside an opaque-origin sandbox iframe (`sandbox` without `allow-same-origin`). That strips away storage, HTTP caching, `Range` requests on non-media files, `SharedArrayBuffer`, and `eval`, and turns every fetch cross-origin.
 
-## Constraints of an opaque-origin iframe
+## What an opaque-origin iframe takes away
 
 | Host restriction | Consequence |
 | --- | --- |
-| `sandbox` without `allow-same-origin` | No `localStorage`, `sessionStorage`, IndexedDB, or cookies; every fetch is cross-origin |
+| `sandbox` without `allow-same-origin` | No `localStorage`, `sessionStorage`, IndexedDB, or cookies; every request is cross-origin |
 | Workers via `blob:` only (not secure contexts) | Workers lack WebGPU, WebCodecs, `crypto.subtle`, and OPFS; file-URL workers throw |
-| No `SharedArrayBuffer` / WASM threads | Workers communicate via `postMessage` + transferables only |
-| Strict CSP | No `eval`, `new Function`, `import(blob:)`, or `fetch(blob:)`; scripts load only from launch dir |
+| No `SharedArrayBuffer` or WASM threads | Workers talk via `postMessage` and transferables only |
+| Strict CSP | No `eval`, `new Function`, `import(blob:)`, or `fetch(blob:)`; scripts load only from the launch dir |
 | `Range` honored only for audio/video | Non-media files return full 200 responses; `Content-Range` is unreadable |
-| `Cache-Control: no-store` | Zero HTTP cache reuse; fetching a URL twice downloads it twice |
-| Uncompressed responses | No `Content-Encoding` (Brotli/zstd) from the host |
-| Per-launch base path & idle revocation | Hard-coded root paths break; long main-thread load stalls can expire file access |
-| Restricted browser APIs | Pointer lock, clipboard, and wake lock may be denied; timers are coarse (`0.1 ms` CPU, `65.5 µs` GPU) |
+| `Cache-Control: no-store` | No HTTP cache reuse; fetching a URL twice downloads it twice |
+| Uncompressed responses | No `Content-Encoding` (Brotli or zstd) from the host |
+| Launch-keyed base path and idle timeout | Hard-coded root URLs break; long main-thread load stalls can expire file access |
+| Restricted browser APIs | Pointer lock, clipboard, and wake lock may be denied; timers coarsen (`0.1 ms` CPU, `65.5 µs` GPU) |
 
-## What the engine handles automatically
+## What Zorza already handles
 
-- Keeps `GPUDevice`, texture copies, and command submission on the main thread; uses no workers, no storage, no `eval`, and no `SharedArrayBuffer`.
-- Requests the adapter's real texture/buffer limits while staying within default bind-group limits.
-- Streams `.bin` packs sequentially with the TOC at byte 32 and internal `deflate-raw` compression (zero Range requests, zero reliance on `Content-Encoding`).
-- `createLook` detects denied pointer lock and falls back to drag automatically.
-- `createAudio` initializes lazily and unlocks on the first gesture.
-- Shaders bundle as strings and compile asynchronously before frame 1 (`lateCompiles === 0`).
+The engine keeps `GPUDevice`, texture copies, and command submission on the main thread, starts no workers, uses no storage or `eval`, and asks for the adapter's real texture and buffer limits. `.bin` packs put their table of contents at byte 32 and compress sections with `deflate-raw`, so sequential streaming works without `Range` headers or `Content-Encoding`. `createLook` falls back to drag automatically when pointer lock is denied, `createAudio` unlocks on the first gesture, and shaders compile from bundled strings before frame one.
 
-## Rules for your game code
+## What your game code needs to do
 
-- **Resolve every URL from `import.meta.url` or relative paths:** `new URL('./level.bin', import.meta.url).href`.
-- **Fetch every URL at most once:** Cache loaded bytes in memory; split packs to `≤ 16 MiB` and load in priority order.
-- **Send no custom HTTP request headers:** Avoid triggering CORS preflights.
-- **Read `Blob`s directly:** Use `blob.arrayBuffer()` or `createImageBitmap(blob)`, never `fetch(blob:)`.
-- **Workers (if you use them):** Run only non-GPU work (fetch, decode, simulation). Try `new Worker(fileUrl, { type: 'module' })`, and on `SecurityError` fall back to a classic `blob:` worker calling `import(absoluteUrl)`. Ship audio worklets as static files.
-- **Avoid blocking load stalls** and treat storage, pointer lock, clipboard, and wake lock as optional.
+- Build every asset URL relative to `import.meta.url` (for example `new URL('./level.bin', import.meta.url).href`) instead of hard-coded `/assets/...` paths.
+- Never fetch the same URL twice. Cache loaded assets in memory and split `.bin` packs to `≤ 16 MiB` loaded in priority order.
+- Don't attach custom HTTP headers to fetches (they trigger CORS preflights that sandboxed hosts reject).
+- Read `Blob`s with `blob.arrayBuffer()` or `createImageBitmap(blob)`, never `fetch(blob:)`.
+- If you spawn workers for non-GPU work (decoding, simulation), try `new Worker(fileUrl, { type: 'module' })` and fall back on `SecurityError` to a classic `blob:` worker calling `import(absoluteUrl)`. Ship audio worklets as static files.
+- Don't block the main thread for long stretches during load, and treat storage, pointer lock, clipboard, and wake lock as optional.
 
 ## Testing locally
 
-`tools/serve.ts` defaults to `opaque` mode, matching a restrictive host iframe:
+`tools/serve.ts` defaults to `opaque` mode so you can catch embed bugs during development:
 
 ```sh
 node tools/build.ts
 node tools/serve.ts --mode opaque   # http://localhost:4180/?page=examples/viewer/index.html&scene=materials
-node tools/serve.ts --mode origin   # isolated origin with partitioned launch cookie
+node tools/serve.ts --mode origin   # dedicated origin with a partitioned launch cookie
 node tools/serve.ts --mode plain    # no sandbox (quick dev only)
 ```
 
-- Pass `--ranges all` to test range requests, or `--connects host1,host2` to whitelist extra CSP origins.
-- Check `GET /_serve/stats` (or `requests.repeated` in `tools/shot.ts` JSON output) to verify zero duplicate fetches. `tools/shot.ts` runs in `opaque` mode by default.
+Pass `--ranges all` to lift the range restriction or `--connects host1,host2` to whitelist extra CSP hosts. Check `GET /_serve/stats` (or `requests.repeated` in `tools/shot.ts` JSON output) to make sure no file gets fetched twice. `tools/shot.ts` runs in `opaque` mode by default.
