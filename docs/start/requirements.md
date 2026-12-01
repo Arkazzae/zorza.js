@@ -29,7 +29,7 @@ The canvas is opaque. A transparent canvas is planned (below).
 | 0.1.0 | Chrome on Apple silicon | Yes. |
 | 0.2.0 | Chrome 148 and Chrome for Testing 158 on Linux, with an NVIDIA GPU | Yes on that machine. Not measured on Apple silicon again; the architecture document marks the figures that rest on that. |
 | 0.3.0 | Chrome 148 and Chrome for Testing 158 on Linux, with an NVIDIA GPU | Yes on that machine. Not measured on Apple silicon since 0.1.0. |
-| 0.3.1 | The engine code of 0.3.0; only the package's publication on npm and the docs changed | Not measured again. |
+| 0.3.1 | The engine code of 0.3.0; only the package metadata and the docs changed | Not measured again. |
 
 No other browser or operating system has been tested. The example pages are the test pages: run them in a browser you care about before relying on it ([quick start](quick-start.md)).
 

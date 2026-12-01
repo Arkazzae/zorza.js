@@ -2,7 +2,7 @@
 
 A WebGPU game engine for the web, written in TypeScript with no dependencies.
 
-> **Early development.** This is version 0.3.1, and the API will change. Version 0.3.1 is 0.3.0 published to npm, with no change to the engine. 0.3.0 was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU. It has not been measured on Apple silicon since 0.1.0.
+> **Early development.** This is version 0.3.1, and the API will change. Version 0.3.1 has the engine of 0.3.0 unchanged; only the package metadata and the documentation changed. 0.3.0 was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU. It has not been measured on Apple silicon since 0.1.0.
 
 ## Design
 

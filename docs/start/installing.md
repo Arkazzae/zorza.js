@@ -4,7 +4,7 @@ How a game in its own repository uses the engine as a package: the install line,
 
 ## What the package offers
 
-The package is named `zorzajs`. It is published on npm from version 0.3.1, and this repository's git tags install the same files. Its `exports` map has these entries:
+The package is named `zorzajs`. It is published on npm from version 0.3.0, and this repository's git tags install the same files. Its `exports` map has these entries:
 
 | Import | Source | Contents |
 | --- | --- | --- |
