@@ -12,6 +12,7 @@ import { createMemory, createBufferWithData, releaseScope, replaceBuffer, type G
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
+import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
 import {
@@ -24,12 +25,13 @@ import {
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
   alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, uploadTextures, ALPHA_BLEND,
-  FEATURE_LOW, FEATURE_MIRROR, FEATURE_STRETCH, type MaterialDefaults, type MaterialSet,
+  FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_STRETCH, type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, ENV_MIPS, type FrameResources } from './environment.ts';
-import { buildStaticWorld, cullChunks, planStatics, type StaticWorld } from './static-world.ts';
+import { buildStaticWorld, cullChunks, planStatics, spawnStatics, staticReadsTargets, type StaticWorld } from './static-world.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
+import { staticAxes } from './static-merge.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
@@ -276,6 +278,13 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   // Meshes whose instances may take a per-axis scale: the listed ones, and those of instanced statics placed with one.
   const { listed, twins } = stretchMeshes(content, opts.stretch, opts.mergeStatics !== false);
+  // Statics with a material that reads group 3 (the engine's glass) are spawned into the dynamic set (static-world.ts);
+  // one placed with a per-axis or negative scale lists its mesh there, so its slot has ratios (its twins included).
+  const readers = Uint8Array.from(content.materials, m => ((materialFeatures(m) & FEATURE_GLASS) !== 0 ? 1 : 0));
+  const readsTargets = (m: number): boolean => readers[m] === 1;
+  for (const s of content.statics) {
+    if (staticAxes(s.scale) !== null && staticReadsTargets(content.meshes, s, readsTargets)) { listed[s.mesh] = 1; twins[s.mesh] = 1; }
+  }
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const variants = forwardVariantsFor(content, r.forward, fog !== null, twins);
@@ -316,13 +325,14 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
-  const plan = planStatics(content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND);
+  const plan = planStatics(content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND, readsTargets);
   // Meshes whose every placement was merged need no GPU copy of their own.
   const allMeshes = [...content.meshes, ...plan.mergedMeshes];
   const skip = new Uint8Array(allMeshes.length);
   if (!opts.keepMergedSources && plan.merged.length > 0) {
     const used = new Uint8Array(content.meshes.length);
     for (const si of plan.instanced) used[content.statics[si].mesh] = 1;
+    for (const si of plan.spawned) used[content.statics[si].mesh] = 1;
     const merged = new Uint8Array(content.meshes.length);
     for (const g of plan.merged) for (const si of g.sources) merged[content.statics[si].mesh] = 1;
     for (let i = 0; i < content.meshes.length; i++) skip[i] = merged[i] && !used[i] ? 1 : 0;
@@ -373,15 +383,22 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     chunkCenter[c * 3 + k] = (world.chunkAabb[c * 6 + k] + world.chunkAabb[c * 6 + 3 + k]) * 0.5;
   }
 
+  // The statics spawned into the dynamic set come on top of the initial capacity, and count against the maximum, which
+  // stays the game's (raising it could cross a power of two and take a generation bit from every handle, core/handle.ts).
+  const spawned = plan.spawned.length;
+  let spawnedItems = 0;
+  for (const si of plan.spawned) spawnedItems += content.meshes[content.statics[si].mesh].submeshes.length;
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
   const dynamic = createDynamicSet(
-    device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances, r.forward.features,
+    device, mem, r.forward.drawLayout, jointBuffer, capacity + spawned, capacity + spawnedItems,
+    opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), r.forward.features,
     listed.some(l => l !== 0) ? { arena, listed } : null,
   );
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout);
+  if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   return {
     mem, arena, materials, textures, world, chunkCenter,

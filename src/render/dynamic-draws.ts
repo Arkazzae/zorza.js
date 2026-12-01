@@ -10,7 +10,10 @@
 //   3. opaque and mask items are kept sorted by state key, as one segment
 //      per key, so culling them, writing the draw order (instance_index →
 //      record) and merging equal-state runs into instanced draws is a single
-//      loop with no per-frame sort;
+//      loop with no per-frame sort; the keys end with class 3 (solids that
+//      cast no shadow, sort.ts), the engine's glass last: the shadow loops stop
+//      at casterSegs and a split main pass draws the glass, from glassStart, in
+//      its part B (ARCHITECTURE §20);
 //   4. visible blended items are radix-sorted far to near and appended; the
 //      sort is stable and the blend list kept in slot and submesh order, so
 //      items at one distance draw in that order whatever came before.
@@ -89,16 +92,19 @@ import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, type FeatureTable } from './forward-pipelines.ts';
 import {
-  ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
+  ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
+  I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 import {
   createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
 } from './morph.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
-import { blendKey, createKeySorter, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, sortKeys, stateKey, type KeySorter } from './sort.ts';
+import {
+  blendKey, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, type KeySorter,
+} from './sort.ts';
 
 /** Blend sort keys quantise view distance over this range (metres). */
 const BLEND_RANGE = 4096;
@@ -268,6 +274,14 @@ export interface DynamicSet {
   segKey: Uint32Array;
   segEnd: Int32Array;
   segCount: number;
+  /**
+   * Segments [0, casterSegs) are those of opaque and mask casters' keys (classes 0 and 1); from there on class 3 (sort.ts
+   * NO_CAST_KEY), which casts no shadow: the dynamic shadow loops stop here (shadow-maps.ts). Kept with the segments: a
+   * segment is made only by listItem and rebuildOrder, and only a rebuild drops one.
+   */
+  casterSegs: number;
+  /** Segments [glassSeg, segCount) are the engine's glass (keys from sort.ts GLASS_KEY), the tail of the solids. */
+  glassSeg: number;
   /** Incremental list work this frame (item moves × segments), against the rebuild budget. */
   listOps: number;
   /** Listed items of removed instances. */
@@ -317,7 +331,12 @@ export interface DynamicSet {
   /** Sorts dirty indices into upload runs (sized for slots and items). */
   uploadSorter: KeySorter;
   list: DrawList;
-  /** Draws [0, opaqueEnd) are opaque/mask, [opaqueEnd, list.count) blend. */
+  /**
+   * Draws [0, glassStart) are the solids of a split main pass's part A (opaque and mask, then class-3 solids that are not
+   * glass), [glassStart, opaqueEnd) the glass, which part B draws first, and [opaqueEnd, list.count) the blended items.
+   * Written by prepareDynamic.
+   */
+  glassStart: number;
   opaqueEnd: number;
   // GPU
   recordBuffer: GPUBuffer;
@@ -482,7 +501,7 @@ export function createDynamicSet(
     meshBucket: new Int32Array(0), overrides: false,
     itemNext: new Int32Array(ic).fill(-1), freeItem: -1, freeItems: 0,
     pending: new Int32Array(n), pendingCount: 0, spawned: 0, removed: 0,
-    itemPos: new Int32Array(ic).fill(-1), segKey: new Uint32Array(16), segEnd: new Int32Array(16), segCount: 0, listOps: 0,
+    itemPos: new Int32Array(ic).fill(-1), segKey: new Uint32Array(16), segEnd: new Int32Array(16), segCount: 0, casterSegs: 0, glassSeg: 0, listOps: 0,
     holes: 0, rebuilds: 0, parentMark: new Uint8Array(n), parentMoves: 0,
     itemCapacity: ic, itemTotal: 0,
     itemGeometry: new Uint32Array(ic), itemVariant: new Uint16Array(ic), itemBindGroup: new Uint16Array(ic),
@@ -491,7 +510,7 @@ export function createDynamicSet(
     blendMoves: new Uint32Array(BLEND_MOVES), blendMoveCount: 0, orderDirty: false,
     records, recordsU32: new Uint32Array(records.buffer), coldMark: new Uint8Array(ic), coldList: new Int32Array(ic), coldCount: 0,
     drawOrder: new Uint32Array(ic), sorter: createKeySorter(ic), uploadSorter: createKeySorter(Math.max(n, ic)),
-    list: createDrawList(ic), opaqueEnd: 0,
+    list: createDrawList(ic), glassStart: 0, opaqueEnd: 0,
     recordBuffer: createBuffer(device, mem, 'dynamic records', ic * INSTANCE_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     transformBuffer: createBuffer(device, mem, 'dynamic transforms', n * (stretch === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     orderBuffer: createBuffer(device, mem, 'dynamic draw order', ic * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
@@ -837,8 +856,8 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   set.itemBindGroup[it] = materials.bindGroupOf[material];
   set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
   // The material's half of the feature word is a property of the bind group and the geometry's half one of the
-  // geometry, so the base variant, the bind group and the geometry order the full variant.
-  set.itemKey[it] = stateKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry);
+  // geometry, so the base variant (code 15 for glass), the bind group and the geometry order the full variant.
+  set.itemKey[it] = itemKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry, (word & FEATURE_GLASS) !== 0);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
   if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
@@ -1002,6 +1021,9 @@ function listItem(set: DynamicSet, it: number): void {
     set.segKey[s] = key;
     set.segEnd[s] = s === 0 ? 0 : set.segEnd[s - 1];
     set.segCount++;
+    // A segment below the class-3 or the glass keys moves where those begin.
+    if (key < NO_CAST_KEY) set.casterSegs++;
+    if (key < GLASS_KEY) set.glassSeg++;
   }
   // Shift every later segment right by one: its first item moves to its end.
   const order = set.sortedSolid, pos = set.itemPos, end = set.segEnd, sc = set.segCount;
@@ -1277,6 +1299,23 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
 }
 
 /**
+ * Gives every record of instance h a lightmap placement (atlas layer group `atlas`, uv1 × scale + offset into it) and
+ * the flag that makes its shaders sample the lightmap, as the static world writes a lightmapped static's records: for
+ * statics spawned into the set (static-world.ts spawnStatics). Nothing else writes these words of a dynamic record but
+ * writeItem, which a spawn, a rewrite or a re-keyed reuse of the slot calls and which clears them. Allocation-free.
+ */
+export function setDynamicLightmap(set: DynamicSet, h: number, atlas: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void {
+  const f = set.records, u32 = set.recordsU32;
+  let it = set.firstItem[h];
+  for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) {
+    const o = it * INSTANCE_FLOATS;
+    f[o + I_LIGHTMAP] = scaleU; f[o + I_LIGHTMAP + 1] = scaleV; f[o + I_LIGHTMAP + 2] = offsetU; f[o + I_LIGHTMAP + 3] = offsetV;
+    u32[o + I_FLAGS] = INSTANCE_FLAG_LIGHTMAP | (atlas << INSTANCE_FLAG_ATLAS_SHIFT);
+    markCold(set, it);
+  }
+}
+
+/**
  * The UV transform of instance h (Scene.setUvTransform): uv0 = (scaleU, scaleV, offsetU, offsetV) applied after the
  * material's placement, which is applied after the mesh's uv0 range, in every record of the instance (rewriteUv0). Every
  * texture the material samples through uv0 moves with it, and so does shadow depth's alpha test of the base colour.
@@ -1340,10 +1379,11 @@ function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, 
  * the instance as it was.
  *
  * Shadows: shadow depth reads the material only to alpha-test a mask. A visible casting instance is marked changed
- * (markChanged) when one of its items goes from opaque to mask or back, from blend to opaque or mask (it enters the
- * views), or from one mask material to another, and recorded like a hidden caster when one goes from opaque or mask to
- * blend (it leaves them); the epoch counts each such call. An opaque item that stays opaque, or a blended one that stays
- * blended (additive included), changes no depth and marks nothing.
+ * (markChanged) when one of its items goes from opaque to mask or back, from blend or glass to opaque or mask (it enters
+ * the views), or from one mask material to another, and recorded like a hidden caster when one goes from opaque or mask
+ * to blend or to opaque or mask glass (sort class 3: it leaves them); the epoch counts each such call. An opaque item
+ * that stays opaque, a blended one that stays blended (additive included) and one that stays out of the casters (blend
+ * to glass and back, glass to glass) change no depth and mark nothing.
  *
  * Cost proportional to the instance's submeshes (plus one list move per later segment for an item whose key changes);
  * allocation-free, except where a spawn would allocate too: the first time the set meets a combination of mesh and
@@ -1396,6 +1436,7 @@ export function setDynamicMaterial(
   }
   // 3. The items.
   const f = set.records, alpha = materials.alphaOf[material], group = materials.bindGroupOf[material];
+  const glass = (materials.featuresOf[material] & FEATURE_GLASS) !== 0;
   let depth = false, leaves = false;
   it = first;
   for (let s = from; s < to; s++, it = set.itemNext[it]) {
@@ -1405,13 +1446,16 @@ export function setDynamicMaterial(
     set.itemVariant[it] = variant;
     set.itemBindGroup[it] = group;
     set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
-    set.itemKey[it] = stateKey(alpha, baseVariant(variant), group, set.itemGeometry[it]);
+    const now = itemKey(alpha, baseVariant(variant), group, set.itemGeometry[it], glass), cls = keyClass(now);
+    set.itemKey[it] = now;
     u32[r + I_MATERIAL] = material;
     f[r + I_UV0] = su; f[r + I_UV0 + 1] = sv; f[r + I_UV0 + 2] = ou; f[r + I_UV0 + 3] = ov;
     markCold(set, it);
     // The blend list holds no keys (its order is the slot's and the submesh's), so blend to blend stays in place.
-    if (set.itemKey[it] !== key && !(was === ALPHA_BLEND && alpha === ALPHA_BLEND)) relistItem(set, it, key);
-    if (was !== alpha) { if (alpha === ALPHA_BLEND) leaves = true; else depth = true; } else if (alpha === ALPHA_MASK) depth = true;
+    if (now !== key && !(was === ALPHA_BLEND && cls === ALPHA_BLEND)) relistItem(set, it, key);
+    // By key class: 0 and 1 cast, 2 (blend) and 3 (glass) do not. Into a casting class the item enters the views or
+    // casts another depth; out of one it leaves them; from one mask to another its alpha test changes.
+    if (was !== cls) { if (cls <= ALPHA_MASK) depth = true; else if (was <= ALPHA_MASK) leaves = true; } else if (cls === ALPHA_MASK) depth = true;
   }
   // 4. The slot's kind: the signature of the materials it now holds (signatureOf's hash, read from the records), and
   // whether they are all its mesh's own, as a spawn with them would file it.
@@ -1688,6 +1732,13 @@ function rebuildOrder(set: DynamicSet): void {
     set.segEnd[segs - 1] = k + 1;
   }
   set.segCount = segs;
+  let casters = 0, glass = 0;
+  for (let k = 0; k < segs; k++) {
+    if (set.segKey[k] < NO_CAST_KEY) casters++;
+    if (set.segKey[k] < GLASS_KEY) glass++;
+  }
+  set.casterSegs = casters;
+  set.glassSeg = glass;
   set.solidCount = n;
   set.blendCount = b;
   set.holes = 0;
@@ -1858,10 +1909,12 @@ export function prepareDynamic(
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
   const list = set.list, d = list.data, geo = arena.geometry, order = set.drawOrder;
-  const sorted = set.sortedSolid, segEnd = set.segEnd, segCount = set.segCount;
+  const sorted = set.sortedSolid, segEnd = set.segEnd, segCount = set.segCount, glassSeg = set.glassSeg;
   list.count = 0;
   let n = 0, tested = 0, triangles = 0, k = 0;
   for (let s = 0; s < segCount; s++) {
+    // The first glass segment: part A of a split main pass ends at the draws made so far (forward-pass.ts).
+    if (s === glassSeg) set.glassStart = list.count;
     const end = segEnd[s], first = n;
     for (; k < end; k++) {
       const it = sorted[k];
@@ -1890,6 +1943,8 @@ export function prepareDynamic(
   }
   let culled = tested - n;
   set.opaqueEnd = list.count;
+  // Without glass segments there are no glass draws: they begin, and end, where the solids end.
+  if (glassSeg >= segCount) set.glassStart = list.count;
   const t2 = performance.now();
 
   // 4. Blended: cull, key by distance, sort far to near, append. Equal distances keep the blend list's order.

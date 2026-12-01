@@ -51,7 +51,7 @@
 //   split=1|depth|show   test: split the main pass on every frame (part A, opaqueColor, part B; ARCHITECTURE §20,
 //               Frame slots): 1 alone; depth also makes part A's depth for a part-B reader (tiers with depth of field);
 //               show lets the output pass read opaqueColor instead of the scene colour (compare with blend=0)
-//   blend=0     test: draw no blended item (the frame split=show shows, drawn in one pass)
+//   blend=0     test: draw only what part A draws, no glass and no blended item (the frame split=show shows, in one pass)
 //   clear=r,g,b background where nothing is drawn (Scene.clearColor, linear; default 0.012,0.010,0.009)
 // Post chain (Engine.post; each overrides the scene's defaults):
 //   post=0            every effect off (tone mapping and dither stay)

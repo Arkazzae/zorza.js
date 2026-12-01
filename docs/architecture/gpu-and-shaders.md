@@ -102,7 +102,8 @@ Base variants: `12` combinations (`{static, skinned} × {opaque, mask, blend} ×
 | `7` | `UNLIT` | `KHR_materials_unlit` (`forward.extended`) |
 | `8` | `VERTEX_COLOR` | Geometry flag |
 | `9–11` | `SPECULAR_*` | 5 states: none, factors, weight tex, color tex, both (`forward.specular`) |
-| `12–24` | Reserved | 12–16 glass, 17–23 second UV set, 24 animated base UV |
+| `12` | `FEATURE_GLASS` | Engine glass: opaque/mask items take sort class 3, code 15; statics spawn into the dynamic set (§20 piece G1). No material sets it before G3 |
+| `13–24` | Reserved | 13–16 glass textures, volume, dispersion; 17–23 second UV set; 24 animated base UV |
 | `25` | `FEATURE_MORPH` | `vs_static_morph` / `vs_skinned_morph`, `shadow.depth.morph` |
 | `26` | `FEATURE_FOG` | `FORWARD_FOG_EDITS` (scene fog minus opt-outs) |
 | `27` | `FEATURE_ADDITIVE` | `fs_additive` piece appended last after fog |

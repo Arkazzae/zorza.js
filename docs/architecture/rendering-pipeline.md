@@ -17,6 +17,7 @@ Metallic-roughness PBR following glTF 2.0 Appendix B:
 
 - **Static geometry (`static-world.ts`):** Partitioned into `chunkSize` (default `16 m`) 3D grid cells. Single-placement statics with `≤ 16,384` vertices (`MERGE_MAX_VERTICES`) merge per chunk and material into pre-recorded render bundles (opaque+mask, blend). Multi-placement or oversized statics stay instanced. Per frame, visible chunks execute via preallocated binary-decomposed bundle arrays.
 - **Dynamic culling (`dynamic-draws.ts`):** Branchless sign-bit frustum sphere cull per state-key segment. Cull radius is `(|center| + r) * scale` from `boundsMin/Max` (or dequant AABB).
+  - Solids sort casters (key classes 0, 1) → class 3 (non-casting) → code 15 (engine glass) last; draws `[glassStart, opaqueEnd)` are the glass, which a split main pass draws first in Part B (§20, piece G1).
   - Measured vs branching cull: RTX 4070 SUPER `instances100k` dropped from `2.01–2.19 ms` to `0.89–1.26 ms`; Node `6.8–8.0 ns` vs `11.6–16.7 ns` per item.
 - **Blended sorting:** Maintained in `(slot, submesh)` order via incremental merge up to `128` moves (`BLEND_MOVES`), else full rebuild, followed by stable far-to-near radix sort.
 
@@ -25,6 +26,7 @@ Metallic-roughness PBR following glTF 2.0 Appendix B:
 - **Allocation:** Up to `32` shadow views assigned at scene build (`light.info.z = firstView + 1`): 1 per spot, 6 per point (> 90° cube faces), `N` cascades for the first directional light.
 - **Atlases:** Two `depth32float` 2D-array atlases (`live` + `static cache`), page side `knobs.shadowMapSize`, power-of-two tiles packed Morton-order (`allocateAtlas`). Memory: `2 × side² × 4 B` per page (`8 MiB/page` on `high`, `32 MiB/page` on `ultra`).
 - **Static cache:** Each chunk has one depth bundle reused across views via `copyBufferToBuffer`. Static depth re-renders only when a light moves past `moveThreshold` or a cascade re-fits.
+- **Dynamic casters:** Each view culls the segments `[0, DynamicSet.casterSegs)` only; class-3 segments (engine glass) follow them and are never reached.
 - **Dynamic update:** When only dynamic casters change in a view, the cached page copies via `copyTextureToTexture` (replacing a full-screen blit that cost `2.6 ms` vs `0.4 ms` on Apple tile GPUs) and active dynamic casters draw on top. Unchanged views encode zero passes. Up to 64 removal spheres track despawned casters per frame (`> 64` refreshes all views).
 - **Cascades & filtering:** Practical split (`split` default `0.75`), bounding-sphere fit snapped to `1/8` cascade width grid (texel-aligned), depth extended to static scene bounds `+20 m`, cross-fade `blend` (`0.15`), fade-out at `distance` (`60 m`). Receivers apply texel-scaled `normalBias` + `depthBias` and 9-tap bilinear 5×5 tent PCF (Castaño 2013) clamped to the tile.
 

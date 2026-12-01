@@ -507,7 +507,8 @@ function cullCasters(sys: ShadowSystem, v: number, local: boolean, lx: number, l
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
   const tr = dyn.transforms, cullR = arena.cullRadius, mesh = dyn.mesh, vis = dyn.visible, cast = dyn.castShadow, inst = dyn.itemInstance;
-  const sorted = dyn.sortedSolid, segEnd = dyn.segEnd, segCount = dyn.segCount;
+  // Only the casters' segments: class 3 (the engine's glass, solids that cast no shadow) sorts after them (sort.ts).
+  const sorted = dyn.sortedSolid, segEnd = dyn.segEnd, segCount = dyn.casterSegs;
   const list = sys.lists[v], order = sys.order, base = v * sys.itemCapacity;
   list.count = 0;
   // The form of the opaque cull (prepareDynamic, step 3), for the same reason: casters scattered

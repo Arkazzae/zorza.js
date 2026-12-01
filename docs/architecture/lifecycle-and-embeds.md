@@ -39,7 +39,8 @@ Measured on Chrome 158 (Apple M5) and tested locally with `node tools/serve.ts -
 
 - `despawn(h)` kills the handle in O(1) and queues the slot.
 - **Single flush point per frame** (after game `update`, before attachments and GPU uploads): cascades attachment removal policies, points removed items at null slot 0, and pushes slots onto FIFO per-signature free queues (16 B per slot in `slotInfo`, linked item chains with zero fragmentation).
-- **In-place sorted draw list:** Maintained as one segment per state key. Re-keying shifts one item per subsequent segment; full sort rebuilds run only when moves exceed rebuild cost, after buffer growth, or when holes exceed 25%.
+- **In-place sorted draw list:** Maintained as one segment per state key. Re-keying shifts one item per subsequent segment; full sort rebuilds run only when moves exceed rebuild cost, after buffer growth, or when holes exceed 25%. Keys end with class 3, engine glass last; `casterSegs` and `glassSeg` mark where they begin, moved by `listItem` when it makes a segment below them and recounted by a rebuild (§20, piece G1).
+- **Spawned statics:** Statics with the engine's glass are spawned into the set at scene build and take its first slots, under handles no game holds (none before G3).
 - **Dirty upload coalescing:** When > 64 transforms or records are dirty, uploads one contiguous span if ≥ 25% dense; otherwise uploads sorted runs absorbing gaps ≤ 8 transforms or ≤ 2 records (reduced 2,000 scattered spawns from `9.3 MB` to `0.74 MB` uploaded).
 - **Joint allocator:** First-fit free list with coalescing and identity reset (`allocateJoints` / `freeJoints`). `AnimWorld.remove` is O(1).
 
@@ -56,7 +57,7 @@ Measured on Chrome 158 (Apple M5) and tested locally with `node tools/serve.ts -
 `scene.setMaterial(h, material, submesh?)` updates variant, bind group, blend flag, state key, material slot, and composed `uv0` words in place without changing handle, slot, transform, morph weights, attachments, or anchors:
 
 - Validates material index, submesh index, UV bake compatibility, and pipeline existence before mutating anything.
-- Re-lists items across segments/blend list, updates slot signature, and marks affected shadow views on `opaque ↔ mask`, `mask ↔ mask`, and `solid ↔ blend/additive` transitions (`opaque → opaque` and `blend → blend` refresh no shadow views).
+- Re-lists items across segments/blend list, updates slot signature, and marks affected shadow views on `opaque ↔ mask`, `mask ↔ mask`, and `solid ↔ blend/additive` transitions (`opaque → opaque` and `blend → blend` refresh no shadow views). Glass (key class 3) counts as a non-caster: transitions are told by old and new key class, so `opaque/mask → glass` is recorded like hiding, `glass → opaque/mask` marks the caster, and `glass ↔ glass/blend` marks nothing.
 - Statics are excluded (merged into render bundles at build).
 - Measured (Node, i7-12700K, 1 submesh): `83–89 ns` key change, `49–56 ns` same key, `10 ns` unchanged; heap ≤ `3.6 KB` over 200 × 10k swaps.
 

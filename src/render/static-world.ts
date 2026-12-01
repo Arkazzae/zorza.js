@@ -18,6 +18,12 @@
 // the mirror rows when an odd number of scales is negative. Its chunk box is the
 // mesh box through the per-axis TRS, corner by corner. Merged statics bake the
 // scale into their vertices (static-merge.ts).
+//
+// Statics that read group 3 (a material with FEATURE_GLASS on any submesh: the
+// engine's glass, ARCHITECTURE §20) are neither bundled nor merged: group 3 is
+// rebuilt on resize and a bundle would bake it. planStatics leaves them out of
+// the chunks (StaticPlan.spawned) and the scene build spawns them into the
+// dynamic set (spawnStatics), whose per-frame path draws them.
 
 import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
@@ -25,6 +31,7 @@ import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
+import { markDirty, setDynamicLightmap, setDynamicScale, spawnDynamic, type DynamicSet } from './dynamic-draws.ts';
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
@@ -67,24 +74,46 @@ export interface StaticWorld {
 /** Load-time planning, pure: chunk assignment and merge (tested in Node). */
 export interface StaticPlan {
   chunkCount: number;
+  /** Per static: its chunk, or −1 for one in `spawned`. */
   chunkOfStatic: Int32Array;
   /** Per chunk: 1 when its statics cast shadows. */
   chunkCasts: Uint8Array;
   instanced: number[];
   merged: MergedStatic[];
   mergedMeshes: MeshDesc[];
+  /** Statics that read group 3 (staticReadsTargets), in content order: in no chunk, spawned into the dynamic set (spawnStatics). */
+  spawned: number[];
 }
 
+/**
+ * Whether static `s` draws, on any submesh, a material for which `readsTargets` holds (one that reads group 3: the
+ * engine's glass, materials.ts FEATURE_GLASS). Such a static is spawned into the dynamic set at scene build instead of
+ * being bundled or merged (ARCHITECTURE §20, Group 3 and bundles). `readsTargets` must answer false for an index out of
+ * range, which the static world reports.
+ */
+export function staticReadsTargets(meshes: readonly MeshDesc[], s: StaticInstanceDesc, readsTargets: (material: number) => boolean): boolean {
+  const subs = meshes[s.mesh].submeshes;
+  for (let k = 0; k < subs.length; k++) if (readsTargets(s.materials?.[k] ?? subs[k].material)) return true;
+  return false;
+}
+
+/**
+ * Chunks and merging of the statics. `readsTargets` (per material; default none) picks the statics spawned into the
+ * dynamic set instead (staticReadsTargets): they get no chunk and are neither merged nor instanced here, and the
+ * others are planned exactly as without them, merging counting only their own placements.
+ */
 export function planStatics(
   meshes: readonly MeshDesc[], statics: readonly StaticInstanceDesc[], chunkSize: number, merge: boolean,
-  mergeableMaterial: (material: number) => boolean,
+  mergeableMaterial: (material: number) => boolean, readsTargets: ((material: number) => boolean) | null = null,
 ): StaticPlan {
   const chunkOfStatic = new Int32Array(statics.length);
   const cells = new Map<string, number>();
   const casts: number[] = [];
+  const spawned: number[] = [];
   const m34 = mat34.create(), box = aabb.create(), local = aabb.create();
   for (let i = 0; i < statics.length; i++) {
     const s = statics[i];
+    if (readsTargets !== null && staticReadsTargets(meshes, s, readsTargets)) { chunkOfStatic[i] = -1; spawned.push(i); continue; }
     const m = meshes[s.mesh];
     aabb.set(local, m.aabbMin[0], m.aabbMin[1], m.aabbMin[2], m.aabbMax[0], m.aabbMax[1], m.aabbMax[2]);
     const axes = staticAxes(s.scale);
@@ -97,12 +126,18 @@ export function planStatics(
     if (c === undefined) { c = cells.size; cells.set(key, c); casts.push(noCast ? 0 : 1); }
     chunkOfStatic[i] = c;
   }
+  // The statics left: all of them unless some are spawned, then merged as a list of their own and numbered back.
+  const kept = spawned.length === 0 ? null : statics.flatMap((_, i) => (chunkOfStatic[i] < 0 ? [] : [i]));
+  const own = kept === null ? statics : kept.map(i => statics[i]);
+  const back = (j: number): number => (kept === null ? j : kept[j]);
   const result = merge
-    ? mergeStatics({ meshes, statics, mergeableMaterial, chunkOf: i => chunkOfStatic[i] })
-    : { instanced: statics.map((_, i) => i), meshes: [], merged: [] };
+    ? mergeStatics({ meshes, statics: own, mergeableMaterial, chunkOf: j => chunkOfStatic[back(j)] })
+    : { instanced: own.map((_, j) => j), meshes: [], merged: [] };
+  const instanced = kept === null ? result.instanced : result.instanced.map(back);
+  const merged = kept === null ? result.merged : result.merged.map(m => ({ ...m, sources: m.sources.map(back) }));
   const chunkCasts = new Uint8Array(Math.max(1, cells.size));
   chunkCasts.set(casts);
-  return { chunkCount: Math.max(1, cells.size), chunkOfStatic, chunkCasts, instanced: result.instanced, merged: result.merged, mergedMeshes: result.meshes };
+  return { chunkCount: Math.max(1, cells.size), chunkOfStatic, chunkCasts, instanced, merged, mergedMeshes: result.meshes, spawned };
 }
 
 interface Item {
@@ -338,7 +373,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   for (let c = 0; c < chunkCount; c++) if (!aabb.isEmpty(chunkAabb.subarray(c * 6, c * 6 + 6))) aabb.union(bounds, bounds, chunkAabb.subarray(c * 6, c * 6 + 6));
   return {
     chunkCount, chunkAabb, opaqueBundles, blendBundles, chunkDraws, chunkTriangles, totalDraws, totalTriangles,
-    records: items.length, mergedStatics: input.statics.length - plan.instanced.length, bindGroup,
+    records: items.length, mergedStatics: input.statics.length - plan.instanced.length - plan.spawned.length, bindGroup,
     casterLists: opaqueLists, chunkCasts: plan.chunkCasts, shadowBundles: new Array<GPURenderBundle[] | null>(chunkCount).fill(null),
     shadowDraws: new Uint32Array(chunkCount), bounds, resources,
   };
@@ -396,4 +431,31 @@ export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32A
     out[n++] = c;
   }
   return n;
+}
+
+/**
+ * Spawns the statics `indices` names (StaticPlan.spawned) into the dynamic set, at scene build, after its shadow views
+ * are bound (bindShadowScene): each becomes a dynamic instance whose handle nobody holds, drawn by the per-frame path
+ * like any spawned one, with the static's materials, tint, light mask, shadow flag, morph weights, position, rotation
+ * and scale (a per-axis or negative one through setDynamicScale: the scene build lists the mesh for the dynamic set's
+ * stretch region, renderer.ts) and its lightmap placement in its records (setDynamicLightmap). Load time.
+ */
+export function spawnStatics(
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, statics: readonly StaticInstanceDesc[], indices: readonly number[],
+): void {
+  for (const si of indices) {
+    const s = statics[si];
+    const slot = spawnDynamic(set, arena, materials, s.mesh, {
+      materials: s.materials, tint: s.tint, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
+    });
+    const axes = staticAxes(s.scale), p = s.position, q = s.rotation;
+    writeTransform(set.transforms, slot, p[0], p[1], p[2], q[0], q[1], q[2], q[3], axes === null ? staticUniform(s.scale) : 1);
+    if (axes !== null) setDynamicScale(set, slot, axes[0], axes[1], axes[2], arena.names);
+    markDirty(set, slot);
+    const lm = s.lightmap;
+    if (lm) {
+      if (!(lm.atlas >= 0 && lm.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
+      setDynamicLightmap(set, slot, lm.atlas, lm.scale[0], lm.scale[1], lm.offset[0], lm.offset[1]);
+    }
+  }
 }

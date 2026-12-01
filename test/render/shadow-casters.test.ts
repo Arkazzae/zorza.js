@@ -3,22 +3,26 @@
 // outcome (it reads signs) and makes one draw per state segment, so every
 // view's draws and order are compared with plain comparisons and a run merge
 // per item, and what prepareShadows concludes from the kept casters (a view
-// is refreshed or left alone) with a plain scan of them.
+// is refreshed or left alone) with a plain scan of them. The engine's glass (a feature word with the glass bit,
+// ARCHITECTURE §20, piece G1) sorts after the casters in class 3 and is in no view: the reference leaves it out by its
+// material, and the cull loops never reach its segments.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicTint, setDynamicUvTransform, setDynamicVisible,
-  spawnDynamic,
+  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, NULL_SLOT, prepareDynamic, rewriteDynamic, setDynamicMaterial, setDynamicTint, setDynamicUvTransform,
+  setDynamicVisible, spawnDynamic,
   type DynamicSet, type SpawnOptions,
 } from '../../src/render/dynamic-draws.ts';
+import { createFeatureTable, featureIndex, type FeatureTable } from '../../src/render/forward-pipelines.ts';
+import { INSTANCE_FLOATS, I_MATERIAL } from '../../src/render/instance-layout.ts';
 import { createLightList, LIGHT_FLOATS, L_POS, writeLight, type LightList } from '../../src/render/lights.ts';
 import { bindShadowScene, createShadowSystem, prepareShadows, SHADOW_CASCADE, SHADOW_SPOT, type ShadowSystem } from '../../src/render/shadow-maps.ts';
 import type { ShadowPipelines } from '../../src/render/shadow-pipelines.ts';
 import type { StaticWorld } from '../../src/render/static-world.ts';
 import { DRAW_FIELDS, D_GEOMETRY, D_INSTANCE_COUNT } from '../../src/render/draw-list.ts';
 import { FRAME_FLOATS } from '../../src/render/frame-uniforms.ts';
-import { ALPHA_MASK, type MaterialSet } from '../../src/render/materials.ts';
+import { ALPHA_MASK, FEATURE_GLASS, type MaterialSet } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, type MeshArena } from '../../src/render/meshes.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
@@ -27,6 +31,27 @@ import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { keyClass } from '../../src/render/sort.ts';
 import { countingDevice, fakeContent, fakeMaterials } from './fakes.ts';
+import { checkGlass } from './glass-check.ts';
+
+/**
+ * fakeMaterials' five and glass (FEATURE_GLASS), each alpha mode on a texture set of its own: 5 opaque glass, 6 mask
+ * glass, 7 blended glass. Spawns with these overrides read the same indices as the fixture's own materials.
+ */
+function glassMaterials(): MaterialSet {
+  const m = fakeMaterials() as unknown as Record<string, unknown>;
+  const grow = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T, extra: number[]): T => { const b = new (a.constructor as new (n: number) => T)(a.length + extra.length); b.set(a); b.set(extra, a.length); return b; };
+  return {
+    ...m,
+    alphaOf: grow(m.alphaOf as Uint8Array, [0, 1, 2]), doubleSidedOf: grow(m.doubleSidedOf as Uint8Array, [0, 0, 0]),
+    featuresOf: grow(m.featuresOf as Uint32Array, [FEATURE_GLASS, FEATURE_GLASS, FEATURE_GLASS]), bindGroupOf: grow(m.bindGroupOf as Uint16Array, [3, 4, 5]),
+    bindGroups: [{}, {}, {}, {}, {}, {}], uvFold: grow(m.uvFold as Uint8Array, [0, 0, 0]), uv: new Float32Array(32).map((_, i) => (i % 4 < 2 ? 1 : 0)),
+    uvBakeOf: grow(m.uvBakeOf as Uint16Array, [0, 0, 0]), names: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'],
+  } as unknown as MaterialSet;
+}
+const GLASS_MATERIALS = glassMaterials();
+const PANE = 5, PANE_MASK = 6, PANE_BLEND = 7;
+/** Whether item `it` holds a glass material: told by its record, as the reference must not trust the keys. */
+const isGlass = (set: DynamicSet, it: number): boolean => (GLASS_MATERIALS.featuresOf[set.recordsU32[it * INSTANCE_FLOATS + I_MATERIAL]] & FEATURE_GLASS) !== 0;
 
 const SPOT = { x: 0, y: 20, z: 0, range: 30 };
 const SKINNED = 4, NO_CASTERS = 1;
@@ -44,12 +69,12 @@ interface Fixture {
  * keeps nothing in any view while its neighbours do. Unit cull radii, so a sphere can rest
  * exactly at the spot light's range.
  */
-function fixture(itemCapacity = 1024): Fixture {
+function fixture(itemCapacity = 1024, features: FeatureTable | null = null): Fixture {
   const { device } = countingDevice();
   const { arena, materials } = fakeContent([1, 1, 2, 1, 1], [4]);
   (arena.meshLayout as Uint8Array)[SKINNED] = LAYOUT_SKINNED;
   (arena.geometry.layout as Uint8Array)[arena.firstGeometry[SKINNED]] = LAYOUT_SKINNED;
-  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 512, itemCapacity);
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 512, itemCapacity, undefined, features);
   const lights = createLightList(device, createMemory(), 4);
   writeLight(lights, 0, { kind: 'directional', position: [0, 0, 0], range: 0, direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { cascades: 2, distance: 60 } });
   writeLight(lights, 1, { kind: 'spot', position: [SPOT.x, SPOT.y, SPOT.z], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: SPOT.range, layer: 0, outerAngle: 0.6, castShadows: true });
@@ -108,7 +133,7 @@ function reference(fx: Fixture, v: number, jointsDirty: boolean, range?: number)
   let dirty = false, pv = -1, pb = -1, pg = -1;
   for (let k = 0; k < set.solidCount; k++) {
     const it = set.sortedSolid[k], h = set.itemInstance[it];
-    if (set.visible[h] === 0 || set.castShadow[h] === 0) continue;
+    if (set.visible[h] === 0 || set.castShadow[h] === 0 || isGlass(set, it)) continue;
     const o = h * 8, x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = arena.cullRadius[set.mesh[h]] * tr[o + 3], r = -rad;
     let inside = true;
     for (let p = 0; p < 5; p++) if (planes[p * 4] * x + planes[p * 4 + 1] * y + planes[p * 4 + 2] * z + planes[p * 4 + 3] < r) inside = false;
@@ -474,4 +499,73 @@ test('shadow views: over random frames of a few changes, a view that is not refr
   // The run met the case the counts alone miss, often; and refreshed nothing far beyond what changed.
   assert.ok(sameCountSwaps > 20, `views changed with their number of items unchanged: ${sameCountSwaps}`);
   assert.ok(refreshed >= needed && refreshed < needed * 1.25, `refreshed ${refreshed} times where ${needed} changed`);
+});
+
+test('shadow views: the engine\'s glass (sort class 3) is in no view: the caster loops stop before its segments, and moving it refreshes none', () => {
+  const table = createFeatureTable();
+  featureIndex(table, FEATURE_GLASS, 'glass');
+  const fx = fixture(1024, table), { sys, set, arena } = fx;
+  let seed = 5;
+  const pick = (n: number): number => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
+  const put = (mesh: number, mats: number[]): number => {
+    const slot = spawnDynamic(set, arena, GLASS_MATERIALS, mesh, { materials: mats });
+    set.transforms.set([pick(90) - 45, pick(3), pick(90) - 45, 0.5 + pick(2)], slot * 8);
+    markDirty(set, slot);
+    return slot;
+  };
+  // Glass of every alpha mode among the casters, casting and shown, in and out of every view; on mesh 2 one submesh of
+  // mask glass and one opaque.
+  const panes: number[] = [], halves: number[] = [];
+  for (let i = 0; i < 300; i++) panes.push(put(0, [[PANE, PANE_MASK, PANE_BLEND][i % 3]]));
+  for (let i = 0; i < 60; i++) halves.push(put(2, [PANE_MASK, 0]));
+  fx.render();
+  assert.equal(set.casterSegs, set.glassSeg, 'no class-3 solid but the glass');
+  assert.equal(set.segCount - set.glassSeg, 3, 'opaque glass on mesh 0, mask glass on meshes 0 and 2');
+  checkGlass(set, GLASS_MATERIALS, 'first frame');
+  let refs = checkViews(fx, false, 'first frame');
+  for (const ref of refs) assert.ok(ref.order.every(it => !isGlass(set, it)), 'no glass in a view');
+  assert.ok(refs.some(ref => halves.some(h => ref.slots.has(h))), 'the opaque submesh of a half-glass instance casts');
+  fx.render();
+  assert.equal(sys.updated, 0, 'settled');
+  // Only glass moves: every view culls again and none is refreshed, as for an instance that does not cast.
+  for (const s of panes) { set.transforms[s * 8] += 0.5; markDirty(set, s); }
+  fx.render();
+  checkViews(fx, false, 'the glass moved');
+  assert.deepEqual(updatedViews(sys), [], 'the glass moved: no view refreshed');
+  // A caster the spot view keeps, made glass: it leaves the view, which is refreshed; and back.
+  const caster = fx.slots.find(s => set.mesh[s] === 0 && refs[2].slots.has(s))!;
+  setDynamicMaterial(set, arena, GLASS_MATERIALS, caster, PANE, undefined, null);
+  fx.render();
+  refs = checkViews(fx, false, 'a caster made glass');
+  assert.ok(!refs[2].slots.has(caster) && updatedViews(sys).includes(2), 'it left the spot view, which was refreshed');
+  setDynamicMaterial(set, arena, GLASS_MATERIALS, caster, 0, undefined, null);
+  fx.render();
+  refs = checkViews(fx, false, 'and a caster again');
+  assert.ok(refs[2].slots.has(caster) && updatedViews(sys).includes(2), 'it entered the spot view again');
+  // Random frames: casters made glass and back, glass swapped among its modes, despawned and respawned, moved.
+  const att = createAttachments();
+  for (let frame = 0; frame < 12; frame++) {
+    for (let c = 0; c < 40; c++) {
+      const op = pick(4);
+      if (op === 0) {
+        const s = fx.slots[pick(fx.slots.length)];
+        if (set.handles[s] !== 0) setDynamicMaterial(set, arena, GLASS_MATERIALS, s, [PANE, PANE_MASK, 0, 3][pick(4)], undefined, null);
+      } else if (op === 1) {
+        const i = pick(panes.length);
+        despawnDynamic(set, set.handles[panes[i]]);
+        flushRemovals(set, arena, att);
+        panes[i] = put(pick(2) === 0 ? 0 : 2, [[PANE, PANE_MASK, PANE_BLEND, 0][pick(4)], PANE]);
+      } else if (op === 2) {
+        setDynamicMaterial(set, arena, GLASS_MATERIALS, panes[pick(panes.length)], [PANE, PANE_MASK, PANE_BLEND, 3][pick(4)], undefined, null);
+      } else {
+        const s = panes[pick(panes.length)];
+        set.transforms[s * 8 + 2] += pick(20) - 10;
+        markDirty(set, s);
+      }
+    }
+    fx.render();
+    checkGlass(set, GLASS_MATERIALS, `frame ${frame}`);
+    refs = checkViews(fx, false, `frame ${frame}`);
+    for (const ref of refs) assert.ok(ref.order.every(it => !isGlass(set, it)), `frame ${frame}: no glass in a view`);
+  }
 });

@@ -5,11 +5,13 @@
 //
 // The split (ARCHITECTURE §20, Frame slots; knobs.opaqueColor 'exact'): on a
 // frame that needs the colour of the opaque scene behind what it draws, the
-// main pass is two passes. Part A draws the solids, stores its MSAA colour and
-// depth and resolves into opaqueColor's level 0 (without MSAA it draws into
-// the scene colour, which is then copied there over the rendered
+// main pass is two passes. Part A draws the solids but the glass, stores its
+// MSAA colour and depth and resolves into opaqueColor's level 0 (without MSAA
+// it draws into the scene colour, which is then copied there over the rendered
 // sub-rectangle); part B loads colour and depth, binds group 3 (opaqueColor)
-// and draws the blended items, resolving into the scene colour. Part A's
+// and draws the glass (the dynamic draws from DynamicSet.glassStart to
+// opaqueEnd: the engine's glass sorts last among the solids, sort.ts) and then
+// the blended items, resolving into the scene colour. Part A's
 // depth is made single-sampled between the parts only for a part-B reader
 // that asks for it. Other frames encode the one pass exactly as before. No
 // frame splits on its own yet: the engine's glass (piece G3) will ask for it
@@ -41,7 +43,10 @@ export interface SplitRequest {
   depth: boolean;
   /** Split, and let the output pass read opaqueColor in place of the scene colour. */
   show: boolean;
-  /** Draw no blended item (static blend bundles and dynamic blended items): the picture `show` should give. */
+  /**
+   * Draw only what part A draws: no glass and no blended item (static blend bundles, dynamic blended items and the late
+   * draws): the picture `show` should give.
+   */
   skipBlended: boolean;
 }
 
@@ -279,7 +284,7 @@ export function executeForwardPass(
   if (pass.split) return executeSplit(pass, encoder, world, vis, dyn, dynResources, t);
   const p = encoder.beginRenderPass(pass.desc);
   setSceneViewport(p, t); // dynamic resolution: draw into the rendered sub-rectangle (targets.ts)
-  let triangles = encodeSolids(p, pass, world, vis, dyn, dynResources);
+  let triangles = encodeSolids(p, pass, world, vis, dyn, dynResources, pass.skipBlended ? dyn.glassStart : dyn.opaqueEnd);
   if (!pass.skipBlended) {
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
@@ -291,9 +296,12 @@ export function executeForwardPass(
   return triangles;
 }
 
-/** Opaque and mask: the visible chunks' bundles, then the dynamic solids. */
+/**
+ * Opaque and mask: the visible chunks' bundles, then the dynamic solids up to draw `end`: all of them in the one pass
+ * (DynamicSet.opaqueEnd), those before the glass in part A (DynamicSet.glassStart).
+ */
 function encodeSolids(
-  p: GPURenderPassEncoder, pass: ForwardPass, world: StaticWorld, vis: ChunkVisibility, dyn: DynamicSet, dynResources: DrawResources,
+  p: GPURenderPassEncoder, pass: ForwardPass, world: StaticWorld, vis: ChunkVisibility, dyn: DynamicSet, dynResources: DrawResources, end: number,
 ): number {
   const pending = pass.pending;
   let n = 0;
@@ -302,7 +310,7 @@ function encodeSolids(
     if (bundles !== null) pending[n++] = bundles[0];
   }
   executeBatched(p, pass, n);
-  return encodeDraws(p, dyn.list, 0, dyn.opaqueEnd, dynResources);
+  return encodeDraws(p, dyn.list, 0, end, dynResources);
 }
 
 /** Part A, what lies between the parts, part B (see the header). Allocation-free. */
@@ -312,8 +320,8 @@ function executeSplit(
 ): number {
   const a = encoder.beginRenderPass(pass.descA);
   setSceneViewport(a, t);
-  // The glass (piece G3, after G1's class 3) will end part A at DynamicSet.glassStart and open part B with the rest of the solids.
-  let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources);
+  // Part A ends where the glass begins: the glass reads opaqueColor, which part A makes.
+  let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources, dyn.glassStart);
   a.end();
   if (t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
   if (pass.opaqueDepth) {
@@ -326,6 +334,8 @@ function executeSplit(
   const group = pass.targetsGroup!;
   b.setBindGroup(3, group);
   if (!pass.skipBlended) {
+    // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.
+    triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources);
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(b, pass, vis.blendCount);

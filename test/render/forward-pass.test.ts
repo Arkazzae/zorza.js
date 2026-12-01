@@ -27,7 +27,7 @@ test('forward pass: visible chunk bundles run in order, one executeBundles call 
   } as unknown as StaticWorld;
   const fp = initForwardPass(undefined);
   prepareBundleBatches(fp, chunks, world.opaqueBundles[0]![0]);
-  const dyn = { list: { count: 0, data: new Uint32Array(0) }, opaqueEnd: 0 } as unknown as DynamicSet;
+  const dyn = { list: { count: 0, data: new Uint32Array(0) }, glassStart: 0, opaqueEnd: 0 } as unknown as DynamicSet;
   const targets = { renderWidth: 8, renderHeight: 8 } as unknown as RenderTargets;
   for (const visibleList of [[], [7], Array.from({ length: chunks }, (_, c) => c), [33, 1, 0, 2, 5, 9, 12, 13, 14, 20, 21, 22, 23, 24]]) {
     const vis: ChunkVisibility = { visible: Int32Array.from(visibleList), visibleCount: visibleList.length, blend: Int32Array.from([9, 5]), blendCount: 2 };

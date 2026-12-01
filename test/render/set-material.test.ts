@@ -5,7 +5,9 @@
 // the blend list consistent; within a class and across opaque, mask, blend and additive; on skinned, morphed,
 // stretched and mirrored instances in a scene with fog; the shadow marks (a caster whose depth changes, and only
 // then); the slot filed under its new materials for reuse; the rules (range, UV fit, a compiled pipeline) failing
-// before anything is written; dead handles; and allocation.
+// before anything is written; dead handles; and allocation. The fields hold glass too (a feature word with the glass
+// bit, ARCHITECTURE §20, piece G1): opaque and mask glass in sort class 3 at the tail of the solids, blended glass
+// in the blend list, swapped in and out of every class (glass-check.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setFlagsFromString } from 'node:v8';
@@ -18,8 +20,8 @@ import {
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { INSTANCE_FLOATS, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0 } from '../../src/render/instance-layout.ts';
 import { MESH_FLOATS, MI_UV0, type MeshArena } from '../../src/render/meshes.ts';
-import { FEATURE_ADDITIVE, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_STRETCH, type MaterialSet } from '../../src/render/materials.ts';
-import { BASE_VARIANTS } from '../../src/render/forward-pipelines.ts';
+import { FEATURE_ADDITIVE, FEATURE_FOG, FEATURE_GLASS, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_STRETCH, type MaterialSet } from '../../src/render/materials.ts';
+import { BASE_VARIANTS, createFeatureTable, featureIndex } from '../../src/render/forward-pipelines.ts';
 import { keyClass } from '../../src/render/sort.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
@@ -27,26 +29,36 @@ import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { createEngine, lookAt, type MaterialDesc, type MeshDesc, type Scene, type SceneContent } from '../../src/engine.ts';
 import { countingDevice, fakeContent, frustum, installFakeWebGpu } from './fakes.ts';
+import { checkGlass } from './glass-check.ts';
 
 // ---- a dynamic set with fake content ----
 
 /**
- * Seven materials on five texture sets (bind groups), three of them with a placement folded into the record:
+ * Eleven materials on eight texture sets (bind groups), four of them with a placement folded into the record:
  *   0 opaque (group 0), the meshes' own · 1 blended (group 1) · 2 opaque (group 2), placed ×2 ×3 and shifted ·
  *   3 mask, double-sided (group 0) · 4 opaque on group 0 (material 0's key, another material) · 5 mask (group 3),
- *   placed · 6 blended on a group of its own (group 4, as an additive material has), placed.
+ *   placed · 6 blended on a group of its own (group 4, as an additive material has), placed;
+ *   and glass (FEATURE_GLASS), each alpha mode and cull on a group of its own, as a glass material's bind-group key
+ *   holds them: 7 opaque glass (group 5) · 8 mask glass, double-sided (group 6), placed · 9 blended glass (group 7) ·
+ *   10 opaque glass on group 5 (material 7's key, another material).
  */
 function swapMaterials(): MaterialSet {
-  const uv = new Float32Array(7 * 4);
-  for (let i = 0; i < 7; i++) uv.set([1, 1, 0, 0], i * 4);
-  uv.set([2, 3, 0.25, 0.5], 2 * 4); uv.set([0.5, 0.5, 0.5, 0], 5 * 4); uv.set([4, 1, 0, 0.125], 6 * 4);
+  const uv = new Float32Array(11 * 4);
+  for (let i = 0; i < 11; i++) uv.set([1, 1, 0, 0], i * 4);
+  uv.set([2, 3, 0.25, 0.5], 2 * 4); uv.set([0.5, 0.5, 0.5, 0], 5 * 4); uv.set([4, 1, 0, 0.125], 6 * 4); uv.set([0.5, 2, 0, 0.25], 8 * 4);
+  const featuresOf = new Uint32Array(11);
+  featuresOf.fill(FEATURE_GLASS, 7);
   return {
-    alphaOf: new Uint8Array([0, 2, 0, 1, 0, 1, 2]), doubleSidedOf: new Uint8Array([0, 0, 0, 1, 0, 0, 1]), featuresOf: new Uint32Array(7),
-    bindGroupOf: new Uint16Array([0, 1, 2, 0, 0, 3, 4]), bindGroups: [{}, {}, {}, {}, {}],
-    uvFold: new Uint8Array([0, 0, 1, 0, 0, 1, 1]), uv, uvBakeOf: new Uint16Array(7), names: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+    alphaOf: new Uint8Array([0, 2, 0, 1, 0, 1, 2, 0, 1, 2, 0]), doubleSidedOf: new Uint8Array([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0]), featuresOf,
+    bindGroupOf: new Uint16Array([0, 1, 2, 0, 0, 3, 4, 5, 6, 7, 5]), bindGroups: [{}, {}, {}, {}, {}, {}, {}, {}],
+    uvFold: new Uint8Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0]), uv, uvBakeOf: new Uint16Array(11), names: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'],
   } as unknown as MaterialSet;
 }
-const OPAQUE = 0, BLEND = 1, PLACED = 2, MASK = 3, SAME_KEY = 4, MASK_PLACED = 5, BLEND_OWN = 6, MATERIALS = 7;
+const OPAQUE = 0, BLEND = 1, PLACED = 2, MASK = 3, SAME_KEY = 4, MASK_PLACED = 5, BLEND_OWN = 6;
+const PANE = 7, PANE_MASK = 8, PANE_BLEND = 9, PANE_SAME_KEY = 10, MATERIALS = 11;
+/** What checkGlass reads the materials' words from (every field's set is made of the same eleven). */
+const SWAP = swapMaterials();
+
 
 /** Kinds: 0 one opaque submesh; 1 three, the middle one blended; 2 one blended; 3 two opaque. uv0 ranges of their own (a −0 in kind 1's). */
 function swapArena(): MeshArena {
@@ -59,10 +71,16 @@ function swapArena(): MeshArena {
 }
 const KINDS = [1, 3, 1, 2];
 
-const makeSet = (device: GPUDevice, n = 64): DynamicSet => createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, n, n);
+/** The engine's word table as a scene build of these materials leaves it: the glass word numbered. */
+function glassTable(): ReturnType<typeof createFeatureTable> {
+  const table = createFeatureTable();
+  featureIndex(table, FEATURE_GLASS, 'glass');
+  return table;
+}
+const makeSet = (device: GPUDevice, n = 64): DynamicSet => createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, n, n, undefined, glassTable());
 
 /** Segments sorted and consistent, every live item listed once at its recorded place under its own key or blend flag. */
-function check(set: DynamicSet): void {
+function check(set: DynamicSet, materials: MaterialSet = SWAP): void {
   let prevKey = -1;
   for (let s = 0; s < set.segCount; s++) {
     assert.ok(set.segKey[s] > prevKey, 'segment keys ascend');
@@ -82,6 +100,7 @@ function check(set: DynamicSet): void {
     assert.equal(set.itemBlend[it], 1, 'only blended items in the blend list');
     assert.equal(keyClass(set.itemKey[it]), 2);
   }
+  checkGlass(set, materials);
   let holes = 0, live = 0;
   for (let it = 0; it < set.itemTotal; it++) if (set.itemPos[it] >= 0 && set.itemInstance[it] === NULL_SLOT) holes++;
   for (let slot = 1; slot < set.count; slot++) {
@@ -256,13 +275,17 @@ test('within a class: another material of the same key writes the record alone; 
   f.frame('unchanged');
 });
 
-test('across classes: opaque → mask → blend → additive-like → opaque, one submesh of three; each step equals a fresh set', () => {
+test('across classes: opaque → mask → blend → additive-like → opaque, and in and out of glass, one submesh of three; each step equals a fresh set', () => {
   const f = field(11);
   for (let i = 0; i < 12; i++) f.spawn(i % 4, undefined);
   f.frame('spawned');
   const t = f.things.find((x) => x.kind === 1)!;
   f.setUv(t, [0.25, 0.5, 0.75, 0.5]);
-  for (const [m, label] of [[MASK, 'mask'], [MASK_PLACED, 'another mask, placed'], [BLEND, 'blend'], [BLEND_OWN, 'a blend of its own group, placed'], [OPAQUE, 'opaque'], [PLACED, 'opaque, placed']] as const) {
+  for (const [m, label] of [
+    [MASK, 'mask'], [MASK_PLACED, 'another mask, placed'], [BLEND, 'blend'], [BLEND_OWN, 'a blend of its own group, placed'], [OPAQUE, 'opaque'],
+    [PLACED, 'opaque, placed'], [PANE, 'opaque glass'], [PANE_SAME_KEY, 'glass of the same key'], [PANE_MASK, 'mask glass, placed'],
+    [PANE_BLEND, 'blended glass'], [PANE, 'opaque glass again'], [MASK, 'mask'],
+  ] as const) {
     f.swap(t, m, 0);
     f.frame(`submesh 0 → ${label}`);
   }
@@ -348,6 +371,18 @@ test('shadow marks: a visible caster whose depth changes, and only then; leaving
   assert.deepEqual(step(caster, BLEND_OWN), none, 'blend → blend: never a caster');
   assert.deepEqual(step(caster, MASK), marked, 'blend → mask: it enters the casters');
   assert.equal(set.moved[caster], 1, 'and counts as moved in the next prepare');
+  // Glass casts no shadow (sort class 3): into it from opaque or mask the caster leaves the views, out of it into
+  // opaque or mask it enters them, and among glass and blended materials nothing changes.
+  const left = { changed: false, removed: true, epoch: true };
+  assert.deepEqual(step(caster, PANE), left, 'mask → opaque glass: it leaves the casters');
+  assert.deepEqual(step(caster, PANE_SAME_KEY), none, 'glass → glass of the same key');
+  assert.deepEqual(step(caster, PANE_MASK), none, 'opaque glass → mask glass: still no caster');
+  assert.deepEqual(step(caster, PANE_BLEND), none, 'mask glass → blended glass');
+  assert.deepEqual(step(caster, BLEND), none, 'blended glass → blend');
+  assert.deepEqual(step(caster, PANE), none, 'blend → opaque glass');
+  assert.deepEqual(step(caster, OPAQUE), marked, 'opaque glass → opaque: it enters the casters');
+  assert.deepEqual(step(caster, PANE_MASK), left, 'opaque → mask glass');
+  assert.deepEqual(step(caster, MASK), marked, 'mask glass → mask');
   // Not drawn, or not casting: the epoch counts the change, nothing is marked.
   assert.deepEqual(step(hidden, MASK), { changed: false, removed: false, epoch: true });
   assert.deepEqual(step(quiet, MASK), { changed: false, removed: false, epoch: true });
@@ -364,7 +399,7 @@ test('the rules: material and submesh in range, checked before anything is writt
   f.frame('spawned');
   const slot = liveSlot(f.set, t.handle), before = recordsOf(f.set, slot);
   const call = (m: number, s?: number) => () => setDynamicMaterial(f.set, f.arena, f.materials, slot, m, s, null);
-  for (const m of [-1, MATERIALS, 1.5, NaN]) assert.throws(call(m), (e: Error) => e instanceof EngineError && /setMaterial: material .* out of range \(the scene has 7 materials\)/.test(e.message), `material ${m}`);
+  for (const m of [-1, MATERIALS, 1.5, NaN]) assert.throws(call(m), (e: Error) => e instanceof EngineError && /setMaterial: material .* out of range \(the scene has 11 materials\)/.test(e.message), `material ${m}`);
   for (const s of [-1, 3, 0.5, NaN]) assert.throws(call(MASK, s), (e: Error) => e instanceof EngineError && /setMaterial: submesh .* out of range \(mesh 1 has 3 submeshes\)/.test(e.message), `submesh ${s}`);
   // A material whose textures expect UVs its geometry was not packed with: submesh 0's own material has the same
   // texture transform baked into its UVs (it fits there), submesh 1's has none, so the call fails at submesh 1 and
@@ -402,9 +437,9 @@ test('no allocation, and what a call costs: 10 000 instances swapped every frame
     for (let i = 0; i < N; i += 3) setDynamicUvTransform(set, arena, materials, slots[i], 0.5, 0.5, 0.25, 0);
     const planes = frustum();
     prepareDynamic(device, set, arena, planes, 0, 0, 10);
-    // Opaque, opaque placed, mask, blended, mask placed, blended placed: every class change and every list.
-    const cycle = [OPAQUE, PLACED, MASK, BLEND, MASK_PLACED, BLEND_OWN, SAME_KEY];
-    const frame = (f: number): void => { for (let i = 0; i < N; i++) setDynamicMaterial(set, arena, materials, slots[i], cycle[(f + i) % 7], undefined, null); };
+    // Opaque, opaque placed, mask, blended, mask placed, blended placed, and glass of each mode: every class change and every list.
+    const cycle = [OPAQUE, PLACED, MASK, BLEND, MASK_PLACED, BLEND_OWN, SAME_KEY, PANE, PANE_MASK, PANE_BLEND];
+    const frame = (f: number): void => { for (let i = 0; i < N; i++) setDynamicMaterial(set, arena, materials, slots[i], cycle[(f + i) % cycle.length], undefined, null); };
     const now = performance.now;
     (performance as unknown as { now: () => number }).now = () => 0;
     let grown = 0;
@@ -581,7 +616,7 @@ test('a scene with fog: swaps on plain, skinned, morphed, stretched and mirrored
         assert.equal(a.st.mirrored[sa], b.st!.mirrored[sb], `instance ${i}: its mirror`);
       }
     });
-    check(a);
+    check(a, scene.internal.materials);
     // What the comparison covers: fog, additive, morph, stretch and mirror words among the swapped items, and state kept.
     const words = new Set<number>();
     for (const h of handles) for (let j = 0; j < a.itemCount[scene.slotOf(h)]; j++) words.add(a.features!.words[(a.itemVariant[itemOf(a, scene.slotOf(h), j)] / BASE_VARIANTS) | 0]);

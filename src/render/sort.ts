@@ -4,24 +4,48 @@
 // all-opaque frame with few distinct materials sorts in one or two passes.
 //
 // Key layout (high bits first):
-//   bits 30–31  class: 0 opaque, 1 mask, 2 blend
-//   opaque/mask: bits 26–29 pipeline variant, 16–25 material bind group, 0–15 geometry
+//   bits 30–31  class: 0 opaque, 1 mask, 2 blend, 3 solids that cast no shadow (ARCHITECTURE §20)
+//   classes 0, 1 and 3: bits 26–29 pipeline code, 16–25 material bind group, 0–15 geometry
 //   blend:       bits 0–29 inverted quantised view distance (far first)
+// The pipeline code of an engine item is its base variant (0–11); codes 12–14 are reserved for custom
+// definitions by layout (§20, step 1) and code 15 is the engine's glass, which takes class 3 when it is
+// opaque or masked. So the solids sort as: casters (classes 0 and 1), then class 3 with the glass last:
+// the dynamic shadow loops stop at the first class-3 key, and the main pass's part A at the first glass key.
 
 export const KEY_PIPELINE_BITS = 4;
 export const KEY_BIND_GROUP_BITS = 10;
 export const KEY_GEOMETRY_BITS = 16;
 export const BLEND_DEPTH_BITS = 30;
 const BLEND_DEPTH_MAX = (1 << BLEND_DEPTH_BITS) - 1;
+/** Blended items (materials.ts ALPHA_BLEND), additive ones included: drawn far to near. */
+export const CLASS_BLEND = 2;
+/** Solids that cast no shadow: after every caster in the sorted list (custom non-casting definitions, the engine's glass). */
+export const CLASS_NO_CAST = 3;
+/** The pipeline code of the engine's glass (class CLASS_NO_CAST): code and bind group decide its pipeline, as base variant and bind group do for other items. */
+export const CODE_GLASS = 15;
+/** The smallest key of class CLASS_NO_CAST: every key below it is a caster's (opaque or mask). */
+export const NO_CAST_KEY = (CLASS_NO_CAST << 30) >>> 0;
+/** The smallest key of the engine's glass: the last solids, drawn in part B of a split main pass (forward-pass.ts). */
+export const GLASS_KEY = ((CLASS_NO_CAST << 30) | (CODE_GLASS << 26)) >>> 0;
 
 export function stateKey(alphaClass: number, pipeline: number, bindGroup: number, geometry: number): number {
   return ((alphaClass << 30) | (pipeline << 26) | (bindGroup << 16) | geometry) >>> 0;
 }
 
+/**
+ * The key of an item of alpha class `alpha` (ALPHA_* of materials.ts) drawn with base variant `base`: stateKey of
+ * them, except that opaque and mask glass (`glass`: its material's feature word has FEATURE_GLASS) take class
+ * CLASS_NO_CAST and code CODE_GLASS, its bind group then deciding alpha mode and cull. Blended glass keeps class 2:
+ * it is drawn far to near with the other blended items, and the blend list holds no keys.
+ */
+export function itemKey(alpha: number, base: number, bindGroup: number, geometry: number, glass: boolean): number {
+  return glass && alpha !== CLASS_BLEND ? stateKey(CLASS_NO_CAST, CODE_GLASS, bindGroup, geometry) : stateKey(alpha, base, bindGroup, geometry);
+}
+
 /** Back-to-front key for blended draws; `distance` in metres, clamped to [0, maxDistance]. */
 export function blendKey(distance: number, maxDistance: number): number {
   const t = distance <= 0 ? 0 : distance >= maxDistance ? 1 : distance / maxDistance;
-  return ((2 << 30) | (BLEND_DEPTH_MAX - Math.floor(t * BLEND_DEPTH_MAX))) >>> 0;
+  return ((CLASS_BLEND << 30) | (BLEND_DEPTH_MAX - Math.floor(t * BLEND_DEPTH_MAX))) >>> 0;
 }
 
 export function keyClass(key: number): number {

@@ -98,6 +98,11 @@ export const FEATURE_SPECULAR_SHIFT = 9;
 export const FEATURE_SPECULAR = 7 << FEATURE_SPECULAR_SHIFT;
 /** Bits 0–11: the fields of the variant number before the word. */
 export const FEATURE_LOW = 0xfff;
+/**
+ * The engine's glass (ARCHITECTURE §20): its opaque and mask items take sort class 3 with code 15 (sort.ts itemKey) and
+ * cast no shadow, and statics of it are spawned into the dynamic set (static-world.ts). No material sets it yet (G3).
+ */
+export const FEATURE_GLASS = 1 << 12;
 /** The geometry has morph targets. */
 export const FEATURE_MORPH = 1 << 25;
 /**
