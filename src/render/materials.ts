@@ -526,13 +526,18 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
 export function checkMaterialOverride(
   t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' | 'names'>, own: number, material: number, where: string,
 ): void {
-  const textured = (t.featuresOf[material] & TEX_ALL) !== 0 || featureSpecular(t.featuresOf[material]) > SPECULAR_FACTORS;
-  if (material === own || !textured || t.uvBakeOf[material] === t.uvBakeOf[own]) return;
+  if (overrideFits(t, own, material)) return;
   fail(
     `${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): `
     + `${t.uvBakeOf[material] ? 'its texture transform was written into the UVs of its own geometry when packing' : 'the geometry was packed with the texture transform of its own material in its UVs'}, `
     + 'so its textures would be misplaced here',
   );
+}
+
+/** checkMaterialOverride's rule without its message, for a caller that may not allocate one (Scene.setMaterial). */
+export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf'>, own: number, material: number): boolean {
+  const textured = (t.featuresOf[material] & TEX_ALL) !== 0 || featureSpecular(t.featuresOf[material]) > SPECULAR_FACTORS;
+  return material === own || !textured || t.uvBakeOf[material] === t.uvBakeOf[own];
 }
 
 /**

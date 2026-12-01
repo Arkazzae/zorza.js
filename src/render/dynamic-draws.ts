@@ -74,6 +74,14 @@
 // spawn (into a reused slot too) or a rewrite starts the instance at the
 // identity; kept items whose records still hold their slot's previous
 // instance's transform have their uv0 written back at that spawn.
+//
+// Material swap (ARCHITECTURE §15; Scene.setMaterial, setDynamicMaterial). A live
+// instance's submesh takes another of the scene's materials in place: its item
+// keeps its geometry row, record and everything in the record but the material
+// and the uv0 words (recomposed with the new material's placement), gets the
+// new variant, bind group and key, and moves to that key's segment (or between
+// the sorted list and the blend list) as a re-keyed spawn moves it; the slot is
+// filed under the materials it then holds, so its reuse sees them.
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
@@ -84,7 +92,7 @@ import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, MI_UV0, type GeometryTable, type MeshArena } from './meshes.ts';
 import {
   createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
@@ -1289,6 +1297,145 @@ export function setDynamicUvTransform(
   const mask = rewriteUv0(set, arena, materials, h);
   // Shadow depth alpha-tests a mask's base colour with this uv0: the shadow's cutout moved with it.
   if (mask && set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
+}
+
+/** Per submesh of one setDynamicMaterial call: the variant it changes to, or −1 where it keeps its material. */
+const SWAP_VARIANTS = new Int32Array(MAX_SUBMESHES);
+
+/**
+ * The forward variant of `material` on geometry row g (the row the item draws with: its own, or a stretch or mirror
+ * twin, whose half of the feature word it keeps), or −1 when the scene has no pipeline for it: a word above bit 11 that
+ * the engine's table has not numbered, or, given the pipeline array, a variant not compiled. Allocation-free.
+ */
+function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, g: number, material: number, pipelines: ArrayLike<unknown> | null): number {
+  const word = materials.featuresOf[material] | arena.geometry.features[g];
+  let index = word;
+  if ((word & ~FEATURE_LOW) !== 0) {
+    // featureIndexOf answers 0 for a word the table never met; the table's own index → word map tells.
+    if (set.features === null) return -1;
+    index = featureIndexOf(set.features, word);
+    if (set.features.words[index] !== (word | 0)) return -1;
+  }
+  const variant = variantOf(index, arena.geometry.layout[g], materials.alphaOf[material], materials.doubleSidedOf[material]);
+  return pipelines !== null && pipelines[variant] === undefined ? -1 : variant;
+}
+
+/**
+ * Replaces the material of submesh `submesh` of instance h (Scene.setMaterial), or of every submesh when it is
+ * undefined, keeping everything else the instance has: its slot and handle, transform and per-axis ratios (its items stay
+ * on the geometry rows they draw with, stretch and mirror twins included), tint, UV transform, joint offset, light mask,
+ * morph block, visibility, shadow flag and attachments. Each item that changes material gets the variant, bind group and
+ * sort key of the new one and moves to its key's segment (relistItem; between the sorted list and the blend list when its
+ * alpha class changes), and its record gets the material and the uv0 words recomposed as writeItem composes them (mesh
+ * range, the new material's placement, the instance's UV transform), queued for upload; a submesh that already has the
+ * material is not touched. The slot is filed under the materials it then holds, as a spawn with them files it, so its
+ * reuse after a despawn keeps or re-keys its items correctly.
+ *
+ * The rule: `material` is one of the scene's materials, it must fit the UVs the submesh's geometry was packed with
+ * (checkMaterialOverride against the submesh's own material, as spawn's overrides), and the scene must have its
+ * pipeline on that geometry. Pipelines are compiled at scene build only, for every material of the scene on every kind
+ * of geometry among its meshes (renderer.ts forwardVariantsFor), so the last holds for every material of the scene; the
+ * check (no table entry, or no pipeline in `pipelines`) fails naming the material rather than draw with a pipeline the
+ * frame would have to compile. Every submesh the call changes is checked before any is written, so a failure leaves
+ * the instance as it was.
+ *
+ * Shadows: shadow depth reads the material only to alpha-test a mask. A visible casting instance is marked changed
+ * (markChanged) when one of its items goes from opaque to mask or back, from blend to opaque or mask (it enters the
+ * views), or from one mask material to another, and recorded like a hidden caster when one goes from opaque or mask to
+ * blend (it leaves them); the epoch counts each such call. An opaque item that stays opaque, or a blended one that stays
+ * blended (additive included), changes no depth and marks nothing.
+ *
+ * Cost proportional to the instance's submeshes (plus one list move per later segment for an item whose key changes);
+ * allocation-free, except where a spawn would allocate too: the first time the set meets a combination of mesh and
+ * materials (a free-slot queue) or a state key (a segment). Fails on a material or submesh out of range.
+ */
+export function setDynamicMaterial(
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, h: number, material: number, submesh: number | undefined,
+  pipelines: ArrayLike<unknown> | null = null,
+): void {
+  const mesh = set.mesh[h], subs = set.itemCount[h], count = materials.alphaOf.length;
+  if (!(Number.isInteger(material) && material >= 0 && material < count)) fail(`setMaterial: material ${material} out of range (the scene has ${count} materials)`);
+  if (submesh !== undefined && !(Number.isInteger(submesh) && submesh >= 0 && submesh < subs)) {
+    fail(`setMaterial: submesh ${submesh} out of range (mesh ${mesh} has ${subs} submesh${subs === 1 ? '' : 'es'})`);
+  }
+  const from = submesh === undefined ? 0 : submesh, to = submesh === undefined ? subs : submesh + 1;
+  const u32 = set.recordsU32, own0 = arena.firstGeometry[mesh], first = itemOf(set, h, from), variants = SWAP_VARIANTS;
+  // 1. Every submesh that changes is checked first, so a failure writes nothing.
+  let it = first, changes = 0;
+  for (let s = from; s < to; s++, it = set.itemNext[it]) {
+    variants[s - from] = -1;
+    if (u32[it * INSTANCE_FLOATS + I_MATERIAL] === material) continue;
+    const own = arena.geometry.material[own0 + s];
+    if (!overrideFits(materials, own, material)) checkMaterialOverride(materials, own, material, `setMaterial: mesh ${mesh} submesh ${s}`);
+    const variant = swapVariant(set, arena, materials, set.itemGeometry[it], material, pipelines);
+    if (variant < 0) {
+      const word = (materials.featuresOf[material] | arena.geometry.features[set.itemGeometry[it]]) >>> 0;
+      fail(
+        `setMaterial: material ${material} (${materials.names[material]}) on mesh ${mesh} submesh ${s}: the scene has no pipeline for it `
+        + `on this geometry (feature word 0x${word.toString(16)}); pipelines are compiled when a scene is built, for its materials on its `
+        + 'meshes, and never in a frame',
+      );
+    }
+    variants[s - from] = variant;
+    changes++;
+  }
+  if (changes === 0) return;
+  // 2. The uv0 words, the same for every item of the call (the mesh's range is per mesh): writeItem's foldUv steps,
+  // each rounded to float32 where foldUv stores it, so the words equal a fresh spawn's bit for bit.
+  const info = arena.meshInfo, mi = mesh * MESH_FLOATS + MI_UV0;
+  let su = info[mi], sv = info[mi + 1], ou = info[mi + 2], ov = info[mi + 3];
+  if (materials.uvFold[material] !== 0) {
+    const m = materials.uv, k = material * 4;
+    ou = Math.fround(ou * m[k] + m[k + 2]); ov = Math.fround(ov * m[k + 1] + m[k + 3]);
+    su = Math.fround(su * m[k]); sv = Math.fround(sv * m[k + 1]);
+  }
+  const uvx = set.uvx;
+  if (uvx !== null && uvx.on[h] !== 0) {
+    const v = uvx.values, o = h * UV_FLOATS;
+    ou = ou * v[o] + v[o + 2]; ov = ov * v[o + 1] + v[o + 3]; su *= v[o]; sv *= v[o + 1];
+  }
+  // 3. The items.
+  const f = set.records, alpha = materials.alphaOf[material], group = materials.bindGroupOf[material];
+  let depth = false, leaves = false;
+  it = first;
+  for (let s = from; s < to; s++, it = set.itemNext[it]) {
+    const variant = variants[s - from];
+    if (variant < 0) continue;
+    const r = it * INSTANCE_FLOATS, key = set.itemKey[it], was = keyClass(key);
+    set.itemVariant[it] = variant;
+    set.itemBindGroup[it] = group;
+    set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
+    set.itemKey[it] = stateKey(alpha, baseVariant(variant), group, set.itemGeometry[it]);
+    u32[r + I_MATERIAL] = material;
+    f[r + I_UV0] = su; f[r + I_UV0 + 1] = sv; f[r + I_UV0 + 2] = ou; f[r + I_UV0 + 3] = ov;
+    markCold(set, it);
+    // The blend list holds no keys (its order is the slot's and the submesh's), so blend to blend stays in place.
+    if (set.itemKey[it] !== key && !(was === ALPHA_BLEND && alpha === ALPHA_BLEND)) relistItem(set, it, key);
+    if (was !== alpha) { if (alpha === ALPHA_BLEND) leaves = true; else depth = true; } else if (alpha === ALPHA_MASK) depth = true;
+  }
+  // 4. The slot's kind: the signature of the materials it now holds (signatureOf's hash, read from the records), and
+  // whether they are all its mesh's own, as a spawn with them would file it.
+  let sig = Math.imul(mesh + 1, 0x9e3779b1), ownAll = true;
+  it = set.firstItem[h];
+  for (let s = 0; s < subs; s++, it = set.itemNext[it]) {
+    const m = u32[it * INSTANCE_FLOATS + I_MATERIAL];
+    if (m !== arena.geometry.material[own0 + s]) ownAll = false;
+    sig = Math.imul(sig ^ (m + 0x632be5ab), 0x85ebca6b);
+    sig ^= sig >>> 13;
+  }
+  const io = h * SLOT_INFO;
+  set.slotInfo[io + S_SIG] = bucketOf(set, (sig ^ (sig >>> 16)) & 0x3fffffff);
+  set.slotInfo[io + S_STATE] = ownAll ? 1 : 0;
+  // A rewrite in place (rewriteDynamic) must now look for changed keys.
+  if (!ownAll) set.overrides = true;
+  // 5. Shadow depth.
+  if (depth || leaves) {
+    set.epoch++;
+    if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) {
+      if (leaves) recordRemovedCaster(set, arena, h);
+      if (depth) markChanged(set, h);
+    }
+  }
 }
 
 /**

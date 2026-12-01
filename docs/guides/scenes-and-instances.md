@@ -133,6 +133,29 @@ scene.setUvTransform(belt, 1, 1, beltOffset, 0);
 
 The viewer's `scene=uvanim` shows sprite sheets at different frames and rates, scrolling belts, a scrolling grille whose shadow moves with its holes, and a placed normal map moving with its base colour.
 
+## Changing an instance's material
+
+`setMaterial(handle, material, submesh?)` gives a live dynamic instance another of the scene's materials in place, without a despawn and a spawn:
+
+```ts
+const GRASS = 0, DRY_SOIL = 1, WET_SOIL = 2;                 // indices into SceneContent.materials
+const field = scene.spawn('field');
+// later, when the field is ploughed and watered:
+scene.setMaterial(field, DRY_SOIL);                          // every submesh
+scene.setMaterial(planter, WET_SOIL, 1);                     // submesh 1 only (the soil of a two-part planter)
+```
+
+- **Which submeshes.** Without `submesh` every submesh of the instance takes `material`, as `spawn(mesh, { materials: [m, m, …] })` would give them. A mesh usually has one submesh per material it was modelled with, so for a mesh of several parts pass the part's index (its place in `MeshDesc.submeshes`, the order `spawn`'s `materials` use).
+- **What stays.** The handle and everything set on the instance: transform, per-axis scale and mirror, tint, UV transform (it now moves the new material's textures), joints, morph weights, light mask, visibility, `castShadows`, attachments and anchors.
+- **Which materials.** Any of the scene's materials (an index into `SceneContent.materials`), with any alpha mode in place of any other: opaque, `mask`, `blend` and `additive` swap freely, and so do textured, placed, unlit, specular and fogged ones. Like `SpawnOptions.materials`, the material must fit the UVs the submesh was packed with: a material whose texture transform the packer wrote into its own mesh's UVs (one that rotates or mirrors, or reads `TEXCOORD_1`) cannot go on other geometry, and the reverse. Materials cannot be added after `createScene`.
+- **No compiling.** A scene compiles, while it loads, the pipeline of every one of its materials on every kind of mesh it has, because `spawn` can already put any material on any mesh; so a swap creates nothing and costs no frame time on the GPU side. If a material ever had no pipeline on a mesh, `setMaterial` would throw an `EngineError` naming the material, saying that pipelines are compiled when a scene is built, rather than compile one in a frame.
+- **Errors.** A material or submesh index out of range, a material that does not fit, or one without a pipeline throws before anything changes (on any submesh). A dead handle is ignored, as for `setTint`.
+- **Shadows follow.** When what the instance casts changes, the shadow views that hold it are refreshed in that frame: a mask's cutout (another alpha-tested material, or a switch between opaque and `mask`), and a switch to or from `blend` or `additive`, which never cast. A swap between two opaque materials, or between two blended ones, refreshes nothing, as their shadows are the same.
+- **What it costs.** Only a submesh whose material changes is written and uploaded (its record, 112 bytes, once at the next frame, with anything else that changed); a call with the material the instance already has does nothing, so calling it every frame with the material of the moment is fine. A swap that changes the draw state moves the instance's items in the draw order once, as a spawn does. Measured under Node (i7-12700K): about 85 ns a call for a one-submesh instance whose draw state changes, 50 ns when it does not, 10 ns for an unchanged one (`setTint` 7 ns).
+- **Statics** cannot change material: they are merged by material and recorded into render bundles at build. Spawn whatever must change.
+
+The viewer's `scene=swap` steps a grid of tiles through grass, two soils, a grille, glass, a glow and a metal, the soil of two-part planters through three materials, and a stretched and a mirrored post, under a shadowed light.
+
 ## Removing
 
 ```ts

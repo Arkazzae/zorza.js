@@ -39,7 +39,7 @@ import {
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
   despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
-  setDynamicTint, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions,
+  setDynamicMaterial, setDynamicTint, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -194,6 +194,19 @@ export interface Scene {
    * value; no-op for a dead handle. Allocation-free (the scene's first call allocates its per-instance state).
    */
   setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
+  /**
+   * Gives submesh `submesh` of a dynamic instance another of the scene's materials (an index into
+   * SceneContent.materials), or every submesh when `submesh` is omitted, in place: the handle, transform, per-axis scale
+   * and mirror, tint, UV transform, joints, morph weights, visibility, shadow flag and attachments are kept. The material
+   * must fit the UVs the submesh was packed with (as SpawnOptions.materials must), and any alpha mode may replace any
+   * other. Only a submesh whose material changes is written and uploaded (its record, once); a shadow caster whose depth
+   * changes (a mask's texture, or the alpha mode) refreshes the shadow views that hold it. Every material of the scene
+   * has its pipelines on every mesh of the scene, compiled when the scene was built; a material without one throws
+   * naming it, as do a material or submesh out of range and a material that does not fit, before anything changes.
+   * No-op for a dead handle. Allocation-free (the first instance given a new combination of mesh and materials, or of
+   * pipeline state, allocates as a spawn of it would). Statics are baked into bundles and cannot change material.
+   */
+  setMaterial(handle: number, material: number, submesh?: number): void;
   /**
    * Shows or hides an instance; hiding a shadow caster refreshes the cached shadow views that held
    * it, and showing one refreshes the views that hold it then.
@@ -435,6 +448,11 @@ function wrapScene(
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
       if (slot >= 0) setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
+    },
+    setMaterial(h, material, submesh) {
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicMaterial(st.dyn, st.internal.arena, st.internal.materials, slot, material, submesh, st.internal.dynamicResources.pipelines);
     },
     setVisible(h, v) {
       if (st === null) return;
