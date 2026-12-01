@@ -41,6 +41,7 @@ A `MaterialDesc` is a plain record. A pack gives you complete ones; building one
 | `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture` | no | Indices into `SceneContent.textures`. A missing slot is not sampled. The pipelines for the combinations your content uses are compiled while the scene loads. |
 | `unlit` | no | See [unlit](#unlit-and-vertex-colours). |
 | `specular` | no | A `MaterialSpecular` record: see [specular](#specular-khr_materials_specular). |
+| `fog` | no | `false` keeps the material out of the scene's fog (a sky dome); ignored in a scene without fog. See [fog](fog.md#keeping-things-out-of-the-fog). |
 | `wrap` | no | `'repeat'` (default) or `'clamp'`, for both axes. |
 | `sampler` | no | A `MaterialSampler`: see [samplers](#samplers). |
 | `uvScaleOffset` | no | `[scaleU, scaleV, offsetU, offsetV]`: `uv = uv0 × scale + offset`. Tiling a texture costs nothing per frame. |

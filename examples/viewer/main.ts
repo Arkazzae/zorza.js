@@ -17,6 +17,11 @@
 //   scene=morph   morph targets: static instances with fixed weights, spawned ones with animated weights, a skinned
 //                 and morphed capsule, under a shadowed spot
 //   scene=specular   KHR_materials_specular in every pipeline state it uses, under a shadowed spot
+//   scene=fog   exponential squared fog on opaque, mask, blend and unlit surfaces at 6–160 m, a sky dome that opts out
+//   fog=1|0     build any scene with fog (SceneOptions.fog; colour 0.35,0.38,0.42, density 0.03 unless the scene has its
+//               own), or scene=fog without it; fogdensity=d fogcolor=r,g,b (linear);
+//               with ab=fog the scene is built a second time without fog and the two are drawn in turn (ab= below);
+//               ab=fogaa builds the second one with the same fog (the A/A control of that measurement)
 //   cluster=flat|clustered|auto (or 0|1)   local light walk (SceneOptions.lightCulling)
 //   shadowcache=0   debug: re-render static shadow casters every frame (measures the cache)
 //   shadows=0       turn every light's shadows off (A/B of the whole shadow cost)
@@ -63,6 +68,7 @@ import { buildPlacementScene } from '../shared/scene-placement.ts';
 import { buildUnlitScene } from '../shared/scene-unlit.ts';
 import { buildMorphScene } from '../shared/scene-morph.ts';
 import { buildSpecularScene } from '../shared/scene-specular.ts';
+import { buildFogScene } from '../shared/scene-fog.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -178,6 +184,7 @@ async function main(): Promise<void> {
     ['unlit', buildUnlitScene],
     ['morph', buildMorphScene],
     ['specular', buildSpecularScene],
+    ['fog', buildFogScene],
   ]);
   const build = builders.get(sceneName);
   if (!build) throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);
@@ -192,7 +199,14 @@ async function main(): Promise<void> {
       ...l, shadow: { ...l.shadow, ...(shadowRes !== null ? { resolution: Number(shadowRes) } : {}), ...(moveThreshold !== null ? { moveThreshold: Number(moveThreshold) } : {}) },
     }),
   };
-  const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling });
+  // Fog is decided when the scene is built (ARCHITECTURE §17): fog=1 adds it to any scene, fog=0 removes it.
+  const fogParam = params.get('fog'), fogColor = params.get('fogcolor')?.split(',').map(Number);
+  const fog = fogParam === '0' || (fogParam !== '1' && demo.options.fog === undefined) ? undefined : {
+    ...(demo.options.fog ?? { color: [0.35, 0.38, 0.42], density: 0.03 }),
+    ...(params.has('fogdensity') ? { density: Number(params.get('fogdensity')) } : {}),
+    ...(fogColor && fogColor.length === 3 ? { color: fogColor } : {}),
+  };
+  const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog });
   if (params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
   if (params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
   if (params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
@@ -207,6 +221,16 @@ async function main(): Promise<void> {
   // that varies from run to run.
   if (shot && params.get('dynres') !== '1') engine.post.dynamicResolution = false;
   if (shot) { engine.post.adaptBrighter = 1e4; engine.post.adaptDarker = 1e4; }
+  // ab=fog (with fog): the same scene built again without fog, drawn in turn with the fogged one every 120 frames,
+  // so one launch samples the GPU span of both (stats.abGpu: on = with fog). Fog is decided at build, so two scenes.
+  const abList = (params.get('ab') ?? '').split(','), abAA = abList.includes('fogaa');
+  const plain = fog !== undefined && (abAA || abList.includes('fog')) ? await (async () => {
+    const d = await build();
+    const p = await engine.createScene(d.content, { ...d.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog: abAA ? fog : undefined });
+    d.setup(p);
+    return { demo: d, scene: p };
+  })() : null;
+  let curDemo = demo, curScene = scene;
   // Scale history for automation (dynamic resolution): one sample every 15 frames, 60 s.
   const scaleTrace = new Float32Array(240);
   if (engine.post.dynamicResolution) Object.defineProperty(engine.stats, 'renderScaleTrace', { value: scaleTrace, enumerable: true });
@@ -217,7 +241,7 @@ async function main(): Promise<void> {
   const AB_MAX = 2048;
   const abGpu = new Float32Array(2 + 2 * 5 * AB_MAX);
   let abSamples = 0;
-  if (abFields.length) Object.defineProperty(engine.stats, 'abGpu', { value: abGpu, enumerable: true });
+  if (abFields.length || plain) Object.defineProperty(engine.stats, 'abGpu', { value: abGpu, enumerable: true });
   const maxLights = params.get('lights');
   if (maxLights !== null) scene.internal.lights.count = Math.min(scene.internal.lights.count, Number(maxLights));
 
@@ -242,19 +266,23 @@ async function main(): Promise<void> {
       const f = Math.min(frame, hold);
       engine.post.grainSeed = f;
       if (fixedCam) applyOrbit(orbit, camera); else demo.shotCamera(camera, f);
-      demo.update(scene, f / 60, dt);
+      curDemo.update(curScene, f / 60, dt);
     } else {
       if (auto) demo.shotCamera(camera, time * 60); else applyOrbit(orbit, camera);
-      demo.update(scene, time, dt);
+      curDemo.update(curScene, time, dt);
     }
   };
   const after = (): void => {
     harness.frame = engine.clock.frame;
     // Every pipeline and shader module must exist before the first frame (ARCHITECTURE §1).
     if (s.lateCompiles > 0 && !harness.error) fail(`${s.lateCompiles} pipeline(s) or shader module(s) created after the first frame`);
-    if (abFields.length) {
+    if (abFields.length || plain) {
       const f = engine.clock.frame, on = Math.floor(f / 120) % 2 === 0;
       if (f % 120 === 0) for (let i = 0; i < abFields.length; i++) post[abFields[i]] = on ? abOn[i] : typeof abOn[i] === 'boolean' ? false : 0;
+      if (plain && f % 120 === 0) {
+        curDemo = on ? demo : plain.demo; curScene = on ? scene : plain.scene;
+        engine.start(curScene, camera, update, after);
+      }
       const k = on ? 0 : 1;
       if (s.gpuSamples !== abSamples && f % 120 >= 20 && f >= 240 && s.gpuMs.total > 0 && abGpu[k] < AB_MAX) {
         const g = s.gpuMs, o = 2 + k * 5 * AB_MAX + abGpu[k];

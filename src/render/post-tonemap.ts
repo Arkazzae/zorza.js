@@ -119,6 +119,77 @@ export function toneMap(out: Float64Array, mode: number, r: number, g: number, b
   return toneMapNeutral(out, r, g, b);
 }
 
+/** Inverse of a row-major or column-major 3×3 (the same layout out). */
+function invert3(m: readonly number[]): number[] {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
+}
+
+const ACES_INPUT_INVERSE = invert3(ACES_INPUT_COLUMNS);
+const ACES_OUTPUT_INVERSE = invert3(ACES_OUTPUT_COLUMNS);
+const AGX_INSET_INVERSE = invert3(AGX_INSET_COLUMNS);
+const AGX_OUTSET_INVERSE = invert3(AGX_OUTSET_COLUMNS);
+
+/** The v ≥ 0 with acesFit(v) = y: the positive root of (1 − yC)v² + (A − yD)v − (B + yE) = 0. */
+function acesFitInverse(y: number): number {
+  const [A, B, C, D, E] = ACES_FIT;
+  const a = 1 - y * C, b = A - y * D, c = -(B + y * E);
+  if (!(a > 0)) return Infinity;
+  return Math.max(0, (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a));
+}
+
+/** The x in [0, 1] with AGX_POLY(x) = p (the polynomial rises over [0, 1]), by bisection to double precision. */
+function agxPolyInverse(p: number): number {
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 60; k++) {
+    const mid = (lo + hi) / 2;
+    let v = 0;
+    for (const c of AGX_POLY) v = v * mid + c;
+    if (v < p) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * The inverse of toneMap: the exposed scene-referred colour (linear) that `mode` maps to the linear display colour
+ * (r, g, b) in [0, 1]. Exact (to rounding) for every colour the tone mapper produces; a colour it cannot produce (a
+ * channel of 1, which every curve here only approaches, or a saturation beyond its gamut) gives the nearest the steps
+ * of the inverse reach, never NaN.
+ */
+export function invertToneMap(out: Float64Array, mode: number, r: number, g: number, b: number): Float64Array {
+  const top = 1 - 1e-6;
+  r = Math.min(Math.max(r, 0), top); g = Math.min(Math.max(g, 0), top); b = Math.min(Math.max(b, 0), top);
+  if (mode === TONEMAP_LINEAR) { out[0] = r; out[1] = g; out[2] = b; return out; }
+  if (mode === TONEMAP_ACES) {
+    mulColumns(t3, ACES_OUTPUT_INVERSE, r, g, b);
+    const x = acesFitInverse(t3[0]), y = acesFitInverse(t3[1]), z = acesFitInverse(t3[2]);
+    mulColumns(out, ACES_INPUT_INVERSE, x, y, z);
+  } else if (mode === TONEMAP_AGX) {
+    mulColumns(t3, AGX_OUTSET_INVERSE, Math.pow(r, 1 / 2.2), Math.pow(g, 1 / 2.2), Math.pow(b, 1 / 2.2));
+    const v = (p: number): number => Math.pow(2, AGX_MIN_EV + agxPolyInverse(p) * (AGX_MAX_EV - AGX_MIN_EV));
+    mulColumns(out, AGX_INSET_INVERSE, v(t3[0]), v(t3[1]), v(t3[2]));
+  } else {
+    // PBR Neutral: the largest channel out is the compressed peak; undo the compression, then the offset.
+    const newPeak = Math.max(r, g, b);
+    if (newPeak >= NEUTRAL_START_COMPRESSION) {
+      const d = 1 - NEUTRAL_START_COMPRESSION;
+      const peak = (d * d) / (1 - newPeak) - d + NEUTRAL_START_COMPRESSION;
+      const k = 1 - 1 / (NEUTRAL_DESATURATION * (peak - newPeak) + 1);
+      const s = peak / newPeak;
+      r = ((r - newPeak * k) / (1 - k)) * s; g = ((g - newPeak * k) / (1 - k)) * s; b = ((b - newPeak * k) / (1 - k)) * s;
+    }
+    // Before the curve, offset = x − 6.25x² below a smallest channel of 0.08, else 0.04; after it the smallest channel is
+    // 6.25x², or x − 0.04.
+    const m = Math.max(0, Math.min(r, g, b));
+    const offset = m >= 0.04 ? 0.04 : 0.4 * Math.sqrt(m) - m;
+    out[0] = r + offset; out[1] = g + offset; out[2] = b + offset;
+  }
+  out[0] = Math.max(0, out[0]); out[1] = Math.max(0, out[1]); out[2] = Math.max(0, out[2]);
+  return out;
+}
+
 /** IEC 61966-2-1 sRGB encoding of a linear value in [0, 1]. */
 export function linearToSrgb(c: number): number {
   return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;

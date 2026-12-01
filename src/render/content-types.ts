@@ -175,6 +175,12 @@ export interface MaterialDesc {
    * ignored on an unlit material, as the extension excludes the two.
    */
   readonly specular?: MaterialSpecular;
+  /**
+   * In a scene built with fog (SceneOptions.fog), false draws this material without it: a sky dome, a skybox or
+   * anything that stands for what lies beyond the fog. Default true; ignored in a scene without fog. Such a material
+   * draws with pipeline variants without the fog code (ARCHITECTURE §17).
+   */
+  readonly fog?: boolean;
   /** Indices into SceneContent.textures; omitted means a neutral default. */
   readonly baseColorTexture?: number;
   readonly normalTexture?: number;

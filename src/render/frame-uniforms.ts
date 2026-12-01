@@ -4,7 +4,7 @@
 // recompiles nothing that was not going to be compiled at load. New fields go
 // at the end: the output shader compiles the same struct.
 
-import { defineStruct, f32Index } from './struct-layout.ts';
+import { defineStruct, f32Index, type FieldDef } from './struct-layout.ts';
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
 
 export const LIGHT_LAYERS = 8;
@@ -14,7 +14,7 @@ export const MAX_SHADOW_VIEWS = 32;
 export const MAX_SHADOWED_LIGHTS = MAX_SHADOW_VIEWS;
 export const MAX_CASCADES = 4;
 
-export const FrameStruct = defineStruct('Frame', [
+const FRAME_FIELDS: readonly FieldDef[] = [
   ['viewProj', 'mat4x4f'],
   ['view', 'mat4x4f'],
   ['proj', 'mat4x4f'],
@@ -59,9 +59,21 @@ export const FrameStruct = defineStruct('Frame', [
   ['cascadeInfo', 'vec4f'],
   // x directional light count, yzw their light indices
   ['directional', 'vec4u'],
+];
+
+export const FrameStruct = defineStruct('Frame', FRAME_FIELDS);
+/**
+ * The frame block as the fog modules declare it (ARCHITECTURE §17): FrameStruct and one vec4 after it, which only the
+ * fog modules declare and read, so the text of every other module is what it was. The buffer has this size; the
+ * field is uploaded only for a scene with fog (uploadFrameUniforms).
+ */
+export const FrameFogStruct = defineStruct('Frame', [
+  ...FRAME_FIELDS,
+  // fog colour (linear, scene-referred RGB), w density (per metre)
+  ['fog', 'vec4f'],
 ]);
 
-export const FRAME_FLOATS = FrameStruct.size >> 2;
+export const FRAME_FLOATS = FrameFogStruct.size >> 2;
 export const F_VIEW_PROJ = f32Index(FrameStruct, 'viewProj');
 export const F_VIEW = f32Index(FrameStruct, 'view');
 export const F_PROJ = f32Index(FrameStruct, 'proj');
@@ -83,6 +95,7 @@ export const F_SHADOW_PARAMS = f32Index(FrameStruct, 'shadowParams');
 export const F_CASCADE_SPLITS = f32Index(FrameStruct, 'cascadeSplits');
 export const F_CASCADE_INFO = f32Index(FrameStruct, 'cascadeInfo');
 export const F_DIRECTIONAL = f32Index(FrameStruct, 'directional');
+export const F_FOG = f32Index(FrameFogStruct, 'fog');
 
 export const TONEMAP_PBR_NEUTRAL = 0;
 export const TONEMAP_NONE = 1;
@@ -96,7 +109,7 @@ export interface FrameUniforms {
 export function createFrameUniforms(device: GPUDevice, mem: GpuMemory): FrameUniforms {
   const f32 = new Float32Array(FRAME_FLOATS);
   const u32 = new Uint32Array(f32.buffer);
-  const buffer = createBuffer(device, mem, 'frame', FrameStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+  const buffer = createBuffer(device, mem, 'frame', FrameFogStruct.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   for (let i = 0; i < LIGHT_LAYERS; i++) f32[F_LAYERS + i] = 1;
   f32[F_EXPOSURE] = 1;
   f32[F_EXPOSURE + 1] = 1;
@@ -105,8 +118,9 @@ export function createFrameUniforms(device: GPUDevice, mem: GpuMemory): FrameUni
   return { f32, u32, buffer };
 }
 
-export function uploadFrameUniforms(device: GPUDevice, fu: FrameUniforms): void {
-  device.queue.writeBuffer(fu.buffer, 0, fu.f32.buffer, 0, FrameStruct.size);
+/** Uploads the block; the fog field only when `fog` (a scene with fog is drawn). */
+export function uploadFrameUniforms(device: GPUDevice, fu: FrameUniforms, fog = false): void {
+  device.queue.writeBuffer(fu.buffer, 0, fu.f32.buffer, 0, fog ? FrameFogStruct.size : FrameStruct.size);
 }
 
 export const FRAME_WGSL = FrameStruct.wgsl + /* wgsl */ `

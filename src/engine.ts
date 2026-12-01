@@ -55,6 +55,7 @@ import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { PostSettings } from './render/post-settings.ts';
 import { setColorLut } from './render/post-chain.ts';
 import type { ColorLut } from './render/post-lut.ts';
+import type { Fog } from './render/fog.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -63,6 +64,7 @@ export type { Camera } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
 export type { SceneOptions } from './render/renderer.ts';
+export type { Fog, FogDesc } from './render/fog.ts';
 export type { SpawnOptions } from './render/dynamic-draws.ts';
 export type { LightKind, ShadowDesc } from './render/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
@@ -76,7 +78,7 @@ export {
 } from './ui/anchors.ts';
 export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
-export { createPostSettings } from './render/post-settings.ts';
+export { createPostSettings, sceneColorForDisplay } from './render/post-settings.ts';
 export type { ColorLut } from './render/post-lut.ts';
 export { generateLut, lutFromImage, lutFromStrip, neutralLut, neutralStrip } from './render/post-lut.ts';
 
@@ -199,6 +201,12 @@ export interface Scene {
    * components), exposed and tone-mapped like the scene. Default (0.012, 0.010, 0.009).
    */
   readonly clearColor: Float64Array;
+  /**
+   * The fog of a scene built with SceneOptions.fog (ARCHITECTURE §17), else null: a plain record whose colour
+   * (linear scene-referred RGB, like clearColor) and density may be written at any time and apply from the next
+   * frame, at no cost. Fog cannot be added to a scene built without it.
+   */
+  readonly fog: Fog | null;
   meshIndex(name: string): number;
   /** Renderer-internal state (for tools and tests). Throws once the scene is destroyed. */
   readonly internal: RenderScene;
@@ -294,6 +302,7 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
     get joints() { return st !== null ? st.internal.joints : NO_FLOATS; },
     get transforms() { return st !== null ? st.dyn.transforms : NO_FLOATS; },
     clearColor: internal.clearColor,
+    fog: internal.fog,
     get instancesAlive() { return st !== null ? st.dyn.alive : 0; },
     maxInstances: internal.dynamic.maxSlots - 1,
     generationLimit: internal.dynamic.genLimit,

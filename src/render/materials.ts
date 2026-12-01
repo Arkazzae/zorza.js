@@ -79,7 +79,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 9–11   the specular state (SPECULAR_*, 0–4; materialSpecular)          material
  *   bits 12–16  the engine's glass; 17–23 the second UV set; 24 an animated base-colour placement: reserved, not built
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
- *   bits 26–29  reserved for morph targets; 30–31 free
+ *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
+ *   bits 27–29  reserved for morph targets; 30–31 free
  * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
  * them is its own index and its variant keeps the number it had.
  */
@@ -94,10 +95,19 @@ export const FEATURE_SPECULAR = 7 << FEATURE_SPECULAR_SHIFT;
 export const FEATURE_LOW = 0xfff;
 /** The geometry has morph targets. */
 export const FEATURE_MORPH = 1 << 25;
+/**
+ * The material is drawn with fog: the scene was built with fog (SceneOptions.fog) and the material does not opt out
+ * (MaterialDesc.fog false). Decided at scene build and kept in the material's half of the word, so a scene without
+ * fog has no word with this bit and draws exactly what it drew before fog existed (ARCHITECTURE §17).
+ */
+export const FEATURE_FOG = 1 << 26;
 
-/** The material's half of its feature words: its texture set and its specular state. */
-export function materialFeatures(m: MaterialDesc): number {
-  return materialTextures(m) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT);
+/**
+ * The material's half of its feature words: its texture set, its specular state and, in a scene built with fog
+ * (`fog`), the fog bit unless the material opts out.
+ */
+export function materialFeatures(m: MaterialDesc, fog = false): number {
+  return materialTextures(m) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT) | (fog && m.fog !== false ? FEATURE_FOG : 0);
 }
 
 /** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
@@ -327,8 +337,8 @@ export interface MaterialSet {
   readonly shadowBindGroups: GPUBindGroup[];
   /**
    * Per material: the material's half of its feature words (materialFeatures): its texture set (TEX_* bits of the
-   * slots that hold a texture, UVX_* bits of those placed on their own, UNLIT) and its specular state. The bits
-   * above TEX_ALL and the specular state are part of the bind group's key.
+   * slots that hold a texture, UVX_* bits of those placed on their own, UNLIT), its specular state and, in a scene
+   * with fog, FEATURE_FOG. The bits above TEX_ALL, the specular state and the fog bit are part of the bind group's key.
    */
   readonly featuresOf: Uint32Array;
   /** Per material: index into bindGroups. */
@@ -374,6 +384,7 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
   if (!m.emissiveFactor || m.emissiveFactor.length < 3) fail(`${where}: emissiveFactor needs 3 numbers`);
   if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend') fail(`${where}: bad alphaMode ${m.alphaMode}`);
   if (m.unlit !== undefined && typeof m.unlit !== 'boolean') fail(`${where}: unlit must be a boolean`);
+  if (m.fog !== undefined && typeof m.fog !== 'boolean') fail(`${where}: fog must be a boolean`);
   for (const key of ['baseColorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
     const t = m[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${key} ${t} out of range`);
@@ -400,8 +411,11 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
 
 const IDENTITY_UV = [1, 0, 0, 1, 0, 0];
 
-/** Validates the materials and builds their parameter data and tables (pure; createMaterialSet uploads them). */
-export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount: number): MaterialTables {
+/**
+ * Validates the materials and builds their parameter data and tables (pure; createMaterialSet uploads them). `fog`:
+ * the scene was built with fog, so the materials that do not opt out carry FEATURE_FOG.
+ */
+export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount: number, fog = false): MaterialTables {
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
   if (n > 65535) fail('too many materials');
@@ -409,7 +423,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
   let placed = false, specular = false;
   for (let i = 0; i < n; i++) {
     validateMaterial(descs[i], i, textureCount);
-    featuresOf[i] = materialFeatures(descs[i]);
+    featuresOf[i] = materialFeatures(descs[i], fog);
     if (featuresOf[i] & UVX_ALL) placed = true;
     if (featuresOf[i] & FEATURE_SPECULAR) specular = true;
   }
@@ -499,14 +513,15 @@ export function checkMaterialOverride(
 /**
  * Uploads the parameter blocks and creates the group-1 bind groups. `featureLayout` gives the group-1 layout of a
  * set of group features (GROUP_*; forward-pipelines.ts materialLayoutFor), the plain one being `layout`; it is asked
- * only for the sets the scene's materials have, so other scenes never create those layouts.
+ * only for the sets the scene's materials have, so other scenes never create those layouts. `fog`: the scene was built
+ * with fog (buildMaterialTables).
  */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly MaterialDesc[], textureDescs: readonly TextureDesc[], textures: readonly GPUTexture[],
-  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout,
+  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog = false,
 ): MaterialSet {
-  const tables = buildMaterialTables(descs, textures.length);
+  const tables = buildMaterialTables(descs, textures.length, fog);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);
@@ -534,7 +549,11 @@ export function createMaterialSet(
     // So is the specular state, which also decides the pipeline, and with it the specular textures: the key holds
     // the material's half of the feature word, the texture bits through the textures themselves.
     const spec = featureSpecular(featuresOf[i]), sp = m.specular as MaterialSpecular;
-    const fullKey = spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`;
+    // And the fog bit, which picks the fog module: in a scene with fog, a material that opts out on the same textures
+    // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so a scene
+    // without fog keys its groups as before. The shadow pass ignores fog: the plain group is shared through `key`.
+    const fogKey = featuresOf[i] & FEATURE_FOG ? '|fog' : '';
+    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey;
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;

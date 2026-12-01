@@ -5,7 +5,8 @@
 // costs nothing and changes no pixel.
 
 import { defineStruct, f32Index } from './struct-layout.ts';
-import { TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL } from './post-tonemap.ts';
+import { invertToneMap, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL } from './post-tonemap.ts';
+import { srgbToLinear } from '../core/math/color.ts';
 
 export type ToneMapper = 'neutral' | 'aces' | 'agx' | 'none';
 
@@ -86,6 +87,21 @@ export function createPostSettings(): PostSettings {
 
 export function toneMapperId(t: ToneMapper): number {
   return t === 'aces' ? TONEMAP_ACES : t === 'agx' ? TONEMAP_AGX : t === 'none' ? TONEMAP_LINEAR : TONEMAP_NEUTRAL;
+}
+
+/**
+ * The linear scene-referred colour that comes out on screen as the sRGB colour `srgb` (three components in [0, 1]:
+ * 8-bit values / 255) under `toneMapper` at `exposure` (scene.exposure × the automatic multiplier): the inverse of the
+ * output pass's exposure, tone mapping and sRGB encoding. For a scene colour a game knows by its displayed value, such
+ * as Scene.clearColor or a fog colour taken from an engine that draws them after tone mapping (three.js's
+ * WebGLRenderer does both). Exact, to dither, for a pixel that is that colour alone, with bloom, the LUT, vignette and
+ * grain off; a colour the tone mapper cannot produce (a channel of 255, or a saturation beyond its gamut) gives the
+ * nearest one it reaches. Load time or rarely: it allocates nothing, but runs a bisection for 'agx'.
+ */
+export function sceneColorForDisplay(out: Float64Array, srgb: ArrayLike<number>, toneMapper: ToneMapper = 'neutral', exposure = 1): Float64Array {
+  invertToneMap(out, toneMapperId(toneMapper), srgbToLinear(srgb[0]), srgbToLinear(srgb[1]), srgbToLinear(srgb[2]));
+  out[0] /= exposure; out[1] /= exposure; out[2] /= exposure;
+  return out;
 }
 
 export const FLAG_BLOOM = 1;

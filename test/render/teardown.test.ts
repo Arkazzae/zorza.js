@@ -242,7 +242,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       joints: [[], { check: (v) => (v as Float32Array).length === 0 }], transforms: [[], { check: (v) => (v as Float32Array).length === 0 }],
       anchors: [[], { check: (v) => !isAnchorAlive(v as Scene['anchors'], anchor) }],
       internal: [[], { throws: true }], attachments: [[], { throws: true }],
-      clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
+      clearColor: [[], { check: (v) => (v as Float64Array).length === 3 }], fog: [[], { returns: null }], maxInstances: [[], { check: (v) => typeof v === 'number' }],
       generationLimit: [[], { check: (v) => typeof v === 'number' }], exposure: [[], { returns: 1 }], envIntensity: [[], { returns: 1 }],
       lightCulling: [[], { returns: 'auto' }],
       spawn: [['crate'], { throws: true }], allocateJoints: [[4], { throws: true }], addAnchor: [[0, 0, 0], { throws: true }],
