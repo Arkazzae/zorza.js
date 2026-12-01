@@ -1,0 +1,48 @@
+# Physics API (`zorzajs/physics`)
+
+Pure TypeScript 3D rigid-body engine (`src/physics/index.ts`). Runs identically in browsers and Node. Body, collider, and joint handles are generation-checked integers (never `0`); invalid arguments throw `EngineError`.
+
+## `World`
+
+```ts
+new World(options?: WorldOptions): World
+```
+
+| Member | Signature / Type | Meaning |
+| --- | --- | --- |
+| `config`, `events`, `shapes`, `bodies`, `colliders`, `contacts`, `joints` | readonly state | Resolved `WorldConfig`, `EventQueue`, shapes, SoA stores (indexed by slot) |
+| `time`, `stepCount`, `alpha`, `generationLimit` | `number` | Elapsed seconds, fixed steps, interpolation fraction, slot wrap period (`131,071` default) |
+| `step(dt)`, `fixedStep()` | `void` | Accumulated fixed stepping (clears `events`) vs single fixed step (keeps `events`) |
+| `createBody(def?)`, `destroyBody(b)`, `isValid(b)`, `staticBody()` | handles & lifecycle | Create/destroy bodies; `staticBody()` is a shared world anchor body |
+| `slotOf(b)`, `colliderSlotOf(c)`, `jointSlotOf(j)` | `number` (`-1` if dead) | Slot index for `writeTransforms` and SoA stores |
+| `addCollider(b, shape, def?)`, `removeCollider(c)`, `isColliderValid(c)`, `getColliderBody(c)` | collider management | Attach/remove extra colliders (`addCollider` throws on dead body) |
+| `getPosition`, `getRotation`, `getCenterOfMass`, `getLinearVelocity`, `getAngularVelocity` | `(b, out) => boolean` | Writes into `out`; returns `false` (leaving `out` unchanged) if dead |
+| `getMass(b)`, `isAwake(b)` | `number`, `boolean` | `0` / `false` if dead |
+| `setTransform`, `setLinearVelocity`, `setAngularVelocity` | `(b, ...)` | Teleport (wakes body) or set velocity |
+| `applyForce`, `applyTorque`, `applyImpulse`, `applyAngularImpulse` | `(b, x, y, z, point?)` | Forces apply on next fixed step; impulses apply immediately |
+| `moveKinematic(b, pos, rot \| null, dt)` | `void` | Computes velocities to reach target pose in `dt` s |
+| `setGravityScale`, `setDamping`, `setLocks`, `setBullet`, `wakeBody`, `sleepBody` | body state | Runtime tuning and island sleep control |
+| `createJoint(def)`, `destroyJoint(j)`, `isJointValid(j)`, `isJointBroken(j)` | joint lifecycle | `createJoint` throws unless `bodyA` and `bodyB` are distinct live bodies |
+| `setJointMotor`, `setJointLimits`, `setJointSpring` | joint control | Runtime motor/limit/spring adjustments |
+| `getJointValue`, `getJointAnchors(j, out)`, `getJointForce`, `getJointTorque` | joint queries | Current angle/distance, world anchors, reaction loads |
+| `rayCast(ox, oy, oz, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | First ray hit across all shapes (unit direction) |
+| `shapeCast(shape, pos, rot, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | Convex sweep (skips triangle meshes and heightfields) |
+| `overlapShape`, `overlapAabb` | `(... , out: Int32Array, filter?) => number` | Writes overlapping collider handles; returns count |
+| `closestPoint(x, y, z, maxDist, hit, filter?)` | `boolean` | Nearest surface point (skips triangle meshes and heightfields) |
+| `writeTransforms(out, stride = 7, offset = 0, interpolate = false)` | `number` | Writes `px, py, pz, qx, qy, qz, qw` at `offset + slot * stride` |
+| `writeMatrices(bodies, count, out, offset = 0)` | `void` | Writes packed 3×4 row-major matrices (12 floats/body) |
+| `nextContactEdge(b, edge)` | `number` | Contact graph walk (start `-2`, ends at `-1`) |
+| `hash()`, `snapshot(out?)`, `snapshotSize`, `restore(buf)` | determinism | FNV-1a state hash and bit-exact binary snapshot/restore |
+| `setClock(fn \| null)`, `timings`, `counters`, `stats` | profiling | Phase timings (`PHASE_*`), deterministic work counters (`COUNT_*`), `WorldStats` |
+
+## Shapes, classes, helpers, and constants
+
+| Category | Exports |
+| --- | --- |
+| **Shapes** | `Shape`, `sphere`, `box(hx, hy, hz, r?)`, `capsule`, `cylinder`, `convexHull`, `buildHull`, `hullFromData`, `compound`, `plane`, `triangleMesh`, `heightfield`, `SHAPE_*` |
+| **Body & locks** | `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC`, `LOCK_TX/TY/TZ/RX/RY/RZ`, types `BodyDef`, `BodyType`, `ColliderDef`, `ColliderMaterial`, `CombineRule`, `WorldOptions`, `WorldConfig`, `JointDef`, `JointType` |
+| **Events** | `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK` |
+| **Queries** | `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit`, `rayCastCollider` |
+| **Character** | `CharacterController`, `CharacterOptions` (`move`, `setPosition`, `position`, `velocity`, `grounded`, `groundNormal`, `body`) |
+| **Builders & debug** | `stack`, `pyramid`, `chain`, `ragdoll`, `axisAngle`, `rotationFromTo`, `debugDraw`, `DEBUG_SHAPES/AABBS/CONTACTS/JOINTS/COLORS` |
+| **Profiling** | `PHASE_BROAD/NARROW/SOLVER/POSITIONS/EVENTS/ISLANDS/SLEEP/COUNT/NAMES`, `COUNT_NARROW/CONSTRAINTS/VISITS/PASSES/SIZE`, `WorldStats` |

@@ -1,0 +1,50 @@
+# Troubleshooting
+
+Quick fixes for the most common setup, rendering, asset, and sandbox errors.
+
+## WebGPU & startup errors
+
+| Error / symptom | Cause & fix |
+| --- | --- |
+| `insecure-context` / `navigator.gpu is missing` on HTTP | Browsers expose WebGPU only on `https://` or `localhost`. Serve locally on `localhost` and over HTTPS in production. |
+| `no-adapter` on Linux headless Chrome | Plain headless Chrome on Linux has no hardware Vulkan WebGPU adapter. Run via `tools/chrome-gamescope.sh` ([GPU testing](../development/gpu-testing.md)). |
+| `adapter.fallback === true` (very slow rendering) | Browser fell back to software rasterization (SwiftShader). Enable hardware acceleration and update GPU drivers. |
+| `createEngine` fails on a destroyed canvas | Do not reuse a canvas whose `engine.destroy()` was called without creating a fresh engine; inspect `checkSupport()` before startup. |
+
+## Scene & handle errors
+
+| Error / symptom | Cause & fix |
+| --- | --- |
+| `spawn` throws on a mesh that exists in `content.meshes` | Single-placement static meshes are merged into chunk geometry and not uploaded separately. Pass `keepMergedSources: true` in `SceneOptions` or remove the static placement. |
+| `setScale` throws naming a mesh | Per-axis or negative scales require listing that mesh in `SceneOptions.stretch: ['meshName']` (or `true`). |
+| `setMaterial` or `spawn({ materials })` throws about UV mismatch | A material whose glTF transform was baked into a specific mesh's vertices cannot be swapped onto unrelated geometry. |
+| `setTransform` / `setTint` silently does nothing | The handle is dead (already despawned or scene destroyed). Check `scene.isAlive(handle)` or store `scene.handleEpoch(handle)` across long periods of heavy churn. |
+| Direct writes to `scene.transforms` stop working after more spawns | Buffer growth replaces the `Float32Array` view. Always re-read `scene.transforms` (and `scene.stretch` / `scene.joints`) after calling `spawn` or `allocateJoints`. |
+| Skinned or morphed mesh pops out of view while still on screen | Animation, IK, springs, or large morph weights pushed vertices outside the mesh's bind/clip culling box. Widen `MeshDesc.boundsMin` and `boundsMax` before `createScene`. |
+| `stats.lateCompiles > 0` | A shader or pipeline compiled after frame 1. Declare fog, particles, stretch meshes, and all materials up front in `createScene`. |
+
+## Assets, textures, and colors
+
+| Symptom | Cause & fix |
+| --- | --- |
+| Colors look washed out or too dark | All material factors, lights, tints, fog, and `clearColor` are **linear** RGB. Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)`. |
+| Textures appear upside down | Zorza uses glTF top-left UV origin (`flipY` is never applied). Built-in `geometry.*` primitives handle this automatically; custom three.js UVs need `v = 1 - v`. |
+| `tools/pack.ts` refuses a `.glb` | Check the error: external/data URIs, Draco, meshopt, KTX2/Basis, or unsupported `extensionsRequired` are rejected. Re-export as a standard uncompressed GLB with embedded PNG/JPEG/WebP textures. |
+| `tools/pack.ts` succeeded, but ambient occlusion or glass is missing | Check stderr warnings and `PackContent.warnings`. Separate occlusion and metallic-roughness maps must be packed into one ORM image (R=O, G=R, B=M). |
+| 2D canvas procedural textures are black in Linux `tools/shot.ts` | Accelerated 2D canvases read back as transparent black under headless Vulkan/gamescope. Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', ...)`. |
+
+## Physics & determinism
+
+| Symptom | Cause & fix |
+| --- | --- |
+| Physics boxes look half or twice the rendered size | `zorzajs/physics` `box(hx, hy, hz)` takes **half extents**, while `geometry.box(w, h, d)` takes **full dimensions**. |
+| Physics replay diverges between Node and Chrome | Native `Math.sin`/`Math.cos` differ by 1 ULP across JS engines. Build initial rotations with `axisAngle()` from `zorzajs/physics` instead of `Math.sin`/`Math.cos`. |
+| Fast thin object tunnels through a wall | Enable `ccd: true` on `BodyDef` (or `world.setBullet(body, true)`). |
+
+## Sandbox / embed & TypeScript issues
+
+| Error / symptom | Cause & fix |
+| --- | --- |
+| Asset `fetch()` fails in `tools/serve.ts --mode opaque` | Hard-coded `/assets/...` paths break under launch-keyed bases, and custom headers trigger rejected CORS preflights. Use `new URL('./file.bin', import.meta.url).href` with no custom headers. |
+| `TS` errors on WebGPU types or duplicate declarations | Use TypeScript 6.0+ with `"DOM"` in `lib` (do not add `@webgpu/types` unless `"skipLibCheck": true`). |
+| `node tools/build.ts` rejects TypeScript syntax | Only erasable TypeScript is allowed inside this repository (no `enum`, `namespace`, parameter properties, or decorators). |

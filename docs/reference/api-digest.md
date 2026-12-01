@@ -1,72 +1,79 @@
 # API digest
 
-The engine's public API on one screen: signatures and defaults, no explanations. Paste it into an assistant's context, or keep it beside you while porting; the [API reference](api-reference.md) and the [guides](../README.md#guides) explain each line, and [Coming from three.js](../guides/coming-from-three.md) maps three.js's classes onto it. Everything is imported from `zorzajs` unless the line names another entry.
+Complete public API on one screen — signatures and defaults only. Keep it beside you while coding or paste it into an LLM context. For full tables see [API reference](api-reference.md).
+
+All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/physics`, etc.) is noted.
 
 ```ts
-// Conventions: metres, seconds, radians; right-handed, +Y up; counter-clockwise front faces; quaternions [x, y, z, w];
-// colours linear RGB(A) floats (sRGB hex → color.fromHex); UV origin top-left. Load-time calls allocate; per-frame calls never do.
+// Conventions: meters, seconds, radians; right-handed (+Y up, -Z forward); CCW front faces;
+// quaternions [x, y, z, w]; linear RGB(A) floats (sRGB hex -> color.fromHex); top-left UV origin;
+// reverse-Z infinite far plane. Load-time calls allocate; per-frame calls allocate nothing.
 
-createEngine(canvas, { tier?: 'low' | 'medium' | 'high' | 'ultra' }): Promise<Engine>
-Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>   // compiles every pipeline before it resolves
-Engine.createCamera(fovY = 50° in radians, near = 0.05): Camera;  lookAt(camera, ex, ey, ez, tx, ty, tz)
-Engine.start(scene, camera, update?: (dt, time) => void, after?: () => void);  frame(scene, camera, nowMs, update?);  stop()
-Engine.resize(cssWidth, cssHeight, devicePixelRatio);  destroy();  stats;  clock
-Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, autoExposure, depthOfField, vignette, … }
-createOrbit(yaw = 0.6, pitch = 0.35, distance = 6);  attachOrbit(orbit, canvas);  applyOrbit(orbit, camera)   // in the update
+// Engine & loop
+checkSupport(opts?: { powerPreference? }): Promise<{ supported, status, message }>;  isWebGPUAvailable(): Promise<boolean>
+createEngine(canvas, { tier?: 'low' | 'medium' | 'high' | 'ultra', fixedDt?, timestamps?, onError?, gpu? }): Promise<Engine>
+Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>
+Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
+Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
+Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
+Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
+  dither, autoExposure, exposureCompensation, autoExposureMin, autoExposureMax, adaptBrighter, adaptDarker,
+  depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen }
+createOrbit(yaw = 0.6, pitch = 0.35, dist = 6, opts?);  attachOrbit(o, el, keyTarget?);  updateOrbit(o, dt);  applyOrbit(o, cam)
+focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
 
+// Scene content & options
 SceneContent { meshes: MeshDesc[]; textures: TextureDesc[]; materials: MaterialDesc[]; statics: StaticInstanceDesc[]; lights: LightDesc[] }
-SceneOptions { dynamicCapacity? = 1024, fog?: { color?: [r, g, b], density? }, stretch?: (mesh index | name)[] | true, mergeStatics? = true }
-StaticInstanceDesc { mesh; position: [x, y, z]; rotation: [x, y, z, w]; scale: s | [sx, sy, sz]; materials?; tint?; castShadows? }
-MaterialDesc { name; baseColorFactor: [r, g, b, a]; emissiveFactor: [r, g, b]; roughnessFactor; metallicFactor; normalScale; occlusionStrength;
-  alphaMode: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff; doubleSided;           // all required
-  unlit?; fog?; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;           // texture = index into textures
-  wrap?: 'repeat' | 'clamp'; sampler?: { magFilter?, minFilter?, mipmapFilter? }; uvScaleOffset?: [su, sv, ou, ov] }
+SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
+  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? },
+  stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[] }
+StaticInstanceDesc { mesh; position; rotation; scale: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
+MaterialDesc { name; baseColorFactor: [r, g, b, a]; emissiveFactor: [r, g, b]; roughnessFactor; metallicFactor;
+  normalScale; occlusionStrength; alphaMode: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff; doubleSided;
+  unlit?; fog?; specular?: MaterialSpecular; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
+  wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv? }
 TextureDesc { name; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular'; colorSpace: 'srgb' | 'linear';
-  image?: ImageBitmap; bytes?: Uint8Array; mime?: 'image/png' | 'image/webp' | …; mipmaps? = true }
-LightDesc { kind: 'point' | 'spot' | 'directional'; position; direction?; color; intensity; range; layer: 0–7;
-  innerAngle?; outerAngle?; castShadows?; shadow?: { resolution?, … } }                    // position and range required by the type
+  image?: ImageBitmap | HTMLCanvasElement | OffscreenCanvas | ImageData | { width, height, data }; bytes?; mime?; mipmaps? = true }
+normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels
+LightDesc { kind: 'point' | 'spot' | 'directional'; position; direction?; color; intensity; range; layer: 0..7;
+  channels?; innerAngle?; outerAngle?; castShadows?; shadow?: ShadowDesc }
 
-Scene.spawn(mesh: index | name, { materials?, tint?, visible?, castShadows?, jointOffset? }?): handle;  despawn(h);  isAlive(h)
-Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, x, y, z);  setScale(h, sx, sy, sz)   // per-axis: mesh in stretch
-Scene.setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz);  setVisible(h, visible);  setTint(h, r, g, b, a)
-Scene.transforms (8 floats per slot: px, py, pz, s, qx, qy, qz, qw at slotOf(h) * 8) + markMoved(firstSlot, count)
-Scene.setUvTransform(h, su, sv, ou, ov) (spriteCell(out, columns, rows, frame) gives a sheet's cell);  setMorphWeights(h, weights)
-Scene.attach(child, parent, { offset?: [px, py, pz, s, qx, qy, qz, qw], keepWorld?, joint? });  detach(child);  parentOf(child)
-Scene.setLight(i, LightDesc);  setLightPosition(i, x, y, z);  setLightDirection(i, x, y, z);  setLayerIntensity(layer, v)
-Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  meshIndex(name);  destroy()
-Scene.addAnchor(x, y, z);  addInstanceAnchor(h, x, y, z);  createAnchorElements(scene.anchors);  bindAnchorElement(e, a, el);  applyAnchorElements(e)
+// Scene instances, lights, particles, attachments & anchors
+Scene.spawn(mesh: number | string, { materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
+Scene.despawn(h);  isAlive(h);  handleEpoch(h);  isAliveSince(h, epoch);  slotOf(h);  meshIndex(name);  destroy()
+Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py, pz);  setVisible(h, v);  setTint(h, r, g, b, a)
+Scene.setScale(h, sx, sy, sz);  setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz)  // mesh in SceneOptions.stretch
+Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
+Scene.setUvTransform(h, su, sv, ou, ov);  spriteCell(out, cols, rows, frame);  setMaterial(h, matIdx, submesh?);  setMorphWeights(h, w, off?)
+Scene.attach(child, parent, { offset?, keepWorld?, joint?, onParentRemoved? });  detach(child);  setAttachmentOffset(child, off);  parentOf(child)
+Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
+Scene.setLight(i, desc);  setLightPosition(i, x, y, z);  setLightDirection(i, x, y, z);  setLayerIntensity(layer, v);  lightCulling
+Scene.clearColor (Float64Array 3);  exposure;  envIntensity;  fog: { color, density } | null;  particles: Particles | null
+Scene.particles: addEmitter(kind, opts?), removeEmitter(e, immediate?), setEmitterTransform/Position/Rate, stopEmitter, burst, attach/detachEmitter, timeScale
+Scene.addAnchor(x, y, z);  addInstanceAnchor(h, x, y, z);  setAnchorPosition(a, x, y, z);  removeAnchor(a)
+createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
+sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage
 
-// Meshes built in code. zorzajs: namespace geometry.*; zorzajs/geometry: the same names bare. three.js r187's parameters and
-// defaults and arrays, except v = 1 − three's v (images land as in three.js).
-geometry.box(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1)   // groups 0–5: +x −x +y −y +z −z
-geometry.sphere(radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = 2π, thetaStart = 0, thetaLength = π)
-geometry.cylinder(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false,
-  thetaStart = 0, thetaLength = 2π)                                                         // groups 0 side, 1 top, 2 bottom
-geometry.cone(radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π)
-geometry.capsule(radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1)   // height: the straight part
-geometry.plane(width = 1, height = 1, widthSegments = 1, heightSegments = 1)              // xy plane, facing +z
-geometry.circle(radius = 1, segments = 32, thetaStart = 0, thetaLength = 2π);  ring(innerRadius = 0.5, outerRadius = 1, thetaSegments = 32,
-  phiSegments = 1, thetaStart = 0, thetaLength = 2π)
-geometry.torus(radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = 2π, thetaStart = 0, thetaLength = 2π)
-geometry.torusKnot(radius = 1, tube = 0.4, tubularSegments = 64, radialSegments = 8, p = 2, q = 3)
-geometry.lathe(points: [x, y][] = [[0, −0.5], [0.5, 0], [0, 0.5]], segments = 12, phiStart = 0, phiLength = 2π)
-geometry.tube(path: { getPoint(t): [x, y, z] }, tubularSegments = 64, radius = 1, radialSegments = 8, closed = false)
-geometry.tetrahedron | octahedron | icosahedron | dodecahedron(radius = 1, detail = 0);  polyhedron(vertices, indices, radius = 1, detail = 0)
-geometry.catmullRomCurve(points, closed = false, curveType = 'centripetal' | 'chordal' | 'catmullrom', tension = 0.5)
-geometry.quadraticBezierCurve(v0, v1, v2);  cubicBezierCurve(v0, v1, v2, v3)
-  → Geometry { positions, normals, uvs: Float32Array; indices: Uint32Array; groups: { start, count, materialIndex }[] }
-createModel(): Model
-Model.add(geometry | model, { position?, rotation?: [x, y, z] | [x, y, z, 'YXZ' …], quaternion?, scale?: s | [sx, sy, sz],
-  material?: index | index[] (per group), color?: 0xRRGGBB | '#rrggbb' | [r, g, b, a?] linear, flat? }): Model   // chains
-Model.group({ position?, rotation?, quaternion?, scale? }): Model                         // a nested group
-Model.build(name, { flat? = false, colors? = any part coloured, wideIndices? }): MeshDesc;  toMeshInput(name, options): MeshInput
-buildMesh({ name, positions, indices, normals?, uvs?, colors?, tangents?, material? | submeshes?, joints?, weights?, wideIndices? }): MeshDesc
-buildMeshes(input): MeshDesc[]                                                             // split above 65 535 vertices
+// Geometry in code (zorzajs: geometry.* namespace; zorzajs/geometry: bare names; Three.js r187 params, v flipped)
+geometry.box(w=1, h=1, d=1, ws=1, hs=1, ds=1);  sphere(r=1, ws=32, hs=16, ...);  cylinder(rt=1, rb=1, h=1, rs=32, hs=1, open=false, ...)
+geometry.cone(r=1, h=1, rs=32, hs=1, open=false, ...);  capsule(r=1, h=1, cap=4, rs=8, hs=1);  plane(w=1, h=1, ws=1, hs=1)
+geometry.circle(r=1, seg=32, ...);  ring(ir=0.5, or=1, ts=32, ps=1, ...);  torus(r=1, tube=0.4, rs=12, ts=48, ...);  torusKnot(r=1, tube=0.4, ...)
+geometry.lathe(pts, seg=12, ...);  tube(curve, ts=64, r=1, rs=8, closed=false);  tetrahedron|octahedron|icosahedron|dodecahedron(r=1, detail=0)
+geometry.polyhedron(verts, idx, r=1, detail=0);  catmullRomCurve(pts, closed?, type?, tension?);  quadraticBezierCurve;  cubicBezierCurve
+createModel(): Model  // .add(geom|model, { position?, rotation?, quaternion?, scale?, material?, color?, flat? }), .group(xform), .build(name, opts?), .toMeshInput(name, opts?)
+buildMesh({ name, positions, indices, normals?, uvs?, colors?, tangents?, lightmapUvs?, material?|submeshes?, joints?, weights?, wideIndices? }): MeshDesc
+buildMeshes(input): MeshDesc[]  // splits > 65,535 vertices into uint16 chunks
 
-// Packs: node tools/pack.ts a.glb --out a.bin;  fetchPackStream(url) → pack;  await pack.content() → PackContent;
-//        placeModel(content, modelName, position, rotation?, scale?) → StaticInstanceDesc[]
-// zorzajs/core: vec2, vec3, vec4, quat (quat.fromEuler(out, x, y, z, order = 'XYZ')), mat4, mat34, color (fromHex(out, hex)), scalar
-// zorzajs/physics: new World(), createBody({ shape, mass?, position?, type? }), step(dt), rayCast(…); box(hx, hy, hz) takes half extents
-// zorzajs/anim: createSkeleton, createClip, compileGraph, createAnimWorld;  zorzajs/input: createInput, createActionMap, createPickList
-// zorzajs/audio: createAudio
+// Packs (zorzajs or zorzajs/asset)
+fetchPackStream(url, opts?) | openPack(buf, opts?) | openPackStream(stream, opts?) -> Promise<Pack>
+Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section(i), release(idx?), done, toc;  placeModel(content, name, pos, rot?, scale?)
+
+// Standalone modules
+// zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex), scalar, EngineError
+// zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
+//                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphere/box(hx,hy,hz)/capsule/cylinder/convexHull/compound/plane/triangleMesh/heightfield,
+//                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore
+// zorzajs/anim:    createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
+// zorzajs/input:   createInput (beginFrame, beginTick, claim, record, replay), createActionMap, createLook, createTouchControls, createGestures, createPickList, Key
+// zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb, music, dialogue)
 ```

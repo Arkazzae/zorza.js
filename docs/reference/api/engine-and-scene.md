@@ -1,0 +1,134 @@
+# Engine, Scene, Camera, Post, and Anchors API
+
+Exported from `zorzajs` (`src/index.ts` / `src/engine.ts`).
+
+---
+
+## Engine & support checks
+
+```ts
+createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions): Promise<Engine>
+checkSupport(options?: { powerPreference?: GPUPowerPreference }): Promise<WebGPUSupport>
+isWebGPUAvailable(): Promise<boolean>
+```
+
+`checkSupport()` tests adapter availability without throwing and returns `{ supported, status, message }` (`status`: `'ok' | 'fallback-adapter' | 'insecure-context' | 'no-webgpu' | 'no-adapter'`). `isWebGPUAvailable()` returns `(await checkSupport()).supported`.
+
+### `EngineOptions`
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
+| `fixedDt` | `number` | `0` | If `> 0`, advances clock by exact `fixedDt` seconds per frame |
+| `timestamps` | `boolean` | auto (`caps.timestampQuery`) | Set `false` to disable GPU timestamp queries |
+| `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss |
+| `gpu` | `{ powerPreference?, disableFeatures? }` | `'high-performance'`, none | Optional WebGPU device overrides |
+
+### `Engine`
+
+| Member | Type / Signature | Meaning |
+| --- | --- | --- |
+| `stats`, `knobs`, `caps`, `clock`, `post`, `destroyed` | readonly properties | Preallocated [stats](../stats.md), tier knobs, adapter caps, frame clock, mutable `PostSettings`, teardown state |
+| `setColorLut(lut)` | `(lut: ColorLut \| null) => void` | Upload 3D color LUT (`null` = neutral); load-time call |
+| `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |
+| `createCamera(fovY?, near?)` | `Camera` | Default `fovY` = `50°` in radians, `near` = `0.05` m |
+| `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
+| `frame(scene, camera, nowMs, update?)` | `void` | Advances clock and renders one frame (manual loop) |
+| `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
+| `stop()`, `destroy()` | `void` | Stops loop; `destroy()` frees all live scenes, engine resources, and `GPUDevice` (idempotent) |
+
+### `SceneOptions`
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `dynamicCapacity` | `1024` | Initial dynamic instance capacity (grows on demand) |
+| `maxInstances` | `max(65535, dynamicCapacity)` | Max live instances; sets `generationLimit` |
+| `jointCapacity` | `1024` | Initial joint matrix capacity |
+| `maxLights` | `max(64, content.lights.length)` | Maximum light slots |
+| `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning |
+| `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
+| `fog` | none | `{ color?, density? }` enables fog variants and live `scene.fog` |
+| `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
+| `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
+
+---
+
+## Scene
+
+| Member | Signature / Type | Meaning |
+| --- | --- | --- |
+| `spawn` | `(mesh: number \| string, options?: SpawnOptions) => number` | Spawns dynamic instance, returns handle |
+| `despawn`, `isAlive`, `slotOf` | `(h) => boolean \| number` | Kill handle (flushed end of update); liveness check; transform slot (`-1` if dead) |
+| `handleEpoch`, `isAliveSince` | `(h) => number`, `(h, epoch) => boolean` | Wrap-safe handle liveness check |
+| `instancesAlive`, `maxInstances`, `generationLimit` | `number` | Live count, handle split cap, reuses before wrap |
+| `setTransform` | `(h, px, py, pz, qx, qy, qz, qw, scale) => void` | Pose + uniform scale (preserves proportions on stretched meshes) |
+| `setPosition`, `setScale`, `setTransformAxes` | `(h, ...)` | Position only; per-axis/mirror scale (requires `stretch`); full pose + per-axis scale |
+| `transforms`, `markMoved` | `Float32Array`, `(first, count) => void` | Bulk 8-float slots (`px, py, pz, s, qx, qy, qz, qw`); re-read after spawns |
+| `stretch`, `markStretched` | `Float32Array`, `(first, count) => void` | Bulk 4-float ratio slots (`rx, ry, rz, 0`); pair with `writeScale()` |
+| `setTint`, `setVisible` | `(h, r, g, b, a)`, `(h, visible)` | Linear RGBA tint; visibility toggle |
+| `setUvTransform` | `(h, su, sv, ou, ov) => void` | Per-instance UV scale/offset (use with `spriteCell()`) |
+| `setMaterial` | `(h, material, submesh?) => void` | Swap material in place (zero shader compile) |
+| `setMorphWeights` | `(h, weights, offset = 0) => void` | Update morph target weights (uploads changed blocks only) |
+| `setLight`, `setLightPosition`, `setLightDirection`, `setLayerIntensity` | `(index, ...)` | Runtime light updates (`layer` 0–7) |
+| `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
+| `attach`, `detach`, `setAttachmentOffset`, `parentOf` | hierarchy management | Max depth `MAX_ATTACH_DEPTH` (`8`) |
+| `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor`, `anchors` | HTML anchor management | See [Anchors](#anchors) |
+| `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`) |
+| `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
+
+- **`SpawnOptions`:** `{ materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`.
+- **`AttachOptions`:** `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`.
+- **Helpers:** `writeScale(transforms, stretch, slot, sx, sy, sz) => 0 | 1` (mirror parity); `spriteCell(out, cols, rows, frame) => out`.
+
+---
+
+## Camera & Orbit camera
+
+### `Camera`
+
+Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), `planes` (`Float32Array(24)`). Writable scalars: `fovY` (rad), `near` (m), `aspect`.
+
+- `lookAt(camera, ex, ey, ez, tx, ty, tz)` — sets eye and target.
+- `updateCamera(camera, aspect)` — recomputes matrices immediately (for picking before render).
+
+### Orbit camera
+
+Exported from `zorzajs` (`src/scene/orbit.ts`).
+
+| Function | Signature / Role |
+| --- | --- |
+| `createOrbit` | `(yaw = 0.6, pitch = 0.35, distance = 6, options?: OrbitOptions) => Orbit` |
+| `attachOrbit` | `(orbit, element, keyTarget?) => () => void` (returns detach cleanup) |
+| `updateOrbit` | `(orbit, dt) => boolean` (advances damping, inertia, and `focusOrbit`; returns `true` while moving) |
+| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`) |
+| `focusOrbit` | `(orbit, x, y, z, distance?, time?) => void` (frames target with easing time constant) |
+| `stopOrbit` | `(orbit) => void` (cancels active momentum) |
+
+**`Orbit` fields & defaults:** `yaw` (`0.6`), `pitch` (`0.35`), `distance` (`6`), `target` (origin), `minDistance`/`maxDistance` (`0.5`/`100`), `minPitch`/`maxPitch` (`-1.45`/`1.45`), `minYaw`/`maxYaw` (`±∞`), `minTarget`/`maxTarget` (`±∞`), `damping` (`0` s), `inertia` (`0` s), `enableRotate`/`enablePan`/`enableZoom` (`true`), `enableKeys` (`false`), `rotateSpeed` (`0.005`), `panSpeed` (`1`), `zoomSpeed` (`0.001`), `zoomToCursor` (`false`), `fovY` (`50°`).
+
+---
+
+## Post & LUT helpers
+
+`engine.post` fields and defaults are listed in [Post-processing and quality tiers](../../guides/post-processing-and-quality.md#post-settings-enginepost).
+
+| Export | Signature |
+| --- | --- |
+| `createPostSettings` | `() => PostSettings` |
+| `generateLut` | `(size, transform: (rgb: Float64Array) => void) => ColorLut` |
+| `neutralLut`, `neutralStrip` | `(size = 32) => ColorLut`, `(size = 32) => { width, height, pixels }` |
+| `lutFromStrip`, `lutFromImage` | `(pixels, w, h) => ColorLut`, `(bitmap: ImageBitmap) => ColorLut` |
+| `sceneColorForDisplay` | `(out: Float64Array, srgb, toneMapper = 'neutral', exposure = 1) => Float64Array` |
+
+---
+
+## Anchors
+
+| Export | Signature |
+| --- | --- |
+| `anchorOffset(anchors, anchor)` | `number` (`-1` if dead); index into `anchors.out` (`ANCHOR_FIELDS = 4`: `A_X`, `A_Y`, `A_DEPTH`, `A_VISIBLE`) |
+| `isAnchorAlive(anchors, anchor)` | `boolean` |
+| `createAnchorElements(anchors, capacity = 64, threshold = 0.1)` | `AnchorElements` |
+| `bindAnchorElement(e, anchor, element)` | `number` (slot index) |
+| `rebindAnchorElement(e, index, anchor)` | `void` |
+| `applyAnchorElements(e)` | `number` (DOM style writes performed) |

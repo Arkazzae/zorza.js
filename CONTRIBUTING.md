@@ -1,34 +1,46 @@
 # Contributing
 
-Write commit subjects and pull request titles as `type(scope): subject`. The scope is optional. Start the description with a lowercase word, keep the entire subject within 72 characters and omit the final period. For example, `fix(audio): keep a looped voice aligned after a seek`.
+There is no install step and no `node_modules`. Node.js 24 or newer runs all TypeScript sources and CLI tools directly.
 
-Allowed types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `chore` and `perf`. Describe the change in your own words. Omit AI/tool attributions, signatures, generated-by trailers and mentions from commit messages and PR titles. Use your own Git identity. Human co-author trailers are welcome.
-
-Enable the local check after cloning:
+## Setup
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-The contribution workflow checks pushed commits, pull request commits, and edited PR titles, then runs the tests, the architecture check, the type check and the build; a second job builds the npm package and checks it as a game installs it.
+This enables the local commit-message hook enforced by CI.
 
-The engine has no dependencies and no install step. Node.js 24 or newer runs the TypeScript sources and tools directly:
+## Commit messages and PR titles
 
-| Command | What it does |
+Use `type(scope): subject`:
+
+- **Types:** `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`, `perf`
+- **Scope:** optional, lowercase (`a-z`, `0-9`, `-`)
+- **Subject:** starts with a lowercase letter or digit, max 72 characters total, no trailing period
+
+Example: `fix(audio): keep a looped voice aligned after a seek`
+
+Write commit messages and PR titles in your own words. Omit AI tool attributions, signatures, and generated-by trailers. Use your own Git identity; human `Co-authored-by` trailers are welcome.
+
+## Commands
+
+| Command | Purpose |
 | --- | --- |
-| `npm test` | Runs every `test/**/*.test.ts` with `node --test`. |
-| `node tools/check-architecture.ts` | Reads the sources and fails, naming file, line and rule, where they break the module table of ARCHITECTURE §3 (encoded in the tool), the rules of §1 (zero dependencies, erasable TypeScript, relative imports ending in `.ts`) or the determinism of §12. `npm run check-architecture` runs it too; `--exceptions` lists the imports the table accepts beyond §3, with their reasons. |
-| `node tools/typecheck.ts` | Strict type check of the browser code with a TypeScript compiler already on the machine (`TSC=/path/to/tsc` picks one). It prints a notice and skips when none is found, and otherwise uses the newest one. Browser code is also checked with `noUnusedLocals` and `noUnusedParameters`, because games that install from a git tag type-check the engine's sources with their own settings ([installing](docs/start/installing.md#typescript-for-the-sources)). CI uses TypeScript 6.0.3; 7.0.2 passes too. |
-| `node tools/build.ts [--watch]` | Strips the types from `src/`, `shaders/` and `examples/` into `dist/`. |
-| `TSC=/path/to/tsc node tools/build-package.ts` | Builds the npm package into the git-ignored `package/`: JavaScript and `.d.ts` declarations for every file the entries reach, and a `package.json` for publication. It needs a TypeScript compiler, given by `TSC`, and stops when none is given. |
-| `node tools/check-package.ts` | Packs `package/`, installs the tarball into a temporary project with TypeScript 6.0.3 and 7.0.2 and Vite from npm (never into the repository), and checks it with strict consumer settings, plain Node and a Vite build. Needs the network. |
-| `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` at `http://localhost:4180/`, by default inside a strict sandbox: an iframe with an opaque origin. |
-| `node tools/shot.ts --page examples/audio/index.html` | Runs a page from `dist/` in headless Chrome inside that sandbox and prints its results as JSON. It exits non-zero on any page error. Set `CHROME=/path/to/chrome` when Chrome is not in its usual place; on Linux see below. |
-| `node tools/pack.ts <model.glb> --out <pack.bin>` | Converts glTF binaries into a pack. `--inspect <pack.bin>` verifies one. |
-| `node tools/bench.ts --quick` | Runs the benchmark suite against three.js, Babylon.js and PlayCanvas, then the physics comparison, in headless Chrome. Run `sh bench/fetch-vendors.sh` first: it downloads the other engines and the bundler into the git-ignored `bench/.vendor/`. CI does not run benchmarks. See [bench/README.md](bench/README.md). |
-| `node tools/bench.ts --suite quality` | Draws public glTF test models in Zorza, three.js and Babylon.js under the same conditions and compares the pictures: the measure a rendering or material feature is judged by (ARCHITECTURE §11). Run `sh bench/fetch-models.sh` first: it downloads the models into the git-ignored `bench/.models/`. `--models A,B --tolerance-from <run>` re-runs a few models against an earlier full run. |
+| `npm test` | Run all unit tests (`test/**/*.test.ts`) with `node --test`. |
+| `npm run check-architecture` | Enforce module import boundaries, zero dependencies, erasable TS, `.ts` extensions, and physics determinism (`--exceptions` prints allowed exceptions). |
+| `npm run typecheck` | Run strict browser type checking using a local `tsc` (`TSC=/path/to/tsc`). Skips if none is found. |
+| `node tools/build.ts [--watch]` | Type-strip `src/`, `shaders/`, and `examples/` into `dist/`. |
+| `TSC=/path/to/tsc node tools/build-package.ts` | Build the publishable npm package into `package/` (git-ignored). |
+| `node tools/check-package.ts` | Pack `package/` and verify it against TypeScript 6/7, Node, and Vite in a temp directory (requires network). |
+| `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serve `dist/` at `http://localhost:4180/` (default `opaque` iframe sandbox). |
+| `node tools/shot.ts --page examples/<name>/index.html` | Run a page in Chrome via CDP, capture a screenshot, and print stats JSON. Exits non-zero on any error. |
+| `node tools/pack.ts <model.glb> --out <pack.bin>` | Pack GLB files into a `.bin` asset pack (`--inspect <pack.bin>` verifies). |
+| `node tools/bench.ts --quick` | Run render and physics benchmarks against competing engines (`sh bench/fetch-vendors.sh` first). |
+| `node tools/bench.ts --suite quality` | Run the 45-case glTF visual comparison suite (`sh bench/fetch-models.sh` first). |
 
-On macOS headless Chrome renders on the real GPU as it is. On Linux it offers no WebGPU adapter, or only a software one, so `tools/shot.ts` and `tools/bench.ts` run Chrome with a window inside a headless [gamescope](https://github.com/ValveSoftware/gamescope) session, which shows nothing on the desktop (`tools/chrome.ts` records what was measured):
+## Linux GPU testing
+
+On macOS, headless Chrome uses the hardware Metal adapter directly. On Linux, plain headless Chrome has no hardware WebGPU adapter, so run Chrome inside a headless [gamescope](https://github.com/ValveSoftware/gamescope) session:
 
 ```sh
 export CHROME=tools/chrome-gamescope.sh CHROME_HEADLESS=0
@@ -36,6 +48,13 @@ export CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle
 node tools/shot.ts --page examples/viewer/index.html
 ```
 
-`CHROME_BIN=/path/to/chrome` picks the browser the wrapper starts. The result's `adapter` names the GPU the page got; `adapter.fallback` marks a software adapter, and `tools/bench.ts` refuses to run on one.
+Set `CHROME_BIN=/path/to/chrome` to pick a specific binary. Check `adapter.fallback` in the JSON output; `tools/bench.ts` refuses software adapters. See [GPU testing](docs/development/gpu-testing.md) for details.
 
-Before opening a pull request, run the tests, the architecture check, the type check and the build. For changes to browser code, also run the affected example pages with `tools/shot.ts`.
+## Before opening a pull request
+
+1. Run `npm test`, `npm run check-architecture`, `npm run typecheck`, and `node tools/build.ts`.
+2. For browser or rendering changes, run the affected pages with `tools/shot.ts` and confirm zero console/GPU errors and flat heap growth.
+3. For rendering or material changes, verify the relevant models pass in `node tools/bench.ts --suite quality`.
+4. If you changed package exports or public declarations, run `build-package.ts` and `check-package.ts`.
+
+For repository layout, CI workflow details, and coding rules, see [Setup and testing](docs/development/setup-and-testing.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
