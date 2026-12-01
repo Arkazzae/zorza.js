@@ -10,6 +10,8 @@
 // The per-axis instance scale (2026-12-01, §5 Instance data) added ten texts (the stretch modules: each an existing text
 // with one piece appended, test/render/stretch.test.ts) and changed none. Fog (§17) added the fog texts and changed
 // none; with both merged, a scene with fog and stretched content adds the fog stretch texts and changes none.
+// Additive blending (§7) added the additive texts, each a text here with fs_additive appended
+// (test/render/additive.test.ts hashes them), and changed none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

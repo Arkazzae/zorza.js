@@ -80,7 +80,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 12–16  the engine's glass; 17–23 the second UV set; 24 an animated base-colour placement: reserved, not built
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
  *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
- *   bits 27–29  reserved for morph targets
+ *   bit 27      additive blending (MaterialDesc.alphaMode 'additive')            material
+ *   bits 28–29  reserved for morph targets
  *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
  * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
@@ -105,6 +106,13 @@ export const FEATURE_MORPH = 1 << 25;
  */
 export const FEATURE_FOG = 1 << 26;
 /**
+ * The material adds its light (MaterialDesc.alphaMode 'additive'): a blended material (ALPHA_BLEND) whose fragment
+ * returns colour × alpha with alpha 0, so the engine's one blend state (one, one-minus-src-alpha) adds it to what lies
+ * behind and hides nothing (ARCHITECTURE §7). Its variants draw with the fs_additive entry point of the additive
+ * module (shaders/forward.wgsl.ts); a material without it keeps its word and its pipeline.
+ */
+export const FEATURE_ADDITIVE = 1 << 27;
+/**
  * A stretch twin row (ARCHITECTURE §5, Instance data): the geometry is drawn by instances with a per-axis scale, whose
  * ratios the vertex stage reads from the region behind the transform slots (the stretch entry points).
  */
@@ -116,11 +124,12 @@ export const FEATURE_STRETCH = 1 << 30;
 export const FEATURE_MIRROR = 1 << 31;
 
 /**
- * The material's half of its feature words: its texture set, its specular state and, in a scene built with fog
- * (`fog`), the fog bit unless the material opts out.
+ * The material's half of its feature words: its texture set, its specular state, the additive bit for an additive
+ * material and, in a scene built with fog (`fog`), the fog bit unless the material opts out.
  */
 export function materialFeatures(m: MaterialDesc, fog = false): number {
-  return materialTextures(m) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT) | (fog && m.fog !== false ? FEATURE_FOG : 0);
+  return materialTextures(m) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT) | (fog && m.fog !== false ? FEATURE_FOG : 0)
+    | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0);
 }
 
 /** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
@@ -160,9 +169,9 @@ export function materialTextures(m: MaterialDesc): number {
     | (placed(m.emissiveTexture, m.emissiveUv) ? UVX_EMISSIVE : 0);
 }
 
-/** ALPHA_* class of a material. */
+/** ALPHA_* class of a material. An additive material is blended: its feature word (FEATURE_ADDITIVE) says how. */
 export function alphaClass(m: MaterialDesc): number {
-  return m.alphaMode === 'blend' ? ALPHA_BLEND : m.alphaMode === 'mask' ? ALPHA_MASK : ALPHA_OPAQUE;
+  return m.alphaMode === 'blend' || m.alphaMode === 'additive' ? ALPHA_BLEND : m.alphaMode === 'mask' ? ALPHA_MASK : ALPHA_OPAQUE;
 }
 
 /** A material's sampler state with every field resolved (MaterialDesc.sampler over MaterialDesc.wrap over the defaults). */
@@ -350,8 +359,9 @@ export interface MaterialSet {
   readonly shadowBindGroups: GPUBindGroup[];
   /**
    * Per material: the material's half of its feature words (materialFeatures): its texture set (TEX_* bits of the
-   * slots that hold a texture, UVX_* bits of those placed on their own, UNLIT), its specular state and, in a scene
-   * with fog, FEATURE_FOG. The bits above TEX_ALL, the specular state and the fog bit are part of the bind group's key.
+   * slots that hold a texture, UVX_* bits of those placed on their own, UNLIT), its specular state, FEATURE_ADDITIVE for
+   * an additive material and, in a scene with fog, FEATURE_FOG. The bits above TEX_ALL, the specular state and the fog
+   * and additive bits are part of the bind group's key.
    */
   readonly featuresOf: Uint32Array;
   /** Per material: index into bindGroups. */
@@ -395,7 +405,9 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
   const where = `material ${i} (${m.name})`;
   if (!m.baseColorFactor || m.baseColorFactor.length < 4) fail(`${where}: baseColorFactor needs 4 numbers`);
   if (!m.emissiveFactor || m.emissiveFactor.length < 3) fail(`${where}: emissiveFactor needs 3 numbers`);
-  if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend') fail(`${where}: bad alphaMode ${m.alphaMode}`);
+  if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend' && m.alphaMode !== 'additive') {
+    fail(`${where}: bad alphaMode ${String(m.alphaMode)} (opaque, mask, blend or additive)`);
+  }
   if (m.unlit !== undefined && typeof m.unlit !== 'boolean') fail(`${where}: unlit must be a boolean`);
   if (m.fog !== undefined && typeof m.fog !== 'boolean') fail(`${where}: fog must be a boolean`);
   for (const key of ['baseColorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
@@ -566,7 +578,10 @@ export function createMaterialSet(
     // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so a scene
     // without fog keys its groups as before. The shadow pass ignores fog: the plain group is shared through `key`.
     const fogKey = featuresOf[i] & FEATURE_FOG ? '|fog' : '';
-    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey;
+    // The additive bit likewise (it picks the additive module and entry point): an additive and a blended material on
+    // the same textures draw with groups of their own, and content without additive materials keys its groups as before.
+    const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
+    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey;
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;

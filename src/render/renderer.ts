@@ -414,7 +414,7 @@ export function forwardVariantsFor(
       const word = features | (k & ~1);
       const index = (word & ~FEATURE_LOW) === 0 ? word
         : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
-          : fail('forwardVariantsFor: content with morph targets, fog or stretch twins needs the forward pipelines');
+          : fail('forwardVariantsFor: content with morph targets, fog, additive materials or stretch twins needs the forward pipelines');
       out.add(variantOf(index, k & 1, alphaClass(m), m.doubleSided ? 1 : 0));
     }
   }

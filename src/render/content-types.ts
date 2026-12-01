@@ -108,7 +108,14 @@ export interface TextureDesc {
   readonly mipmaps?: boolean;
 }
 
-export type AlphaMode = 'opaque' | 'mask' | 'blend';
+/**
+ * How a material's alpha is used. `'opaque'`, `'mask'` and `'blend'` are glTF's modes. `'additive'` is drawn as a
+ * blended material (after the solids, far to near in the one blend list, depth-tested, no depth write, never casting a
+ * shadow) whose colour × alpha is added to what lies behind it, hiding none of it: fire, sparks, glow, light shafts.
+ * Alpha (factor × texture × tint × vertex colour) scales what it adds; lit or unlit like any material; in fog its light
+ * fades out rather than towards the fog colour. Pipeline variants of its own (ARCHITECTURE §6, §7).
+ */
+export type AlphaMode = 'opaque' | 'mask' | 'blend' | 'additive';
 
 /**
  * How a material's textures are sampled (field names as in GPUSamplerDescriptor). Every field is

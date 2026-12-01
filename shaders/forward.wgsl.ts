@@ -26,8 +26,10 @@
 // forwardModuleName(features) are the one entry the pipelines use: the text and
 // the name of the module with the given module-level features (MODULE_*), the
 // default text without any; MODULE_STRETCH appends the per-axis scale entry
-// points of shaders/stretch.wgsl.ts to the text it would otherwise be, and
-// MODULE_FOG makes its edits last, on the text with every other feature.
+// points of shaders/stretch.wgsl.ts to the text it would otherwise be,
+// MODULE_FOG makes its edits on the text with every other feature but additive,
+// and MODULE_ADDITIVE appends the fs_additive entry point (FORWARD_ADDITIVE_PIECE,
+// its fog form with fog) to the text with every other feature.
 
 import { SPECULAR_TEXTURES, bindingsWgsl } from '../src/render/bindings.ts';
 import {
@@ -505,6 +507,8 @@ const fogText = new Map<number, string>();
 
 /** The text of the module with `features` (MODULE_*, without MODULE_FOG) and the fog; built when first asked for. */
 export function forwardFogWgsl(features: number): string {
+  // The additive piece goes on the fog text, in its fog form (forwardModuleWgsl).
+  if (features & MODULE_ADDITIVE) return forwardModuleWgsl(features | MODULE_FOG);
   const base = features & ~MODULE_FOG;
   let text = fogText.get(base);
   if (text === undefined) fogText.set(base, text = editText(forwardModuleWgsl(base), FORWARD_FOG_EDITS, 'fog'));
@@ -523,20 +527,51 @@ export const MODULE_MORPH = 4;
 export const MODULE_SPECULAR = 8;
 export const MODULE_FOG = 16;
 export const MODULE_STRETCH = 32;
+export const MODULE_ADDITIVE = 64;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
   const stretch = (features & MODULE_STRETCH) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}`;
 }
 
+// Additive blending (materials.ts FEATURE_ADDITIVE, ARCHITECTURE §7): a fragment entry point that returns the light the
+// surface adds, colour × alpha, with alpha 0. Under the engine's one blend state (one, one-minus-src-alpha) that adds it
+// to what lies behind and hides nothing, so overlapping additive surfaces sum in any order, and additive items sort
+// with the other blended ones in the one far-to-near list. Alpha (factor × texture × tint × vertex colour) scales the
+// light. The piece is appended to the text the word would otherwise use, fog included, so no other text changes
+// (test/render/additive.test.ts); with fog it passes its colour through applyFog like the other entry points, and with
+// alpha 0 that is rgb · (1 − f): fogged additive light fades to nothing, it does not turn into fog.
+const ADDITIVE_PIECE = /* wgsl */ `
+// Additive blending (ARCHITECTURE §7): only in the modules of scenes with additive materials.
+@fragment
+fn fs_additive(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let s = sampleSurface(in, front);
+  return vec4f(shadeSurface(in, s) * s.alpha, 0.0);
+}
+`;
+
+/** The piece the additive module appends: [without fog, with fog]. */
+export const FORWARD_ADDITIVE_PIECE: readonly [string, string] = [
+  ADDITIVE_PIECE,
+  ADDITIVE_PIECE.replace('  return vec4f(shadeSurface(in, s) * s.alpha, 0.0);', '  return applyFog(vec4f(shadeSurface(in, s) * s.alpha, 0.0), in.clip);'),
+];
+
 const stretchText = new Map<number, string>();
+const additiveText = new Map<number, string>();
 
 /** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
 export function forwardModuleWgsl(features: number): string {
-  // Fog is made last, from the text with every other feature: with MODULE_STRETCH that is the stretch text, whose
+  // Additive is made last of all: its piece is appended to the text with every other feature, fog included.
+  if (features & MODULE_ADDITIVE) {
+    const base = features & ~MODULE_ADDITIVE;
+    let text = additiveText.get(base);
+    if (text === undefined) additiveText.set(base, text = forwardModuleWgsl(base) + FORWARD_ADDITIVE_PIECE[base & MODULE_FOG ? 1 : 0]);
+    return text;
+  }
+  // Fog is made from the text with every other feature but additive: with MODULE_STRETCH that is the stretch text, whose
   // appended piece is vertex code only, so the fog edits find their anchors in the base text exactly as often as
   // without it, and the fog stretch text is the fog text of the base with the same piece appended.
   if (features & MODULE_FOG) return forwardFogWgsl(features);

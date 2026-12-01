@@ -137,7 +137,7 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `lightMask` | all channels | Light channels the instance receives (bit i = channel i). |
 | `jointOffset` | none | First joint of this instance in the scene's joint buffer (skinned meshes). |
 | `visible` | `true` | |
-| `castShadows` | `true` | Blended materials never cast. |
+| `castShadows` | `true` | Blended and additive materials never cast. |
 | `morphWeights` | the mesh's defaults | One weight per morph target. A length other than the number of targets fails, and so does giving them for a mesh without targets. |
 
 `AttachOptions`:
@@ -225,7 +225,7 @@ interface SceneContent {
 
 `StaticInstanceDesc`: `mesh`, `position`, `rotation` (unit quaternion), `scale` (a number, or three numbers per axis; negative values mirror; none may be 0), and optionally `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights` (fixed, for a mesh with morph targets). Statics never move after `createScene`.
 
-`MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it, and so do [`buildMesh` and `buildMeshes`](#meshes-built-in-code) from plain arrays, rather than writing the vertex bytes yourself. `MeshDesc.morph` (a `MorphDesc`) holds morph targets: `targetCount`, `attributes` (1 position; 2 with normal; 3 with tangent), `deltas` (snorm16 pairs, `targetCount × vertexCount × words × 4` bytes), `scales` (three per target) and default `weights`. A mesh with it is never merged, draws with pipeline variants of its own, and is culled with `boundsMin`/`boundsMax`, which must hold every shape its weights can give it.
+`MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields); `alphaMode` is `'opaque'`, `'mask'`, `'blend'` or `'additive'` (light added to what is behind, for fire, sparks and glow: [additive](../guides/materials-and-textures.md#additive)). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it, and so do [`buildMesh` and `buildMeshes`](#meshes-built-in-code) from plain arrays, rather than writing the vertex bytes yourself. `MeshDesc.morph` (a `MorphDesc`) holds morph targets: `targetCount`, `attributes` (1 position; 2 with normal; 3 with tangent), `deltas` (snorm16 pairs, `targetCount × vertexCount × words × 4` bytes), `scales` (three per target) and default `weights`. A mesh with it is never merged, draws with pipeline variants of its own, and is culled with `boundsMin`/`boundsMax`, which must hold every shape its weights can give it.
 
 `MaterialDesc.specular` (a `MaterialSpecular`: `factor`, `colorFactor`, `texture`, `colorTexture`, `uv`; the type lives in `src/render/content-types.ts`; `zorzajs` exports it, `src/engine.ts` does not) is `KHR_materials_specular`; see the [materials guide](../guides/materials-and-textures.md#specular-khr_materials_specular). `TextureDesc.usage` is `'baseColor'`, `'emissive'`, `'normal'`, `'orm'` or `'specular'` (sRGB: colour in RGB, weight in A).
 

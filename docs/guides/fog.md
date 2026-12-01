@@ -46,13 +46,15 @@ The view depth of an object changes when the camera turns in place: one that a t
 
 - **A sky dome or skybox** is a mesh like any other, so it would be fogged. Give its material `fog: false` (`MaterialDesc.fog`): it draws with the pipeline variant it would have without fog. Paint its horizon in the fog colour, and the fully fogged ground meets it there without a seam. The viewer's `scene=fog` does this with an unlit dome painted with vertex colours.
 - **The clear colour** is never fogged (as in three.js and Babylon.js). Where nothing is drawn, set `scene.clearColor` to the fog colour.
-- Every other material is fogged: opaque, masked, blended and unlit alike (unlit as three.js and Babylon.js do).
+- Every other material is fogged: opaque, masked, blended, additive and unlit alike (unlit as three.js and Babylon.js do).
 
 A material that opts out and one that does not, on the same textures, draw with two bind groups and two pipelines, so their instances are two draw calls where a scene without fog would draw them as one.
 
 ## Translucent surfaces
 
 Blended materials are premultiplied (`one, one-minus-src-alpha`). The fog is applied to the colour before it is multiplied by alpha, as three.js does: a surface of alpha a and colour c becomes `a · (c · (1 − f) + fog · f)` with alpha a. So a glass pane in the distance fades to the fog colour like an opaque wall: over a background at its own depth, the pane fogged over the background fogged is exactly the fogged picture of the pane over the background, at every alpha.
+
+[Additive](materials-and-textures.md#additive) materials hide nothing (alpha 0), so the same rule gives `c · a · (1 − f)`: the light they add fades with the fog, to nothing far away, and never turns into the fog colour. Over a background at its own depth that is again the fogged picture of the lit background. three.js and Babylon.js mix an additive surface towards the fog colour like any other, so there a distant puff adds a fog-coloured disc.
 
 ## Fog and tone mapping
 

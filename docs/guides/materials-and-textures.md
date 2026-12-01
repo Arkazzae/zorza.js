@@ -35,7 +35,7 @@ A `MaterialDesc` is a plain record. A pack gives you complete ones; building one
 | `emissiveFactor` | yes | Linear RGB. |
 | `roughnessFactor`, `metallicFactor` | yes | The pack uses the glTF defaults, 1 and 1; `addMaterial` uses 0.5 and 0. |
 | `normalScale`, `occlusionStrength` | yes | 1 and 1 by default. |
-| `alphaMode` | yes | `'opaque'`, `'mask'` or `'blend'`. |
+| `alphaMode` | yes | `'opaque'`, `'mask'`, `'blend'` or `'additive'`. See [alpha modes](#alpha-modes). |
 | `alphaCutoff` | yes | Used when `alphaMode` is `'mask'` (0.5 by default). |
 | `doubleSided` | yes | Draw both faces. Otherwise back faces are culled. |
 | `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture` | no | Indices into `SceneContent.textures`. A missing slot is not sampled. The pipelines for the combinations your content uses are compiled while the scene loads. |
@@ -59,8 +59,24 @@ The ORM texture packs **o**cclusion in red, **r**oughness in green and **m**etal
 | `opaque` | Drawn first, depth-written. Alpha is ignored. |
 | `mask` | Drawn with the opaque items; a fragment with alpha below `alphaCutoff` is discarded. Casts shadows through the same alpha test. |
 | `blend` | Drawn after the opaque and mask items, far to near, without depth writes. Instances are sorted by distance; the order of equal distances is stable. **Never casts a shadow.** |
+| `additive` | Drawn as `blend` is, in the same far-to-near list, but its colour is **added** to what lies behind it and hides none of it. Alpha scales what it adds. **Never casts a shadow.** For fire, sparks, glow, magic and light shafts. |
 
 Each instance's tint multiplies base colour and alpha, so fading a blended instance is `scene.setTint(h, 1, 1, 1, alpha)`.
+
+### Additive
+
+An additive material adds `colour × alpha` to the pixel, where the colour is what the material shades to (lit, or base colour × texture × vertex colour × tint when `unlit`) and alpha is `baseColorFactor` alpha × base colour texture alpha × tint alpha × vertex colour alpha. So:
+
+- Overlapping puffs add up, in any order: two half-bright layers make one full-bright one, and red, green and blue overlap to white. With `'blend'` each puff covers part of the one behind it instead.
+- It never darkens anything: a black additive surface draws nothing, and over a bright background it only brightens.
+- A soft round texture whose alpha falls to 0 at the rim gives a soft puff with no visible edge, and fading a spark out is `scene.setTint(h, 1, 1, 1, alpha)`.
+- `unlit: true` is the usual choice for fire and sparks. A lit additive material adds the light it reflects, emissive included, and is useful for glowing glass or a light-catching haze.
+- Colours above 1 are allowed (`baseColorFactor` is linear and HDR): a fire core of `[2.2, 0.75, 0.18, 1]` saturates where puffs overlap, and bloom, when it is on, spreads it. Under the default tone mapper a colour keeps its hue while it stays under about 0.76 after exposure ([post-processing](post-processing-and-quality.md)).
+- It is depth-tested, so walls hide it, and writes no depth, so it never hides anything. Among additive items the order does not matter. Against blended ones it is drawn as a blended item would be: spawned instances are sorted by distance with the other spawned blended ones, so a puff behind a spawned glass pane is seen through the pane and a spark in front of it is drawn over it; statics are drawn before the spawned items, chunk by chunk far to near, and inside a chunk in state order, so a static puff and a static pane in one chunk are not sorted by distance.
+- In [fog](fog.md) the light it adds fades with the fog factor, to nothing far away; it does not turn into the fog colour.
+- `alphaCutoff` is not used. `doubleSided: true` suits camera-facing quads.
+
+This is the colour that three.js's `blending: AdditiveBlending` (with its default `premultipliedAlpha: false`) and Babylon.js's `alphaMode = Engine.ALPHA_ADD` add: source colour × source alpha. One deliberate difference: both of them mix a surface's colour towards the fog colour before blending, whatever the blend mode, so in their fog an additive puff adds fog colour × alpha and a distant one shows as a fog-coloured disc (there, `fog: false` on such a material avoids it, at the cost of no fog at all); here it fades out. glTF has no additive mode, so the packer never writes one: set it in code, on your own materials or on a pack's (`{ ...m, alphaMode: 'additive' }`). An additive material draws with pipelines of its own, compiled while the scene loads; it does not share a bind group with a blended material on the same textures, so the two draw as separate calls. The viewer's `scene=additive` shows overlapping unlit and lit additive materials over a bright and a dark backdrop, among blended ones, static and spawned; add `fog=1` to see them in fog. Details: [ARCHITECTURE.md §7](../../ARCHITECTURE.md#7-rendering-srcrender).
 
 ## Samplers
 
