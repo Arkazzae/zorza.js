@@ -58,10 +58,12 @@ export interface Stats {
   /**
    * GPU time from timestamp queries (0 when unavailable), a few frames late.
    * main/output: begin→end of each pass; total: first begin → last end (passes overlap on tile GPUs).
+   * On a frame that splits the main pass, main spans part A's beginning to part B's end and glass the gap
+   * between them (timer slot 6, ARCHITECTURE §20, Frame slots); glass is 0 on other frames.
    */
-  gpuMs: { main: number; output: number; total: number; shadow: number; bloom: number; dof: number; depth: number };
+  gpuMs: { main: number; output: number; total: number; shadow: number; bloom: number; dof: number; depth: number; glass: number };
   /** Ring means of the per-pass GPU times (each pass's value is one readback, so single frames are noisy). */
-  gpuPassMean: { main: number; output: number; shadow: number; bloom: number; dof: number; depth: number };
+  gpuPassMean: { main: number; output: number; shadow: number; bloom: number; dof: number; depth: number; glass: number };
   gpuMsMean: number;
   gpuMsP50: number;
   gpuMsP95: number;
@@ -149,6 +151,12 @@ export interface Stats {
   /** Anchors registered and visible after this frame's projection. */
   anchors: number;
   anchorsVisible: number;
+  /** 1 on frames that split the main pass (ARCHITECTURE §20, Frame slots; never under knobs.opaqueColor 'previous'). */
+  opaqueColor: number;
+  /** 1 on frames that made part A's depth single-sampled between the parts for a part-B reader. */
+  opaqueDepth: number;
+  /** Bytes of the opaqueColor target, every level (0 until a frame splits; also in targetBytes). */
+  opaqueColorBytes: number;
 }
 
 export interface StatsHistory {
@@ -156,7 +164,7 @@ export interface StatsHistory {
   readonly gpu: Float64Array;
   /** RING samples per CPU split field. */
   readonly split: Float64Array;
-  /** RING samples per GPU pass (main, output, shadow, bloom, dof, depth). */
+  /** RING samples per GPU pass (main, output, shadow, bloom, dof, depth, glass). */
   readonly pass: Float64Array;
   readonly scratch: Float64Array;
   index: number;
@@ -172,7 +180,7 @@ export function createStats(): Stats {
     frame: 0, tier: '', width: 0, height: 0, msaa: 0, colorFormat: '',
     frameMs: 0, frameMsP50: 0, frameMsP95: 0, frameMsP99: 0,
     cpuMs: split(), cpuMean: split(), cpuMsP50: 0, cpuMsP95: 0, cpuMsMax: 0,
-    gpuMs: { main: 0, output: 0, total: 0, shadow: 0, bloom: 0, dof: 0, depth: 0 }, gpuPassMean: { main: 0, output: 0, shadow: 0, bloom: 0, dof: 0, depth: 0 }, gpuMsMean: 0, gpuMsP50: 0, gpuMsP95: 0, timestampQuery: false, gpuSamples: 0,
+    gpuMs: { main: 0, output: 0, total: 0, shadow: 0, bloom: 0, dof: 0, depth: 0, glass: 0 }, gpuPassMean: { main: 0, output: 0, shadow: 0, bloom: 0, dof: 0, depth: 0, glass: 0 }, gpuMsMean: 0, gpuMsP50: 0, gpuMsP95: 0, timestampQuery: false, gpuSamples: 0,
     renderScale: 1, renderWidth: 0, renderHeight: 0, renderScaleMin: 1, renderScaleChanges: 0,
     drawCalls: 0, staticDraws: 0, staticDrawsTotal: 0, dynamicDraws: 0, chunks: 0, chunksVisible: 0, bundlesExecuted: 0,
     triangles: 0, staticTriangles: 0, staticTrianglesTotal: 0, dynamicTriangles: 0,
@@ -184,13 +192,14 @@ export function createStats(): Stats {
     clustered: 0, clusterEntries: 0, clusterOverflow: 0, clusterUploadBytes: 0,
     instancesAlive: 0, instanceSlots: 0, instanceSlotsFree: 0, instancesSpawned: 0, instancesRemoved: 0, dynamicSortRebuilds: 0, instanceGenerationWraps: 0,
     attachments: 0, attachmentsVisited: 0, attachmentsResolved: 0, anchors: 0, anchorsVisible: 0,
+    opaqueColor: 0, opaqueDepth: 0, opaqueColorBytes: 0,
   };
 }
 
 export function createStatsHistory(): StatsHistory {
   return {
     frame: new Float64Array(RING), gpu: new Float64Array(RING), split: new Float64Array(RING * SPLIT_COUNT),
-    pass: new Float64Array(RING * 6),
+    pass: new Float64Array(RING * 7),
     scratch: new Float64Array(RING), index: 0, filled: 0,
   };
 }
@@ -234,6 +243,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   h.pass[3 * RING + i] = stats.gpuMs.bloom;
   h.pass[4 * RING + i] = stats.gpuMs.dof;
   h.pass[5 * RING + i] = stats.gpuMs.depth;
+  h.pass[6 * RING + i] = stats.gpuMs.glass;
   h.index = (i + 1) % RING;
   if (h.filled < RING) h.filled++;
   if (stats.frame % PERCENTILE_EVERY !== 0) return;
@@ -259,6 +269,7 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   stats.gpuPassMean.bloom = mean(h, h.pass, 3 * RING);
   stats.gpuPassMean.dof = mean(h, h.pass, 4 * RING);
   stats.gpuPassMean.depth = mean(h, h.pass, 5 * RING);
+  stats.gpuPassMean.glass = mean(h, h.pass, 6 * RING);
   stats.cpuMsP50 = percentile(h, h.split, 8 * RING, 0.5);
   stats.cpuMsP95 = percentile(h, h.split, 8 * RING, 0.95);
   stats.cpuMsMax = percentile(h, h.split, 8 * RING, 1);

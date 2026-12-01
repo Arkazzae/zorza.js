@@ -94,6 +94,7 @@ Changing the scale allocates nothing, creates no pipeline and invalidates no bin
 | `textureMaxSize` (texels) | 1024 | 2048 | 2048 | 4096 |
 | `anisotropy` | 1 | 4 | 8 | 16 |
 | `maxDpr` (backing-store pixel ratio cap) | 1 | 1.5 | 2 | 2 |
+| `opaqueColor` (how refraction reads what is behind it) | exact | exact | exact | exact |
 
 Scene colour is `rg11b10ufloat` when the adapter can render to it and `rgba16float` otherwise, whatever the tier. Memory grows with the tier mainly through shadow pages ([lights and shadows](lights-and-shadows.md#shadows)), render targets and textures; read `stats.textureBytes`, `targetBytes`, `bufferBytes` and `shadowBytes`.
 

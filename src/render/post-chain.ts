@@ -32,7 +32,14 @@ import { executeDofPass, initDofPass, resizeDofPass, type DofPass } from './post
 export const PASS_BLOOM = 3;
 export const PASS_DOF = 4;
 export const PASS_DEPTH = 5;
-export const PASS_COUNT = 6;
+/**
+ * The gap of a split main pass (ARCHITECTURE §20, Frame slots; forward-pass.ts): from the end of part A,
+ * whose resolve into opaqueColor is part of it under MSAA, to the beginning of part B. It holds the copy
+ * into opaqueColor without MSAA, part A's depth for a part-B reader and, with piece G4, the glass's chain.
+ * Its bit is set only on frames that split.
+ */
+export const PASS_GLASS = 6;
+export const PASS_COUNT = 7;
 
 /** Smallest fixed render scale a game may request with dynamic resolution off. */
 export const MIN_FIXED_SCALE = 0.25;

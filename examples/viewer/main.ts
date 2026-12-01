@@ -25,6 +25,10 @@
 //   shadowres=f movethreshold=m   ShadowDesc.resolution / moveThreshold for every shadowed light
 //   shadowdebug=live|cache   debug: overlay the shadow atlas pages (read back once, after 1 s)
 //   timestamps=0, hud=0
+//   split=1|depth|show   test: split the main pass on every frame (part A, opaqueColor, part B; ARCHITECTURE §20,
+//               Frame slots): 1 alone; depth also makes part A's depth for a part-B reader (tiers with depth of field);
+//               show lets the output pass read opaqueColor instead of the scene colour (compare with blend=0)
+//   blend=0     test: draw no blended item (the frame split=show shows, drawn in one pass)
 //   clear=r,g,b background where nothing is drawn (Scene.clearColor, linear; default 0.012,0.010,0.009)
 // Post chain (Engine.post; each overrides the scene's defaults):
 //   post=0            every effect off (tone mapping and dither stay)
@@ -37,7 +41,8 @@
 //   repeat=N          benchmarking: encode the post passes N times per frame (PostSettings.passRepeat);
 //                     with ab=passRepeat the GPU span difference / (N − 1) is one execution's cost
 //   ab=field,…        measurement: every 120 frames switch these post settings between their
-//                     configured value and off (0 / false). stats.abGpu = [on count, off count,
+//                     configured value and off (0 / false); `split` among them forces the main pass
+//                     split on and off (on first, the A/B of split=1). stats.abGpu = [on count, off count,
 //                     then for on and for off: 5 series of up to 2048 ms each: frame span, bloom,
 //                     dof, depth, output pass], skipping the first 20 frames after each switch
 // In shot mode the grain pattern is held with the simulation (hold), auto exposure snaps, and
@@ -197,6 +202,13 @@ async function main(): Promise<void> {
   if (params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
   if (params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
   if (params.get('shadows') === '0') demo.content.lights.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
+  const split = params.get('split'), splitRequest = scene.internal.split;
+  if (split !== null && split !== '0') {
+    splitRequest.force = true;
+    splitRequest.depth = split === 'depth';
+    splitRequest.show = split === 'show';
+  }
+  splitRequest.skipBlended = params.get('blend') === '0';
   demo.setup(scene);
   const clear = params.get('clear')?.split(',').map(Number);
   if (clear && clear.length === 3 && clear.every(Number.isFinite)) scene.clearColor.set(clear);
@@ -211,13 +223,15 @@ async function main(): Promise<void> {
   const scaleTrace = new Float32Array(240);
   if (engine.post.dynamicResolution) Object.defineProperty(engine.stats, 'renderScaleTrace', { value: scaleTrace, enumerable: true });
   // In-page A/B of post settings (see header): same page, same content, alternating states.
-  const abFields = (params.get('ab') ?? '').split(',').filter(k => k in engine.post) as (keyof PostSettings)[];
+  const abNames = (params.get('ab') ?? '').split(',');
+  const abFields = abNames.filter(k => k in engine.post) as (keyof PostSettings)[];
+  const abSplit = abNames.includes('split');
   const post = engine.post as unknown as Record<string, number | boolean | string>;
   const abOn = abFields.map(k => post[k]);
   const AB_MAX = 2048;
   const abGpu = new Float32Array(2 + 2 * 5 * AB_MAX);
   let abSamples = 0;
-  if (abFields.length) Object.defineProperty(engine.stats, 'abGpu', { value: abGpu, enumerable: true });
+  if (abFields.length || abSplit) Object.defineProperty(engine.stats, 'abGpu', { value: abGpu, enumerable: true });
   const maxLights = params.get('lights');
   if (maxLights !== null) scene.internal.lights.count = Math.min(scene.internal.lights.count, Number(maxLights));
 
@@ -252,9 +266,12 @@ async function main(): Promise<void> {
     harness.frame = engine.clock.frame;
     // Every pipeline and shader module must exist before the first frame (ARCHITECTURE §1).
     if (s.lateCompiles > 0 && !harness.error) fail(`${s.lateCompiles} pipeline(s) or shader module(s) created after the first frame`);
-    if (abFields.length) {
+    if (abFields.length || abSplit) {
       const f = engine.clock.frame, on = Math.floor(f / 120) % 2 === 0;
-      if (f % 120 === 0) for (let i = 0; i < abFields.length; i++) post[abFields[i]] = on ? abOn[i] : typeof abOn[i] === 'boolean' ? false : 0;
+      if (f % 120 === 0) {
+        for (let i = 0; i < abFields.length; i++) post[abFields[i]] = on ? abOn[i] : typeof abOn[i] === 'boolean' ? false : 0;
+        if (abSplit) splitRequest.force = on;
+      }
       const k = on ? 0 : 1;
       if (s.gpuSamples !== abSamples && f % 120 >= 20 && f >= 240 && s.gpuMs.total > 0 && abGpu[k] < AB_MAX) {
         const g = s.gpuMs, o = 2 + k * 5 * AB_MAX + abGpu[k];
@@ -273,7 +290,8 @@ async function main(): Promise<void> {
       hud.textContent = `${sceneName} · ${s.tier} · ${s.width}×${s.height} · msaa ${s.msaa} · ${s.colorFormat}\n`
         + `frame ${s.frameMsP50.toFixed(2)} ms p50 · ${s.frameMsP95.toFixed(2)} p95\n`
         + `cpu ${m.total.toFixed(3)} ms mean (update ${m.update.toFixed(3)} · transforms ${m.transforms.toFixed(3)} · cull ${m.cull.toFixed(3)} · sort ${m.sort.toFixed(3)} · draw list ${m.drawList.toFixed(3)} · encode ${m.encode.toFixed(3)})\n`
-        + `gpu ${s.timestampQuery ? `${s.gpuMsMean.toFixed(2)} ms mean · bloom ${s.gpuPassMean.bloom.toFixed(2)} · dof ${s.gpuPassMean.dof.toFixed(2)} · depth ${s.gpuPassMean.depth.toFixed(2)}` : 'n/a'}\n`
+        + `gpu ${s.timestampQuery ? `${s.gpuMsMean.toFixed(2)} ms mean · bloom ${s.gpuPassMean.bloom.toFixed(2)} · dof ${s.gpuPassMean.dof.toFixed(2)} · depth ${s.gpuPassMean.depth.toFixed(2)}` : 'n/a'}`
+        + `${s.opaqueColor ? ` · split (gap ${s.gpuPassMean.glass.toFixed(2)} ms, opaqueColor ${(s.opaqueColorBytes / 1048576).toFixed(1)} MiB)` : ''}\n`
         + `render ${s.renderWidth}×${s.renderHeight} (${(s.renderScale * 100).toFixed(1)} %, min ${(s.renderScaleMin * 100).toFixed(1)} %, ${s.renderScaleChanges} changes)\n`
         + `draws ${s.drawCalls} (static ${s.staticDraws}/${s.staticDrawsTotal}, dynamic ${s.dynamicDraws}) · chunks ${s.chunksVisible}/${s.chunks} · tris ${(s.triangles / 1000).toFixed(0)}k\n`
         + `dynamic ${s.dynamicVisible}/${s.dynamicInstances} visible · ${s.dynamicMoved} moved · ${(s.uploadBytes / 1024).toFixed(0)} KiB uploaded · gpu errors ${s.gpuErrors}\n`

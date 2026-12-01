@@ -13,8 +13,15 @@
 // depth32float view of the scene depth (the nearest MSAA depth sample, resolved by
 // post-depth-pass.ts; the depth target itself without MSAA). It is valid for a
 // frame only when sceneDepthValid is set (a consumer asked for it this frame).
+//
+// opaqueColor (ARCHITECTURE §20, Frame slots): the resolved colour of part A of
+// a split main pass, in the scene colour format at the allocated size with
+// every mip level. The first frame that splits allocates it (ensureOpaqueColor);
+// a resize reallocates it once it exists. Level 0 is part A's resolve target, or
+// without MSAA the destination of the copy of the scene colour; the levels above
+// it are the rough glass's chain (piece G4), not written yet.
 
-import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
+import { createTexture, mipCount, releaseTexture, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 
 export interface RenderTargets {
@@ -43,7 +50,15 @@ export interface RenderTargets {
   sceneDepth: GPUTexture | null;
   sceneDepthView: GPUTextureView | null;
   sceneDepthValid: boolean;
-  /** msaa, depth, scene, resolved depth. */
+  /** Part A's colour when the main pass splits (see the header); null until a frame splits. */
+  opaqueColor: GPUTexture | null;
+  /** Every level of opaqueColor: what group 3 binds. */
+  opaqueColorView: GPUTextureView | null;
+  /** Level 0 of opaqueColor: part A's resolve target, or the copy's destination without MSAA. */
+  opaqueColorLevel0: GPUTextureView | null;
+  /** Bytes of opaqueColor (0 until allocated; also counted in the engine's targetBytes). */
+  opaqueColorBytes: number;
+  /** msaa, depth, scene, resolved depth, opaque colour. */
   descs: (GPUTextureDescriptor | null)[];
 }
 
@@ -52,7 +67,8 @@ export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number
     width: 0, height: 0, sampleCount, colorFormat, maxScale: Math.min(1, Math.max(0.1, maxScale)), depthReadable,
     canvasWidth: 0, canvasHeight: 0, renderWidth: 0, renderHeight: 0,
     msaa: null, msaaView: null, depth: null, depthView: null, scene: null, sceneView: null,
-    sceneDepth: null, sceneDepthView: null, sceneDepthValid: false, descs: [null, null, null, null],
+    sceneDepth: null, sceneDepthView: null, sceneDepthValid: false,
+    opaqueColor: null, opaqueColorView: null, opaqueColorLevel0: null, opaqueColorBytes: 0, descs: [null, null, null, null, null],
   };
 }
 
@@ -65,19 +81,23 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   canvasWidth = Math.max(1, canvasWidth | 0); canvasHeight = Math.max(1, canvasHeight | 0);
   if (canvasWidth === t.canvasWidth && canvasHeight === t.canvasHeight) return;
   const hadResolvedDepth = t.sceneDepth !== null && t.sceneDepth !== t.depth;
+  const hadOpaqueColor = t.opaqueColor !== null;
   releaseTexture(mem, t.msaa);
   releaseTexture(mem, t.depth);
   releaseTexture(mem, t.scene);
   if (hadResolvedDepth) releaseTexture(mem, t.sceneDepth);
+  releaseTexture(mem, t.opaqueColor);
   t.sceneDepth = null; t.sceneDepthView = null; t.sceneDepthValid = false;
+  t.opaqueColor = null; t.opaqueColorView = null; t.opaqueColorLevel0 = null; t.opaqueColorBytes = 0;
   t.canvasWidth = canvasWidth; t.canvasHeight = canvasHeight;
   const width = allocatedSize(canvasWidth, t.maxScale), height = allocatedSize(canvasHeight, t.maxScale);
   t.width = width; t.height = height;
   t.renderWidth = Math.min(t.renderWidth || width, width); t.renderHeight = Math.min(t.renderHeight || height, height);
   const msaa = t.sampleCount > 1;
+  // Without MSAA a split main pass copies part A's colour into opaqueColor (a pass cannot sample what it draws into).
   const sceneDesc: GPUTextureDescriptor = {
     label: 'scene colour', size: [width, height], format: t.colorFormat,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa ? 0 : GPUTextureUsage.COPY_SRC),
   };
   const depthDesc: GPUTextureDescriptor = {
     label: 'depth', size: [width, height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
@@ -93,8 +113,9 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   t.depthView = t.depth.createView();
   t.msaa = msaaDesc ? createTexture(device, mem, msaaDesc, true) : null;
   t.msaaView = t.msaa ? t.msaa.createView() : null;
-  t.descs = [msaaDesc, depthDesc, sceneDesc, null];
+  t.descs = [msaaDesc, depthDesc, sceneDesc, null, null];
   if (hadResolvedDepth || (!msaa && t.depthReadable)) ensureSceneDepth(device, mem, t);
+  if (hadOpaqueColor) ensureOpaqueColor(device, mem, t);
 }
 
 /** Sets the rendered sub-rectangle, clamped to the allocation. Allocation-free. */
@@ -127,5 +148,25 @@ export function ensureSceneDepth(device: GPUDevice, mem: GpuMemory, t: RenderTar
   t.sceneDepth = createTexture(device, mem, desc, true);
   t.sceneDepthView = t.sceneDepth.createView();
   t.descs[3] = desc;
+  return true;
+}
+
+/**
+ * Makes opaqueColor exist at the allocated size, in the scene colour format, with every mip level
+ * (ARCHITECTURE §20, The engine's glass: 11 MB at 1920×1080 in rg11b10ufloat). Returns true when it
+ * was allocated now (the caller rebinds what reads it). The first frame that splits the main pass,
+ * and resize; never otherwise.
+ */
+export function ensureOpaqueColor(device: GPUDevice, mem: GpuMemory, t: RenderTargets): boolean {
+  if (t.opaqueColor !== null || t.width === 0) return false;
+  const desc: GPUTextureDescriptor = {
+    label: 'opaque colour', size: [t.width, t.height], format: t.colorFormat, mipLevelCount: mipCount(t.width, t.height),
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  };
+  t.opaqueColor = createTexture(device, mem, desc, true);
+  t.opaqueColorView = t.opaqueColor.createView({ label: 'opaque colour' });
+  t.opaqueColorLevel0 = t.opaqueColor.createView({ label: 'opaque colour level 0', baseMipLevel: 0, mipLevelCount: 1 });
+  t.opaqueColorBytes = textureBytes(desc);
+  t.descs[4] = desc;
   return true;
 }

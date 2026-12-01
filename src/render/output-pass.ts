@@ -52,12 +52,13 @@ export async function initOutputPass(
   };
 }
 
-export function resizeOutputPass(device: GPUDevice, pass: OutputPass, t: RenderTargets, inputs: OutputInputs): void {
+/** `scene` replaces the scene colour as what the pass reads (a test view of opaqueColor, forward-pass.ts). */
+export function resizeOutputPass(device: GPUDevice, pass: OutputPass, t: RenderTargets, inputs: OutputInputs, scene: GPUTextureView | null = null): void {
   pass.bindGroup = device.createBindGroup({
     label: 'output', layout: pass.layout,
     entries: [
       { binding: 0, resource: { buffer: pass.frameBuffer } },
-      { binding: 1, resource: t.sceneView! },
+      { binding: 1, resource: scene ?? t.sceneView! },
       { binding: 2, resource: pass.sampler },
       { binding: 3, resource: inputs.bloomView },
       { binding: 4, resource: { buffer: inputs.postBuffer } },

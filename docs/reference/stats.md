@@ -60,8 +60,10 @@ engine.start(scene, camera, update, () => {
 | Field | Unit | Meaning |
 | --- | --- | --- |
 | `timestampQuery` | boolean | Whether GPU timings are available. |
-| `gpuMs` | ms | Last readback: `main`, `output`, `shadow`, `bloom`, `dof`, `depth`, and `total`, the span from the first pass beginning to the last ending. |
-| `gpuPassMean` | ms | Ring means of the per-pass times: `main`, `output`, `shadow`, `bloom`, `dof`, `depth`. |
+| `gpuMs` | ms | Last readback: `main`, `output`, `shadow`, `bloom`, `dof`, `depth`, `glass`, and `total`, the span from the first pass beginning to the last ending. On a frame that splits the main pass, `main` spans both of its parts and `glass` the gap between them (0 on other frames). |
+| `gpuPassMean` | ms | Ring means of the per-pass times: `main`, `output`, `shadow`, `bloom`, `dof`, `depth`, `glass`. |
+| `opaqueColor` | 0 or 1 | 1 on frames that split the main pass to read the opaque scene's colour (the engine's glass will; nothing does yet outside the viewer's `split=1` test switch). |
+| `opaqueDepth` | 0 or 1 | 1 on frames that also made the opaque scene's depth single-sampled between the two parts. |
 | `gpuMsMean`, `gpuMsP50`, `gpuMsP95` | ms | Mean and percentiles of the frame span over the ring. This is the figure to compare between builds. |
 | `gpuSamples` | count | Timestamp readbacks received. |
 
@@ -99,6 +101,7 @@ engine.start(scene, camera, update, () => {
 | `uploadBytes` | bytes | Written with `writeBuffer` this frame: transforms, records, draw order, joints. |
 | `textureBytes` | bytes | Asset textures. |
 | `targetBytes` | bytes | Render targets (MSAA targets are counted too). |
+| `opaqueColorBytes` | bytes | The opaque scene's colour with its mip levels, allocated by the first frame that splits the main pass (also in `targetBytes`). |
 | `bufferBytes` | bytes | Buffers. |
 
 The three byte counters are the engine's, scene bytes included. After `scene.destroy()` they return to their values before `createScene`, to the byte, unless the engine allocated objects of its own in between.

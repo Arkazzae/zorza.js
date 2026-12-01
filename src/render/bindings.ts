@@ -85,6 +85,20 @@ export const MORPH_BINDINGS: readonly BindingDef[] = [
 /** Group 2 of the morph pipelines: DRAW_GROUP and the morph bindings. */
 export const MORPH_DRAW_GROUP: readonly BindingDef[] = [...DRAW_GROUP, ...MORPH_BINDINGS];
 
+/**
+ * Group 3 — targets (ARCHITECTURE §20, Bindings and Frame slots): what part B of a split main pass
+ * samples. In no layout of today's pipelines; the engine's glass variants (piece G3) bind it. The
+ * renderer makes the bind group the first frame that splits and again on resize, binds it at the start
+ * of part B and after the static blend bundles (executing bundles clears a pass's bindings), and never
+ * records it into a bundle.
+ */
+export const TARGETS_GROUP: readonly BindingDef[] = [
+  // opaqueColor: part A's resolved colour, every mip level (levels above 0 are the glass's chain, piece G4).
+  { binding: 0, wgsl: 'var opaqueColor: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+  // Clamping, linear between texels and between levels.
+  { binding: 1, wgsl: 'var opaqueSampler: sampler', visibility: FRAGMENT, entry: { sampler: { type: 'filtering' } } },
+];
+
 export function layoutEntries(defs: readonly BindingDef[]): GPUBindGroupLayoutEntry[] {
   return defs.map(d => ({ binding: d.binding, visibility: d.visibility, ...d.entry }) as GPUBindGroupLayoutEntry);
 }

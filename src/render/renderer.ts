@@ -34,12 +34,12 @@ import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
 import {
-  createPostChain, executePost, initPostPipelines, preparePost, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, type PostChain,
+  createPostChain, executePost, initPostPipelines, preparePost, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS, type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
 import {
-  DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, releaseBundleBatches, resizeForwardPass, setClearColor,
-  type ChunkVisibility, type ForwardPass,
+  createSplitRequest, DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
+  resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type SplitRequest,
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
@@ -181,6 +181,8 @@ export interface RenderScene {
   readonly shadows: ShadowSystem;
   /** Light clusters (group 0 bindings 8 and 9). */
   readonly clusters: ClusterLights;
+  /** What asks this scene's frames to split the main pass (forward-pass.ts; test switches for now). */
+  readonly split: SplitRequest;
   readonly frameBindGroup: GPUBindGroup;
   readonly dynamicResources: DrawResources;
   joints: Float32Array;
@@ -334,7 +336,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     mem, arena, materials, textures, world, chunkCenter,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
-    dynamic, lights, shadows, clusters, frameBindGroup,
+    dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
     dynamicResources: {
       pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
       drawBindGroup: dynamic.bindGroup, morphDrawBindGroup: dynamic.morphBindGroup,
@@ -524,8 +526,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform.
   preparePost(device, r.mem, r.post, r.targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs);
+  // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
+  prepareSplit(device, r.cache, r.mem, r.fpass, r.targets, r.post, scene.split, r.knobs);
   if (r.post.outputDirty) {
-    resizeOutputPass(device, r.output, r.targets, r.post.inputs);
+    resizeOutputPass(device, r.output, r.targets, r.post.inputs, r.fpass.shown);
     r.post.outputDirty = false;
   }
   // The main pass keeps its depth only on frames something reads the scene depth.
@@ -582,7 +586,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   executePost(r.post, encoder, r.targets);
   executeOutputPass(r.output, encoder, canvasView(r));
   // Timer slots written this frame; a pass that did not run must not feed the span.
-  r.timer.frameMask = (1 << PASS_MAIN) | (1 << PASS_OUTPUT) | r.post.passMask | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0);
+  r.timer.frameMask = (1 << PASS_MAIN) | (1 << PASS_OUTPUT) | r.post.passMask | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask;
   resolveTimer(r.timer, encoder);
   r.submitList[0] = encoder.finish();
   device.queue.submit(r.submitList);
@@ -644,6 +648,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.gpuMs.dof = r.timer.ms[PASS_DOF];
   stats.gpuMs.depth = r.timer.ms[PASS_DEPTH];
   stats.gpuMs.shadow = r.timer.ms[PASS_SHADOW];
+  stats.gpuMs.glass = r.timer.ms[PASS_GLASS];
+  stats.opaqueColor = r.fpass.split ? 1 : 0;
+  stats.opaqueDepth = r.fpass.opaqueDepth ? 1 : 0;
+  stats.opaqueColorBytes = r.targets.opaqueColorBytes;
   const sh = scene.shadows, cl = scene.clusters;
   cpu.shadow = sh.ms;
   cpu.cluster = cl.ms;
