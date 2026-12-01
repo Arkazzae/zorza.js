@@ -139,6 +139,7 @@ The three byte counters are the engine's, scene bytes included. After `scene.des
 | `attachments` | count | Attachment rows. |
 | `attachmentsVisited` | count | Rows the resolver looked at this frame (0 when no parent moved). |
 | `attachmentsResolved` | count | Rows it recomputed. |
+| `attachmentsSheared` | count | Rows recomputed this frame under a stretched parent whose exact transform has shear, which the child's rotation and per-axis scale leave out ([per-axis scale](../guides/scenes-and-instances.md#per-axis-scale-and-mirrors)). |
 | `anchors`, `anchorsVisible` | count | Anchors registered, and visible after this frame's projection. |
 
 ## The test harness record

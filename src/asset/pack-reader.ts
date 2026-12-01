@@ -847,13 +847,16 @@ function toMaterialSpecular(
   };
 }
 
-/** Static placements for every static mesh of a loaded model (skinned meshes are skipped). */
+/**
+ * Static placements for every static mesh of a loaded model (skinned meshes are skipped). `scale` is a number or three
+ * (per axis, negative for a mirror; StaticInstanceDesc.scale).
+ */
 export function placeModel(
   content: PackContent,
   model: string,
   position: ArrayLike<number>,
   rotation: ArrayLike<number> = [0, 0, 0, 1],
-  scale = 1,
+  scale: number | ArrayLike<number> = 1,
 ): StaticInstanceDesc[] {
   const entry = content.models.get(model);
   if (!entry) throw new PackError(`pack: model '${model}' is not in this content`);

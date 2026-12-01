@@ -24,11 +24,12 @@ import {
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
   alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, uploadTextures, ALPHA_BLEND,
-  FEATURE_LOW, type MaterialDefaults, type MaterialSet,
+  FEATURE_LOW, FEATURE_MIRROR, FEATURE_STRETCH, type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, ENV_MIPS, type FrameResources } from './environment.ts';
 import { buildStaticWorld, cullChunks, planStatics, type StaticWorld } from './static-world.ts';
+import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
@@ -45,7 +46,7 @@ import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } 
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
-import { createShadowPipelines, ensureShadowMorph, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
+import { createShadowPipelines, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
@@ -168,6 +169,16 @@ export interface SceneOptions {
    * MaterialDesc.fog false) and has a live Scene.fog; absent, it has no fog and costs nothing for it.
    */
   fog?: FogDesc;
+  /**
+   * Meshes (indices or names; true: every mesh) whose dynamic instances may take a per-axis scale, mirrors included
+   * (Scene.setScale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
+   * and one load more per vertex than an instance of an unlisted mesh); the stretch and mirror twin pipelines (every
+   * material on each layout of them) are compiled while the scene loads, and the dynamic set gets the stretch region
+   * (16 B per slot). Instances of unlisted meshes keep the uniform path untouched. Default: none, and a scene without it
+   * creates, uploads and draws exactly what it did before. Statics placed with three scales get their twins without
+   * being listed.
+   */
+  stretch?: boolean | readonly (number | string)[];
 }
 
 export interface RenderScene {
@@ -235,7 +246,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   // Validate statics up front so planning and upload never see bad references.
   for (const [i, s] of content.statics.entries()) {
     if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
-    if (!(s.scale > 0)) fail(`static ${i}: scale must be positive`);
+    checkStaticScale(s.scale, i);
     // The lightmap UV and the vertex colours share uv.zw (ARCHITECTURE §5): a mesh has one or the other.
     const mesh = content.meshes[s.mesh];
     if (s.lightmap && mesh.vertexColors === true) {
@@ -244,16 +255,22 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
   }
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
+  // Meshes whose instances may take a per-axis scale: the listed ones, and those of instanced statics placed with one.
+  const { listed, twins } = stretchMeshes(content, opts.stretch, opts.mergeStatics !== false);
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
-  const variants = forwardVariantsFor(content, r.forward, fog !== null);
+  const variants = forwardVariantsFor(content, r.forward, fog !== null, twins);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
+  const stretched = twins.some(t => t !== 0), stretchedMorph = content.meshes.some((m, i) => twins[i] !== 0 && m.morph !== undefined);
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
   const jobs = [ensureForwardVariants(r.forward, variants)];
   if (morphed && r.shadowPipelines !== null) jobs.push(ensureShadowMorph(r.shadowPipelines));
+  // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
+  if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
+  if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
   const compiling = Promise.all(jobs).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
@@ -291,7 +308,9 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     for (const g of plan.merged) for (const si of g.sources) merged[content.statics[si].mesh] = 1;
     for (let i = 0; i < content.meshes.length; i++) skip[i] = merged[i] && !used[i] ? 1 : 0;
   }
-  const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip);
+  const allTwins = new Uint8Array(allMeshes.length);
+  allTwins.set(twins);
+  const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip, stretched ? allTwins : undefined);
   const morph = morphed ? createMorphMeshes(device, mem, allMeshes, arena) : null;
 
   const lights = createLightList(device, mem, Math.max(opts.maxLights ?? 64, content.lights.length));
@@ -336,7 +355,10 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   }
 
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
-  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances, r.forward.features);
+  const dynamic = createDynamicSet(
+    device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances, r.forward.features,
+    listed.some(l => l !== 0) ? { arena, listed } : null,
+  );
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
@@ -365,15 +387,26 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
 /**
  * Forward variants a scene's content can draw with: each material's alpha mode and sidedness, on each vertex layout
  * of its meshes, with the feature word of the material on each kind of geometry of that layout (vertex colours,
- * morph targets) the meshes have (spawn may put any material on any mesh; merged statics keep their sources'
- * colours), and in a scene with fog (`fog`) with the fog bit unless the material opts out. A word with a bit above 11
- * gets its index from the engine's table here, at load, so the static world and every spawn find it there; content
- * with such a word needs `fp`.
+ * morph targets, and the stretch and mirror twins of the meshes `twins` marks) the meshes have (spawn may put any
+ * material on any mesh; merged statics keep their sources' colours), and in a scene with fog (`fog`) with the fog bit
+ * unless the material opts out, on the twins as on the rest. A word with a bit above 11 gets its index from the
+ * engine's table here, at load, so the static world and every spawn find it there; content with such a word needs
+ * `fp`.
  */
-export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines | null = null, fog = false): Set<number> {
+export function forwardVariantsFor(
+  content: SceneContent, fp: ForwardPipelines | null = null, fog = false, twins?: ArrayLike<number>,
+): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
   for (const m of content.meshes) kinds.add(geometryFeatures(m) | (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
+  if (twins !== undefined) {
+    for (const [i, m] of content.meshes.entries()) {
+      if (!twins[i]) continue;
+      const k = geometryFeatures(m) | FEATURE_STRETCH | (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC);
+      kinds.add(k);
+      kinds.add(k | FEATURE_MIRROR);
+    }
+  }
   const out = new Set<number>();
   for (const [i, m] of content.materials.entries()) {
     const features = materialFeatures(m, fog);
@@ -381,7 +414,7 @@ export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines |
       const word = features | (k & ~1);
       const index = (word & ~FEATURE_LOW) === 0 ? word
         : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
-          : fail('forwardVariantsFor: content with morph targets or fog needs the forward pipelines');
+          : fail('forwardVariantsFor: content with morph targets, fog or stretch twins needs the forward pipelines');
       out.add(variantOf(index, k & 1, alphaClass(m), m.doubleSided ? 1 : 0));
     }
   }

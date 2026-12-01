@@ -52,6 +52,24 @@ export function writeTRS(
 }
 
 /**
+ * Writes translation · rotation · per-axis scale (sx, sy, sz; negative for a mirrored axis) as three rows at
+ * out[o..o+12): writeTRS with each column scaled by its own factor.
+ */
+export function writeTRS3(
+  out: Float32Array, o: number,
+  px: number, py: number, pz: number,
+  qx: number, qy: number, qz: number, qw: number,
+  sx: number, sy: number, sz: number,
+): void {
+  const x2 = qx + qx, y2 = qy + qy, z2 = qz + qz;
+  const xx = qx * x2, xy = qx * y2, xz = qx * z2, yy = qy * y2, yz = qy * z2, zz = qz * z2;
+  const wx = qw * x2, wy = qw * y2, wz = qw * z2;
+  out[o] = (1 - (yy + zz)) * sx; out[o + 1] = (xy - wz) * sy; out[o + 2] = (xz + wy) * sz; out[o + 3] = px;
+  out[o + 4] = (xy + wz) * sx; out[o + 5] = (1 - (xx + zz)) * sy; out[o + 6] = (yz - wx) * sz; out[o + 7] = py;
+  out[o + 8] = (xz - wy) * sx; out[o + 9] = (yz + wx) * sy; out[o + 10] = (1 - (xx + yy)) * sz; out[o + 11] = pz;
+}
+
+/**
  * writeTRS reading its inputs from flat arrays: position xyz at pos[pi],
  * quaternion at rot[ri], scale at scl[si]. Hot loops use this form because
  * passing many doubles to a call that V8 does not inline boxes each one.

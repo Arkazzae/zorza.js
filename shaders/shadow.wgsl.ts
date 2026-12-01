@@ -11,9 +11,14 @@
 //
 // shadowDepthMorphWgsl — the depth module plus entry points for casters with
 // morph targets, created only by a scene that has such a mesh.
+//
+// shadowDepthStretchWgsl, shadowDepthMorphStretchWgsl — the depth and morph
+// depth modules plus entry points for stretched casters (shaders/stretch.wgsl.ts),
+// created only by a scene that has stretched instances.
 
 import { MATERIAL_DRAW_WGSL, VERTEX_FETCH_WGSL } from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_POSITION_WGSL } from './morph.wgsl.ts';
+import { depthStretchPiece } from './stretch.wgsl.ts';
 
 export const shadowDepthWgsl = /* wgsl */ `
 ${MATERIAL_DRAW_WGSL}
@@ -91,6 +96,12 @@ export const SHADOW_MORPH_PIECE_TEXT: string = SHADOW_MORPH_PIECE;
 
 /** The depth module plus the morph target entry points (vs_depth_static_morph, vs_depth_skinned_morph). */
 export const shadowDepthMorphWgsl: string = shadowDepthWgsl + SHADOW_MORPH_PIECE;
+
+/** The depth module plus the stretched caster entry points (vs_depth_static_stretch, vs_depth_skinned_stretch). */
+export const shadowDepthStretchWgsl: string = shadowDepthWgsl + depthStretchPiece(false);
+
+/** The morph depth module plus the stretched caster entry points, morph ones included. */
+export const shadowDepthMorphStretchWgsl: string = shadowDepthMorphWgsl + depthStretchPiece(true);
 
 export const shadowTileWgsl = /* wgsl */ `
 @vertex

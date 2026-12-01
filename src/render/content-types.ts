@@ -231,8 +231,13 @@ export interface StaticInstanceDesc {
   readonly position: ArrayLike<number>;
   /** Unit quaternion [x, y, z, w]. */
   readonly rotation: ArrayLike<number>;
-  /** Uniform scale (normals assume it). */
-  readonly scale: number;
+  /**
+   * Uniform scale, or three numbers: a per-axis scale (ARCHITECTURE §5), negative on a mirrored axis. A negative number
+   * mirrors through the origin. No component may be 0. A placement that is merged bakes it into its vertices exactly
+   * (normals through the inverse transpose, the tangent handedness and the winding of a mirror redone); an instanced
+   * one draws with the stretch twins of its mesh.
+   */
+  readonly scale: number | ArrayLike<number>;
   /** Per-submesh material override (scene material indices); default: the mesh's submesh materials. */
   readonly materials?: readonly number[];
   /** Linear RGBA, default white. */

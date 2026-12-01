@@ -25,11 +25,15 @@ export const A_Y = 1;
 export const A_DEPTH = 2;
 export const A_VISIBLE = 3;
 
-/** What projection needs from the scene's instances: the transform array, the live handle per slot and the slot bits of a handle. */
+/**
+ * What projection needs from the scene's instances: the transform array, the live handle per slot and the slot bits of a
+ * handle, and in a scene with per-axis scale its ratios (4 per slot, DynamicStretch.ratios; null or absent otherwise).
+ */
 export interface AnchorInstances {
   readonly transforms: Float32Array;
   readonly handles: Int32Array;
   readonly slotMask: number;
+  readonly st?: { readonly ratios: Float32Array } | null;
 }
 
 /** What projection needs from a camera (src/scene/camera.ts Camera has this shape). */
@@ -162,6 +166,8 @@ export function anchorOffset(a: Anchors, anchor: number): number {
  * `cssHeight` are the canvas's CSS size. Returns the number visible.
  */
 export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorInstances, cssWidth: number, cssHeight: number): number {
+  // A scene with per-axis scale: the loop that stretches an instance anchor's offset (the same loop, with the ratios).
+  if (inst.st !== undefined && inst.st !== null) return projectAnchorsStretched(a, camera, inst, inst.st.ratios, cssWidth, cssHeight);
   const m = camera.viewProj, v = camera.view, near = camera.near;
   const m0 = m[0], m1 = m[1], m3 = m[3], m4 = m[4], m5 = m[5], m7 = m[7], m8 = m[8], m9 = m[9], m11 = m[11], m12 = m[12], m13 = m[13], m15 = m[15];
   const v2 = v[2], v6 = v[6], v10 = v[10], v14 = v[14];
@@ -185,6 +191,51 @@ export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorIns
       x = tr[b] + sc * rx; y = tr[b + 1] + sc * ry; z = tr[b + 2] + sc * rz;
     }
     // View depth: −z in view space (the camera looks along −Z).
+    const depth = -(v2 * x + v6 * y + v10 * z + v14);
+    const cw = m3 * x + m7 * y + m11 * z + m15;
+    out[o + 2] = depth;
+    if (!(depth > near) || !(cw > 0)) { out[o + 3] = 0; continue; }
+    const iw = 1 / cw;
+    const nx = (m0 * x + m4 * y + m8 * z + m12) * iw, ny = (m1 * x + m5 * y + m9 * z + m13) * iw;
+    const px = (nx + 1) * hw, py = (1 - ny) * hh;
+    out[o] = px; out[o + 1] = py;
+    if (px >= 0 && px <= cssWidth && py >= 0 && py <= cssHeight) { out[o + 3] = 1; visible++; } else out[o + 3] = 0;
+  }
+  a.visible = visible;
+  return visible;
+}
+
+/**
+ * projectAnchors in a scene with per-axis scale: an instance anchor's offset is multiplied by the slot's ratios before
+ * the rotation and word 3 (ratios 1 for a slot without a per-axis scale, which leaves its result as projectAnchors gives
+ * it), so it stays on the stretched or mirrored surface it was placed on.
+ */
+function projectAnchorsStretched(
+  a: Anchors, camera: AnchorCamera, inst: AnchorInstances, ratios: Float32Array, cssWidth: number, cssHeight: number,
+): number {
+  const m = camera.viewProj, v = camera.view, near = camera.near;
+  const m0 = m[0], m1 = m[1], m3 = m[3], m4 = m[4], m5 = m[5], m7 = m[7], m8 = m[8], m9 = m[9], m11 = m[11], m12 = m[12], m13 = m[13], m15 = m[15];
+  const v2 = v[2], v6 = v[6], v10 = v[10], v14 = v[14];
+  const hw = cssWidth * 0.5, hh = cssHeight * 0.5;
+  const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, tr = inst.transforms, live = inst.handles, mask = inst.slotMask;
+  const slots = live.length;
+  let visible = 0;
+  for (let s = 1; s < a.count; s++) {
+    const o = s * ANCHOR_FIELDS;
+    if (handles[s] === 0) { out[o + 3] = 0; continue; }
+    let x = pos[s * 3], y = pos[s * 3 + 1], z = pos[s * 3 + 2];
+    const ih = instance[s];
+    if (ih !== 0) {
+      const slot = ih & mask;
+      if (slot >= slots || live[slot] !== ih) { out[o + 3] = 0; continue; }
+      // p + scale · rotate(q, ratios ⊙ offset)
+      const b = slot * 8, r = slot * 4;
+      x *= ratios[r]; y *= ratios[r + 1]; z *= ratios[r + 2];
+      const sc = tr[b + 3], qx = tr[b + 4], qy = tr[b + 5], qz = tr[b + 6], qw = tr[b + 7];
+      const cx = 2 * (qy * z - qz * y), cy = 2 * (qz * x - qx * z), cz = 2 * (qx * y - qy * x);
+      const rx = x + qw * cx + (qy * cz - qz * cy), ry = y + qw * cy + (qz * cx - qx * cz), rz = z + qw * cz + (qx * cy - qy * cx);
+      x = tr[b] + sc * rx; y = tr[b + 1] + sc * ry; z = tr[b + 2] + sc * rz;
+    }
     const depth = -(v2 * x + v6 * y + v10 * z + v14);
     const cw = m3 * x + m7 * y + m11 * z + m15;
     out[o + 2] = depth;

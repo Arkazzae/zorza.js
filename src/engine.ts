@@ -37,8 +37,8 @@ import {
   renderFrame, type RenderScene, type Renderer, type SceneOptions,
 } from './render/renderer.ts';
 import {
-  despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, setDynamicMorphWeights, setDynamicTint, setDynamicVisible,
-  spawnDynamic, type DynamicSet, type SpawnOptions,
+  despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
+  setDynamicTint, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -80,6 +80,7 @@ export {
   rebindAnchorElement,
 } from './ui/anchors.ts';
 export { DEFAULT_MAX_INSTANCES } from './core/handle.ts';
+export { writeScale } from './render/instance-layout.ts';
 export type { PostSettings, ToneMapper } from './render/post-settings.ts';
 export { createPostSettings, sceneColorForDisplay } from './render/post-settings.ts';
 export type { ColorLut } from './render/post-lut.ts';
@@ -134,8 +135,25 @@ export interface Scene {
   slotOf(handle: number): number;
   /** Live instances. */
   readonly instancesAlive: number;
+  /**
+   * Position, rotation (unit quaternion) and uniform scale. On an instance of a mesh SceneOptions.stretch lists the scale
+   * sets its largest axis and keeps its ratios (setScale), and a negative one reflects it through its origin, drawn as
+   * a mirror. A negative scale on an instance of any other mesh is not supported (it is culled and lit wrongly).
+   */
   setTransform(handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setPosition(handle: number, px: number, py: number, pz: number): void;
+  /**
+   * Per-axis scale (ARCHITECTURE §5): word 3 of the slot becomes the largest |component| and the ratios the components
+   * divided by it. Negative components mirror the instance (an odd number of them reverses its winding, which it then
+   * draws with clockwise front faces). Unequal or negative components need the instance's mesh listed in
+   * SceneOptions.stretch (it throws an EngineError naming the mesh otherwise; equal non-negative ones write the uniform
+   * scale), and finite components. Allocation-free; a change of mirror moves the instance's items in the draw order once.
+   */
+  setScale(handle: number, sx: number, sy: number, sz: number): void;
+  /** setTransform with a per-axis scale (setScale's rules). */
+  setTransformAxes(
+    handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, sx: number, sy: number, sz: number,
+  ): void;
   /**
    * Bulk access for many movers: 8 floats per slot, [px, py, pz, scale, qx, qy, qz, qw]
    * at transforms[slotOf(handle) * 8]. Write them, then call markMoved for the slot range. The
@@ -144,6 +162,16 @@ export interface Scene {
    */
   readonly transforms: Float32Array;
   markMoved(firstSlot: number, count: number): void;
+  /**
+   * Bulk per-axis scale of stretch-capable instances: 4 floats per slot, [rx, ry, rz, 0] at stretch[slotOf(handle) * 4],
+   * each axis scale divided by the slot's word 3 (transforms[slot * 8 + 3]), which must be the largest |axis scale|:
+   * ratios in [−1, 1], negative on a mirrored axis (writeScale splits a scale). Unchecked, as `transforms` is: a ratio
+   * beyond 1 can let the cull drop a visible part. Write, then call markStretched. Empty in a scene without
+   * SceneOptions.stretch; replaced when spawning grows storage.
+   */
+  readonly stretch: Float32Array;
+  /** Uploads the ratios of slots [firstSlot, firstSlot + count) and counts them as moved; a slot whose mirror changed is re-sorted. */
+  markStretched(firstSlot: number, count: number): void;
   setTint(handle: number, r: number, g: number, b: number, a: number): void;
   /**
    * Shows or hides an instance; hiding a shadow caster refreshes the cached shadow views that held
@@ -305,6 +333,7 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
     get anchors() { return st !== null ? st.anchors : (noAnchors ??= createAnchors(0)); },
     get joints() { return st !== null ? st.internal.joints : NO_FLOATS; },
     get transforms() { return st !== null ? st.dyn.transforms : NO_FLOATS; },
+    get stretch() { return st !== null && st.dyn.st !== null ? st.dyn.st.ratios : NO_FLOATS; },
     clearColor: internal.clearColor,
     fog: internal.fog,
     get instancesAlive() { return st !== null ? st.dyn.alive : 0; },
@@ -353,6 +382,23 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
     },
     markMoved(first, count) {
       if (st !== null) markDirtyRange(st.dyn, first, count);
+    },
+    setScale(h, sx, sy, sz) {
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicScale(st.dyn, slot, sx, sy, sz, st.internal.arena.names);
+    },
+    setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz) {
+      if (st === null) return;
+      const dyn = st.dyn, slot = liveSlot(dyn, h);
+      if (slot < 0) return;
+      const t = dyn.transforms, o = slot * 8;
+      t[o] = px; t[o + 1] = py; t[o + 2] = pz;
+      t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
+      setDynamicScale(dyn, slot, sx, sy, sz, st.internal.arena.names);
+    },
+    markStretched(first, count) {
+      if (st !== null) markStretchedRange(st.dyn, first, count);
     },
     setTint(h, r, g, b, a) {
       if (st === null) return;
@@ -430,6 +476,20 @@ function wrapScene(renderer: Renderer, internal: RenderScene, release: (scene: S
       release(scene, s.internal);
     },
   };
+  // In a scene with SceneOptions.stretch, setTransform's scale goes through writeUniformScale (a negative one mirrors an
+  // instance of a listed mesh); every other scene keeps the method above, so its code is what it always was.
+  if (internal.dynamic.st !== null) {
+    scene.setTransform = (h, px, py, pz, qx, qy, qz, qw, s) => {
+      if (st === null) return;
+      const dyn = st.dyn, slot = liveSlot(dyn, h);
+      if (slot < 0) return;
+      const t = dyn.transforms, o = slot * 8;
+      t[o] = px; t[o + 1] = py; t[o + 2] = pz;
+      t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
+      writeUniformScale(dyn, slot, s);
+      markDirty(dyn, slot);
+    };
+  }
   return scene;
 }
 
@@ -524,6 +584,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     stats.attachments = att.count;
     stats.attachmentsVisited = att.visited;
     stats.attachmentsResolved = att.resolved;
+    stats.attachmentsSheared = att.sheared;
     stats.anchors = anchors.alive;
     stats.anchorsVisible = anchors.visible;
     finishFrameStats(r, clock);

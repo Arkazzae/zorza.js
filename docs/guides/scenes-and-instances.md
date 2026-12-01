@@ -64,6 +64,30 @@ scene.markMoved(scene.slotOf(handle), 1);   // slots [first, first + count)
 
 In a fresh scene consecutive spawns get consecutive slots starting at 1, so one `markMoved(firstSlot, count)` can cover a run; after removals there is no such guarantee. Only marked slots are uploaded, so a frame in which nothing moved uploads no transforms. An attached child is written by the attachment resolver; move it through its offset.
 
+## Per-axis scale and mirrors
+
+A transform slot holds one scale. For instances that need three (a fence stretched to a length, a plant that grows taller than wide, a mirrored copy of a building), list their mesh in `SceneOptions.stretch`:
+
+```ts
+const scene = await engine.createScene(content, { stretch: ['fence', 'house'] });   // or true: every mesh
+const fence = scene.spawn('fence');
+scene.setTransformAxes(fence, 0, 0, -4,  0, 0, 0, 1,  6, 1, 0.5);    // px py pz, qx qy qz qw, sx sy sz
+const twin = scene.spawn('house');
+scene.setScale(twin, -1, 1, 1);                                      // a mirror image
+```
+
+- **Every instance of a listed mesh** can take one; its proportions start at 1, so until `setScale` it looks as it would unlisted. `setScale` with unequal or negative components on an instance of an unlisted mesh throws, naming the mesh and pointing to `SceneOptions.stretch`; equal non-negative ones write the uniform scale.
+- **Negative components mirror.** An odd number of them reverses the winding; the instance then draws with pipelines whose front faces are clockwise, so back-face culling, double-sided materials, normals, normal maps and shadows all stay right. Two negative components are a rotation by 180°. A change of mirror state moves the instance's items in the draw order once; changing the scale otherwise costs what moving it does, plus 16 bytes of upload.
+- **`setTransform` on an instance of a listed mesh** sets its largest axis and keeps the proportions; a negative scale mirrors it through its origin. On an instance of an unlisted mesh a negative `setTransform` scale is not supported.
+- **What it costs.** Listing a mesh compiles its stretch and mirror pipelines (one each per material and vertex layout) while the scene loads, and the scene's dynamic instances take 16 more bytes each on the GPU. Every instance of a listed mesh, stretched or not, draws through them: 12 more multiplies and one more load per vertex than an instance of an unlisted mesh. Instances of unlisted meshes draw exactly as before, and a scene without `SceneOptions.stretch` is exactly what it was. So list the meshes that need it, not every mesh.
+- **Bulk.** `scene.stretch` holds 4 floats per slot, `rx, ry, rz, 0`: each axis scale divided by the slot's word 3 (`transforms[slot * 8 + 3]`), which must be the largest absolute axis scale. `writeScale(scene.transforms, scene.stretch, slot, sx, sy, sz)` (exported by the engine) splits a scale; then mark both, `markMoved` and `markStretched(firstSlot, count)`. Like `transforms` this is unchecked: a ratio beyond 1 can let the cull drop a visible part.
+- **Skinned and morphed instances** take the scale after their joints and morph targets (glTF's order: morph, skin, then the node). Joint matrices are still assumed uniformly scaled.
+- **Statics** take three numbers in `StaticInstanceDesc.scale` (and `placeModel`'s `scale`), negative ones too, without being listed. A placement that is merged bakes the scale into its vertices exactly (normals, tangent handedness and the winding of a mirror redone, as the packer bakes node transforms), at no cost per frame; one that stays instanced draws with the stretch pipelines of its mesh.
+- **Attachments.** A child of an instance of a listed mesh must be of a listed mesh too (`attach` fails, naming both meshes), because its world can be stretched. Offsets take three more numbers, factors per axis. The child's position is exact. Its rotation and axis lengths are exact when the true product is a rotation times a per-axis scale: always under a mirrored parent whose axes have equal length, under any parent for offset rotations by multiples of 90°, and for a turn about an axis across which the parent's proportions are equal. Otherwise the shear is dropped (the child keeps the right axis lengths, at right angles), and `stats.attachmentsSheared` counts those rows. Mirrors propagate: a child is mirrored when exactly one of its parent and its offset is.
+- **Anchors** on a stretched instance follow its stretched surface.
+
+The viewer's `scene=stretch` shows each case. Details: [ARCHITECTURE.md §5](../../ARCHITECTURE.md#instance-data).
+
 ## Morph targets
 
 A mesh with morph targets (`MeshDesc.morph`, from a pack or built by hand) has one weight per target. Weights start from the mesh's defaults, or from `SpawnOptions.morphWeights` (`StaticInstanceDesc.morphWeights` for a static, which is fixed). Change them on a dynamic instance with `setMorphWeights`:
@@ -105,7 +129,7 @@ scene.detach(stack);                    // stays where it is
 
 | Option | Meaning |
 | --- | --- |
-| `offset` | Offset in the parent's space; default identity. |
+| `offset` | Offset in the parent's space; default identity. Three more numbers give per-axis factors for a child of a listed mesh ([per-axis scale](#per-axis-scale-and-mirrors)). |
 | `keepWorld` | Compute the offset so the child stays where it is now. Overrides `offset`. |
 | `joint` | `{ source, index }`: follow joint `index` of an animated instance (an `AnimInstance` from the [animation world](animation.md#attaching-to-joints)). The parent is still the scene instance that is skinned by it. |
 | `onParentRemoved` | `'remove'` (default) despawns the child with its parent, so chains cascade within the flush; `'detach'` leaves the child where it is. |

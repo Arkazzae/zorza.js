@@ -10,6 +10,14 @@
 // uniform, which an encoder copy fills before each shadow pass, so one bundle
 // per chunk serves every light. Statics with castShadows: false are put in
 // chunks of their own and get no depth bundle.
+//
+// Per-axis scale: an instanced static placed with three scales (or a negative
+// one) gets a transform slot whose word 3 is its largest |scale|, its ratios in a
+// stretch region behind the slots (the transform buffer is then N × 48 B, as in
+// the dynamic set), and its items draw with the stretch twin rows of its mesh, or
+// the mirror rows when an odd number of scales is negative. Its chunk box is the
+// mesh box through the per-axis TRS, corner by corner. Merged statics bake the
+// scale into their vertices (static-merge.ts).
 
 import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
@@ -20,12 +28,12 @@ import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResource
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
-  I_POS_SCALE, I_TRANSFORM, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeTransform,
+  I_POS_SCALE, I_TRANSFORM, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, FEATURE_FOG, FEATURE_LOW, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import { checkMorphWeights, createStaticMorphBlocks, type MorphMeshes } from './morph.ts';
-import { mergeStatics, type MergedStatic } from './static-merge.ts';
+import { mergeStatics, staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
 
 export interface StaticWorld {
   readonly chunkCount: number;
@@ -79,7 +87,9 @@ export function planStatics(
     const s = statics[i];
     const m = meshes[s.mesh];
     aabb.set(local, m.aabbMin[0], m.aabbMin[1], m.aabbMin[2], m.aabbMax[0], m.aabbMax[1], m.aabbMax[2]);
-    mat34.writeTRS(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], s.scale);
+    const axes = staticAxes(s.scale);
+    if (axes === null) mat34.writeTRS(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], staticUniform(s.scale));
+    else mat34.writeTRS3(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes[0], axes[1], axes[2]);
     aabb.transformMat34(box, local, m34);
     const noCast = s.castShadows === false;
     const key = `${Math.floor((box[0] + box[3]) * 0.5 / chunkSize)},${Math.floor((box[1] + box[4]) * 0.5 / chunkSize)},${Math.floor((box[2] + box[5]) * 0.5 / chunkSize)}${noCast ? ',n' : ''}`;
@@ -111,6 +121,8 @@ interface Item {
   lightMask: number;
   /** Header vec4 of the instance's morph block (morph.ts), 0 for a mesh without targets. */
   morph: number;
+  /** 1 when its transform slot has ratios (a per-axis scale): the chunk box takes them. */
+  stretched: number;
 }
 
 /**
@@ -118,7 +130,9 @@ interface Item {
  * the same word without fog would. Variant numbers of words above bit 11 follow the order scene builds met them, not
  * the word, so a scene with fog would otherwise draw its statics in another order than the same scene without fog,
  * with other overdraw: on the viewer's `stress` at 3840×2160 that cost 0.2–0.4 ms of 4.3, as much as the fog
- * (ARCHITECTURE §17). A scene without fog sorts by the variant number, as it always did.
+ * (ARCHITECTURE §17). A scene without fog sorts by the variant number, as it always did, and so does a fog word with
+ * other bits above bit 11 (morph targets, a stretch or mirror twin row), whose word without fog is numbered by build
+ * order too.
  */
 export function drawOrder(forward: ForwardPipelines, variant: number): number {
   const word = forward.features.words[(variant / BASE_VARIANTS) | 0];
@@ -153,12 +167,20 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   const items: Item[] = [];
   // Transform slot 0 is the identity, used by merged (world-space) meshes.
   const instancedCount = plan.instanced.length;
-  const transforms = new Float32Array((instancedCount + 1) * TRANSFORM_FLOATS);
+  // A stretched instanced static gives the set a stretch region: (instanced + 1) × 48 B, the slots, then their ratios.
+  const stretchedAny = plan.instanced.some(si => staticAxes(input.statics[si].scale) !== null);
+  const slots = instancedCount + 1;
+  const data = new Float32Array(slots * (stretchedAny ? TRANSFORM_FLOATS + STRETCH_FLOATS : TRANSFORM_FLOATS));
+  const transforms = stretchedAny ? data.subarray(0, slots * TRANSFORM_FLOATS) : data;
+  const ratios = stretchedAny ? data.subarray(slots * TRANSFORM_FLOATS) : null;
+  if (ratios !== null) for (let h = 0; h < slots; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
   writeTransform(transforms, 0, 0, 0, 0, 0, 0, 0, 1, 1);
   let nextSlot = 1;
+  // twin: −1 the mesh's own rows, 0 its stretch twin rows, 1 its mirror rows.
   const add = (chunk: number, mesh: number, transform: number, tint: ArrayLike<number> | undefined,
-    lightmap: Item['lightmap'], lightMask: number, overrides: readonly number[] | undefined, morph: number): void => {
-    const first = arena.firstGeometry[mesh];
+    lightmap: Item['lightmap'], lightMask: number, overrides: readonly number[] | undefined, morph: number, twin = -1): void => {
+    if (twin >= 0 && arena.twinGeometry[mesh] < 0) fail(`static mesh ${mesh}: placed with a per-axis scale but the scene gave it no stretch rows`);
+    const first = twin < 0 ? arena.firstGeometry[mesh] : arena.twinGeometry[mesh] + twin * arena.submeshCount[mesh];
     for (let s = 0; s < arena.submeshCount[mesh]; s++) {
       const geometry = first + s;
       const material = overrides?.[s] ?? arena.geometry.material[geometry];
@@ -168,7 +190,8 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const index = featureIndexOf(forward.features, materials.featuresOf[material] | arena.geometry.features[geometry]);
       const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
       items.push({
-        chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph, variant, order: drawOrder(forward, variant),
+        chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph, stretched: twin >= 0 ? 1 : 0,
+        variant, order: drawOrder(forward, variant),
         bindGroup: materials.bindGroupOf[material], blend: alpha === ALPHA_BLEND,
         tint: Float32Array.from(tint ?? [1, 1, 1, 1]),
       });
@@ -194,9 +217,12 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     const s = input.statics[si];
     if (s.lightmap && !(s.lightmap.atlas >= 0 && s.lightmap.atlas < 256)) fail(`static ${si}: lightmap atlas out of range`);
     const slot = nextSlot++;
-    writeTransform(transforms, slot, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], s.scale);
+    const axes = staticAxes(s.scale);
+    writeTransform(transforms, slot, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes === null ? staticUniform(s.scale) : 1);
+    // A per-axis scale: word 3 the largest |scale|, the ratios behind the slots; a mirror draws with the mirror rows.
+    const twin = axes === null ? -1 : writeScale(transforms, ratios!, slot, axes[0], axes[1], axes[2]);
     const morph = morphOf[si] >= 0 ? morphBlocks!.header[morphOf[si]] : 0;
-    add(plan.chunkOfStatic[si], s.mesh, slot, s.tint, s.lightmap ?? null, s.lightMask ?? ALL_CHANNELS, s.materials, morph);
+    add(plan.chunkOfStatic[si], s.mesh, slot, s.tint, s.lightmap ?? null, s.lightMask ?? ALL_CHANNELS, s.materials, morph, twin);
   }
   for (const m of plan.merged) {
     // uv1 of merged meshes already holds atlas coordinates: identity placement, atlas kept for the flag.
@@ -239,7 +265,14 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     if (it.morph !== 0) u[o + I_POS_SCALE + 3] = it.morph;
     // chunk bounds
     const to = it.transform * TRANSFORM_FLOATS;
-    mat34.writeTRS(m34, 0, transforms[to], transforms[to + 1], transforms[to + 2], transforms[to + 4], transforms[to + 5], transforms[to + 6], transforms[to + 7], transforms[to + 3]);
+    if (it.stretched === 0) {
+      mat34.writeTRS(m34, 0, transforms[to], transforms[to + 1], transforms[to + 2], transforms[to + 4], transforms[to + 5], transforms[to + 6], transforms[to + 7], transforms[to + 3]);
+    } else {
+      // The exact per-axis box: each column of the rotation scaled by word 3 × its ratio.
+      const u = transforms[to + 3], ro = it.transform * STRETCH_FLOATS;
+      mat34.writeTRS3(m34, 0, transforms[to], transforms[to + 1], transforms[to + 2], transforms[to + 4], transforms[to + 5], transforms[to + 6], transforms[to + 7],
+        u * ratios![ro], u * ratios![ro + 1], u * ratios![ro + 2]);
+    }
     const a = arena.aabbs, mo = it.mesh * 6;
     aabb.set(local, a[mo], a[mo + 1], a[mo + 2], a[mo + 3], a[mo + 4], a[mo + 5]);
     aabb.transformMat34(world, local, m34);
@@ -258,7 +291,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     totalTriangles += tris;
   }
   const records = createBufferWithData(device, mem, 'static instances', f, GPUBufferUsage.STORAGE);
-  const transformBuffer = createBufferWithData(device, mem, 'static transforms', transforms, GPUBufferUsage.STORAGE);
+  const transformBuffer = createBufferWithData(device, mem, 'static transforms', data, GPUBufferUsage.STORAGE);
   const orderBuffer = createBufferWithData(device, mem, 'static draw order', order, GPUBufferUsage.STORAGE);
   const bindGroup = device.createBindGroup({
     label: 'draw.static', layout: forward.drawLayout,

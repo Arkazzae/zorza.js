@@ -48,18 +48,32 @@
 // mask is tested with another alpha (changedList): every caster that enters a
 // view, or changes in it, is marked in that frame. A removed caster's bounding
 // sphere is kept for the views to test (removedSpheres).
+//
+// Per-axis scale (ARCHITECTURE §5, Instance data). In a scene with
+// stretch-capable meshes (SceneOptions.stretch) the set has a stretch region
+// (DynamicStretch): the transform buffer holds N slots × 48 B, the 32-B slots
+// and then one vec4 of ratios per slot, and the CPU arrays are views of one
+// ArrayBuffer laid out the same way, so the ratios go up with the same run
+// uploads. Every instance of a mesh SceneOptions.stretch lists draws with the
+// twin rows of its mesh (meshes.ts): word 3 of its slot is its largest |axis scale|
+// and the ratios hold each axis scale divided by it, so every cull loop reads
+// the same four floats as before and stays conservative; its ratios start at
+// 1. A mirror (an odd number of negative ratios) moves its items to the mirror
+// rows, whose pipelines have clockwise front faces (setMirrored), as a material
+// change re-keys them. Instances of other meshes, and a set without the region,
+// allocate, upload and draw exactly what they did before.
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { baseVariant, featureIndexOf, variantOf, type FeatureTable } from './forward-pipelines.ts';
+import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, type FeatureTable } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM,
-  TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats,
+  STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, FEATURE_LOW, checkMaterialOverride, type MaterialSet } from './materials.ts';
-import { MESH_FLOATS, type MeshArena } from './meshes.ts';
+import { ALPHA_BLEND, ALPHA_MASK, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, type MaterialSet } from './materials.ts';
+import { MESH_FLOATS, type GeometryTable, type MeshArena } from './meshes.ts';
 import {
   createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
 } from './morph.ts';
@@ -114,6 +128,40 @@ const NO_ITEM = 0xffffffff;
 const MAX_SUBMESHES = 255;
 const NO_OPTIONS: SpawnOptions = {};
 
+/**
+ * The per-axis scale state of a set whose scene has stretch-capable meshes (ARCHITECTURE §5, Instance data). The
+ * ratios are a view of the ArrayBuffer that also holds the set's transforms, behind them, as the GPU buffer is laid out.
+ */
+export interface DynamicStretch {
+  /** STRETCH_FLOATS per slot: rx, ry, rz (each scale / the largest |scale|, signed), 0. (1, 1, 1, 0) for a slot never stretched. */
+  ratios: Float32Array;
+  /** Per slot: 1 when its mesh is listed (its items draw with the twin rows). */
+  capable: Uint8Array;
+  /** Per slot: 1 while its items draw with the mirror rows (an odd number of negative ratios). */
+  mirrored: Uint8Array;
+  /** Per slot: 1 while a negative setTransform scale has negated its ratios (writeUniformScale). */
+  reflected: Uint8Array;
+  /** Slots whose ratios changed: flag per slot, and their list. */
+  dirty: Uint8Array;
+  dirtyList: Int32Array;
+  dirtyCount: number;
+  /** Bulk range of changed ratios [rangeFirst, rangeEnd) (markStretchedRange). */
+  rangeFirst: number;
+  rangeEnd: number;
+  /** Per mesh: 1 when SceneOptions.stretch lists it: every instance of it is stretch-capable. */
+  readonly listed: Uint8Array;
+  /** The arena's rows: a flip moves an item between twinGeometry[mesh] + s and twinGeometry[mesh] + submeshCount + s. */
+  readonly geometry: GeometryTable;
+  readonly twinGeometry: Int32Array;
+  readonly submeshCount: Uint16Array;
+}
+
+/** What a set with a stretch region needs from the scene's arena, and the meshes SceneOptions.stretch lists. */
+export interface StretchSource {
+  readonly arena: Pick<MeshArena, 'geometry' | 'twinGeometry' | 'submeshCount'>;
+  readonly listed: Uint8Array;
+}
+
 export interface DynamicSet {
   device: GPUDevice;
   mem: GpuMemory;
@@ -124,7 +172,10 @@ export interface DynamicSet {
   count: number;
   /** Live instances. */
   alive: number;
-  /** TRANSFORM_FLOATS per slot: px py pz scale | qx qy qz qw. Written by the game. */
+  /**
+   * TRANSFORM_FLOATS per slot: px py pz scale | qx qy qz qw. Written by the game. In a set with a stretch region, a view
+   * of the start of the ArrayBuffer whose rest holds the ratios (DynamicStretch.ratios).
+   */
   transforms: Float32Array;
   tint: Float32Array;
   /** 0 or 1 and no other value: the cull loops add it to their counts instead of branching on it. */
@@ -253,6 +304,8 @@ export interface DynamicSet {
   morphLayout: GPUBindGroupLayout | null;
   morphDeltas: GPUBuffer | null;
   morphBindGroup: GPUBindGroup | null;
+  /** Per-axis scale (stretch region), in a scene with stretch-capable meshes; null otherwise. */
+  st: DynamicStretch | null;
   // Per-frame results
   visibleItems: number;
   culled: number;
@@ -350,22 +403,36 @@ export function enableDynamicMorph(set: DynamicSet, mm: MorphMeshes, layout: GPU
   set.morphBindGroup = makeMorphBindGroup(set);
 }
 
+/** The stretch state of a set of `n` slots whose transforms are the first n × 32 B of `buffer` (n × 48 B). */
+function createDynamicStretch(buffer: ArrayBuffer, n: number, source: StretchSource): DynamicStretch {
+  const ratios = new Float32Array(buffer, n * TRANSFORM_BYTES, n * STRETCH_FLOATS);
+  for (let h = 0; h < n; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
+  return {
+    ratios, capable: new Uint8Array(n), mirrored: new Uint8Array(n), reflected: new Uint8Array(n),
+    dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
+    listed: source.listed,
+    geometry: source.arena.geometry, twinGeometry: source.arena.twinGeometry, submeshCount: source.arena.submeshCount,
+  };
+}
+
 /**
  * `capacity` instances fit without growing (slot 0 is the null instance on top of them). At most
  * `maxInstances` can ever be alive (default: the larger of DEFAULT_MAX_INSTANCES and `capacity`);
  * it fixes the handle split, so a smaller maximum leaves more generation bits (see src/core/handle.ts).
- * `features` is the engine's feature word table (DynamicSet.features).
+ * `features` is the engine's feature word table (DynamicSet.features). `stretch` gives the set a stretch region
+ * (a scene with stretch-capable meshes: their twin rows and the meshes SceneOptions.stretch lists).
  */
 export function createDynamicSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, capacity: number, itemCapacity: number,
-  maxInstances?: number, features: FeatureTable | null = null,
+  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null,
 ): DynamicSet {
   const most = maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity);
   const split = handleSplit(most);
   const maxSlots = Math.min(2 ** split.slotBits, most + 1);
   const n = Math.min(maxSlots, Math.max(1, capacity) + 1), ic = Math.max(1, itemCapacity);
   const records = new Float32Array(ic * INSTANCE_FLOATS);
-  const transforms = new Float32Array(n * TRANSFORM_FLOATS);
+  // With a stretch region the transforms are the start of an ArrayBuffer laid out as the GPU buffer: slots, then ratios.
+  const transforms = stretch === null ? new Float32Array(n * TRANSFORM_FLOATS) : new Float32Array(new ArrayBuffer(n * STRETCH_SLOT_BYTES), 0, n * TRANSFORM_FLOATS);
   identityTransforms(transforms, 0, n);
   const sigs = 16;
   const set = {
@@ -391,10 +458,11 @@ export function createDynamicSet(
     drawOrder: new Uint32Array(ic), sorter: createKeySorter(ic), uploadSorter: createKeySorter(Math.max(n, ic)),
     list: createDrawList(ic), opaqueEnd: 0,
     recordBuffer: createBuffer(device, mem, 'dynamic records', ic * INSTANCE_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
-    transformBuffer: createBuffer(device, mem, 'dynamic transforms', n * TRANSFORM_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
+    transformBuffer: createBuffer(device, mem, 'dynamic transforms', n * (stretch === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     orderBuffer: createBuffer(device, mem, 'dynamic draw order', ic * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     bindGroup: null as unknown as GPUBindGroup,
     morph: null, features, morphLayout: null, morphDeltas: null, morphBindGroup: null,
+    st: stretch === null ? null : createDynamicStretch(transforms.buffer as ArrayBuffer, n, stretch),
     visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
@@ -404,6 +472,8 @@ export function createDynamicSet(
     msTransforms: 0, msCull: 0, msSort: 0, msWrite: 0,
   } satisfies DynamicSet;
   set.bindGroup = makeBindGroup(set);
+  // The ratios every slot starts with, (1, 1, 1, 0), on the GPU too: a spawn uploads them only when they differ.
+  if (set.st !== null) device.queue.writeBuffer(set.transformBuffer, n * TRANSFORM_BYTES, transforms.buffer, n * TRANSFORM_BYTES, n * STRETCH_BYTES);
   return set;
 }
 
@@ -413,7 +483,8 @@ function growInstances(set: DynamicSet, capacity: number): void {
   if (old >= set.maxSlots) fail(`spawn: more than ${set.maxSlots - 1} dynamic instances (raise SceneOptions.maxInstances)`);
   capacity = Math.min(set.maxSlots, capacity);
   set.capacity = capacity;
-  set.transforms = grownF32(set.transforms, capacity * TRANSFORM_FLOATS);
+  if (set.st === null) set.transforms = grownF32(set.transforms, capacity * TRANSFORM_FLOATS);
+  else growStretch(set, set.st, old, capacity);
   identityTransforms(set.transforms, old, capacity);
   set.tint = grownF32(set.tint, capacity * 4); set.tint.fill(1, old * 4);
   set.visible = grownU8(set.visible, capacity);
@@ -434,9 +505,29 @@ function growInstances(set: DynamicSet, capacity: number): void {
   const cl = new Int32Array(capacity); cl.set(set.changedList.subarray(0, set.changedCount)); set.changedList = cl;
   set.uploadSorter = createKeySorter(Math.max(capacity, set.itemCapacity));
   if (set.morph !== null) growMorphSlots(set.morph, capacity);
-  set.transformBuffer = replaceBuffer(set.device, set.mem, set.transformBuffer, 'dynamic transforms', capacity * TRANSFORM_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+  const slotBytes = set.st === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES;
+  set.transformBuffer = replaceBuffer(set.device, set.mem, set.transformBuffer, 'dynamic transforms', capacity * slotBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   set.device.queue.writeBuffer(set.transformBuffer, 0, set.transforms.buffer, 0, set.count * TRANSFORM_BYTES);
+  // The region moved to byte 32 · capacity; all of it goes up, as the shader finds it through arrayLength.
+  if (set.st !== null) set.device.queue.writeBuffer(set.transformBuffer, capacity * TRANSFORM_BYTES, set.transforms.buffer, capacity * TRANSFORM_BYTES, capacity * STRETCH_BYTES);
   set.bindGroup = makeBindGroup(set);
+}
+
+/** Reallocates the transforms and ratios of a set with a stretch region as one ArrayBuffer of the new capacity. */
+function growStretch(set: DynamicSet, st: DynamicStretch, old: number, capacity: number): void {
+  const buffer = new ArrayBuffer(capacity * STRETCH_SLOT_BYTES);
+  const transforms = new Float32Array(buffer, 0, capacity * TRANSFORM_FLOATS);
+  transforms.set(set.transforms);
+  set.transforms = transforms;
+  const ratios = new Float32Array(buffer, capacity * TRANSFORM_BYTES, capacity * STRETCH_FLOATS);
+  ratios.set(st.ratios);
+  for (let h = old; h < capacity; h++) { ratios[h * 4] = 1; ratios[h * 4 + 1] = 1; ratios[h * 4 + 2] = 1; }
+  st.ratios = ratios;
+  st.capable = grownU8(st.capable, capacity);
+  st.mirrored = grownU8(st.mirrored, capacity);
+  st.reflected = grownU8(st.reflected, capacity);
+  st.dirty = grownU8(st.dirty, capacity);
+  const dl = new Int32Array(capacity); dl.set(st.dirtyList.subarray(0, st.dirtyCount)); st.dirtyList = dl;
 }
 
 function growItems(set: DynamicSet, capacity: number): void {
@@ -609,13 +700,14 @@ function takeItem(set: DynamicSet): number {
  * (signatures can collide). A slot spawned with its mesh's own materials matches on the mesh alone,
  * so its item records are not read; a rebuild since its release unlisted its items.
  */
-function itemsMatch(set: DynamicSet, arena: MeshArena, slot: number, mesh: number, materials: readonly number[] | undefined): boolean {
+function itemsMatch(set: DynamicSet, arena: MeshArena, slot: number, mesh: number, materials: readonly number[] | undefined, stretch: boolean): boolean {
   const state = set.slotInfo[slot * SLOT_INFO + S_STATE];
   if ((state >> 1) !== set.rebuilds) return false;
-  if (materials === undefined && (state & 1) !== 0) return set.mesh[slot] === mesh;
+  // A slot of a listed mesh released mirrored holds its items on the mirror rows, which a spawn rewrites.
+  if (materials === undefined && (state & 1) !== 0) return set.mesh[slot] === mesh && (!stretch || set.st!.mirrored[slot] === 0);
   const subs = arena.submeshCount[mesh];
   if (set.itemCount[slot] !== subs) return false;
-  const g0 = arena.firstGeometry[mesh];
+  const g0 = stretch ? arena.twinGeometry[mesh] : arena.firstGeometry[mesh];
   let it = set.firstItem[slot];
   for (let s = 0; s < subs; s++, it = set.itemNext[it]) {
     const m = materials !== undefined && s < materials.length ? materials[s] : arena.geometry.material[g0 + s];
@@ -642,13 +734,37 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
     initMorph(set.device, set.mem, set.morph, slot, mesh, w);
     if (set.morph.replaced) set.morphBindGroup = makeMorphBindGroup(set);
   } else if (opts.morphWeights !== undefined) fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
+  if (set.st !== null) initStretch(set.st, slot, set.st.listed[mesh] === 1);
+}
+
+/**
+ * A new instance's per-axis state: stretch-capable when its mesh is listed, unmirrored (its items are written on the
+ * stretch rows), ratios (1, 1, 1), queued for upload only when the slot's last instance left others.
+ */
+function initStretch(st: DynamicStretch, slot: number, stretch: boolean): void {
+  st.capable[slot] = stretch ? 1 : 0;
+  st.mirrored[slot] = 0;
+  st.reflected[slot] = 0;
+  const r = st.ratios, o = slot * STRETCH_FLOATS;
+  if (r[o] === 1 && r[o + 1] === 1 && r[o + 2] === 1) return;
+  r[o] = 1; r[o + 1] = 1; r[o + 2] = 1;
+  markStretchDirty(st, slot);
+}
+
+/** Queues slot h's ratios for upload (allocation-free). */
+function markStretchDirty(st: DynamicStretch, h: number): void {
+  if (st.dirty[h] !== 0) return;
+  st.dirty[h] = 1;
+  st.dirtyList[st.dirtyCount++] = h;
 }
 
 /** Item `it` becomes submesh `s` of `mesh` on `slot`: its sort key, pipeline and texture set, and its whole record. */
 function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it: number, slot: number, mesh: number, s: number, opts: SpawnOptions): void {
   // The light mask is computed here, not passed in: a value above 2^31 passed to a call that is not inlined is boxed.
   const mats = opts.materials, jointOffset = opts.jointOffset ?? 0, lightMask = (opts.lightMask ?? ALL_CHANNELS) >>> 0;
-  const geometry = arena.firstGeometry[mesh] + s, o = it * INSTANCE_FLOATS, u32 = set.recordsU32;
+  // A stretch-capable instance draws with its mesh's stretch twin rows (initStretch has left it unmirrored).
+  const g0 = set.st !== null && set.st.capable[slot] !== 0 ? arena.twinGeometry[mesh] : arena.firstGeometry[mesh];
+  const geometry = g0 + s, o = it * INSTANCE_FLOATS, u32 = set.recordsU32;
   const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[geometry];
   const alpha = materials.alphaOf[material];
   // The feature word: the material's half and the geometry's. One with nothing above bit 11 is its own index; any
@@ -815,6 +931,10 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
   if (subs > MAX_SUBMESHES) fail(`spawn: mesh ${mesh} has ${subs} submeshes (dynamic instances support ${MAX_SUBMESHES})`);
   // The dynamic sort key packs geometry and texture set into 16 and 10 bits.
   if (arena.firstGeometry[mesh] + subs > 1 << KEY_GEOMETRY_BITS) fail('spawn: geometry index beyond the dynamic sort key range (65 536)');
+  // An instance of a listed mesh draws with the twin rows: the stretch ones and, mirrored, the ones after them.
+  if (set.st !== null && set.st.listed[mesh] === 1 && arena.twinGeometry[mesh] + 2 * subs > 1 << KEY_GEOMETRY_BITS) {
+    fail('spawn: geometry index beyond the dynamic sort key range (65 536)');
+  }
   if (materials.bindGroups.length > 1 << KEY_BIND_GROUP_BITS) fail('spawn: more material texture sets than the dynamic sort key holds (1 024)');
   const g0 = arena.firstGeometry[mesh];
   for (let s = 0; s < subs; s++) {
@@ -830,6 +950,7 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
   return bucket;
 }
 
+
 /**
  * Adds an instance and its submesh items and returns its slot (the scene
  * wraps it into a handle). Reuses a free slot when there is one, so it
@@ -841,11 +962,13 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   let bucket = mats === undefined && mesh >= 0 && mesh < set.meshBucket.length ? set.meshBucket[mesh] : -1;
   if (bucket < 0) bucket = checkSpawn(set, arena, materials, mesh, mats);
   const subs = arena.submeshCount[mesh];
+  // Every instance of a mesh SceneOptions.stretch lists draws with its twin rows (the mesh is valid here).
+  const stretch = set.st !== null && set.st.listed[mesh] === 1;
   // 1. A slot: the oldest free one of this kind, else a free one of another kind, else a new one.
   let slot: number, keep = false;
   if (set.sigHead[bucket] >= 0) {
     slot = popFree(set, bucket);
-    keep = itemsMatch(set, arena, slot, mesh, mats);
+    keep = itemsMatch(set, arena, slot, mesh, mats, stretch);
   } else if (set.freeCount > 0) {
     slot = popFree(set, anyFreeBucket(set));
   } else {
@@ -977,7 +1100,8 @@ export function rewriteDynamic(set: DynamicSet, arena: MeshArena, materials: Mat
   // slot instead reads memory that a rewrite otherwise only writes, which measured 10–20 ns more
   // per instance (Node 26 on x64, this function compiled on its own, 2 000 of 50 000 instances
   // rewritten per frame at 96–98 ns each).
-  if (opts.materials !== undefined || set.overrides) { rewriteRekeyed(set, arena, materials, slot, opts); return; }
+  // In a set with a stretch region a mirrored instance's items go back to the stretch rows: their keys change too.
+  if (opts.materials !== undefined || set.overrides || set.st !== null) { rewriteRekeyed(set, arena, materials, slot, opts); return; }
   const mesh = set.mesh[slot];
   initInstance(set, slot, mesh, opts);
   let it = set.firstItem[slot];
@@ -1079,6 +1203,123 @@ export function setDynamicVisible(set: DynamicSet, arena: MeshArena, h: number, 
   }
   set.visible[h] = v;
   set.epoch++;
+}
+
+/** 1 when the ratios of slot h have an odd number of negative components (the shader's mirror test). */
+function mirrorOf(r: Float32Array, h: number): number {
+  const o = h * STRETCH_FLOATS;
+  return (r[o] < 0 ? 1 : 0) ^ (r[o + 1] < 0 ? 1 : 0) ^ (r[o + 2] < 0 ? 1 : 0);
+}
+
+/**
+ * Moves the items of stretch-capable slot h between its mesh's stretch rows and mirror rows (whose pipelines have
+ * clockwise front faces), as a material change re-keys them: the variant becomes that of the feature word with the
+ * mirror bit flipped (the engine's table numbered both when the scene was built) and the item moves to its key's
+ * segment, or the list is rebuilt at the next prepare when that is due or cheaper. Allocation-free.
+ */
+export function setMirrored(set: DynamicSet, h: number, mirrored: number): void {
+  const st = set.st!;
+  if (st.mirrored[h] === mirrored) return;
+  st.mirrored[h] = mirrored;
+  const table = set.features!, shift = mirrored !== 0 ? st.submeshCount[set.mesh[h]] : -st.submeshCount[set.mesh[h]];
+  let it = set.firstItem[h];
+  for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) {
+    const key = set.itemKey[it], variant = set.itemVariant[it], g = set.itemGeometry[it] + shift;
+    const word = table.words[(variant / BASE_VARIANTS) | 0] ^ FEATURE_MIRROR;
+    set.itemGeometry[it] = g;
+    set.itemVariant[it] = featureIndexOf(table, word) * BASE_VARIANTS + baseVariant(variant);
+    // The geometry is the key's low 16 bits; class, base variant and bind group stay.
+    set.itemKey[it] = ((key & ~0xffff) | g) >>> 0;
+    relistItem(set, it, key);
+  }
+  set.epoch++;
+}
+
+/**
+ * The per-axis scale of instance h (Scene.setScale): word 3 the largest |component|, the ratios the components divided
+ * by it. A stretch-capable instance whose ratios gain or lose a mirror moves its items to the other rows (setMirrored);
+ * a caster whose ratios changed refreshes the shadow views that keep it, as one that moved would (its slot's eight
+ * floats may not have changed). On an instance of a mesh SceneOptions.stretch does not list only equal, non-negative
+ * components are allowed, and they write word 3 as setTransform does; `names` (the arena's) names the mesh in the
+ * error. Fails on a non-finite component. Allocation-free.
+ */
+export function setDynamicScale(set: DynamicSet, h: number, sx: number, sy: number, sz: number, names: ReadonlyMap<string, number> | null = null): void {
+  if (!(Number.isFinite(sx) && Number.isFinite(sy) && Number.isFinite(sz))) fail(`setScale: scale (${sx}, ${sy}, ${sz}) is not finite`);
+  const st = set.st;
+  if (st === null || st.capable[h] === 0) {
+    if (!(sx === sy && sy === sz && sx >= 0)) {
+      const mesh = set.mesh[h], name = names === null ? undefined : [...names].find(([, i]) => i === mesh)?.[0];
+      fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need the mesh listed in SceneOptions.stretch`);
+    }
+    set.transforms[h * TRANSFORM_FLOATS + 3] = sx;
+    markDirty(set, h);
+    return;
+  }
+  const r = st.ratios, o = h * STRETCH_FLOATS, rx = r[o], ry = r[o + 1], rz = r[o + 2];
+  const mirrored = writeScale(set.transforms, r, h, sx, sy, sz);
+  st.reflected[h] = 0;
+  if (r[o] !== rx || r[o + 1] !== ry || r[o + 2] !== rz) {
+    markStretchDirty(st, h);
+    if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
+  }
+  if (st.mirrored[h] !== mirrored) setMirrored(set, h, mirrored);
+  markDirty(set, h);
+}
+
+/**
+ * setTransform's uniform scale on slot h of a set with a stretch region (the scene's setTransform then calls this for
+ * word 3). On a stretch-capable instance it sets the largest axis and keeps the ratios, and a negative scale reflects
+ * the instance through its origin: |s| goes to word 3 and the ratios are negated, which flips the mirror. The ratios
+ * keep a flag (reflected), so writing the same negative scale again changes nothing. Any other instance gets word 3
+ * as written, a negative scale included (unsupported, as in a scene without stretch). Allocation-free.
+ */
+export function writeUniformScale(set: DynamicSet, h: number, s: number): void {
+  const st = set.st!;
+  if (st.capable[h] === 0) { set.transforms[h * TRANSFORM_FLOATS + 3] = s; return; }
+  const negative = s < 0 ? 1 : 0;
+  set.transforms[h * TRANSFORM_FLOATS + 3] = negative !== 0 ? -s : s;
+  if (st.reflected[h] === negative) return;
+  st.reflected[h] = negative;
+  const r = st.ratios, o = h * STRETCH_FLOATS;
+  r[o] = -r[o]; r[o + 1] = -r[o + 1]; r[o + 2] = -r[o + 2];
+  markStretchDirty(st, h);
+  if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
+  setMirrored(set, h, st.mirrored[h] ^ 1);
+}
+
+/**
+ * Ratios of stretch-capable slot h written by the attachment resolver (its world under a stretched parent): queued for
+ * upload when they changed, a tracked caster marked changed, the items moved to the other rows when the mirror flips.
+ * Allocation-free.
+ */
+export function setSlotRatios(set: DynamicSet, h: number, rx: number, ry: number, rz: number): void {
+  const st = set.st!, r = st.ratios, o = h * STRETCH_FLOATS;
+  if (r[o] === Math.fround(rx) && r[o + 1] === Math.fround(ry) && r[o + 2] === Math.fround(rz)) return;
+  r[o] = rx; r[o + 1] = ry; r[o + 2] = rz;
+  markStretchDirty(st, h);
+  if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
+  const m = mirrorOf(r, h);
+  if (m !== st.mirrored[h]) setMirrored(set, h, m);
+}
+
+/**
+ * Slots [first, first + count) of the bulk ratios (Scene.stretch) were written: they go up with the next prepare, and
+ * casters among them count as moved. A stretch-capable slot whose ratios gained or lost a mirror moves its items to the
+ * other rows. O(count), allocation-free; ratios of slots that are not stretch-capable are uploaded and never read.
+ */
+export function markStretchedRange(set: DynamicSet, first: number, count: number): void {
+  const st = set.st;
+  if (st === null) return;
+  const end = Math.min(set.count, first + count);
+  if (end <= first) return;
+  if (st.rangeEnd <= st.rangeFirst) { st.rangeFirst = first; st.rangeEnd = end; }
+  else { if (first < st.rangeFirst) st.rangeFirst = first; if (end > st.rangeEnd) st.rangeEnd = end; }
+  const r = st.ratios, capable = st.capable, mirrored = st.mirrored;
+  for (let h = first; h < end; h++) {
+    if (capable[h] === 0 || set.handles[h] === 0) continue;
+    const m = mirrorOf(r, h);
+    if (m !== mirrored[h]) setMirrored(set, h, m);
+  }
 }
 
 /** Item `s` (submesh index) of slot h's chain. */
@@ -1258,6 +1499,25 @@ function uploadRuns(
 }
 
 /**
+ * Uploads the dirty ratios and the bulk range of a stretch region, with the transforms' run rule: the region's vec4 of
+ * slot h is element 2 · capacity + h of the transform buffer and of the ArrayBuffer behind set.transforms. The bulk
+ * range joins the frame's bulk-moved range, so the shadow views take its casters for moved. Allocation-free.
+ */
+function uploadStretch(set: DynamicSet, device: GPUDevice, st: DynamicStretch, track: boolean): number {
+  const base = 2 * set.capacity, list = st.dirtyList, n = st.dirtyCount;
+  for (let k = 0; k < n; k++) { const h = list[k]; st.dirty[h] = 0; list[k] = base + h; }
+  const rf = st.rangeFirst, re = st.rangeEnd, hasRange = re > rf;
+  const bytes = uploadRuns(set, device, set.transformBuffer, set.transforms.buffer, STRETCH_BYTES, list, n, hasRange ? base + rf : 0, hasRange ? base + re : 0, TRANSFORM_GAP);
+  if (track && hasRange) {
+    if (set.movedRangeEnd <= set.movedRangeFirst) { set.movedRangeFirst = rf; set.movedRangeEnd = re; }
+    else { if (rf < set.movedRangeFirst) set.movedRangeFirst = rf; if (re > set.movedRangeEnd) set.movedRangeEnd = re; }
+  }
+  st.dirtyCount = 0;
+  st.rangeFirst = 0; st.rangeEnd = 0;
+  return bytes;
+}
+
+/**
  * Per frame: uploads dirty transforms and records, culls, builds the draw
  * list and draw order, and uploads the draw order. `planes` come from
  * mat4.frustumPlanes. Allocation-free.
@@ -1310,6 +1570,8 @@ export function prepareDynamic(
   }
   set.dirtyCount = 0;
   set.rangeFirst = 0; set.rangeEnd = 0;
+  // Ratios of stretched instances (only in a set with a stretch region).
+  if (set.st !== null && (set.st.dirtyCount > 0 || set.st.rangeEnd > set.st.rangeFirst)) uploadBytes += uploadStretch(set, device, set.st, track);
   // 2. Dirty records, as sorted runs.
   if (set.coldCount > 0) {
     uploadBytes += uploadRuns(set, device, set.recordBuffer, set.records.buffer, INSTANCE_BYTES, set.coldList, set.coldCount, 0, 0, RECORD_GAP);
