@@ -2,6 +2,8 @@
 
 The reading pass for step O9.3 of [Plan 0.5.0](plan-0.5.0.md#o9-in-detail-physics), done 2026-12-01 on `dev` at `2ee6bf6`. Nothing in the repository was changed and nothing was run. The plan's rules for scoring a candidate are in that section; "rule 1" to "rule 6" below are its six rows in order.
 
+This is the pass's own report: "I" is its author, and each reading status is as its author recorded it. Checked independently afterwards: a sample of the code references, the bench figures quoted in section 0, Rapier pull 895 and the Rapier build the benchmark uses, and the two Box2D posts of October 2026. The Zorza figures come from the report of the 0.3.0 physics run, `bench/results/release-0.3.0-physics.md`, which is not in the repository (bench results are git-ignored); its headline numbers are also in [the baseline](plan-0.5.0-baseline.md#physics-and-quality-baselines-release-030).
+
 Where the figures come from:
 
 - **Zorza:** `bench/results/release-0.3.0-physics.md` (Node, 3 reps), `docs/architecture/physics-and-audio.md` (P3), or the code.

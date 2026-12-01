@@ -336,7 +336,9 @@ Each candidate in O9.3 is scored on expected gain, on cost, and on which rule of
 The reading pass read the sources below, each marked there as read in full, read in part, or only found. Its expected gains are guesses until O9.2 and the prototypes measure them.
 
 - **SIMD is not the main gap.** On `pile1000`, Rapier SIMD is 1.5× faster than scalar Rapier per active step, and scalar Rapier is still 6.6× faster than Zorza (1.22 ms against 8.05 ms, active medians). WebAssembly SIMD alone would not close a 5.2× gap.
-- **Zorza does more solver work per contact.** In `bin` it makes at least 20.7 solver visits per manifold per step, each with 4 sweeps over the block, and it runs the narrow phase twice per step. Box2D 3.2 runs one narrow phase and, at 4 substeps, 8 one-sweep visits. This is what buys the 0.024 mm overlap, and O9.2 has to say how much of it a fair comparison needs.
+- **Zorza does more solver work per contact.** In `bin` it makes at least 20.7 solver visits per manifold per step, each with 4 sweeps over the block, and it runs the narrow phase twice per step. Box2D 3.2 runs one narrow phase and, at 4 substeps, 8 one-sweep visits. Whether that extra work is the price of the 0.024 mm overlap, a cost of the implementation, or both is what O9.2 has to say.
+- **The 0.3.0 report already holds one tightened data point.** At the strongest Rapier setting it tried (16 iterations, allowed penetration 0.05 mm), the active step on `pile1000` is 6.53 ms for scalar Rapier and 3.64 ms for Rapier SIMD, against Zorza's 8.05 ms, and neither Rapier build falls asleep there.
+- **Which competitors pass the correctness bar is not settled.** In the same report no Rapier setting that was tried lets both stacks stand without the disc tunnelling, Havok offers nothing to tune, and only a tuned Jolt passes. The physics gate compares only configurations that pass, so this decides who is in the comparison at all. O9.2 has to try more settings before anyone concludes from it, and it makes Q1 the decision that matters most for physics.
 - **The competitor already has the newer techniques.** The Rapier in the benchmark (`0.21.0`) contains persistent islands, manifold reduction and contact recycling.
 - **Two starting points of this plan were wrong.** Zorza already reduces a manifold to four points, so that is not a candidate. Augmented Vertex Block Descent has figures only for the GPU at 10⁵–10⁶ bodies, which says nothing about gate scenes of 21–2,000 bodies on the CPU.
 
@@ -344,16 +346,16 @@ Candidates that touch no rule, best expected gain per effort first:
 
 | # | Candidate | Scenes | Why it ranks here |
 | ---: | --- | --- | --- |
-| `K1` | Contact recycling: keep a pair's manifold while its relative pose has hardly moved, and skip the narrow phase (with `K7`, one narrow phase per step, as its configuration-only first test) | `rest2000`, `pour`, `pile1000`, `bin` | Box2D, Rapier and Jolt all ship it on by default, and Box2D 3.2 credits it with about 40% of a threefold gain. The risk is that their tolerances are about 1,000× looser than Zorza's overlap target |
+| `K1` | Contact recycling: keep a pair's manifold while its relative pose has hardly moved, and skip the narrow phase (with `K7`, one narrow phase per step, as its configuration-only first test) | `rest2000`, `pour`, `pile1000`, `bin` | Box2D, Rapier and Jolt all ship it on by default, and Box2D 3.2 credits it with about 40% of a threefold gain. The risk is the tolerance: Box3D and Rapier recycle within 5 cm and Jolt within 1 mm, against Zorza's 0.024 mm overlap target |
 | `K17` | Fixed work per collision substep and per step | `chain20`, `rest2000`, small worlds | By a two-point fit, `chain20`'s fixed part (about 0.05 ms) is already above Havok's whole step (0.028 ms) |
 | `K9` | Find what keeps `cylinders200` awake | `cylinders200` | The cell is 5% from a win; the discs are at rest after 1.07 s and asleep only after 1.73 s |
 | `K4` | Joint frames and masses computed once per stage, not once per pass | `chain20` | Small, and bit-identical |
 | `K6` | The support pass only where a stack exists | `rest2000` | About 15% of that scene's profile, in a scene with no stacks |
 | `K2` | Fewer visits and sweeps per step (accuracy traded) | All | The one measured variant gained 9.5% on `pile1000` and lost `cylinders200`; the other knobs belong in O9.2's sweep |
 
-The reading pass ranks eleven more, down to a CPU port of Augmented Vertex Block Descent. Candidates that touch a rule: WebAssembly SIMD or Workers (an expected 1.5–2× on the solver), a GPU mode, and warming the solver up at load time, which changes what the gate measures (Q22).
+The reading pass ranks seven more places below these, down to a CPU port of Augmented Vertex Block Descent. Candidates that touch a rule: WebAssembly SIMD or Workers (an expected 1.5–2× on the solver), a GPU mode, and warming the solver up at load time, which changes what the gate measures (Q22).
 
-Its plainest statement: no candidate it read makes `pile1000`'s 5.2× look likely in scalar JavaScript without trading accuracy. So O9.2 comes next and decides the terms: if Zorza loosened to the competitors' overlap is still more than about twice scalar Rapier, the gap is implementation; if it is close, the gap is the price of precision.
+Its plainest statement: no candidate it read makes `pile1000`'s 5.2× look likely in scalar JavaScript without trading accuracy. So O9.2 is the step that decides the terms, and it can run now on the scenes the contact bug does not touch; `pour` waits for C4. If Zorza loosened to the competitors' overlap is still more than about twice scalar Rapier, the gap is implementation. If it is close, the gap is the price of precision.
 
 Sources read include Erin Catto's [Solver2D comparison](https://box2d.org/posts/2024/02/solver2d/), [contact recycling](https://box2d.org/posts/2026/10/contact-recycling/) and [Box2D 3.2](https://box2d.org/posts/2026/10/box2d-3.2/) posts, [Rapier pull 895](https://github.com/dimforge/rapier/pull/895), the [Jolt documentation](https://jrouwe.github.io/JoltPhysics) and [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). The full list, with what was and was not read, is in the reading pass.
 
@@ -465,7 +467,7 @@ Each recommendation is the default this plan follows until the owner says otherw
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| Q1 | Gate physics on equal correctness or default settings? | Equal correctness (publish defaults alongside) |
+| Q1 | Gate physics on equal correctness or default settings? This is the decision that matters most for physics: in the 0.3.0 report no Rapier or Havok setting passes the correctness bar, so under equal correctness only a tuned Jolt is compared (see [O9 in detail](#o9-in-detail-physics)) | Equal correctness (publish defaults alongside), once O9.2 has tried more competitor settings |
 | Q2 | Add direct-to-canvas SDR bypass when post-processing is off? | Measure O1 first; opt-in only if still needed after O2–O4 |
 | Q3 | Do non-floor ties fail the gate? | Yes |
 | Q4 | Include WebGL rows in the gate? | macOS laptop only (CPU, uncapped, load) |
