@@ -1,11 +1,11 @@
 # Documentation
 
-Zorza.js is a WebGPU game engine for the web, written in TypeScript with no dependencies. It is built for games, with web projects as a secondary use: nothing allocates in the frame loop, every shader pipeline exists before the first frame, assets are converted ahead of time to a binary pack whose buffers go to the GPU as they are, and cost follows what is visible and what changed. Rendering, shadows, clustered lights, post-processing, animation, audio, input and physics are in the repository today. This is version 0.2.0 and the API will change.
+Zorza.js is a WebGPU game engine for the web, written in TypeScript with no dependencies. It is built for games, with web projects as a secondary use: nothing allocates in the frame loop, every shader pipeline exists before the first frame, assets are converted ahead of time to a binary pack whose buffers go to the GPU as they are, and cost follows what is visible and what changed. Rendering, shadows, clustered lights, post-processing, animation, audio, input and physics are in the repository today. This is version 0.3.0 and the API will change.
 
 > [!TIP]
 > **New to Zorza?** Follow the [Quick start](start/quick-start.md): `node tools/build.ts`, `node tools/serve.ts --mode plain`, then a spinning crate on screen from a short TypeScript page. Before promising a game to a platform, read [Requirements](start/requirements.md) for the browsers it has been tested in and the features that are planned and not built.
 
-A game in its own repository installs the engine from a git tag and imports it as `zorzajs` ([Installing](start/installing.md)). The examples in these docs import by relative path, as the example pages in this repository do: a page there is served from `dist/` with no bundler to resolve a package name. In a game, `../../src/engine.ts` becomes `zorzajs`, and `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio`, `input` and `core`).
+A game in its own repository installs the engine from a git tag and imports it as `zorzajs` ([Installing](start/installing.md)). The examples in these docs import by relative path, as the example pages in this repository do: a page there is served from `dist/` with no bundler to resolve a package name. In a game, `../../src/engine.ts` becomes `zorzajs`, and `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio`, `input`, `physics` and `core`).
 
 ## Start
 
@@ -13,9 +13,9 @@ Run the viewer, write a first game, install the engine in a game of your own.
 
 | Guide | Scope |
 | --- | --- |
-| [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 16 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
-| [Installing](start/installing.md) | The package entries (`zorzajs`, `zorzajs/anim`, `/audio`, `/input`, `/asset`, `/core`), installing from a git tag with npm 12 (`allow-git=root`) or pnpm, pinning and updating, the TypeScript settings (6.0+, `allowImportingTsExtensions`, unsupported checks), WebGPU types, Vite, Node, `v0.2.0` |
-| [Requirements](start/requirements.md) | WebGPU and the other browser features used, where 0.1.0 and 0.2.0 were tested, Node 24 and `ffmpeg`, the planned WebGL 2 tier and transparent canvas, planned modules, restrictive embeds in brief, the design budgets |
+| [Quick start](start/quick-start.md) | Node 24, `node tools/build.ts`, `node tools/serve.ts --mode plain`, the viewer's 17 scenes, `createEngine`, `createScene`, `spawn`, `setTransform`, `engine.start`, loading a pack with `fetchPackStream` and `placeModel`, `scene.destroy()` and `engine.destroy()` |
+| [Installing](start/installing.md) | The package entries (`zorzajs`, `zorzajs/anim`, `/audio`, `/input`, `/physics`, `/asset`, `/core`), installing from a git tag with npm 12 (`allow-git=root`) or pnpm, pinning and updating, the TypeScript settings (6.0+, `allowImportingTsExtensions`, unsupported checks), WebGPU types, Vite, Node, `v0.2.0` |
+| [Requirements](start/requirements.md) | WebGPU and the other browser features used, where 0.1.0, 0.2.0 and 0.3.0 were tested, Node 24 and `ffmpeg`, the planned WebGL 2 tier and transparent canvas, planned modules, restrictive embeds in brief, the design budgets |
 
 ## Guides
 
@@ -23,7 +23,7 @@ How to do things, built only from what exists in the code today.
 
 | Guide | Scope |
 | --- | --- |
-| [Scenes and instances](guides/scenes-and-instances.md) | Statics and dynamic instances, `spawn` and its options, handles and the `generationLimit` of 16 383, `handleEpoch` and `isAliveSince`, the `transforms` array and `markMoved`, `setMorphWeights`, `despawn` and the frame's flush, `attach` and its policies, anchors and `applyAnchorElements`, teardown |
+| [Scenes and instances](guides/scenes-and-instances.md) | Statics and dynamic instances, `spawn` and its options, handles and the `generationLimit` of 16 383, `handleEpoch` and `isAliveSince`, the `transforms` array and `markMoved`, per-axis scale and mirrors (`SceneOptions.stretch`, `setScale`, `setTransformAxes`), `setMorphWeights`, `despawn` and the frame's flush, `attach` and its policies, anchors and `applyAnchorElements`, teardown |
 | [Materials and textures](guides/materials-and-textures.md) | The PBR model, every `MaterialDesc` field, alpha modes, `MaterialSampler`, texture transforms, unlit and vertex colours, `KHR_materials_specular`, what the packer does with each glTF extension and which it refuses |
 | [Lights and shadows](guides/lights-and-shadows.md) | Point, spot and directional lights, the 8 light layers and channel masks, `ShadowDesc` fields and defaults, shadow views per tier, the static shadow cache and `moveThreshold`, clustered lighting from 12 lights |
 | [Fog](guides/fog.md) | `SceneOptions.fog` and the live `scene.fog`, choosing a density, the view depth as distance, `MaterialDesc.fog: false` for a sky dome, translucent surfaces, fog before tone mapping and `sceneColorForDisplay` for colours ported from three.js's `WebGLRenderer`, cost |
@@ -57,10 +57,10 @@ Working on the engine itself.
 | --- | --- |
 | [Setup and testing](development/setup-and-testing.md) | Repository layout, `npm test`, `node tools/check-architecture.ts`, `node tools/typecheck.ts` with `TSC`, the commit message rule of `.githooks/commit-msg`, the CI workflow |
 | [GPU testing](development/gpu-testing.md) | `CHROME`, `CHROME_FLAGS` and `CHROME_HEADLESS`, the gamescope wrapper for Linux, `adapter.fallback`, reading `tools/shot.ts` output, making a page testable, the example pages |
-| [Benchmarks and quality](development/benchmarks-and-quality.md) | The render benchmark's six scenes, capped and uncapped launches, clean and dirty launches, the physics suite, `tools/bench-physics.ts` and the physics gate over many seeds, the quality suite's 41 models, its verdicts and tolerance |
+| [Benchmarks and quality](development/benchmarks-and-quality.md) | The render benchmark's six scenes, capped and uncapped launches, clean and dirty launches, the physics suite, `tools/bench-physics.ts` and the physics gate over many seeds, the quality suite's 41 models and its 4 cases that draw three of them again (copies at depth with and without fog, copies scaled per axis), its verdicts and tolerance |
 
 Also: [CONTRIBUTING.md](../CONTRIBUTING.md), [bench/README.md](../bench/README.md), [SECURITY.md](../SECURITY.md) and the [license](../LICENSE) (MIT).
 
 ## Not built yet
 
-[ARCHITECTURE.md](../ARCHITECTURE.md) also describes modules that do not exist in the code: engine-drawn text and interface (§16, apart from anchors), the sky, height fog and a moving sun (§17; distance fog is built), particles (§18), vertex deformation (§19), custom shaders and glass (§20), a WebGL 2 compatibility tier and a transparent canvas (§1). These docs describe only what exists and mark planned features as planned.
+[ARCHITECTURE.md](../ARCHITECTURE.md) also describes what does not exist in the code: engine-drawn text and interface (§16, apart from anchors), the analytic sky, height fog and a moving sun (§17; exponential squared distance fog is built), particles (§18), vertex deformation (§19), custom shaders and refractive glass (§20; of that section only the material feature word and the split main pass are built), a second UV set and material animation (§8), a WebGL 2 compatibility tier and a transparent canvas (§1). Hemisphere ambient light and a custom environment, liquids, levels of detail and texture compression are planned too, with no design written down yet. These docs describe only what exists and mark planned features as planned.

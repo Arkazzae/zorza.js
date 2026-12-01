@@ -28,6 +28,7 @@ The canvas is opaque. A transparent canvas is planned (below).
 | --- | --- | --- |
 | 0.1.0 | Chrome on Apple silicon | Yes. |
 | 0.2.0 | Chrome 148 and Chrome for Testing 158 on Linux, with an NVIDIA GPU | Yes on that machine. Not measured on Apple silicon again; the architecture document marks the figures that rest on that. |
+| 0.3.0 | Chrome 148 and Chrome for Testing 158 on Linux, with an NVIDIA GPU | Yes on that machine. Not measured on Apple silicon since 0.1.0. |
 
 No other browser or operating system has been tested. The example pages are the test pages: run them in a browser you care about before relying on it ([quick start](quick-start.md)).
 
@@ -45,17 +46,26 @@ The tools that drive a browser (`tools/shot.ts` and `tools/bench.ts`) start Chro
 
 ## Planned, not built
 
-These are written down in [ARCHITECTURE.md](../../ARCHITECTURE.md) and do not exist in the code. Do not design a game around them yet.
+None of these is in 0.3.0. Most are written down in [ARCHITECTURE.md](../../ARCHITECTURE.md); the rows without a section have no design written down yet. Do not design a game around them yet.
 
 | Feature | Status |
 | --- | --- |
+| Refractive glass (`KHR_materials_transmission`, `_volume`, `_ior`) | Planned. Its groundwork is built: the main pass can be split so that the colour of everything opaque is captured before blended items draw. The glass itself is not: the packer ignores these extensions with a warning, and such a material draws as plain PBR; a file that lists one of them as required is refused. [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
+| A second UV set (some textures on `TEXCOORD_1`) | Planned. [§8](../../ARCHITECTURE.md#8-assets). |
+| Material animation (texture transforms moved by `KHR_animation_pointer`) | Planned. [§8](../../ARCHITECTURE.md#8-assets). |
+| Hemisphere ambient light and a custom environment | Planned, no design written down yet. |
+| The analytic sky, height fog and a moving sun | Planned (exponential squared distance fog is built: [Fog](../guides/fog.md)). [§17](../../ARCHITECTURE.md#17-atmosphere-sky-fog-and-a-moving-sun-srcrender). |
+| Custom shaders and materials | Planned as a ladder of five rungs, from hook functions to raw WebGPU access; no rung is built. Only its groundwork is: the material feature word and the split main pass. [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
 | A reduced WebGL 2 compatibility tier for browsers without WebGPU | Planned: the same game code and packs, the core image (PBR, instancing, skinning, shadows, bloom), no compute shaders and no performance promises. Not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules), [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
 | A transparent canvas, for a scene composited over page content | Planned beside the compatibility tier, not scheduled. [§1](../../ARCHITECTURE.md#1-ground-rules). |
+| Liquids | Planned, no design written down yet. |
+| Particles | Planned. [§18](../../ARCHITECTURE.md#18-particles-srcfx). |
+| Vertex deformation | Planned. [§19](../../ARCHITECTURE.md#19-vertex-deformation-srcrender-shaders). |
+| Levels of detail | Planned, no design written down yet. |
+| Texture compression | Planned, no design written down yet. The BC, ASTC and ETC2 device features are requested and reported, but pack images (PNG, JPEG, WebP) are uploaded uncompressed. |
 | Engine-drawn text and interface | Planned and optional. Games build their interface in HTML over the canvas; anchors pin elements to the scene. [§16](../../ARCHITECTURE.md#16-text-and-user-interface-srctext-srcui). |
-| Sky, height fog and a moving sun; particles; vertex deformation | Planned (exponential squared distance fog is built: [Fog](../guides/fog.md)). [§17](../../ARCHITECTURE.md#17-atmosphere-sky-fog-and-a-moving-sun-srcrender), [§18](../../ARCHITECTURE.md#18-particles-srcfx), [§19](../../ARCHITECTURE.md#19-vertex-deformation-srcrender-shaders). |
-| Custom shaders and materials, glass with refraction | Planned. [§20](../../ARCHITECTURE.md#20-custom-shaders-srcrender-shaders). |
 | Networking and multiplayer | Not part of the engine's specification. |
-| An npm package | The name `zorzajs` is reserved, but nothing usable is published. Use the repository. |
+| An npm package | The name `zorzajs` is reserved, but nothing usable is published. Install the package from a git tag of the repository ([Installing](installing.md)). |
 
 ## Restrictive embeds
 

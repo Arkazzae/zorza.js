@@ -25,13 +25,13 @@ import { vec3, quat } from 'zorzajs/core';
 
 Every page of these docs imports by relative path, as the example pages do. In a game that installs the package, `../../src/engine.ts` and `../../src/asset/pack-reader.ts` become `zorzajs`, `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio`, `input` and `physics`), and `../../src/core/math/vec3.ts` becomes the `vec3` namespace of `zorzajs/core`. Other paths inside the package (`zorzajs/src/…`) are not exported.
 
-`zorzajs/anim`, `audio`, `input`, `asset` and `core` never load the renderer, and the package is marked free of side effects, so a bundle contains only what the game imports.
+`zorzajs/anim`, `audio`, `input`, `physics`, `asset` and `core` never load the renderer, and the package is marked free of side effects, so a bundle contains only what the game imports.
 
 The package is the TypeScript source itself: `exports` point at `.ts` files, nothing is built when it is installed, and nothing runs. Why is at the [end of this page](#why-typescript-sources-and-no-build-step).
 
 ## Install
 
-Releases are git tags (`v0.1.0`, `v0.2.0`, …). The package entry is in the releases after `v0.2.0`; `v0.3.0` below stands for the release you install. For `v0.2.0` itself, see [before the package entry](#before-the-package-entry-v020).
+Releases are git tags (`v0.1.0`, `v0.2.0`, `v0.3.0`, …). The package entry is in `v0.3.0` and later, and the commands below install `v0.3.0`. For `v0.2.0`, see [before the package entry](#before-the-package-entry-v020).
 
 **npm 12** refuses git dependencies by default. Allow the ones your own `package.json` names, in a `.npmrc` next to it, and commit that file, because `npm ci` on another machine needs it too:
 
@@ -66,7 +66,7 @@ Node.js 24 or newer is expected (`"engines"`), as for working on the engine.
 
 The API changes between releases before 1.0. Read the release notes before moving.
 
-To move to a newer release with npm, remove the dependency and add it at the new tag:
+To move to a newer release with npm, remove the dependency and add it at the new tag (`v0.3.1` here stands for that later release):
 
 ```sh
 npm uninstall zorzajs

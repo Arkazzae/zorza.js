@@ -2,7 +2,7 @@
 
 A WebGPU game engine for the web, written in TypeScript with no dependencies.
 
-> **Early development.** This is version 0.2.0, and the API will change. Version 0.1.0 was tested and measured in Chrome on Apple silicon; this release was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU and has not been measured on Apple silicon again.
+> **Early development.** This is version 0.3.0, and the API will change. This release was tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU. It has not been measured on Apple silicon since 0.1.0.
 
 ## Design
 
@@ -18,14 +18,15 @@ Zorza is built for games, around a few rules:
 
 | Module | State |
 | --- | --- |
-| Rendering: forward HDR, energy-conserving PBR with footprint-filtered highlights, unlit materials, vertex colours, texture transforms, glTF samplers, instancing, culled static geometry | working |
-| Shadows, clustered lights, post-processing, dynamic resolution | working |
-| Asset packs and a glTF converter that expands GPU instancing and turns node animation into a skeleton | working |
-| Animation: clips, several clips on one skeleton, blending, IK, spring bones | working |
+| Rendering: forward HDR, energy-conserving PBR with footprint-filtered highlights, `KHR_materials_specular`, unlit materials, vertex colours, texture transforms, glTF samplers, morph targets, instancing with per-axis scale and mirrors, culled static geometry | working |
+| Shadows, clustered lights, exponential squared fog, post-processing, dynamic resolution | working |
+| Asset packs, a glTF converter that expands GPU instancing and turns node animation into a skeleton, and meshes built from arrays in code (`buildMesh`) | working |
+| Animation: clips, several clips on one skeleton, blending, morph target weights, IK, spring bones | working |
 | Lifecycle: instance removal with generation handles, attachments, anchors for HTML labels, a scene or the engine released with one call (`destroy()`) | working |
 | Audio: buses, spatial sound, music, dialogue | working |
 | Input: action mapping for keyboard, pointer, gamepad and touch | working |
-| Physics: 3D rigid bodies, joints, queries, a character controller, a step that replays bit for bit | working; dense poured piles do not come to rest yet ([§12](ARCHITECTURE.md#12-physics-srcphysics)) |
+| Physics: 3D rigid bodies, joints, queries, a character controller, a deterministic step that replays bit for bit | working; dense poured piles do not come to rest yet ([§12](ARCHITECTURE.md#12-physics-srcphysics)) |
+| Package: `import … from 'zorzajs'` and the subpaths `zorzajs/anim`, `/audio`, `/input`, `/physics`, `/asset` and `/core`, installed from a git tag ([npm](#npm)) | working |
 
 Animation, audio, input and physics can be used on their own, without the renderer. [ARCHITECTURE.md](ARCHITECTURE.md) describes how the parts fit together and what is planned next.
 
@@ -38,7 +39,7 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, and `pack`, which draws the pack given by `file=<url>`. The animation, audio, input and lifecycle pages are under `examples/`.
+Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a browser with WebGPU. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, and `pack`, which draws the pack given by `file=<url>`. The animation, audio, input and lifecycle pages are under `examples/`.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) lists the test, type-check and pack commands.
 
@@ -59,7 +60,7 @@ A browser with WebGPU. A reduced WebGL 2 mode for older browsers is planned. A t
 The package name `zorzajs` is reserved, but nothing usable is published there yet. Until the first npm release, a game installs the package from a git tag of this repository and imports it by name:
 
 ```sh
-npm install github:Arkazzae/zorza.js#v0.3.0     # a release after v0.2.0; npm 12 needs allow-git=root in the game's .npmrc
+npm install github:Arkazzae/zorza.js#v0.3.0     # npm 12 needs allow-git=root in the game's .npmrc
 ```
 
 ```ts

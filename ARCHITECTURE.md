@@ -1,6 +1,6 @@
 # Zorza.js — architecture contract
 
-> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs and the glTF packer, animation, audio, input, physics (§12), instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), the tools, the example pages and the benchmark suite (`bench/`). Sections 16 (apart from its anchors) to 20 describe planned modules, but for the fog of §17, which is built.
+> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs, the glTF packer and the mesh builder, animation, audio, input, physics (§12), instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), the tools, the example pages and the benchmark suite (`bench/`). Sections 16 to 20 describe planned modules, apart from the parts of them that are built: the anchors of §16, the exponential squared distance fog of §17, and of §20 the material feature word and the split of the main pass.
 
 This file fixes the conventions every module must share and says how the parts fit. If code needs to deviate, change this file in the same change and say so.
 

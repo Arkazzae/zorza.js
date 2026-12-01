@@ -84,13 +84,13 @@ The pages under `examples/` are the engine's browser tests as well as its worked
 
 | Page | Run with | What it checks |
 | --- | --- | --- |
-| `examples/viewer/index.html` | `--url-params "scene=materials&tier=high&shot=1"` | Fifteen scenes (`materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `pack`). Fails on a GPU error or a late pipeline compile. `shot=1` is deterministic (fixed dt, a camera path and animation driven by frame index); `hold=N` freezes the simulation at frame N; `tier`, `post=0`, `tonemap`, `bloom`, `dof=1` and the other post switches change the picture; `ab=field` and `repeat=N` measure one post setting's cost. |
+| `examples/viewer/index.html` | `--url-params "scene=materials&tier=high&shot=1"` | Seventeen scenes (`materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `pack`). Fails on a GPU error or a late pipeline compile. `shot=1` is deterministic (fixed dt, a camera path and animation driven by frame index); `hold=N` freezes the simulation at frame N; `tier`, `post=0`, `tonemap`, `bloom`, `dof=1` and the other post switches change the picture; `ab=field` and `repeat=N` measure one post setting's cost. |
 | `examples/anim/index.html` | `--url-params "demo=blend&shot=1"` | `demo=clips\|blend\|ik\|lookat\|springs\|crowd` on a procedural rig or a pack (`file=`, `model=`). Reports animation timings in `stats.anim`. |
 | `examples/audio/index.html` | no parameters | Offline audio checks (through an `OfflineAudioContext`), reported in `stats.checks` with `passed`, `failed` and `skipped`. A live part needs a click and reports "skipped" otherwise. |
 | `examples/input/index.html` | `--url-params "script=1"` | A scripted replay of recorded input with checks. |
 | `examples/lifecycle/index.html` | `--url-params "mode=demo"` (about 25 s to ready), `mode=anchors`, `mode=shadow`, `mode=teardown`; `mode=churn` needs `--timeout 300` | Handles, attachments, anchors, shadow refresh and teardown, each with its checks. A failed check sets `__zorza.error`. |
 
-The `mode=churn` check of the lifecycle page measures the cost of spawning and despawning against a bound derived from a rewrite in place; [ARCHITECTURE.md §15](../../ARCHITECTURE.md#measured) records that this bound sits at its edge on fast machines, and that whether it should keep its headroom is an open decision.
+The `mode=churn` check of the lifecycle page measures the cost of spawning and despawning against a bound derived from a rewrite in place; [ARCHITECTURE.md §15](../../ARCHITECTURE.md#measured-1) records that this bound sits at its edge on fast machines, and that whether it should keep its headroom is an open decision.
 
 ## Pitfalls
 
