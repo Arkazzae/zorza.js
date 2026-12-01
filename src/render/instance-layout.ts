@@ -9,7 +9,8 @@
 //                 scale), (rotation quaternion xyzw). Games write these 8
 //                 floats directly; dirty ranges are uploaded as they are, with
 //                 no per-instance CPU work. The vertex shader rotates by the
-//                 quaternion.
+//                 quaternion. A set with per-axis scaled instances has a
+//                 stretch region behind the slots (STRETCH_*, below).
 //   drawOrder[]   u32 per drawn instance: instance_index → record. Rebuilt
 //                 each frame from the visible, sorted items (4 bytes each).
 //
@@ -61,6 +62,32 @@ export const I_LIGHT_MASK = f32Index(InstanceStruct, 'lightMask');
 /** A transform slot: px py pz scale | qx qy qz qw. */
 export const TRANSFORM_FLOATS = 8;
 export const TRANSFORM_BYTES = 32;
+
+/**
+ * The stretch region (ARCHITECTURE §5, Instance data): a set (dynamic or static) with instances that have a per-axis
+ * scale holds N slots × STRETCH_SLOT_BYTES on the GPU, the N transform slots and then one vec4 per slot, (rx, ry, rz, 0):
+ * each axis scale divided by the slot's word 3, the largest |axis scale| (negative on a mirrored axis). The stretch
+ * shaders find slot h's ratios at vec4 2·N + h (arrayLength / 3 · 2 + h; shaders/stretch.wgsl.ts).
+ */
+export const STRETCH_FLOATS = 4;
+export const STRETCH_BYTES = 16;
+export const STRETCH_SLOT_BYTES = TRANSFORM_BYTES + STRETCH_BYTES;
+
+/**
+ * Splits a per-axis scale into a slot's word 3, the largest |component|, and its ratios, each component divided by it
+ * (signed; 1 on every axis for a zero scale): the bulk contract of Scene.transforms and Scene.stretch, unchecked. Writes
+ * transforms[slot · 8 + 3] and stretch[slot · 4 …]; returns 1 when an odd number of components is negative (a mirror).
+ * Allocation-free.
+ */
+export function writeScale(transforms: Float32Array, stretch: Float32Array, slot: number, sx: number, sy: number, sz: number): number {
+  const ax = sx < 0 ? -sx : sx, ay = sy < 0 ? -sy : sy, az = sz < 0 ? -sz : sz;
+  const u = ax >= ay ? (ax >= az ? ax : az) : ay >= az ? ay : az, o = slot * STRETCH_FLOATS;
+  transforms[slot * TRANSFORM_FLOATS + 3] = u;
+  // Exact division, so the largest ratio is exactly ±1 and none exceeds it: the cull radius stays conservative.
+  if (u > 0) { stretch[o] = sx / u; stretch[o + 1] = sy / u; stretch[o + 2] = sz / u; } else { stretch[o] = 1; stretch[o + 1] = 1; stretch[o + 2] = 1; }
+  stretch[o + 3] = 0;
+  return (sx < 0 ? 1 : 0) ^ (sy < 0 ? 1 : 0) ^ (sz < 0 ? 1 : 0);
+}
 
 /** Writes translation, rotation (unit quaternion xyzw) and uniform scale into slot `slot`. */
 export function writeTransform(out: Float32Array, slot: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, s: number): void {

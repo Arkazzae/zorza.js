@@ -23,10 +23,32 @@
 // When an instance is removed (at the flush point), each row it parents
 // follows its policy: the child is removed too (default) or detached where it
 // is; the instance's own row goes away with it. Removal is O(children).
+//
+// Per-axis scale (ARCHITECTURE §15). A child of a stretch-capable parent (an
+// instance of a mesh SceneOptions.stretch lists) must be stretch-capable itself
+// (attach fails, naming both): its world can be stretched.
+// Such a row (kind 1) has offset factors per axis (the offset's 9th to 11th
+// numbers) and keeps its child's world ratios beside `world`; a table with such
+// rows resolves with resolveStretched, every other table with the loop it always
+// had. The rule (stretchCompose): the child's position is exact, the offset point
+// through the parent's per-axis scale; its rotation is the parent's times the
+// offset's, the offset's mirrored through the parent's negative axes; each of its
+// axes gets the length the parent's scale gives that axis, signed by the parent's
+// sign on the axis of the same index and the offset's factor. Exact whenever the
+// true product is a rotation times a per-axis scale (a uniform or mirrored parent
+// of any offset, offset rotations by multiples of 90°, a turn about an axis across
+// which the parent's ratios are equal); otherwise only the shear is dropped, and
+// `sheared` counts those rows. Mirrors propagate: the child is mirrored when
+// exactly one of its parent and its offset is.
 
 import { fail } from '../core/assert.ts';
-import { despawnDynamic, liveSlot, markDirty, type DynamicSet } from '../render/dynamic-draws.ts';
-import { TRANSFORM_FLOATS } from '../render/instance-layout.ts';
+import { despawnDynamic, liveSlot, markDirty, setSlotRatios, type DynamicSet } from '../render/dynamic-draws.ts';
+import { STRETCH_FLOATS, TRANSFORM_FLOATS } from '../render/instance-layout.ts';
+
+/** Ratios of a parent without a per-axis scale. */
+const ONE_RATIOS = new Float64Array([1, 1, 1, 0]);
+/** Columns whose normalised dot product is above this are counted as sheared. */
+const SHEAR_EPSILON = 1e-9;
 
 /** Rows in a chain: a child at depth MAX_ATTACH_DEPTH − 1 is the deepest allowed. */
 export const MAX_ATTACH_DEPTH = 8;
@@ -61,6 +83,14 @@ export interface Attachments {
   offset: Float64Array;
   /** The child's world transform as last resolved, same layout. */
   world: Float64Array;
+  /** Per row: 1 when the child is stretch-capable (its mesh listed in SceneOptions.stretch): resolved by the per-axis rule. */
+  kind: Uint8Array;
+  /** Rows of kind 1; above 0 the table resolves with resolveStretched. */
+  stretchRows: number;
+  /** Offset factors per axis, 4 per row (ax ay az 0; 1 1 1 unless the offset gave 11 numbers). */
+  offsetAxes: Float64Array;
+  /** The child's world ratios as last resolved, 4 per row (1 1 1 0 for a row of kind 0). */
+  worldRatios: Float64Array;
   /** Offset changed or row new: resolve on the next frame. */
   dirty: Uint8Array;
   dirtyRows: number;
@@ -91,11 +121,16 @@ export interface Attachments {
   stack: Int32Array;
   readonly chain: Float64Array;
   readonly chainRows: Int32Array;
+  /** Scratch: the ratios of a chain's worlds and of its parent (refreshChainStretched), and a joint composed with an offset. */
+  readonly chainRatios: Float64Array;
+  readonly jointScratch: Float64Array;
   // Last frame.
   /** Rows looked at by the resolver (0 when nothing that parents a row moved). */
   visited: number;
   /** Rows recomputed. */
   resolved: number;
+  /** Rows recomputed under a stretched parent whose true transform has shear, which the rule drops. */
+  sheared: number;
 }
 
 export function createAttachments(capacity = 64): Attachments {
@@ -105,6 +140,7 @@ export function createAttachments(capacity = 64): Attachments {
     // A packed array (Array.from, not new Array(n)), so the resolver's loads need no hole checks.
     child: new Int32Array(n), parent: new Int32Array(n), joint: new Int32Array(n), source: Array.from({ length: n }, (): JointSource | null => null),
     policy: new Uint8Array(n), depth: new Uint8Array(n), offset: new Float64Array(n * 8), world: new Float64Array(n * 8),
+    kind: new Uint8Array(n), stretchRows: 0, offsetAxes: new Float64Array(n * 4), worldRatios: new Float64Array(n * 4),
     dirty: new Uint8Array(n), dirtyRows: 0, seen: new Float64Array(n), next: new Int32Array(n), prev: new Int32Array(n),
     order: new Int32Array(n), pos: new Int32Array(n), segEnd: new Int32Array(MAX_ATTACH_DEPTH),
     freeRows: new Int32Array(n), freeCount: 0, rowsUsed: 0,
@@ -112,7 +148,8 @@ export function createAttachments(capacity = 64): Attachments {
     owners: [], ownerSeen: new Float64Array(4), stack: new Int32Array(2 * n),
     // Up to MAX_ATTACH_DEPTH worlds of a chain, then a parent world and a joint translation at 64.
     chain: new Float64Array(8 * MAX_ATTACH_DEPTH + 16), chainRows: new Int32Array(MAX_ATTACH_DEPTH),
-    visited: 0, resolved: 0,
+    chainRatios: new Float64Array(4 * MAX_ATTACH_DEPTH + 4), jointScratch: new Float64Array(20),
+    visited: 0, resolved: 0, sheared: 0,
   };
 }
 
@@ -129,6 +166,7 @@ function growRows(t: Attachments, n: number): void {
   while (t.source.length < n) t.source.push(null);
   t.policy = grow(t.policy, n); t.depth = grow(t.depth, n);
   t.offset = grow(t.offset, n * 8); t.world = grow(t.world, n * 8);
+  t.kind = grow(t.kind, n); t.offsetAxes = grow(t.offsetAxes, n * 4); t.worldRatios = grow(t.worldRatios, n * 4);
   t.dirty = grow(t.dirty, n); t.seen = grow(t.seen, n); t.next = grow(t.next, n); t.prev = grow(t.prev, n);
   t.order = grow(t.order, n); t.pos = grow(t.pos, n); t.freeRows = grow(t.freeRows, n); t.stack = grow(t.stack, 2 * n);
 }
@@ -304,6 +342,7 @@ function writeChild(t: Attachments, dyn: DynamicSet, row: number): void {
  * (without touching the ancestors) into t.world, and writes the child.
  */
 function refreshChain(t: Attachments, dyn: DynamicSet, row: number): void {
+  if (t.stretchRows > 0) { refreshChainStretched(t, dyn, row); return; }
   const rows = t.chainRows, chain = t.chain;
   let n = 0;
   for (let r = row; r >= 0; r = t.parent[r] < t.slotCapacity ? t.rowOf[t.parent[r]] : -1) rows[n++] = r;
@@ -328,13 +367,18 @@ function unlinkRow(t: Attachments, dyn: DynamicSet, row: number): void {
   removeOrdered(t, row);
   t.rowOf[t.child[row]] = -1;
   t.source[row] = null;
+  t.stretchRows -= t.kind[row];
+  t.kind[row] = 0;
   if (t.dirty[row] !== 0) { t.dirty[row] = 0; t.dirtyRows--; }
   t.freeRows[t.freeCount++] = row;
   if (t.count === 0) { t.parentMin = 0x7fffffff; t.parentMax = -1; }
 }
 
 export interface AttachOptions {
-  /** Offset in the parent's space: px, py, pz, scale, qx, qy, qz, qw (the transform layout). Default identity. */
+  /**
+   * Offset in the parent's space: px, py, pz, scale, qx, qy, qz, qw (the transform layout), and optionally three more,
+   * per-axis factors of the offset's scale (negative mirrors), for a stretch-capable child. Default identity.
+   */
   offset?: ArrayLike<number>;
   /** Compute the offset so the child stays where it is now (overrides `offset`). */
   keepWorld?: boolean;
@@ -360,6 +404,15 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
   if (joint !== undefined && !(joint.index >= 0 && joint.index < joint.source.skeleton.jointCount && Number.isInteger(joint.index))) {
     fail(`attach: joint ${joint.index} out of range`);
   }
+  // A child of a stretch-capable parent can be stretched by it, so it must be able to draw a per-axis scale.
+  const st = dyn.st, childStretch = st !== null && st.capable[c] !== 0 ? 1 : 0;
+  if (st !== null && st.capable[p] !== 0 && childStretch === 0) {
+    fail(`attach: the parent's mesh ${dyn.mesh[p]} is listed in SceneOptions.stretch, so the child's mesh ${dyn.mesh[c]} must be too`);
+  }
+  const axes = opts?.keepWorld === true ? undefined : opts?.offset;
+  if (axes !== undefined && axes.length >= 11 && childStretch === 0 && !(axes[8] === 1 && axes[9] === 1 && axes[10] === 1)) {
+    fail(`attach: offset factors per axis (${axes[8]}, ${axes[9]}, ${axes[10]}) need the child's mesh ${dyn.mesh[c]} listed in SceneOptions.stretch`);
+  }
   const old = t.rowOf[c];
   if (old >= 0) unlinkRow(t, dyn, old);
   const pr = t.rowOf[p];
@@ -368,6 +421,11 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
   if (t.freeCount === 0 && t.rowsUsed >= t.capacity) growRows(t, t.capacity * 2);
   const row = t.freeCount > 0 ? t.freeRows[--t.freeCount] : t.rowsUsed++;
   t.child[row] = c; t.parent[row] = p;
+  t.kind[row] = childStretch;
+  t.stretchRows += childStretch;
+  const a4 = row * 4;
+  t.offsetAxes[a4] = 1; t.offsetAxes[a4 + 1] = 1; t.offsetAxes[a4 + 2] = 1; t.offsetAxes[a4 + 3] = 0;
+  t.worldRatios[a4] = 1; t.worldRatios[a4 + 1] = 1; t.worldRatios[a4 + 2] = 1; t.worldRatios[a4 + 3] = 0;
   t.joint[row] = joint !== undefined ? joint.index : -1;
   t.source[row] = joint !== undefined ? joint.source : null;
   t.policy[row] = opts?.onParentRemoved === 'detach' ? POLICY_DETACH : POLICY_REMOVE;
@@ -392,7 +450,9 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
   insertOrdered(t, row, d);
   redepthBelow(t, c);
   const f = t.offset, b = row * 8;
-  if (opts?.keepWorld === true) {
+  if (opts?.keepWorld === true && childStretch !== 0) {
+    keepWorldStretched(t, dyn, row);
+  } else if (opts?.keepWorld === true) {
     // offset = parent⁻¹ · child (uniform scale): rotate the difference by the inverse parent rotation.
     parentWorld(t, dyn, row, t.chain, 0, null, 0);
     const ch = t.chain, tr = dyn.transforms, o = c * TRANSFORM_FLOATS;
@@ -412,18 +472,27 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
   } else {
     const src = opts?.offset;
     for (let k = 0; k < 8; k++) f[b + k] = src !== undefined ? src[k] : k === 3 || k === 7 ? 1 : 0;
+    if (src !== undefined && src.length >= 11) { t.offsetAxes[a4] = src[8]; t.offsetAxes[a4 + 1] = src[9]; t.offsetAxes[a4 + 2] = src[10]; }
   }
   t.dirty[row] = 1;
   t.dirtyRows++;
   return true;
 }
 
-/** Changes a child's offset (px, py, pz, scale, qx, qy, qz, qw); no-op for a dead or unattached child. */
+/**
+ * Changes a child's offset (px, py, pz, scale, qx, qy, qz, qw, and optionally three per-axis factors for a
+ * stretch-capable child; 8 numbers leave the factors at 1); no-op for a dead or unattached child.
+ */
 export function setOffset(t: Attachments, dyn: DynamicSet, childHandle: number, offset: ArrayLike<number>): boolean {
   const c = liveSlot(dyn, childHandle);
   if (c < 0 || c >= t.slotCapacity || t.rowOf[c] < 0) return false;
   const row = t.rowOf[c], f = t.offset, b = row * 8;
+  if (offset.length >= 11 && t.kind[row] === 0 && !(offset[8] === 1 && offset[9] === 1 && offset[10] === 1)) {
+    fail(`setAttachmentOffset: offset factors per axis (${offset[8]}, ${offset[9]}, ${offset[10]}) need the child's mesh ${dyn.mesh[c]} listed in SceneOptions.stretch`);
+  }
   for (let k = 0; k < 8; k++) f[b + k] = offset[k];
+  const a = t.offsetAxes, a4 = row * 4, eleven = offset.length >= 11;
+  a[a4] = eleven ? offset[8] : 1; a[a4 + 1] = eleven ? offset[9] : 1; a[a4 + 2] = eleven ? offset[10] : 1;
   if (t.dirty[row] === 0) { t.dirty[row] = 1; t.dirtyRows++; }
   return true;
 }
@@ -482,6 +551,7 @@ export function onInstanceRemoved(t: Attachments, dyn: DynamicSet, slot: number)
  * Allocation-free. Sets `visited` and `resolved`.
  */
 export function resolveAttachments(t: Attachments, dyn: DynamicSet): void {
+  if (t.stretchRows > 0) { resolveStretched(t, dyn); return; }
   t.visited = 0; t.resolved = 0;
   let any = t.dirtyRows > 0 || dyn.parentMoves > 0;
   dyn.parentMoves = 0;
@@ -543,4 +613,224 @@ export function resolveAttachments(t: Attachments, dyn: DynamicSet): void {
   dyn.parentMoves = 0;
   t.visited = n;
   t.resolved = resolved;
+}
+
+// ---- per-axis scale --------------------------------------------------------------
+
+/**
+ * The child's world (out[o..o+8): position, word 3, rotation) and ratios (outR[ro..ro+4)) of a row whose offset (ow at
+ * oo: px py pz s qx qy qz qw, with t.offsetAxes of `row`) hangs below a parent frame with a per-axis scale: world pw at
+ * po and ratios pr at pro. The rule of this file's head comment; returns true when the true transform has shear.
+ */
+function stretchCompose(
+  t: Attachments, row: number, pw: ArrayLike<number>, po: number, pr: ArrayLike<number>, pro: number,
+  ow: ArrayLike<number>, oo: number, out: Float64Array, o: number, outR: Float64Array, ro: number,
+): boolean {
+  const px = pw[po], py = pw[po + 1], pz = pw[po + 2], u = pw[po + 3], qx = pw[po + 4], qy = pw[po + 5], qz = pw[po + 6], qw = pw[po + 7];
+  const rx = pr[pro], ry = pr[pro + 1], rz = pr[pro + 2];
+  const ox = ow[oo], oy = ow[oo + 1], oz = ow[oo + 2], os = ow[oo + 3], ax = ow[oo + 4], ay = ow[oo + 5], az = ow[oo + 6], aw = ow[oo + 7];
+  const fa = t.offsetAxes, f4 = row * 4, fx = fa[f4], fy = fa[f4 + 1], fz = fa[f4 + 2];
+  // Position: the offset point through the parent's per-axis scale, rotation and translation (exact).
+  const ex = rx * ox, ey = ry * oy, ez = rz * oz;
+  const cx = 2 * (qy * ez - qz * ey), cy = 2 * (qz * ex - qx * ez), cz = 2 * (qx * ey - qy * ex);
+  out[o] = px + u * (ex + qw * cx + (qy * cz - qz * cy));
+  out[o + 1] = py + u * (ey + qw * cy + (qz * cx - qx * cz));
+  out[o + 2] = pz + u * (ez + qw * cz + (qx * cy - qy * cx));
+  // Rotation: the offset's mirrored through the parent's negative axes (D R D, D = the signs: its quaternion is the
+  // offset's with x, y, z times the cofactor of D), then the parent's.
+  const sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1, sz = rz < 0 ? -1 : 1;
+  const mx = sy * sz * ax, my = sx * sz * ay, mz = sx * sy * az;
+  out[o + 4] = qw * mx + qx * aw + qy * mz - qz * my;
+  out[o + 5] = qw * my - qx * mz + qy * aw + qz * mx;
+  out[o + 6] = qw * mz + qx * my - qy * mx + qz * aw;
+  out[o + 7] = qw * aw - qx * mx - qy * my - qz * mz;
+  // Columns of the offset's rotation, through the parent's ratios: their lengths are the child's axis lengths.
+  const c00 = (1 - 2 * (ay * ay + az * az)) * rx, c01 = 2 * (ax * ay + aw * az) * ry, c02 = 2 * (ax * az - aw * ay) * rz;
+  const c10 = 2 * (ax * ay - aw * az) * rx, c11 = (1 - 2 * (ax * ax + az * az)) * ry, c12 = 2 * (ay * az + aw * ax) * rz;
+  const c20 = 2 * (ax * az + aw * ay) * rx, c21 = 2 * (ay * az - aw * ax) * ry, c22 = (1 - 2 * (ax * ax + ay * ay)) * rz;
+  const n0 = Math.sqrt(c00 * c00 + c01 * c01 + c02 * c02), n1 = Math.sqrt(c10 * c10 + c11 * c11 + c12 * c12), n2 = Math.sqrt(c20 * c20 + c21 * c21 + c22 * c22);
+  const k = u * (os < 0 ? -os : os);
+  const l0 = k * (fx < 0 ? -fx : fx) * n0, l1 = k * (fy < 0 ? -fy : fy) * n1, l2 = k * (fz < 0 ? -fz : fz) * n2;
+  const most = l0 >= l1 ? (l0 >= l2 ? l0 : l2) : l1 >= l2 ? l1 : l2, inv = most > 0 ? 1 / most : 0;
+  // Signs: the parent's on the axis of the same index, the offset's factor's and its uniform scale's.
+  const g = os < 0 ? -1 : 1;
+  out[o + 3] = most;
+  outR[ro] = (most > 0 ? l0 * inv : 1) * sx * (fx < 0 ? -1 : 1) * g;
+  outR[ro + 1] = (most > 0 ? l1 * inv : 1) * sy * (fy < 0 ? -1 : 1) * g;
+  outR[ro + 2] = (most > 0 ? l2 * inv : 1) * sz * (fz < 0 ? -1 : 1) * g;
+  outR[ro + 3] = 0;
+  // Shear: the parent's scale makes two of the offset's axes no longer perpendicular.
+  const d01 = c00 * c10 + c01 * c11 + c02 * c12, d02 = c00 * c20 + c01 * c21 + c02 * c22, d12 = c10 * c20 + c11 * c21 + c12 * c22;
+  return (d01 < 0 ? -d01 : d01) > SHEAR_EPSILON * n0 * n1 || (d02 < 0 ? -d02 : d02) > SHEAR_EPSILON * n0 * n2
+    || (d12 < 0 ? -d12 : d12) > SHEAR_EPSILON * n1 * n2;
+}
+
+/**
+ * Resolves a row of kind 1 from its parent frame (world pw at po, ratios pr at pro) into out / outR. A joint parent's
+ * joint is a TRS in the parent slot's space (writeJointWorld from an identity slot, its scale the RMS of its columns as
+ * for every joint parent), composed with the offset there, and the result hangs below the slot's per-axis scale.
+ */
+function resolveStretchRow(
+  t: Attachments, row: number, pw: ArrayLike<number>, po: number, pr: ArrayLike<number>, pro: number,
+  out: Float64Array, o: number, outR: Float64Array, ro: number,
+): boolean {
+  const src = t.source[row];
+  if (src === null) return stretchCompose(t, row, pw, po, pr, pro, t.offset, row * 8, out, o, outR, ro);
+  const c = t.jointScratch, m = src.model, j = t.joint[row] * 12;
+  c[8] = m[j + 3]; c[9] = m[j + 7]; c[10] = m[j + 11];
+  writeJointWorld(c, 0, 0, 0, 0, 1, 0, 0, 0, 1, m[j], m[j + 1], m[j + 2], m[j + 4], m[j + 5], m[j + 6], m[j + 8], m[j + 9], m[j + 10]);
+  composeOffset(t, row, c, 0, c, 12);
+  return stretchCompose(t, row, pw, po, pr, pro, c, 12, out, o, outR, ro);
+}
+
+/** The ratios of an unattached parent slot p: its own when it is stretch-capable, else 1. */
+function slotRatios(dyn: DynamicSet, p: number): ArrayLike<number> {
+  const st = dyn.st;
+  return st !== null && st.capable[p] !== 0 ? st.ratios : ONE_RATIOS;
+}
+
+/** The start of slot p's ratios in slotRatios(dyn, p). */
+function slotRatioOffset(dyn: DynamicSet, p: number): number {
+  const st = dyn.st;
+  return st !== null && st.capable[p] !== 0 ? p * STRETCH_FLOATS : 0;
+}
+
+/**
+ * resolveAttachments for a table with rows of kind 1 (stretch-capable children): the same walk, with the ratio ranges of
+ * the bulk path among the parent moves; rows of kind 0 are composed as resolveAttachments composes them, rows of kind 1
+ * by resolveStretchRow, which also writes their child's ratios (and moves its items when the mirror flips).
+ */
+function resolveStretched(t: Attachments, dyn: DynamicSet): void {
+  t.visited = 0; t.resolved = 0; t.sheared = 0;
+  let any = t.dirtyRows > 0 || dyn.parentMoves > 0;
+  dyn.parentMoves = 0;
+  if (t.count === 0) return;
+  const st = dyn.st!;
+  const rf = dyn.rangeFirst, re = dyn.rangeEnd, sf = st.rangeFirst, se = st.rangeEnd;
+  if (!any && re > rf && rf <= t.parentMax && re > t.parentMin) any = true;
+  if (!any && se > sf && sf <= t.parentMax && se > t.parentMin) any = true;
+  const owners = t.owners, seen = t.ownerSeen;
+  for (let i = 0; i < owners.length; i++) {
+    const v = owners[i].version;
+    if (v !== seen[i]) { seen[i] = v; any = true; }
+  }
+  if (!any) return;
+  ensureSlots(t, dyn.capacity);
+  const order = t.order, parent = t.parent, child = t.child, rowDirty = t.dirty, dirty = dyn.dirty, src = t.source, rowSeen = t.seen;
+  const rowOf = t.rowOf, world = t.world, ratios = t.worldRatios, kind = t.kind, n = t.count;
+  let resolved = 0, sheared = 0;
+  for (let k = 0; k < n; k++) {
+    const row = order[k], p = parent[row], s = src[row];
+    if (rowDirty[row] === 0 && dirty[p] === 0 && !(p >= rf && p < re) && !(p >= sf && p < se) && (s === null || s.version === rowSeen[row])) continue;
+    rowDirty[row] = 0;
+    if (s !== null) rowSeen[row] = s.version;
+    const pr = rowOf[p], b = row * 8;
+    if (kind[row] === 0) {
+      // A child that cannot be stretched has a parent that cannot either: today's composition.
+      parentWorld(t, dyn, row, t.chain, 64, pr >= 0 ? world : null, pr * 8);
+      composeOffset(t, row, t.chain, 64, world, b);
+    } else if (pr >= 0) {
+      if (resolveStretchRow(t, row, world, pr * 8, ratios, pr * 4, world, b, ratios, row * 4)) sheared++;
+    } else if (resolveStretchRow(t, row, dyn.transforms, p * TRANSFORM_FLOATS, slotRatios(dyn, p), slotRatioOffset(dyn, p), world, b, ratios, row * 4)) {
+      sheared++;
+    }
+    const c = child[row], o = c * TRANSFORM_FLOATS, tr = dyn.transforms;
+    tr[o] = world[b]; tr[o + 1] = world[b + 1]; tr[o + 2] = world[b + 2]; tr[o + 3] = world[b + 3];
+    tr[o + 4] = world[b + 4]; tr[o + 5] = world[b + 5]; tr[o + 6] = world[b + 6]; tr[o + 7] = world[b + 7];
+    if (kind[row] !== 0) setSlotRatios(dyn, c, ratios[row * 4], ratios[row * 4 + 1], ratios[row * 4 + 2]);
+    markDirty(dyn, c);
+    resolved++;
+  }
+  t.dirtyRows = 0;
+  dyn.parentMoves = 0;
+  t.visited = n;
+  t.resolved = resolved;
+  t.sheared = sheared;
+}
+
+/** refreshChain for a table with rows of kind 1: each level composed by its kind's rule, ratios carried down the chain. */
+function refreshChainStretched(t: Attachments, dyn: DynamicSet, row: number): void {
+  const rows = t.chainRows, chain = t.chain, cr = t.chainRatios;
+  let n = 0;
+  for (let r = row; r >= 0; r = t.parent[r] < t.slotCapacity ? t.rowOf[t.parent[r]] : -1) rows[n++] = r;
+  for (let i = n - 1; i >= 0; i--) {
+    const r = rows[i], o = (n - 1 - i) * 8, ro = (n - 1 - i) * 4;
+    if (t.kind[r] === 0) {
+      parentWorld(t, dyn, r, chain, 64, i === n - 1 ? null : chain, o - 8);
+      composeOffset(t, r, chain, 64, chain, o);
+      cr[ro] = 1; cr[ro + 1] = 1; cr[ro + 2] = 1; cr[ro + 3] = 0;
+    } else if (i === n - 1) {
+      const p = t.parent[r];
+      resolveStretchRow(t, r, dyn.transforms, p * TRANSFORM_FLOATS, slotRatios(dyn, p), slotRatioOffset(dyn, p), chain, o, cr, ro);
+    } else {
+      resolveStretchRow(t, r, chain, o - 8, cr, ro - 4, chain, o, cr, ro);
+    }
+  }
+  const w = t.world, b = row * 8, o = (n - 1) * 8, ro = (n - 1) * 4;
+  for (let k = 0; k < 8; k++) w[b + k] = chain[o + k];
+  for (let k = 0; k < 4; k++) t.worldRatios[row * 4 + k] = cr[ro + k];
+  writeChild(t, dyn, row);
+  if (t.kind[row] !== 0) setSlotRatios(dyn, t.child[row], cr[ro], cr[ro + 1], cr[ro + 2]);
+}
+
+/**
+ * The offset of a new row of kind 1 that keeps its child where it is: stretchCompose inverted. The offset point is the
+ * child's position brought into the parent's frame and divided by its ratios (0 across a ratio of 0), the offset
+ * rotation the parent's inverse times the child's, mirrored back through the parent's negative axes, and the axis
+ * factors the child's axis lengths divided by those the parent's scale gives the offset's axes (signed as the rule
+ * signs them); the offset's scale takes the largest. A joint parent's joint is then taken out of it (its TRS inverted).
+ * The child's next resolve gives back its transform where the rule is exact, and its axis lengths otherwise.
+ */
+function keepWorldStretched(t: Attachments, dyn: DynamicSet, row: number): void {
+  const p = t.parent[row], c = t.child[row], pr = t.rowOf[p], st = dyn.st!;
+  const pw: ArrayLike<number> = pr >= 0 ? t.world : dyn.transforms, po = pr >= 0 ? pr * 8 : p * TRANSFORM_FLOATS;
+  const prs: ArrayLike<number> = pr >= 0 ? t.worldRatios : slotRatios(dyn, p), pro = pr >= 0 ? pr * 4 : slotRatioOffset(dyn, p);
+  const px = pw[po], py = pw[po + 1], pz = pw[po + 2], u = pw[po + 3], qx = -pw[po + 4], qy = -pw[po + 5], qz = -pw[po + 6], qw = pw[po + 7];
+  const rx = prs[pro], ry = prs[pro + 1], rz = prs[pro + 2];
+  const tr = dyn.transforms, o = c * TRANSFORM_FLOATS, cr = st.ratios, co = c * STRETCH_FLOATS;
+  // The offset point: R⁻¹ (child − parent) / u, divided by the ratios.
+  const dx = tr[o] - px, dy = tr[o + 1] - py, dz = tr[o + 2] - pz;
+  const vx = 2 * (qy * dz - qz * dy), vy = 2 * (qz * dx - qx * dz), vz = 2 * (qx * dy - qy * dx);
+  const iu = u !== 0 ? 1 / u : 0;
+  const lx = (dx + qw * vx + (qy * vz - qz * vy)) * iu, ly = (dy + qw * vy + (qz * vx - qx * vz)) * iu, lz = (dz + qw * vz + (qx * vy - qy * vx)) * iu;
+  const f = t.offset, b = row * 8;
+  f[b] = rx !== 0 ? lx / rx : 0; f[b + 1] = ry !== 0 ? ly / ry : 0; f[b + 2] = rz !== 0 ? lz / rz : 0;
+  // The rotation: parent⁻¹ · child, then mirrored back through the parent's negative axes.
+  const cx = tr[o + 4], cy = tr[o + 5], cz = tr[o + 6], cw = tr[o + 7];
+  const hx = qw * cx + qx * cw + qy * cz - qz * cy, hy = qw * cy - qx * cz + qy * cw + qz * cx;
+  const hz = qw * cz + qx * cy - qy * cx + qz * cw, hw = qw * cw - qx * cx - qy * cy - qz * cz;
+  const sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1, sz = rz < 0 ? -1 : 1;
+  const ax = sy * sz * hx, ay = sx * sz * hy, az = sx * sy * hz, aw = hw;
+  f[b + 4] = ax; f[b + 5] = ay; f[b + 6] = az; f[b + 7] = aw;
+  // The axis factors: the child's axis lengths over those the parent's scale gives the offset's axes.
+  const n0 = Math.hypot((1 - 2 * (ay * ay + az * az)) * rx, 2 * (ax * ay + aw * az) * ry, 2 * (ax * az - aw * ay) * rz);
+  const n1 = Math.hypot(2 * (ax * ay - aw * az) * rx, (1 - 2 * (ax * ax + az * az)) * ry, 2 * (ay * az + aw * ax) * rz);
+  const n2 = Math.hypot(2 * (ax * az + aw * ay) * rx, 2 * (ay * az - aw * ax) * ry, (1 - 2 * (ax * ax + ay * ay)) * rz);
+  const uc = tr[o + 3];
+  const f0 = u * n0 !== 0 ? uc * cr[co] / (u * n0) * sx : 0;
+  const f1 = u * n1 !== 0 ? uc * cr[co + 1] / (u * n1) * sy : 0;
+  const f2 = u * n2 !== 0 ? uc * cr[co + 2] / (u * n2) * sz : 0;
+  const a0 = f0 < 0 ? -f0 : f0, a1 = f1 < 0 ? -f1 : f1, a2 = f2 < 0 ? -f2 : f2;
+  const most = a0 >= a1 ? (a0 >= a2 ? a0 : a2) : a1 >= a2 ? a1 : a2;
+  f[b + 3] = most;
+  const a = t.offsetAxes, a4 = row * 4;
+  a[a4] = most > 0 ? f0 / most : 1; a[a4 + 1] = most > 0 ? f1 / most : 1; a[a4 + 2] = most > 0 ? f2 / most : 1;
+  const src = t.source[row];
+  if (src === null) return;
+  // A joint parent: the offset above is the joint composed with the row's offset; take the joint's TRS out of it.
+  const jc = t.jointScratch, m = src.model, j = t.joint[row] * 12;
+  jc[8] = m[j + 3]; jc[9] = m[j + 7]; jc[10] = m[j + 11];
+  writeJointWorld(jc, 0, 0, 0, 0, 1, 0, 0, 0, 1, m[j], m[j + 1], m[j + 2], m[j + 4], m[j + 5], m[j + 6], m[j + 8], m[j + 9], m[j + 10]);
+  const js = jc[3], jx = -jc[4], jy = -jc[5], jz = -jc[6], jw = jc[7];
+  const ex = f[b] - jc[0], ey = f[b + 1] - jc[1], ez = f[b + 2] - jc[2];
+  const wx = 2 * (jy * ez - jz * ey), wy = 2 * (jz * ex - jx * ez), wz = 2 * (jx * ey - jy * ex);
+  const ij = js !== 0 ? 1 / js : 0;
+  f[b] = (ex + jw * wx + (jy * wz - jz * wy)) * ij;
+  f[b + 1] = (ey + jw * wy + (jz * wx - jx * wz)) * ij;
+  f[b + 2] = (ez + jw * wz + (jx * wy - jy * wx)) * ij;
+  f[b + 3] *= ij;
+  f[b + 4] = jw * ax + jx * aw + jy * az - jz * ay;
+  f[b + 5] = jw * ay - jx * az + jy * aw + jz * ax;
+  f[b + 6] = jw * az + jx * ay - jy * ax + jz * aw;
+  f[b + 7] = jw * aw - jx * ax - jy * ay - jz * az;
 }

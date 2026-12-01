@@ -28,13 +28,15 @@
 // created (ensureForwardVariants), before its first frame. All creation is
 // asynchronous.
 
-import forwardWgsl, { forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
+import forwardWgsl, {
+  forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR, MODULE_STRETCH,
+} from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, layoutEntries } from './bindings.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import {
-  ALPHA_BLEND, ALPHA_MASK, FEATURE_COLORS, FEATURE_LOW, FEATURE_MORPH, FEATURE_SPECULAR_SHIFT, FEATURE_TEXTURES, GROUP_SPECULAR,
+  ALPHA_BLEND, ALPHA_MASK, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_SPECULAR,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
   UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, featureSpecular, groupFeatures,
 } from './materials.ts';
@@ -169,14 +171,16 @@ export function variantSpecular(variant: number): number {
 /**
  * The module-level features of a word (shaders/forward.wgsl.ts MODULE_*): a texture placed on its own needs the
  * placement code, an unlit material or vertex colours the extended text, morph targets the morph text (the extended
- * one with its vertex entry points), and a specular state the specular text of whichever of these it needs.
+ * one with its vertex entry points), and a specular state the specular text of whichever of these it needs. A stretch
+ * twin row (and its mirror) needs the stretch text: whichever of these with the stretch entry points appended.
  */
 export function moduleFeatures(word: number): number {
-  const morph = (word & FEATURE_MORPH) !== 0;
+  const morph = (word & FEATURE_MORPH) !== 0, stretch = (word & FEATURE_STRETCH) !== 0;
   return ((word & UVX_ALL) !== 0 ? MODULE_PLACED : 0)
-    | (morph || (word & (UNLIT | FEATURE_COLORS)) !== 0 ? MODULE_EXTENDED : 0)
+    | (morph || stretch || (word & (UNLIT | FEATURE_COLORS)) !== 0 ? MODULE_EXTENDED : 0)
     | (morph ? MODULE_MORPH : 0)
-    | (featureSpecular(word) !== 0 ? MODULE_SPECULAR : 0);
+    | (featureSpecular(word) !== 0 ? MODULE_SPECULAR : 0)
+    | (stretch ? MODULE_STRETCH : 0);
 }
 
 /**
@@ -245,6 +249,8 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const word = variantWord(fp.features, variant), base = baseVariant(variant);
   const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
   const morph = (word & FEATURE_MORPH) !== 0;
+  // A stretch twin draws with the stretch entry points; its mirror twin with the same ones and clockwise front faces.
+  const stretch = (word & FEATURE_STRETCH) !== 0, mirror = (word & FEATURE_MIRROR) !== 0;
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
   const module = features === 0 ? fp.module : shaderModule(fp.cache, forwardModuleName(features), forwardModuleWgsl(features));
@@ -256,7 +262,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${fp.colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}`;
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${fp.colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
@@ -268,7 +274,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
     layout: pipelineLayoutFor(fp, groupFeatures(word), morph),
     vertex: {
       module,
-      entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph ? '_morph' : ''),
+      entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph ? '_morph' : '') + (stretch ? '_stretch' : ''),
       buffers: [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static')],
       ...(extended ? { constants: { VERTEX_COLOR: colors } } : {}),
     },
@@ -280,7 +286,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
         : maps,
       targets: [{ format: fp.colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
     },
-    primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: doubleSided ? 'none' : 'back' },
+    primitive: { topology: 'triangle-list', frontFace: mirror ? 'cw' : 'ccw', cullMode: doubleSided ? 'none' : 'back' },
     depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: alpha !== ALPHA_BLEND, depthCompare: 'greater-equal' },
     multisample: { count: fp.sampleCount },
   }).then(p => { fp.pipelines[variant] = p; return p; });

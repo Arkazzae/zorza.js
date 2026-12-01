@@ -11,10 +11,33 @@
 // 62k-vertex meshes, merged in pairs, took 0.74–0.81 s in Node on the busy
 // reference laptop, most of the bench load scene's scene build).
 //
+// A placement with a per-axis scale (StaticInstanceDesc.scale as three numbers,
+// mirrors included) is baked exactly, by the packer's rule (src/core/math/
+// bake-frame.ts): positions through rotation · scale, normals through the inverse
+// transpose, tangents through the map with their handedness recomputed, and the
+// winding of a mirrored placement flipped. A uniform placement is baked by the
+// arithmetic it always was, so its merged vertices are the same bytes.
+//
 // Pure: no GPU access, so it is tested in Node.
 
+import { bakeFrame, linearTRS } from '../core/math/bake-frame.ts';
 import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
 import { decodeVertices, encodeVertices, type VertexStreams } from './vertex-layout.ts';
+
+/**
+ * A static's scale as three numbers when it is not one positive uniform scale (a per-axis scale, or a negative one: a
+ * mirror), else null: such a placement is drawn as it always was. Three equal positive numbers count as uniform.
+ */
+export function staticAxes(scale: number | ArrayLike<number>): [number, number, number] | null {
+  if (typeof scale === 'number') return scale > 0 ? null : [scale, scale, scale];
+  const x = scale[0], y = scale[1], z = scale[2];
+  return x === y && y === z && x > 0 ? null : [x, y, z];
+}
+
+/** The uniform scale of a static whose staticAxes is null. */
+export function staticUniform(scale: number | ArrayLike<number>): number {
+  return typeof scale === 'number' ? scale : scale[0];
+}
 
 export interface MergeInput {
   readonly meshes: readonly MeshDesc[];
@@ -69,6 +92,23 @@ interface Unit {
   local: Uint32Array;
 }
 
+/**
+ * Whether static `si` stays instanced rather than merged: its mesh is placed more than once (`uses` counts the
+ * placements per mesh), skinned, over `maxVertices` vertices or has morph targets, or one of its materials may not be
+ * merged. mergeStatics decides with it, and the scene build asks it ahead (which placements with a per-axis scale need
+ * stretch twins).
+ */
+export function staysInstanced(
+  meshes: readonly MeshDesc[], statics: readonly StaticInstanceDesc[], uses: ArrayLike<number>, si: number,
+  mergeableMaterial: (material: number) => boolean, maxVertices = MERGE_MAX_VERTICES,
+): boolean {
+  const s = statics[si], m = meshes[s.mesh];
+  const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
+  // A mesh with morph targets is drawn by the morph variants from its own vertices and deltas: never merged.
+  return !(uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined
+    && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
+}
+
 export function mergeStatics(input: MergeInput): MergeResult {
   const { meshes, statics } = input;
   const uses = new Uint32Array(meshes.length);
@@ -80,10 +120,7 @@ export function mergeStatics(input: MergeInput): MergeResult {
     const s = statics[si];
     const m = meshes[s.mesh];
     const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
-    // A mesh with morph targets is drawn by the morph variants from its own vertices and deltas: never merged.
-    const ok = uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined
-      && m.submeshes.every((_, k) => input.mergeableMaterial(materialOf(k)));
-    if (!ok) { instanced.push(si); continue; }
+    if (staysInstanced(meshes, statics, uses, si, input.mergeableMaterial, maxVertices)) { instanced.push(si); continue; }
     const indices = readIndices(m);
     for (const [k, sm] of m.submeshes.entries()) {
       const material = materialOf(k);
@@ -140,7 +177,7 @@ export function mergeStatics(input: MergeInput): MergeResult {
       sources.push(u.stat);
       const [px, py, pz] = [s.position[0], s.position[1], s.position[2]];
       const [qx, qy, qz, qw] = [s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]];
-      const sc = s.scale;
+      const axes = staticAxes(s.scale);
       const lm = s.lightmap;
       const rot = (x: number, y: number, z: number, o: Float32Array, at: number): void => {
         const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
@@ -148,6 +185,14 @@ export function mergeStatics(input: MergeInput): MergeResult {
         o[at + 1] = y + qw * ty + (qz * tx - qx * tz);
         o[at + 2] = z + qw * tz + (qx * ty - qy * tx);
       };
+      if (axes !== null) {
+        bakeStretched(u, d, out, vo, axes, lm, rot, px, py, pz, qx, qy, qz, qw);
+        for (let k = 0; k < u.local.length; k++) indices[io + k] = u.local[k] + vo;
+        vo += u.verts.length;
+        io += u.local.length;
+        continue;
+      }
+      const sc = staticUniform(s.scale);
       for (let k = 0; k < u.verts.length; k++) {
         const v = u.verts[k], w = vo + k;
         rot(d.positions[v * 3] * sc, d.positions[v * 3 + 1] * sc, d.positions[v * 3 + 2] * sc, out.positions, w * 3);
@@ -177,4 +222,33 @@ export function mergeStatics(input: MergeInput): MergeResult {
     merged.push({ mesh: outMeshes.length - 1, chunk: g.chunk, material: g.material, tint: g.tint, atlas: g.atlas, lightMask: g.lightMask, sources });
   }
   return { instanced, meshes: outMeshes, merged };
+}
+
+/**
+ * One unit of a placement with a per-axis scale `axes`, baked into out at vertex vo: positions rot(axes ⊙ p) + position,
+ * the frame by the packer's rule (bakeFrame), uv0 as it is and uv1 through the lightmap placement, as for any static.
+ * A mirror flips the winding of the unit's triangles in place.
+ */
+function bakeStretched(
+  u: Unit, d: VertexStreams, out: VertexStreams, vo: number, axes: readonly number[], lm: StaticInstanceDesc['lightmap'],
+  rot: (x: number, y: number, z: number, o: Float32Array, at: number) => void,
+  px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number,
+): void {
+  const sx = axes[0], sy = axes[1], sz = axes[2];
+  const m: number[] = [], nm: number[] = [], f = [0, 0, 0, 0, 0, 0, 0];
+  const det = linearTRS(qx, qy, qz, qw, sx, sy, sz, m, nm);
+  for (let k = 0; k < u.verts.length; k++) {
+    const v = u.verts[k], w = vo + k;
+    rot(d.positions[v * 3] * sx, d.positions[v * 3 + 1] * sy, d.positions[v * 3 + 2] * sz, out.positions, w * 3);
+    out.positions[w * 3] += px; out.positions[w * 3 + 1] += py; out.positions[w * 3 + 2] += pz;
+    bakeFrame(m, nm, d.normals[v * 3], d.normals[v * 3 + 1], d.normals[v * 3 + 2],
+      d.tangents[v * 4], d.tangents[v * 4 + 1], d.tangents[v * 4 + 2], d.tangents[v * 4 + 3], true, f);
+    out.normals[w * 3] = f[0]; out.normals[w * 3 + 1] = f[1]; out.normals[w * 3 + 2] = f[2];
+    out.tangents[w * 4] = f[3]; out.tangents[w * 4 + 1] = f[4]; out.tangents[w * 4 + 2] = f[5]; out.tangents[w * 4 + 3] = f[6];
+    out.uv0[w * 2] = d.uv0[v * 2]; out.uv0[w * 2 + 1] = d.uv0[v * 2 + 1];
+    const u1 = d.uv1![v * 2], v1 = d.uv1![v * 2 + 1];
+    out.uv1![w * 2] = lm ? u1 * lm.scale[0] + lm.offset[0] : u1;
+    out.uv1![w * 2 + 1] = lm ? v1 * lm.scale[1] + lm.offset[1] : v1;
+  }
+  if (det < 0) for (let t = 0; t < u.local.length; t += 3) { const a = u.local[t + 1]; u.local[t + 1] = u.local[t + 2]; u.local[t + 2] = a; }
 }

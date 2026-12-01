@@ -79,9 +79,12 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 9–11   the specular state (SPECULAR_*, 0–4; materialSpecular)          material
  *   bits 12–16  the engine's glass; 17–23 the second UV set; 24 an animated base-colour placement: reserved, not built
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
- *   bits 26–29  reserved for morph targets; 30–31 free
+ *   bits 26–29  reserved for morph targets
+ *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
+ *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
  * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
- * them is its own index and its variant keeps the number it had.
+ * them is its own index and its variant keeps the number it had. Bit 31 makes the word negative as a JavaScript
+ * int32; the table (forward-pipelines.ts) stores words as int32 and only masks them, never compares them.
  */
 /** The texture set's bits. */
 export const FEATURE_TEXTURES = 0xff;
@@ -94,6 +97,16 @@ export const FEATURE_SPECULAR = 7 << FEATURE_SPECULAR_SHIFT;
 export const FEATURE_LOW = 0xfff;
 /** The geometry has morph targets. */
 export const FEATURE_MORPH = 1 << 25;
+/**
+ * A stretch twin row (ARCHITECTURE §5, Instance data): the geometry is drawn by instances with a per-axis scale, whose
+ * ratios the vertex stage reads from the region behind the transform slots (the stretch entry points).
+ */
+export const FEATURE_STRETCH = 1 << 30;
+/**
+ * A mirror twin row: the per-axis scale has an odd number of negative components, so the pipeline's front faces are
+ * clockwise. Always with FEATURE_STRETCH; the module and entry points are the stretch ones.
+ */
+export const FEATURE_MIRROR = 1 << 31;
 
 /** The material's half of its feature words: its texture set and its specular state. */
 export function materialFeatures(m: MaterialDesc): number {

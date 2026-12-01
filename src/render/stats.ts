@@ -148,6 +148,11 @@ export interface Stats {
   attachments: number;
   attachmentsVisited: number;
   attachmentsResolved: number;
+  /**
+   * Rows recomputed this frame under a stretched parent whose true transform has shear, which the child's rotation and
+   * per-axis scale leave out (ARCHITECTURE §15, Attachments): never silent.
+   */
+  attachmentsSheared: number;
   /** Anchors registered and visible after this frame's projection. */
   anchors: number;
   anchorsVisible: number;
@@ -191,7 +196,7 @@ export function createStats(): Stats {
     shadowCacheHits: 0, shadowCacheMisses: 0, shadowViewsIdle: 0, shadowCacheHitRate: 0, shadowBytes: 0,
     clustered: 0, clusterEntries: 0, clusterOverflow: 0, clusterUploadBytes: 0,
     instancesAlive: 0, instanceSlots: 0, instanceSlotsFree: 0, instancesSpawned: 0, instancesRemoved: 0, dynamicSortRebuilds: 0, instanceGenerationWraps: 0,
-    attachments: 0, attachmentsVisited: 0, attachmentsResolved: 0, anchors: 0, anchorsVisible: 0,
+    attachments: 0, attachmentsVisited: 0, attachmentsResolved: 0, attachmentsSheared: 0, anchors: 0, anchorsVisible: 0,
     opaqueColor: 0, opaqueDepth: 0, opaqueColorBytes: 0,
   };
 }

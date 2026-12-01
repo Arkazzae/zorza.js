@@ -80,6 +80,7 @@ Every frame runs in this order: the game's `update`, the removal flush, the atta
 | `chunkSize` | 16 | Edge of the static chunk grid, in metres. Must be positive. |
 | `keepMergedSources` | `false` | Keep meshes on the GPU even when every placement of them was merged into static geometry. Without it, spawning such a mesh fails. |
 | `lightCulling` | `'auto'` | `'flat'`, `'clustered'` or `'auto'`; see [lights](../guides/lights-and-shadows.md#many-lights). |
+| `stretch` | none | Meshes (indices or names; `true`: every mesh) whose dynamic instances may take a per-axis scale, mirrors included (`setScale`). Every instance of a listed mesh draws through its stretch pipelines, its proportions 1 until set; their stretch and mirror pipelines are compiled while the scene loads and the dynamic set keeps 16 more bytes per slot. Instances of other meshes, and a scene without it, are exactly what they were. See [per-axis scale](../guides/scenes-and-instances.md#per-axis-scale-and-mirrors). |
 
 ## Scene
 
@@ -94,10 +95,14 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `isAliveSince` | `(handle, epoch) => boolean` | `isAlive`, and false when the handle names a later instance after the slot's handles repeated. |
 | `slotOf` | `(handle) => number` | Transform slot of a live handle, or `-1`. |
 | `instancesAlive`, `maxInstances`, `generationLimit` | `number` (read-only) | Live instances; the handle split in use; reuses of one slot before its handles repeat. |
-| `setTransform` | `(handle, px, py, pz, qx, qy, qz, qw, scale) => void` | Position, unit quaternion `[x, y, z, w]` and uniform scale. A dead handle is ignored. |
+| `setTransform` | `(handle, px, py, pz, qx, qy, qz, qw, scale) => void` | Position, unit quaternion `[x, y, z, w]` and uniform scale. A dead handle is ignored. On an instance of a mesh listed in `SceneOptions.stretch` the scale sets the largest axis and keeps the per-axis ratios, and a negative one mirrors it through its origin. A negative scale on an instance of any other mesh is not supported. |
+| `setScale` | `(handle, sx, sy, sz) => void` | Per-axis scale; negative components mirror (an odd number of them reverses the winding, which the instance then draws with clockwise front faces). Unequal or negative components need the mesh listed in `SceneOptions.stretch`, otherwise it throws naming the mesh; equal non-negative ones write the uniform scale. Throws on a non-finite component. Allocation-free. |
+| `setTransformAxes` | `(handle, px, py, pz, qx, qy, qz, qw, sx, sy, sz) => void` | `setTransform` with a per-axis scale (`setScale`'s rules). |
 | `setPosition` | `(handle, px, py, pz) => void` | |
 | `transforms` | `Float32Array` (read-only) | 8 floats per slot: `px, py, pz, scale, qx, qy, qz, qw`, at `slotOf(handle) * 8`. Replaced when spawning grows storage, so read it after spawning. |
 | `markMoved` | `(firstSlot, count) => void` | Marks slots written directly through `transforms`. |
+| `stretch` | `Float32Array` (read-only) | 4 floats per slot, `rx, ry, rz, 0` at `slotOf(handle) * 4`: each axis scale divided by the slot's word 3 (`transforms[slot * 8 + 3]`), which must be the largest absolute axis scale, so ratios lie in [-1, 1], negative on a mirrored axis. Unchecked, like `transforms`; `writeScale` splits a scale. Empty in a scene without `SceneOptions.stretch`; replaced when spawning grows storage. |
+| `markStretched` | `(firstSlot, count) => void` | Marks slots whose ratios were written through `stretch`; they are uploaded, count as moved for the shadow views, and a slot whose mirror changed is re-sorted. |
 | `setTint` | `(handle, r, g, b, a) => void` | Linear RGBA multiplied into the base colour and alpha. |
 | `setVisible` | `(handle, visible) => void` | |
 | `setMorphWeights` | `(handle, weights: ArrayLike<number>, offset = 0) => void` | Morph weights of an instance of a mesh with morph targets: `weights[offset ...]`, one per target; when the array ends sooner the rest keep theirs. Only a changed weight is uploaded. A no-op for a dead handle or a mesh without targets. Allocation-free. |
@@ -111,7 +116,7 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 | `markJoints` | `(first, count) => void` | |
 | `attach` | `(child, parent, options?: AttachOptions) => boolean` | Attaches `child` to `parent`, or to a joint of the animated instance that skins `parent`. `false` when either handle is dead. Fails on a cycle or a chain deeper than `MAX_ATTACH_DEPTH` (8). |
 | `detach` | `(child) => boolean` | Detaches in place; the world transform does not change. |
-| `setAttachmentOffset` | `(child, offset: ArrayLike<number>) => boolean` | Offset layout: `px, py, pz, scale, qx, qy, qz, qw`. |
+| `setAttachmentOffset` | `(child, offset: ArrayLike<number>) => boolean` | Offset layout: `px, py, pz, scale, qx, qy, qz, qw`, and optionally `sx, sy, sz`: factors per axis of the offset's scale, for a child of a listed mesh (8 numbers leave them at 1). |
 | `parentOf` | `(child) => number` | Parent handle, else 0. |
 | `anchors`, `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor` | see [Anchors](#anchors) | |
 | `exposure` | `number` (default 1) | Manual exposure multiplier; multiplied by auto exposure when that is on. |
@@ -137,10 +142,12 @@ A `Scene` is built by `engine.createScene` and owns its GPU objects. Handles are
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `offset` | identity | Offset in the parent's space: `px, py, pz, scale, qx, qy, qz, qw`. |
+| `offset` | identity | Offset in the parent's space: `px, py, pz, scale, qx, qy, qz, qw`, and optionally three factors per axis of its scale for a child of a listed mesh. |
 | `keepWorld` | `false` | Compute the offset so the child stays where it is now. Overrides `offset`. |
 | `joint` | none | `{ source, index }`: follow joint `index` of an animated instance (`source` is an `AnimInstance`, or anything with its shape). |
 | `onParentRemoved` | `'remove'` | `'remove'` despawns the child with its parent; `'detach'` leaves it in place. |
+
+`writeScale(transforms, stretch, slot, sx, sy, sz) => number` (exported from `src/engine.ts`) writes word 3 of `transforms` (the largest absolute component) and the slot's ratios into `stretch`, and returns 1 when an odd number of components is negative. Mark both: `markMoved` and `markStretched`.
 
 ## Camera
 
@@ -213,7 +220,7 @@ interface SceneContent {
 }
 ```
 
-`StaticInstanceDesc`: `mesh`, `position`, `rotation` (unit quaternion), `scale` (uniform), and optionally `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights` (fixed, for a mesh with morph targets). Statics never move after `createScene`.
+`StaticInstanceDesc`: `mesh`, `position`, `rotation` (unit quaternion), `scale` (a number, or three numbers per axis; negative values mirror; none may be 0), and optionally `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights` (fixed, for a mesh with morph targets). Statics never move after `createScene`.
 
 `MaterialDesc` fields are listed in the [materials guide](../guides/materials-and-textures.md#material-fields). `MeshDesc` is the renderer's mesh record: quantised vertex bytes in one of the two layouts of [ARCHITECTURE.md §5](../../ARCHITECTURE.md#vertex-layouts), indices, the dequantisation box and one submesh per material. The pack reader fills it, and so do [`buildMesh` and `buildMeshes`](#meshes-built-in-code) from plain arrays, rather than writing the vertex bytes yourself. `MeshDesc.morph` (a `MorphDesc`) holds morph targets: `targetCount`, `attributes` (1 position; 2 with normal; 3 with tangent), `deltas` (snorm16 pairs, `targetCount × vertexCount × words × 4` bytes), `scales` (three per target) and default `weights`. A mesh with it is never merged, draws with pipeline variants of its own, and is culled with `boundsMin`/`boundsMax`, which must hold every shape its weights can give it.
 
@@ -277,7 +284,7 @@ The result: `aabbMin`/`aabbMax` are the box of the positions (the dequantisation
 | `fetchPackStream` | `(url, options?) => Promise<Pack>` | `fetch`es a pack and opens it as a stream. `options` may carry `init` (a `RequestInit`), `verify`, `onSection` and `onProgress`. Falls back to `openPack` when the response has no body. Throws a `PackError` on a non-OK status. |
 | `openPackStream` | `(stream: ReadableStream<Uint8Array>, options?) => Promise<Pack>` | Resolves once the header and the TOC are parsed; sections become available as their bytes arrive. `pack.done` settles when the stream is consumed. |
 | `openPack` | `(buffer: ArrayBuffer \| Uint8Array, options?) => Promise<Pack>` | A pack held completely in memory. Raw sections are zero-copy views. |
-| `placeModel` | `(content, model, position, rotation = [0, 0, 0, 1], scale = 1) => StaticInstanceDesc[]` | One static placement for every static mesh of a model. Skinned meshes are skipped; spawn them. |
+| `placeModel` | `(content, model, position, rotation = [0, 0, 0, 1], scale = 1) => StaticInstanceDesc[]` | One static placement for every static mesh of a model; `scale` is a number or three (per axis). Skinned meshes are skipped; spawn them. |
 | `PackError` | class | Thrown for corrupt, truncated or unsupported packs. |
 
 Options: `verify` (default `true`) checks the CRC-32 of every section and every index; `onProgress(loaded, total)` and `onSection(index, bytes)` are stream-mode callbacks.

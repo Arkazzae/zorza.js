@@ -23,7 +23,8 @@
 // (test/render/specular.test.ts). forwardModuleWgsl(features) and
 // forwardModuleName(features) are the one entry the pipelines use: the text and
 // the name of the module with the given module-level features (MODULE_*), the
-// default text without any.
+// default text without any; MODULE_STRETCH appends the per-axis scale entry
+// points of shaders/stretch.wgsl.ts to the text it would otherwise be.
 
 import { SPECULAR_TEXTURES, bindingsWgsl } from '../src/render/bindings.ts';
 import {
@@ -34,6 +35,7 @@ import common from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
 import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
+import { forwardStretchPiece } from './stretch.wgsl.ts';
 
 // The three pieces the placed module adds. Each starts with a line break and is spliced in at the
 // end of a line, so leaving them out gives back the default text byte for byte.
@@ -474,21 +476,34 @@ export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = 
 
 /**
  * Module-level features (forward-pipelines.ts moduleFeatures): the pieces a forward module has. MODULE_MORPH implies
- * MODULE_EXTENDED (the morph text is the extended text with the morph entry points).
+ * MODULE_EXTENDED (the morph text is the extended text with the morph entry points), and so does MODULE_STRETCH (the
+ * stretch text is the extended, morph or specular text it would otherwise be with the stretch entry points appended,
+ * shaders/stretch.wgsl.ts).
  */
 export const MODULE_PLACED = 1;
 export const MODULE_EXTENDED = 2;
 export const MODULE_MORPH = 4;
 export const MODULE_SPECULAR = 8;
+export const MODULE_STRETCH = 16;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended ? '.extended' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}`;
+  // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
+  const stretch = (features & MODULE_STRETCH) !== 0;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}`;
 }
+
+const stretchText = new Map<number, string>();
 
 /** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
 export function forwardModuleWgsl(features: number): string {
+  if (features & MODULE_STRETCH) {
+    const base = (features & ~MODULE_STRETCH) | MODULE_EXTENDED;
+    let text = stretchText.get(base);
+    if (text === undefined) stretchText.set(base, text = forwardModuleWgsl(base) + forwardStretchPiece((features & MODULE_MORPH) !== 0));
+    return text;
+  }
   const placed = (features & MODULE_PLACED) !== 0, morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   if (features & MODULE_SPECULAR) return forwardSpecularWgsl(placed, extended, morph);
   if (morph) return forwardMorphWgsl(placed);

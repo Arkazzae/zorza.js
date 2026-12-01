@@ -6,11 +6,18 @@
 // The feature word (2026-12-01, §20 Material features) changed the nine texts of placed and specular materials and
 // nothing else: their parameter regions are found through the frame uniform's counts.w instead of arrayLength. For
 // each, the test puts the two lines of before back and checks the text hashes as it did then.
+//
+// The per-axis instance scale (2026-12-01, §5 Instance data) added ten texts (the stretch modules: each an existing text
+// with one piece appended, test/render/stretch.test.ts) and changed none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import forwardWgsl, { forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
-import { shadowDepthMorphWgsl, shadowDepthWgsl, shadowTileWgsl } from '../../shaders/shadow.wgsl.ts';
+import forwardWgsl, {
+  forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR, MODULE_STRETCH,
+} from '../../shaders/forward.wgsl.ts';
+import {
+  shadowDepthMorphStretchWgsl, shadowDepthMorphWgsl, shadowDepthStretchWgsl, shadowDepthWgsl, shadowTileWgsl,
+} from '../../shaders/shadow.wgsl.ts';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 
@@ -31,6 +38,17 @@ const FIXTURE: Record<string, readonly [string, string?]> = {
   'shadow.depth': ['a95cbedd666849e8155bbdd9a6053fa6d03b8d421bb352bec40403e0476f4940'],
   'shadow.depth.morph': ['6bb4ec3a532922dadf820b95aac467914f16378327d669fcb384513801a28611'],
   'shadow.tile': ['54aa476499c55befd0a98c3ac94eb770b6f58b5b69c324649482c61ba60372df'],
+  // The stretch modules (per-axis instance scale), new with it.
+  'forward.stretch': ['b237eb31be6b2fe5313113b4a41e547ce65d7c421d1e2ae8372425b873852efe'],
+  'forward.placed.stretch': ['7d39a35ed7a29c21a7f08121065607c7ddea98a27da92f36e5e8fe5330ef6a14'],
+  'forward.morph.stretch': ['85bfd6befa96b736981ff8a21ab92e844415a407fc175afa0140f6d5aa58b890'],
+  'forward.placed.morph.stretch': ['ca6cb189144a76b7c89f4826aa1b5e2d4fb34162dc36a2d965cfb4288d72e54f'],
+  'forward.stretch.specular': ['0396e32c1d8282e980e49bd75a9c8e3d02bcd15c9c2dd7abe907153745d83999'],
+  'forward.placed.stretch.specular': ['f82dae0e34cdd70050280d5f2ba36eeea06b9af3adc3ecec2c861da267a4a718'],
+  'forward.morph.stretch.specular': ['6cecc5fba0a7444d1edb4e362a39793e6a7aedd2d0eb442ec35fd9c9621daec0'],
+  'forward.placed.morph.stretch.specular': ['dacad9b0f244bded106934312d6be9694105b710d272b1347469941809ce0307'],
+  'shadow.depth.stretch': ['78c3b26faa43f4e05b53912b3949675a553f10d9001ef100b3fc3ca392a62a0e'],
+  'shadow.depth.morph.stretch': ['05c53aff5dcc1712baf878c54ae56da79553ddbd90c9e71a7c39781387e3f632'],
 };
 
 /** The lines the feature word changed, [now, before]. */
@@ -45,21 +63,23 @@ const REGION_LINES: readonly (readonly [string, string])[] = [
   ],
 ];
 
-/** Every combination of module features, by the name the pipelines create its module under. */
-function forwardModules(): Map<string, string> {
+/** Every combination of module features (without the stretch feature unless `stretch`), by the name the pipelines create its module under. */
+function forwardModules(stretch = false): Map<string, string> {
   const out = new Map<string, string>();
-  for (let f = 0; f < 16; f++) {
-    const features = f & MODULE_MORPH ? f | MODULE_EXTENDED : f;
+  for (let f = 0; f < (stretch ? 32 : 16); f++) {
+    const features = f & (MODULE_MORPH | MODULE_STRETCH) ? f | MODULE_EXTENDED : f;
     out.set(forwardModuleName(features), forwardModuleWgsl(features));
   }
   return out;
 }
 
 test('module texts: every forward and shadow module hashes as the fixture says', () => {
-  const texts = forwardModules();
-  assert.equal(texts.size, 12);
+  assert.equal(forwardModules().size, 12);
+  const texts = forwardModules(true);
+  assert.equal(texts.size, 20);
   assert.equal(texts.get('forward'), forwardWgsl);
   texts.set('shadow.depth', shadowDepthWgsl).set('shadow.depth.morph', shadowDepthMorphWgsl).set('shadow.tile', shadowTileWgsl);
+  texts.set('shadow.depth.stretch', shadowDepthStretchWgsl).set('shadow.depth.morph.stretch', shadowDepthMorphStretchWgsl);
   assert.deepEqual([...texts.keys()].sort(), Object.keys(FIXTURE).sort());
   for (const [name, text] of texts) assert.equal(sha(text), FIXTURE[name][0], name);
 });

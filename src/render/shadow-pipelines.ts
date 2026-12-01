@@ -10,14 +10,20 @@
 //                   depth away from the light (negative under reverse-Z).
 //                   Opaque variants are vertex-only; mask variants alpha-test.
 //                   Blend variants are never used (blended surfaces do not cast).
+//                   Stretched casters (feature word bit 30) take the stretch
+//                   depth pipelines; their mirror twins (bit 31) the same ones,
+//                   since no depth pipeline culls a face, so winding does not
+//                   matter to shadows.
 //   clear           a tile back to depth 0 (reverse-Z far) under a viewport.
 
-import { shadowDepthMorphWgsl, shadowDepthWgsl, shadowTileWgsl } from '../../shaders/shadow.wgsl.ts';
+import {
+  shadowDepthMorphStretchWgsl, shadowDepthMorphWgsl, shadowDepthStretchWgsl, shadowDepthWgsl, shadowTileWgsl,
+} from '../../shaders/shadow.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
-import { FEATURE_MORPH } from './materials.ts';
+import { FEATURE_MORPH, FEATURE_STRETCH } from './materials.ts';
 import {
   BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, PIPELINE_VARIANTS, VARIANT_SLOTS, type ForwardPipelines,
 } from './forward-pipelines.ts';
@@ -51,6 +57,12 @@ export interface ShadowPipelines {
   morphReady: Promise<void> | null;
   /** The morph depth pipelines by base variant (12), once morphReady has settled. */
   readonly morphDepth: GPURenderPipeline[];
+  /** Settles when the stretch depth pipelines exist (4, and 4 for morph targets); null until a scene with stretched instances asks. */
+  stretchReady: Promise<void> | null;
+  morphStretchReady: Promise<void> | null;
+  /** The stretch depth pipelines by base variant (12), and those of casters with morph targets, once ready. */
+  readonly stretchDepth: GPURenderPipeline[];
+  readonly morphStretchDepth: GPURenderPipeline[];
 }
 
 const DEPTH_STATE: GPUDepthStencilState = {
@@ -116,7 +128,10 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
   // Every 16-bit variant number from the start, as the forward array; the custom range stays empty.
   const depth = new Array<GPURenderPipeline>(VARIANT_SLOTS);
   for (let variant = 0; variant < PIPELINE_VARIANTS; variant++) depth[variant] = byBase[baseVariant(variant)];
-  return { viewLayout, depth, byBase, filled: FEATURE_INDEX_FIRST, clear, cache, forward, morphReady: null, morphDepth: [] };
+  return {
+    viewLayout, depth, byBase, filled: FEATURE_INDEX_FIRST, clear, cache, forward, morphReady: null, morphDepth: [],
+    stretchReady: null, morphStretchReady: null, stretchDepth: [], morphStretchDepth: [],
+  };
 }
 
 /**
@@ -136,17 +151,41 @@ export function ensureShadowMorph(sp: ShadowPipelines): Promise<void> {
 }
 
 /**
+ * The depth pipelines of stretched casters (shadows/stretch module; with `morph`, those of stretched casters with
+ * morph targets, under the morph draw group), made once by the first scene that has such content, while it loads.
+ * Their mirror twins draw with the same ones: depth pipelines cull no face.
+ */
+export function ensureShadowStretch(sp: ShadowPipelines, morph: boolean): Promise<void> {
+  if (!morph && sp.stretchReady === null) {
+    const module = shaderModule(sp.cache, 'shadow.depth.stretch', shadowDepthStretchWgsl);
+    const layout = pipelineLayout(sp.cache, 'shadow.depth', [sp.viewLayout, sp.forward.materialLayout, sp.forward.drawLayout]);
+    const jobs = depthJobs(sp.cache, module, layout, 'stretch', 0, BASE_VARIANTS);
+    sp.stretchReady = Promise.all(jobs).then(pipelines => { for (let b = 0; b < BASE_VARIANTS; b++) sp.stretchDepth[b] = pipelines[b]; });
+  }
+  if (morph && sp.morphStretchReady === null) {
+    const module = shaderModule(sp.cache, 'shadow.depth.morph.stretch', shadowDepthMorphStretchWgsl);
+    const drawLayout = ensureMorphLayouts(sp.forward);
+    const layout = pipelineLayout(sp.cache, 'shadow.depth.morph', [sp.viewLayout, sp.forward.materialLayout, drawLayout]);
+    const jobs = depthJobs(sp.cache, module, layout, 'morph_stretch', 0, BASE_VARIANTS);
+    sp.morphStretchReady = Promise.all(jobs).then(pipelines => { for (let b = 0; b < BASE_VARIANTS; b++) sp.morphStretchDepth[b] = pipelines[b]; });
+  }
+  return (morph ? sp.morphStretchReady : sp.stretchReady)!;
+}
+
+/**
  * Points the variants of every word the engine's table has given an index since the last call (forward-pipelines.ts
  * featureIndex) at their depth pipelines, so the shadow views replay the forward lists' draws of them: those of meshes
  * with morph targets at the morph depth pipelines, which a scene with such a mesh has awaited (ensureShadowMorph)
- * before it calls this. Load time.
+ * before it calls this, and those of stretch twin rows (and their mirrors) at the stretch ones (ensureShadowStretch).
+ * Load time.
  */
 export function fillShadowDepth(sp: ShadowPipelines): void {
   const table = sp.forward.features;
   for (; sp.filled < table.next; sp.filled++) {
-    const morph = (table.words[sp.filled] & FEATURE_MORPH) !== 0;
-    if (morph && sp.morphDepth.length === 0) return;
-    const source = morph ? sp.morphDepth : sp.byBase;
+    const word = table.words[sp.filled];
+    const morph = (word & FEATURE_MORPH) !== 0, stretch = (word & FEATURE_STRETCH) !== 0;
+    const source = stretch ? (morph ? sp.morphStretchDepth : sp.stretchDepth) : morph ? sp.morphDepth : sp.byBase;
+    if (source.length === 0) return;
     for (let b = 0; b < BASE_VARIANTS; b++) sp.depth[sp.filled * BASE_VARIANTS + b] = source[b];
   }
 }

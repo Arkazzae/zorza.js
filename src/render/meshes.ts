@@ -1,12 +1,17 @@
 // Mesh arena: every mesh of a scene appended into one vertex buffer per
 // layout and one index buffer per index format, so draws switch buffers only
 // when the layout or index format changes. Each submesh becomes a "geometry"
-// row the draw lists refer to by index.
+// row the draw lists refer to by index. A mesh whose instances may take a
+// per-axis scale (SceneOptions.stretch, or a static placed with three scales)
+// also gets twin rows after every mesh's own rows: a stretch row and a mirror
+// row per submesh, copies sharing its vertices and indices whose geometry
+// features carry FEATURE_STRETCH (and FEATURE_MIRROR), so the dynamic state key,
+// whose geometry field tells them apart, still decides the whole pipeline.
 
 import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
-import { geometryFeatures } from './materials.ts';
+import { FEATURE_MIRROR, FEATURE_STRETCH, geometryFeatures } from './materials.ts';
 import { MORPH_WORDS } from './morph.ts';
 import { strideOf } from './vertex-layout.ts';
 
@@ -50,6 +55,11 @@ export interface MeshArena {
   readonly geometry: GeometryTable;
   /** First geometry row of each mesh; submesh s of mesh m is row firstGeometry[m] + s. */
   readonly firstGeometry: Uint32Array;
+  /**
+   * First stretch twin row of each mesh, or −1 for a mesh without twins: submesh s's stretch row is
+   * twinGeometry[m] + s and its mirror row twinGeometry[m] + submeshCount[m] + s.
+   */
+  readonly twinGeometry: Int32Array;
   readonly submeshCount: Uint16Array;
   readonly meshInfo: Float32Array;
   /** Local bounding sphere per mesh: centre xyz, radius (around MeshDesc.boundsMin/boundsMax when given). */
@@ -122,9 +132,12 @@ function validateMorph(m: MeshDesc, where: string): void {
   }
 }
 
-/** `skip[i] = 1` keeps mesh i out of the GPU buffers (its geometry rows still exist for bookkeeping). */
+/**
+ * `skip[i] = 1` keeps mesh i out of the GPU buffers (its geometry rows still exist for bookkeeping). `twins[i] = 1`
+ * gives mesh i stretch and mirror twin rows (MeshArena.twinGeometry).
+ */
 export function createMeshArena(
-  device: GPUDevice, mem: GpuMemory, meshes: readonly MeshDesc[], materialCount: number, skip?: Uint8Array,
+  device: GPUDevice, mem: GpuMemory, meshes: readonly MeshDesc[], materialCount: number, skip?: Uint8Array, twins?: ArrayLike<number>,
 ): MeshArena {
   const vertexBytes = [0, 0];
   const indexBytes = [0, 0];
@@ -138,6 +151,9 @@ export function createMeshArena(
     indexBytes[m.indexFormat === 'uint32' ? 1 : 0] += (m.indices.byteLength + 3) & ~3;
     submeshTotal += m.submeshes.length;
   }
+  let twinTotal = 0;
+  if (twins) for (let i = 0; i < meshes.length; i++) if (twins[i]) twinTotal += 2 * meshes[i].submeshes.length;
+  submeshTotal += twinTotal;
   const vdata = [new Uint8Array(vertexBytes[0]), new Uint8Array(vertexBytes[1])];
   const idata = [new Uint8Array(indexBytes[0]), new Uint8Array(indexBytes[1])];
   const vfill = [0, 0], ifill = [0, 0];
@@ -148,6 +164,7 @@ export function createMeshArena(
     material: new Uint32Array(submeshTotal), features: new Uint32Array(submeshTotal), morph: new Uint8Array(submeshTotal),
   };
   const firstGeometry = new Uint32Array(meshes.length);
+  const twinGeometry = new Int32Array(meshes.length).fill(-1);
   const firstVertex = new Uint32Array(meshes.length);
   const submeshCount = new Uint16Array(meshes.length);
   const meshInfo = new Float32Array(meshes.length * MESH_FLOATS);
@@ -217,7 +234,30 @@ export function createMeshArena(
     bounds[i * 4 + 3] = 0.5 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
     cullRadius[i] = Math.hypot(bounds[i * 4], bounds[i * 4 + 1], bounds[i * 4 + 2]) + bounds[i * 4 + 3];
   }
+  // Twin rows: a copy of each submesh row with the stretch bit, then one with the mirror bit too.
+  for (let i = 0; twinTotal > 0 && i < meshes.length; i++) {
+    if (!twins![i]) continue;
+    const first = firstGeometry[i], subs = submeshCount[i];
+    twinGeometry[i] = g;
+    for (let k = 0; k < 2; k++) {
+      for (let s = 0; s < subs; s++, g++) {
+        const from = first + s;
+        geometry.mesh[g] = i;
+        geometry.layout[g] = geometry.layout[from];
+        geometry.indexFormat[g] = geometry.indexFormat[from];
+        geometry.firstIndex[g] = geometry.firstIndex[from];
+        geometry.indexCount[g] = geometry.indexCount[from];
+        geometry.baseVertex[g] = geometry.baseVertex[from];
+        geometry.material[g] = geometry.material[from];
+        geometry.features[g] = (geometry.features[from] | FEATURE_STRETCH | (k === 1 ? FEATURE_MIRROR : 0)) >>> 0;
+        geometry.morph[g] = geometry.morph[from];
+      }
+    }
+  }
   const vertexBuffers = vdata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX) : null);
   const indexBuffers = idata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'indices.u32' : 'indices.u16', d, GPUBufferUsage.INDEX) : null);
-  return { vertexBuffers, indexBuffers, geometry, firstGeometry, firstVertex, submeshCount, meshInfo, bounds, aabbs, cullRadius, uploaded, meshLayout, names };
+  return {
+    vertexBuffers, indexBuffers, geometry, firstGeometry, twinGeometry, firstVertex, submeshCount, meshInfo, bounds, aabbs, cullRadius, uploaded,
+    meshLayout, names,
+  };
 }

@@ -252,6 +252,8 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       attach: [[h, h], { returns: false }], detach: [[h], { returns: false }], setAttachmentOffset: [[h, [0, 0, 0, 1, 0, 0, 0, 1]], { returns: false }],
       setTransform: [[h, 1, 2, 3, 0, 0, 0, 1, 1], { returns: undefined }], setPosition: [[h, 1, 2, 3], { returns: undefined }],
       markMoved: [[1, 1], { returns: undefined }], setTint: [[h, 1, 0, 0, 1], { returns: undefined }], setVisible: [[h, false], { returns: undefined }],
+      stretch: [[], { check: (v) => (v as Float32Array).length === 0 }], setScale: [[h, 1, 2, 3], { returns: undefined }],
+      setTransformAxes: [[h, 1, 2, 3, 0, 0, 0, 1, 1, 2, 3], { returns: undefined }], markStretched: [[1, 1], { returns: undefined }],
       setMorphWeights: [[h, [0.5]], { returns: undefined }],
       setLayerIntensity: [[0, 2], { returns: undefined }], setLight: [[0, content().lights[0]], { returns: undefined }],
       setLightPosition: [[0, 1, 1, 1], { returns: undefined }], setLightDirection: [[0, 0, -1, 0], { returns: undefined }],

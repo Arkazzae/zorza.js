@@ -17,6 +17,10 @@
 //   scene=morph   morph targets: static instances with fixed weights, spawned ones with animated weights, a skinned
 //                 and morphed capsule, under a shadowed spot
 //   scene=specular   KHR_materials_specular in every pipeline state it uses, under a shadowed spot
+//   scene=stretch    per-axis instance scale and mirrors: merged and instanced statics, spawned, skinned and morphed
+//                    instances, attachments under stretched and mirrored parents, under a shadowed spot
+//   stretch=1        list every mesh in SceneOptions.stretch (any scene): its instances draw through the stretch twins,
+//                    ratios 1 (measures what listing costs a uniform instance)
 //   cluster=flat|clustered|auto (or 0|1)   local light walk (SceneOptions.lightCulling)
 //   shadowcache=0   debug: re-render static shadow casters every frame (measures the cache)
 //   shadows=0       turn every light's shadows off (A/B of the whole shadow cost)
@@ -68,6 +72,7 @@ import { buildPlacementScene } from '../shared/scene-placement.ts';
 import { buildUnlitScene } from '../shared/scene-unlit.ts';
 import { buildMorphScene } from '../shared/scene-morph.ts';
 import { buildSpecularScene } from '../shared/scene-specular.ts';
+import { buildStretchScene } from '../shared/scene-stretch.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -183,6 +188,7 @@ async function main(): Promise<void> {
     ['unlit', buildUnlitScene],
     ['morph', buildMorphScene],
     ['specular', buildSpecularScene],
+    ['stretch', buildStretchScene],
   ]);
   const build = builders.get(sceneName);
   if (!build) throw new Error(`unknown scene ${sceneName} (have ${[...builders.keys()].join(', ')})`);
@@ -197,7 +203,8 @@ async function main(): Promise<void> {
       ...l, shadow: { ...l.shadow, ...(shadowRes !== null ? { resolution: Number(shadowRes) } : {}), ...(moveThreshold !== null ? { moveThreshold: Number(moveThreshold) } : {}) },
     }),
   };
-  const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling });
+  const listAll = params.get('stretch') === '1' ? { stretch: true } : {};
+  const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling, ...listAll });
   if (params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
   if (params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
   if (params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));

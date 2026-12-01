@@ -5,6 +5,7 @@
 
 import { GlbError, accessorFormat, readFloatAccessor, readUintAccessor } from './glb.ts';
 import type { Glb } from './glb.ts';
+import { bakeFrame } from '../../src/core/math/bake-frame.ts';
 import { mat4Det3, normalMatrix, transform3, transformPoint, transformVector } from './math.ts';
 import type { Mat4 } from './math.ts';
 import { MORPH_FLOATS, faceNormal, fixNormals, gatherStreams, normalize3, packInfluences } from '../../src/asset/vertex-streams.ts';
@@ -332,16 +333,14 @@ function flatNormalsFor(p: Float32Array, idx: Uint32Array): Float32Array {
 
 /**
  * Bakes a model-space transform into the streams. Normals use the inverse
- * transpose; tangent handedness is recomputed from the transformed bitangent.
+ * transpose; tangent handedness is recomputed from the transformed bitangent
+ * (src/core/math/bake-frame.ts, the rule the static merge shares).
  * Returns true when the transform mirrors (winding must be flipped).
  */
 function bakeTransform(s: VertexStreams, m: Mat4): boolean {
   const nm = normalMatrix(m);
   const det = mat4Det3(m);
   const p = [0, 0, 0];
-  const n = [0, 0, 0];
-  const t = [0, 0, 0];
-  const b = [0, 0, 0];
   for (let i = 0; i < s.count; i++) {
     transformPoint(m, s.position[i * 3], s.position[i * 3 + 1], s.position[i * 3 + 2], p);
     s.position[i * 3] = p[0];
@@ -350,27 +349,24 @@ function bakeTransform(s: VertexStreams, m: Mat4): boolean {
   }
   if (s.morph) bakeMorph(s, m, nm);
   if (!nm) return det < 0; // singular transform: normals are fixed up from faces afterwards
+  // The 3×3 linear part, column-major.
+  const linear = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
+  const f = [0, 0, 0, 0, 0, 0, 0];
+  const tangents = s.tangent;
   for (let i = 0; i < s.count; i++) {
-    const nx = s.normal[i * 3], ny = s.normal[i * 3 + 1], nz = s.normal[i * 3 + 2];
-    transform3(nm, nx, ny, nz, n);
-    normalize3(n);
-    if (s.tangent) {
-      const tx = s.tangent[i * 4], ty = s.tangent[i * 4 + 1], tz = s.tangent[i * 4 + 2];
-      const sign = s.tangent[i * 4 + 3] < 0 ? -1 : 1;
-      // Original bitangent = sign · cross(n, t).
-      const bx = sign * (ny * tz - nz * ty), by = sign * (nz * tx - nx * tz), bz = sign * (nx * ty - ny * tx);
-      transformVector(m, tx, ty, tz, t);
-      transformVector(m, bx, by, bz, b);
-      normalize3(t);
-      const cx = n[1] * t[2] - n[2] * t[1], cy = n[2] * t[0] - n[0] * t[2], cz = n[0] * t[1] - n[1] * t[0];
-      s.tangent[i * 4] = t[0];
-      s.tangent[i * 4 + 1] = t[1];
-      s.tangent[i * 4 + 2] = t[2];
-      s.tangent[i * 4 + 3] = cx * b[0] + cy * b[1] + cz * b[2] < 0 ? -1 : 1;
+    const t = tangents !== null ? i * 4 : 0;
+    bakeFrame(linear, nm, s.normal[i * 3], s.normal[i * 3 + 1], s.normal[i * 3 + 2],
+      tangents !== null ? tangents[t] : 0, tangents !== null ? tangents[t + 1] : 0, tangents !== null ? tangents[t + 2] : 0,
+      tangents !== null ? tangents[t + 3] : 1, tangents !== null, f);
+    if (tangents !== null) {
+      tangents[t] = f[3];
+      tangents[t + 1] = f[4];
+      tangents[t + 2] = f[5];
+      tangents[t + 3] = f[6];
     }
-    s.normal[i * 3] = n[0];
-    s.normal[i * 3 + 1] = n[1];
-    s.normal[i * 3 + 2] = n[2];
+    s.normal[i * 3] = f[0];
+    s.normal[i * 3 + 1] = f[1];
+    s.normal[i * 3 + 2] = f[2];
   }
   return det < 0;
 }
