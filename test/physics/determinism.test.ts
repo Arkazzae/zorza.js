@@ -64,6 +64,28 @@ test('snapshot, step, restore, step gives the same hashes', () => {
   for (let i = 0; i < 200; i++) { w.step(1 / 60); assert.equal(w.hash(), first[i], `step ${i} after restore`); }
 });
 
+test('a snapshot taken while discs pour onto a pile restores bit for bit', () => {
+  // Thin discs landing on each other while more are created: warm-start
+  // impulses by feature id, restitution's approach speeds, overlap being
+  // pushed out and the sleep timers it holds, new bodies after the restore.
+  const w = new World();
+  table(w);
+  const disc = S.cylinder(0.00165, 0.0195);
+  const pour = (i: number): void => {
+    if (i % 6 !== 0 || i >= 60) return;
+    const r = rng(100 + i);
+    for (let k = 0; k < 8; k++) {
+      w.createBody({ shape: disc, mass: 0.0115, friction: 0.5, restitution: 0.2, position: [(r() - 0.5) * 0.06, 0.1 + r() * 0.05, (r() - 0.5) * 0.06], rotation: axisAngle(r() - 0.5, r() - 0.5, r() - 0.5, r() * 6), linearVelocity: [0, -1, 0] });
+    }
+  };
+  for (let i = 0; i < 30; i++) { pour(i); w.step(1 / 60); }
+  const snap = w.snapshot();
+  const first: number[] = [];
+  for (let i = 30; i < 240; i++) { pour(i); w.step(1 / 60); first.push(w.hash()); }
+  w.restore(snap);
+  for (let i = 30; i < 240; i++) { pour(i); w.step(1 / 60); assert.equal(w.hash(), first[i - 30], `step ${i} after restore`); }
+});
+
 test('restore undoes bodies created and destroyed after the snapshot', () => {
   const w = scene(5);
   for (let i = 0; i < 60; i++) w.step(1 / 60);
