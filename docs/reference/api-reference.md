@@ -2,7 +2,7 @@
 
 Signatures and defaults of the engine's public API, as `src/engine.ts` exports it, plus the pack reader that produces the renderer's content. For a task-oriented introduction see the [guides](../README.md#guides); for the contract behind the API see [ARCHITECTURE.md §10](../../ARCHITECTURE.md#10-public-api-shape).
 
-A game that [installs the package](../start/installing.md) imports everything on this page from `zorzajs` (`src/index.ts`, which re-exports `src/engine.ts` and adds the pack reader, `EngineError`, `MaterialSpecular` and the orbit camera):
+A game that [installs the package](../start/installing.md) imports everything on this page from `zorzajs` (`src/index.ts`, which re-exports `src/engine.ts` and adds the pack reader, `EngineError`, `MaterialSpecular` and the [orbit camera](#orbit-camera)):
 
 ```ts
 import { createEngine, lookAt, fetchPackStream, placeModel, EngineError } from 'zorzajs';
@@ -39,7 +39,24 @@ Animation, audio, input, physics and math are separate modules with entries of t
 createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options?: EngineOptions): Promise<Engine>
 ```
 
-Requests a WebGPU adapter and device, configures the canvas (opaque), and compiles the engine's base pipelines. Throws an `EngineError` when WebGPU, an adapter or a canvas context is not available. A failed start-up keeps no device.
+Requests a WebGPU adapter and device, configures the canvas (opaque), and compiles the engine's base pipelines. Throws an `EngineError` when WebGPU, an adapter or a canvas context is not available; without an adapter the message names the reason `checkSupport` reports (below), says what to do and links the [browser requirements](../start/requirements.md#browser). A software fallback adapter starts (`caps.isFallbackAdapter`). A failed start-up keeps no device.
+
+```ts
+checkSupport(options?: { powerPreference?: GPUPowerPreference }): Promise<WebGPUSupport>
+isWebGPUAvailable(): Promise<boolean>
+```
+
+`checkSupport` makes the adapter request `createEngine` makes (`powerPreference` default `'high-performance'`), lets the adapter go and never throws. Call it before `createEngine` to show a page of your own instead of an error. `WebGPUSupport` is `{ supported, status, message }`: `supported` is true when `createEngine` can get an adapter; `message` says what is missing and what to do, for a page to show (empty for `'ok'`).
+
+| `status` | `supported` | Meaning |
+| --- | --- | --- |
+| `'ok'` | `true` | A hardware adapter. |
+| `'fallback-adapter'` | `true` | Only a software adapter: the engine starts, far slower than on a GPU. |
+| `'insecure-context'` | `false` | The page is not a secure context, so the browser hides WebGPU: serve it over `https://`, or from `localhost`. |
+| `'no-webgpu'` | `false` | `navigator.gpu` is missing: an old browser, WebGPU switched off, or not supported on that system yet. |
+| `'no-adapter'` | `false` | `navigator.gpu` offers no adapter: hardware acceleration off, a blocklisted GPU or driver, or a machine without a usable GPU (headless or virtual). |
+
+`isWebGPUAvailable()` is `(await checkSupport()).supported`, so it is true for a fallback adapter too.
 
 | `EngineOptions` field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -178,6 +195,39 @@ interface Camera {
 | `updateCamera(camera, aspect)` | Recomputes the matrices for an aspect ratio. The renderer calls it every frame; call it yourself when you need fresh matrices before the next frame (for picking, for example). |
 
 The projection is reverse-Z with an infinite far plane (near maps to 1, far to 0). The default position is `(0, 1.5, 4)` looking at the origin.
+
+### Orbit camera
+
+`src/scene/orbit.ts`, exported by `zorzajs` (not by `src/engine.ts`). Allocation-free per frame. Task-oriented introduction: [orbit camera controls](../guides/input.md#orbit-camera-controls).
+
+| Function | Meaning |
+| --- | --- |
+| `createOrbit(yaw?, pitch?, distance?, options?)` | A new `Orbit` (defaults 0.6, 0.35, 6). `options` (`OrbitOptions`) sets any field below, and `target`, `minTarget`, `maxTarget` from arrays. |
+| `attachOrbit(orbit, element, keyTarget?)` | Listens on `element`: left-drag or one finger rotates; right-drag, Shift-drag (or Ctrl, Cmd) or two fingers pan; the wheel, middle-drag or a pinch zoom; keys on `keyTarget` (default the element, which then needs a `tabindex`) when `enableKeys`. Captures the pointer while dragging, sets `touch-action: none` on the element and suppresses its context menu while `enablePan`. Returns a detach function that removes every listener, releases the capture and restores `touch-action`. |
+| `updateOrbit(orbit, dt)` | Applies the motion due over `dt` seconds (eased input, the glide after a release, a `focusOrbit` move); returns `true` while motion remains. Needed once per frame, before `applyOrbit`, with `damping`, `inertia` or an eased `focusOrbit`; with nothing in motion it changes nothing. |
+| `applyOrbit(orbit, camera)` | Writes the pose into the camera with `lookAt`, and copies `camera.fovY` into `orbit.fovY`. |
+| `focusOrbit(orbit, x, y, z, distance?, time?)` | Moves the target to the point and the distance (default: kept) with the time constant `time` in seconds (default `damping`; 0 jumps). Yaw and pitch are kept; pan and zoom in motion are dropped. To frame a sphere of radius r: `distance = r / Math.sin(camera.fovY / 2)`. |
+| `stopOrbit(orbit)` | Drops all motion still due; the pose stays where it is. |
+
+| `Orbit` field | Default | Meaning |
+| --- | --- | --- |
+| `yaw`, `pitch`, `distance`, `target` | 0.6, 0.35, 6, origin | The pose `applyOrbit` shows: yaw about +Y (0 puts the camera on the +Z side of the target), pitch positive above it. Writing it moves the camera at once. |
+| `minDistance`, `maxDistance` | 0.5, 100 | Distance limits. |
+| `minPitch`, `maxPitch` | −1.45, 1.45 | Pitch limits in radians, never beyond ±(π/2 − 0.001). |
+| `minYaw`, `maxYaw` | −∞, ∞ | Yaw limits in radians. |
+| `minTarget`, `maxTarget` | −∞, ∞ per axis | The box the target stays in (pan and focus). |
+| `damping` | 0 | Seconds: input reaches the pose with this time constant (63 % after one, 95 % after three) and the pose glides on by what is left when a drag ends. 0: input moves the pose in the event handler, and `updateOrbit` is not needed. |
+| `inertia` | 0 | Seconds: when longer than `damping`, a released drag keeps its speed and slows down with this time constant, so a flick glides on. A drag held still before release does not glide; a new press stops a glide. |
+| `enableRotate`, `enablePan`, `enableZoom` | `true` | Turn rotating, panning and zooming on or off. |
+| `enableKeys` | `false` | Arrow keys rotate (each arrow moves the camera its way), Shift and an arrow pans, `+` and `-` zoom. A press acts like a 16-pixel drag or a 100-pixel wheel step. |
+| `rotateSpeed` | 0.005 | Radians per CSS pixel of drag. |
+| `panSpeed` | 1 | 1: the point under the cursor, at the target's depth, follows the cursor. |
+| `zoomSpeed` | 0.001 | The distance is multiplied by `exp(deltaY · zoomSpeed)` per wheel event (line and page deltas count as 16 and 100 pixels). |
+| `zoomToCursor` | `false` | Wheel, pinch and middle-drag zoom towards the point under the cursor instead of the middle of the view. |
+| `fovY` | 50° | The vertical field of view pan and zoom-to-cursor scale with; `applyOrbit` keeps it equal to the camera's. |
+| `motion` | | Motion still due (internal layout). |
+
+Each kind of motion decays exponentially and moves the pose by exactly what the decay removed, so the result after a second is the same in 30 steps of `updateOrbit` or in 144. Coming from three.js's `OrbitControls`: `enableDamping: true, dampingFactor: f` (per frame, at 60 Hz) is `damping: −1 / (60 · ln(1 − f))` seconds, 0.325 s for the default 0.05; `rotateSpeed: r` is `rotateSpeed: 2π · r / element.clientHeight`; `zoomSpeed: z` is about `zoomSpeed: 0.0005 · z`; `panSpeed`, `target`, `minDistance`, `maxDistance`, `enableRotate`, `enablePan`, `enableZoom` and `zoomToCursor` mean the same; `minPolarAngle` and `maxPolarAngle` (from straight up) are `maxPitch = π/2 − minPolarAngle` and `minPitch = π/2 − maxPolarAngle`; `minAzimuthAngle`, `maxAzimuthAngle` are `minYaw`, `maxYaw`; `listenToKeyEvents(window)` is `enableKeys: true` with `window` as `keyTarget` (three.js's arrows pan and Shift-arrows rotate; here the other way round). From Babylon's `ArcRotateCamera`: `beta` is `π/2 − pitch` and `radius` is `distance`, while `alpha` is a yaw measured from +X in Babylon's left-handed frame; the `lower…Limit` and `upper…Limit` fields are the min and max fields; `inertia: i` (per frame) is about `damping: −1 / (60 · ln i)` seconds; `zoomToMouseLocation` is `zoomToCursor`.
 
 ## Post
 
@@ -378,4 +428,4 @@ These are not re-exported from `src/engine.ts`. Each has a package entry, an ent
 | Input | `zorzajs/input` | `src/input/index.ts` | `createInput`, `createActionMap`, `createLook`, `createTouchControls`, `createGestures`, the picking helpers, `Key` | [Input](../guides/input.md) |
 | Physics | `zorzajs/physics` | `src/physics/index.ts` | `World`, the shape functions, `QueryFilter` and the hit records, `CharacterController`, the builders, `debugDraw` (listed [above](#physics)) | [Physics](../guides/physics.md) |
 | Math | `zorzajs/core` | `src/core/index.ts` (the modules in `src/core/math/`) | `vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color` and `scalar`, as namespaces whose functions write into an `out` argument; `EngineError` | [Conventions](../../ARCHITECTURE.md#2-conventions) |
-| Orbit camera | `zorzajs` | `src/scene/orbit.ts` | `createOrbit`, `applyOrbit`, `attachOrbit` | The example pages use it for mouse orbiting. |
+| Orbit camera | `zorzajs` | `src/scene/orbit.ts` | `createOrbit`, `attachOrbit`, `updateOrbit`, `applyOrbit`, `focusOrbit`, `stopOrbit` (listed [above](#orbit-camera)) | [Input](../guides/input.md#orbit-camera-controls) |

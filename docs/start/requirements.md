@@ -4,7 +4,18 @@ What a player's browser needs, what a developer's machine needs, where the engin
 
 ## Browser
 
-WebGPU is required. `createEngine` throws an `EngineError` when `navigator.gpu` is missing, when no adapter is offered, or when the canvas has no `webgpu` context. The renderer is a WebGPU renderer; there is no fallback backend today.
+WebGPU is required. The renderer is a WebGPU renderer; there is no fallback backend today (a WebGL 2 tier is planned, below).
+
+To find out before starting, `checkSupport()` (or `isWebGPUAvailable()`) makes the adapter request `createEngine` makes and reports one of these; `createEngine` throws an `EngineError` with the same reason and advice when it gets no adapter, and also when the canvas has no `webgpu` context:
+
+| Status | What the player's browser lacks | What to do |
+| --- | --- | --- |
+| `insecure-context` | A secure context: browsers offer WebGPU only to pages served over `https://` or from `localhost` (`navigator.gpu` is missing on other pages). | Serve the game over `https://`; use `localhost` while developing. |
+| `no-webgpu` | `navigator.gpu`: the browser is too old, has WebGPU switched off, or does not support it on that system yet. | Use a current browser with WebGPU switched on. |
+| `no-adapter` | An adapter: hardware acceleration is off, the GPU or its driver is blocklisted, or the machine (a headless or virtual one) has no usable GPU. | Turn hardware acceleration on in the browser settings and update the GPU driver. Plain headless Chrome on Linux lands here or on `fallback-adapter`; for automated tests see [GPU testing](../development/gpu-testing.md). |
+| `fallback-adapter` | A hardware adapter: only a software one is offered. The engine starts on it (`engine.caps.isFallbackAdapter`), far slower than on a GPU. | As for `no-adapter`, or tell the player the game will be slow. |
+
+A game can call `checkSupport()` first and show its own page with `message` instead of the canvas ([API reference](../reference/api-reference.md#engine)).
 
 Besides WebGPU the engine uses these browser features:
 

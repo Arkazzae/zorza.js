@@ -5,7 +5,7 @@ From a clean checkout to a spinning crate on screen, then to the same scene load
 ## Before you start
 
 - **Node.js 24 or newer.** Node runs the `.ts` tools and strips types for the browser; there is no install step and no `node_modules`.
-- **A browser with WebGPU.** Chrome is what the engine is tested in; see [requirements](requirements.md). Without WebGPU, `createEngine` throws an `EngineError` ("WebGPU is not available in this browser.").
+- **A browser with WebGPU.** Chrome is what the engine is tested in; see [requirements](requirements.md). Without WebGPU, `createEngine` throws an `EngineError` that names the reason (no secure context, no `navigator.gpu`, no adapter) and what to do; `checkSupport()` reports the same before you start.
 - Pages in this repository import the engine by relative path, always with the `.ts` extension, and `tools/build.ts` rewrites those to `.js` in `dist/`. A game in its own repository installs the engine from npm instead (`npm install zorzajs`) and imports `zorzajs` ([Installing](installing.md)).
 
 ## 1. See the viewer
@@ -15,7 +15,7 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials`. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, and `pack`, which draws the pack at `file=<url>`. Add `tier=low|medium|high|ultra` to change the [quality tier](../guides/post-processing-and-quality.md#quality-tiers). Drag to orbit, wheel to zoom.
+Open `http://localhost:4180/examples/viewer/index.html?scene=materials`. Other scenes: `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, and `pack`, which draws the pack at `file=<url>`. Add `tier=low|medium|high|ultra` to change the [quality tier](../guides/post-processing-and-quality.md#quality-tiers). Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom towards the cursor; on a touch screen one finger orbits and two pinch and pan.
 
 `--mode plain` serves `dist/` directly. Without it the server runs in `opaque` mode, which puts the page in a sandboxed frame like a restrictive host does ([guide](../guides/restrictive-embeds.md)); its address is `http://localhost:4180/?page=examples/viewer/index.html&scene=materials`, and `http://localhost:4180/` lists the pages.
 

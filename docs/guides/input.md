@@ -1,6 +1,6 @@
 # Input
 
-Keyboard, pointer (mouse, pen and touch), gamepad and touch controls, read once per frame and mapped to named actions; a look helper for first- and third-person cameras; gestures; ray picking without a physics engine; and recording and replay. For someone wiring controls to a game.
+Keyboard, pointer (mouse, pen and touch), gamepad and touch controls, read once per frame and mapped to named actions; a look helper for first- and third-person cameras; the orbit camera of `zorzajs` for viewers and editors; gestures; ray picking without a physics engine; and recording and replay. For someone wiring controls to a game.
 
 The module is `src/input/index.ts`. It depends on `core` only, so it works with or without the renderer, and everything in it is allocation-free per frame (listeners allocate only what the browser hands them).
 
@@ -96,6 +96,28 @@ Query with `pressed`, `released`, `active`, `value`, `x`, `y`, `tapped`, `double
 `createLook(input, options)` turns pointer lock, mouse drag, a gamepad stick and a touch zone into `look.yaw` and `look.pitch` (and per-frame `yawDelta` and `pitchDelta`), the same whichever device moves them. Yaw turns about +Y, positive to the left; pitch positive looks up; yaw 0 and pitch 0 look down -Z. `look.forward(out)` writes the unit view direction.
 
 Pointer lock may be refused, and in a sandboxed frame without the permission it always is. The helper requests the lock inside a user gesture (a click on the element by default, `lockOnClick`), and when the lock is refused with a message that names the block it gives up for the session (`look.lockAvailable === false`) and drag takes over, with the same sensitivity, so your code never branches on whether the lock exists. Options: `mouseSensitivity`, `touchSensitivity`, `invertX`, `invertY`, `stickYawRate`, `stickPitchRate`, `pitchMin`, `pitchMax`, `dragButtons`, `touchZone`, `pointerLock`, and more ([`src/input/look.ts`](../../src/input/look.ts)).
+
+## Orbit camera controls
+
+For a viewer, an editor or a strategy camera: yaw, pitch and distance around a target point, driven by the mouse, touch and the wheel. It is in `zorzajs` (`src/scene/orbit.ts`), not in this module, and listens to the element itself; it needs no `createInput`.
+
+```ts
+import { applyOrbit, attachOrbit, createOrbit, focusOrbit, updateOrbit } from 'zorzajs';
+
+const orbit = createOrbit(0.6, 0.35, 12, { damping: 0.08, inertia: 0.25, zoomToCursor: true, maxPitch: 1.2 });
+orbit.target.set([0, 1, 0]);
+const detach = attachOrbit(orbit, canvas);       // detach() removes every listener
+
+engine.start(scene, camera, (dt) => {
+  updateOrbit(orbit, dt);                        // eases input and glides; returns false once at rest
+  applyOrbit(orbit, camera);
+});
+
+// Double-click a unit: move there and frame it, eased over the damping time.
+focusOrbit(orbit, unit.x, unit.y, unit.z, unit.radius / Math.sin(camera.fovY / 2));
+```
+
+Left-drag or one finger rotates; right-drag, Shift-drag or two fingers pan, so the point under the cursor follows it; the wheel, middle-drag or a pinch zoom, towards the cursor with `zoomToCursor`. `damping` (seconds) eases input in and lets the camera glide to a stop; `inertia` (seconds, longer than `damping`) lets a flick glide on at the speed it was released with. Both are frame-rate independent. With both at 0, the defaults, input moves the pose in the event handler and `updateOrbit` is not needed, which is how the orbit worked before it had them. The pose fields (`yaw`, `pitch`, `distance`, `target`) can be written at any time and move the camera at once; `stopOrbit` drops motion still due. Limits: `minDistance`/`maxDistance`, `minPitch`/`maxPitch`, `minYaw`/`maxYaw` and the box `minTarget`/`maxTarget`. Keys are off by default: `enableKeys = true` makes the arrows rotate, Shift and an arrow pan and `+`/`-` zoom, on the element (give the canvas a `tabindex`) or on the `keyTarget` passed to `attachOrbit`, such as `window`. Every field, and how three.js's `OrbitControls` and Babylon's `ArcRotateCamera` settings map onto them, is in the [API reference](../reference/api-reference.md#orbit-camera).
 
 ## Touch controls and gestures
 

@@ -59,13 +59,16 @@
 //                     then for on and for off: 5 series of up to 2048 ms each: frame span, bloom,
 //                     dof, depth, output pass], skipping the first 20 frames after each switch
 // In shot mode the grain pattern is held with the simulation (hold), auto exposure snaps, and
-// dynamic resolution stays off unless dynres=1, so screenshots repeat.
+// dynamic resolution stays off unless dynres=1, so screenshots repeat. The orbit camera is not
+// attached and not eased there, so cam= gives the same image every run.
+// Outside shot mode: drag rotates, right-drag or Shift-drag pans, the wheel zooms towards the cursor;
+// one finger rotates, two pinch and pan. The camera eases (damping) and glides after a flick (inertia).
 // Exposes globalThis.__zorza = { ready, error, frame, stats } (ARCHITECTURE §7); with dynamic
 // resolution on, stats.renderScaleTrace holds the scale every 15 frames.
 
 import { createEngine, generateLut, lutFromImage, lutFromStrip, neutralStrip, type Engine, type PostSettings, type Scene, type ToneMapper } from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';
-import { applyOrbit, attachOrbit, createOrbit } from '../../src/scene/orbit.ts';
+import { applyOrbit, attachOrbit, createOrbit, updateOrbit } from '../../src/scene/orbit.ts';
 import { buildMaterialsScene } from '../shared/scene-materials.ts';
 import { buildStressScene } from '../shared/scene-stress.ts';
 import { buildNormalsScene } from '../shared/scene-normals.ts';
@@ -280,7 +283,7 @@ async function main(): Promise<void> {
   if (maxLights !== null) scene.internal.lights.count = Math.min(scene.internal.lights.count, Number(maxLights));
 
   const camera = engine.createCamera();
-  const orbit = createOrbit(demo.orbit.yaw, demo.orbit.pitch, demo.orbit.distance);
+  const orbit = createOrbit(demo.orbit.yaw, demo.orbit.pitch, demo.orbit.distance, { damping: 0.08, inertia: 0.25, zoomToCursor: true });
   orbit.target.set(demo.orbit.target);
   if (fixedCam && fixedCam.length === 6) {
     orbit.yaw = fixedCam[0]; orbit.pitch = fixedCam[1]; orbit.distance = fixedCam[2];
@@ -302,7 +305,8 @@ async function main(): Promise<void> {
       if (fixedCam) applyOrbit(orbit, camera); else demo.shotCamera(camera, f);
       curDemo.update(curScene, f / 60, dt);
     } else {
-      if (auto) demo.shotCamera(camera, time * 60); else applyOrbit(orbit, camera);
+      if (auto) demo.shotCamera(camera, time * 60);
+      else { updateOrbit(orbit, dt); applyOrbit(orbit, camera); }
       curDemo.update(curScene, time, dt);
     }
   };

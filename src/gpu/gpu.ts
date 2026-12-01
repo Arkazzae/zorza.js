@@ -3,6 +3,7 @@
 
 import { capsFromDevice, requestableFeatures, type Caps } from './caps.ts';
 import { EngineError } from '../core/assert.ts';
+import { requestAdapter, supportError } from './support.ts';
 
 export interface GpuOptions {
   powerPreference?: GPUPowerPreference;
@@ -29,9 +30,10 @@ export interface Gpu {
 }
 
 export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}): Promise<Gpu> {
-  if (typeof navigator === 'undefined' || !navigator.gpu) throw new EngineError('WebGPU is not available in this browser.');
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: options.powerPreference ?? 'high-performance' });
-  if (!adapter) throw new EngineError('No WebGPU adapter is available.');
+  // The request checkSupport makes; no adapter throws an EngineError naming the reason (a fallback adapter starts).
+  const result = await requestAdapter(options.powerPreference ?? 'high-performance');
+  const adapter = result.adapter;
+  if (!adapter) throw supportError(result);
   const features = requestableFeatures(adapter, options.disableFeatures);
   // Default device limits are far below the adapter's (ARCHITECTURE §14): ask for the
   // adapter's values on the limits large scenes hit. Bind group layouts stay within the

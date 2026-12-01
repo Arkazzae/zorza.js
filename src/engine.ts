@@ -85,6 +85,7 @@ export type { PostSettings, ToneMapper } from './render/post-settings.ts';
 export { createPostSettings, sceneColorForDisplay } from './render/post-settings.ts';
 export type { ColorLut } from './render/post-lut.ts';
 export { generateLut, lutFromImage, lutFromStrip, neutralLut, neutralStrip } from './render/post-lut.ts';
+export { checkSupport, isWebGPUAvailable, type WebGPUStatus, type WebGPUSupport } from './gpu/support.ts';
 
 export interface EngineOptions {
   tier?: Tier;

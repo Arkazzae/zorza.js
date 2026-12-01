@@ -8,7 +8,7 @@ The package is named `zorzajs`. It is published on npm from version 0.3.0. From 
 
 | Import | Source | Contents |
 | --- | --- | --- |
-| `zorzajs` | `src/index.ts` | Everything `src/engine.ts` exports (`createEngine`, `Engine`, `Scene`, `SceneContent`, `LightDesc`, the post and anchor helpers, …), the pack reader (`fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `Pack`, `PackError`, `PackContent`), `EngineError`, `MaterialSpecular` and the orbit camera (`createOrbit`, `applyOrbit`, `attachOrbit`). |
+| `zorzajs` | `src/index.ts` | Everything `src/engine.ts` exports (`createEngine`, `Engine`, `Scene`, `SceneContent`, `LightDesc`, the post and anchor helpers, …), the pack reader (`fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `Pack`, `PackError`, `PackContent`), `EngineError`, `MaterialSpecular`, the WebGPU support check (`checkSupport`, `isWebGPUAvailable`) and the orbit camera (`createOrbit`, `attachOrbit`, `updateOrbit`, `applyOrbit`, `focusOrbit`, `stopOrbit`). |
 | `zorzajs/anim` | `src/anim/index.ts` | Animation: `createSkeleton`, `createClip`, `compileGraph`, `createAnimWorld`, IK, look-at, springs. |
 | `zorzajs/audio` | `src/audio/index.ts` | Audio: `createAudio` and the rest of the [audio guide](../guides/audio.md). |
 | `zorzajs/input` | `src/input/index.ts` | Input: `createInput`, `createActionMap`, `createLook`, `Key`, touch controls, gestures, picking. |
@@ -164,7 +164,7 @@ Nothing to add. `lib.dom` types the WebGPU interfaces (`GPUDevice` and the rest)
 
 ## Vite
 
-No settings. From npm (0.4.0 and later) Vite bundles the package's JavaScript; from the sources (npm releases before 0.4.0, git tags) it compiles their TypeScript in `node_modules`, in the dev server (which pre-bundles each entry) and in `vite build`. Tested with Vite 8.4.0. A page that imports only `createEngine` builds to 250 kB minified, 88 kB with gzip (the npm package of 0.4.0-dev, installed from its tarball by `tools/check-package.ts`), byte for byte the bundle Vite makes when the page imports `src/engine.ts` by path, so neither the entry nor the built JavaScript costs anything; one that imports only `createOrbit`, `EngineError` and `vec3` builds to under 1 kB. Vitest 5.1 runs tests that import the engine without settings.
+No settings. From npm (0.4.0 and later) Vite bundles the package's JavaScript; from the sources (npm releases before 0.4.0, git tags) it compiles their TypeScript in `node_modules`, in the dev server (which pre-bundles each entry) and in `vite build`. Tested with Vite 8.4.0. A page that imports only `createEngine` builds to 253 kB minified, 89 kB with gzip (the npm package of 0.4.0-dev, installed from its tarball by `tools/check-package.ts`), byte for byte the bundle Vite makes when the page imports `src/engine.ts` by path, so neither the entry nor the built JavaScript costs anything; one that imports only `createOrbit`, `EngineError` and `vec3` builds to 1.7 kB, 0.8 kB with gzip. Vitest 5.1 runs tests that import the engine without settings.
 
 Any other bundler works with the npm package of 0.4.0 and later, which is plain JavaScript modules. With the sources, it must compile TypeScript inside `node_modules`.
 
