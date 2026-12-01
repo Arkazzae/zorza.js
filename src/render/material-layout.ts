@@ -16,6 +16,8 @@
 //             (MaterialDesc.normalUv, ormUv, emissiveUv; placement blocks A and B below)
 //   region 3  KHR_materials_specular (MaterialDesc.specular; the specular block below)
 //   regions 4 and 5  reserved: the engine's glass and its textures' placements
+//   region 6  the base colour's placement of a material whose base colour is animated (MaterialDesc.animatedUv;
+//             the base placement block below; ARCHITECTURE §8, Material animation)
 
 import { defineStruct, f32Index } from './struct-layout.ts';
 
@@ -38,10 +40,11 @@ export const REGION_PARAMETERS = 0;
 export const REGION_PLACEMENT_A = 1;
 export const REGION_PLACEMENT_B = 2;
 export const REGION_SPECULAR = 3;
+export const REGION_BASE_PLACEMENT = 6;
 
-/** The regions a scene's parameter array has: up to the highest one its materials use. */
-export function materialRegions(placed: boolean, specular: boolean): number {
-  return specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
+/** The regions a scene's parameter array has: up to the highest one its materials use (`base`: an animated base colour). */
+export function materialRegions(placed: boolean, specular: boolean, base = false): number {
+  return base ? REGION_BASE_PLACEMENT + 1 : specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
 }
 
 // Placement block A (N + i), as float indices into the block. A 2×2 linear part is (a, b, c, d),
@@ -78,6 +81,12 @@ export const MS_FACTOR = M_BASE_COLOR;
 export const MS_UV_LINEAR = M_EMISSIVE;
 /** pbr.xy: offset of the specular textures' placement. */
 export const MS_UV_OFFSET = M_PBR;
+
+// Base placement block (6·N + i), in scenes with a material whose base colour is animated (FEATURE_BASE_UV).
+/** baseColor: linear part of the base colour texture's placement on uv0 (Scene.setTextureTransform writes it). */
+export const MP_BASE_LINEAR = M_BASE_COLOR;
+/** emissive.xy: offset of the base colour texture's placement. */
+export const MP_BASE_OFFSET = M_EMISSIVE;
 
 /**
  * WGSL expression for `count` floats at float index `at` of the MaterialParams value `v`: a whole

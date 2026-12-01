@@ -24,6 +24,11 @@ export const PATH_ROTATION = 1;
 export const PATH_SCALE = 2;
 /** Morph weights (glTF "weights"; pack-format CLIP_PATH_WEIGHTS): the channel's joint field is its first weight. */
 export const PATH_WEIGHTS = 3;
+/**
+ * Material channels (pack-format CLIP_PATH_TEXTURE_*, 4–6): a texture transform's offset, rotation or scale, sampled
+ * by src/anim/material-tracks.ts. A joint clip leaves them out.
+ */
+export const PATH_MATERIAL_FIRST = 4;
 export const INTERP_STEP = 0;
 export const INTERP_LINEAR = 1;
 export const INTERP_CUBIC = 2;
@@ -144,6 +149,7 @@ function checkJoints(skel: Skeleton, name: string, joints: ArrayLike<number>, pa
       }
       continue;
     }
+    if (paths !== undefined && paths[c] >= PATH_MATERIAL_FIRST) continue;
     if (joints[c] >= skel.jointCount) fail(`clip '${name}': channel ${c} targets joint ${joints[c]} of ${skel.jointCount}`);
   }
 }
@@ -199,7 +205,7 @@ export function createSampledClip(skel: Skeleton, data: ClipData): AnimClip {
   const animatedList: number[] = [];
   const d = data.data;
   for (let c = 0; c < data.channelJoint.length; c++) {
-    if (data.channelPath[c] === PATH_WEIGHTS) continue;
+    if (data.channelPath[c] === PATH_WEIGHTS || data.channelPath[c] >= PATH_MATERIAL_FIRST) continue;
     const path = data.channelPath[c], interp = data.channelInterpolation[c], size = valueSize(path);
     const track = data.channelTrack[c], keys = data.trackKeyCount[track], first = data.channelFirstValue[c];
     const stride = interp === INTERP_CUBIC ? size * 3 : size;

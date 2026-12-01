@@ -13,7 +13,7 @@ node tools/serve.ts --mode plain
 
 Open `http://localhost:4180/examples/viewer/index.html?scene=materials`.
 
-Drag to orbit, right-drag or Shift-drag to pan, and scroll to zoom. You can swap `?scene=` to any of the 23 built-in scenes (`materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `particles`, `swap`, `procedural`, `primitives`, or `pack` with `&file=<url>`) and add `&tier=low|medium|high|ultra` to test quality tiers.
+Drag to orbit, right-drag or Shift-drag to pan, and scroll to zoom. You can swap `?scene=` to any of the 24 built-in scenes (`materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `water`, `particles`, `swap`, `procedural`, `primitives`, or `pack` with `&file=<url>`) and add `&tier=low|medium|high|ultra` to test quality tiers.
 
 If you omit `--mode plain`, `tools/serve.ts` wraps pages in an opaque-origin sandbox iframe to match restrictive game hosts. Open `http://localhost:4180/` in that mode to browse all five example pages (`viewer`, `anim`, `audio`, `input`, `lifecycle`).
 

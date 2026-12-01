@@ -15,12 +15,15 @@
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
+  CLIP_PATH_TEXTURE_OFFSET,
+  CLIP_PATH_TEXTURE_SCALE,
   CLIP_PATH_WEIGHTS,
   PACK_HEADER_BYTES,
   PackError,
   REDUCED_KIND_CONSTANT,
   REDUCED_KIND_STEP,
   UNORM16_MAX,
+  clipPathFloats,
   clipSectionLayout,
   crc32,
   decodePackHeader,
@@ -33,10 +36,11 @@ import {
   tocEndOf,
 } from './pack-format.ts';
 import type { PackHeader, PackToc, ReducedClipFields, TocMaterial, TocSection, TocSpecular, TocTextureRef } from './pack-format.ts';
-import { placeMaterialUv, type UvPlacement } from './texture-transform.ts';
+import { placeMaterialUv, slotRefs, type UvPlacement, type UvSlot } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
   ColorSpace,
+  TextureSlot,
   MaterialDesc,
   MaterialSpecular,
   MeshDesc,
@@ -360,6 +364,21 @@ export interface ClipData {
    * dequantised from 'reduced-q16', whose error was measured with nlerp.
    */
   readonly rotationNlerp?: boolean;
+  /**
+   * What its material channels move (paths CLIP_PATH_TEXTURE_*, whose channelJoint indexes this; ARCHITECTURE §8,
+   * Material animation); absent when the clip has none. src/anim/material-tracks.ts samples them.
+   */
+  readonly targets?: readonly ClipTarget[];
+}
+
+/** A texture slot a clip's material channels move (TocClip.targets), with the transform the file gives it. */
+export interface ClipTarget {
+  /** Index into the model's materials (TocModel.materials; PackContent's model entry `materials` maps it to content). */
+  readonly material: number;
+  /** The renderer's slot (both specular textures are 'specular': one placement serves them). */
+  readonly slot: TextureSlot;
+  /** The slot's KHR_texture_transform in the file, what a property no channel moves keeps: [offsetU, offsetV, rotation, scaleU, scaleV]. */
+  readonly rest: readonly number[];
 }
 
 /**
@@ -433,8 +452,11 @@ export interface PackContent {
   readonly meshes: MeshDesc[];
   readonly textures: TextureDesc[];
   readonly materials: MaterialDesc[];
-  /** Per loaded model: its meshes as indices into `meshes`. */
-  readonly models: Map<string, { meshes: number[]; skeleton: number; clips: number[] }>;
+  /**
+   * Per loaded model: its meshes as indices into `meshes`, and its materials (TocModel.materials order) as indices into
+   * `materials`, −1 for one no mesh draws with (createMaterialTracks maps a clip's targets through it).
+   */
+  readonly models: Map<string, { meshes: number[]; skeleton: number; clips: number[]; materials: number[] }>;
   /** Material features the renderer's MaterialDesc cannot express, and what was done instead. */
   readonly warnings: string[];
 }
@@ -628,8 +650,11 @@ export class Pack {
     const l = clipSectionLayout(trackCount, channelCount);
     if (bytes.length < l.dataByteOffset || (bytes.length - l.dataByteOffset) % 4 !== 0) fail('section length does not fit its tables');
     const data = f32View(bytes, l.dataByteOffset, (bytes.length - l.dataByteOffset) / 4);
-    const jointCount = this.toc.skeletons[c.skeleton].jointCount;
-    const weightCount = this.toc.skeletons[c.skeleton].morphWeights?.length ?? 0;
+    // A clip that moves only materials has no skeleton (−1).
+    const skeleton = c.skeleton >= 0 ? this.toc.skeletons[c.skeleton] : null;
+    const jointCount = skeleton?.jointCount ?? 0;
+    const weightCount = skeleton?.morphWeights?.length ?? 0;
+    const targetCount = c.targets?.length ?? 0;
     const trackKeyCount = new Uint32Array(trackCount);
     const trackFirstTime = new Uint32Array(trackCount);
     for (let t = 0; t < trackCount; t++) {
@@ -655,8 +680,11 @@ export class Pack {
       const n = words[w + 1] >>> 16;
       const track = words[w + 2];
       const first = words[w + 3];
-      if (path > CLIP_PATH_WEIGHTS || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
-      if (path === CLIP_PATH_WEIGHTS) {
+      if (path > CLIP_PATH_TEXTURE_SCALE || interp > 2) fail(`channel ${k} has an invalid path or interpolation code`);
+      if (path >= CLIP_PATH_TEXTURE_OFFSET) {
+        if (joint >= targetCount) fail(`channel ${k} moves target ${joint} of ${targetCount}`);
+        if (n !== 0) fail(`channel ${k} has an invalid path word`);
+      } else if (path === CLIP_PATH_WEIGHTS) {
         if (n < 1 || joint + n > weightCount) fail(`channel ${k} drives morph weights ${joint} to ${joint + n - 1} of ${weightCount}`);
         channelWeights ??= new Uint16Array(channelCount);
         channelWeights[k] = n;
@@ -665,7 +693,7 @@ export class Pack {
         if (n !== 0) fail(`channel ${k} has an invalid path word`);
       }
       if (track >= trackCount) fail(`channel ${k} refers to missing track ${track}`);
-      const count = trackKeyCount[track] * (path === CLIP_PATH_WEIGHTS ? n : path === 1 ? 4 : 3) * (interp === 2 ? 3 : 1);
+      const count = trackKeyCount[track] * clipPathFloats(path, n) * (interp === 2 ? 3 : 1);
       if (first + count > data.length) fail(`channel ${k} values run past the data`);
       channelJoint[k] = joint;
       channelPath[k] = path;
@@ -687,7 +715,21 @@ export class Pack {
       channelFirstValue,
       data,
       ...(channelWeights ? { channelWeights } : {}),
+      ...(c.targets ? { targets: this.clipTargets(c.model, c.targets) } : {}),
     };
+  }
+
+  /** TocClip.targets with each slot's transform as the file gives it (identity where it has none). */
+  private clipTargets(model: number, targets: readonly { material: number; slot: UvSlot }[]): ClipTarget[] {
+    return targets.map((t) => {
+      const m = this.toc.materials[this.toc.models[model].materials[t.material]];
+      const tr = slotRefs(m)[t.slot]?.transform ?? null;
+      return {
+        material: t.material,
+        slot: t.slot === 'specularColor' ? 'specular' : t.slot,
+        rest: tr === null ? [0, 0, 0, 1, 1] : [tr.offset[0], tr.offset[1], tr.rotation, tr.scale[0], tr.scale[1]],
+      };
+    });
   }
 
   /**
@@ -704,7 +746,20 @@ export class Pack {
     const meshes: MeshDesc[] = [];
     const materials: MaterialDesc[] = [];
     const textureJobs: { pack: number; usage: TextureUsage; colorSpace: ColorSpace; mipmaps: boolean }[] = [];
-    const modelMap = new Map<string, { meshes: number[]; skeleton: number; clips: number[] }>();
+    const modelMap = new Map<string, { meshes: number[]; skeleton: number; clips: number[]; materials: number[] }>();
+    // The texture slots the loaded models' clips move, per pack material (KHR_animation_pointer; MaterialDesc.animatedUv).
+    const animated = new Map<number, Set<UvSlot>>();
+    for (const mi of models) {
+      const model = t.models[mi];
+      for (const ci of model.clips) {
+        for (const target of t.clips[ci].targets ?? []) {
+          const pm = model.materials[target.material];
+          let slots = animated.get(pm);
+          if (slots === undefined) animated.set(pm, slots = new Set());
+          slots.add(target.slot);
+        }
+      }
+    }
 
     const textureIndex = (ref: TocTextureRef, usage: TextureUsage): number => {
       const colorSpace: ColorSpace = usage === 'baseColor' || usage === 'emissive' || usage === 'specular' ? 'srgb' : 'linear';
@@ -726,7 +781,7 @@ export class Pack {
       let i = materialOf.get(pm);
       if (i !== undefined) return i;
       const m = t.materials[pm];
-      const desc = toMaterialDesc(m, textureIndex, (w) => warnings.push(`material '${m.name}': ${w}`));
+      const desc = toMaterialDesc(m, textureIndex, (w) => warnings.push(`material '${m.name}': ${w}`), animated.get(pm) ?? null);
       i = materials.length;
       materials.push(desc);
       materialOf.set(pm, i);
@@ -741,10 +796,14 @@ export class Pack {
         local.push(meshPromises.length);
         meshPromises.push(this.mesh(meshIndex));
       }
-      modelMap.set(model.name, { meshes: local, skeleton: model.skeleton, clips: model.clips });
+      modelMap.set(model.name, { meshes: local, skeleton: model.skeleton, clips: model.clips, materials: [] });
     }
     for (const desc of await Promise.all(meshPromises)) {
       meshes.push({ ...desc, submeshes: desc.submeshes.map((s) => ({ ...s, material: materialIndex(s.material) })) });
+    }
+    for (const mi of models) {
+      const model = t.models[mi];
+      modelMap.get(model.name)!.materials.push(...model.materials.map((pm) => materialOf.get(pm) ?? -1));
     }
     const textures = await Promise.all(
       textureJobs.map(async (job): Promise<TextureDesc> => {
@@ -777,6 +836,7 @@ function toMaterialDesc(
   m: TocMaterial,
   textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
   warn: (message: string) => void,
+  animated: ReadonlySet<UvSlot> | null = null,
 ): MaterialDesc {
   let occlusionStrength = m.occlusionStrength;
   let orm: TocTextureRef | null = null;
@@ -792,10 +852,11 @@ function toMaterialDesc(
     occlusionStrength = 0;
     warn('occlusion and metallic-roughness are separate images; bound metallic-roughness as ORM, occlusion dropped');
   }
-  const uv = placeMaterialUv(m);
+  const uv = placeMaterialUv(m, animated);
   for (const note of uv.notes) warn(note);
   // KHR_materials_unlit: base colour, vertex colour and alpha only; its other slots are fallbacks for viewers without it.
   const lit = !m.unlit;
+  const animatedUv = animatedSlotsOf(m, animated, orm, lit, warn);
   const sampler = placeMaterialSampler(m);
   for (const note of sampler.notes) warn(note);
   const s = m.emissiveStrength;
@@ -822,7 +883,36 @@ function toMaterialDesc(
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
     ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, textureIndex, warn) } : {}),
     ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),
+    ...(animatedUv.length > 0 ? { animatedUv } : {}),
+    ...(animatedUv.includes('baseColor') && uv.residual.baseColor ? { baseColorUv: uv.residual.baseColor } : {}),
   };
+}
+
+/**
+ * The renderer slots of `animated` that the material's MaterialDesc samples (MaterialDesc.animatedUv); a track on any
+ * other is dropped with a warning: an unlit material samples base colour only, and the ORM slot is the
+ * metallic-roughness image. A mask material whose base colour is animated alpha-tests its shadow at its mesh's UVs,
+ * without the placement, and the warning says so.
+ */
+function animatedSlotsOf(
+  m: TocMaterial, animated: ReadonlySet<UvSlot> | null, orm: TocTextureRef | null, lit: boolean, warn: (message: string) => void,
+): TextureSlot[] {
+  if (animated === null) return [];
+  const out: TextureSlot[] = [];
+  const refs = slotRefs(m);
+  for (const s of animated) {
+    const slot: TextureSlot = s === 'specularColor' ? 'specular' : s;
+    const sampled = s === 'baseColor' ? refs.baseColor !== null : !lit ? false : s === 'orm' ? orm !== null : refs[s] !== null;
+    if (!sampled) {
+      warn(`a clip moves the texture transform of ${s}, which this material does not sample; left out`);
+      continue;
+    }
+    if (!out.includes(slot)) out.push(slot);
+  }
+  if (out.includes('baseColor') && m.alphaMode === 'mask') {
+    warn('its base colour placement is animated, and its shadow alpha-tests the base colour at the mesh UVs, without the placement');
+  }
+  return out;
 }
 
 /**

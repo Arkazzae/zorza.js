@@ -175,6 +175,12 @@ export interface MaterialSpecular {
   readonly uv?: ArrayLike<number>;
 }
 
+/**
+ * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Scene.setTextureTransform): base colour,
+ * normal, ORM, emissive, or the specular textures (one placement serves both).
+ */
+export type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular';
+
 export interface MaterialDesc {
   readonly name: string;
   /** Linear RGBA; multiplies the base colour texture. */
@@ -242,6 +248,24 @@ export interface MaterialDesc {
    * only when both were packed with the same one; the scene build and spawn check it.
    */
   readonly uvBaked?: ArrayLike<number>;
+  /**
+   * Slots whose placement Scene.setTextureTransform may move while the scene runs (ARCHITECTURE §8, Material
+   * animation); the pack reader sets it for the slots a clip's KHR_animation_pointer tracks move. Each must hold a
+   * texture the material samples (an unlit material samples base colour only). Decided at scene build, where the
+   * variants that place these slots in the fragment stage compile; a slot not listed cannot be moved. A material whose
+   * first textured slot (base colour, then normal, ORM, emissive, specular) is listed has nothing folded into uv0: the
+   * instance records carry the mesh's UVs and every textured slot is placed in the fragment stage, so a per-instance
+   * UV transform (Scene.setUvTransform) applies before the material's placement on it, and a mask material alpha-tests
+   * its shadow at those UVs, without the placement.
+   */
+  readonly animatedUv?: readonly TextureSlot[];
+  /**
+   * Starting placement of the base colour texture relative to the placed uv0, [a, b, c, d, tx, ty] as normalUv, on a
+   * material whose base colour is animated (animatedUv lists 'baseColor'; given otherwise, the scene build fails). The
+   * pack reader sets it when the file's static transform rotates, which the packer does not write into the UVs of an
+   * animated slot. Default: none.
+   */
+  readonly baseColorUv?: ArrayLike<number>;
 }
 
 export interface LightmapPlacement {

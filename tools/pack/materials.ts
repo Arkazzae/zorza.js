@@ -20,7 +20,7 @@ import type {
   Vec3,
   Vec4,
 } from '../../src/asset/pack-format.ts';
-import { bakeFor, placeMaterialUv } from '../../src/asset/texture-transform.ts';
+import { bakeFor, placeMaterialUv, type UvSlot } from '../../src/asset/texture-transform.ts';
 import { placeMaterialSampler } from '../../src/asset/texture-sampler.ts';
 import type { UvPlacement } from '../../src/asset/texture-transform.ts';
 import { GlbError, bufferViewBytes } from './glb.ts';
@@ -337,6 +337,7 @@ export function buildMaterial(
   images: ImageTable,
   imageIndex: Map<number, number>,
   warn: (m: string) => void,
+  animated: ReadonlySet<UvSlot> | null = null,
 ): BuiltMaterial {
   if (index < 0) {
     const material = defaultMaterial(model);
@@ -414,9 +415,10 @@ export function buildMaterial(
   };
   // Texture transforms: the packer bakes what a scale and an offset cannot express, and says here
   // what the renderer will not show as the file asks (the reader says it again at load).
-  const bake = bakeFor(material);
+  // A transform a clip moves (KHR_animation_pointer, `animated`) is never baked (ARCHITECTURE §8, Material animation).
+  const bake = bakeFor(material, animated);
   if (bake) material.uvBake = bake;
-  const uv = placeMaterialUv(material);
+  const uv = placeMaterialUv(material, animated);
   for (const note of uv.notes) warn(`${glb.file}: ${where}: ${note}`);
   // Samplers are kept per texture as the file gives them; the renderer binds one per material (the reader says it again at load).
   for (const note of placeMaterialSampler(material).notes) warn(`${glb.file}: ${where}: ${note}`);

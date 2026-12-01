@@ -34,7 +34,8 @@ import type { SkinnedChunk } from './pose-bounds.ts';
 import { extractPrimitive } from './primitives.ts';
 import { bindToJoint, buildRigidSkeleton, findAnimatedNodes } from './rigid.ts';
 import type { RigidSkeleton } from './rigid.ts';
-import { buildClips, buildSkeleton, weightsSkeleton } from './skin.ts';
+import { buildClips, buildSkeleton, weightsSkeleton, type MaterialChannels } from './skin.ts';
+import { animatedSlotsOf, readPointerChannels } from './pointer.ts';
 import type { BuiltSkeleton } from './skin.ts';
 import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
@@ -368,10 +369,13 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const imageIndex = new Map<number, number>();
       const materialMap = new Map<number, { index: number; normalMapped: boolean }>();
       const imagesBefore = images.images.length;
+      // KHR_animation_pointer tracks on texture transforms: the slots they move are known before the materials are built.
+      const pointers = readPointerChannels(glb, warn);
+      const animatedSlots = animatedSlotsOf(pointers);
       const materialOf = (gltfIndex: number): { index: number; normalMapped: boolean } => {
         let m = materialMap.get(gltfIndex);
         if (!m) {
-          const b = buildMaterial(glb, gltfIndex, modelIndex, images, imageIndex, warn);
+          const b = buildMaterial(glb, gltfIndex, modelIndex, images, imageIndex, warn, animatedSlots.get(gltfIndex) ?? null);
           m = { index: materials.length, normalMapped: b.normalMapped };
           materials.push(b.material);
           builtMaterials.push(b);
@@ -685,8 +689,25 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         imageSection[i] = addSection({ name: `image/${name}/${img.name}`, kind: 'image', bytes: img.bytes, compressible: false });
       }
 
-      // Clips.
-      const builtClips = buildClips(glb, rigs, warn);
+      // Clips. Material channels name the model's materials by their place in its list (TocModel.materials).
+      const materialIndices = [...materialMap.values()].map((m) => m.index).sort((a, b) => a - b);
+      const materialChannels = pointers.map((list, a): MaterialChannels | null => {
+        if (list.length === 0) return null;
+        const out: MaterialChannels = { targets: [], channels: [] };
+        for (const c of list) {
+          const built = materialMap.get(c.material);
+          if (built === undefined) {
+            warn(`${input.file}: animations[${a}] moves a texture transform of material ${c.material}, which no part of the model is drawn with; left out`);
+            continue;
+          }
+          const local = materialIndices.indexOf(built.index);
+          let target = out.targets.findIndex((t) => t.material === local && t.slot === c.slot);
+          if (target < 0) target = out.targets.push({ material: local, slot: c.slot }) - 1;
+          out.channels.push({ target, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output });
+        }
+        return out;
+      });
+      const builtClips = buildClips(glb, rigs, warn, { materials: materialChannels });
       const clipIndices: number[] = [];
       for (const c of builtClips) {
         const section = addSection({ name: `clip/${name}/${c.name}`, kind: 'clip', bytes: c.data, compressible: true });
@@ -694,12 +715,13 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         clips.push({
           name: c.name,
           model: modelIndex,
-          skeleton: skeletonBase + c.skeleton,
+          skeleton: c.skeleton < 0 ? -1 : skeletonBase + c.skeleton,
           duration: c.duration,
           encoding: c.encoding,
           section,
           channelCount: c.channelCount,
           trackCount: c.trackCount,
+          ...(c.targets ? { targets: c.targets } : {}),
         });
         stats.clips.push({ name: c.name, channels: c.channelCount, tracks: c.trackCount, keys: c.keyCount, duration: c.duration });
       }
@@ -728,7 +750,6 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       }
 
       if (meshIndices.length === 0) warn(`${input.file}: no drawable geometry`);
-      const materialIndices = [...materialMap.values()].map((m) => m.index).sort((a, b) => a - b);
       models.push({
         name,
         source: input.file,

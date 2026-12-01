@@ -5,16 +5,16 @@
 // variant); instances carry the slot, draws carry the bind group.
 
 import { fail } from '../core/assert.ts';
-import { isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
+import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
-import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels } from './content-types.ts';
+import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
 import { fitSize, isPixels, texelBytes, texelSize, textureSourceKind } from './texture-sources.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
-  MB_NORMAL_FRAME, MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR, REGION_PLACEMENT_A,
-  REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
+  MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR,
+  REGION_BASE_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
 } from './material-layout.ts';
 
 
@@ -78,7 +78,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 0–7    the texture set (TEX_*, UVX_*, UNLIT; materialTextures)          material
  *   bit 8       vertex colours in uv.zw (MeshDesc.vertexColors)                  geometry
  *   bits 9–11   the specular state (SPECULAR_*, 0–4; materialSpecular)          material
- *   bits 12–16  the engine's glass; 17–23 the second UV set; 24 an animated base-colour placement: reserved, not built
+ *   bits 12–16  the engine's glass; 17–23 the second UV set: reserved, not built
+ *   bit 24      an animated base-colour placement (FEATURE_BASE_UV)               material
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
  *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
  *   bit 27      additive blending (MaterialDesc.alphaMode 'additive')            material
@@ -103,6 +104,14 @@ export const FEATURE_LOW = 0xfff;
  * cast no shadow, and statics of it are spawned into the dynamic set (static-world.ts). No material sets it yet (G3).
  */
 export const FEATURE_GLASS = 1 << 12;
+
+/**
+ * An animated base-colour placement (ARCHITECTURE §8, Material animation): MaterialDesc.animatedUv lists 'baseColor',
+ * so the base colour texture is sampled at the placement in the material's block of region 6 (material-layout.ts
+ * REGION_BASE_PLACEMENT), which Scene.setTextureTransform writes. Its variants draw with the base placement text of
+ * their module (shaders/forward.wgsl.ts MODULE_BASE_UV); a material without it keeps its word and its pipeline.
+ */
+export const FEATURE_BASE_UV = 1 << 24;
 /** The geometry has morph targets. */
 export const FEATURE_MORPH = 1 << 25;
 /**
@@ -134,8 +143,12 @@ export const FEATURE_MIRROR = 1 << 31;
  * material and, in a scene built with fog (`fog`), the fog bit unless the material opts out.
  */
 export function materialFeatures(m: MaterialDesc, fog = false): number {
-  return materialTextures(m) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT) | (fog && m.fog !== false ? FEATURE_FOG : 0)
-    | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0);
+  return featuresOfPlacement(m, materialPlacement(m), fog);
+}
+
+function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: boolean): number {
+  return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT) | (fog && m.fog !== false ? FEATURE_FOG : 0)
+    | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0) | (p.base !== null ? FEATURE_BASE_UV : 0);
 }
 
 /** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
@@ -162,17 +175,131 @@ export function groupFeatures(word: number): number {
 
 /**
  * The texture set of a material: TEX_* bits of the slots that hold a texture, and UVX_* bits of
- * those among them that are placed by a transform of their own (an identity one does not count).
- * An unlit material samples its base colour texture only: TEX_BASE at most, and UNLIT.
+ * those among them that are placed by a transform of their own (an identity one does not count,
+ * an animated one always does; materialPlacement). An unlit material samples its base colour
+ * texture only: TEX_BASE at most, and UNLIT.
  */
 export function materialTextures(m: MaterialDesc): number {
-  const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
+  return texturesOfPlacement(m, materialPlacement(m));
+}
+
+function texturesOfPlacement(m: MaterialDesc, p: MaterialPlacement): number {
   if (m.unlit === true) return (has(m.baseColorTexture) ? TEX_BASE : 0) | UNLIT;
-  const placed = (t: number | undefined | null, uv: ArrayLike<number> | undefined): boolean => has(t) && uv !== undefined && !isIdentityUv(uv);
   return (has(m.baseColorTexture) ? TEX_BASE : 0) | (has(m.normalTexture) ? TEX_NORMAL : 0)
     | (has(m.ormTexture) ? TEX_ORM : 0) | (has(m.emissiveTexture) ? TEX_EMISSIVE : 0)
-    | (placed(m.normalTexture, m.normalUv) ? UVX_NORMAL : 0) | (placed(m.ormTexture, m.ormUv) ? UVX_ORM : 0)
-    | (placed(m.emissiveTexture, m.emissiveUv) ? UVX_EMISSIVE : 0);
+    | (p.normal !== null ? UVX_NORMAL : 0) | (p.orm !== null ? UVX_ORM : 0) | (p.emissive !== null ? UVX_EMISSIVE : 0);
+}
+
+const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
+
+/*
+ * Material animation (ARCHITECTURE §8, Material animation; owner decision 23). MaterialDesc.animatedUv lists the slots
+ * whose placement Scene.setTextureTransform may move; it is known at scene build, where their variants compile. An
+ * animated slot is always placed in the fragment stage, from its block of the parameter array (the base colour from
+ * region 6, FEATURE_BASE_UV; normal, ORM and emissive from the placement regions, UVX_*; the specular textures from
+ * their block, which always places them), so moving it is a write to that block and one upload, for every instance
+ * and static drawn with the material. When the animated slot is the one uv0 carries (the first textured one: base
+ * colour, then normal, ORM, emissive, specular), nothing is folded into the records: they carry the mesh's UVs (and an
+ * instance's own UV transform), and every textured slot of the material is placed in the fragment stage relative to
+ * them, the others at their own placement composed with what would have been folded.
+ */
+/** Animated slot bits (MaterialTables.animatedOf, from MaterialDesc.animatedUv), in the order the first textured slot is chosen in. */
+export const ANIM_BASE = 1;
+export const ANIM_NORMAL = 2;
+export const ANIM_ORM = 4;
+export const ANIM_EMISSIVE = 8;
+export const ANIM_SPECULAR = 16;
+
+/** The animated slot bit of a texture slot name (ANIM_*), 0 for anything else. Allocation-free. */
+export function textureSlotBit(slot: TextureSlot | string): number {
+  switch (slot) {
+    case 'baseColor': return ANIM_BASE;
+    case 'normal': return ANIM_NORMAL;
+    case 'orm': return ANIM_ORM;
+    case 'emissive': return ANIM_EMISSIVE;
+    case 'specular': return ANIM_SPECULAR;
+    default: return 0;
+  }
+}
+
+/** The ANIM_* bits of the slots that hold a texture the material samples (an unlit material samples base colour only). */
+export function sampledSlots(m: MaterialDesc): number {
+  if (m.unlit === true) return has(m.baseColorTexture) ? ANIM_BASE : 0;
+  const s = m.specular;
+  return (has(m.baseColorTexture) ? ANIM_BASE : 0) | (has(m.normalTexture) ? ANIM_NORMAL : 0) | (has(m.ormTexture) ? ANIM_ORM : 0)
+    | (has(m.emissiveTexture) ? ANIM_EMISSIVE : 0)
+    | (s !== undefined && s !== null && (has(s.texture) || has(s.colorTexture)) ? ANIM_SPECULAR : 0);
+}
+
+/** The ANIM_* bits of MaterialDesc.animatedUv among the sampled slots (what is not is refused by the scene build). */
+export function animatedSlots(m: MaterialDesc): number {
+  const list = m.animatedUv;
+  if (!Array.isArray(list)) return 0;
+  let bits = 0;
+  for (const s of list) bits |= textureSlotBit(s);
+  return bits & sampledSlots(m);
+}
+
+/** How a material's textures are placed (materialPlacement): what the records fold, and each slot's own placement. */
+export interface MaterialPlacement {
+  /** uv0 scale and offset folded into the instance records, [su, sv, ou, ov]; null when none is. */
+  readonly fold: ArrayLike<number> | null;
+  /**
+   * Each slot's placement relative to uv0 as the records carry it, [a, b, c, d, tx, ty], applied in the fragment stage;
+   * null when the slot samples uv0 as it is. `base` is non-null only on a material whose base colour is animated
+   * (FEATURE_BASE_UV); `specular` is the specular textures' one placement, which their block always applies.
+   */
+  readonly base: ArrayLike<number> | null;
+  readonly normal: ArrayLike<number> | null;
+  readonly orm: ArrayLike<number> | null;
+  readonly emissive: ArrayLike<number> | null;
+  readonly specular: ArrayLike<number> | null;
+  /** ANIM_* bits of the animated slots. */
+  readonly animated: number;
+  /** The first textured slot is animated, so nothing is folded and every slot is placed relative to the mesh's UVs. */
+  readonly unfolded: boolean;
+}
+
+const IDENTITY_UV: readonly number[] = [1, 0, 0, 1, 0, 0];
+
+/**
+ * A material's placements as the renderer applies them. A material without animated slots is placed as it always
+ * was: uvScaleOffset folded into the records (an identity one is no placement), normalUv, ormUv and emissiveUv in the
+ * fragment stage where they are not the identity. An animated slot is placed in the fragment stage even at the
+ * identity. When the first textured slot is animated (`unfolded`), uvScaleOffset is not folded: the base colour is
+ * placed at baseColorUv ∘ uvScaleOffset and every other slot at its own placement ∘ uvScaleOffset, each in the
+ * fragment stage unless that is the identity and the slot is not animated.
+ */
+export function materialPlacement(m: MaterialDesc): MaterialPlacement {
+  const animated = animatedSlots(m), sampled = sampledSlots(m);
+  const basis = sampled & -sampled;
+  const unfolded = basis !== 0 && (animated & basis) !== 0;
+  const so = m.uvScaleOffset;
+  const foldIdentity = so === undefined || (so[0] === 1 && so[1] === 1 && so[2] === 0 && so[3] === 0);
+  const fold: readonly number[] | null = foldIdentity ? null : [so[0], so[1], so[2], so[3]];
+  // What would be folded, as a map: what every slot of an unfolded material is composed with.
+  const f = fold === null ? null : [fold[0], 0, 0, fold[1], fold[2], fold[3]];
+  const lit = m.unlit !== true;
+  const onRaw = (own: ArrayLike<number> | undefined): ArrayLike<number> | undefined =>
+    unfolded && f !== null ? composeUv([0, 0, 0, 0, 0, 0], own ?? IDENTITY_UV, f) : own;
+  const slot = (bit: number, own: ArrayLike<number> | undefined): ArrayLike<number> | null => {
+    if ((sampled & bit) === 0) return null;
+    const placed = onRaw(own);
+    if (placed !== undefined && !isIdentityUv(placed)) return placed;
+    return animated & bit ? IDENTITY_UV : null;
+  };
+  const sp = lit && m.specular !== undefined && m.specular !== null ? m.specular : null;
+  return {
+    fold: unfolded ? null : fold,
+    // An animated base colour is the first textured slot, so its material is unfolded.
+    base: animated & ANIM_BASE ? onRaw(m.baseColorUv) ?? IDENTITY_UV : null,
+    normal: lit ? slot(ANIM_NORMAL, m.normalUv) : null,
+    orm: lit ? slot(ANIM_ORM, m.ormUv) : null,
+    emissive: lit ? slot(ANIM_EMISSIVE, m.emissiveUv) : null,
+    specular: sp === null ? null : onRaw(sp.uv) ?? null,
+    animated,
+    unfolded,
+  };
 }
 
 /** ALPHA_* class of a material. An additive material is blended: its feature word (FEATURE_ADDITIVE) says how. */
@@ -416,20 +543,39 @@ export interface MaterialSet {
   readonly uvBakeOf: Uint16Array;
   /** Per material: its name, for messages. */
   readonly names: readonly string[];
+  /**
+   * The scene's copy of `params` (MaterialTables.data). Scene.setTextureTransform writes the blocks of animated slots
+   * here and widens the dirty range; the frame's upload point (uploadMaterialParams) writes that range as one.
+   */
+  readonly data: Float32Array;
+  /** Floats [dirtyFirst, dirtyEnd) of `data` changed since the last upload; empty when dirtyEnd ≤ dirtyFirst. */
+  dirtyFirst: number;
+  dirtyEnd: number;
+  /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
+  readonly animatedOf: Uint8Array;
+  /**
+   * Per animated material: 6 numbers, the inverse of the map from the stored uv0 to uv0 as the records carry it (the
+   * fold after the packer's bake), which carries a slot's whole transform to its placement relative to the records.
+   */
+  readonly unseen: Float64Array;
+  /** Per material: 1 when `unseen` is the identity (no fold and no bake), so a slot's placement is its transform as given. */
+  readonly unseenIdentity: Uint8Array;
 }
 
 /** Everything of a MaterialSet that needs no GPU: the parameter data and the per-material tables. */
 export interface MaterialTables {
   /**
    * Parameter blocks in regions of N, one block per material each (material-layout.ts): region 0 the parameters,
-   * 1 and 2 the placements when `placed`, 3 the specular blocks when `specular`; as many regions as the highest
-   * one used, those no material uses left zero.
+   * 1 and 2 the placements when `placed`, 3 the specular blocks when `specular`, 6 the base placements when `base`;
+   * as many regions as the highest one used, those no material uses left zero.
    */
   readonly data: Float32Array;
   /** A material places a texture on its own, so the placement regions are filled. */
   readonly placed: boolean;
   /** A material has KHR_materials_specular, so the specular region is filled. */
   readonly specular: boolean;
+  /** A material's base colour is animated (FEATURE_BASE_UV), so the base placement region is filled. */
+  readonly base: boolean;
   readonly featuresOf: Uint32Array;
   readonly alphaOf: Uint8Array;
   readonly doubleSidedOf: Uint8Array;
@@ -437,6 +583,9 @@ export interface MaterialTables {
   readonly uv: Float32Array;
   readonly uvBakeOf: Uint16Array;
   readonly names: readonly string[];
+  readonly animatedOf: Uint8Array;
+  readonly unseen: Float64Array;
+  readonly unseenIdentity: Uint8Array;
 }
 
 function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
@@ -457,7 +606,23 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
     if (a.length < n) fail(`${where}: ${key} needs ${n} numbers`);
     for (let k = 0; k < n; k++) if (!Number.isFinite(a[k])) fail(`${where}: ${key} has a non-finite number`);
   };
-  for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5]] as const) numbers(m[key], n, key);
+  for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5], ['baseColorUv', 6]] as const) {
+    numbers(m[key], n, key);
+  }
+  if (m.animatedUv !== undefined) {
+    if (!Array.isArray(m.animatedUv)) fail(`${where}: animatedUv must be an array of texture slots`);
+    const sampled = sampledSlots(m);
+    for (const slot of m.animatedUv as readonly string[]) {
+      const bit = textureSlotBit(slot);
+      if (bit === 0) fail(`${where}: animatedUv: unknown slot ${String(slot)} (baseColor, normal, orm, emissive or specular)`);
+      if ((sampled & bit) === 0) {
+        fail(`${where}: animatedUv lists ${slot}, which has no texture the material samples${m.unlit === true ? ' (an unlit material samples base colour only)' : ''}`);
+      }
+    }
+  }
+  if (m.baseColorUv !== undefined && (animatedSlots(m) & ANIM_BASE) === 0) {
+    fail(`${where}: baseColorUv is read only on a material whose base colour is animated (animatedUv lists 'baseColor')`);
+  }
   const s = m.specular;
   if (s !== undefined) {
     if (typeof s !== 'object' || s === null) fail(`${where}: specular must be an object`);
@@ -472,8 +637,6 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
   materialSamplerState(m, where);
 }
 
-const IDENTITY_UV = [1, 0, 0, 1, 0, 0];
-
 /**
  * Validates the materials and builds their parameter data and tables (pure; createMaterialSet uploads them). `fog`:
  * the scene was built with fog, so the materials that do not opt out carry FEATURE_FOG.
@@ -483,15 +646,22 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
   if (n === 0) fail('scene has no materials');
   if (n > 65535) fail('too many materials');
   const featuresOf = new Uint32Array(n);
-  let placed = false, specular = false;
+  const placements: MaterialPlacement[] = [];
+  let placed = false, specular = false, base = false;
   for (let i = 0; i < n; i++) {
     validateMaterial(descs[i], i, textureCount);
-    featuresOf[i] = materialFeatures(descs[i], fog);
+    const p = materialPlacement(descs[i]);
+    placements.push(p);
+    featuresOf[i] = featuresOfPlacement(descs[i], p, fog);
     if (featuresOf[i] & UVX_ALL) placed = true;
     if (featuresOf[i] & FEATURE_SPECULAR) specular = true;
+    if (featuresOf[i] & FEATURE_BASE_UV) base = true;
   }
   // Regions of N blocks up to the highest one a material uses; one, as it always was, when none needs more.
-  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular) * n);
+  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular, base) * n);
+  const animatedOf = new Uint8Array(n);
+  const unseen = new Float64Array(n * 6);
+  const unseenIdentity = new Uint8Array(n);
   const alphaOf = new Uint8Array(n);
   const doubleSidedOf = new Uint8Array(n);
   const uvFold = new Uint8Array(n);
@@ -504,7 +674,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
     data[offset] = t[4]; data[offset + 1] = t[5];
   };
   for (let i = 0; i < n; i++) {
-    const m = descs[i];
+    const m = descs[i], p = placements[i];
     const o = i * MATERIAL_FLOATS;
     for (let k = 0; k < 4; k++) data[o + M_BASE_COLOR + k] = m.baseColorFactor[k];
     for (let k = 0; k < 3; k++) data[o + M_EMISSIVE + k] = m.emissiveFactor[k];
@@ -515,13 +685,16 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
     data[o + M_PBR + 3] = m.occlusionStrength;
     alphaOf[i] = alphaClass(m);
     doubleSidedOf[i] = m.doubleSided ? 1 : 0;
-    const so = m.uvScaleOffset;
+    const so = p.fold;
     uv[i * 4] = 1; uv[i * 4 + 1] = 1;
-    // An identity placement is no placement: such a material's records are written exactly as without one.
-    if (so !== undefined && !(so[0] === 1 && so[1] === 1 && so[2] === 0 && so[3] === 0)) {
+    // An identity placement is no placement: such a material's records are written exactly as without one. Nor is
+    // anything folded for a material whose first textured slot is animated (materialPlacement).
+    if (so !== null) {
       uvFold[i] = 1;
       for (let k = 0; k < 4; k++) uv[i * 4 + k] = so[k];
     }
+    animatedOf[i] = p.animated;
+    if (p.animated !== 0) placeAnimated(m, i, so, unseen, unseenIdentity);
     if (m.uvBaked !== undefined) {
       const key = Array.prototype.slice.call(m.uvBaked, 0, 5).join(',');
       let id = bakes.get(key);
@@ -535,24 +708,200 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
       const color = sp.colorFactor ?? [1, 1, 1];
       for (let k = 0; k < 3; k++) data[sb + MS_FACTOR + k] = DIELECTRIC_F0 * color[k];
       data[sb + MS_FACTOR + 3] = sp.factor ?? 1;
-      place(sb + MS_UV_LINEAR, sb + MS_UV_OFFSET, sp.uv ?? IDENTITY_UV);
+      place(sb + MS_UV_LINEAR, sb + MS_UV_OFFSET, featuresOf[i] & FEATURE_SPECULAR ? p.specular ?? IDENTITY_UV : IDENTITY_UV);
     }
     if (placed) {
       // A slot without a placement of its own keeps the identity, whatever the pipeline reads.
-      const a = (REGION_PLACEMENT_A * n + i) * MATERIAL_FLOATS, b = (REGION_PLACEMENT_B * n + i) * MATERIAL_FLOATS, set = featuresOf[i];
-      const normalUv = set & UVX_NORMAL ? m.normalUv as ArrayLike<number> : IDENTITY_UV;
+      const a = (REGION_PLACEMENT_A * n + i) * MATERIAL_FLOATS, b = (REGION_PLACEMENT_B * n + i) * MATERIAL_FLOATS;
+      const normalUv = p.normal ?? IDENTITY_UV;
       place(a + MA_NORMAL_LINEAR, a + MA_NORMAL_OFFSET, normalUv);
-      place(a + MA_ORM_LINEAR, a + MA_ORM_OFFSET, set & UVX_ORM ? m.ormUv as ArrayLike<number> : IDENTITY_UV);
-      place(b + MB_EMISSIVE_LINEAR, b + MB_EMISSIVE_OFFSET, set & UVX_EMISSIVE ? m.emissiveUv as ArrayLike<number> : IDENTITY_UV);
+      place(a + MA_ORM_LINEAR, a + MA_ORM_OFFSET, p.orm ?? IDENTITY_UV);
+      place(b + MB_EMISSIVE_LINEAR, b + MB_EMISSIVE_OFFSET, p.emissive ?? IDENTITY_UV);
       // The vertex tangents belong to the stored uv0, before the scale this material folds into the record:
       // the frame is that of the whole map from the stored uv0 to the normal map's UV (placement · fold).
       const su = uv[i * 4], sv = uv[i * 4 + 1];
-      tangentFrame(frame, [normalUv[0] * su, normalUv[1] * sv, normalUv[2] * su, normalUv[3] * sv]);
+      // An animated normal map's frame is made as setTextureTransform makes it (animatedFrame), so a constant track
+      // writes the floats the build wrote; every other material's as it always was.
+      const linear = [normalUv[0] * su, normalUv[1] * sv, normalUv[2] * su, normalUv[3] * sv];
+      if (p.animated & ANIM_NORMAL) animatedFrame(frame, linear);
+      else tangentFrame(frame, linear);
       data[b + MB_NORMAL_FRAME] = frame[0]; data[b + MB_NORMAL_FRAME + 1] = frame[1];
       data[b + MB_NORMAL_HANDED] = frame[2];
     }
+    if (base) {
+      // Every material has the block when one has it; only an animated base colour's is read (FEATURE_BASE_UV).
+      const c = (REGION_BASE_PLACEMENT * n + i) * MATERIAL_FLOATS;
+      place(c + MP_BASE_LINEAR, c + MP_BASE_OFFSET, p.base ?? IDENTITY_UV);
+    }
   }
-  return { data, placed, specular, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name) };
+  return {
+    data, placed, specular, base, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
+    unseen, unseenIdentity,
+  };
+}
+
+/**
+ * The inverse of the map from the stored uv0 to uv0 as material i's records carry it, the fold after the packer's bake
+ * (MaterialDesc.uvBaked), into unseen[6i …]; unseenIdentity[i] = 1 when there is neither. Fails, naming the material,
+ * when that map collapses the UVs, as no transform could then be placed from them.
+ */
+function placeAnimated(m: MaterialDesc, i: number, fold: ArrayLike<number> | null, unseen: Float64Array, unseenIdentity: Uint8Array): void {
+  const baked = m.uvBaked;
+  const bakeIdentity = baked === undefined || (baked[0] === 1 && baked[1] === 0 && baked[2] === 0 && baked[3] === 1);
+  if (fold === null && bakeIdentity) {
+    unseenIdentity[i] = 1;
+    unseen.set(IDENTITY_UV, i * 6);
+    return;
+  }
+  // As placeMaterialUv (texture-transform.ts) computes it, so a slot's transform as given lands on the numbers the
+  // pack reader gave the material's placement of it.
+  const seen = fold === null ? [1, 0, 0, 1, 0, 0] : [fold[0], 0, 0, fold[1], fold[2], fold[3]];
+  const map = bakeIdentity ? seen : composeUv([0, 0, 0, 0, 0, 0], seen, [baked[0], baked[1], baked[2], baked[3], 0, 0]);
+  const inverse = invertUv([0, 0, 0, 0, 0, 0], map);
+  if (inverse === null) fail(`material ${i} (${m.name}): animatedUv: its uvScaleOffset${bakeIdentity ? '' : ' and its baked UV transform'} collapse the UVs, so no transform can be placed from them`);
+  unseen.set(inverse, i * 6);
+}
+
+/**
+ * uv-affine.ts tangentFrame with its length from Math.sqrt: Math.hypot allocates a number on every call from optimised
+ * code (measured on Node 26: 16 bytes a call), and setTextureTransform must not. The same frame within a rounding.
+ */
+function animatedFrame(out: { [i: number]: number }, m: ArrayLike<number>): void {
+  const sign = m[0] * m[3] - m[1] * m[2] < 0 ? -1 : 1;
+  const x = sign * m[3], y = sign * m[2];
+  const l = Math.sqrt(x * x + y * y);
+  out[0] = l > 0 ? x / l : 1;
+  out[1] = l > 0 ? y / l : 0;
+  out[2] = l > 0 ? sign : 1;
+}
+
+// Scratch of setTextureTransform: the call's numbers, the slot's transform, its placement, and the normal map's frame.
+const animIn = new Float64Array(5);
+const animT = new Float64Array(6), animR = new Float64Array(6), animLinear = new Float64Array(4), animFrame = new Float64Array(3);
+/** Below this a placement's distance from the identity is rounding: placeMaterialUv's IDENTITY_EPS. */
+const ANIM_IDENTITY_EPS = 1e-7;
+
+/**
+ * Scene.setTextureTransform: the texture transform of `slot` of `material` becomes T(offset) · R(rotation) · S(scale)
+ * (KHR_texture_transform's matrix, texture-transform.ts affineOfTransform) from the mesh's UVs as stored. Its placement
+ * relative to what the records carry (the transform after the inverse of the fold and the bake, MaterialSet.unseen)
+ * is written into the slot's block of `data`, for a normal map with its tangent frame, and the blocks that changed
+ * widen the dirty range; an unchanged value marks nothing. Throws an EngineError for a material out of range, an
+ * unknown slot, a slot the material does not list in animatedUv, or a non-finite number. Allocation-free.
+ */
+export function setTextureTransform(
+  set: MaterialSet, material: number, slot: TextureSlot, offsetU: number, offsetV: number, rotation: number, scaleU: number, scaleV: number,
+): void {
+  // The numbers go to the work through an array: this function is small enough to be inlined into its callers, and a
+  // double passed to a call that is not inlined is boxed (allocated) by V8.
+  const a = animIn;
+  a[0] = offsetU; a[1] = offsetV; a[2] = rotation; a[3] = scaleU; a[4] = scaleV;
+  placeTextureTransform(set, material, slot);
+}
+
+/** setTextureTransform's work, on the numbers in animIn. */
+function placeTextureTransform(set: MaterialSet, material: number, slot: TextureSlot): void {
+  const a = animIn, offsetU = a[0], offsetV = a[1], rotation = a[2], scaleU = a[3], scaleV = a[4];
+  const n = set.count;
+  if (!(Number.isInteger(material) && material >= 0 && material < n)) fail(`setTextureTransform: material ${material} out of range (the scene has ${n})`);
+  const bit = textureSlotBit(slot);
+  if (bit === 0) fail(`setTextureTransform: unknown slot ${String(slot)} (baseColor, normal, orm, emissive or specular)`);
+  if ((set.animatedOf[material] & bit) === 0) {
+    fail(`setTextureTransform: material ${material} (${set.names[material]}) does not list ${slot} in animatedUv, so its variant does not place it`);
+  }
+  if (!(Number.isFinite(offsetU) && Number.isFinite(offsetV) && Number.isFinite(rotation) && Number.isFinite(scaleU) && Number.isFinite(scaleV))) {
+    fail(`setTextureTransform: (${offsetU}, ${offsetV}, ${rotation}, ${scaleU}, ${scaleV}) is not finite`);
+  }
+  // T · R · S, as affineOfTransform: no rotation keeps the zeros exact.
+  const t = animT;
+  if (rotation === 0) {
+    t[0] = scaleU; t[1] = 0; t[2] = 0; t[3] = scaleV;
+  } else {
+    const c = Math.cos(rotation), s = Math.sin(rotation);
+    t[0] = scaleU * c; t[1] = scaleV * s; t[2] = -scaleU * s; t[3] = scaleV * c;
+  }
+  t[4] = offsetU; t[5] = offsetV;
+  let r = t;
+  if (set.unseenIdentity[material] === 0) {
+    // placement = T ∘ unseen, as placeMaterialUv composes it; rounding next to the identity is the identity, as there.
+    const u = set.unseen, k = material * 6;
+    r = animR;
+    r[0] = t[0] * u[k] + t[1] * u[k + 2]; r[1] = t[0] * u[k + 1] + t[1] * u[k + 3];
+    r[2] = t[2] * u[k] + t[3] * u[k + 2]; r[3] = t[2] * u[k + 1] + t[3] * u[k + 3];
+    r[4] = t[0] * u[k + 4] + t[1] * u[k + 5] + t[4]; r[5] = t[2] * u[k + 4] + t[3] * u[k + 5] + t[5];
+    if (isIdentityUv(r, ANIM_IDENTITY_EPS)) { r[0] = 1; r[1] = 0; r[2] = 0; r[3] = 1; r[4] = 0; r[5] = 0; }
+  }
+  // Block k·N + material of region k starts at float k·stride + own (no closure: this is called every frame).
+  const data = set.data, stride = n * MATERIAL_FLOATS, own = material * MATERIAL_FLOATS;
+  switch (bit) {
+    case ANIM_BASE: {
+      const b = REGION_BASE_PLACEMENT * stride + own;
+      if (writePlacement(data, b + MP_BASE_LINEAR, b + MP_BASE_OFFSET, r)) markParams(set, b);
+      break;
+    }
+    case ANIM_NORMAL: {
+      const a = REGION_PLACEMENT_A * stride + own, b = REGION_PLACEMENT_B * stride + own;
+      if (writePlacement(data, a + MA_NORMAL_LINEAR, a + MA_NORMAL_OFFSET, r)) markParams(set, a);
+      // The frame of the whole map from the stored uv0 (placement · fold), as buildMaterialTables makes it.
+      const su = set.uv[material * 4], sv = set.uv[material * 4 + 1], l = animLinear, f = animFrame;
+      l[0] = r[0] * su; l[1] = r[1] * sv; l[2] = r[2] * su; l[3] = r[3] * sv;
+      animatedFrame(f, l);
+      if (writeFloats(data, b + MB_NORMAL_FRAME, f, 0, 2) | writeFloats(data, b + MB_NORMAL_HANDED, f, 2, 1)) markParams(set, b);
+      break;
+    }
+    case ANIM_ORM: {
+      const a = REGION_PLACEMENT_A * stride + own;
+      if (writePlacement(data, a + MA_ORM_LINEAR, a + MA_ORM_OFFSET, r)) markParams(set, a);
+      break;
+    }
+    case ANIM_EMISSIVE: {
+      const b = REGION_PLACEMENT_B * stride + own;
+      if (writePlacement(data, b + MB_EMISSIVE_LINEAR, b + MB_EMISSIVE_OFFSET, r)) markParams(set, b);
+      break;
+    }
+    default: {
+      const b = REGION_SPECULAR * stride + own;
+      if (writePlacement(data, b + MS_UV_LINEAR, b + MS_UV_OFFSET, r)) markParams(set, b);
+    }
+  }
+}
+
+/**
+ * data[at …] = src[from …], `count` numbers as float32; 1 when that changed a float. Numbers go through arrays, never as
+ * arguments: a double passed to a call that is not inlined is boxed.
+ */
+function writeFloats(data: Float32Array, at: number, src: Float64Array, from: number, count: number): number {
+  let changed = 0;
+  for (let k = 0; k < count; k++) {
+    const v = Math.fround(src[from + k]);
+    if (data[at + k] !== v) { data[at + k] = v; changed = 1; }
+  }
+  return changed;
+}
+
+/** A 2×3 placement into its linear part (4 floats) and offset (2); true when that changed a float. */
+function writePlacement(data: Float32Array, linear: number, offset: number, r: Float64Array): boolean {
+  return (writeFloats(data, linear, r, 0, 4) | writeFloats(data, offset, r, 4, 2)) !== 0;
+}
+
+/** Widens the dirty range of `set.data` to the block starting at float `block`. */
+function markParams(set: MaterialSet, block: number): void {
+  const end = block + MATERIAL_FLOATS;
+  if (set.dirtyEnd <= set.dirtyFirst) { set.dirtyFirst = block; set.dirtyEnd = end; return; }
+  if (block < set.dirtyFirst) set.dirtyFirst = block;
+  if (end > set.dirtyEnd) set.dirtyEnd = end;
+}
+
+/**
+ * The frame's upload point for material parameters: writes the dirty range of the scene's copy (setTextureTransform)
+ * to `params` as one range and empties it; returns the bytes written (0 when nothing changed). Allocation-free.
+ */
+export function uploadMaterialParams(device: GPUDevice, set: MaterialSet): number {
+  if (set.dirtyEnd <= set.dirtyFirst) return 0;
+  const first = set.dirtyFirst * 4, bytes = (set.dirtyEnd - set.dirtyFirst) * 4;
+  device.queue.writeBuffer(set.params, first, set.data.buffer, set.data.byteOffset + first, bytes);
+  set.dirtyFirst = 0; set.dirtyEnd = 0;
+  return bytes;
 }
 
 /**
@@ -590,7 +939,7 @@ export function createMaterialSet(
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog = false,
 ): MaterialSet {
   const tables = buildMaterialTables(descs, textures.length, fog);
-  const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names } = tables;
+  const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);
   const keys = new Map<string, number>();
@@ -624,7 +973,9 @@ export function createMaterialSet(
     // The additive bit likewise (it picks the additive module and entry point): an additive and a blended material on
     // the same textures draw with groups of their own, and content without additive materials keys its groups as before.
     const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
-    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey;
+    // And the animated base placement bit (it picks the base placement text), likewise only when set.
+    const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
+    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey;
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;
@@ -663,5 +1014,6 @@ export function createMaterialSet(
   device.queue.writeBuffer(params, 0, data);
   return {
     params, count: n, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
+    data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity,
   };
 }

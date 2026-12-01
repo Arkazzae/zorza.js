@@ -71,7 +71,7 @@ engine.start(scene, camera, update, () => {
 
 | Page | Example `--url-params` | Covers |
 | --- | --- | --- |
-| `examples/viewer/index.html` | `"scene=materials&tier=high&shot=1"` | All 23 scenes: `materials`, `stress`, `normals`, `static10k`, `instances100k`, `pack`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `particles`, `swap`, `procedural`, `primitives`. Supports `shot=1`, `hold=N`, `tier=`, `ab=`, `repeat=N`, `post=0`, `fog=1`, `shadows=0`, etc. |
+| `examples/viewer/index.html` | `"scene=materials&tier=high&shot=1"` | All 24 scenes: `materials`, `stress`, `normals`, `static10k`, `instances100k`, `pack`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `water`, `particles`, `swap`, `procedural`, `primitives`. Supports `shot=1`, `hold=N`, `tier=`, `ab=`, `repeat=N`, `post=0`, `fog=1`, `shadows=0`, etc. |
 | `examples/anim/index.html` | `"demo=blend&shot=1"` | `demo=clips\|blend\|ik\|lookat\|springs\|crowd` on procedural rig or pack (`file=`, `model=`) |
 | `examples/audio/index.html` | *(none)* | Offline `OfflineAudioContext` verification suite (`stats.checks`) |
 | `examples/input/index.html` | `"script=1"` | Scripted replay verification of devices, actions, look, touch, gestures, picking |

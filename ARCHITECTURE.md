@@ -40,7 +40,7 @@ src/
   gpu/      WebGPU device, caps, memory scopes, pipeline/BGL cache, mipmap upload
   render/   forward PBR, shadows, clustering, post-processing, dynamic draws, fog, stats
   scene/    camera, orbit, instance lifecycle flush, attachments
-  anim/     skeletons, clips, layered state graphs, IK, look-at, springs, clip compression
+  anim/     skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/    ZRZ1 pack format and reader, vertex streams, mesh builder, primitives, curves, models
   physics/  deterministic 3D rigid bodies, joints, queries, character controller
   audio/    Web Audio buses, voices, spatializer, music, dialogue, reverb

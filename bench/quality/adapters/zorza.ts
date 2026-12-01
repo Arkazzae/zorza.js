@@ -9,7 +9,10 @@
 import { createEngine, lookAt, type Engine, type Scene as EngineScene, type Camera } from '../../../src/engine.ts';
 import type { LightDesc, SceneContent, StaticInstanceDesc } from '../../../src/render/content-types.ts';
 import { fetchPackStream, placeModel } from '../../../src/asset/pack-reader.ts';
-import { clipMask, compileGraph, createAnimWorld, createClip, createSkeleton, type AnimClip, type AnimWorld, type LayerDesc } from '../../../src/anim/index.ts';
+import {
+  clipMask, compileGraph, createAnimWorld, createClip, createMaterialTracks, createSkeleton, sampleMaterialTracks, type AnimClip, type AnimWorld,
+  type LayerDesc, type MaterialTracks,
+} from '../../../src/anim/index.ts';
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
 import { describeFog } from '../fog.ts';
@@ -20,6 +23,8 @@ export function createAdapter(): QualityAdapter {
   let camera: Camera;
   let device: GPUDevice;
   let world: AnimWorld | null = null;
+  // Texture transform tracks (KHR_animation_pointer; ARCHITECTURE §8, Material animation), sampled at the photographed time.
+  const materialTracks: MaterialTracks[] = [];
   /** Animation time the world has been advanced to. */
   let shown = 0;
   const warnings: string[] = [];
@@ -141,6 +146,16 @@ export function createAdapter(): QualityAdapter {
         }
         if (skeleton.weightCount > 0) notes.push(`skeleton '${skeleton.name}': ${skeleton.weightCount} morph weights, sampled with its clips and written with Scene.setMorphWeights (AnimWorld.bindMorph)`);
       }
+      // The material channels of the wanted clips (with a skeleton or without, −1), bound to the content's materials.
+      for (const [name, entry] of pc.models) {
+        for (const ci of pack.toc.models[pack.modelIndex(name)].clips) {
+          const c = pack.toc.clips[ci];
+          if (!c.targets || !names.some((n) => c.name === n || c.name.startsWith(`${n}/`))) continue;
+          materialTracks.push(createMaterialTracks(await pack.clip(ci), entry.materials));
+          if (!played.includes(c.name)) played.push(c.name);
+        }
+      }
+      if (materialTracks.length > 0) notes.push(`${materialTracks.length} clips with texture transform tracks (KHR_animation_pointer): sampled at the photographed time and written with Scene.setTextureTransform`);
       if (spec.animation) {
         extra.animation = { wanted: names, clips: played };
         if (played.length === 0) warnings.push(`no clip in the pack for animation ${names.map((n) => `'${n}'`).join(', ')}: drawn in the rest pose`);
@@ -156,6 +171,7 @@ export function createAdapter(): QualityAdapter {
         world.update(time - shown);
         shown = time;
       }
+      for (const t of materialTracks) sampleMaterialTracks(t, time, es);
       engine.frame(es, camera, performance.now());
     },
     flush() { return device.queue.onSubmittedWorkDone(); },

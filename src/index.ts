@@ -15,7 +15,7 @@ export { EngineError } from './core/assert.ts';
 export type { MaterialSpecular } from './render/content-types.ts';
 export {
   Pack, PackError, fetchPackStream, openPack, openPackStream, placeModel,
-  type ClipData, type OpenPackOptions, type PackContent, type ReducedClipData, type SkeletonData, type StreamPackOptions,
+  type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type ReducedClipData, type SkeletonData, type StreamPackOptions,
 } from './asset/pack-reader.ts';
 export {
   applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit, type OrbitOptions,

@@ -28,7 +28,7 @@ Placing the table of contents at byte 32 eliminates any need for HTTP `Range` re
 | `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors` and `morph` metadata |
 | `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit` and `specular` |
 | `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`) |
-| `skeletons`, `clips` | Joint hierarchies, inverse bind matrices, `sampled-f32` or `reduced-q16` (48-bit rotations) tracks, plus morph weight channels (path 3) |
+| `skeletons`, `clips` | Joint hierarchies, inverse bind matrices, `sampled-f32` or `reduced-q16` (48-bit rotations) tracks, plus morph weight channels (path 3) and texture-transform channels (paths 4–6: offset, rotation, scale; `joint` indexes `TocClip.targets`; `skeleton` −1 for a clip that moves only materials) |
 
 Vertex streams use the fixed renderer layouts (`24 B` static, `32 B` skinned). Skeleton and clip binary layouts are defined by `skeletonSectionLayout`, `clipSectionLayout`, and `reducedClipSectionLayout` in `src/asset/pack-format.ts`.
 

@@ -45,6 +45,7 @@ Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py
 Scene.setScale(h, sx, sy, sz);  setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz)  // mesh in SceneOptions.stretch
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
 Scene.setUvTransform(h, su, sv, ou, ov);  spriteCell(out, cols, rows, frame);  setMaterial(h, matIdx, submesh?);  setMorphWeights(h, w, off?)
+Scene.setTextureTransform(material, slot, ou, ov, rotation, su, sv)  // slot in MaterialDesc.animatedUv; createMaterialTracks / sampleMaterialTracks
 Scene.attach(child, parent, { offset?, keepWorld?, joint?, onParentRemoved? });  detach(child);  setAttachmentOffset(child, off);  parentOf(child)
 Scene.allocateJoints(n);  freeJoints(first, n);  joints;  markJoints(first, n)
 Scene.setLight(i, desc);  setLightPosition(i, x, y, z);  setLightDirection(i, x, y, z);  setLayerIntensity(layer, v);  lightCulling

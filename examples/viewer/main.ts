@@ -34,6 +34,10 @@
 //   scene=primitives every primitive (geometry.box, sphere, …, three.js's parameters) with a UV grid and a normal map, and
 //                    models of parts (createModel): a cart with a material per box face and mirrored wheels, a flat-shaded
 //                    vertex-coloured robot in nested groups, spawned and turning
+//   scene=water      material animation (setTextureTransform): water scrolling on statics and spawned tiles (one tiled per
+//                    instance, one swapping in and out of it), a scrolling alpha-tested grille, an unlit falling sheet;
+//                    track=still|const draws the build-time placements (never set, or set every frame), static=1 the same
+//                    materials unanimated at the transforms of time at=s (default the hold time), tile=0 without tiling
 //   fog=1|0     build any scene with fog (SceneOptions.fog; colour 0.35,0.38,0.42, density 0.03 unless the scene has its
 //               own), or scene=fog without it; fogdensity=d fogcolor=r,g,b (linear);
 //               with ab=fog the scene is built a second time without fog and the two are drawn in turn (ab= below);
@@ -102,6 +106,7 @@ import { buildParticlesScene } from '../shared/scene-particles.ts';
 import { buildSwapScene } from '../shared/scene-swap.ts';
 import { buildProceduralScene } from '../shared/scene-procedural.ts';
 import { buildPrimitivesScene } from '../shared/scene-primitives.ts';
+import { buildWaterScene } from '../shared/scene-water.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -225,6 +230,10 @@ async function main(): Promise<void> {
     ['swap', () => buildSwapScene(params.get('fresh') === '1' ? hold / 60 : null)],
     ['procedural', () => buildProceduralScene(params.get('source') === 'bitmap')],
     ['primitives', buildPrimitivesScene],
+    ['water', () => buildWaterScene({
+      track: params.get('track') ?? 'moving', static: params.get('static') === '1', tile: params.get('tile') !== '0',
+      at: params.has('at') ? Number(params.get('at')) : hold / 60,
+    })],
   ]);
   const build = builders.get(sceneName);
   // A typeof test, not a truthiness test, and every call of `build` below in this function, not in a closure:

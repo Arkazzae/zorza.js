@@ -39,6 +39,8 @@ Shading runs in linear HDR. `baseColor`, `emissive`, and `specular` textures use
 | `sampler` | no | Explicit `MaterialSampler` overrides |
 | `uvScaleOffset` | no | `[scaleU, scaleV, offsetU, offsetV]` on `uv0` at zero per-frame cost |
 | `normalUv`, `ormUv`, `emissiveUv` | no | Per-slot 2×3 affine transform `[a, b, c, d, tx, ty]` in the fragment shader |
+| `animatedUv` | no | Slots `scene.setTextureTransform` may move: `'baseColor'`, `'normal'`, `'orm'`, `'emissive'`, `'specular'` ([animating a material](#animating-a-material)) |
+| `baseColorUv` | no | Starting base-color placement `[a, b, c, d, tx, ty]` relative to the placed `uv0`; only with `'baseColor'` in `animatedUv` (the pack reader sets it when a moved transform rotates) |
 
 ## Alpha and additive modes
 
@@ -55,13 +57,51 @@ Additive materials add `color × alpha` onto whatever sits behind them without d
 
 One sampler serves every texture on a material (`addressModeU`/`V`: `'repeat'`, `'clamp-to-edge'`, `'mirror-repeat'`; `magFilter`/`minFilter`: `'linear'`, `'nearest'`; `mipmapFilter`: `'linear'`, `'nearest'`, `'none'`). Anisotropy uses the active tier's level (`1`, `4`, `8`, or `16`) whenever all three filters are `'linear'`. Materials with matching textures and sampler state share a bind group and draw together.
 
-For `KHR_texture_transform`, the packer and pack reader automatically pick the cheapest path: rotations, mirrored normal-mapped slots, or `TEXCOORD_1` bake into mesh `uv0` at pack time; remaining scale and offset fold into instance records at load time (zero shader cost); and only secondary slots (`normal`, `orm`, `emissive`, `specular`) with a different placement from `baseColor` apply a 2×3 transform in the fragment shader. Per-instance `scene.setUvTransform()` composes on top of this so every slot moves together.
+For `KHR_texture_transform`, the packer and pack reader automatically pick the cheapest path: rotations, mirrored normal-mapped slots, or `TEXCOORD_1` bake into mesh `uv0` at pack time; remaining scale and offset fold into instance records at load time (zero shader cost); and only secondary slots (`normal`, `orm`, `emissive`, `specular`) with a different placement from `baseColor` apply a 2×3 transform in the fragment shader. Per-instance `scene.setUvTransform()` composes on top of this so every slot moves together, and a material can move its own placement every frame ([animating a material](#animating-a-material)).
 
 ## Specular (`KHR_materials_specular`), unlit, and vertex colors
 
 `MaterialDesc.specular` adjusts dielectric specular strength and color without affecting metals (`factor` default `1`, `colorFactor` linear RGB default `[1, 1, 1]`, optional `texture` reading weight from alpha and `colorTexture` reading color from RGB, both `usage: 'specular'` in `'srgb'`, plus optional shared 2×3 `uv`). Scenes without specular materials compile no extra layouts or pipelines.
 
 Setting `unlit: true` (`KHR_materials_unlit`) skips lighting and shadows while keeping alpha modes, fog, exposure, and tone mapping. Vertex colors (`COLOR_0`) live in `uv.zw` as linear `unorm8` RGBA and multiply into `baseColor` and alpha; they share storage with lightmap UVs, so a mesh can't have both.
+
+## Animating a material
+
+A material's texture placement can move while the scene runs, for every instance and static drawn with it: flowing water, a conveyor belt, a scrolling sign, or a turning dial. List the slots in `animatedUv`, then set their transform every frame:
+
+```ts
+const water = addMaterial(c, {
+  name: 'water', baseColorTexture: tWater, normalTexture: tWaves,
+  uvScaleOffset: [3, 3, 0, 0],          // starting placement: tiled ×3
+  normalUv: [1.5, 0, 0, 1.5, 0, 0],     // waves tiled ×1.5 more
+  animatedUv: ['baseColor', 'normal'],  // compiled with the scene
+});
+// every frame: the slot's whole transform from the mesh UVs (offsetU, offsetV, rotation, scaleU, scaleV)
+scene.setTextureTransform(water, 'baseColor', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
+scene.setTextureTransform(water, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
+```
+
+The numbers are `KHR_texture_transform`'s `T(offset) · R(rotation) · S(scale)` from the mesh UVs, with the rotation in radians about the UV origin (to turn about the center, use offset = (0.5, 0.5) − R·S·(0.5, 0.5)). Pass the whole transform rather than a change, which is why the water above starts at scale 3 for the base color and 4.5 for the waves, and keep offsets within a tile with `% 1`. The call works per material: every instance and static drawn with it moves, the frame uploads the changed parameter blocks as one range, an unchanged value writes nothing, and nothing is allocated.
+
+Only slots listed in `animatedUv` can move, because their pipelines compile while the scene loads (so `lateCompiles` stays 0). Any other slot, a material out of range, or a non-finite number throws an `EngineError` at the call, and a listed slot must hold a texture the material samples (an unlit material samples base color only). An animated slot is placed per pixel. When it is the first textured slot (base color, then normal, ORM, emissive, specular), nothing is folded into the instance records and every textured slot is placed per pixel; materials without `animatedUv` draw exactly as before.
+
+On such a material, an instance's `setUvTransform` applies first and the material's placement after it (`T ∘ P`, where an unanimated material samples `P ∘ T`), so every instance's texture moves by the same amount whatever its own tiling. The two orders agree when either is the identity, or when both are offsets or both are scales. An alpha-tested material whose base color is animated tests its shadow at the mesh UVs (with the instance's transform) without the material's placement, so keep its starting placement at the identity if the shadow must match its holes. `setMaterial` into or out of an animated material recomposes the instance's UVs as a fresh spawn would have them.
+
+Coming from three.js, `texture.offset.set(x, y)` per frame on `map` becomes `setTextureTransform(material, 'baseColor', x, 1 - repeat.y - y, 0, repeat.x, repeat.y)` for a three.js texture with its default `flipY` (the `uvScaleOffset` mapping in [coming from three.js](coming-from-three.md)), or `x, y` for a glTF-loaded one (`flipY` false). `normalMap`, `roughnessMap`/`metalnessMap` (the ORM texture), and `emissiveMap` map to the `'normal'`, `'orm'`, and `'emissive'` slots. three.js moves a texture object (every material sharing it), whereas here the material moves (every instance drawn with it), and two materials on one image move separately. three.js scales after rotating (`S · R`, about `texture.center`) while glTF and Zorza rotate after scaling, so the two agree for a uniform `repeat`. To scroll one instance only, use `setUvTransform`.
+
+From glTF, `KHR_animation_pointer` tracks on the `offset`, `rotation`, or `scale` of a texture slot's `KHR_texture_transform` are packed with their animation's clip (other pointers are left out with a warning), and the reader lists the moved slots in `animatedUv`. Sample them at the time you play the clip:
+
+```ts
+import { createMaterialTracks, sampleMaterialTracks } from 'zorzajs/anim';
+
+const entry = content.models.get('fountain')!;
+const tracks = createMaterialTracks(await pack.clip(entry.clips[0]), entry.materials);  // load time
+sampleMaterialTracks(tracks, time % tracks.duration, scene);                            // every frame
+```
+
+`entry.materials` maps the model's materials to `content.materials`; pass an offset as the third argument when the pack's materials don't start at 0 in your `SceneContent.materials`. Tracks interpolate as glTF does (step, linear, and cubic spline, holding the end keys), a property no track moves keeps the file's value, and `AnimWorld` does not sample them.
+
+The viewer's `scene=water` shows water moving on static pools and spawned tiles (one tiled ×2 per instance, one swapping in and out of it), a scrolling alpha-tested grille, and an unlit falling sheet; `track=still|const`, `static=1`, and `tile=0` are its comparisons. For internals, see [assets and packs](../architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23).
 
 ## glTF material handling in `tools/pack.ts`
 
@@ -74,6 +114,7 @@ Setting `unlit: true` (`KHR_materials_unlit`) skips lighting and shadows while k
 | `KHR_materials_unlit` | Sets `unlit: true` |
 | `KHR_materials_specular` | Maps to `MaterialDesc.specular` (dropped with a warning if combined with `unlit`) |
 | `KHR_texture_transform`, `EXT_texture_webp`, `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing` | Supported (`EXT_texture_webp` preferred over fallback image) |
+| `KHR_animation_pointer` | Tracks on a texture slot's `KHR_texture_transform` offset, rotation, or scale are packed with their clip and mark the slot in `animatedUv`; other pointers are left out with a warning |
 | Unrecognized optional extensions | Ignored with a warning; draws as plain PBR |
 | Unrecognized `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, non-PNG/JPEG/WebP images | Fails packing, naming the file and feature |
 

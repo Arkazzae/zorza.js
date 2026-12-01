@@ -56,7 +56,7 @@ Everything else matches three.js: right-handed `+Y` up, meters, radians, counter
 | `transparent: true` / `alphaTest` / `AdditiveBlending` | `alphaMode: 'blend'` / `'mask'` (`alphaCutoff`) / `'additive'` | |
 | `CanvasTexture(canvas)` | `TextureDesc` with `image: canvas` (`HTMLCanvasElement`, `OffscreenCanvas`, `ImageData`, or `TexturePixels`) | Read once during `createScene` |
 | `bumpMap` + `bumpScale` | `normalMapFromHeight(height, { strength })` | Load-time Sobel pass; `strength ≈ bumpScale / width` |
-| `texture.repeat`, `texture.offset` | `MaterialDesc.uvScaleOffset: [rx, ry, ox, 1 - ry - oy]` | Per-instance animation: `scene.setUvTransform` + `spriteCell` |
+| `texture.repeat`, `texture.offset` | `MaterialDesc.uvScaleOffset: [rx, ry, ox, 1 - ry - oy]` | Per-instance animation: `scene.setUvTransform` + `spriteCell`; per-material animation every frame (water): `animatedUv` + `scene.setTextureTransform` ([animating a material](materials-and-textures.md#animating-a-material)) |
 | `DirectionalLight`, `PointLight`, `SpotLight` | `LightDesc` in `content.lights` + `setLight*` | `range` required on point/spot; `innerAngle`/`outerAngle` are half-angles in radians |
 | `AmbientLight` | `scene.envIntensity` | Scales built-in environment lighting |
 | `FogExp2(color, density)` | `SceneOptions.fog: { color, density }` + `scene.fog` | Use `sceneColorForDisplay` for `WebGLRenderer` colors |

@@ -29,12 +29,15 @@
 // points of shaders/stretch.wgsl.ts to the text it would otherwise be,
 // MODULE_FOG makes its edits on the text with every other feature but additive,
 // and MODULE_ADDITIVE appends the fs_additive entry point (FORWARD_ADDITIVE_PIECE,
-// its fog form with fog) to the text with every other feature.
+// its fog form with fog) to the text with every other feature. MODULE_BASE_UV
+// samples the base colour texture at the material's animated placement
+// (FORWARD_BASE_UV_EDITS, on the text with every other feature but additive).
 
 import { SPECULAR_TEXTURES, bindingsWgsl } from '../src/render/bindings.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialFloatsWgsl,
+  MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_BASE_PLACEMENT, REGION_PLACEMENT_A,
+  REGION_PLACEMENT_B, REGION_SPECULAR, materialFloatsWgsl,
 } from '../src/render/material-layout.ts';
 import { FrameFogStruct, FrameStruct } from '../src/render/frame-uniforms.ts';
 import common from './common.wgsl.ts';
@@ -528,14 +531,32 @@ export const MODULE_SPECULAR = 8;
 export const MODULE_FOG = 16;
 export const MODULE_STRETCH = 32;
 export const MODULE_ADDITIVE = 64;
+export const MODULE_BASE_UV = 128;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
   const stretch = (features & MODULE_STRETCH) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}`;
 }
+
+// An animated base-colour placement (materials.ts FEATURE_BASE_UV; ARCHITECTURE §8, Material animation): the base colour
+// texture is sampled at the 2×3 placement in the material's block of region ${REGION_BASE_PLACEMENT}, which Scene.setTextureTransform
+// writes, instead of at uv0 itself. One edit of the sampling line, made on the text with every other feature but
+// additive, so no other text changes (test/render/material-animation.test.ts). The shadow pass is not edited: a mask
+// material with an animated base colour alpha-tests its shadow at uv0 as the records carry it, without the placement.
+const BASE_UV_SAMPLE = /* wgsl */ `  // Animated base colour placement: region ${REGION_BASE_PLACEMENT}, ${REGION_BASE_PLACEMENT}·N + slot, N = frame.counts.w (material-layout.ts).
+  let bp = materials[${REGION_BASE_PLACEMENT}u * frame.counts.w + in.ids.x];
+  let uvBase = vec2f(dot(${materialFloatsWgsl('bp', MP_BASE_LINEAR, 4)}.xy, uv), dot(${materialFloatsWgsl('bp', MP_BASE_LINEAR, 4)}.zw, uv)) + ${materialFloatsWgsl('bp', MP_BASE_OFFSET, 2)};
+  if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uvBase); }`;
+
+/** [anchor, replacement, occurrences]: what turns a forward text into its animated base placement text. */
+export const FORWARD_BASE_UV_EDITS: readonly (readonly [string, string, number])[] = [
+  ['  if (MAP_BASE) { baseTex = textureSample(baseColorTex, materialSampler, uv); }', BASE_UV_SAMPLE, 1],
+];
+
+const baseUvText = new Map<number, string>();
 
 // Additive blending (materials.ts FEATURE_ADDITIVE, ARCHITECTURE §7): a fragment entry point that returns the light the
 // surface adds, colour × alpha, with alpha 0. Under the engine's one blend state (one, one-minus-src-alpha) that adds it
@@ -569,6 +590,13 @@ export function forwardModuleWgsl(features: number): string {
     const base = features & ~MODULE_ADDITIVE;
     let text = additiveText.get(base);
     if (text === undefined) additiveText.set(base, text = forwardModuleWgsl(base) + FORWARD_ADDITIVE_PIECE[base & MODULE_FOG ? 1 : 0]);
+    return text;
+  }
+  // The animated base placement edits the sampling line of the text with every other feature but additive (fog included).
+  if (features & MODULE_BASE_UV) {
+    const base = features & ~MODULE_BASE_UV;
+    let text = baseUvText.get(base);
+    if (text === undefined) baseUvText.set(base, text = editText(forwardModuleWgsl(base), FORWARD_BASE_UV_EDITS, 'base placement'));
     return text;
   }
   // Fog is made from the text with every other feature but additive: with MODULE_STRETCH that is the stretch text, whose

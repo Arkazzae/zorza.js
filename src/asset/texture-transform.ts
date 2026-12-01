@@ -13,7 +13,9 @@
 // uv0 as the shaders see it is the placement of the material's first textured slot (base colour,
 // then normal, ORM, emissive, the specular weight and colour): shadow depth samples base colour
 // alpha with it, so a transformed alpha-tested texture casts the shadow it shows without a shader
-// of its own.
+// of its own. A slot whose transform a clip moves (KHR_animation_pointer; `animated` below,
+// ARCHITECTURE §8, Material animation) is never baked; when it is the first textured slot nothing is
+// folded either, and every slot is placed in the fragment stage from the stored UVs.
 
 import * as uvAffine from '../core/math/uv-affine.ts';
 import type { UvAffine } from '../core/math/uv-affine.ts';
@@ -57,6 +59,12 @@ export function basisSlot(m: TocMaterial): UvSlot | null {
   return null;
 }
 
+/** Whether slot `s` is in `animated`; the two specular textures share one placement, so either counts for both. */
+export function isAnimatedSlot(animated: ReadonlySet<UvSlot> | null, s: UvSlot): boolean {
+  if (animated === null) return false;
+  return animated.has(s) || (s === 'specular' && animated.has('specularColor')) || (s === 'specularColor' && animated.has('specular'));
+}
+
 /** What the packer writes into the UVs of the parts drawn with a material (TocMaterial.uvBake). */
 export interface UvBake {
   /** TEXCOORD set copied into uv0. */
@@ -74,10 +82,12 @@ export interface UvBake {
  * normal map is a negative scale and is folded as it is: baking it would move the mirrored parts'
  * UVs to the other side of 0 and widen the range every part of the mesh shares.
  */
-export function bakeFor(m: TocMaterial): UvBake | null {
+export function bakeFor(m: TocMaterial, animated: ReadonlySet<UvSlot> | null = null): UvBake | null {
   const slot = basisSlot(m);
   if (!slot) return null;
   const ref = slotRefs(m)[slot] as TocTextureRef;
+  // A transform a clip moves is never written into the UVs: only the set is copied.
+  if (isAnimatedSlot(animated, slot)) return ref.texCoord === 0 ? null : { texCoord: ref.texCoord, matrix: [1, 0, 0, 1] };
   const a = affineOfTransform(ref.transform);
   const diagonal = a[1] === 0 && a[2] === 0;
   const foldable = diagonal && ((a[0] > 0 && a[3] > 0) || m.normalTexture === null);
@@ -115,9 +125,11 @@ const IDENTITY_EPS = 1e-7;
 /**
  * How the renderer must place a pack material's textures, given what the packer baked
  * (TocMaterial.uvBake; absent in packs written before the packer baked anything, for which the
- * notes say what is not shown as the file asks).
+ * notes say what is not shown as the file asks). `animated`: the slots a clip moves; when the first
+ * textured slot is one, nothing is folded and every slot's residual is its whole transform from the
+ * stored uv0 (the base colour's too: MaterialDesc.baseColorUv).
  */
-export function placeMaterialUv(m: TocMaterial): UvPlacement {
+export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | null = null): UvPlacement {
   const refs = slotRefs(m);
   const out: UvPlacement = {
     fold: null,
@@ -147,6 +159,21 @@ export function placeMaterialUv(m: TocMaterial): UvPlacement {
   // The basis: whatever of its transform is not in the UVs must be a scale and an offset.
   const basisRef = refs[basis] as TocTextureRef;
   checkSet(basis, basisRef);
+  if (isAnimatedSlot(animated, basis)) {
+    // Animated: nothing folded, every slot placed from the stored uv0 (which only a set copy may have touched).
+    const bakedIdentity = baked[0] === 1 && baked[1] === 0 && baked[2] === 0 && baked[3] === 1;
+    for (const s of UV_SLOTS) {
+      const ref = refs[s];
+      if (!ref) continue;
+      if (s !== basis) checkSet(s, ref);
+      const wantedSlot = affineOfTransform(ref.transform);
+      const residual = bakedIdentity ? wantedSlot : uvAffine.compose(uvAffine.create(), wantedSlot, unbake);
+      const placed = !uvAffine.isIdentity(residual, bakedIdentity ? 0 : IDENTITY_EPS);
+      if (placed) out.residual[s] = residual;
+      out.total[s] = placed ? residual : uvAffine.create();
+    }
+    return out;
+  }
   const wanted = affineOfTransform(basisRef.transform);
   // Without a bake the wanted transform is used as it is, so its numbers reach the record exactly.
   const rest = m.uvBake ? uvAffine.compose(uvAffine.create(), wanted, unbake) : wanted;

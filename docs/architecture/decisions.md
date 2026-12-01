@@ -26,7 +26,7 @@ Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/arc
 | 20 | Engine glass (§20) | Opaque/mask glass = class 3, code 15, drawn first in Part B (writes depth); rough glass builds mip chain only when visible; casts no shadows. | Pieces G2 and G1 built |
 | 21 | Material feature word (§6) | 32-bit word + engine-life table (0–2,559 identity, 2,560–5,439 table, 65,280–65,535 custom); 16-bit item variant preserved. | Built (piece W) |
 | 22 | Second UV set (`TEXCOORD_1`, §8) | Pack into `uv.zw` (`TocMesh.uv1`) on meshes without vertex colors or lightmaps; dequantize via `instance.lightmap` words. | Planned |
-| 23 | Material animation (`KHR_animation_pointer`, §8) | Pack texture-transform tracks into `sampled-f32` clips; drive via `sampleMaterialTracks` → `scene.setTextureTransform`. | Planned |
+| 23 | Material animation (`KHR_animation_pointer`, §8) | Pack texture-transform tracks into `sampled-f32` clips; drive via `sampleMaterialTracks` → `scene.setTextureTransform`. | Built 2026-12-01, with deviations ([assets-and-packs](assets-and-packs.md#material-animation-khr_animation_pointer-decision-23)) |
 | 24 | Particle liquid simulation (§21 Layer 4) | Deterministic CPU PBF (Macklin & Müller 2013) in `src/physics/`, 2×2 substeps/iters, two-way rigid coupling. Target `1.5 µs/particle`. | Planned |
 | 25 | Custom solids in Part B (§20/§21) | Opaque/mask custom definitions reading `opaqueColor` share class 3 + code 15 with glass (first user: §21 Layer 1 water). | Planned |
 | 26 | Runtime scene editing (§22) | Opt-in `SceneOptions.editable`; staged/validated edits with serial async `commit({ budgetMs })` sliced between frames. | Planned |

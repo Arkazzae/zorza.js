@@ -52,7 +52,8 @@ import {
 import { setLightDirection, setLightPosition, writeLight } from './render/lights.ts';
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
-import type { LightDesc, SceneContent } from './render/content-types.ts';
+import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
+import { setTextureTransform } from './render/materials.ts';
 import type { Stats } from './render/stats.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { PostSettings } from './render/post-settings.ts';
@@ -62,6 +63,7 @@ import type { Fog } from './render/fog.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
+  TextureSlot,
 } from './render/content-types.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
@@ -201,9 +203,27 @@ export interface Scene {
    * textures as one, in the instance's shadow too (a mask's cutout). For sprite sheets (spriteCell) and scrolling
    * (offset += speed × dt, kept within one tile with % 1, the sampler repeating). A spawn starts at (1, 1, 0, 0). Only
    * a changed value is written and uploaded, once, with the instance's records. No rotation. Throws on a non-finite
-   * value; no-op for a dead handle. Allocation-free (the scene's first call allocates its per-instance state).
+   * value; no-op for a dead handle. Allocation-free (the scene's first call allocates its per-instance state). On a
+   * material whose first textured slot is animated (MaterialDesc.animatedUv) it applies before the material's placement,
+   * which that material places in the fragment stage: every instance's texture then moves by the same amount under
+   * setTextureTransform, whatever its own scale.
    */
   setUvTransform(handle: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void;
+  /**
+   * Moves the placement of a material's texture slot (ARCHITECTURE §8, Material animation): the slot's whole texture
+   * transform from the mesh's UVs becomes KHR_texture_transform's T(offset) · R(rotation) · S(scale), u' = scaleU·cos·u +
+   * scaleV·sin·v + offsetU, v' = −scaleU·sin·u + scaleV·cos·v + offsetV, rotation in radians (counter-clockwise on the
+   * UVs, so the image turns clockwise). `material` is an index into SceneContent.materials; the slot must be listed in
+   * its MaterialDesc.animatedUv, which compiled the variant that places it when the scene was built (an EngineError
+   * names the material and the slot otherwise, as it does a material out of range or a non-finite number). It is per
+   * material: every instance and static drawn with it moves together, in the frame after the call, through one write
+   * of the changed parameter blocks; an unchanged value writes nothing. For scrolling water, conveyor belts or a
+   * turning dial, call it every frame with a function of time (offset kept within a tile with % 1, the sampler
+   * repeating). No-op on a destroyed scene. Allocation-free.
+   */
+  setTextureTransform(
+    material: number, slot: TextureSlot, offsetU: number, offsetV: number, rotation: number, scaleU: number, scaleV: number,
+  ): void;
   /**
    * Gives submesh `submesh` of a dynamic instance another of the scene's materials (an index into
    * SceneContent.materials), or every submesh when `submesh` is omitted, in place: the handle, transform, per-axis scale
@@ -458,6 +478,9 @@ function wrapScene(
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
       if (slot >= 0) setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
+    },
+    setTextureTransform(material, slot, ou, ov, rotation, su, sv) {
+      if (st !== null) setTextureTransform(st.internal.materials, material, slot, ou, ov, rotation, su, sv);
     },
     setMaterial(h, material, submesh) {
       if (st === null) return;

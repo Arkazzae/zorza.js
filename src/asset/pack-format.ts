@@ -718,12 +718,45 @@ export const CLIP_PATH_CODES: readonly ClipPath[] = ['translation', 'rotation', 
  * have such channels, and they are never 'reduced-q16'.
  */
 export const CLIP_PATH_WEIGHTS = 3;
+/**
+ * Path codes of material channels in a 'sampled-f32' clip (KHR_animation_pointer on a KHR_texture_transform property;
+ * ARCHITECTURE §8, Material animation): the channel's `joint` word indexes TocClip.targets, which names the
+ * model-local material and the texture slot; offset and scale have 2 floats per value, rotation 1 (×3 for
+ * cubicspline). Readers of joint channels skip them; a clip with such channels is never 'reduced-q16'.
+ */
+export const CLIP_PATH_TEXTURE_OFFSET = 4;
+export const CLIP_PATH_TEXTURE_ROTATION = 5;
+export const CLIP_PATH_TEXTURE_SCALE = 6;
+
+/** Floats per value of a channel with path code `path`: 3 translation or scale, 4 rotation, 2 or 1 a texture transform; `weights` for weights. */
+export function clipPathFloats(path: number, weights = 1): number {
+  switch (path) {
+    case 1: return 4;
+    case CLIP_PATH_WEIGHTS: return weights;
+    case CLIP_PATH_TEXTURE_OFFSET: case CLIP_PATH_TEXTURE_SCALE: return 2;
+    case CLIP_PATH_TEXTURE_ROTATION: return 1;
+    default: return 3;
+  }
+}
+
+/** The texture slots a material channel can move (TocClipTarget.slot): the renderer's slots, both specular textures apart. */
+export type TocTargetSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor';
+export const TOC_TARGET_SLOTS: readonly TocTargetSlot[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor'];
+
+/** What the material channels of a clip move (TocClip.targets): one texture slot of one of the model's materials. */
+export interface TocClipTarget {
+  /** Index into the model's materials (TocModel.materials). */
+  material: number;
+  slot: TocTargetSlot;
+}
+
 export const CLIP_INTERPOLATION_CODES: readonly ClipInterpolation[] = ['step', 'linear', 'cubicspline'];
 export const CLIP_ENCODING_SAMPLED_F32 = 'sampled-f32';
 
 export interface TocClip {
   name: string;
   model: number;
+  /** Index into skeletons; −1 for a clip that moves no node, only materials (`targets`). */
   skeleton: number;
   duration: number;
   /**
@@ -737,6 +770,11 @@ export interface TocClip {
   channelCount: number;
   /** Time tracks; for 'reduced-q16' every channel is its own track (= channelCount). */
   trackCount: number;
+  /**
+   * The texture slots its material channels move (CLIP_PATH_TEXTURE_*), indexed by their `joint` word; written only on
+   * a clip that has such channels, so other packs keep their bytes.
+   */
+  targets?: TocClipTarget[];
 }
 
 /**
@@ -749,7 +787,8 @@ export interface TocClip {
  * values of 3 (translation, scale) or 4 (rotation) floats, three times that
  * for cubicspline (in-tangent, value, out-tangent per key). A morph-weight
  * channel (CLIP_PATH_WEIGHTS) has path | interpolation << 8 | n << 16 and n
- * floats per value.
+ * floats per value. A material channel (CLIP_PATH_TEXTURE_*) has its target in
+ * `joint` (TocClip.targets) and 2 (offset, scale) or 1 (rotation) floats per value.
  */
 export function clipSectionLayout(trackCount: number, channelCount: number): {
   tracks: number;
@@ -1284,8 +1323,20 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     const p = `clips[${i}]`;
     const c = obj(clips[i], p);
     str(c.name, `${p}.name`);
-    int(c.model, `${p}.model`, 0, models.length - 1);
-    int(c.skeleton, `${p}.skeleton`, 0, skeletons.length - 1);
+    const model = int(c.model, `${p}.model`, 0, models.length - 1);
+    const skeleton = int(c.skeleton, `${p}.skeleton`, -1, skeletons.length - 1);
+    if (c.targets !== undefined) {
+      const targets = arr(c.targets, `${p}.targets`);
+      const materialCount = (models[model] as { materials?: unknown[] }).materials?.length ?? 0;
+      for (let k = 0; k < targets.length; k++) {
+        const t = obj(targets[k], `${p}.targets[${k}]`);
+        int(t.material, `${p}.targets[${k}].material`, 0, materialCount - 1);
+        if (!(TOC_TARGET_SLOTS as readonly unknown[]).includes(t.slot)) fail(`${p}.targets[${k}].slot`, `is not one of ${TOC_TARGET_SLOTS.join(', ')}`);
+      }
+      if (c.encoding !== CLIP_ENCODING_SAMPLED_F32) fail(`${p}.encoding`, `a clip with material targets is '${CLIP_ENCODING_SAMPLED_F32}'`);
+    } else if (skeleton === -1) {
+      fail(`${p}.skeleton`, 'is −1 on a clip without material targets');
+    }
     fin(c.duration, `${p}.duration`);
     str(c.encoding, `${p}.encoding`);
     const sec = sectionKind(c.section, `${p}.section`, 'clip');

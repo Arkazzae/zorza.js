@@ -37,6 +37,8 @@ const SUPPORTED_EXTENSIONS = new Set([
   'EXT_texture_webp',
   // Expanded into baked placements when packing (instancing.ts).
   'EXT_mesh_gpu_instancing',
+  // Texture transform tracks become material channels of their clips (pointer.ts); other pointers are left out.
+  'KHR_animation_pointer',
 ]);
 
 const REJECTED_EXTENSIONS: Record<string, string> = {

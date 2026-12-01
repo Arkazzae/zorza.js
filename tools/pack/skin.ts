@@ -7,10 +7,13 @@
 import {
   CLIP_ENCODING_REDUCED_Q16,
   CLIP_ENCODING_SAMPLED_F32,
+  CLIP_PATH_TEXTURE_OFFSET,
+  CLIP_PATH_TEXTURE_ROTATION,
   CLIP_PATH_WEIGHTS,
   clipSectionLayout,
   skeletonSectionLayout,
 } from '../../src/asset/pack-format.ts';
+import type { TocClipTarget } from '../../src/asset/pack-format.ts';
 import type { ClipData } from '../../src/asset/pack-reader.ts';
 import { compressClip, type CompressionReport, type CompressOptions } from '../../src/anim/compress.ts';
 import { GlbError, readFloatAccessor } from './glb.ts';
@@ -161,7 +164,7 @@ export function buildSkeleton(glb: Glb, skinIndex: number, nodes: NodeInfo, warn
 
 export interface BuiltClip {
   name: string;
-  /** Index into the asset's skeleton list. */
+  /** Index into the asset's skeleton list; −1 for a clip that moves only materials. */
   skeleton: number;
   duration: number;
   encoding: string;
@@ -171,6 +174,17 @@ export interface BuiltClip {
   keyCount: number;
   /** Compressed clips: sizes and measured error. */
   compression?: CompressionReport;
+  /** What its material channels move (TocClip.targets); absent when it has none. */
+  targets?: TocClipTarget[];
+}
+
+/**
+ * The material channels of one animation (ARCHITECTURE §8, Material animation; pointer.ts), mapped to the model:
+ * `targets` the model-local material and slot each moves, each channel's `target` an index into it.
+ */
+export interface MaterialChannels {
+  targets: TocClipTarget[];
+  channels: { target: number; path: number; interpolation: number; input: number; output: number }[];
 }
 
 export interface ClipBuildOptions {
@@ -179,6 +193,11 @@ export interface ClipBuildOptions {
    * (0.2 mm model-space tolerance at every joint and 3 cm around it).
    */
   compress?: boolean | CompressOptions;
+  /**
+   * Per animation (glTF index), its material channels: they join the clip of the animation's first skeleton, or make
+   * a clip of their own (skeleton −1) when it moves no joint. A clip with them is never compressed.
+   */
+  materials?: readonly (MaterialChannels | null)[];
 }
 
 /** The sampled-f32 section built below, viewed as the reader's ClipData (for the compressor). */
@@ -278,6 +297,8 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
     for (let ci = 0; ci < channels.length; ci++) {
       const ch = channels[ci];
       const target = ch?.target;
+      // KHR_animation_pointer channels are read by pointer.ts and come in through options.materials.
+      if (target?.path === 'pointer') continue;
       if (!target || target.node === undefined) {
         warn(`${glb.file}: ${where} channel ${ci} has no target node; skipped`);
         continue;
@@ -312,10 +333,18 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
     if (unmorphed > 0) warn(`${glb.file}: ${where} animates the morph weights of ${unmorphed} nodes whose meshes have no morph targets; skipped`);
     if (nonJoint > 0) warn(`${glb.file}: ${where} animates ${nonJoint} channels of nodes that are not joints; ignored`);
 
-    for (const [s, list] of [...perSkeleton.entries()].sort((a, b) => a[0] - b[0])) {
-      // Joint channels in the order they always had, then weights channels.
-      const isWeights = (c: PendingChannel): number => (c.path === CLIP_PATH_WEIGHTS ? 1 : 0);
-      list.sort((a, b) => isWeights(a) - isWeights(b) || a.joint - b.joint || a.path - b.path);
+    // Material channels join the clip of the first skeleton the animation moves, or make one of their own (−1).
+    const entries = [...perSkeleton.entries()].sort((a, b) => a[0] - b[0]);
+    const material = options.materials?.[animIndex] ?? null;
+    if (material !== null && material.channels.length > 0) {
+      const list = material.channels.map((c): PendingChannel => ({ joint: c.target, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output, count: 0 }));
+      if (entries.length > 0) entries[0][1].push(...list);
+      else entries.push([-1, list]);
+    }
+    for (const [s, list] of entries) {
+      // Joint channels in the order they always had, then weights channels, then material channels.
+      const rank = (c: PendingChannel): number => (c.path === CLIP_PATH_WEIGHTS ? 1 : c.path >= CLIP_PATH_TEXTURE_OFFSET ? 2 : 0);
+      list.sort((a, b) => rank(a) - rank(b) || a.joint - b.joint || a.path - b.path);
       const trackOf = new Map<number, number>();
       const times: Float32Array[] = [];
       for (const c of list) {
@@ -332,7 +361,8 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
       let keyCount = 0;
       for (const c of list) {
         const keys = times[trackOf.get(c.input) as number].length;
-        const type = c.path === CLIP_PATH_WEIGHTS ? 'SCALAR' : c.path === 1 ? 'VEC4' : 'VEC3';
+        const type = c.path === CLIP_PATH_WEIGHTS || c.path === CLIP_PATH_TEXTURE_ROTATION ? 'SCALAR' : c.path === 1 ? 'VEC4'
+          : c.path >= CLIP_PATH_TEXTURE_OFFSET ? 'VEC2' : 'VEC3';
         const out = readFloatAccessor(glb, c.output, `${where} sampler output`, [type]);
         // A weights channel has one value per target per key (glTF: per key, in-tangents, values, out-tangents).
         const expected = keys * (c.interpolation === 2 ? 3 : 1) * (c.path === CLIP_PATH_WEIGHTS ? c.count : 1);
@@ -373,6 +403,7 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         writeFloats(values[k]);
       });
       const clipName = perSkeleton.size > 1 ? `${name}/${skeletons[s].name}` : name;
+      const moves = list.some((c) => c.path >= CLIP_PATH_TEXTURE_OFFSET);
       const built: BuiltClip = {
         name: clipName,
         skeleton: s,
@@ -382,9 +413,10 @@ export function buildClips(glb: Glb, skeletons: BuiltSkeleton[], warn: (m: strin
         channelCount,
         trackCount,
         keyCount,
+        ...(moves && material !== null ? { targets: material.targets } : {}),
       };
-      // The compressor knows joints only: a clip that animates morph weights stays sampled.
-      const compress = list.some((c) => c.path === CLIP_PATH_WEIGHTS) ? undefined : options.compress;
+      // The compressor knows joints only: a clip that animates morph weights or materials stays sampled.
+      const compress = list.some((c) => c.path === CLIP_PATH_WEIGHTS || c.path >= CLIP_PATH_TEXTURE_OFFSET) ? undefined : options.compress;
       clips.push(compress ? compressBuiltClip(built, skeletons[s], compress === true ? {} : compress, warn) : built);
     }
   }

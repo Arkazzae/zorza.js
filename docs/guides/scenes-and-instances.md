@@ -104,7 +104,7 @@ beltOffset = (beltOffset - 0.8 * dt) % 1;
 scene.setUvTransform(belt, 1, 1, beltOffset, 0);
 ```
 
-`spriteCell(out, columns, rows, frame)` numbers cells row by row from the top-left and wraps `frame` both ways (leave a thin transparent border around sprite cells so mips don't bleed into neighbors). Mask shadows follow the animated cutout, and secondary slots (`normalUv`, `ormUv`, `emissiveUv`) move in lockstep with base color. Per-instance transforms are scale and offset only (no rotation), and calling with unchanged values uploads nothing.
+`spriteCell(out, columns, rows, frame)` numbers cells row by row from the top-left and wraps `frame` both ways (leave a thin transparent border around sprite cells so mips don't bleed into neighbors). Mask shadows follow the animated cutout, and secondary slots (`normalUv`, `ormUv`, `emissiveUv`) move in lockstep with base color. Per-instance transforms are scale and offset only (no rotation), and calling with unchanged values uploads nothing. To move every instance and static of one material at once, with rotation (water, a static belt), use `scene.setTextureTransform` on the material instead ([animating a material](materials-and-textures.md#animating-a-material)); on such a material the instance's transform applies before the material's placement.
 
 ## Swapping materials in place
 

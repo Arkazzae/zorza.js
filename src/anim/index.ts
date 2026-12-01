@@ -7,6 +7,8 @@
 //   graph      compileGraph(desc, skeleton, clips): layered state machines and blend trees
 //   world      createAnimWorld(): instances, batched update, procedural layers, joint output
 //   compress   compressClip(...): the packer's keyframe reduction and quantisation
+//   material   createMaterialTracks(pack.clip(i), materials), sampleMaterialTracks(tracks, time, scene): a clip's
+//              texture transform tracks (KHR_animation_pointer) written through Scene.setTextureTransform
 
 export * from './skeleton.ts';
 export * from './pose.ts';
@@ -18,4 +20,8 @@ export * from './ik.ts';
 export * from './look-at.ts';
 export * from './springs.ts';
 export * from './world.ts';
+export {
+  createMaterialTracks, sampleMaterialTracks, PATH_TEXTURE_OFFSET, PATH_TEXTURE_ROTATION, PATH_TEXTURE_SCALE,
+  type MaterialTracks, type TextureTransformSink,
+} from './material-tracks.ts';
 export { shortestArc, rotateJointModel, refreshJoint, chainPath, worldToModel, modelToWorld } from './rig.ts';

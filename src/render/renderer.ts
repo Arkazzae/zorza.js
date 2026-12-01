@@ -25,7 +25,7 @@ import {
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
   alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, uploadTextures, ALPHA_BLEND,
-  FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_STRETCH, type MaterialDefaults, type MaterialSet,
+  FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_STRETCH, uploadMaterialParams, type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, ENV_MIPS, type FrameResources } from './environment.ts';
@@ -657,6 +657,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     uploadBytes += bytes;
     scene.jointDirtyFirst = 0; scene.jointDirtyEnd = 0;
   }
+  // Material placements moved since the last frame (Scene.setTextureTransform): one range.
+  uploadBytes += uploadMaterialParams(device, scene.materials);
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
   prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
