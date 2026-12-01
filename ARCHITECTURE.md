@@ -223,7 +223,7 @@ Full solver internals, benchmarks, and limits: [Physics and audio internals](doc
 Pure TypeScript 3D rigid-body engine (`zorzajs/physics`), zero WASM, runs identically in browser and Node:
 
 - Fixed `1/60 s` step (`2` collision substeps × `2` solver substeps), dual dynamic AABB trees, persistent 4-point manifolds, rigid block contact solver with support pass, island sleeping, speculative + sweep CCD, 7 joint types, queries, character controller, builders, and `debugDraw`.
-- **Determinism:** Checked by `tools/check-architecture.ts` across all of `src/physics/`. Uses only `+ - * /`, `Math.sqrt`, exact ECMA-262 Math ops, and its own double-precision trig (`math.ts`). Bit-identical between Node and Chrome across all 11 benchmark scenes (`hash()`, `snapshot()`, `restore()`).
+- **Determinism:** Checked by `tools/check-architecture.ts` across all of `src/physics/`. Uses only `+ - * /`, `Math.sqrt`, exact ECMA-262 Math ops, and its own double-precision trig (`math.ts`). Bit-identical between Node and Chrome across all 11 benchmark scenes (`hash()`, `snapshot()`, `restore()`; last compared before piece P3 changed the step, see the internals).
 - **Known limits:** Dense poured piles (`pour`, `bin`) do not yet come to rest cleanly; `shapeCast` and `closestPoint` skip triangle meshes and heightfields; capacities are fixed at world creation.
 
 ### Handles
