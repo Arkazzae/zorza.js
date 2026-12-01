@@ -1,8 +1,8 @@
 # Geometry built in code
 
-How to turn arrays your game computes (terrain, roads, procedural props, debug shapes) into meshes the renderer draws, with `buildMesh` and `buildMeshes`. For someone who has the [quick start](../start/quick-start.md) running.
+How to make meshes in code: from the primitives three.js users know (`geometry.box`, `geometry.sphere`, …, with three.js's parameters), from models of many placed parts (`createModel`), and from arrays your game computes (terrain, roads, procedural props, debug shapes) with `buildMesh` and `buildMeshes`. For someone who has the [quick start](../start/quick-start.md) running.
 
-A pack is the usual source of meshes ([assets and packs](assets-and-packs.md)). When the geometry only exists at run time, build the renderer's `MeshDesc` from plain arrays instead. Both functions are exported from `src/engine.ts` and run at load time: they allocate and validate, so call them before `createScene`, never per frame.
+A pack is the usual source of meshes ([assets and packs](assets-and-packs.md)). When the geometry only exists at run time, build the renderer's `MeshDesc` in code instead. Everything here is exported from `src/engine.ts` (in a game: `zorzajs`, the primitives as the namespace `geometry`) and from `src/asset/geometry.ts` (in a game: `zorzajs/geometry`, which needs no renderer and runs under Node, the primitives as bare names). It runs at load time: it allocates and validates, so call it before `createScene`, never per frame.
 
 ## A first mesh
 
@@ -32,6 +32,90 @@ async function level(engine: Engine) {
 ```
 
 The mesh's one submesh is drawn with material 0 (`material` sets another; `submeshes` gives several). Like a packed mesh, it can be placed as a static, as here, or spawned by name with `scene.spawn('floor')`; a mesh that is placed is merged and cannot also be spawned unless `SceneOptions.keepMergedSources` is set ([scenes](scenes-and-instances.md#statics-and-dynamic-instances)).
+
+## Primitives
+
+Each generator has the name, the parameters, their order and their defaults of a three.js r187 geometry class, so code written for three.js carries over call for call (`new THREE.CylinderGeometry(0.5, 0.5, 2, 16)` becomes `geometry.cylinder(0.5, 0.5, 2, 16)`):
+
+| Function | three.js class | Parameters (defaults) |
+| --- | --- | --- |
+| `box` | `BoxGeometry` | `width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1` |
+| `sphere` | `SphereGeometry` | `radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = 2π, thetaStart = 0, thetaLength = π` |
+| `cylinder` | `CylinderGeometry` | `radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π` |
+| `cone` | `ConeGeometry` | `radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π` |
+| `capsule` | `CapsuleGeometry` | `radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1` (`height` is the straight part) |
+| `plane` | `PlaneGeometry` | `width = 1, height = 1, widthSegments = 1, heightSegments = 1` (in the xy plane, facing +z) |
+| `circle` | `CircleGeometry` | `radius = 1, segments = 32, thetaStart = 0, thetaLength = 2π` |
+| `ring` | `RingGeometry` | `innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = 2π` |
+| `torus` | `TorusGeometry` | `radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = 2π, thetaStart = 0, thetaLength = 2π` |
+| `torusKnot` | `TorusKnotGeometry` | `radius = 1, tube = 0.4, tubularSegments = 64, radialSegments = 8, p = 2, q = 3` |
+| `lathe` | `LatheGeometry` | `points = [[0, −0.5], [0.5, 0], [0, 0.5]], segments = 12, phiStart = 0, phiLength = 2π` (points as `[x, y]` or `{ x, y }`) |
+| `tube` | `TubeGeometry` | `path` (default: a quadratic Bézier curve from (−1, −1, 0) through (−1, 1, 0) to (1, 1, 0)), `tubularSegments = 64, radius = 1, radialSegments = 8, closed = false` |
+| `tetrahedron`, `octahedron`, `icosahedron`, `dodecahedron` | `TetrahedronGeometry`, … | `radius = 1, detail = 0` |
+| `polyhedron` | `PolyhedronGeometry` | `vertices, indices, radius = 1, detail = 0` |
+
+Each returns a `Geometry`: `positions` and `normals` (x, y, z per vertex, unit normals), `uvs` (u, v per vertex) as `Float32Array`s, `indices` (three per counter-clockwise triangle) as a `Uint32Array`, and three.js's material `groups` (`{ start, count, materialIndex }`): a box has one per face (+x, −x, +y, −y, +z, −z), a cylinder or cone its side, top and bottom (a cap of radius 0 is left out), the others none. The arrays are yours to change. A geometry spreads straight into `buildMesh`:
+
+```ts
+import { buildMesh, geometry } from '../../src/engine.ts';
+
+const crate = buildMesh({ name: 'crate', ...geometry.box(1, 1, 1), material: 2 });
+const ball = buildMesh({ name: 'ball', ...geometry.sphere(0.5, 24, 12) });
+```
+
+**The same arrays as three.js.** The vertices, normals, triangles and groups are three.js r187's, in its order: the generators are ported from its sources with its arithmetic, so their float32 arrays equal three's bit for bit where the JavaScript engines' `Math.sin` and the like agree. `bench/geometry/three-primitives.ts` compares 33 calls with the vendored three.js in Node (all equal, bit for bit), and `test/asset/primitives.test.ts` checks the fingerprints it writes of three's arrays (counts, groups and triangles exactly, the floats within a tolerance) on any machine. One difference, on purpose: **v is 1 − three.js's v.** Zorza's UV origin is the image's top left, as glTF's, and nothing is flipped; three.js's generators assume its image textures' default `flipY`, which puts the origin at the bottom left. With v flipped, an image lands on each face as it does in three.js: upright on the faces of a box seen from outside, its top at the top of a cylinder. A polyhedron's u goes past 1 on the triangles across its seam, and the pole rows of a sphere and a capsule are offset by half a segment, as three's.
+
+Segment counts are rounded down. Where three.js raises a count to a minimum (a sphere's 3 by 2, a circle's 3) the same minimum applies; where three.js would compute NaN (no segments, a cylinder of height 0, a circle of radius 0, two equal consecutive points of a lathe) the call fails with an `EngineError` instead. A negative size turns three.js's box inside out, and so it does here: to mirror a part, give it a negative scale in a model (below).
+
+### Curves
+
+`tube` follows a curve: anything with `getPoint(t)` for `t` from 0 to 1, returning `[x, y, z]` or `{ x, y, z }` (a three.js `Curve` subclass has that shape). It walks the curve at equal distances (measured at `arcLengthDivisions`, default 200, steps of `t`) and builds three.js's parallel-transport frames, so the same path gives three.js's vertices.
+
+| Function | three.js class |
+| --- | --- |
+| `catmullRomCurve(points, closed = false, curveType = 'centripetal', tension = 0.5)` | `CatmullRomCurve3`: through every point; `'centripetal'` (three's default) never overshoots into a loop or cusp between close points, `'chordal'` follows the chords more tightly, `'catmullrom'` is the uniform spline with `tension` |
+| `quadraticBezierCurve(v0, v1, v2)` | `QuadraticBezierCurve3` |
+| `cubicBezierCurve(v0, v1, v2, v3)` | `CubicBezierCurve3` |
+
+```ts
+import { geometry } from '../../src/engine.ts';
+
+const rail = geometry.tube(geometry.catmullRomCurve([[0, 0, 0], [2, 1, 0], [4, 0, 2], [6, 1, 3]]), 64, 0.05, 8);
+const spiral = geometry.tube({ getPoint: t => [Math.cos(t * 12), t * 3, Math.sin(t * 12)] }, 200, 0.1, 8);
+```
+
+Not built: `ExtrudeGeometry`, `ShapeGeometry` and `Shape` (a 2D outline extruded or filled), `EdgesGeometry`, `WireframeGeometry`.
+
+**Names shared with physics.** `zorzajs/physics` has collision shapes named `box`, `sphere`, `capsule`, `cylinder` and `plane`, with other parameters (a physics box takes half extents). `zorzajs` therefore exports the primitives as the namespace `geometry`; in a file that imports `zorzajs/geometry` and `zorzajs/physics` both, import one of them as a namespace (`import * as geometry from 'zorzajs/geometry'`).
+
+## Models of parts
+
+A model is a tree of parts, each a geometry placed by a position, rotation and scale as a three.js `Object3D` is, under groups with transforms of their own; `build` bakes it into one mesh with one submesh per material, so it draws in one call per material. It is the `Group` of meshes of three.js that never move relative to each other:
+
+```ts
+import { createModel, geometry } from '../../src/engine.ts';
+
+declare const wood: number, paint: number, metal: number;   // indices into SceneContent.materials
+
+const cart = createModel();
+cart.add(geometry.box(2, 0.5, 1), { position: [0, 0.6, 0], material: [wood, wood, paint, paint, wood, wood] });
+const wheel = createModel().add(geometry.cylinder(0.3, 0.3, 0.1, 16), { rotation: [Math.PI / 2, 0, 0], material: metal });
+for (const side of [1, -1]) {
+  const axle = cart.group({ position: [0, 0.3, 0], scale: [1, 1, side] });   // the far side: the near one mirrored
+  for (const x of [-0.7, 0.7]) axle.add(wheel, { position: [x, 0, 0.55] });
+}
+const mesh = cart.build('cart');   // a MeshDesc with a submesh for each of wood, paint and metal, in ascending order
+```
+
+- **`model.add(part, options)`** adds a part and returns the model, so calls chain. The part is a `Geometry` or any arrays of the same shape (`positions`, and optionally `indices`, `normals`, `uvs`, `colors`, `groups`; without `indices` every three vertices are a triangle, as a three.js geometry without an index). The arrays are read when the model is built. Given a model instead, it adds that model's parts under the options' transform: a model can be added at several places (the wheel above, four times) but never inside itself.
+- **`model.group(transform)`** adds an empty group and returns it, to add parts in its space.
+- **Transforms** are three.js's: a vertex is scaled, then rotated, then moved by `position`, then the same for each group above. `rotation` is Euler angles in radians, `[x, y, z]` in the order `'XYZ'` (three.js's default; the matrix Rx · Ry · Rz), or `[x, y, z, order]` as three.js's `Euler.toArray` gives them; `quaternion` (`[x, y, z, w]`) instead of `rotation`; `scale` one number or three, negative to mirror, never 0. Normals go through the inverse transpose, so they stay perpendicular to the surface under a non-uniform scale, and a part mirrored by an odd number of negative scales (its own and its groups') has its triangles reversed, so its front faces stay counter-clockwise.
+- **`material`** is an index into `SceneContent.materials` (default 0), or an array with one per geometry group, as three.js's `new Mesh(geometry, [materials])`: the triangles of group k take `material[k]`, and triangles in no group are left out, as three.js leaves them undrawn. The mesh has one submesh per material, in ascending order.
+- **`color`** gives the part a vertex colour: a `0xRRGGBB` number or a `'#rrggbb'` or `'#rgb'` string, sRGB and converted to linear as three.js's `Color` converts them, or linear `[r, g, b]` or `[r, g, b, a]` in [0, 1]. It multiplies the geometry's own `colors` (3 or 4 per vertex, floats in [0, 1] or bytes in a `Uint8Array`). Vertex colours multiply the material's base colour, so give coloured parts a white material. `build` writes them when any part or geometry has a colour (`colors: false` leaves them out, `colors: true` writes white for parts without).
+- **`flat`** (on `build`, or on a part to override it) gives every triangle vertices of its own with its face normal: the faceted look of three.js's `flatShading: true`, at three vertices per triangle. Triangles of zero area (a lathe's at its axis) are left out. Without `flat`, a part keeps its normals, or gets smooth area-weighted ones computed after its transform when its geometry has none.
+- **`model.build(name, options)`** is `buildMesh(model.toMeshInput(name, options))`; `options.wideIndices` goes to `buildMesh` for a model of more than 65 535 vertices. **`model.toMeshInput(name, options)`** gives the baked arrays and submeshes as `buildMesh` takes them, to change before building or to split with `buildMeshes`.
+
+A part that has to move on its own at run time (a turret, a door, a wheel that turns) is a mesh of its own: build it from a model of its own, spawn it and `scene.attach` it to the rest ([attachments](scenes-and-instances.md#attachments)). Errors name a part by its path of child indices from the root: `model.build: mesh 'cart': part 1.0.0: …` is the cylinder of the first wheel of the first axle above.
 
 ## What goes in
 
@@ -212,4 +296,4 @@ function tryBuild(input: MeshInput): MeshDesc | null {
 
 For morph targets, build the mesh and add `morph` (and `boundsMin`, `boundsMax` around every shape the weights give) to it; `examples/shared/scene-morph.ts` (`withTargets`) shows how, quantising the deltas as the pack does.
 
-The example pages build every mesh this way: `examples/shared/mesh-gen.ts` fills arrays with shape helpers (planes, boxes, spheres, tori, cylinders, capsules, panels) and hands them to `buildMesh` in `finish`.
+The example pages build their meshes this way: `examples/shared/mesh-gen.ts` fills arrays with shape helpers of its own (planes, boxes, spheres, tori, cylinders, capsules, panels, with UV layouts that are not three.js's, so their pictures stay as they were) and hands them to `buildMesh` in `finish`. The viewer's `scene=primitives` (`examples/shared/scene-primitives.ts`) shows every primitive with a UV grid and a normal map, and two models: a cart with a material per face of its box and wheels mirrored by their group, and a flat-shaded, vertex-coloured robot in nested groups.

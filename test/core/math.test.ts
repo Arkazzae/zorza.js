@@ -29,6 +29,21 @@ test('vec3: cross, normalize, zero vector', () => {
   close(vec3.distance(vec3.create(1, 1, 1), vec3.create(1, 4, 5)), 5);
 });
 
+test('quat.fromEuler: three.js Euler orders (order ABC is qA · qB · qC), XYZ by default', () => {
+  const axes: Record<string, number[]> = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
+  const angles: Record<string, number> = { X: 0.7, Y: -1.2, Z: 2.3 };
+  for (const order of ['XYZ', 'YXZ', 'ZXY', 'ZYX', 'YZX', 'XZY'] as const) {
+    const [a, b, c] = order.split('');
+    const want = quat.mul(quat.create(), quat.mul(quat.create(), quat.fromAxisAngle(quat.create(), axes[a], angles[a]),
+      quat.fromAxisAngle(quat.create(), axes[b], angles[b])), quat.fromAxisAngle(quat.create(), axes[c], angles[c]));
+    closeArr(quat.fromEuler(quat.create(), angles.X, angles.Y, angles.Z, order), want, 1e-6);
+  }
+  closeArr(quat.fromEuler(quat.create(), 0.7, -1.2, 2.3), quat.fromEuler(quat.create(), 0.7, -1.2, 2.3, 'XYZ'), 0);
+  // XYZ turns about z first: +x → +y (about z), then about x by 90°: +y → +z.
+  closeArr(vec3.transformQuat(vec3.create(), [1, 0, 0], quat.fromEuler(quat.create(), Math.PI / 2, 0, Math.PI / 2)), [0, 0, 1]);
+  assert.throws(() => quat.fromEuler(quat.create(), 0, 0, 0, 'XXY' as never), /order XXY is not one of/);
+});
+
 test('quat: axis-angle rotation, composition, conjugate', () => {
   const q = quat.fromAxisAngle(quat.create(), [0, 0, 1], Math.PI / 2);
   closeArr(vec3.transformQuat(vec3.create(), [1, 0, 0], q), [0, 1, 0]);

@@ -27,6 +27,7 @@
     "./input": "./src/input/index.ts",
     "./physics": "./src/physics/index.ts",
     "./asset": "./src/asset/pack-reader.ts",
+    "./geometry": "./src/asset/geometry.ts",
     "./core": "./src/core/index.ts",
     "./package.json": "./package.json"
   },

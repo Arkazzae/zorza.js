@@ -85,8 +85,8 @@ export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string,
 // A game's code: each entry imported by name, values and types used, so the
 // declarations are read the way a game reads them.
 const CONSUMER_TS = `import {
-  applyOrbit, createEngine, createOrbit, EngineError, fetchPackStream, placeModel,
-  type Camera, type Engine, type LightDesc, type PackContent, type Scene, type SceneContent,
+  applyOrbit, createEngine, createModel, createOrbit, EngineError, fetchPackStream, geometry, placeModel,
+  type Camera, type Engine, type LightDesc, type MeshDesc, type PackContent, type Scene, type SceneContent,
 } from 'zorzajs';
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
 import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
@@ -94,6 +94,7 @@ import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
 import { box, sphere, World, type BodyDef } from 'zorzajs/physics';
 import { openPack, type PackContent as AssetContent } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
+import { catmullRomCurve, cylinder, tube, type BuildOptions, type Geometry, type Model } from 'zorzajs/geometry';
 
 export interface Game { engine: Engine; scene: Scene; camera: Camera; input: Input; anim: AnimWorld; world: World }
 
@@ -139,6 +140,14 @@ export function fail(message: string): never {
 }
 
 export const reader: typeof openPack = openPack;
+
+export function model(): MeshDesc {
+  const options: BuildOptions = { flat: true };
+  const body: Geometry = geometry.box(1, 2, 1);
+  const m: Model = createModel().add(body, { material: 0, color: 0xff8800 }).add(cylinder(0.2, 0.2, 1, 8), { rotation: [Math.PI / 2, 0, 0] });
+  m.group({ position: [0, 1, 0], scale: [1, -1, 1] }).add(tube(catmullRomCurve([[0, 0, 0], [1, 1, 0], [2, 0, 1]]), 8, 0.1, 4), { material: 1 });
+  return m.build('thing', options);
+}
 `;
 
 const CONSUMER_NODE_TS = `import { quat, vec3 } from 'zorzajs/core';
@@ -164,6 +173,7 @@ import * as anim from 'zorzajs/anim';
 import * as audio from 'zorzajs/audio';
 import * as input from 'zorzajs/input';
 import * as asset from 'zorzajs/asset';
+import * as geometry from 'zorzajs/geometry';
 import { vec3 } from 'zorzajs/core';
 import { World, box, sphere } from 'zorzajs/physics';
 
@@ -174,9 +184,10 @@ const ball = world.createBody({ shape: sphere(0.5), mass: 1, position: [0, 2, 0]
 for (let i = 0; i < 120; i++) world.step(1 / 60);
 const p = new Float64Array(3);
 world.getPosition(ball, p);
+const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
 process.stdout.write(JSON.stringify({
-  cross: Array.from(cross), y: p[1], steps: world.stepCount,
-  functions: [root.createEngine, anim.createAnimWorld, audio.createAudio, input.createInput, asset.openPack].map(f => typeof f),
+  cross: Array.from(cross), y: p[1], steps: world.stepCount, vertices: mesh.vertexCount, submeshes: mesh.submeshes.length,
+  functions: [root.createEngine, root.createModel, root.geometry.box, anim.createAnimWorld, audio.createAudio, input.createInput, asset.openPack].map(f => typeof f),
 }));
 `;
 
@@ -278,11 +289,13 @@ function checkNode(consumer: string): Outcome {
   writeFileSync(join(consumer, 'node-check.js'), NODE_CHECK);
   const r = run(process.execPath, ['node-check.js'], consumer);
   if (r.status !== 0) return { name: 'Node', ok: false, detail: `node-check.js failed:\n${r.stderr || r.stdout}` };
-  const out = JSON.parse(r.stdout) as { cross: number[]; y: number; steps: number; functions: string[] };
-  const ok = out.cross.join() === '0,0,1' && out.steps === 120 && out.y > 0.45 && out.y < 0.55 && out.functions.every(f => f === 'function');
+  const out = JSON.parse(r.stdout) as { cross: number[]; y: number; steps: number; vertices: number; submeshes: number; functions: string[] };
+  const ok = out.cross.join() === '0,0,1' && out.steps === 120 && out.y > 0.45 && out.y < 0.55 && out.functions.every(f => f === 'function') &&
+    out.vertices === 24 + 9 * 5 && out.submeshes === 2;
   return {
     name: 'Node', ok,
-    detail: `Node ${process.versions.node}: 7 entries imported; vec3.cross(x, y) = [${out.cross.join(', ')}]; a ball dropped from y = 2 rests at y = ${out.y.toFixed(3)} after ${out.steps} steps`,
+    detail: `Node ${process.versions.node}: 8 entries imported; vec3.cross(x, y) = [${out.cross.join(', ')}]; a ball dropped from y = 2 rests at y = ${out.y.toFixed(3)} after ${out.steps} steps; ` +
+      `a model of a box and a sphere built into ${out.vertices} vertices in ${out.submeshes} submeshes`,
   };
 }
 

@@ -20,7 +20,7 @@ Zorza is built for games, around a few rules:
 | --- | --- |
 | Rendering: forward HDR, energy-conserving PBR with footprint-filtered highlights, `KHR_materials_specular`, unlit materials, vertex colours, texture transforms, glTF samplers, morph targets, instancing with per-axis scale and mirrors, culled static geometry | working |
 | Shadows, clustered lights, exponential squared fog, post-processing, dynamic resolution | working |
-| Asset packs, a glTF converter that expands GPU instancing and turns node animation into a skeleton, and meshes built from arrays in code (`buildMesh`) | working |
+| Asset packs, a glTF converter that expands GPU instancing and turns node animation into a skeleton, and meshes built in code: primitives with three.js's parameters, models of placed parts, arrays (`geometry.box`, `createModel`, `buildMesh`) | working |
 | Animation: clips, several clips on one skeleton, blending, morph target weights, IK, spring bones | working |
 | Lifecycle: instance removal with generation handles, attachments, anchors for HTML labels, a scene or the engine released with one call (`destroy()`) | working |
 | Audio: buses, spatial sound, music, dialogue | working |
@@ -45,7 +45,7 @@ Then open `http://localhost:4180/examples/viewer/index.html?scene=materials` in 
 
 ## Documentation
 
-The [documentation](docs/README.md) has a quick start, guides for each part of the engine, an API and tools reference, and notes for working on the engine. [ARCHITECTURE.md](ARCHITECTURE.md) is the contract the code follows.
+The [documentation](docs/README.md) has a quick start, guides for each part of the engine, a guide for [coming from three.js](docs/guides/coming-from-three.md), an API and tools reference with a one-screen [API digest](docs/reference/api-digest.md), and notes for working on the engine. [ARCHITECTURE.md](ARCHITECTURE.md) is the contract the code follows.
 
 ## Performance
 
@@ -68,7 +68,7 @@ import { createEngine, fetchPackStream } from 'zorzajs';
 import { createAnimWorld } from 'zorzajs/anim';
 ```
 
-The entries are `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/asset` and `zorzajs/core`. From 0.4.0 the npm package is JavaScript with TypeScript declarations: it needs no TypeScript settings, works in any bundler, and imports in plain Node. Before 0.4.0 the npm package is the TypeScript source, as an install from a git tag of this repository is: it needs TypeScript 6 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite. [Installing](docs/start/installing.md) has the settings, how to pin and update a release, how to install from a git tag of this repository instead, and what to do on `v0.2.0`, which has no package entry.
+The entries are `zorzajs`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/asset`, `zorzajs/geometry` and `zorzajs/core`. From 0.4.0 the npm package is JavaScript with TypeScript declarations: it needs no TypeScript settings, works in any bundler, and imports in plain Node. Before 0.4.0 the npm package is the TypeScript source, as an install from a git tag of this repository is: it needs TypeScript 6 or newer with `allowImportingTsExtensions`, and a bundler that compiles TypeScript in `node_modules`, such as Vite. [Installing](docs/start/installing.md) has the settings, how to pin and update a release, how to install from a git tag of this repository instead, and what to do on `v0.2.0`, which has no package entry.
 
 ## Name
 

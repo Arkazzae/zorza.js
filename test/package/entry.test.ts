@@ -29,6 +29,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './input': 'src/input/index.ts',
   './physics': 'src/physics/index.ts',
   './asset': 'src/asset/pack-reader.ts',
+  './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
 };
 
@@ -47,6 +48,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
       'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
       'normalMapFromHeight',
+      'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
     types: [
       'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'SpawnOptions', 'AttachOptions', 'Attachments', 'JointSource',
@@ -54,7 +56,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'ShadowDesc', 'LightCulling', 'Fog', 'FogDesc', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
       'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'OpenPackOptions',
       'StreamPackOptions', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',
-      'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions',
+      'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions', 'MeshInput', 'SubmeshInput',
+      'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
     ],
   },
   './anim': {
@@ -74,6 +77,17 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats'],
   },
   './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError'], types: ['PackContent'] },
+  './geometry': {
+    values: [
+      'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',
+      'tetrahedron', 'octahedron', 'icosahedron', 'dodecahedron', 'catmullRomCurve', 'quadraticBezierCurve', 'cubicBezierCurve',
+      'createModel', 'buildMesh', 'buildMeshes',
+    ],
+    types: [
+      'Geometry', 'GeometryGroup', 'Curve', 'CatmullRomCurve', 'CurveType', 'Model', 'GeometryInput', 'PartOptions', 'BuildOptions', 'Transform',
+      'ColorLike', 'EulerOrder', 'MeshInput', 'SubmeshInput', 'MeshDesc',
+    ],
+  },
   './core': {
     values: ['vec2', 'vec3', 'vec4', 'quat', 'mat4', 'mat34', 'aabb', 'ray', 'color', 'scalar', 'EngineError'],
     types: ['Clock'],
@@ -185,7 +199,7 @@ test('each entry exports the public names of ARCHITECTURE §10', async () => {
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/core/index.ts']) {
+  for (const file of ['src/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts']) {
     const t = lex(readFileSync(join(ROOT, file), 'utf8'));
     for (let i = 0; i < t.length;) {
       assert.ok(isId(t[i], 'export'), `${file}:${t[i].line}: only \`export … from\` statements belong in an entry`);

@@ -14,7 +14,8 @@
 //
 // Content comes from src/asset/pack-reader.ts (Pack.content(), placeModel()),
 // from buildMesh / buildMeshes (src/asset/mesh-builder.ts) for geometry made
-// in code, or from any other producer of SceneContent.
+// in code, from models of primitives (createModel, geometry.box, …;
+// src/asset/geometry.ts), or from any other producer of SceneContent.
 //
 // Every frame (ARCHITECTURE §15): the game's update → the removal flush →
 // the attachment resolver → the renderer (uploads, culling, passes) → the
@@ -67,6 +68,12 @@ export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './render/content-types.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
+// Primitives (geometry.box, geometry.sphere, …), curves and models of placed parts: a namespace here, because
+// zorzajs/physics has collision shapes of the same names; zorzajs/geometry exports the same names bare.
+export * as geometry from './asset/geometry.ts';
+export { createModel } from './asset/model.ts';
+export type { BuildOptions, GeometryInput, Model, PartOptions, Transform } from './asset/model.ts';
+export type { Geometry } from './asset/primitives.ts';
 export type { Camera } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';

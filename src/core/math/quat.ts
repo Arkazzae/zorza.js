@@ -1,6 +1,8 @@
 // Quaternions [x, y, z, w] on Float32Array. Callers keep them normalised
 // unless a function name says otherwise.
 
+import { fail } from '../assert.ts';
+
 export type Quat = Float32Array;
 export type QuatLike = ArrayLike<number>;
 
@@ -100,6 +102,34 @@ export function slerp(out: Quat, a: QuatLike, b: QuatLike, t: number): Quat {
   out[0] = s0 * a[0] + s1 * bx; out[1] = s0 * a[1] + s1 * by;
   out[2] = s0 * a[2] + s1 * bz; out[3] = s0 * a[3] + s1 * bw;
   return linear ? normalize(out, out) : out;
+}
+
+/** The order of three Euler angles, as three.js's Euler.order. */
+export type EulerOrder = 'XYZ' | 'YXZ' | 'ZXY' | 'ZYX' | 'YZX' | 'XZY';
+
+/**
+ * Rotation from Euler angles in radians, as three.js's `quaternion.setFromEuler(new Euler(x, y, z, order))`:
+ * with the default 'XYZ' the rotation matrix is Rx · Ry · Rz, so a point turns about z first, then y, then x.
+ */
+export function fromEuler(out: Quat, x: number, y: number, z: number, order: EulerOrder = 'XYZ'): Quat {
+  const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2);
+  const s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
+  // Each order differs from 'XYZ' only in the signs of the second terms.
+  let a = 1, b = -1, c = 1, d = -1;
+  switch (order) {
+    case 'XYZ': break;
+    case 'YXZ': a = 1; b = -1; c = -1; d = 1; break;
+    case 'ZXY': a = -1; b = 1; c = 1; d = -1; break;
+    case 'ZYX': a = -1; b = 1; c = -1; d = 1; break;
+    case 'YZX': a = 1; b = 1; c = -1; d = -1; break;
+    case 'XZY': a = -1; b = -1; c = 1; d = 1; break;
+    default: fail(`quat.fromEuler: order ${String(order)} is not one of XYZ, YXZ, ZXY, ZYX, YZX, XZY`);
+  }
+  out[0] = s1 * c2 * c3 + a * (c1 * s2 * s3);
+  out[1] = c1 * s2 * c3 + b * (s1 * c2 * s3);
+  out[2] = c1 * c2 * s3 + c * (s1 * s2 * c3);
+  out[3] = c1 * c2 * c3 + d * (s1 * s2 * s3);
+  return out;
 }
 
 /** Intrinsic Y (yaw), then X (pitch), then Z (roll). */

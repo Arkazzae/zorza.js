@@ -99,8 +99,9 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: '§3: asset depends on core only' },
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
     {
-      to: 'src/render/content-types.ts', from: ['src/asset/pack-reader.ts', 'src/asset/mesh-builder.ts'], typeOnly: true,
-      why: '§3: pack-reader.ts and mesh-builder.ts return the renderer\'s content records',
+      to: 'src/render/content-types.ts', from: ['src/asset/pack-reader.ts', 'src/asset/mesh-builder.ts', 'src/asset/model.ts', 'src/asset/geometry.ts'],
+      typeOnly: true,
+      why: '§3: pack-reader.ts, mesh-builder.ts and model.ts return the renderer\'s content records (geometry.ts re-exports their types)',
     },
   ],
   'src/physics': [

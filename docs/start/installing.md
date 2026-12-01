@@ -8,12 +8,13 @@ The package is named `zorzajs`. It is published on npm from version 0.3.0. From 
 
 | Import | Source | Contents |
 | --- | --- | --- |
-| `zorzajs` | `src/index.ts` | Everything `src/engine.ts` exports (`createEngine`, `Engine`, `Scene`, `SceneContent`, `LightDesc`, the post and anchor helpers, …), the pack reader (`fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `Pack`, `PackError`, `PackContent`), `EngineError`, `MaterialSpecular`, the WebGPU support check (`checkSupport`, `isWebGPUAvailable`) and the orbit camera (`createOrbit`, `attachOrbit`, `updateOrbit`, `applyOrbit`, `focusOrbit`, `stopOrbit`). |
+| `zorzajs` | `src/index.ts` | Everything `src/engine.ts` exports (`createEngine`, `Engine`, `Scene`, `SceneContent`, `LightDesc`, the post and anchor helpers, …), the pack reader (`fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `Pack`, `PackError`, `PackContent`), `EngineError`, `MaterialSpecular`, the WebGPU support check (`checkSupport`, `isWebGPUAvailable`) and the orbit camera (`createOrbit`, `attachOrbit`, `updateOrbit`, `applyOrbit`, `focusOrbit`, `stopOrbit`), and meshes built in code: `buildMesh`, `buildMeshes`, `createModel` and the primitives and curves as the namespace `geometry` (`geometry.box(1, 1, 1)`). |
 | `zorzajs/anim` | `src/anim/index.ts` | Animation: `createSkeleton`, `createClip`, `compileGraph`, `createAnimWorld`, IK, look-at, springs. |
 | `zorzajs/audio` | `src/audio/index.ts` | Audio: `createAudio` and the rest of the [audio guide](../guides/audio.md). |
 | `zorzajs/input` | `src/input/index.ts` | Input: `createInput`, `createActionMap`, `createLook`, `Key`, touch controls, gestures, picking. |
 | `zorzajs/physics` | `src/physics/index.ts` | Physics: `World`, shapes, joints, queries, `CharacterController`, the builders and `debugDraw` ([physics guide](../guides/physics.md)). |
 | `zorzajs/asset` | `src/asset/pack-reader.ts` | The pack reader alone. |
+| `zorzajs/geometry` | `src/asset/geometry.ts` | Meshes built in code, without the renderer: the primitives with three.js's parameters (`box`, `sphere`, `cylinder`, …), the curves, `createModel`, `buildMesh` and `buildMeshes` ([geometry guide](../guides/geometry-in-code.md)). Its `box`, `sphere`, `capsule`, `cylinder` and `plane` share their names with collision shapes of `zorzajs/physics`: in a file that needs both, import one as a namespace (`import * as geometry from 'zorzajs/geometry'`). |
 | `zorzajs/core` | `src/core/index.ts` | Math as namespaces (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError`. |
 
 ```ts
@@ -23,9 +24,9 @@ import { createInput, createActionMap } from 'zorzajs/input';
 import { vec3, quat } from 'zorzajs/core';
 ```
 
-Every page of these docs imports by relative path, as the example pages do. In a game that installs the package, `../../src/engine.ts` and `../../src/asset/pack-reader.ts` become `zorzajs`, `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio`, `input` and `physics`), and `../../src/core/math/vec3.ts` becomes the `vec3` namespace of `zorzajs/core`. Other paths inside the package (`zorzajs/src/…`) are not exported.
+Every page of these docs imports by relative path, as the example pages do. In a game that installs the package, `../../src/engine.ts` and `../../src/asset/pack-reader.ts` become `zorzajs`, `../../src/anim/index.ts` becomes `zorzajs/anim` (likewise `audio`, `input` and `physics`), `../../src/asset/geometry.ts` becomes `zorzajs/geometry`, and `../../src/core/math/vec3.ts` becomes the `vec3` namespace of `zorzajs/core`. Other paths inside the package (`zorzajs/src/…`) are not exported.
 
-`zorzajs/anim`, `audio`, `input`, `physics`, `asset` and `core` never load the renderer, and the package is marked free of side effects, so a bundle contains only what the game imports.
+`zorzajs/anim`, `audio`, `input`, `physics`, `asset`, `geometry` and `core` never load the renderer, and the package is marked free of side effects, so a bundle contains only what the game imports.
 
 ### What each install gives
 
@@ -116,7 +117,7 @@ With `allow-git=root`, npm 12 cannot change the reference of a git dependency in
 
 Nothing to set. The package carries its declarations, and `exports` gives each entry a `types` condition, so the compiler reads the `.d.ts` files and never the engine's sources: `allowImportingTsExtensions` and `erasableSyntaxOnly` are not needed, and the strict checks a game turns on report nothing inside the package, with `skipLibCheck` on or off. `tools/check-package.ts` checks this on every pull request and before every release, with TypeScript 6.0.3 and 7.0.2, `"moduleResolution"` `"bundler"` and `"nodenext"`, and `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noImplicitReturns`, `verbatimModuleSyntax`, `isolatedModules` and `"skipLibCheck": false`.
 
-The declarations use types of `lib.dom` (the WebGPU interfaces, `ImageBitmap`, `ReadableStream` and more), so a game needs TypeScript 6.0 or newer (`lib.dom` has the WebGPU interfaces from 6.0 on) and `"DOM"` in `"lib"`. Only `zorzajs/core` and `zorzajs/physics` type-check without `lib.dom`, for code that runs under Node; `zorzajs/anim` does not, because it shares the pack reader's types.
+The declarations use types of `lib.dom` (the WebGPU interfaces, `ImageBitmap`, `ReadableStream` and more), so a game needs TypeScript 6.0 or newer (`lib.dom` has the WebGPU interfaces from 6.0 on) and `"DOM"` in `"lib"`. Only `zorzajs/core` and `zorzajs/physics` type-check without `lib.dom`, for code that runs under Node; `zorzajs/anim` does not, because it shares the pack reader's types, and neither does `zorzajs/geometry`, which returns the renderer's `MeshDesc` (its code runs under Node all the same).
 
 ### TypeScript for the sources
 
@@ -170,7 +171,7 @@ Any other bundler works with the npm package of 0.4.0 and later, which is plain 
 
 ## Node
 
-From npm (0.4.0 and later) the package is JavaScript, so a game's own Node script imports it directly, for game logic on a server or in tests. Every entry loads under Node, `zorzajs` itself included, because no module reads a browser global when it loads; the code that uses no browser API, such as the math and the physics, runs there. `tools/check-package.ts` imports all seven entries under Node 26, calls the math and steps a physics world.
+From npm (0.4.0 and later) the package is JavaScript, so a game's own Node script imports it directly, for game logic on a server or in tests. Every entry loads under Node, `zorzajs` itself included, because no module reads a browser global when it loads; the code that uses no browser API, such as the math and the physics, runs there. `tools/check-package.ts` imports all eight entries under Node 26, calls the math, steps a physics world and builds a model.
 
 With the sources (npm releases before 0.4.0, git tags) it does not: Node strips types from `.ts` files except under `node_modules`, so `import('zorzajs/core')` from a game's own Node script fails with `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` ("Stripping types is currently unsupported for files under node_modules"; Node 26.11). Code that needs the engine outside the browser then goes through the bundler: Vitest as it is, or a Vite library build whose output runs under Node. Such a build of code that imports `zorzajs/core`, `anim`, `audio`, `input` and `asset` was tested under Node 26.
 

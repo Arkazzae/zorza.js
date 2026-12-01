@@ -15,7 +15,7 @@ import { createEngine, lookAt } from '../../src/engine.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 ```
 
-Animation, audio, input, physics and math are separate modules with entries of their own (`zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/core`; in the repository `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/physics/index.ts`, `src/core/index.ts`); physics is listed in its own section below, the others at the end of this page, and each is covered by its guide.
+Animation, audio, input, physics and math are separate modules with entries of their own (`zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/physics`, `zorzajs/core`; in the repository `src/anim/index.ts`, `src/audio/index.ts`, `src/input/index.ts`, `src/physics/index.ts`, `src/core/index.ts`); physics is listed in its own section below, the others at the end of this page, and each is covered by its guide. Meshes built in code are also an entry of their own without the renderer (`zorzajs/geometry`, `src/asset/geometry.ts`), [below](#meshes-built-in-code). The whole API on one screen: the [API digest](api-digest.md).
 
 `EngineError` (thrown for invalid content and for calls on a destroyed engine or scene) is defined in `src/core/assert.ts`. It is exported by `zorzajs` and `zorzajs/core`, not by `src/engine.ts`; code that imports `src/engine.ts` matches it by `error.name === 'EngineError'`.
 
@@ -370,7 +370,7 @@ Every source larger than the tier's `textureMaxSize` on its longer side is shrun
 
 ## Meshes built in code
 
-`src/asset/mesh-builder.ts`, exported from `src/engine.ts`. Load-time calls: they allocate and validate. See the [geometry guide](../guides/geometry-in-code.md).
+`src/asset/mesh-builder.ts`, `primitives.ts`, `curves.ts` and `model.ts`. `src/engine.ts` exports `buildMesh`, `buildMeshes`, `createModel` and the types below, and the primitives and curves as the namespace `geometry` (`geometry.box(1, 1, 1)`: `zorzajs/physics` has collision shapes of the same names); `zorzajs/geometry` (`src/asset/geometry.ts`) exports all of it with bare names and without the renderer. Load-time calls: they allocate and validate. See the [geometry guide](../guides/geometry-in-code.md).
 
 | Export | Signature | Meaning |
 | --- | --- | --- |
@@ -398,6 +398,69 @@ Every source larger than the tier's `textureMaxSize` on its longer side is shrun
 | `wideIndices` | `boolean` | `false` | `buildMesh` only: more than 65 535 vertices in one mesh, with uint32 indices. |
 
 The result: `aabbMin`/`aabbMax` are the box of the positions (the dequantisation box), `uvMin`/`uvMax` the uv0 range, `indicesChecked` is `true`; no `boundsMin`/`boundsMax` and no `morph` (add them to the record when a skinned mesh's poses or morph targets need them). Invalid input throws an `EngineError` naming the function, the mesh and the field.
+
+### Primitives
+
+three.js r187's geometry classes with their parameters, order and defaults; the same arrays (bit for bit in Node) except v, which is 1 − three.js's (the UV origin here is the image's top left). Each returns a `Geometry`. See [primitives](../guides/geometry-in-code.md#primitives).
+
+| Export | Signature |
+| --- | --- |
+| `box` | `(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1)`; groups 0 to 5: +x, −x, +y, −y, +z, −z |
+| `sphere` | `(radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = 2π, thetaStart = 0, thetaLength = π)` |
+| `cylinder` | `(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π)`; groups 0 side, 1 top, 2 bottom |
+| `cone` | `(radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = 2π)` |
+| `capsule` | `(radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1)` |
+| `plane` | `(width = 1, height = 1, widthSegments = 1, heightSegments = 1)`, facing +z |
+| `circle` | `(radius = 1, segments = 32, thetaStart = 0, thetaLength = 2π)` |
+| `ring` | `(innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = 2π)` |
+| `torus` | `(radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = 2π, thetaStart = 0, thetaLength = 2π)` |
+| `torusKnot` | `(radius = 1, tube = 0.4, tubularSegments = 64, radialSegments = 8, p = 2, q = 3)` |
+| `lathe` | `(points: Vec2Like[] = [[0, −0.5], [0.5, 0], [0, 0.5]], segments = 12, phiStart = 0, phiLength = 2π)` |
+| `tube` | `(path: Curve = quadraticBezierCurve([−1, −1, 0], [−1, 1, 0], [1, 1, 0]), tubularSegments = 64, radius = 1, radialSegments = 8, closed = false)` |
+| `tetrahedron`, `octahedron`, `icosahedron`, `dodecahedron` | `(radius = 1, detail = 0)` |
+| `polyhedron` | `(vertices: ArrayLike<number>, indices: ArrayLike<number>, radius = 1, detail = 0)` |
+| `catmullRomCurve` | `(points: Vec3Like[], closed = false, curveType: 'centripetal' \| 'chordal' \| 'catmullrom' = 'centripetal', tension = 0.5) => CatmullRomCurve` |
+| `quadraticBezierCurve`, `cubicBezierCurve` | `(v0, v1, v2) => Curve`, `(v0, v1, v2, v3) => Curve` |
+
+| Type | Fields |
+| --- | --- |
+| `Geometry` | `positions`, `normals` (unit), `uvs`: `Float32Array`; `indices`: `Uint32Array`, counter-clockwise; `groups: GeometryGroup[]` |
+| `GeometryGroup` | `start`, `count` (indices, multiples of 3), `materialIndex` |
+| `Curve` | `getPoint(t: number): Vec3Like` for t in [0, 1]; optional `arcLengthDivisions` (default 200) |
+| `CatmullRomCurve` | a `Curve` with `points`, `closed`, `curveType`, `tension` |
+| `Vec2Like`, `Vec3Like` | two or three numbers, or `{ x, y }`, `{ x, y, z }` |
+
+Invalid parameters (not finite, no segments, a zero radius under a division, two equal consecutive lathe points, a curve whose `getPoint` returns no point) throw an `EngineError` naming the function and the parameter. Segment counts are rounded down, and raised to three.js's minimum where three.js raises them.
+
+### Models
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `createModel` | `() => Model` | An empty model. |
+| `Model.add` | `(part: GeometryInput \| Model, options?: PartOptions) => Model` | Adds a part, or a model's parts, under the options' transform; returns this model. A model never contains itself. |
+| `Model.group` | `(options?: Transform) => Model` | Adds an empty group and returns it. |
+| `Model.toMeshInput` | `(name, options?: BuildOptions) => BakedMeshInput` | The parts baked into one `MeshInput`: typed arrays, one submesh per material in ascending order. |
+| `Model.build` | `(name, options?: BuildOptions) => MeshDesc` | `buildMesh` of the above. |
+
+| Type | Field | Default | Meaning |
+| --- | --- | --- | --- |
+| `Transform` | `position` | `[0, 0, 0]` | |
+| | `rotation` | none | Euler angles in radians, `[x, y, z]` (order `'XYZ'`) or `[x, y, z, order]`, order one of `'XYZ'`, `'YXZ'`, `'ZXY'`, `'ZYX'`, `'YZX'`, `'XZY'` (three.js's). |
+| | `quaternion` | none | `[x, y, z, w]`, normalised here. Not with `rotation`. |
+| | `scale` | 1 | One number or three; negative mirrors (the triangles are reversed), 0 fails. |
+| `PartOptions` (a `Transform` and) | `material` | 0 | A material index, or one per geometry group (triangles in no group are left out). |
+| | `color` | none | `0xRRGGBB` or `'#rrggbb'` / `'#rgb'` (sRGB, made linear), or linear `[r, g, b]` / `[r, g, b, a]`. Multiplies the geometry's `colors`. |
+| | `flat` | the build's | Faceted normals for this part. |
+| `BuildOptions` | `flat` | `false` | Every triangle its own three vertices with its face normal; zero-area triangles left out. |
+| | `colors` | any part or geometry coloured | Write vertex colours (white where none is given). |
+| | `wideIndices` | `false` | `build` only: passed to `buildMesh`. |
+| `GeometryInput` | `positions` | required | 3*n*. A `Geometry` is one. |
+| | `indices` | 0, 1, 2, … | Triangles; absent or `null`: three vertices per triangle. |
+| | `normals`, `uvs` | smooth after the transform, 0 | 3*n*, 2*n*. |
+| | `colors` | none | 3*n* or 4*n*, linear floats in [0, 1] or bytes in a `Uint8Array`. |
+| | `groups` | none | For a `material` array. |
+
+A part's vertex is placed as three.js places a mesh's: scale, rotation, position, then each group above in turn. Normals go through the inverse transpose. Errors are `EngineError`s naming the part (`model.add (part 3): …` when added, `model.build: mesh 'cart': part 1.0.0: …` when built, the path being child indices from the root).
 
 ## Normal maps from heights
 
@@ -520,5 +583,6 @@ These are not re-exported from `src/engine.ts`. Each has a package entry, an ent
 | Audio | `zorzajs/audio` | `src/audio/index.ts` | `createAudio`, `ZorzaAudio` (with `music` and `dialogue`), `scanLibrary`, `generateImpulse`, `dbToGain`, `gainToDb` | [Audio](../guides/audio.md) |
 | Input | `zorzajs/input` | `src/input/index.ts` | `createInput`, `createActionMap`, `createLook`, `createTouchControls`, `createGestures`, the picking helpers, `Key` | [Input](../guides/input.md) |
 | Physics | `zorzajs/physics` | `src/physics/index.ts` | `World`, the shape functions, `QueryFilter` and the hit records, `CharacterController`, the builders, `debugDraw` (listed [above](#physics)) | [Physics](../guides/physics.md) |
-| Math | `zorzajs/core` | `src/core/index.ts` (the modules in `src/core/math/`) | `vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color` and `scalar`, as namespaces whose functions write into an `out` argument; `EngineError` | [Conventions](../../ARCHITECTURE.md#2-conventions) |
+| Math | `zorzajs/core` | `src/core/index.ts` (the modules in `src/core/math/`) | `vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color` and `scalar`, as namespaces whose functions write into an `out` argument (`quat.fromEuler(out, x, y, z, order = 'XYZ')` is three.js's `setFromEuler`; `color.fromHex(out, 0xRRGGBB)` makes an sRGB hex colour linear); `EngineError` | [Conventions](../../ARCHITECTURE.md#2-conventions) |
 | Orbit camera | `zorzajs` | `src/scene/orbit.ts` | `createOrbit`, `attachOrbit`, `updateOrbit`, `applyOrbit`, `focusOrbit`, `stopOrbit` (listed [above](#orbit-camera)) | [Input](../guides/input.md#orbit-camera-controls) |
+| Meshes built in code | `zorzajs/geometry` | `src/asset/geometry.ts` | the primitives, the curves, `createModel`, `buildMesh`, `buildMeshes` (listed [above](#meshes-built-in-code)) | [Geometry built in code](../guides/geometry-in-code.md) |

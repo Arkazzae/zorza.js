@@ -66,10 +66,11 @@ the engine tree hash, the browser, the vendor versions and the machine.
 | `adapters/` | One adapter per engine (`zorza.ts`, `three-common.ts`, `babylon-common.ts`, `playcanvas-common.ts`) and one bundle entry per backend; `null.ts` is the floor. |
 | `pages/index.html` | The single page (`?engine=…&scene=…&w=…&h=…`). |
 | `gen/load-glb.ts` | Writes the ~55 MB load scene (one GLB, plus four part GLBs that `tools/pack.ts` packs). |
+| `geometry/three-primitives.ts` | The primitive generators of `src/asset/primitives.ts` against three.js's geometry classes in Node, call by call (`node bench/geometry/three-primitives.ts`; `--write` writes the fingerprints of three's arrays that `test/asset/primitives.test.ts` checks without the vendored engines). |
 | `fetch-vendors.sh` | Recreates `.vendor/` with exact versions. |
 | `../tools/bench.ts` | Build, serve, drive Chrome, aggregate, report. |
 
-Nothing outside `bench/` imports a competitor. `tools/bench.ts` type-strips
+Nothing outside `bench/` imports a competitor (`test/asset/primitives.test.ts` and `model.test.ts` call `geometry/three-primitives.ts`, which loads the vendored three.js when `.vendor/` is there, for a live comparison they skip otherwise). `tools/bench.ts` type-strips
 `src/`, `shaders/` and `bench/` with `tools/build.ts`'s `build()` into
 `bench/.out` (not `dist/`), then bundles each competitor adapter with the
 vendored esbuild (minified ESM, `production` condition), the way a user of

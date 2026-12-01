@@ -210,7 +210,7 @@ Checks the package `build-package.ts` wrote (`--package`, default `package/`) th
 | Check | Passes when |
 | --- | --- |
 | contents | The tarball holds `package.json`, `README.md`, `LICENSE` and `dist/` only, every `exports` target is in it, and every `.js` has its `.d.ts`. Prints the file count and the packed and unpacked sizes. |
-| Node | Plain Node imports all seven entries, `vec3.cross` gives the expected vector, and a ball dropped on a box rests on it after 120 physics steps. |
+| Node | Plain Node imports all eight entries, `vec3.cross` gives the expected vector, a ball dropped on a box rests on it after 120 physics steps, and a model of a box and a sphere from `zorzajs/geometry` builds into the expected mesh. |
 | TypeScript, per version | `tsc` reports no error for a file that imports every entry, with `"moduleResolution"` `"bundler"` and with `"nodenext"`, and for one that imports `core` and `physics` without `lib.dom`. The settings are `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `noImplicitReturns`, `verbatimModuleSyntax`, `isolatedModules` and `"skipLibCheck": false`, without `allowImportingTsExtensions` or `erasableSyntaxOnly`. |
 | Vite | `vite build` of a page that imports only `createEngine`, and of one that imports only `createOrbit`, `EngineError` and `vec3`, succeeds. Prints the size of each, minified and with gzip. |
 

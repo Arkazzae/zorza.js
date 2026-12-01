@@ -27,6 +27,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './input': 'src/input/index.ts',
   './physics': 'src/physics/index.ts',
   './asset': 'src/asset/pack-reader.ts',
+  './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
 };
 
@@ -170,7 +171,7 @@ describe('a JavaScript-only build of the entries', () => {
     }
   });
 
-  test('every entry imports under Node from the built files, and the math and physics run', async () => {
+  test('every entry imports under Node from the built files, and the math, the physics and the geometry run', async () => {
     const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string } | string> };
     const modules: Record<string, Record<string, unknown>> = {};
     for (const [subpath, target] of Object.entries(manifest.exports)) {
@@ -189,6 +190,11 @@ describe('a JavaScript-only build of the entries', () => {
     const p = new Float64Array(3);
     world.getPosition(ball, p);
     assert.ok(Math.abs(p[1] - 0.5) < 0.05, `the ball rests on the ground, at y = ${p[1]}`);
+    type Model = { add(g: unknown, o?: object): Model; build(name: string, o?: object): { vertexCount: number; submeshes: unknown[] } };
+    const geometry = modules['./geometry'] as { createModel(): Model; box(...a: number[]): unknown; sphere(...a: number[]): unknown };
+    const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
+    assert.equal(mesh.vertexCount, 24 + 9 * 5);
+    assert.equal(mesh.submeshes.length, 2);
   });
 
   test('a second build replaces the first', async () => {

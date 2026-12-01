@@ -1,0 +1,21 @@
+// Package entry `zorzajs/geometry` (ARCHITECTURE §10): meshes built in code without the renderer. The primitive
+// generators with three.js's names, parameters and defaults (primitives.ts), the curves a tube follows
+// (curves.ts), models built from placed parts (model.ts) and the mesh builder they end in (mesh-builder.ts).
+// `zorzajs` exports the same as the namespace `geometry` (src/engine.ts), so `geometry.box(1, 1, 1)` there;
+// here the names are bare, and `zorzajs/physics` has a `box`, `sphere`, `capsule`, `cylinder` and `plane` of its
+// own (collision shapes, half extents): import one module as a namespace when a file needs both.
+//
+// Only re-exports: nothing here runs at module load. Pure code: it imports under Node and in a worker.
+
+export {
+  box, capsule, circle, cone, cylinder, dodecahedron, icosahedron, lathe, octahedron, plane, polyhedron, ring, sphere, tetrahedron,
+  torus, torusKnot, tube,
+  type Geometry, type GeometryGroup, type Vec2Like,
+} from './primitives.ts';
+export { catmullRomCurve, cubicBezierCurve, quadraticBezierCurve, type CatmullRomCurve, type Curve, type CurveType, type Vec3Like } from './curves.ts';
+export {
+  createModel,
+  type BakedMeshInput, type BuildOptions, type ColorLike, type EulerOrder, type GeometryInput, type Model, type PartOptions, type Transform,
+} from './model.ts';
+export { buildMesh, buildMeshes, type MeshInput, type SubmeshInput } from './mesh-builder.ts';
+export type { MeshDesc, SubmeshDesc } from '../render/content-types.ts';
