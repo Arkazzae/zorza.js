@@ -18,52 +18,6 @@ npm install zorzajs
 
 The package ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no runtime dependencies and no install scripts. It works in any bundler or plain Node; if you use TypeScript, you need **TypeScript 6.0+** (for built-in WebGPU `lib.dom` types). See [Installing](docs/start/installing.md) for subpath imports and git installs.
 
-Here's a complete spinning cube in a browser `<canvas id="view">`:
-
-```ts
-import { buildMesh, createEngine, geometry, lookAt } from 'zorzajs';
-
-const canvas = document.getElementById('view') as HTMLCanvasElement;
-const engine = await createEngine(canvas, { tier: 'high' });
-
-const scene = await engine.createScene({
-  meshes: [buildMesh({ name: 'cube', ...geometry.box(1, 1, 1), material: 0 })],
-  textures: [],
-  materials: [{
-    name: 'paint',
-    baseColorFactor: [0.6, 0.12, 0.08, 1], // linear RGBA
-    emissiveFactor: [0, 0, 0],
-    roughnessFactor: 0.4,
-    metallicFactor: 0,
-    normalScale: 1,
-    occlusionStrength: 1,
-    alphaMode: 'opaque',
-    alphaCutoff: 0.5,
-    doubleSided: false,
-  }],
-  statics: [],
-  lights: [{
-    kind: 'directional',
-    position: [0, 0, 0],
-    direction: [-0.45, -1, -0.35],
-    range: 0,
-    color: [1, 0.94, 0.85],
-    intensity: 3,
-    layer: 0,
-  }],
-});
-
-const cube = scene.spawn('cube');
-const camera = engine.createCamera();
-lookAt(camera, 2.5, 2, 3.5, 0, 0, 0);
-engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-
-engine.start(scene, camera, (_dt, time) => {
-  const half = time * 0.5;
-  scene.setTransform(cube, 0, 0, 0, 0, Math.sin(half), 0, Math.cos(half), 1);
-});
-```
-
 ## What sets Zorza apart
 
 Most web 3D engines grew out of WebGL scene graphs and added WebGPU later. Zorza starts from WebGPU with a narrower, stricter set of rules:
