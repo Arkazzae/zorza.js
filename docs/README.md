@@ -69,6 +69,6 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Setup and testing](development/setup-and-testing.md) | Repo layout, coding rules, local checks, and CI workflows |
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
-| [Plan 0.5.0: performance](development/plan-0.5.0.md) | Performance release gate, milestones, and [baseline inventory](development/plan-0.5.0-baseline.md) |
+| [Plan 0.5.0: performance and first use](development/plan-0.5.0.md) | Release gate, tracks and order of work, with the [baseline and findings](development/plan-0.5.0-baseline.md) and the [physics reading pass](development/physics-reading-pass.md) |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
 | [Design RFCs](design/README.md) | Upcoming module designs (§§16–23) and decision ledger |

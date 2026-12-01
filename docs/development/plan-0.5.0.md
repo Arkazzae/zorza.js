@@ -318,7 +318,7 @@ Where it stands (Node, 3 reps, default settings): `pile1000` takes 2.23 ms a ste
 | `O9.4` | The top candidates as Node prototypes on the gate scenes (`pile1000`, `rest2000`, `chain20`, `cylinders200`, `rays1000`, `pour`, `bin`) | A number per candidate; each is kept or dropped, with the record |
 | `O9.5` | Build the winners | The physics gate passes; determinism hashes are recorded again where the algorithm changed |
 
-Neither O9.2 nor O9.3 has been done yet.
+O9.3 is done: see [the physics reading pass](physics-reading-pass.md). O9.2 has not run; what it has to record is listed in section 4 of the reading pass.
 
 Each candidate in O9.3 is scored on expected gain, on cost, and on which rule of the engine it touches:
 
@@ -331,13 +331,31 @@ Each candidate in O9.3 is scored on expected gain, on cost, and on which rule of
 | No WebAssembly, no Workers, no `SharedArrayBuffer` (Q7) | Goes to the owner with numbers |
 | The base path runs without compute shaders | Goes to the owner with numbers, as an opt-in mode |
 
-Starting points for O9.3. They were found by search and have not been read; nothing here is a claim about what they deliver.
+#### What the reading pass found
 
-- **Solver families.** Erin Catto's [Solver2D comparison](https://box2d.org/posts/2024/02/solver2d/) of eight Gauss-Seidel variants, and the Soft Step solver that [Box2D 3.0](https://box2d.org/posts/2024/08/releasing-box2d-3.0) took from it. [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/) (Giles, Diaz and Yuksel, SIGGRAPH 2025), which covers hard constraints, stacking and friction, and its predecessor [Vertex Block Descent](https://arxiv.org/html/2403.06321v3).
-- **The solver on the GPU.** Augmented Vertex Block Descent is built for it, and [three-avbd](https://github.com/sbobyn/three-avbd/wiki) is an implementation in TypeScript and WGSL compute. It touches the determinism rule and the compute rule, so at most it is an opt-in mode for very large piles.
-- **Doing less work.** Island sleep and a contact cache as [Jolt](https://jrouwe.github.io/JoltPhysics) describes them, and reducing a manifold to at most four solver contacts, as a recent Rapier change does.
-- **Other pure JavaScript engines** and how they lay out their data: the community [physics library tests](https://github.com/isaac-mason/javascript-physics-library-tests) and the engines they cover.
-- **What V8 rewards.** Struct-of-arrays typed storage, 64-bit against 32-bit float storage, and one kernel per constraint type so that call sites stay monomorphic.
+The reading pass read the sources below, each marked there as read in full, read in part, or only found. Its expected gains are guesses until O9.2 and the prototypes measure them.
+
+- **SIMD is not the main gap.** On `pile1000`, Rapier SIMD is 1.5× faster than scalar Rapier per active step, and scalar Rapier is still 6.6× faster than Zorza (1.22 ms against 8.05 ms, active medians). WebAssembly SIMD alone would not close a 5.2× gap.
+- **Zorza does more solver work per contact.** In `bin` it makes at least 20.7 solver visits per manifold per step, each with 4 sweeps over the block, and it runs the narrow phase twice per step. Box2D 3.2 runs one narrow phase and, at 4 substeps, 8 one-sweep visits. This is what buys the 0.024 mm overlap, and O9.2 has to say how much of it a fair comparison needs.
+- **The competitor already has the newer techniques.** The Rapier in the benchmark (`0.21.0`) contains persistent islands, manifold reduction and contact recycling.
+- **Two starting points of this plan were wrong.** Zorza already reduces a manifold to four points, so that is not a candidate. Augmented Vertex Block Descent has figures only for the GPU at 10⁵–10⁶ bodies, which says nothing about gate scenes of 21–2,000 bodies on the CPU.
+
+Candidates that touch no rule, best expected gain per effort first:
+
+| # | Candidate | Scenes | Why it ranks here |
+| ---: | --- | --- | --- |
+| `K1` | Contact recycling: keep a pair's manifold while its relative pose has hardly moved, and skip the narrow phase (with `K7`, one narrow phase per step, as its configuration-only first test) | `rest2000`, `pour`, `pile1000`, `bin` | Box2D, Rapier and Jolt all ship it on by default, and Box2D 3.2 credits it with about 40% of a threefold gain. The risk is that their tolerances are about 1,000× looser than Zorza's overlap target |
+| `K17` | Fixed work per collision substep and per step | `chain20`, `rest2000`, small worlds | By a two-point fit, `chain20`'s fixed part (about 0.05 ms) is already above Havok's whole step (0.028 ms) |
+| `K9` | Find what keeps `cylinders200` awake | `cylinders200` | The cell is 5% from a win; the discs are at rest after 1.07 s and asleep only after 1.73 s |
+| `K4` | Joint frames and masses computed once per stage, not once per pass | `chain20` | Small, and bit-identical |
+| `K6` | The support pass only where a stack exists | `rest2000` | About 15% of that scene's profile, in a scene with no stacks |
+| `K2` | Fewer visits and sweeps per step (accuracy traded) | All | The one measured variant gained 9.5% on `pile1000` and lost `cylinders200`; the other knobs belong in O9.2's sweep |
+
+The reading pass ranks eleven more, down to a CPU port of Augmented Vertex Block Descent. Candidates that touch a rule: WebAssembly SIMD or Workers (an expected 1.5–2× on the solver), a GPU mode, and warming the solver up at load time, which changes what the gate measures (Q22).
+
+Its plainest statement: no candidate it read makes `pile1000`'s 5.2× look likely in scalar JavaScript without trading accuracy. So O9.2 comes next and decides the terms: if Zorza loosened to the competitors' overlap is still more than about twice scalar Rapier, the gap is implementation; if it is close, the gap is the price of precision.
+
+Sources read include Erin Catto's [Solver2D comparison](https://box2d.org/posts/2024/02/solver2d/), [contact recycling](https://box2d.org/posts/2026/10/contact-recycling/) and [Box2D 3.2](https://box2d.org/posts/2026/10/box2d-3.2/) posts, [Rapier pull 895](https://github.com/dimforge/rapier/pull/895), the [Jolt documentation](https://jrouwe.github.io/JoltPhysics) and [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). The full list, with what was and was not read, is in the reading pass.
 
 ### F: release run and publication
 
@@ -468,6 +486,7 @@ Each recommendation is the default this plan follows until the owner says otherw
 | Q19 | Which TypeScript floor do the docs name? | The lowest version T4 finds passing with `@webgpu/types`, and 6.0 without it |
 | Q20 | Are `S14 aurora` and `S15 ambient` gated in 0.5.0? | `S15` yes, with environments A2–A4; `S14` only if the analytic sky is pulled in |
 | Q21 | Does the environment BRDF piece (A5 of design 23) land in 0.5.0? It changes how every reflective scene looks | The owner's call; if yes, before R1 |
+| Q22 | Does the physics gate count the first step in the mean? In `rest2000` one step of 81.5 ms is 0.136 ms of Zorza's 0.600 ms mean | O9.2 records step 1 separately for every engine; decide with those numbers |
 
 ## Risks
 
