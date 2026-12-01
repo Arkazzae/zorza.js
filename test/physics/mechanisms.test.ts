@@ -193,6 +193,29 @@ test('a slow pendulum (top speed under 5 cm/s) keeps its period and amplitude', 
   assert.ok(late > 0.97 * Math.sin(theta0) * L, `amplitude after 10 s ${late}`);
 });
 
+test('a sleeping stack woken by a touch does not drop into itself', () => {
+  // The contact that wakes an island is found in the middle of a narrow-phase
+  // pass; the island's own contacts must join that pass, or its bodies are
+  // integrated for half a step with nothing under them (falling g·h/2 = 8 cm/s).
+  const w = new World();
+  ground(w);
+  const ids: number[] = [];
+  for (let i = 0; i < 5; i++) ids.push(w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [0, 0.1 + i * 0.2, 0] }));
+  step(w, 120);
+  assert.ok(ids.every(b => !w.isAwake(b)), 'the stack sleeps');
+  const rest = ids.map(b => pos(w, b)[1]);
+  w.createBody({ shape: S.sphere(0.02), mass: 0.01, position: [0, 1.03, 0], linearVelocity: [0, -0.2, 0] });
+  let woke = -1, fastest = 0, sink = 0;
+  for (let s = 0; s < 30; s++) {
+    w.step(1 / 60);
+    if (woke < 0 && w.isAwake(ids[0])) woke = s;
+    for (let k = 0; k < 5; k++) { fastest = Math.max(fastest, -vy(w, ids[k])); sink = Math.max(sink, rest[k] - pos(w, ids[k])[1]); }
+  }
+  assert.ok(woke >= 0, 'the touch woke the stack');
+  assert.ok(fastest < 0.01, `a woken box moved down at ${fastest.toFixed(4)} m/s`);
+  assert.ok(sink < 1e-4, `a woken box sank ${(sink * 1e3).toFixed(3)} mm`);
+});
+
 // ---- spawned overlap (criterion 5 in full) ---------------------------------
 
 function spawnCase(name: string, build: (w: World) => number[], restMaxY: number): void {

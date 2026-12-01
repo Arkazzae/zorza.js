@@ -395,9 +395,11 @@ test('the step works on slots: creating and destroying bodies, colliders and joi
   // Re-recorded 2026-12-01: restitution takes its approach speed from the bodies' velocities
   // between substeps instead of the transient ones inside the solver's passes (this scene has
   // restitution 0.1, so fewer contacts bounce), and that speed is also what a contact event
-  // reports as its impact speed. The handle bookkeeping this test guards did not change.
+  // reports as its impact speed. Again for the same day's next change: an island woken in the
+  // middle of a narrow-phase pass has its own contacts collided in that pass (bodies here sleep
+  // and are woken by new ones). The handle bookkeeping this test guards did not change.
   assert.deepEqual(churn(300), {
-    hashes: [3837102069, 77273852, 2652400899, 1278855189, 1674779265, 1577748648, 2124373876, 3019588365, 400953371, 2178836206],
-    events: 1186345742, count: 712,
+    hashes: [3837102069, 77273852, 1576524965, 675273206, 1063020257, 1525920062, 4123382945, 1277979885, 2429945094, 201291726],
+    events: 3132437980, count: 688,
   });
 });

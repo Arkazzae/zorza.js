@@ -1234,66 +1234,77 @@ export class World {
     const K = this.contacts, B = this.bodies, C = this.colliders;
     const cfg = this.config;
     this.collectActiveContacts();
-    const act = this.activeContacts, na = this.activeContactCount;
-    for (let ai = 0; ai < na; ai++) {
-      const k = act[ai];
-      if (!K.live[k]) continue;
-      const ba = K.bodyA[k], bb = K.bodyB[k];
-      const awakeA = (B.flags[ba] & BF_AWAKE) !== 0, awakeB = (B.flags[bb] & BF_AWAKE) !== 0;
-      if (!awakeA && !awakeB) continue;
-      const ca = K.colliderA[k], cb = K.colliderB[k];
-      if (!this.fatOverlap(ca, cb)) { this.destroyContact(k, true); continue; }
-      const flags = K.flags[k];
-      const spec = B.spec[ba] + B.spec[bb];
-      // Tight boxes apart by more than the speculative distance: nothing to do.
-      const ab = C.aabb, oa = 6 * ca, ob = 6 * cb;
-      if (ab[oa] > ab[ob + 3] + spec || ab[ob] > ab[oa + 3] + spec || ab[oa + 1] > ab[ob + 4] + spec || ab[ob + 1] > ab[oa + 4] + spec || ab[oa + 2] > ab[ob + 5] + spec || ab[ob + 2] > ab[oa + 5] + spec) {
-        if (K.manifold[k] >= 0) this.writeManifold(k, this.emptyBuilder);
-        K.flags[k] = flags & ~KF_GEOM;
-        if ((flags & KF_SENSOR) && (flags & KF_TOUCHING)) { K.flags[k] &= ~KF_TOUCHING; this.emitEnd(k); }
-        continue;
-      }
-      const shA = this.shapes[C.shape[ca]], shB = this.shapes[C.shape[cb]];
-      let touching = false, count = 0;
-      if (shB.type === SHAPE_MESH || shB.type === SHAPE_HEIGHTFIELD) {
-        this.setProxy(this.proxyA, ca);
-        const ctx = this.meshCtx;
-        NP[NP_SPEC] = spec; NP[NP_FACE_TOL] = cfg.faceTolerance; NP[NP_ID_BASE] = 0;
-        collideMeshPair(this, ctx, ca, cb, shB);
-        this.counters[COUNT_NARROW]++;
-        count = this.writeManifolds(k, ctx.builders, ctx.count);
-        let minSep = Infinity;
-        for (let i = 0; i < ctx.count; i++) { const s = ctx.builders[i].minSeparation(); if (s < minSep) minSep = s; }
-        touching = count > 0 && minSep <= ((flags & KF_SENSOR) ? 0 : cfg.touchSlop);
-      } else {
-        this.setProxy(this.proxyA, ca);
-        this.setProxy(this.proxyB, cb);
-        const mb = this.builder;
-        mb.reset();
-        NP[NP_SPEC] = spec; NP[NP_FACE_TOL] = cfg.faceTolerance; NP[NP_ID_BASE] = 0;
-        collideConvexPair(this.proxyA, this.proxyB, K.cache, 4 * k, mb);
-        this.counters[COUNT_NARROW]++;
-        if (flags & KF_SENSOR) {
-          touching = mb.count > 0 && mb.minSeparation() <= 0;
+    const act = this.activeContacts;
+    let first = 0;
+    for (;;) {
+      const na = this.activeContactCount;
+      let woke = false;
+      for (let ai = first; ai < na; ai++) {
+        const k = act[ai];
+        if (!K.live[k]) continue;
+        const ba = K.bodyA[k], bb = K.bodyB[k];
+        const awakeA = (B.flags[ba] & BF_AWAKE) !== 0, awakeB = (B.flags[bb] & BF_AWAKE) !== 0;
+        if (!awakeA && !awakeB) continue;
+        const ca = K.colliderA[k], cb = K.colliderB[k];
+        if (!this.fatOverlap(ca, cb)) { this.destroyContact(k, true); continue; }
+        const flags = K.flags[k];
+        const spec = B.spec[ba] + B.spec[bb];
+        // Tight boxes apart by more than the speculative distance: nothing to do.
+        const ab = C.aabb, oa = 6 * ca, ob = 6 * cb;
+        if (ab[oa] > ab[ob + 3] + spec || ab[ob] > ab[oa + 3] + spec || ab[oa + 1] > ab[ob + 4] + spec || ab[ob + 1] > ab[oa + 4] + spec || ab[oa + 2] > ab[ob + 5] + spec || ab[ob + 2] > ab[oa + 5] + spec) {
+          if (K.manifold[k] >= 0) this.writeManifold(k, this.emptyBuilder);
+          K.flags[k] = flags & ~KF_GEOM;
+          if ((flags & KF_SENSOR) && (flags & KF_TOUCHING)) { K.flags[k] &= ~KF_TOUCHING; this.emitEnd(k); }
+          continue;
+        }
+        const shA = this.shapes[C.shape[ca]], shB = this.shapes[C.shape[cb]];
+        let touching = false, count = 0;
+        if (shB.type === SHAPE_MESH || shB.type === SHAPE_HEIGHTFIELD) {
+          this.setProxy(this.proxyA, ca);
+          const ctx = this.meshCtx;
+          NP[NP_SPEC] = spec; NP[NP_FACE_TOL] = cfg.faceTolerance; NP[NP_ID_BASE] = 0;
+          collideMeshPair(this, ctx, ca, cb, shB);
+          this.counters[COUNT_NARROW]++;
+          count = this.writeManifolds(k, ctx.builders, ctx.count);
+          let minSep = Infinity;
+          for (let i = 0; i < ctx.count; i++) { const s = ctx.builders[i].minSeparation(); if (s < minSep) minSep = s; }
+          touching = count > 0 && minSep <= ((flags & KF_SENSOR) ? 0 : cfg.touchSlop);
         } else {
-          count = this.writeManifold(k, mb);
-          touching = count > 0 && mb.minSeparation() <= cfg.touchSlop;
+          this.setProxy(this.proxyA, ca);
+          this.setProxy(this.proxyB, cb);
+          const mb = this.builder;
+          mb.reset();
+          NP[NP_SPEC] = spec; NP[NP_FACE_TOL] = cfg.faceTolerance; NP[NP_ID_BASE] = 0;
+          collideConvexPair(this.proxyA, this.proxyB, K.cache, 4 * k, mb);
+          this.counters[COUNT_NARROW]++;
+          if (flags & KF_SENSOR) {
+            touching = mb.count > 0 && mb.minSeparation() <= 0;
+          } else {
+            count = this.writeManifold(k, mb);
+            touching = count > 0 && mb.minSeparation() <= cfg.touchSlop;
+          }
+        }
+        void shA;
+        if (flags & KF_SENSOR) {
+          const was = (flags & KF_TOUCHING) !== 0;
+          if (touching && !was) { K.flags[k] = flags | KF_TOUCHING; this.pushEvent(EVENT_SENSOR_ENTER, ca, cb, ba, bb); }
+          else if (!touching && was) { K.flags[k] = flags & ~KF_TOUCHING; this.emitEnd(k); }
+          continue;
+        }
+        // Touching is decided after the solve (geometry or an impulse); keep the geometric part.
+        K.flags[k] = touching ? flags | KF_GEOM : flags & ~KF_GEOM;
+        if (touching) {
+          // Touching a sleeping body wakes its island.
+          if (!awakeA && B.type[ba] === BODY_DYNAMIC) { this.wake(ba); woke = true; }
+          if (!awakeB && B.type[bb] === BODY_DYNAMIC) { this.wake(bb); woke = true; }
         }
       }
-      void shA;
-      if (flags & KF_SENSOR) {
-        const was = (flags & KF_TOUCHING) !== 0;
-        if (touching && !was) { K.flags[k] = flags | KF_TOUCHING; this.pushEvent(EVENT_SENSOR_ENTER, ca, cb, ba, bb); }
-        else if (!touching && was) { K.flags[k] = flags & ~KF_TOUCHING; this.emitEnd(k); }
-        continue;
-      }
-      // Touching is decided after the solve (geometry or an impulse); keep the geometric part.
-      K.flags[k] = touching ? flags | KF_GEOM : flags & ~KF_GEOM;
-      if (touching) {
-        // Touching a sleeping body wakes its island.
-        if (!awakeA && B.type[ba] === BODY_DYNAMIC) this.wake(ba);
-        if (!awakeB && B.type[bb] === BODY_DYNAMIC) this.wake(bb);
-      }
+      // A contact that woke a sleeping island: the island's own contacts
+      // join this pass, or its bodies would be integrated for half a step
+      // with nothing under them (falling g·h/2 = 8 cm/s into the pile).
+      if (!woke) break;
+      first = na;
+      this.appendActiveContacts();
     }
   }
 
@@ -1326,6 +1337,25 @@ export class World {
     const act = this.activeContacts, st = this.contactStamp;
     const stamp = ++this.stampNow;
     let n = 0;
+    for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i];
+      for (let e = B.contactHead[b]; e >= 0; e = K.edgeNext[e]) {
+        const k = e >> 1;
+        if (st[k] !== stamp) { st[k] = stamp; act[n++] = k; }
+      }
+    }
+    this.activeContactCount = n;
+  }
+
+  /**
+   * Adds the contacts of bodies woken since collectActiveContacts (those not
+   * listed yet). The narrow phase creates no contacts, so the list has room.
+   */
+  private appendActiveContacts(): void {
+    const K = this.contacts, B = this.bodies;
+    this.buildAwake();
+    const act = this.activeContacts, st = this.contactStamp, stamp = this.stampNow;
+    let n = this.activeContactCount;
     for (let i = 0; i < this.awakeCount; i++) {
       const b = this.awake[i];
       for (let e = B.contactHead[b]; e >= 0; e = K.edgeNext[e]) {
