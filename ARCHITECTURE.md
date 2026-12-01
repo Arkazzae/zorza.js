@@ -1,6 +1,6 @@
 # Zorza.js — architecture contract
 
-> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs, the glTF packer and the mesh builder, animation, audio, input, physics (§12), instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), particles (§18), the tools, the example pages and the benchmark suite (`bench/`). Sections 16 to 21 describe planned modules, apart from the parts of them that are built: the anchors of §16, the exponential squared distance fog of §17, the particles of §18 (not their compute variant, volume emitters, mesh particles or the `unlit` hook), and of §20 the material feature word and the split of the main pass.
+> **In this repository so far:** core, the GPU layer, rendering with shadows, clustered lights and post-processing, the shaders, the scene helpers, asset packs, the glTF packer and the mesh builder, animation, audio, input, physics (§12), instance lifecycle and attachments (§15), anchors for HTML interfaces (§16), particles (§18), the tools, the example pages and the benchmark suite (`bench/`). Sections 16 to 22 describe planned modules, apart from the parts of them that are built: the anchors of §16, the exponential squared distance fog of §17, the particles of §18 (not their compute variant, volume emitters, mesh particles or the `unlit` hook), and of §20 the material feature word and the split of the main pass.
 
 This file fixes the conventions every module must share and says how the parts fit. If code needs to deviate, change this file in the same change and say so.
 
@@ -591,7 +591,7 @@ Games are often embedded in a sandboxed iframe with an opaque origin. In such a 
 
 # Planned modules
 
-Sections 16–21 are design contracts for modules that do not exist yet (except the anchors of §16, which have landed, as have §15 and §20's material features: those parts describe what was built). They are written against the renderer described in §5–§7 and will be corrected, in this file, by whoever implements them. Each passed one admission test: at least two unrelated kinds of game would use it unchanged (named in each section). None of them may require compute shaders on its base path (§1).
+Sections 16–22 are design contracts for modules that do not exist yet (except the anchors of §16, which have landed, as have §15 and §20's material features: those parts describe what was built). They are written against the renderer described in §5–§7 and will be corrected, in this file, by whoever implements them. Each passed one admission test: at least two unrelated kinds of game would use it unchanged (named in each section). None of them may require compute shaders on its base path (§1).
 
 Owner decisions (2026-11-30):
 
@@ -622,6 +622,7 @@ Owner decisions (2026-11-30):
 | 23 | Does the engine animate material properties (`KHR_animation_pointer`)? | Yes, in the smallest form: tracks for the texture transform (offset, rotation, scale) of any slot, per material, not per instance. The packer keeps a transform a track moves, never writes it into UVs or folds it into records, and has its slot placed in the fragment stage; the tracks stay in their clip's section, with or without a skeleton. `sampleMaterialTracks` writes them through `scene.setTextureTransform`, which recomposes the slot's placement and a normal map's tangent turn into the material parameter array, uploaded as one range of dirty blocks per frame. A game calls it at the time it plays the clip; the animation graph does not yet. Every other pointer is left out with a warning (§8, Material animation). Revisited when a game needs material factors animated (the same table, one entry each) or material tracks that follow an animation graph's states. | Decided by delegation; the owner may overrule. Not built |
 | 24 | How is the particle liquid simulated (§21, Layer 4)? | Position-based fluids (Macklin and Müller 2013) on the CPU, in `src/physics/` and deterministic as §12 is, at a fixed 2 substeps × 2 iterations per 1/60 s step, coupled both ways with the rigid bodies by position corrections split by generalised inverse mass, which conserve momentum exactly. Not SPH with an equation of state (10–20 substeps for water at a game's speeds), not iterative incompressible SPH (its iterations, and so its cost, follow the liquid's state), not FLIP, APIC or MPM (a grid over the whole domain with a global pressure solve and a research problem for rigid coupling, or again 10–20 substeps). Its measured cost sets the counts: about 2.7 µs per particle per step in a Node prototype (1 024 particles 2.6 ms, 4 096 11.2 ms; one substep with four iterations collapsed in the larger dam breaks, for a cause not yet measured), so up to 1 024 particles beside a game and 4 096 with the world in a worker, an implementation target of 1.5 µs, and more only in the cosmetic compute variant. Revisited when the implementation misses 1.5 µs per particle per step on the desktop, or a game needs a liquid compressed by less than about 2 % on average. | Decided by delegation; the owner may overrule. Not built |
 | 25 | Can a custom definition be a solid of part B? | Yes, an opaque or mask definition that reads `opaqueColor`, which §20 refuses today (Frame slots): it takes state-key class 3 with code 15 beside the engine's glass, told apart from it by its bind groups (a bind group belongs to one definition, so code, bind group and geometry still decide the pipeline), and is drawn after part A with the glass, depth-tested and depth-written, seeing part A only, as the glass does. The engine's water surface is the first such definition (§21, Layer 1), and a game's own depth-writing refractive material, the case §20 named for reopening, is the second. No bit, code or pipeline is added for it, and nothing changes for content without it. Revisited with decision 20. | Decided by delegation; the owner may overrule. Not built |
+| 26 | May a scene's content change after `createScene`? | Yes, in a scene built with `SceneOptions.editable`. Its meshes, materials, textures and statics can be added, meshes and textures replaced, and statics removed by group. Changes are staged and validated at the call. They are applied by an awaited commit that compiles every new pipeline as load work, never inside a frame, and does its CPU work in budgeted slices after frames. All of a commit's changes appear in one frame, after its pipelines exist, so `lateCompiles` stays 0 and nothing appears a frame late or half done. After any sequence of commits the scene draws what a fresh build of its live content would. A scene without the option is built and drawn exactly as today. A resize that touches every chunk costs about as much CPU as a rebuild but keeps instances, handles, attachments and textures. Local edits measured 0.15–9.9 ms of CPU, against 12.5–49 ms for a rebuild (§22). Revisited when a game's edits must show before their pipelines compile, or when every game sets the option. | Decided by delegation; the owner may overrule. Not built |
 
 ## 15. Instance lifecycle and attachments (`src/core/handle.ts`, `src/render/dynamic-draws.ts`, `src/scene/`, `src/anim/`)
 
@@ -1475,3 +1476,284 @@ Each with the recommended answer, which holds until the owner says otherwise.
 - **Default drag rates.** Recommended: 1/s linear and angular (a floating box at rest and asleep in 12–23 s, table above); games that want debris to settle sooner raise them (3/s: 5–8 s).
 - **A view from under the surface.** Recommended: later, as a `screen` hook (`hdr` stage) that tints and fogs by depth below the water's CPU twin, plus the water drawn double-sided with the inverse ior; not in this plan.
 - **CPU liquid counts.** Recommended: the targets above (1 024 beside the game, 4 096 in a worker) as the published bound, with the 1.5 µs per particle per step implementation target; if P1 misses it, the bound falls with the measurement rather than the default growing a cost.
+
+## 22. Editing a built scene (`src/render/`, `src/engine.ts`)
+
+Planned; nothing of it is built. A scene's content is fixed by `createScene`. Resizing a play area (10 × 10 fields to 30 × 30) and rebuilding its terrain means building the whole scene again with `engine.createScene` and destroying the old one, and that loses every dynamic instance and handle, attachment, anchor, animation binding and joint range, decodes and uploads every texture again and re-renders every cached shadow view. Nothing can replace a mesh's geometry or a texture of a built scene, or add a mesh, material, texture or static to it. Used unchanged by: a farming or building game (the play area grows, buildings and fences are placed and removed, terrain is reshaped), a board or puzzle game that reshapes its board between rounds, a strategy game that reveals or flattens regions of its map, a racing game whose track editor moves pieces. Edits change content, not per-frame state: what changes every few seconds or more often stays a dynamic instance (§15; What the game chooses, below).
+
+### The contract
+
+- **Opt-in.** Only a scene built with `SceneOptions.editable: true` takes edits; `scene.edit()` on any other throws an `EngineError` naming the option. An editable scene keeps references, not copies, to the `MeshDesc` and `StaticInstanceDesc` objects it was given, because merging a chunk again needs the source vertices of meshes that were never uploaded (§7: a mesh whose every placement was merged has no GPU copy), and its arena buffers carry `COPY_DST`, so freed ranges can be written again. Otherwise it is built, uploaded and drawn as the same scene without the option, with the same commands. The game must not change those objects after `createScene`. A scene without the option is built and drawn exactly as today (Proof).
+- **An edit is staged, then committed:**
+
+```
+const edit = scene.edit()                          // a SceneEdit; nothing changes yet
+const [ground] = edit.addMeshes([groundMesh])      // indices at once, usable by the later calls of this edit
+const [mud] = edit.addTextures([mudTexture])
+const [soil] = edit.addMaterials([{ ...soilDesc, baseColorTexture: mud }])
+edit.replaceMesh('terrain', terrain30)             // same layout, submesh count, submesh materials and colours
+edit.removeStatics(1)                              // every live static of group 1
+edit.addStatics(fields30)                          // each StaticInstanceDesc.group names its group
+edit.replaceTexture(3, grassTexture)
+const report = await edit.commit({ budgetMs: 4 })  // EditReport; every frame after it resolves draws the result
+```
+
+  `scene.addMeshes`, `addTextures`, `addMaterials`, `replaceMesh`, `replaceTexture`, `addStatics` and `removeStatics` are shorthands for an edit of that one call, committed: each returns a promise of what the call returns.
+- **Validated at the call.** Each staging call runs the build's checks on what it is given (vertex bytes, index ranges, submesh materials and bounds of a mesh; textures and sampler of a material; mesh, scale, lightmap atlas, morph weights and material overrides against the mesh's UVs of a static) and throws an `EngineError` naming the item; a call that throws stages nothing. Indices name the scene as the edit will leave it: a static may name a mesh, and a material a texture, added earlier in the same edit. The scene's limits are checked at the call too: 1 024 material bind groups and 65 536 geometry rows (the bind-group and geometry fields of the dynamic sort key, §7), and the engine's 2 880 feature words (§6); a word an edit numbers stays numbered if its commit fails, as a failed scene build's does. Staging does no GPU work, so it may be called anywhere, the update callback included (unlike a shader registration, §20, which creates modules); validating a mesh is linear in its indices (0.20 ms with the copy for 14 641 vertices and 86 400 indices, timed on the terrain's merged copy, which has those counts; Measured).
+- **Atomic.** A commit's changes appear together. Until its swap every frame draws the scene as it was, with its old geometry, statics, materials and textures; from the next frame on, the new one. Nothing is drawn half edited, nothing appears a frame later than the rest, and no draw waits for a pipeline.
+- **Serial.** Commits are applied in the order `commit()` was called, in one queue for the engine (every scene's commits), each starting its work once the one before it has resolved or rejected. `commit()` closes the edit: a staging call after it throws.
+
+### A commit
+
+1. **`commit()`** (synchronous): closes the edit, queues it and returns the promise. No GPU work.
+2. **At the head of the queue**, once the commit before it has resolved or rejected, the commit computes what it changes against the scene as the earlier commits left it: the feature words its content draws with (Pipelines) and the chunks and merge groups it touches (Statics). Mesh, texture and material indices were reserved at staging. A commit that names an index added by an edit that failed, or by one never committed, rejects here, before any GPU work. An edit never committed leaves nothing behind but its reserved indices, which stay unused.
+3. **Load work** (asynchronous, frames keep drawing): the new pipelines are created with `createRenderPipelineAsync` and awaited, and the new textures decoded and uploaded with their mips (the build's `uploadTextures`), inside the edit's load mark (§6).
+4. **Slices** (the main thread, between frames): merge groups merged again, new geometry written into free arena ranges, chunk records written into new buffers, colour and depth bundles recorded (recording waits for the pipelines of step 3).
+   - **Where a slice runs.** In a task of its own, which `engine.frame` posts as it returns while a commit is pending (a `MessageChannel` message; in a browser it runs after the frame's rendering update, before the next frame). It is never inside `engine.frame`.
+   - **Its budget.** A slice runs the oldest commit's work for at most `budgetMs` (default 4), stopping at the first unit boundary past it. A unit is one merge group, one mesh's upload or one chunk's recording; the largest measured is the 7.5 ms re-merge of a 14 641-vertex terrain (Measured). Its time is `stats.cpuMs.edit`, outside `cpuMs.total`.
+   - **Without frames.** When no frame has been drawn for 100 ms (no `start` loop and no `engine.frame` calls, as under a loading screen the page draws), slices run back to back on a timer. With `budgetMs: Infinity` the CPU part is one slice.
+   - **Steps 2 and 3 start the same way:** from a posted task, never from inside `engine.frame`, both when `commit()` is called in an update callback and when a swap makes the next commit the head of the queue.
+   - **Allocation.** A slice is load work like a scene build, so it allocates (tables, buffers, bundles) without breaking §1's rule for the frame loop. A frame with no pending commit makes one comparison more and allocates nothing.
+   - **Dynamic resolution.** The frame interval after a slice is not given to dynamic resolution's wall-clock fallback (`dynResFrame`, §7), which would read a slice as a missed frame. Its GPU-time path does not see slices.
+   - **What a slice writes.** Only buffers, ranges and objects that no frame reads yet. A queue write after a frame's submission is ordered after that frame, so a range freed by an earlier swap may be written by the next commit at once.
+5. **The swap** (synchronous, at the end of the last slice, so between two frames): replaces the scene's tables, chunk bundles, bind groups and the holders listed below; rewrites in place the records of live dynamic instances of replaced meshes; invalidates shadow views; and releases what was freed or replaced (`release`, §5; destroying a buffer that the last submitted frame still reads is valid, and the implementation frees it once that work completes). It then resolves the promise with an `EditReport`: wall and CPU time, slices, frames drawn meanwhile, pipelines created, merge groups merged, chunks and bundles recorded, bytes uploaded, created and released, and shadow views invalidated.
+
+- **Failure.** A commit that fails rejects with an `EngineError` and leaves the scene unchanged. Causes include a texture that does not decode and a pipeline the driver rejects. The commit lists what it created in the scene's scope and releases exactly that. The pipelines it compiled and the feature words it numbered stay in the engine's cache and table, as a failed scene build's do.
+- **Destroy.** `scene.destroy()` or `engine.destroy()` during a commit rejects it ("the scene was destroyed while an edit was being committed"). What the commit created is in the scene's scope and is released with the scene.
+
+### Pipelines
+
+- **What is compiled.** A commit compiles what the new content can draw with and the **engine's cache** lacks: pipelines belong to the engine (§20, Lifetime), so another scene may have compiled them already. That covers every added material on every geometry kind of the scene (layout, vertex colours, stretch and mirror twins). It also covers every existing material on each geometry kind the edit brings (a first skinned mesh, a first mesh with vertex colours, a first stretched one), since spawn may put any material on any mesh (§6). An added material takes the scene's fog bit unless it opts out (§17). The set is `forwardVariantsFor` over the scene's materials and kinds after the edit, minus those before it. Words above bit 11 take indices from the engine's table (§6), new group-1 layouts come from `materialLayoutFor`, depth pipelines from `fillShadowDepth`, and the stretch depth pipelines for a first stretched caster from `ensureShadowStretch`.
+- **Never in a frame.** Step 3 creates them inside the edit's load mark and awaits them before recording any bundle that uses them and before the swap. So no draw meets a missing pipeline, and `lateCompiles` stays 0 by construction. One change keeps the count honest while frames are drawn during a load. Today any creation during a scene build counts as load, so a frame drawn while a later scene loads could hide one of its own. The engine will mark the cache for the whole of `engine.frame` (the update callback, the flush, `renderFrame` and the anchors), and a creation inside that mark counts as late even during a build or a commit.
+- **What compiling during play costs the frames drawn meanwhile** is decision 13's open measurement (§20, Open). It covers pipelines compiled by a scene build while another scene is drawn, and an edit is the same case, so its outcome applies here with no threshold of this section's own: if module creation must be spread over frames, a commit creates one new module per frame.
+- **Morph targets are refused in v1.** `addMeshes` or `replaceMesh` given a `MorphDesc`, `replaceMesh` of a mesh that has one, and `addStatics` of such a mesh all throw ("add meshes with morph targets at createScene"). A scene's deltas are one buffer behind the morph bind groups of the static world and the dynamic set (§5). Adding to it means a new buffer, new morph groups and every morph bundle recorded again: the arena's pattern, left until a game asks. A chunk touched by an edit keeps drawing the morph statics the build placed in it, since its morph group binds its own buffers and the build's deltas and blocks, which are never written again.
+- **Stretch twins.** An added mesh gets twin rows when `SceneOptions.stretch` is `true` or names it: a list's names are matched against added meshes, its indices only against the content's. The same holds for a mesh that an added instanced static places with three scales. Their pipelines are compiled as above. A dynamic set made without a stretch region (nothing listed at build) does not get one from an edit.
+
+### Meshes
+
+- **Indices.** The game sees two kinds of mesh index: the content's, then those `addMeshes` hands out in staging order. Both are stable and never reused. Merged meshes are internal arena entries (§7) that the game never names. `spawn` and `addStatics` of a merged mesh's index fail; today `spawn` of one draws the world-space merged geometry at the instance's transform. A merged entry freed by a re-merge is reused by a later one, and the names map stops listing them. The indices of a failed commit's added meshes stay unused.
+- **The arena in pages.**
+  - **Pages and slots.** In an editable scene the vertex and index buffers of §5 become page 0 of a list of pages per layout and per index format. Each page is a buffer with `VERTEX` (or `INDEX`) and `COPY_DST`. Each geometry row names its pages in two new fields, `vertexSlot` (page × 2 + layout) and `indexSlot` (page × 2 + format). `encodeDraws` switches buffers when those change, not when `layout` and `indexFormat` change. In a scene without the option both fields equal what they replace, so every call stays the same; piece E0 measures the loop before and after.
+  - **Allocation.** Ranges are allocated best fit from each page's free list. Neighbouring free ranges merge, vertex ranges are whole vertices of the layout's stride, and index ranges are 4-byte aligned. A request that no free range fits opens a page of max(request, 256 KiB). A page with nothing live is released at the swap, and later commits reuse freed ranges. Page 0 is the build's buffer at its exact size.
+  - **Nothing moves.** No bundle is recorded again because geometry was added. Growing a buffer by copying it, as three.js's `BatchedMesh.setGeometrySize` and Babylon.js's thin instances do, would replace a buffer that every bundle binds.
+  - **No compaction** (Memory).
+- **`addMeshes`** appends meshes as the build does: rows, dequantisation, bounds and cull radius, in `createMeshArena`'s tables, grown. `spawn` of an added mesh throws until its commit resolves.
+- **Which meshes have a GPU copy.**
+  - **Not uploaded.** As at build (`keepMergedSources`), a mesh whose every placement after its commit is merged is not uploaded, and spawning it fails as it does today. The first commit that places it instanced uploads it.
+  - **Kept.** A mesh that has a GPU copy keeps it while the scene lives, so it stays spawnable even when an edit leaves its every placement merged. A building game spawns a preview of a mesh, then places it once as a static, and the preview's instances keep drawing. A fresh build would not upload that mesh; the equivalence below is about what is drawn, and an unused copy draws nothing.
+  - **Replaced.** `replaceMesh` uploads the new geometry of a mesh that has a copy and keeps CPU-only a mesh that has none.
+- **`replaceMesh(mesh, desc)`.**
+  - **What stays and what may change.** The mesh keeps its index and name (the descriptor's name is ignored), its layout, its submesh count, each submesh's material and its geometry features (vertex colours; morph targets are refused). The vertex and index counts, index format, quantisation box, UV range and bounds may change. A replacement that would change a kept property is a new mesh: `addMeshes`, then spawns and statics of it. The kept properties are what the dynamic set's sort keys, free-slot signatures and item chains are made of (§15), so a replacement re-keys nothing.
+  - **At the swap.** Step 4 writes the new vertices and indices to fresh ranges. At the swap the mesh's rows, and its twin rows, take the new ranges; `meshInfo`, `bounds`, `aabbs` and `cullRadius` take the new values; the old ranges are freed. Two more things happen then:
+    - **Live dynamic instances.** Each one rewrites the dequantisation words of its records: position scale and offset, and uv0 recomposed with its material's placement and its own UV transform by `rewriteUv0`'s arithmetic. They are marked cold and uploaded at the next frame's upload point. Each is also marked changed for the shadow views (`markChanged`, as for a mask caster's tint alpha), so a cached view that keeps it, or that it enters or leaves with its new bounds, is refreshed. Culling reads the new cull radius from that frame on.
+    - **Chunks.** Every chunk with a placement of the mesh is touched (Statics). Merge groups that hold the mesh are merged again, instanced placements get records with the new dequantisation, and the chunk's colour and depth bundles are recorded again.
+  - **Cost** (Measured). 500 live instances of a replaced crop cost 0.03 ms; that is `rewriteDynamic`, which writes whole records, so it is an upper bound. A terrain of 14 641 vertices placed once, which §7 merges, costs 7.9 ms of re-merge (3.5 ms when merged back to back). Placed with `merge: false` the same terrain costs about 0.3 ms, the 0.20 ms validation and copy plus one chunk's recording; that figure is added from parts and was not run as one edit.
+
+### Statics
+
+- **Groups.** `StaticInstanceDesc.group`, an integer with default 0, names a static's group, at build and in edits. `removeStatics(group)` removes every live static of the group, content statics included; `addStatics(statics)` adds each to its own group. A game that will resize its play area gives what a resize replaces groups of its own: the fields one group per row, region or size, the terrain another. Then rebuilding the original terrain is a `removeStatics` and an `addStatics` of its group, not a new scene.
+- **`StaticInstanceDesc.merge`** (default true): false draws the placement instanced even when its mesh is placed once. It is meant for a big singleton that edits replace, such as a terrain, where merging saves one draw and costs a re-merge of every vertex on each replacement. Scenes without `editable` honour it too.
+- **Equivalence.** After any sequence of commits, an editable scene draws what a scene built from its live content would draw. That means the same chunks (by cell) and, in each chunk, the same merged geometry byte for byte and the same records and draws. Only the numbering of geometry rows, records and chunks may differ. The live statics are taken in the scene's order: the content's statics, then each commit's added statics in staging order, with removed ones dropped. That order fixes the order of merge units, which fixes the merged bytes (§7). The tests check this property (Proof).
+- **Touched chunks and merge groups.**
+  - **When a chunk is touched.** A commit touches a chunk when it:
+    - (a) adds or removes a static in it;
+    - (b) replaces a mesh it draws;
+    - (c) remakes a material bind group its draws use: a texture replaced by a new texture object, or the parameter array grown (Materials and textures);
+    - (d) changes the other placement of a mesh whose scene-wide placement count goes from 1 to 2 or from 2 to 1. §7 merges a mesh placed exactly once, so a second placement anywhere makes the first one instanced, and removing one makes the survivor merged.
+  - **Which merge groups are merged again.** A merge group is §7's chunk, material, tint, lightmap atlas, light mask and vertex colours. It is merged again only when its set of units changed (a, d) or a unit's source mesh was replaced (b). A touched chunk's other groups keep their merged meshes, arena ranges and rows.
+  - **What happens to a touched chunk.** Its lists are rebuilt from its live items, its box and centre recomputed, and its colour and depth bundles recorded again. Under (c) alone it records nothing new and keeps its buffers; only its bundles are recorded again.
+  - **New chunks.** A cell that held no static before becomes a new chunk.
+- **Chunk-owned buffers.**
+  - **How a chunk gets them.** A chunk made by the build draws from the scene's shared static buffers (records, transforms, draw order and one bind group, §7) until an edit touches it under (a), (b) or (d). From then on it owns three buffers of exact size, written at creation (`mappedAtCreation`), and a bind group (with a morph twin in a scene with morph targets). Its colour and depth bundles bind those as group 2. A chunk touched again gets new ones, and the old ones are released at the swap.
+  - **The shared buffers.** They are never written after build, and they are released once no chunk draws from them.
+  - **What this buys.** An edit never grows a shared static buffer, and no chunk is recorded again because another chunk changed.
+  - **Stretch regions.** A per-axis-scaled instanced static gives its chunk a stretch region (§5), found from the length of the chunk's own transform buffer.
+- **Arrays the swap replaces** (all sized at build today):
+  - **The world's per-chunk arrays:** `chunkAabb`, `opaqueBundles`, `blendBundles`, `chunkDraws`, `chunkTriangles`, `casterLists`, `chunkCasts`, `shadowBundles` and `shadowDraws`, with its bounds, totals and statistics.
+  - **The scene's:** the `vis` arrays, `chunkCenter` and `blendDistance`.
+  - **The shadow system's:** `chunkList` (views × chunks) and `chunkScratch`.
+  - **The forward pass's bundle batches,** grown by `prepareBundleBatches` with a new filler. They only grow, and a filler is overwritten before it is run.
+  - **Arena tables and their holders:** the arena's per-mesh and per-row tables, held by `DynamicStretch`, the static world's `resources`, the scene's `dynamicResources`, the shadow system's per-view `resources` and `arena`.
+  - **Material tables and bind-group arrays:** held by the same `DrawResources`.
+  - **Chunk indices:** a chunk keeps its index for the scene's life. An emptied chunk has no bundles and an empty box, which every cull rejects.
+- **Shadows.** At the swap each touched chunk's box, before and after, is tested against every shadow view: its planes, and for a local light its range, as `cullStaticChunks` tests them. A view that either box reaches has its static depth marked invalid (`staticValid` 0) and re-renders its static casters at its next update, as after a light move. A cascade's fit already keys on the near side of the scene bounds, floored to its grid (`fitCascade`'s `near`), so bounds that grow far enough re-fit it. Views that no touched chunk reaches keep their cached depth.
+
+### Materials and textures
+
+- **`addTextures`** decodes and uploads new textures in step 3; nothing drawn changes until a material uses them.
+- **`replaceTexture(index, desc)`** has two cases:
+  - **Same size, format and mip count.** The image is written into the existing texture at the swap with `copyExternalImageToTexture` and the mip generator, queued after the last frame that drew the old image. No bind group changes.
+  - **Anything else.** Step 3 makes a new texture. At the swap every material bind group that binds the old texture is made again with the new one, the chunks whose draws use those groups are recorded again (c above), and the old texture is released.
+- **`addMaterials`** appends materials to `MaterialSet`'s per-material tables, grown. Their parameter blocks go into the parameter array: region k of material i is block k · N + i, with N in the frame uniform's `counts.w` (§6).
+  - **Capacity.** N is the array's capacity. It equals the material count at build, so a scene keeps its bytes.
+  - **Growth.** An edit that needs more sets N to max(2N, the new count) and writes a new array with every region moved. It makes every material bind group again, since each binds the array, and records every chunk's bundles again; records, merged geometry and buffers are kept. Because N doubles, this happens O(log materials) times in a scene's life.
+  - **Within the capacity.** An added material's blocks are written into the array at the swap, and a bind group is made for it only if its key is new.
+  - **No removal.** Materials are never removed: the 1 024 bind groups are a budget for the scene's life. A game that edits often adds the materials it will need once and reuses them.
+
+### What the game chooses: dynamic, static or a new scene
+
+The figures below (Measured) give three regimes.
+
+- **Changes every few seconds or more often** (crops growing, items placed and picked up, doors): use dynamic instances (§15). `spawn` and `despawn` are O(1), allocate nothing and need no commit. 3 000 spawns cost 0.45 ms, and a few thousand live instances cost about 0.02 ms of culling a frame (§7: 6.8–8.0 ns per instance).
+- **Rare, local changes to many things** (a building placed, a fence moved, a row of fields added): edit statics by group.
+  - **Cost.** A commit costs the recording of the touched chunks, 0.15 ms for a row of 30 instanced tiles, plus 0.24–0.56 µs per vertex for each merge group merged again. That is 1.2 ms for a building of 2 009 vertices, and 9.9 ms for a row of 30 unique merged patches, which merges 210 patches again.
+  - **Placement.** Content that edits touch is better placed as one mesh many times (instanced) than as many unique meshes (merged). A big singleton that is replaced gets `merge: false`.
+- **Most of the world changes** (a resize that touches every chunk, or a new level).
+  - **Cost.** An edit costs about what a rebuild costs on the CPU: 11.6 ms against 12.5 ms for one shape, 45.1 ms against 49.3 ms for the other.
+  - **What it keeps that a rebuild loses:**
+    - every dynamic instance, handle, attachment, anchor, animation binding and joint range;
+    - the textures, which are not decoded or uploaded again;
+    - the cached depth of shadow views it does not touch.
+  - **Peak memory.** A rebuild holds two scenes at once: 100.7 MiB at peak against 66.5 MiB after in one shape, 102.6 MiB against 68.2 MiB in the other. 32 MiB of that is the second scene's shadow atlases at the high tier. An edit holds one scene plus the touched part's new geometry, at most 2.5 MiB of merged geometry here.
+  - **A new level** whose materials and textures mostly change is a new scene.
+
+### Memory
+
+- **Scope.** Everything a commit creates goes into the scene's memory scope (§5) and counts in the engine's. What a swap frees or replaces is released there, so the byte counts in `stats` follow the scene's content, and `scene.destroy()` releases exactly what the scene then holds. New stats: `arenaBytes` (pages held), `arenaLiveBytes` (ranges in use), `editsPending` and `cpuMs.edit`.
+- **During a commit** the old and new geometry of what it touches are both held, because the old is drawn until the swap. Peak = live + the new geometry of the touched part.
+- **Fragmentation** (simulated, Measured): the held page bytes peaked at the largest live set plus 1.4–1.7 MiB in both grid shapes, 1.56 times the live set where it is 2.57 MiB. They did not grow over 200 resize cycles. Most of the excess is the swap's: a resize places the new groups while the old ones are still live.
+- **No compaction in v1.** Compaction would move live ranges, a copy within the GPU that also needs `COPY_SRC`, and record again every bundle that drew them. It is reconsidered when a game's held bytes exceed twice its live bytes.
+
+### What the other engines' designs cost, and how this one avoids it
+
+Read in the vendored sources (three.js 0.187.0, Babylon.js 9.38.0), not run.
+
+- **three.js: adding things.** Objects can be added at any time, since the scene graph is walked every frame (`Renderer.js` line 2146).
+- **three.js: pipeline compilation.** The WebGPU renderer creates a pipeline synchronously at an object's first draw (`device.createRenderPipeline`, `WebGPUPipelineUtils.js` line 262), so a first-time object compiles in the frame it is drawn. `compileAsync` takes the asynchronous path (line 291), at most 16 pipelines at a time, and waits for them (`Renderer.js` lines 1274, 1286). A draw whose pipeline is still compiling is skipped (`Renderer.js` line 4098). The WebGL renderer compiles a program at its first render; without `KHR_parallel_shader_compile`, "it may cause a stall when it's first used" (`WebGLProgram.js` lines 951–954).
+- **three.js: geometry.** A buffer attribute cannot grow: WebGL throws ("Resizing buffer attributes is not supported", `WebGLAttributes.js` line 214), so a bigger geometry is a new geometry. `BatchedMesh` reserves vertex and index counts at construction, and `setGeometrySize` disposes the geometry and copies everything into a new one (`BatchedMesh.js` lines 1386–1395). `deleteGeometry` only marks a slot, and `optimize()` compacts.
+- **Babylon.js: adding meshes.** A mesh joins the scene when it is constructed (`abstractMesh.pure.js` line 887, `scene.addMesh`, no GPU work).
+- **Babylon.js: effects and pipelines.**
+  - **Effects not ready.** A mesh whose effect is not ready is skipped that frame and appears in a later one (`mesh.pure.js` lines 2545–2550).
+  - **Synchronous creation by default.** WebGPU pipelines are created synchronously at draw on a cache miss (`webgpuCacheRenderPipeline.js` line 1028).
+  - **The asynchronous option.** `engine.asynchronousPipelineCreation` (off by default) omits the draw while the pipeline compiles (`webgpuEngine.pure.js` lines 418–435).
+  - **Waiting for readiness.** `forceCompilationAsync` polls readiness every 16 ms (`material.pure.js` lines 1436, 1475).
+- **Babylon.js: frozen meshes and snapshots.**
+  - `freezeActiveMeshes` ignores a mesh added while frozen, since nothing in `addMesh` touches the frozen list.
+  - Disposing a mesh empties the frozen list for one full evaluation (`abstractMesh.pure.js` line 1885).
+  - Snapshot rendering (render bundles) has to be reset by hand when meshes are added or removed (`snapshotRenderingReset`; `addMesh` and dispose never reset it).
+- **Babylon.js: geometry.** `setVerticesData` makes a new vertex buffer, and `updateVerticesData` writes in place with no way to grow (`geometry.js` lines 184–231, `buffer.pure.js` lines 130–132). Thin instances double their buffer and make a new one when they grow (`thinInstanceMesh.pure.js` lines 452–466).
+- **What that costs them.** New content costs either a compile in the frame that first draws it (both engines' defaults) or content that appears piece by piece over later frames (their asynchronous options). Bundles go stale unless the game resets them.
+- **What this engine does instead.** Content added to a built scene appears whole, in one frame, after its pipelines exist. Bundles are recorded again only for the chunks an edit touches, and growth never replaces a buffer that existing bundles bind.
+
+### Rejected
+
+- **Pipelines compiled at first use with the draw skipped** (three.js `isReady`, Babylon.js `asynchronousPipelineCreation`): the content would appear piece by piece. **Compiled at first use synchronously:** a hitch.
+- **Edits applied piece by piece over frames, visible as they land:** a resize would show half a grid.
+- **Every scene editable** (references always kept, `COPY_DST` always set): the off-proof would hold only approximately, and scenes that never edit would keep their merged sources reachable.
+- **No merging in editable scenes:** cheaper re-merges, but more draws (shape B at 30 × 30 draws 930 statics unmerged against 92 merged; shape A, whose singletons have no merge partners, draws 47 either way), and an editable scene would draw differently from the same scene without the option. `merge: false` per placement is offered instead.
+- **Growing the arena or a shared static buffer by reallocation and copy:** each growth would record every bundle again. Pages and chunk-owned buffers never move what bundles bind.
+- **Caching each merge unit's world-space vertices between merges:** encoding is two thirds of a merge, and it depends on the group's box, which every change of the group moves (Measured). At most a third would be saved.
+- **Compaction:** the measured bound does not need it (Memory).
+
+### Measured
+
+**Setup.** Node 26.11.1 on the Intel i7-12700K under the fake WebGPU of `test/render/fakes.ts`. The machine was shared with other work: load average 4.5 at the start of the final runs, up to 20 earlier. Each scene was built once in advance, so pipelines were compiled and the cache frozen. The two shapes were interleaved, and each figure is the fastest of 15, with the median in parentheses. The probe scripts were kept outside the repository; piece E1 commits them as `test/render/edit-probe.ts`.
+
+**What the figures leave out.** They are main-thread CPU only. Pipeline compilation, texture decoding and upload with mips, buffer creation and bundle recording cost nothing on the fake device; Chrome's costs for them are piece E4's measurement. The "commit" rows are a prototype built from today's functions, run on the touched statics only: `planStatics` with its merge, `createMeshArena` for the new merged geometry, `buildStaticWorld` and `recordShadowBundles`. The swap is not prototyped.
+
+**The world.** Grid worlds of 2 m fields with 16 m chunks:
+
+- **Shape A:** one tile mesh of 25 vertices placed on every field (instanced), plus one terrain heightfield under the area, placed once (merged; 14 641 vertices at 30 × 30).
+- **Shape B:** one unique patch mesh of 81 vertices per field, each placed once (merged per chunk).
+- **Both:** a fence around the perimeter (one mesh, instanced); three singleton buildings of 775–3 055 vertices (merged); 60 trees (instanced); 8 materials, 4 of them textured; a sun with three cascades and two point lights; 3 000 crop instances of 6 meshes, spawned.
+
+| What | Touched | CPU, ms |
+| --- | --- | ---: |
+| Rebuild 10 × 10 → 30 × 30, shape A: `createRenderScene`, 3 000 spawns, the old scene released | everything | 12.46 (15.59) = build 11.91, spawns 0.45, release 0.01 |
+| Rebuild, shape B | everything | 49.25 (58.29) = build 48.70, spawns 0.45, release 0.01 |
+| The resize as one commit, A | 32 chunks, 4 merge groups | 11.56 = plan and merge 10.73, upload 0.27, records and bundles 0.51, depth bundles 0.01 |
+| The resize as one commit, B | 47 chunks, 65 groups of 903 meshes | 45.05 = 43.35, 1.07, 0.17, 0.01 |
+| A row of 30 fields added, A (instanced tiles) | 4 chunks, nothing merged | 0.15 = 0.04, 0, 0.10, 0 |
+| A row of 30 fields added, B (unique patches) | 7 chunks, 14 groups (210 patches) | 9.89 = 9.54, 0.22, 0.07, 0 |
+| A building of 2 009 vertices placed among the fields, A | 1 chunk | 1.18 = 1.09, 0.04, 0.05, 0 |
+| The same, B (the prototype merges the chunk's two patch groups again too; the contract would not) | 1 chunk | 2.87 = 2.76, 0.07, 0.03, 0 |
+| The merged terrain replaced, A | 1 chunk | 7.85 = 7.52, 0.20, 0.06, 0 |
+| A crop mesh of 228 vertices replaced under 500 live instances | none | validation and copy 0.00–0.01, the 500 records 0.03 (`rewriteDynamic`, an upper bound) |
+
+- **Per vertex.** Merging costs 0.51–0.56 µs per merged vertex in the runs above, where commits alternate with other work. Merged back to back (30 merges, warm), it costs 0.24–0.27 µs: the terrain alone takes 3.50 ms, made of decoding 0.49, encoding 2.40 and the rest 0.61, and 64 patches take 1.38 ms (0.30, 0.79 and 0.29). Encoding (octahedral normal and tangent, quantised to the group's box) is two thirds of a merge.
+- **What a rebuild creates.** 23 buffers, 6 textures, 50 bind groups, and 64 bundles (A) or 94 (B); no pipelines, since all of them are in the engine's cache.
+- **Bytes held during a rebuild** (every counter of the ledger: buffers, asset textures and targets, engine and scenes together; high tier at 1280 × 720; a separate run without the crops).
+
+  | | Before | With both scenes | After | The 30 × 30 scene's own |
+  | --- | ---: | ---: | ---: | --- |
+  | A | 65.97 MiB | 100.67 MiB | 66.53 MiB | buffers 1.37, textures 1.33, targets 32.00 |
+  | B | 66.16 MiB | 102.57 MiB | 68.24 MiB | buffers 3.08, textures 1.33, targets 32.00 |
+
+  The targets are the scene's two shadow atlases, live and static cache, so a rebuild briefly holds a second pair of them.
+
+- **Fragmentation** (simulated with the arena policy as written).
+  - **Model.** Two pools, static-layout vertex pages and uint16 index pages. Page 0 of each is the built 10 × 10 scene at its exact size: the uploaded sources, never freed, and the merged groups. Allocation is best fit with neighbours merged, a new page is max(request, 256 KiB), and empty pages are released.
+  - **Workload.** 200 resize cycles (10 → 30 → 20 → 30 → 10 …), each placing the new world's merged groups before freeing the old ones, with 20 single-group re-merges of ±10 % between resizes. Three seeds per shape.
+  - **Shape B** (the shape that churns most). 4.00 MiB held at peak against a largest live set of 2.57 MiB (1.56 times). The highest held figure over the first 50 cycles equalled that over the last 50, so held bytes do not grow over the run. About 2.1 pages were released (and opened) per cycle.
+  - **Shape A.** 2.24–2.41 MiB for a 0.74 MiB live set (3.0–3.2 times); the 256 KiB minimum of two pools dominates there.
+  - **Two other page policies, rejected.** Opening pages of at least the last page's size held 4.30 MiB in B and 2.69–3.05 MiB in A. An earlier single-pool run with pages of twice the last held 2.9–3.2 times the live set in B.
+- **Kept references.** An editable scene of shape B at 30 × 30 keeps about 2.3 MiB of merged-only source meshes reachable on the JS heap (computed, not measured: 900 patches of 81 vertices × 24 B and 384 indices × 2 B).
+
+### Proof (planned)
+
+- **The off-proof.** A scene without `SceneOptions.editable` allocates, uploads, compiles, records and draws exactly what it does today:
+  - every module text hashes as before (`test/render/shader-hashes.test.ts`; no shader changes at all);
+  - on the fourteen procedural viewer scenes, frame by frame, a recording fake device logs the same buffers created (label, size, usage and contents), the same `writeBuffer` calls, and the same commands in every bundle and pass, builds before and after;
+  - on the RTX 4070 SUPER the viewer scenes are pixel-identical, with the same pipeline counts;
+  - the encode loop's renderer CPU on `instances100k` and `stress` stays within noise (interleaved launches).
+- **Editable, never edited.** An editable scene that is never edited logs the same commands and contents; only the arena buffers' usage differs (`COPY_DST`).
+- **Equivalence** (E3). After 1 000 random commits on both grid shapes, each chunk's draws, records and merged bytes equal those of a scene built from the live content. The commits are additions, removals, replacements and 1↔2 crossings.
+- **Atomicity.** Frames during a commit issue the old commands, and the frame after the swap the new ones.
+- **The rest:**
+  - `lateCompiles` stays 0;
+  - a failed commit leaves the ledger's counters as they were, to the byte;
+  - destroy during a commit is safe;
+  - commits apply in order;
+  - a replaced mesh's instance records equal those a spawn of the new mesh writes;
+  - the shadow views a commit invalidates are exactly those an old or new box reaches, and those a replacement refreshes are those that a move of each instance refreshes (the 600-frame harness of §7);
+  - the fragmentation workload, as a test, holds at most the largest live set plus 2 MiB.
+- **On the GPU.** A test page edits while drawing (`examples/edit/`):
+  - a material with a texture set and a sampler the scene lacked;
+  - replaced dynamic, instanced and merged meshes under a cached sun;
+  - the resize 10 × 10 → 30 × 30 → 20 × 20 and back.
+
+  At each step it must be pixel-identical to a fresh build of the same content, with no GPU error and no late compile. Frame times during commits are recorded.
+
+### What §5, §6, §7, §10 and §15 will say as each piece lands
+
+- **§5:** arena pages and the `vertexSlot` and `indexSlot` of geometry rows (E0, E2); chunk-owned static buffers and what an edit adds to a scene's memory scope (E3).
+- **§6:** pipelines compiled by commits as load work; creation inside `engine.frame` counted late during loads (E0, E1).
+- **§7:**
+  - groups and `merge` on statics;
+  - touched chunks and merge groups;
+  - shadow invalidation by box (E3);
+  - the parameter array's capacity (E1).
+- **§10:**
+  - `SceneOptions.editable`;
+  - `StaticInstanceDesc.group` and `merge`;
+  - `Scene.edit()` → `SceneEdit` (`addMeshes`, `replaceMesh`, `addTextures`, `replaceTexture`, `addMaterials`, `addStatics`, `removeStatics`, `commit({ budgetMs })` → `EditReport`) and the shorthands on `Scene`;
+  - stats `editsPending`, `arenaBytes`, `arenaLiveBytes` and `cpuMs.edit`;
+  - teardown during a commit.
+- **§15:** instances of a replaced mesh keep their handles, and their records are rewritten at the swap; spawning an added mesh becomes possible once its commit resolves; a merged mesh's index cannot be spawned (E2).
+
+### Plan
+
+Each piece stands alone and leaves the engine shippable.
+
+| Piece | Adds | Touches | Proven by |
+| --- | --- | --- | --- |
+| E0 | Room and fixtures only: the recording fake device extended to log bundle and pass commands; `vertexSlot` and `indexSlot` on geometry rows, read by `encodeDraws` (equal to layout and format everywhere); the frame mark that counts a creation inside `engine.frame` as late | `meshes.ts`, `draw-list.ts`, `pipeline-cache.ts`, `engine.ts`, `test/render/fakes.ts` | the off-proof on the fourteen viewer scenes; renderer CPU on `instances100k` and `stress` before and after (RTX 4070 SUPER, Chrome, interleaved launches); a Node test that a creation inside a frame during a load counts as late |
+| E1 | `SceneOptions.editable`; the commit queue: `scene.edit()`, staging and validation, the five steps, posted slices and the timer, the swap, failure and destroy, `EditReport` and stats; `addTextures` and `addMaterials` (the parameter array's capacity) with their pipelines | new `src/render/scene-edit.ts`; `renderer.ts`, `materials.ts`, `engine.ts`, `stats.ts`; `test/render/edit-probe.ts` (the probes of Measured) | Node: atomicity, serial order, `lateCompiles` 0, a failed commit's ledger, destroy during a commit; GPU: an added material with a texture set and a sampler the scene lacked, drawn while committing, pixel-identical to the scene built with it |
+| E2 | Meshes: the paged arena, `addMeshes`, `replaceMesh` (rows, dequantisation, twins, dynamic records, shadow marks); merged meshes made internal | `meshes.ts`, `scene-edit.ts`, `dynamic-draws.ts`, `shadow-maps.ts` | Node: allocator tests (best fit, merging, page policy and release) and the fragmentation workload; replaced records equal spawned ones; shadow refreshes equal a move's; GPU: replaced dynamic, instanced and merged meshes under a cached sun, pixel-identical to a fresh build |
+| E3 | Statics: groups and `merge`, `addStatics`, `removeStatics`, touched chunks and merge groups, chunk-owned buffers, arrays grown at the swap, shadow invalidation | `static-world.ts`, `static-merge.ts`, `scene-edit.ts`, `forward-pass.ts`, `shadow-maps.ts`, `content-types.ts` | Node: the equivalence after 1 000 random commits on both shapes; the invalidated views; GPU: the resize page pixel-identical to fresh builds at each size, frame times during commits |
+| E4 | `replaceTexture`; the measurements in Chrome | `materials.ts`, `scene-edit.ts`, `examples/edit/` | the Measured table repeated in Chrome on the RTX 4070 SUPER and the Apple M5, with bundle recording, texture upload and buffer creation included; the slice budget's default set from it (Open) |
+
+### Open
+
+Each item waits for a measurement or a game. A default stated here holds until then.
+
+- **The default slice budget** (E4). Default: 4 ms.
+  - **Measurement.** The resize page at the display's 60 Hz, on both reference machines. Commits run with budgets of 2, 4 and 8 ms, and the figure is the longest interval between frames during a commit, less the longest of the 300 frames before it.
+  - **Rule.** The default becomes the largest budget that adds no missed frame on either machine.
+  - **If even 2 ms misses frames,** the units are split further: a merge group is encoded in parts, after a first pass computes its box.
+- **Re-recording every chunk in Chrome** (E4). The parameter array's growth records every chunk again, and so does a texture replaced by a new object that most chunks use. The fake device makes recording free.
+  - **Rule.** If recording every chunk of the 30 × 30 shape B world takes more than 4 ms on either machine, the parameter array of an editable scene gets capacity at build (the count rounded up to a power of two). That would be an editable scene's second difference at build, after the arena's `COPY_DST`.
+- **Pipelines during play:** decision 13's measurement (Pipelines).
+- **Morph targets in edits:** refused until a game asks (Pipelines).
+- **Removing meshes, textures and materials:** none in v1, and indices stay stable. Added when a game's edit loop approaches a scene's budgets (1 024 bind groups, 65 536 geometry rows, 2 880 engine-life feature words) or its memory. So is changing a material's factors or textures after build: one parameter block, or a bind group like `replaceTexture`'s.
+- **`editable` by default:** opt-in, until every game that ships sets it.
