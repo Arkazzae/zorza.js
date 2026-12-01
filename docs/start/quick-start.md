@@ -107,7 +107,7 @@ What each part does:
 | Step | Notes |
 | --- | --- |
 | `createEngine(canvas, options)` | Requests the adapter and device, configures the canvas and compiles the base pipelines. `tier` defaults to `'high'`. `onError` receives every uncaptured GPU error. |
-| `contentBuilder`, `addMaterial`, `builder`, `finish`, `box`, `plane` | Helpers from `examples/shared/` that assemble a `SceneContent` by hand. They are example code, not engine API; a real game loads a [pack](../guides/assets-and-packs.md) instead. Colours are linear, so `srgb()` converts from 8-bit values. |
+| `contentBuilder`, `addMaterial`, `builder`, `finish`, `box`, `plane` | Helpers from `examples/shared/` that assemble a `SceneContent` by hand. They are example code, not engine API: the shape helpers fill arrays and `finish` hands them to the engine's [`buildMesh`](../guides/geometry-in-code.md). A real game loads a [pack](../guides/assets-and-packs.md), or calls `buildMesh` with geometry it makes itself. Colours are linear, so `srgb()` converts from 8-bit values. |
 | `addStatic` | A static placement: it never moves after `createScene` and is merged into culled chunk geometry. |
 | a light with `kind: 'directional'` | `position` and `range` are required by the type and ignored for a directional light; `direction` is where its light travels. See [lights](../guides/lights-and-shadows.md). |
 | `engine.createScene(content)` | Uploads the content and compiles the pipelines it needs. Asynchronous. |

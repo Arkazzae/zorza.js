@@ -7,166 +7,25 @@ import {
   MORPH_WORDS,
   UINT16_MAX_VERTICES,
   VERTEX_OFFSET_COLOR,
-  VERTEX_OFFSET_JOINTS,
-  VERTEX_OFFSET_NORMAL_TANGENT,
-  VERTEX_OFFSET_POSITION,
-  VERTEX_OFFSET_UV,
-  VERTEX_OFFSET_WEIGHTS,
   alignUp,
   decodeBitangentSign,
   dequantizeMorphDelta,
   dequantizeUnorm16,
-  encodeBitangentSign,
   octDecodeSnorm16,
-  octEncodeSnorm16,
   quantizeMorphDelta,
-  quantizeUnorm16,
   vertexStrideOf,
 } from '../../src/asset/pack-format.ts';
 import type { TocPart, TocSubmesh, Vec2, Vec3, VertexLayoutName } from '../../src/asset/pack-format.ts';
-import { MORPH_FLOATS } from './primitives.ts';
-import type { SourcePrimitive, VertexStreams } from './primitives.ts';
-import { generateTangents, normalizeSourceTangents } from './tangents.ts';
+import {
+  MORPH_FLOATS, emptyErrors, generateTangents, normalizeSourceTangents, quantRangesOf, quantizeStreams,
+} from '../../src/asset/vertex-streams.ts';
+import type { QuantErrors, QuantRanges, VertexStreams } from '../../src/asset/vertex-streams.ts';
+import type { SourcePrimitive } from './primitives.ts';
 import { acmr, optimizeVertexCache, reorderVerticesFirstUse } from './vcache.ts';
-
-export interface QuantRanges {
-  positionOffset: Vec3;
-  positionScale: Vec3;
-  uv0Offset: Vec2;
-  uv0Scale: Vec2;
-}
 
 /** The lightmap UV is stored as plain unorm16 over [0, 1] (the renderer applies the atlas placement). */
 const UV1_OFFSET: Vec2 = [0, 0];
 const UV1_SCALE: Vec2 = [1, 1];
-
-/** Largest quantisation errors seen, measured by decoding what was encoded. */
-export interface QuantErrors {
-  /** Max per-axis position error, metres. */
-  position: number;
-  /** Max normal angle error, degrees. */
-  normalDeg: number;
-  /** Max tangent angle error, degrees. */
-  tangentDeg: number;
-  /** Max per-component uv0 error, UV units. */
-  uv0: number;
-  /** The same per axis, [u, v]: a texture tiled along one axis multiplies only that one. */
-  uv0Axis: [number, number];
-  /** Max per-component uv1 error, UV units (includes clamping to [0, 1]). */
-  uv1: number;
-  /** uv1 components outside [0, 1], clamped. */
-  uv1Clamped: number;
-  /** Max per-channel COLOR_0 error after 8-bit quantisation, linear units (includes clamping to [0, 1]). */
-  color: number;
-  /** COLOR_0 components outside [0, 1], clamped. */
-  colorClamped: number;
-}
-
-export function emptyErrors(): QuantErrors {
-  return { position: 0, normalDeg: 0, tangentDeg: 0, uv0: 0, uv0Axis: [0, 0], uv1: 0, uv1Clamped: 0, color: 0, colorClamped: 0 };
-}
-
-/** COLOR_0 channel → unorm8: linear, rounded to nearest, clamped to [0, 1]. */
-export function quantizeColor8(value: number): number {
-  const q = Math.round(value * 255);
-  return q < 0 ? 0 : q > 255 ? 255 : q;
-}
-
-const DEG = 180 / Math.PI;
-
-function angleDeg(ax: number, ay: number, az: number, b: number[]): number {
-  const l = Math.hypot(ax, ay, az);
-  if (!(l > 0)) return 0;
-  const c = (ax * b[0] + ay * b[1] + az * b[2]) / l;
-  return Math.acos(c > 1 ? 1 : c < -1 ? -1 : c) * DEG;
-}
-
-/**
- * Quantises vertex streams into §5 vertex bytes and records the errors. With `colors` (the mesh has
- * vertex colours) uv.zw holds COLOR_0 as unorm8 RGBA, white where the part has none, and uv1 is not written.
- */
-export function quantizeStreams(
-  s: VertexStreams,
-  layout: VertexLayoutName,
-  r: QuantRanges,
-  errors: QuantErrors,
-  colors = false,
-): Uint8Array {
-  const stride = vertexStrideOf(layout);
-  const out = new Uint8Array(s.count * stride);
-  const dv = new DataView(out.buffer);
-  const oct = [0, 0];
-  const dec = [0, 0, 0];
-  const t = s.tangent;
-  for (let v = 0; v < s.count; v++) {
-    const o = v * stride;
-    for (let c = 0; c < 3; c++) {
-      const value = s.position[v * 3 + c];
-      const q = quantizeUnorm16(value, r.positionOffset[c], r.positionScale[c]);
-      dv.setUint16(o + VERTEX_OFFSET_POSITION + c * 2, q, true);
-      const e = Math.abs(dequantizeUnorm16(q, r.positionOffset[c], r.positionScale[c]) - value);
-      if (e > errors.position) errors.position = e;
-    }
-    const sign = t ? (t[v * 4 + 3] < 0 ? -1 : 1) : 1;
-    dv.setUint16(o + VERTEX_OFFSET_POSITION + 6, encodeBitangentSign(sign), true);
-
-    const nx = s.normal[v * 3], ny = s.normal[v * 3 + 1], nz = s.normal[v * 3 + 2];
-    octEncodeSnorm16(nx, ny, nz, oct, 0);
-    dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT, oct[0], true);
-    dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT + 2, oct[1], true);
-    octDecodeSnorm16(oct[0], oct[1], dec);
-    const en = angleDeg(nx, ny, nz, dec);
-    if (en > errors.normalDeg) errors.normalDeg = en;
-    if (t) {
-      const tx = t[v * 4], ty = t[v * 4 + 1], tz = t[v * 4 + 2];
-      octEncodeSnorm16(tx, ty, tz, oct, 0);
-      dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT + 4, oct[0], true);
-      dv.setInt16(o + VERTEX_OFFSET_NORMAL_TANGENT + 6, oct[1], true);
-      octDecodeSnorm16(oct[0], oct[1], dec);
-      const et = angleDeg(tx, ty, tz, dec);
-      if (et > errors.tangentDeg) errors.tangentDeg = et;
-    }
-
-    const uvSets: [Float32Array | null, number, Vec2, Vec2, 'uv0' | 'uv1'][] = [
-      [s.uv0, 0, r.uv0Offset, r.uv0Scale, 'uv0'],
-      [s.uv1, 4, UV1_OFFSET, UV1_SCALE, 'uv1'],
-    ];
-    for (const [uv, at, off, scale, key] of uvSets) {
-      if (!uv || (colors && key === 'uv1')) continue;
-      for (let c = 0; c < 2; c++) {
-        const value = uv[v * 2 + c];
-        if (key === 'uv1' && (value < 0 || value > 1)) errors.uv1Clamped++;
-        const q = quantizeUnorm16(value, off[c], scale[c]);
-        dv.setUint16(o + VERTEX_OFFSET_UV + at + c * 2, q, true);
-        const e = Math.abs(dequantizeUnorm16(q, off[c], scale[c]) - value);
-        if (e > errors[key]) errors[key] = e;
-        if (key === 'uv0' && e > errors.uv0Axis[c]) errors.uv0Axis[c] = e;
-      }
-    }
-    if (colors) {
-      // Byte order R, G, B, A: the shader reads uv.zw back as two unorm16 and unpacks them as four unorm8.
-      const col = s.color;
-      for (let c = 0; c < 4; c++) {
-        if (!col) { out[o + VERTEX_OFFSET_COLOR + c] = 255; continue; }
-        const value = col[v * 4 + c];
-        if (value < 0 || value > 1) errors.colorClamped++;
-        const q = quantizeColor8(value);
-        out[o + VERTEX_OFFSET_COLOR + c] = q;
-        const e = Math.abs(q / 255 - value);
-        if (e > errors.color) errors.color = e;
-      }
-    }
-    if (layout === 'skinned') {
-      const j = s.joints as Uint8Array;
-      const w = s.weights as Uint8Array;
-      for (let c = 0; c < 4; c++) {
-        out[o + VERTEX_OFFSET_JOINTS + c] = j[v * 4 + c];
-        out[o + VERTEX_OFFSET_WEIGHTS + c] = w[v * 4 + c];
-      }
-    }
-  }
-  return out;
-}
 
 /**
  * Merges vertices whose complete vertex records are byte-identical. Vertices
@@ -360,19 +219,6 @@ export interface BuiltMesh {
    */
   chunks: BuiltChunk[];
   stats: MeshBuildStats;
-}
-
-function range(values: Float32Array[], comps: number, c: number): [number, number] {
-  let min = Infinity;
-  let max = -Infinity;
-  for (const a of values) {
-    for (let i = c; i < a.length; i += comps) {
-      const v = a[i];
-      if (v < min) min = v;
-      if (v > max) max = v;
-    }
-  }
-  return min <= max ? [min, max] : [0, 0];
 }
 
 interface PreparedPart {
@@ -601,16 +447,8 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
   });
 
   // 2. Quantisation ranges over the whole group.
-  const positions = work.map((w) => w.streams.position);
-  const uv0s = work.filter((w) => w.streams.uv0).map((w) => w.streams.uv0 as Float32Array);
-  const px = range(positions, 3, 0), py = range(positions, 3, 1), pz = range(positions, 3, 2);
-  const u0 = range(uv0s, 2, 0), v0 = range(uv0s, 2, 1);
-  const ranges: QuantRanges = {
-    positionOffset: [px[0], py[0], pz[0]],
-    positionScale: [px[1] - px[0], py[1] - py[0], pz[1] - pz[0]],
-    uv0Offset: [u0[0], v0[0]],
-    uv0Scale: [u0[1] - u0[0], v0[1] - v0[0]],
-  };
+  const ranges = quantRangesOf(work.map((w) => w.streams));
+  const hasUv0 = work.some((w) => w.streams.uv0);
   // Vertex colours take uv.zw for the whole mesh (parts without COLOR_0 get white), so the lightmap
   // UV of any of its parts cannot be kept: COLOR_0 is what the file shows, TEXCOORD_1 as a lightmap
   // set has no reader in a pack (a material that samples it already has it in uv0, uv.ts).
@@ -796,7 +634,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     layout,
     vertexStride: stride,
     ranges,
-    hasUv0: uv0s.length > 0,
+    hasUv0,
     hasUv1,
     hasColor,
     morph: morph ? { targets: morph.targets, attributes: morph.attributes, scales: Array.from(morph.scales) } : null,

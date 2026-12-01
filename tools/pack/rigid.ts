@@ -24,7 +24,7 @@ import { GlbError } from './glb.ts';
 import type { Glb, NodeInfo } from './glb.ts';
 import { isIdentity, mat4Decompose, mat4FromTRS, mat4Identity, mat4InvertAffine, mat4Mul, quatNormalized } from './math.ts';
 import type { Mat4 } from './math.ts';
-import type { VertexStreams } from './primitives.ts';
+import type { VertexStreams } from '../../src/asset/vertex-streams.ts';
 import { MAX_JOINTS } from './skin.ts';
 import type { BuiltSkeleton } from './skin.ts';
 

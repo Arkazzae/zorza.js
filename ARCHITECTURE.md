@@ -45,7 +45,7 @@ zorza.js/
     render/    frame passes, materials, lights, draw lists, instancing, stats
     scene/     cameras, attachments (the flat transform hierarchy), the removal flush
     anim/      skeletons, clips, layers, state machine, IK, springs
-    asset/     pack format + reader, streaming loader, texture upload
+    asset/     pack format + reader, streaming loader, texture upload, meshes built in code
     physics/   3D rigid bodies, collision, constraints, queries (see §12)
     audio/     sounds, sprites, voices, buses, spatial audio, music, dialogue (see §13)
     input/     pointer, keyboard, ray picking
@@ -59,7 +59,7 @@ zorza.js/
   test/
 ```
 
-Dependency direction: `core` ← `gpu` ← `render` ← `engine`; `asset`, `anim`, `physics`, `audio`, `input` depend on `core` only (plus `gpu` for uploads). `physics` and `audio` are usable on their own, without a renderer; `tools/` never imports browser-only modules, and `src/` never imports `node:` modules. The pack **format** module (`src/asset/pack-format.ts`) is pure and shared by the runtime reader and the Node writer; the clip compressor (`src/anim/compress.ts`, a load-time and packer module, never on the frame path) imports its quantisers so encoder and reader agree bit for bit. The rest of `anim` imports `asset` with `import type` only. `src/asset/pack-reader.ts` returns the renderer's content records, so it imports `src/render/content-types.ts` with `import type` only (erased at build, no runtime dependency). `src/scene/attachments.ts` and `lifecycle.ts` work on the renderer's dynamic set (they import `render/dynamic-draws.ts`) and read animation instances through a structural type; `src/ui/anchors.ts` depends on `core` only and reads the scene through structural types; `engine.ts` runs both.
+Dependency direction: `core` ← `gpu` ← `render` ← `engine`; `asset`, `anim`, `physics`, `audio`, `input` depend on `core` only (plus `gpu` for uploads). `physics` and `audio` are usable on their own, without a renderer; `tools/` never imports browser-only modules, and `src/` never imports `node:` modules. The pack **format** module (`src/asset/pack-format.ts`) is pure and shared by the runtime reader and the Node writer; the clip compressor (`src/anim/compress.ts`, a load-time and packer module, never on the frame path) imports its quantisers so encoder and reader agree bit for bit. The rest of `anim` imports `asset` with `import type` only. `src/asset/vertex-streams.ts` (normals, tangents, skin influences and the quantisation into the §5 layouts) is shared the same way by the packer and the mesh builder. `src/asset/pack-reader.ts` and `src/asset/mesh-builder.ts` return the renderer's content records, so they import `src/render/content-types.ts` with `import type` only (erased at build, no runtime dependency). `src/scene/attachments.ts` and `lifecycle.ts` work on the renderer's dynamic set (they import `render/dynamic-draws.ts`) and read animation instances through a structural type; `src/ui/anchors.ts` depends on `core` only and reads the scene through structural types; `engine.ts` runs both.
 
 ## 4. Math (`src/core/math/`)
 
@@ -113,6 +113,8 @@ Exactly two layouts exist, so pipelines stay few.
 | `skinned` | 32 B | the `static` attributes · `joints`: `uint8x4` · `weights`: `unorm8x4` |
 
 Positions and uv0 are dequantised in the vertex shader with a per-mesh scale and offset carried in the instance record; for uv0 the record's scale and offset also hold the scale and offset of the material's texture transform (§8), composed with the mesh's when the record is written. Indices are `uint16` when the mesh has at most 65 535 vertices, else `uint32`.
+
+Geometry made in code is encoded by `buildMesh` and `buildMeshes` (`src/asset/mesh-builder.ts`) with the packer's own code (`src/asset/vertex-streams.ts` and the pack format's quantisers), so the same arrays give the same vertex bytes as a packed glTF primitive (`test/asset/mesh-builder-packer.test.ts`); unlike the packer it keeps the caller's vertices and triangles as they are, fails above 65 535 vertices unless asked for `uint32` indices, and `buildMeshes` splits such a mesh over one shared quantisation box as §8 splits a group. The static merge re-encodes merged geometry with `encodeVertices` (`src/render/vertex-layout.ts`, since `render` does not import `asset`), which agrees with those quantisers except where a value falls exactly on a rounding tie.
 
 **Vertex colours** (glTF `COLOR_0`) take the lightmap UV's place, so neither layout changes. On a mesh with `MeshDesc.vertexColors` (pack: `TocMesh.vertexColors`), bytes 20–23 of every vertex, the uv1 half of `uv`, are linear R, G, B, A in unorm8; the vertex shader reads them back exactly as `unpack4x8unorm(pack2x16unorm(uv.zw))` and multiplies them into the instance tint before interpolation. The tint is the same at every vertex of an instance, so the product interpolates to tint × the interpolated colour, and the fragment stage, which already multiplies base colour and alpha by the tint, does nothing more: no attribute, varying, binding or fragment work is added, and the static merge passes the bytes through unchanged (it never merges a mesh with colours with one without). A mesh has a lightmap UV or vertex colours, not both: `createScene` fails, naming the static and the mesh, on a static that gives a lightmap to a mesh with colours. Eight bits of linear colour are exact for unsigned-byte sources and for the quality suite's float ones; a float or 16-bit source loses up to half a step (1/510) per channel, which near black is up to 6.5 of 255 once encoded to sRGB (linear 0.002 is stored as 0 or 1/255). `--stats` prints the largest colour error per mesh. The planned compatibility tier has no 4×8 unpacking (§20); there the same four bytes are an ordinary normalised unsigned-byte attribute at offset 20.
 
@@ -385,7 +387,8 @@ Anchors (§16): ANCHOR_FIELDS, A_X, A_Y, A_DEPTH, A_VISIBLE, anchorOffset(anchor
         applyAnchorElements(e) → style writes
 Handles: DEFAULT_MAX_INSTANCES, MAX_ATTACH_DEPTH
 Animation (src/anim): AnimWorld.remove(inst), get(id), version; AnimInstance.id (a handle), alive, version; JointSink.freeJoints?
-Content: pack-reader's Pack.content() and placeModel() produce SceneContent (src/render/content-types.ts)
+Content: pack-reader's Pack.content() and placeModel() produce SceneContent (src/render/content-types.ts);
+        buildMesh(MeshInput) → MeshDesc, buildMeshes(MeshInput) → MeshDesc[] (src/asset/mesh-builder.ts) from plain arrays
 Lights: LightDesc.kind 'point' | 'spot' | 'directional', castShadows?, shadow?: ShadowDesc { resolution, normalBias, depthBias,
         near, moveThreshold (spot/point); cascades, distance, split, blend (directional) }; StaticInstanceDesc.castShadows?
 ```

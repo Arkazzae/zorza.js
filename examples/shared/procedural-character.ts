@@ -64,6 +64,8 @@ export interface ProceduralCharacter {
   readonly height: number;
   /** Skinned mesh with four materials: body, cloth, accent (hair, tail, shoes), eyes. */
   mesh(materials: { body: number; cloth: number; accent: number; eye: number }): MeshDesc;
+  /** The same mesh's arrays before finish() (a test compares finishing them two ways). */
+  meshBuilder(materials: { body: number; cloth: number; accent: number; eye: number }): MeshBuilder;
 }
 
 function quatMul(a: number[], b: number[]): number[] {
@@ -213,7 +215,7 @@ export function proceduralCharacter(): ProceduralCharacter {
   };
   const J = (name: string): number => names.indexOf(name);
 
-  const mesh = (mat: { body: number; cloth: number; accent: number; eye: number }): MeshDesc => {
+  const meshBuilder = (mat: { body: number; cloth: number; accent: number; eye: number }): MeshBuilder => {
     const b = builder();
     // Tapered capsule from a to b (points), skinned to joint `owner`, blending into
     // `prev` over the first 30% and into `next` over the last 30% (−1: none).
@@ -296,8 +298,9 @@ export function proceduralCharacter(): ProceduralCharacter {
     for (const s of ['L', 'R']) ball(b, P(`eye.${s}`), 0.026, J(`eye.${s}`), 14);
     beginSubmesh(b, mat.accent);
     for (const s of ['L', 'R']) ball(b, add(P(`eye.${s}`), [0, 0, 0.022]), 0.011, J(`eye.${s}`), 10);
-    return finish(b, 'mannequin', { layout: 'skinned' });
+    return b;
   };
+  const mesh = (mat: { body: number; cloth: number; accent: number; eye: number }): MeshDesc => finish(meshBuilder(mat), 'mannequin', { layout: 'skinned' });
 
-  return { skeleton, clips: clips(), height: pos[J('head')][1] + 0.22, mesh };
+  return { skeleton, clips: clips(), height: pos[J('head')][1] + 0.22, mesh, meshBuilder };
 }

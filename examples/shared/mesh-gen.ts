@@ -1,10 +1,11 @@
-// Procedural meshes in the engine's real quantised vertex layouts. Tangents
-// follow the glTF / MikkTSpace convention: tangent = ∂P/∂u, and the
-// bitangent sign is chosen so sign · cross(N, T) points along −∂P/∂v (image
-// "up", since uv origin is top-left). Mirrored UVs therefore get sign −1.
+// Procedural meshes: shape helpers that fill float arrays, and finish(), which
+// turns them into a MeshDesc with the engine's buildMesh. Tangents follow the
+// glTF / MikkTSpace convention: tangent = ∂P/∂u, and the bitangent sign is
+// chosen so sign · cross(N, T) points along −∂P/∂v (image "up", since uv
+// origin is top-left). Mirrored UVs therefore get sign −1.
 
-import type { MeshDesc, VertexLayoutName } from '../../src/render/content-types.ts';
-import { encodeVertices } from '../../src/render/vertex-layout.ts';
+import { buildMesh, type MeshDesc } from '../../src/engine.ts';
+import type { VertexLayoutName } from '../../src/render/content-types.ts';
 
 export interface MeshBuilder {
   pos: number[];
@@ -140,26 +141,18 @@ export interface MeshOptions {
   material?: number;
 }
 
+/** The builder's arrays as a MeshDesc (src/asset/mesh-builder.ts); vertex i of the builder is vertex i of the mesh. */
 export function finish(b: MeshBuilder, name: string, opts: MeshOptions = {}): MeshDesc {
   endSubmesh(b);
   if (b.submeshes.length === 0) b.submeshes.push({ firstIndex: 0, indexCount: b.idx.length, material: opts.material ?? 0 });
-  const layout = opts.layout ?? 'static';
-  const count = b.pos.length / 3;
-  const enc = encodeVertices(layout, {
-    count,
-    positions: Float32Array.from(b.pos), normals: Float32Array.from(b.nrm), tangents: Float32Array.from(b.tan),
-    uv0: Float32Array.from(b.uv0), uv1: Float32Array.from(b.uv1),
-    joints: layout === 'skinned' ? Uint8Array.from(b.joints) : undefined,
-    weights: layout === 'skinned' ? Float32Array.from(b.weights) : undefined,
+  const skinned = opts.layout === 'skinned';
+  return buildMesh({
+    name, positions: b.pos, normals: b.nrm, tangents: b.tan, uvs: b.uv0, lightmapUvs: b.uv1,
+    joints: skinned ? b.joints : undefined, weights: skinned ? b.weights : undefined,
+    indices: b.idx, submeshes: b.submeshes,
+    // Above 65 535 vertices one mesh with uint32 indices, as before (the materials page draws one on purpose).
+    wideIndices: true,
   });
-  const wide = count > 65535;
-  const indices = wide ? Uint32Array.from(b.idx) : Uint16Array.from(b.idx);
-  return {
-    name, layout, vertexCount: count, vertices: enc.bytes,
-    indices: new Uint8Array(indices.buffer), indexFormat: wide ? 'uint32' : 'uint16',
-    aabbMin: enc.aabbMin, aabbMax: enc.aabbMax, uvMin: enc.uvMin, uvMax: enc.uvMax,
-    submeshes: b.submeshes.map(s => ({ ...s })),
-  };
 }
 
 // ---------------------------------------------------------------------------

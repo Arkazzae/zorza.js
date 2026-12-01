@@ -12,8 +12,9 @@
 //   scene.destroy()                                     // the level ends: everything it owns is released
 //   engine.destroy()                                    // the page drops the canvas: nothing of the engine stays
 //
-// Content comes from src/asset/pack-reader.ts (Pack.content(), placeModel())
-// or from any other producer of SceneContent.
+// Content comes from src/asset/pack-reader.ts (Pack.content(), placeModel()),
+// from buildMesh / buildMeshes (src/asset/mesh-builder.ts) for geometry made
+// in code, or from any other producer of SceneContent.
 //
 // Every frame (ARCHITECTURE §15): the game's update → the removal flush →
 // the attachment resolver → the renderer (uploads, culling, passes) → the
@@ -57,8 +58,10 @@ import { setColorLut } from './render/post-chain.ts';
 import type { ColorLut } from './render/post-lut.ts';
 
 export type {
-  SceneContent, MeshDesc, MorphDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
+  SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
 } from './render/content-types.ts';
+export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
+export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { Camera } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
