@@ -141,7 +141,7 @@ jobs:
             echo "$tarball is not the tarball the build job checked." >&2
             exit 1
           fi
-          packed=$(tar -xzOf "$tarball" package/package.json | node -e 'let s = ""; process.stdin.on("data", d => { s += d; }).on("end", () => { const p = JSON.parse(s); console.log(`${p.name}@${p.version}`); });')
+          packed=$(tar -xzOf "$tarball" package/package.json | node -e 'let s = ""; process.stdin.setEncoding("utf8").on("data", d => { s += d; }).on("end", () => { const p = JSON.parse(s); console.log(`${p.name}@${p.version}`); });')
           if [ "$packed" != "$name@$version" ]; then
             echo "The tarball holds $packed, package.json says $name@$version." >&2
             exit 1
