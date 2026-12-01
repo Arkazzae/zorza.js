@@ -2,6 +2,7 @@
 .githooks/* text eol=lf
 *.bin binary
 *.glb binary
+*.ico binary
 *.jpg binary
 *.mp3 binary
 *.png binary

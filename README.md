@@ -1,4 +1,9 @@
-# Zorza.js
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/banner-dark.svg">
+    <img alt="Zorza.js" src="docs/assets/brand/banner-light.svg" width="100%">
+  </picture>
+</h1>
 
 A WebGPU 3D game engine written in TypeScript with zero dependencies.
 
