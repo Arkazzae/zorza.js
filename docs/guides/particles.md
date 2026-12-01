@@ -88,7 +88,8 @@ p.removeEmitter(flame);       // stops spawning; live particles finish naturally
 p.removeEmitter(other, true); // wipes live particles and frees the slot right away
 ```
 
-Despawning a parent instance removes attached emitters automatically (letting live particles drain). Remember that a draining emitter holds its slot until its last particle dies.
+> [!NOTE]
+> Despawning a parent instance removes attached emitters automatically and lets live particles drain. A draining emitter keeps its slot busy until its last particle dies; pass `removeEmitter(e, true)` if you need the slot freed immediately.
 
 Set `scene.particles.timeScale = 0` to freeze particles for a pause menu or screenshot. With `createEngine({ fixedDt })`, per-emitter seeds keep particle output deterministic.
 

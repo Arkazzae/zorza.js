@@ -66,7 +66,8 @@ const arm = buildMesh({
 });
 ```
 
-Because `buildMesh` only sees the bind pose, widen `boundsMin` and `boundsMax` on the returned `MeshDesc` if animations move limbs outside the bind box (`boundsMin`/`boundsMax` must enclose `aabbMin`/`aabbMax`).
+> [!IMPORTANT]
+> Because `buildMesh` only sees the bind pose, widen `boundsMin` and `boundsMax` on the returned `MeshDesc` if animations move limbs outside the bind box (`boundsMin`/`boundsMax` must enclose `aabbMin`/`aabbMax`), or animated parts will frustum-cull too early.
 
 ## Exceeding 65,535 vertices
 

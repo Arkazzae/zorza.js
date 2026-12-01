@@ -173,7 +173,10 @@ world.addSpringChain(hero, {
 
 ## Joint attachments, removal, and stats
 
-To pin a weapon or prop to a joint (including node-animated wheels), pass `joint: { source: hero, index: handIndex }` to `scene.attach()` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)). When removing a character, call both `scene.despawn(body)` and `world.remove(hero)` so its joint buffer slice returns to the pool.
+> [!IMPORTANT]
+> When removing an animated character, call both `scene.despawn(body)` and `world.remove(hero)` so its joint buffer slice returns to the pool.
+
+To pin a weapon or prop to a joint (including node-animated wheels), pass `joint: { source: hero, index: handIndex }` to `scene.attach()` ([Attachments](attachments-and-anchors.md#attaching-to-skeleton-joints)).
 
 Inspect `world.stats` for `instances`, `evaluated`, `invisible`, `unchanged`, `jointsWritten`, `events`, and per-stage timings. Pass `{ trackChanges: true }` to `createAnimWorld` to upload only changed joint ranges, and `{ timings: false }` under Node to avoid `performance.now()` allocations. If you construct clips in code, `compressClip()` in `src/anim/compress.ts` compresses them to `reduced-q16`.
 

@@ -23,4 +23,5 @@ CI doesn't run any of these suites because the GPU runs need real hardware and t
 
 ## Merge gate for rendering changes
 
-Per [ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules), a rendering or material feature is ready when every quality-suite model for it hits `agrees` against both three.js and Babylon.js, zero previously agreeing models regress, any `*` or `†` marks are reviewed, and `tools/shot.ts` reports zero errors, zero `lateCompiles`, and flat heap growth over 300 frames.
+> [!IMPORTANT]
+> Per [ARCHITECTURE.md §11](../../ARCHITECTURE.md#11-verification-rules), a rendering or material feature is ready when every quality-suite model for it hits `agrees` against both three.js and Babylon.js, zero previously agreeing models regress, any `*` or `†` marks are reviewed, and `tools/shot.ts` reports zero errors, zero `lateCompiles`, and flat heap growth over 300 frames.

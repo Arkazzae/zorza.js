@@ -2,11 +2,11 @@
 
 There is no `npm install` step and no `node_modules`. Node.js 24+ runs every TypeScript file and CLI tool directly.
 
-After cloning, turn on the repo's commit-message hook so CI checks don't surprise you later:
-
-```sh
-git config core.hooksPath .githooks
-```
+> [!TIP]
+> After cloning, enable the repo's commit-message hook so CI doesn't reject your commit subjects later:
+> ```sh
+> git config core.hooksPath .githooks
+> ```
 
 ## Commit messages and PR titles
 

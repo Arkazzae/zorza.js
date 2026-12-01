@@ -79,7 +79,8 @@ engine.start(scene, camera, update, () => {
 
 Use `scene.addAnchor(x, y, z)` and `scene.setAnchorPosition(anchor, x, y, z)` for fixed world points, or `scene.addInstanceAnchor(handle, ox, oy, oz)` to track a moving instance (it hides automatically once the instance despawns). Call `rebindAnchorElement(labels, slot, newAnchor)` to recycle a DOM element, and `scene.removeAnchor(anchor)` when you're done with an anchor.
 
-Anchor positions are always in CSS pixels matching `engine.resize(cssWidth, cssHeight, dpr)`, regardless of device pixel ratio or `post.renderScale`. Because HTML sits over the WebGPU canvas, scene meshes won't occlude labels automatically; if you need occlusion, raycast against simplified shapes with `pick()` from `zorzajs/input` or `world.rayCast()` from `zorzajs/physics`.
+> [!NOTE]
+> Anchor positions are always in CSS pixels matching `engine.resize(cssWidth, cssHeight, dpr)`, regardless of device pixel ratio or `post.renderScale`. Because HTML sits over the WebGPU canvas, scene meshes don't occlude labels automatically; if you need occlusion, raycast against simplified shapes with `pick()` from `zorzajs/input` or `world.rayCast()` from `zorzajs/physics`.
 
 If you'd rather position elements yourself without the DOM helper, read `scene.anchors.out` directly:
 

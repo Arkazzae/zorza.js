@@ -21,6 +21,9 @@ node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-f
 | `--launch-when '<cmd>'` | none | Poll a shell command until exit 0 before each Chrome launch |
 | `--references a,b` | `three-webgpu,babylon-webgpu` | Reference engines (`three-webgl` is also bundled for fog checks) |
 
+> [!TIP]
+> When running a subset with `--models` that includes fewer than 5 calibration models, pass `--tolerance-from <run>` to reuse tolerances from a full earlier run — otherwise cases come back `not judged`.
+
 Reports land in `bench/results/<name>-quality.{json,md}`, per-tile raw sums in `bench/results/raw/<name>-quality/models.json`, and screenshots plus `4× |a - b|` diff images in `bench/.shots/<name>-quality/<case>/`.
 
 ## What's in the 45 cases

@@ -122,4 +122,5 @@ Two colliders sharing a non-zero `group` always collide when `group > 0` and nev
 | `contactSlop`, `maxPushVelocity`, `contactHertz` | `10 µm`, `1 m/s`, `30` | Overlap pushout rate and velocity cap |
 | `speculativeDistance`, `maxSpeculativeDistance`, `aabbMargin` | `2 mm`, `0.25 m`, `5 cm` | Absolute length tolerances tuned for `1 cm–10 m` objects |
 
-Turn on per-phase timing with `world.setClock(() => performance.now())` and read `world.timings[PHASE_*]` and deterministic `world.counters[COUNT_*]`. `world.stats` allocates a small summary object on read, so use it for debug overlays or logs rather than inside tight loops.
+> [!TIP]
+> Turn on per-phase timing with `world.setClock(() => performance.now())` and read `world.timings[PHASE_*]` and deterministic `world.counters[COUNT_*]`. Reading `world.stats` allocates a small summary object, so use it in debug overlays or logs rather than inside tight loops.

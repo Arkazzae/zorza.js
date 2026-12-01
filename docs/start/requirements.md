@@ -4,7 +4,10 @@ What the player's browser needs, what your dev machine needs, where Zorza has be
 
 ## Browser
 
-WebGPU is required. Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you want to show your own fallback screen. When `createEngine()` can't get an adapter or canvas context, it throws an `EngineError` with the matching reason and fix.
+> [!IMPORTANT]
+> WebGPU requires a secure context (`https://` or `localhost`). Over plain HTTP, `navigator.gpu` is hidden and `checkSupport()` returns `insecure-context`.
+
+Call `checkSupport()` (or `isWebGPUAvailable()`) before `createEngine()` if you want to show your own fallback screen. When `createEngine()` can't get an adapter or canvas context, it throws an `EngineError` with the matching reason and fix.
 
 | Status | What's missing | What to do |
 | --- | --- | --- |
@@ -47,13 +50,13 @@ Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict
 
 ## Tested environments
 
-Recent development has been tested in Chrome 148 and Chrome for Testing 158 on a Linux desktop with an NVIDIA GPU (via `tools/chrome-gamescope.sh`), and earlier on Chrome with Apple silicon (0.1.0). Other browsers and platforms haven't been systematically tested yet, so run the pages under `examples/` on any browser you plan to ship to.
+Recent development has been tested in Chrome on desktop Linux (Vulkan via `tools/chrome-gamescope.sh`) and macOS (Metal). Other browsers and platforms haven't been systematically tested yet, so run the pages under `examples/` on any browser you plan to ship to.
 
 ## Reference budgets
 
 Targets for a typical small, mostly static scene (these guide our benchmarks, not hard engine caps):
 
-| Budget | High tier (M5 laptop, 2560×1664) | Low tier (~2019 iGPU, 1080p) |
+| Budget | High tier (2560×1664) | Low tier (1080p) |
 | --- | ---: | ---: |
 | GPU frame time | ≤ 8 ms | ≤ 14 ms |
 | CPU frame time (JS) | ≤ 2 ms | ≤ 3 ms |

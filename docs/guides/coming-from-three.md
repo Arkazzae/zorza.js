@@ -10,7 +10,8 @@ If you already know three.js, this page maps your usual classes and patterns ont
 4. **Colors are linear numbers.** Material factors, lights, tints, and `scene.clearColor` take linear RGB(A). Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)` from `zorzajs/core` (`Model.add` converts hex automatically).
 5. **UVs start at the top-left.** Zorza follows glTF and never flips textures vertically. Built-in primitives (`geometry.box`, etc.) already flip V compared to three.js so images look identical; custom UVs ported from three.js need `v = 1 - v`.
 
-Everything else matches three.js: right-handed `+Y` up, meters, radians, counter-clockwise winding, quaternions `[x, y, z, w]`, and the same primitive argument order.
+> [!TIP]
+> Everything else matches three.js: right-handed `+Y` up, meters, radians, counter-clockwise winding, quaternions `[x, y, z, w]`, and the exact same primitive parameter order and defaults.
 
 ## Renderer, loop, and camera
 

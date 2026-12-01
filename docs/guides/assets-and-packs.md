@@ -56,7 +56,8 @@ const whole = await openPack(await (await fetch(url)).arrayBuffer());
 const streamed = await openPackStream((await fetch(url)).body!);
 ```
 
-`verify` (default `true`) checks every section's CRC-32 and vertex index bounds, throwing `PackError` on corrupt or truncated files. In stream mode, call `pack.release()` after `createScene()` finishes uploading so decoded CPU buffers are freed.
+> [!TIP]
+> In stream mode, call `pack.release()` as soon as `createScene()` finishes uploading so decoded CPU buffers are freed. `verify` (default `true`) checks every section's CRC-32 and vertex index bounds, throwing `PackError` on corrupt or truncated files.
 
 ## Turning packs into a scene
 

@@ -87,7 +87,8 @@ new ResizeObserver(resize).observe(canvas);
 
 Physics doesn't know about the renderer. Keep two parallel handle arrays and copy poses over each frame.
 
-Watch one easy gotcha: `zorzajs/physics` `box(hx, hy, hz)` takes **half extents**, whereas `geometry.box(w, h, d)` takes full sizes. An `0.8 m` cube needs `physBox(0.4, 0.4, 0.4)`:
+> [!WARNING]
+> `zorzajs/physics` `box(hx, hy, hz)` takes **half extents**, whereas `geometry.box(w, h, d)` takes full sizes. An `0.8 m` cube needs `physBox(0.4, 0.4, 0.4)`.
 
 ```ts
 const world = new World();

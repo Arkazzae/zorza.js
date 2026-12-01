@@ -26,7 +26,7 @@ Flat water reuses the §20 glass recipe. Wave water ships as a §20 `water` defi
 
 ### Layer 2: Interactive heightfield (`src/render/`)
 
-The Müller–Fischer wave equation runs purely in render passes with no compute shaders: ping-pong `rg32float` targets sampled with `textureLoad` (no float filtering needed) plus additive `r16float` splats, capped at 4 fixed steps per frame. Tier resolutions are `128²`, `256²`, and `512²` (`0.28–4.5 MiB`), targeting at most `0.1 ms` on desktop and `0.3 ms` on M5 at `512²` with 64 splats.
+The Müller–Fischer wave equation runs purely in render passes with no compute shaders: ping-pong `rg32float` targets sampled with `textureLoad` (no float filtering needed) plus additive `r16float` splats, capped at 4 fixed steps per frame. Tier resolutions are `128²`, `256²`, and `512²` (`0.28–4.5 MiB`), targeting at most `0.1 ms` on desktop and `0.3 ms` on a laptop GPU at `512²` with 64 splats.
 
 ### Layer 4: Particle liquid (Decision 24, `src/physics/`)
 
@@ -45,7 +45,7 @@ Layer 6 (timer slot 7 `liquid`) runs after Part A over a `float32x4` (position +
 3. Separable narrow-range depth filter (at most 12 px at 1080p) plus 9-tap Gaussian thickness and foam smoothing.
 4. Full-screen Part-B composite writing color, `frag_depth`, and MSAA `sample_mask`.
 
-Layer 6 memory budget is `11.5 B/px` (`24 MB` at 1080p), targeting at most `1.0 ms` on desktop and `2.5 ms` on M5 for 16k particles covering 25% of the screen, matching or beating Babylon's `FluidRenderer`. The WebGL 2 fallback draws blended lit sphere impostors.
+Layer 6 memory budget is `11.5 B/px` (`24 MB` at 1080p), targeting at most `1.0 ms` on desktop and `2.5 ms` on a laptop GPU for 16k particles covering 25% of the screen, matching or beating Babylon's `FluidRenderer`. The WebGL 2 fallback draws blended lit sphere impostors.
 
 ### Layer 7: Baked simulations
 

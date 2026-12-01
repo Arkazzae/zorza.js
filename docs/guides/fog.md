@@ -17,7 +17,10 @@ scene.fog!.density = 0.02 + 0.01 * Math.sin(time * 0.1);
 scene.fog!.color[0] = 0.5;
 ```
 
-`FogDesc.color` defaults to the clear color `(0.012, 0.010, 0.009)` in linear HDR RGB, and `density` defaults to `0`. Without `SceneOptions.fog`, `scene.fog` is `null` and you can't enable fog later (that would require compiling pipelines mid-game). If a level only needs fog occasionally, pass `fog: { density: 0 }` at scene build and raise `density` when weather rolls in.
+> [!TIP]
+> Without `SceneOptions.fog`, `scene.fog` is `null` and you can't turn fog on mid-game (that would require compiling new pipelines). If a level only needs fog occasionally, pass `fog: { density: 0 }` at scene build and raise `scene.fog.density` when weather rolls in.
+
+`FogDesc.color` defaults to the clear color `(0.012, 0.010, 0.009)` in linear HDR RGB, and `density` defaults to `0`.
 
 ## Picking a density
 

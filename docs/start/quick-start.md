@@ -129,7 +129,8 @@ main().catch((err) => {
 });
 ```
 
-Notice how the scene splits into static and dynamic pieces. The ground goes into `content.statics`, so `createScene` merges it into culled chunk geometry and won't let you spawn it later (unless you pass `keepMergedSources: true`). The crate stays unplaced at build time and gets created with `scene.spawn('crate')`, returning a small integer handle you pass to `setTransform`. Keep the `update` callback free of allocations so garbage collection never interrupts a frame.
+> [!NOTE]
+> The scene splits into static and dynamic pieces. The ground goes into `content.statics`, so `createScene` merges it into culled chunk geometry and won't let you spawn it later (unless you pass `keepMergedSources: true`). The crate stays unplaced at build time and gets created with `scene.spawn('crate')`, returning an integer handle you pass to `setTransform`. Keep `update` free of allocations so GC never interrupts a frame.
 
 ## 3. Load a glTF model from a pack
 

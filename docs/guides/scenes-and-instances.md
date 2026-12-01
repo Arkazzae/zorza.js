@@ -28,8 +28,10 @@ scene.setVisible(crate, false);
 
 When moving thousands of instances every frame, write straight into `scene.transforms` (8 floats per slot: `px, py, pz, scale, qx, qy, qz, qw`) and mark the range dirty. Only marked slots upload to the GPU; untouched instances upload nothing.
 
+> [!WARNING]
+> Always re-read `scene.transforms` (and `scene.stretch`) after any `scene.spawn()` call. When the dynamic buffer grows past `dynamicCapacity`, the old typed-array view points at detached storage.
+
 ```ts
-// Always grab scene.transforms after spawning, since growth replaces the view.
 const t = scene.transforms;
 const slot = scene.slotOf(crate);
 const o = slot * 8;
@@ -68,7 +70,10 @@ scene.setScale(twin, -1, 1, 1); // mirrored copy (automatically uses CW front-fa
 
 Negative axes mirror the mesh, and an odd count flips triangle winding automatically so culling, normals, normal maps, and shadows stay right. Calling `setScale` with unequal or negative axes on an unlisted mesh throws an `EngineError`.
 
-Only list the meshes that actually need stretching; unlisted meshes pay zero extra GPU memory or shader work. For bulk updates, split scales with `writeScale(scene.transforms, scene.stretch, slot, sx, sy, sz)` and call both `markMoved` and `markStretched`. Statics accept `[sx, sy, sz]` (negatives included) in `StaticInstanceDesc.scale` and `placeModel` without listing anything in `stretch`.
+> [!TIP]
+> Only list meshes in `SceneOptions.stretch` if they actually need non-uniform scaling or mirroring — unlisted meshes pay zero extra GPU memory or shader work. Statics accept `[sx, sy, sz]` (including negatives) in `StaticInstanceDesc.scale` and `placeModel` without listing anything in `stretch`.
+
+For bulk updates on stretched meshes, split scales with `writeScale(scene.transforms, scene.stretch, slot, sx, sy, sz)` and call both `markMoved` and `markStretched`.
 
 ## Morph targets
 

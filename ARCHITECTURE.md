@@ -2,7 +2,8 @@
 
 This document is the high-level contract for the codebase: hard invariants, module boundaries, and system conventions. Detailed subsystem internals live in [`docs/architecture/`](docs/architecture/gpu-and-shaders.md), and upcoming module RFCs live in [`docs/design/`](docs/design/README.md).
 
-If a change needs to deviate from this contract, update the relevant section in the same commit.
+> [!IMPORTANT]
+> If a change needs to deviate from this contract, update the relevant section in the same commit.
 
 ## 1. Ground rules
 
@@ -169,7 +170,7 @@ Games never touch `GPUDevice` directly; all per-frame mutations go through engin
 
 Pure logic is tested with `node --test` (`npm test`). GPU and browser changes are verified via `tools/shot.ts` on real hardware (zero console/GPU validation errors, zero `lateCompiles`, flat JS heap over 300 frames). Architecture and determinism rules are enforced by `node tools/check-architecture.ts`. Rendering and material features are gated by `node tools/bench.ts --suite quality` (all target models must reach `agrees` against both three.js and Babylon.js with zero regressions).
 
-Reference budgets for a small, mostly static scene: 60 fps, ≤ 8 ms GPU / ≤ 2 ms JS on high tier (M5 2560×1664) or ≤ 14 ms GPU / ≤ 3 ms JS on low tier (1080p), ≤ 120 main draws, zero steady-state allocations, and zero post-load shader compiles.
+Reference budgets for a small, mostly static scene: 60 fps, ≤ 8 ms GPU / ≤ 2 ms JS on high tier (2560×1664) or ≤ 14 ms GPU / ≤ 3 ms JS on low tier (1080p), ≤ 120 main draws, zero steady-state allocations, and zero post-load shader compiles.
 
 ## 12. Physics (`src/physics/`)
 

@@ -43,13 +43,15 @@ import { createInput, createActionMap } from 'zorzajs/input';
 import { vec3, quat } from 'zorzajs/core';
 ```
 
-Watch out for one name clash: `zorzajs/geometry` and `zorzajs/physics` both export `box`, `sphere`, `capsule`, `cylinder`, and `plane` (with different arguments). If a file uses both, import `geometry` as a namespace (`import * as geometry from 'zorzajs/geometry'`, or `import { geometry } from 'zorzajs'`).
+> [!WARNING]
+> `zorzajs/geometry` and `zorzajs/physics` both export `box`, `sphere`, `capsule`, `cylinder`, and `plane` with different arguments (full sizes vs. half extents). If one file uses both, import `geometry` as a namespace (`import * as geometry from 'zorzajs/geometry'` or `import { geometry } from 'zorzajs'`).
 
 Internal paths (`zorzajs/src/...`) aren't exported.
 
 ## TypeScript, bundlers, and Node
 
-You need **TypeScript 6.0 or newer**, because TypeScript 6.0 added WebGPU interfaces to `lib.dom`. Include `"DOM"` in `compilerOptions.lib` for browser code (`zorzajs/core` and `zorzajs/physics` type-check without `"DOM"` for Node servers and tests).
+> [!IMPORTANT]
+> You need **TypeScript 6.0 or newer**, because TypeScript 6.0 added WebGPU interfaces to `lib.dom`. Include `"DOM"` in `compilerOptions.lib` for browser code (`zorzajs/core` and `zorzajs/physics` type-check without `"DOM"` for Node servers and tests).
 
 You don't need any special compiler flags for the npm package: it passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. You also don't need `@webgpu/types`, since `zorzajs` ships the five flag globals `lib.dom` omits (`GPUBufferUsage`, `GPUTextureUsage`, `GPUShaderStage`, `GPUMapMode`, `GPUColorWrite`). If another dependency pulls in `@webgpu/types`, keep `"skipLibCheck": true` so its interfaces don't collide with `lib.dom`.
 

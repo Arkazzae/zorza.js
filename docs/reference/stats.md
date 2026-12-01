@@ -11,7 +11,8 @@ engine.start(scene, camera, update, () => {
 });
 ```
 
-Rolling means and percentiles compute over a 240-frame ring and refresh every 30 frames, so compare means instead of noisy single-frame readings. CPU timers come from `performance.now()`, which rounds to `0.1 ms` unless the page is cross-origin isolated. GPU timers need `timestamp-query` (and `timestamps !== false`), quantize to `65.5 µs`, and arrive a few frames late; compare builds using `gpuMsMean` (the full frame span) rather than individual overlapping passes on tile GPUs.
+> [!TIP]
+> Rolling means and percentiles compute over a 240-frame ring and refresh every 30 frames — compare `cpuMean` and `gpuMsMean` rather than noisy single-frame readings. CPU timers round to `0.1 ms` unless the page is cross-origin isolated, and GPU timers require `timestamp-query` (quantizing to `65.5 µs` and arriving a few frames late; compare full-frame `gpuMsMean` instead of overlapping passes on tile GPUs).
 
 ## Frame and device
 

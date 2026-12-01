@@ -17,7 +17,7 @@ Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/arc
 | 11 | Per-material tone-mapping opt-out | No; display-referred drawing uses `overlay` slot; `toneMapper: 'none'` is global. | Delegated |
 | 12 | Mandatory `compat` on rungs 2–5 | Yes; registration fails on every tier if missing. | Delegated |
 | 13 | Custom shader registration window | Before first frame by rule; open after first frame as scene-load work unless late compile hitch measurement fails. | Delegated (measurement open) |
-| 14 | Refraction background source | Per-tier `knobs.opaqueColor`: `'exact'` (split main pass) default all tiers; move a tier to `'previous'` if split adds `> 1.0 ms` on either reference machine. | Delegated (measurement open) |
+| 14 | Refraction background source | Per-tier `knobs.opaqueColor`: `'exact'` (split main pass) default all tiers; move a tier to `'previous'` if split adds `> 1.0 ms` on desktop or laptop hardware. | Delegated (measurement open) |
 | 15 | Third per-vertex stream | Not planned (`uv.zw` holds 32 bits). Revisit only if exact per-vertex data is needed on lightmapped meshes. | Delegated |
 | 16 | Custom material verification | Quality suite does not judge game shaders; engine wrapper tested by identity shader + reference meshes + before/after. | Delegated |
 | 17 | Specular anti-aliasing (§7) | Direct lights convolve GGX with closed-form paraboloid kernel; roughness un-widened; env keeps widening; no knob. | Built |

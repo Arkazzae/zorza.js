@@ -1,6 +1,7 @@
 # CLI tools reference
 
-Every command-line script in `tools/`. All run directly on Node.js 24+ with zero installed dependencies (`build-package.ts` needs `TSC=/path/to/tsc`, `check-package.ts` fetches TypeScript and Vite into a temp directory, and `tools/audio/*` need `ffmpeg` and `ffprobe`).
+> [!NOTE]
+> Every script in `tools/` runs directly on Node.js 24+ with zero installed dependencies. Three exceptions need external binaries: `build-package.ts` requires `TSC=/path/to/tsc`, `check-package.ts` fetches TypeScript and Vite into a temp directory, and `tools/audio/*` require `ffmpeg` and `ffprobe`.
 
 | Tool | Purpose |
 | --- | --- |

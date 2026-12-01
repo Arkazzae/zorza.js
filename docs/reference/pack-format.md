@@ -17,7 +17,8 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 
 ## Why the TOC comes first
 
-Placing the table of contents at byte 32 eliminates any need for HTTP `Range` requests. `fetchPackStream` / `openPackStream` parse metadata from the first chunk and yield each section in loading-priority order (geometry and skeletons first, large images last) while buffering only the in-flight section. `openPack(arrayBuffer)` returns zero-copy views on raw sections.
+> [!NOTE]
+> Placing the table of contents at byte 32 eliminates any need for HTTP `Range` requests. `fetchPackStream` and `openPackStream` parse metadata from the first chunk and yield each section in loading-priority order (geometry and skeletons first, large images last) while buffering only the in-flight section. `openPack(arrayBuffer)` returns zero-copy views on raw sections.
 
 ## TOC entries
 

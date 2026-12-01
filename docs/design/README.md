@@ -1,8 +1,9 @@
 # Design RFCs
 
-These documents hold architecture proposals for upcoming engine modules and extensions, split out from the main architecture doc. To get admitted here, a design has to serve at least two unrelated game genres without special-casing, and its base path has to run without compute shaders ([ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules)).
+> [!NOTE]
+> Every RFC admitted here must serve at least two unrelated game genres without special-casing, and its base path must run without compute shaders ([ARCHITECTURE.md §1](../../ARCHITECTURE.md#1-ground-rules)).
 
-Owner decisions referenced by number below are recorded in [Decisions](../architecture/decisions.md).
+These documents hold architecture proposals for upcoming engine modules and extensions, split out from the main architecture doc. Owner decisions referenced by number below are recorded in [Decisions](../architecture/decisions.md).
 
 | RFC | Module / feature | Current state |
 | --- | --- | --- |

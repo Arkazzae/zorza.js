@@ -75,4 +75,5 @@ We use competent production practices in every engine (no strawmen):
 
 A launch gets marked dirty if any of these trip: foreign CPU exceeds `0.5` cores during the run, idle GPU exceeds `10%` before launch (macOS `IOAccelerator`), OS power/thermal throttling is active (macOS `pmset`), the CPU calibration loop (`harness/calibrate.ts`) runs more than `10%` slower than run best, the GPU calibration loop runs more than `15%` slower than run best, or uncapped neutral `update` runs more than `30%` slower than best for that cell (when best ≥ 0.2 ms).
 
-Reports aggregate clean launches only and mark a cell `DIRTY` if no clean launch exists. Dirty cells get re-queued once (`--requeue 1`). Use `--strict` for publishable runs.
+> [!NOTE]
+> Reports aggregate clean launches only and mark a cell `DIRTY` if no clean launch exists. Dirty cells get re-queued once (`--requeue 1`). Always pass `--strict` for publishable runs.

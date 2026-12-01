@@ -43,7 +43,8 @@ export CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle
 
 Before running any cells, `tools/bench.ts` probes the GPU adapter and records `machine.gpu`. The render suite aborts if it gets a software adapter; the quality suite warns and keeps going.
 
-On Linux with `--use-angle=vulkan`, WebGL contexts fail to create (Chrome 148 and 158 on NVIDIA), so only WebGPU engines run under those flags. Switching to `--use-angle=gl` gets WebGL running, but it also shifts WebGPU timings, so treat the two flag sets as separate runs.
+> [!WARNING]
+> On Linux with `--use-angle=vulkan`, WebGL contexts fail to create (Chrome 148 and 158), so only WebGPU engines run under those flags. Switching to `--use-angle=gl` gets WebGL running, but it also shifts WebGPU timings — keep the two flag sets as separate runs.
 
 ## Common CLI flags (`tools/bench.ts`)
 

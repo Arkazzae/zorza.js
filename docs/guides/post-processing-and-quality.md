@@ -47,7 +47,8 @@ Because the LUT applies after sRGB conversion, you grade it just like a normal i
 - `neutralStrip(size = 32)` returns a neutral RGBA8 strip you can save as PNG, grade in an image editor, and load back with `lutFromImage(bitmap)` or `lutFromStrip(pixels, width, height)` (horizontal or vertical strips).
 - `engine.setColorLut(null)` or `neutralLut(size = 32)` resets to identity.
 
-Call `setColorLut` at load time or on scene changes, not every frame, since it uploads to the GPU.
+> [!WARNING]
+> Call `engine.setColorLut()` at load time or on scene changes, not every frame — it uploads a new 3D texture to the GPU.
 
 ## Dynamic resolution
 

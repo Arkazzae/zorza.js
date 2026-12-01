@@ -81,7 +81,10 @@ if (world.closestPoint(0, 3, 0, 2, nearest, filter)) {
 }
 ```
 
-`QueryFilter` supports `mask`, `excludeBody`, `excludeBody2`, `includeSensors` (`false`), `excludeStatic`, and `excludeDynamic`. Always pass unit directions to `rayCast` and `shapeCast`. Note that `shapeCast` and `closestPoint` skip triangle meshes and heightfields, while `rayCast` hits everything (filling `rayHit.triangle` on mesh/heightfield hits).
+> [!WARNING]
+> Always pass unit directions to `rayCast` and `shapeCast`. `shapeCast` and `closestPoint` skip triangle meshes and heightfields, whereas `rayCast` hits every shape (populating `rayHit.triangle` on mesh and heightfield hits).
+
+`QueryFilter` supports `mask`, `excludeBody`, `excludeBody2`, `includeSensors` (`false`), `excludeStatic`, and `excludeDynamic`.
 
 ## Events and CCD
 
@@ -125,7 +128,8 @@ To visualize colliders, contacts, or joints, call `debugDraw(world, outLines, ou
 
 `src/physics/` sticks strictly to exact IEEE-754 arithmetic, `Math.sqrt`, and its own double-precision trig (enforced by `tools/check-architecture.ts`). Given identical starting numbers, a simulation replays bit-for-bit identically across machines, Node, and Chrome.
 
-Because native `Math.sin` and `Math.cos` can differ by 1 ULP across V8 builds, construct starting quaternions with `axisAngle()` (which uses the deterministic trig) or ship precomputed numbers.
+> [!IMPORTANT]
+> Because native `Math.sin` and `Math.cos` can differ by 1 ULP across V8 builds, build starting quaternions with `axisAngle()` (which uses the module's deterministic trig) or ship precomputed numbers if you need cross-machine replays.
 
 ```ts
 const save = world.snapshot(); // full state: poses, warm starts, broad-phase trees, handles, sleep

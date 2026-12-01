@@ -36,7 +36,10 @@ engine.start(scene, camera, () => {
 });
 ```
 
-`createInput` defaults to `preventContextMenu`, `preventWheel`, `touchAction`, `capture`, `coalesced`, and `focusOnPointerDown` all on, `preventKeys: 'bound'`, and per-frame queue capacities of `1024` events, `1024` samples, and `16` pointers. Set `fixedStep: true` and call `input.beginTick()` per tick if your simulation runs on a fixed accumulator so button edges don't get missed or double-fired. Any focused element matching `uiSelector` (inputs, textareas, selects, buttons, contenteditable, `[role="textbox"]`, `[data-input-ui]`) automatically keeps typing and clicks out of gameplay.
+`createInput` defaults to `preventContextMenu`, `preventWheel`, `touchAction`, `capture`, `coalesced`, and `focusOnPointerDown` all on, `preventKeys: 'bound'`, and per-frame queue capacities of `1024` events, `1024` samples, and `16` pointers.
+
+> [!TIP]
+> If your simulation runs on a fixed accumulator, pass `fixedStep: true` to `createInput` and call `input.beginTick()` per tick so button press/release edges are never missed or double-fired. Any focused element matching `uiSelector` (inputs, textareas, selects, buttons, contenteditable, `[role="textbox"]`, `[data-input-ui]`) automatically keeps typing and clicks out of gameplay.
 
 If you'd rather read devices directly or temporarily claim a device for a menu:
 

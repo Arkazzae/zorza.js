@@ -25,7 +25,8 @@ Normal maps use tangent-space **+Y (green up)**, matching glTF. Shaders read R a
 
 ## Color spaces
 
-Every numeric color you pass into the API is **linear scene-referred RGB(A)**: `baseColorFactor`, `emissiveFactor`, `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `SpawnOptions.tint`, vertex colors, and particle colors. If you have an sRGB hex color like `0xff8800`, convert it with `color.fromHex(out, 0xff8800)` from `zorzajs/core` (the one exception is `Model.add(..., { color: 0xff8800 })`, which converts hex for you).
+> [!IMPORTANT]
+> Every numeric color you pass into the API is **linear scene-referred RGB(A)**: `baseColorFactor`, `emissiveFactor`, `LightDesc.color`, `scene.clearColor`, `scene.fog.color`, `SpawnOptions.tint`, vertex colors, and particle colors. Convert sRGB hex colors like `0xff8800` with `color.fromHex(out, 0xff8800)` from `zorzajs/core` (the one exception is `Model.add(..., { color: 0xff8800 })`, which converts hex for you).
 
 For textures, mark `baseColor`, `emissive`, and `specular` as `colorSpace: 'srgb'` (alpha stays linear), and `normal` and `orm` as `colorSpace: 'linear'`. The renderer shades in linear HDR (`rg11b10ufloat` or `rgba16float`) and converts to sRGB at the end of the output pass after exposure and tone mapping.
 

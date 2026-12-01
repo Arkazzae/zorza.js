@@ -22,11 +22,14 @@ Unlike scene instances (FIFO), physics reuses free slots **LIFO** to keep iterat
 
 ### Determinism (`#determinism`)
 
-`tools/check-architecture.ts` checks every file in `src/physics/` with zero exceptions: only `+ - * /`, `Math.sqrt`, and exact ECMA-262 Math operations are allowed (trig functions, `**`, `Math.random`, `Date`, `performance`, and `crypto` are rejected). `src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `hash()` (32-bit FNV-1a), `snapshot()`, and `restore()` verified bit-identical between Node 26.11.1 and Chrome 158 across all 11 benchmark scenes. Piece P3 ([below](#toward-piles-that-come-to-rest-piece-p3)) has changed the step since, within these rules (`check-architecture`: 0 violations); its runs repeat bit for bit in Node and a snapshot taken mid-pour restores bit for bit (`test/physics/determinism.test.ts`), but the Node–Chrome comparison hasn't been rerun.
+> [!IMPORTANT]
+> `tools/check-architecture.ts` enforces strict determinism on every file in `src/physics/` with zero exceptions: only `+ - * /`, `Math.sqrt`, and exact ECMA-262 Math operations are allowed (native trig functions, `**`, `Math.random`, `Date`, `performance`, and `crypto` are rejected).
+
+`src/physics/math.ts` supplies double-precision Taylor/Horner `sin`/`cos` (within 1 ULP on `±2π`, 2 ULP to 20k rad) and arithmetic `atan2`. `hash()` (32-bit FNV-1a), `snapshot()`, and `restore()` verified bit-identical between Node 26.11.1 and Chrome 158 across all 11 benchmark scenes. Piece P3 ([below](#toward-piles-that-come-to-rest-piece-p3)) has changed the step since, within these rules (`check-architecture`: 0 violations); its runs repeat bit for bit in Node and a snapshot taken mid-pour restores bit for bit (`test/physics/determinism.test.ts`), but the Node–Chrome comparison hasn't been rerun.
 
 ### Measured baseline and known limits (`#limits`)
 
-Measured on i7-12700K (Node 26.11.1, mean ms/step at defaults):
+Measured on desktop Linux (Node 26.11.1, mean ms/step at defaults):
 
 | Scene | Zorza | Rapier | Rapier SIMD | Havok | Jolt | cannon-es |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -66,7 +69,7 @@ Gate (`test/physics/pile-gate.ts`, 12 seeds, seed 0 = the benchmark scene), base
 
 No body lost on any seed. *Piece 1 leaves `bin` (restitution 0) bit-identical; the gate's "last impact" is a begin event faster than 5 cm/s, and with lower event speeds one seed's last impact comes 9 s earlier. With piece 2 `bin`'s trajectories part from the first wake on; the later sleepers were held by the overlap sleep block (item 3) on one seed and by a box sliding at 4 cm/s on another; neither change is significant (p 0.86 for active steps). Where `pour`'s heap slept, the discs still awake stand on their rims (alone, against a rail, or leaning on a flat disc their island keeps awake) rolling or spinning at up to 1.6 cm/s or 2.3 rad/s: slow rolling keeps a body awake by design.
 
-Cost: neither piece adds work the gate counts (`pour` 35,348 → 35,343 → 35,257 constraint visits per active step); piece 1 adds one sweep over the constraints per substep. Node runs of the suite's engine adapter (`bench/physics/node-run.ts`, one fresh process per run, the four builds interleaved in rotating order, 4 repetitions; i7-12700K, Node 26.11.1, shared machine, 1-minute load average 4.1–12.6, median 6.2), mean ms per step, median of the runs (least-disturbed run in brackets), base → 1 → 1 + 2:
+Cost: neither piece adds work the gate counts (`pour` 35,348 → 35,343 → 35,257 constraint visits per active step); piece 1 adds one sweep over the constraints per substep. Node runs of the suite's engine adapter (`bench/physics/node-run.ts`, one fresh process per run, the four builds interleaved in rotating order, 4 repetitions; Node 26.11.1, shared machine, 1-minute load average 4.1–12.6, median 6.2), mean ms per step, median of the runs (least-disturbed run in brackets), base → 1 → 1 + 2:
 
 | Scene | Mean ms/step | Final poses |
 | --- | --- | --- |

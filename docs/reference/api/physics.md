@@ -1,6 +1,9 @@
 # Physics API (`zorzajs/physics`)
 
-Pure TypeScript 3D rigid-body engine (`src/physics/index.ts`). Runs identically in browsers and Node. Body, collider, and joint handles are generation-checked integers (never `0`); invalid arguments throw `EngineError`.
+Pure TypeScript 3D rigid-body engine (`src/physics/index.ts`). Runs identically in browsers and Node.
+
+> [!NOTE]
+> Body, collider, and joint handles are generation-checked integers (never `0`). Reads and writes on dead handles are safe no-ops; invalid arguments or creating dependent objects on a dead body throw `EngineError`.
 
 ## `World`
 

@@ -2,7 +2,8 @@
 
 `zorzajs/audio` wraps the Web Audio API in a standalone game audio engine with buses, voice pooling, spatial audio, ducking, snapshots, procedural reverb, music stems, and dialogue queues. It doesn't depend on the renderer and never fetches files on its own.
 
-The `AudioContext` initializes lazily, stays suspended until the player's first gesture, and suspends automatically when the tab hides.
+> [!NOTE]
+> The `AudioContext` initializes lazily, stays suspended until the player's first user gesture, and suspends automatically when the tab hides. Before unlock, one-shots drop and loops or streams queue (configurable via `whenLocked` and `queueTimeout`).
 
 ## Playing a first sound
 

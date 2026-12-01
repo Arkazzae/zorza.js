@@ -5,35 +5,10 @@
   </picture>
 </h1>
 
-A WebGPU 3D game engine written in TypeScript with zero dependencies.
+A WebGPU 3D game engine written in TypeScript with zero dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
 
+> [!NOTE]
 > Pre-1.0 (`0.4.0-dev`). The API is still moving.
-
-## How it works
-
-Zorza is built around a few simple constraints:
-
-- Nothing allocates in the frame loop. Runtime state lives in pre-sized typed arrays so garbage collection stays out of your frames.
-- Shaders don't compile mid-game. Every pipeline finishes compiling during `createEngine` or `createScene`, before frame one.
-- Assets are packed ahead of time. `tools/pack.ts` turns glTF binaries into `.bin` packs whose buffers upload straight to the GPU without parsing in the browser.
-- Frame cost follows what's visible and what changed, not total scene size.
-- Zero runtime or build dependencies, and no WebAssembly.
-
-## What's in the box
-
-| Area | Import | Notes |
-| --- | --- | --- |
-| Renderer | `zorzajs` | Forward HDR PBR (GGX with multiple scattering and specular AA), `KHR_materials_specular`, unlit, vertex colors, texture transforms, morph targets, instancing with per-axis scale and mirrors, culled static chunks |
-| Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, hemisphere ambient light, exp² fog, bloom, DoF, auto exposure, LUTs, dynamic resolution, GPU billboard particles |
-| Scene lifecycle | `zorzajs` | Generation-checked instance handles, in-place material swaps, parent/joint attachments, HTML anchors, single-call `destroy()` |
-| Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer, Three.js-compatible primitives and curves, `createModel`, `buildMesh` |
-| Animation | `zorzajs/anim` | Skeletons, clips, layered state graphs, morph weights, two-bone IK, look-at, spring bones |
-| Audio | `zorzajs/audio` | Buses, ducking, snapshots, spatial audio, procedural reverb, music stems, dialogue queues |
-| Input | `zorzajs/input` | Action maps, layered contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay |
-| Physics | `zorzajs/physics` | 3D rigid bodies, 7 joint types, queries, character controller, bit-exact deterministic step (dense poured piles don't settle cleanly yet; see [ARCHITECTURE.md §12](ARCHITECTURE.md#12-physics-srcphysics)) |
-| Math & core | `zorzajs/core` | Allocation-free `vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar` and `EngineError` |
-
-Animation, audio, input, physics, asset loading, geometry builders, and math all work standalone without the renderer.
 
 ## Install
 
@@ -41,49 +16,132 @@ Animation, audio, input, physics, asset loading, geometry builders, and math all
 npm install zorzajs
 ```
 
+The package ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no runtime dependencies and no install scripts. It works in any bundler or plain Node; if you use TypeScript, you need **TypeScript 6.0+** (for built-in WebGPU `lib.dom` types). See [Installing](docs/start/installing.md) for subpath imports and git installs.
+
+Here's a complete spinning cube in a browser `<canvas id="view">`:
+
 ```ts
-import { createEngine, geometry, buildMesh, lookAt } from 'zorzajs';
-import { createAnimWorld } from 'zorzajs/anim';
-import { World, box } from 'zorzajs/physics';
+import { buildMesh, createEngine, geometry, lookAt } from 'zorzajs';
+
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const engine = await createEngine(canvas, { tier: 'high' });
+
+const scene = await engine.createScene({
+  meshes: [buildMesh({ name: 'cube', ...geometry.box(1, 1, 1), material: 0 })],
+  textures: [],
+  materials: [{
+    name: 'paint',
+    baseColorFactor: [0.6, 0.12, 0.08, 1], // linear RGBA
+    emissiveFactor: [0, 0, 0],
+    roughnessFactor: 0.4,
+    metallicFactor: 0,
+    normalScale: 1,
+    occlusionStrength: 1,
+    alphaMode: 'opaque',
+    alphaCutoff: 0.5,
+    doubleSided: false,
+  }],
+  statics: [],
+  lights: [{
+    kind: 'directional',
+    position: [0, 0, 0],
+    direction: [-0.45, -1, -0.35],
+    range: 0,
+    color: [1, 0.94, 0.85],
+    intensity: 3,
+    layer: 0,
+  }],
+});
+
+const cube = scene.spawn('cube');
+const camera = engine.createCamera();
+lookAt(camera, 2.5, 2, 3.5, 0, 0, 0);
+engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+
+engine.start(scene, camera, (_dt, time) => {
+  const half = time * 0.5;
+  scene.setTransform(cube, 0, 0, 0, 0, Math.sin(half), 0, Math.cos(half), 1);
+});
 ```
 
-The npm package ships compiled JavaScript and `.d.ts` declarations (`sideEffects: false`), so it works in any bundler and imports directly in Node. See [Installing](docs/start/installing.md) for subpath imports, TypeScript 6+ details, and git-tag installs.
+## What sets Zorza apart
+
+Most web 3D engines grew out of WebGL scene graphs and added WebGPU later. Zorza starts from WebGPU with a narrower, stricter set of rules:
+
+- Zero steady-state frame allocations. Live transforms, bounds, joints, and particles sit in pre-sized typed arrays addressed by integer handles, so garbage collection stays out of your frame loop.
+- No mid-game shader hitches. Every pipeline variant finishes compiling during `createEngine` or `createScene` before frame one (`engine.stats.lateCompiles` tracks this at runtime).
+- Zero dependencies and no WebAssembly. Renderer, animation, audio, input, deterministic 3D physics, geometry builders, and math are all pure TypeScript. Every non-rendering subsystem imports standalone under `zorzajs/*` and runs in browsers or Node.
+- Build-time asset packs or meshes in code. Build geometry directly with `geometry.*`, `createModel`, and `buildMesh`, or bake glTF `.glb` files ahead of time with `tools/pack.ts` into streaming `.bin` packs whose quantized buffers upload straight to the GPU without browser parsing or HTTP `Range` requests.
+- Built for restrictive iframes and deterministic simulation. Everything runs cleanly inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no `blob:` workers), and `zorzajs/physics` produces bit-identical results across Node and Chrome with FNV-1a hashing and binary snapshots.
+
+## How it compares to other web 3D engines
+
+| | Zorza.js | three.js (WebGPU) | Babylon.js (WebGPU) | PlayCanvas (WebGPU) |
+| --- | --- | --- | --- | --- |
+| Graphics backend | WebGPU only (forward HDR PBR, reverse-Z) | WebGL 2 + WebGPU | WebGL 2 + WebGPU | WebGL 2 + WebGPU |
+| Bundle size (esbuild ESM, gzip / brotli)* | `~106 / 90 KiB` full entry (`~89 KiB` gz minimal app; `~69 KiB` gz physics) | `~320 / 257 KiB` (renderer only) | `~1,941 / 1,411 KiB` | `~734 / 569 KiB` |
+| External deps / WASM | None | None for renderer; extra packages/WASM for physics, audio, etc. | External WASM (Havok/Ammo) for physics | None for renderer; Ammo WASM for physics |
+| Scene model & shader compile | Flat typed arrays + integer handles; all pipelines compiled at load | Scene-graph objects; shaders compile lazily on first draw unless pre-warmed | Scene-graph objects; lazy compile unless pre-warmed | Entity-component scene graph; lazy compile |
+| Asset pipeline | Code builders + build-time streaming `.bin` packs (no browser glTF parser) | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders + editor pipeline |
+| Included subsystems | Renderer, animation, audio, input, deterministic physics, geometry, math | Renderer + math | Full engine (renderer, anim, audio, input, GUI, physics bridge) | Full engine (renderer, anim, audio, input, UI, physics bridge) |
+| Visual editor & ecosystem | Code-first, no visual editor, pre-1.0 | Huge ecosystem, community editors (e.g. R3F) | Built-in Inspector, Playground, large ecosystem | Cloud/self-hosted visual editor, mature ecosystem |
+
+*\*Measured on `esbuild 0.28.2` minified ESM in this repository's benchmark harness (see [Plan 0.5.0 baseline](docs/development/plan-0.5.0-baseline.md)).*
+
+When should you pick one of the established engines instead? If you need WebGL 2 fallback today, a visual scene editor, runtime loading of arbitrary user-uploaded `.glb` files without a packing step, a large library of community plugins, or a frozen API, three.js, Babylon.js, or PlayCanvas will serve you better right now. Zorza is for projects that want a small, self-contained WebGPU codebase with predictable frame times and zero external dependencies.
+
+## What's in the box
+
+| Area | Import | Included |
+| --- | --- | --- |
+| Renderer | `zorzajs` | Forward HDR PBR (GGX with multiple scattering and specular AA), `KHR_materials_specular`, unlit, vertex colors, per-instance and animated texture transforms (`setTextureTransform`), morph targets, instancing with per-axis scale and mirrors, culled static chunks |
+| Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, hemisphere ambient light, exp² fog, bloom, DoF, auto exposure, 3D LUTs, dynamic resolution, GPU billboard particles |
+| Scene lifecycle | `zorzajs` | Generation-checked instance handles, in-place material swaps, parent and joint attachments, projected HTML anchors, single-call `destroy()` |
+| Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer (`tools/pack.ts`), Three.js-compatible primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight` |
+| Animation | `zorzajs/anim` | Skeletons, clips, layered state graphs, morph weights, material UV tracks, two-bone IK, look-at, spring bones |
+| Audio | `zorzajs/audio` | Buses, ducking, snapshots, spatial audio, procedural reverb, music stems, dialogue queues |
+| Input | `zorzajs/input` | Action maps, layered contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay |
+| Physics | `zorzajs/physics` | 3D rigid bodies, 7 joint types, ray/shape/overlap queries, character controller, deterministic step, binary snapshots |
+| Math & core | `zorzajs/core` | Allocation-free `vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar` and `EngineError` |
+
+Animation, audio, input, physics, asset loading, geometry builders, and math all run standalone without WebGPU or the renderer.
 
 ## Try the examples locally
 
-You only need Node.js 24 or newer. There's no install step.
+From a clone of this repository, you only need Node.js 24 or newer (there's no `npm install` step):
 
 ```sh
+git clone https://github.com/Arkazzae/zorza.js.git
+cd zorza.js
 node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser.
+Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 25 built-in scenes (listed in [Quick start](docs/start/quick-start.md#1-run-the-viewer)), alongside standalone pages for animation, audio, input, and lifecycle under `examples/`.
 
-You can switch `?scene=` to any of the 23 built-in scenes (`materials`, `stress`, `normals`, `static10k`, `instances100k`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `particles`, `swap`, `procedural`, `primitives`, or `pack` with `&file=<url>`). There are also dedicated pages for animation, audio, input, and lifecycle under `examples/`.
+## Benchmarks and visual quality
+
+This repository includes three cross-engine suites driven by `node tools/bench.ts`: render timing against three.js, Babylon.js, and PlayCanvas (`--suite render`), 11 physics scenes against Rapier, Havok, Jolt, and cannon-es in Node and Chrome (`--suite physics`), and 45 Khronos glTF cases compared pixel by pixel against three.js and Babylon.js (`--suite quality`).
+
+Setup and commands live in [bench/README.md](bench/README.md).
 
 ## Docs
 
 Start at the [documentation index](docs/README.md), or jump straight to:
 
-- [Quick start](docs/start/quick-start.md) to run the viewer and render your first scene
+- [Installing](docs/start/installing.md) for npm, subpaths, TypeScript 6+, and git installs
+- [Quick start](docs/start/quick-start.md) to run the viewer and build a scene
 - [Your first game](docs/start/first-game.md) for a walkthrough combining rendering, input, and physics
 - [Conventions](docs/start/conventions.md) for axes, units, colors, and frame order
 - [Coming from three.js](docs/guides/coming-from-three.md) if you already know three.js
 - [API digest](docs/reference/api-digest.md) for the whole public API on one screen
-- [API reference](docs/reference/api-reference.md) for detailed module tables
+- [API reference](docs/reference/api-reference.md) for module-by-module tables
 - [Architecture](ARCHITECTURE.md) for system invariants and module boundaries
 - [Contributing](CONTRIBUTING.md) for tests, checks, and commit rules
 
-## Benchmarks and visual quality
-
-We benchmark Zorza against three.js, Babylon.js, and PlayCanvas on identical scenes, and its physics module against Rapier, Havok, Jolt, and cannon-es. A separate quality suite compares rendered Khronos glTF sample models pixel by pixel against three.js and Babylon.js.
-
-Methodology and commands live in [bench/README.md](bench/README.md). Published results will include scenes where Zorza loses.
-
 ## Requirements
 
-A browser with WebGPU running in a secure context (`https://` or `localhost`). See [Requirements](docs/start/requirements.md).
+Running in the browser requires WebGPU in a secure context (`https://` or `localhost`); see [Requirements](docs/start/requirements.md). Type-checking against `zorzajs` requires TypeScript 6.0+, and running the CLI tools from a clone of this repo requires Node.js 24+.
 
 ## Name and license
 

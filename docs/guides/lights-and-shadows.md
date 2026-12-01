@@ -83,7 +83,7 @@ scene.ambient.sky.set(color.fromHex(new Float32Array(3), 0x87ceeb)); // a three.
 
 The hemisphere is diffuse only: it brightens base colour × (1 − metallic), so a pure metal shows none of it, and it has no specular highlight and casts no shadows (the shaded side of a building gets it as fully as the sunlit side). It adds to the environment's diffuse light (`scene.envIntensity` × the built-in environment), as three.js adds a hemisphere to `scene.environment`. Lightmapped statics don't receive it (their bake holds their indirect light), and lit particles (`lit: true`) do.
 
-It costs nothing while nothing changes. The hemisphere and the environment's diffuse light share one 16² cube texture per scene (12 KiB), which the shader reads once per pixel in place of the environment lookup it did before. Writing a field of `scene.ambient` or `scene.envIntensity` remakes that cube on the next frame with six render passes of 256 pixels, measured at 0.02–0.07 ms of GPU time on an RTX 4070 SUPER (`stats.gpuMs.ambient`), so animating it every frame (a day cycle) is fine. With `intensity` 0 and `envIntensity` 0 the scene has no ambient light and the shader skips the lookup.
+It costs nothing while nothing changes. The hemisphere and the environment's diffuse light share one 16² cube texture per scene (12 KiB), which the shader reads once per pixel in place of the environment lookup it did before. Writing a field of `scene.ambient` or `scene.envIntensity` remakes that cube on the next frame with six render passes of 256 pixels, measured at 0.02–0.07 ms of GPU time on a desktop GPU (`stats.gpuMs.ambient`), so animating it every frame (a day cycle) is fine. With `intensity` 0 and `envIntensity` 0 the scene has no ambient light and the shader skips the lookup.
 
 A negative or non-finite colour or intensity, or a zero-length direction, in `SceneOptions.ambient` makes `createScene` throw an `EngineError` naming the field. Written to `scene.ambient` later, it never throws in a frame: the scene keeps its last valid ambient light, the problem (field and value) goes once to `EngineOptions.onError` (else the console), and the next valid write applies as usual. The arrays (`sky`, `ground`, `direction`) can't be replaced; write their components.
 
@@ -109,7 +109,8 @@ Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`)
 | `high` | 1024 | 4 | 4 |
 | `ultra` | 2048 | 4 | 4 |
 
-Shadow views are handed out **at `createScene`** in light-array order, up to 32 views total (1 per spot, 6 per point, 1 per directional cascade). You can toggle `castShadows` off and on later with `setLight`, but you can't grant shadows to a light that didn't ask for them at build time or change a shadowed light's `kind`.
+> [!IMPORTANT]
+> Shadow views are allocated **at `createScene`** in light-array order, up to 32 views total (1 per spot, 6 per point, 1 per directional cascade). You can toggle `castShadows` off and on later with `setLight`, but you can't grant shadows to a light that didn't request them at build time or change a shadowed light's `kind`.
 
 | `ShadowDesc` field | Default | Meaning |
 | --- | --- | --- |

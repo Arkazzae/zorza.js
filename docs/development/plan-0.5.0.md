@@ -4,7 +4,7 @@ Roadmap and release gate for the 0.5.0 performance release. Baseline numbers, ro
 
 ## Goal
 
-Beat `three-webgpu`, `babylon-webgpu` (including `:snapshot=fast`), and `playcanvas-webgpu` across every gated benchmark scene with identical visuals, along with any faster parity-passing documented path such as three's `BatchedMesh`, plus WebGL rows on Apple M5 for CPU, uncapped frame time, and cold load.
+Beat `three-webgpu`, `babylon-webgpu` (including `:snapshot=fast`), and `playcanvas-webgpu` across every gated benchmark scene with identical visuals, along with any faster parity-passing documented path such as three's `BatchedMesh`, plus WebGL rows on macOS for CPU, uncapped frame time, and cold load.
 
 ## Release gate
 
@@ -13,7 +13,7 @@ Beat `three-webgpu`, `babylon-webgpu` (including `:snapshot=fast`), and `playcan
 | # | Column | Definition |
 | ---: | --- | --- |
 | 1 | Engine CPU | Capped mean (`sync + render`), with uncapped CPU minus `getCurrentTexture`/`queue.submit` beside it |
-| 2 | GPU busy | Union of GPU pass intervals (uncapped median; gated on M5 only when GPU-bound within 15%) |
+| 2 | GPU busy | Union of GPU pass intervals (uncapped median; gated on macOS laptop only when GPU-bound within 15%) |
 | 3 | Uncapped frame time | `ms/frame` from `requestAnimationFrame` timestamps |
 | 4 | Hitches | Capped p99 engine CPU |
 | 5 | Allocation | `B/frame` plus GC count and time over 900 frames |
@@ -27,9 +27,9 @@ Draws, triangles, upload bytes, and pass counts print alongside as non-gated aud
 
 ### Hardware and resolutions
 
-The Linux desktop machine (i7-12700K pinned to P-cores via `taskset -c 0-15`, RTX 4070 SUPER, Chrome 158 through gamescope/Vulkan) gates all columns at `1920×1080`, GPU busy and uncapped frame time at `3840×2160`, and `1280×720` for S9. A full release run (8 rows × 20 scenes × 9 reps) takes roughly 12–16 hours across two quiet nights.
+Desktop Linux (discrete GPU, Chrome 158 through gamescope/Vulkan, CPU affinity pinned) gates all columns at `1920×1080`, GPU busy and uncapped frame time at `3840×2160`, and `1280×720` for S9. A full release run (8 rows × 20 scenes × 9 reps) takes roughly 12–16 hours across two quiet nights.
 
-The Apple M5 laptop (Chrome 158 headless) gates all columns plus WebGL rows at `2560×1664` and `1920×1080`.
+A macOS laptop (Chrome 158 headless) gates all columns plus WebGL rows at `2560×1664` and `1920×1080`.
 
 ### Statistical win rule
 
@@ -55,7 +55,7 @@ Physics is gated on equal correctness: configurations that pass the `CANDIDATES`
 
 | Step | Scope |
 | --- | --- |
-| `B1` | Linux clean-launch probes (`nvidia-smi` 100 ms logging, dirty if SM clock `< 90%` working clock; `/proc/pressure/cpu`; concurrent `gamescope`; `--launch-when`; `--cpus 0-15`), plus a sustained 0.5 s GPU warm-up and `≥ 2 ms` reference burst to fix the 0.019 ms ref bug that dirtied 28/32 baseline launches |
+| `B1` | Linux clean-launch probes (100 ms GPU clock logging, dirty if SM clock `< 90%` working clock; `/proc/pressure/cpu`; concurrent `gamescope`; `--launch-when`; `--cpus`), plus a sustained 0.5 s GPU warm-up and `≥ 2 ms` reference burst to fix the 0.019 ms ref bug that dirtied 28/32 baseline launches |
 | `B2` | GPU busy time (union of pass intervals), per-pass attachment records, wrapped `getCurrentTexture`/`queue.submit` timing |
 | `B3` | Gate evaluator in report (`zorza-aa1`/`zorza-aa2`, fixed margins, paired sign test, floors, `test/bench/gate.test.ts`) |
 | `B4` | `bench/harness/census.ts` (WebGPU buffer/texture census, passes, draws/bundles, upload bytes) |
@@ -72,7 +72,7 @@ Eleven scenes are ready right after B5 (`S1 shadows`, `S2 animblend`, `S3 materi
 ### R: Clean baselines
 
 - `R1`: Linux baseline (`baseline-0.5.0-render`, 5 reps, `--strict`), which locks in the A/A noise margins.
-- `R2`: Apple M5 baseline (`2560×1664` and `1920×1080`, plus WebGL and physics).
+- `R2`: macOS laptop baseline (`2560×1664` and `1920×1080`, plus WebGL and physics).
 
 ### O: Optimizations
 
@@ -93,7 +93,7 @@ Each measured loss gets its own piece, verified via B8 5-rep interleaved A/B run
 
 ### F: Release run and publication
 
-`F1` runs the 9-rep `--strict` Linux release suite across two quiet nights, `F2` runs the 9-rep Apple M5 release suite, and `F3` commits the final results (`git add -f`) and updates `bench/README.md`, `README.md`, and the baseline tables.
+`F1` runs the 9-rep `--strict` Linux release suite across two quiet nights, `F2` runs the 9-rep macOS laptop release suite, and `F3` commits the final results (`git add -f`) and updates `bench/README.md`, `README.md`, and the baseline tables.
 
 ## Open questions for the owner
 
@@ -102,7 +102,7 @@ Each measured loss gets its own piece, verified via B8 5-rep interleaved A/B run
 | Q1 | Gate physics on equal correctness or default settings? | Equal correctness (publish defaults alongside) |
 | Q2 | Add direct-to-canvas SDR bypass when post-processing is off? | Measure O1 first; opt-in only if still needed after O2–O4 |
 | Q3 | Do non-floor ties fail the gate? | Yes |
-| Q4 | Include WebGL rows in the gate? | M5 only (CPU, uncapped, load) |
+| Q4 | Include WebGL rows in the gate? | macOS laptop only (CPU, uncapped, load) |
 | Q5 | Freeze competitor versions for 0.5.0? | Pin once at B6 |
 | Q6 | Reserve two quiet overnight desktop windows for F1? | Yes |
 | Q7 | Add Workers / `SharedArrayBuffer` / WASM SIMD in 0.5.0? | No |

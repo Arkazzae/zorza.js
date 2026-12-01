@@ -38,7 +38,8 @@ function update(dt: number, time: number): void {
 | `.map()`, `.filter()`, `.forEach(fn)`, `for...of` on `Map` | Indexed `for (let i = 0; i < n; i++)` loops |
 | `` `${fps} fps` ``, `.toFixed()`, `JSON.stringify()` | Update HUD strings only when the displayed value changes |
 
-You can verify zero growth with `tools/shot.ts`: check `heap.growthBytes` over a 300-frame run.
+> [!TIP]
+> Verify zero steady-state allocations automatically with `tools/shot.ts`: check that `heap.growthBytes` stays near `0` over a 300-frame run.
 
 ## What costs what
 

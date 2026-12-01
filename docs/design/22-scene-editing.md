@@ -40,7 +40,7 @@ Static instances gain `StaticInstanceDesc.group` (default `0`) and `merge` (defa
 
 `replaceTexture` updates in place whenever size, format, and mip count match; otherwise it rebuilds referencing bind groups and chunks. `addMaterials` doubles parameter array capacity `N` on overflow (`O(log M)` full rebuilds). Version 1 doesn't support removing meshes, textures, or materials, and remains bound by the engine limits of 1,024 bind groups, 65,536 geometry rows, and 2,880 feature words.
 
-## Prototype measurements (Node 26 fake WebGPU, i7-12700K)
+## Prototype measurements (Node 26 fake WebGPU)
 
 On Shape A (instanced tiles plus a 14.6k-vertex terrain), growing from 10×10 to 30×30 took `11.56 ms` (`+2.5 MiB` peak) via commit compared to `12.46 ms` (`100.7 MiB` peak) for a fresh rebuild, and adding 30 instanced tiles took `0.15 ms`.
 
@@ -50,6 +50,6 @@ Across 200 churn cycles, fragmentation peaked at `4.00 MiB` against `2.57 MiB` l
 
 ## Open items
 
-- Calibrate the default `budgetMs` (`2 / 4 / 8 ms`) under 60 Hz Chrome (`E4`) on both reference machines.
+- Calibrate the default `budgetMs` (`2 / 4 / 8 ms`) under 60 Hz Chrome (`E4`) on both desktop and laptop hardware.
 - Measure full chunk re-recording cost on Shape B in Chrome; if it exceeds `4 ms`, switch to power-of-2 initial material capacity.
 - Confirm Decision 13 pipeline compile impact during gameplay, and later revisit morph edits, resource removal, and making `editable` the default.

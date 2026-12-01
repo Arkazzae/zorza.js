@@ -2,9 +2,10 @@
 
 Supporting data for [Plan 0.5.0](plan-0.5.0.md), recorded 2026-12-01 against `dev` at `95ff436` / `4a96d11`.
 
-## Pre-B1 render inventory (`release-0.3.0-render`, Chrome 158, RTX 4070 SUPER)
+## Pre-B1 render inventory (`release-0.3.0-render`, Chrome 158, desktop Linux)
 
-> **Caveat:** Quick 1-rep run where all cells were marked `DIRTY` because 28 of 32 launches tripped the pre-B1 0.019 ms GPU calibration bug. Use this only to rank investigation priorities until R1 runs.
+> [!CAUTION]
+> Quick 1-rep run where all cells were marked `DIRTY` because 28 of 32 launches tripped the pre-B1 0.019 ms GPU calibration bug. Use this only to rank investigation priorities until R1 runs.
 
 | Scene | Metric | Zorza | `three-webgpu` | `babylon-webgpu` | `playcanvas-webgpu` | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | --- |

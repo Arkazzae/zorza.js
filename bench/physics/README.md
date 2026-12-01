@@ -49,7 +49,8 @@ All scenes use SI units, gravity `(0, -9.81, 0)`, fixed `dt = 1/60 s`, default f
 
 A stack counts as standing when top sideways drift stays under `0.5r` (cylinders) or `1/8` width (boxes), height loss is under 2 elements, and max tilt is `≤ 10°`. `disc-ccd` passes if the disc center doesn't cross the plate's far face.
 
-Both `pour` and `bin` intentionally start with initial overlaps (46 pairs > 0.1 mm in `pour`, 41 wall-overlapping pairs in `bin`). Every engine starts from the same state and has to resolve them; initial overlap counts print in the report.
+> [!NOTE]
+> Both `pour` and `bin` intentionally start with initial overlaps (46 pairs > 0.1 mm in `pour`, 41 wall-overlapping pairs in `bin`). Every engine starts from the same state and has to resolve them; initial overlap counts print in the report.
 
 ## Phases
 

@@ -68,4 +68,5 @@ Runs on pushes and pull requests to `main` (Ubuntu, Node 26) in two jobs. Job 1 
 
 Triggered by `v*` tags or manual dispatch on `main`. The build job checks that the tag matches `package.json` (rejecting `-dev`), runs tests, architecture checks, `build-package.ts`, and `check-package.ts --out`, then uploads the verified tarball. A separate publish job (`id-token: write`) verifies the tarball digest and manifest before running `npm publish --provenance`, targeting the `next` dist-tag for pre-releases containing `-` and `latest` otherwise.
 
-CI doesn't run GPU browser tests, benchmarks, or the quality suite.
+> [!NOTE]
+> CI doesn't run GPU browser tests, benchmarks, or the quality suite. Run those locally on real hardware before merging rendering or physics changes.
