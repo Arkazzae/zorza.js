@@ -48,9 +48,55 @@ A `MaterialDesc` is a plain record. A pack gives you complete ones; building one
 | `normalUv`, `ormUv`, `emissiveUv` | no | `[a, b, c, d, tx, ty]`: `u' = a·u + b·v + tx`, `v' = c·u + d·v + ty`, a placement of that texture relative to the others, applied in the fragment shader. The base colour texture always samples uv0 itself. |
 | `uvBaked` | no | Set by the pack reader; see [texture transforms](#texture-transforms). |
 
-Textures (`TextureDesc`) carry a `usage` (`'baseColor'`, `'emissive'`, `'normal'`, `'orm'`, `'specular'`), a `colorSpace` (`'srgb'` for base colour, emissive and specular, `'linear'` for normal and ORM), and either a decoded `image` (`ImageBitmap`, decoded with `premultiplyAlpha` and `colorSpaceConversion` set to `'none'`) or encoded `bytes` with a `mime` type (PNG, WebP, AVIF or JPEG, which the browser decodes). Mip maps are generated on the GPU unless `mipmaps` is `false`. A tier's `textureMaxSize` (1024 on low, 2048 on medium and high, 4096 on ultra) drops the top mip levels of larger textures.
+Textures (`TextureDesc`) carry a `usage` (`'baseColor'`, `'emissive'`, `'normal'`, `'orm'`, `'specular'`), a `colorSpace` (`'srgb'` for base colour, emissive and specular, `'linear'` for normal and ORM), and either an `image` or encoded `bytes` with a `mime` type (PNG, WebP, AVIF or JPEG, which the browser decodes). An `image` is an `ImageBitmap` (decoded with `premultiplyAlpha` and `colorSpaceConversion` set to `'none'`), a canvas, `ImageData` or pixels in memory: see [procedural textures](#procedural-textures). Mip maps are generated on the GPU unless `mipmaps` is `false`. A tier's `textureMaxSize` (1024 on low, 2048 on medium and high, 4096 on ultra) drops the top mip levels of larger textures.
 
 The ORM texture packs **o**cclusion in red, **r**oughness in green and **m**etallic in blue, as glTF's separate textures do when packed into one image.
+
+## Procedural textures
+
+A texture made in code needs no encoding. Besides an `ImageBitmap`, `TextureDesc.image` takes:
+
+- **A canvas**, `HTMLCanvasElement` or `OffscreenCanvas`. The engine reads it with `createImageBitmap(canvas, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })`, which is the conversion you would otherwise write yourself, and the picture is the same to the pixel (the viewer's `scene=procedural` with `source=bitmap` compares the two). A 2D canvas stores colour multiplied by alpha, so where it is semi-transparent its colour comes back coarser: at alpha 0.5 a channel keeps about 128 of its 256 values, at alpha 10/255 about 10, at alpha 0 none. When colour under low alpha matters, use pixels.
+- **`ImageData`**, or **pixels in memory**: `{ width, height, data }`, `data` a `Uint8Array` or `Uint8ClampedArray` of `width × height × 4` bytes, RGBA, rows top to bottom, alpha not premultiplied (`ImageData`'s own layout). These are written to the texture byte for byte, so every value arrives exactly: the form for data computed in code. An `ImageData` must be in the `'srgb'` colour space (the default; `getImageData(x, y, w, h, { colorSpace: 'srgb' })` from a display-p3 canvas).
+
+```ts
+const canvas = new OffscreenCanvas(512, 512);
+const ctx = canvas.getContext('2d')!;
+ctx.fillStyle = 'rgb(96, 140, 60)';                              // sRGB, as everything a canvas draws
+ctx.fillRect(0, 0, 512, 512);
+textures.push({ name: 'grass', usage: 'baseColor', colorSpace: 'srgb', image: canvas });
+
+const orm = new Uint8Array(256 * 256 * 4);                       // R occlusion, G roughness, B metallic, A unused
+for (let i = 0; i < 256 * 256; i++) { orm[i * 4] = 255; orm[i * 4 + 1] = 200; orm[i * 4 + 2] = 0; }
+textures.push({ name: 'grass.orm', usage: 'orm', colorSpace: 'linear', image: { width: 256, height: 256, data: orm } });
+```
+
+The colour space is the usage's, whatever the source: the bytes of a base colour, emissive or specular texture are sRGB-encoded colour, as a canvas's colours and an image's bytes are (`'rgb(128, 128, 128)'` is sRGB mid-grey, about 0.22 in linear light), and the bytes of a normal or ORM texture are the data itself. A normal texture keeps R and G (the engine reconstructs z). Every source is read when `createScene` runs; drawing on the canvas afterwards changes nothing. A source larger than the tier's `textureMaxSize` is shrunk as an image is. A wrong colour space, a missing or doubled source, a size below 1 × 1 or a `data` length that does not match fails at `createScene` with an `EngineError` naming the texture, before anything is decoded.
+
+### Normal maps from heights
+
+The engine has no bump-map slot. `normalMapFromHeight` turns a height map into the normal map the material already reads, once, on the CPU, while you build the content:
+
+```ts
+import { normalMapFromHeight } from 'zorzajs';
+
+const height = new OffscreenCanvas(512, 512);                    // grey levels: white is high
+// … draw the height …
+textures.push({ name: 'stone.normal', usage: 'normal', colorSpace: 'linear', image: normalMapFromHeight(height, { strength: 0.01 }) });
+materials.push({ ...stone, normalTexture: textures.length - 1 });
+```
+
+- **The height** is pixels in memory (one `Float32Array` value per texel, used as it is; one byte per texel, ÷ 255; or RGBA bytes, of which `channel` picks one, default `'r'`), `ImageData`, or a canvas or `ImageBitmap`, read through a 2D canvas, so keep that image opaque or put the height in alpha. The byte is the height: a canvas grey is not decoded from sRGB (three.js reads a bump map the same way unless its texture is marked sRGB). Heights drawn in 8 bits are terraced, and a gentle slope then shows faint steps; compute smooth heights as floats instead of drawing them.
+- **The result** is RGBA pixels for a `'normal'` texture in `'linear'`: tangent space, x right along u, **y (green) up**, towards the top of the image, as glTF and the shaders read normal maps, z towards the viewer. It draws on any mesh with tangents; [`buildMesh`](geometry-in-code.md) generates them from uv0.
+- **`strength`** is the depth of the relief, from height 0 to height 1, as a fraction of the texture's width. A texture spread over 2 m of a surface (by the mesh's UVs and `uvScaleOffset`) at strength 0.01 has 2 cm bumps. It does not depend on the resolution: the same height drawn at 256 or 2048 texels gives the same normals. A negative strength sinks the relief.
+- **`wrap`**: `'repeat'` (the default, as a material samples) reads across to the opposite edge, so a tiling height gives a tiling normal map without a seam. `'clamp'`, for a texture that does not tile (a panel, a decal), takes one-sided differences at the edges, so a ramp stays exact up to the border.
+- **`invertY`** stores green down (the DirectX convention), for a map meant for another tool. Leave it off for this engine.
+- The slope is the 3 × 3 Sobel derivative: exact on a ramp, as central differences are, with a gradient direction much closer to isotropic (a diagonal edge reads as an axis-aligned one does) and the rounding of 8-bit heights averaged over three rows. It costs about 15 ms for 1024 × 1024 and 60 ms for 2048 × 2048 (i7-12700K, Node 26).
+- **Precision.** The map has 8 bits per component, so a slope below about 1/255 rounds to flat and very steep slopes lose direction; keep the steepest slopes under about 60° (strength × width × the largest height step per texel below about 1.7). `normalScale` on the material multiplies the slope exactly (the shaders reconstruct z first and scale x and y after), so a map made at strength s and drawn with `normalScale` k looks like one made at k × s, up to that rounding: make the map once and tune with `normalScale`.
+
+**Coming from three.js `bumpMap` and `bumpScale`.** three.js (r187) perturbs the normal per pixel by `bumpScale` × the difference in the bump map's red channel between neighbouring screen pixels (Mikkelsen's method, with the screen-space position derivatives normalised). Its relief therefore depends on how many texels a screen pixel covers: it flattens as the camera comes closer, steepens with distance and aliases when the texture is minified. A normal map keeps one relief on the surface, filtered by the mip maps, as a three.js `normalMap` does. The two agree where one texel covers one screen pixel when `strength = bumpScale / width`, `width` the bump texture's width in texels; where a texel covers n pixels at the distance that matters most, `strength = bumpScale / (n × width)`. For example `bumpScale: 0.4` on a 512-texel canvas, mostly seen at about two pixels per texel, starts at strength 0.4 / 1024 ≈ 0.0004; adjust by eye with `normalScale`. A three.js material with both a `normalMap` and a `bumpMap` uses the normal map alone; here, too, a material has one normal texture.
+
+There is no `MaterialDesc.bumpTexture`. One call does the conversion and keeps visible that a CPU pass runs and a texture is made; a material field would need a fifth texture usage that no shader reads, a rule for a material with both a normal and a bump map, and the conversion hidden inside `createScene`. The viewer's `scene=procedural` draws canvas, `ImageData` and pixel textures, a semi-transparent canvas blended and opaque, and normal maps made from canvas, float and alpha-channel heights, raised and sunk.
 
 ## Alpha modes
 

@@ -29,6 +29,7 @@ Animation, audio, input, physics and math are separate modules with entries of t
 - [Anchors](#anchors)
 - [Lights and content](#lights-and-content)
 - [Meshes built in code](#meshes-built-in-code)
+- [Normal maps from heights](#normal-maps-from-heights)
 - [Stats](#stats)
 - [Pack reader](#pack-reader)
 - [Physics](#physics)
@@ -343,6 +344,16 @@ interface SceneContent {
 
 `MaterialDesc.specular` (a `MaterialSpecular`: `factor`, `colorFactor`, `texture`, `colorTexture`, `uv`; the type lives in `src/render/content-types.ts`; `zorzajs` exports it, `src/engine.ts` does not) is `KHR_materials_specular`; see the [materials guide](../guides/materials-and-textures.md#specular-khr_materials_specular). `TextureDesc.usage` is `'baseColor'`, `'emissive'`, `'normal'`, `'orm'` or `'specular'` (sRGB: colour in RGB, weight in A).
 
+`TextureDesc`: `name`, `usage`, `colorSpace` (`'srgb'` for base colour, emissive and specular, `'linear'` for normal and ORM), optional `mipmaps` (default `true`), and one source: `image` (a `TextureImage`) or encoded `bytes` with their `mime` type, not both.
+
+| `TextureImage` | Upload |
+| --- | --- |
+| `ImageBitmap` | Copied as it is; decode it with `premultiplyAlpha` and `colorSpaceConversion` set to `'none'`. |
+| `HTMLCanvasElement`, `OffscreenCanvas` | Read through `createImageBitmap(canvas, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })`, which undoes the premultiplied alpha a 2D canvas stores, then copied. |
+| `ImageData`, `TexturePixels` (`{ width, height, data }`) | Written byte for byte: `data` is a `Uint8Array` or `Uint8ClampedArray` of exactly `width × height × 4` bytes, RGBA, rows top to bottom, alpha not premultiplied; an `ImageData` must be in the `'srgb'` colour space. A normal texture keeps R and G. |
+
+Every source larger than the tier's `textureMaxSize` on its longer side is shrunk to it by the browser (pixels go through `createImageBitmap` of an `ImageData` first). Every description is checked before anything is decoded: a wrong colour space, a missing or doubled source, a size below 1 × 1 or a `data` length that does not match throws an `EngineError` naming the texture. See [procedural textures](../guides/materials-and-textures.md#procedural-textures).
+
 `LightDesc`:
 
 | Field | Meaning |
@@ -387,6 +398,27 @@ interface SceneContent {
 | `wideIndices` | `boolean` | `false` | `buildMesh` only: more than 65 535 vertices in one mesh, with uint32 indices. |
 
 The result: `aabbMin`/`aabbMax` are the box of the positions (the dequantisation box), `uvMin`/`uvMax` the uv0 range, `indicesChecked` is `true`; no `boundsMin`/`boundsMax` and no `morph` (add them to the record when a skinned mesh's poses or morph targets need them). Invalid input throws an `EngineError` naming the function, the mesh and the field.
+
+## Normal maps from heights
+
+`src/render/normal-map.ts`, exported from `src/engine.ts`. A load-time call on the CPU; it allocates its result. See [procedural textures](../guides/materials-and-textures.md#normal-maps-from-heights).
+
+| Export | Signature | Meaning |
+| --- | --- | --- |
+| `normalMapFromHeight` | `(height: HeightSource, options: NormalMapOptions) => TexturePixels` | A tangent-space normal map (green up, as glTF and the shaders read it) for a `TextureDesc` of usage `'normal'` and colour space `'linear'`: RGBA bytes, x, y and z as (n + 1) / 2 × 255, alpha 255. Derivative: 3 × 3 Sobel. |
+| `HeightSource` | type | `HeightPixels`, `ImageData`, or (in a browser) an `HTMLCanvasElement`, `OffscreenCanvas` or `ImageBitmap`, read through a 2D canvas. |
+| `HeightPixels` | type | `{ width, height, data }`: one value per texel (`Float32Array` used as is, bytes ÷ 255) or RGBA bytes (`options.channel` holds the height). |
+| `NormalMapOptions` | type | The options below. |
+| `TexturePixels`, `TextureImage` | types | The texture sources above. |
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `strength` | required | Depth of the relief, height 0 to height 1, as a fraction of the texture's width: a texture covering 2 m at 0.01 has 2 cm bumps. Independent of resolution. Negative values sink the relief. Matching three.js's `bumpScale` where a texel covers one screen pixel: `bumpScale / width`. |
+| `wrap` | `'repeat'` | `'repeat'` reads across to the opposite edge (a tiling texture, no seam); `'clamp'` takes one-sided differences at the edges. |
+| `channel` | `'r'` | `'r'`, `'g'`, `'b'` or `'a'`: the channel of an RGBA source that holds the height. |
+| `invertY` | `false` | Store green down (DirectX) for use outside the engine. |
+
+Invalid input (no finite `strength`, an unknown `wrap` or `channel`, sizes below 1, a `data` length that is neither one value nor four bytes per texel, a non-finite height, a canvas outside a browser) throws an `EngineError`.
 
 ## Stats
 

@@ -29,6 +29,8 @@
 //                    without soft fading
 //   scene=swap       material swaps on live instances (setMaterial) across opaque, mask, blend and additive, one submesh
 //                    of two, stretched and mirrored ones; fresh=1 spawns the materials of the hold time and never swaps
+//   scene=procedural textures made in code: canvases (one semi-transparent), ImageData, raw pixels, and normal maps
+//                    from heights (normalMapFromHeight); source=bitmap delivers them as ImageBitmaps instead (same picture)
 //   fog=1|0     build any scene with fog (SceneOptions.fog; colour 0.35,0.38,0.42, density 0.03 unless the scene has its
 //               own), or scene=fog without it; fogdensity=d fogcolor=r,g,b (linear);
 //               with ab=fog the scene is built a second time without fog and the two are drawn in turn (ab= below);
@@ -95,6 +97,7 @@ import { buildAdditiveScene } from '../shared/scene-additive.ts';
 import { buildUvAnimScene } from '../shared/scene-uvanim.ts';
 import { buildParticlesScene } from '../shared/scene-particles.ts';
 import { buildSwapScene } from '../shared/scene-swap.ts';
+import { buildProceduralScene } from '../shared/scene-procedural.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -216,6 +219,7 @@ async function main(): Promise<void> {
     ['uvanim', buildUvAnimScene],
     ['particles', () => buildParticlesScene(params.get('soft') !== '0')],
     ['swap', () => buildSwapScene(params.get('fresh') === '1' ? hold / 60 : null)],
+    ['procedural', () => buildProceduralScene(params.get('source') === 'bitmap')],
   ]);
   const build = builders.get(sceneName);
   // A typeof test, not a truthiness test, and every call of `build` below in this function, not in a closure:

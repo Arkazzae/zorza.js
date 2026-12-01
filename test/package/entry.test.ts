@@ -46,6 +46,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'bindAnchorElement', 'rebindAnchorElement', 'applyAnchorElements', 'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
       'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
+      'normalMapFromHeight',
     ],
     types: [
       'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'SpawnOptions', 'AttachOptions', 'Attachments', 'JointSource',
@@ -53,6 +54,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'ShadowDesc', 'LightCulling', 'Fog', 'FogDesc', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
       'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'OpenPackOptions',
       'StreamPackOptions', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',
+      'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions',
     ],
   },
   './anim': {

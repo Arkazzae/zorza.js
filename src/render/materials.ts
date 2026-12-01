@@ -9,7 +9,8 @@ import { isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
-import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc } from './content-types.ts';
+import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels } from './content-types.ts';
+import { fitSize, isPixels, texelBytes, texelSize, textureSourceKind } from './texture-sources.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR, REGION_PLACEMENT_A,
@@ -307,41 +308,73 @@ function formatFor(t: TextureDesc): GPUTextureFormat {
 /**
  * Decodes (when needed), downsizes to `maxSize`, uploads and mips every
  * texture. Data textures are decoded without premultiplication or colour
- * conversion so normal and ORM values arrive untouched.
+ * conversion so normal and ORM values arrive untouched. Every description is
+ * checked (texture-sources.ts, formatFor) before anything is decoded or
+ * created, so a bad one fails at once, naming its texture.
+ *
+ * Pixels in memory (ImageData, TexturePixels) are written byte for byte with
+ * writeTexture, R and G only for a normal map; larger than `maxSize`, they
+ * become the bitmap createImageBitmap makes of them with the decode options
+ * below and are shrunk as every bitmap is, so a picture uploads the same
+ * texels whatever form it came in. A canvas is read through createImageBitmap with
+ * the decode options below, exactly as a caller converting it would: a 2D
+ * canvas stores premultiplied pixels, and that read un-premultiplies them.
  */
 export async function uploadTextures(
   device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly TextureDesc[], maxSize: number,
 ): Promise<GPUTexture[]> {
+  const kinds = descs.map(textureSourceKind);
+  const formats = descs.map(formatFor);
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-  const bitmaps = await Promise.all(descs.map(async t => {
+  const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels> => {
+    const kind = kinds[i];
     let bmp: ImageBitmap;
-    if (t.image) bmp = t.image;
-    else if (t.bytes && t.mime) bmp = await createImageBitmap(new Blob([t.bytes as Uint8Array<ArrayBuffer>], { type: t.mime }), decode);
-    else return fail(`texture ${t.name}: needs image or bytes + mime`);
-    const longest = Math.max(bmp.width, bmp.height);
-    if (longest > maxSize) {
-      const s = maxSize / longest, source = bmp;
-      bmp = await createImageBitmap(bmp, { ...decode, resizeWidth: Math.max(1, Math.round(bmp.width * s)), resizeHeight: Math.max(1, Math.round(bmp.height * s)), resizeQuality: 'high' });
+    if (kind === 'pixels') {
+      const p = t.image as TexturePixels;
+      if (fitSize(p.width, p.height, maxSize) === null) return p;
+      // Too large for the tier: made the bitmap a caller would have made, and shrunk below as every bitmap is.
+      const data = p.data instanceof Uint8ClampedArray ? p.data : new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.byteLength);
+      bmp = await createImageBitmap(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height), decode);
+    } else if (kind === 'bitmap') bmp = t.image as ImageBitmap;
+    else {
+      const source = kind === 'canvas' ? t.image as HTMLCanvasElement | OffscreenCanvas : new Blob([t.bytes as Uint8Array<ArrayBuffer>], { type: t.mime });
+      try {
+        bmp = await createImageBitmap(source, decode);
+      } catch (e) {
+        return fail(`texture ${t.name}: the browser could not read its ${kind === 'canvas' ? 'canvas' : `${t.mime} bytes`} (${(e as Error).message})`);
+      }
+    }
+    const fit = fitSize(bmp.width, bmp.height, maxSize);
+    if (fit !== null) {
+      const source = bmp;
+      bmp = await createImageBitmap(bmp, { ...decode, resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' });
       if (source !== t.image) source.close();
     }
     return bmp;
   }));
   const encoder = device.createCommandEncoder({ label: 'texture mips' });
   const textures = descs.map((t, i) => {
-    const bmp = bitmaps[i];
-    const format = formatFor(t);
-    const levels = t.mipmaps === false ? 1 : mipCount(bmp.width, bmp.height);
+    const source = sources[i], format = formats[i];
+    const { width, height } = source;
+    const levels = t.mipmaps === false ? 1 : mipCount(width, height);
     const texture = createTexture(device, mem, {
-      label: t.name, size: [bmp.width, bmp.height], format, mipLevelCount: levels,
+      label: t.name, size: [width, height], format, mipLevelCount: levels,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
     });
-    device.queue.copyExternalImageToTexture({ source: bmp }, { texture, premultipliedAlpha: false }, [bmp.width, bmp.height]);
+    if (isPixels(source)) {
+      device.queue.writeTexture({ texture }, texelBytes(source, format) as Uint8Array<ArrayBuffer>, { bytesPerRow: width * texelSize(format) }, [width, height]);
+    } else {
+      device.queue.copyExternalImageToTexture({ source }, { texture, premultipliedAlpha: false }, [width, height]);
+    }
     if (levels > 1) generateMips(mips, texture, encoder);
     return texture;
   });
   device.queue.submit([encoder.finish()]);
-  // Bitmaps decoded or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.
-  for (let i = 0; i < descs.length; i++) if (bitmaps[i] !== descs[i].image) bitmaps[i].close();
+  // Bitmaps decoded, read from a canvas or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.
+  for (let i = 0; i < descs.length; i++) {
+    const source = sources[i];
+    if (source !== descs[i].image && !isPixels(source)) source.close();
+  }
   return textures;
 }
 

@@ -64,6 +64,9 @@ export type {
 } from './render/content-types.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
+export type { TextureImage, TexturePixels } from './render/content-types.ts';
+export { normalMapFromHeight } from './render/normal-map.ts';
+export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
 export type { Camera } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';

@@ -94,13 +94,32 @@ export interface MorphDesc {
 export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm' | 'specular';
 export type ColorSpace = 'srgb' | 'linear';
 
+/**
+ * Pixels in memory: `width` × `height` texels, rows top to bottom, four bytes per texel (R, G, B, A), alpha not
+ * premultiplied. An ImageData is one (its colour space must be 'srgb'). The bytes are uploaded as they are: for base
+ * colour, emissive and specular they are sRGB-encoded colour, as an image's bytes are; for normal and ORM they are the
+ * data itself (a normal texture keeps R and G).
+ */
+export interface TexturePixels {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array | Uint8ClampedArray;
+}
+
+/**
+ * A decoded texture source. An ImageBitmap must have been decoded with premultiplyAlpha and colorSpaceConversion
+ * 'none'. A canvas (2D, WebGL or WebGPU) is read as createImageBitmap reads it with those options, which undoes the
+ * premultiplication a canvas stores. ImageData and TexturePixels are uploaded byte for byte.
+ */
+export type TextureImage = ImageBitmap | HTMLCanvasElement | OffscreenCanvas | ImageData | TexturePixels;
+
 export interface TextureDesc {
   readonly name: string;
   readonly usage: TextureUsage;
   /** baseColor, emissive and specular must be 'srgb'; normal and orm must be 'linear'. */
   readonly colorSpace: ColorSpace;
-  /** Either a decoded bitmap (decoded with premultiplyAlpha and colorSpaceConversion 'none') … */
-  readonly image?: ImageBitmap;
+  /** Either a decoded image (TextureImage: a bitmap, a canvas, ImageData or pixels in memory) … */
+  readonly image?: TextureImage;
   /** … or encoded image bytes the browser decodes (image/png, image/webp, image/avif, image/jpeg). */
   readonly bytes?: Uint8Array;
   readonly mime?: string;

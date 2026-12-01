@@ -97,4 +97,5 @@ The `mode=churn` check of the lifecycle page measures the cost of spawning and d
 - A run on a software adapter passes and means nothing. Read `adapter.fallback`.
 - A busy GPU or CPU changes results from launch to launch. `tools/bench.ts` records the load around every launch and marks launches dirty; `tools/shot.ts` does not.
 - With the Linux set-up, only the WebGPU engines of the benchmark run; WebGL needs a different flag set and its own figures.
+- With the Linux set-up, an accelerated 2D canvas (`getContext('2d')` without `willReadFrequently: true`) reads back as transparent black, through `getImageData`, `drawImage` and `createImageBitmap` alike, even after `putImageData`, in `tools/shot.ts`'s sandbox and with `--mode plain` (Chrome 158, 2026-12-01). A page that draws textures on a canvas creates it with `{ willReadFrequently: true }`, as the viewer's `scene=procedural` does.
 - `dist/` is a copy: rebuild (`node tools/build.ts`) after every change, or run `node tools/build.ts --watch` in another terminal.
