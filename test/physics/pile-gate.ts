@@ -17,8 +17,8 @@
 //   node test/physics/pile-gate.ts --compare base.json variant.json
 //
 // --root: an engine tree (a directory with src/physics), default this repository.
-// Seed definitions (what a seed changes in each scene) are in
-// docs/development/benchmarks-and-quality.md, "Physics gate".
+// Seed definitions (what a seed changes in each scene): each scene's
+// seedText, printed in the --json output.
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -56,6 +56,7 @@ async function loadEngine(root: string): Promise<Engine> {
   const m = (f: string) => import(pathToFileURL(resolve(root, 'src/physics', f)).href);
   const [W, S, E, St, Sv] = await Promise.all([m('world.ts'), m('shapes.ts'), m('events.ts'), m('store.ts'), m('solver.ts')]);
   watchStages(Sv.ContactSolver?.prototype);
+  watchSleep(W.World.prototype);
   return {
     World: W.World, S, EVENT_CONTACT_BEGIN: E.EVENT_CONTACT_BEGIN, BODY_DYNAMIC: St.BODY_DYNAMIC, BF_AWAKE: St.BF_AWAKE,
     MS: St.MS, M_COUNT: St.M_COUNT, M_POINTS: St.M_POINTS, PS: St.PS, P_SEP: St.P_SEP, KF_SENSOR: St.KF_SENSOR,
@@ -155,6 +156,19 @@ function watchStages(P: any): void {
   };
 }
 
+/**
+ * The velocities bodies have when the engine decides who falls asleep: the
+ * end of the step's last substep, before sleeping zeroes them (World's
+ * updateSleep, wrapped as watchStages wraps the solver). The tracker that is
+ * stepping a world receives them.
+ */
+const SLEEP = { tracker: null as null | { beforeSleep(w: any): void } };
+function watchSleep(P: any): void {
+  if (!P || typeof P.updateSleep !== 'function') return;
+  const ou = P.updateSleep;
+  P.updateSleep = function (this: any, ...args: any[]) { SLEEP.tracker?.beforeSleep(this); return ou.apply(this, args); };
+}
+
 /** Handle of the body in slot b (engine trees from before handles had generations use the slot itself). */
 function handleOf(w: any, b: number): number {
   return w.bodies.handle ? w.bodies.handle[b] : b;
@@ -236,7 +250,7 @@ class Tracker {
    * Falls asleep (an awake dynamic body asleep after the next step): count;
    * with no touching contact (asleep in mid-air); largest smallest-separation
    * to anything it had a contact with (m; Infinity: no contact at all);
-   * with its last velocity (end of the step before) above its sleep
+   * with its last velocity (when the engine put it to sleep, see watchSleep) above its sleep
    * threshold, linear or ω·extent; the largest such speed (m/s); travelled
    * beyond the at-rest allowance over the 0.5 s before (asleep mid-slide);
    * the largest such travel per second (m/s).
@@ -266,7 +280,9 @@ class Tracker {
       tick?.(this.step);
       if (this.before) this.before.set(w.counters);
       STAGES.active = this.firstContact >= 0 || w.contacts.mmeta[1] > 0;
+      SLEEP.tracker = this;
       w.step(1 / 60);
+      SLEEP.tracker = null;
       const ev = w.events;
       for (let e = 0; e < ev.count; e++) if (ev.type[e] === E.EVENT_CONTACT_BEGIN && ev.speed[e] > 0.05) this.lastImpact = this.step;
       const awake = awakeOf(E, w, null);
@@ -280,6 +296,15 @@ class Tracker {
       this.step++;
       if (each && each() === true) break;
     }
+  }
+  /** True once the engine's sleep pass has reported velocities (see watchSleep). */
+  private sleepHook = false;
+  /** Velocities of the awake dynamic bodies just before the engine decides who falls asleep. */
+  beforeSleep(w: any): void {
+    if (w !== this.w) return;
+    this.sleepHook = true;
+    const B = w.bodies, V = B.vel, LV = this.lastVel;
+    for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === this.E.BODY_DYNAMIC && (B.flags[b] & this.E.BF_AWAKE)) for (let k = 0; k < 6; k++) LV[6 * b + k] = V[6 * b + k];
   }
   /** Ring offset of slot b's pose `lag` steps before the last recorded one. */
   private at(lag: number, b: number): number { return (((this.filled - 1 - lag) % RING) * this.cap + b) * 7; }
@@ -313,9 +338,13 @@ class Tracker {
         const [touching, gap] = support(E, w, b, this.sup);
         if (!touching) S.unsupported++;
         if (gap > S.worstGap) S.worstGap = gap;
+        if (process.env.GATE_DEBUG && (!touching || last > thr || (lag > 0 && travel(R, this.at(0, b), this.at(lag, b), ext) > allowance(B, b, lag / 60)))) {
+          process.stderr.write(`fell asleep at step ${this.step}: slot ${b} at y ${(B.pos[3 * b + 1] * 1e3).toFixed(2)} mm, last speed ${(lin * 1e3).toFixed(1)} mm/s, ω·extent ${(ang * 1e3).toFixed(1)} mm/s, touching ${touching}, gap ${(gap * 1e3).toFixed(3)} mm\n`);
+        }
       }
       this.wasAwake[b] = aw ? 1 : 0;
-      if (aw) for (let k = 0; k < 6; k++) LV[6 * b + k] = V[6 * b + k];
+      // Trees without updateSleep: the end of the step before (misses the step a body falls asleep in).
+      if (aw && !this.sleepHook) for (let k = 0; k < 6; k++) LV[6 * b + k] = V[6 * b + k];
     }
   }
   /**
@@ -640,6 +669,7 @@ function criteria(scene: string): [string, (r: Record_) => boolean][] {
   }
   if (scene !== 'boxes10') {
     c.push(['no body fell asleep without a touching contact', r => r.sleptUnsupported === 0]);
+    c.push(['no body fell asleep faster than its sleep threshold', r => r.sleptFast === 0]);
     c.push(['no body fell asleep moving (travel > allowance)', r => r.sleptMoving === 0]);
   }
   if (scene !== 'boxes10' && scene !== 'slow') c.push(['asleep ≤ 3 s after last impact', r => (r.sleepDelayS as number) <= 3]);

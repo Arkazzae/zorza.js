@@ -76,7 +76,9 @@ node tools/bench-physics.ts
 node tools/bench-physics.ts --scene pour --options '{"substeps":2}' --json
 ```
 
-`test/physics/pile-gate.ts` is a multi-seed statistical gate across 8 scenes (`pour`, `bin`, `columns`, `pen`, `wake`, `stack40`, `stack60`, `boxes10`), because settled piles are chaotic across `10⁻¹² m` perturbations:
+`test/physics/pile-gate.ts` is a multi-seed statistical gate across 9 scenes (`pour`, `bin`, `columns`, `pen`, `wake`, `slow`, `stack40`, `stack60`, `boxes10`), because settled piles are chaotic across `10⁻¹² m` perturbations. Each scene's `seedText` (in the `--json` output) says what a seed changes; in `slow` (spheres and a cylinder rolling, a sphere spinning in place, a box sliding down a slope just past its friction angle, all of which must keep their speed), seed `k` sets the speed `1 + 0.5·k` cm/s.
+
+Sleep is reported three ways: everything asleep at the end; the heap asleep (no awake island of more than 4 bodies, whatever single bodies still do), with each body still awake classed as travelling (beyond the at-rest allowance over the last second), wobbling (out of the `min(0.1 × thickness, 0.5 mm)` bound within the last 0.5 s, but going nowhere), still, or jammed (a contact deeper than the overlap sleep block limit); and every fall asleep checked for a body with no touching contact, a speed above its sleep threshold when the engine put it to sleep, or travel beyond the allowance over the 0.5 s before:
 
 ```sh
 node test/physics/pile-gate.ts                                     # 24 seeds, all scenes
