@@ -67,3 +67,65 @@ In `release-0.3.0-quality` (45 cases), `38` agree, `6` differ (the five glass ca
 | `S13` | `glass` | Refractive glass vs three.js & Babylon.js | Gated on RFC 20 |
 | `S14` | `aurora` | Analytic sky (`feat/aurora`) | Gated on RFC 17 |
 | `S15` | `ambient` | Hemisphere ambient + IBL | Gated on RFC 23 |
+
+## First-use and packaging findings
+
+Recorded against `dev` at `c4c3bfd`, where the package version is `0.4.0-dev`. An outside review of `dev` raised six points; each was checked against the code. These findings are behind tracks A, T and V of [Plan 0.5.0](plan-0.5.0.md).
+
+| Review point | Verdict | What the check found |
+| --- | --- | --- |
+| The scene description is hard to write by hand | Holds | See [Required fields](#required-fields) |
+| Geometry and physics export the same names with different meanings | Holds, and goes further than `box` | See [Names exported twice](#names-exported-twice) |
+| The packer is not in the npm package | Holds | The package has no `bin`; `docs/start/installing.md` tells npm users to clone the repository at a matching tag and run `tools/pack.ts` under Node 24 |
+| TypeScript 6.0 and Node 24 are required | Half holds | See [TypeScript versions](#typescript-versions). Node 24 is needed only by the tools in a clone: the published `package.json` has no `engines` |
+| GPU time, the cluster grid and glass | Holds; it restates the tables above | Glass on `dev` has a sort class of its own and no transmission shading; no page lists which glTF extensions are supported |
+| Physics is slower than WebAssembly solvers | The numbers hold; the choice of them is one-sided | It lists the losses in the physics baseline above, and leaves out that tuned Jolt is slower on `pile1000` and that `cylinders200` is level with Rapier SIMD |
+
+The review did not mention that at the time of recording npm `latest` was `0.3.1`, which ships TypeScript sources and has no `zorzajs/geometry` entry, while `README.md` and `docs/start/` on `dev` describe the compiled 0.4.0 package.
+
+### Required fields
+
+| Type | Fields a hand-written literal must give |
+| --- | --- |
+| `MaterialDesc` | `name`, `baseColorFactor`, `emissiveFactor`, `roughnessFactor`, `metallicFactor`, `normalScale`, `occlusionStrength`, `alphaMode`, `alphaCutoff`, `doubleSided` |
+| `LightDesc` | `kind`, `position`, `color`, `intensity`, `range`, `layer`. Its own comments say a directional light ignores `position` and `range` |
+| `SceneContent` | `meshes`, `textures`, `materials`, `statics`, `lights`, also when a list is empty |
+| `StaticInstanceDesc` | `mesh`, `position`, `rotation`, `scale` |
+| `TextureDesc` | `name`, `usage`, `colorSpace` |
+
+The spinning-cube example that was removed from `README.md` took 46 lines. The calls that take a description are `createScene(content, options)` and `scene.setLight(index, light)`. Files that contain a hand-written material literal: 31 in `examples/`, 23 in `test/`, 3 in `src/`, 2 in `bench/`, 2 in `docs/`, 1 in `tools/`.
+
+### Names exported twice
+
+| Name | `zorzajs/geometry` | `zorzajs/physics` | Same meaning |
+| --- | --- | --- | --- |
+| `box` | `(width, height, depth, …segments)`: full sizes | `(hx, hy, hz, rounding)`: half extents | No: sizes differ by 2× |
+| `sphere` | `(radius, …segments)` | `(radius)` | Yes |
+| `capsule` | `(radius, height, …segments)`: `height` is the straight part | `(halfHeight, radius)` | No: the order is swapped and one is a half |
+| `cylinder` | `(radiusTop, radiusBottom, height, …segments)` | `(halfHeight, radius, rounding)` | No |
+| `plane` | `(width, height, …segments)`: a finite rectangle | `(nx, ny, nz, offset)`: an infinite half-space | No: a different thing |
+
+Every pair takes plain numbers, so each of the four mismatches compiles.
+
+### TypeScript versions
+
+A consumer project type-checked one file that imports all eight entries and calls `createEngine`, against the package built from `dev`. Settings: `strict`, `moduleResolution: bundler`, `lib: ["ES2022", "DOM"]`. This is narrower than the consumer settings of `tools/check-package.ts`.
+
+| TypeScript | `@webgpu/types` | `skipLibCheck` | Errors |
+| --- | --- | --- | ---: |
+| `6.0.3` | – | `false` | `0` |
+| `5.9.3` | `0.1.74` | `false` | `0` |
+| `5.9.3` | `0.1.74` | `true` | `0` |
+| `5.9.3` | – | `false` | `397` (WebGPU names not found) |
+| `5.6.3` | `0.1.74` | `true` | `0` |
+| `5.6.3` | `0.1.74` | `false` | `36` (`Float64Array` and other typed arrays are not generic) |
+| `5.4.5` | `0.1.74` | `true` | `0` |
+| `5.4.5` | `0.1.74` | `false` | `36` (same) |
+
+TypeScript 5.7 and 5.8 were not run. Under 5.9.3 with `@webgpu/types` the types are real: assigning the result of `createCamera()` to a `string` is reported as an error.
+
+### Checks and tools
+
+- `.github/workflows/contributions.yml` runs on pushes and pull requests to `main` only.
+- `tools/pack.ts` and `tools/pack/` import the pack format, the reader and the animation code from `src/`. Like the rest of the repository, they use no third-party package. `tools/audio/` runs `ffmpeg`.
+- The lowest Node version that runs the built tools has not been measured.
