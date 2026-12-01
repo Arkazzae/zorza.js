@@ -26,6 +26,10 @@ Goal 1 was the whole of 0.5.0 until an outside review of `dev` found that the fi
 | 2 | Glass shading (transmission, volume, IOR) has landed | It edits `src/render/content-types.ts`, the file A1 rewrites |
 | 3 | The contribution checks run on `dev` (T5) | Every piece after this one relies on them |
 
+### Work started for 0.4.0 that is not in it
+
+Some work was in progress when 0.4.0 shipped and is not part of it: glass shading, the further environment pieces of [design 23](../design/23-environments.md), water buoyancy from [design 21](../design/21-liquids.md), and the sleep criterion of physics piece P3. Proposal (Q20): each lands in a 0.4.x patch release before R1, verified as usual. Whatever has not landed by R1 waits for 0.6.0, except glass, which track G carries. The bench scenes that depend on such a feature (`S14 aurora`, `S15 ambient`) are gated only if the feature ships.
+
 ## Workstreams at a glance
 
 | Track | Delivers | Pieces | Breaks the API |
@@ -186,7 +190,7 @@ The example from A1 goes back into `README.md` right after the install command. 
 
 ### V2: docs describe what installs
 
-A test: every version number in `README.md` and `docs/start/` equals the one in `package.json`, ignoring a pre-release suffix. The release steps (F4) publish to npm before the default branch shows the new docs.
+A test: every `zorzajs` version number in `README.md` and `docs/start/` equals the one in `package.json`, ignoring a pre-release suffix. The release steps (F4) publish to npm before the default branch shows the new docs.
 
 ### V3: a glTF support table
 
@@ -206,7 +210,7 @@ The comparison table carries only numbers printed by the release runs F1 and F2.
 
 ## G: glass and the quality suite
 
-**Evidence.** In the quality suite, 38 of 45 Khronos cases agree. Five of the six that differ are glass (`TransmissionTest`, `CompareTransmission`, `CompareVolume`, `AttenuationTest`, `CompareIor`), the sixth is `MultiUVTest`, and `PotOfCoalsAnimationPointer` is not packed yet.
+**Evidence.** In the quality run of 0.3.0, 38 of 45 Khronos cases agree. Five of the six that differ are glass (`TransmissionTest`, `CompareTransmission`, `CompareVolume`, `AttenuationTest`, `CompareIor`), the sixth is `MultiUVTest`, and `PotOfCoalsAnimationPointer` is not packed yet.
 
 **Work.** The glass steps of [design 20](../design/20-custom-shaders.md) in their order, the second UV set for `MultiUVTest`, and packing `PotOfCoalsAnimationPointer`. Glass changes the forward pass, so each step shows that scenes without glass are pixel-identical and no slower (B8).
 
@@ -247,7 +251,7 @@ Each measured loss gets its own piece, verified via B8 5-rep interleaved A/B run
 
 | Step | Target | Hypothesis | Confirmed by |
 | --- | --- | --- | --- |
-| `O1` | Fixed frame cost | The HDR target, its resolve and the output pass cost a fixed amount per frame, which competitors avoid by tone mapping straight to the swapchain | B2 per-pass intervals on the `null` scene; the B4 census of every target with its format and size (the `74.6 MB` at 1080p) |
+| `O1` | Fixed frame cost | The HDR target, its resolve and the output pass cost a fixed amount per frame, which competitors avoid by tone mapping straight to the swapchain. A direct-to-canvas path only per Q2 | B2 per-pass intervals on the `null` scene; the B4 census of every target with its format and size (the `74.6 MB` at 1080p) |
 | `O2` | Opaque draw order | Opaque static chunks and skinned meshes are not drawn near to far, so near surfaces do not hide far ones early | A/B with near-to-far order forced behind a bench flag; an overdraw picture of frame 180 |
 | `O3` | Fragment and interpolant cost | The fragment stage does more per pixel than the competitors' for the same picture | A/B variants that compile out one term at a time on `static10k`, `skinned200` and `lights500` |
 | `O4` | Skinned vertex path | Joint fetch and decode in the vertex stage cost more than the competitors' path | `skinned200` against the same meshes drawn rigid, after B9 |
@@ -255,7 +259,7 @@ Each measured loss gets its own piece, verified via B8 5-rep interleaved A/B run
 | `O6` | Transform upload path | `writeBuffer` cost per megabyte rose with Chrome 158; `instances100k` uploads 3.2 MB of transforms per frame | B2's wrapped upload timing; mapped staging against `writeBuffer`; upload bytes from B4 |
 | `O7` | Dynamic instance culling | `cull` takes about 1 ms at 100k instances | CPU profile of `instances100k` |
 | `O8` | Static culling granularity | 16 m chunks submit 6–18% more triangles than the competitors draw | Triangle counts per engine from B4 at several chunk sizes |
-| `O9` | Physics step | `solver.ts#solve` is 35–40% of the step; small worlds pay a fixed overhead; ray traversal is slow | V8 profiles of `pile1000`, `chain20` and `rays1000`, after the equal-correctness table exists (Q1) |
+| `O9` | Physics step (SoA solver, small-world overhead, rays) | `solver.ts#solve` is 35–40% of the step; small worlds pay a fixed overhead; ray traversal is slow | V8 profiles of `pile1000`, `chain20` and `rays1000`, after the equal-correctness table exists (Q1) and after the sleep work of 0.4.0's physics piece P3 has settled |
 | `O10+` | Any remaining losses | Surfaced by R1 or R2, including the new scenes | – |
 
 Rules for every O piece:
@@ -274,7 +278,7 @@ Rules for every O piece:
 
 ## Release gate
 
-0.5.0 ships when all four gates below pass.
+0.5.0 ships when all five gates below pass.
 
 ### Performance gate
 
@@ -331,7 +335,7 @@ Every line is a check that a machine runs, not a judgment.
 | 2 | The CLI, run from the installed tarball, packs a sample `.glb`, and the reader from the same tarball opens the result (T1) | `tools/check-package.ts` |
 | 3 | The package type-checks under every TypeScript version the docs name, `@webgpu/types` included where the docs say so (T4) | `tools/check-package.ts` |
 | 4 | No name is exported by two entries with different meanings (A3) | `npm test` |
-| 5 | Version numbers in `README.md` and `docs/start/` equal the package version (V2) | `npm test` |
+| 5 | `zorzajs` version numbers in `README.md` and `docs/start/` equal the package version (V2) | `npm test` |
 | 6 | The glTF support table matches the packer's accept and reject lists (V3) | `npm test` |
 | 7 | All of the above, the tests, the type check and the build run on every push to `dev` (T5) | `contributions.yml` |
 
@@ -390,6 +394,7 @@ Each recommendation is the default this plan follows until the owner says otherw
 | Q17 | Keep the glTF field names (`baseColorFactor`, `roughnessFactor`) or shorten them (`color`, `roughness`)? | Keep: one vocabulary for packs and for code |
 | Q18 | Which defaults does a hand-written material get where glTF's default is awkward (glTF's `metallicFactor` default is 1)? | glTF's defaults except `metallicFactor` 0; settled in A1's design note |
 | Q19 | Which TypeScript floor do the docs name? | The lowest version T4 finds passing with `@webgpu/types`, and 6.0 without it |
+| Q20 | Where does work that was started for 0.4.0 and did not ship in it land (environment pieces, water buoyancy, the physics sleep criterion)? | In 0.4.x patch releases before R1; after R1 it waits for 0.6.0, and `S14`/`S15` are gated only if their features ship |
 
 ## Risks
 
