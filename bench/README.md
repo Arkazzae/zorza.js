@@ -565,7 +565,7 @@ nothing in it is timed, so machine load only makes a run slower.
 
 ```
 sh bench/fetch-models.sh                               # once: the models into bench/.models (git-ignored, 48 MB)
-node tools/bench.ts --suite quality                    # all 41 models × 3 engines, ≈10 min
+node tools/bench.ts --suite quality                    # all 44 cases × 3 engines, ≈10 min
 node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-from <run>
 ```
 
@@ -576,7 +576,10 @@ earlier run of the same size derived, for a run with fewer than five
 calibration models), `--previous <run>` (name the reference pictures that
 differ from that run's: *Pictures that change between runs*, below),
 `--launch-when '<shell command>'` (every browser launch waits until the
-command exits 0, for a GPU that other work shares). Output:
+command exits 0, for a GPU that other work shares), `--references a,b` (the
+two engines Zorza is compared with and with each other, default
+`three-webgpu,babylon-webgpu`; `three-webgl` is the one other the page draws,
+for the measurement in *Fog*, below, and is not a reference). Output:
 `bench/results/<name>-quality.json` and `.md`, the three screenshots and three
 difference images of every model in `bench/.shots/<name>-quality/<model>/`
 (more for an engine marked unsteady: `<engine>-2.png`, `-3.png` and their
@@ -592,10 +595,11 @@ machine's GPU.
 
 | Path | Role |
 | --- | --- |
-| `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, which models calibrate the tolerance and which engines are unsteady on which model; the extensions that cannot change the picture; the pinned commit. |
+| `quality/models.ts` | The model list: name, the feature it tests, why it is in the set, the view, which models calibrate the tolerance and which engines are unsteady on which model; the cases that draw a listed model again with copies at depth and fog; the extensions that cannot change the picture; the pinned commit. |
 | `fetch-models.sh`, `quality/glb-from-gltf.ts` | Downloads the listed models, each with its `LICENSE.md` and `metadata.json`, at that commit; assembles the GLB of a model that exists only as `.gltf` (tested in `test/bench/quality-glb-from-gltf.test.ts`). |
-| `quality/fit.ts` | Camera, lights and animation moment, computed in Node from the GLB itself (tested in `test/bench/quality-fit.test.ts`). |
-| `quality/adapters/*.ts`, `quality/entries/*.ts` | One adapter per engine and one bundle entry per reference. |
+| `quality/fit.ts` | Camera, lights, animation moment and the copies at depth, computed in Node from the GLB itself (tested in `test/bench/quality-fit.test.ts` and `quality-fog.test.ts`). |
+| `quality/fog.ts`, `quality/fog-recipe.ts` | The fog each reference adapter gives its engine; the fog colour an HDR-mixing engine needs to match three.js's WebGLRenderer, and what it cannot match (`node bench/quality/fog-recipe.ts`; tested in `test/bench/quality-fog.test.ts` and `quality-fog-recipe.test.ts`). |
+| `quality/adapters/*.ts`, `quality/entries/*.ts` | One adapter per engine and one bundle entry per reference, and one for three.js's WebGLRenderer, which only a run with `--references` draws. |
 | `quality/page.ts`, `pages/quality.html` | The page: one engine, one model, one still picture. |
 | `quality/metrics.ts`, `quality/verdict.ts`, `quality/report.ts` | Picture comparison, tolerance and verdicts, the report (tested in `test/bench/quality-*.test.ts`). |
 | `quality/suite.ts` | The driver: pack, launch, photograph, compare, judge, write. |
@@ -618,7 +622,10 @@ settings, alpha modes, emissive strength, unlit, texture transform, vertex
 colours, clearcoat, transmission, volume, ior, specular, negative scale and
 orientation, node animation, skinning, morph targets, a second UV set,
 `EXT_mesh_gpu_instancing`, and one file that lists material extensions as
-required. Models Zorza is expected to fail are in the set on purpose.
+required. Models Zorza is expected to fail are in the set on purpose. Three
+more cases draw two of these files again under other conditions (`model` in
+`quality/models.ts`, which names the file; nothing more is fetched): three
+copies at depth, without fog and with exponential-squared fog (*Fog*, below).
 
 **Engines.** Zorza through `tools/pack.ts` and its public API (the pack reader,
 `createScene`, `src/anim` for skinned models), as `adapters/zorza.ts` of the
@@ -1085,6 +1092,178 @@ two rules give the same verdict, note and distances.
 `regionDistance` over every tile against the whole-picture measures at
 five frame sizes, `test/bench/quality-report.test.ts` the report's new
 parts, `--previous` and the model list's rules for `unsteady`.
+
+**Fog.** Exponential-squared fog (three.js `FogExp2`, Babylon.js
+`FOGMODE_EXP2`) is judged on cases that draw a listed model three times at
+depth, so one picture holds the same materials under light, middle and heavy
+fog. A case names the file it draws (`model`), its copies and its fog
+(`quality/models.ts`); the fog is a colour, linear Rec. 709 and
+scene-referred, and a density, with the materials drawn without fog
+(`quality/fit.ts` `FogSpec`). The copies stand 1.5 bounding diameters apart
+along the horizontal direction the camera looks in (`fit.ts` `copyOffsets`),
+seen from above the horizon at a pitch where each shows above the one in
+front (`test/bench/quality-fog.test.ts` checks that their boxes do not
+overlap on screen), and camera and lights are fitted to the box of all three.
+Only a model without animation can be copied. No case is a calibration model,
+and the tolerance is still derived from the twelve (below).
+
+| case | file, view | fog: density, colour (linear) | fog factor at the copies' centres | what it shows |
+| --- | --- | --- | --- | --- |
+| `AlphaBlendModeTestRow` | `AlphaBlendModeTest`, pitch 15° | none | – | the control: the placement alone, which all three engines must agree on |
+| `AlphaBlendModeTestFog` | `AlphaBlendModeTest`, pitch 15° | 0.027 per unit, (0.25, 0.30, 0.38); `MatCutoff75` without fog | 0.300, 0.594, 0.817 | opaque (the bed and the opaque column), blended and masked materials; one masked material opted out |
+| `UnlitTestFog` | `UnlitTest`, pitch 24° | 0.032 per unit, (0.25, 0.30, 0.38) | 0.344, 0.538, 0.707 | `KHR_materials_unlit` surfaces, fogged like lit ones |
+
+Fully fogged, Khronos PBR Neutral shows the colour as sRGB (126, 139, 158). The background stays black: no engine fogs it.
+
+What each engine does, read in the vendored sources (paths under
+`bench/.vendor/node_modules/`; three 0.187.0, `@babylonjs/core` 9.38.0, WGSL
+shaders, as WebGPUEngine runs them):
+
+| | three.js WebGLRenderer | three.js WebGPURenderer (the reference) | Babylon.js WebGPUEngine, PBR material (every glTF material) |
+| --- | --- | --- | --- |
+| factor | f = 1 − exp(−density² d²), `fog_fragment.glsl.js:6` | f = 1 − exp(−density² d²), `nodes/fog/Fog.js:61`, built by `NodeManager.js:878-883` | visibility v = 1 / 2.71828^(d² density²), clamped to 0…1 (`ShadersWGSL/ShadersInclude/fogFragmentDeclaration.js:14-16`), then **v^2.2** for PBR materials (`fogFragment.js:6-8`, `toLinearSpace` = pow 2.2 unless `useExactSrgbConversions`, `helperFunctions.js:26-31`; off by default, `Engines/abstractEngine.pure.js:1236`); f = 1 − v^2.2 |
+| distance d | view depth: `vFogDepth = - mvPosition.z` per vertex (`fog_vertex.glsl.js:4`) | view depth: `positionView.z` negated (`Fog.js:28`) | distance from the camera: `length` of the view-space position (`fogVertex.js:6`, `fogFragmentDeclaration.js:10`) |
+| where it is mixed | after tone mapping and the sRGB encode, in display values: `meshphysical.glsl.js:227-232` and `meshbasic.glsl.js:108-113` run `tonemapping_fragment`, `colorspace_fragment`, `fog_fragment`, `premultiplied_alpha_fragment`, `dithering_fragment`; with a render target (post-processing) tone mapping is not inline (`WebGLPrograms.js:179-185`), the output colour space is the linear working space (:217) and so is the fog colour (`UniformsUtils.js:128-147`): the mix is in linear scene colour | before tone mapping, in linear scene colour: `NodeMaterial.setupOutput` (`NodeMaterial.js:1206-1222`, called at :539) mixes into the material output; with tone mapping or sRGB output the scene is drawn into a linear half-float target (`Renderer.js:1886-1906`, `needsFrameBufferTarget` :2932-2938) and a separate output pass tone-maps and encodes it (`_renderOutput` :2293) | before exposure, tone mapping and the encode, in linear scene colour: `pbr.fragment.js` :633-636 (`fogFragment` before `pbrBlockImageProcessing`; `imageProcessingFunctions.js:29-48`) |
+| fog colour | converted to the output colour space, sRGB on the canvas (`WebGLMaterials.js:27`, `getUnlitUniformColorSpace`, `UniformsUtils.js:128-147`): a hex colour is mixed as its own display value, so full fog shows the hex exactly | the `Color`'s stored linear-sRGB values (`reference('color')`): full fog shows the tone-mapped colour | `scene.fogColor` taken as gamma-encoded and decoded with pow 2.2 for PBR (`materialHelper.functions.js:39-49`, `BindFogParameters(…, true)` at `pbrBaseMaterial.pure.js:1803`; `Color3.toLinearSpaceToRef`, `Maths/math.color.pure.js:601-611`, is pow(c, 2.2) unless exact, :6-8 and `Maths/math.constants.js:10`) |
+| opt-out | `material.fog = false` (`WebGLPrograms.js:325`; default true, `MeshStandardMaterial.js:402`, `MeshBasicMaterial.js:231`) | `material.fog = false` (`NodeMaterial.js:77`; copied from a glTF material by `NodeLibrary.fromMaterial`) | `material.fogEnabled = false` or `mesh.applyFog = false` (`materialHelper.functions.js:595-596, 616`; `pbrBaseMaterial.pure.js:1456`) |
+| unlit | fogged (`meshbasic.glsl.js:111`) | fogged (every node material, `setupOutput`) | fogged (`KHR_materials_unlit` is a PBR material with `unlit`; the power 2.2 applies too) |
+| blended | rgb mixed, alpha kept, premultiplied after | rgb mixed, alpha kept (`Fog.js:95`), premultiplied after | rgb mixed, alpha kept (`fogFragment.js:9`), premultiplied after (`pbrBlockImageProcessing.js:12-13`) |
+| background | not fogged; the clear colour is written in the output colour space (`WebGLBackground.js:239-241`): a hex shows as itself | not fogged (the background mesh has `fog = false`, `Background.js:125`); the clear colour goes into the linear target (`Background.js:68`) and is tone-mapped like a fogged surface | not fogged; `scene.clearColor` written to the canvas as it is (`scene.pure.js:4438-4440`) |
+
+The two references therefore draw the same fog only when Babylon.js is given
+density ρ / √2.2 (its visibility (exp(−(ρ d)² / 2.2))^2.2 is exactly
+exp(−(ρ d)²)) and colour c^(1/2.2) (decoded back to c), which its adapter
+does and records (`quality/fog.ts` `babylonFog`; it refuses a Babylon.js with
+exact sRGB conversions, whose curve no density undoes). three.js gets
+`FogExp2` with the colour set as linear sRGB. What stays different is the
+distance: Babylon's is longer off the view axis, by up to 9.5 % in the corners
+of a 4:3 frame at 30° (√(1 + tan²15° (1 + (4/3)²)) = 1.0952), which moves the
+fog factor by at most 0.067 there (where ρ · depth = 0.955, computed in Node)
+and by at most 0.007 at the copies' centres. The Zorza adapter places the copies
+and records "fog requested, not supported yet" as a warning, so its verdict on
+a fog case is honestly `differs` until the engine draws fog.
+
+Measured on 2026-12-01 (i7-12700K, RTX 4070 SUPER, Chrome 158 on Linux), in one run
+with the twelve calibration models; an earlier run of the three cases alone
+gave the same pictures, by hash:
+
+| case | three.js vs Babylon.js: mean, local | Zorza vs three.js | Zorza vs Babylon.js | verdict |
+| --- | --- | --- | --- | --- |
+| `AlphaBlendModeTestRow` | 1.71, 4.05 | 0.50, 0.82 | 1.79, 4.25 | agrees |
+| `AlphaBlendModeTestFog` | 1.14, 2.81 | 23.44, 53.88 | 23.92, 53.17 | differs |
+| `UnlitTestFog` | 1.84, 2.67 | 28.70, 56.60 | 29.94, 56.89 | differs |
+
+The same run proves the tolerance untouched: with the twelve calibration
+models it derived mean 6.173969898840365, local 18.456705729166668, the
+release run's, and their 24 reference pictures were those of the release
+0.2.0b run to the bit (hashed from that run's pictures, as `--previous` does
+for a record without hashes). On both fog cases the references are far
+inside the tolerance (mean 1.14 and 1.84, local 2.81 and 2.67, against 6.17
+and 18.46), so the distance they do not share does not show on these scenes;
+computed in Node it moves the fog factor by at most 0.007 at the copies'
+centres.
+Given each engine's own convention instead, as an experiment that is not
+kept (Babylon.js given density ρ and the colour sRGB-encoded, as its API
+takes a colour), they differed by mean 12.89, local 26.69 on
+`AlphaBlendModeTestFog` and 22.49, 25.29 on `UnlitTestFog`, both `reference
+disagreement`; three.js's pictures were the same in both runs (by hash), so
+the whole change was Babylon's fog, and its power 2.2 on the visibility is the
+cause: Babylon.js at density ρ is three.js at ρ √2.2 = 1.48 ρ (the pow 2.2
+decode of an sRGB-encoded colour moves full fog by under 2 of 255). three.js
+(both renderers) and Zorza's planned fog follow one convention, f = 1 −
+exp(−(ρ · depth)²); Babylon.js's PBR materials another, radial distance and
+the visibility to the power 2.2.
+
+**WebGLRenderer against WebGPURenderer.** three.js's two renderers mix fog in
+different places, so the same `FogExp2` differs between them even at full fog,
+by the tone mapper: full fog of (0.25, 0.30, 0.38) is (137, 149, 166) in
+WebGLRenderer and (126, 139, 158) in WebGPURenderer (computed). `--references
+three-webgpu,three-webgl` draws WebGLRenderer in Babylon's place
+(`quality/entries/three-webgl.ts`, a measurement only, not a reference), with
+the fog colour Neutral(c), so that no fog and full fog agree and what remains
+is where the two mix (`fog.ts` `webglHorizonColor`). WebGL contexts fail here
+with `--use-angle=vulkan`, so that run used `--use-angle=gl`; three.js
+WebGPURenderer's and Zorza's pictures were the same as under Vulkan, by hash.
+
+| case | three-webgpu vs three-webgl: mean, local | covered pixels > 8 apart |
+| --- | --- | --- |
+| `AlphaBlendModeTestRow` (no fog: the two renderers' own difference) | 2.17, 6.55 | 7.9 % |
+| `AlphaBlendModeTestFog` | 5.83, 22.34 | 40.1 % |
+| `UnlitTestFog` | 8.50, 11.05 | 100 % |
+
+Computed in Node for `UnlitTest`'s two unlit colours at the copies' fog
+factors, the two mixes differ by a mean of 9.1–10.9 of 255 on the orange and
+5.0–7.1 on the blue, as measured.
+
+**The colour recipe** (`quality/fog-recipe.ts`, `node bench/quality/fog-recipe.ts
+[exposure]`). A scene written for WebGLRenderer with tone mapper T₃ at
+exposure e and fog colour C (sRGB) shows mix(encode(T₃(e, L)), C, f): full fog
+is C, whatever T₃ is. An engine that mixes fog in linear scene colour before
+its exposure E and tone mapper T shows encode(T(E · mix(L, F, f))), so full
+fog shows C when F = T⁻¹(decode(C)) / E. Zorza's tone mappers
+(`src/render/post-tonemap.ts`, applied after the exposure in the output pass,
+`shaders/output.wgsl.ts:103-104`):
+
+- ACES (Hill's fit) is three.js's `ACESFilmicToneMapping` exactly: the same
+  matrices, rational fit and clamp (`tonemapping_pars_fragment.glsl.js:35-74`
+  against `ACES_INPUT_ROWS`, `ACES_OUTPUT_ROWS`, `ACES_FIT`), except that
+  three.js multiplies by exposure / 0.6 first. three.js's exposure 0.96 is
+  Zorza's 1.6 (tested on 500 random colours to 1e-12), and then unfogged
+  pixels are identical. The inverse is closed: F = M_in⁻¹ · fit⁻¹(M_out⁻¹ ·
+  decode(C)) / E, fit⁻¹ the root of a quadratic. It exists for every C whose
+  M_out⁻¹ · decode(C) lies in the fit's range [−0.00038, 1.0165) and whose
+  M_in⁻¹ · v has no negative channel, which an unsigned scene colour cannot
+  hold; white is reached at a finite input (16.04 at E = 1.6), saturated
+  colours are not (#ff4000 misses by 24.8 of 255, #20ff20 by 194.6, #0040ff
+  by 138.5, with the negative channel set to 0).
+- Khronos PBR Neutral (the default) is three.js's `NeutralToneMapping` at the
+  same exposure. Its inverse is closed too (`fog-recipe.ts`
+  `neutralInverse`), but its peak never reaches 1 and is desaturated towards
+  white near it: no channel of C can be 255 and a bright saturated C is out
+  of reach.
+- AgX: Zorza's is the minimal fit with sRGB-primaries matrices, three.js's is
+  Filament's through Rec. 2020: different curves (up to 20.1 of 255 apart
+  unfogged on the lit colours of the tables). Its inverse is solved per channel between the matrices; white
+  and saturated colours are out of reach.
+- Linear: F = decode(C) / E, exact for every C. three.js's `NoToneMapping`
+  has no exposure and no clamp before the fog mix (the 8-bit canvas clamps
+  after it); Zorza's linear mapper at exposure 1 matches it unfogged.
+
+| fog C (sRGB) | F for ACES, three.js exposure 0.96 → Zorza ACES at 1.6 | F for Neutral at 0.96 |
+| --- | --- | --- |
+| #9fb4c8 | (0.2695, 0.3935, 0.5695) | (0.4028, 0.5171, 0.6433) |
+| #808080 | (0.1894, 0.1894, 0.1894) | (0.2665, 0.2665, 0.2665) |
+| #3a4250 | (0.06150, 0.07321, 0.09638) | (0.08574, 0.09842, 0.1252) |
+| #c8b496 | (0.5506, 0.3891, 0.2342) | (0.6433, 0.5171, 0.3594) |
+| #e0e8f0 | (0.8882, 1.271, 1.903) | (0.9019, 0.9742, 1.050) |
+
+Between no fog and full fog no colour makes the two agree: mixing linear
+light and then encoding is not encoding and then mixing. The largest
+difference over the five fog colours above, per lit colour, for three.js
+ACESFilmic at 0.96 against Zorza's ACES at 1.6 with the recipe colour (0–255
+per channel; the script prints the other pairings):
+
+| lit colour (linear) | f 0.1 | f 0.25 | f 0.5 | f 0.75 | f 0.9 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| black | 101.51 | 129.80 | 102.42 | 54.14 | 22.05 |
+| dark grey 0.02 | 90.82 | 116.98 | 92.98 | 49.32 | 20.11 |
+| mid grey 0.18 | 35.72 | 50.68 | 43.37 | 23.81 | 9.83 |
+| light grey 0.6 | 9.80 | 22.80 | 37.54 | 36.33 | 20.97 |
+| white 1 | 13.38 | 32.02 | 56.43 | 61.26 | 39.31 |
+| red (0.5, 0.05, 0.02) | 84.49 | 109.18 | 87.25 | 46.40 | 18.94 |
+| green (0.05, 0.4, 0.05) | 64.40 | 85.00 | 69.36 | 37.26 | 15.27 |
+| blue (0.02, 0.05, 0.5) | 75.62 | 97.48 | 82.79 | 45.61 | 18.87 |
+| highlight 4 | 18.27 | 45.25 | 87.93 | 120.72 | 112.21 |
+| warm emissive (8, 3, 0.5) | 19.70 | 49.17 | 96.95 | 140.26 | 146.92 |
+
+The worst cases are dark surfaces in light fog, where the HDR mix is brighter
+(the encode is concave: a black surface half fogged is C / 2 in display values
+and 0.54–0.93 C in HDR for the five fog colours), and bright highlights and emissive in heavy fog,
+which the HDR mix keeps above the tone mapper's shoulder while the display
+mix pulls them straight towards C. The largest over every fog colour, lit
+colour and factor is 146.92 (the dark fog #3a4250 on the warm emissive at
+f 0.9); for the light fog #e0e8f0 129.80 (black at f 0.25). Only mixing in
+display values reproduces WebGLRenderer at every distance.
 
 **Reading a report.** A verdict is about the picture, not about the feature
 the model is named after.

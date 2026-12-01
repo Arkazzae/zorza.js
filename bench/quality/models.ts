@@ -10,6 +10,8 @@
 // and assembles a GLB from them byte for byte (glb-from-gltf.ts), and all three
 // engines get that GLB.
 
+import type { CopiesSpec, FogSpec } from './fit.ts';
+
 export const ASSETS_REPO = 'https://github.com/KhronosGroup/glTF-Sample-Assets';
 /** The commit every file is fetched at; change it here and run bench/fetch-models.sh again. */
 export const ASSETS_COMMIT = 'e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea';
@@ -18,11 +20,23 @@ export type Feature =
   | 'metallic-roughness' | 'normal maps' | 'texture coordinates and samplers' | 'alpha modes' | 'emissive strength'
   | 'unlit' | 'texture transform' | 'vertex colours' | 'clearcoat' | 'transmission' | 'volume' | 'ior' | 'specular'
   | 'scale and orientation' | 'node animation' | 'skinning' | 'morph targets' | 'multiple UV sets' | 'instancing'
-  | 'required extensions';
+  | 'required extensions' | 'fog';
 
 export interface ModelSpec {
-  /** Folder and file name in the repository: Models/<name>/glTF-Binary/<name>.glb. */
+  /**
+   * The case's name in the report, the shots and the pack. Without `model` also the folder and file
+   * name in the repository: Models/<name>/glTF-Binary/<name>.glb.
+   */
   readonly name: string;
+  /**
+   * A case that draws another listed model's file under other conditions (copies, fog): that model's
+   * name. fetch-models.sh fetches it once, for the model's own entry.
+   */
+  readonly model?: string;
+  /** The model drawn several times at depth (fit.ts copyOffsets); only a model without animation. */
+  readonly copies?: CopiesSpec;
+  /** Fog over the scene (fit.ts FogSpec): the colour is linear, scene-referred. Never on a calibration model. */
+  readonly fog?: FogSpec;
   /** The feature it tests; the report's summary groups by it. */
   readonly feature: Feature;
   /** Why it is in the set. */
@@ -69,8 +83,18 @@ export const NEUTRAL_EXTENSIONS: readonly string[] = ['KHR_xmp', 'KHR_xmp_json_l
 /** The extensions of a file's `extensionsUsed` that can change the picture. */
 export const pictureExtensions = (used: readonly string[] | undefined): string[] => (used ?? []).filter((e) => !NEUTRAL_EXTENSIONS.includes(e));
 
+/** The file a case draws: its `model`, or the model named like the case. */
+export const fileOf = (m: ModelSpec): string => m.model ?? m.name;
+
 /** Flat test cards face +Z: seen head-on, every label reads. */
 const FRONT: readonly [number, number] = [0, 0];
+/**
+ * The fog cases' scene: three copies of the model receding from the camera, each the next 1.5
+ * bounding diameters further, seen from above the horizon so each shows above the one in front.
+ */
+const ROW: CopiesSpec = { count: 3, spacing: 1.5 };
+/** A blue-grey fog, linear: fully fogged, Khronos PBR Neutral at exposure 1 shows it as sRGB (126, 139, 158). */
+const FOG_COLOR: [number, number, number] = [0.25, 0.3, 0.38];
 
 export const MODELS: readonly ModelSpec[] = [
   // Plain metallic-roughness PBR.
@@ -134,4 +158,20 @@ export const MODELS: readonly ModelSpec[] = [
 
   // A file may demand what the packer only tolerates when it is optional.
   { name: 'PotOfCoalsAnimationPointer', feature: 'required extensions', reason: 'lists KHR_materials_transmission, volume and specular as required, which the packer accepts with a warning only when they are merely used' },
+
+  // Fog: listed models drawn three times at depth, so one picture holds the same materials under light,
+  // middle and heavy fog (bench/README.md, Fog). Densities give a fog factor of about 0.3, 0.6 and 0.8 at
+  // the copies' centres (test/bench/quality-fog.test.ts). The row without fog is the control: where it
+  // agrees, a fog case's difference is the fog's.
+  { name: 'AlphaBlendModeTestRow', model: 'AlphaBlendModeTest', feature: 'alpha modes', view: [0, 15], copies: ROW, reason: 'the fog cases\' scene without fog: the alpha-mode card three times at depth, so a fog case\'s difference is the fog\'s where this one agrees' },
+  {
+    name: 'AlphaBlendModeTestFog', model: 'AlphaBlendModeTest', feature: 'fog', view: [0, 15], copies: ROW,
+    fog: { color: FOG_COLOR, density: 0.027, exempt: ['MatCutoff75'] },
+    reason: 'exponential-squared fog on opaque, blended and masked materials at three distances, with one masked material (cutoff 0.75) opted out of fog',
+  },
+  {
+    name: 'UnlitTestFog', model: 'UnlitTest', feature: 'fog', view: [0, 24], copies: ROW,
+    fog: { color: FOG_COLOR, density: 0.032 },
+    reason: 'exponential-squared fog on KHR_materials_unlit surfaces, which are fogged like lit ones, at three distances',
+  },
 ];

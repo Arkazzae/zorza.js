@@ -11,6 +11,7 @@
 
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
+import { babylonFog, describeFog } from '../fog.ts';
 
 /** Frames per second the glTF loader converts key times with (its `targetFps` default). */
 const LOADER_FPS = 60;
@@ -127,6 +128,33 @@ export function createBabylonAdapter(B: any, registeredGLTFExtensions?: Readonly
       for (const l of [...scene.lights]) l.dispose();
       for (const c of [...scene.cameras]) c.dispose();
       if (dropped) notes.push(`${dropped} light(s) or camera(s) stored in the file left out`);
+
+      // Copies (fit.ts copyOffsets): the loader's root cloned with its hierarchy (meshes cloned, not instanced, sharing
+      // geometry and materials) and moved by its offset; the root carries no transform in a right-handed scene.
+      if (spec.copies) {
+        const root = scene.meshes.find((m: any) => m.name === '__root__' && !m.parent);
+        if (!root) throw new Error('babylon: no __root__ node to copy');
+        spec.copies.forEach((t, k) => {
+          const copy = k === 0 ? root : root.instantiateHierarchy(null, { doNotInstantiate: true });
+          copy.setEnabled(true);
+          copy.position.addInPlace(new B.Vector3(t[0], t[1], t[2]));
+        });
+        notes.push(`${spec.copies.length} copies at depth (instantiateHierarchy with doNotInstantiate: clones sharing geometry and materials)`);
+      }
+      if (spec.fog) {
+        // Babylon's PBR shader raises the fog visibility to the power 2.2 and decodes the colour with it (fog.ts
+        // babylonFog); the density and colour given here undo both. Its distance, the length of the view-space
+        // position, stays: it is not the view depth three.js uses (bench/README.md, Fog).
+        const f = babylonFog(spec.fog, engine.useExactSrgbConversions === true);
+        scene.fogEnabled = true;
+        scene.fogMode = B.Scene.FOGMODE_EXP2;
+        scene.fogDensity = f.density;
+        scene.fogColor = new B.Color3(f.color[0], f.color[1], f.color[2]);
+        const exempt = new Set(spec.fog.exempt ?? []), off = new Set<string>();
+        for (const m of scene.materials) if (exempt.has(m.name)) { m.fogEnabled = false; off.add(m.name); }
+        for (const name of exempt) if (!off.has(name)) throw new Error(`babylon: no material '${name}' to draw without fog`);
+        notes.push(`${describeFog(spec.fog)}: Scene.fogMode FOGMODE_EXP2, fogDensity ${f.density.toPrecision(6)} (ρ / √2.2) and fogColor (${f.color.map((c) => c.toFixed(4)).join(', ')}) (c^(1/2.2)), which undo the PBR shader's power 2.2 on the visibility and the colour; distance = length of the view-space position${exempt.size ? '; material.fogEnabled = false on the exempt' : ''}`);
+      }
 
       for (const l of spec.lights) {
         const light = new B.PointLight('light', new B.Vector3(l.position[0], l.position[1], l.position[2]), scene);

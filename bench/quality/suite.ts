@@ -27,7 +27,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ASSETS_COMMIT, ASSETS_REPO, MODELS, UNSTEADY_LAUNCHES, pictureExtensions, type ModelSpec } from './models.ts';
+import { ASSETS_COMMIT, ASSETS_REPO, MODELS, UNSTEADY_LAUNCHES, fileOf, pictureExtensions, type ModelSpec } from './models.ts';
 import { DEFAULT_TIME, DEFAULT_VIEW, fitScene, readGlb, type SceneSpec } from './fit.ts';
 import { comparePictures, differenceImage, pictureStats, type Picture } from './metrics.ts';
 import { deriveTolerance, distanceOf, judge, judgeWhole, summarise, type Measured, type Tolerance } from './verdict.ts';
@@ -37,6 +37,21 @@ import {
 
 /** Zorza, then the two references. */
 export const QUALITY_ENGINES = ['zorza', 'three-webgpu', 'babylon-webgpu'];
+/**
+ * Engines the quality page can also draw, for a measurement with --references (not references of
+ * the suite): three.js's WebGLRenderer, which mixes fog after tone mapping (bench/README.md, Fog).
+ */
+export const OTHER_QUALITY_ENGINES = ['three-webgl'];
+
+/** Zorza and the two engines a run compares it with: the suite's references, or two the run names (--references). */
+export function qualityEngines(references?: readonly string[]): string[] {
+  const engines = [QUALITY_ENGINES[0], ...(references ?? QUALITY_ENGINES.slice(1))];
+  const known = [...QUALITY_ENGINES.slice(1), ...OTHER_QUALITY_ENGINES];
+  if (engines.length !== 3 || new Set(engines).size !== 3 || !engines.slice(1).every((e) => known.includes(e))) {
+    throw new Error(`quality: --references must name two different engines of ${known.join(', ')}, not ${engines.slice(1).join(', ')}`);
+  }
+  return engines;
+}
 
 /** The SHA-256 of a picture's RGB bytes: equal pictures, equal hashes, whatever their PNG encoding. */
 export const pictureHash = (p: Picture): string => createHash('sha256').update(p.rgb).digest('hex');
@@ -118,6 +133,11 @@ export interface QualityOptions {
   previous?: string;
   /** Shell command every browser launch waits for (until it exits 0): for a GPU shared with other work. */
   launchWhen?: string;
+  /**
+   * The two engines Zorza is compared with, and with each other (default the suite's references,
+   * QUALITY_ENGINES). For a measurement between other engines of the page (OTHER_QUALITY_ENGINES).
+   */
+  references?: string[];
   /** Hash of the tree being measured (src/, shaders/, tools/pack/), from the caller that built it. */
   engineHash: string;
   engineRoot: string;
@@ -167,11 +187,13 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const fetched = (await readFile(join(modelsDir, 'commit.txt'), 'utf8').catch(() => '')).trim();
   if (fetched !== ASSETS_COMMIT) throw new Error(`quality: bench/.models ${fetched ? `holds commit ${fetched}, not ${ASSETS_COMMIT}` : 'is missing'}: run sh bench/fetch-models.sh`);
   for (const m of list) {
-    if (!(await stat(join(modelsDir, m.name, `${m.name}.glb`)).catch(() => null))) throw new Error(`quality: bench/.models/${m.name}/${m.name}.glb is missing: run sh bench/fetch-models.sh`);
+    const file = fileOf(m);
+    if (!(await stat(join(modelsDir, file, `${file}.glb`)).catch(() => null))) throw new Error(`quality: bench/.models/${file}/${file}.glb is missing: run sh bench/fetch-models.sh`);
   }
   await mkdir(packDir, { recursive: true });
   await mkdir(rawDir, { recursive: true });
-  console.log(`quality: ${list.length} model(s) × ${QUALITY_ENGINES.join(', ')} at ${width}x${height}`);
+  const engines = qualityEngines(o.references);
+  console.log(`quality: ${list.length} model(s) × ${engines.join(', ')} at ${width}x${height}`);
 
   let waited = false;
   const gate = async (): Promise<void> => {
@@ -259,11 +281,11 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
     return { ok: false, failure: last?.failure ?? 'error', error: last?.error ?? '', warnings: [], notes: [], attempts: o.retries + 1 };
   };
 
-  const [zorza, ...references] = QUALITY_ENGINES;
+  const [zorza, ...references] = engines;
   const results: ModelResult[] = [];
   try {
     for (const [index, spec] of list.entries()) {
-      const dir = join(modelsDir, spec.name), glb = join(dir, `${spec.name}.glb`);
+      const file = fileOf(spec), dir = join(modelsDir, file), glb = join(dir, `${file}.glb`);
       const metadata = JSON.parse(await readFile(join(dir, 'metadata.json'), 'utf8').catch(() => '{}'));
       const licences: Licence[] = (Array.isArray(metadata.legal) ? metadata.legal : []).map((l: any) => ({ spdx: String(l.spdx ?? l.license ?? '?'), artist: l.artist, owner: l.owner, what: l.what }));
       const result: ModelResult = {
@@ -271,13 +293,14 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
         pack: { ok: false, warnings: [] }, scene: null, engines: {}, comparisons: {},
         verdict: { overall: 'not judged', perReference: {}, note: '' },
       };
+      if (spec.model) result.model = spec.model;
       if (spec.unsteady?.length) result.unsteady = spec.unsteady.map((u) => ({ ...u }));
       results.push(result);
       try {
         const doc = readGlb(new Uint8Array(await readFile(glb)));
         result.extensionsUsed = Array.isArray(doc.json.extensionsUsed) ? doc.json.extensionsUsed.map(String) : [];
-        const { bounds: _bounds, ...scene } = fitScene(doc, width / height, spec.view ?? DEFAULT_VIEW, spec.animation ?? 0, spec.time ?? DEFAULT_TIME);
-        result.scene = scene;
+        const { bounds: _bounds, ...scene } = fitScene(doc, width / height, spec.view ?? DEFAULT_VIEW, spec.animation ?? 0, spec.time ?? DEFAULT_TIME, spec.copies);
+        result.scene = spec.fog ? { ...scene, fog: { ...spec.fog, color: [...spec.fog.color], ...(spec.fog.exempt ? { exempt: [...spec.fog.exempt] } : {}) } } : scene;
       } catch (e) {
         result.sceneError = (e as Error).message;
       }
@@ -292,18 +315,18 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
       // Pictures by id: the engine's name for its first, `name#k` for its k-th launch when it is unsteady.
       const pictures = new Map<string, Picture>();
       const unsteady = new Set((spec.unsteady ?? []).map((u) => u.engine));
-      for (const engine of QUALITY_ENGINES) {
+      for (const engine of engines) {
         let outcome: EngineOutcome;
         if (!result.scene) outcome = { ok: false, failure: 'no-scene', error: result.sceneError ?? '', warnings: [], notes: [], attempts: 0 };
         else if (engine === zorza && !result.pack.ok) outcome = { ok: false, failure: 'no-pack', error: 'the packer rejected the file', warnings: [], notes: [], attempts: 0 };
         else {
-          const file = engine === zorza ? `/data/quality/${spec.name}.bin` : `/models/${spec.name}/${spec.name}.glb`;
+          const url = engine === zorza ? `/data/quality/${spec.name}.bin` : `/models/${file}/${file}.glb`;
           const launches = unsteady.has(engine) ? UNSTEADY_LAUNCHES : 1;
-          outcome = await cell(engine, file, result.scene, join(shotsDir, spec.name, shotName(engine, 0)));
+          outcome = await cell(engine, url, result.scene, join(shotsDir, spec.name, shotName(engine, 0)));
           // Each further launch proves it rendered as the first did; one that gives no picture leaves the engine
           // with none, since a verdict on fewer pictures would leave a choice open in Zorza's favour.
           for (let k = 1; outcome.ok && k < launches; k++) {
-            const again = await cell(engine, file, result.scene, join(shotsDir, spec.name, shotName(engine, k)));
+            const again = await cell(engine, url, result.scene, join(shotsDir, spec.name, shotName(engine, k)));
             if (!again.ok) {
               outcome = { ...again, error: `launch ${k + 1} of ${launches}: ${again.error ?? ''}`, attempts: outcome.attempts + again.attempts };
               break;
@@ -386,7 +409,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
       machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version, gpu: seen.gpu },
       chrome: seen.chrome, chromeFlags: seen.flags, engineHash: o.engineHash,
       versions: Object.fromEntries(['three', '@babylonjs/core', '@babylonjs/loaders', 'esbuild'].filter((k) => versions[k]).map((k) => [k, versions[k]])),
-      assets: { repo: ASSETS_REPO, commit: ASSETS_COMMIT }, size: { width, height }, engines: QUALITY_ENGINES, reportDir: rel(join(o.benchDir, 'results')),
+      assets: { repo: ASSETS_REPO, commit: ASSETS_COMMIT }, size: { width, height }, engines, reportDir: rel(join(o.benchDir, 'results')),
     },
     tolerance,
     models: results,

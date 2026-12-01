@@ -20,7 +20,8 @@ import { pathToFileURL } from "node:url";
 const { ASSETS_REPO, ASSETS_COMMIT, MODELS } = await import(pathToFileURL(process.argv[1]).href);
 console.log(ASSETS_REPO);
 console.log(ASSETS_COMMIT);
-for (const m of MODELS) console.log(m.container === "gltf" ? `${m.name}:gltf` : m.name);
+// A case with a model field draws the file of another entry, which fetches it.
+for (const m of MODELS) if (!m.model) console.log(m.container === "gltf" ? `${m.name}:gltf` : m.name);
 ' "$here/quality/models.ts")"
 repo="$(printf '%s\n' "$list" | sed -n 1p)"
 commit="$(printf '%s\n' "$list" | sed -n 2p)"

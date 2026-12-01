@@ -12,6 +12,7 @@ import { fetchPackStream, placeModel } from '../../../src/asset/pack-reader.ts';
 import { clipMask, compileGraph, createAnimWorld, createClip, createSkeleton, type AnimClip, type AnimWorld, type LayerDesc } from '../../../src/anim/index.ts';
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
+import { describeFog } from '../fog.ts';
 
 export function createAdapter(): QualityAdapter {
   let engine: Engine;
@@ -60,8 +61,16 @@ export function createAdapter(): QualityAdapter {
             skinned.push({ mesh, skeleton: tm.skeleton, morphSkeleton: morph ? morph.skeleton : -1, firstWeight: morph ? morph.firstWeight : 0 });
           }
         });
-        statics.push(...placeModel(pc, name, [0, 0, 0]).filter((s) => !animatedMorph.has(s.mesh)));
+        // Copies (fit.ts copyOffsets) are placed like the model, once per offset; fit.ts allows them only without animation.
+        for (const t of spec.copies ?? [[0, 0, 0]]) statics.push(...placeModel(pc, name, t).filter((s) => !animatedMorph.has(s.mesh)));
       }
+      if (spec.copies) {
+        if (skinned.length) throw new Error('zorza: copies of a skinned or morph-animated model are not supported');
+        notes.push(`${spec.copies.length} copies at depth (placeModel at each offset)`);
+      }
+      // The engine has no fog yet: the request is recorded as a warning, the picture drawn without it, and the
+      // verdict is what that picture earns against references that draw the fog.
+      if (spec.fog) warnings.push(`fog requested (${describeFog(spec.fog)}), not supported yet: drawn without fog`);
       const lights: LightDesc[] = spec.lights.map((l) => ({ kind: 'point', position: l.position, color: l.color, intensity: l.intensity, range: l.range, layer: 0 }));
       const content: SceneContent = { meshes: pc.meshes, textures: pc.textures, materials: pc.materials, statics, lights };
       const skeletonIds = [...new Set(skinned.flatMap((s) => [s.skeleton, s.morphSkeleton]).filter((s) => s >= 0))];

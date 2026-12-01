@@ -1,4 +1,4 @@
-// Quality page: ?engine=zorza|three-webgpu|babylon-webgpu&w=1280&h=960
+// Quality page: ?engine=zorza|three-webgpu|babylon-webgpu|three-webgl&w=1280&h=960
 // One engine, one model, one still picture. Exposes globalThis.__quality for
 // bench/quality/suite.ts:
 //   ready, error, engine, version, canvas   state after the engine started
@@ -18,6 +18,8 @@ const MODULES: Record<string, string> = {
   zorza: './adapters/zorza.js',
   'three-webgpu': '../bundles/quality-three-webgpu.js',
   'babylon-webgpu': '../bundles/quality-babylon-webgpu.js',
+  // Not a reference: drawn only when a run names it with --references (suite.ts OTHER_QUALITY_ENGINES).
+  'three-webgl': '../bundles/quality-three-webgl.js',
 };
 
 const params = new URLSearchParams(location.search);

@@ -6,11 +6,17 @@
 // need, each recorded in `notes`: lights and cameras stored in the file are
 // taken out, every texture gets the anisotropy the other engines use, and
 // frustum culling is off so a pose that leaves its rest bounds is still drawn.
+//
+// The same code drives WebGLRenderer for a measurement (entries/three-webgl.ts,
+// not a reference of the suite): it mixes fog after tone mapping, and gets the
+// fog colour whose fully fogged surface WebGPURenderer shows (fog.ts
+// webglHorizonColor), so the two differ by where they mix alone.
 
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
+import { describeFog, webglHorizonColor } from '../fog.ts';
 
-export function createThreeAdapter(THREE: any, GLTFLoader: any): QualityAdapter {
+export function createThreeAdapter(THREE: any, GLTFLoader: any, backend: 'webgpu' | 'webgl'): QualityAdapter {
   let renderer: any;
   let scene: any;
   let camera: any;
@@ -21,19 +27,25 @@ export function createThreeAdapter(THREE: any, GLTFLoader: any): QualityAdapter 
   const extra: Record<string, unknown> = {};
 
   return {
-    id: 'three-webgpu', version: THREE.REVISION,
+    id: `three-${backend}`, version: THREE.REVISION,
     async init(canvas: HTMLCanvasElement, w: number, h: number) {
       width = w; height = h;
-      renderer = new THREE.WebGPURenderer({ canvas, antialias: true, powerPreference: 'high-performance', trackTimestamp: false });
-      await renderer.init();
-      if (!renderer.backend.isWebGPUBackend) throw new Error('three: WebGPURenderer fell back to its WebGL2 backend');
+      if (backend === 'webgpu') {
+        renderer = new THREE.WebGPURenderer({ canvas, antialias: true, powerPreference: 'high-performance', trackTimestamp: false });
+        await renderer.init();
+        if (!renderer.backend.isWebGPUBackend) throw new Error('three: WebGPURenderer fell back to its WebGL2 backend');
+      } else {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      }
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
       renderer.toneMapping = THREE.NeutralToneMapping;
       renderer.toneMappingExposure = 1;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.setClearColor(0x000000, 1);
-      notes.push('WebGPURenderer: half-float MSAA 4× target resolved, then an output pass (NeutralToneMapping, sRGB)');
+      notes.push(backend === 'webgpu'
+        ? 'WebGPURenderer: half-float MSAA 4× target resolved, then an output pass (NeutralToneMapping, sRGB)'
+        : 'WebGLRenderer: NeutralToneMapping and the sRGB encode inline in the material shaders, then fog; MSAA of the default framebuffer (antialias: true)');
     },
     async load(url: string, spec: SceneSpec) {
       const buffer = await (await fetch(url)).arrayBuffer();
@@ -59,6 +71,28 @@ export function createThreeAdapter(THREE: any, GLTFLoader: any): QualityAdapter 
       for (const o of drop) o.removeFromParent();
       if (drop.length) notes.push(`${drop.length} light(s) or camera(s) stored in the file left out`);
       notes.push(`anisotropy 8 on ${textures} texture(s) (GLTFLoader's default is 1); frustum culling off`);
+      // Copies (fit.ts copyOffsets): clones share geometry and materials; each moves by its offset from where the file puts it.
+      if (spec.copies) {
+        spec.copies.forEach((t, k) => {
+          const copy = k === 0 ? gltf.scene : gltf.scene.clone();
+          copy.position.set(copy.position.x + t[0], copy.position.y + t[1], copy.position.z + t[2]);
+          if (k > 0) scene.add(copy);
+        });
+        notes.push(`${spec.copies.length} copies at depth (Object3D.clone: shared geometry and materials)`);
+      }
+      if (spec.fog) {
+        // FogExp2 takes the colour in the working colour space (linear sRGB). WebGPURenderer mixes it so, before tone
+        // mapping; WebGLRenderer converts it to the output colour space and mixes after tone mapping.
+        const color = backend === 'webgpu' ? spec.fog.color : webglHorizonColor(spec.fog);
+        scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(color[0], color[1], color[2], THREE.LinearSRGBColorSpace), spec.fog.density);
+        const exempt = new Set(spec.fog.exempt ?? []), off = new Set<string>();
+        scene.traverse((o: any) => {
+          if (!o.isMesh) return;
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && exempt.has(m.name)) { m.fog = false; off.add(m.name); }
+        });
+        for (const name of exempt) if (!off.has(name)) throw new Error(`three: no material '${name}' to draw without fog`);
+        notes.push(`${describeFog(spec.fog)}: scene.fog = FogExp2${backend === 'webgl' ? ` with linear colour (${color.map((c) => c.toFixed(4)).join(', ')}), the colour's Neutral tone mapping, so that full fog shows what WebGPURenderer shows` : ''}; distance = view depth${exempt.size ? '; material.fog = false on the exempt' : ''}`);
+      }
       for (const l of spec.lights) {
         const light = new THREE.PointLight(new THREE.Color().setRGB(l.color[0], l.color[1], l.color[2], THREE.LinearSRGBColorSpace), l.intensity, l.range, 2);
         light.position.set(l.position[0], l.position[1], l.position[2]);
@@ -86,7 +120,11 @@ export function createThreeAdapter(THREE: any, GLTFLoader: any): QualityAdapter 
       if (mixer) mixer.setTime(time);
       renderer.render(scene, camera);
     },
-    flush() { return renderer.backend.device.queue.onSubmittedWorkDone(); },
+    flush() {
+      if (backend === 'webgpu') return renderer.backend.device.queue.onSubmittedWorkDone();
+      renderer.getContext().finish();
+      return Promise.resolve();
+    },
     info(): QualityInfo {
       const r = renderer?.info?.render ?? {};
       return { warnings, notes, ...extra, drawCalls: r.drawCalls ?? r.calls, triangles: r.triangles, msaa: 4 };
