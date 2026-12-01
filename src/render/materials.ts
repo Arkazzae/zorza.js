@@ -9,10 +9,11 @@ import { isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
-import type { MaterialDesc, MaterialSampler, MaterialSpecular, TextureDesc } from './content-types.ts';
+import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc } from './content-types.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
-  MB_NORMAL_FRAME, MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR, materialBlocks,
+  MB_NORMAL_FRAME, MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR, REGION_PLACEMENT_A,
+  REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
 } from './material-layout.ts';
 
 
@@ -45,12 +46,12 @@ export const UNLIT = 128;
 export const TEXTURE_SETS = 256;
 
 /**
- * KHR_materials_specular states (MaterialDesc.specular), a variant field of its own above the vertex colours
- * (forward-pipelines.ts pipelineVariant): 0 without the extension; FACTORS when it has no texture; otherwise
- * which specular textures are sampled. One image that holds both (its RGB the colour, its A the weight) is one
- * texture bound to both slots and sampled twice, at the same texel: one state fewer (30 720 variant numbers
- * instead of 36 864) for a second sample that hits the texel the first one fetched. Every state but 0 draws with
- * the specular forward module and the specular group-1 layout.
+ * KHR_materials_specular states (MaterialDesc.specular), a field of the feature word (FEATURE_SPECULAR, above the
+ * vertex colours): 0 without the extension; FACTORS when it has no texture; otherwise which specular textures are
+ * sampled. One image that holds both (its RGB the colour, its A the weight) is one texture bound to both slots and
+ * sampled twice, at the same texel: one state fewer (30 720 variant numbers instead of 36 864) for a second sample
+ * that hits the texel the first one fetched. Every state but 0 draws with the specular forward module and the
+ * specular group-1 layout.
  */
 export const SPECULAR_FACTORS = 1;
 export const SPECULAR_WEIGHT_MAP = 2;
@@ -66,6 +67,59 @@ export function materialSpecular(m: MaterialDesc): number {
   const has = (t: number | undefined | null): boolean => t !== undefined && t !== null;
   const weight = has(s.texture), color = has(s.colorTexture);
   return weight ? (color ? SPECULAR_BOTH_MAPS : SPECULAR_WEIGHT_MAP) : color ? SPECULAR_COLOR_MAP : SPECULAR_FACTORS;
+}
+
+/*
+ * The feature word (ARCHITECTURE §20, Material features): one 32-bit word per material on a geometry, the OR of the
+ * material's half (materialFeatures) and the geometry's (geometryFeatures). It selects the forward pipeline's
+ * module, layouts and override constants; forward-pipelines.ts gives every word an index for the engine's life,
+ * and the variant number is index × 12 + base variant.
+ *   bits 0–7    the texture set (TEX_*, UVX_*, UNLIT; materialTextures)          material
+ *   bit 8       vertex colours in uv.zw (MeshDesc.vertexColors)                  geometry
+ *   bits 9–11   the specular state (SPECULAR_*, 0–4; materialSpecular)          material
+ *   bits 12–16  the engine's glass; 17–23 the second UV set; 24 an animated base-colour placement: reserved, not built
+ *   bit 25      morph targets (MeshDesc.morph)                                    geometry
+ *   bits 26–29  reserved for morph targets; 30–31 free
+ * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
+ * them is its own index and its variant keeps the number it had.
+ */
+/** The texture set's bits. */
+export const FEATURE_TEXTURES = 0xff;
+/** The geometry has vertex colours. */
+export const FEATURE_COLORS = 1 << 8;
+/** The specular state's field: (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT. */
+export const FEATURE_SPECULAR_SHIFT = 9;
+export const FEATURE_SPECULAR = 7 << FEATURE_SPECULAR_SHIFT;
+/** Bits 0–11: the fields of the variant number before the word. */
+export const FEATURE_LOW = 0xfff;
+/** The geometry has morph targets. */
+export const FEATURE_MORPH = 1 << 25;
+
+/** The material's half of its feature words: its texture set and its specular state. */
+export function materialFeatures(m: MaterialDesc): number {
+  return materialTextures(m) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT);
+}
+
+/** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
+export function geometryFeatures(mesh: Pick<MeshDesc, 'vertexColors' | 'morph'>): number {
+  return (mesh.vertexColors === true ? FEATURE_COLORS : 0) | (mesh.morph ? FEATURE_MORPH : 0);
+}
+
+/** The specular state (SPECULAR_*) in a feature word. */
+export function featureSpecular(word: number): number {
+  return (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT;
+}
+
+/**
+ * Group-1 features: the texture-bearing features of a material, each with its textures at fixed binding numbers of
+ * group 1 after the engine's six (bindings.ts), so one layout per combination present. Only specular is built: its
+ * textures are bindings 6 and 7; the engine's glass will take 8 and 9.
+ */
+export const GROUP_SPECULAR = 1;
+
+/** The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has. */
+export function groupFeatures(word: number): number {
+  return (word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0;
 }
 
 /**
@@ -260,8 +314,10 @@ export async function uploadTextures(
 }
 
 export interface MaterialSet {
-  /** Parameter blocks, one per material (group 1, binding 0). */
+  /** Parameter blocks: N per region (material-layout.ts), region 0 the materials' parameters (group 1, binding 0). */
   readonly params: GPUBuffer;
+  /** N, the number of materials: the stride of the parameter regions, which the frame uniform's counts.w carries. */
+  readonly count: number;
   readonly bindGroups: GPUBindGroup[];
   /**
    * What the shadow pass binds as group 1 for each of bindGroups: the same group, except for the groups of
@@ -269,19 +325,18 @@ export interface MaterialSet {
    * layout on the same parameters, sampler and textures. The same array as bindGroups when there are none.
    */
   readonly shadowBindGroups: GPUBindGroup[];
-  /** Per material: its specular state (materialSpecular), which the bind group's key contains. */
-  readonly specularOf: Uint8Array;
+  /**
+   * Per material: the material's half of its feature words (materialFeatures): its texture set (TEX_* bits of the
+   * slots that hold a texture, UVX_* bits of those placed on their own, UNLIT) and its specular state. The bits
+   * above TEX_ALL and the specular state are part of the bind group's key.
+   */
+  readonly featuresOf: Uint32Array;
   /** Per material: index into bindGroups. */
   readonly bindGroupOf: Uint16Array;
   /** Per material: ALPHA_* class. */
   readonly alphaOf: Uint8Array;
   /** Per material: 1 when double-sided (no culling). */
   readonly doubleSidedOf: Uint8Array;
-  /**
-   * Per material: its texture set (materialTextures: TEX_* bits of the slots that hold a texture, UVX_* bits of those
-   * placed on their own, UNLIT). The bits above TEX_ALL are part of the bind group's key (texturesOf >> UVX_SHIFT).
-   */
-  readonly texturesOf: Uint8Array;
   /** Per material: 1 when it places its textures with a scale and offset (`uv`), which the record writers fold into uv0. */
   readonly uvFold: Uint8Array;
   /** Per material: uv0 scale xy and offset zw (MaterialDesc.uvScaleOffset; 1, 1, 0, 0 without one). */
@@ -295,18 +350,18 @@ export interface MaterialSet {
 /** Everything of a MaterialSet that needs no GPU: the parameter data and the per-material tables. */
 export interface MaterialTables {
   /**
-   * Parameter blocks, one per material; when `placed`, two placement blocks per material follow them
-   * (material-layout.ts), so the array is MATERIAL_PLACEMENT_BLOCKS times as long.
+   * Parameter blocks in regions of N, one block per material each (material-layout.ts): region 0 the parameters,
+   * 1 and 2 the placements when `placed`, 3 the specular blocks when `specular`; as many regions as the highest
+   * one used, those no material uses left zero.
    */
   readonly data: Float32Array;
-  /** A material places a texture on its own, so the placement blocks exist. */
+  /** A material places a texture on its own, so the placement regions are filled. */
   readonly placed: boolean;
-  /** A material has KHR_materials_specular, so the specular blocks exist (material-layout.ts materialBlocks). */
+  /** A material has KHR_materials_specular, so the specular region is filled. */
   readonly specular: boolean;
-  readonly specularOf: Uint8Array;
+  readonly featuresOf: Uint32Array;
   readonly alphaOf: Uint8Array;
   readonly doubleSidedOf: Uint8Array;
-  readonly texturesOf: Uint8Array;
   readonly uvFold: Uint8Array;
   readonly uv: Float32Array;
   readonly uvBakeOf: Uint16Array;
@@ -350,19 +405,16 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
   if (n > 65535) fail('too many materials');
-  const texturesOf = new Uint8Array(n);
-  const specularOf = new Uint8Array(n);
+  const featuresOf = new Uint32Array(n);
   let placed = false, specular = false;
   for (let i = 0; i < n; i++) {
     validateMaterial(descs[i], i, textureCount);
-    texturesOf[i] = materialTextures(descs[i]);
-    specularOf[i] = materialSpecular(descs[i]);
-    if (texturesOf[i] & UVX_ALL) placed = true;
-    if (specularOf[i] !== 0) specular = true;
+    featuresOf[i] = materialFeatures(descs[i]);
+    if (featuresOf[i] & UVX_ALL) placed = true;
+    if (featuresOf[i] & FEATURE_SPECULAR) specular = true;
   }
-  // Without specular materials the stride is N and the array is what it always was (material-layout.ts).
-  const blocks = materialBlocks(n, placed, specular);
-  const data = new Float32Array(MATERIAL_FLOATS * blocks.total);
+  // Regions of N blocks up to the highest one a material uses; one, as it always was, when none needs more.
+  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular) * n);
   const alphaOf = new Uint8Array(n);
   const doubleSidedOf = new Uint8Array(n);
   const uvFold = new Uint8Array(n);
@@ -402,7 +454,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
     if (specular) {
       // Every material has the block, so a specular pipeline reads defined numbers whatever material it is given;
       // one without the extension holds the extension's defaults, which draw as the plain dielectric.
-      const sb = (blocks.specular + i) * MATERIAL_FLOATS, sp = specularOf[i] !== 0 ? m.specular as MaterialSpecular : {};
+      const sb = (REGION_SPECULAR * n + i) * MATERIAL_FLOATS, sp = featuresOf[i] & FEATURE_SPECULAR ? m.specular as MaterialSpecular : {};
       const color = sp.colorFactor ?? [1, 1, 1];
       for (let k = 0; k < 3; k++) data[sb + MS_FACTOR + k] = DIELECTRIC_F0 * color[k];
       data[sb + MS_FACTOR + 3] = sp.factor ?? 1;
@@ -410,7 +462,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
     }
     if (placed) {
       // A slot without a placement of its own keeps the identity, whatever the pipeline reads.
-      const a = (blocks.stride + i) * MATERIAL_FLOATS, b = (2 * blocks.stride + i) * MATERIAL_FLOATS, set = texturesOf[i];
+      const a = (REGION_PLACEMENT_A * n + i) * MATERIAL_FLOATS, b = (REGION_PLACEMENT_B * n + i) * MATERIAL_FLOATS, set = featuresOf[i];
       const normalUv = set & UVX_NORMAL ? m.normalUv as ArrayLike<number> : IDENTITY_UV;
       place(a + MA_NORMAL_LINEAR, a + MA_NORMAL_OFFSET, normalUv);
       place(a + MA_ORM_LINEAR, a + MA_ORM_OFFSET, set & UVX_ORM ? m.ormUv as ArrayLike<number> : IDENTITY_UV);
@@ -423,7 +475,7 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
       data[b + MB_NORMAL_HANDED] = frame[2];
     }
   }
-  return { data, placed, specular, specularOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name) };
+  return { data, placed, specular, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name) };
 }
 
 /**
@@ -433,9 +485,9 @@ export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount
  * materials fit anywhere. Fails at load, naming both.
  */
 export function checkMaterialOverride(
-  t: Pick<MaterialTables, 'uvBakeOf' | 'texturesOf' | 'specularOf' | 'names'>, own: number, material: number, where: string,
+  t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' | 'names'>, own: number, material: number, where: string,
 ): void {
-  const textured = (t.texturesOf[material] & TEX_ALL) !== 0 || t.specularOf[material] > SPECULAR_FACTORS;
+  const textured = (t.featuresOf[material] & TEX_ALL) !== 0 || featureSpecular(t.featuresOf[material]) > SPECULAR_FACTORS;
   if (material === own || !textured || t.uvBakeOf[material] === t.uvBakeOf[own]) return;
   fail(
     `${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): `
@@ -445,17 +497,17 @@ export function checkMaterialOverride(
 }
 
 /**
- * Uploads the parameter blocks and creates the group-1 bind groups. `specularLayout` gives the layout of
- * KHR_materials_specular materials (forward-pipelines.ts specularMaterialLayout); it is asked for only when the
- * scene has one, so other scenes never create it.
+ * Uploads the parameter blocks and creates the group-1 bind groups. `featureLayout` gives the group-1 layout of a
+ * set of group features (GROUP_*; forward-pipelines.ts materialLayoutFor), the plain one being `layout`; it is asked
+ * only for the sets the scene's materials have, so other scenes never create those layouts.
  */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly MaterialDesc[], textureDescs: readonly TextureDesc[], textures: readonly GPUTexture[],
-  specularLayout?: () => GPUBindGroupLayout,
+  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout,
 ): MaterialSet {
   const tables = buildMaterialTables(descs, textures.length);
-  const { data, specularOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names } = tables;
+  const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);
   const keys = new Map<string, number>();
@@ -478,9 +530,10 @@ export function createMaterialSet(
     const sampler = materialSamplerState(m);
     // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
     // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
-    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${texturesOf[i] >> UVX_SHIFT}`;
-    // So is the specular state, which also decides the pipeline, and with it the specular textures.
-    const spec = specularOf[i], sp = m.specular as MaterialSpecular;
+    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}`;
+    // So is the specular state, which also decides the pipeline, and with it the specular textures: the key holds
+    // the material's half of the feature word, the texture bits through the textures themselves.
+    const spec = featureSpecular(featuresOf[i]), sp = m.specular as MaterialSpecular;
     const fullKey = spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`;
     let g = keys.get(fullKey);
     if (g === undefined) {
@@ -502,10 +555,10 @@ export function createMaterialSet(
       if (spec === 0) {
         bindGroups.push(plainGroup);
       } else {
-        if (!specularLayout) fail(`material ${i} (${m.name}): KHR_materials_specular needs the specular material layout`);
+        if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular needs the specular material layout`);
         bindGroups.push(device.createBindGroup({
           label: `material set ${g}`,
-          layout: specularLayout(),
+          layout: featureLayout(groupFeatures(featuresOf[i])),
           entries: [
             ...entries,
             { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
@@ -519,6 +572,6 @@ export function createMaterialSet(
   }
   device.queue.writeBuffer(params, 0, data);
   return {
-    params, bindGroups, shadowBindGroups, specularOf, bindGroupOf, alphaOf, doubleSidedOf, texturesOf, uvFold, uv, uvBakeOf, names,
+    params, count: n, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
   };
 }

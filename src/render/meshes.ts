@@ -6,6 +6,7 @@
 import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
+import { geometryFeatures } from './materials.ts';
 import { MORPH_WORDS } from './morph.ts';
 import { strideOf } from './vertex-layout.ts';
 
@@ -27,9 +28,12 @@ export interface GeometryTable {
   readonly baseVertex: Int32Array;
   /** Default material of the submesh (scene material index). */
   readonly material: Uint32Array;
-  /** 1 when the mesh carries vertex colours in uv.zw (MeshDesc.vertexColors): the forward variant reads them. */
-  readonly colors: Uint8Array;
-  /** 1 when the mesh has morph targets (MeshDesc.morph): it draws with the morph variants. */
+  /**
+   * The geometry's half of the feature word of every material drawn on it (materials.ts geometryFeatures): vertex
+   * colours in uv.zw (MeshDesc.vertexColors) and morph targets (MeshDesc.morph).
+   */
+  readonly features: Uint32Array;
+  /** 1 when the mesh has morph targets (MeshDesc.morph): it draws with the morph variants and its records name a morph block. */
   readonly morph: Uint8Array;
 }
 
@@ -141,7 +145,7 @@ export function createMeshArena(
     count: submeshTotal,
     mesh: new Uint32Array(submeshTotal), layout: new Uint8Array(submeshTotal), indexFormat: new Uint8Array(submeshTotal),
     firstIndex: new Uint32Array(submeshTotal), indexCount: new Uint32Array(submeshTotal), baseVertex: new Int32Array(submeshTotal),
-    material: new Uint32Array(submeshTotal), colors: new Uint8Array(submeshTotal), morph: new Uint8Array(submeshTotal),
+    material: new Uint32Array(submeshTotal), features: new Uint32Array(submeshTotal), morph: new Uint8Array(submeshTotal),
   };
   const firstGeometry = new Uint32Array(meshes.length);
   const firstVertex = new Uint32Array(meshes.length);
@@ -182,7 +186,7 @@ export function createMeshArena(
       geometry.indexCount[g] = sm.indexCount;
       geometry.baseVertex[g] = vbase + (sm.baseVertex ?? 0);
       geometry.material[g] = sm.material;
-      geometry.colors[g] = m.vertexColors === true ? 1 : 0;
+      geometry.features[g] = geometryFeatures(m);
       geometry.morph[g] = m.morph ? 1 : 0;
       g++;
     }

@@ -15,7 +15,7 @@ import { fail } from '../core/assert.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
 import {
-  createForwardPipelines, ensureForwardVariants, ensureMorphLayouts, morphVariant, pipelineVariant, specularMaterialLayout, type ForwardPipelines,
+  createForwardPipelines, ensureForwardVariants, ensureMorphLayouts, featureIndex, materialLayoutFor, variantOf, type ForwardPipelines,
 } from './forward-pipelines.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
@@ -23,8 +23,8 @@ import {
 } from './frame-uniforms.ts';
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
-  alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, materialSpecular, materialTextures, uploadTextures, ALPHA_BLEND,
-  type MaterialDefaults, type MaterialSet,
+  alphaClass, checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, uploadTextures, ALPHA_BLEND,
+  FEATURE_LOW, type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, ENV_MIPS, type FrameResources } from './environment.ts';
@@ -45,7 +45,7 @@ import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } 
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
-import { createShadowPipelines, ensureShadowMorph, fillShadowMorph, type ShadowPipelines } from './shadow-pipelines.ts';
+import { createShadowPipelines, ensureShadowMorph, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
@@ -233,8 +233,8 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     }
     if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
   }
-  // Forward variants for every material texture set the content can draw with (any of its
-  // materials on any of its vertex layouts), compiled while the textures decode and upload.
+  // Forward variants for every feature word the content can draw with (any of its materials on any of
+  // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const variants = forwardVariantsFor(content, r.forward);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
@@ -247,7 +247,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
-    device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, () => specularMaterialLayout(r.forward),
+    device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
   );
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
@@ -263,8 +263,8 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
   await compiling;
-  // The depth pipelines of every morph variant numbered so far (this scene's among them).
-  if (morphed && r.shadowPipelines !== null) fillShadowMorph(r.shadowPipelines);
+  // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
+  if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
@@ -324,8 +324,8 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   }
 
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
-  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances);
-  if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!, r.forward.morphVariants!);
+  const dynamic = createDynamicSet(device, mem, r.forward.drawLayout, jointBuffer, capacity, capacity, opts.maxInstances, r.forward.features);
+  if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout);
@@ -351,24 +351,25 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
 }
 
 /**
- * Forward variants a scene's content can draw with: each material's alpha mode, sidedness, texture set
- * and specular state on each vertex layout its meshes use, with vertex colours where meshes of that layout
- * have them (spawn may put any material on any mesh; merged statics keep their sources' colours).
+ * Forward variants a scene's content can draw with: each material's alpha mode and sidedness, on each vertex layout
+ * of its meshes, with the feature word of the material on each kind of geometry of that layout (vertex colours,
+ * morph targets) the meshes have (spawn may put any material on any mesh; merged statics keep their sources'
+ * colours). A word with a bit above 11 gets its index from the engine's table here, at load, so the static world
+ * and every spawn find it there; content with such a word needs `fp`.
  */
 export function forwardVariantsFor(content: SceneContent, fp: ForwardPipelines | null = null): Set<number> {
-  // Layout × vertex colours × morph targets, as present: 4 · morph + 2 · colours + layout.
+  // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
-  for (const m of content.meshes) {
-    kinds.add((m.morph !== undefined ? 4 : 0) + (m.vertexColors === true ? 2 : 0) + (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
-  }
+  for (const m of content.meshes) kinds.add(geometryFeatures(m) | (m.layout === 'skinned' ? LAYOUT_SKINNED : LAYOUT_STATIC));
   const out = new Set<number>();
-  for (const m of content.materials) {
-    const textures = materialTextures(m), specular = materialSpecular(m);
+  for (const [i, m] of content.materials.entries()) {
+    const features = materialFeatures(m);
     for (const k of kinds) {
-      const v = pipelineVariant(k & 1, alphaClass(m), m.doubleSided ? 1 : 0, textures, (k >> 1) & 1, specular);
-      // A mesh with morph targets draws with the variant's morph twin, numbered by the engine's table (load time).
-      if (k >> 2) out.add(fp !== null ? morphVariant(fp, v) : fail('forwardVariantsFor: content with morph targets needs the forward pipelines'));
-      else out.add(v);
+      const word = features | (k & ~1);
+      const index = (word & ~FEATURE_LOW) === 0 ? word
+        : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
+          : fail('forwardVariantsFor: content with morph targets needs the forward pipelines');
+      out.add(variantOf(index, k & 1, alphaClass(m), m.doubleSided ? 1 : 0));
     }
   }
   return out;
@@ -545,7 +546,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = ENV_MIPS - 1; f[F_EXPOSURE + 3] = r.post.scale;
   const ps = r.post.settings;
   f[F_POST] = ps.bloom; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapperId(ps.toneMapper);
-  u[F_COUNTS] = scene.lights.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = 0;
+  u[F_COUNTS] = scene.lights.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
   const sl = scene.lights;
   let directional = 0;
   for (let k = 0; k < sl.directionalCount; k++) if (sl.directional[k] < sl.count) u[F_DIRECTIONAL + 1 + directional++] = sl.directional[k];

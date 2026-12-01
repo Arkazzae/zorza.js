@@ -16,15 +16,17 @@ import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import { DIELECTRIC_F0 } from '../../src/render/brdf.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../../src/render/content-types.ts';
 import {
-  createForwardPipelines, ensureForwardVariants, MORPH_VARIANT_FIRST, morphSource, morphVariant, pipelineVariant, PIPELINE_VARIANTS,
-  specularMaterialLayout, variantMorph, variantSpecular,
+  BASE_VARIANTS, createForwardPipelines, CUSTOM_VARIANT_FIRST, ensureForwardVariants, featureIndex, featureWord, pipelineVariant, PIPELINE_VARIANTS,
+  specularMaterialLayout, variantOf, variantSpecular, variantWord,
 } from '../../src/render/forward-pipelines.ts';
 import {
-  MATERIAL_FLOATS, MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MB_EMISSIVE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, materialBlocks,
+  MATERIAL_FLOATS, MA_NORMAL_LINEAR, MB_EMISSIVE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_PLACEMENT_A, REGION_PLACEMENT_B,
+  REGION_SPECULAR, materialRegions,
 } from '../../src/render/material-layout.ts';
 import {
-  ALPHA_MASK, ALPHA_OPAQUE, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEX_ALL,
-  TEX_BASE, UVX_NORMAL, buildMaterialTables, checkMaterialOverride, createMaterialSet, materialSpecular, type MaterialDefaults,
+  ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_STATES, SPECULAR_WEIGHT_MAP,
+  TEX_ALL, TEX_BASE, UVX_NORMAL, buildMaterialTables, checkMaterialOverride, createMaterialSet, featureSpecular, materialSpecular,
+  type MaterialDefaults,
 } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
@@ -62,8 +64,10 @@ test('shader texts: each specular module is its base text with the listed edits,
   const t = forwardSpecularWgsl(false, false);
   assert.ok(t.includes('@group(1) @binding(6) var specularTex: texture_2d<f32>;'));
   assert.ok(t.includes('@group(1) @binding(7) var specularColorTex: texture_2d<f32>;'));
-  // The specular block, read where material-layout.ts puts it, field by field from its table.
-  assert.ok(t.includes('let sp = materials[arrayLength(&materials) / 2u + in.ids.x];'));
+  // The specular block, read where material-layout.ts puts it (region 3: block 3·N + slot, N the frame's counts.w),
+  // field by field from its table.
+  assert.equal(REGION_SPECULAR, 3);
+  assert.ok(t.includes('let sp = materials[3u * frame.counts.w + in.ids.x];'));
   assert.ok(t.includes('let specularUv = vec2f(dot(sp.emissive.xy, uv), dot(sp.emissive.zw, uv)) + sp.pbr.xy;'));
   assert.ok(t.includes('var specularWeight = sp.baseColor.w;'));
 });
@@ -79,30 +83,32 @@ test('specular states: none, factors alone, which textures; one texture for both
   assert.equal(SPECULAR_STATES, 5);
   // The extension excludes KHR_materials_unlit: an unlit material draws unlit.
   assert.equal(materialSpecular({ ...MATERIAL, unlit: true, specular: { texture: 1 } }), 0);
-  // The state is the variant's highest field; without it every number is what it was.
+  // The state is bits 9–11 of the feature word, the highest of today's fields; without it every number is what it was.
   const v = pipelineVariant(LAYOUT_STATIC, ALPHA_MASK, 1, TEX_ALL, 1, SPECULAR_BOTH_MAPS);
   assert.equal(variantSpecular(v), SPECULAR_BOTH_MAPS);
   assert.equal(v % (12 * 256 * 2), pipelineVariant(LAYOUT_STATIC, ALPHA_MASK, 1, TEX_ALL, 1));
-  // Below the morph twins' range, so the dynamic set's variant stays 16 bits.
-  assert.ok(PIPELINE_VARIANTS <= MORPH_VARIANT_FIRST);
+  // Below the custom pipelines, so the dynamic set's variant stays 16 bits.
+  assert.ok(PIPELINE_VARIANTS <= CUSTOM_VARIANT_FIRST);
   assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { colorFactor: [1, 1] } }], 0), /specular\.colorFactor needs 3 numbers/);
   assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { texture: 2 } }], 2), /specular\.texture 2 out of range/);
   assert.throws(() => buildMaterialTables([{ ...MATERIAL, specular: { factor: NaN } }], 0), /specular\.factor must be a finite number/);
 });
 
-test('material blocks: none without the extension; a specular block per material, where the placed text does not look', () => {
+test('material blocks: none without the extension; a specular block per material in region 3, where no other text looks', () => {
   const plain = buildMaterialTables([MATERIAL, { ...MATERIAL, name: 'n' }], 0);
   assert.equal(plain.specular, false);
   assert.equal(plain.data.length, 2 * MATERIAL_FLOATS);
   const spec: MaterialDesc = { ...MATERIAL, name: 's', specular: { factor: 0.5, colorFactor: [10, 2, 0.5], colorTexture: 0, uv: [2, 0, 0, 3, 0.25, 0.5] } };
-  // Without placements: [N parameters][N specular]; the specular text reads block arrayLength / 2 + i.
+  // Without placements: [N parameters][N zero][N zero][N specular]; the specular text reads block 3·N + i.
   let t = buildMaterialTables([MATERIAL, spec, { ...MATERIAL, name: 'f', specular: {} }], 1);
   assert.equal(t.specular, true);
-  assert.deepEqual(Array.from(t.specularOf), [0, SPECULAR_COLOR_MAP, SPECULAR_FACTORS]);
-  assert.equal(t.data.length, 6 * MATERIAL_FLOATS);
-  assert.deepEqual(Array.from(t.data.subarray(0, 3 * MATERIAL_FLOATS)), Array.from(plain.data.subarray(0, MATERIAL_FLOATS)).concat(
-    Array.from(t.data.subarray(MATERIAL_FLOATS, 2 * MATERIAL_FLOATS)), Array.from(t.data.subarray(2 * MATERIAL_FLOATS, 3 * MATERIAL_FLOATS)),
-  ));
+  assert.deepEqual(Array.from(t.featuresOf).map(featureSpecular), [0, SPECULAR_COLOR_MAP, SPECULAR_FACTORS]);
+  const N = 3;
+  assert.equal(materialRegions(false, true), 4);
+  assert.equal(t.data.length, 4 * N * MATERIAL_FLOATS);
+  // The parameter blocks are what they are without the extension, and the placement regions no material uses are zero.
+  assert.deepEqual(Array.from(t.data.subarray(0, N * MATERIAL_FLOATS)), Array.from(buildMaterialTables([MATERIAL, { ...spec, specular: undefined }, MATERIAL], 1).data));
+  assert.ok(t.data.subarray(N * MATERIAL_FLOATS, 3 * N * MATERIAL_FLOATS).every((x) => x === 0));
   const block = (data: Float32Array, b: number): number[] => Array.from(data.subarray(b * MATERIAL_FLOATS, (b + 1) * MATERIAL_FLOATS));
   const f32 = (x: number): number => Math.fround(x);
   const specularBlock = (color: number[], factor: number, uv: number[]): number[] => {
@@ -113,32 +119,23 @@ test('material blocks: none without the extension; a specular block per material
     out[MS_UV_OFFSET] = uv[4]; out[MS_UV_OFFSET + 1] = uv[5];
     return out;
   };
-  const N = 3, arrayLength = t.data.length / MATERIAL_FLOATS;
-  assert.deepEqual(block(t.data, arrayLength / 2 + 0), specularBlock([1, 1, 1], 1, [1, 0, 0, 1, 0, 0]));
-  assert.deepEqual(block(t.data, arrayLength / 2 + 1), specularBlock([10, 2, 0.5], 0.5, [2, 0, 0, 3, 0.25, 0.5]));
-  assert.deepEqual(block(t.data, arrayLength / 2 + 2), specularBlock([1, 1, 1], 1, [1, 0, 0, 1, 0, 0]));
-  assert.equal(arrayLength / 2, N);
-  // With placements as well: the stride doubles, so the placed text's arrayLength / 3 is still the start of the
-  // first placement region, and arrayLength / 2 falls in the free half of it.
+  assert.deepEqual(block(t.data, 3 * N + 0), specularBlock([1, 1, 1], 1, [1, 0, 0, 1, 0, 0]));
+  assert.deepEqual(block(t.data, 3 * N + 1), specularBlock([10, 2, 0.5], 0.5, [2, 0, 0, 3, 0.25, 0.5]));
+  assert.deepEqual(block(t.data, 3 * N + 2), specularBlock([1, 1, 1], 1, [1, 0, 0, 1, 0, 0]));
+  // With placements as well: the same four regions, the placements in 1 and 2 where the placed text reads them.
   const placedMaterial: MaterialDesc = { ...MATERIAL, name: 'p', normalTexture: 0, normalUv: [2, 0, 0, 2, 0.5, 0] };
   t = buildMaterialTables([placedMaterial, spec, MATERIAL], 1);
   assert.equal(t.placed && t.specular, true);
-  const L = t.data.length / MATERIAL_FLOATS;
-  assert.equal(L, 6 * N);
-  const placedStart = L / MATERIAL_PLACEMENT_BLOCKS, specularStart = L / 2;
-  assert.deepEqual(materialBlocks(N, true, true), { stride: 2 * N, total: 6 * N, specular: 3 * N });
+  assert.equal(t.data.length, 4 * N * MATERIAL_FLOATS);
+  assert.deepEqual([REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR], [1, 2, 3]);
   // Placement A of material 0 is the normal map's; B carries the emissive offset (identity here).
-  assert.deepEqual(block(t.data, placedStart + 0).slice(MA_NORMAL_LINEAR, MA_NORMAL_LINEAR + 4), [2, 0, 0, 2]);
-  assert.deepEqual(block(t.data, 2 * placedStart + 0).slice(MB_EMISSIVE_OFFSET, MB_EMISSIVE_OFFSET + 2), [0, 0]);
-  assert.deepEqual(block(t.data, specularStart + 1), specularBlock([10, 2, 0.5], 0.5, [2, 0, 0, 3, 0.25, 0.5]));
-  // The regions the three texts read never meet: parameters [0, N), placement A [2N, 3N), specular [3N, 4N), B [4N, 5N).
-  const regions = [[0, N], [placedStart, placedStart + N], [specularStart, specularStart + N], [2 * placedStart, 2 * placedStart + N]];
-  for (let i = 0; i < regions.length; i++) for (let j = i + 1; j < regions.length; j++) {
-    assert.ok(regions[i][1] <= regions[j][0] || regions[j][1] <= regions[i][0], `regions ${i} and ${j} overlap`);
-  }
-  // Without the extension the placed layout is what it was: 3N blocks, placements at N + i and 2N + i.
-  assert.deepEqual(materialBlocks(N, true, false), { stride: N, total: 3 * N, specular: (3 * N) >> 1 });
-  assert.equal(buildMaterialTables([placedMaterial, MATERIAL, MATERIAL], 1).data.length, 3 * N * MATERIAL_FLOATS);
+  assert.deepEqual(block(t.data, N + 0).slice(MA_NORMAL_LINEAR, MA_NORMAL_LINEAR + 4), [2, 0, 0, 2]);
+  assert.deepEqual(block(t.data, 2 * N + 0).slice(MB_EMISSIVE_OFFSET, MB_EMISSIVE_OFFSET + 2), [0, 0]);
+  assert.deepEqual(block(t.data, 3 * N + 1), specularBlock([10, 2, 0.5], 0.5, [2, 0, 0, 3, 0.25, 0.5]));
+  // The placement regions are the ones a scene without the extension has, block for block.
+  const placedOnly = buildMaterialTables([placedMaterial, { ...spec, specular: undefined }, MATERIAL], 1);
+  assert.equal(placedOnly.data.length, 3 * N * MATERIAL_FLOATS);
+  assert.deepEqual(Array.from(t.data.subarray(0, 3 * N * MATERIAL_FLOATS)), Array.from(placedOnly.data));
   // A material textured only in its specular slots is textured: it cannot replace one packed with other UVs.
   const o = buildMaterialTables([{ ...MATERIAL, uvBaked: [0, 1, -1, 0, 0], baseColorTexture: 0 }, { ...MATERIAL, specular: { texture: 0 } }, { ...MATERIAL, specular: {} }], 1);
   assert.throws(() => checkMaterialOverride(o, 0, 1, 'x'), /cannot replace material 0/);
@@ -192,7 +189,7 @@ test('bind groups: the specular layout for specular materials, the plain layout 
   set = createMaterialSet(device, createMemory(), plainLayout, defaults, materials, descs, textures, specLayout);
   assert.ok(asked > 0);
   assert.deepEqual(Array.from(set.bindGroupOf), [0, 1, 2, 1]);
-  assert.deepEqual(Array.from(set.specularOf), [0, SPECULAR_BOTH_MAPS, SPECULAR_FACTORS, SPECULAR_BOTH_MAPS]);
+  assert.deepEqual(Array.from(set.featuresOf).map(featureSpecular), [0, SPECULAR_BOTH_MAPS, SPECULAR_FACTORS, SPECULAR_BOTH_MAPS]);
   const label = (g: GPUBindGroup): string => (g as unknown as { layout: string }).layout;
   assert.deepEqual(set.bindGroups.map(label), ['forward.material', 'forward.material.specular', 'forward.material.specular']);
   assert.deepEqual(set.shadowBindGroups.map(label), ['forward.material', 'forward.material', 'forward.material']);
@@ -255,16 +252,17 @@ test('the specular state reaches the pipeline: its module, its layout and its co
   assert.deepEqual(d.fragment!.constants, { MAP_BASE: 0, MAP_NORMAL: 0, MAP_ORM: 0, MAP_EMISSIVE: 0, MAP_SPECULAR: 1, MAP_SPECULAR_COLOR: 0 });
 });
 
-test('a specular material on a mesh with morph targets: the twin keeps the state in its source, with the morph specular module and layout', async () => {
+test('a specular material on a mesh with morph targets: its word holds the state and the morph bit, with the morph specular module and layout', async () => {
   const { cache, modules, pipelines } = recordingCache();
   const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
   await ready;
-  const source = pipelineVariant(LAYOUT_SKINNED, ALPHA_MASK, 0, TEX_ALL | UVX_NORMAL, 0, SPECULAR_BOTH_MAPS);
-  const plainSource = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_BASE, 0, SPECULAR_FACTORS);
-  const twin = morphVariant(forward, source), plainTwin = morphVariant(forward, plainSource);
-  assert.equal(variantMorph(twin), 1);
-  assert.equal(morphSource(forward.morphVariants!, twin), source);
-  assert.equal(variantSpecular(morphSource(forward.morphVariants!, twin)), SPECULAR_BOTH_MAPS);
+  const word = featureWord(TEX_ALL | UVX_NORMAL, 0, SPECULAR_BOTH_MAPS) | FEATURE_MORPH;
+  const plainWord = featureWord(TEX_BASE, 0, SPECULAR_FACTORS) | FEATURE_MORPH;
+  const twin = variantOf(featureIndex(forward.features, word, 'm'), LAYOUT_SKINNED, ALPHA_MASK, 0);
+  const plainTwin = variantOf(featureIndex(forward.features, plainWord, 'm'), LAYOUT_STATIC, ALPHA_OPAQUE, 0);
+  assert.equal(variantWord(forward.features, twin), word);
+  assert.equal(featureSpecular(variantWord(forward.features, twin)), SPECULAR_BOTH_MAPS);
+  assert.equal(twin % BASE_VARIANTS, pipelineVariant(LAYOUT_SKINNED, ALPHA_MASK, 0, 0));
   await ensureForwardVariants(forward, [twin, plainTwin]);
   assert.deepEqual(modules.slice(1).sort(), ['forward.morph.specular', 'forward.placed.morph.specular']);
   const d = pipelines.get((forward.pipelines[twin] as unknown as { label: string }).label)!;

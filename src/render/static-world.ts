@@ -17,7 +17,7 @@ import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
-import { DEPTH_FORMAT, morphVariantOf, pipelineVariant, type ForwardPipelines } from './forward-pipelines.ts';
+import { DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
   I_POS_SCALE, I_TRANSFORM, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeTransform,
@@ -148,13 +148,11 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
       const material = overrides?.[s] ?? arena.geometry.material[geometry];
       if (!(material >= 0 && material < materials.alphaOf.length)) fail(`static mesh ${mesh}: material ${material} out of range`);
       const alpha = materials.alphaOf[material];
-      const variant = pipelineVariant(
-        arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
-        materials.specularOf[material],
-      );
+      // The feature word's index, given when the scene's variants were numbered (renderer.ts forwardVariantsFor).
+      const index = featureIndexOf(forward.features, materials.featuresOf[material] | arena.geometry.features[geometry]);
       items.push({
         chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph,
-        variant: arena.geometry.morph[geometry] !== 0 ? morphVariantOf(forward.morphVariants!, variant) : variant,
+        variant: variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]),
         bindGroup: materials.bindGroupOf[material], blend: alpha === ALPHA_BLEND,
         tint: Float32Array.from(tint ?? [1, 1, 1, 1]),
       });

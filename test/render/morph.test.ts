@@ -18,15 +18,15 @@ import {
   createDynamicSet, despawnDynamic, enableDynamicMorph, prepareDynamic, releaseDynamic, setDynamicMorphWeights, spawnDynamic,
 } from '../../src/render/dynamic-draws.ts';
 import {
-  BASE_VARIANTS, baseVariant, createForwardPipelines, ensureForwardVariants, MORPH_INDICES, MORPH_VARIANT_END, MORPH_VARIANT_FIRST, morphSource,
-  morphVariant, morphVariantOf, pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, variantMorph,
+  BASE_VARIANTS, baseVariant, createForwardPipelines, CUSTOM_VARIANT_FIRST, ensureForwardVariants, FEATURE_INDEX_FIRST, featureIndex, featureIndexOf,
+  pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, VARIANT_SLOTS, variantWord, type ForwardPipelines,
 } from '../../src/render/forward-pipelines.ts';
 import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { createMorphMeshes, createStaticMorphBlocks, MORPH_WORDS, writeMorphBlock } from '../../src/render/morph.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
-import { createShadowPipelines, ensureShadowMorph, fillShadowMorph } from '../../src/render/shadow-pipelines.ts';
+import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
@@ -83,6 +83,11 @@ function morphVertex(blocks: Uint32Array, deltas: Uint32Array, b: number, vi: nu
 }
 
 const norm = (v: number[]): number[] => { const l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l); };
+
+/** What a scene build does for a mesh with morph targets: the variant of `v`'s word with the morph bit, numbered by the engine's table. */
+const morphTwin = (forward: ForwardPipelines, v: number): number =>
+  featureIndex(forward.features, variantWord(forward.features, v) | FEATURE_MORPH, 'm') * BASE_VARIANTS + baseVariant(v);
+const isMorph = (forward: ForwardPipelines, v: number): boolean => (variantWord(forward.features, v) & FEATURE_MORPH) !== 0;
 
 function quadMesh(name: string, x = 0): MeshDesc {
   const vertices = new Uint8Array(4 * 24);
@@ -192,19 +197,22 @@ test('pipelines: the morph module, group 2 layout and depth pipelines are made o
   assert.ok(!layouts.some((l) => /morph/.test(l)));
   assert.equal(forward.morphDrawLayout, null);
   assert.equal(pipelines.size, 12 + 5 + 1);
-  // Depth pipelines for exactly the variants that existed before, the arrays as long as they were.
+  // Depth pipelines for exactly the variants that existed before; both arrays hold every 16-bit number from the start.
   assert.equal(shadows.depth.filter((p) => p !== undefined).length, PIPELINE_VARIANTS);
-  assert.equal(shadows.depth.length, PIPELINE_VARIANTS);
-  assert.equal(forward.pipelines.length, PIPELINE_VARIANTS);
-  assert.equal(forward.morphVariants, null);
+  assert.equal(shadows.depth.length, VARIANT_SLOTS);
+  assert.equal(forward.pipelines.length, VARIANT_SLOTS);
+  assert.equal(forward.features.next, FEATURE_INDEX_FIRST);
 
-  const staticMorph = morphVariant(forward, pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_DEFAULT));
-  const skinnedMorph = morphVariant(forward, pipelineVariant(LAYOUT_SKINNED, ALPHA_MASK, 1, TEX_ALL | UVX_NORMAL, 1));
-  assert.equal(variantMorph(staticMorph), 1);
+  const staticMorph = morphTwin(forward, pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_DEFAULT));
+  const skinnedMorph = morphTwin(forward, pipelineVariant(LAYOUT_SKINNED, ALPHA_MASK, 1, TEX_ALL | UVX_NORMAL, 1));
+  assert.ok(isMorph(forward, staticMorph));
   assert.equal(shadows.depth[staticMorph], undefined);
   await ensureForwardVariants(forward, [staticMorph, skinnedMorph]);
+  // Before the morph depth pipelines exist, nothing is filled for the morph words; after, both are.
+  fillShadowDepth(shadows);
+  assert.equal(shadows.depth[staticMorph], undefined);
   await ensureShadowMorph(shadows);
-  fillShadowMorph(shadows);
+  fillShadowDepth(shadows);
   assert.deepEqual(modules.slice(4).sort(), ['forward.morph', 'forward.placed.morph', 'shadow.depth.morph']);
   assert.ok(layouts.includes('forward.draw.morph') && layouts.includes('forward.morph') && layouts.includes('shadow.depth.morph'));
   const label = (v: number): string => (forward.pipelines[v] as unknown as { label: string }).label;
@@ -223,7 +231,7 @@ test('pipelines: the morph module, group 2 layout and depth pipelines are made o
   assert.equal(pipelines.get('shadow.depth.skinned.mask.morph')!.vertex.entryPoint, 'vs_depth_skinned_morph');
   assert.equal((shadows.depth[skinnedMorph] as unknown as { label: string }).label, 'shadow.depth.skinned.mask.morph');
   assert.equal((shadows.depth[staticMorph] as unknown as { label: string }).label, 'shadow.depth.static.opaque.morph');
-  // Two sources numbered: 24 morph variants have a depth pipeline, the four new ones.
+  // Two words numbered: 24 morph variants have a depth pipeline, the four new ones.
   assert.equal(shadows.depth.filter((p) => p !== undefined).length, PIPELINE_VARIANTS + 2 * BASE_VARIANTS);
 });
 
@@ -234,11 +242,13 @@ test('variants of a scene: content without morph targets asks for what it did be
   const { cache } = recordingCache();
   const { forward } = createForwardPipelines(cache, 'rgba16float', 4);
   assert.deepEqual([...forwardVariantsFor(plain, forward)], [pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0)]);
-  assert.equal(forward.morphVariants, null);
+  assert.equal(forward.features.next, FEATURE_INDEX_FIRST);
   assert.throws(() => forwardVariantsFor({ ...plain, meshes: [mesh] }), /needs the forward pipelines/);
   const both = forwardVariantsFor({ ...plain, meshes: [quadMesh('q'), mesh] }, forward);
   const plainVariant = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0);
-  assert.deepEqual([...both].sort((x, y) => x - y), [plainVariant, MORPH_VARIANT_FIRST + plainVariant]);
+  // The morph word is the first the table numbers: index FEATURE_INDEX_FIRST.
+  assert.deepEqual([...both].sort((x, y) => x - y), [plainVariant, FEATURE_INDEX_FIRST * BASE_VARIANTS + plainVariant]);
+  assert.equal(variantWord(forward.features, FEATURE_INDEX_FIRST * BASE_VARIANTS), FEATURE_MORPH);
   // Never merged, so the morph variants draw it from its own vertices.
   const merged = mergeStatics({ meshes: [quadMesh('q'), mesh], statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }, { mesh: 1, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }], mergeableMaterial: () => true });
   assert.deepEqual(merged.instanced, [1]);
@@ -314,12 +324,12 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   const arena = createMeshArena(device, mem, meshes, 5);
   const mm = createMorphMeshes(device, mem, meshes, arena)!;
   const layout = {} as GPUBindGroupLayout;
-  const set = createDynamicSet(device, mem, layout, device.createBuffer({ label: 'joints', size: 64, usage: 0 }), 4, 4);
-  assert.equal(set.morph, null);
-  // What the scene build does: the morph twin of every variant its content can draw is numbered.
   const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
-  const twin = morphVariant(forward, pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0));
-  enableDynamicMorph(set, mm, layout, forward.morphVariants!);
+  const set = createDynamicSet(device, mem, layout, device.createBuffer({ label: 'joints', size: 64, usage: 0 }), 4, 4, undefined, forward.features);
+  assert.equal(set.morph, null);
+  // What the scene build does: the word of every material on every kind of geometry its content has is numbered.
+  const twin = morphTwin(forward, pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0));
+  enableDynamicMorph(set, mm, layout);
   set.trackMoves = true;
   const materials = fakeMaterials();
   const planes = frustum(30);
@@ -331,7 +341,7 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   prepareDynamic(device, set, arena, planes, 0, 0, 30);
   // The plain mesh's record reads no block and draws with its usual variant; the morphed ones name theirs.
   assert.equal(recordWord(plain), 0);
-  assert.equal(variantMorph(set.itemVariant[set.firstItem[plain]]), 0);
+  assert.ok(!isMorph(forward, set.itemVariant[set.firstItem[plain]]));
   assert.equal(set.itemVariant[set.firstItem[plain]], pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0));
   const morph = set.morph!;
   assert.equal(recordWord(a), morph.blockOf[a]);
@@ -445,35 +455,29 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   fake.restore();
 });
 
-test('morph variant numbers: a range of their own through an engine-wide table; no other variant number changes and none passes 16 bits', () => {
+test('morph variant numbers: the morph bit of the feature word, numbered by the engine-wide table; no other variant number changes and none passes 16 bits', () => {
   const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
-  // Every variant of the product, the five specular states included (5 × 6 144), lies below the range.
-  assert.ok(PIPELINE_VARIANTS <= MORPH_VARIANT_FIRST);
+  // Every variant of today's fields, the five specular states included (5 × 6 144), is its own index's.
   assert.equal(PIPELINE_VARIANTS, 30720);
-  assert.ok(MORPH_VARIANT_END <= 65280); // the custom pipelines of §20 keep 65 280–65 535
-  assert.equal(MORPH_VARIANT_FIRST % BASE_VARIANTS, 0);
-  assert.equal(MORPH_INDICES, 1344);
+  assert.equal(FEATURE_INDEX_FIRST, SPECULAR_STATES * 2 * TEXTURE_SETS);
+  assert.equal(FEATURE_MORPH, 1 << 25);
   const seen = new Set<number>();
   for (let colors = 0; colors < 2; colors++) for (let tex = 0; tex < TEXTURE_SETS; tex += 37) {
     for (let layout = 0; layout < 2; layout++) for (let alpha = ALPHA_OPAQUE; alpha <= ALPHA_BLEND; alpha++) for (let ds = 0; ds < 2; ds++) {
       const v = pipelineVariant(layout, alpha, ds, tex, colors);
-      // Unchanged by this change: the product it always was.
+      // Unchanged by the morph targets: the product it always was.
       assert.equal(v, (colors * TEXTURE_SETS + tex) * BASE_VARIANTS + layout * 6 + alpha * 2 + ds);
-      assert.equal(variantMorph(v), 0);
-      const m = morphVariant(forward, v);
-      assert.ok(m >= MORPH_VARIANT_FIRST && m < MORPH_VARIANT_END);
-      assert.equal(variantMorph(m), 1);
+      assert.ok(!isMorph(forward, v));
+      const m = morphTwin(forward, v);
+      assert.ok(m >= PIPELINE_VARIANTS && m < CUSTOM_VARIANT_FIRST);
+      assert.ok(isMorph(forward, m));
       assert.equal(baseVariant(m), baseVariant(v));
-      assert.equal(morphSource(forward.morphVariants!, m), v);
-      assert.equal(morphVariantOf(forward.morphVariants!, v), m);
-      assert.equal(morphVariant(forward, v), m, 'a source keeps its number');
+      assert.equal(variantWord(forward.features, m), variantWord(forward.features, v) | FEATURE_MORPH);
+      assert.equal(featureIndexOf(forward.features, variantWord(forward.features, m)) * BASE_VARIANTS + baseVariant(m), m);
+      assert.equal(morphTwin(forward, v), m, 'a word keeps its number');
       seen.add(m);
     }
   }
-  // Base variants of one source share an index: 12 numbers per source.
-  assert.equal(seen.size, forward.morphVariants!.count * BASE_VARIANTS);
-  // One engine's life has room for MORPH_INDICES sources, then a scene build fails by name.
-  const table = forward.morphVariants!;
-  table.count = MORPH_INDICES;
-  assert.throws(() => morphVariant(forward, pipelineVariant(0, 0, 0, 255, 1)), /more than 1344 material and vertex-colour combinations/);
+  // Base variants of one word share an index: 12 numbers per word.
+  assert.equal(seen.size, (forward.features.next - FEATURE_INDEX_FIRST) * BASE_VARIANTS);
 });

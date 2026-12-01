@@ -53,12 +53,12 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { baseVariant, morphVariantOf, pipelineVariant, type MorphVariants } from './forward-pipelines.ts';
+import { baseVariant, featureIndexOf, variantOf, type FeatureTable } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM,
   TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats,
 } from './instance-layout.ts';
-import { ALPHA_BLEND, ALPHA_MASK, checkMaterialOverride, type MaterialSet } from './materials.ts';
+import { ALPHA_BLEND, ALPHA_MASK, FEATURE_LOW, checkMaterialOverride, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import {
   createDynamicMorph, growMorphSlots, initMorph, setMorphWeights, uploadMorph, type DynamicMorph, type MorphMeshes,
@@ -197,7 +197,7 @@ export interface DynamicSet {
   itemCapacity: number;
   itemTotal: number;
   itemGeometry: Uint32Array;
-  /** forward-pipelines.ts pipelineVariant (below PIPELINE_VARIANTS, 30 720) or its morph twin (below MORPH_VARIANT_END, 65 280): 16 bits. */
+  /** The forward variant (forward-pipelines.ts: feature index × 12 + base variant, below 65 280): 16 bits. */
   itemVariant: Uint16Array;
   itemBindGroup: Uint16Array;
   itemBlend: Uint8Array;
@@ -245,8 +245,11 @@ export interface DynamicSet {
    * scene with morph targets (enableDynamicMorph); null otherwise.
    */
   morph: DynamicMorph | null;
-  /** The engine's morph variant table (forward-pipelines.ts morphVariant). */
-  morphVariants: MorphVariants | null;
+  /**
+   * The engine's feature word table (forward-pipelines.ts featureIndex), which already holds every word the scene's
+   * content can draw with: spawns look up the index of a word with a bit above 11 in it. Null in a set made without it.
+   */
+  readonly features: FeatureTable | null;
   morphLayout: GPUBindGroupLayout | null;
   morphDeltas: GPUBuffer | null;
   morphBindGroup: GPUBindGroup | null;
@@ -338,12 +341,10 @@ function makeMorphBindGroup(set: DynamicSet): GPUBindGroup {
 
 /**
  * Gives the set morph target blocks (a scene with morph targets, at build): `layout` is the morph variants'
- * group 2 (forward-pipelines.ts ensureMorphLayouts), `mm` the scene's deltas and `variants` the engine's morph
- * variant table, which already numbers every variant the scene's content can draw. Load time.
+ * group 2 (forward-pipelines.ts ensureMorphLayouts) and `mm` the scene's deltas. Load time.
  */
-export function enableDynamicMorph(set: DynamicSet, mm: MorphMeshes, layout: GPUBindGroupLayout, variants: MorphVariants): void {
+export function enableDynamicMorph(set: DynamicSet, mm: MorphMeshes, layout: GPUBindGroupLayout): void {
   set.morph = createDynamicMorph(set.device, set.mem, mm, set.capacity, 16);
-  set.morphVariants = variants;
   set.morphLayout = layout;
   set.morphDeltas = mm.buffer;
   set.morphBindGroup = makeMorphBindGroup(set);
@@ -353,10 +354,11 @@ export function enableDynamicMorph(set: DynamicSet, mm: MorphMeshes, layout: GPU
  * `capacity` instances fit without growing (slot 0 is the null instance on top of them). At most
  * `maxInstances` can ever be alive (default: the larger of DEFAULT_MAX_INSTANCES and `capacity`);
  * it fixes the handle split, so a smaller maximum leaves more generation bits (see src/core/handle.ts).
+ * `features` is the engine's feature word table (DynamicSet.features).
  */
 export function createDynamicSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, capacity: number, itemCapacity: number,
-  maxInstances?: number,
+  maxInstances?: number, features: FeatureTable | null = null,
 ): DynamicSet {
   const most = maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity);
   const split = handleSplit(most);
@@ -392,7 +394,7 @@ export function createDynamicSet(
     transformBuffer: createBuffer(device, mem, 'dynamic transforms', n * TRANSFORM_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     orderBuffer: createBuffer(device, mem, 'dynamic draw order', ic * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     bindGroup: null as unknown as GPUBindGroup,
-    morph: null, morphVariants: null, morphLayout: null, morphDeltas: null, morphBindGroup: null,
+    morph: null, features, morphLayout: null, morphDeltas: null, morphBindGroup: null,
     visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
@@ -649,18 +651,17 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   const geometry = arena.firstGeometry[mesh] + s, o = it * INSTANCE_FLOATS, u32 = set.recordsU32;
   const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[geometry];
   const alpha = materials.alphaOf[material];
-  let variant = pipelineVariant(
-    arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material], materials.texturesOf[material], arena.geometry.colors[geometry],
-    materials.specularOf[material],
-  );
-  // A mesh with morph targets draws with the variant's morph twin (numbered when the scene was built).
-  if (arena.geometry.morph[geometry] !== 0) variant = morphVariantOf(set.morphVariants!, variant);
+  // The feature word: the material's half and the geometry's. One with nothing above bit 11 is its own index; any
+  // other was given one when the scene was built.
+  const word = materials.featuresOf[material] | arena.geometry.features[geometry];
+  const index = (word & ~FEATURE_LOW) === 0 ? word : featureIndexOf(set.features!, word);
+  const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
   set.itemGeometry[it] = geometry;
   set.itemVariant[it] = variant;
   set.itemBindGroup[it] = materials.bindGroupOf[material];
   set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
-  // The texture set and the specular state are properties of the bind group and the vertex colours one of the
-  // geometry, so the base variant, the bind group and the geometry order the full one.
+  // The material's half of the feature word is a property of the bind group and the geometry's half one of the
+  // geometry, so the base variant, the bind group and the geometry order the full variant.
   set.itemKey[it] = stateKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).

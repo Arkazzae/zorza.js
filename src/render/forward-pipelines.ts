@@ -1,28 +1,26 @@
 // The closed set of forward pipelines: {static, skinned} × {opaque, mask,
-// blend} × {back-face culled, double-sided} × material texture set. Cull mode
-// is pipeline state in WebGPU, so double-sided doubles the base list (12
-// variants); the texture set (which of the base colour, normal, ORM and
-// emissive slots hold a texture) specialises the fragment stage through
-// pipeline-overridable constants, so a slot without a texture is never
-// sampled. One shader module and one pipeline layout serve every variant,
-// except that a material which places a texture on its own (materials.ts
-// UVX_*: three more bits of the texture set) is compiled from a second module,
-// the same shader with the placement code (shaders/forward.wgsl.ts). That
-// module is created by the first scene that has such a material, while it loads.
-// An unlit material (materials.ts UNLIT, the last bit of the texture set) and a
-// mesh with vertex colours (one bit above the texture set: a property of the
-// geometry, not of the material) draw with the extended module, again created
-// only by a scene that has one, and selected through the constants UNLIT and
-// VERTEX_COLOR. A mesh with morph targets (again a property of the geometry)
-// draws with the morph module, the extended one plus morph vertex entry points,
-// under a pipeline layout whose group 2 adds the morph bindings: both made only
-// by a scene that has such a mesh. Its variants are numbered from a range of
-// their own through a table (morphVariant), not as one more factor of the
-// product, so no other variant number changes and the 16-bit item variant holds.
-// A KHR_materials_specular material (materials.ts SPECULAR_*, a field above the
-// vertex colours) draws with the specular text of whichever module it needs and
-// a pipeline layout whose group 1 has the two specular textures, both created
-// only by a scene that has one.
+// blend} × {back-face culled, double-sided} × the material's feature word.
+// Cull mode is pipeline state in WebGPU, so double-sided doubles the base list
+// (12 variants). The feature word (materials.ts FEATURE_*, ARCHITECTURE §20,
+// Material features) is the OR of the material's half, its texture set and
+// specular state, and the geometry's, its vertex colours and morph targets.
+// Each word the engine meets gets an index from a table kept for the engine's
+// life, because the pipeline arrays it indexes are shared by every scene; a word
+// with nothing above bit 11 (today's fields: texture set, vertex colours,
+// specular state) is its own index, so its variant keeps the number it had
+// before the word existed. The variant is index × 12 + base variant: 0–65 279,
+// below the 256 custom pipelines of §20 (65 280–65 535), so the item variant
+// stays 16 bits.
+//
+// The texture set (which of the base colour, normal, ORM and emissive slots
+// hold a texture) specialises the fragment stage through pipeline-overridable
+// constants, so a slot without a texture is never sampled. The word also picks
+// the variant's module (moduleFeatures: placement, unlit and vertex colours,
+// morph targets, specular; shaders/forward.wgsl.ts forwardModuleWgsl), its
+// group-1 layout (materials.ts groupFeatures: the specular textures) and its
+// group 2 (the morph draw group for a mesh with morph targets). The default
+// module and layout serve every word without such features; the others are
+// created by the first scene that needs them, while it loads.
 //
 // The engine compiles the 12 base variants of the common glTF texture set
 // (base colour, normal, ORM) when it starts, overlapping device setup and
@@ -30,14 +28,15 @@
 // created (ensureForwardVariants), before its first frame. All creation is
 // asynchronous.
 
-import forwardWgsl, { forwardExtendedWgsl, forwardMorphWgsl, forwardPlacedWgsl, forwardSpecularWgsl } from '../../shaders/forward.wgsl.ts';
+import forwardWgsl, { forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, layoutEntries } from './bindings.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import {
-  ALPHA_BLEND, ALPHA_MASK, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEXTURE_SETS, TEX_ALL, TEX_BASE,
-  TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
+  ALPHA_BLEND, ALPHA_MASK, FEATURE_COLORS, FEATURE_LOW, FEATURE_MORPH, FEATURE_SPECULAR_SHIFT, FEATURE_TEXTURES, GROUP_SPECULAR,
+  SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
+  UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, featureSpecular, groupFeatures,
 } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 
@@ -48,35 +47,98 @@ export const TEX_DEFAULT = TEX_BASE | TEX_NORMAL | TEX_ORM;
 /** layout × alpha × cull. */
 export const BASE_VARIANTS = 12;
 /**
- * Base variants × texture sets (16 sets of textures × 8 sets of textures placed on their own × unlit) × vertex
- * colours or not × specular states (materials.ts SPECULAR_*, 0 without KHR_materials_specular).
+ * Words with nothing above bit 11 that can occur (texture set × vertex colours × specular states 0–4) are their own
+ * index: 0–2 559. Any other word gets an index from here.
  */
-export const PIPELINE_VARIANTS = BASE_VARIANTS * TEXTURE_SETS * 2 * SPECULAR_STATES;
+export const FEATURE_INDEX_FIRST = SPECULAR_STATES << FEATURE_SPECULAR_SHIFT;
+/** Variant numbers of the words that are their own index: 12 × 256 × 2 × 5, the numbers that existed before the word. */
+export const PIPELINE_VARIANTS = FEATURE_INDEX_FIRST * BASE_VARIANTS;
+/** The custom pipelines of ARCHITECTURE §20 (owner decision 10): variant numbers 65 280–65 535, forward and depth. */
+export const CUSTOM_VARIANT_FIRST = 65280;
+export const CUSTOM_VARIANTS = 256;
+/** Indices the engine's words can have, 0–5 439: their variants end where the custom pipelines start. */
+export const FEATURE_INDICES = CUSTOM_VARIANT_FIRST / BASE_VARIANTS;
+/** Length of the arrays the draw lists index (forward and depth pipelines): every 16-bit variant number. */
+export const VARIANT_SLOTS = CUSTOM_VARIANT_FIRST + CUSTOM_VARIANTS;
 
 /**
- * Variants of meshes with morph targets: numbered apart from the product above, from MORPH_VARIANT_FIRST up to
- * MORPH_VARIANT_END, so that no feature multiplies the variant space and no other variant changes its number
- * (ARCHITECTURE §6; §20, Material features, reserves feature-word bits for morph targets and replaces this range
- * when it is built). Each is a variant of the other features (its "source": what the same material draws on a
- * mesh without targets) given a morph index by morphVariant, the first time a scene build needs it, from a table
- * kept for the engine's life (the pipelines it indexes are shared by every scene): MORPH_VARIANT_FIRST + morph index ×
- * 12 + base variant. The range lies above the 30 720 variants the specular states make and below the 256
- * custom pipelines of §20 (65 280–65 535), so the item variant stays 16 bits.
+ * The engine's word → index table (ForwardPipelines.features), filled by scene builds and never reordered, since the
+ * pipeline arrays it indexes are shared by every scene. Words below FEATURE_INDEX_FIRST are their own index and are
+ * not stored. The others live in an open-addressed hash of typed arrays, so a lookup (featureIndexOf, on the spawn
+ * path) allocates nothing whatever the word's bits.
  */
-export const MORPH_VARIANT_FIRST = 4096 * BASE_VARIANTS;
-export const MORPH_VARIANT_END = 65280;
-/** Morph indices one engine can give out: 1 344 source variants (of 12 base variants each). */
-export const MORPH_INDICES = (MORPH_VARIANT_END - MORPH_VARIANT_FIRST) / BASE_VARIANTS;
+export interface FeatureTable {
+  /** Hash places: the word (as an int32), 0 where empty (a stored word always has a bit above 11). */
+  readonly keys: Int32Array;
+  /** The index of the word in the same place of `keys`. */
+  readonly values: Uint16Array;
+  /** Index → word, for every index given out (and the identity below FEATURE_INDEX_FIRST). */
+  readonly words: Int32Array;
+  /** The next index to give out: FEATURE_INDEX_FIRST + the words given one so far. */
+  next: number;
+}
+
+const HASH_BITS = 13;
+const HASH_MASK = (1 << HASH_BITS) - 1;
+
+export function createFeatureTable(): FeatureTable {
+  const words = new Int32Array(FEATURE_INDICES);
+  for (let i = 0; i < FEATURE_INDEX_FIRST; i++) words[i] = i;
+  // 8 192 places for at most 2 880 words: a load of 35 % at the very most.
+  return { keys: new Int32Array(1 << HASH_BITS), values: new Uint16Array(1 << HASH_BITS), words, next: FEATURE_INDEX_FIRST };
+}
+
+/** The hash place of `word`: where it is, or the empty place where it would go. */
+function placeOf(keys: Int32Array, word: number): number {
+  let h = Math.imul(word, 0x9e3779b1) >>> (32 - HASH_BITS);
+  while (keys[h] !== 0 && keys[h] !== word) h = (h + 1) & HASH_MASK;
+  return h;
+}
 
 /**
- * layout (0 static, 1 skinned) × alpha (ALPHA_*) × cull (0 back, 1 none) × texture set (TEX_*, UVX_* and UNLIT bits,
- * materialTextures) × vertex colours (1 when the geometry's mesh has MeshDesc.vertexColors) × specular state
- * (materialSpecular). The specular state is the highest field, so a variant without it keeps the number it had,
- * and a variant with no colours the number it had before they existed. A mesh with morph targets draws with
- * morphVariant of this.
+ * The index of `word`, given the next free one when the table has not met it yet. Load time (scene builds): fails,
+ * naming `where` (the material), once one engine's life has used every index.
+ */
+export function featureIndex(table: FeatureTable, word: number, where: string): number {
+  word |= 0;
+  if ((word & ~FEATURE_LOW) === 0) {
+    if (word >= FEATURE_INDEX_FIRST) fail(`${where}: feature word ${word}: there is no specular state ${featureSpecular(word)}`);
+    return word;
+  }
+  const h = placeOf(table.keys, word);
+  if (table.keys[h] === word) return table.values[h];
+  if (table.next >= FEATURE_INDICES) {
+    fail(`${where}: more than ${FEATURE_INDICES - FEATURE_INDEX_FIRST} combinations of material features (morph targets and others) on one engine's life; the engine's pipeline variants are all given out`);
+  }
+  const index = table.next++;
+  table.keys[h] = word;
+  table.values[h] = index;
+  table.words[index] = word;
+  return index;
+}
+
+/** The index of a word the table already holds (spawns of a built scene). Allocation-free. */
+export function featureIndexOf(table: FeatureTable, word: number): number {
+  return (word & ~FEATURE_LOW) === 0 ? word : table.values[placeOf(table.keys, word | 0)];
+}
+
+/** The variant of feature index `index` for layout (0 static, 1 skinned) × alpha (ALPHA_*) × cull (0 back, 1 none). */
+export function variantOf(index: number, layout: number, alpha: number, doubleSided: number): number {
+  return index * BASE_VARIANTS + layout * 6 + alpha * 2 + doubleSided;
+}
+
+/**
+ * The variant of a word with nothing above bit 11, which is its own index: layout × alpha × cull × texture set
+ * (TEX_*, UVX_* and UNLIT bits, materialTextures) × vertex colours × specular state (materialSpecular), the number
+ * such a variant always had.
  */
 export function pipelineVariant(layout: number, alpha: number, doubleSided: number, textures = TEX_ALL, colors = 0, specular = 0): number {
-  return ((specular * 2 + colors) * TEXTURE_SETS + textures) * BASE_VARIANTS + layout * 6 + alpha * 2 + doubleSided;
+  return variantOf(featureWord(textures, colors, specular), layout, alpha, doubleSided);
+}
+
+/** The feature word of a texture set, vertex colours (0 or 1) and specular state. */
+export function featureWord(textures: number, colors = 0, specular = 0): number {
+  return textures | (colors ? FEATURE_COLORS : 0) | (specular << FEATURE_SPECULAR_SHIFT);
 }
 
 /** The layout × alpha × cull part of a variant (what the depth-only shadow pipelines depend on). */
@@ -84,82 +146,61 @@ export function baseVariant(variant: number): number {
   return variant % BASE_VARIANTS;
 }
 
-/** The material's texture set in a variant. */
+/** The feature word of a variant whose index the table has given out (or that is its own index). */
+export function variantWord(table: FeatureTable, variant: number): number {
+  return table.words[(variant / BASE_VARIANTS) | 0];
+}
+
+/** The material's texture set in a variant of a word below FEATURE_INDEX_FIRST (its own index). */
 export function variantTextures(variant: number): number {
-  return ((variant / BASE_VARIANTS) | 0) % TEXTURE_SETS;
+  return ((variant / BASE_VARIANTS) | 0) & FEATURE_TEXTURES;
 }
 
-/** 1 when the variant reads vertex colours from uv.zw. */
+/** 1 when a variant of a word below FEATURE_INDEX_FIRST reads vertex colours from uv.zw. */
 export function variantColors(variant: number): number {
-  return ((variant / (BASE_VARIANTS * TEXTURE_SETS)) | 0) & 1;
+  return ((variant / BASE_VARIANTS) | 0) & FEATURE_COLORS ? 1 : 0;
 }
 
-/** The variant's specular state (materials.ts SPECULAR_*; 0 without KHR_materials_specular). */
+/** The specular state (materials.ts SPECULAR_*) of a variant of a word below FEATURE_INDEX_FIRST. */
 export function variantSpecular(variant: number): number {
-  return (variant / (BASE_VARIANTS * TEXTURE_SETS * 2)) | 0;
+  return featureSpecular((variant / BASE_VARIANTS) | 0);
 }
 
 /**
- * Group 1 of KHR_materials_specular materials: the material group and the two specular textures (bindings.ts
- * SPECULAR_TEXTURES). Created through the cache by the first scene that has such a material.
+ * The module-level features of a word (shaders/forward.wgsl.ts MODULE_*): a texture placed on its own needs the
+ * placement code, an unlit material or vertex colours the extended text, morph targets the morph text (the extended
+ * one with its vertex entry points), and a specular state the specular text of whichever of these it needs.
  */
+export function moduleFeatures(word: number): number {
+  const morph = (word & FEATURE_MORPH) !== 0;
+  return ((word & UVX_ALL) !== 0 ? MODULE_PLACED : 0)
+    | (morph || (word & (UNLIT | FEATURE_COLORS)) !== 0 ? MODULE_EXTENDED : 0)
+    | (morph ? MODULE_MORPH : 0)
+    | (featureSpecular(word) !== 0 ? MODULE_SPECULAR : 0);
+}
+
+/**
+ * Group 1 of a set of group features (materials.ts GROUP_*): the engine's six bindings and each feature's textures at
+ * their fixed numbers (the specular textures at 6 and 7). The plain layout without any; the others are created
+ * through the cache by the first scene that has them.
+ */
+export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBindGroupLayout {
+  if (features === 0) return fp.materialLayout;
+  return bindGroupLayout(fp.cache, `forward.material${features & GROUP_SPECULAR ? '.specular' : ''}`, layoutEntries([
+    ...MATERIAL_GROUP, ...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []),
+  ]));
+}
+
+/** Group 1 of KHR_materials_specular materials: the material group and the two specular textures. */
 export function specularMaterialLayout(fp: ForwardPipelines): GPUBindGroupLayout {
-  return bindGroupLayout(fp.cache, 'forward.material.specular', layoutEntries([...MATERIAL_GROUP, ...SPECULAR_TEXTURES]));
+  return materialLayoutFor(fp, GROUP_SPECULAR);
 }
 
-/** The pipeline layout of specular variants: the specular group 1, and the morph group 2 for a mesh with morph targets. */
-function specularPipelineLayout(fp: ForwardPipelines, morph: boolean): GPUPipelineLayout {
-  return morph
-    ? pipelineLayout(fp.cache, 'forward.morph.specular', [fp.frameLayout, specularMaterialLayout(fp), ensureMorphLayouts(fp)])
-    : pipelineLayout(fp.cache, 'forward.specular', [fp.frameLayout, specularMaterialLayout(fp), fp.drawLayout]);
-}
-
-/** 1 when the variant draws a mesh with morph targets (group 2 is then the morph draw group). */
-export function variantMorph(variant: number): number {
-  return variant >= MORPH_VARIANT_FIRST && variant < MORPH_VARIANT_END ? 1 : 0;
-}
-
-/**
- * The morph twin of `variant` (a variant of pipelineVariant): its number, given a morph index if its source has
- * none yet. Load time (scene builds); fails when one engine's life has used every morph index.
- */
-export function morphVariant(fp: ForwardPipelines, variant: number): number {
-  const table = ensureMorphTable(fp), source = (variant / BASE_VARIANTS) | 0;
-  let index = table.indexOf[source];
-  if (index < 0) {
-    if (table.count >= MORPH_INDICES) fail(`more than ${MORPH_INDICES} material and vertex-colour combinations on meshes with morph targets in one engine`);
-    index = table.count++;
-    table.indexOf[source] = index;
-    table.sourceOf[index] = source;
-  }
-  return MORPH_VARIANT_FIRST + index * BASE_VARIANTS + (variant % BASE_VARIANTS);
-}
-
-/** The morph twin of `variant` from a table that already holds its source (spawns of a built scene). Allocation-free. */
-export function morphVariantOf(table: MorphVariants, variant: number): number {
-  return MORPH_VARIANT_FIRST + table.indexOf[(variant / BASE_VARIANTS) | 0] * BASE_VARIANTS + (variant % BASE_VARIANTS);
-}
-
-/** The variant a morph variant is the twin of. */
-export function morphSource(table: MorphVariants, variant: number): number {
-  const k = variant - MORPH_VARIANT_FIRST;
-  return table.sourceOf[(k / BASE_VARIANTS) | 0] * BASE_VARIANTS + (k % BASE_VARIANTS);
-}
-
-/** The engine's morph index table: source (variant / 12) → index, and back. Never reordered while the engine lives. */
-export interface MorphVariants {
-  readonly indexOf: Int32Array;
-  readonly sourceOf: Int32Array;
-  count: number;
-}
-
-function ensureMorphTable(fp: ForwardPipelines): MorphVariants {
-  if (fp.morphVariants === null) {
-    fp.morphVariants = { indexOf: new Int32Array(MORPH_VARIANT_FIRST / BASE_VARIANTS).fill(-1), sourceOf: new Int32Array(MORPH_INDICES), count: 0 };
-    // The arrays the draw lists index reach the morph range; a length set first keeps them in fast (not dictionary) elements.
-    fp.pipelines.length = MORPH_VARIANT_END;
-  }
-  return fp.morphVariants;
+/** The pipeline layout of a variant: group 1 of its group features, group 2 the morph draw group for a mesh with morph targets. */
+function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolean): GPUPipelineLayout {
+  if (features === 0) return morph ? (ensureMorphLayouts(fp), fp.morphLayout!) : fp.layout;
+  const name = `forward${morph ? '.morph' : ''}${features & GROUP_SPECULAR ? '.specular' : ''}`;
+  return pipelineLayout(fp.cache, name, [fp.frameLayout, materialLayoutFor(fp, features), morph ? ensureMorphLayouts(fp) : fp.drawLayout]);
 }
 
 export interface ForwardPipelines {
@@ -172,9 +213,9 @@ export interface ForwardPipelines {
    */
   morphDrawLayout: GPUBindGroupLayout | null;
   morphLayout: GPUPipelineLayout | null;
-  /** The morph index table (morphVariant), made by the first scene with morph targets. */
-  morphVariants: MorphVariants | null;
-  /** Indexed by pipelineVariant (and morphVariant); only compiled variants are set. */
+  /** The engine's feature word table (featureIndex), filled by scene builds. */
+  readonly features: FeatureTable;
+  /** Indexed by variant (VARIANT_SLOTS entries from creation); only compiled variants are set. */
   readonly pipelines: GPURenderPipeline[];
   readonly colorFormat: GPUTextureFormat;
   readonly sampleCount: number;
@@ -198,24 +239,15 @@ export function ensureMorphLayouts(fp: ForwardPipelines): GPUBindGroupLayout {
 }
 
 function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURenderPipeline> {
-  const morph = variantMorph(variant);
-  // A morph variant compiles as its source does, from the morph module.
-  const source = morph !== 0 ? morphSource(fp.morphVariants!, variant) : variant;
-  const base = baseVariant(source), set = variantTextures(source), colors = variantColors(source), specular = variantSpecular(source);
+  if (!(variant >= 0 && variant < CUSTOM_VARIANT_FIRST && (variant / BASE_VARIANTS | 0) < fp.features.next)) {
+    fail(`forward variant ${variant} has no feature word in the engine's table`);
+  }
+  const word = variantWord(fp.features, variant), base = baseVariant(variant);
+  const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
+  const morph = (word & FEATURE_MORPH) !== 0;
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
-  const extended = unlit || colors !== 0 || morph !== 0;
-  // Only a material that places a texture on its own needs the module with the placement code, only an
-  // unlit material or a mesh with vertex colours the extended one, only a mesh with morph targets the
-  // morph one (the extended text plus its vertex entry points), and only a KHR_materials_specular material
-  // the specular text of whichever of these it needs.
-  const moduleName = `forward${placed ? '.placed' : ''}${morph ? '.morph' : extended ? '.extended' : ''}${specular ? '.specular' : ''}`;
-  const module = specular
-    ? shaderModule(fp.cache, moduleName, forwardSpecularWgsl(placed, extended, morph !== 0))
-    : morph !== 0
-      ? shaderModule(fp.cache, moduleName, forwardMorphWgsl(placed))
-      : extended
-        ? shaderModule(fp.cache, moduleName, forwardExtendedWgsl(placed))
-        : placed ? shaderModule(fp.cache, moduleName, forwardPlacedWgsl()) : fp.module;
+  const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
+  const module = features === 0 ? fp.module : shaderModule(fp.cache, forwardModuleName(features), forwardModuleWgsl(features));
   const maps = {
     MAP_BASE: textures & TEX_BASE ? 1 : 0, MAP_NORMAL: textures & TEX_NORMAL ? 1 : 0,
     MAP_ORM: textures & TEX_ORM ? 1 : 0, MAP_EMISSIVE: textures & TEX_EMISSIVE ? 1 : 0,
@@ -223,7 +255,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const vlayout = (base / 6) | 0;
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
-  // Texture set ALL keeps the names the base variants always had.
+  // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
   const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${fp.colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
@@ -232,19 +264,18 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
     MAP_SPECULAR: specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS ? 1 : 0,
     MAP_SPECULAR_COLOR: specular === SPECULAR_COLOR_MAP || specular === SPECULAR_BOTH_MAPS ? 1 : 0,
   } : {};
-  if (morph !== 0) ensureMorphLayouts(fp);
   return renderPipeline(fp.cache, name, {
-    layout: specular ? specularPipelineLayout(fp, morph !== 0) : morph !== 0 ? fp.morphLayout! : fp.layout,
+    layout: pipelineLayoutFor(fp, groupFeatures(word), morph),
     vertex: {
       module,
-      entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph !== 0 ? '_morph' : ''),
+      entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph ? '_morph' : ''),
       buffers: [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static')],
       ...(extended ? { constants: { VERTEX_COLOR: colors } } : {}),
     },
     fragment: {
       module,
       entryPoint: alpha === ALPHA_BLEND ? 'fs_blend' : alpha === ALPHA_MASK ? 'fs_mask' : 'fs_opaque',
-      constants: placed || extended || specular
+      constants: features !== 0
         ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps }
         : maps,
       targets: [{ format: fp.colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
@@ -275,8 +306,9 @@ export function createForwardPipelines(
   const drawLayout = bindGroupLayout(cache, 'forward.draw', layoutEntries(DRAW_GROUP));
   const layout = pipelineLayout(cache, 'forward', [frameLayout, materialLayout, drawLayout]);
   const forward: ForwardPipelines = {
-    frameLayout, materialLayout, drawLayout, morphDrawLayout: null, morphLayout: null, morphVariants: null,
-    pipelines: new Array<GPURenderPipeline>(PIPELINE_VARIANTS),
+    frameLayout, materialLayout, drawLayout, morphDrawLayout: null, morphLayout: null, features: createFeatureTable(),
+    // Every 16-bit variant number from the start (fast holey elements), so no scene build lengthens the array.
+    pipelines: new Array<GPURenderPipeline>(VARIANT_SLOTS),
     colorFormat, sampleCount, module, layout, cache,
   };
   const initial: number[] = [];

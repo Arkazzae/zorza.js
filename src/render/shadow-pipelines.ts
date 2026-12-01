@@ -1,7 +1,8 @@
 // Depth-only pipelines for shadow maps, created with the forward pipelines at
 // load (through the same cache) when the tier has shadows:
-//   depth[variant]  indexed like the forward pipelines (forward-pipelines.ts
-//                   pipelineVariant; the texture set does not matter here), so
+//   depth[variant]  indexed like the forward pipelines (forward-pipelines.ts:
+//                   index × 12 + base variant; the feature word matters here
+//                   only through its morph bit), so
 //                   the static chunks' forward draw lists and the dynamic state
 //                   order are replayed unchanged. Every
 //                   variant draws both faces (thin single-sided geometry must
@@ -16,8 +17,9 @@ import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type Pip
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
+import { FEATURE_MORPH } from './materials.ts';
 import {
-  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, MORPH_VARIANT_END, MORPH_VARIANT_FIRST, PIPELINE_VARIANTS, type ForwardPipelines,
+  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, PIPELINE_VARIANTS, VARIANT_SLOTS, type ForwardPipelines,
 } from './forward-pipelines.ts';
 
 const VERTEX = 1;
@@ -33,8 +35,15 @@ export const SHADOW_CONSTANT_BIAS = 0;
 export interface ShadowPipelines {
   /** Group 0 of the depth pipelines: one uniform view matrix. */
   readonly viewLayout: GPUBindGroupLayout;
-  /** Indexed by forward variant; the morph variants are set by fillShadowMorph. */
+  /**
+   * Indexed by forward variant (VARIANT_SLOTS entries): the variants of words that are their own index from the
+   * start, those of words the engine's table gives an index to by fillShadowDepth.
+   */
   readonly depth: GPURenderPipeline[];
+  /** The depth pipelines by base variant (12; four distinct). */
+  readonly byBase: readonly GPURenderPipeline[];
+  /** Feature indices from FEATURE_INDEX_FIRST whose depth pipelines are set (fillShadowDepth). */
+  filled: number;
   readonly clear: GPURenderPipeline;
   readonly cache: PipelineCache;
   readonly forward: ForwardPipelines;
@@ -91,8 +100,8 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
   const layout = pipelineLayout(cache, 'shadow.depth', [viewLayout, forward.materialLayout, forward.drawLayout]);
   // Four distinct pipelines: {static, skinned} × {opaque, mask}; variants map onto them through their base variant, so
   // the table is built from the 12 base variants and spread over every variant number, not by walking all of them.
-  // Variants of meshes with morph targets get theirs from ensureShadowMorph and fillShadowMorph, only once a scene
-  // has such a mesh.
+  // Variants of words with an index from the engine's table get theirs from fillShadowDepth (and those of meshes with
+  // morph targets from ensureShadowMorph's pipelines), once a scene has such a word.
   const jobs = depthJobs(cache, depthModule, layout, '', 0, BASE_VARIANTS);
   const tileState: GPUDepthStencilState = { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' };
   const [clear, ...byBase] = await Promise.all([
@@ -104,9 +113,10 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
     }),
     ...jobs,
   ]);
-  const depth = new Array<GPURenderPipeline>(PIPELINE_VARIANTS);
+  // Every 16-bit variant number from the start, as the forward array; the custom range stays empty.
+  const depth = new Array<GPURenderPipeline>(VARIANT_SLOTS);
   for (let variant = 0; variant < PIPELINE_VARIANTS; variant++) depth[variant] = byBase[baseVariant(variant)];
-  return { viewLayout, depth, clear, cache, forward, morphReady: null, morphDepth: [] };
+  return { viewLayout, depth, byBase, filled: FEATURE_INDEX_FIRST, clear, cache, forward, morphReady: null, morphDepth: [] };
 }
 
 /**
@@ -126,15 +136,17 @@ export function ensureShadowMorph(sp: ShadowPipelines): Promise<void> {
 }
 
 /**
- * Points every morph variant numbered so far (forward-pipelines.ts morphVariant) at its depth pipeline, so the
- * shadow views replay the morph draws of the forward lists. After ensureShadowMorph has settled; load time.
+ * Points the variants of every word the engine's table has given an index since the last call (forward-pipelines.ts
+ * featureIndex) at their depth pipelines, so the shadow views replay the forward lists' draws of them: those of meshes
+ * with morph targets at the morph depth pipelines, which a scene with such a mesh has awaited (ensureShadowMorph)
+ * before it calls this. Load time.
  */
-export function fillShadowMorph(sp: ShadowPipelines): void {
-  const table = sp.forward.morphVariants;
-  if (table === null || sp.morphDepth.length === 0) return;
-  // As the forward array: its length set first keeps it in fast elements.
-  if (sp.depth.length < MORPH_VARIANT_END) sp.depth.length = MORPH_VARIANT_END;
-  for (let i = 0; i < table.count; i++) {
-    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth[MORPH_VARIANT_FIRST + i * BASE_VARIANTS + b] = sp.morphDepth[b];
+export function fillShadowDepth(sp: ShadowPipelines): void {
+  const table = sp.forward.features;
+  for (; sp.filled < table.next; sp.filled++) {
+    const morph = (table.words[sp.filled] & FEATURE_MORPH) !== 0;
+    if (morph && sp.morphDepth.length === 0) return;
+    const source = morph ? sp.morphDepth : sp.byBase;
+    for (let b = 0; b < BASE_VARIANTS; b++) sp.depth[sp.filled * BASE_VARIANTS + b] = source[b];
   }
 }

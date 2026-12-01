@@ -3,22 +3,19 @@
 // texture set share a bind group, so a grid of spheres that differ only in
 // factors is a single instanced draw.
 //
-// A scene with a material that places a texture differently from its others
-// (MaterialDesc.normalUv, ormUv, emissiveUv) appends two more blocks per
-// material behind the N parameter blocks: the array is then 3·N long, and
-// material i's placements are blocks N + i and 2·N + i, read through the same
-// struct by the pipeline variants compiled for such materials
-// (shaders/forward.wgsl.ts). Every other scene and every other variant sees
-// the N blocks and the struct below, unchanged.
-//
-// A scene with a KHR_materials_specular material (MaterialDesc.specular) gives
-// each material one specular block more. It doubles the stride the placement
-// blocks are laid out with, so the placed text, which finds them at
-// arrayLength / 3 and twice that, finds them unchanged; the specular block of
-// material i is block arrayLength / 2 + i, in the half of the parameter (or
-// first placement) region no material slot reaches:
-//   no placement:   [N parameters][N specular]
-//   placements:     [N parameters][N unused][N placement A][N specular][N placement B][N unused]
+// The array is made of regions of N blocks, N the scene's material count
+// (ARCHITECTURE §20, Material features): region k holds a feature's block of
+// material i at block k·N + i, region numbers fixed per feature (REGION_*).
+// The shaders that read a region beyond 0 find N in the frame uniform's
+// counts.w. A scene allocates the regions up to the highest one its materials
+// use and leaves those no material uses zero, so a scene without placed or
+// specular materials has region 0 alone, as it always had, and the default
+// text reads nothing else.
+//   region 0  the parameters (MaterialStruct below)
+//   regions 1 and 2  the texture placements of a material that places a texture differently from its others
+//             (MaterialDesc.normalUv, ormUv, emissiveUv; placement blocks A and B below)
+//   region 3  KHR_materials_specular (MaterialDesc.specular; the specular block below)
+//   regions 4 and 5  reserved: the engine's glass and its textures' placements
 
 import { defineStruct, f32Index } from './struct-layout.ts';
 
@@ -36,8 +33,16 @@ export const M_BASE_COLOR = f32Index(MaterialStruct, 'baseColor');
 export const M_EMISSIVE = f32Index(MaterialStruct, 'emissive');
 export const M_PBR = f32Index(MaterialStruct, 'pbr');
 
-/** Blocks per material when the scene has texture placements: the parameters and two placement blocks. */
-export const MATERIAL_PLACEMENT_BLOCKS = 3;
+/** Region numbers: material i's block of a region is block region · N + i. */
+export const REGION_PARAMETERS = 0;
+export const REGION_PLACEMENT_A = 1;
+export const REGION_PLACEMENT_B = 2;
+export const REGION_SPECULAR = 3;
+
+/** The regions a scene's parameter array has: up to the highest one its materials use. */
+export function materialRegions(placed: boolean, specular: boolean): number {
+  return specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
+}
 
 // Placement block A (N + i), as float indices into the block. A 2×2 linear part is (a, b, c, d),
 // u' = a·u + b·v + offset.x, v' = c·u + d·v + offset.y.
@@ -63,7 +68,7 @@ export const MB_EMISSIVE_OFFSET = M_EMISSIVE;
 export const MB_NORMAL_FRAME = M_EMISSIVE + 2;
 export const MB_NORMAL_HANDED = M_PBR;
 
-// Specular block (arrayLength / 2 + i), in scenes with a KHR_materials_specular material.
+// Specular block (3·N + i), in scenes with a KHR_materials_specular material.
 /**
  * baseColor: rgb the dielectric's f0 before its specular textures, f0 from the ior (DIELECTRIC_F0, ior 1.5)
  * × specularColorFactor, which may exceed 1 (the shader clamps the product with the texture); w specularFactor.
@@ -73,16 +78,6 @@ export const MS_FACTOR = M_BASE_COLOR;
 export const MS_UV_LINEAR = M_EMISSIVE;
 /** pbr.xy: offset of the specular textures' placement. */
 export const MS_UV_OFFSET = M_PBR;
-
-/**
- * Where a scene's blocks lie: `stride` blocks per region (N, or 2·N with specular blocks), the placement
- * blocks of material i at stride + i and 2·stride + i, its specular block at total / 2 + i.
- */
-export function materialBlocks(n: number, placed: boolean, specular: boolean): { stride: number; total: number; specular: number } {
-  const stride = specular ? 2 * n : n;
-  const total = placed ? MATERIAL_PLACEMENT_BLOCKS * stride : stride;
-  return { stride, total, specular: total >> 1 };
-}
 
 /**
  * WGSL expression for `count` floats at float index `at` of the MaterialParams value `v`: a whole

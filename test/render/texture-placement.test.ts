@@ -13,7 +13,7 @@ import { BASE_VARIANTS, pipelineVariant, variantTextures } from '../../src/rende
 import { INSTANCE_FLOATS, I_UV0, foldUv } from '../../src/render/instance-layout.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
-  MB_NORMAL_FRAME, MB_NORMAL_HANDED, M_BASE_COLOR, M_EMISSIVE, M_PBR, MaterialStruct, materialFloatsWgsl,
+  MB_NORMAL_FRAME, MB_NORMAL_HANDED, M_BASE_COLOR, M_EMISSIVE, M_PBR, MaterialStruct, REGION_PLACEMENT_A, REGION_PLACEMENT_B, materialFloatsWgsl,
 } from '../../src/render/material-layout.ts';
 import {
   TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, buildMaterialTables, checkMaterialOverride,
@@ -57,7 +57,7 @@ test('a material without a placement keeps its texture set, its variant number a
   assert.deepEqual(t.data.subarray(0, 12), want);
   want[7] = 0; // the cutoff is written for mask materials only
   assert.deepEqual(t.data.subarray(12, 24), want);
-  assert.deepEqual(Array.from(t.texturesOf), [TEX_ALL, 0]);
+  assert.deepEqual(Array.from(t.featuresOf), [TEX_ALL, 0]);
   assert.deepEqual(Array.from(t.uvFold), [0, 0]);
   assert.deepEqual(Array.from(t.uv), [1, 1, 0, 0, 1, 1, 0, 0]);
   assert.deepEqual(Array.from(t.uvBakeOf), [0, 0]);
@@ -78,7 +78,7 @@ test('placement bits: one per textured slot that has a transform of its own, in 
   }
 });
 
-test('placement blocks: two per material behind the parameter blocks, identity where a slot has none', () => {
+test('placement blocks: regions 1 and 2 behind the parameter blocks, identity where a slot has none', () => {
   const normalUv = affineOfTransform({ offset: [0.1, 0.2], rotation: 0.5, scale: [-2, 2] });
   const descs: MaterialDesc[] = [
     { ...BASE, ...ALL },
@@ -145,7 +145,7 @@ test('the fold: one multiply-add in the record does the mesh range and the mater
 test('spawn writes the fold for materials that have one and the mesh range untouched for the others', () => {
   const { device } = countingDevice();
   const { arena, materials } = fakeContent([1, 1]);
-  const m = materials as unknown as { uvFold: Uint8Array; uv: Float32Array; uvBakeOf: Uint16Array; texturesOf: Uint8Array };
+  const m = materials as unknown as { uvFold: Uint8Array; uv: Float32Array; uvBakeOf: Uint16Array; featuresOf: Uint32Array };
   // Material 1 tiles ×3 and ×2 with an offset; the fake meshes have uv0 scale 1 and offset 1.
   m.uvFold[1] = 1;
   m.uv.set([3, 2, 0.25, 0.5], 4);
@@ -161,13 +161,13 @@ test('spawn writes the fold for materials that have one and the mesh range untou
 
   // A material whose geometry was packed with a transform in its UVs cannot move to other geometry.
   m.uvBakeOf[1] = 1;
-  m.texturesOf[1] = TEX_BASE;
+  m.featuresOf[1] = TEX_BASE;
   assert.throws(() => spawnDynamic(set, arena, materials, 0, { materials: [1] }),
     /spawn: mesh 0 submesh 0: material 1 \(b\) cannot replace material 0 \(a\): its texture transform was written into the UVs of its own geometry/);
 });
 
 test('material overrides: allowed when the UVs fit, refused by name when they were packed for another transform', () => {
-  const t = { uvBakeOf: new Uint16Array([0, 1, 1, 2, 0]), texturesOf: new Uint8Array([1, 1, 1, 1, 0]), specularOf: new Uint8Array(5), names: ['plain', 'turned', 'turned too', 'mirrored', 'untextured'] };
+  const t = { uvBakeOf: new Uint16Array([0, 1, 1, 2, 0]), featuresOf: new Uint32Array([1, 1, 1, 1, 0]), names: ['plain', 'turned', 'turned too', 'mirrored', 'untextured'] };
   assert.doesNotThrow(() => checkMaterialOverride(t, 1, 1, 'x'));
   assert.doesNotThrow(() => checkMaterialOverride(t, 1, 2, 'x'));       // packed with the same transform
   assert.doesNotThrow(() => checkMaterialOverride(t, 3, 4, 'x'));       // no textures: nothing to misplace
@@ -208,7 +208,7 @@ test('shader texts: the default forward module is the placed one without the pla
   const placed = forwardPlacedWgsl();
   assert.equal(forwardPlacedWgsl(), placed);
   // The default text knows nothing of placements, and neither does shadow depth (it samples the folded uv0).
-  for (const text of [forwardWgsl, shadowDepthWgsl]) for (const word of ['UVX_', 'placeUv', 'arrayLength', 'uvNormal', 'uvOrm', 'uvEmissive']) {
+  for (const text of [forwardWgsl, shadowDepthWgsl]) for (const word of ['UVX_', 'placeUv', 'arrayLength', 'counts.w', 'uvNormal', 'uvOrm', 'uvEmissive']) {
     assert.ok(!text.includes(word), word);
   }
   // Take the three pieces out of the placed text and give the three samples their plain coordinate back.
@@ -235,5 +235,10 @@ test('shader texts: the default forward module is the placed one without the pla
   assert.ok(placed.includes('uvOrm = placeUv(p.pbr, p.emissive.zw, uv);'));
   assert.ok(placed.includes('uvEmissive = placeUv(p.baseColor, p.emissive.xy, uv);'));
   assert.ok(placed.includes('let frame = p.emissive.zw;'));
+  // Regions 1 and 2: blocks N + slot and 2·N + slot, N the frame uniform's counts.w (material-layout.ts).
+  assert.deepEqual([REGION_PLACEMENT_A, REGION_PLACEMENT_B], [1, 2]);
+  assert.ok(placed.includes('let blocks = frame.counts.w;'));
+  assert.equal(placed.split('materials[blocks + in.ids.x]').length, 3);
+  assert.equal(placed.split('materials[2u * blocks + in.ids.x]').length, 3);
   assert.equal(MaterialStruct.size, 48);
 });

@@ -33,7 +33,8 @@ export const FrameStruct = defineStruct('Frame', [
   ['exposure', 'vec4f'],
   // x bloom strength (reserved), y dither amplitude in 8-bit LSB, z tone map mode, w unused
   ['post', 'vec4f'],
-  // x light count, y lightmap layers per atlas, z frame index, w debug view
+  // x light count, y lightmap layers per atlas, z frame index, w the scene's material count N: the stride of the
+  // material parameter regions (material-layout.ts), read by the texts of placed and specular materials only
   ['counts', 'vec4u'],
   // per shadow view: world → (atlas page u, v, depth, w) (the tile placement is baked in)
   ['shadowMatrices', 'mat4x4f', MAX_SHADOW_VIEWS],

@@ -2,7 +2,6 @@
 // records static lists into render bundles at scene build and replays the
 // per-frame dynamic list into the pass, setting state only when it changes.
 
-import { MORPH_VARIANT_END, MORPH_VARIANT_FIRST } from './forward-pipelines.ts';
 import type { GeometryTable } from './meshes.ts';
 
 export const DRAW_FIELDS = 5;
@@ -39,7 +38,7 @@ export interface DrawResources {
   materialBindGroups: GPUBindGroup[];
   frameBindGroup: GPUBindGroup;
   drawBindGroup: GPUBindGroup;
-  /** Group 2 of the morph variants (forward-pipelines.ts MORPH_VARIANT_FIRST…END): the same buffers and the morph ones; null without morph targets. */
+  /** Group 2 of the morph variants (feature word bit materials.ts FEATURE_MORPH): the same buffers and the morph ones; null without morph targets. */
   morphDrawBindGroup: GPUBindGroup | null;
   geometry: GeometryTable;
   vertexBuffers: (GPUBuffer | null)[];
@@ -53,7 +52,10 @@ const INDEX_FORMATS: GPUIndexFormat[] = ['uint16', 'uint32'];
  * bundle starts with empty state and executeBundles resets the pass state.
  * A morph variant's pipeline has another group 2 layout, so group 2 is set
  * again where draws go from other variants to morph ones and back (lists keep
- * equal variants together; content without morph targets never switches).
+ * equal variants together; content without morph targets never switches). A
+ * variant is a morph one exactly when its geometry has morph targets, since the
+ * geometry's half of the feature word holds that bit, so the draw's geometry
+ * tells, where its pipeline changes.
  * Returns the triangle count.
  */
 export function encodeDraws(
@@ -69,7 +71,7 @@ export function encodeDraws(
     const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
     if (p !== pipeline) {
       enc.setPipeline(r.pipelines[p]); pipeline = p;
-      if ((p >= MORPH_VARIANT_FIRST && p < MORPH_VARIANT_END) !== morph) { morph = !morph; enc.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); }
+      if ((g.morph[geo] !== 0) !== morph) { morph = !morph; enc.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); }
     }
     if (b !== bindGroup) { enc.setBindGroup(1, r.materialBindGroups[b]); bindGroup = b; }
     const l = g.layout[geo];

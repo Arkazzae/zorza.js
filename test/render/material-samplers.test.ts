@@ -159,10 +159,9 @@ test('default content: the bind groups partition materials exactly as the key of
   const fixed = descs.map((m) => (m.normalTexture === 0 ? { ...m, normalTexture: 2 } : m));
   const set = createMaterialSet(device, createMemory(), {} as GPUBindGroupLayout, defaults, fixed, [...TEXTURE_DESCS, { name: 'n', usage: 'normal', colorSpace: 'linear' }], texs);
   // The key createMaterialSet had before samplers were per material.
-  const tables = buildMaterialTables(fixed, 3);
   const before = new Map<string, number>();
-  const want = fixed.map((m, i) => {
-    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${m.wrap ?? 'repeat'}|${tables.texturesOf[i] >> UVX_SHIFT}`;
+  const want = fixed.map((m) => {
+    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${m.wrap ?? 'repeat'}|${materialTextures(m) >> UVX_SHIFT}`;
     if (!before.has(key)) before.set(key, before.size);
     return before.get(key)!;
   });

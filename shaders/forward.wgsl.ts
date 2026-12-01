@@ -20,12 +20,15 @@
 // only by a scene that has such a mesh (test/render/morph.test.ts).
 // forwardSpecularWgsl(placed, extended, morph) is any of these with the code
 // for KHR_materials_specular, made from it by the edits at the end of this file
-// (test/render/specular.test.ts).
+// (test/render/specular.test.ts). forwardModuleWgsl(features) and
+// forwardModuleName(features) are the one entry the pipelines use: the text and
+// the name of the module with the given module-level features (MODULE_*), the
+// default text without any.
 
 import { SPECULAR_TEXTURES, bindingsWgsl } from '../src/render/bindings.ts';
 import {
-  MATERIAL_PLACEMENT_BLOCKS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR,
-  MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME, MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, materialFloatsWgsl,
+  MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
+  MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialFloatsWgsl,
 } from '../src/render/material-layout.ts';
 import common from './common.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
@@ -47,8 +50,8 @@ fn placeUv(linear: vec4f, offset: vec2f, uv: vec2f) -> vec2f {
 }`;
 
 const PLACED_COORDINATES = /* wgsl */ `
-  // Placement blocks of this material: N + slot and 2·N + slot of the array's ${MATERIAL_PLACEMENT_BLOCKS}·N blocks.
-  let blocks = arrayLength(&materials) / ${MATERIAL_PLACEMENT_BLOCKS}u;
+  // Placement blocks of this material: regions ${REGION_PLACEMENT_A} and ${REGION_PLACEMENT_B}, N + slot and 2·N + slot, N = frame.counts.w (material-layout.ts).
+  let blocks = frame.counts.w;
   var uvNormal = uv;
   var uvOrm = uv;
   var uvEmissive = uv;
@@ -335,7 +338,9 @@ fn fs_blend(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f
 `;
 }
 
-export default forwardWgsl(false);
+const FORWARD_TEXT = forwardWgsl(false);
+
+export default FORWARD_TEXT;
 
 let placedText: string | null = null;
 
@@ -359,7 +364,8 @@ export function forwardExtendedWgsl(placed: boolean): string {
 // Meshes with morph targets (shaders/morph.wgsl.ts): two more vertex entry points that move the bind-space
 // vertex by the instance's active targets before the instance transform, or before skinning (glTF order: morph,
 // then skin), and the same fragment entry points. Appended to the extended text, so every material and vertex
-// colour variant has a morph twin; only a scene with such a mesh creates the module (test/render/morph.test.ts).
+// colour variant has a morph variant (its feature word with the morph bit, ARCHITECTURE §6); only a scene with such a
+// mesh creates the module (test/render/morph.test.ts).
 const MORPH_PIECE = /* wgsl */ `
 // Morph targets (ARCHITECTURE §6): only in the modules of scenes with morphed meshes.
 ${MORPH_DECLARATIONS_WGSL}
@@ -416,8 +422,8 @@ const SPECULAR_SURFACE = /* wgsl */ `
 
 const SPECULAR_SAMPLE = /* wgsl */ `
   // KHR_materials_specular: the factors and the textures' placement are the material's specular block,
-  // arrayLength / 2 + slot (material-layout.ts); the clamp is the extension's, before the weight.
-  let sp = materials[arrayLength(&materials) / 2u + in.ids.x];
+  // region ${REGION_SPECULAR}: ${REGION_SPECULAR}·N + slot, N = frame.counts.w (material-layout.ts); the clamp is the extension's, before the weight.
+  let sp = materials[${REGION_SPECULAR}u * frame.counts.w + in.ids.x];
   let specularUv = vec2f(dot(${materialFloatsWgsl('sp', MS_UV_LINEAR, 4)}.xy, uv), dot(${materialFloatsWgsl('sp', MS_UV_LINEAR, 4)}.zw, uv)) + ${materialFloatsWgsl('sp', MS_UV_OFFSET, 2)};
   var specularColor = vec3f(1.0);
   var specularWeight = ${materialFloatsWgsl('sp', MS_FACTOR, 4)}.w;
@@ -464,4 +470,28 @@ export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = 
     text = parts.join(replacement);
   }
   return specularText[k] = text;
+}
+
+/**
+ * Module-level features (forward-pipelines.ts moduleFeatures): the pieces a forward module has. MODULE_MORPH implies
+ * MODULE_EXTENDED (the morph text is the extended text with the morph entry points).
+ */
+export const MODULE_PLACED = 1;
+export const MODULE_EXTENDED = 2;
+export const MODULE_MORPH = 4;
+export const MODULE_SPECULAR = 8;
+
+/** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
+export function forwardModuleName(features: number): string {
+  const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended ? '.extended' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}`;
+}
+
+/** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
+export function forwardModuleWgsl(features: number): string {
+  const placed = (features & MODULE_PLACED) !== 0, morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
+  if (features & MODULE_SPECULAR) return forwardSpecularWgsl(placed, extended, morph);
+  if (morph) return forwardMorphWgsl(placed);
+  if (extended) return forwardExtendedWgsl(placed);
+  return placed ? forwardPlacedWgsl() : FORWARD_TEXT;
 }
