@@ -30,7 +30,8 @@ import {
   FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_STRETCH, uploadMaterialParams, type MaterialDefaults, type MaterialSet,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from './meshes.ts';
-import { createFrameResources, uploadLightmaps, writeEnvironment, ENV_MIPS, type FrameResources } from './environment.ts';
+import { createFrameResources, uploadLightmaps, writeEnvironment, type FrameResources } from './environment.ts';
+import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
 import { buildStaticWorld, cullChunks, planStatics, spawnStatics, staticReadsTargets, type StaticWorld } from './static-world.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
@@ -96,6 +97,7 @@ export interface Renderer {
   readonly mips: MipGenerator;
   readonly frame: FrameUniforms;
   readonly res: FrameResources;
+  readonly environments: EnvironmentStore;
   readonly defaults: MaterialDefaults;
   readonly targets: RenderTargets;
   readonly fpass: ForwardPass;
@@ -141,6 +143,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   stats.timestampQuery = timer.enabled;
   return {
     gpu, device, cache, mem, knobs, colorFormat, forward, shadowPipelines, output, post, ambient, mips, frame, res,
+    environments: createEnvironmentStore(device, mem, res, mips, knobs.environmentSize, () => { stats.textureBytes = mem.textureBytes; }),
     reportError: (message: string): void => {
       if (gpu.onError !== null) gpu.onError(message);
       else console.error('[zorza]', message);
@@ -194,6 +197,8 @@ export interface SceneOptions {
    * both off draws exactly what it did before the record existed.
    */
   ambient?: AmbientDesc;
+  /** Shared diffuse and specular environment from this engine. Defaults to its studio. */
+  environment?: Environment;
   /**
    * Meshes (indices or names; true: every mesh) whose dynamic instances may take a per-axis scale, mirrors included
    * (Scene.setScale). Every instance of a listed mesh draws through its stretch twin (ratios 1 until set: 12 multiplies
@@ -261,6 +266,7 @@ export interface RenderScene {
   readonly layers: Float32Array;
   exposure: number;
   envIntensity: number;
+  readonly environment: EnvironmentBinding;
   /** Background the scene target is cleared to: linear scene-referred RGB, exposed and tone-mapped like the scene. */
   readonly clearColor: Float64Array;
   /** The fog of a scene built with one (SceneOptions.fog), written to the frame uniform every frame; else null. */
@@ -279,16 +285,20 @@ export interface RenderScene {
 
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
   // A build that fails part-way releases what it created.
+  const environment = r.environments.acquire(opts.environment);
   const mem = createMemory(r.mem);
   try {
-    return await buildRenderScene(r, content, opts, mem);
+    return await buildRenderScene(r, content, opts, mem, environment);
   } catch (e) {
+    environment.users--;
     releaseScope(mem);
     throw e;
   }
 }
 
-async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions, mem: GpuMemory): Promise<RenderScene> {
+async function buildRenderScene(
+  r: Renderer, content: SceneContent, opts: SceneOptions, mem: GpuMemory, environment: EnvironmentBinding,
+): Promise<RenderScene> {
   const t0 = performance.now();
   const device = r.device;
   // Validate statics up front so planning and upload never see bad references.
@@ -377,7 +387,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
   const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
   const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
   // The ambient cube exists before group 0 too, and is never replaced: bundles capture group 0.
-  const ambientCube = createAmbientCube(device, mem, r.ambient, r.res.irradianceView, r.timer.writes[PASS_AMBIENT]);
+  const ambientCube = createAmbientCube(device, mem, r.ambient, environment.irradiance, r.timer.writes[PASS_AMBIENT]);
 
   const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
   const joints = new Float32Array(jointCount * JOINT_FLOATS);
@@ -393,13 +403,14 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
       { binding: 1, resource: { buffer: lights.buffer } },
       { binding: 2, resource: shadows.atlasView },
       { binding: 3, resource: r.res.shadowSampler },
-      { binding: 4, resource: r.res.envView },
+      { binding: 4, resource: environment.specular },
       { binding: 5, resource: r.res.envSampler },
       { binding: 6, resource: lightmaps.createView({ dimension: '2d-array' }) },
       { binding: 7, resource: { buffer: r.res.emptyProbes } },
       { binding: 8, resource: { buffer: clusters.gridBuffer } },
       { binding: 9, resource: { buffer: clusters.listBuffer } },
       { binding: 10, resource: ambientCube.view },
+      { binding: 11, resource: environment.brdf },
     ],
   });
 
@@ -443,7 +454,7 @@ async function buildRenderScene(r: Renderer, content: SceneContent, opts: SceneO
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null,
+    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -665,9 +676,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
   f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
   for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
-  f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = ENV_MIPS - 1; f[F_EXPOSURE + 3] = r.post.scale;
+  f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = r.post.scale;
   const ps = r.post.settings;
   f[F_POST] = ps.bloom; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapperId(ps.toneMapper);
+  f[F_POST + 3] = scene.environment.ggx ? 1 : 0;
   u[F_COUNTS] = scene.lights.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
   const sl = scene.lights;
   let directional = 0;
@@ -830,11 +842,13 @@ export function finishFrameStats(r: Renderer, clock: { frame: number; frameMs: n
  * cube and the stand-ins) are the renderer's and stay; the scene's ambient cube is its own.
  */
 export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
+  if (scene.mem.released) return;
   releaseBundleBatches(r.fpass);
   r.fpass.late = null;
   scene.effects = null;
   r.submitList[0] = null as unknown as GPUCommandBuffer;
   releaseScope(scene.mem);
+  scene.environment.users--;
 }
 
 /** Releases everything the renderer owns (its scope, the canvas views it cached). Release its scenes first. */
@@ -845,5 +859,6 @@ export function releaseRenderer(r: Renderer): void {
   r.submitList[0] = null as unknown as GPUCommandBuffer;
   r.canvasTextures.fill(null);
   r.canvasViews.fill(null);
+  r.environments.close();
   releaseScope(r.mem);
 }

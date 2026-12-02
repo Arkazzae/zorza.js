@@ -32,7 +32,7 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   ['layers', 'vec4f', 2],
   // x exposure (linear multiplier), y environment intensity, z environment max mip, w render scale
   ['exposure', 'vec4f'],
-  // x bloom strength (reserved), y dither amplitude in 8-bit LSB, z tone map mode, w unused
+  // x bloom strength (reserved), y dither amplitude in 8-bit LSB, z tone map mode, w 1 for GGX environment mips
   ['post', 'vec4f'],
   // x light count, y lightmap layers per atlas, z frame index, w the scene's material count N: the stride of the
   // material parameter regions (material-layout.ts), read by the texts of placed and specular materials only

@@ -17,6 +17,8 @@
 // binding 10, and in shadeSurface the indirect term's gate (frame.time.w) and its diffuse lookup (the ambient cube at
 // level 0 in place of the environment's last level × envIntensity). Every fixture below keeps the hash of before; the
 // test undoes the three lines (test/render/ambient-lines.ts) and checks it. The shadow texts did not change.
+// Custom environments (§23 A3 and A5) add a table binding, BRDF helpers and one conditional. These blocks
+// are removed before the historical fixtures are checked so changes elsewhere still fail this test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -29,7 +31,7 @@ import {
 } from '../../shaders/shadow.wgsl.ts';
 import { forwardStretchPiece } from '../../shaders/stretch.wgsl.ts';
 import outputWgsl from '../../shaders/output.wgsl.ts';
-import { undoAmbient } from './ambient-lines.ts';
+import { undoAmbient, undoCustomEnvironment } from './ambient-lines.ts';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 
@@ -87,7 +89,8 @@ function forwardModules(stretch = false, fog = false): Map<string, string> {
   for (let f = 0; f < 16; f++) {
     for (const s of stretch ? [0, MODULE_STRETCH] : [0]) {
       const features = (f & MODULE_MORPH || s ? f | s | MODULE_EXTENDED : f) | (fog ? MODULE_FOG : 0);
-      out.set(forwardModuleName(features), forwardModuleWgsl(features));
+      const name = forwardModuleName(features);
+      out.set(name, undoCustomEnvironment(forwardModuleWgsl(features), name));
     }
   }
   return out;
@@ -97,7 +100,7 @@ test('module texts: every forward and shadow module hashes as the fixture says',
   assert.equal(forwardModules().size, 12);
   const texts = forwardModules(true);
   assert.equal(texts.size, 20);
-  assert.equal(texts.get('forward'), forwardWgsl);
+  assert.equal(texts.get('forward'), undoCustomEnvironment(forwardWgsl, 'forward'));
   texts.set('shadow.depth', shadowDepthWgsl).set('shadow.depth.morph', shadowDepthMorphWgsl).set('shadow.tile', shadowTileWgsl);
   texts.set('shadow.depth.stretch', shadowDepthStretchWgsl).set('shadow.depth.morph.stretch', shadowDepthMorphStretchWgsl);
   assert.deepEqual([...texts.keys()].sort(), Object.keys(FIXTURE).sort());
@@ -204,7 +207,8 @@ test('module texts: the animated base placement and the ambient cube edit disjoi
     for (const s of [0, MODULE_STRETCH]) {
       for (const fog of [0, MODULE_FOG]) {
         const features = (f & MODULE_MORPH || s ? f | s | MODULE_EXTENDED : f) | fog;
-        const name = forwardModuleName(features), text = forwardModuleWgsl(features | MODULE_BASE_UV);
+        const name = forwardModuleName(features);
+        const text = undoCustomEnvironment(forwardModuleWgsl(features | MODULE_BASE_UV), name);
         assert.equal(text.split(replacement).length, 2, name);
         const a = undoAmbient(text.split(replacement).join(anchor), name);
         const b = undoAmbient(text, name).split(replacement).join(anchor);

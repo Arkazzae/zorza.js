@@ -86,6 +86,9 @@ test('the WGSL BRDF computes what the TypeScript mirror computes', () => {
   assert.doesNotMatch(forwardWgsl, /s\.roughness = \w+\(ng\b/);
   assert.match(forwardWgsl, /let a = s\.roughness \* s\.roughness;/);
   assert.match(forwardWgsl, /footprintRoughness\(a, s\.footprint\) \* maxMip/);
+  assert.match(forwardWgsl, /textureSampleLevel\(envBrdf, envSampler, uv, 0\.0\)\.rg/);
+  assert.match(forwardWgsl, /let broad = textureSampleLevel\(envCube, envSampler, N, maxMip\)\.rgb;/);
+  assert.match(forwardWgsl, /lod = max\(0\.0, maxMip \+ log2\(roughness\)\);/);
   assert.match(forwardWgsl, /envBRDFApprox\(f0, s\.roughness, NoV\)/);
   assert.match(forwardWgsl, /let f0 = mix\(vec3f\(DIELECTRIC_F0\), s\.base, s\.metallic\);/);
 });

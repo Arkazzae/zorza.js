@@ -20,6 +20,13 @@ export const FACE_BASIS: readonly (readonly [readonly number[], readonly number[
 const vec = (v: readonly number[]): string => `vec3f(${v.map((c) => c.toFixed(1)).join(', ')})`;
 const table = (k: number): string => `array<vec3f, 6>(${FACE_BASIS.map((f) => vec(f[k])).join(', ')})`;
 
+export const FACE_DIRECTION_WGSL: string = /* wgsl */ `fn faceDirection(face: u32, sc: f32, tc: f32) -> vec3f {
+  var major = ${table(0)};
+  var s = ${table(1)};
+  var t = ${table(2)};
+  return major[face] + sc * s[face] + tc * t[face];
+}`;
+
 /**
  * envIntensity × the environment's E/π and the hemisphere's E/π at unit direction d: three.js's HemisphereLight,
  * mix(ground, sky, ½·(d·up) + ½), with the colours already × intensity / π. In the subset test/render/wgsl-vector.ts
@@ -52,12 +59,7 @@ struct AmbientOut {
   @location(0) dir: vec3f,
 }
 
-fn faceDirection(face: u32, sc: f32, tc: f32) -> vec3f {
-  var major = ${table(0)};
-  var s = ${table(1)};
-  var t = ${table(2)};
-  return major[face] + sc * s[face] + tc * t[face];
-}
+${FACE_DIRECTION_WGSL}
 ${AMBIENT_TEXEL_WGSL}
 @vertex
 fn vs_ambient(@builtin(vertex_index) i: u32, @builtin(instance_index) face: u32) -> AmbientOut {

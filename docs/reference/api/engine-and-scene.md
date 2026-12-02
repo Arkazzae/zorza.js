@@ -28,6 +28,8 @@ isWebGPUAvailable(): Promise<boolean>
 | --- | --- | --- |
 | `stats`, `knobs`, `caps`, `clock`, `post`, `destroyed` | readonly properties | Preallocated [stats](../stats.md), tier knobs, adapter caps, frame clock, mutable `PostSettings`, teardown state |
 | `setColorLut(lut)` | `(lut: ColorLut \| null) => void` | Upload 3D color LUT (`null` = neutral); load-time call |
+| `createEnvironment(source, options?)` | `Promise<Environment>` | Bake diffuse irradiance and specular reflections from [HDR or sRGB pixels](../../guides/lights-and-shadows.md#reflection-environments) |
+| `defaultEnvironment` | `Environment` | The engine-owned studio shared by scenes that use the default |
 | `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |
 | `createCamera(fovY?, near?)` | `Camera` | Default `fovY` = `50°` in radians, `near` = `0.05` m |
 | `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
@@ -47,6 +49,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
 | `fog` | none | `{ color?, density? }` enables fog variants and live `scene.fog` |
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
+| `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
 | `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
 

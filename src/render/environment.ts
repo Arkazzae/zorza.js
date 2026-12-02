@@ -1,9 +1,9 @@
 // Group 0 resources other than the uniform buffers: the environment cube and
 // its irradiance cube, the comparison sampler and the dummies a scene binds
 // when it has no shadow atlas (shadow-maps.ts), no light clusters
-// (cluster-lights.ts), no lightmaps or no probes. Until environments of their
-// own exist (ARCHITECTURE §23, piece A3) the environment is a small procedural
-// studio gradient, both cubes filled on the CPU at start-up.
+// (cluster-lights.ts), no lightmaps or no probes. The default environment is
+// a small procedural studio gradient, both cubes filled on the CPU at start-up.
+// Custom environments are built separately by environment-bake.ts.
 
 import { createBuffer, createTexture, toHalf, type GpuMemory } from '../gpu/resources.ts';
 import { fail } from '../core/assert.ts';

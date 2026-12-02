@@ -61,6 +61,7 @@ import { setColorLut } from './render/post-chain.ts';
 import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
 import type { Ambient } from './render/ambient.ts';
+import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -93,6 +94,7 @@ export interface SceneOptions extends RenderSceneOptions {
 }
 export type { Fog, FogDesc } from './render/fog.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
+export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 export type { SpawnOptions } from './render/dynamic-draws.ts';
 export type { LightKind, ShadowDesc } from './render/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
@@ -360,6 +362,10 @@ export interface Engine {
   readonly post: PostSettings;
   /** Replaces the colour-grading LUT (null = neutral). Uploads; call at load or on a scene change, not per frame. */
   setColorLut(lut: ColorLut | null): void;
+  /** The built-in studio used by scenes without SceneOptions.environment. */
+  readonly defaultEnvironment: Environment;
+  /** Bakes a shared environment from linear HDR or sRGB pixels. Call during loading. */
+  createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>;
   createCamera(fovY?: number, near?: number): Camera;
   /** Sets the canvas backing store from CSS size × devicePixelRatio (capped by the tier). */
@@ -713,9 +719,14 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const engine: Engine = {
     stats, knobs, caps: gpu.caps, clock,
     post: renderer.post.settings,
+    defaultEnvironment: renderer.environments.studio,
     get destroyed() { return st === null; },
     setColorLut(lut) {
       if (st !== null) setColorLut(st.renderer.device, st.renderer.mem, st.renderer.post, lut);
+    },
+    async createEnvironment(source, environmentOptions) {
+      const e = st ?? destroyedEngine('createEnvironment');
+      return e.renderer.environments.create(source, environmentOptions);
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');

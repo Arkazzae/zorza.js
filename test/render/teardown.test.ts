@@ -17,6 +17,7 @@ import { runInNewContext } from 'node:vm';
 import { installFakeWebGpu, type FakeResource, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import { ENVIRONMENT_BRDF_SIZE } from '../../src/render/brdf.ts';
 import { createBuffer, createMemory, createTexture, release, releaseScope, replaceBuffer } from '../../src/gpu/resources.ts';
 import { EngineError } from '../../src/core/assert.ts';
 import { isAnchorAlive } from '../../src/ui/anchors.ts';
@@ -128,6 +129,81 @@ function exercise(r: Rig, scene: Scene): void {
 }
 
 const memory = (e: Engine): number[] => [e.stats.bufferBytes, e.stats.textureBytes, e.stats.targetBytes];
+
+const hdr = { width: 2, height: 1, data: new Float32Array([3, 2, 1, 0.1, 0.2, 0.3]) };
+
+test('a shared environment is retained during scene loading and released after its last scene', async () => {
+  const { engine, fake } = await rig();
+  try {
+    const before = memory(engine);
+    const allocation = new Set(fake.live);
+    const [environment, other] = await Promise.all([
+      engine.createEnvironment(hdr, { size: 16 }), engine.createEnvironment(hdr, { size: 16 }),
+    ]);
+    const cubeBytes = 6 * 8 * (16 * 16 + 8 * 8 + 16 * 16);
+    const tableBytes = ENVIRONMENT_BRDF_SIZE ** 2 * 8;
+    // Two cube pairs and one shared table remain after both bakes.
+    assert.deepEqual(memory(engine), [before[0], before[1] + cubeBytes * 2 + tableBytes, before[2]]);
+    const pending = engine.createScene(content(), { environment });
+    assert.throws(() => environment.destroy(), /loading scene uses it/);
+    const a = await pending;
+    const b = await engine.createScene(content(), { environment });
+    const c = await engine.createScene(content(), { environment: other });
+    assert.equal(a.internal.environment, b.internal.environment);
+    assert.equal(a.internal.environment.brdf, c.internal.environment.brdf);
+    c.destroy();
+    other.destroy();
+    a.destroy();
+    assert.throws(() => environment.destroy(), /live or loading scene/);
+    b.destroy();
+    const bad = content();
+    await assert.rejects(engine.createScene({ ...bad, meshes: [] }, { environment }), /out of range/);
+    environment.destroy();
+    assert.equal(environment.destroyed, true);
+    assert.throws(() => engine.defaultEnvironment.destroy(), /belongs to the engine/);
+    assert.deepEqual(memory(engine), [before[0], before[1] + tableBytes, before[2]]);
+    assert.deepEqual(sameMembers(fake.live, allocation), { missing: [], extra: ['texture environment BRDF'] });
+    await assert.rejects(engine.createScene(content(), { environment }), /must be live and belong to this engine/);
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
+
+test('invalid input and GPU validation errors release the map and table allocations', async () => {
+  for (const validationErrorAt of [undefined, 1, 2]) {
+    const { engine, fake } = await rig({ validationErrorAt });
+    try {
+      const before = memory(engine);
+      const allocation = new Set(fake.live);
+      const input = validationErrorAt ? hdr : { ...hdr, data: new Float32Array([-1, 0, 0, 0, 0, 0]) };
+      await assert.rejects(engine.createEnvironment(input, { size: 16 }), /invalid linear radiance|injected environment validation error/);
+      assert.deepEqual(memory(engine), before);
+      assert.deepEqual(sameMembers(fake.live, allocation), { missing: [], extra: [] });
+    } finally {
+      engine.destroy();
+      fake.restore();
+    }
+  }
+});
+
+test('destroying the engine during environment pipeline compilation rejects the load', async () => {
+  const { engine, fake } = await rig({ slowPipelines: true });
+  try {
+    const before = fake.created.pipeline;
+    const loading = engine.createEnvironment(hdr);
+    for (let i = 0; i < 10 && fake.created.pipeline === before; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(fake.created.pipeline > before, 'environment pipelines started compiling');
+    engine.destroy();
+    await assert.rejects(loading, /engine was destroyed/);
+    assert.deepEqual(memory(engine), [0, 0, 0]);
+    assert.equal(fake.live.size, 0);
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
 
 function sameMembers(a: Set<FakeResource>, b: Set<FakeResource>): { missing: string[]; extra: string[] } {
   const missing = [...b].filter((x) => !a.has(x)).map((x) => `${x.kind} ${x.label}`);
@@ -448,7 +524,8 @@ function weakDevice(fake: FakeWebGpu, listeners: number, destroyed = false): Wea
 
 test('engine.destroy releases everything, stops the loop, removes its listener, unconfigures the canvas; nothing stays reachable', async () => {
   const r = await rig();
-  const a = await r.engine.createScene(content()), b = await r.engine.createScene(content());
+  const environment = await r.engine.createEnvironment(hdr, { size: 16 });
+  const a = await r.engine.createScene(content()), b = await r.engine.createScene(content(), { environment });
   exercise(r, b);
   r.engine.start(a, r.camera);
   r.fake.stepFrame(16);
@@ -461,10 +538,12 @@ test('engine.destroy releases everything, stops the loop, removes its listener, 
     assert.equal(r.fake.pendingFrames(), 0);
     assert.deepEqual(memory(r.engine), [0, 0, 0]);
     assert.ok(a.destroyed && b.destroyed && r.engine.destroyed);
+    assert.ok(environment.destroyed && r.engine.defaultEnvironment.destroyed);
     const dead = (e: unknown): boolean => e instanceof EngineError && /destroyed/.test(e.message);
     assert.throws(() => r.engine.frame(a, r.camera, 100), dead);
     assert.throws(() => r.engine.start(a, r.camera), dead);
     await assert.rejects(r.engine.createScene(content()), dead);
+    await assert.rejects(r.engine.createEnvironment(hdr), dead);
     r.engine.stop();
     r.engine.resize(10, 10, 1);
     r.engine.setColorLut(null);
@@ -474,10 +553,10 @@ test('engine.destroy releases everything, stops the loop, removes its listener, 
   } finally {
     r.fake.restore();
   }
-  // The test still holds the engine, both scenes, the camera and the canvas, as a game might.
+  // The test still holds the engine, both scenes, the environment, the camera and the canvas, as a game might.
   await collect();
   assert.equal(deviceRef.deref(), undefined, 'the device is still reachable');
-  assert.ok(r.engine && a && b && r.camera && r.fake.canvas);
+  assert.ok(r.engine && a && b && environment && r.camera && r.fake.canvas);
 });
 
 for (const lostDeviceNoOps of [false, true]) {

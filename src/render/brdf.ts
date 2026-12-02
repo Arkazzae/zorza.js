@@ -6,6 +6,8 @@
 
 /** Lowest perceptual roughness (α = 0.045² ≈ 0.002): glTF says α must not be 0, where GGX is a delta. */
 export const MIN_ROUGHNESS = 0.045;
+/** Side length of the shared environment table storing GGX E and its Schlick grazing share B. */
+export const ENVIRONMENT_BRDF_SIZE = 64;
 /**
  * Reflectance at normal incidence of the glTF dielectric (ior 1.5). KHR_materials_specular scales it by its
  * colour (materials.ts writes DIELECTRIC_F0 × specularColorFactor); KHR_materials_ior, not read yet, would

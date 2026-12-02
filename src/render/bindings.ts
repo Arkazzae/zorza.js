@@ -34,6 +34,8 @@ export const FRAME_GROUP: readonly BindingDef[] = [
   // The scene's ambient cube (ambient.ts, ARCHITECTURE §23): the environment's irradiance × envIntensity and the
   // hemisphere, E/π, one level; read at level 0 by the shading normal when frame.time.w says it is not black.
   { binding: 10, wgsl: 'var ambientCube: texture_cube<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: 'cube' } } },
+  // Shared GGX directional albedo (E, B) for custom environments. Studio scenes bind a black stand-in.
+  { binding: 11, wgsl: 'var envBrdf: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
 ];
 
 /** Group 1 — material: one bind group per distinct texture set. */

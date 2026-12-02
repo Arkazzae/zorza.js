@@ -29,6 +29,8 @@ export interface QualityKnobs {
   readonly maxRenderScale: number;
   /** Largest texture side uploaded; bigger textures drop top mips. */
   readonly textureMaxSize: number;
+  /** Default base face size of a custom environment's specular mip chain. */
+  readonly environmentSize: number;
   /** Sampler anisotropy for material textures. */
   readonly anisotropy: number;
   /** Cap on devicePixelRatio for the backing store. */
@@ -43,10 +45,10 @@ export interface QualityKnobs {
 }
 
 export const TIERS: Readonly<Record<Tier, QualityKnobs>> = {
-  low: { msaa: 1, shadowMapSize: 0, shadowCasters: 0, shadowCascades: 0, bloomMips: 4, bloomDivisor: 4, depthOfField: false, dofSamples: 0, minRenderScale: 0.6, maxRenderScale: 0.85, textureMaxSize: 1024, anisotropy: 1, maxDpr: 1, opaqueColor: 'exact' },
-  medium: { msaa: 4, shadowMapSize: 512, shadowCasters: 2, shadowCascades: 2, bloomMips: 5, bloomDivisor: 2, depthOfField: false, dofSamples: 0, minRenderScale: 0.7, maxRenderScale: 1, textureMaxSize: 2048, anisotropy: 4, maxDpr: 1.5, opaqueColor: 'exact' },
-  high: { msaa: 4, shadowMapSize: 1024, shadowCasters: 4, shadowCascades: 4, bloomMips: 6, bloomDivisor: 2, depthOfField: true, dofSamples: 32, minRenderScale: 0.75, maxRenderScale: 1, textureMaxSize: 2048, anisotropy: 8, maxDpr: 2, opaqueColor: 'exact' },
-  ultra: { msaa: 4, shadowMapSize: 2048, shadowCasters: 4, shadowCascades: 4, bloomMips: 6, bloomDivisor: 2, depthOfField: true, dofSamples: 64, minRenderScale: 0.85, maxRenderScale: 1, textureMaxSize: 4096, anisotropy: 16, maxDpr: 2, opaqueColor: 'exact' },
+  low: { msaa: 1, shadowMapSize: 0, shadowCasters: 0, shadowCascades: 0, bloomMips: 4, bloomDivisor: 4, depthOfField: false, dofSamples: 0, minRenderScale: 0.6, maxRenderScale: 0.85, textureMaxSize: 1024, environmentSize: 64, anisotropy: 1, maxDpr: 1, opaqueColor: 'exact' },
+  medium: { msaa: 4, shadowMapSize: 512, shadowCasters: 2, shadowCascades: 2, bloomMips: 5, bloomDivisor: 2, depthOfField: false, dofSamples: 0, minRenderScale: 0.7, maxRenderScale: 1, textureMaxSize: 2048, environmentSize: 128, anisotropy: 4, maxDpr: 1.5, opaqueColor: 'exact' },
+  high: { msaa: 4, shadowMapSize: 1024, shadowCasters: 4, shadowCascades: 4, bloomMips: 6, bloomDivisor: 2, depthOfField: true, dofSamples: 32, minRenderScale: 0.75, maxRenderScale: 1, textureMaxSize: 2048, environmentSize: 256, anisotropy: 8, maxDpr: 2, opaqueColor: 'exact' },
+  ultra: { msaa: 4, shadowMapSize: 2048, shadowCasters: 4, shadowCascades: 4, bloomMips: 6, bloomDivisor: 2, depthOfField: true, dofSamples: 64, minRenderScale: 0.85, maxRenderScale: 1, textureMaxSize: 4096, environmentSize: 256, anisotropy: 16, maxDpr: 2, opaqueColor: 'exact' },
 };
 
 export function knobsFor(tier: string | undefined): QualityKnobs {

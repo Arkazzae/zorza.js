@@ -44,6 +44,7 @@ import common from './common.wgsl.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
 import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
+import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/brdf.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 import { forwardStretchPiece } from './stretch.wgsl.ts';
 
@@ -249,6 +250,51 @@ fn lightIndex(first: u32, k: u32) -> u32 {
   return clusterLights[first + k];
 }
 
+struct EnvironmentScatter {
+  single: vec3f,
+  multiple: vec3f,
+}
+
+// Fdez-Agüera 2019, JCGT 8(1). The BRDF table supplies E and the grazing Fresnel share B.
+// Single scattering is premultiplied by the sharp lobe; repeated scattering uses irradiance.
+fn environmentScatter(f0: vec3f, f90: f32, e: f32, b: f32) -> EnvironmentScatter {
+  let single = f0 * (e - b) + f90 * b;
+  let fAvg = f0 + (vec3f(f90) - f0) * (1.0 / 21.0);
+  let bounce = (1.0 - e) * fAvg;
+  return EnvironmentScatter(single, single * bounce / max(vec3f(1.0) - bounce, vec3f(1e-4)));
+}
+
+fn customEnvironment(
+  s: Surface, N: vec3f, V: vec3f, NoV: f32, alpha: f32, maxMip: f32, indirectDiffuse: vec3f, d0: vec3f, d90: f32,
+) -> vec3f {
+  let coords = vec2f(sqrt(NoV), (s.roughness - ${MIN_ROUGHNESS}) / (1.0 - ${MIN_ROUGHNESS}));
+  let uv = (coords * ${ENVIRONMENT_BRDF_SIZE - 1}.0 + vec2f(0.5)) / ${ENVIRONMENT_BRDF_SIZE}.0;
+  let dfg = textureSampleLevel(envBrdf, envSampler, uv, 0.0).rg;
+  let e = clamp(dfg.x, 0.0, 1.0);
+  let b = clamp(dfg.y, 0.0, e);
+  let dielectric = environmentScatter(d0, d90, e, b);
+  let reflected = dielectric.single + dielectric.multiple;
+  let diffuseWeight = max(0.0, 1.0 - max(reflected.x, max(reflected.y, reflected.z)));
+  var indirect = s.base * (1.0 - s.metallic) * diffuseWeight * indirectDiffuse;
+  if (frame.exposure.y > 0.0) {
+    let metal = environmentScatter(clamp(s.base, vec3f(0.0), vec3f(1.0)), 1.0, e, b);
+    let roughness = footprintRoughness(alpha, s.footprint);
+    let lod = max(0.0, maxMip + log2(roughness));
+    // At high roughness the visible reflection lobe leans towards the normal.
+    // Use material roughness here; the filter footprint widens only the sampled mip.
+    let reflection = mix(reflect(-V, N), N, alpha * alpha);
+    let direction = normalize(select(N, reflection, dot(reflection, reflection) > 1e-8));
+    let sharp = textureSampleLevel(envCube, envSampler, direction, lod).rgb;
+    // At roughness 1 the GGX prefilter is the environment's cosine-weighted irradiance / π.
+    // It excludes hemisphere lights and lightmaps, which should not contribute to specular scattering.
+    let broad = textureSampleLevel(envCube, envSampler, N, maxMip).rgb;
+    let single = sharp * mix(dielectric.single, metal.single, s.metallic);
+    let multiple = broad * mix(dielectric.multiple, metal.multiple, s.metallic);
+    indirect += (single + multiple) * frame.exposure.y;
+  }
+  return indirect;
+}
+
 fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : ''}
   let P = in.world;
   let V = normalize(frame.camera.xyz - P);
@@ -318,6 +364,10 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
     indirectDiffuse = lm;
   } else {
     indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;
+  }
+  if (frame.post.w > 0.0) {
+    let indirect = customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, vec3f(DIELECTRIC_F0), 1.0);
+    return direct + indirect * s.occlusion + s.emissive;
   }
   var prefiltered = vec3f(0.0);
   if (envOn) {
@@ -461,6 +511,8 @@ export const FORWARD_SPECULAR_EDITS: readonly (readonly [string, string, number]
     'brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)',
     'brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)', 2,
   ],
+  ['customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, vec3f(DIELECTRIC_F0), 1.0)',
+    'customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, s.specular.rgb, s.specular.a)', 1],
   ['envBRDFApprox(f0, s.roughness, NoV)', 'envBRDFApproxSpecular(f0, f90, s.roughness, NoV)', 1],
 ];
 

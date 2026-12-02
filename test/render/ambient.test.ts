@@ -466,7 +466,8 @@ test('the forward text: frame.time.w gates both lookups; the diffuse term reads 
   assert.deepEqual(lookups.map((m) => m[1]), ['ambientCube', 'envCube']);
   for (const m of lookups) assert.ok(m.index! > gate);
   assert.match(body, /indirectDiffuse = textureSampleLevel\(ambientCube, envSampler, N, 0\.0\)\.rgb;/);
-  assert.match(body, /if \(envOn\) \{\n {4}let R = reflect\(-V, N\);\n {4}prefiltered = textureSampleLevel\(envCube, /);
+  assert.match(body, /if \(envOn\) \{\n {4}let R = reflect\(-V, N\);\n {4}prefiltered = textureSampleLevel\(envCube, envSampler, R, /);
+  assert.ok(body.indexOf('customEnvironment(') > gate);
   // The text has no hemisphere: no uniform, branch or code of its own.
   assert.ok(!/hemisphere|ambient\./i.test(body.replace(/ambientCube/g, '').replace(/\/\/.*$/gm, '')));
 });

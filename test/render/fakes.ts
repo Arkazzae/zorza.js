@@ -146,7 +146,10 @@ export interface FakeWebGpu {
  * destroyed device behaves as a browser's does instead: its calls go on returning (invalid) objects.
  * With `slowPipelines` a pipeline resolves a macrotask later, so a scene build pauses where it awaits them.
  */
-export function installFakeWebGpu(options: { timestamps?: boolean; width?: number; height?: number; lostDeviceNoOps?: boolean; slowPipelines?: boolean } = {}): FakeWebGpu {
+export function installFakeWebGpu(options: {
+  timestamps?: boolean; width?: number; height?: number; lostDeviceNoOps?: boolean; slowPipelines?: boolean;
+  validationErrorAt?: number;
+} = {}): FakeWebGpu {
   const live = new Set<FakeResource>();
   const created: Record<string, number> = {};
   const destroyed: Record<string, number> = {};
@@ -172,6 +175,8 @@ export function installFakeWebGpu(options: { timestamps?: boolean; width?: numbe
     // A lost device reports no errors: with lostDeviceNoOps, what it is asked to do after destroy() is not checked.
     const checked = (r: Refs | undefined | null, where: string): void => { if (!(dead && options.lostDeviceNoOps)) check(r, where); };
     const listeners = new Map<string, Set<unknown>>();
+    const errorScopes: string[] = [];
+    let validationScopes = 0;
     let resolveLost: (info: { reason: string; message: string }) => void = () => {};
     const lost = new Promise<{ reason: string; message: string }>((resolve) => { resolveLost = resolve; });
     const resource = <T extends object>(kind: FakeResource['kind'], label: string, extra: T): FakeResource & T => {
@@ -203,7 +208,7 @@ export function installFakeWebGpu(options: { timestamps?: boolean; width?: numbe
       end(): void {},
     });
     const device = {
-      label: 'fake', features, limits: {}, lost,
+      label: 'fake', features, limits, lost,
       get destroyed() { return dead; },
       listeners: (type: string): number => listeners.get(type)?.size ?? 0,
       addEventListener(type: string, fn: unknown): void { alive('addEventListener'); (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn); },
@@ -212,6 +217,13 @@ export function installFakeWebGpu(options: { timestamps?: boolean; width?: numbe
         if (dead) return;
         dead = true;
         resolveLost({ reason: 'destroyed', message: '' });
+      },
+      pushErrorScope(scope: string): void { alive('pushErrorScope'); errorScopes.push(scope); },
+      popErrorScope(): Promise<{ message: string } | null> {
+        alive('popErrorScope');
+        const scope = errorScopes.pop() ?? misused('popErrorScope without a scope');
+        const injected = scope === 'validation' && ++validationScopes === options.validationErrorAt;
+        return Promise.resolve(injected ? { message: 'injected environment validation error' } : null);
       },
       createShaderModule(d: { label?: string }) {
         alive('createShaderModule');

@@ -81,7 +81,7 @@ scene.ambient.intensity = 0.6; // dusk
 scene.ambient.sky.set(color.fromHex(new Float32Array(3), 0x87ceeb)); // a three.js hex colour, converted from sRGB
 ```
 
-The hemisphere is diffuse only: it brightens base colour × (1 − metallic), so a pure metal shows none of it, and it has no specular highlight and casts no shadows (the shaded side of a building gets it as fully as the sunlit side). It adds to the environment's diffuse light (`scene.envIntensity` × the built-in environment), as three.js adds a hemisphere to `scene.environment`. Lightmapped statics don't receive it (their bake holds their indirect light), and lit particles (`lit: true`) do.
+The hemisphere is diffuse only: it brightens base colour × (1 − metallic), so a pure metal shows none of it, and it has no specular highlight and casts no shadows (the shaded side of a building gets it as fully as the sunlit side). It adds to the selected environment's diffuse light, as three.js adds a hemisphere to `scene.environment`. Lightmapped statics don't receive it (their bake holds their indirect light), and lit particles (`lit: true`) do.
 
 It costs nothing while nothing changes. The hemisphere and the environment's diffuse light share one 16² cube texture per scene (12 KiB), which the shader reads once per pixel in place of the environment lookup it did before. Writing a field of `scene.ambient` or `scene.envIntensity` remakes that cube on the next frame with six render passes of 256 pixels, measured at 0.02–0.07 ms of GPU time on a desktop GPU (`stats.gpuMs.ambient`), so animating it every frame (a day cycle) is fine. With `intensity` 0 and `envIntensity` 0 the scene has no ambient light and the shader skips the lookup.
 
@@ -97,6 +97,24 @@ A negative or non-finite colour or intensity, or a zero-length direction, in `Sc
 | Two or three directional fill lights standing in for sky light | One hemisphere (sky colour above, a darker ground below), keeping the sun as the only directional light |
 
 Several three.js hemisphere lights with the same direction add up to one (sum their colours × intensities); lights with different directions don't fit one record.
+
+## Reflection environments
+
+Use a shared HDR panorama to give a scene both diffuse light and roughness-dependent reflections. Build it while loading, then pass the same environment to each scene that needs it.
+
+```ts
+import { parseRgbe } from 'zorzajs';
+
+const response = await fetch('/lighting/room.hdr');
+if (!response.ok) throw new Error(`Room HDR request failed (${response.status})`);
+const environment = await engine.createEnvironment(parseRgbe(await response.arrayBuffer()));
+const scene = await engine.createScene(content, { environment });
+scene.envIntensity = 1;
+```
+
+`createEnvironment` also accepts an image `{ width, height, data }` with top-down RGB floats in linear sRGB, or RGBA bytes in sRGB. Byte alpha is ignored. The centre of a panorama faces +X and its top faces +Y. Use `{ faces: [px, nx, py, ny, pz, nz] }` for square cubemap faces in WebGPU order. The optional `rotation` is a yaw in radians about +Y. `size` sets the specular face size (power of two, 16–256), and `maxRadiance` sets the linear per-channel cap (default 65504).
+
+`scene.envIntensity` scales both the diffuse and specular contribution. The scene keeps its own clear colour and hemisphere light. Destroy every scene that uses the environment before calling `environment.destroy()`. `engine.destroy()` releases all environments, including its default studio.
 
 ## Shadows
 
