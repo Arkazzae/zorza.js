@@ -89,6 +89,9 @@ export class Reverb {
     this.ctx = ctx;
     this.input = ctx.createGain();
     this.delay = ctx.createDelay(1);
+    // Keep pending samples when a short stereo send ends before the pre-delay elapses.
+    this.delay.channelCount = 2;
+    this.delay.channelCountMode = 'explicit';
     this.convolver = ctx.createConvolver();
     this.output = ctx.createGain();
     this.input.connect(this.delay);
