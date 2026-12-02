@@ -131,3 +131,5 @@ The T4 follow-up used the stricter `tools/check-package.ts` consumer settings wi
 - `.github/workflows/contributions.yml` runs on pushes and pull requests to `main` only.
 - `tools/pack.ts` and `tools/pack/` import the pack format, the reader and the animation code from `src/`. Like the rest of the repository, they use no third-party package. `tools/audio/` runs `ffmpeg`.
 - The lowest Node version that runs the built tools has not been measured.
+
+The T7 follow-up ran TypeScript 6.0.3 with `@types/node@26.6.11`. The `tools/` and `test/` project initially reported 951 errors. Checking the renderer and Web Audio tests with the DOM and WebGPU declarations brought that to 19. The contribution check now requires both compiler projects to pass, with zero browser errors and zero errors in the Node tools and tests.

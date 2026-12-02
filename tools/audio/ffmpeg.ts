@@ -10,7 +10,9 @@ export interface RunResult { code: number; stdout: Buffer; stderr: string }
 
 export function run(cmd: string, args: string[], input?: Buffer): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const p = input
+      ? spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+      : spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
     let err = '';
     p.stdout.on('data', (d: Buffer) => out.push(d));

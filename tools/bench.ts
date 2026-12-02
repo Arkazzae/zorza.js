@@ -1116,7 +1116,7 @@ async function main(): Promise<void> {
     const chosen = new Map<string, Run[]>();
     const replaced: Run[] = [];
     for (const src of sources) {
-      const list = (JSON.parse(await readFile(join(BENCH, 'results', 'raw', src, 'runs.json'), 'utf8')) as Run[]).map(r => ({ ...r, source: src }));
+      const list = (JSON.parse(await readFile(join(BENCH, 'results', 'raw', src, 'runs.json'), 'utf8')) as Run[]).map((r): Run => ({ ...r, source: src }));
       for (const key of new Set(list.map(r => `${r.engine}|${r.scene}`))) {
         const prev = chosen.get(key);
         if (prev) replaced.push(...prev.map(r => ({ ...r, engine: `${r.engine}@${r.source}` })));

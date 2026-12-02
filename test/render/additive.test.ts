@@ -19,7 +19,7 @@ import {
 } from '../../shaders/shadow.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
-import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import type { LightDesc, MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
 import { D_PIPELINE, DRAW_FIELDS } from '../../src/render/draw-list.ts';
 import { fogFactor } from '../../src/render/fog.ts';
 import {
@@ -445,7 +445,7 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
     lookAt(camera, 0, 2, 5, 0, 0, 0);
     const materials = [MATERIAL, { ...MATERIAL, name: 'blend', alphaMode: 'blend' as const }, ADDITIVE];
     const meshes = [quadMesh('q', 0), quadMesh('p', 2)];
-    const sun = { kind: 'directional' as const, direction: [0, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, layer: 0 };
+    const sun: LightDesc = { kind: 'directional', position: [0, 0, 0], range: 0, direction: [0, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, layer: 0 };
     // Content without an additive material creates no additive module and keys its bind groups as before.
     const without = await engine.createScene({ meshes: [meshes[0]], textures: [], materials: materials.slice(0, 2), statics: [], lights: [] });
     assert.equal(without.internal.materials.bindGroups.length, 1);

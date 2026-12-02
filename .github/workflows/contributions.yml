@@ -47,10 +47,11 @@ jobs:
       - name: Type check
         run: |
           set -eu
-          npm install --global --prefix "$RUNNER_TEMP/typescript" --ignore-scripts --no-audit --no-fund typescript@6.0.3
-          out=$(TSC="$RUNNER_TEMP/typescript/bin/tsc" node tools/typecheck.ts)
+          npm install --global --prefix "$RUNNER_TEMP/typescript" --ignore-scripts --no-audit --no-fund typescript@6.0.3 @types/node@26.6.11
+          out=$(TSC="$RUNNER_TEMP/typescript/bin/tsc" NODE_TYPES_ROOT="$RUNNER_TEMP/typescript/lib/node_modules/@types" node tools/typecheck.ts)
           printf '%s\n' "$out"
           printf '%s\n' "$out" | grep -q '^typecheck: browser code.* TypeScript 6\.0\.3,'
+          printf '%s\n' "$out" | grep -q '^typecheck: node code.*: 0 errors.* TypeScript 6\.0\.3,'
       - name: Build
         run: node tools/build.ts
   package:
