@@ -36,6 +36,13 @@ Particle shape fields follow the selected shape. Point needs no fields, sphere a
 
 Verify the short scene through the package entry. Compare its resolved records with their fully specified equivalents, and check a packed material with glTF defaults. Keep the existing shader hash, pipeline count and viewer parity checks. Exercise `setLight` every frame in the allocation gate with a reused light description.
 
+### Migrating scene descriptions
+
+- Remove `position` and `range` from directional lights, and remove cone and direction fields from point lights. Supply a direction for every directional and spot light and both cone half-angles for a spot. Use the old implicit values above to preserve the same lighting.
+- Put `near` and `moveThreshold` on local lights. Put cascade count, distance, split and blend on directional lights.
+- For a decoded texture, supply `image`. For an encoded texture, supply `bytes` and `mime`. Remove any redundant source field. Existing matching `colorSpace` values can stay.
+- Code that reads a scene description directly should handle omitted fields. Scene creation resolves the new defaults, and pack records still supply their explicit material and texture fields.
+
 ## A2. Shape factories
 
 The [release plan's factory names and arguments](plan-0.5.0.md#a2-physics-shape-names) are the migration contract for `zorzajs/physics`. The render geometry signatures stay as documented. For equal dimensions, these calls make a matching render mesh and collider.

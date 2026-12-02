@@ -52,8 +52,7 @@ function descOf(m: TocMaterial): MaterialDesc {
   const p = placeMaterialUv(m);
   assert.deepEqual(p.notes, [], 'a case the renderer shows as the file asks');
   return {
-    name: m.name, baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 1, normalScale: 1,
-    occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+    name: m.name, metallicFactor: 1,
     ...(m.baseColorTexture ? { baseColorTexture: 0 } : {}), ...(m.normalTexture ? { normalTexture: 1 } : {}),
     ...(m.roughness ? { ormTexture: 2 } : {}), ...(m.emissiveTexture ? { emissiveTexture: 3 } : {}),
     ...(p.fold ? { uvScaleOffset: p.fold } : {}),

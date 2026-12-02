@@ -27,8 +27,7 @@ function mesh(name: string): MeshDesc {
 }
 
 const material: MaterialDesc = {
-  name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0,
-  normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+  name: 'm', roughnessFactor: 0.5,
 };
 
 function content(): SceneContent {

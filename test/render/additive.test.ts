@@ -39,8 +39,7 @@ import { undoAmbient, undoCustomEnvironment } from './ambient-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1,
-  occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+  name: 'm',
 };
 const ADDITIVE: MaterialDesc = { ...MATERIAL, name: 'additive', alphaMode: 'additive' };
 

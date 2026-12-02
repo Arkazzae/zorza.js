@@ -150,10 +150,10 @@ test('the unlit and colour bits reach the pipeline: the extended module, UNLIT i
 });
 
 test('variants of a scene: colour-free content asks for what it did before; colours only where a layout has them', () => {
-  const plain: SceneContent = {
+  const plain = {
     meshes: [quadMesh('a', 0), { ...quadMesh('s', 1), layout: 'skinned', vertices: new Uint8Array(4 * 32) }],
     textures: [], materials: [MATERIAL, { ...MATERIAL, name: 'n', alphaMode: 'mask' }], statics: [], lights: [],
-  };
+  } satisfies SceneContent;
   const before = [...forwardVariantsFor(plain)].sort((a, b) => a - b);
   assert.deepEqual(before, [
     pipelineVariant(0, 0, 0, 0), pipelineVariant(0, 1, 0, 0), pipelineVariant(1, 0, 0, 0), pipelineVariant(1, 1, 0, 0),

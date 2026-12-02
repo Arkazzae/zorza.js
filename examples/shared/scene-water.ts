@@ -124,7 +124,7 @@ export async function buildWaterScene(opts: { track?: string; static?: boolean; 
     ...scaleOffset(base), normalUv: relative(normal, base), ...animated(['baseColor', 'normal']),
   });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true,
+    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
     roughnessFactor: 0.5, metallicFactor: 0.6, ...scaleOffset(grilleT), ...animated(['baseColor']),
   });
   const mFall = addMaterial(c, {

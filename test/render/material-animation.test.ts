@@ -42,8 +42,7 @@ const f32 = Math.fround;
 
 function mat(name: string, over: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1,
-    occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, ...over,
+    name, ...over,
   };
 }
 

@@ -9,7 +9,7 @@ import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, t
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
-import type { ResolvedMaterial, ResolvedTexture } from './content-defaults.ts';
+import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import { fitSize, isPixels, texelBytes, texelSize, textureSourceKind } from './texture-sources.ts';
@@ -647,7 +647,11 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
  * Validates the materials and builds their parameter data and tables (pure; createMaterialSet uploads them). `fog`:
  * the scene was built with fog, so the materials that do not opt out carry FEATURE_FOG.
  */
-export function buildMaterialTables(descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null = null): MaterialTables {
+export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount: number, fog: FogSpace | null = null): MaterialTables {
+  return buildResolvedMaterialTables(descs.map(resolveMaterial), textureCount, fog);
+}
+
+function buildResolvedMaterialTables(descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null): MaterialTables {
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
   if (n > 65535) fail('too many materials');
@@ -941,10 +945,10 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf'>,
  */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
-  descs: readonly ResolvedMaterial[], textureDescs: readonly ResolvedTexture[], textures: readonly GPUTexture[],
+  descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage'>[], textures: readonly GPUTexture[],
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null,
 ): MaterialSet {
-  const tables = buildMaterialTables(descs, textures.length, fog);
+  const tables = buildResolvedMaterialTables(descs, textures.length, fog);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);

@@ -23,7 +23,8 @@ import {
   blendKey, CLASS_NO_CAST, CODE_GLASS, createKeySorter, GLASS_KEY, itemKey, keyClass, NO_CAST_KEY, sortKeys, stateKey,
 } from '../../src/render/sort.ts';
 import { planStatics, spawnStatics, staticReadsTargets } from '../../src/render/static-world.ts';
-import type { MeshDesc, StaticInstanceDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import { createAttachments } from '../../src/scene/attachments.ts';
 import { flushRemovals } from '../../src/scene/lifecycle.ts';
 import { EngineError } from '../../src/core/assert.ts';
@@ -229,7 +230,7 @@ test('no glass: the bounds are the segment count and glassStart is opaqueEnd, as
 
 // ---- statics that read group 3 ----
 
-const at = (mesh: number, x: number, z: number, extra: Partial<StaticInstanceDesc> = {}): StaticInstanceDesc =>
+const at = (mesh: number, x: number, z: number, extra: Partial<ResolvedStatic> = {}): ResolvedStatic =>
   ({ mesh, position: [x, 0.5, z], rotation: [0, 0, 0, 1], scale: 1, ...extra });
 
 test('planStatics: statics with a glass material get no chunk and are neither merged nor instanced; the others are planned as without them', () => {

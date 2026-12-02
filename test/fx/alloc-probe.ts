@@ -15,8 +15,7 @@ const mesh: MeshDesc = {
   indexFormat: 'uint16', aabbMin: [-1, 0, -1], aabbMax: [1, 1, 1], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
 };
 const material: MaterialDesc = {
-  name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0,
-  normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+  name: 'm', roughnessFactor: 0.5,
 };
 const kinds: ParticleKindDesc[] = [
   { name: 'fire', capacity: 2000, rate: 900, life: [0.5, 1.5], shape: { kind: 'disc', radius: 0.3 }, speed: [1, 2], spread: 0.3, gravity: [0, 2, 0], drag: 1, size: 0.3 },

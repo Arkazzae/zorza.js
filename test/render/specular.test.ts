@@ -14,7 +14,8 @@ import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import { DIELECTRIC_F0 } from '../../src/render/brdf.ts';
-import type { MaterialDesc, MeshDesc, TextureDesc } from '../../src/render/content-types.ts';
+import { resolveMaterial, type ResolvedTexture } from '../../src/render/content-defaults.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
 import {
   BASE_VARIANTS, createForwardPipelines, CUSTOM_VARIANT_FIRST, ensureForwardVariants, featureIndex, featureWord, pipelineVariant, PIPELINE_VARIANTS,
   specularMaterialLayout, variantOf, variantSpecular, variantWord,
@@ -35,8 +36,7 @@ import { GltfBuilder } from '../pack/fixtures.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', baseColorFactor: [0.8, 0.7, 0.6, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.4, metallicFactor: 0, normalScale: 1,
-  occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+  name: 'm', baseColorFactor: [0.8, 0.7, 0.6, 1], roughnessFactor: 0.4,
 };
 
 test('shader texts: each specular module is its base text with the listed edits, and no other module knows them', () => {
@@ -170,10 +170,10 @@ test('bind groups: the specular layout for specular materials, the plain layout 
   const plainLayout = { label: 'forward.material' } as unknown as GPUBindGroupLayout;
   let asked = 0;
   const specLayout = (): GPUBindGroupLayout => { asked++; return { label: 'forward.material.specular' } as unknown as GPUBindGroupLayout; };
-  const descs: TextureDesc[] = [{ name: 'c', usage: 'baseColor', colorSpace: 'srgb' }, { name: 's', usage: 'specular', colorSpace: 'srgb' }];
+  const descs: Pick<ResolvedTexture, 'name' | 'usage'>[] = [{ name: 'c', usage: 'baseColor' }, { name: 's', usage: 'specular' }];
   const textures = [texture('rgba8unorm-srgb'), texture('rgba8unorm-srgb')] as unknown as GPUTexture[];
   // Without the extension: the groups of before, and the shadow pass binds the very same array.
-  let set = createMaterialSet(device, createMemory(), plainLayout, defaults, [MATERIAL, { ...MATERIAL, name: 'b', baseColorTexture: 0 }], descs, textures, specLayout);
+  let set = createMaterialSet(device, createMemory(), plainLayout, defaults, [MATERIAL, { ...MATERIAL, name: 'b', baseColorTexture: 0 }].map(resolveMaterial), descs, textures, specLayout);
   assert.equal(asked, 0);
   assert.equal(set.shadowBindGroups, set.bindGroups);
   assert.deepEqual(groups.map((g) => [g.label, g.layout, g.entries.length]), [['material set 0', 'forward.material', 6], ['material set 1', 'forward.material', 6]]);
@@ -186,7 +186,7 @@ test('bind groups: the specular layout for specular materials, the plain layout 
     { ...MATERIAL, name: 'factors', baseColorTexture: 0, specular: { factor: 0 } },
     { ...MATERIAL, name: 'shared too', baseColorTexture: 0, specular: { texture: 1, colorTexture: 1, factor: 0.2 } },
   ];
-  set = createMaterialSet(device, createMemory(), plainLayout, defaults, materials, descs, textures, specLayout);
+  set = createMaterialSet(device, createMemory(), plainLayout, defaults, materials.map(resolveMaterial), descs, textures, specLayout);
   assert.ok(asked > 0);
   assert.deepEqual(Array.from(set.bindGroupOf), [0, 1, 2, 1]);
   assert.deepEqual(Array.from(set.featuresOf).map(featureSpecular), [0, SPECULAR_BOTH_MAPS, SPECULAR_FACTORS, SPECULAR_BOTH_MAPS]);
@@ -198,7 +198,7 @@ test('bind groups: the specular layout for specular materials, the plain layout 
   assert.deepEqual((set.bindGroups[1] as unknown as { entries: number[] }).entries, [0, 1, 2, 3, 4, 5, 6, 7]);
   // A specular texture must be an sRGB RGBA texture, as both of its slots are.
   assert.throws(
-    () => createMaterialSet(device, createMemory(), plainLayout, defaults, [{ ...MATERIAL, specular: { texture: 0 } }], [descs[0]], [texture('rgba8unorm')] as unknown as GPUTexture[], specLayout),
+    () => createMaterialSet(device, createMemory(), plainLayout, defaults, [{ ...MATERIAL, specular: { texture: 0 } }].map(resolveMaterial), [descs[0]], [texture('rgba8unorm')] as unknown as GPUTexture[], specLayout),
     /cannot be used as specular \(rgba8unorm-srgb\)/,
   );
 });
@@ -316,10 +316,10 @@ function quadMesh(name: string, material: number, x = 0, y = 0): MeshDesc {
 }
 
 test('variants of a scene: content without the extension asks for what it did before', () => {
-  const plain: SceneContent = {
+  const plain = {
     meshes: [quadMesh('a', 0), quadMesh('b', 1)], textures: [], statics: [], lights: [],
     materials: [MATERIAL, { ...MATERIAL, name: 'n', alphaMode: 'mask', doubleSided: true }],
-  };
+  } satisfies SceneContent;
   assert.deepEqual([...forwardVariantsFor(plain)].sort((a, b) => a - b), [pipelineVariant(0, 0, 0, 0), pipelineVariant(0, 1, 1, 0)].sort((a, b) => a - b));
   const withSpecular = forwardVariantsFor({ ...plain, materials: [...plain.materials, { ...MATERIAL, name: 's', specular: { factor: 0.5 } }] });
   assert.deepEqual([...withSpecular].map(variantSpecular).sort(), [0, 0, SPECULAR_FACTORS]);

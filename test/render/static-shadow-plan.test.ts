@@ -5,12 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planStatics } from '../../src/render/static-world.ts';
-import type { MeshDesc, StaticInstanceDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc } from '../../src/render/content-types.ts';
+import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 
 const mesh = { aabbMin: [-0.5, -0.5, -0.5], aabbMax: [0.5, 0.5, 0.5] } as unknown as MeshDesc;
 
 test('non-casting statics get their own chunks; chunkCasts marks the casting ones', () => {
-  const at = (x: number, castShadows?: boolean): StaticInstanceDesc => ({ mesh: 0, position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: 1, castShadows });
+  const at = (x: number, castShadows?: boolean): ResolvedStatic => ({ mesh: 0, position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: 1, castShadows });
   const statics = [at(1), at(2, false), at(3, true), at(40), at(41, false)];
   const plan = planStatics([mesh], statics, 16, false, () => true);
   assert.equal(plan.chunkCount, 4);

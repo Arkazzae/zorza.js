@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { EngineError } from '../../src/core/assert.ts';
 import { createMemory, mipCount } from '../../src/gpu/resources.ts';
 import type { MipGenerator } from '../../src/gpu/mipmaps.ts';
-import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc, TexturePixels, TextureUsage } from '../../src/render/content-types.ts';
+import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc, TextureImage, TexturePixels, TextureUsage } from '../../src/render/content-types.ts';
+import type { ResolvedTexture } from '../../src/render/content-defaults.ts';
 import { uploadTextures } from '../../src/render/materials.ts';
 import { fitSize, texelBytes, textureSourceKind } from '../../src/render/texture-sources.ts';
 import { createEngine, lookAt } from '../../src/engine.ts';
@@ -27,8 +28,8 @@ const FORMAT: Record<TextureUsage, string> = {
   baseColor: 'rgba8unorm-srgb', emissive: 'rgba8unorm-srgb', specular: 'rgba8unorm-srgb', normal: 'rg8unorm', orm: 'rgba8unorm',
 };
 
-function desc(usage: TextureUsage, image: unknown, extra: Partial<TextureDesc> = {}): TextureDesc {
-  return { name: `t.${usage}`, usage, colorSpace: COLOR_SPACE[usage], image: image as TextureDesc['image'], ...extra };
+function desc(usage: TextureUsage, image: unknown, extra: { mipmaps?: boolean } = {}): ResolvedTexture {
+  return { name: `t.${usage}`, usage, colorSpace: COLOR_SPACE[usage], image: image as TextureImage, ...extra };
 }
 
 function throwsNaming(fn: () => unknown, name: string, pattern: RegExp): void {
@@ -57,9 +58,9 @@ test('pixels are checked at load, and every failure names the texture', () => {
   throwsNaming(k({ width: 0, height: 0, getContext: () => null }), 't.baseColor', /canvas is 0 × 0/);
   throwsNaming(k({ width: 3, height: 3 }), 't.baseColor', /ImageBitmap, a canvas, ImageData/);
   throwsNaming(k('pixels'), 't.baseColor', /ImageBitmap, a canvas, ImageData/);
-  throwsNaming(() => textureSourceKind(desc('baseColor', { width: 1, height: 1, data: rgba(1, 1) }, { bytes: new Uint8Array(1), mime: 'image/png' })), 't.baseColor', /not both/);
-  throwsNaming(() => textureSourceKind({ name: 'none', usage: 'baseColor', colorSpace: 'srgb' }), 'none', /needs image or bytes \+ mime/);
-  throwsNaming(() => textureSourceKind({ name: 'b', usage: 'baseColor', colorSpace: 'srgb', bytes: new Uint8Array(4) }), 'b', /mime type/);
+  throwsNaming(() => textureSourceKind({ ...desc('baseColor', { width: 1, height: 1, data: rgba(1, 1) }), bytes: new Uint8Array(1), mime: 'image/png' } as unknown as TextureDesc), 't.baseColor', /not both/);
+  throwsNaming(() => textureSourceKind({ name: 'none', usage: 'baseColor', colorSpace: 'srgb' } as TextureDesc), 'none', /needs image or bytes \+ mime/);
+  throwsNaming(() => textureSourceKind({ name: 'b', usage: 'baseColor', colorSpace: 'srgb', bytes: new Uint8Array(4) } as TextureDesc), 'b', /mime type/);
 });
 
 test('texel bytes: RGBA as given, without a copy; a normal map keeps R and G', () => {
@@ -172,7 +173,7 @@ test('pixels upload byte for byte in the format of their usage, with the mip cha
 test('a wrong colour space or a bad source fails before anything is decoded or created', async () => {
   const { device, mips, rec } = recordingDevice();
   const good = desc('baseColor', { width: 1, height: 1, data: rgba(1, 1) });
-  const cases: [TextureDesc, RegExp][] = [
+  const cases: [ResolvedTexture, RegExp][] = [
     [{ ...desc('normal', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'srgb' }, /normal must be linear/],
     [{ ...desc('orm', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'srgb' }, /orm must be linear/],
     [{ ...desc('baseColor', { width: 1, height: 1, data: rgba(1, 1) }), colorSpace: 'linear' }, /baseColor must be srgb/],
@@ -252,8 +253,7 @@ test('a scene with pixel textures builds and draws on the fake WebGPU, with no b
       aabbMin: [-1, 0, -1], aabbMax: [1, 1, 1], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }],
     };
     const material: MaterialDesc = {
-      name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [1, 1, 1], roughnessFactor: 1, metallicFactor: 0, normalScale: 1,
-      occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+      name: 'm', emissiveFactor: [1, 1, 1],
       baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 3,
     };
     const content: SceneContent = {

@@ -24,14 +24,7 @@ function makeMaterial(name: string, hex: number, roughness: number): MaterialDes
   return {
     name,
     baseColorFactor: [c[0], c[1], c[2], 1],
-    emissiveFactor: [0, 0, 0],
     roughnessFactor: roughness,
-    metallicFactor: 0,
-    normalScale: 1,
-    occlusionStrength: 1,
-    alphaMode: 'opaque',
-    alphaCutoff: 0.5,
-    doubleSided: false,
   };
 }
 
@@ -56,18 +49,14 @@ const crateMesh = buildMesh({ name: 'crate', ...geometry.box(0.8, 0.8, 0.8), mat
 
 const content: SceneContent = {
   meshes: [floorMesh, playerMesh, crateMesh],
-  textures: [],
   materials,
-  statics: [{ mesh: 0, position: [0, -0.5, 0], rotation: [0, 0, 0, 1], scale: 1 }],
+  statics: [{ mesh: 0, position: [0, -0.5, 0] }],
   lights: [
     {
       kind: 'directional',
-      position: [0, 0, 0],
-      range: 0,
       direction: [-0.4, -1, -0.3],
       color: [1, 0.96, 0.9],
       intensity: 3,
-      layer: 0,
       castShadows: true,
       shadow: { cascades: 2, distance: 30 },
     },

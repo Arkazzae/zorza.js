@@ -6,7 +6,7 @@ If you're creating textures in code from canvases, `ImageData`, raw pixel buffer
 
 ## How shading combines factors and textures
 
-Shading runs in linear HDR. `baseColor`, `emissive`, and `specular` textures use `colorSpace: 'srgb'`, while `normal` and `orm` use `'linear'`. Normal maps are +Y (green up), UVs start at the top-left, and roughness clamps at `0.045`.
+Shading runs in linear HDR. Texture usage sets the default colour space. `baseColor`, `emissive` and `specular` use sRGB. `normal` and `orm` use linear data. Normal maps are +Y (green up), UVs start at the top-left, and roughness clamps at `0.045`.
 
 | Property | Computed value |
 | --- | --- |
@@ -21,26 +21,26 @@ Shading runs in linear HDR. `baseColor`, `emissive`, and `specular` textures use
 
 ## `MaterialDesc` fields
 
-| Field | Required | Meaning |
+| Field | Default | Meaning |
 | --- | --- | --- |
-| `name` | yes | Material name (shown in errors) |
-| `baseColorFactor` | yes | Linear RGBA `[r, g, b, a]` |
-| `emissiveFactor` | yes | Linear RGB `[r, g, b]` |
-| `roughnessFactor`, `metallicFactor` | yes | Scalar factors in `[0, 1]` |
-| `normalScale`, `occlusionStrength` | yes | Typically `1` and `1` |
-| `alphaMode` | yes | `'opaque'`, `'mask'`, `'blend'`, or `'additive'` |
-| `alphaCutoff` | yes | Alpha discard threshold for `'mask'` (typically `0.5`) |
-| `doubleSided` | yes | `true` disables back-face culling |
-| `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture` | no | Indices into `SceneContent.textures` |
-| `unlit` | no | Draws `baseColor × baseColorTexture × vertexColor × tint` with no lighting or shadows |
-| `specular` | no | `MaterialSpecular` (`KHR_materials_specular`) |
-| `fog` | no | Set `false` to skip scene fog (for example, on a sky dome) |
-| `wrap` | no | `'repeat'` (default) or `'clamp'` for both axes |
-| `sampler` | no | Explicit `MaterialSampler` overrides |
-| `uvScaleOffset` | no | `[scaleU, scaleV, offsetU, offsetV]` on `uv0` at zero per-frame cost |
-| `normalUv`, `ormUv`, `emissiveUv` | no | Per-slot 2×3 affine transform `[a, b, c, d, tx, ty]` in the fragment shader |
-| `animatedUv` | no | Slots `scene.setTextureTransform` may move: `'baseColor'`, `'normal'`, `'orm'`, `'emissive'`, `'specular'` ([animating a material](#animating-a-material)) |
-| `baseColorUv` | no | Starting base-color placement `[a, b, c, d, tx, ty]` relative to the placed `uv0`; only with `'baseColor'` in `animatedUv` (the pack reader sets it when a moved transform rotates) |
+| `name` | `material${index}` | Label shown in errors |
+| `baseColorFactor` | `[1, 1, 1, 1]` | Linear RGBA |
+| `emissiveFactor` | `[0, 0, 0]` | Linear RGB |
+| `roughnessFactor`, `metallicFactor` | `1`, `0` | Scalar factors in `[0, 1]` |
+| `normalScale`, `occlusionStrength` | `1`, `1` | Normal strength and indirect light occlusion |
+| `alphaMode` | `'opaque'` | Also accepts `'mask'`, `'blend'` and `'additive'` |
+| `alphaCutoff` | `0.5` | Alpha discard threshold for `'mask'` |
+| `doubleSided` | False | Set to true to disable back-face culling |
+| `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture` | — | Indices into `SceneContent.textures` |
+| `unlit` | — | Draws `baseColor × baseColorTexture × vertexColor × tint` with no lighting or shadows |
+| `specular` | — | `MaterialSpecular` (`KHR_materials_specular`) |
+| `fog` | — | Set `false` to skip scene fog (for example, on a sky dome) |
+| `wrap` | — | `'repeat'` (default) or `'clamp'` for both axes |
+| `sampler` | — | Explicit `MaterialSampler` overrides |
+| `uvScaleOffset` | — | `[scaleU, scaleV, offsetU, offsetV]` on `uv0` at zero per-frame cost |
+| `normalUv`, `ormUv`, `emissiveUv` | — | Per-slot 2×3 affine transform `[a, b, c, d, tx, ty]` in the fragment shader |
+| `animatedUv` | — | Slots `scene.setTextureTransform` may move: `'baseColor'`, `'normal'`, `'orm'`, `'emissive'`, `'specular'` ([animating a material](#animating-a-material)) |
+| `baseColorUv` | — | Starting base-color placement `[a, b, c, d, tx, ty]` relative to the placed `uv0`; only with `'baseColor'` in `animatedUv` (the pack reader sets it when a moved transform rotates) |
 
 ## Alpha and additive modes
 

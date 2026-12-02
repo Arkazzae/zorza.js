@@ -17,7 +17,7 @@ export interface ResolvedContent extends SceneContent {
 const WHITE = [1, 1, 1, 1] as const;
 const ZERO = [0, 0, 0] as const;
 const NO_ROTATION = [0, 0, 0, 1] as const;
-const DEFAULT_MATERIALS: readonly MaterialDesc[] = [{}];
+export const DEFAULT_MATERIALS: readonly MaterialDesc[] = [{}];
 
 export function resolveMaterial(material: MaterialDesc, index: number): ResolvedMaterial {
   const {

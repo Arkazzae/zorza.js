@@ -61,7 +61,7 @@ export async function buildPlacementScene(placed: boolean, layers = 0): Promise<
   const mFloor = addMaterial(c, { name: 'floor', baseColorTexture: tFloor, roughnessFactor: 0.9, uvScaleOffset: [4, 2, 0, 0] });
   const f = builder(); plane(f, 6.4, 3.2, 1, 1, 1);
   addStatic(c, { mesh: addMesh(c, finish(f, 'floor', { material: mFloor })), position: [0, 0, 1.6] });
-  const mGrille = addMaterial(c, { name: 'grille tiled', baseColorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.6, uvScaleOffset: [3, 3, 0, 0] });
+  const mGrille = addMaterial(c, { name: 'grille tiled', baseColorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.6, uvScaleOffset: [3, 3, 0, 0] });
   const g = builder(); quad(g, 1.6, 1.6);
   addStatic(c, { mesh: addMesh(c, finish(g, 'canopy', { material: mGrille })), position: [0, 0.75, 1.7], rotation: quatX(-Math.PI / 2) });
 

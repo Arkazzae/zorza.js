@@ -53,7 +53,7 @@ const image = (): ImageBitmap => ({ width: 8, height: 8, close() {} }) as unknow
  * skinned mesh, lightmaps, shadowed spot, point and directional lights (atlases, view buffers, depth
  * bundles) and enough lights for clusters. `extra` adds materials (other pipeline variants).
  */
-function content(extra: MaterialDesc[] = []): SceneContent {
+function content(extra: MaterialDesc[] = []) {
   const lights: NonNullable<SceneContent['lights']>[number][] = [
     { kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true },
     { kind: 'point', position: [2, 3, 0], color: [1, 0.8, 0.6], intensity: 20, range: 10, layer: 0, castShadows: true },
@@ -84,7 +84,7 @@ function content(extra: MaterialDesc[] = []): SceneContent {
     ],
     lights,
     lightmaps: { width: 4, height: 4, layersPerAtlas: 1, atlasCount: 1, data: new Uint16Array(4 * 4 * 4) },
-  };
+  } satisfies SceneContent;
 }
 
 interface Rig { fake: FakeWebGpu; engine: Engine; camera: Camera }

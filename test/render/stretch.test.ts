@@ -27,7 +27,8 @@ import {
   ALPHA_MASK, ALPHA_OPAQUE, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_STRETCH, type MaterialSet,
 } from '../../src/render/materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from '../../src/render/meshes.ts';
-import type { MeshDesc, SceneContent, StaticInstanceDesc } from '../../src/render/content-types.ts';
+import type { MeshDesc, SceneContent } from '../../src/render/content-types.ts';
+import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import {
   createDynamicSet, despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet,
 } from '../../src/render/dynamic-draws.ts';
@@ -138,7 +139,7 @@ test('pipelines: stretch twins use the stretch entry points; mirror twins the sa
   assert.equal(shadows.depth.filter((p) => p !== undefined).length, PIPELINE_VARIANTS + 3 * BASE_VARIANTS);
 });
 
-const MATERIAL = { baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque' as const, alphaCutoff: 0.5, doubleSided: false };
+const MATERIAL = { };
 
 function boxMesh(name: string, lo: V3, hi: V3, layout: 'static' | 'skinned' = 'static'): MeshDesc {
   const stride = layout === 'skinned' ? 32 : 24;
@@ -612,7 +613,7 @@ test('a set without a stretch region allocates, uploads and draws exactly what i
 
 // ---- statics ----
 
-function merge(statics: StaticInstanceDesc[], meshes: MeshDesc[]) {
+function merge(statics: ResolvedStatic[], meshes: MeshDesc[]) {
   return mergeStatics({ meshes, statics, mergeableMaterial: () => true });
 }
 

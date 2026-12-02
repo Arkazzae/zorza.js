@@ -75,7 +75,7 @@ export async function buildUvAnimScene(): Promise<DemoScene> {
   const mFlame = addMaterial(c, { name: 'flame frames', unlit: true, baseColorTexture: tFlames, baseColorFactor: [2.5, 2.2, 2, 1], alphaMode: 'blend', doubleSided: true });
   const mBelt = addMaterial(c, { name: 'belt', baseColorTexture: tChevrons, roughnessFactor: 0.55, uvScaleOffset: [6, 1, 0, 0] });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true,
+    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
     roughnessFactor: 0.5, metallicFactor: 0.6, uvScaleOffset: [3, 3, 0, 0],
   });
   const mPanel = addMaterial(c, {

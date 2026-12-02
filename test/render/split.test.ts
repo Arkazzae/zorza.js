@@ -34,8 +34,7 @@ function mesh(name: string, material: number, size = 1): MeshDesc {
 
 function material(name: string, m: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0,
-    normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, ...m,
+    name, roughnessFactor: 0.5, ...m,
   };
 }
 

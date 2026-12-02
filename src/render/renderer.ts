@@ -17,7 +17,7 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
-import { resolveContent, type ResolvedContent } from './content-defaults.ts';
+import { DEFAULT_MATERIALS, resolveContent, type ResolvedContent } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, featureIndex, materialLayoutFor,
   variantOf, type ForwardPipelines,
@@ -483,7 +483,7 @@ async function buildRenderScene(
  * `fp`.
  */
 export function forwardVariantsFor(
-  content: Pick<ResolvedContent, 'meshes' | 'materials'>, fp: ForwardPipelines | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>,
+  content: SceneContent, fp: ForwardPipelines | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -497,7 +497,7 @@ export function forwardVariantsFor(
     }
   }
   const out = new Set<number>();
-  for (const [i, m] of content.materials.entries()) {
+  for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
     const features = materialFeatures(m, fog);
     for (const k of kinds) {
       const word = features | (k & ~1);

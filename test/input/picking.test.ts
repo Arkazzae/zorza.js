@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createCamera, lookAt, updateCamera } from '../../src/scene/camera.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import {
-  createGestures, Key, SHAPE_BOX, SHAPE_OBB, SHAPE_PLANE, SHAPE_SPHERE, addBox, addObb, addPlane, addSphere, createDrag, createHit, createHover,
+  createGestures, Key, PICK_SHAPE_BOX, PICK_SHAPE_OBB, PICK_SHAPE_PLANE, PICK_SHAPE_SPHERE, addBox, addObb, addPlane, addSphere, createDrag, createHit, createHover,
   createPickList, pick, raycastBoxes, raycastObbs, raycastPlanes, raycastSpheres, rayFromCss, rayFromPointer, resetHit,
 } from '../../src/input/index.ts';
 import { rig } from './fake-dom.ts';
@@ -45,22 +45,22 @@ test('spheres, boxes, oriented boxes and planes against analytic hits', () => {
   // Unit sphere at the origin: hit at z = 1, t = 4.9 − 1.
   assert.equal(raycastSpheres(r, [3, 0, 0, 1, 0, 0, 0, 1], 2, hit), 1);
   near(hit.t, 3.9, 1e-4); near(hit.point[2], 1, 1e-4); near(hit.normal[2], 1);
-  assert.equal(hit.kind, SHAPE_SPHERE);
+  assert.equal(hit.kind, PICK_SHAPE_SPHERE);
   // A nearer box replaces it only when nearer.
   assert.equal(raycastBoxes(r, [-1, -1, 1.5, 1, 1, 2], 1, hit), 0);
-  near(hit.point[2], 2, 1e-4); near(hit.normal[2], 1); assert.equal(hit.kind, SHAPE_BOX);
+  near(hit.point[2], 2, 1e-4); near(hit.normal[2], 1); assert.equal(hit.kind, PICK_SHAPE_BOX);
   assert.equal(raycastSpheres(r, [0, 0, 0, 1], 1, hit), -1, 'farther sphere does not replace the box');
   // Oriented box rotated 45° about Y, half extents 1: the ray meets its vertical edge at z = √2.
   resetHit(hit);
   const s = Math.sin(Math.PI / 8), c = Math.cos(Math.PI / 8);
   assert.equal(raycastObbs(r, [0, 0, 0, 1, 1, 1, 0, s, 0, c], 1, hit), 0);
   near(hit.point[2], Math.SQRT2, 1e-4);
-  assert.equal(hit.kind, SHAPE_OBB);
+  assert.equal(hit.kind, PICK_SHAPE_OBB);
   near(Math.hypot(hit.normal[0], hit.normal[1], hit.normal[2]), 1, 1e-5);
   // Plane z = −2 (n = +z, d = 2), hit from the front; the same plane with a flipped normal also hits and faces the ray.
   resetHit(hit);
   assert.equal(raycastPlanes(r, [0, 0, 1, 2, 0, 0, -1, -2], 2, hit), 0);
-  near(hit.point[2], -2, 1e-4); near(hit.normal[2], 1); assert.equal(hit.kind, SHAPE_PLANE);
+  near(hit.point[2], -2, 1e-4); near(hit.normal[2], 1); assert.equal(hit.kind, PICK_SHAPE_PLANE);
   resetHit(hit);
   raycastPlanes(r, [0, 0, -1, -2], 1, hit);
   near(hit.normal[2], 1, F32, 'normal flipped toward the ray');
