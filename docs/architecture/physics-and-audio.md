@@ -121,9 +121,12 @@ Sleeping these heaps means freezing discs that rock by millimetres at 6–7 cm/s
 
 *Found: a box–cylinder contact that takes the box's far face.* A disc lying on the table sometimes gets a contact point 43.3 mm deep (the table's 40 mm plus the disc's 3.3 mm) with the normal flipped, and the solver pushes the disc 6.1 mm into the table within one collision substep (`pour` seed 1, step 328: centre 1.65 → −4.43 mm). After step 300, narrow-phase points deeper than a disc's thickness come up in 14, 115 and 38 of 900 steps on seeds 0, 1 and 4 (against the table: 15 of 51, 721 of 810 and 165 of 221 points; seed 0's deepest is 45.4 mm, and its disc–disc points were not looked into); none in `bin` or `columns` (seed 0). Only the seed 1 event was traced. It is a defect of its own; how much of the heaps' rocking it causes was not measured.
 
-**Next attempt** (not built):
+The C4 fix uses the sign of the GJK tetrahedron's determinant, with a roundoff bound to detect flat simplexes. The recorded pose at step 328 now contacts the top face, with separation within 1 µm of zero. Tracing steps 300–1199 across 24 `pour` seeds found zero table contacts deeper than 3.3 mm after the fix. On the three traced baseline seeds (0, 1, 4), 22 contacts had a downward normal and a depth over 40 mm.
 
-- **Fix the box–cylinder far-face contact** (above): it kicks settled discs 6 mm into the table, and its recovery is what a looser sleep test freezes.
+The nine-scene pile gate ran 24 seeds per scene on each version. `pour` still had awake bodies on all 24 seeds, with a median deepest final overlap of 0.768 mm (baseline 0.721 mm). All 24 `columns` runs slept within 3 s of the last impact, with the median delay rising from 1.42 s to 1.92 s and median active steps falling from 157.5 to 133. The gate lost zero bodies across all scenes.
+
+**Remaining pile work**
+
 - **What holds the heaps:** discs rocking 0.4–2.3 mm at the rim and still discs on jammed contacts held by the overlap sleep block, about half each; neither is jitter within the bound, so the next gain is in the step (why resting discs rock: warm start, jams, the far-face kicks) and in how the overlap block treats jams that never resolve, not in the motion test. A looser test tried again needs a check for push-out still in progress (an overlap shrinking step by step) and damping that stops the rocking before sleep without braking the `slow` scene.
 - **Cost:** a dedicated cylinder narrow phase (analytic rim–plane, cap–cap, rim–rim) instead of GJK + EPA, which carry `pour`'s ~2,100 disc pair calls per step.
 - **Freezing quiet bodies inside an awake island**, so the settled part of a heap stops costing solver passes while a few bodies at its edge still move.

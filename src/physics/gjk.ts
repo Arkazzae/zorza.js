@@ -147,27 +147,44 @@ function solve3(r: GjkResult): void {
 const best = new Float64Array(3);
 const bestBary = new Float64Array(3);
 
+/** Sign of the tetrahedron determinant, or zero when it is within roundoff. */
+function tetrahedronOrientation(w: Float64Array): number {
+  const ax = w[0], ay = w[1], az = w[2];
+  const bx = w[3] - ax, by = w[4] - ay, bz = w[5] - az;
+  const cx = w[6] - ax, cy = w[7] - ay, cz = w[8] - az;
+  const dx = w[9] - ax, dy = w[10] - ay, dz = w[11] - az;
+  const cyDz = cy * dz, czDy = cz * dy;
+  const czDx = cz * dx, cxDz = cx * dz;
+  const cxDy = cx * dy, cyDx = cy * dx;
+  const determinant = bx * (cyDz - czDy) + by * (czDx - cxDz) + bz * (cxDy - cyDx);
+  // Shewchuk's orient3d roundoff bound, rounded up to 4 * Number.EPSILON.
+  // https://www.cs.cmu.edu/~quake/robust.html
+  const bound = 4 * Number.EPSILON * (
+    Math.abs(bx) * (Math.abs(cyDz) + Math.abs(czDy))
+    + Math.abs(by) * (Math.abs(czDx) + Math.abs(cxDz))
+    + Math.abs(bz) * (Math.abs(cxDy) + Math.abs(cyDx))
+  );
+  return Math.abs(determinant) > bound ? Math.sign(determinant) : 0;
+}
+
 /** Returns true when the origin is inside the tetrahedron. */
 function solve4(r: GjkResult): boolean {
   const w = r.w;
-  // Faces with the opposite vertex: (0,1,2|3) (0,2,3|1) (0,3,1|2) (1,3,2|0)
+  const interior = tetrahedronOrientation(w);
+  // These face windings give the same interior sign: (0,1,2) (0,2,3) (0,3,1) (1,3,2).
+  // If the tetrahedron is flat, look for the closest point on any face.
   let bestD = Infinity, bestMask = 0, bi = 0, bj = 0, bk = 0;
   let anyOutside = false;
   for (let f = 0; f < 4; f++) {
     const i = f === 3 ? 1 : 0;
     const j = f === 0 ? 1 : f === 1 ? 2 : f === 2 ? 3 : 3;
     const k = f === 0 ? 2 : f === 1 ? 3 : f === 2 ? 1 : 2;
-    const o = f === 0 ? 3 : f === 1 ? 1 : f === 2 ? 2 : 0;
     const ax = w[3 * i], ay = w[3 * i + 1], az = w[3 * i + 2];
     const e1x = w[3 * j] - ax, e1y = w[3 * j + 1] - ay, e1z = w[3 * j + 2] - az;
     const e2x = w[3 * k] - ax, e2y = w[3 * k + 1] - ay, e2z = w[3 * k + 2] - az;
     const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
     const sp = -(ax * nx + ay * ny + az * nz);
-    const sd = (w[3 * o] - ax) * nx + (w[3 * o + 1] - ay) * ny + (w[3 * o + 2] - az) * nz;
-    const nn = nx * nx + ny * ny + nz * nz;
-    // A flat tetrahedron cannot enclose the origin: treat every face as a candidate.
-    const outside = sd * sd <= 1e-12 * nn * Math.sqrt(nn) ? true : sp * sd < 0;
-    if (!outside) continue;
+    if (interior !== 0 && sp * interior >= 0) continue;
     anyOutside = true;
     const mask = triangleClosest(w, i, j, k);
     const d = vout[0] * vout[0] + vout[1] * vout[1] + vout[2] * vout[2];
@@ -312,12 +329,9 @@ export function epa(A: Convex, B: Convex, r: GjkResult): boolean {
   }
   vcount = 4;
   // Orient the tetrahedron so face normals point outward.
-  const e1x = ev[3] - ev[0], e1y = ev[4] - ev[1], e1z = ev[5] - ev[2];
-  const e2x = ev[6] - ev[0], e2y = ev[7] - ev[1], e2z = ev[8] - ev[2];
-  const e3x = ev[9] - ev[0], e3y = ev[10] - ev[1], e3z = ev[11] - ev[2];
-  const vol = e1x * (e2y * e3z - e2z * e3y) + e1y * (e2z * e3x - e2x * e3z) + e1z * (e2x * e3y - e2y * e3x);
-  if (vol === 0) return false;
-  if (vol < 0) {
+  const orientation = tetrahedronOrientation(ev);
+  if (orientation === 0) return false;
+  if (orientation < 0) {
     addFace(0, 1, 2); addFace(0, 3, 1); addFace(0, 2, 3); addFace(1, 3, 2);
   } else {
     addFace(0, 2, 1); addFace(0, 1, 3); addFace(0, 3, 2); addFace(1, 2, 3);
