@@ -50,7 +50,7 @@ The order and the reasons for it are in [Order of work](#order-of-work).
 | Step | Work | State when it stopped | Left to do |
 | --- | --- | --- | --- |
 | `C1` | Keep the stopped work safe | It sits on local branches, and much of it is not committed | Commit each piece to a branch of its own and push it, before anything else touches it |
-| `C2` | Version on `dev` | Still `0.4.0` | Set `0.5.0-dev` |
+| `C2` | Version on `dev` | `0.4.0` | Done on `dev` at `0.5.0-dev` |
 | `C3` | Full release check of 0.4.0 | Cut short: 0.4.0 was tagged without it and without a release candidate on `next`. What did run: every viewer scene on two Chrome versions and two tiers passed (79 runs). The example-page runs were cut off part-way; of the 25 that had run, 23 passed | Finish the example-page runs, and re-run the two failures on a quiet machine: the lifecycle churn page (engine CPU 0.2% over its bound on Chrome 158) and the audio page (reverb RT60 outside 10% on Chrome 148). Run what never ran: the quality suite and the physics comparison in Chrome. A confirmed defect ships as 0.4.1 |
 | `C4` | Box–cylinder contact takes the box's far face (physics bug) | Diagnosed, not fixed. The contact comes out 43 mm deep with its normal flipped, and the solver pushes a disc 6 mm into the table in one substep. Seen in the `pour` pile scene | The smallest correct fix, with a test; `test/physics/pile-gate.ts` is the gate |
 | `C5` | Water volumes and buoyancy ([design 21](../design/21-liquids.md), piece B1) | Seven commits. A last fix with its tests and doc corrections is uncommitted; the allocation gate and the scene hashes were still running | Finish the last fix, rebase, verify (tests, determinism hashes, allocation gate), land |
