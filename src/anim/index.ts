@@ -14,7 +14,9 @@ export * from './skeleton.ts';
 export * from './pose.ts';
 export * from './clip.ts';
 export * from './skinning.ts';
-export * from './events.ts';
+export {
+  EVENT_CLIP, EVENT_STATE_ENTER, EVENT_STATE_EXIT, createEventQueue, clearEvents, pushEvent as pushAnimEvent, type AnimEventQueue,
+} from './events.ts';
 export * from './graph.ts';
 export * from './ik.ts';
 export * from './look-at.ts';

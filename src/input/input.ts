@@ -27,7 +27,7 @@ import {
   keyIndexOrRegister, padAxisControl, padButtonControl,
 } from './codes.ts';
 import {
-  DEFAULT_UI_SELECTOR, isUiTarget, type DocumentLike, type ElementLike, type KeyEventLike, type Listener, type NavigatorLike,
+  DEFAULT_UI_SELECTOR, isUiTarget, type InputDocumentLike, type ElementLike, type KeyEventLike, type Listener, type NavigatorLike,
   type ListenerTarget, type PointerEventLike, type ResizeObserverFactory, type ResizeObserverLike, type WheelEventLike, type WindowLike,
 } from './host.ts';
 import {
@@ -76,7 +76,7 @@ export interface InputOptions {
   element?: ElementLike | null;
   /** Keyboard, focus and resize events. Defaults to globalThis.window when there is one. */
   window?: WindowLike | null;
-  document?: DocumentLike | null;
+  document?: InputDocumentLike | null;
   navigator?: NavigatorLike | null;
   resizeObserver?: ResizeObserverFactory | null;
   /** Clock for lock errors and CPU timing (ms). Defaults to performance.now. */
@@ -285,7 +285,7 @@ const FNV_OFFSET = 0x811c9dc5, FNV_PRIME = 0x01000193;
 export function createInput(options: InputOptions = {}): Input {
   const element = options.element ?? null;
   const win: WindowLike | null = options.window !== undefined ? options.window : globalOf<WindowLike>('window');
-  const doc: DocumentLike | null = options.document !== undefined ? options.document : globalOf<DocumentLike>('document');
+  const doc: InputDocumentLike | null = options.document !== undefined ? options.document : globalOf<InputDocumentLike>('document');
   const nav: NavigatorLike | null = options.navigator !== undefined ? options.navigator : globalOf<NavigatorLike>('navigator');
   const injectedNow = options.now ?? null;
   const hasPerformance = typeof performance !== 'undefined';

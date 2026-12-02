@@ -62,13 +62,17 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './anim': {
-    values: ['createSkeleton', 'createClip', 'clipMask', 'compileGraph', 'createAnimWorld', 'createTwoBoneIK', 'createLookAt', 'createSpringChain', 'createMask'],
+    values: ['createSkeleton', 'createClip', 'clipMask', 'compileGraph', 'createAnimWorld', 'createTwoBoneIK', 'createLookAt', 'createSpringChain', 'createMask', 'pushAnimEvent'],
     types: ['AnimWorld', 'AnimInstance', 'JointSink', 'Skeleton', 'Pose'],
   },
-  './audio': { values: ['createAudio', 'ZorzaAudio', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'], types: ['CreateAudioOptions'] },
+  './audio': {
+    values: ['createAudio', 'ZorzaAudio', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'],
+    types: ['CreateAudioOptions', 'AutomationCurve', 'AudioDocumentLike'],
+  },
   './input': {
-    values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'Key'],
-    types: ['Input', 'ActionMap', 'Look'],
+    values: ['createInput', 'createActionMap', 'createLook', 'createTouchControls', 'createGestures', 'createPickList', 'Key',
+      'pushInputEvent', 'PICK_SHAPE_BOX', 'PICK_SHAPE_OBB', 'PICK_SHAPE_PLANE', 'PICK_SHAPE_SPHERE'],
+    types: ['Input', 'ActionMap', 'Look', 'InputEventQueue', 'InputDocumentLike'],
   },
   './physics': {
     values: [
@@ -229,7 +233,7 @@ test('each entry exports the public names of ARCHITECTURE §10', async () => {
   }
 });
 
-test('package entries introduce no new conflicts between export bindings', async () => {
+test('package entries share names only when they export the same binding', async () => {
   const cache = new Map<string, Map<string, string>>();
   const seen = new Map<string, Map<string, string>>();
   const urls = Object.keys(ENTRIES).map(subpath => import.meta.resolve(specifier(subpath)));
@@ -254,16 +258,7 @@ test('package entries introduce no new conflicts between export bindings', async
     .map(([name, entries]) => `${name}: ${[...entries.keys()].sort().join(', ')}`)
     .sort();
 
-  // Delete an item when its A2 or A4 change lands. The release gate expects an empty list.
-  assert.deepEqual(collisions, [
-    'Curve: zorzajs/audio, zorzajs/geometry',
-    'DocumentLike: zorzajs/audio, zorzajs/input',
-    'EventQueue: zorzajs/input, zorzajs/physics',
-    'SHAPE_BOX: zorzajs/input, zorzajs/physics',
-    'SHAPE_PLANE: zorzajs/input, zorzajs/physics',
-    'SHAPE_SPHERE: zorzajs/input, zorzajs/physics',
-    'pushEvent: zorzajs/anim, zorzajs/input',
-  ]);
+  assert.deepEqual(collisions, []);
 });
 
 test('physics shape factories use full dimensions and replace the old exports', async () => {

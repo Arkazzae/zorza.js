@@ -192,12 +192,12 @@ export interface AudioOptions {
   /** Injected environment (tests, OfflineAudioContext). */
   context?: BaseAudioContext;
   createContext?: () => BaseAudioContext;
-  document?: DocumentLike | null;
+  document?: AudioDocumentLike | null;
   fetch?: (url: string) => Promise<ResponseLike>;
   createMediaElement?: () => MediaElementLike;
 }
 
-export interface DocumentLike {
+export interface AudioDocumentLike {
   hidden?: boolean;
   addEventListener(type: string, fn: (e: Event) => void, options?: boolean | AddEventListenerOptions): void;
   removeEventListener(type: string, fn: (e: Event) => void, options?: boolean | EventListenerOptions): void;

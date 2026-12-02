@@ -14,7 +14,7 @@
 //   'interrupted' or 'suspended') re-arms the gesture listeners.
 // - OfflineAudioContext: unlocked from the start, never suspended by the engine.
 
-import type { DocumentLike } from './types.ts';
+import type { AudioDocumentLike } from './types.ts';
 
 const GESTURES = ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend', 'keydown', 'click'] as const;
 
@@ -23,7 +23,7 @@ export type SuspendReason = '' | 'idle' | 'hidden' | 'user';
 export interface LifecycleOptions {
   context?: BaseAudioContext;
   createContext?: () => BaseAudioContext;
-  document?: DocumentLike | null;
+  document?: AudioDocumentLike | null;
   suspendWhenHidden?: boolean;
 }
 
@@ -36,7 +36,7 @@ export class Lifecycle {
   /** A resume or suspend the engine requested is in flight. */
   private requested: 'resume' | 'suspend' | '' = '';
   private armed = false;
-  private readonly doc: DocumentLike | null;
+  private readonly doc: AudioDocumentLike | null;
   private readonly options: LifecycleOptions;
   private silent: AudioBuffer | null = null;
   /** Called when the context first runs. */

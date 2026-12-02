@@ -52,9 +52,9 @@ Keep rounding in metres and the same outer dimensions for rounded boxes and cyli
 
 ## A3 and A4. Export collisions and misleading inputs
 
-The TypeScript 6.0.3 compiler resolved the public export symbols across all eight code entries on `dev` at `66e8be0`. It found 12 different bindings under repeated names. Five are the shape factories in A2. The others have these proposed resolutions for the owner.
+The TypeScript 6.0.3 compiler resolved the public export symbols across all eight code entries on `dev` at `66e8be0`. It found 12 different bindings under repeated names. Five are the shape factories in A2. The remaining name changes complete the package export check.
 
-| Collision | Cause | Proposed public API |
+| Collision | Cause | Public API in 0.5.0 |
 | --- | --- | --- |
 | `SHAPE_BOX`, `SHAPE_PLANE`, `SHAPE_SPHERE` in input and physics | Picking tags and collider tags use different tables. `SHAPE_BOX` happens to be `2` in both. | Rename the input tags to `PICK_SHAPE_BOX`, `PICK_SHAPE_OBB`, `PICK_SHAPE_PLANE` and `PICK_SHAPE_SPHERE` at the package entry. |
 | `pushEvent` in anim and input | The functions write different event queues. | Export `pushAnimEvent` and `pushInputEvent`. |
@@ -70,4 +70,4 @@ The TypeScript 6.0.3 compiler resolved the public export symbols across all eigh
 | `buildMeshes` accepts `wideIndices` through the same input as `buildMesh` even though the splitting entry point always emits 16-bit indices. | Make the split builder's parameter exclude `wideIndices` and share the types for the other mesh data. |
 | `MeshInput` accepts both `material` and `submeshes`, only one skin stream, and both `colors` and `lightmapUvs`, then fails during mesh building. | Express the existing mutual exclusions and paired streams in the type. The runtime checks still cover plain JavaScript. |
 
-An export collision check must compare bindings, including types and equal-valued constants. A3 reaches the release gate once the five A2 names and the additional collision fixes above are resolved.
+The package test compares bindings, including types and equal-valued constants. A3 expects zero collisions after A2 and the name changes above.

@@ -28,7 +28,7 @@ export interface ElementLike extends ListenerTarget {
   readonly style?: StyleLike;
 }
 
-export interface DocumentLike extends ListenerTarget {
+export interface InputDocumentLike extends ListenerTarget {
   readonly pointerLockElement?: unknown;
   readonly fullscreenElement?: unknown;
   readonly visibilityState?: string;

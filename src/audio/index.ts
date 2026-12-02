@@ -39,7 +39,7 @@ export { DialogueSystem, type LineDef, type SayOptions, type SubtitleEvent, type
 export {
   AudioEvents, EVENT_NAMES, EV_ENDED, EV_STOPPED, EV_STOLEN, EV_VIRTUAL, EV_REAL, EV_REFUSED, EV_EXPIRED, EV_STALLED, EV_ERROR, EV_UNLOCKED, EV_STATE,
 } from './events.ts';
-export { dbToGain, gainToDb, type Curve } from './automation.ts';
+export { dbToGain, gainToDb, type Curve as AutomationCurve } from './automation.ts';
 export { REVERB_PRESETS, generateImpulse } from './reverb.ts';
 export { computeRms, envelopeFromData, sampleEnvelope, mouthOpen, type Envelope } from './envelope.ts';
 export { scanLibrary, entryToDef, parseClipName, type LibraryEntry, type LibraryRule } from './library.ts';
