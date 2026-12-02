@@ -62,7 +62,7 @@ Run `build-package.ts` and `check-package.ts` whenever you touch `package.json` 
 
 ### `.github/workflows/contributions.yml`
 
-Runs on pushes and pull requests to `main` (Ubuntu, Node 26) in two jobs. Job 1 checks `.githooks/commit-msg` against the PR title and every commit, then runs `npm test`, `node tools/check-architecture.ts`, strict `tools/typecheck.ts` with TypeScript 6.0.3 (failing if skipped), and `node tools/build.ts`. Job 2 (`package`) builds the npm package via `tools/build-package.ts` and runs all 10 consumer checks in `tools/check-package.ts`.
+Runs on pushes and pull requests to `main` and `dev` (Ubuntu, Node 26) in two jobs. Job 1 checks `.githooks/commit-msg` against the PR title and every commit, then runs `npm test`, `node tools/check-architecture.ts`, strict `tools/typecheck.ts` with TypeScript 6.0.3 (failing if skipped), and `node tools/build.ts`. Job 2 (`package`) builds the npm package via `tools/build-package.ts` and runs all 10 consumer checks in `tools/check-package.ts`.
 
 ### `.github/workflows/publish.yml`
 

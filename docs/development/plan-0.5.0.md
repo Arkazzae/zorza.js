@@ -189,7 +189,7 @@ Hand-written material literals sit in 31 example files, 23 test files, 2 bench f
 
 ### T5: checks on `dev`
 
-`.github/workflows/contributions.yml` runs on pushes and pull requests to `main` only, while all work lands on `dev`. It gets `dev` in both triggers.
+`.github/workflows/contributions.yml` runs the contribution checks on pushes and pull requests to `main` and `dev`.
 
 ### T6: a pack from another version says so
 
