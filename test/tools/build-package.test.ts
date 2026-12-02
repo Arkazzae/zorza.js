@@ -88,9 +88,10 @@ describe('the published package.json', () => {
     assert.equal(published.types, (published.exports['.'] as { types: string }).types);
   });
 
-  test('ships dist/ and the third-party notices only, free of side effects, with nothing to install or run', () => {
+  test('ships dist/ and the third-party notices with a CLI and no install scripts', () => {
     // npm adds package.json, README.md and LICENSE by itself; THIRD_PARTY_NOTICES.md only when "files" names it.
     assert.deepEqual(published.files, [DIST, NOTICES]);
+    assert.deepEqual(published.bin, { zorzajs: './dist/tools/cli.js' });
     assert.equal(published.sideEffects, false);
     for (const field of ['scripts', 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'engines', 'private']) {
       assert.equal(published[field], undefined, field);
@@ -108,7 +109,7 @@ describe('the published package.json', () => {
 
   test('the contents check fails a tarball without the third-party notices, the licence or the readme', () => {
     const exportsMap = { '.': { types: './dist/src/index.d.ts', default: './dist/src/index.js' }, './package.json': './package.json' };
-    const full = ['package.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'dist/src/index.js', 'dist/src/index.d.ts'];
+    const full = ['package.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/tools/cli.js'];
     assert.deepEqual(tarballProblems(full, exportsMap), []);
     for (const file of ['THIRD_PARTY_NOTICES.md', 'LICENSE', 'README.md']) {
       assert.deepEqual(tarballProblems(full.filter(p => p !== file), exportsMap), [`missing ${file}`], file);

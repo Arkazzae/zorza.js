@@ -12,25 +12,28 @@
 // so a game can fetch them in priority order. Each pack is standalone, so an
 // image shared by two groups is stored in both (reported as a warning).
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildPack } from './pack/build.ts';
 import type { PackResult, SectionOrder } from './pack/build.ts';
 import { formatBytes, formatStats, inspectPack } from './pack/report.ts';
 
 const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 
-const USAGE = `usage:
-  node tools/pack.ts <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
-  node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
-  node tools/pack.ts --inspect <file.bin>`;
+export function packUsage(pack: string, inspect: string): string {
+  return `usage:
+  ${pack} <a.glb> [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
+  ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
+  ${inspect} <file.bin>`;
+}
 
 interface Group {
   name: string;
   files: string[];
 }
 
-async function main(argv: string[]): Promise<number> {
+async function main(argv: string[], help: string): Promise<number> {
   const loose: string[] = [];
   const groups: Group[] = [];
   let out: string | null = null;
@@ -40,7 +43,7 @@ async function main(argv: string[]): Promise<number> {
   let nodeAnimation = true;
   let order: SectionOrder = 'priority';
   const usage = (msg: string): number => {
-    console.error(`pack: ${msg}\n${USAGE}`);
+    console.error(`pack: ${msg}\n${help}`);
     return 2;
   };
   for (let i = 0; i < argv.length; i++) {
@@ -60,7 +63,7 @@ async function main(argv: string[]): Promise<number> {
       if (groups.some((g) => g.name === name)) return usage(`group '${name}' given twice`);
       groups.push({ name, files: [] });
     } else if (a === '--help' || a === '-h') {
-      console.log(USAGE);
+      console.log(help);
       return 0;
     } else if (a.startsWith('--')) return usage(`unknown option ${a}`);
     else if (groups.length > 0) groups[groups.length - 1].files.push(a);
@@ -124,10 +127,15 @@ async function main(argv: string[]): Promise<number> {
   return 0;
 }
 
-main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
-  (e: unknown) => {
-    console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
-    process.exit(1);
-  },
-);
+export async function runPackCli(argv: string[], help: string): Promise<number> {
+  try {
+    return await main(argv, help);
+  } catch (error) {
+    console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await runPackCli(process.argv.slice(2), packUsage('node tools/pack.ts', 'node tools/pack.ts --inspect'));
+}

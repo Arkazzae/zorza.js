@@ -4,7 +4,7 @@
 //
 //   contents   the tarball holds package.json, README.md, LICENSE,
 //              THIRD_PARTY_NOTICES.md and dist/ only, every export target is
-//              in it, every .js has its .d.ts;
+//              in it, every library .js has its .d.ts, and the CLI is in it;
 //   types      tsc --noEmit on a file that imports every entry, with a strict
 //              consumer tsconfig (strict, noUncheckedIndexedAccess,
 //              exactOptionalPropertyTypes, noPropertyAccessFromIndexSignature,
@@ -14,11 +14,13 @@
 //              with every TypeScript version asked for;
 //   node       plain Node imports every entry, steps a small physics world and
 //              calls the math;
+//   cli        the installed bin builds and inspects a GLB pack, and the matching
+//              installed zorzajs/asset reads its compressed mesh;
 //   vite       a Vite build of a page that imports only createEngine, and of
 //              one that imports only createOrbit, EngineError and vec3, with
 //              their sizes.
 //
-//   node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
+//   node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--cli-node <path>] [--keep]
 //
 // --out keeps the tarball it checked in that directory: the publish workflow
 // uploads exactly that file and publishes it.
@@ -33,7 +35,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
+import { DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The versions CI checks with; --typescript and --vite override them. */
@@ -51,7 +53,7 @@ export function allowedInTarball(path: string): boolean {
 
 /**
  * What is wrong with a tarball's file list (paths as `npm pack --json` gives them) for its manifest's "exports":
- * a path it may not hold, one of REQUIRED_IN_TARBALL missing, an export target missing, a .js without its .d.ts.
+ * a disallowed or missing path, an export target missing, or a library .js without its .d.ts.
  */
 export function tarballProblems(
   paths: readonly string[], exportsMap: Readonly<Record<string, string | Readonly<Record<string, string>>>>,
@@ -63,7 +65,11 @@ export function tarballProblems(
     const targets = typeof target === 'string' ? [target] : Object.values(target);
     for (const t of targets) if (!paths.includes(t.slice(2))) problems.push(`exports["${subpath}"] names ${t}, which the tarball lacks`);
   }
-  for (const p of paths) if (p.endsWith('.js') && !paths.includes(`${p.slice(0, -3)}.d.ts`)) problems.push(`${p} has no .d.ts`);
+  for (const p of paths) {
+    if (p.endsWith('.js') && !p.startsWith(`${DIST}/tools/`) && !paths.includes(`${p.slice(0, -3)}.d.ts`)) {
+      problems.push(`${p} has no .d.ts`);
+    }
+  }
   return problems;
 }
 
@@ -258,8 +264,13 @@ function checkContents(packageDir: string, packDir: string): { outcome: Outcome;
   const info = (Array.isArray(parsed) ? parsed : Object.values(parsed))[0];
   if (!info) throw new Error(`npm pack printed no result:\n${out}`);
   const paths = info.files.map(f => f.path);
-  const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as { exports: Record<string, string | Record<string, string>> };
+  const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as {
+    exports: Record<string, string | Record<string, string>>;
+    bin?: Record<string, string>;
+  };
   const problems = tarballProblems(paths, manifest.exports);
+  const bin = manifest.bin?.['zorzajs'];
+  if (!bin || !paths.includes(bin.replace(/^\.\//, ''))) problems.push('missing zorzajs executable');
   const tarball = join(packDir, info.filename);
   return {
     tarball,
@@ -314,6 +325,62 @@ function checkNode(consumer: string): Outcome {
   };
 }
 
+/** A quad, large enough for the packer to compress its vertex data. */
+function writeCliFixture(path: string): void {
+  const coordinates = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0];
+  const binBytes = coordinates.length * 4;
+  const json = Buffer.from(JSON.stringify({
+    asset: { version: '2.0' },
+    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    buffers: [{ byteLength: binBytes }],
+    bufferViews: [{ buffer: 0, byteLength: binBytes }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 6, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+  }));
+  const jsonBytes = (json.length + 3) & ~3;
+  const binHeader = 20 + jsonBytes;
+  const binStart = binHeader + 8;
+  const glb = Buffer.alloc(binStart + binBytes);
+  glb.write('glTF'); glb.writeUInt32LE(2, 4); glb.writeUInt32LE(glb.length, 8);
+  glb.writeUInt32LE(jsonBytes, 12); glb.write('JSON', 16);
+  glb.fill(0x20, 20, binHeader); json.copy(glb, 20);
+  glb.writeUInt32LE(binBytes, binHeader); glb.write('BIN\0', binHeader + 4);
+  coordinates.forEach((value, i) => glb.writeFloatLE(value, binStart + 4 * i));
+  writeFileSync(path, glb);
+}
+
+function checkCli(consumer: string, cliNode?: string): Outcome {
+  const node = cliNode ? resolve(cliNode) : process.execPath;
+  const version = run(node, ['--version'], consumer);
+  const name = `CLI (Node ${version.stdout?.trim() || node})`;
+  if (version.status !== 0) return { name, ok: false, detail: version.error?.message ?? version.stderr };
+  const installed = join(consumer, 'node_modules', 'zorzajs');
+  const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) as { bin?: Record<string, string> };
+  const bin = manifest.bin?.['zorzajs'];
+  if (!bin) return { name, ok: false, detail: 'the installed package has no zorzajs bin' };
+  const cli = (args: string[]): SpawnSyncReturns<string> => cliNode
+    ? run(node, [join(installed, bin), ...args], consumer)
+    : run('npm', ['exec', '--offline', '--', 'zorzajs', ...args], consumer);
+  writeCliFixture(join(consumer, 'level.glb'));
+  const built = cli(['pack', 'level.glb', '--out', 'public/level.bin']);
+  if (built.status !== 0) return { name, ok: false, detail: `pack failed:\n${built.stderr || built.stdout || built.error?.message}` };
+  const inspected = cli(['inspect', 'public/level.bin']);
+  if (inspected.status !== 0 || !inspected.stdout.includes('deflate-raw')) {
+    return { name, ok: false, detail: `inspect did not verify a compressed pack:\n${inspected.stderr || inspected.stdout || inspected.error?.message}` };
+  }
+  writeFileSync(join(consumer, 'cli-check.js'), `import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { openPack } from 'zorzajs/asset';
+const pack = await openPack(await readFile('public/level.bin'), { verify: true });
+assert.equal(pack.toc.models.length, 1);
+assert.equal((await pack.mesh(0)).submeshes[0].indexCount, 6);
+`);
+  const read = run(node, ['cli-check.js'], consumer);
+  return read.status === 0
+    ? { name, ok: true, detail: 'built a GLB pack, inspected the compressed data and loaded its mesh with zorzajs/asset' }
+    : { name, ok: false, detail: read.stderr || read.stdout || read.error?.message || 'pack reader failed' };
+}
+
 function checkVite(tarball: string, temp: string, version: string): Outcome[] {
   const project = join(temp, 'vite');
   mkdirSync(project, { recursive: true });
@@ -350,6 +417,7 @@ function main(): number {
       package: { type: 'string', default: join(ENGINE_ROOT, PACKAGE_DIR) },
       typescript: { type: 'string', default: TYPESCRIPT_VERSIONS.join(',') },
       vite: { type: 'string', default: VITE_VERSION },
+      'cli-node': { type: 'string' },
       keep: { type: 'boolean', default: false },
       out: { type: 'string' },
     },
@@ -376,6 +444,7 @@ function main(): number {
     writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'zorza-package-check', version: '0.0.0', private: true, type: 'module' }));
     npm(['install', tarball], consumer);
     report(checkNode(consumer));
+    report(checkCli(consumer, values['cli-node']));
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
     for (const o of checkVite(tarball, temp, values.vite)) report(o);
   } catch (error) {
