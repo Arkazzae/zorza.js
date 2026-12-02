@@ -95,7 +95,7 @@ Start at the [documentation index](docs/README.md), or jump straight to:
 
 ## Requirements
 
-Running in the browser requires WebGPU in a secure context (`https://` or `localhost`); see [Requirements](docs/start/requirements.md). Type-checking against `zorzajs` requires TypeScript 6.0+, and running the CLI tools from a clone of this repo requires Node.js 24+.
+Running in the browser requires WebGPU in a secure context (`https://` or `localhost`). Type-checking the npm package requires TypeScript 5.7.2 or newer, with `@webgpu/types` for browser projects on TypeScript 5.x. Running the tools from a source checkout requires Node.js 24+. [Installing](docs/start/installing.md) · [Requirements](docs/start/requirements.md)
 
 ## Name and license
 

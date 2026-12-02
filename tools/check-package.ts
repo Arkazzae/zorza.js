@@ -11,7 +11,8 @@
 //              skipLibCheck false, and neither allowImportingTsExtensions nor
 //              erasableSyntaxOnly), under moduleResolution bundler and
 //              nodenext, and core and physics under nodenext without lib.dom,
-//              with every TypeScript version asked for;
+//              with every TypeScript version asked for, using @webgpu/types
+//              for browser code on TypeScript 5;
 //   node       plain Node imports every entry, steps a small physics world and
 //              calls the math;
 //   cli        the installed bin builds and inspects a GLB pack, and the matching
@@ -20,7 +21,7 @@
 //              one that imports only createOrbit, EngineError and vec3, with
 //              their sizes.
 //
-//   node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--cli-node <path>] [--keep]
+//   node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep]
 //
 // --out keeps the tarball it checked in that directory: the publish workflow
 // uploads exactly that file and publishes it.
@@ -39,7 +40,9 @@ import { DIST, PACKAGE_DIR, ROOT_FILES } from './build-package.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The versions CI checks with; --typescript and --vite override them. */
-export const TYPESCRIPT_VERSIONS: readonly string[] = ['6.0.3', '7.0.2'];
+export const TYPESCRIPT_VERSIONS: readonly string[] = ['5.7.2', '5.9.3', '6.0.3', '7.0.2'];
+const WEBGPU_TYPES = '@webgpu/types';
+const WEBGPU_TYPES_VERSION = '0.1.74';
 export const VITE_VERSION = '8.4.0';
 
 /** Paths a published tarball must hold besides the built files: manifest, readme, licence and third-party notices. */
@@ -94,19 +97,19 @@ export const STRICT_CONSUMER: Readonly<Record<string, unknown>> = {
   types: [],
 };
 
-/** The consumer configurations: name → [compiler options, file]. */
-export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string, unknown>; file: string; what: string }>> = {
+/** Consumer compiler options and source file for each module resolution mode. */
+export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string, unknown>; file: string; what: string; browser: boolean }>> = {
   bundler: {
     options: { module: 'preserve', moduleResolution: 'bundler', lib: ['ES2023', 'DOM', 'DOM.Iterable'] },
-    file: 'consumer.ts', what: 'every entry, lib.dom',
+    file: 'consumer.ts', what: 'every entry, lib.dom', browser: true,
   },
   nodenext: {
     options: { module: 'nodenext', moduleResolution: 'nodenext', lib: ['ES2023', 'DOM', 'DOM.Iterable'] },
-    file: 'consumer.ts', what: 'every entry, lib.dom',
+    file: 'consumer.ts', what: 'every entry, lib.dom', browser: true,
   },
   'nodenext, no DOM': {
     options: { module: 'nodenext', moduleResolution: 'nodenext', lib: ['ES2023'] },
-    file: 'consumer-node.ts', what: 'core and physics, no lib.dom',
+    file: 'consumer-node.ts', what: 'core and physics, no lib.dom', browser: false,
   },
 };
 
@@ -288,23 +291,33 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
   const outcomes: Outcome[] = [];
   for (const version of versions) {
     const prefix = join(temp, `typescript-${version}`);
+    const nodeModules = join(prefix, 'node_modules');
+    const compiler = join(nodeModules, 'typescript');
     mkdirSync(prefix, { recursive: true });
+    let needsWebGpuTypes: boolean;
+    let installed: string;
     try {
-      npm(['install', '--prefix', prefix, `typescript@${version}`], temp);
+      // Pin the compiler so adding the WebGPU declarations cannot update TypeScript.
+      npm(['install', '--save-exact', '--prefix', prefix, `typescript@${version}`], temp);
+      ({ version: installed } = JSON.parse(readFileSync(join(compiler, 'package.json'), 'utf8')) as { version: string });
+      needsWebGpuTypes = Number.parseInt(installed, 10) < 6;
+      if (needsWebGpuTypes) npm(['install', '--save-exact', '--prefix', prefix, `${WEBGPU_TYPES}@${WEBGPU_TYPES_VERSION}`], temp);
     } catch (error) {
       outcomes.push({ name: `TypeScript ${version}`, ok: false, detail: (error as Error).message });
       continue;
     }
-    const tsc = join(prefix, 'node_modules', 'typescript', 'bin', 'tsc');
-    for (const [name, { options, file, what }] of Object.entries(CONSUMER_CONFIGS)) {
+    const tsc = join(compiler, 'bin', 'tsc');
+    for (const [name, { options, file, what, browser }] of Object.entries(CONSUMER_CONFIGS)) {
+      const withWebGpuTypes = browser && needsWebGpuTypes;
+      const webGpuTypes = withWebGpuTypes ? { types: [WEBGPU_TYPES], typeRoots: [nodeModules] } : {};
       const config = join(consumer, `tsconfig.${name.toLowerCase().replace(/[^a-z]+/g, '-')}.json`);
-      writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options }, files: [file] }, null, 2));
+      writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options, ...webGpuTypes }, files: [file] }, null, 2));
       const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
       const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
       const errors = errorCount(output);
       outcomes.push({
-        name: `TypeScript ${version}, ${name}`, ok: r.status === 0 && errors === 0,
-        detail: `${what}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
+        name: `TypeScript ${installed}, ${name}`, ok: r.status === 0 && errors === 0,
+        detail: `${what}${withWebGpuTypes ? `, ${WEBGPU_TYPES}@${WEBGPU_TYPES_VERSION}` : ''}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
       });
     }
   }

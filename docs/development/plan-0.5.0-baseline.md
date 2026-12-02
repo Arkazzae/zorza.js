@@ -124,6 +124,8 @@ A consumer project type-checked one file that imports all eight entries and call
 
 TypeScript 5.7 and 5.8 were not run. Under 5.9.3 with `@webgpu/types` the types are real: assigning the result of `createCamera()` to a `string` is reported as an error.
 
+The T4 follow-up used the stricter `tools/check-package.ts` consumer settings with library checking enabled. TypeScript 5.7.2, 5.7.3, 5.8.3, and 5.9.3 passed in both browser configurations with `@webgpu/types@0.1.74` and in the Node-only configuration without it. TypeScript 5.6.3 reported 36 errors in each browser configuration and 24 in the Node-only configuration because its typed arrays are not generic. The regular package check covers 5.7.2, 5.9.3, 6.0.3, and 7.0.2.
+
 ### Checks and tools
 
 - `.github/workflows/contributions.yml` runs on pushes and pull requests to `main` only.

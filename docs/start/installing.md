@@ -51,9 +51,9 @@ Internal paths (`zorzajs/src/...`) aren't exported.
 ## TypeScript, bundlers, and Node
 
 > [!IMPORTANT]
-> You need **TypeScript 6.0 or newer**, because TypeScript 6.0 added WebGPU interfaces to `lib.dom`. Include `"DOM"` in `compilerOptions.lib` for browser code (`zorzajs/core` and `zorzajs/physics` type-check without `"DOM"` for Node servers and tests).
+> The npm package supports **TypeScript 5.7.2 and newer**. For browser code, include `"DOM"` in `compilerOptions.lib`. In TypeScript 5.x, install `@webgpu/types` as a development dependency and add `"@webgpu/types"` to `compilerOptions.types`. TypeScript 6.0 and 7.0 include the WebGPU interfaces in `lib.dom`.
 
-You don't need any special compiler flags for the npm package: it passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. You also don't need `@webgpu/types`, since `zorzajs` ships the five flag globals `lib.dom` omits (`GPUBufferUsage`, `GPUTextureUsage`, `GPUShaderStage`, `GPUMapMode`, `GPUColorWrite`). If another dependency pulls in `@webgpu/types`, keep `"skipLibCheck": true` so its interfaces don't collide with `lib.dom`.
+The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. Projects that use only `zorzajs/core` and `zorzajs/physics` can type-check with `"lib": ["ES2023"]` for Node servers and tests.
 
 Vite and other bundlers work with no extra config. A minimal page importing `createEngine` bundles to ~89 kB gzipped; importing only `createOrbit`, `EngineError`, and `vec3` is ~0.8 kB gzipped. Every entry also imports cleanly in plain Node (no browser globals are read at module load), so pure modules like `zorzajs/physics`, `zorzajs/core`, `zorzajs/geometry`, and `zorzajs/asset` run directly on servers and in tests.
 
