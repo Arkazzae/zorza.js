@@ -240,9 +240,9 @@ Every design in [docs/design](../design/README.md) has parts that are not built.
 | Design | Built | Not built | Where it goes (proposal, Q16) |
 | --- | --- | --- | --- |
 | [20: custom shaders and glass](../design/20-custom-shaders.md) | Feature word, split pass, glass routing, material animation | Glass shading (C6) and the later glass steps; the five rungs of the shader ladder (`hook`, `material`, `pass`, `compute`, `raw`) | Glass in 0.5.0 (track G, scene `S13`); the ladder after the gate |
-| [23: environments](../design/23-environments.md) | A1: hemisphere and ambient cube | A2 and A3 (C7); A4 quality cases and bench variant; A5 environment BRDF; A6 dynamic environments | A2–A4 in 0.5.0 before R1 (scene `S15`); A5 before R1 if the owner agrees (Q21), since it changes every reflective scene; A6 after the gate |
+| [23: environments](../design/23-environments.md) | A1 hemisphere and ambient cube, A2 HDR decode, A3 static custom environments, A5 BRDF for custom environments | Remaining A4 quality cases and bench variant, A6 dynamic environments | A4 before R1 (scene `S15`); Q21 covers the studio BRDF; A6 after the gate |
 | [21: liquids](../design/21-liquids.md) | – | B1 buoyancy (C5), then the other ten pieces: water surface, ripples, particle fluids, their renderer, baked meshes | B1 in 0.5.0; the rest after the gate |
-| [17: atmosphere](../design/17-atmosphere.md) | Exp² distance fog | Analytic sky, height fog, moving sun | The sky before R1 only if `S14 aurora` is to be gated (Q20); otherwise after the gate |
+| [17: atmosphere](../design/17-atmosphere.md) | Exp² distance fog in HDR and sRGB | Analytic sky, height fog, moving sun | The sky before R1 only if `S14 aurora` is to be gated (Q20); otherwise after the gate |
 | [22: scene editing](../design/22-scene-editing.md) | – | All five pieces (`E0`–`E4`) | After the gate |
 | [18: particles](../design/18-particles.md) | GPU billboard particles | Volume emitters, mesh particles, ribbons, compute simulation | After the gate |
 | [19: vertex deformation](../design/19-vertex-deformation.md) | – | Becomes the `vertex` hook of design 20 | With the ladder |
@@ -411,6 +411,8 @@ Frames `60`, `180`, and `420` at 1080p (and the first frame for `load`), with Zo
 
 For scenes with post or shadow effects enabled, the effect-off version must first pass full tolerance, after which the effect-on version uses targeted checks: shadows must reach at least `98%` shadow-mask agreement (`< 0.5` unshadowed luma) plus full tolerance outside mask-edge tiles; bloom must match added luma within 5% overall and 10% across 4 rings around 8 emissive probes; and depth of field must pass full tolerance in focus and match 10–90% step-edge blur width within 1 px.
 
+Run the [terrain comparison](../../bench/quality/README.md#terrain-comparison-for-050) alongside A4's ambient cases. It records linear and display RGB at two distances, compares partial fog in both spaces, and checks the full-fog endpoint.
+
 ### Physics gate
 
 Physics is gated on equal correctness: configurations that pass the `CANDIDATES` stacks and `disc-ccd` are compared on mean step time in Node and Chrome, with the default-settings table published alongside.
@@ -487,7 +489,7 @@ Each recommendation is the default this plan follows until the owner says otherw
 | Q18 | Which defaults does a hand-written material get where glTF's default is awkward (glTF's `metallicFactor` default is 1)? | glTF's defaults except `metallicFactor` 0; settled in A1's design note |
 | Q19 | Which TypeScript floor do the docs name? | The lowest version T4 finds passing with `@webgpu/types`, and 6.0 without it |
 | Q20 | Are `S14 aurora` and `S15 ambient` gated in 0.5.0? | `S15` yes, with environments A2–A4; `S14` only if the analytic sky is pulled in |
-| Q21 | Does the environment BRDF piece (A5 of design 23) land in 0.5.0? It changes how every reflective scene looks | The owner's call; if yes, before R1 |
+| Q21 | Does the environment BRDF (A5 of design 23) also become the default for the studio? It currently applies to custom environments | The owner's call; measure the studio before R1 if changing it |
 | Q22 | Does the physics gate count the first step in the mean? In `rest2000` one step of 81.5 ms is 0.136 ms of Zorza's 0.600 ms mean | O9.2 records step 1 separately for every engine; decide with those numbers |
 
 ## Risks

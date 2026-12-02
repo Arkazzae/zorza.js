@@ -1,6 +1,6 @@
 # RFC 23: Ambient light and reflection environments (`src/render/`, `shaders/`)
 
-Planned as 6 pieces (`A1–A6`), backed by a full Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38. Piece A1 (the hemisphere of decision 1 and the ambient cube of decision 2, over the built-in studio) is built (2026-12-01) and described as built in [Rendering pipeline internals](../architecture/rendering-pipeline.md#ambient-light-23-piece-a1); A2 (`parseRgbe`), A3 (environment objects and the GPU build), A4 (quality cases and bench variant), A5 (environment BRDF), and A6 (dynamic environments) remain planned.
+Planned as six pieces (`A1–A6`), backed by a Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38. A1 is built and described in [Rendering pipeline internals](../architecture/rendering-pipeline.md#ambient-light-23-piece-a1). A2 (`parseRgbe`) and A3's static GPU path accept equirectangular images and cubemaps. The first A4 comparison is runnable in [the quality harness](../../bench/quality/README.md#shared-environment). A5's energy-compensated BRDF runs on the custom environment path. A6 covers dynamic environments.
 
 ## Design decisions
 
@@ -20,17 +20,17 @@ Against exact cosine convolution in the prototype, the `16²` cube measured `0.0
 
 ### 3. Engine `Environment` objects (compute-free GPU render passes)
 
-The API exposes `engine.createEnvironment(source, { size?, rotation?, maxRadiance?, dynamic? })`, `env.update(source)`, `env.destroy()` (throws if bound to a live scene), `engine.defaultEnvironment`, and `SceneOptions.environment`. Sources can be equirectangular LDR (`-srgb`), equirectangular HDR via a zero-dependency `.hdr` `parseRgbe` loader, 6 cube faces, procedural built-ins (`'studio'`, `'room'`, `'outdoor'`), or later §20 `background` hooks.
+The static API exposes `await engine.createEnvironment(source, { size?, rotation?, maxRadiance? })`, `engine.defaultEnvironment`, and `SceneOptions.environment`. Sources are top-down equirectangular images or six square cube faces in WebGPU order. Both accept linear RGB floats or sRGB RGBA bytes. `parseRgbe` decodes `.hdr` into the same linear image shape. The engine retains the GPU maps while a scene loads or uses them. `env.destroy()` releases them once those scenes are destroyed. The scene's existing `envIntensity` controls both contributions, and the static draw bundles bind the selected environment when the scene loads.
 
 The specular cube mip pyramid runs from `S` down to `8²` (`K = log2(S) - 3`, `r_k = 2^(k - K)`). For `r_k ≥ 0.2`, prefiltering integrates all texels of the `32²` source mip (`3,072` samples, `0.06–0.41%` error). For `r_k < 0.2`, it switches to 512-sample Hammersley filtered importance sampling (`0.85–1.5%` error). The `16²` irradiance cube reuses the same pass at `α = 1`, and the forward lookup evaluates `lod = K + 0.25 * log2(min(α² + k / κ, 1))` with `K` packed in `frame.exposure.z`.
 
-The tier knob `environmentSize` defaults to `64` (`261 KiB`) on `low`, `128` (`1 MiB`) on `medium`, and `256` (`4.2 MiB`) on `high` and `ultra`, while the default `'studio'` environment stays at `64` (`0.27 MiB`). Setting `dynamic: true` (for [RFC 17](17-atmosphere.md) skies) keeps the source plus double-buffered specular and irradiance cubes, updating one face per frame plus budgeted mips before swapping atomically.
+The tier knob `environmentSize` defaults to `64` on `low`, `128` on `medium`, and `256` on `high` and `ultra`. The existing studio stays at `32` with its original pixels and roughness lookup. Environment pipelines compile on the first custom bake, whose reprojection textures and buffers are released after submission. A6 adds `dynamic: true` and `env.update(source)` (for [RFC 17](17-atmosphere.md) skies) with a retained source and double-buffered cubes, updating one face per frame plus budgeted mips before swapping atomically. Room and outdoor presets and [background hooks](20-custom-shaders.md) can provide additional sources over the same input conventions.
 
 ### 4. Energy-compensated environment BRDF
 
-The environment BRDF reuses the direct-light `E = specularAlbedo` and `ms = energyCompensation` terms and adds an analytic fit for the Fresnel share `B` (`tools/brdf-fit.ts`: 32 coefficients hold error within `0.005` for `N·V ≥ 0.02`; 50 coefficients hold it within `0.0015`).
+Custom environments share an engine-wide `64² rgba16float` (32 KiB) GGX table storing the directional albedo `E` and the grazing Fresnel share `B`. The first custom bake integrates both on the GPU with 2,048 visible-normal samples per texel. The lookup uses `sqrt(N·V)` to give grazing angles more resolution. The analytic direct-light fit remains in the direct BRDF.
 
-Specular evaluates `prefiltered * envIntensity * ms * (f0 * min(E, 1) + (f90 - f0) * B)`, which passes a 100% white-metal furnace test (compared to `45–97.5%` under Karis). Diffuse evaluates `base * (1 - metallic) * (1 - S_d) * ambient(N)`, which also weights lightmaps.
+The single-scattering term weights the sharp prefilter by `F0 * (E - B) + F90 * B`. The multiple-scattering term weights cosine-convolved environment radiance sampled along the normal. It approximates repeated bounces using the average Fresnel reflectance and the fraction `1 - E` of energy available for the next bounce. The diffuse term keeps the dielectric's remaining energy and applies it to the scene's ambient cube or lightmap. [Fdez-Agüera, A Multiple-Scattering Microfacet Model for Real-Time Image-Based Lighting](https://jcgt.org/published/0008/01/03/)
 
 ### 5. Compatibility tier
 
@@ -38,8 +38,36 @@ The WebGL 2 compat path uses standard render-to-cube-face-level passes and `text
 
 ## Verification and open items
 
+### Shared source
+
+The comparison feeds the same decoded HDR pixels to Zorza and Three.js WebGL with matching orientation and intensity. A fixed camera and exposure isolate the specular and diffuse response of three material probes. Uniform radiance removes spatial variation from the input. The [GPU example](../development/gpu-testing.md#example-test-pages-examples) also exercises cubemap orientation and rotation. Unit tests cover resource ownership across scene loads and two engines.
+
+Shared-source runs at 960×540 in Chrome 158 on Apple Metal measured mean absolute display RGB error against Three.js r187 WebGL over the sphere interiors.
+
+| Source | Rough dielectric | Glossy metal | Rough metal |
+| --- | ---: | ---: | ---: |
+| HDR panorama | 0.49 | 0.58 | 1.41 |
+| Uniform HDR radiance `(2, 1, 0.5)` | 0.00 | 0.67 | 0.35 |
+
+The A5 white furnace reads linear `rgba16float` scene colour. For unit radiance and a white metal, 24 combinations of roughness (0.045 through 1) and view cosine (0.05 through 1) read exactly 1 in every channel. At roughness 1 the earlier shader read 0.450. [Reproduction commands](../../bench/quality/README.md#shared-environment)
+
+#### Terrain control
+
+The [terrain fixture](../../bench/quality/README.md#terrain-comparison-for-050) uses shared textures on flat surfaces at two distances. It reads linear colour before adding fog. A supplied panorama or a uniform HDR source provides the environment control.
+
+The custom environment samples its specular mip along `normalize(mix(reflect(-V, N), N, roughness⁴))`. Material roughness steers the direction and the normal footprint widens the mip selection.
+
+Display fog uses `rgba16float` for working colours. At mid-range sRGB values, the compact HDR attachment quantizes the blue channel in roughly four 8-bit steps. The partial-fog run uses procedural textures and the same fog density in Zorza and Three.js r187 WebGL.
+
+| Zorza fog space | Near grass | Near soil | Far grass | Far soil |
+| --- | ---: | ---: | ---: | ---: |
+| HDR | 38.83 | 42.93 | 64.11 | 68.86 |
+| sRGB | 0.21 | 0.23 | 0.27 | 0.25 |
+
+Both fog modes match the reference at the fully fogged endpoint `(205, 230, 245)`. [Fog API](../reference/api/engine-and-scene.md#fog)
+
 A1 was proven with `scene=daylight` (a hemisphere over the city of `scene=sun`, with no fill light and no environment) instead of the planned `scene=outdoor`, which needs the outdoor environment and moves to A3; the `HemisphereOnly` quality case belongs to A4.
 
 Verification adds four quality-suite cases (`HemisphereOnly`, `EnvironmentDiffuse`, `EnvironmentSpecular`, `EnvironmentAndLights` plus an orientation check) driven by a deterministic Node-generated `1024×512` smooth sky `.hdr`, along with 8 fault-injection tests, an `ibl=1` benchmark variant, and an off-proof when disabled.
 
-Open items left to settle: whether diffuse weighting uses `1 - S_d` or a direct integrated weight, `log2` vs three.js roughness-to-LOD mapping on harsh HDR peaks, tuning the default studio look, choosing 32 vs 50 `B` coefficients, `rgba16float` vs `rg11b10ufloat`, background blurriness, and pack-time prefiltering.
+Open items include the roughness-to-LOD mapping on harsh HDR peaks, tuning the default studio, swapping the BRDF table for an analytic fit if measurements warrant it, compact texture formats, background blurriness, and pack-time prefiltering.

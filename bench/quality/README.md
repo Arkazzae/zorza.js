@@ -26,6 +26,38 @@ node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-f
 
 Reports land in `bench/results/<name>-quality.{json,md}`, per-tile raw sums in `bench/results/raw/<name>-quality/models.json`, and screenshots plus `4× |a - b|` diff images in `bench/.shots/<name>-quality/<case>/`.
 
+## Shared environment
+
+The focused HDR comparison renders a rough dielectric, glossy metal, and rough metal in Zorza and three.js r187 WebGL. It feeds the same decoded linear pixels to both engines and uses a fixed camera and exposure with no direct light or fog.
+
+```sh
+node bench/quality/compare-environment.ts
+node bench/quality/compare-environment.ts --source constant --out bench/.shots/environment-constant
+node bench/quality/compare-environment.ts --rotation 0.75 --out bench/.shots/environment-rotated
+node tools/build.ts
+node tools/shot.ts --page examples/environment/index.html --url-params source=furnace --size 960x540 --frames 15
+```
+
+The command uses the three.js package from `sh bench/fetch-vendors.sh`. Pass `--three /path/to/three` to use an existing installation of 0.187.0. Results include both frames, a difference image, and mean absolute RGB error per probe and over covered pixels. The constant-source run removes spatial variation from the HDR so differences in shading can be investigated independently of the shape of the reflection lobe.
+
+The white furnace separately checks 24 white-metal probes at six roughnesses and four view angles. It reads the linear scene target ahead of tone mapping and fails when any RGB channel differs from 1 by more than 0.004. The shot report includes every probe and the maximum error.
+
+### Terrain comparison for 0.5.0
+
+Run the terrain fixture with deterministic textures and a shared HDR panorama.
+
+```sh
+node bench/quality/compare-environment.ts --terrain
+```
+
+The stages render grass and dry soil at two distances. `hdr` uses the common environment only. `hemisphere` adds a fixed hemisphere light. `normal` adds the same baked normal map in both renderers. `height` compares a height texture in three.js `bumpMap` with the normal map baked from those pixels in Zorza. `fog` adds partial fog to `height`. `full-fog` checks the display colour within two RGB values on every probe.
+
+The report reads linear floating-point RGB before tone mapping for the first four stages. Each probe samples 400 positions in its tile's interior. It records display RGB for every stage and the change from the parent stage so the effect can be measured independently of the starting difference. Frames, difference images and `comparison.json` go to `bench/.shots/terrain/` by default.
+
+Pass `--terrain-textures /path/to/textures` to supply `grass.webp` and `soil.webp`. The fixture derives a 256² height image from albedo luminance and matches the normal scale at the camera's focus plane. Pass `--panorama /path/to/capture.json` to supply a shared equirectangular image. The metadata contains `width`, `height` and `sha256`. The adjacent `capture.rgbf` contains top-down interleaved little-endian float32 linear RGB. Run with `--source constant` for the uniform HDR control.
+
+Run with `--terrain --fog-space srgb` to compare Zorza's display-space fog with Three.js WebGL. The fog stages read the shared sRGB fog colour directly, and the earlier stages still sample the linear scene targets. This run writes to `bench/.shots/terrain-srgb/` by default.
+
 ## What's in the 45 cases
 
 Models are pinned to Khronos `glTF-Sample-Assets` commit `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea` (fetched with each model's `LICENSE.md` and `metadata.json`, never committed):
