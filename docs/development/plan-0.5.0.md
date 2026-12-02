@@ -67,6 +67,8 @@ Order inside the track:
 
 The scene description types in `src/render/content-types.ts` were shaped for the packer, which always writes every field. A person writing them by hand has to do the same. The spinning-cube example in the README needed 46 lines for one mesh, one material and one light, and was removed.
 
+The [first-use API design note](plan-0.5.0-api.md) specifies the proposed defaults, shape factory migration and export audit.
+
 ### A1: descriptions with defaults
 
 **Evidence.** `MaterialDesc` has 10 required fields. `LightDesc` requires `position` and `range` for a directional light, although its own comments say a directional light ignores both, and it requires `layer`. `SceneContent` requires `textures` and `statics` even when they are empty. `StaticInstanceDesc` requires `position`, `rotation` and `scale`.
@@ -139,7 +141,7 @@ The solver keeps half extents inside. Halving a float is exact, so a migrated sc
 
 ### A3: no name means two things
 
-A test over the package entries: a name exported by more than one entry must be the same binding in each. It runs with `npm test`. Its first run lists every collision there is today, which may be more than the five known ones; after A2 it passes and keeps passing.
+A test over the package entries: a name exported by more than one entry must be the same binding in each. It runs with `npm test`. The [first audit](plan-0.5.0-api.md#a3-and-a4-export-collisions-and-misleading-inputs) found 12 collisions, five covered by A2 and seven to resolve alongside A4.
 
 ### A4: the same mistake in other places
 
