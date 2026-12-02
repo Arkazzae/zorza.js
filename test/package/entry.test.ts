@@ -99,38 +99,56 @@ const isId = (t: Token | undefined, v: string): boolean => t !== undefined && t.
 const isPunct = (t: Token | undefined, v: string): boolean => t !== undefined && t.type === PUNCT && t.value === v;
 const rel = (abs: string): string => relative(ROOT, abs).split(sep).join('/');
 
-/** Every name a module's export declarations give it, following `export * from` (types included). */
-function exportedNames(file: string, seen = new Set<string>()): Set<string> {
-  const names = new Set<string>();
-  if (seen.has(file)) return names;
-  seen.add(file);
+/** The declaration behind each export, including types and aliases. */
+function exportedBindings(file: string, cache = new Map<string, Map<string, string>>()): Map<string, string> {
+  const cached = cache.get(file);
+  if (cached !== undefined) return cached;
+  const bindings = new Map<string, string>();
+  const explicit = new Map<string, string>();
+  cache.set(file, bindings);
+  const namespace = (source: string): string => `${source}#*`;
   const t = lex(readFileSync(file, 'utf8'));
   for (let i = 0; i < t.length; i++) {
     if (!isId(t[i], 'export') || isPunct(t[i - 1], '.')) continue;
     let j = i + 1;
     if (isId(t[j], 'type') && (isPunct(t[j + 1], '{') || isPunct(t[j + 1], '*'))) j++;
     if (isPunct(t[j], '*')) {
-      if (isId(t[j + 1], 'as')) names.add(t[j + 2].value);
-      else for (const n of exportedNames(resolve(dirname(file), t[j + 2].value), seen)) if (n !== 'default') names.add(n);
+      if (isId(t[j + 1], 'as')) {
+        const source = resolve(dirname(file), t[j + 4].value);
+        explicit.set(t[j + 2].value, namespace(source));
+      } else {
+        const source = resolve(dirname(file), t[j + 2].value);
+        for (const [name, binding] of exportedBindings(source, cache)) if (name !== 'default') bindings.set(name, binding);
+      }
       continue;
     }
     if (isPunct(t[j], '{')) {
-      // `{ A, type B, C as D }`: the last identifier of each comma-separated item is the exported name.
-      let last: string | null = null;
-      for (j++; !isPunct(t[j], '}'); j++) {
-        if (isPunct(t[j], ',')) { if (last !== null) names.add(last); last = null; } else if (t[j].type === ID) last = t[j].value;
+      const start = ++j;
+      while (!isPunct(t[j], '}')) j++;
+      const source = isId(t[j + 1], 'from') ? resolve(dirname(file), t[j + 2].value) : file;
+      const target = source === file ? undefined : exportedBindings(source, cache);
+      for (let k = start; k < j;) {
+        if (isId(t[k], 'type') && t[k + 1].type === ID && !isId(t[k + 1], 'as')) k++;
+        const local = t[k++].value;
+        const aliased = isId(t[k], 'as');
+        const name = aliased ? t[k + 1].value : local;
+        if (aliased) k += 2;
+        if (isPunct(t[k], ',')) k++;
+        explicit.set(name, target?.get(local) ?? `${source}#${local}`);
       }
-      if (last !== null) names.add(last);
       continue;
     }
+    const defaultExport = isId(t[j], 'default');
+    if (defaultExport) explicit.set('default', `${file}#default`);
     while (['declare', 'default', 'async', 'abstract'].includes(t[j]?.value ?? '') && t[j].type === ID) j++;
     if (['function', 'class', 'interface', 'type', 'const', 'let', 'var'].includes(t[j]?.value ?? '')) {
       let k = j + 1;
       if (isPunct(t[k], '*')) k++;
-      if (t[k]?.type === ID) names.add(t[k].value);
+      if (!defaultExport && t[k]?.type === ID) explicit.set(t[k].value, `${file}#${t[k].value}`);
     }
   }
-  return names;
+  for (const [name, binding] of explicit) bindings.set(name, binding);
+  return bindings;
 }
 
 /** Every file a program that imports `entry` loads: relative imports of every form (type-only too) and `/// <reference path>`. */
@@ -206,9 +224,51 @@ test('each entry exports the public names of ARCHITECTURE §10', async () => {
     const module = await import(import.meta.resolve(name)) as Record<string, unknown>;
     // An `export *` name that two sources both export is dropped silently: the runtime check catches it.
     for (const v of values) assert.ok(v in module, `${name} does not export ${v}`);
-    const declared = exportedNames(join(ROOT, ENTRIES[subpath]));
+    const declared = exportedBindings(join(ROOT, ENTRIES[subpath]));
     for (const n of [...values, ...types]) assert.ok(declared.has(n), `${name} does not declare ${n}`);
   }
+});
+
+test('package entries introduce no new conflicts between export bindings', async () => {
+  const cache = new Map<string, Map<string, string>>();
+  const seen = new Map<string, Map<string, string>>();
+  const urls = Object.keys(ENTRIES).map(subpath => import.meta.resolve(specifier(subpath)));
+  const aggregate = urls.map(url => `export * from ${JSON.stringify(url)};`).join('\n');
+  // Node's aggregate namespace drops ambiguous names even when two distinct constants have the same value.
+  const combined = await import(`data:text/javascript,${encodeURIComponent(aggregate)}`) as Record<string, unknown>;
+
+  for (const [subpath, file] of Object.entries(ENTRIES)) {
+    const entry = specifier(subpath);
+    const bindings = new Map(exportedBindings(join(ROOT, file), cache));
+    const runtime = await import(import.meta.resolve(entry)) as Record<string, unknown>;
+    for (const name of Object.keys(runtime)) if (name !== 'default' && !Object.hasOwn(combined, name)) bindings.set(name, entry);
+    for (const [name, binding] of bindings) {
+      if (name === 'default') continue;
+      let entries = seen.get(name);
+      if (entries === undefined) { entries = new Map(); seen.set(name, entries); }
+      entries.set(entry, binding);
+    }
+  }
+  const collisions = [...seen]
+    .filter(([, entries]) => new Set(entries.values()).size > 1)
+    .map(([name, entries]) => `${name}: ${[...entries.keys()].sort().join(', ')}`)
+    .sort();
+
+  // Delete an item when its A2 or A4 change lands. The release gate expects an empty list.
+  assert.deepEqual(collisions, [
+    'Curve: zorzajs/audio, zorzajs/geometry',
+    'DocumentLike: zorzajs/audio, zorzajs/input',
+    'EventQueue: zorzajs/input, zorzajs/physics',
+    'SHAPE_BOX: zorzajs/input, zorzajs/physics',
+    'SHAPE_PLANE: zorzajs/input, zorzajs/physics',
+    'SHAPE_SPHERE: zorzajs/input, zorzajs/physics',
+    'box: zorzajs/geometry, zorzajs/physics',
+    'capsule: zorzajs/geometry, zorzajs/physics',
+    'cylinder: zorzajs/geometry, zorzajs/physics',
+    'plane: zorzajs/geometry, zorzajs/physics',
+    'pushEvent: zorzajs/anim, zorzajs/input',
+    'sphere: zorzajs/geometry, zorzajs/physics',
+  ]);
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
