@@ -44,7 +44,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `dynamicCapacity` | `1024` | Initial dynamic instance capacity (grows on demand) |
 | `maxInstances` | `max(65535, dynamicCapacity)` | Max live instances; sets `generationLimit` |
 | `jointCapacity` | `1024` | Initial joint matrix capacity |
-| `maxLights` | `max(64, content.lights.length)` | Maximum light slots |
+| `maxLights` | `max(64, content.lights?.length ?? 0)` | Maximum light slots |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
 | `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |

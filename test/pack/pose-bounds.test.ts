@@ -294,7 +294,7 @@ test('an instance stays in the camera cull and in a shadow view while only its s
   updateCamera(camera, 16 / 9);
   // A spot light straight above the swung load; its cone does not reach the body.
   const lights = createLightList(device, createMemory(), 2);
-  writeLight(lights, 0, { kind: 'spot', position: [19, 12, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: 16, layer: 0, outerAngle: 0.4, castShadows: true });
+  writeLight(lights, 0, { kind: 'spot', position: [19, 12, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: 16, layer: 0, innerAngle: 0.4 * 0.8, outerAngle: 0.4, castShadows: true });
 
   const drawn = (arena: MeshArena): { camera: number; shadow: number } => {
     const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8);

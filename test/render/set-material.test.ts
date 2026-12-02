@@ -539,7 +539,7 @@ function farm(): SceneContent {
       mat('baked', { baseColorTexture: 0, uvBaked: [0, 1, -1, 0, 0] }),
     ],
     statics: [{ mesh: 6, position: [0, -1, 0], rotation: [0, 0, 0, 1], scale: 8 }],
-    lights: [{ kind: 'directional', position: [0, 10, 0], range: 0, direction: [0.2, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, layer: 0 }],
+    lights: [{ kind: 'directional', direction: [0.2, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, layer: 0 }],
   };
 }
 

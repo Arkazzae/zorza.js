@@ -352,7 +352,7 @@ test('a scene with specular materials draws, morph targets and shadows included,
       ...[0, 1, 2, 3, 4].map((mesh) => ({ mesh, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 })),
       { mesh: 5, position: [0, 2, 0], rotation: [0, 0, 0, 1], scale: 1, morphWeights: [0.5] },
     ],
-    lights: [{ kind: 'spot', position: [0, 0, 4], direction: [0, 0, -1], color: [1, 1, 1], intensity: 20, range: 20, layer: 0, outerAngle: 1, castShadows: true }],
+    lights: [{ kind: 'spot', position: [0, 0, 4], direction: [0, 0, -1], color: [1, 1, 1], intensity: 20, range: 20, layer: 0, innerAngle: 1 * 0.8, outerAngle: 1, castShadows: true }],
   };
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 6, 0, 0, 0);

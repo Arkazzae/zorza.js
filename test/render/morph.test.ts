@@ -397,7 +397,7 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   lookAt(camera, 0, 4, 10, 0, 0, 0);
   const plainContent: SceneContent = {
     meshes: [quadMesh('q')], textures: [], materials: [material], statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
-    lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, 0], color: [1, 1, 1], intensity: 10, range: 20, layer: 0, castShadows: true }],
+    lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, 0], color: [1, 1, 1], intensity: 10, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
   };
   const plain = await engine.createScene(plainContent);
   engine.frame(plain, camera, 16);

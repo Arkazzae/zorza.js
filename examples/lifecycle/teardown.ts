@@ -54,7 +54,7 @@ async function buildContent(): Promise<SceneContent> {
   c.lights.push(
     { kind: 'spot', position: [-3, 6, 4], direction: [0.4, -1, -0.6], color: [1, 0.92, 0.8], intensity: 180, range: 22, innerAngle: 0.5, outerAngle: 0.8, layer: 0, castShadows: true },
     { kind: 'point', position: [3, 3, -1], color: [1, 0.7, 0.45], intensity: 40, range: 9, layer: 0, castShadows: true },
-    { kind: 'directional', position: [0, 0, 0], direction: [-0.45, -0.75, -0.5], color: [1, 0.96, 0.9], intensity: 1.5, range: 0, layer: 0, castShadows: true },
+    { kind: 'directional', direction: [-0.45, -0.75, -0.5], color: [1, 0.96, 0.9], intensity: 1.5, layer: 0, castShadows: true },
   );
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2;

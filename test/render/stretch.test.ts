@@ -454,8 +454,8 @@ test('culling: no stretched or mirrored instance with a corner in view is culled
 
   // The caster loop: a sun with two cascades and a spot light, with the shadow system's own planes.
   const lights = createLightList(fx.device, createMemory(), 4);
-  writeLight(lights, 0, { kind: 'directional', position: [0, 0, 0], range: 0, direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { cascades: 2, distance: 60 } });
-  writeLight(lights, 1, { kind: 'spot', position: [0, 20, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: 30, layer: 0, outerAngle: 0.6, castShadows: true });
+  writeLight(lights, 0, { kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true, shadow: { cascades: 2, distance: 60 } });
+  writeLight(lights, 1, { kind: 'spot', position: [0, 20, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: 30, layer: 0, innerAngle: 0.6 * 0.8, outerAngle: 0.6, castShadows: true });
   const pipelines = { viewLayout: {}, depth: [], clear: {} } as unknown as Parameters<typeof createShadowSystem>[2];
   const sys = createShadowSystem(fx.device, createMemory(), pipelines, TIERS.high, lights, {} as GPUTextureView, undefined);
   const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array([-50, -12, -50, 50, 12, 50]), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
@@ -700,7 +700,7 @@ test('a scene with stretch: instanced statics on the twin rows with exact chunk 
       textures: [], materials: [{ ...MATERIAL, name: 'm' }, { ...MATERIAL, name: 'n', alphaMode: 'mask', doubleSided: true }],
       // Mesh 2 placed twice (instanced): stretched and mirrored.
       statics: [{ mesh: 2, position: [5, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 1, 0.5] }, { mesh: 2, position: [-5, 0, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2], scale: [-1, 1, 3] }],
-      lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, castShadows: true }],
+      lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
     };
     const scene = await engine.createScene(content, { stretch: ['a', 'b'], dynamicCapacity: 2 });
     const rs = scene.internal, arena = rs.arena, world = rs.world;

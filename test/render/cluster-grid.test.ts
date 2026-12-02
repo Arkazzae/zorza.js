@@ -23,14 +23,15 @@ function setup(count: number, seed: number, aspect = 16 / 9): Setup {
   const lights = createLightList(device, createMemory(), count + 2);
   for (let i = 0; i < count; i++) {
     // Spots with cones on both sides of 45° (the two bounding-sphere cases) and tilted axes.
-    writeLight(lights, i, {
-      kind: i % 3 === 1 ? 'spot' : 'point',
-      position: [rng() * 60 - 30, rng() * 6, rng() * 60 - 50], direction: [rng() - 0.5, -1, rng() - 0.5],
-      outerAngle: 0.2 + rng() * 1.2,
-      color: [1, 1, 1], intensity: 1, range: 0.5 + rng() * 4, layer: 0,
-    });
+    const position = [rng() * 60 - 30, rng() * 6, rng() * 60 - 50];
+    const direction = [rng() - 0.5, -1, rng() - 0.5];
+    const outerAngle = 0.2 + rng() * 1.2;
+    const range = 0.5 + rng() * 4;
+    writeLight(lights, i, i % 3 === 1
+      ? { kind: 'spot', position, direction, innerAngle: outerAngle * 0.8, outerAngle, range }
+      : { kind: 'point', position, range });
   }
-  writeLight(lights, count, { kind: 'directional', position: [0, 0, 0], direction: [0.3, -1, 0.2], color: [1, 1, 1], intensity: 3, range: 0, layer: 0 });
+  writeLight(lights, count, { kind: 'directional', direction: [0.3, -1, 0.2], color: [1, 1, 1], intensity: 3, layer: 0 });
   const near = 0.05;
   const view = mat4.lookAt(mat4.create(), [2, 4, 8], [0, 1, -20], [0, 1, 0]);
   const proj = mat4.perspectiveReverseZ(mat4.create(), 0.9, aspect, near);

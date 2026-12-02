@@ -283,7 +283,7 @@ const MATERIAL: MaterialDesc = {
 const CONTENT: SceneContent = {
   meshes: [quad('floor'), quad('crate')], textures: [], materials: [MATERIAL],
   statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }, { mesh: 1, position: [1, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
-  lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, castShadows: true }],
+  lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
 };
 
 interface Pass { label: string; timestamps?: { begin?: number; end?: number }; draws: unknown[][] }

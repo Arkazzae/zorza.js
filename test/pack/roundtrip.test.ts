@@ -385,6 +385,7 @@ test('identical images are stored once and tagged with every usage', async () =>
   assert.equal(content.textures.length, 2);
   assert.deepEqual(content.textures.map((t) => t.colorSpace).sort(), ['linear', 'srgb']);
   assert.equal(content.textures[0].bytes?.buffer, content.textures[1].bytes?.buffer);
+  assert.deepEqual(content.materials.map(m => m.metallicFactor), [1, 1], 'packed glTF keeps its metallic default');
 });
 
 test('groups over 65 535 vertices split into uint16 meshes; a single huge part falls back to uint32', async () => {

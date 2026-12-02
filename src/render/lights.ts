@@ -101,14 +101,22 @@ export function writeShadowWord(list: LightList, i: number, enabled: boolean): v
   markLight(list, i);
 }
 
+const WHITE_LIGHT = [1, 1, 1] as const;
+
 /** Validates and writes light i (load time, or when a light is reconfigured). */
 export function writeLight(list: LightList, i: number, d: LightDesc): void {
   if (!(i >= 0 && i < list.capacity)) fail(`light index ${i} out of range (capacity ${list.capacity}; raise SceneOptions.maxLights)`);
-  if (d.kind !== 'point' && d.kind !== 'spot' && d.kind !== 'directional') fail(`light ${i}: unknown kind ${d.kind}`);
-  if (!(d.layer >= 0 && d.layer < LIGHT_LAYERS)) fail(`light ${i}: layer ${d.layer} out of range 0–${LIGHT_LAYERS - 1}`);
-  const directional = d.kind === 'directional';
+  const { kind: name, layer = 0, intensity = 1, color = WHITE_LIGHT } = d;
+  if (name !== 'point' && name !== 'spot' && name !== 'directional') fail(`light ${i}: unknown kind ${name}`);
+  if (!(layer >= 0 && layer < LIGHT_LAYERS)) fail(`light ${i}: layer ${layer} out of range 0–${LIGHT_LAYERS - 1}`);
+  const directional = name === 'directional';
   if (!directional && !(d.range > 0)) fail(`light ${i}: range must be positive`);
-  const kind = kindOf(d.kind);
+  if (!directional && d.position === undefined) fail(`light ${i}: ${name} needs a position`);
+  if (name !== 'point' && d.direction === undefined) fail(`light ${i}: ${name} needs a direction`);
+  if (name === 'spot' && (!Number.isFinite(d.innerAngle) || !Number.isFinite(d.outerAngle))) {
+    fail(`light ${i}: spot needs finite innerAngle and outerAngle`);
+  }
+  const kind = kindOf(name);
   const wasDirectional = list.descs[i] !== null && list.kind[i] === LIGHT_DIRECTIONAL;
   if (list.shadowView[i] >= 0 && list.kind[i] !== kind) fail(`light ${i}: a shadowed light cannot change kind (${d.kind}); its shadow views were sized at scene build`);
   const o = i * LIGHT_FLOATS;
@@ -118,17 +126,17 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
   } else {
     f[o + L_POS] = d.position[0]; f[o + L_POS + 1] = d.position[1]; f[o + L_POS + 2] = d.position[2]; f[o + L_POS + 3] = d.range;
   }
-  f[o + L_COLOR] = d.color[0] * d.intensity; f[o + L_COLOR + 1] = d.color[1] * d.intensity; f[o + L_COLOR + 2] = d.color[2] * d.intensity;
-  if (d.kind === 'spot' || directional) {
-    const dx = d.direction ? d.direction[0] : 0, dy = d.direction ? d.direction[1] : -1, dz = d.direction ? d.direction[2] : 0;
+  f[o + L_COLOR] = color[0] * intensity; f[o + L_COLOR + 1] = color[1] * intensity; f[o + L_COLOR + 2] = color[2] * intensity;
+  if (name !== 'point') {
+    const dx = d.direction[0], dy = d.direction[1], dz = d.direction[2];
     const l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
     f[o + L_DIR] = dx / l; f[o + L_DIR + 1] = dy / l; f[o + L_DIR + 2] = dz / l;
   } else {
     f[o + L_DIR] = 0; f[o + L_DIR + 1] = -1; f[o + L_DIR + 2] = 0;
   }
-  if (d.kind === 'spot') {
-    const outer = d.outerAngle ?? Math.PI / 4;
-    const inner = Math.min(d.innerAngle ?? outer * 0.8, outer - 1e-3);
+  if (name === 'spot') {
+    const outer = d.outerAngle;
+    const inner = Math.min(d.innerAngle, outer - 1e-3);
     const cosOuter = Math.cos(outer), cosInner = Math.cos(inner);
     // spot = saturate(dot(-L, axis) * scale + offset), squared in the shader
     const scale = 1 / Math.max(1e-4, cosInner - cosOuter);
@@ -139,7 +147,7 @@ export function writeLight(list: LightList, i: number, d: LightDesc): void {
     f[o + L_COLOR + 3] = 1;
   }
   u[o + L_INFO] = kind;
-  u[o + L_INFO + 1] = d.layer;
+  u[o + L_INFO + 1] = layer;
   u[o + L_INFO + 3] = (d.channels ?? 0xffffffff) >>> 0;
   list.kind[i] = kind;
   list.wantsShadow[i] = d.castShadows ? 1 : 0;

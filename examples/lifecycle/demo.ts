@@ -79,7 +79,7 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
   const pc = proceduralCharacter();
   const figureMesh = addMesh(c, pc.mesh(mats));
   c.lights.push({
-    kind: 'directional', position: [0, 0, 0], range: 0, direction: [-0.45, -1, -0.35], color: [1, 0.94, 0.85], intensity: 3, layer: 0,
+    kind: 'directional', direction: [-0.45, -1, -0.35], color: [1, 0.94, 0.85], intensity: 3, layer: 0,
     castShadows: true, shadow: { cascades: 3, distance: 45 },
   });
   c.lights.push({ kind: 'point', position: [0, 6, 0], color: [0.6, 0.7, 1], intensity: 60, range: 30, layer: 0 });

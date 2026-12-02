@@ -51,7 +51,7 @@ function content(): SceneContent {
       material('cloth', { alphaMode: 'mask', doubleSided: true }),
     ],
     statics: [at(0, 0, 0), at(1, -2, 0), at(1, 2, 0), at(2, 0, 1), at(3, 1, -1)],
-    lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, castShadows: true }],
+    lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
   };
 }
 

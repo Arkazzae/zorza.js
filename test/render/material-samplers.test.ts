@@ -221,7 +221,7 @@ test('the shadow pass alpha-tests a mask material through the bind group, and so
         { mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 4 },
         { mesh: 1, position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: 1 },
       ],
-      lights: [{ kind: 'directional', position: [0, 0, 0], direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 3, range: 0, layer: 0, castShadows: true }],
+      lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true }],
     };
     const scene = await engine.createScene(content);
     const camera = engine.createCamera();

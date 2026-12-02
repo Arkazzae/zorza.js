@@ -95,7 +95,7 @@ export async function runChurn(engine: Engine, canvas: HTMLCanvasElement, params
   const lift = [0.3, 0.35, 0.4, 0.6];
   // sun=0: the sun casts no shadows.
   const shadows = params.get('sun') !== '0';
-  c.lights.push({ kind: 'directional', position: [0, 0, 0], range: 0, direction: [-0.4, -1, -0.3], color: [1, 0.95, 0.88], intensity: 3, layer: 0, castShadows: shadows, shadow: { cascades: 3, distance: 90 } });
+  c.lights.push({ kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 0.95, 0.88], intensity: 3, layer: 0, castShadows: shadows, shadow: { cascades: 3, distance: 90 } });
   c.lights.push({ kind: 'point', position: [0, 8, 20], color: [0.6, 0.7, 1], intensity: 300, range: 60, layer: 0 });
   const scene: Scene = await engine.createScene(finishContent(c), { dynamicCapacity: LIVE + CHURN });
   scene.envIntensity = 0.5;

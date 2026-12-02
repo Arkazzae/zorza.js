@@ -3,7 +3,7 @@
 // placed with a per-axis or negative scale). Pure: tested in Node.
 
 import { fail } from '../core/assert.ts';
-import type { SceneContent } from './content-types.ts';
+import type { ResolvedContent } from './content-defaults.ts';
 import { ALPHA_BLEND, alphaClass } from './materials.ts';
 import { staticAxes, staysInstanced } from './static-merge.ts';
 
@@ -26,7 +26,7 @@ export function checkStaticScale(scale: number | ArrayLike<number>, i: number): 
  * listed mesh that does not exist.
  */
 export function stretchMeshes(
-  content: SceneContent, stretch: boolean | readonly (number | string)[] | undefined, merge: boolean,
+  content: ResolvedContent, stretch: boolean | readonly (number | string)[] | undefined, merge: boolean,
 ): { listed: Uint8Array; twins: Uint8Array } {
   const n = content.meshes.length, listed = new Uint8Array(n), twins = new Uint8Array(n);
   if (stretch === true) listed.fill(1);

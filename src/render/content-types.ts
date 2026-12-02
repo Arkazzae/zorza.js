@@ -113,19 +113,21 @@ export interface TexturePixels {
  */
 export type TextureImage = ImageBitmap | HTMLCanvasElement | OffscreenCanvas | ImageData | TexturePixels;
 
-export interface TextureDesc {
-  readonly name: string;
+interface TextureOptions {
+  /** Label for diagnostics (default a name based on the texture index). */
+  readonly name?: string;
   readonly usage: TextureUsage;
-  /** baseColor, emissive and specular must be 'srgb'; normal and orm must be 'linear'. */
-  readonly colorSpace: ColorSpace;
-  /** Either a decoded image (TextureImage: a bitmap, a canvas, ImageData or pixels in memory) … */
-  readonly image?: TextureImage;
-  /** … or encoded image bytes the browser decodes (image/png, image/webp, image/avif, image/jpeg). */
-  readonly bytes?: Uint8Array;
-  readonly mime?: string;
+  /** Defaults to 'srgb' for baseColor, emissive and specular, or 'linear' for normal and orm. */
+  readonly colorSpace?: ColorSpace;
   /** Generate a full mip chain on the GPU (default true). */
   readonly mipmaps?: boolean;
 }
+
+/** A texture from a decoded image or from encoded bytes and their MIME type. */
+export type TextureDesc = TextureOptions & (
+  | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never }
+  | { readonly image?: never; readonly bytes: Uint8Array; readonly mime: string }
+);
 
 /**
  * How a material's alpha is used. `'opaque'`, `'mask'` and `'blend'` are glTF's modes. `'additive'` is drawn as a
@@ -182,19 +184,26 @@ export interface MaterialSpecular {
 export type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular';
 
 export interface MaterialDesc {
-  readonly name: string;
-  /** Linear RGBA; multiplies the base colour texture. */
-  readonly baseColorFactor: ArrayLike<number>;
-  /** Linear RGB, may exceed 1 (HDR); multiplies the emissive texture. */
-  readonly emissiveFactor: ArrayLike<number>;
-  readonly roughnessFactor: number;
-  readonly metallicFactor: number;
-  readonly normalScale: number;
-  readonly occlusionStrength: number;
-  readonly alphaMode: AlphaMode;
-  /** Used when alphaMode is 'mask'. */
-  readonly alphaCutoff: number;
-  readonly doubleSided: boolean;
+  /** Label for diagnostics (default a name based on the material index). */
+  readonly name?: string;
+  /** Linear RGBA; multiplies the base colour texture (default [1, 1, 1, 1]). */
+  readonly baseColorFactor?: ArrayLike<number>;
+  /** Linear RGB, may exceed 1 (HDR); multiplies the emissive texture (default [0, 0, 0]). */
+  readonly emissiveFactor?: ArrayLike<number>;
+  /** Default 1. */
+  readonly roughnessFactor?: number;
+  /** Default 0, a dielectric. */
+  readonly metallicFactor?: number;
+  /** Default 1. */
+  readonly normalScale?: number;
+  /** Default 1. */
+  readonly occlusionStrength?: number;
+  /** Default 'opaque'. */
+  readonly alphaMode?: AlphaMode;
+  /** Used when alphaMode is 'mask' (default 0.5). */
+  readonly alphaCutoff?: number;
+  /** Default false. */
+  readonly doubleSided?: boolean;
   /**
    * KHR_materials_unlit: the colour is base colour × base colour texture × vertex colour × tint, with no
    * lighting, shadows, environment or emissive; alpha, the mask test, blending and sidedness as usual.
@@ -278,16 +287,17 @@ export interface LightmapPlacement {
 /** One static placement of a mesh. Statics never move after createScene. */
 export interface StaticInstanceDesc {
   readonly mesh: number;
-  readonly position: ArrayLike<number>;
-  /** Unit quaternion [x, y, z, w]. */
-  readonly rotation: ArrayLike<number>;
+  /** Default [0, 0, 0]. */
+  readonly position?: ArrayLike<number>;
+  /** Unit quaternion [x, y, z, w], default [0, 0, 0, 1]. */
+  readonly rotation?: ArrayLike<number>;
   /**
    * Uniform scale, or three numbers: a per-axis scale (ARCHITECTURE §5), negative on a mirrored axis. A negative number
    * mirrors through the origin. No component may be 0. A placement that is merged bakes it into its vertices exactly
    * (normals through the inverse transpose, the tangent handedness and the winding of a mirror redone); an instanced
-   * one draws with the stretch twins of its mesh.
+   * one draws with the stretch twins of its mesh. Default 1.
    */
-  readonly scale: number | ArrayLike<number>;
+  readonly scale?: number | ArrayLike<number>;
   /** Per-submesh material override (scene material indices); default: the mesh's submesh materials. */
   readonly materials?: readonly number[];
   /** Linear RGBA, default white. */
@@ -332,23 +342,13 @@ export interface ShadowDesc {
   readonly blend?: number;
 }
 
-export interface LightDesc {
-  readonly kind: LightKind;
-  /** Ignored by directional lights. */
-  readonly position: ArrayLike<number>;
-  /** Spot axis, pointing away from the light; for a directional light the direction its light travels. */
-  readonly direction?: ArrayLike<number>;
-  /** Linear RGB. */
-  readonly color: ArrayLike<number>;
-  /** Luminous intensity in arbitrary scene units (radiance falls off as 1/d²; directional lights do not fall off). */
-  readonly intensity: number;
-  /** Distance at which the light fades to zero (ignored by directional lights). */
-  readonly range: number;
-  /** Spot cone half-angles in radians. */
-  readonly innerAngle?: number;
-  readonly outerAngle?: number;
-  /** Light layer 0–7; the frame carries one intensity per layer (direct and baked light). */
-  readonly layer: number;
+interface LightOptions {
+  /** Linear RGB, default [1, 1, 1]. */
+  readonly color?: ArrayLike<number>;
+  /** Luminous intensity in scene units, default 1. Local lights fall off as 1/d². */
+  readonly intensity?: number;
+  /** Light layer 0–7, default 0. The frame carries one intensity per layer. */
+  readonly layer?: number;
   /** Light channels it affects (bit i = channel i); default all. Matched against instance lightMask. */
   readonly channels?: number;
   /**
@@ -356,8 +356,43 @@ export interface LightDesc {
    * up to the tier's shadowCasters spot/point lights and one directional light with shadowCascades cascades.
    */
   readonly castShadows?: boolean;
-  readonly shadow?: ShadowDesc;
 }
+
+type LocalShadow = Omit<ShadowDesc, 'cascades' | 'distance' | 'split' | 'blend'> & {
+  readonly cascades?: never; readonly distance?: never; readonly split?: never; readonly blend?: never;
+};
+type DirectionalShadow = Omit<ShadowDesc, 'near' | 'moveThreshold'> & {
+  readonly near?: never; readonly moveThreshold?: never;
+};
+interface LocalLight {
+  readonly position: ArrayLike<number>;
+  /** Distance at which the light fades to zero. */
+  readonly range: number;
+  readonly shadow?: LocalShadow;
+}
+
+export type LightDesc = LightOptions & (
+  | {
+    readonly kind: 'directional';
+    /** Direction the light travels. */
+    readonly direction: ArrayLike<number>;
+    readonly position?: never; readonly range?: never;
+    readonly innerAngle?: never; readonly outerAngle?: never;
+    readonly shadow?: DirectionalShadow;
+  }
+  | LocalLight & {
+    readonly kind: 'point';
+    readonly direction?: never; readonly innerAngle?: never; readonly outerAngle?: never;
+  }
+  | LocalLight & {
+    readonly kind: 'spot';
+    /** Spot axis pointing away from the light. */
+    readonly direction: ArrayLike<number>;
+    /** Spot cone half-angles in radians. */
+    readonly innerAngle: number;
+    readonly outerAngle: number;
+  }
+);
 
 /**
  * Baked indirect light, one layer per light layer (provisional: the bake
@@ -375,9 +410,13 @@ export interface LightmapSetDesc {
 
 export interface SceneContent {
   readonly meshes: readonly MeshDesc[];
-  readonly textures: readonly TextureDesc[];
-  readonly materials: readonly MaterialDesc[];
-  readonly statics: readonly StaticInstanceDesc[];
-  readonly lights: readonly LightDesc[];
+  /** Defaults to an empty list. */
+  readonly textures?: readonly TextureDesc[];
+  /** Omit to use one default material at index 0. */
+  readonly materials?: readonly MaterialDesc[];
+  /** Defaults to an empty list. */
+  readonly statics?: readonly StaticInstanceDesc[];
+  /** Defaults to an empty list. */
+  readonly lights?: readonly LightDesc[];
   readonly lightmaps?: LightmapSetDesc;
 }

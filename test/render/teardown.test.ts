@@ -54,10 +54,10 @@ const image = (): ImageBitmap => ({ width: 8, height: 8, close() {} }) as unknow
  * bundles) and enough lights for clusters. `extra` adds materials (other pipeline variants).
  */
 function content(extra: MaterialDesc[] = []): SceneContent {
-  const lights: SceneContent['lights'][number][] = [
-    { kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, castShadows: true },
+  const lights: NonNullable<SceneContent['lights']>[number][] = [
+    { kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true },
     { kind: 'point', position: [2, 3, 0], color: [1, 0.8, 0.6], intensity: 20, range: 10, layer: 0, castShadows: true },
-    { kind: 'directional', position: [0, 0, 0], direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, range: 0, layer: 0, castShadows: true },
+    { kind: 'directional', direction: [-0.4, -1, -0.3], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true },
   ];
   for (let i = 0; i < 12; i++) lights.push({ kind: 'point', position: [i - 6, 1, -3], color: [1, 1, 1], intensity: 2, range: 4, layer: 0 });
   return {
@@ -101,6 +101,51 @@ async function rig(options: Parameters<typeof installFakeWebGpu>[0] = {}): Promi
   lookAt(camera, 0, 4, 9, 0, 0, 0);
   return { fake, engine, camera };
 }
+
+test('minimal scene and light descriptions resolve to the explicit scene data', async (t) => {
+  const { engine, fake } = await rig();
+  t.after(() => { engine.destroy(); fake.restore(); });
+  const geometry = mesh('box', 'static', 0);
+  const sun = { kind: 'directional', direction: [0, -1, 0] } as const;
+  const placement = Object.freeze({ mesh: 0 });
+  const short = await engine.createScene({ meshes: [geometry], statics: [placement], lights: [sun] }, { mergeStatics: false });
+  const pipelines = fake.created.pipeline;
+  const explicit = await engine.createScene({
+    meshes: [geometry],
+    textures: [],
+    materials: [material('material0', { roughnessFactor: 1 })],
+    statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
+    lights: [{ ...sun, color: [1, 1, 1], intensity: 1, layer: 0 }],
+  }, { mergeStatics: false });
+  assert.deepEqual(short.internal.materials.data, explicit.internal.materials.data);
+  assert.deepEqual(short.internal.world.chunkAabb, explicit.internal.world.chunkAabb);
+  assert.deepEqual(short.internal.lights.f32, explicit.internal.lights.f32);
+  assert.deepEqual(short.internal.lights.u32, explicit.internal.lights.u32);
+  assert.equal(fake.created.pipeline, pipelines);
+  assert.deepEqual(placement, { mesh: 0 });
+
+  const empty = await engine.createScene({ meshes: [geometry] });
+  assert.ok(empty.spawn('box') > 0);
+  assert.equal(empty.internal.lights.count, 0);
+  await assert.rejects(engine.createScene({ meshes: [geometry], materials: [] }), /scene has no materials/);
+
+  const textured = await engine.createScene({
+    meshes: [geometry], textures: [{ usage: 'baseColor', image: image() }], materials: [{ baseColorTexture: 0 }],
+  });
+  assert.equal(textured.internal.materials.names[0], 'material0');
+  assert.ok([...fake.live].some(r => r.label === 'texture0' && r.kind === 'texture'));
+
+  const rewrite = (): void => {
+    for (let frame = 0; frame < 20_000; frame++) short.setLight(0, sun);
+  };
+  rewrite();
+  gc(); gc();
+  const heap = process.memoryUsage().heapUsed;
+  rewrite();
+  const bytes = process.memoryUsage().heapUsed - heap;
+  assert.ok(bytes < 4 * 20_000, `setLight grew the heap by ${bytes} B over 20 000 calls`);
+  assert.deepEqual(short.internal.lights.f32, explicit.internal.lights.f32);
+});
 
 let now = 0;
 function frames(r: Rig, scene: Scene, n: number, update?: (k: number) => void): void {

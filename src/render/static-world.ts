@@ -29,7 +29,8 @@ import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
 import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
-import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
+import type { MeshDesc } from './content-types.ts';
+import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
 import { markDirty, setDynamicLightmap, setDynamicScale, spawnDynamic, type DynamicSet } from './dynamic-draws.ts';
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
@@ -91,7 +92,7 @@ export interface StaticPlan {
  * being bundled or merged (ARCHITECTURE §20, Group 3 and bundles). `readsTargets` must answer false for an index out of
  * range, which the static world reports.
  */
-export function staticReadsTargets(meshes: readonly MeshDesc[], s: StaticInstanceDesc, readsTargets: (material: number) => boolean): boolean {
+export function staticReadsTargets(meshes: readonly MeshDesc[], s: ResolvedStatic, readsTargets: (material: number) => boolean): boolean {
   const subs = meshes[s.mesh].submeshes;
   for (let k = 0; k < subs.length; k++) if (readsTargets(s.materials?.[k] ?? subs[k].material)) return true;
   return false;
@@ -103,7 +104,7 @@ export function staticReadsTargets(meshes: readonly MeshDesc[], s: StaticInstanc
  * others are planned exactly as without them, merging counting only their own placements.
  */
 export function planStatics(
-  meshes: readonly MeshDesc[], statics: readonly StaticInstanceDesc[], chunkSize: number, merge: boolean,
+  meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], chunkSize: number, merge: boolean,
   mergeableMaterial: (material: number) => boolean, readsTargets: ((material: number) => boolean) | null = null,
 ): StaticPlan {
   const chunkOfStatic = new Int32Array(statics.length);
@@ -186,7 +187,7 @@ export interface StaticWorldInput {
   frameBindGroup: GPUBindGroup;
   /** Identity joints for static skinned meshes (never reallocated, so bundles stay valid). */
   jointBuffer: GPUBuffer;
-  statics: readonly StaticInstanceDesc[];
+  statics: readonly ResolvedStatic[];
   plan: StaticPlan;
   /** Arena mesh index of merged mesh 0. */
   mergedMeshBase: number;
@@ -442,7 +443,7 @@ export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32A
  * stretch region, renderer.ts) and its lightmap placement in its records (setDynamicLightmap). Load time.
  */
 export function spawnStatics(
-  set: DynamicSet, arena: MeshArena, materials: MaterialSet, statics: readonly StaticInstanceDesc[], indices: readonly number[],
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, statics: readonly ResolvedStatic[], indices: readonly number[],
 ): void {
   for (const si of indices) {
     const s = statics[si];
