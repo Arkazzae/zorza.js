@@ -163,6 +163,15 @@ export function fail(message: string): never {
 
 export const reader: typeof openPack = openPack;
 
+export function contentContract(scene: Scene): void {
+  scene.setLight(0, { kind: 'point', position: [1, 2, 3], range: 5 });
+  const misplaced = { kind: 'directional' as const, direction: [0, -1, 0], position: [0, 1, 0] };
+  // @ts-expect-error Directional lights reject position even through a variable.
+  scene.setLight(0, misplaced);
+  // @ts-expect-error Spot lights need both cone half-angles.
+  scene.setLight(0, { kind: 'spot', position: [0, 1, 0], range: 5, direction: [0, -1, 0], outerAngle: 0.7 });
+}
+
 export function model(): MeshDesc {
   const options: BuildOptions = { flat: true };
   const body: Geometry = geometry.box(1, 2, 1);
@@ -272,6 +281,17 @@ function checkContents(packageDir: string, packDir: string): { outcome: Outcome;
 }
 
 function checkTypes(consumer: string, temp: string, versions: readonly string[]): Outcome[] {
+  const installed = join(consumer, 'node_modules', 'zorzajs');
+  const readme = readFileSync(join(installed, 'README.md'), 'utf8');
+  const example = /<!-- first-mesh -->\r?\n\r?\n```ts\r?\n([\s\S]*?)\r?\n```/.exec(readme)?.[1];
+  if (example === undefined || example.split(/\r?\n/).length >= 20) {
+    throw new Error('the installed README needs a first-mesh TypeScript example under 20 lines');
+  }
+  const manifest: { name: string; exports: Record<string, unknown> } = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+  const exports = Object.keys(manifest.exports).filter(path => path !== './package.json')
+    .map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`).join('\n');
+  writeFileSync(join(consumer, 'readme.ts'), example);
+  writeFileSync(join(consumer, 'all-exports.ts'), exports);
   writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
   writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS);
   const outcomes: Outcome[] = [];
@@ -287,13 +307,15 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
     const tsc = join(prefix, 'node_modules', 'typescript', 'bin', 'tsc');
     for (const [name, { options, file, what }] of Object.entries(CONSUMER_CONFIGS)) {
       const config = join(consumer, `tsconfig.${name.toLowerCase().replace(/[^a-z]+/g, '-')}.json`);
-      writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options }, files: [file] }, null, 2));
+      const files = file === 'consumer.ts' ? [file, 'readme.ts', 'all-exports.ts'] : [file];
+      writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options }, files }, null, 2));
       const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
       const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
       const errors = errorCount(output);
+      const coverage = file === 'consumer.ts' ? `${what}, README first mesh and shared export names` : what;
       outcomes.push({
         name: `TypeScript ${version}, ${name}`, ok: r.status === 0 && errors === 0,
-        detail: `${what}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
+        detail: `${coverage}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
       });
     }
   }
