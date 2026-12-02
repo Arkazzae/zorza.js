@@ -72,7 +72,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './physics': {
     values: [
-      'World', 'sphere', 'box', 'capsule', 'cylinder', 'convexHull', 'compound', 'plane', 'triangleMesh', 'heightfield', 'QueryFilter', 'RayHit',
+      'World', 'sphereShape', 'boxShape', 'capsuleShape', 'cylinderShape', 'convexHull', 'compound', 'halfSpace', 'triangleMesh', 'heightfield', 'QueryFilter', 'RayHit',
       'ShapeHit', 'PointHit', 'CharacterController', 'axisAngle', 'debugDraw', 'EVENT_CONTACT_BEGIN', 'EVENT_CONTACT_END',
     ],
     types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats'],
@@ -262,13 +262,22 @@ test('package entries introduce no new conflicts between export bindings', async
     'SHAPE_BOX: zorzajs/input, zorzajs/physics',
     'SHAPE_PLANE: zorzajs/input, zorzajs/physics',
     'SHAPE_SPHERE: zorzajs/input, zorzajs/physics',
-    'box: zorzajs/geometry, zorzajs/physics',
-    'capsule: zorzajs/geometry, zorzajs/physics',
-    'cylinder: zorzajs/geometry, zorzajs/physics',
-    'plane: zorzajs/geometry, zorzajs/physics',
     'pushEvent: zorzajs/anim, zorzajs/input',
-    'sphere: zorzajs/geometry, zorzajs/physics',
   ]);
+});
+
+test('physics shape factories use full dimensions and replace the old exports', async () => {
+  const url = import.meta.resolve(specifier('./physics'));
+  const physics = await import(url) as typeof import('../../src/physics/index.ts');
+  for (const name of ['box', 'capsule', 'cylinder', 'plane', 'sphere']) assert.ok(!(name in physics), name);
+  assert.deepEqual([...physics.boxShape(2, 4, 6, 0.25).localAabb], [-1, -2, -3, 1, 2, 3]);
+  assert.deepEqual([...physics.capsuleShape(0.5, 3).localAabb], [-0.5, -2, -0.5, 0.5, 2, 0.5]);
+  assert.deepEqual([...physics.capsuleShape(0.5, 0).localAabb], [...physics.sphereShape(0.5).localAabb]);
+  assert.deepEqual([...physics.cylinderShape(1, 4, 0.25).localAabb], [-1, -2, -1, 1, 2, 1]);
+  assert.deepEqual([...physics.halfSpace(0, 2, 0, 3).plane], [0, 1, 0, 3]);
+  assert.throws(() => physics.boxShape(0, 4, 6), /box width/);
+  assert.throws(() => physics.capsuleShape(0.5, -1), /capsule straight height/);
+  assert.throws(() => physics.cylinderShape(1, Number.MIN_VALUE), /cylinder height/);
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {

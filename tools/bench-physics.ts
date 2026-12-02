@@ -38,8 +38,8 @@ function tilt(r: () => number, max: number): number[] {
 }
 /** A 1 m table 4 cm thick with a 4 cm rim. */
 function discTable(w: World): void {
-  w.createBody({ type: 'static', shape: S.box(0.5, 0.02, 0.5), position: [0, -0.02, 0], friction: 0.5 });
-  const rail = S.box(0.5, 0.02, 0.02);
+  w.createBody({ type: 'static', shape: S.boxShape(1, 0.04, 1), position: [0, -0.02, 0], friction: 0.5 });
+  const rail = S.boxShape(1, 0.04, 0.04);
   w.createBody({ type: 'static', shape: rail, position: [0, 0.02, 0.5] });
   w.createBody({ type: 'static', shape: rail, position: [0, 0.02, -0.5] });
   w.createBody({ type: 'static', shape: rail, position: [0.5, 0.02, 0], rotation: yaw(Math.PI / 2) });
@@ -55,7 +55,7 @@ const scenes: Scene[] = [
     build: () => {
       const w = new World({ ...extra });
       discTable(w);
-      const disc = S.cylinder(0.00165, 0.0195);
+      const disc = S.cylinderShape(0.0195, 0.0033);
       const r = rng(3);
       let made = 0;
       const tick = (i: number): void => {
@@ -73,13 +73,13 @@ const scenes: Scene[] = [
     name: 'bin', description: 'acceptance: 1,000 boxes (0.5 m) falling into an 8 m bin (about five layers deep)', steps: 1200,
     build: () => {
       const w = new World({ maxBodies: 1100, ...extra });
-      w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
-      const wall = S.box(0.25, 2, 4);
+      w.createBody({ type: 'static', shape: S.boxShape(20, 1, 20), position: [0, -0.5, 0] });
+      const wall = S.boxShape(0.5, 4, 8);
       w.createBody({ type: 'static', shape: wall, position: [-4, 2, 0] });
       w.createBody({ type: 'static', shape: wall, position: [4, 2, 0] });
       w.createBody({ type: 'static', shape: wall, position: [0, 2, -4], rotation: yaw(Math.PI / 2) });
       w.createBody({ type: 'static', shape: wall, position: [0, 2, 4], rotation: yaw(Math.PI / 2) });
-      const box = S.box(0.25, 0.25, 0.25);
+      const box = S.boxShape(0.5, 0.5, 0.5);
       let i = 0;
       for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) for (let z = 0; z < 10; z++) {
         w.createBody({ shape: box, position: [x * 0.75 - 3.4 + (y % 2) * 0.1, 1 + y * 0.8, z * 0.75 - 3.4], rotation: yaw(Math.sin(i++ * 0.7)) });
@@ -92,7 +92,7 @@ const scenes: Scene[] = [
     build: () => {
       const w = new World({ ...extra });
       discTable(w);
-      const disc = S.cylinder(0.00165, 0.0195);
+      const disc = S.cylinderShape(0.0195, 0.0033);
       const r = rng(200);
       for (let i = 0; i < 200; i++) {
         const col = i % 10, row = Math.floor(i / 10);
@@ -105,12 +105,12 @@ const scenes: Scene[] = [
     name: 'pen', description: 'additional: 1,000 boxes (0.5 m, 10 kg) dropped as a 10×10×10 block into a walled 10.5 m pen', steps: 600,
     build: () => {
       const w = new World({ maxBodies: 1100, ...extra });
-      w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
-      w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [5.25, 2, 0] });
-      w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [-5.25, 2, 0] });
-      w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, 5.25] });
-      w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, -5.25] });
-      const r = rng(1001), box = S.box(0.25, 0.25, 0.25);
+      w.createBody({ type: 'static', shape: S.boxShape(20, 1, 20), position: [0, -0.5, 0] });
+      w.createBody({ type: 'static', shape: S.boxShape(0.5, 4, 10.5), position: [5.25, 2, 0] });
+      w.createBody({ type: 'static', shape: S.boxShape(0.5, 4, 10.5), position: [-5.25, 2, 0] });
+      w.createBody({ type: 'static', shape: S.boxShape(10.5, 4, 0.5), position: [0, 2, 5.25] });
+      w.createBody({ type: 'static', shape: S.boxShape(10.5, 4, 0.5), position: [0, 2, -5.25] });
+      const r = rng(1001), box = S.boxShape(0.5, 0.5, 0.5);
       for (let y = 0; y < 10; y++) for (let z = 0; z < 10; z++) for (let x = 0; x < 10; x++) {
         w.createBody({ shape: box, mass: 10, friction: 0.5, position: [(x - 4.5) * 0.85 + (r() - 0.5) * 0.1, 1 + y * 0.85, (z - 4.5) * 0.85 + (r() - 0.5) * 0.1], rotation: yaw(r() * Math.PI) });
       }
@@ -121,8 +121,8 @@ const scenes: Scene[] = [
     name: 'resting', description: '2,000 resting bodies (boxes, spheres, capsules, cylinders; sleeping off, so always active)', steps: 300,
     build: () => {
       const w = new World({ maxBodies: 2100, enableSleep: false, ...extra });
-      w.createBody({ type: 'static', shape: S.box(40, 0.5, 40), position: [0, -0.5, 0] });
-      const shapes = [S.box(0.2, 0.2, 0.2), S.sphere(0.2), S.capsule(0.15, 0.15), S.cylinder(0.2, 0.2)];
+      w.createBody({ type: 'static', shape: S.boxShape(80, 1, 80), position: [0, -0.5, 0] });
+      const shapes = [S.boxShape(0.4, 0.4, 0.4), S.sphereShape(0.2), S.capsuleShape(0.15, 0.3), S.cylinderShape(0.2, 0.4)];
       const lift = [0.2, 0.2, 0.15, 0.2];
       const rot = [[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, Math.SQRT1_2, Math.SQRT1_2], [0, 0, 0, 1]];
       for (let i = 0; i < 2000; i++) {
@@ -137,9 +137,9 @@ const scenes: Scene[] = [
     name: 'rays', description: '100 ray casts per step among 1,000 bodies (time includes the step)', steps: 300,
     build: () => {
       const w = new World({ maxBodies: 1100, ...extra });
-      w.createBody({ type: 'static', shape: S.box(20, 0.5, 20), position: [0, -0.5, 0] });
+      w.createBody({ type: 'static', shape: S.boxShape(40, 1, 40), position: [0, -0.5, 0] });
       const r = rng(9);
-      const shapes = [S.box(0.2, 0.2, 0.2), S.sphere(0.2), S.capsule(0.15, 0.1), S.cylinder(0.15, 0.2)];
+      const shapes = [S.boxShape(0.4, 0.4, 0.4), S.sphereShape(0.2), S.capsuleShape(0.1, 0.3), S.cylinderShape(0.2, 0.3)];
       for (let i = 0; i < 1000; i++) w.createBody({ shape: shapes[i % 4], position: [(r() - 0.5) * 30, 0.3 + r() * 6, (r() - 0.5) * 30] });
       const hit = new RayHit();
       const rr = rng(11);

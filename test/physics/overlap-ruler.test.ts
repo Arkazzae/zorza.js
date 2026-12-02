@@ -20,10 +20,10 @@ test('worldSolids reads the colliders of a World from their final poses', () => 
   const w = new World();
   // A static slab with its top at y = 0, a disc whose shape is offset from its body origin, sunk 0.3 mm into the slab,
   // and a box resting 0.2 mm into another box (rotated about y).
-  w.createBody({ type: 'static', shape: S.box(1, 0.05, 1), position: [0, -0.05, 0] });
-  w.createBody({ shape: S.cylinder(0.00165, 0.0195), shapePosition: [0.01, 0, 0], position: [-0.01, 0.00165 - 0.0003, 0] });
-  w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [0.5, 0.1, 0.5] });
-  w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [0.5, 0.3 - 0.0002, 0.5], rotation: axisAngle(0, 1, 0, 0.4) });
+  w.createBody({ type: 'static', shape: S.boxShape(2, 0.1, 2), position: [0, -0.05, 0] });
+  w.createBody({ shape: S.cylinderShape(0.0195, 0.0033), shapePosition: [0.01, 0, 0], position: [-0.01, 0.00165 - 0.0003, 0] });
+  w.createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [0.5, 0.1, 0.5] });
+  w.createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [0.5, 0.3 - 0.0002, 0.5], rotation: axisAngle(0, 1, 0, 0.4) });
   const { solids, dynamic, body } = worldSolids(w);
   assert.equal(solids.length, 4);
   assert.deepEqual(dynamic, [false, true, true, true]);

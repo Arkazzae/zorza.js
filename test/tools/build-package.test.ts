@@ -205,10 +205,10 @@ describe('a JavaScript-only build of the entries', () => {
     const core = modules['./core'] as { vec3: { create(x?: number, y?: number, z?: number): Float32Array; cross(o: Float32Array, a: Float32Array, b: Float32Array): Float32Array } };
     assert.deepEqual([...core.vec3.cross(core.vec3.create(), core.vec3.create(1, 0, 0), core.vec3.create(0, 1, 0))], [0, 0, 1]);
     type World = { createBody(def: object): number; step(dt: number): void; getPosition(b: number, out: Float64Array): boolean };
-    const physics = modules['./physics'] as { World: new () => World; box(x: number, y: number, z: number): unknown; sphere(r: number): unknown };
+    const physics = modules['./physics'] as { World: new () => World; boxShape(x: number, y: number, z: number): unknown; sphereShape(r: number): unknown };
     const world = new physics.World();
-    world.createBody({ type: 'static', shape: physics.box(10, 0.5, 10), position: [0, -0.5, 0] });
-    const ball = world.createBody({ shape: physics.sphere(0.5), mass: 1, position: [0, 2, 0] });
+    world.createBody({ type: 'static', shape: physics.boxShape(20, 1, 20), position: [0, -0.5, 0] });
+    const ball = world.createBody({ shape: physics.sphereShape(0.5), mass: 1, position: [0, 2, 0] });
     for (let i = 0; i < 120; i++) world.step(1 / 60);
     const p = new Float64Array(3);
     world.getPosition(ball, p);

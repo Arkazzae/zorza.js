@@ -113,7 +113,7 @@ const CONSUMER_TS = `import {
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
 import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
 import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
-import { box, sphere, World, type BodyDef } from 'zorzajs/physics';
+import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
 import { openPack, type PackContent as AssetContent } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
 import { catmullRomCurve, cylinder, tube, type BuildOptions, type Geometry, type Model } from 'zorzajs/geometry';
@@ -138,8 +138,8 @@ export async function start(canvas: HTMLCanvasElement, url: string): Promise<Gam
   createActionMap(input);
   const anim = createAnimWorld();
   const world = new World();
-  const def: BodyDef = { shape: sphere(0.5), mass: 1, position: [0, 2, 0] };
-  world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
+  const def: BodyDef = { shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] };
+  world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
   world.createBody(def);
   return { engine, scene, camera, input, anim, world };
 }
@@ -173,12 +173,12 @@ export function model(): MeshDesc {
 `;
 
 const CONSUMER_NODE_TS = `import { quat, vec3 } from 'zorzajs/core';
-import { box, RayHit, sphere, World } from 'zorzajs/physics';
+import { boxShape, RayHit, sphereShape, World } from 'zorzajs/physics';
 
 export function run(): number {
   const world = new World();
-  world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
-  const ball = world.createBody({ shape: sphere(0.5), mass: 1, position: [0, 2, 0] });
+  world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+  const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
   for (let i = 0; i < 60; i++) world.step(1 / 60);
   const p = new Float64Array(3);
   world.getPosition(ball, p);
@@ -197,12 +197,12 @@ import * as input from 'zorzajs/input';
 import * as asset from 'zorzajs/asset';
 import * as geometry from 'zorzajs/geometry';
 import { vec3 } from 'zorzajs/core';
-import { World, box, sphere } from 'zorzajs/physics';
+import { World, boxShape, sphereShape } from 'zorzajs/physics';
 
 const cross = vec3.cross(vec3.create(), vec3.create(1, 0, 0), vec3.create(0, 1, 0));
 const world = new World();
-world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
-const ball = world.createBody({ shape: sphere(0.5), mass: 1, position: [0, 2, 0] });
+world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
 for (let i = 0; i < 120; i++) world.step(1 / 60);
 const p = new Float64Array(3);
 world.getPosition(ball, p);

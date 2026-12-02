@@ -43,9 +43,6 @@ import { createInput, createActionMap } from 'zorzajs/input';
 import { vec3, quat } from 'zorzajs/core';
 ```
 
-> [!WARNING]
-> `zorzajs/geometry` and `zorzajs/physics` both export `box`, `sphere`, `capsule`, `cylinder`, and `plane` with different arguments (full sizes vs. half extents). If one file uses both, import `geometry` as a namespace (`import * as geometry from 'zorzajs/geometry'` or `import { geometry } from 'zorzajs'`).
-
 Internal paths (`zorzajs/src/...`) aren't exported.
 
 ## TypeScript, bundlers, and Node

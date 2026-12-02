@@ -22,7 +22,7 @@ export function createAdapter(): PhysicsAdapter {
     const key = JSON.stringify(s);
     let sh = shapes.get(key);
     if (!sh) {
-      sh = s.kind === 'box' ? P.box(s.hx, s.hy, s.hz) : s.kind === 'cylinder' ? P.cylinder(s.hh, s.r) : P.sphere(s.r);
+      sh = s.kind === 'box' ? P.boxShape(2 * s.hx, 2 * s.hy, 2 * s.hz) : s.kind === 'cylinder' ? P.cylinderShape(s.r, 2 * s.hh) : P.sphereShape(s.r);
       shapes.set(key, sh);
     }
     return sh;

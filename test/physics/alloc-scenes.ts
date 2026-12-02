@@ -16,10 +16,10 @@ export function scenes(): Scene[] {
     const w = new World({ maxBodies: 512, enableSleep: false });
     ground(w);
     const r = rng(1);
-    const shapes = [S.box(0.2, 0.2, 0.2), S.sphere(0.15), S.capsule(0.15, 0.1), S.cylinder(0.1, 0.2), S.box(0.2, 0.1, 0.2, 0.03),
+    const shapes = [S.boxShape(0.4, 0.4, 0.4), S.sphereShape(0.15), S.capsuleShape(0.1, 0.3), S.cylinderShape(0.2, 0.2), S.boxShape(0.4, 0.2, 0.4, 0.03),
       S.convexHull([0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0.1, 0.1, 0.1])];
     for (let i = 0; i < 150; i++) w.createBody({ shape: shapes[i % shapes.length], position: [(r() - 0.5) * 3, 0.5 + i * 0.25, (r() - 0.5) * 3], rotation: axisAngle(0, 1, 0, r() * 6) });
-    const paddle = w.createBody({ type: 'kinematic', shape: S.box(1.5, 0.15, 0.1), position: [0, 0.3, 0] });
+    const paddle = w.createBody({ type: 'kinematic', shape: S.boxShape(3, 0.3, 0.2), position: [0, 0.3, 0] });
     w.setAngularVelocity(paddle, 0, 1.5, 0);
     out.push({ name: 'mixed pile', world: w });
   }
@@ -27,7 +27,7 @@ export function scenes(): Scene[] {
     const w = new World({ enableSleep: false });
     table(w);
     for (let k = 0; k < 6; k++) discStack(w, 12, (k % 3) * 0.06 - 0.06, Math.floor(k / 3) * 0.06);
-    const pusher = w.createBody({ type: 'kinematic', shape: S.box(0.01, 0.02, 0.2), position: [-0.3, 0.02, 0] });
+    const pusher = w.createBody({ type: 'kinematic', shape: S.boxShape(0.02, 0.04, 0.4), position: [-0.3, 0.02, 0] });
     out.push({ name: 'discs', world: w, tick: (ww, i) => { ww.setLinearVelocity(pusher, (i % 600) < 300 ? 0.05 : -0.05, 0, 0); } });
   }
   return out;

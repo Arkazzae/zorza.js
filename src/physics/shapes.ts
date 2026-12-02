@@ -105,12 +105,18 @@ function nonNegative(x: number, what: string): number {
   return x;
 }
 
+function halfExtent(size: number, what: string): number {
+  const half = positive(size, what) * 0.5;
+  if (half === 0) fail(`physics: ${what} is too small to represent its half extent, got ${size}`);
+  return half;
+}
+
 function setAabb(s: Shape, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
   const b = s.localAabb;
   b[0] = x0; b[1] = y0; b[2] = z0; b[3] = x1; b[4] = y1; b[5] = z1;
 }
 
-export function sphere(radius: number): Shape {
+export function sphereShape(radius: number): Shape {
   const s = new Shape(SHAPE_SPHERE);
   s.radius = positive(radius, 'sphere radius');
   const r = s.radius;
@@ -123,8 +129,13 @@ export function sphere(radius: number): Shape {
   return s;
 }
 
-/** Box from half extents. `rounding` rounds edges without changing the outer size. */
-export function box(hx: number, hy: number, hz: number, rounding = 0): Shape {
+/** Box from full dimensions. `rounding` rounds edges without changing the outer size. */
+export function boxShape(width: number, height: number, depth: number, rounding = 0): Shape {
+  return boxFromHalfExtents(halfExtent(width, 'box width'), halfExtent(height, 'box height'), halfExtent(depth, 'box depth'), rounding);
+}
+
+/** Internal builder for inputs already in half extents. */
+export function boxFromHalfExtents(hx: number, hy: number, hz: number, rounding = 0): Shape {
   positive(hx, 'box half extent x'); positive(hy, 'box half extent y'); positive(hz, 'box half extent z');
   nonNegative(rounding, 'box rounding');
   const s = new Shape(SHAPE_BOX);
@@ -142,9 +153,15 @@ export function box(hx: number, hy: number, hz: number, rounding = 0): Shape {
   return s;
 }
 
-/** Capsule along +Y: a segment of half length `halfHeight` inflated by `radius`. */
-export function capsule(halfHeight: number, radius: number): Shape {
-  nonNegative(halfHeight, 'capsule half height'); positive(radius, 'capsule radius');
+/** Capsule along +Y: a segment of length `height` inflated by `radius`. */
+export function capsuleShape(radius: number, height: number): Shape {
+  return capsuleFromHalfHeight(radius, nonNegative(height, 'capsule straight height') * 0.5);
+}
+
+/** Internal builder for inputs already in half lengths. */
+export function capsuleFromHalfHeight(radius: number, halfHeight: number): Shape {
+  nonNegative(halfHeight, 'capsule half height');
+  positive(radius, 'capsule radius');
   const s = new Shape(SHAPE_CAPSULE);
   s.radius = radius; s.hy = halfHeight;
   const r = radius, h = halfHeight;
@@ -161,9 +178,10 @@ export function capsule(halfHeight: number, radius: number): Shape {
   return s;
 }
 
-/** Cylinder along +Y. `rounding` rounds the rims without changing the outer size. */
-export function cylinder(halfHeight: number, radius: number, rounding = 0): Shape {
-  positive(halfHeight, 'cylinder half height'); positive(radius, 'cylinder radius');
+/** Cylinder along +Y, with full height. `rounding` rounds the rims without changing the outer size. */
+export function cylinderShape(radius: number, height: number, rounding = 0): Shape {
+  positive(radius, 'cylinder radius');
+  const halfHeight = halfExtent(height, 'cylinder height');
   nonNegative(rounding, 'cylinder rounding');
   const s = new Shape(SHAPE_CYLINDER);
   const r = Math.min(rounding, 0.9 * Math.min(halfHeight, radius));
@@ -266,9 +284,9 @@ function hullMass(s: Shape, h: HullData): void {
 }
 
 /** Static half-space n·x ≤ offset. The normal is normalised. */
-export function plane(nx: number, ny: number, nz: number, offset = 0): Shape {
+export function halfSpace(nx: number, ny: number, nz: number, offset = 0): Shape {
   const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
-  if (!(l > 0)) fail('physics: plane normal must be non-zero');
+  if (!(l > 0)) fail('physics: half-space normal must be non-zero');
   const s = new Shape(SHAPE_PLANE);
   s.plane[0] = nx / l; s.plane[1] = ny / l; s.plane[2] = nz / l; s.plane[3] = offset;
   const BIG = 1e6;

@@ -36,7 +36,7 @@ test('a box rests and sleeps on a two-triangle mesh floor', () => {
   const w = new World();
   const g = grid(1, 4);
   w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
-  const b = w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [0.3, 0.5, 0.1], rotation: axisAngle(0, 1, 0, 0.4) });
+  const b = w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0.3, 0.5, 0.1], rotation: axisAngle(0, 1, 0, 0.4) });
   let slept = -1;
   run(w, 240, i => { if (slept < 0 && !w.isAwake(b)) slept = i; });
   assert.ok(slept > 0);
@@ -47,7 +47,7 @@ test('a box slides across a finely tessellated mesh without catching on internal
   const w = new World({ enableSleep: false });
   const g = grid(40, 8);
   w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i), friction: 0 });
-  const b = w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [-3, 0.1, 0.03], linearVelocity: [3, 0, 1], friction: 0 });
+  const b = w.createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [-3, 0.1, 0.03], linearVelocity: [3, 0, 1], friction: 0 });
   let maxDy = 0, minV = Infinity;
   run(w, 90, () => { maxDy = Math.max(maxDy, Math.abs(pos(w, b)[1] - 0.1)); minV = Math.min(minV, Math.hypot(w.bodies.vel[6 * slot(w, b)], w.bodies.vel[6 * slot(w, b) + 2])); });
   assert.ok(maxDy < 1e-3, `vertical jitter ${maxDy}`);
@@ -58,7 +58,7 @@ test('a ball settles at the bottom of a mesh bowl', () => {
   const w = new World();
   const g = grid(24, 4, (x, z) => 0.25 * (x * x + z * z));
   w.createBody({ type: 'static', shape: triangleMesh(g.v, g.i) });
-  const ball = w.createBody({ shape: S.sphere(0.1), position: [1.2, 0.6, 0.4], rollingResistance: 0.002, linearDamping: 0.2 });
+  const ball = w.createBody({ shape: S.sphereShape(0.1), position: [1.2, 0.6, 0.4], rollingResistance: 0.002, linearDamping: 0.2 });
   run(w, 900);
   const p = pos(w, ball);
   assert.ok(Math.hypot(p[0], p[2]) < 0.05, `ball rests at ${p}`);
@@ -115,7 +115,7 @@ test('heightfield: bodies rest on the surface and rays match brute force', () =>
   for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) H.push(f(i, k));
   const hf = heightfield(n, n, H, cell, cell);
   w.createBody({ type: 'static', shape: hf, position: [-4, 0, -4] });
-  const box = w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [0.1, 1, 0.2] });
+  const box = w.createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [0.1, 1, 0.2] });
   run(w, 300);
   const p = pos(w, box);
   // Surface height under the box (local coordinates).
@@ -144,8 +144,8 @@ test('heightfield: bodies rest on the surface and rays match brute force', () =>
 test('continuous collision stops a fast spinning plank at a thin wall', () => {
   for (const ccd of [false, true]) {
     const w = new World({ gravity: [0, 0, 0] });
-    w.createBody({ type: 'static', shape: S.box(0.005, 2, 2) });
-    const b = w.createBody({ shape: S.box(0.3, 0.005, 0.05), position: [-2, 0.2, 0], linearVelocity: [100, 0, 0], angularVelocity: [0, 0, 120], ccd });
+    w.createBody({ type: 'static', shape: S.boxShape(0.01, 4, 4) });
+    const b = w.createBody({ shape: S.boxShape(0.6, 0.01, 0.1), position: [-2, 0.2, 0], linearVelocity: [100, 0, 0], angularVelocity: [0, 0, 120], ccd });
     let maxX = -Infinity;
     run(w, 60, () => { maxX = Math.max(maxX, pos(w, b)[0]); });
     // Without ccd it tunnels (documents why the option exists); with ccd it never passes the wall.

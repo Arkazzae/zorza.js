@@ -80,8 +80,8 @@ function settle(w: World, maxSteps: number, quiet: number, tick?: (i: number) =>
 }
 
 function discTable(w: World, cx: number): void {
-  w.createBody({ type: 'static', shape: S.box(0.5, 0.02, 0.5), position: [cx, -0.02, 0], friction: 0.5 });
-  const rail = S.box(0.5, 0.02, 0.02);
+  w.createBody({ type: 'static', shape: S.boxShape(1, 0.04, 1), position: [cx, -0.02, 0], friction: 0.5 });
+  const rail = S.boxShape(1, 0.04, 0.04);
   w.createBody({ type: 'static', shape: rail, position: [cx, 0.02, 0.5] });
   w.createBody({ type: 'static', shape: rail, position: [cx, 0.02, -0.5] });
   w.createBody({ type: 'static', shape: rail, position: [cx + 0.5, 0.02, 0], rotation: yaw(Math.PI / 2) });
@@ -91,7 +91,7 @@ function discTable(w: World, cx: number): void {
 /** 200 discs in ten columns, 22 mm apart vertically, tilted up to 0.3 rad. */
 function pourDiscs(w: World, cx: number, seed: number, restitution: number): number {
   const r = rng(seed);
-  const disc = S.cylinder(DISC.hh, DISC.r);
+  const disc = S.cylinderShape(DISC.r, 2 * DISC.hh);
   let first = -1;
   for (let i = 0; i < 200; i++) {
     const col = i % 10, row = Math.floor(i / 10);
@@ -137,7 +137,7 @@ test('a disc dropped on a sleeping pile wakes only that pile, which sleeps again
     settle(w, 1200, 4);
     for (let i = 0; i < 900 && dynamicAwake(w, a, 200) + dynamicAwake(w, b, 200) > 0; i++) w.step(1 / 60);
     assert.equal(dynamicAwake(w, a, 200) + dynamicAwake(w, b, 200), 0, `seed ${seed}: both piles asleep`);
-    const drop = w.createBody({ shape: S.cylinder(DISC.hh, DISC.r), mass: DISC.mass, friction: 0.5, position: [0, 0.12, 0], linearVelocity: [0, -0.5, 0] });
+    const drop = w.createBody({ shape: S.cylinderShape(DISC.r, 2 * DISC.hh), mass: DISC.mass, friction: 0.5, position: [0, 0.12, 0], linearVelocity: [0, -0.5, 0] });
     let wokeA = 0, wokeB = 0;
     for (let i = 0; i < 60; i++) { w.step(1 / 60); wokeA = Math.max(wokeA, dynamicAwake(w, a, 200)); wokeB = Math.max(wokeB, dynamicAwake(w, b, 200)); }
     assert.ok(wokeA > 0, `seed ${seed}: the struck pile woke`);
@@ -154,12 +154,12 @@ test('a disc dropped on a sleeping pile wakes only that pile, which sleeps again
 test('1,000 boxes dropped into a pen, 3 seeds: no overlap over 0.1 mm, asleep within 6 s of the last impact', () => {
   for (const seed of SEEDS) {
     const w = new World({ maxBodies: 1100 });
-    w.createBody({ type: 'static', shape: S.box(10, 0.5, 10), position: [0, -0.5, 0] });
-    w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [5.25, 2, 0] });
-    w.createBody({ type: 'static', shape: S.box(0.25, 2, 5.25), position: [-5.25, 2, 0] });
-    w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, 5.25] });
-    w.createBody({ type: 'static', shape: S.box(5.25, 2, 0.25), position: [0, 2, -5.25] });
-    const r = rng(1001 + seed), box = S.box(0.25, 0.25, 0.25);
+    w.createBody({ type: 'static', shape: S.boxShape(20, 1, 20), position: [0, -0.5, 0] });
+    w.createBody({ type: 'static', shape: S.boxShape(0.5, 4, 10.5), position: [5.25, 2, 0] });
+    w.createBody({ type: 'static', shape: S.boxShape(0.5, 4, 10.5), position: [-5.25, 2, 0] });
+    w.createBody({ type: 'static', shape: S.boxShape(10.5, 4, 0.5), position: [0, 2, 5.25] });
+    w.createBody({ type: 'static', shape: S.boxShape(10.5, 4, 0.5), position: [0, 2, -5.25] });
+    const r = rng(1001 + seed), box = S.boxShape(0.5, 0.5, 0.5);
     let first = -1;
     for (let y = 0; y < 10; y++) for (let z = 0; z < 10; z++) for (let x = 0; x < 10; x++) {
       const b = w.createBody({ shape: box, mass: 10, friction: 0.5, position: [(x - 4.5) * 0.85 + (r() - 0.5) * 0.1, 1 + y * 0.85, (z - 4.5) * 0.85 + (r() - 0.5) * 0.1], rotation: yaw(r() * Math.PI) });
@@ -174,8 +174,8 @@ test('1,000 boxes dropped into a pen, 3 seeds: no overlap over 0.1 mm, asleep wi
 
 test('a stack of 40 thin cylinders (each turned) stands and sleeps', () => {
   const w = new World({ maxBodies: 128 });
-  w.createBody({ type: 'static', shape: S.box(1, 0.02, 1), position: [0, -0.02, 0], friction: 0.5 });
-  const disc = S.cylinder(DISC.hh, DISC.r);
+  w.createBody({ type: 'static', shape: S.boxShape(2, 0.04, 2), position: [0, -0.02, 0], friction: 0.5 });
+  const disc = S.cylinderShape(DISC.r, 2 * DISC.hh);
   const ids: number[] = [];
   for (let i = 0; i < 40; i++) ids.push(w.createBody({ shape: disc, mass: DISC.mass, friction: 0.5, position: [0, DISC.hh + i * 2 * DISC.hh, 0], rotation: yaw(i * 0.7) }));
   let drift = 0, sleptAt = -1;
@@ -194,13 +194,13 @@ test('a stack of 40 thin cylinders (each turned) stands and sleeps', () => {
 
 test('bodies spawned overlapping separate gently, without gaining energy', () => {
   const w = new World();
-  w.createBody({ type: 'static', shape: S.box(5, 0.5, 5), position: [0, -0.5, 0], friction: 0.5 });
+  w.createBody({ type: 'static', shape: S.boxShape(10, 1, 10), position: [0, -0.5, 0], friction: 0.5 });
   const ids: number[] = [];
   // A box 5 cm into the floor, two pairs of boxes overlapping 5 cm, discs overlapping 0.5 mm.
-  ids.push(w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [-2, 0.15, 0] }));
-  ids.push(w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [0, 0.2, 0] }), w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [0, 0.55, 0] }));
-  ids.push(w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [1, 0.2, 0] }), w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [1.35, 0.2, 0] }));
-  for (let i = 0; i < 5; i++) ids.push(w.createBody({ shape: S.cylinder(DISC.hh, DISC.r), mass: DISC.mass, position: [2, DISC.hh + i * (2 * DISC.hh - 0.0005), 0] }));
+  ids.push(w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [-2, 0.15, 0] }));
+  ids.push(w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0, 0.2, 0] }), w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0, 0.55, 0] }));
+  ids.push(w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [1, 0.2, 0] }), w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [1.35, 0.2, 0] }));
+  for (let i = 0; i < 5; i++) ids.push(w.createBody({ shape: S.cylinderShape(DISC.r, 2 * DISC.hh), mass: DISC.mass, position: [2, DISC.hh + i * (2 * DISC.hh - 0.0005), 0] }));
   let maxSpeed = 0;
   const B = w.bodies;
   for (let s = 0; s < 240; s++) {

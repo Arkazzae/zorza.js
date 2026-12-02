@@ -27,7 +27,7 @@ test('pendulum: period matches the physical pendulum and energy drift is small',
   const w = new World({ enableSleep: false });
   const pivot = w.staticBody();
   const L = 1, r = 0.05, theta0 = 0.1;
-  const bob = w.createBody({ shape: S.sphere(r), position: [L * Math.sin(theta0), 2 - L * Math.cos(theta0), 0] });
+  const bob = w.createBody({ shape: S.sphereShape(r), position: [L * Math.sin(theta0), 2 - L * Math.cos(theta0), 0] });
   const j = w.createJoint({ type: 'ball', bodyA: pivot, bodyB: bob, anchor: [0, 2, 0] });
   const e0 = energy(w, bob);
   const crossings: number[] = [];
@@ -55,7 +55,7 @@ test('pendulum: period matches the physical pendulum and energy drift is small',
 test('hinge: limits hold and the motor reaches its speed', () => {
   const w = new World({ enableSleep: false });
   const post = w.staticBody();
-  const door = w.createBody({ shape: S.box(0.4, 0.8, 0.02), position: [0.4, 1, 0], density: 600 });
+  const door = w.createBody({ shape: S.boxShape(0.8, 1.6, 0.04), position: [0.4, 1, 0], density: 600 });
   const j = w.createJoint({ type: 'hinge', bodyA: post, bodyB: door, anchor: [0, 1, 0], axis: [0, 1, 0], lower: -0.5, upper: 0.5, enableMotor: true, motorSpeed: 2, maxMotorForce: 500 });
   let maxAngle = -Infinity, minAngle = Infinity, maxErr = 0;
   run(w, 240, () => { const a = w.getJointValue(j); maxAngle = Math.max(maxAngle, a); minAngle = Math.min(minAngle, a); maxErr = Math.max(maxErr, anchorError(w, j)); });
@@ -78,7 +78,7 @@ test('hinge: limits hold and the motor reaches its speed', () => {
 test('slider: moves only along its axis, limits hold, motor drives', () => {
   const w = new World({ enableSleep: false });
   const rail = w.staticBody();
-  const cart = w.createBody({ shape: S.box(0.1, 0.1, 0.1), position: [0, 1, 0] });
+  const cart = w.createBody({ shape: S.boxShape(0.2, 0.2, 0.2), position: [0, 1, 0] });
   const j = w.createJoint({ type: 'slider', bodyA: rail, bodyB: cart, anchor: [0, 1, 0], axis: [0, 1, 0], lower: -0.2, upper: 0.3 });
   run(w, 120);
   // Gravity pulls it to the lower limit.
@@ -99,8 +99,8 @@ test('slider: moves only along its axis, limits hold, motor drives', () => {
 test('fixed joint holds a cantilever under load', () => {
   const w = new World({ enableSleep: false });
   const wall = w.staticBody();
-  const beam = w.createBody({ shape: S.box(0.5, 0.05, 0.05), position: [0.5, 1, 0], density: 2000 });
-  const weight = w.createBody({ shape: S.box(0.05, 0.05, 0.05), position: [0.95, 1.1, 0], density: 8000 });
+  const beam = w.createBody({ shape: S.boxShape(1, 0.1, 0.1), position: [0.5, 1, 0], density: 2000 });
+  const weight = w.createBody({ shape: S.boxShape(0.1, 0.1, 0.1), position: [0.95, 1.1, 0], density: 8000 });
   const j = w.createJoint({ type: 'fixed', bodyA: wall, bodyB: beam, anchor: [0, 1, 0] });
   run(w, 300);
   assert.ok(anchorError(w, j) < 1e-3, `anchor error ${anchorError(w, j)}`);
@@ -113,7 +113,7 @@ test('fixed joint holds a cantilever under load', () => {
 test('distance joint keeps its length; spring oscillates at its frequency', () => {
   const w = new World({ enableSleep: false });
   const anchor = w.staticBody();
-  const bob = w.createBody({ shape: S.sphere(0.05), position: [0.5, 1.5, 0] });
+  const bob = w.createBody({ shape: S.sphereShape(0.05), position: [0.5, 1.5, 0] });
   const j = w.createJoint({ type: 'distance', bodyA: anchor, bodyB: bob, anchorA: [0, 2, 0], anchorB: [0.5, 1.5, 0] });
   const L = Math.hypot(0.5, 0.5);
   let maxErr = 0;
@@ -123,7 +123,7 @@ test('distance joint keeps its length; spring oscillates at its frequency', () =
   // Spring in zero gravity: x(t) oscillates at ω = 2π·hertz (soft row relative to the body mass).
   const g = new World({ gravity: [0, 0, 0], enableSleep: false });
   const base = g.staticBody();
-  const m = g.createBody({ shape: S.sphere(0.05), position: [0.6, 0, 0] });
+  const m = g.createBody({ shape: S.sphereShape(0.05), position: [0.6, 0, 0] });
   g.createJoint({ type: 'spring', bodyA: base, bodyB: m, anchorA: [0, 0, 0], anchorB: [0.6, 0, 0], length: 0.5, hertz: 2, dampingRatio: 0 });
   const xs: number[] = [];
   run(g, 240, () => xs.push(pos(g, m)[0] - 0.5));
@@ -136,7 +136,7 @@ test('distance joint keeps its length; spring oscillates at its frequency', () =
 test('cone-twist: swing and twist stay within their limits', () => {
   const w = new World({ enableSleep: false });
   const top = w.staticBody();
-  const arm = w.createBody({ shape: S.capsule(0.3, 0.05), position: [0, 1.65, 0], angularVelocity: [4, 6, 3] });
+  const arm = w.createBody({ shape: S.capsuleShape(0.05, 0.6), position: [0, 1.65, 0], angularVelocity: [4, 6, 3] });
   const j = w.createJoint({ type: 'cone', bodyA: top, bodyB: arm, anchor: [0, 2, 0], axis: [0, -1, 0], coneAngle: 0.4, twistLower: -0.3, twistUpper: 0.3 });
   let maxSwing = 0, maxTwist = 0, maxErr = 0;
   run(w, 300, () => {
@@ -155,7 +155,7 @@ test('cone-twist: swing and twist stay within their limits', () => {
 test('a chain of 20 links stays together and settles', () => {
   const w = new World();
   const top = w.staticBody();
-  const link = S.capsule(0.04, 0.015);
+  const link = S.capsuleShape(0.015, 0.08);
   let prev = top;
   const joints: number[] = [], links: number[] = [];
   for (let i = 0; i < 20; i++) {
@@ -182,8 +182,8 @@ test('a chain of 20 links stays together and settles', () => {
 test('a joint breaks above its force threshold and reports it', () => {
   const w = new World({ enableSleep: false });
   const hook = w.staticBody();
-  const light = w.createBody({ shape: S.box(0.05, 0.05, 0.05), position: [0, 1, 0], density: 1000 });
-  const heavy = w.createBody({ shape: S.box(0.05, 0.05, 0.05), position: [1, 1, 0], density: 8000 });
+  const light = w.createBody({ shape: S.boxShape(0.1, 0.1, 0.1), position: [0, 1, 0], density: 1000 });
+  const heavy = w.createBody({ shape: S.boxShape(0.1, 0.1, 0.1), position: [1, 1, 0], density: 8000 });
   const weak = 20; // N
   const j1 = w.createJoint({ type: 'ball', bodyA: hook, bodyB: light, anchor: [0, 1.05, 0], breakForce: weak });
   const j2 = w.createJoint({ type: 'ball', bodyA: hook, bodyB: heavy, anchor: [1, 1.05, 0], breakForce: weak });

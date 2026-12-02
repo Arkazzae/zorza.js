@@ -73,7 +73,7 @@ Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section
 // Standalone modules
 // zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex), scalar, EngineError
 // zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
-//                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphere/box(hx,hy,hz)/capsule/cylinder/convexHull/compound/plane/triangleMesh/heightfield,
+//                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
 //                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore
 // zorzajs/anim:    createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
 // zorzajs/input:   createInput (beginFrame, beginTick, claim, record, replay), createActionMap, createLook, createTouchControls, createGestures, createPickList, Key
