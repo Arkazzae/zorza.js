@@ -8,7 +8,7 @@ import { createSkeleton } from '../../src/anim/skeleton.ts';
 import { clipMask, createClip, createCursors, sampleClip, type AnimClip } from '../../src/anim/clip.ts';
 import { createPose, type Pose } from '../../src/anim/pose.ts';
 import { compressClip } from '../../src/anim/compress.ts';
-import { compileGraph, type AnimGraph, type LayerDesc } from '../../src/anim/graph.ts';
+import { compileGraph, type AnimGraph, type GraphDesc, type LayerDesc } from '../../src/anim/graph.ts';
 import { createAnimWorld } from '../../src/anim/world.ts';
 import { aa, angle, close, humanoid40, humanoidClip, sampledClip, skeletonData } from './fixtures.ts';
 
@@ -142,7 +142,7 @@ test('clipMask marks the joints a clip moves: animated channels and constants aw
 });
 
 test('a layer mask given as per-joint weights is checked and copied at compile time', () => {
-  const desc = (mask: Float32Array) => ({ layers: [{ states: { s: 'S' } }, { mask, states: { t: 'T' } }] });
+  const desc = (mask: Float32Array): GraphDesc => ({ layers: [{ states: { s: 'S' } }, { mask, states: { t: 'T' } }] });
   assert.throws(() => compileGraph(desc(new Float32Array(4)), skel, [S, T]), /mask has 4 weights for 5 joints/);
   assert.throws(() => compileGraph(desc(Float32Array.of(0, 0, 0, 1.5, 0)), skel, [S, T]), /mask weight 1.5 of joint 3/);
   assert.throws(() => compileGraph(desc(Float32Array.of(0, 0, 0, NaN, 0)), skel, [S, T]), /of joint 3 is not in \[0, 1\]/);

@@ -2,17 +2,20 @@
 // values (test/render/stretch.test.ts). It understands the subset those functions are written in: `let` and `var`
 // (with a struct type, which becomes an object), member assignment, `return`, the operators + − * / < > == != and
 // unary −, swizzles of up to four components, and the calls vec3f, vec4f, select, cross, dot, normalize; any other
-// call must be supplied as a JavaScript function. Values are numbers or {x, y, z[, w]}, and every arithmetic result is
+// call must be supplied as a JavaScript function. Values include scalars, vectors and structs. Every arithmetic result is
 // rounded to float32 (Math.fround), as the GPU computes it. Anything outside the subset throws.
 
-type Value = number | boolean | { x: number; y: number; z: number; w?: number };
+interface Vector { x: number; y: number; z: number; w?: number }
+interface Struct { [member: string]: Value }
+type Value = number | boolean | Vector | Struct;
 type Fn = (...args: Value[]) => Value;
 
 const f = Math.fround;
 const COMPONENTS = ['x', 'y', 'z', 'w'] as const;
+type Component = typeof COMPONENTS[number];
 
-function isVec(v: Value): v is { x: number; y: number; z: number; w?: number } {
-  return typeof v === 'object';
+function isVec(v: Value): v is Vector {
+  return typeof v === 'object' && typeof v.x === 'number' && typeof v.y === 'number' && typeof v.z === 'number';
 }
 
 function lanes(a: Value): number { return isVec(a) ? (a.w === undefined ? 3 : 4) : 1; }
@@ -20,10 +23,10 @@ function lanes(a: Value): number { return isVec(a) ? (a.w === undefined ? 3 : 4)
 function zip(a: Value, b: Value, op: (x: number, y: number) => number): Value {
   if (!isVec(a) && !isVec(b)) return f(op(a as number, b as number));
   const n = Math.max(lanes(a), lanes(b));
-  const at = (v: Value, k: number): number => (isVec(v) ? (v as Record<string, number>)[COMPONENTS[k]] : (v as number));
+  const at = (v: Value, k: number): number => isVec(v) ? v[COMPONENTS[k]] as number : v as number;
   const out: Record<string, number> = {};
   for (let k = 0; k < n; k++) out[COMPONENTS[k]] = f(op(at(a, k), at(b, k)));
-  return out as unknown as Value;
+  return out;
 }
 
 const helpers: Record<string, Fn> = {
@@ -53,16 +56,16 @@ const helpers: Record<string, Fn> = {
 /** Swizzle or member access of a value. */
 function member(a: Value, name: string): Value {
   if (!isVec(a)) {
-    if (a !== null && typeof a === 'object') return (a as Record<string, Value>)[name];
+    if (typeof a === 'object') return a[name];
     throw new Error(`wgsl-vector: .${name} of a scalar`);
   }
-  if (name.length === 1 && 'xyzw'.includes(name)) return (a as Record<string, number>)[name];
+  if (name.length === 1 && 'xyzw'.includes(name)) return a[name as Component] as number;
   if (/^[xyzw]{2,4}$/.test(name)) {
     const out: Record<string, number> = {};
-    for (let k = 0; k < name.length; k++) out[COMPONENTS[k]] = (a as Record<string, number>)[name[k]];
-    return out as unknown as Value;
+    for (let k = 0; k < name.length; k++) out[COMPONENTS[k]] = a[name[k] as Component] as number;
+    return out;
   }
-  return (a as Record<string, Value>)[name];
+  throw new Error(`wgsl-vector: invalid vector member .${name}`);
 }
 
 // ---- expressions ----

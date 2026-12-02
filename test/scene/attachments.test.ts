@@ -109,7 +109,7 @@ test('a chain to the maximum depth follows a moving root and changing offsets ex
       assert.ok(attach(att, dyn, child, chain[chain.length - 1], { offset: offsets[d] }));
       chain.push(child);
     }
-    assert.throws(() => attach(att, dyn, spawn(), chain[chain.length - 1]), /levels/);
+    assert.throws(() => attach(att, dyn, spawn(), chain[chain.length - 1], undefined), /levels/);
     let worst = 0, worstBasis = 0;
     for (let frame = 0; frame < 30; frame++) {
       const q = unitQuat(r);
@@ -290,7 +290,7 @@ test('detach keeps the world transform (within 1e-6), also when the parent moved
     for (const h of [p, m, c]) despawnDynamic(dyn, h);
     flush();
   }
-  assert.throws(() => { const x = spawn(), y = spawn(); attach(att, dyn, y, x); attach(att, dyn, x, y); }, /cycle/);
+  assert.throws(() => { const x = spawn(), y = spawn(); attach(att, dyn, y, x, undefined); attach(att, dyn, x, y, undefined); }, /cycle/);
 });
 
 test('10 000 attachments whose parents all move resolve in under 0.5 ms', (t) => {

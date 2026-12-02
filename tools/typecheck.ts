@@ -12,8 +12,8 @@
 // docs/start/installing.md), so browser code is also checked with
 // noUnusedLocals and noUnusedParameters, which Vite's TypeScript template turns
 // on. tools/build-package.ts emits the npm package's declarations with these
-// same options. tools/ and test/ need @types/node and are checked only when it
-// is found.
+// same options. Checking tools/ and test/ also needs @types/node. Set
+// NODE_TYPES_ROOT to the @types directory to require that check.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -125,8 +125,16 @@ function main(): number {
   const projects: { name: string; dirs: string[]; options: Record<string, unknown> }[] = [
     { name: 'browser', dirs: ['src', 'shaders', 'examples'], options: BROWSER_OPTIONS },
   ];
-  const typesNode = globalModules().map(d => join(d, '@types')).find(d => existsSync(join(d, 'node', 'package.json')));
-  if (typesNode) projects.push({ name: 'node', dirs: ['tools', 'test'], options: { lib: ['es2023'], types: ['node'], typeRoots: [typesNode] } });
+  const nodeTypesRoot = process.env.NODE_TYPES_ROOT;
+  const typesNode = nodeTypesRoot
+    ? resolve(nodeTypesRoot)
+    : globalModules().map(d => join(d, '@types')).find(d => existsSync(join(d, 'node', 'package.json')));
+  if (typesNode && !existsSync(join(typesNode, 'node', 'package.json'))) {
+    console.error(`typecheck: @types/node is missing from ${typesNode}`);
+    return 1;
+  }
+  // Node runs the tests, including tests of renderer and Web Audio types.
+  if (typesNode) projects.push({ name: 'node', dirs: ['tools', 'test'], options: { lib: BROWSER_OPTIONS.lib, types: ['node'], typeRoots: [typesNode] } });
 
   const temp = mkdtempSync(join(tmpdir(), 'zorza-typecheck-'));
   let status = 0;
