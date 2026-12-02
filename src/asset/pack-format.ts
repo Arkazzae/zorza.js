@@ -389,7 +389,10 @@ export function decodePackHeader(bytes: Uint8Array): PackHeader {
   }
   const version = dv.getUint32(4, true);
   if (version !== PACK_VERSION) {
-    throw new PackError(`pack: unsupported format version ${version} (this reader supports ${PACK_VERSION})`);
+    throw new PackError(
+      `pack: unsupported format version ${version} (this reader supports ${PACK_VERSION}). ` +
+      'Repack the source GLB with the same zorzajs release using "npx zorzajs pack model.glb --out model.bin".',
+    );
   }
   const tocOffsetBig = dv.getBigUint64(8, true);
   if (tocOffsetBig > BigInt(Number.MAX_SAFE_INTEGER)) {

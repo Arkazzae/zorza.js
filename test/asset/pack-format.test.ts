@@ -72,7 +72,8 @@ test('header round-trips and rejects corruption with clear errors', () => {
   bad((b) => (b[17] ^= 1), /header checksum mismatch/);
   assert.throws(() => decodePackHeader(bytes.subarray(0, 20)), /shorter than the 32-byte header/);
   const reencode = (patch: Partial<typeof h>): Uint8Array => encodePackHeader({ ...h, ...patch });
-  assert.throws(() => decodePackHeader(reencode({ version: 2 })), /unsupported format version 2/);
+  const otherVersion = PACK_VERSION + 1;
+  assert.throws(() => decodePackHeader(reencode({ version: otherVersion })), new RegExp(`unsupported format version ${otherVersion}`));
   assert.throws(() => decodePackHeader(reencode({ flags: 1 })), /unknown header flags/);
   assert.throws(() => decodePackHeader(reencode({ tocOffset: 40 })), /must be 32/);
   assert.throws(() => decodePackHeader(reencode({ tocLength: 0 })), /TOC length 0/);

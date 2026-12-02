@@ -1,5 +1,5 @@
 // Builds the npm package of the engine into package/: JavaScript and .d.ts
-// declarations for every file the package entries reach, a package.json for
+// declarations for the library, a JavaScript CLI, a package.json for
 // publication, README.md, LICENSE and THIRD_PARTY_NOTICES.md. The publish
 // workflow runs it, then tools/check-package.ts, then `npm publish ./package`.
 //
@@ -23,6 +23,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,7 @@ const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const PACKAGE_DIR = 'package';
 /** The directory inside the package that holds the built files, mirroring the repository (dist/src, dist/shaders). */
 export const DIST = 'dist';
+const CLI_ENTRY = 'tools/cli.ts';
 /**
  * The notices and licence texts of the code ported from other projects. npm puts README.md and LICENSE in every
  * tarball by itself but not this, so the published "files" names it, as the repository's does for a git install.
@@ -87,7 +89,7 @@ export function declarationPathOf(source: string): string {
 
 /**
  * The package.json npm receives: the identity fields of the repository's, the exports map on the built
- * files with "types" before "default" (TypeScript takes the first condition that matches), no scripts,
+ * files with "types" before "default" (TypeScript takes the first condition that matches), the CLI bin, no scripts,
  * no dependencies, and no "engines" (the repository's `node >=24` is for its tools; the package is
  * JavaScript that needs no particular Node).
  */
@@ -103,6 +105,7 @@ export function publishedManifest(repo: RepoManifest): Record<string, unknown> {
   }
   exports['./package.json'] = './package.json';
   out.exports = exports;
+  out.bin = { zorzajs: `./${jsPathOf(CLI_ENTRY)}` };
   out.files = [DIST, NOTICES];
   out.sideEffects = false;
   return out;
@@ -242,10 +245,16 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   const repo = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as RepoManifest;
   guardOutDir(root, outDir, repo.name);
   const entries = entriesOf(repo);
-  const sources = reachedFiles(root, Object.values(entries));
-  for (const s of sources) {
+  const librarySources = reachedFiles(root, Object.values(entries));
+  for (const s of librarySources) {
     if (!/^(src|shaders)\//.test(s)) throw new Error(`an entry reaches ${s}, which is outside src/ and shaders/`);
   }
+  const cliSources = reachedFiles(root, [CLI_ENTRY]);
+  for (const s of cliSources) {
+    if (!/^(tools|src|shaders)\//.test(s)) throw new Error(`the CLI reaches ${s}, which is outside tools/, src/ and shaders/`);
+  }
+  const sources = [...new Set([...librarySources, ...cliSources])].sort();
+  const declarationSources = sources.filter(s => !s.startsWith('tools/'));
 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
@@ -256,10 +265,11 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   for (const source of sources) {
     if (source.endsWith('.d.ts')) continue; // declarations only; copied with the others below
     try {
+      const isBin = source === CLI_ENTRY;
       const js = rewriteSpecifiers(stripFile(await readFile(join(root, source), 'utf8'), source));
       const target = join(outDir, jsPathOf(source));
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, js);
+      await writeFile(target, js, { mode: isBin ? 0o755 : 0o644 });
       modules.push({ file: source, code: js, target });
     } catch (error) {
       if (!(error instanceof BuildError)) throw error;
@@ -271,8 +281,8 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
 
   // Declarations.
   if (options.tsc) {
-    emitDeclarations(root, outDir, Object.values(entries), options.tsc);
-    for (const source of sources) {
+    emitDeclarations(root, outDir, declarationSources, options.tsc);
+    for (const source of declarationSources) {
       const target = join(outDir, declarationPathOf(source));
       if (source.endsWith('.d.ts')) {
         await mkdir(dirname(target), { recursive: true });
@@ -296,10 +306,8 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   // name a file of the package.
   const files = listFiles(outDir).sort();
   const expected = new Set<string>(['package.json', ...ROOT_FILES]);
-  for (const s of sources) {
-    if (!s.endsWith('.d.ts')) expected.add(jsPathOf(s));
-    if (options.tsc) expected.add(declarationPathOf(s));
-  }
+  for (const s of sources) if (!s.endsWith('.d.ts')) expected.add(jsPathOf(s));
+  if (options.tsc) for (const s of declarationSources) expected.add(declarationPathOf(s));
   const extra = files.filter(f => !expected.has(f));
   const missing = [...expected].filter(f => !files.includes(f));
   if (extra.length > 0 || missing.length > 0) {
@@ -321,6 +329,7 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
     if (file.endsWith('.d.ts')) for (const m of code.matchAll(REFERENCE)) specs.push(m[1]);
     for (const spec of specs) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) {
+        if (file.startsWith(`${DIST}/tools/`) && spec.startsWith('node:') && isBuiltin(spec)) continue;
         problems.push(`${file}: '${spec}' is not a relative specifier (the package has no dependencies)`);
         continue;
       }

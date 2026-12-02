@@ -50,7 +50,7 @@ Most web 3D engines grew out of WebGL scene graphs and added WebGPU later. Zorza
 - Zero steady-state frame allocations. Live transforms, bounds, joints, and particles sit in pre-sized typed arrays addressed by integer handles, so garbage collection stays out of your frame loop.
 - No mid-game shader hitches. Every pipeline variant finishes compiling during `createEngine` or `createScene` before frame one (`engine.stats.lateCompiles` tracks this at runtime).
 - Zero dependencies and no WebAssembly. Renderer, animation, audio, input, deterministic 3D physics, geometry builders, and math are all pure TypeScript. Every non-rendering subsystem imports standalone under `zorzajs/*` and runs in browsers or Node.
-- Build-time asset packs or meshes in code. Build geometry directly with `geometry.*`, `createModel`, and `buildMesh`, or bake glTF `.glb` files ahead of time with `tools/pack.ts` into streaming `.bin` packs whose quantized buffers upload straight to the GPU without browser parsing or HTTP `Range` requests.
+- Build-time asset packs or meshes in code. Build geometry directly with `geometry.*`, `createModel`, and `buildMesh`, or bake glTF `.glb` files ahead of time with `npx zorzajs pack` into streaming `.bin` packs whose quantized buffers upload straight to the GPU without browser parsing or HTTP `Range` requests.
 - Built for restrictive iframes and deterministic simulation. Everything runs cleanly inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no `blob:` workers), and `zorzajs/physics` produces bit-identical results across Node and Chrome with FNV-1a hashing and binary snapshots.
 
 ## How it compares to other web 3D engines
@@ -76,7 +76,7 @@ When should you pick one of the established engines instead? If you need WebGL 2
 | Renderer | `zorzajs` | Forward HDR PBR (GGX with multiple scattering and specular AA), `KHR_materials_specular`, unlit, vertex colors, per-instance and animated texture transforms (`setTextureTransform`), morph targets, instancing with per-axis scale and mirrors, culled static chunks |
 | Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, hemisphere ambient light, exp² fog, bloom, DoF, auto exposure, 3D LUTs, dynamic resolution, GPU billboard particles |
 | Scene lifecycle | `zorzajs` | Generation-checked instance handles, in-place material swaps, parent and joint attachments, projected HTML anchors, single-call `destroy()` |
-| Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer (`tools/pack.ts`), Three.js-compatible primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight` |
+| Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer (`npx zorzajs pack`), Three.js-compatible primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight` |
 | Animation | `zorzajs/anim` | Skeletons, clips, layered state graphs, morph weights, material UV tracks, two-bone IK, look-at, spring bones |
 | Audio | `zorzajs/audio` | Buses, ducking, snapshots, spatial audio, procedural reverb, music stems, dialogue queues |
 | Input | `zorzajs/input` | Action maps, layered contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay |
@@ -120,7 +120,7 @@ Start at the [documentation index](docs/README.md), or jump straight to:
 
 ## Requirements
 
-Running in the browser requires WebGPU in a secure context (`https://` or `localhost`); see [Requirements](docs/start/requirements.md). Type-checking against `zorzajs` requires TypeScript 6.0+, and running the CLI tools from a clone of this repo requires Node.js 24+.
+Running in the browser requires WebGPU in a secure context (`https://` or `localhost`). Type-checking the npm package requires TypeScript 5.7.2 or newer, with `@webgpu/types` for browser projects on TypeScript 5.x. Running the tools from a source checkout requires Node.js 24+. [Installing](docs/start/installing.md) · [Requirements](docs/start/requirements.md)
 
 ## Name and license
 

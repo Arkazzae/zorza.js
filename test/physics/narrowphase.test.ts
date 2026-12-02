@@ -199,6 +199,27 @@ test('narrow phase: convex shapes against a plane', () => {
   }
 });
 
+test('narrow phase: a shallow box–disc contact stays on the near face with a cached axis', () => {
+  // Pose and cached axis from the disc pile, seed 1 at step 328. The real
+  // overlap is about 49 nm. Rejecting a thin GJK tetrahedron here put the
+  // contact on the underside of the box, with a reported depth of 43.3 mm.
+  proxyA.setShape(S.boxShape(1, 0.04, 1));
+  proxyA.setTransform([0, -0.02, 0], 0, [1, 0, 0, 0, 1, 0, 0, 0, 1], 0);
+  proxyB.setShape(S.cylinderShape(0.0195, 0.0033));
+  proxyB.setTransform([-0.045569452316752, 0.001650118046572147, -0.06028514745586487], 0, [
+    0.4004123762256374, 0.0000034280593710552544, -0.916335052780143,
+    0.000008561077236853372, -0.9999999999633551, -1.0704760192030064e-10,
+    -0.9163350527465635, -0.000007844772298502257, -0.4004123762403127,
+  ], 0);
+  mb.reset();
+  cache.set([0, 1, 0, 1]);
+  NP[NP_SPEC] = 0.00041342076939498453; NP[NP_FACE_TOL] = 0.0002; NP[NP_ID_BASE] = 0;
+  collideConvexPair(proxyA, proxyB, cache, 0, mb);
+  assert.ok(mb.count > 0);
+  assert.ok(mb.n[1] > 0.9999, `normal ${Array.from(mb.n)}`);
+  assert.ok(Math.abs(mb.minSeparation()) < 1e-6, `separation ${mb.minSeparation()}`);
+});
+
 test('narrow phase: resting face contacts give stable 4-point manifolds', () => {
   // Box on box and disc on disc, slightly penetrating, many small perturbations:
   // always a face normal and four points.

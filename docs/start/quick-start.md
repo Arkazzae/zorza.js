@@ -57,10 +57,10 @@ If you omit `--mode plain`, `tools/serve.ts` wraps pages in an opaque-origin san
 
 ## 3. Load a glTF model from a pack
 
-From the clone, pack the model into a file the game can stream.
+From your game project, pack the model into a file the browser can stream.
 
 ```sh
-node tools/pack.ts level.glb --out public/level.bin --stats
+npx zorzajs pack level.glb --out public/level.bin --stats
 ```
 
 In the game, load the pack and use its scene descriptions.
@@ -68,7 +68,7 @@ In the game, load the pack and use its scene descriptions.
 ```ts
 import { fetchPackStream, placeModel } from 'zorzajs';
 
-const pack = await fetchPackStream(new URL('./level.bin', import.meta.url).href);
+const pack = await fetchPackStream('/level.bin');
 const content = await pack.content();
 const scene = await engine.createScene({
   meshes: content.meshes,

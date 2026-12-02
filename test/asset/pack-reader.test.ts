@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alignUp, crc32, encodePackHeader } from '../../src/asset/pack-format.ts';
+import { PACK_VERSION, alignUp, crc32, encodePackHeader } from '../../src/asset/pack-format.ts';
 import type { PackToc } from '../../src/asset/pack-format.ts';
 import { openPack, openPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import { buildPack } from '../../tools/pack/build.ts';
@@ -216,6 +216,17 @@ test('buffer mode detects header, TOC and section corruption and wrong file leng
   const pack = await openPack(flip(s.offset + 1));
   await assert.rejects(pack.section(0), /checksum mismatch \(corrupt data\)/);
   await assert.rejects(pack.mesh(0), /checksum mismatch/);
+});
+
+test('buffer and stream readers give the repack command for another format version', async () => {
+  const bytes = samplePack().slice();
+  const version = PACK_VERSION + 1;
+  const { header } = await openPack(bytes);
+  bytes.set(encodePackHeader({ ...header, version }));
+  const message = new RegExp(`unsupported format version ${version} \\(this reader supports ${PACK_VERSION}\\).*npx zorzajs pack`);
+  const error = { name: 'PackError', message };
+  await assert.rejects(openPack(bytes), error);
+  await assert.rejects(openPackStream(chunked(bytes, () => 11)), error);
 });
 
 /** Rewrites a pack with a mutated TOC (valid checksums), keeping every section's bytes. */
