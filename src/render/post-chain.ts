@@ -15,7 +15,7 @@ import type { QualityKnobs } from './quality.ts';
 import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
 import type { OutputInputs } from './output-pass.ts';
 import {
-  createPostFrame, createPostSettings, settingsFlags, writePostUniforms, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DOF, FLAG_LUT,
+  createPostFrame, createPostSettings, settingsFlags, writePostUniforms, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DISPLAY_COLOR, FLAG_DOF, FLAG_LUT,
   PostStruct, POST_FLOATS, type PostFrame, type PostSettings,
 } from './post-settings.ts';
 import { lutIndex, neutralLut, LUT_DEFAULT_SIZE, type ColorLut } from './post-lut.ts';
@@ -173,7 +173,7 @@ export function setColorLut(device: GPUDevice, mem: GpuMemory, chain: PostChain,
  */
 export function preparePost(
   device: GPUDevice, mem: GpuMemory, chain: PostChain, t: RenderTargets, timer: GpuTimer,
-  fovY: number, near: number, dt: number, frameIndex: number, frameMs: number,
+  fovY: number, near: number, dt: number, frameIndex: number, frameMs: number, displayColor = false,
 ): void {
   const s = chain.settings, cfg = chain.dynresConfig, st = chain.dynres;
   const canvasW = t.canvasWidth, canvasH = t.canvasHeight;
@@ -208,6 +208,8 @@ export function preparePost(
 
   // Effects that can run: requested ∧ allowed by the knobs ∧ resources.
   let flags = settingsFlags(s, t.renderWidth < canvasW || t.renderHeight < canvasH);
+  // Metering and bloom require scene-linear radiance. The display fog path writes sRGB ahead of compositing.
+  if (displayColor) flags = (flags & ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) | FLAG_DISPLAY_COLOR;
   if (chain.lutNeutral) flags &= ~FLAG_LUT;
   if (!chain.bloom) flags &= ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE);
   if (!chain.dof || !t.depthReadable) flags &= ~FLAG_DOF;

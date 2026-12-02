@@ -31,7 +31,7 @@
 // asynchronous.
 
 import forwardWgsl, {
-  forwardModuleName, forwardModuleWgsl, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
+  forwardModuleName, forwardModuleWgsl, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
@@ -39,7 +39,7 @@ import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type Pip
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, layoutEntries } from './bindings.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import {
-  ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_FOG, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH,
+  ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_SPECULAR_SHIFT,
   FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_SPECULAR,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_STATES, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
@@ -48,6 +48,8 @@ import {
 import { LAYOUT_SKINNED } from './meshes.ts';
 
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
+// Compact HDR has only five mantissa bits in blue. Keep subpixel precision when blending sRGB before the canvas.
+export const DISPLAY_COLOR_FORMAT: GPUTextureFormat = 'rgba16float';
 
 /** Texture set compiled with the engine (the common glTF PBR set). */
 export const TEX_DEFAULT = TEX_BASE | TEX_NORMAL | TEX_ORM;
@@ -189,6 +191,7 @@ export function moduleFeatures(word: number): number {
     | (featureSpecular(word) !== 0 ? MODULE_SPECULAR : 0)
     | (stretch ? MODULE_STRETCH : 0)
     | ((word & FEATURE_FOG) !== 0 ? MODULE_FOG : 0)
+    | ((word & FEATURE_DISPLAY_COLOR) !== 0 ? MODULE_DISPLAY_COLOR : 0)
     | ((word & FEATURE_ADDITIVE) !== 0 ? MODULE_ADDITIVE : 0)
     | ((word & FEATURE_BASE_UV) !== 0 ? MODULE_BASE_UV : 0);
 }
@@ -259,6 +262,8 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const word = variantWord(fp.features, variant), base = baseVariant(variant);
   const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
+  const displayColor = (word & FEATURE_DISPLAY_COLOR) !== 0;
+  const colorFormat = displayColor ? DISPLAY_COLOR_FORMAT : fp.colorFormat;
   // An additive material is blended (ALPHA_BLEND) and draws with fs_additive, under the same blend state (materials.ts FEATURE_ADDITIVE).
   const additive = (word & FEATURE_ADDITIVE) !== 0;
   // A stretch twin draws with the stretch entry points; its mirror twin with the same ones and clockwise front faces.
@@ -274,7 +279,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${fp.colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}`;
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
@@ -296,7 +301,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
       constants: features !== 0
         ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps }
         : maps,
-      targets: [{ format: fp.colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
+      targets: [{ format: colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
     },
     primitive: { topology: 'triangle-list', frontFace: mirror ? 'cw' : 'ccw', cullMode: doubleSided ? 'none' : 'back' },
     depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: alpha !== ALPHA_BLEND, depthCompare: 'greater-equal' },

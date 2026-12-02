@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import forwardWgsl, {
-  FORWARD_FOG_EDITS, forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_SPECULAR,
+  FORWARD_FOG_EDITS, forwardModuleName, forwardModuleWgsl, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_SPECULAR,
 } from '../../shaders/forward.wgsl.ts';
 import { FOG_WGSL } from '../../shaders/fog.wgsl.ts';
 import { shadowDepthMorphWgsl, shadowDepthWgsl, shadowTileWgsl } from '../../shaders/shadow.wgsl.ts';
@@ -21,7 +21,7 @@ import {
 } from '../../src/render/forward-pipelines.ts';
 import { FRAME_FLOATS, F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import {
-  ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_FOG, FEATURE_LOW, FEATURE_MORPH, GROUP_SPECULAR, TEX_ALL, TEX_BASE, UNLIT, buildMaterialTables, groupFeatures,
+  ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_LOW, FEATURE_MORPH, GROUP_SPECULAR, TEX_ALL, TEX_BASE, UNLIT, buildMaterialTables, groupFeatures,
   materialFeatures,
 } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
@@ -194,18 +194,18 @@ test('the fog bit: bit 26, in the material\'s half of a scene built with fog unl
   assert.equal(FEATURE_FOG & (FEATURE_MORPH | FEATURE_LOW), 0);
   assert.equal(materialFeatures(MATERIAL), 0);
   assert.equal(materialFeatures({ ...MATERIAL, fog: true }), 0);
-  assert.equal(materialFeatures(MATERIAL, true), FEATURE_FOG);
-  assert.equal(materialFeatures({ ...MATERIAL, fog: false }, true), 0);
-  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, baseColorTexture: 0 }, true), TEX_BASE | UNLIT | FEATURE_FOG);
+  assert.equal(materialFeatures(MATERIAL, 'hdr'), FEATURE_FOG);
+  assert.equal(materialFeatures({ ...MATERIAL, fog: false }, 'hdr'), 0);
+  assert.equal(materialFeatures({ ...MATERIAL, unlit: true, baseColorTexture: 0 }, 'hdr'), TEX_BASE | UNLIT | FEATURE_FOG);
   assert.equal(moduleFeatures(FEATURE_FOG), MODULE_FOG);
   assert.equal(moduleFeatures(UNLIT | FEATURE_FOG), MODULE_EXTENDED | MODULE_FOG);
   assert.equal(moduleFeatures(TEX_ALL | (1 << 9) | FEATURE_FOG | FEATURE_MORPH), MODULE_SPECULAR | MODULE_MORPH | MODULE_EXTENDED | MODULE_FOG);
   assert.equal(groupFeatures(FEATURE_FOG), 0);
   assert.equal(groupFeatures(FEATURE_FOG | (1 << 9)), GROUP_SPECULAR);
-  const t = buildMaterialTables([MATERIAL, { ...MATERIAL, name: 'sky', fog: false }], 0, true);
+  const t = buildMaterialTables([MATERIAL, { ...MATERIAL, name: 'sky', fog: false }], 0, 'hdr');
   assert.deepEqual([...t.featuresOf], [FEATURE_FOG, 0]);
   assert.deepEqual([...buildMaterialTables([MATERIAL, { ...MATERIAL, name: 'sky', fog: false }], 0).featuresOf], [0, 0]);
-  assert.throws(() => buildMaterialTables([{ ...MATERIAL, fog: 0 as unknown as boolean }], 0, true), /material 0 \(m\): fog must be a boolean/);
+  assert.throws(() => buildMaterialTables([{ ...MATERIAL, fog: 0 as unknown as boolean }], 0, 'hdr'), /material 0 \(m\): fog must be a boolean/);
 });
 
 /** A device that records what the forward pipelines are created with. */
@@ -259,14 +259,14 @@ test('variants: a scene with fog compiles the fog variant of each material and t
   assert.ok(modules.every((m) => !m.includes('fog')), modules.join());
   const before = new Set(modules);
   // With fog: the sky keeps every variant it had; each other material gets the variant of its word with the fog bit.
-  const fogged = forwardVariantsFor(content, forward, true);
+  const fogged = forwardVariantsFor(content, forward, 'hdr');
   assert.equal(fogged.size, plain.size);
   const sky = 4;
   for (const layout of [LAYOUT_STATIC, LAYOUT_SKINNED]) {
     const skyVariant = variantOf(materialFeatures(MATERIALS[sky]), layout, ALPHA_OPAQUE, 1);
     assert.ok(plain.has(skyVariant) && fogged.has(skyVariant));
     for (let m = 0; m < sky; m++) {
-      const word = materialFeatures(MATERIALS[m], true);
+      const word = materialFeatures(MATERIALS[m], 'hdr');
       assert.ok(word & FEATURE_FOG);
       const v = variantOf(featureIndex(forward.features, word, 'm'), layout, [ALPHA_OPAQUE, ALPHA_MASK, ALPHA_BLEND, ALPHA_OPAQUE][m], m === 1 ? 1 : 0);
       assert.ok(fogged.has(v), `material ${m}`);
@@ -288,12 +288,64 @@ test('variants: a scene with fog compiles the fog variant of each material and t
   }
   // The shadow views draw fog words with the depth pipelines of their base variant (fog changes no depth), and a fog
   // word on a mesh with morph targets with the morph ones.
-  const morphWord = materialFeatures(MATERIAL, true) | FEATURE_MORPH;
+  const morphWord = materialFeatures(MATERIAL, 'hdr') | FEATURE_MORPH;
   const morphVariant = variantOf(featureIndex(forward.features, morphWord, 'm'), LAYOUT_STATIC, ALPHA_OPAQUE, 0);
   await ensureShadowMorph(shadows);
   fillShadowDepth(shadows);
   for (const v of fogged) assert.equal(shadows.depth[v], shadows.byBase[v % BASE_VARIANTS]);
   assert.equal(shadows.depth[morphVariant], shadows.morphDepth[0]);
+});
+
+test('display fog compiles colour conversion for every surface and mixes before premultiplying alpha', async () => {
+  const { cache, modules, pipelines } = recordingCache();
+  const { forward, ready } = createForwardPipelines(cache, 'rg11b10ufloat', 4);
+  await ready;
+  const content: SceneContent = { meshes: [quadMesh('q', 0)], textures: [], materials: MATERIALS, statics: [], lights: [] };
+  const variants = forwardVariantsFor(content, forward, 'srgb');
+  await ensureForwardVariants(forward, variants);
+  const words = Array.from(variants, v => variantWord(forward.features, v));
+  assert.ok(words.every(word => (word & FEATURE_DISPLAY_COLOR) !== 0));
+  assert.deepEqual(words.filter(word => !(word & FEATURE_FOG)), [UNLIT | FEATURE_DISPLAY_COLOR]);
+  assert.deepEqual(modules.filter(m => m.endsWith('.srgb')).sort(), ['forward.extended.fog.srgb', 'forward.extended.srgb', 'forward.fog.srgb']);
+  for (const [name, pipeline] of pipelines) {
+    assert.equal(Array.from(pipeline.fragment!.targets)[0]?.format, name.endsWith('.srgb') ? 'rgba16float' : 'rg11b10ufloat');
+  }
+
+  const withFog = forwardModuleWgsl(MODULE_DISPLAY_COLOR | MODULE_FOG);
+  const mixed = 'mix(displaySurface(shadeSurface(in, s)), frame.fog.rgb, fogFactor(in.clip))';
+  assert.ok(withFog.includes(`return vec4f(${mixed}, 1.0);`));
+  assert.ok(withFog.includes(`return vec4f(${mixed} * s.alpha, s.alpha);`));
+  const exempt = forwardModuleWgsl(MODULE_DISPLAY_COLOR | MODULE_EXTENDED);
+  assert.ok(exempt.includes('return vec4f(displaySurface(shadeSurface(in, s)), 1.0);'));
+  assert.ok(!exempt.includes('fogFactor('));
+});
+
+test('switching fog spaces rebinds the correct render targets and reuses their allocations', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 3, 0, 0, 0);
+    const content: SceneContent = {
+      meshes: [quadMesh('q', 0)], textures: [], materials: MATERIALS,
+      statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }], lights: [],
+    };
+    const hdr = await engine.createScene(content, { fog: { density: 0.1 } });
+    const srgb = await engine.createScene(content, { fog: { space: 'srgb', density: 0.1 } });
+    const colors = [hdr, srgb, hdr, srgb].map((scene, i) => {
+      engine.frame(scene, camera, (i + 1) * 16);
+      return { format: engine.stats.colorFormat, bytes: engine.stats.targetBytes };
+    });
+    assert.deepEqual(colors.map(c => c.format), ['rg11b10ufloat', 'rgba16float', 'rg11b10ufloat', 'rgba16float']);
+    assert.ok(colors[1].bytes > colors[0].bytes);
+    assert.ok(colors.slice(1).every(c => c.bytes === colors[1].bytes));
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
 });
 
 /** The fake WebGPU, recording the shader modules the engine creates and the floats of each upload of the frame block. */
@@ -470,7 +522,11 @@ test('sceneColorForDisplay: the scene colour each tone mapper shows as a given s
 
 test('SceneOptions.fog is checked when the scene is built', () => {
   const d = createFog({});
+  assert.equal(d.space, 'hdr');
   assert.deepEqual([[...d.color], d.density], [[0.012, 0.010, 0.009], 0]);
+  assert.equal(createFog({ space: 'srgb', color: [0, 0.5, 1] }).space, 'srgb');
+  assert.throws(() => createFog({ space: 'srgb', color: [0, 0.5, 1.001] }), /display sRGB/);
+  assert.throws(() => createFog({ space: 'linear' as never }), /fog\.space/);
   assert.throws(() => createFog({ density: -1 }), /density must be a finite number ≥ 0/);
   assert.throws(() => createFog({ density: Number.NaN }), /density/);
   assert.throws(() => createFog({ color: [1, 1] }), /color must be three finite numbers/);

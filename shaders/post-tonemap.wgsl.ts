@@ -18,7 +18,7 @@ const f = wgslFloat;
 const [A, B, C, D, E] = ACES_FIT;
 const P = AGX_POLY.map(f);
 
-export default /* wgsl */ `
+const tonemap: string = /* wgsl */ `
 const TM_LINEAR: u32 = ${TONEMAP_LINEAR}u;
 const TM_ACES: u32 = ${TONEMAP_ACES}u;
 const TM_AGX: u32 = ${TONEMAP_AGX}u;
@@ -71,4 +71,18 @@ fn linearToSrgb(c: vec3f) -> vec3f {
   let hi = 1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055;
   return select(hi, lo, c <= vec3f(0.0031308));
 }
-` as string;
+
+fn sceneToDisplay(hdr: vec3f, exposure: f32, mode: u32) -> vec3f {
+  let exposed = max(hdr * exposure, vec3f(0.0));
+  return linearToSrgb(clamp(toneMap(exposed, mode), vec3f(0.0), vec3f(1.0)));
+}
+`;
+
+/** Colour conversion inside forward fragments in a scene with display-space fog. */
+export const DISPLAY_SURFACE_WGSL: string = `${tonemap}
+fn displaySurface(hdr: vec3f) -> vec3f {
+  return sceneToDisplay(hdr, frame.exposure.x, u32(frame.post.z));
+}
+`;
+
+export default tonemap;

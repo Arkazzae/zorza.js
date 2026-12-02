@@ -42,6 +42,7 @@ import {
 import { FrameFogStruct, FrameStruct } from '../src/render/frame-uniforms.ts';
 import common from './common.wgsl.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
+import { DISPLAY_SURFACE_WGSL } from './post-tonemap.wgsl.ts';
 import { MORPH_DECLARATIONS_WGSL, MORPH_VERTEX_WGSL } from './morph.wgsl.ts';
 import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/brdf.ts';
@@ -585,13 +586,14 @@ export const MODULE_FOG = 16;
 export const MODULE_STRETCH = 32;
 export const MODULE_ADDITIVE = 64;
 export const MODULE_BASE_UV = 128;
+export const MODULE_DISPLAY_COLOR = 256;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
   const stretch = (features & MODULE_STRETCH) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}`;
 }
 
 // An animated base-colour placement (materials.ts FEATURE_BASE_UV; ARCHITECTURE §8, Material animation): the base colour
@@ -635,9 +637,35 @@ export const FORWARD_ADDITIVE_PIECE: readonly [string, string] = [
 
 const stretchText = new Map<number, string>();
 const additiveText = new Map<number, string>();
+const displayText = new Map<number, string>();
+
+function forwardDisplayWgsl(features: number): string {
+  const cached = displayText.get(features);
+  if (cached !== undefined) return cached;
+
+  const fog = (features & MODULE_FOG) !== 0;
+  const base = forwardModuleWgsl(features & ~(MODULE_DISPLAY_COLOR | MODULE_FOG));
+  const display = 'displaySurface(shadeSurface(in, s))';
+  const color = fog ? `mix(${display}, frame.fog.rgb, fogFactor(in.clip))` : display;
+  const helpers = DISPLAY_SURFACE_WGSL + (fog ? FOG_WGSL : '');
+  const edits: (readonly [string, string, number])[] = [
+    ['\n@fragment\nfn fs_opaque(', `\n${helpers}\n@fragment\nfn fs_opaque(`, 1],
+    ['  return vec4f(shadeSurface(in, s), 1.0);', `  return vec4f(${color}, 1.0);`, 2],
+    ['  return vec4f(shadeSurface(in, s) * s.alpha, s.alpha);', `  return vec4f(${color} * s.alpha, s.alpha);`, 1],
+  ];
+  if (fog) edits.push([FrameStruct.wgsl, FrameFogStruct.wgsl, 1]);
+  if (features & MODULE_ADDITIVE) {
+    edits.push(['  return vec4f(shadeSurface(in, s) * s.alpha, 0.0);', `  return vec4f(${color} * s.alpha, 0.0);`, 1]);
+  }
+  const text = editText(base, edits, 'display colour');
+  displayText.set(features, text);
+  return text;
+}
 
 /** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
 export function forwardModuleWgsl(features: number): string {
+  // Display fog mixes after colour conversion, while each fragment still has its own depth and straight alpha.
+  if (features & MODULE_DISPLAY_COLOR) return forwardDisplayWgsl(features);
   // Additive is made last of all: its piece is appended to the text with every other feature, fog included.
   if (features & MODULE_ADDITIVE) {
     const base = features & ~MODULE_ADDITIVE;

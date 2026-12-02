@@ -1,4 +1,5 @@
-// Output pass: the one full-screen pass to the canvas.
+// Output pass: the one full-screen pass to the canvas. A scene with display-space fog
+// already supplies sRGB through its forward pass.
 //   scene colour (dynamic-resolution sub-rectangle, bilinear; contrast-adaptive sharpening when
 //   upscaled) → depth of field composite → bloom (energy-conserving mix) → vignette → exposure
 //   (manual × automatic) → tone mapping → sRGB → 3D LUT → film grain → dither.
@@ -75,7 +76,9 @@ fn hash01(p: vec3u) -> f32 {
 @fragment
 fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   let flags = post.mode.y;
-  var expo = frame.exposure.x;
+  let debugRampOn = (flags & FLAG_DEBUG_RAMP) != 0u;
+  let displayColor = (flags & FLAG_DISPLAY_COLOR) != 0u && !debugRampOn;
+  var expo = select(frame.exposure.x, 1.0, displayColor);
   if ((flags & FLAG_AUTO_EXPOSURE) != 0u) { expo *= exposureState[1]; }
   let uv = v.uv * post.sceneUv.xy;
   var hdr: vec3f;
@@ -93,15 +96,15 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   if ((flags & FLAG_BLOOM) != 0u) {
     hdr = mix(hdr, textureSampleLevel(bloomTex, linearSampler, v.uv, 0.0).rgb, post.bloom.x);
   }
-  if ((flags & FLAG_DEBUG_RAMP) != 0u) { hdr = debugRamp(v.uv); }
+  if (debugRampOn) { hdr = debugRamp(v.uv); }
   if ((flags & FLAG_VIGNETTE) != 0u) {
     // 1 at the centre, 1 − vignette in the corners, quartic in the aspect-corrected radius.
     let d = (v.uv - 0.5) * vec2f(post.misc.y, 1.0);
     let r2 = dot(d, d) / (0.25 * (post.misc.y * post.misc.y + 1.0));
     hdr *= 1.0 - post.grade.y * r2 * r2;
   }
-  hdr = max(hdr * expo, vec3f(0.0));
-  var srgb = linearToSrgb(clamp(toneMap(hdr, post.mode.x), vec3f(0.0), vec3f(1.0)));
+  var srgb = hdr;
+  if (!displayColor) { srgb = sceneToDisplay(hdr, expo, post.mode.x); }
   if ((flags & FLAG_LUT) != 0u) {
     let n = post.misc.x;
     let graded = textureSampleLevel(lutTex, linearSampler, srgb * ((n - 1.0) / n) + 0.5 / n, 0.0).rgb;

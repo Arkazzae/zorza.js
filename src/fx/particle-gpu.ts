@@ -70,6 +70,7 @@ function constants(names: readonly string[], k: Kind): Record<string, number> {
  */
 export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: readonly Kind[]): Promise<ParticleGpu> {
   const device = r.device, cache = r.cache, mem = rs.mem;
+  const displayColor = rs.fog?.space === 'srgb';
   beginLoad(cache);
   try {
     const module = shaderModule(cache, 'particles', particlesWgsl);
@@ -80,14 +81,15 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
     const softLayout = depthLayout !== null ? pipelineLayout(cache, 'particles.soft', [r.forward.frameLayout, kindLayout, depthLayout]) : null;
     const names: string[] = [];
     const pipeline = (k: Kind, soft: boolean): Promise<GPURenderPipeline> => {
-      const name = `particles${k.pipelineKey}${soft ? '.soft' : ''}.${r.colorFormat}.x${r.knobs.msaa}`;
+      const name = `particles${k.pipelineKey}${soft ? '.soft' : ''}.${rs.colorFormat}.x${r.knobs.msaa}${displayColor ? '.srgb' : ''}`;
       names.push(name);
       return renderPipeline(cache, name, {
         layout: soft ? softLayout! : layout,
         vertex: { module, entryPoint: 'vs_particle', constants: constants(PARTICLE_VERTEX_CONSTANTS, k) },
         fragment: {
-          module, entryPoint: soft ? 'fs_particle_soft' : 'fs_particle', constants: constants(PARTICLE_FRAGMENT_CONSTANTS, k),
-          targets: [{ format: r.colorFormat, blend: PREMULTIPLIED }],
+          module, entryPoint: soft ? 'fs_particle_soft' : 'fs_particle',
+          constants: { ...constants(PARTICLE_FRAGMENT_CONSTANTS, k), DISPLAY_COLOR: displayColor ? 1 : 0 },
+          targets: [{ format: rs.colorFormat, blend: PREMULTIPLIED }],
         },
         // Four vertices per particle; billboards face the camera, so neither side is culled.
         primitive: { topology: 'triangle-strip', cullMode: 'none' },

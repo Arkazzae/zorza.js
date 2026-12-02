@@ -10,6 +10,7 @@ import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '.
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
+import type { FogSpace } from './fog.ts';
 import { fitSize, isPixels, texelBytes, texelSize, textureSourceKind } from './texture-sources.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
@@ -83,7 +84,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
  *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
  *   bit 27      additive blending (MaterialDesc.alphaMode 'additive')            material
- *   bits 28–29  reserved for morph targets
+ *   bit 28      forward pass writes display sRGB (SceneOptions.fog.space 'srgb') scene
+ *   bit 29      reserved for morph targets
  *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
  * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
@@ -127,6 +129,8 @@ export const FEATURE_FOG = 1 << 26;
  * module (shaders/forward.wgsl.ts); a material without it keeps its word and its pipeline.
  */
 export const FEATURE_ADDITIVE = 1 << 27;
+/** Every material in a display-fog scene writes sRGB, including materials with fog disabled. */
+export const FEATURE_DISPLAY_COLOR = 1 << 28;
 /**
  * A stretch twin row (ARCHITECTURE §5, Instance data): the geometry is drawn by instances with a per-axis scale, whose
  * ratios the vertex stage reads from the region behind the transform slots (the stretch entry points).
@@ -142,12 +146,13 @@ export const FEATURE_MIRROR = 1 << 31;
  * The material's half of its feature words: its texture set, its specular state, the additive bit for an additive
  * material and, in a scene built with fog (`fog`), the fog bit unless the material opts out.
  */
-export function materialFeatures(m: MaterialDesc, fog = false): number {
+export function materialFeatures(m: MaterialDesc, fog: FogSpace | null = null): number {
   return featuresOfPlacement(m, materialPlacement(m), fog);
 }
 
-function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: boolean): number {
-  return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT) | (fog && m.fog !== false ? FEATURE_FOG : 0)
+function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpace | null): number {
+  return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT)
+    | (fog !== null && m.fog !== false ? FEATURE_FOG : 0) | (fog === 'srgb' ? FEATURE_DISPLAY_COLOR : 0)
     | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0) | (p.base !== null ? FEATURE_BASE_UV : 0);
 }
 
@@ -641,7 +646,7 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
  * Validates the materials and builds their parameter data and tables (pure; createMaterialSet uploads them). `fog`:
  * the scene was built with fog, so the materials that do not opt out carry FEATURE_FOG.
  */
-export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount: number, fog = false): MaterialTables {
+export function buildMaterialTables(descs: readonly MaterialDesc[], textureCount: number, fog: FogSpace | null = null): MaterialTables {
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
   if (n > 65535) fail('too many materials');
@@ -936,7 +941,7 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf'>,
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly MaterialDesc[], textureDescs: readonly TextureDesc[], textures: readonly GPUTexture[],
-  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog = false,
+  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null,
 ): MaterialSet {
   const tables = buildMaterialTables(descs, textures.length, fog);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;

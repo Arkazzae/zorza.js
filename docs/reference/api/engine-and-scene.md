@@ -47,11 +47,25 @@ isWebGPUAvailable(): Promise<boolean>
 | `maxLights` | `max(64, content.lights.length)` | Maximum light slots |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
-| `fog` | none | `{ color?, density? }` enables fog variants and live `scene.fog` |
+| `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |
 | `ambient` | off | `{ sky?, ground?, intensity?, direction? }` (`AmbientDesc`): first values of `scene.ambient` (defaults `[1, 1, 1]`, `[1, 1, 1]`, `0`, `[0, 1, 0]`); a negative or non-finite value or a zero direction fails naming the field |
 | `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
 | `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
+
+### Fog
+
+`FogDesc.space` selects when the scene mixes exponential-squared fog. The default `'hdr'` uses scene-linear RGB and mixes before exposure and tone mapping. Use `'srgb'` to match the fog order of Three.js WebGL. Supply the displayed RGB components in `[0, 1]`.
+
+```ts
+const scene = await engine.createScene(content, {
+  fog: { space: 'srgb', color: [0.8, 0.9, 0.96], density: 0.02 },
+});
+```
+
+In `'srgb'`, the renderer applies manual exposure, tone mapping and sRGB conversion to each fragment, then mixes the fog and blends transparent layers. `MaterialDesc.fog: false` exempts a material from fog. Bloom and automatic exposure operate on HDR scenes. Use `scene.clearColor` in scene-linear RGB in either mode.
+
+The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog.density` to update the next frame. Density is per metre along the camera's view axis and defaults to zero. The default HDR fog colour is the default clear colour. The default sRGB fog colour uses that clear colour with Neutral tone mapping and exposure 1.
 
 ## Scene
 

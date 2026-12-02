@@ -204,6 +204,15 @@ export function linearToSrgb(c: number): number {
   return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
 }
 
+/** Exposure, tone mapping and sRGB encoding, also used for clear colour when the forward pass stores sRGB. */
+export function sceneToDisplay(out: Float64Array, mode: number, exposure: number, r: number, g: number, b: number): Float64Array {
+  toneMap(out, mode, Math.max(r * exposure, 0), Math.max(g * exposure, 0), Math.max(b * exposure, 0));
+  out[0] = linearToSrgb(clamp01(out[0]));
+  out[1] = linearToSrgb(clamp01(out[1]));
+  out[2] = linearToSrgb(clamp01(out[2]));
+  return out;
+}
+
 /** WGSL literal for a number (always with a decimal point or exponent). */
 export function wgslFloat(v: number): string {
   const s = String(v);

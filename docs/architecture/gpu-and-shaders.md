@@ -59,7 +59,8 @@ Every WGSL file (`shaders/*.wgsl.ts`) exports explicitly typed `: string` values
 | `25` | `FEATURE_MORPH` | `vs_static_morph` / `vs_skinned_morph`, `shadow.depth.morph` |
 | `26` | `FEATURE_FOG` | `FORWARD_FOG_EDITS` (scene fog minus opt-outs) |
 | `27` | `FEATURE_ADDITIVE` | `fs_additive` appended last after fog |
-| `28–29` | Reserved | Morph extensions |
+| `28` | `FEATURE_DISPLAY_COLOR` | Display sRGB in the forward pass (`.srgb` modules and pipelines) |
+| `29` | Reserved | Morph extensions |
 | `30–31` | `FEATURE_STRETCH`, `FEATURE_MIRROR` | `shaders/stretch.wgsl.ts`; mirror sets `frontFace: 'cw'` |
 
 Low 12 bits map directly to identity indices `0–2,559` (30,720 variants). Any higher feature word gets a stable index `2,560–5,439` in the engine-life table `ForwardPipelines.features` (up to `2,880` words; the 2,881st throws `EngineError`). Computing `variant = featureIndex * 12 + baseVariant` gives engine variants `0–65,279` and reserves `65,280–65,535` for custom pipelines. Forward and shadow depth tables both pre-size to `65,536`, and spawn lookup uses an allocation-free 8,192-slot open-addressed typed-array hash.

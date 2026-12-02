@@ -70,7 +70,7 @@ export const FrameStruct = defineStruct('Frame', FRAME_FIELDS);
  */
 export const FrameFogStruct = defineStruct('Frame', [
   ...FRAME_FIELDS,
-  // fog colour (linear, scene-referred RGB), w density (per metre)
+  // fog colour (scene-linear RGB or display sRGB), w density (per metre)
   ['fog', 'vec4f'],
 ]);
 

@@ -113,6 +113,7 @@ export const FLAG_SHARPEN = 32;
 export const FLAG_DOF = 64;
 export const FLAG_AUTO_EXPOSURE = 128;
 export const FLAG_DEBUG_RAMP = 256;
+export const FLAG_DISPLAY_COLOR = 512;
 
 /** Mid-grey the auto exposure maps the metered average to. */
 export const EXPOSURE_KEY = 0.18;
@@ -164,6 +165,7 @@ const FLAG_SHARPEN: u32 = ${FLAG_SHARPEN}u;
 const FLAG_DOF: u32 = ${FLAG_DOF}u;
 const FLAG_AUTO_EXPOSURE: u32 = ${FLAG_AUTO_EXPOSURE}u;
 const FLAG_DEBUG_RAMP: u32 = ${FLAG_DEBUG_RAMP}u;
+const FLAG_DISPLAY_COLOR: u32 = ${FLAG_DISPLAY_COLOR}u;
 `;
 
 /** Per-frame values the post uniform needs besides the settings. Preallocated, mutated in place. */

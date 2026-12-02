@@ -155,9 +155,9 @@ test('variants of a scene: twins add the stretch and mirror word of every materi
     materials: [{ ...MATERIAL, name: 'm' }, { ...MATERIAL, name: 'n', alphaMode: 'mask' }],
   };
   const plain = forwardVariantsFor(content, forward);
-  assert.deepEqual([...forwardVariantsFor(content, forward, false, [0, 0])], [...plain]);
+  assert.deepEqual([...forwardVariantsFor(content, forward, null, [0, 0])], [...plain]);
   const next = forward.features.next;
-  const twin = forwardVariantsFor(content, forward, false, [1, 0]);
+  const twin = forwardVariantsFor(content, forward, null, [1, 0]);
   // Two materials × the static layout × (stretch, mirror) more; the skinned mesh has none.
   assert.equal(twin.size, plain.size + 4);
   assert.equal(forward.features.next, next + 2);
@@ -175,7 +175,7 @@ test('fog and stretch: a fogged material on a twin row draws from the fog stretc
     materials: [{ ...MATERIAL, name: 'fogged' }, { ...MATERIAL, name: 'sky', fog: false }],
   };
   // The twin words of a scene with fog: the fogged material's with bits 26 and 30 (and 31), the sky's without 26.
-  const variants = forwardVariantsFor(content, forward, true, [1]);
+  const variants = forwardVariantsFor(content, forward, 'hdr', [1]);
   const words = [...variants].map((v) => variantWord(forward.features, v));
   const high = FEATURE_FOG | FEATURE_STRETCH | FEATURE_MIRROR;
   assert.deepEqual(words.map((w) => (w & high) >>> 0).sort((a, b) => a - b), [

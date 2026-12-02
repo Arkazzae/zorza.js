@@ -18,7 +18,8 @@ import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
 import {
-  createForwardPipelines, ensureForwardVariants, ensureMorphLayouts, featureIndex, materialLayoutFor, variantOf, type ForwardPipelines,
+  createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, featureIndex, materialLayoutFor,
+  variantOf, type ForwardPipelines,
 } from './forward-pipelines.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
@@ -44,6 +45,7 @@ import {
   type PostChain,
 } from './post-chain.ts';
 import { toneMapperId } from './post-settings.ts';
+import { sceneToDisplay } from './post-tonemap.ts';
 import {
   createSplitRequest, DEFAULT_CLEAR_COLOR, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
@@ -56,7 +58,7 @@ import { createShadowPipelines, ensureShadowMorph, ensureShadowStretch, fillShad
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
-import { createFog, writeFogUniforms, type Fog, type FogDesc } from './fog.ts';
+import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
 import {
   createAmbient, createAmbientCube, encodeAmbient, initAmbientPass, prepareAmbient, type Ambient, type AmbientCube, type AmbientDesc,
   type AmbientPass,
@@ -99,7 +101,10 @@ export interface Renderer {
   readonly res: FrameResources;
   readonly environments: EnvironmentStore;
   readonly defaults: MaterialDefaults;
-  readonly targets: RenderTargets;
+  /** Active render targets. A second set is needed only for display fog on compact HDR adapters. */
+  targets: RenderTargets;
+  readonly hdrTargets: RenderTargets;
+  displayTargets: RenderTargets | null;
   readonly fpass: ForwardPass;
   readonly timer: GpuTimer;
   readonly stats: Stats;
@@ -141,6 +146,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   stats.msaa = sampleCount;
   stats.colorFormat = colorFormat;
   stats.timestampQuery = timer.enabled;
+  const targets = createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField);
   return {
     gpu, device, cache, mem, knobs, colorFormat, forward, shadowPipelines, output, post, ambient, mips, frame, res,
     environments: createEnvironmentStore(device, mem, res, mips, knobs.environmentSize, () => { stats.textureBytes = mem.textureBytes; }),
@@ -149,7 +155,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
       else console.error('[zorza]', message);
     },
     defaults: createMaterialDefaults(device, mem, knobs.anisotropy),
-    targets: createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField),
+    targets, hdrTargets: targets, displayTargets: null,
     fpass: initForwardPass(timer.writes[PASS_MAIN]),
     timer, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0,
@@ -186,8 +192,8 @@ export interface SceneOptions {
    */
   lightCulling?: LightCulling;
   /**
-   * Fog (ARCHITECTURE §17; fog.ts): given, the scene compiles the fog variants of its materials (but those with
-   * MaterialDesc.fog false) and has a live Scene.fog; absent, it has no fog and costs nothing for it.
+   * Exponential-squared fog with a live Scene.fog (ARCHITECTURE §17; fog.ts).
+   * Choose linear HDR (default) or display sRGB when building the scene. MaterialDesc.fog can exempt a material.
    */
   fog?: FogDesc;
   /**
@@ -229,6 +235,8 @@ export interface SceneEffects extends LateDraws {
 }
 
 export interface RenderScene {
+  /** Colour attachment format shared by the scene's pipelines and bundles. */
+  readonly colorFormat: GPUTextureFormat;
   /** The scene's GPU memory scope (a child of the renderer's): everything the scene created, released by releaseRenderScene. */
   readonly mem: GpuMemory;
   readonly arena: MeshArena;
@@ -313,6 +321,8 @@ async function buildRenderScene(
     if (s.morphWeights !== undefined && mesh.morph === undefined) fail(`static ${i}: morph weights given for mesh ${s.mesh}, which has no morph targets`);
   }
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
+  const fogSpace = fog?.space ?? null;
+  const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;
   const ambient = createAmbient(opts.ambient);
   // Meshes whose instances may take a per-axis scale: the listed ones, and those of instanced statics placed with one.
   const { listed, twins } = stretchMeshes(content, opts.stretch, opts.mergeStatics !== false);
@@ -325,7 +335,7 @@ async function buildRenderScene(
   }
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
-  const variants = forwardVariantsFor(content, r.forward, fog !== null, twins);
+  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
@@ -342,7 +352,7 @@ async function buildRenderScene(
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
-    fog !== null,
+    fogSpace,
   );
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
@@ -415,7 +425,7 @@ async function buildRenderScene(
   });
 
   const world = buildStaticWorld({
-    device, mem, forward: r.forward, arena, materials, frameBindGroup, jointBuffer: staticJoints,
+    device, mem, forward: r.forward, colorFormat, arena, materials, frameBindGroup, jointBuffer: staticJoints,
     statics: content.statics, plan, mergedMeshBase: content.meshes.length, morph, morphLayout: r.forward.morphDrawLayout,
   });
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
@@ -443,7 +453,7 @@ async function buildRenderScene(
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   return {
-    mem, arena, materials, textures, world, chunkCenter,
+    mem, colorFormat, arena, materials, textures, world, chunkCenter,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
@@ -472,7 +482,7 @@ async function buildRenderScene(
  * `fp`.
  */
 export function forwardVariantsFor(
-  content: SceneContent, fp: ForwardPipelines | null = null, fog = false, twins?: ArrayLike<number>,
+  content: SceneContent, fp: ForwardPipelines | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -634,6 +644,8 @@ export interface FrameTime {
   frame: number;
 }
 
+const displayClearColor = new Float64Array(3);
+
 /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
 export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime): void {
   const device = r.device, stats = r.stats;
@@ -644,27 +656,32 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   if (!r.cache.frozen) freeze(r.cache);
   const canvas = r.gpu.canvas;
   const w = canvas.width, h = canvas.height;
-  if (w !== r.targets.canvasWidth || h !== r.targets.canvasHeight) {
-    resizeTargets(device, r.mem, r.targets, w, h);
-    resizeForwardPass(r.fpass, r.targets);
+  const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
+    : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
+  if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
+    resizeTargets(device, r.mem, targets, w, h);
+    resizeForwardPass(r.fpass, targets);
+    r.targets = targets;
+    stats.colorFormat = targets.colorFormat;
     r.post.outputDirty = true;
   }
   updateCamera(camera, w / h);
+  const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform.
-  preparePost(device, r.mem, r.post, r.targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs);
+  preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor);
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
   // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
-  prepareSplit(device, r.cache, r.mem, r.fpass, r.targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth);
+  prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth);
   r.fpass.late = fx;
   if (r.post.outputDirty) {
-    resizeOutputPass(device, r.output, r.targets, r.post.inputs, r.fpass.shown);
+    resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
     r.post.outputDirty = false;
   }
   // The main pass keeps its depth only on frames something reads the scene depth.
   r.fpass.depth.depthStoreOp = r.post.needsDepth ? 'store' : 'discard';
-  const rw = r.targets.renderWidth, rh = r.targets.renderHeight;
+  const rw = targets.renderWidth, rh = targets.renderHeight;
 
   const f = r.frame.f32, u = r.frame.u32;
   f.set(camera.viewProj, F_VIEW_PROJ);
@@ -678,7 +695,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
   f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = r.post.scale;
   const ps = r.post.settings;
-  f[F_POST] = ps.bloom; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapperId(ps.toneMapper);
+  const toneMapper = toneMapperId(ps.toneMapper);
+  f[F_POST] = ps.bloom; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper;
   f[F_POST + 3] = scene.environment.ggx ? 1 : 0;
   u[F_COUNTS] = scene.lights.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
   const sl = scene.lights;
@@ -713,12 +731,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const c3 = performance.now();
 
   const encoder = device.createCommandEncoder();
-  setClearColor(r.fpass, scene.clearColor[0], scene.clearColor[1], scene.clearColor[2]);
+  const clear = scene.clearColor;
+  const targetClear = displayColor ? sceneToDisplay(displayClearColor, toneMapper, scene.exposure, clear[0], clear[1], clear[2]) : clear;
+  setClearColor(r.fpass, targetClear[0], targetClear[1], targetClear[2]);
   const shadowPasses = encodeShadows(scene.shadows, encoder);
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
-  const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, r.targets);
-  executePost(r.post, encoder, r.targets);
+  const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
+  executePost(r.post, encoder, targets);
   executeOutputPass(r.output, encoder, canvasView(r));
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (1 << PASS_OUTPUT) | r.post.passMask | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask
@@ -798,7 +818,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.gpuMs.ambient = r.timer.ms[PASS_AMBIENT];
   stats.opaqueColor = r.fpass.split ? 1 : 0;
   stats.opaqueDepth = r.fpass.opaqueDepth ? 1 : 0;
-  stats.opaqueColorBytes = r.targets.opaqueColorBytes;
+  stats.opaqueColorBytes = targets.opaqueColorBytes;
   const sh = scene.shadows, cl = scene.clusters;
   cpu.shadow = sh.ms;
   cpu.cluster = cl.ms;

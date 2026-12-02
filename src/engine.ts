@@ -92,7 +92,7 @@ export interface SceneOptions extends RenderSceneOptions {
    */
   particles?: readonly ParticleKindDesc[];
 }
-export type { Fog, FogDesc } from './render/fog.ts';
+export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 export type { SpawnOptions } from './render/dynamic-draws.ts';
@@ -305,9 +305,8 @@ export interface Scene {
    */
   readonly clearColor: Float64Array;
   /**
-   * The fog of a scene built with SceneOptions.fog (ARCHITECTURE §17), else null: a plain record whose colour
-   * (linear scene-referred RGB, like clearColor) and density may be written at any time and apply from the next
-   * frame, at no cost. Fog cannot be added to a scene built without it.
+   * The fog of a scene built with SceneOptions.fog (ARCHITECTURE §17), else null. Write its colour in Fog.space
+   * and its density at any time to update the next frame. The space is fixed at scene build.
    */
   readonly fog: Fog | null;
   /**

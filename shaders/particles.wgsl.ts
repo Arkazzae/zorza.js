@@ -21,6 +21,7 @@ import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { FRAME_GROUP, bindingsWgsl, type BindingDef } from '../src/render/bindings.ts';
 import { defineStruct } from '../src/render/struct-layout.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
+import { DISPLAY_SURFACE_WGSL } from './post-tonemap.wgsl.ts';
 
 // GPUShaderStage values (literals so this module loads in Node).
 const VERTEX = 1;
@@ -228,6 +229,7 @@ ${bindingsWgsl(0, FRAME_BINDINGS)}
 ${bindingsWgsl(1, PARTICLE_GROUP)}
 ${bindingsWgsl(2, PARTICLE_DEPTH_GROUP)}
 ${FOG_WGSL}
+${DISPLAY_SURFACE_WGSL}
 
 // A sorted kind reads ring positions from order[]; the others draw their ring in spawn order.
 override SORTED: bool = false;
@@ -244,6 +246,7 @@ override LIT: bool = false;
 // A sprite texture; without one, a round soft dot.
 override TEXTURED: bool = false;
 override FOG: bool = false;
+override DISPLAY_COLOR: bool = false;
 
 ${PARTICLE_MOTION_WGSL}
 
@@ -373,14 +376,19 @@ fn shadeParticle(in: VsOut) -> vec4f {
     }
     c = vec4f(c.rgb * light, c.a);
   }
+  var rgb = c.rgb;
+  if (DISPLAY_COLOR) {
+    rgb = displaySurface(rgb);
+    if (FOG) { rgb = mix(rgb, frame.fog.rgb, fogFactor(in.clip)); }
+  }
   let a = max(c.a, 0.0);
-  return vec4f(c.rgb * a, a * (1.0 - kind.life.z));
+  return vec4f(rgb * a, a * (1.0 - kind.life.z));
 }
 
 @fragment
 fn fs_particle(in: VsOut) -> @location(0) vec4f {
   var c = shadeParticle(in);
-  if (FOG) { c = applyFog(c, in.clip); }
+  if (FOG && !DISPLAY_COLOR) { c = applyFog(c, in.clip); }
   return c;
 }
 
@@ -392,7 +400,7 @@ fn fs_particle_soft(in: VsOut) -> @location(0) vec4f {
   let near = frame.camera.w;
   let gap = near / max(scene, 1e-30) - near / max(in.clip.z, 1e-30);
   c *= clamp(gap / kind.life.w, 0.0, 1.0);
-  if (FOG) { c = applyFog(c, in.clip); }
+  if (FOG && !DISPLAY_COLOR) { c = applyFog(c, in.clip); }
   return c;
 }
 `;

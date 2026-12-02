@@ -1,20 +1,27 @@
 // Fog (ARCHITECTURE §17): exponential squared fog evaluated in the forward fragment shader (shaders/fog.wgsl.ts),
-// f = 1 − exp(−(density · d)²), mixed into linear scene-referred HDR before exposure and tone mapping.
+// f = 1 − exp(−(density · d)²), mixed into either scene-linear HDR or display sRGB.
 //
-// Whether a scene has fog is decided when it is built (SceneOptions.fog): such a scene compiles the fog variants of
-// its materials (the feature word's FEATURE_FOG, materials.ts), except those that opt out (MaterialDesc.fog false),
-// and a scene without it compiles and runs exactly what it did before fog existed. A scene built with fog has a live
-// record, Scene.fog, whose colour and density the game may write at any time: they reach the shader
-// through the frame uniform the next frame, for free. Density 0 shows no fog, but the fog variants still run; a
-// scene built without fog cannot gain it without being built again (that would compile pipelines in a frame).
+// SceneOptions.fog selects the space and compiles the material variants at scene build. In display fog, even
+// materials exempted by MaterialDesc.fog need the output colour conversion. Scene.fog holds the live colour and
+// density sent through the frame uniform. Density 0 keeps the colour space and gives zero fog.
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_CLEAR_COLOR } from './forward-pass.ts';
 import { F_FOG } from './frame-uniforms.ts';
+import { sceneToDisplay, TONEMAP_NEUTRAL } from './post-tonemap.ts';
+
+/** When the fog is mixed into each surface's colour. */
+export type FogSpace = 'hdr' | 'srgb';
+
+const DEFAULT_SRGB_FOG = sceneToDisplay(
+  new Float64Array(3), TONEMAP_NEUTRAL, 1, DEFAULT_CLEAR_COLOR[0], DEFAULT_CLEAR_COLOR[1], DEFAULT_CLEAR_COLOR[2],
+);
 
 /** Fog a scene is built with (SceneOptions.fog). */
 export interface FogDesc {
-  /** Linear scene-referred RGB, exposed and tone-mapped like the scene, like Scene.clearColor (default: its default). */
+  /** 'hdr' (default) mixes before tone mapping; 'srgb' mixes in display RGB and composites transparency there. */
+  readonly space?: FogSpace;
+  /** Linear scene RGB in 'hdr', or display sRGB in [0, 1] in 'srgb'. Defaults to the engine's default clear colour in that space. */
   readonly color?: ArrayLike<number>;
   /**
    * Per metre: f = 1 − exp(−(density · d)²), d the view depth, the distance along the camera's axis as three.js
@@ -25,7 +32,9 @@ export interface FogDesc {
 
 /** The live fog of a scene built with one (Scene.fog): write its fields at any time; the next frame applies them. */
 export interface Fog {
-  /** Linear scene-referred RGB (three numbers; write the components). */
+  /** Colour space chosen when the scene was built. */
+  readonly space: FogSpace;
+  /** Three colour components in the chosen space; write the components. */
   readonly color: Float64Array;
   density: number;
 }
@@ -33,11 +42,18 @@ export interface Fog {
 /** The fog record of a scene built with `desc`; fails, naming the field, on what is not a fog. Load time. */
 export function createFog(desc: FogDesc): Fog {
   if (typeof desc !== 'object' || desc === null) fail('SceneOptions.fog must be an object');
-  const color = Float64Array.from(desc.color ?? DEFAULT_CLEAR_COLOR);
-  if (color.length !== 3 || !color.every(c => Number.isFinite(c) && c >= 0)) fail('SceneOptions.fog.color must be three finite numbers ≥ 0 (linear RGB)');
+  const space = desc.space === undefined ? 'hdr' : desc.space;
+  if (space !== 'hdr' && space !== 'srgb') fail("SceneOptions.fog.space must be 'hdr' or 'srgb'");
+  const max = space === 'srgb' ? 1 : Infinity;
+  const color = Float64Array.from(desc.color ?? (space === 'srgb' ? DEFAULT_SRGB_FOG : DEFAULT_CLEAR_COLOR));
+  if (color.length !== 3 || !color.every(c => Number.isFinite(c) && c >= 0 && c <= max)) {
+    fail(space === 'srgb'
+      ? 'SceneOptions.fog.color must be three finite numbers in [0, 1] (display sRGB)'
+      : 'SceneOptions.fog.color must be three finite numbers ≥ 0 (linear RGB)');
+  }
   const density = desc.density ?? 0;
   if (!(Number.isFinite(density) && density >= 0)) fail(`SceneOptions.fog.density must be a finite number ≥ 0, got ${density}`);
-  return { color, density };
+  return { get space() { return space; }, color, density };
 }
 
 /** Writes the fog field of the frame block (FrameFogStruct: colour and density). Allocation-free. */

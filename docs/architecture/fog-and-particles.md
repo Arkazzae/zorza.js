@@ -4,11 +4,14 @@ Contracts for the built exponential-squared distance fog (`src/render/fog.ts`) a
 
 ## Exponential squared distance fog (§17 built)
 
-Fog evaluates `f = 1 - exp(-(ρ * d)²)`, where `d = near / max(position.z, 1e-30)` is view depth (matching three.js `FogExp2` with no extra varying, compatible with MSAA and dynamic resolution). Mixing runs in linear HDR after `shadeSurface` and before exposure/tone mapping: opaque and mask surfaces compute `mix(color, fogColor, f)`, premultiplied blended surfaces compute `(c * a * (1 - f) + fogColor * a * f, a)`, additive surfaces compute `(c * a * (1 - f), 0)` so light fades out rather than tinting toward fog, the clear color isn't fogged, and `MaterialDesc.fog: false` skips `FEATURE_FOG` (bit 26).
+Fog evaluates `f = 1 - exp(-(ρ * d)²)`, where `d = near / max(position.z, 1e-30)` is view depth. The depth matches three.js `FogExp2` and works with MSAA and dynamic resolution. The clear colour supplies the background and `MaterialDesc.fog: false` skips `FEATURE_FOG` (bit 26).
 
-`sceneColorForDisplay(out, srgb, toneMapper, exposure)` (`post-settings.ts` / `post-tonemap.ts`) inverts exposure, tone mapping (exact analytic for Neutral/ACES/none, bisection to `1e-9` sRGB for AgX), and sRGB encoding for porting `WebGLRenderer` colors.
+- In HDR, surfaces mix in scene-linear RGB before exposure and tone mapping. Blended surfaces write `(c * a * (1 - f) + fogColor * a * f, a)`. Additive surfaces write `(c * a * (1 - f), 0)`, fading the emitted light.
+- In sRGB, the forward pass converts each fragment's straight colour to display RGB, mixes fog, and then premultiplies and blends. Additive surfaces add the fogged colour scaled by the surface alpha, matching the WebGL blend order. Particles use the same scene colour conversion. `FEATURE_DISPLAY_COLOR` (bit 28) selects the forward pass's sRGB variants for all materials. The `rgba16float` targets preserve grading and blending precision before output. On compact HDR adapters the two scene modes use separate target sets, each allocated when first used and reused when switching scenes. The output pass reads display colour directly for grading and dither. HDR scenes meter auto exposure and run bloom.
 
-`SceneOptions.fog` appends a 16-byte `FrameFogStruct` (`vec4(r, g, b, density)`) to the frame uniform. Static draws in fogged scenes sort by their non-fog variant key (`static-world.ts`) so overdraw order matches unfogged scenes (fixing an initial `+0.31–0.39 ms` 4K `stress` regression). Both `AlphaBlendModeTestFog` and `UnlitTestFog` agree with three.js and Babylon.js, and 14 viewer scenes stay pixel-identical when fog is off.
+`sceneColorForDisplay(out, srgb, toneMapper, exposure)` (`post-settings.ts` / `post-tonemap.ts`) inverts exposure, tone mapping (exact analytic for Neutral/ACES/none, bisection to `1e-9` sRGB for AgX), and sRGB encoding. Use it when supplying scene-linear colours from a display reference.
+
+`SceneOptions.fog` appends a 16-byte `FrameFogStruct` (`vec4(r, g, b, density)`) to the frame uniform. For HDR fog, static draws with base material words use their non-fog sort key (`static-world.ts`). This keeps their overdraw order and fixes an initial `+0.31–0.39 ms` 4K `stress` regression. Both `AlphaBlendModeTestFog` and `UnlitTestFog` agree with three.js and Babylon.js. In checks with fog off, 14 viewer scenes match pixel for pixel.
 
 ## GPU billboard particles (§18 built)
 

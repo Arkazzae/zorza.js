@@ -60,8 +60,8 @@ test('the bit: 27, in the material\'s half of an additive material only, beside 
   // and not morph, fog, stretch or mirror.
   assert.equal(FEATURE_ADDITIVE & (FEATURE_LOW | 0x01fff000 | FEATURE_MORPH | FEATURE_FOG | FEATURE_STRETCH | FEATURE_MIRROR), 0);
   assert.equal(materialFeatures(ADDITIVE), FEATURE_ADDITIVE);
-  assert.equal(materialFeatures(ADDITIVE, true), FEATURE_ADDITIVE | FEATURE_FOG);
-  assert.equal(materialFeatures({ ...ADDITIVE, fog: false }, true), FEATURE_ADDITIVE);
+  assert.equal(materialFeatures(ADDITIVE, 'hdr'), FEATURE_ADDITIVE | FEATURE_FOG);
+  assert.equal(materialFeatures({ ...ADDITIVE, fog: false }, 'hdr'), FEATURE_ADDITIVE);
   assert.equal(materialFeatures({ ...ADDITIVE, unlit: true, baseColorTexture: 0 }), TEX_BASE | UNLIT | FEATURE_ADDITIVE);
   for (const mode of ['opaque', 'mask', 'blend'] as const) assert.equal(materialFeatures({ ...MATERIAL, alphaMode: mode }) & FEATURE_ADDITIVE, 0, mode);
   assert.equal(alphaClass(ADDITIVE), ALPHA_BLEND);
@@ -237,7 +237,7 @@ test('variants: an additive material draws with fs_additive under the blend stat
   assert.equal((blend.fragment!.module as unknown as { label: string }).label, 'forward');
   const seen = new Set(modules);
 
-  for (const fog of [false, true]) {
+  for (const fog of [null, 'hdr'] as const) {
     const content: SceneContent = { meshes, textures: TEXTURES, materials: MATERIALS, statics: [], lights: [] };
     const variants = forwardVariantsFor(content, forward, fog);
     await ensureForwardVariants(forward, variants);
@@ -276,7 +276,7 @@ test('variants: an additive material draws with fs_additive under the blend stat
       // Fog follows the scene and the material's opt-out, as for any material: the one that opts out is the untextured
       // double-sided one.
       const optedOut = (word & ~FEATURE_FOG) === FEATURE_ADDITIVE && (baseVariant(v) & 1) === 1;
-      assert.equal((word & FEATURE_FOG) !== 0, fog && !optedOut, d.label);
+      assert.equal((word & FEATURE_FOG) !== 0, fog !== null && !optedOut, d.label);
     }
     // Three additive materials on two layouts.
     assert.equal(additive, 6, `fog ${fog}`);
@@ -507,7 +507,7 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
 test('skinned and stretched additive content is numbered at build like any word above bit 11', () => {
   const { forward } = createForwardPipelines(recordingCache().cache, 'rgba16float', 4);
   const meshes = [quadMesh('q', 0), quadMesh('s', 0, 'skinned')];
-  const variants = forwardVariantsFor({ meshes, textures: [], materials: [ADDITIVE], statics: [], lights: [] }, forward, false, [1, 1]);
+  const variants = forwardVariantsFor({ meshes, textures: [], materials: [ADDITIVE], statics: [], lights: [] }, forward, null, [1, 1]);
   const words = new Set([...variants].map((v) => variantWord(forward.features, v)));
   assert.deepEqual([...words].sort((a, b) => a - b), [FEATURE_ADDITIVE, FEATURE_ADDITIVE | FEATURE_STRETCH, FEATURE_ADDITIVE | FEATURE_STRETCH | FEATURE_MIRROR].sort((a, b) => a - b));
   for (const v of variants) assert.equal(((baseVariant(v) % 6) / 2) | 0, ALPHA_BLEND);

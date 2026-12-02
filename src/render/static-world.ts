@@ -180,6 +180,7 @@ export interface StaticWorldInput {
   device: GPUDevice;
   mem: GpuMemory;
   forward: ForwardPipelines;
+  colorFormat: GPUTextureFormat;
   arena: MeshArena;
   materials: MaterialSet;
   frameBindGroup: GPUBindGroup;
@@ -356,7 +357,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   };
   const record = (list: DrawList, label: string): GPURenderBundle[] | null => {
     if (list.count === 0) return null;
-    const enc = device.createRenderBundleEncoder({ label, colorFormats: [forward.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount });
+    const enc = device.createRenderBundleEncoder({ label, colorFormats: [input.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: forward.sampleCount });
     encodeDraws(enc, list, 0, list.count, resources);
     return [enc.finish({ label })];
   };
