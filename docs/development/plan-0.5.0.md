@@ -273,6 +273,8 @@ B3 evaluates paired performance in the render report and writes the A/A margins 
 
 B4 writes a separate WebGPU census for the sampled frame. Chrome 158 verified frame 180 in the four WebGPU engines and the `null` control, including Zorza's render bundles and per-frame upload counts. The WebGL launch recorded no WebGPU census. These runs verified the counters. R1 supplies comparable measurements. [WebGPU resource census](../../bench/render.md#webgpu-resource-census)
 
+B5 captures the same frames in Zorza, three.js, and Babylon.js against black. All 16 comparisons passed at 1080p in Chrome 158, including frames 60, 180 and 420 of each of the five frame scenes and the first frame of cold load. The shadow and post-effect checks follow their S1 and S6 scenes. [Look parity command](../../bench/render.md#look-parity)
+
 The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
 ### S: new benchmark scenes (S1–S15)

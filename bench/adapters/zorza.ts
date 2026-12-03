@@ -64,12 +64,14 @@ export function createAdapter(): Adapter {
   let lightCount = 0, lightsMove = false;
   const notes: string[] = [];
   let mergeStatics = true;
+  let parity = false;
   let prefetched: Promise<Awaited<ReturnType<Awaited<ReturnType<typeof fetchPackStream>>['content']>>[]> | null = null;
 
   const adapter: Adapter = {
     id: 'zorza', version: 'working tree', backend: 'webgpu',
     async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
       mergeStatics = o.params.get('merge') !== '0';
+      parity = o.params.get('parity') === '1';
       engine = await createEngine(canvas, {
         tier: 'high', fixedDt: 1 / 60, timestamps: false,
         onError: (m: string) => console.error(`zorza: ${m}`),
@@ -133,6 +135,7 @@ export function createAdapter(): Adapter {
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
       }
       es.envIntensity = s.ibl?.intensity ?? 0;
+      if (parity) es.clearColor.fill(0);
       es.exposure = 1;
       device = es.internal.dynamic.device;
       if (s.instances) {
@@ -219,6 +222,7 @@ export function createAdapter(): Adapter {
       timings.parsed = performance.now();
       es = await engine.createScene(content, { dynamicCapacity: 1, maxLights: lights.length, mergeStatics });
       es.envIntensity = 0;
+      if (parity) es.clearColor.fill(0);
       notes.push('envIntensity 0: the environment cube is skipped');
       device = es.internal.dynamic.device;
       timings.uploaded = performance.now();

@@ -84,6 +84,7 @@ Before running any cells, `tools/bench.ts` probes the GPU adapter and records `m
 | `--gate-columns a,b` | all | Limit calibration or development evaluation to selected metric IDs |
 | `--gate-rerun RUN` | none | Consider one fixed release rerun with a documented dirty launch or A/A failure |
 | `--probe engine,scene --eval <expr>` | none | Open one page, run 30 frames, evaluate JS, and save a screenshot |
+| `--look-parity` | off | Capture corresponding Zorza.js, three.js and Babylon.js frames and compare them at a fixed tolerance |
 
 Physics-specific and quality-specific flags live in [bench/physics/README.md](physics/README.md) and [bench/quality/README.md](quality/README.md).
 

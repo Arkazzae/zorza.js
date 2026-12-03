@@ -109,3 +109,13 @@ The first command reads five repetitions from the baseline. The development gate
 The Linux release profile uses 1080p for the main comparisons, 4K for GPU busy and uncapped frame time, and 720p for the low tier. The macOS profile uses 1080p and 2560×1664, with WebGL rows and GPU busy when either WebGPU row's median GPU-to-frame-time ratio is at least 85%. Required measurements with missing pairs or a missing validated margin report `incomplete`. A qualifying release rerun uses the same scene, resolution, build, browser flags, and CPU affinity and supplies nine complete pairs. The report retains the original verdict and the reason it used the rerun.
 
 The release report also expects cold-load and bundle measurements. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/development/plan-0.5.0.md#release-gate)
+
+### Look parity
+
+```sh
+node tools/bench.ts --look-parity --scenes static10k,instances100k,load --out parity
+```
+
+The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black clear color. The load scene contributes its first completed frame. The report uses the glTF quality suite's display RGB measures with fixed limits of 6.17 mean and 18.46 local. Both references must agree before the Zorza.js frame can pass. A missing picture and a reference disagreement each leave the comparison unqualified.
+
+Results are stored in `bench/results/<name>-look-parity.{json,md}` with PNGs under `bench/.shots/<name>-look-parity/`. A custom `--res` supplies a diagnostic frame size.

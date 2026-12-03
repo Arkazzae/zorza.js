@@ -1283,6 +1283,7 @@ async function main(): Promise<void> {
       models: { type: 'string' }, 'tolerance-from': { type: 'string' }, previous: { type: 'string' }, 'launch-when': { type: 'string' },
       cpus: { type: 'string' },
       references: { type: 'string' },
+      'look-parity': { type: 'boolean', default: false },
       gate: { type: 'string' }, 'gate-margins': { type: 'string' }, 'gate-columns': { type: 'string' }, 'gate-platform': { type: 'string' },
       'gate-rerun': { type: 'string' },
     },
@@ -1337,6 +1338,7 @@ async function main(): Promise<void> {
   }
   const shotsDir = join(BENCH, '.shots', name);
 
+  if (values['look-parity'] && values.merge) throw new Error('--look-parity captures fresh frames');
   if (values.merge) {
     // One report from earlier raw runs, without building. For each (engine, scene) the last listed
     // source that has it wins; the runs it replaces stay in the report as `engine@source` rows, so
@@ -1357,11 +1359,12 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
     return;
   }
-  const suite = values.suite ?? (gate ? 'render' : 'all');
+  const suite = values.suite ?? (gate || values['look-parity'] ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
+  if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
-  if (suite !== 'physics' && suite !== 'quality') console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
+  if (suite !== 'physics' && suite !== 'quality' && !values['look-parity']) console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
   // The engine is built once per suite run; the hash names the src/ + shaders/ that were measured.
   let engineHash = await hashTree(['src', 'shaders']);
   let builtAt = new Date().toISOString();
@@ -1379,6 +1382,22 @@ async function main(): Promise<void> {
   currentBuild.engineHash = engineHash;
   currentBuild.builtAt = builtAt;
   if (values['build-only']) return;
+  if (values['look-parity']) {
+    const { runRenderParity } = await import(pathToFileURL(join(BENCH, 'quality', 'render-suite.ts')).href);
+    const { width, height } = values.res ? resolutions[0] : { width: 1920, height: 1080 };
+    const data = doLoad ? await prepareLoadData() : null;
+    const pageUrl = (engine: string, scene: string, port: number): string => {
+      const file = scene === 'load' && data ? `&file=${encodeURIComponent(engine === 'zorza' ? data.packs.join(',') : data.glb)}` : '';
+      return `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}&parity=1${file}`;
+    };
+    const result = await runRenderParity({
+      name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, engineHash,
+      scenes: doLoad ? [...frameScenes, 'load'] : frameScenes,
+      helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, waitReady, checkHealth, decodePng, pageUrl },
+    });
+    if (!result.passed) throw new StopRun(`--look-parity: at least one of ${result.cells} frames failed the comparison`);
+    return;
+  }
   const physics = async (): Promise<void> => {
     const { runPhysicsSuite, PHYSICS_ENGINES, PHYSICS_SCENE_LIST } = await import(pathToFileURL(join(BENCH, 'physics', 'suite.ts')).href);
     let physicsEngines: string[] = values['physics-engines'] ? values['physics-engines'].split(',') : PHYSICS_ENGINES;
