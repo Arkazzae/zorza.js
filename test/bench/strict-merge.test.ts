@@ -35,9 +35,10 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'package.json'), JSON.stringify({ version: 'test' }));
   }
-  const results = join(cwd, 'bench/results');
-  const save = async (name: string, rows: object[]) => {
-    const dir = join(results, 'raw', name);
+  const runs = join(cwd, 'bench/.runs');
+  const merged = join(runs, 'merged/render');
+  const save = async (name: string, rows: object[], archived = false) => {
+    const dir = archived ? join(cwd, 'bench/results/raw', name) : join(runs, name, 'render/raw');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'runs.json'), JSON.stringify(rows));
   };
@@ -51,10 +52,10 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
     spawnSync(process.execPath, ['tools/bench.ts', '--merge', sources, '--out', 'merged', ...args], { cwd, encoding: 'utf8' });
 
   await save('a', [row('static10k', 2, 2.1)]);
-  await save('b', [row('lights500', 1, 1.05)]);
+  await save('b', [row('lights500', 1, 1.05)], true);
   const clean = merge('a,b', '--strict');
   assert.equal(clean.status, 0, clean.stderr);
-  const report = JSON.parse(await readFile(join(results, 'merged.json'), 'utf8'));
+  const report = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
   assert.deepEqual(report.runs.map((r: { dirty: string[] }) => r.dirty), [[], []]);
 
   const controls = Array.from({ length: 5 }, (_, rep) => ['zorza', 'zorza-aa1', 'zorza-aa2']
@@ -63,7 +64,7 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   const dirty = merge('drift', '--strict', '--gate', 'calibrate', '--gate-columns', 'engine-cpu');
   assert.equal(dirty.status, 2, dirty.stderr);
   assert.match(dirty.stderr, /1 failed or dirty launches/);
-  const margins = JSON.parse(await readFile(join(results, 'merged-gate-margins.json'), 'utf8'));
+  const margins = JSON.parse(await readFile(join(merged, 'gate-margins.json'), 'utf8'));
   assert.equal(margins.validated, false);
 
   await save('stream-tail', [{
@@ -71,7 +72,7 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
     streaming: { ready: 16, window: { expected: 16, seen: 2 } },
   }]);
   assert.equal(merge('stream-tail').status, 0);
-  const streamReport = JSON.parse(await readFile(join(results, 'merged.json'), 'utf8'));
+  const streamReport = JSON.parse(await readFile(join(merged, 'report.json'), 'utf8'));
   assert.deepEqual(streamReport.runs[0].dirty, ['stream displayed 2/16 tiles during the measured windows']);
   assert.equal(merge('stream-tail', '--strict').status, 2);
 

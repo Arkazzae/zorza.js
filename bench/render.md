@@ -208,7 +208,7 @@ A calibration run adds `zorza-aa1` and `zorza-aa2`, both using the same build an
 
 ```sh
 node tools/bench.ts --merge candidate --strict --gate dev --gate-columns engine-cpu,gpu-busy \
-  --gate-margins bench/results/r1-gate-margins.json --out candidate-gate
+  --gate-margins bench/.runs/r1/render/gate-margins.json --out candidate-gate
 ```
 
 The development gate uses five pairs, and the release gate uses nine. Measurements must share a source, scene, resolution, phase and repetition. Each win needs the fixed margin and the planned sign count of 5/5 or 8/9. A tied frame cell passes at the floor only when both rows stay within 1.25 times the median uncapped `null` frame, each capped p99 stays within the 60 Hz frame budget plus 0.1 ms with zero dropped frames, and allocation and GC stay at or below the largest matching `null` samples.
@@ -219,20 +219,20 @@ Bundle sizes are deterministic. Each compressor compares one pair of byte counts
 
 ### Collecting the macOS release data
 
-R1, R2 and F2 use the same [20-entry macOS render manifest](../tools/bench-gate.ts). It includes the standard frame scenes, the qualified additions, both cold-load scenes and the bundle measurement. `--macos-release` selects the manifest for capture. The macOS release gate selects it by default. Physics timing uses the [separate physics suite](physics/README.md).
+R1, R2 and F2 use the same [20-entry macOS render manifest](../tools/bench/gate.ts). It includes the standard frame scenes, the qualified additions, both cold-load scenes and the bundle measurement. `--macos-release` selects the manifest for capture. The macOS release gate selects it by default. Physics timing uses the [separate physics suite](physics/README.md).
 
 Three.js WebGL is included in `lights500`. Its standard material reads the 500 moving point lights from data textures and passed all three 1080p frames against both references. The timed row still needs both release resolutions. [Lights and fog recheck](results/release-050-gl-fog-lights-look-parity.json)
 
 S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and native S6 `post` still have reference image differences above tolerance. Shared S6 passes its separate WebGPU image check. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/development/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
 
-For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1` and `zorza-aa2` to `zorza` and writes `bench/results/r1-gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
+For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1` and `zorza-aa2` to `zorza` and writes `bench/.runs/r1/render/gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
 
 ```sh
 node tools/bench.ts --suite render --macos-release \
   --gate calibrate --gate-platform darwin --engines zorza --census --strict --out r1
 node tools/bench.ts --suite render --macos-release --reps 5 --census --strict --out r2
 node tools/bench.ts --suite render \
-  --gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json \
+  --gate release --gate-platform darwin --gate-margins bench/.runs/r1/render/gate-margins.json \
   --census --strict --out f2
 ```
 
@@ -249,7 +249,7 @@ The release report marks missing mandatory scene, backend or resolution combinat
 
 ### Splitting a long run by scene
 
-The driver writes `bench/results/raw/<name>/runs.json` after each attempted launch. A strict capture records its fixed CPU and GPU reference on every timed row. The CLI has no checkpoint resume or option to reload that reference into a new capture. A fresh strict capture acquires its own reference. Keep interrupted raw files for diagnosis and repeat the affected group with a new name.
+The driver writes `bench/.runs/<name>/render/raw/runs.json` after each attempted launch. A strict capture records its fixed CPU and GPU reference on every timed row. The CLI has no checkpoint resume or option to reload that reference into a new capture. A fresh strict capture acquires its own reference. Keep interrupted raw files for diagnosis and repeat the affected group with a new name.
 
 Build once per phase and keep the checkout, `bench/.out`, vendor packages, Chrome version and flags fixed across its parts. Archive `git rev-parse HEAD` and `bench/.out/build-info.json` with the raw data. `--skip-build` reuses the saved output and build metadata. For the main checkout it trusts the saved metadata, so keep other builds out of that worktree and check the recorded `engineHash` and `builtAt` in the parts.
 
@@ -264,11 +264,11 @@ run_render_part() {
 }
 
 mac_frames=$(node --input-type=module -e '
-  import { MAC_RELEASE_MANIFEST } from "./tools/bench-gate.ts";
+  import { MAC_RELEASE_MANIFEST } from "./tools/bench/gate.ts";
   console.log([...MAC_RELEASE_MANIFEST.frameEngines.keys()].join(","));
 ')
 f2_engines=$(node --input-type=module -e '
-  import { RENDER_COMPARISONS } from "./tools/bench-gate.ts";
+  import { RENDER_COMPARISONS } from "./tools/bench/gate.ts";
   console.log(["null", "zorza", ...RENDER_COMPARISONS, "zorza-aa2"].join(","));
 ')
 ```
@@ -285,7 +285,7 @@ node tools/bench.ts --merge r1-frames,r1-cold,r1-bundle \
 node tools/bench.ts --merge r2-frames,r2-cold,r2-bundle --strict --out r2
 node tools/bench.ts --merge f2-frames,f2-cold,f2-bundle \
   --strict --gate release --gate-platform darwin \
-  --gate-margins bench/results/r1-gate-margins.json --out f2
+  --gate-margins bench/.runs/r1/render/gate-margins.json --out f2
 ```
 
 Use the default engine list with five frame repetitions for R2. Use `--engines "$f2_engines"` and nine repetitions for F2. Smaller groups down to one scene are supported. List only the complete accepted source for each scene in the final merge. An overlapping input replaces the display row by engine and scene across resolutions and repetitions. The earlier rows remain in the report as `engine@source` and can still affect the gate. The gate pairs launches within each source, so overlapping partial sources cannot complete each other's repetitions.
@@ -310,7 +310,7 @@ The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black cl
 
 Pass a comma-separated `--look-engine` list to compare several candidates to the same reference captures. For example, `--look-engine zorza,playcanvas-webgpu,three-webgl,babylon-webgl,playcanvas-webgl` opens each browser in turn and writes one report per candidate under `<name>-<candidate>-look-parity`.
 
-Results are stored in `bench/results/<name>-look-parity.{json,md}` with PNGs under `bench/.shots/<name>-look-parity/`. A custom `--res` supplies a diagnostic frame size.
+Results are stored in `bench/.runs/<name>/look-parity/report.{json,md}` with PNGs under `bench/.runs/<name>/look-parity/shots/`. A custom `--res` supplies a diagnostic frame size.
 
 Use `--look-engine` to audit another adapter against the same reference frames. Examples include `three-webgpu:batch=1`, `babylon-webgpu:snapshot=fast`, and `playcanvas-webgpu`.
 

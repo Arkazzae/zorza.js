@@ -75,7 +75,7 @@ node tools/bench.ts --suite physics --physics-phases qualify --skip-build --out 
 
 The qualification pass runs both stacks and `disc-ccd` for every candidate on Node. A configuration qualifies only if all three scenes pass. It checks each engine's default first, tries the earlier tuning candidates, and sweeps Rapier's solver iterations, internal PGS iterations, and length units plus Jolt's penetration slop and velocity and position steps. Havok supplies its default settings. Cannon's default records its unavailable CCD as unsupported.
 
-`bench/results/raw/050-qualify-physics/qualification.json` records each scene's verdict, effective settings, version, checks, and final pose hash when available. `--physics-engines` filters the engines. This pass records no timings. If a scene fails to execute, the command writes the result and exits with an error.
+`bench/.runs/050-qualify/physics/raw/qualification.json` records each scene's verdict, effective settings, version, checks, and final pose hash when available. `--physics-engines` filters the engines. This pass records no timings. If a scene fails to execute, the command writes the result and exits with an error.
 
 The 0.5.0 qualification run used engine revision `047fe3d` on macOS arm64 with Node 26.13.0. All 321 scene runs completed or reported unsupported. The default verdicts and qualification totals were:
 
@@ -101,7 +101,7 @@ node tools/bench.ts --suite physics --physics-phases match-time --reps 3 --out 0
 
 The scan changes one solver factor at a time, keeping both substep counts in the collision-substep sweep. It tries a combination of the lowest-work matching one-factor candidates, then selects the lowest documented work proxy per scene among those that also pass both stacks and CCD. It sums narrow calls, constraint visits and solver passes during active steps and divides by the scene's full step count. The ranking includes the benefit of early sleep. The parallel scan's phase timings are diagnostic. `match-time` reruns the checks in each runtime, runs one launch at a time with the order reversed every other repetition, and confirms each timing trajectory against a separate analysis by final pose hash. The two defaults remain visible alongside the qualified Jolt and matching Zorza settings. A scene outside the common limits remains an informational timing.
 
-The three JSON files under `bench/results/raw/050-o92-physics/` contain the scan, Node timings and Chrome timings. Timings include the whole-scene mean, first step separately, mean after step one, active median and p95, settled median and ray-query time. Analyses record sleep and rest, the overlap distribution, peak and final chain gap, and Zorza's work and phase time. Use `--no-browser` for a Node-only run.
+The three JSON files under `bench/.runs/050-o92/physics/raw/` contain the scan, Node timings and Chrome timings. Timings include the whole-scene mean, first step separately, mean after step one, active median and p95, settled median and ray-query time. Analyses record sleep and rest, the overlap distribution, peak and final chain gap, and Zorza's work and phase time. Use `--no-browser` for a Node-only run.
 
 [Recorded O9.2 results](../results/050-o92-physics.md)
 

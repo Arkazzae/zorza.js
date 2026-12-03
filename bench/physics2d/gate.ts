@@ -1,4 +1,4 @@
-import { judgePairedRatios, noiseMargin } from '../../tools/bench-gate.ts';
+import { judgePairedRatios, noiseMargin } from '../../tools/bench/gate.ts';
 import type { comparePhysics2D } from './compare.ts';
 
 type SceneReport = Awaited<ReturnType<typeof comparePhysics2D>>['scenes'][number];

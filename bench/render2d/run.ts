@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { arch, cpus, platform, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 import { decodePng } from '../../tools/png.ts';
 
@@ -31,9 +32,10 @@ const { values } = parseArgs({
     reps: { type: 'string', default: '5' },
     cases: { type: 'string', default: Object.keys(sizes).join(',') },
     timestamps: { type: 'boolean', default: false },
-    out: { type: 'string' },
+    name: { type: 'string' }, out: { type: 'string' },
   },
 });
+const output = comparisonOutput(join(root, 'bench'), 'render2d', values);
 const reps = Number(values.reps);
 if (!Number.isInteger(reps) || reps < 1 || reps > 31) throw new Error('--reps must be an integer from 1 to 31.');
 const names = values.cases.split(',');
@@ -107,7 +109,7 @@ try {
   const report = { revision: git('rev-parse', 'HEAD'), dirty: Boolean(git('status', '--porcelain')),
     platform: platform(), architecture: arch(), cpu: cpus()[0]?.model, reps, scenes };
   const json = JSON.stringify(report, null, 2) + '\n';
-  if (values.out) await writeFile(resolve(values.out), json);
+  await writeComparisonJson(output, json);
   process.stdout.write(json);
 } finally {
   await rm(stage, { recursive: true, force: true });

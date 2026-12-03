@@ -102,9 +102,7 @@ Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a Web
 
 ## Benchmarks and visual quality
 
-This repository includes three cross-engine suites driven by `node tools/bench.ts`: render timing against three.js, Babylon.js, and PlayCanvas (`--suite render`), 11 physics scenes against Rapier, Havok, Jolt, and cannon-es in Node and Chrome (`--suite physics`), and image comparisons of Khronos glTF assets and lighting fixtures against three.js and Babylon.js (`--suite quality`).
-
-Setup and commands live in [bench/README.md](bench/README.md).
+Run `npm run bench` to list the five cross-engine suites. They cover 3D and 2D rendering, 3D and 2D physics, and visual comparisons of glTF assets and lighting fixtures. [Setup and commands](bench/README.md) · [Published results](bench/results/README.md)
 
 ## Docs
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { benchTreeRequest, parseBenchTrees } from '../../tools/bench-trees.ts';
+import { benchTreeRequest, parseBenchTrees } from '../../tools/bench/trees.ts';
 
 test('engine trees preserve spaces and equals in checkout paths, and reject name collisions', () => {
   const out = resolve('output');

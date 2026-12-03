@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { foreignGamescope, linuxDirtyReasons, linuxIdleGpu, parseCpuPressure, parseNvidiaReading, pressureBetween, workingSmClocks, type GpuSample, type LinuxTelemetry } from '../../tools/bench-machine.ts';
+import { foreignGamescope, linuxDirtyReasons, linuxIdleGpu, parseCpuPressure, parseNvidiaReading, pressureBetween, workingSmClocks, type GpuSample, type LinuxTelemetry } from '../../tools/bench/machine.ts';
 
 test('NVIDIA clock readings preserve per-device zero utilization and unavailable data', () => {
   assert.deepEqual(parseNvidiaReading('0, 2490, 0'), { index: 0, smMHz: 2490, busyPercent: 0 });

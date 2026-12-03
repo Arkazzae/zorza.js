@@ -1,7 +1,16 @@
 # 2D renderer comparison
 
 ```sh
-node bench/render2d/run.ts --reps 5 --timestamps --out /tmp/render2d.json
+npm run bench -- render2d --reps 5 --timestamps --name sprites
+```
+
+The command writes `bench/.runs/sprites/render2d/report.json` and prints the JSON to stdout. Use `--out <file.json>` to choose a file directly.
+
+On Linux with the Gamescope wrapper, use the GL ANGLE backend for this comparison so Chrome captures both the Canvas2D and WebGPU fixture colours.
+
+```sh
+export CHROME=tools/chrome-gamescope.sh CHROME_HEADLESS=0
+export CHROME_FLAGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=gl --ignore-gpu-blocklist"
 ```
 
 Each repeat launches Chrome with a fresh profile for Canvas2D and for two identical Zorza runs. The launch order rotates between repeats. The dirty-rectangle scene also runs Zorza with a region upload. Every launch draws 24 warm-up frames and 72 measured frames, then captures fixture frame 3. The runner compares a hash of the decoded RGB pixels across all launches and requires a hardware WebGPU adapter.

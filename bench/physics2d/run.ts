@@ -4,6 +4,7 @@ import { arch, cpus, platform, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
 import type { comparePhysics2D } from './compare.ts';
 import { judgePileGate } from './gate.ts';
@@ -38,9 +39,10 @@ const { values } = parseArgs({
     'rapier-ccd-length-unit': { type: 'string' },
     'rapier-dir': { type: 'string', default: join(root, 'bench/.vendor/node_modules/@dimforge/rapier2d-compat') },
     'no-browser': { type: 'boolean', default: false },
-    out: { type: 'string' },
+    name: { type: 'string' }, out: { type: 'string' },
   },
 });
+const output = comparisonOutput(join(root, 'bench'), 'physics2d', values);
 const pileGate = values['pile-gate']!;
 const reps = setting(values.reps ?? (pileGate ? '9' : '5'), 31)!, zorza = setting(values['zorza-iterations'], 128);
 if (pileGate && (reps !== 9 || values['no-browser'] || (values.scene !== undefined && values.scene !== 'pile'))) {
@@ -94,7 +96,7 @@ try {
     nodeVersion: process.version, chromeVersion: browser?.chrome.version, node, chrome: browser?.stats, gate,
   };
   const json = JSON.stringify(report, null, 2) + '\n';
-  if (values.out) await writeFile(resolve(values.out), json);
+  await writeComparisonJson(output, json);
   process.stdout.write(json);
   if ([node, browser?.stats].some(result => result?.scenes.some(scene => scene.rows.some(row => !row.quality.ok || row.timedQuality?.ok === false)))) {
     process.exitCode = 1;

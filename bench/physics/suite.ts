@@ -16,8 +16,9 @@
 //     strongest one tried): one analysis run (runner.ts analyzeScene: sleep, rest, impacts,
 //     lost bodies, residual overlap) and timing runs split into the active and the settled
 //     phase; plus a probe of how each engine's collision shapes differ from the nominal ones;
-//  8. report: bench/results/<name>-physics.json and .md.
+//  8. report: bench/.runs/<name>/physics/report.json and report.md.
 
+import { readRunInput, runDirectory } from '../../tools/bench/paths.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -131,7 +132,8 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   const qualificationOnly = o.phases?.length === 1 && o.phases[0] === 'qualify';
   if (!qualificationOnly) log(`engines ${o.engines.join(', ')}; scenes ${o.scenes.join(', ')}; ${o.reps} rep(s); phases ${o.phases?.join(', ') ?? 'all'}${o.browser ? '' : ' (no browser)'}`);
   const runs: Run[] = [];
-  const rawDir = join(o.benchDir, 'results', 'raw', `${o.name}-physics`);
+  const resultsDir = runDirectory(o.benchDir, o.name, 'physics');
+  const rawDir = join(resultsDir, 'raw');
   await mkdir(rawDir, { recursive: true });
   const save = (): Promise<void> => writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
 
@@ -145,7 +147,7 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
 
   if (o.phases?.includes('match-time')) {
     if (!Number.isInteger(o.reps) || o.reps < 1) throw new Error('Physics match timing requires at least one repetition');
-    const scan = JSON.parse(await readFile(join(rawDir, 'match-scan.json'), 'utf8')) as MatchScan;
+    const scan = JSON.parse(await readRunInput(o.benchDir, o.name, 'physics', 'raw/match-scan.json')) as MatchScan;
     if (scan.version !== MATCH_SCAN_VERSION) throw new Error('Physics accuracy scan predates the current benchmark method. Run --physics-phases match-scan again.');
     const scenes = MATCH_SCENES.filter(s => o.scenes.includes(s));
     const missing = scenes.filter(scene => !scan.cases.some(c => c.scene === scene));
@@ -226,7 +228,7 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   const phase = (p: string): boolean => (o.phases ? o.phases.includes(p) : p !== 'seeds');
   // 2. tuning
   let tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }> = {};
-  if (!phase('tune')) tuned = JSON.parse(await readFile(join(rawDir, 'tuning.json'), 'utf8').catch(() => '{}'));
+  if (!phase('tune')) tuned = JSON.parse(await readRunInput(o.benchDir, o.name, 'physics', 'raw/tuning.json').catch(() => '{}'));
   for (const e of phase('tune') ? o.engines : []) {
     const tried: Run[] = [];
     let found: Record<string, number> | null = null;
@@ -453,7 +455,7 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
     await save();
   }
 
-  await writeReport(o, runs, tuned, sizes, profiles, settle, geometry, seeded);
+  await writeReport(resultsDir, o, runs, tuned, sizes, profiles, settle, geometry, seeded);
 }
 
 const q = (v: number[], p: number): number => round(pct(v, p), 3);
@@ -539,7 +541,7 @@ function summarizeSettle(engine: string, scene: string, c: { config: string; set
   };
 }
 
-async function writeReport(o: SuiteOptions, runs: Run[], tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }>,
+async function writeReport(resultsDir: string, o: SuiteOptions, runs: Run[], tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }>,
   sizes: Record<string, Record<string, number>>, profiles: Record<string, Record<string, number>>, settle: Record<string, any> = {}, geometry: Record<string, any> = {}, seeded: Record<string, any> = {}): Promise<void> {
   const agg: Record<string, any> = {};
   const key = (r: Run): string => `${r.env}|${r.scene}|${r.config}|${r.engine}`;
@@ -570,10 +572,9 @@ async function writeReport(o: SuiteOptions, runs: Run[], tuned: Record<string, {
   }
   const bgs = runs.flatMap(r => [r.background, ...(Array.isArray(r.timing) ? r.timing.map((t: Run) => t.background) : [])]).map(b => b?.loadavg?.[0]).filter(Number.isFinite) as number[];
   const meta = { name: o.name, date: new Date().toISOString(), reps: o.reps, engines: o.engines, scenes: o.scenes, versions, sizes, background: { min: Math.min(...bgs), median: med(bgs), max: Math.max(...bgs) } };
-  const resultsDir = join(o.benchDir, 'results');
-  await writeFile(join(resultsDir, `${o.name}-physics.json`), JSON.stringify({ meta, tuned, summary, heap, profiles, settle, geometry, seeded, runs }, null, 1));
-  await writeFile(join(resultsDir, `${o.name}-physics.md`), markdown(o, meta, tuned, summary, heap, profiles) + settleMarkdown(settle, geometry) + seedsMarkdown(seeded, tuned));
-  console.log(`physics: wrote ${relative(process.cwd(), join(resultsDir, `${o.name}-physics.json`))} and .md`);
+  await writeFile(join(resultsDir, 'report.json'), JSON.stringify({ meta, tuned, summary, heap, profiles, settle, geometry, seeded, runs }, null, 1));
+  await writeFile(join(resultsDir, 'report.md'), markdown(o, meta, tuned, summary, heap, profiles) + settleMarkdown(settle, geometry) + seedsMarkdown(seeded, tuned));
+  console.log(`physics: wrote ${relative(process.cwd(), join(resultsDir, 'report.json'))} and .md`);
 }
 
 const ms = (a: { median: number; min: number; max: number; n: number } | undefined, d = 3): string =>

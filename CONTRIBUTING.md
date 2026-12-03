@@ -31,8 +31,8 @@ Allowed types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `cho
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` on `http://localhost:4180/` (defaults to an `opaque` sandbox iframe). |
 | `node tools/shot.ts --page examples/<name>/index.html` | Runs a page in Chrome via CDP, saves a screenshot, and prints JSON stats. Exits non-zero on any error. |
 | `node tools/pack.ts <model.glb> --out <pack.bin>` | Packs GLB files into a `.bin` asset pack (`--inspect <pack.bin>` verifies one). |
-| `node tools/bench.ts --quick` | Runs render and physics benchmarks (`sh bench/fetch-vendors.sh` first). |
-| `node tools/bench.ts --suite quality` | Runs the 45-case glTF visual suite (`sh bench/fetch-models.sh` first). |
+| `npm run bench` | Lists the available suites. [Setup and commands](bench/README.md) |
+| `npm run bench -- quality` | Runs the 51-case visual suite after fetching vendors and models. |
 
 ## Running GPU tests on Linux
 

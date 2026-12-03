@@ -52,7 +52,7 @@ test('multi-engine look parity shares reference captures for each scene and effe
   const variants = ['anchors', 'shadows', 'shadows:shadows=0', 'post', 'post:bloom=0&dof=0', 'post:bloom=0&dof=1', 'post:bloom=1&dof=0'];
   assert.deepEqual(launches.sort(), ['babylon-webgpu', 'three-webgl', 'three-webgpu', 'zorza']
     .flatMap(engine => variants.map(variant => `${engine}/${variant}`)).sort());
-  const report = async (engine: string) => JSON.parse(await readFile(join(dir, 'results', `looks-${engine}-look-parity.json`), 'utf8'));
+  const report = async (engine: string) => JSON.parse(await readFile(join(dir, '.runs/looks/look-parity', `report-${engine}.json`), 'utf8'));
   const first = await report('zorza'), second = await report('three-webgl');
   assert.equal(first.cells[0].verdict, 'agrees'); assert.equal(second.cells[0].verdict, 'differs');
   assert.equal(first.engineHash, 'a'); assert.equal(second.engineHash, 'b');

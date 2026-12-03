@@ -6,7 +6,7 @@ import {
   BUNDLE_METRICS, calibrateGateMargins, collectPairedRatios, evaluatePerformanceGate, evaluateReleaseGate,
   FRAME_METRICS, groupGateRuns, judgePairedRatios, LOAD_METRIC, LOAD_SCENES, MAC_RELEASE_MANIFEST, noiseMargin,
   pairedRatio, releaseCoverage, releaseMetrics, tiesAtFloor, type FloorSamples, type GateMargins, type GateRun,
-} from '../../tools/bench-gate.ts';
+} from '../../tools/bench/gate.ts';
 
 test('gate wins require both the fixed margin and the full paired sign count', () => {
   const eightOfNine = [1.32, 1.2, 2, 1.19, 1.24, 0.8, 1.11, 1.3, 1.4];

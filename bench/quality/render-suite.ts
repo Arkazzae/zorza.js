@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
+import { runDirectory } from '../../tools/bench/paths.ts';
 import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement, type RenderPictures } from './look-parity.ts';
 import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
 import { formatBloomPercent, judgePostFrame, postControlScenes, type PostMeasurements, type ReportedBloomDistance } from './post-parity.ts';
@@ -66,8 +67,8 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
   const candidates = options.candidates;
   const engines = [...candidates, ...REFERENCES];
   const scenes = new Set(options.scenes.flatMap(scene => scene === 'particles' ? [scene, 'particles:wall=shifted'] : [scene]));
-  const resultsDir = join(options.benchDir, 'results');
-  const shotsDir = join(options.benchDir, '.shots', options.name + '-look-parity');
+  const resultsDir = runDirectory(options.benchDir, options.name, 'look-parity');
+  const shotsDir = join(resultsDir, 'shots');
   await mkdir(resultsDir, { recursive: true });
   console.log(`look parity: ${scenes.size} scene(s) × ${engines.join(', ')} at ${width}×${height}`);
 
@@ -205,7 +206,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
     const report = { engineHash: options.candidateHashes[candidate], candidate, width, height, browser: [...versions], versions: options.versions,
       qualifyingResolution, passed, tolerance: LOOK_PARITY_TOLERANCE, cells };
     const suffix = candidates.length === 1 ? '' : '-' + encodeURIComponent(candidate);
-    const path = join(resultsDir, options.name + suffix + '-look-parity');
+    const path = join(resultsDir, 'report' + suffix);
     await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
     const dist = (distance: { mean: number; local: number } | null): string => distance ? `${distance.mean.toFixed(2)} / ${distance.local.toFixed(2)}` : '—';
     const shadowRows = cells.filter(cell => cell.shadow);

@@ -16,5 +16,7 @@ results/raw/
 # never swept in by a stray `git add -A`.
 results/*.json
 results/*.md
+!results/README.md
 .shots/
+.runs/
 .out-*/

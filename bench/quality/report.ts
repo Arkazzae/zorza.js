@@ -42,7 +42,7 @@ export interface EngineOutcome {
 }
 
 export interface Comparison extends Omit<Difference, 'tiles'> {
-  /** The per-tile sums: in the raw record (results/raw), left out of the result file. */
+  /** The per-tile sums: in the raw record (raw/models.json), left out of the result file. */
   tiles?: TileSums;
   /** Difference image, as a path from the repository root. */
   image: string;

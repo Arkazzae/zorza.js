@@ -4,9 +4,11 @@ The runner compares Zorza and Rapier 2D 0.21.0 in Node and Chrome. It uses the s
 
 ```sh
 sh bench/fetch-vendors.sh
-node bench/physics2d/run.ts --reps 7 --rapier-iterations 4 \
-  --rapier-stack-frequency 60 --rapier-ccd-length-unit 0.1 --out /tmp/physics2d.json
+npm run bench -- physics2d --reps 7 --rapier-iterations 4 \
+  --rapier-stack-frequency 60 --rapier-ccd-length-unit 0.1 --name matched
 ```
+
+The command writes `bench/.runs/matched/physics2d/report.json` and prints the JSON to stdout. Use `--out <file.json>` to choose a file directly.
 
 Default Rapier settings can be inspected with `node bench/physics2d/run.ts --reps 1`. Its default 4 iterations miss the overlap limit in the 12-crate stack and thin-wall CCD. The comparison above increases the contact frequency on the 12-crate scene and uses a 0.1 m length scale for CCD. It retains the default frequency and scale for the other scenes. Pass `--no-browser` for Node alone, or `--rapier-dir` to use an isolated copy of the pinned package.
 

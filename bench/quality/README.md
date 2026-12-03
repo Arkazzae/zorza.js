@@ -5,6 +5,7 @@ Draws 51 test cases from 42 public [Khronos glTF Sample Assets](https://github.c
 ## Running
 
 ```sh
+sh bench/fetch-vendors.sh
 sh bench/fetch-models.sh                                           # once (~50 MB into bench/.models/)
 node tools/bench.ts --suite quality                                # all 51 cases x 3 engines (~10 min)
 node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-from <run>
@@ -14,7 +15,7 @@ node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-f
 | --- | --- | --- |
 | `--models a,b` | all 51 cases | Run a subset of cases from `bench/quality/models.ts` |
 | `--res WxH` | `1280x960` | Viewport dimensions at DPR 1 |
-| `--out <name>` | UTC timestamp | Output base name (`bench/results/<name>-quality.{json,md}`) |
+| `--out <name>` | UTC timestamp | Run name (`bench/.runs/<name>/quality/report.{json,md}`) |
 | `--retries N` | `2` | Retries per failed launch |
 | `--tolerance-from <run>` | none | Reuse tolerances from a full earlier run (required if < 5 calibration models run) |
 | `--previous <run>` | none | Compare reference image SHA-256 hashes against an earlier run |
@@ -24,7 +25,7 @@ node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-f
 > [!TIP]
 > When running a subset with `--models` that includes fewer than 5 calibration models, pass `--tolerance-from <run>` to reuse tolerances from a full earlier run — otherwise cases come back `not judged`.
 
-Reports land in `bench/results/<name>-quality.{json,md}`, per-tile raw sums in `bench/results/raw/<name>-quality/models.json`, and screenshots plus `4× |a - b|` diff images in `bench/.shots/<name>-quality/<case>/`.
+Reports land in `bench/.runs/<name>/quality/report.{json,md}`, per-tile raw sums in `bench/.runs/<name>/quality/raw/models.json`, and screenshots plus `4× |a - b|` diff images in `bench/.runs/<name>/quality/shots/<case>/`.
 
 ## Ambient and HDR lighting
 

@@ -15,12 +15,12 @@
 // Then the tolerance from the references' own differences on the calibration
 // models, a verdict per model (verdict.ts judge, with judgeWhole's verdict
 // beside it), the reference pictures that changed since the run given with
-// --previous, and the report (report.ts): bench/results/<name>-quality.json and
-// .md, pictures in bench/.shots/<name>-quality/, and the tile sums of every
-// comparison in bench/results/raw/<name>-quality/models.json.
+// --previous, and the report (report.ts) under bench/.runs/<name>/quality/, with pictures
+// in shots/ and per-tile sums in raw/models.json.
 //
 // Nothing is timed, so machine load only makes a run slower.
 
+import { readRunInput, runDirectory } from '../../tools/bench/paths.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -177,8 +177,9 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const { width, height } = o;
   const modelsDir = join(o.benchDir, '.models');
   const packDir = join(o.benchDir, '.data', 'quality');
-  const shotsDir = join(o.benchDir, '.shots', `${o.name}-quality`);
-  const rawDir = join(o.benchDir, 'results', 'raw', `${o.name}-quality`);
+  const resultsDir = runDirectory(o.benchDir, o.name, 'quality');
+  const shotsDir = join(resultsDir, 'shots');
+  const rawDir = join(resultsDir, 'raw');
   const rel = (p: string): string => relative(o.engineRoot, p).split('\\').join('/');
 
   const wanted = o.models ?? MODELS.map((m) => m.name);
@@ -364,7 +365,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   // Tolerance: the references' own differences on the calibration models, or an earlier run's.
   let tolerance: Tolerance | null;
   if (o.toleranceFrom) {
-    const earlier = JSON.parse(await readFile(join(o.benchDir, 'results', `${o.toleranceFrom}-quality.json`), 'utf8')) as QualityResult;
+    const earlier = JSON.parse(await readRunInput(o.benchDir, o.toleranceFrom, 'quality', 'report.json')) as QualityResult;
     if (!earlier.tolerance) throw new Error(`quality: run ${o.toleranceFrom} has no tolerance`);
     if (earlier.meta.size.width !== width || earlier.meta.size.height !== height) throw new Error(`quality: run ${o.toleranceFrom} was ${earlier.meta.size.width}x${earlier.meta.size.height}; its tolerance does not apply at ${width}x${height}`);
     tolerance = { ...earlier.tolerance, source: o.toleranceFrom };
@@ -409,14 +410,14 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
       machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version, gpu: seen.gpu },
       chrome: seen.chrome, chromeFlags: seen.flags, engineHash: o.engineHash,
       versions: Object.fromEntries(['three', '@babylonjs/core', '@babylonjs/loaders', 'esbuild'].filter((k) => versions[k]).map((k) => [k, versions[k]])),
-      assets: { repo: ASSETS_REPO, commit: ASSETS_COMMIT }, size: { width, height }, engines, reportDir: rel(join(o.benchDir, 'results')),
+      assets: { repo: ASSETS_REPO, commit: ASSETS_COMMIT }, size: { width, height }, engines, reportDir: rel(resultsDir),
     },
     tolerance,
     models: results,
     summary: summarise(results.map((m) => ({ name: m.name, feature: m.feature, overall: m.verdict.overall, qualified: m.verdict.qualified, throughGroups: m.verdict.throughGroups }))),
   };
   if (o.previous) {
-    const then = JSON.parse(await readFile(join(o.benchDir, 'results', `${o.previous}-quality.json`), 'utf8')) as QualityResult;
+    const then = JSON.parse(await readRunInput(o.benchDir, o.previous, 'quality', 'report.json')) as QualityResult;
     result.previous = await comparePrevious(result, then, async (m, engine) => {
       const e = m.engines[engine];
       const recorded = [e.hash, ...(e.more ?? []).map((x) => x.hash)].filter((x): x is string => typeof x === 'string');
@@ -427,11 +428,9 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
     });
   }
   if (seen.gpu?.fallback) console.warn(`quality: the WebGPU adapter is a software one (${seen.gpu.description || seen.gpu.architecture}): the pictures come from the CPU rasteriser, not this machine's GPU`);
-  const resultsDir = join(o.benchDir, 'results');
-  await mkdir(resultsDir, { recursive: true });
   // The tile sums stay in the raw record; the result keeps the groups.
-  await writeFile(join(resultsDir, `${o.name}-quality.json`), JSON.stringify(result, (k, v) => (k === 'tiles' && v && !Array.isArray(v) ? undefined : v), 1));
-  await writeFile(join(resultsDir, `${o.name}-quality.md`), formatReport(result));
+  await writeFile(join(resultsDir, 'report.json'), JSON.stringify(result, (k, v) => (k === 'tiles' && v && !Array.isArray(v) ? undefined : v), 1));
+  await writeFile(join(resultsDir, 'report.md'), formatReport(result));
   if (tolerance) console.log(`quality: tolerance mean ${tolerance.mean.toFixed(2)}, local ${tolerance.local.toFixed(2)} (${tolerance.source}, ${tolerance.sample.length} calibration models)`);
   else console.log('quality: no tolerance (too few calibration models); nothing was judged');
   for (const m of results) {
@@ -441,6 +440,6 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const p = result.previous;
   if (p && !p.comparable) console.log(`quality: reference pictures not compared with run ${p.run}: ${p.differences.join('; ')}`);
   else if (p) console.log(`quality: ${p.changed.length} of ${p.compared} reference picture(s) differ from run ${p.run}${p.changed.length ? `: ${p.changed.map((c) => `${c.model} ${c.engine}`).join(', ')}` : ''}`);
-  console.log(`quality: wrote ${rel(join(resultsDir, `${o.name}-quality.json`))} and .md; pictures in ${rel(shotsDir)}`);
+  console.log(`quality: wrote ${rel(join(resultsDir, 'report.json'))} and .md; pictures in ${rel(shotsDir)}`);
   return result;
 }

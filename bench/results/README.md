@@ -1,0 +1,29 @@
+# Published benchmark results
+
+## 0.5.0 on Apple M5
+
+| Workload | Result |
+| --- | --- |
+| [Render comparisons](050-macos-render-parity.md) | Fog, 500 projected HTML labels and a live 1,000-box pile agree across all 45 candidate frames. Three.js WebGL also passes the 500-light scene. |
+| [Ambient light and animation](050-s15-s2-look-parity.md) | 48 additional comparisons agree across WebGL and Babylon WebGPU FAST for the ambient and layered animation fixtures. |
+| [glTF and lighting registry](g6-khronos-full-quality.json) | 47 of 51 cases agree. The reference renderers differ in three cases. Zorza omits the copper pot's clearcoat in one case. |
+| [3D physics](050-physics-release.md) | Zorza and Jolt retained all 1,000 boxes in the container. Zorza had the shorter mean step in all nine pairs in each runtime. |
+| [Native 2D and Pyre](050-native-2d.md) | Pixel comparisons, upload sizes, Node and Chrome replay, and Pyre host and guest state. |
+| [Dense 2D pile](050-2d-pile-gate.md) | Both solvers met the 5 mm limit. Rapier ran faster in every validated pair at both Zorza solver caps. |
+
+### Rendering evidence
+
+| Workload | Reports |
+| --- | --- |
+| Bundle sizes | [A/A calibration](release-050-r1-bundle.md) and [cross-engine sizes](release-050-r2-bundle.md) |
+| Renderer smoke tests | [Two resolutions and cold load](release-050-final-smoke.md) and [720p low tier](release-050-s9-low.md). Both reports flag background load. |
+| Particles | [Closed-form animation](050-s5-particle-parity.md) and [rendered-depth controls](050-s5-rendered-depth.md) |
+| Lighting and fog | [Shadow masks and bias](050-shadow-look-parity.md), [terrain RGB](050-terrain-rgb.md), [Zorza fog](release-050-s7-look-parity.md) and [PlayCanvas fog](release-050-s7-playcanvas-look-parity.md) |
+| Optics | [Native bloom and depth of field](050-s6-native-optics.md) and [glass preflight](050-g6-low-preflight.md) |
+| Streaming | [Tile handover and cold-load comparisons](050-stream-look-parity.md) |
+
+### Physics evidence
+
+[Initial 3D comparison with Jolt](050-o92-physics.md) · [2D support-island trials and replay data](raw/050-pile-support-islands/README.md)
+
+Each report identifies the revision, workload and conditions for its measurements. To reproduce a suite, see the [benchmark commands](../README.md).
