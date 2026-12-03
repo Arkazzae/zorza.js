@@ -232,6 +232,16 @@ The comparison table carries only numbers printed by the macOS release run F2. T
 
 **G6/S13.** The glass benchmark supports 64 objects, a single sphere, and opaque controls. The 1080p opaque control passes look parity. The glass frames show a reference disagreement on rough spheres. [Benchmark and tier decision](../design/20-custom-shaders.md#g6-benchmark-and-tier-decision)
 
+**Full quality run.** On Apple M5, Chrome 158.0.8127.36 rendered all 51 cases at 1280×960. The 12 calibration cases set limits of 6.19 mean and 18.48 worst tile. The suite marked 47 cases as agreeing, including seven with warnings. There were no missing or rejected cases.
+
+| Remaining case | Result |
+| --- | --- |
+| `PotOfCoalsAnimationPointer` | Differs in one undisputed tile on the copper-pot highlight. The asset uses the clear-coat layer listed as unsupported in V3. Its animated heat dome agrees within the disputed-tile rule. |
+| `DispersionTest` | The two references use different IOR spreads. Zorza agrees with three.js at 3.59 mean and 12.23 worst tile. [Dispersion verification](../design/20-custom-shaders.md#piece-g5-verification) |
+| `EnvironmentSpecular` and `EnvironmentOrientation` | The references differ by means of 8.22 and 7.90. All six images match the earlier C7 results pixel for pixel. [Environment verification](../design/23-environments.md#verification-and-open-items) |
+
+The report is `bench/results/g6-khronos-full-quality.md`. The browser build hash was `6ba788e870dadf47`. The quality source hash including the packer was `0793338108a37bbe`. Reproduce the report with `node tools/bench.ts --suite quality --res 1280x960 --out g6-khronos-full`.
+
 **Quality gate.** Each Khronos case in the quality registry either agrees or is listed in V3 as unsupported, with the reason.
 
 ## D. Native WebGPU 2D and rigid-body physics

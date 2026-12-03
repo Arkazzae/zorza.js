@@ -112,7 +112,7 @@ The G4 mip-chain measurement shares this scene. Compare GPU time at 2560×1664 w
 
 In Chrome 158 on Apple M5, the opaque control agreed in all three 1080p look-parity frames. The full glass scene matched three.js (mean RGB error 0.99–1.00, worst tile 5.34–5.63). Reference disagreement was concentrated on the rough spheres. Babylon.js and three.js differed by up to 24.99 in a tile, above the 18.46 local limit. The single-sample probe with one sphere recorded an opaque capture in `exact` and zero capture bytes in `previous`. Both runs reported zero GPU errors and late compilations.
 
-All three opaque frames matched pre-glass Zorza (`9cc316c`) pixel for pixel. The high-tier timing smoke at 2560×1664 collected 150 GPU frames in each mode. Both launches were dirty due to concurrent CPU work. Nine subsequent strict checks rejected the machine before Chrome launched, with 0.62–1.89 foreign CPU cores and 11–13% idle GPU use. The clean tier and reference comparisons remain open.
+All three opaque frames matched pre-glass Zorza (`9cc316c`) pixel for pixel. The high-tier timing smoke at 2560×1664 collected 150 GPU frames in each mode. Both launches were dirty due to concurrent CPU work. Nine subsequent strict checks rejected the machine before Chrome launched, with 0.62–1.89 foreign CPU cores and 11–13% idle GPU use. A later check recorded 75% GPU use before launch. The clean tier and reference comparisons remain open.
 
 ## Open measurements
 
