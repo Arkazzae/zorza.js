@@ -252,7 +252,7 @@ Every design in [docs/design](../design/README.md) has parts that are not built.
 | [18: particles](../design/18-particles.md) | GPU billboard particles | Volume emitters, mesh particles, ribbons, compute simulation | After the gate |
 | [19: vertex deformation](../design/19-vertex-deformation.md) | – | Becomes the `vertex` hook of design 20 | With the ladder |
 | [16: text and UI](../design/16-text-and-ui.md) | HTML anchors | Engine-drawn text and a UI tree | After the gate |
-| WebGL 2 tier and transparent canvas (`ARCHITECTURE.md` §1) | – | Unscheduled | Not in 0.5.0 |
+| WebGL 2 tier and transparent canvas (`ARCHITECTURE.md` §1) | – | [Proposed for 0.6.0](plan-0.6.0.md) | Not in 0.5.0 |
 
 The owner can pull any "after the gate" row into 0.5.0. A pulled piece lands before R1 and brings a bench scene with it, or it waits.
 
