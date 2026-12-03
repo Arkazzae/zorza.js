@@ -8,6 +8,9 @@ export interface PostEffects {
 
 export const POST_BLOOM = 0.075;
 export const POST_BLOOM_RADIUS = 0.7;
+export const POST_BLOOM_SCENE_WEIGHT = 1 - POST_BLOOM;
+// three's radius shifts weight between its five Gaussian mips.
+export const THREE_POST_BLOOM_RADIUS = 0.3;
 export const POST_FOCUS = 12;
 export const POST_APERTURE = 0.12;
 export const POST_MAX_BLUR = 0.016;

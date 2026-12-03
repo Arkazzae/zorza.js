@@ -127,12 +127,14 @@ The release runner includes both Babylon.js WebGPU rows. The FAST row records al
 The adapters use Zorza's post chain, three.js `RenderPipeline` or `EffectComposer`, Babylon.js's HDR `DefaultRenderingPipeline`, and PlayCanvas's `CameraFrame`. The bloom and depth-of-field kernels, depth passes, and physical camera parameters differ across engines. The image controls measure the resulting blur and added luma.
 
 ```sh
-node tools/bench.ts --scenes post --look-parity --look-engine zorza,playcanvas-webgpu --res 1920x1080 --out s6
+node tools/bench.ts --scenes post --look-parity --look-engine zorza,playcanvas-webgpu --res 1920x1080 --out s6-calibrated
 ```
 
 The JSON report keeps every variant's frame paths and individual effect measurements. The visual gate first checks the effects-off control against both references, then checks positive display-luma gain for bloom over the frame (5%) and four rings around each emitter (10%). For depth of field it checks full image tolerance on the focus-plane crop and 10–90% step-edge widths within one pixel on both defocused planes. The combined frame also has to differ from both single-effect controls.
 
-On Apple M5, Chrome 158.0.8127.36 captured all 48 WebGPU images at 1920×1080 with no capture errors. Zorza's effects-off control agreed with both references at frames 60, 180 and 420. The image gate for the performance comparison remains open. The reference bloom gains were within 0.48% over the full frame. Some outer rings had visible gain in three.js and zero in Babylon.js. The report marks these relative differences as unbounded (`null` in JSON). The reference near-step widths were 15.57–15.89 px in three.js and 8.59–8.78 px in Babylon.js. The far-step widths were 15.77–15.87 px and 4.87–4.93 px, respectively. PlayCanvas agreed on sampled emitter and step colors. The effects-off control reached a tile error of 57.16 near the bottom of the field, against an 18.46 limit.
+The first run on Apple M5 captured all 48 WebGPU images at 1920×1080 in Chrome 158.0.8127.36. Zorza's effects-off control agreed with both references at frames 60, 180 and 420. The reference bloom gains were within 0.48% over the full frame. Some outer rings had visible gain in three.js and zero in Babylon.js. The report marks these relative differences as unbounded (`null` in JSON). The reference near-step widths were 15.57–15.89 px in three.js and 8.59–8.78 px in Babylon.js. The far-step widths were 15.77–15.87 px and 4.87–4.93 px, respectively. PlayCanvas agreed on sampled emitter and step colors. The effects-off control reached a tile error of 57.16 near the bottom of the field, against an 18.46 limit.
+
+The calibration sets the same HDR scene weight in the four adapters during bloom. It narrows the three.js and PlayCanvas mip contribution and widens the Babylon.js Gaussian. The three.js samples follow a signed reciprocal-depth circle of confusion. The Babylon.js effect uses a wider aperture, while PlayCanvas places the 12 m probe inside its native focus interval. All PlayCanvas variants also use a unit Schlick grazing reflectance for S6. The calibrated 1080p run determines whether the original image limits are met.
 
 ### Glass benchmark (S13)
 
