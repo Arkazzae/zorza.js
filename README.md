@@ -60,14 +60,14 @@ Most web 3D engines grew out of WebGL scene graphs and added WebGPU later. Zorza
 | | Zorza.js | three.js (WebGPU) | Babylon.js (WebGPU) | PlayCanvas (WebGPU) |
 | --- | --- | --- | --- | --- |
 | Graphics backend | WebGPU only (forward HDR PBR, reverse-Z) | WebGL 2 + WebGPU | WebGL 2 + WebGPU | WebGL 2 + WebGPU |
-| Bundle size (esbuild ESM, gzip / brotli)* | `~106 / 90 KiB` full entry (`~89 KiB` gz minimal app; `~69 KiB` gz physics) | `~320 / 257 KiB` (renderer only) | `~1,941 / 1,411 KiB` | `~734 / 569 KiB` |
+| Bundle size (esbuild ESM, gzip / brotli)* | `160 / 135 KiB` full entry, `125 KiB` gzip for `createEngine`, `78 KiB` gzip for 3D physics | `~320 / 257 KiB` | `~1,941 / 1,411 KiB` | `~734 / 569 KiB` |
 | External deps / WASM | None | None for renderer; extra packages/WASM for physics, audio, etc. | External WASM (Havok/Ammo) for physics | None for renderer; Ammo WASM for physics |
 | Scene model & shader compile | Flat typed arrays + integer handles; all pipelines compiled at load | Scene-graph objects; shaders compile lazily on first draw unless pre-warmed | Scene-graph objects; lazy compile unless pre-warmed | Entity-component scene graph; lazy compile |
 | Asset pipeline | Code builders + build-time streaming `.bin` packs (no browser glTF parser) | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders + editor pipeline |
 | Included subsystems | Renderer, animation, audio, input, deterministic physics, geometry, math | Renderer + math | Full engine (renderer, anim, audio, input, GUI, physics bridge) | Full engine (renderer, anim, audio, input, UI, physics bridge) |
 | Visual editor & ecosystem | Code-first, no visual editor, pre-1.0 | Huge ecosystem, community editors (e.g. R3F) | Built-in Inspector, Playground, large ecosystem | Cloud/self-hosted visual editor, mature ecosystem |
 
-*\*Measured on `esbuild 0.28.2` minified ESM in this repository's benchmark harness (see [Plan 0.5.0 baseline](docs/development/plan-0.5.0-baseline.md)).*
+*\*The Zorza.js sizes use the installed npm package. The other sizes are the WebGPU benchmark adapters from the baseline. All use minified ESM with esbuild 0.28.2, gzip level 9 and Brotli quality 11. [Package measurements and benchmark baseline](docs/development/plan-0.5.0-baseline.md#installed-package-entry-sizes).*
 
 When should you pick one of the established engines instead? If you need WebGL 2 fallback today, a visual scene editor, runtime loading of arbitrary user-uploaded `.glb` files without a packing step, a large library of community plugins, or a frozen API, three.js, Babylon.js, or PlayCanvas will serve you better right now. Zorza is for projects that want a small, self-contained WebGPU codebase with predictable frame times and zero external dependencies.
 
