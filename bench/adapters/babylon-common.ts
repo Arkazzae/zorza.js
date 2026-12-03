@@ -293,6 +293,9 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       scene.blockMaterialDirtyMechanism = true;
       if (snapshot && backend === 'webgpu') {
         if (snapshot === 'fast') {
+          // FAST replays the draws recorded at its first camera pose. Include geometry
+          // outside that pose so the later camera poses can still reveal it.
+          for (const mesh of scene.meshes) mesh.alwaysSelectAsActiveMesh = true;
           snapshotHelper = new B.SnapshotRenderingHelper(scene);
           notes.push('snapshot rendering FAST (SnapshotRenderingHelper): command list recorded once and replayed, transforms pushed by the helper; no per-frame culling');
         } else {
