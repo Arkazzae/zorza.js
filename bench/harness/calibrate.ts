@@ -17,12 +17,17 @@ const CPU_ITERATIONS = 2_000_000;
 const GPU_GROUPS = 1024;
 const GPU_LOOP = 4096;
 const GPU_BURST = 12;
+const GPU_MAX_BURST = 768;
+const GPU_MIN_BURST_MS = 2;
+const GPU_WARMUP_MS = 500;
+const GPU_WARMUP_BURST_MS = 25;
 
 export interface Calibration {
   /** CPU loop, ms per repetition, after a 60 ms warm-up. */
   cpuMs: number[];
   /** GPU dispatch, ms per dispatch (from a burst of back-to-back dispatches) per repetition, from timestamp queries; null without WebGPU timestamps. */
   gpuMs: number[] | null;
+  gpuReference: { burst: number; warmupMs: number; samplesMs: number[] } | null;
 }
 
 let sink = 0;
@@ -43,7 +48,7 @@ let rig: Promise<GpuRig | null> | null = null;
 
 async function makeRig(): Promise<GpuRig | null> {
   if (typeof navigator === 'undefined' || !navigator.gpu) return null;
-  const adapter = await navigator.gpu.requestAdapter();
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter || !adapter.features.has('timestamp-query')) return null;
   const device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] });
   const module = device.createShaderModule({
@@ -63,22 +68,59 @@ async function makeRig(): Promise<GpuRig | null> {
   return { device, pipeline, bind, query, resolve, read };
 }
 
-/** One pass of GPU_BURST back-to-back dispatches (long enough for the GPU to reach its working clocks); ms per dispatch. */
-async function gpuDispatch(r: GpuRig): Promise<number> {
+/** One timed pass of back-to-back dispatches, in ms for the whole burst. */
+async function gpuDispatch(r: GpuRig, burst: number): Promise<number> {
   const enc = r.device.createCommandEncoder();
   const pass = enc.beginComputePass({ timestampWrites: { querySet: r.query, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
   pass.setPipeline(r.pipeline);
   pass.setBindGroup(0, r.bind);
-  for (let i = 0; i < GPU_BURST; i++) pass.dispatchWorkgroups(GPU_GROUPS);
+  for (let i = 0; i < burst; i++) pass.dispatchWorkgroups(GPU_GROUPS);
   pass.end();
   enc.resolveQuerySet(r.query, 0, 2, r.resolve, 0);
   enc.copyBufferToBuffer(r.resolve, 0, r.read, 0, 16);
   r.device.queue.submit([enc.finish()]);
   await r.read.mapAsync(GPUMapMode.READ);
   const t = new BigUint64Array(r.read.getMappedRange());
-  const ms = Number(t[1] - t[0]) / 1e6 / GPU_BURST;
+  const ms = Number(t[1] - t[0]) / 1e6;
   r.read.unmap();
   return ms;
+}
+
+/** Use device time for warm-up and keep every reference sample above the timer floor. */
+export async function measureGpuReference(
+  dispatch: (burst: number) => Promise<number>, reps: number,
+): Promise<Calibration['gpuReference']> {
+  let burst = GPU_BURST;
+  let elapsed = await dispatch(burst);
+  while (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < GPU_MIN_BURST_MS && burst < GPU_MAX_BURST) {
+    burst *= 2;
+    elapsed = await dispatch(burst);
+  }
+  if (!Number.isFinite(elapsed) || elapsed < GPU_MIN_BURST_MS) return null;
+
+  // Keep the command queue busy for longer stretches during warm-up, with fewer CPU readbacks.
+  let warmBurst = burst, warmupMs = 0;
+  while (warmupMs < GPU_WARMUP_MS) {
+    warmBurst = Math.max(burst, Math.min(GPU_MAX_BURST, Math.ceil(warmBurst * GPU_WARMUP_BURST_MS / elapsed)));
+    elapsed = await dispatch(warmBurst);
+    if (!Number.isFinite(elapsed) || elapsed <= 0 || (warmBurst === GPU_MAX_BURST && elapsed < GPU_MIN_BURST_MS)) return null;
+    warmupMs += elapsed;
+  }
+
+  const samplesMs: number[] = [];
+  while (samplesMs.length < reps) {
+    elapsed = await dispatch(burst);
+    if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+    if (elapsed < GPU_MIN_BURST_MS) {
+      if (burst === GPU_MAX_BURST) return null;
+      burst *= 2;
+      // Rebuild the reference at a uniform burst count if warm clocks shortened the samples.
+      samplesMs.length = 0;
+      continue;
+    }
+    samplesMs.push(elapsed);
+  }
+  return { burst, warmupMs, samplesMs };
 }
 
 export async function calibrate(reps = 5): Promise<Calibration> {
@@ -90,13 +132,7 @@ export async function calibrate(reps = 5): Promise<Calibration> {
   for (let i = 0; i < reps; i++) cpuMs.push(cpuLoop());
   rig ??= makeRig().catch(() => null);
   const r = await rig;
-  let gpuMs: number[] | null = null;
-  if (r) {
-    // GPU warm-up likewise: 60 ms of bursts, so the GPU has reached its working clock.
-    const g0 = performance.now();
-    while (performance.now() - g0 < 60) await gpuDispatch(r);
-    gpuMs = [];
-    for (let i = 0; i < reps; i++) gpuMs.push(await gpuDispatch(r));
-  }
-  return { cpuMs, gpuMs };
+  const gpuReference = r ? await measureGpuReference(burst => gpuDispatch(r, burst), reps) : null;
+  const gpuMs = gpuReference?.samplesMs.map(ms => ms / gpuReference.burst) ?? null;
+  return { cpuMs, gpuMs, gpuReference };
 }
