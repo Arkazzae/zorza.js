@@ -1,0 +1,2575 @@
+{
+  "version": 3,
+  "cases": [
+    {
+      "scene": "bin",
+      "selected": {
+        "contactSlop": 0.001
+      },
+      "reference": {
+        "engine": "jolt",
+        "scene": "bin",
+        "seed": 1,
+        "settings": {
+          "collision": 4,
+          "velocity": 20,
+          "slop": 0.001
+        },
+        "effective": {
+          "velocitySteps": 20,
+          "positionSteps": 2,
+          "collisionSteps": 4,
+          "penetrationSlop": 0.0010000000474974513
+        },
+        "supported": true,
+        "steps": 1200,
+        "dynamicBodies": 1000,
+        "lastSpawnStep": 0,
+        "firstImpact": 23,
+        "lastImpact": 57,
+        "asleepFrom": 250,
+        "restFrom": 251,
+        "awakeAtEnd": 0,
+        "finalMaxLinear": 0,
+        "finalMaxAngular": 3.318e-15,
+        "lost": {
+          "throughFloor": 0,
+          "sunkIntoFloor": 0,
+          "throughWall": 0,
+          "overWall": 0,
+          "fellOff": 0
+        },
+        "overlapsAtEnd": {
+          "pairsExamined": 5742,
+          "maxDepth": 0.0009958296633683084,
+          "over": {
+            "0.1mm": 403,
+            "0.5mm": 22,
+            "1mm": 0
+          },
+          "flatMaxDepth": 0.0009958296633683084,
+          "flatOver": {
+            "0.1mm": 403,
+            "0.5mm": 22,
+            "1mm": 0
+          },
+          "deepest": {
+            "a": 765,
+            "b": 865,
+            "depthMm": 0.9958,
+            "flat": true
+          }
+        },
+        "overlapsAtStart": {
+          "pairsExamined": 5020,
+          "maxDepth": 0,
+          "over": {
+            "0.1mm": 0,
+            "0.5mm": 0,
+            "1mm": 0
+          },
+          "flatMaxDepth": 0,
+          "flatOver": {
+            "0.1mm": 0,
+            "0.5mm": 0,
+            "1mm": 0
+          },
+          "deepest": null
+        },
+        "checks": {
+          "lostThroughFloor": 0
+        },
+        "peakJointGapMm": null,
+        "hash": "235beb79"
+      },
+      "joltDefault": {
+        "engine": "jolt",
+        "scene": "bin",
+        "seed": 1,
+        "settings": {},
+        "effective": {
+          "velocitySteps": 10,
+          "positionSteps": 2,
+          "collisionSteps": 1,
+          "penetrationSlop": 0.019999999552965164
+        },
+        "supported": true,
+        "steps": 1200,
+        "dynamicBodies": 1000,
+        "lastSpawnStep": 0,
+        "firstImpact": 23,
+        "lastImpact": 56,
+        "asleepFrom": -1,
+        "restFrom": -1,
+        "awakeAtEnd": 730,
+        "finalMaxLinear": 0.136,
+        "finalMaxAngular": 0.05295,
+        "lost": {
+          "throughFloor": 0,
+          "sunkIntoFloor": 0,
+          "throughWall": 0,
+          "overWall": 0,
+          "fellOff": 0
+        },
+        "overlapsAtEnd": {
+          "pairsExamined": 6539,
+          "maxDepth": 0.02725949568436503,
+          "over": {
+            "0.1mm": 1076,
+            "0.5mm": 1052,
+            "1mm": 1039
+          },
+          "flatMaxDepth": 0.02725949568436503,
+          "flatOver": {
+            "0.1mm": 1005,
+            "0.5mm": 1005,
+            "1mm": 1004
+          },
+          "deepest": {
+            "a": 114,
+            "b": 214,
+            "depthMm": 27.2595,
+            "flat": true
+          }
+        },
+        "overlapsAtStart": {
+          "pairsExamined": 5020,
+          "maxDepth": 0,
+          "over": {
+            "0.1mm": 0,
+            "0.5mm": 0,
+            "1mm": 0
+          },
+          "flatMaxDepth": 0,
+          "flatOver": {
+            "0.1mm": 0,
+            "0.5mm": 0,
+            "1mm": 0
+          },
+          "deepest": null
+        },
+        "checks": {
+          "lostThroughFloor": 0
+        },
+        "peakJointGapMm": null,
+        "hash": "79d59dbc"
+      },
+      "trials": [
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {},
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 59,
+            "asleepFrom": 110,
+            "restFrom": 79,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.326e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.000022713372707094948,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.000022713372707094948,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 481,
+                "b": 581,
+                "depthMm": 0.0227,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "57973f31",
+            "work": {
+              "steps": 87,
+              "narrow": 175871,
+              "constraints": 124913,
+              "visits": 1223647,
+              "passes": 5745,
+              "manifolds": 84790,
+              "phasesMs": {
+                "broad phase": 17.01066399999968,
+                "narrow phase": 242.40753599999928,
+                "solver": 519.2952970000008,
+                "positions": 29.17720799999944,
+                "events": 23.456836000000408,
+                "islands": 6.313292000000445,
+                "sleeping": 9.753920999999934
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1171.0525
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "substeps": 1
+            },
+            "effective": {
+              "substeps": 1,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 58,
+            "asleepFrom": 283,
+            "restFrom": 271,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.329e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5752,
+              "maxDepth": 0.00007160074214773715,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00007160074214773715,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 365,
+                "b": 465,
+                "depthMm": 0.0716,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "e7418265",
+            "work": {
+              "steps": 260,
+              "narrow": 257455,
+              "constraints": 205836,
+              "visits": 1954941,
+              "passes": 14400,
+              "manifolds": 259360,
+              "phasesMs": {
+                "broad phase": 21.04366399999742,
+                "narrow phase": 392.60637899999995,
+                "solver": 675.4369499999979,
+                "positions": 47.912121000001264,
+                "events": 42.58755400000098,
+                "islands": 9.08925200000067,
+                "sleeping": 17.262825999999222
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1855.6633333333334
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "substeps": 2
+            },
+            "effective": {
+              "substeps": 2,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 58,
+            "asleepFrom": 283,
+            "restFrom": 271,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.329e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5752,
+              "maxDepth": 0.00007160074214773715,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00007160074214773715,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 365,
+                "b": 465,
+                "depthMm": 0.0716,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "e7418265",
+            "work": {
+              "steps": 260,
+              "narrow": 257455,
+              "constraints": 205836,
+              "visits": 1954941,
+              "passes": 14400,
+              "manifolds": 259360,
+              "phasesMs": {
+                "broad phase": 17.03492200000045,
+                "narrow phase": 363.460877,
+                "solver": 666.831907000003,
+                "positions": 38.01459099999721,
+                "events": 37.64870799999926,
+                "islands": 6.864541000001736,
+                "sleeping": 15.910286999999926
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1855.6633333333334
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "substeps": 3
+            },
+            "effective": {
+              "substeps": 3,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 59,
+            "asleepFrom": 110,
+            "restFrom": 79,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.326e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.000022713372707094948,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.000022713372707094948,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 481,
+                "b": 581,
+                "depthMm": 0.0227,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "57973f31",
+            "work": {
+              "steps": 87,
+              "narrow": 175871,
+              "constraints": 124913,
+              "visits": 1223647,
+              "passes": 5745,
+              "manifolds": 84790,
+              "phasesMs": {
+                "broad phase": 15.172256000000232,
+                "narrow phase": 233.95783899999958,
+                "solver": 483.3359149999999,
+                "positions": 27.843878999999674,
+                "events": 21.025241000000733,
+                "islands": 3.9140420000001086,
+                "sleeping": 9.519293999999661
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1171.0525
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "substeps": 8
+            },
+            "effective": {
+              "substeps": 8,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 62,
+            "asleepFrom": 169,
+            "restFrom": 149,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.329e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.00007803395987188155,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00007803395987188155,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 75,
+                "b": 175,
+                "depthMm": 0.078,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "399a0414",
+            "work": {
+              "steps": 146,
+              "narrow": 176649,
+              "constraints": 125503,
+              "visits": 2867313,
+              "passes": 25666,
+              "manifolds": 143982,
+              "phasesMs": {
+                "broad phase": 21.47412700000052,
+                "narrow phase": 276.0969879999992,
+                "solver": 1031.5400890000008,
+                "positions": 31.82050599999843,
+                "events": 26.195086000000174,
+                "islands": 4.6309960000012325,
+                "sleeping": 12.32228699999905
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 2558.0233333333335
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "substeps": 2,
+              "collisionSubsteps": 1
+            },
+            "effective": {
+              "substeps": 2,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 1,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 158,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 20,
+            "finalMaxLinear": 0.1876,
+            "finalMaxAngular": 0.05162,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 1,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 6169,
+              "maxDepth": 0.0018207234859581867,
+              "over": {
+                "0.1mm": 10,
+                "0.5mm": 4,
+                "1mm": 1
+              },
+              "flatMaxDepth": 0.0018207234859581867,
+              "flatOver": {
+                "0.1mm": 10,
+                "0.5mm": 4,
+                "1mm": 1
+              },
+              "deepest": {
+                "a": 394,
+                "b": 494,
+                "depthMm": 1.8207,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "ce7aef96",
+            "work": {
+              "steps": 1177,
+              "narrow": 578653,
+              "constraints": 373690,
+              "visits": 9652417,
+              "passes": 67252,
+              "manifolds": 1317153,
+              "phasesMs": {
+                "broad phase": 22.826425000002132,
+                "narrow phase": 794.6092389999924,
+                "solver": 2435.4252200000087,
+                "positions": 59.04978299999499,
+                "events": 85.7919130000061,
+                "islands": 23.882087999994724,
+                "sleeping": 56.87015300000314
+              }
+            }
+          },
+          "matches": false,
+          "activeWorkPerSceneStep": 8581.935
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "substeps": 3,
+              "collisionSubsteps": 1
+            },
+            "effective": {
+              "substeps": 3,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 1,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 97,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 40,
+            "finalMaxLinear": 0.09964,
+            "finalMaxAngular": 0.02357,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 6199,
+              "maxDepth": 0.0006423524577274242,
+              "over": {
+                "0.1mm": 11,
+                "0.5mm": 2,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.0006423524577274242,
+              "flatOver": {
+                "0.1mm": 11,
+                "0.5mm": 2,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 85,
+                "b": 185,
+                "depthMm": 0.6424,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "4690e3a9",
+            "work": {
+              "steps": 1177,
+              "narrow": 536419,
+              "constraints": 337430,
+              "visits": 13628513,
+              "passes": 102299,
+              "manifolds": 1316116,
+              "phasesMs": {
+                "broad phase": 25.441538999994066,
+                "narrow phase": 730.6076589999848,
+                "solver": 3232.0141230000136,
+                "positions": 51.87825799999513,
+                "events": 81.16040799999473,
+                "islands": 22.952590000016755,
+                "sleeping": 54.27229599999424
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 11889.359166666667
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "substeps": 4,
+              "collisionSubsteps": 1
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 1,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 210,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 80,
+            "finalMaxLinear": 0.07061,
+            "finalMaxAngular": 0.02105,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 1,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 6126,
+              "maxDepth": 0.0006706823517046434,
+              "over": {
+                "0.1mm": 12,
+                "0.5mm": 4,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.0006706823517046434,
+              "flatOver": {
+                "0.1mm": 12,
+                "0.5mm": 4,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 95,
+                "b": 195,
+                "depthMm": 0.6707,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "226777cd",
+            "work": {
+              "steps": 1177,
+              "narrow": 571027,
+              "constraints": 380119,
+              "visits": 22148891,
+              "passes": 137633,
+              "manifolds": 1342853,
+              "phasesMs": {
+                "broad phase": 24.36162699999818,
+                "narrow phase": 747.570846000002,
+                "solver": 4393.915527000014,
+                "positions": 51.964144999992016,
+                "events": 72.97135399999979,
+                "islands": 24.523041000010778,
+                "sleeping": 51.73955999999947
+              }
+            }
+          },
+          "matches": false,
+          "activeWorkPerSceneStep": 19047.959166666667
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "contactSlop": 0.0001
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.0001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 59,
+            "asleepFrom": 125,
+            "restFrom": 113,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.32e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.00012119138973387678,
+              "over": {
+                "0.1mm": 27,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00012119138973387678,
+              "flatOver": {
+                "0.1mm": 27,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 480,
+                "b": 580,
+                "depthMm": 0.1212,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "b835fdb1",
+            "work": {
+              "steps": 102,
+              "narrow": 176622,
+              "constraints": 125688,
+              "visits": 1319015,
+              "passes": 7716,
+              "manifolds": 99772,
+              "phasesMs": {
+                "broad phase": 18.130040999998926,
+                "narrow phase": 265.5611680000003,
+                "solver": 528.5135859999996,
+                "positions": 27.067423000000247,
+                "events": 21.26199399999939,
+                "islands": 3.586497000000577,
+                "sleeping": 12.167460000000062
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1252.7941666666666
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "contactSlop": 0.0005
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.0005,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 58,
+            "asleepFrom": 102,
+            "restFrom": 91,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.315e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.0005707882769052652,
+              "over": {
+                "0.1mm": 25,
+                "0.5mm": 20,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.0005707882769052652,
+              "flatOver": {
+                "0.1mm": 25,
+                "0.5mm": 20,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 492,
+                "b": 592,
+                "depthMm": 0.5708,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "c4f17f5f",
+            "work": {
+              "steps": 79,
+              "narrow": 171538,
+              "constraints": 120547,
+              "visits": 1256208,
+              "passes": 6997,
+              "manifolds": 76747,
+              "phasesMs": {
+                "broad phase": 13.361703999999179,
+                "narrow phase": 185.23358100000016,
+                "solver": 384.8108700000005,
+                "positions": 22.635334000000142,
+                "events": 16.38584199999937,
+                "islands": 3.02458200000018,
+                "sleeping": 7.264420000000257
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1195.6191666666666
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "contactSlop": 0.001
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 60,
+            "asleepFrom": 91,
+            "restFrom": 74,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.321e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.00023164767596367541,
+              "over": {
+                "0.1mm": 3,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00023164767596367541,
+              "flatOver": {
+                "0.1mm": 3,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 44,
+                "b": 144,
+                "depthMm": 0.2316,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "f62b1570",
+            "work": {
+              "steps": 68,
+              "narrow": 173820,
+              "constraints": 122928,
+              "visits": 1149154,
+              "passes": 4304,
+              "manifolds": 65736,
+              "phasesMs": {
+                "broad phase": 14.234287000000336,
+                "narrow phase": 175.79021299999977,
+                "solver": 332.7769519999997,
+                "positions": 20.032674000000384,
+                "events": 15.219337999999738,
+                "islands": 2.924662000000012,
+                "sleeping": 7.174916999999766
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1106.065
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "contactSlop": 0.003
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.003,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 59,
+            "asleepFrom": 126,
+            "restFrom": 115,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.322e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.0030314807624161055,
+              "over": {
+                "0.1mm": 40,
+                "0.5mm": 35,
+                "1mm": 31
+              },
+              "flatMaxDepth": 0.0030314807624161055,
+              "flatOver": {
+                "0.1mm": 40,
+                "0.5mm": 35,
+                "1mm": 31
+              },
+              "deepest": {
+                "a": 542,
+                "b": 642,
+                "depthMm": 3.0315,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "233d27fa",
+            "work": {
+              "steps": 103,
+              "narrow": 171543,
+              "constraints": 120526,
+              "visits": 1128386,
+              "passes": 6677,
+              "manifolds": 100768,
+              "phasesMs": {
+                "broad phase": 15.285792999999927,
+                "narrow phase": 206.97421099999974,
+                "solver": 401.5867500000007,
+                "positions": 23.133421999999854,
+                "events": 18.52244999999988,
+                "islands": 3.296957999999762,
+                "sleeping": 7.007832000000235
+              }
+            }
+          },
+          "matches": false,
+          "activeWorkPerSceneStep": 1088.8383333333334
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "contactSlop": 0.005
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.005,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 58,
+            "asleepFrom": 95,
+            "restFrom": 80,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.328e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.005061639591522837,
+              "over": {
+                "0.1mm": 76,
+                "0.5mm": 64,
+                "1mm": 59
+              },
+              "flatMaxDepth": 0.005061639591522837,
+              "flatOver": {
+                "0.1mm": 76,
+                "0.5mm": 64,
+                "1mm": 59
+              },
+              "deepest": {
+                "a": 421,
+                "b": 521,
+                "depthMm": 5.0616,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "0ba56c65",
+            "work": {
+              "steps": 72,
+              "narrow": 171730,
+              "constraints": 120560,
+              "visits": 978851,
+              "passes": 5346,
+              "manifolds": 69733,
+              "phasesMs": {
+                "broad phase": 14.955672000000362,
+                "narrow phase": 203.39449199999936,
+                "solver": 364.81895600000075,
+                "positions": 23.898299000000065,
+                "events": 18.54300399999954,
+                "islands": 3.441413999999952,
+                "sleeping": 7.433250999999615
+              }
+            }
+          },
+          "matches": false,
+          "activeWorkPerSceneStep": 963.2725
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "blockSweeps": 1
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 1,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 51,
+            "asleepFrom": 181,
+            "restFrom": 144,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.33e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5747,
+              "maxDepth": 0.000042047972497627484,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.000042047972497627484,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 446,
+                "b": 546,
+                "depthMm": 0.042,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "6f11793a",
+            "work": {
+              "steps": 158,
+              "narrow": 287232,
+              "constraints": 236296,
+              "visits": 4432436,
+              "passes": 10213,
+              "manifolds": 156215,
+              "phasesMs": {
+                "broad phase": 15.893375000000987,
+                "narrow phase": 337.59882600000026,
+                "solver": 807.6645120000017,
+                "positions": 33.652122999998,
+                "events": 30.984579000000736,
+                "islands": 6.980711000000184,
+                "sleeping": 15.211914999998385
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 3941.5675
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "blockSweeps": 2
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 2,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 57,
+            "asleepFrom": 148,
+            "restFrom": 137,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.3e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.000007467195177072922,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.000007467195177072922,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 56,
+                "b": 0,
+                "depthMm": 0.0075,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "fefbd56f",
+            "work": {
+              "steps": 125,
+              "narrow": 195488,
+              "constraints": 144655,
+              "visits": 2263391,
+              "passes": 8619,
+              "manifolds": 122856,
+              "phasesMs": {
+                "broad phase": 15.477088000000151,
+                "narrow phase": 212.7181169999979,
+                "solver": 502.40133200000184,
+                "positions": 25.62050900000071,
+                "events": 20.3738359999997,
+                "islands": 4.646667999999295,
+                "sleeping": 9.60608099999979
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 2056.2483333333334
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "maxRelaxIterations": 1
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 1,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 690,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 710,
+            "finalMaxLinear": 0.1665,
+            "finalMaxAngular": 0.1248,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 6323,
+              "maxDepth": 0.0020975056241763212,
+              "over": {
+                "0.1mm": 59,
+                "0.5mm": 14,
+                "1mm": 8
+              },
+              "flatMaxDepth": 0.0020975056241763212,
+              "flatOver": {
+                "0.1mm": 55,
+                "0.5mm": 14,
+                "1mm": 8
+              },
+              "deepest": {
+                "a": 420,
+                "b": 520,
+                "depthMm": 2.0975,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "ea62a4db",
+            "work": {
+              "steps": 1177,
+              "narrow": 2805242,
+              "constraints": 2113806,
+              "visits": 5209690,
+              "passes": 9416,
+              "manifolds": 1277323,
+              "phasesMs": {
+                "broad phase": 22.231062000011804,
+                "narrow phase": 2768.1829879999814,
+                "solver": 2722.222906000004,
+                "positions": 151.79133500000466,
+                "events": 234.8598639999954,
+                "islands": 44.609700000002135,
+                "sleeping": 104.83993299998073
+              }
+            }
+          },
+          "matches": false,
+          "activeWorkPerSceneStep": 6686.956666666667
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "maxRelaxIterations": 2
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 2,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 81,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 390,
+            "finalMaxLinear": 0.1106,
+            "finalMaxAngular": 0.06373,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5805,
+              "maxDepth": 0.00028942862583702933,
+              "over": {
+                "0.1mm": 2,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00028942862583702933,
+              "flatOver": {
+                "0.1mm": 2,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 224,
+                "b": 324,
+                "depthMm": 0.2894,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "9676ff80",
+            "work": {
+              "steps": 1177,
+              "narrow": 1155252,
+              "constraints": 1090044,
+              "visits": 4447911,
+              "passes": 17722,
+              "manifolds": 1173037,
+              "phasesMs": {
+                "broad phase": 15.686607999981874,
+                "narrow phase": 1350.2657190000145,
+                "solver": 1715.0957269999997,
+                "positions": 93.3592199999996,
+                "events": 161.77496300000723,
+                "islands": 28.27244399999634,
+                "sleeping": 66.29638699998824
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 4684.070833333333
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "relaxBudget": 0
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 0,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 690,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 710,
+            "finalMaxLinear": 0.1665,
+            "finalMaxAngular": 0.1248,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 6323,
+              "maxDepth": 0.0020975056241763212,
+              "over": {
+                "0.1mm": 59,
+                "0.5mm": 14,
+                "1mm": 8
+              },
+              "flatMaxDepth": 0.0020975056241763212,
+              "flatOver": {
+                "0.1mm": 55,
+                "0.5mm": 14,
+                "1mm": 8
+              },
+              "deepest": {
+                "a": 420,
+                "b": 520,
+                "depthMm": 2.0975,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "ea62a4db",
+            "work": {
+              "steps": 1177,
+              "narrow": 2805242,
+              "constraints": 2113806,
+              "visits": 5209690,
+              "passes": 9416,
+              "manifolds": 1277323,
+              "phasesMs": {
+                "broad phase": 20.67268500001714,
+                "narrow phase": 3035.770417999991,
+                "solver": 2957.951503999987,
+                "positions": 182.21864500000305,
+                "events": 256.2687340000032,
+                "islands": 47.506208999996886,
+                "sleeping": 114.82504199999522
+              }
+            }
+          },
+          "matches": false,
+          "activeWorkPerSceneStep": 6686.956666666667
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "supportPass": 0
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": false,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 59,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 20,
+            "finalMaxLinear": 0.1503,
+            "finalMaxAngular": 0.05192,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.00035268777871633183,
+              "over": {
+                "0.1mm": 4,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00035268777871633183,
+              "flatOver": {
+                "0.1mm": 4,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 98,
+                "b": 198,
+                "depthMm": 0.3527,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "eed75faa",
+            "work": {
+              "steps": 1177,
+              "narrow": 237813,
+              "constraints": 186529,
+              "visits": 4398491,
+              "passes": 146841,
+              "manifolds": 1175042,
+              "phasesMs": {
+                "broad phase": 13.409010999998259,
+                "narrow phase": 240.71078999999926,
+                "solver": 750.9242560000023,
+                "positions": 31.45266400000071,
+                "events": 23.971002000000993,
+                "islands": 4.35930599999827,
+                "sleeping": 10.635869000001094
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 3985.954166666667
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.03
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.03,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 59,
+            "asleepFrom": 110,
+            "restFrom": 86,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.33e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.000022713372707094948,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.000022713372707094948,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 481,
+                "b": 581,
+                "depthMm": 0.0227,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "7851d36d",
+            "work": {
+              "steps": 87,
+              "narrow": 176971,
+              "constraints": 126013,
+              "visits": 1238035,
+              "passes": 6138,
+              "manifolds": 84790,
+              "phasesMs": {
+                "broad phase": 12.900127000000879,
+                "narrow phase": 173.23708199999865,
+                "solver": 360.39612200000073,
+                "positions": 21.06521100000046,
+                "events": 15.59178599999936,
+                "islands": 2.9602520000004517,
+                "sleeping": 6.917254999999358
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1184.2866666666666
+        },
+        {
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "contactSlop": 0.001,
+              "substeps": 3
+            },
+            "effective": {
+              "substeps": 3,
+              "iterations": 1,
+              "contactSlop": 0.001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 60,
+            "asleepFrom": 91,
+            "restFrom": 74,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.321e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.00023164767596367541,
+              "over": {
+                "0.1mm": 3,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00023164767596367541,
+              "flatOver": {
+                "0.1mm": 3,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 44,
+                "b": 144,
+                "depthMm": 0.2316,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "f62b1570",
+            "work": {
+              "steps": 68,
+              "narrow": 173820,
+              "constraints": 122928,
+              "visits": 1149154,
+              "passes": 4304,
+              "manifolds": 65736,
+              "phasesMs": {
+                "broad phase": 11.759330999999236,
+                "narrow phase": 168.8855420000006,
+                "solver": 317.5630009999993,
+                "positions": 18.493248000000364,
+                "events": 14.129833999999903,
+                "islands": 2.909337999999792,
+                "sleeping": 6.570993999999757
+              }
+            }
+          },
+          "matches": true,
+          "activeWorkPerSceneStep": 1106.065
+        }
+      ]
+    }
+  ],
+  "qualification": [
+    {
+      "engine": "jolt",
+      "result": {
+        "settings": {
+          "collision": 4,
+          "velocity": 20,
+          "slop": 0.001
+        },
+        "eligible": true,
+        "trials": [
+          {
+            "scene": "cylinderstack20",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 2.473,
+                "maxSagMm": 2.485,
+                "maxTiltDeg": 2.948,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 20,
+                "positionSteps": 2,
+                "collisionSteps": 4,
+                "penetrationSlop": 0.0010000000474974513
+              },
+              "hash": "1099b559"
+            }
+          },
+          {
+            "scene": "boxstack10",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 1.368,
+                "maxSagMm": 0.368,
+                "maxTiltDeg": 0.025,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 20,
+                "positionSteps": 2,
+                "collisionSteps": 4,
+                "penetrationSlop": 0.0010000000474974513
+              },
+              "hash": "1f6bacdd"
+            }
+          },
+          {
+            "scene": "disc-ccd",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "tunnelled": false,
+                "discX": 0.9197,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 20,
+                "positionSteps": 2,
+                "collisionSteps": 4,
+                "penetrationSlop": 0.0010000000474974513
+              },
+              "hash": "50ccdcfa"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "engine": "engine",
+      "result": {
+        "settings": {
+          "contactSlop": 0.001
+        },
+        "eligible": true,
+        "trials": [
+          {
+            "scene": "cylinderstack20",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 0.03,
+                "maxSagMm": 0,
+                "maxTiltDeg": 0.003,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "079e9581"
+            }
+          },
+          {
+            "scene": "boxstack10",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 0.001,
+                "maxSagMm": 0,
+                "maxTiltDeg": 0,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "dbcaf869"
+            }
+          },
+          {
+            "scene": "disc-ccd",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "tunnelled": false,
+                "discX": 0.987,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "f088c1ba"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

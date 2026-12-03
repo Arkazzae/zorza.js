@@ -210,6 +210,7 @@ export class World2D {
     else {
       c[o + C.count] = shape.vertices.length / 2;
       store.localVertices.set(shape.vertices, slot * VERTICES_STRIDE);
+      store.prepareCollider(slot);
     }
     this.#mass(owner);
     this.#updateBodyColliders(owner);
@@ -391,7 +392,7 @@ export class World2D {
   #tick(): void {
     const h = this.timestep, store = this.#store, b = store.bodies, contacts = this.#contacts;
     contacts.detect(store, this.events);
-    contacts.wakeIslands(store);
+    if (this.#sleepDelay > 0) contacts.wakeIslands(store);
     for (let o = 0; o < b.length; o += BODY_STRIDE) {
       if (b[o + B.type] !== DYNAMIC || b[o + B.asleep]) continue;
       const mass = b[o + B.invMass], scale = b[o + B.gravityScale], damping = 1 + h * b[o + B.damping];
@@ -581,7 +582,11 @@ export class World2D {
     state.clear();
     state.count = this.#clock[CONTACT_COUNT];
     for (let i = 0; i < state.count; i++) state.insert(i);
-    this.#store.updateColliders();
+    const store = this.#store;
+    for (let slot = 0; slot < store.colliderSlots.capacity; slot++) {
+      if (store.colliderSlots.handles[slot]) store.prepareCollider(slot);
+    }
+    store.updateColliders();
     this.#resetStep();
     this.#stats.contacts = state.count; this.#stats.broadPhaseChecks = 0; this.#stats.candidatePairs = 0; this.#stats.maxPenetration = 0;
   }

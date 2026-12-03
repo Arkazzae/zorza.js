@@ -19,6 +19,7 @@ export const C = {
 } as const;
 export const COLLIDER_STRIDE = 22;
 export const VERTICES_STRIDE = 2 * MAX_POLYGON_VERTICES_2D;
+const POLYGON_CACHE_STRIDE = 2 + MAX_POLYGON_VERTICES_2D;
 
 export class Slots2D {
   readonly handles: Uint32Array;
@@ -72,6 +73,7 @@ export class Store2D {
   readonly vertices: Float64Array;
   readonly normals: Float64Array;
   readonly rotation = new Float64Array(2);
+  readonly #polygonCache: Float64Array;
 
   constructor(bodyCapacity: number, colliderCapacity: number) {
     this.bodies = new Float64Array(bodyCapacity * BODY_STRIDE);
@@ -81,6 +83,7 @@ export class Store2D {
     this.localVertices = new Float64Array(colliderCapacity * VERTICES_STRIDE);
     this.vertices = new Float64Array(colliderCapacity * VERTICES_STRIDE);
     this.normals = new Float64Array(colliderCapacity * VERTICES_STRIDE);
+    this.#polygonCache = new Float64Array(colliderCapacity * POLYGON_CACHE_STRIDE);
   }
 
   rotateBody(offset: number): void {
@@ -88,6 +91,22 @@ export class Store2D {
     sinCosInto(this.rotation, 0);
     this.bodies[offset + B.sin] = this.rotation[0];
     this.bodies[offset + B.cos] = this.rotation[1];
+  }
+
+  /** Collider-local rotation and edge lengths only change on create or restore. */
+  prepareCollider(slot: number): void {
+    const c = this.colliders, o = slot * COLLIDER_STRIDE, count = c[o + C.count];
+    if (count === 0) return;
+    const cache = this.#polygonCache, at = slot * POLYGON_CACHE_STRIDE, local = this.localVertices;
+    const first = slot * VERTICES_STRIDE;
+    this.rotation[0] = c[o + C.angle];
+    sinCosInto(this.rotation, 0);
+    cache[at] = this.rotation[0]; cache[at + 1] = this.rotation[1];
+    for (let i = 0; i < count; i++) {
+      const a = first + i * 2, next = i + 1 === count ? first : a + 2;
+      const ex = local[next] - local[a], ey = local[next + 1] - local[a + 1];
+      cache[at + 2 + i] = 1 / Math.sqrt(ex * ex + ey * ey);
+    }
   }
 
   updateColliders(movedBodies?: Uint8Array): void {
@@ -110,9 +129,8 @@ export class Store2D {
       c[offset + C.maxX] = wx + r; c[offset + C.maxY] = wy + r;
       return;
     }
-    this.rotation[0] = c[offset + C.angle];
-    sinCosInto(this.rotation, 0);
-    const rc = this.rotation[1] * cos - this.rotation[0] * sin, rs = this.rotation[1] * sin + this.rotation[0] * cos;
+    const cache = this.#polygonCache, at = slot * POLYGON_CACHE_STRIDE;
+    const rc = cache[at + 1] * cos - cache[at] * sin, rs = cache[at + 1] * sin + cache[at] * cos;
     const first = slot * VERTICES_STRIDE, v = this.vertices, local = this.localVertices, normals = this.normals;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < count; i++) {
@@ -121,9 +139,9 @@ export class Store2D {
       v[a] = px; v[a + 1] = py;
       minX = Math.min(minX, px); minY = Math.min(minY, py);
       maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
-      const next = first + ((i + 1) % count) * 2;
+      const next = i + 1 === count ? first : a + 2;
       const ex = local[next] - lx, ey = local[next + 1] - ly;
-      const invLength = 1 / Math.sqrt(ex * ex + ey * ey);
+      const invLength = cache[at + 2 + i];
       normals[a] = (rs * ex + rc * ey) * invLength;
       normals[a + 1] = (rs * ey - rc * ex) * invLength;
     }

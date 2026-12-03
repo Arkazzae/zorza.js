@@ -69,9 +69,18 @@ function separatingFace(store: Store2D, a: number, b: number, scratch: Float64Ar
   for (let i = 0; i < ac; i++) {
     const a0 = af + i * 2, nx = normals[a0], ny = normals[a0 + 1], ax = vertices[a0], ay = vertices[a0 + 1];
     let min = Infinity;
-    for (let j = 0; j < bc; j++) {
-      const b0 = bf + j * 2;
-      min = Math.min(min, nx * (vertices[b0] - ax) + ny * (vertices[b0 + 1] - ay));
+    if (bc === 4) {
+      min = Math.min(
+        nx * (vertices[bf] - ax) + ny * (vertices[bf + 1] - ay),
+        nx * (vertices[bf + 2] - ax) + ny * (vertices[bf + 3] - ay),
+        nx * (vertices[bf + 4] - ax) + ny * (vertices[bf + 5] - ay),
+        nx * (vertices[bf + 6] - ax) + ny * (vertices[bf + 7] - ay),
+      );
+    } else {
+      for (let j = 0; j < bc; j++) {
+        const b0 = bf + j * 2;
+        min = Math.min(min, nx * (vertices[b0] - ax) + ny * (vertices[b0 + 1] - ay));
+      }
     }
     if (min > CONTACT_MARGIN) return false;
     if (min > best) { best = min; face = i; }
