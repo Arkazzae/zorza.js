@@ -39,7 +39,7 @@ Goal 1 was the whole of 0.5.0 until an outside review of `dev` found that the fi
 | `S` | New benchmark scenes | `S1`–`S15` | No |
 | `R` | Clean baselines | `R1`–`R2` | No |
 | `O` | Optimizations, one per measured loss | `O1`–`O10+` | No |
-| `F` | Release run and publication | `F1`–`F4` | No |
+| `F` | macOS release run and publication | `F2`–`F4` | No |
 
 The order and the reasons for it are in [Order of work](#order-of-work).
 
@@ -221,7 +221,7 @@ One still from the viewer, made with `tools/shot.ts`, below the banner.
 
 ### V6: numbers in the README
 
-The comparison table carries only numbers printed by the release runs F1 and F2. The physics row carries the matched-accuracy numbers of O9, with the default-settings ones beside them.
+The comparison table carries only numbers printed by the macOS release run F2. The physics row carries the matched-accuracy numbers of O9, with the default-settings ones beside them.
 
 ## G: glass and the quality suite
 
@@ -267,7 +267,7 @@ The owner can pull any "after the gate" row into 0.5.0. A pulled piece lands bef
 | `B8` | `--zorza-tree name=path` for interleaved A/B optimization runs |
 | `B9` | Route `skinned200` through `src/anim` (keeping old FK as `skinned200:fk=1`) |
 
-B1 is implemented. Chrome 158 on macOS verified the launch condition and calibration. The before/after calibration spent 519 ms and 505 ms respectively on the GPU, with every sampled burst above 2 ms. The Linux probe tests cover missing data, CPU pressure, concurrent Gamescope and the 90% clock threshold. R1 still needs to verify the probes on the Linux baseline host.
+B1 is implemented. Chrome 158 on macOS verified the launch condition and calibration. The before/after calibration spent 519 ms and 505 ms respectively on the GPU, with every sampled burst above 2 ms. The Linux probe tests cover missing data, CPU pressure, concurrent Gamescope and the 90% clock threshold.
 
 B2 records GPU busy time, representative per-pass attachments, and the two synchronous WebGPU API costs. On Chrome 158 and macOS, the six-row smoke run captured 749 of 750 GPU frames across the five WebGPU rows and logged one unavailable frame. The 1,100-frame Zorza run across multiple query pages captured all 1,100 frames. These runs verified the instrumentation. R1 supplies comparable timings.
 
@@ -291,8 +291,8 @@ A scene whose feature has not landed by R1 is not gated in 0.5.0.
 
 ### R: clean baselines
 
-- `R1`: Linux baseline (`baseline-0.5.0-render`, 5 reps, `--strict`), which locks in the A/A noise margins.
-- `R2`: macOS laptop baseline (`2560×1664` and `1920×1080`, plus WebGL and physics).
+- `R1` calibrates and validates the A/A noise margins on the release Mac at both gated resolutions (5 reps, `--strict`).
+- `R2` measures the competitors on the same Mac at `2560×1664` and `1920×1080`, including WebGL and physics.
 
 ### O: optimizations
 
@@ -375,8 +375,7 @@ Sources read include Erin Catto's [Solver2D comparison](https://box2d.org/posts/
 
 ### F: release run and publication
 
-- `F1` runs the 9-rep `--strict` Linux release suite across two quiet nights.
-- `F2` runs the 9-rep macOS laptop release suite.
+- `F2` runs the 9-rep `--strict` release suite on the same Mac as R1 and R2.
 - `F3` commits the final results (`git add -f`) and updates `bench/README.md`, `README.md`, and the baseline tables.
 - `F4` writes the migration notes, one entry per break made by track A with the old form and the new one. Then a release candidate goes to the npm tag `next` and is installed into an empty project (plain Node import, a Vite build, a strict type check, the CLI). Then the release goes to `latest`, and only after that does the default branch show the 0.5.0 docs.
 
@@ -405,9 +404,7 @@ Draws, triangles, upload bytes, and pass counts print alongside as non-gated aud
 
 #### Hardware and resolutions
 
-Desktop Linux (discrete GPU, Chrome 158 through gamescope/Vulkan, CPU affinity pinned) gates all columns at `1920×1080`, GPU busy and uncapped frame time at `3840×2160`, and `1280×720` for S9. A full release run (8 rows × 20 scenes × 9 reps) takes roughly 12–16 hours across two quiet nights.
-
-A macOS laptop (Chrome 158 headless) gates all columns plus WebGL rows at `2560×1664` and `1920×1080`.
+The release host is the Apple M5 Mac running Chrome 158 headless on Metal. It gates the WebGPU columns at `2560×1664` and `1920×1080`, plus CPU, uncapped frame time and cold load for WebGL. Reports identify the tested host and browser.
 
 #### Statistical win rule
 
@@ -455,7 +452,7 @@ The order follows from four constraints.
 
 1. **Track A lands before B6, the S scenes and R1.** A1, A2 and A5 rewrite the examples, the tests and the bench adapters. Bench scenes written before them would be written twice, and R1 fixes the noise margins for everything after it, so the code it measures should already have its final API.
 2. **Track C lands before track A** (precondition 2). Glass shading and A1 both edit `src/render/content-types.ts`, and water adds names to `zorzajs/physics`, the entry A2 renames.
-3. **Nothing else runs during R1, R2, F1 or F2.** They need a quiet machine. Documentation and tool pieces fill the time between them, not the time during them.
+3. **Nothing else runs during R1, R2 or F2.** They need a quiet machine. Documentation and tool pieces fill the time between them, not the time during them.
 4. **Only O pieces and fixes change the engine after R1.** A feature that changes a frame path after R1 would move the baseline under the optimizations. So the carry-in, the glass steps and the environment pieces land before R1, and a feature that misses R1 waits until after the release run.
 
 | Phase | Work | Ends when |
@@ -465,7 +462,7 @@ The order follows from four constraints.
 | 2 | A3's test first (it lists the collisions), then A1 → A2 → A5, with A4's list going to the owner in parallel; V1 (needs A1); accepted A4 fixes; B6–B9; S scenes that are ready; environments A4 and the later glass steps | The first-use gate passes; the API is final for 0.5.0; every ready scene runs in all four engines with look parity |
 | 3 | R1, then R2 | Noise margins are fixed; every loss is a number from a clean run |
 | 4 | O1–O10+ with O9.4 and O9.5, one at a time, each A/B'd against the tree before it; T2, T3, V4, V5 | Every gated cell wins or is at floor |
-| 5 | F1, F2, F3, V6, F4 | 0.5.0 is on npm `latest` and the default branch shows it |
+| 5 | F2, F3, V6, F4 | 0.5.0 is on npm `latest` and the default branch shows it |
 
 ## Decisions and open questions
 
@@ -475,6 +472,7 @@ The order follows from four constraints.
 | --- | --- |
 | Breaking changes are free in 0.5.0 | No aliases, no deprecation period, no compatibility types; migration notes instead |
 | The work stopped when 0.4.0 shipped moves into 0.5.0 | Track C, before track A and before R1 |
+| The Mac is the release hardware for 0.5.0 (Q6, Q8) | R1, R2 and F2 use the local Mac. The Linux desktop run (F1) was removed from the release scope. |
 | Physics is not conceded | Every physics cell of the gate is to be won, and O9 looks further before anything is given up. Q7 still stands: an option that needs WebAssembly, Workers or compute shaders comes to the owner with numbers |
 
 ### Open, with a recommendation
@@ -488,9 +486,7 @@ Each recommendation is the default this plan follows until the owner says otherw
 | Q3 | Do non-floor ties fail the gate? | Yes |
 | Q4 | Include WebGL rows in the gate? | macOS laptop only (CPU, uncapped, load) |
 | Q5 | Freeze competitor versions for 0.5.0? | Pin once at B6 |
-| Q6 | Reserve two quiet overnight desktop windows for F1? | Yes |
 | Q7 | Add Workers / `SharedArrayBuffer` / WASM SIMD in 0.5.0? | No |
-| Q8 | Install Nsight Graphics on Linux desktop? | Only if RenderDoc + Dawn shader dumps prove insufficient |
 | Q9 | Keep `babylon-webgpu:snapshot=fast` in the gate? | Yes |
 | Q10 | Particles scene: shared closed-form shader or stock paths? | Shared closed-form gated; stock paths as info row |
 | Q11 | Measure real phones in 0.5.0? | No; use 720p `low` tier (S9) |
