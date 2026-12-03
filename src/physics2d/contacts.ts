@@ -96,7 +96,7 @@ export class Contacts2D {
   readonly #keepAwake: Uint8Array;
   #ordered = 0;
   #axis = 0;
-  #blockSpeedChange = 0;
+  #blockQuiet = false;
   candidates = 0;
   broadPhaseChecks = 0;
   dropped = 0;
@@ -340,14 +340,15 @@ export class Contacts2D {
     for (let i = 0; i < frame.count; i++) this.#prepare(store, i, h);
     let quietSweeps = 0;
     for (let iteration = 0; iteration < iterations; iteration++) {
-      let speedChange = 0;
+      // One correction above the tolerance settles the convergence check for this sweep.
+      let quiet = true;
       for (let i = 0; i < frame.count; i++) {
         const o = i * 4;
         if (frame.manifolds[o + SENSOR]) continue;
         const a = this.#bodyOffsets[i * 2], b = this.#bodyOffsets[i * 2 + 1];
         const nx = frame.manifolds[o + NX], ny = frame.manifolds[o + NY], count = frame.manifolds[o + COUNT];
-        const block = count === 2 && this.#solveBlock(bodies, i, a, b, nx, ny);
-        if (block) speedChange = Math.max(speedChange, this.#blockSpeedChange);
+        const block = count === 2 && this.#solveBlock(bodies, i, a, b, nx, ny, quiet);
+        if (block && quiet) quiet = this.#blockQuiet;
         for (let j = 0; j < count; j++) {
           const index = i * 2 + j, p = index * POINT_STRIDE, s = index * SOLVE_STRIDE;
           if (data[s + NORMAL_MASS] === 0) continue;
@@ -356,7 +357,7 @@ export class Contacts2D {
           const newNormal = block ? normal : Math.max(0, normal + (data[s + TARGET] - this.#speed(bodies, a, b, s, nx, ny)) * massN);
           const deltaN = newNormal - normal;
           if (deltaN !== 0) {
-            speedChange = Math.max(speedChange, Math.abs(deltaN) / massN);
+            if (quiet) quiet = Math.abs(deltaN) / massN <= SOLVE_SPEED_TOLERANCE;
             this.#impulse(bodies, a, b, s, nx * deltaN, ny * deltaN);
           }
           const limit = frame.points[p + DEPTH] >= -CONTACT_SLOP ? this.#friction[i] * newNormal : 0;
@@ -364,12 +365,12 @@ export class Contacts2D {
           const deltaT = newTangent - tangent;
           frame.points[p + NORMAL_IMPULSE] = newNormal; frame.points[p + TANGENT_IMPULSE] = newTangent;
           if (deltaT !== 0) {
-            speedChange = Math.max(speedChange, Math.abs(deltaT) / massT);
+            if (quiet) quiet = Math.abs(deltaT) / massT <= SOLVE_SPEED_TOLERANCE;
             this.#impulse(bodies, a, b, s, -ny * deltaT, nx * deltaT);
           }
         }
       }
-      if (speedChange <= SOLVE_SPEED_TOLERANCE) quietSweeps++;
+      if (quiet) quietSweeps++;
       else quietSweeps = 0;
       if (quietSweeps === 2) return;
     }
@@ -422,7 +423,7 @@ export class Contacts2D {
       bodies[a + B.omega] * (data[s + RX_A] * y - data[s + RY_A] * x);
   }
 
-  #solveBlock(bodies: Float64Array, i: number, a: number, b: number, nx: number, ny: number): boolean {
+  #solveBlock(bodies: Float64Array, i: number, a: number, b: number, nx: number, ny: number, checkQuiet: boolean): boolean {
     const s = i * 2 * SOLVE_STRIDE, t = s + SOLVE_STRIDE, data = this.#solve;
     const mass1 = data[s + NORMAL_MASS], mass2 = data[t + NORMAL_MASS];
     if (mass1 === 0 || mass2 === 0) return false;
@@ -448,7 +449,9 @@ export class Contacts2D {
     }
     points[p] = now1; points[q] = now2;
     const delta1 = now1 - old1, delta2 = now2 - old2;
-    this.#blockSpeedChange = Math.max(Math.abs(delta1) * k1, Math.abs(delta2) * k2);
+    if (checkQuiet) {
+      this.#blockQuiet = Math.abs(delta1) * k1 <= SOLVE_SPEED_TOLERANCE && Math.abs(delta2) * k2 <= SOLVE_SPEED_TOLERANCE;
+    }
     if (delta1 !== 0) this.#impulse(bodies, a, b, s, nx * delta1, ny * delta1);
     if (delta2 !== 0) this.#impulse(bodies, a, b, t, nx * delta2, ny * delta2);
     return true;
