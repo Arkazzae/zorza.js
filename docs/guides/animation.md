@@ -181,3 +181,5 @@ To pin a weapon or prop to a joint (including node-animated wheels), pass `joint
 Inspect `world.stats` for `instances`, `evaluated`, `invisible`, `unchanged`, `jointsWritten`, `events`, and per-stage timings. Pass `{ trackChanges: true }` to `createAnimWorld` to upload only changed joint ranges, and `{ timings: false }` under Node to avoid `performance.now()` allocations. If you construct clips in code, `compressClip()` in `src/anim/compress.ts` compresses them to `reduced-q16`.
 
 See `examples/anim/index.html?demo=clips|blend|ik|lookat|springs|crowd`.
+
+The demo's default `clips=reduced` tries compressing sampled clips at load. Clips that exceed the measured 0.2 mm tolerance play from their original samples. Use `clips=raw` to play the pack's clips as stored. The HUD and `stats.animInfo.clipEncodings` show the encoding used for playback.
