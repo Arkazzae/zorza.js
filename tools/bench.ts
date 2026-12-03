@@ -42,6 +42,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { bundleSizes } from './bench-bundles.ts';
 import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, STANDARD_FRAME_SCENES, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
+import { checkChurnFrame, type ChurnStats } from '../bench/shared/churn.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench-machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench-trees.ts';
 import { build } from './build.ts';
@@ -906,6 +907,12 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     // Both modes stop at the same frame index first and photograph it: the state there is a
     // function of the frame index, so the picture must match this engine's earlier launches.
     await p.evaluate(`__bench.runTo(${frames.shot})`);
+    const verifyChurn = spec.scene.split(':')[0] === 'churn' && spec.engine !== 'null';
+    if (verifyChurn) {
+      const work = await p.evaluate<ChurnStats>('__bench.adapterInfo().churn');
+      checkChurnFrame(work, frames.shot);
+      record.churnAtShot = work;
+    }
     const start = await screenshot(p, spec.width, spec.height, spec.shotFile);
     record.shot = { file: spec.shotFile ? relative(ENGINE_ROOT, spec.shotFile) : null, frame: frames.shot, ...start };
     if (spec.mode === 'capped') record.infoAtShot = await p.evaluate('__bench.info === null ? null : __bench.info');
@@ -960,6 +967,11 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     // After every window: render the photographed frame index again and compare. A device that
     // died, a context that was lost or an engine that stopped drawing cannot produce it.
     await p.evaluate(`__bench.renderAt(${frames.shot})`);
+    if (verifyChurn) {
+      const work = await p.evaluate<ChurnStats>('__bench.adapterInfo().churn');
+      checkChurnFrame(work, frames.shot, true);
+      record.churnReplay = work;
+    }
     const end = await screenshot(p, spec.width, spec.height, null);
     await checkHealth(p, 'at the end');
     checkLit(spec, end, `when frame ${frames.shot} was rendered again after the windows`);

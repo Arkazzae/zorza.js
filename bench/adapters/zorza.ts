@@ -8,6 +8,7 @@
 
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createLabelWriter } from '../shared/anchor-labels.ts';
+import { bindChurn, CHURN_COUNT, CHURN_PER_FRAME } from '../shared/churn.ts';
 import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
@@ -75,6 +76,7 @@ export function createAdapter(): Adapter {
   let camera: Camera;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
+  let churn: ReturnType<typeof bindChurn> | undefined;
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -131,6 +133,7 @@ export function createAdapter(): Adapter {
       const firstMaterial = new Int32Array(s.meshes.length).fill(0);
       for (let i = s.statics.count - 1; i >= 0; i--) firstMaterial[s.statics.mesh[i]] = s.statics.material[i];
       if (s.instances) for (let m = 0; m < s.meshes.length; m++) if (s.instances.materialOfMesh[m] >= 0) firstMaterial[m] = s.instances.materialOfMesh[m];
+      if (s.churn) firstMaterial[s.churn.mesh] = s.churn.material;
       if (s.skinned) firstMaterial[s.skinned.mesh] = s.skinned.material;
       const meshes = s.meshes.map((m, i) => mesh(m, firstMaterial[i]));
       const statics: StaticInstanceDesc[] = [];
@@ -164,6 +167,8 @@ export function createAdapter(): Adapter {
       notes.push(s.ibl ? 'IBL: shared HDR panorama baked once during setup' : 'envIntensity 0: the environment cube is skipped');
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, instanceCount + chars + (s.materialSwaps?.positions.length ?? 0) / 3), jointCapacity: Math.max(1, chars * J),
+        // Dead slots become reusable at the frame flush. A rewind can replace the whole population at once.
+        ...(s.churn ? { dynamicCapacity: CHURN_COUNT + CHURN_PER_FRAME, maxInstances: CHURN_COUNT * 2 } : {}),
         maxLights: Math.max(1, lights.length), mergeStatics, chunkSize: s.chunkSize,
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
@@ -186,6 +191,20 @@ export function createAdapter(): Adapter {
       if (parity) es.clearColor.fill(0);
       es.exposure = 1;
       device = es.internal.dynamic.device;
+      const churnSpec = s.churn;
+      if (churnSpec) {
+        churn = bindChurn(churnSpec, {
+          spawn(_id, pose) {
+            const handle = es.spawn(churnSpec.mesh);
+            es.setTransform(handle, pose[0], pose[1], pose[2], pose[4], pose[5], pose[6], pose[7], pose[3]);
+            return handle;
+          },
+          despawn: handle => es.despawn(handle),
+          isAlive: handle => es.isAlive(handle),
+          liveCount: () => es.instancesAlive,
+        });
+        notes.push('churn: Scene.spawn/despawn with native generation handles');
+      }
       if (s.instances) {
         const inst = s.instances;
         for (let i = 0; i < inst.count; i++) {
@@ -266,6 +285,7 @@ export function createAdapter(): Adapter {
     },
     sync(frame: number, pose: CameraPose) {
       swapMaterials?.(frame);
+      churn?.sync(frame);
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {
@@ -302,6 +322,7 @@ export function createAdapter(): Adapter {
           ? `lightCulling ${(es as unknown as { lightCulling: string }).lightCulling} (${(es.internal as unknown as { clusters?: { mode: string } }).clusters?.mode ?? '?'})`
           : 'flat loop over every light per fragment',
         sceneBuildMs: st.sceneBuildMs, pipelines: st.pipelines, lateCompiles: st.lateCompiles, gpuErrors: st.gpuErrors,
+        ...(churn ? { churn: churn.stats() } : {}),
         ...(chars > 0 ? { skinning: { path: skinWorld ? 'animation-world' : 'legacy-fk', jointsWritten: skinWorld?.stats.jointsWritten ?? chars * J } } : {}),
         cpuMean: { ...st.cpuMean },
         clusters: (() => {

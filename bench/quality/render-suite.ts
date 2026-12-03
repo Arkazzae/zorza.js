@@ -3,7 +3,8 @@ import { dirname, join, relative } from 'node:path';
 import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement, type RenderPictures } from './look-parity.ts';
 import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
 import { judgePostFrame, postControlScenes, type PostMeasurements } from './post-parity.ts';
-import type { Picture } from './metrics.ts';
+import { comparePictures, type Picture } from './metrics.ts';
+import { checkChurnFrame, type ChurnStats } from '../shared/churn.ts';
 
 const REFERENCES = ['three-webgpu', 'babylon-webgpu'] as const;
 type Frame = number | 'first';
@@ -36,7 +37,12 @@ interface RenderParityOptions {
   };
 }
 
-interface CapturedFrame { path: string; picture: Picture }
+interface CapturedFrame {
+  path: string;
+  picture: Picture;
+  churn?: ChurnStats;
+  rewind?: { path: string; max: number; work: ChurnStats };
+}
 interface Capture { frames: Map<Frame, CapturedFrame>; error?: string; attempts: number }
 interface ParityCell extends RenderFrameJudgement {
   scene: string;
@@ -48,6 +54,7 @@ interface ParityCell extends RenderFrameJudgement {
   controlImages?: Record<string, string | null>;
   controls?: Record<string, Record<string, string | null>>;
   post?: PostMeasurements;
+  churn?: Record<string, { work: ChurnStats; rewind?: CapturedFrame['rewind'] } | null>;
 }
 
 export async function runRenderParity(options: RenderParityOptions): Promise<{ passed: boolean; cells: number }> {
@@ -71,18 +78,33 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
         const page = await h.openPage(browser, h.pageUrl(engine, scene, server.port), width, height);
         await h.waitReady(page, 300000);
         const images = new Map<Frame, CapturedFrame>();
-        for (const frame of frames) {
-          if (frame !== 'first') await page.evaluate(`__bench.runTo(${frame})`);
+        const isChurn = scene.split(':')[0] === 'churn';
+        const take = async (frame: Frame, restored = false): Promise<CapturedFrame> => {
           const result = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, clip: { x: 0, y: 0, width, height, scale: 1 } });
           const health = await h.checkHealth(page, `after parity frame ${frame}`);
           if (Number(health.gpuErrors) > 0) throw new Error(String(health.lastGpuError ?? 'GPU validation failed'));
           const png = Buffer.from(result.data, 'base64');
           const picture = h.decodePng(png);
           if (picture.width !== width || picture.height !== height) throw new Error(`captured ${picture.width}×${picture.height}, expected ${width}×${height}`);
-          const path = join(shotsDir, scene.replace(/[^a-zA-Z0-9._-]+/g, '_'), `${engine.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${frame}.png`);
+          const churn = isChurn && typeof frame === 'number' ? await page.evaluate<ChurnStats>('__bench.adapterInfo().churn') : undefined;
+          if (isChurn && typeof frame === 'number') checkChurnFrame(churn, frame, restored);
+          const suffix = restored ? '-replay' : '';
+          const path = join(shotsDir, scene.replace(/[^a-zA-Z0-9._-]+/g, '_'), `${engine.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${frame}${suffix}.png`);
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, png);
-          images.set(frame, { path: relative(options.root, path), picture });
+          return { path: relative(options.root, path), picture, churn };
+        };
+        for (const frame of frames) {
+          if (frame !== 'first') await page.evaluate(`__bench.runTo(${frame})`);
+          images.set(frame, await take(frame));
+        }
+        if (isChurn && typeof frames[0] === 'number') {
+          const first = images.get(frames[0])!;
+          await page.evaluate(`__bench.renderAt(${frames[0]})`);
+          const restored = await take(frames[0], true);
+          const diff = comparePictures(first.picture, restored.picture);
+          if (diff.max > 1) throw new Error(`churn: frame ${frames[0]} replay differs by ${diff.max} RGB levels`);
+          first.rewind = { path: restored.path, max: diff.max, work: restored.churn! };
         }
         if (browser.version) versions.add(browser.version);
         return { frames: images, attempts: attempt };
@@ -128,9 +150,11 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
             : shadowsOff ? judgeShadowFrame(on, pictures(shadowsOff)) : judgeRenderFrame(...on);
           const controls = post ? Object.fromEntries(
             Object.entries(post).flatMap(([effect, path]) => path ? [[effect, images(path)]] : [])) : undefined;
+          const churn = scene.split(':')[0] === 'churn' ? Object.fromEntries(frameAt(scene).map((shot, i) =>
+            [rows[i], shot?.churn ? { work: shot.churn, rewind: shot.rewind } : null])) : undefined;
           allCells.get(candidate)!.push({
             scene, frame, ...result,
-            images: images(scene), ...(controls ? { controls } : {}),
+            images: images(scene), ...(controls ? { controls } : {}), ...(churn ? { churn } : {}),
             ...(shadowsOff ? { controlImages: images(shadowsOff) } : {}),
             captureErrors, attempts: { [candidate]: tested.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
           });

@@ -26,6 +26,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `blend` | 5,000 amber and blue alpha-blended panes with 2,000 interleaved foliage cards cut out by a shared RGBA texture | The camera moves sideways across the overlapping layers |
 | `physics-render` | Live `pile1000`, with 1,000 half-metre crates, a floor and four walls | The shared solver steps at 60 Hz and writes transforms in `update`. Each renderer syncs and submits its own instances. |
 | `anchors` | 500 boxes, each with a numbered HTML label above it | Orbit the grid, project the labels, and update their CSS positions and visibility |
+| `churn` | 50,000 live crates in 25 cohorts | Despawn and respawn 2,000 instances each frame, then orbit and draw the updated population |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
 | `shadows` *(opt-in)* | 2,000 casters on a receiving floor, a sun and two spots | Four directional cascades over 120 m plus two spot shadow maps, all at 1024² on the high tier |
@@ -220,3 +221,15 @@ The timing driver rotates the engine order each repetition. Cold loads use the s
 ### HTML anchors
 
 `--scenes anchors --look-parity` captures frames 60, 180 and 420. Before each capture the harness checks the text and visibility of all 500 DOM labels and each visible position against the scene camera within 0.12 CSS pixels. Zorza uses `scene.addAnchor`. The other adapters use their active view-projection matrices. Every adapter uses the same DOM writer and 0.1 px movement threshold. The `null` presentation control clears the canvas.
+
+### Instance churn
+
+S8 starts with 50,000 live crates. From frame 1, every frame retires one cohort of 2,000 live handles before creating 2,000 replacements. Zorza uses `Scene.spawn` and `Scene.despawn`. Three.js, Babylon.js and PlayCanvas compact the live rows of their hardware instance buffers, change the draw count as handles leave and enter, and upload the affected matrix range. The rows use deterministic logical IDs. Native handles may be assigned differently when a frame is restored.
+
+Before each image capture the harness checks that the population went down to 48,000 and recovered to 50,000, that exactly 2,000 instances left and entered, and that the live IDs match the expected fingerprint. After capturing frames 60, 180 and 420 it reconstructs frame 60. The replay must restore the live IDs and match the first image within one RGB level per channel.
+
+```sh
+node tools/bench.ts --suite render --scenes churn --look-parity \
+  --look-engine zorza,three-webgl,babylon-webgl,babylon-webgpu:snapshot=fast,playcanvas-webgpu,playcanvas-webgl \
+  --res 1920x1080 --out s8-churn
+```

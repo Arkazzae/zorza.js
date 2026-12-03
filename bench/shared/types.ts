@@ -10,6 +10,7 @@ import type { HemisphereLight, ImageBasedLight } from './lighting.ts';
 import type { ShadowLighting } from './shadow-lighting.ts';
 import type { FogSpec } from '../quality/fit.ts';
 import type { PostEffects } from './post-scene.ts';
+import type { ChurnSpec } from './churn.ts';
 
 export interface MeshData {
   readonly name: string;
@@ -168,6 +169,8 @@ export interface Scene {
   readonly anchors?: Float32Array;
   /** Individual dynamic drawables whose material changes every frame. */
   readonly materialSwaps?: { mesh: number; positions: Float32Array };
+  /** A fixed live population with replaced instance identities every frame. */
+  readonly churn?: ChurnSpec;
   /** Shared exp² fog over the entire procedural scene. */
   readonly fog?: Pick<FogSpec, 'color' | 'density'>;
   /** Post-processing toggles on the shared S6 fixture. */

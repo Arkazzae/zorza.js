@@ -32,6 +32,7 @@ import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harne
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
+import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import { playCanvasIntensity, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
@@ -44,6 +45,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let camera: any;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
+  let churn: ReturnType<typeof bindChurn> | undefined;
   let arrays: FrameArrays;
   let groups: { vb: any; data: Float32Array; ids: Int32Array }[] = [];
   let boneNodes: any[] = [];
@@ -243,6 +245,18 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }
       // Instances: per mesh × palette colour, hardware instancing.
       groups = [];
+      if (s.churn) {
+        const format = pc.VertexFormat.getDefaultInstancingFormat(device);
+        const data = new Float32Array(CHURN_COUNT * 16);
+        const vb = new pc.VertexBuffer(device, format, CHURN_COUNT, { usage: pc.BUFFER_DYNAMIC, data });
+        const mi = new pc.MeshInstance(fromData(s.meshes[s.churn.mesh]), materials[s.churn.material]);
+        mi.setInstancing(vb, false);
+        addRender([mi]);
+        const matrixBytes = 16 * Float32Array.BYTES_PER_ELEMENT;
+        churn = bindChurn(s.churn, packedChurn(data, () => mi.instancingCount, count => { mi.instancingCount = count; },
+          (first, count) => vb.unlock(first * matrixBytes, count * matrixBytes)));
+        notes.push('churn: handle-indexed live rows, compacted hardware instance draw count and updated matrix range');
+      }
       if (s.instances) {
         const inst = s.instances;
         const format = pc.VertexFormat.getDefaultInstancingFormat(device);
@@ -352,6 +366,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     },
     sync(frame: number, pose: CameraPose) {
       swapMaterials?.(frame);
+      churn?.sync(frame);
       camera.setPosition(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       if (groups.length) {
@@ -393,6 +408,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         lightPath: 'clustered (world-space cell grid)',
         gpuBufferBytes: app?.stats?.vram?.vb !== undefined ? app.stats.vram.vb + app.stats.vram.ib : undefined,
         gpuTextureBytes: app?.stats?.vram?.tex,
+        ...(churn ? { churn: churn.stats() } : {}),
         notes,
       };
     },
