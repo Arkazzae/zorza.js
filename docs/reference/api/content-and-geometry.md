@@ -82,7 +82,9 @@ Set `castShadows: true` at scene build and optionally provide `shadow` settings 
 
 ## Primitives and curves (`geometry.*` / `zorzajs/geometry`)
 
-Parameters, order, and defaults match Three.js r187 (with `v = 1 - three.v`). Every primitive returns `Geometry` (`{ positions, normals, uvs, indices, groups }`).
+Every primitive accepts named options using the parameter names below. For `tube(path, options)`, `lathe(points, options)` and `polyhedron(vertices, indices, options)`, pass the source data first. `cylinder({ radius, height })` sets both end radii, with optional `radiusTop` and `radiusBottom` overrides.
+
+Positional parameters, order, and defaults match Three.js r187 (with `v = 1 - three.v`). Every primitive returns `Geometry` (`{ positions, normals, uvs, indices, groups }`).
 
 | Export | Signature |
 | --- | --- |

@@ -6,7 +6,7 @@ All of these are load-time helpers exported from `zorzajs` (primitives under the
 
 ## Primitives
 
-Every primitive uses the same parameter order, defaults, vertex layout, and material groups as Three.js r187, except `v = 1 - three.v` so images land right-side up without vertical texture flipping.
+Pass named dimensions and omit any field that should use its default. For example, `geometry.cylinder({ radius: 0.3, height: 2, openEnded: true })` makes an open pipe. Use `radiusTop` or `radiusBottom` to override either end. The positional signatures below follow Three.js r187, including its defaults, vertex layout and material groups. Zorza uses `v = 1 - three.v` so images land right-side up.
 
 | Function | Parameters and defaults |
 | --- | --- |
@@ -30,8 +30,8 @@ Each call returns a plain `Geometry` (`{ positions, normals, uvs, indices, group
 ```ts
 import { buildMesh, geometry } from 'zorzajs';
 
-const crate = buildMesh({ name: 'crate', ...geometry.box(1, 1, 1), material: 2 });
-const ball = buildMesh({ name: 'ball', ...geometry.sphere(0.5, 24, 12) });
+const crate = buildMesh({ name: 'crate', ...geometry.box(), material: 2 });
+const ball = buildMesh({ name: 'ball', ...geometry.sphere({ radius: 0.5, widthSegments: 24, heightSegments: 12 }) });
 ```
 
 Pair the render mesh with a collider from `zorzajs/physics`, such as `boxShape(1, 1, 1)` for the crate above.
@@ -43,16 +43,12 @@ Pass any object with `getPoint(t): [x, y, z] | { x, y, z }` (`t` in `[0, 1]`) in
 ```ts
 const rail = geometry.tube(
   geometry.catmullRomCurve([[0, 0, 0], [2, 1, 0], [4, 0, 2], [6, 1, 3]]),
-  64,
-  0.05,
-  8,
+  { radius: 0.05 },
 );
 
 const spiral = geometry.tube(
   { getPoint: (t) => [Math.cos(t * 12), t * 3, Math.sin(t * 12)] },
-  200,
-  0.1,
-  8,
+  { tubularSegments: 200, radius: 0.1 },
 );
 ```
 
@@ -69,7 +65,7 @@ cart.add(geometry.box(2, 0.5, 1), {
   material: [wood, wood, paint, paint, wood, wood], // one per box face group
 });
 
-const wheel = createModel().add(geometry.cylinder(0.3, 0.3, 0.1, 16), {
+const wheel = createModel().add(geometry.cylinder({ radius: 0.3, height: 0.1, radialSegments: 16 }), {
   rotation: [Math.PI / 2, 0, 0],
   material: metal,
 });

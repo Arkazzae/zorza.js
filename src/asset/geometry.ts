@@ -10,6 +10,8 @@
 export {
   box, capsule, circle, cone, cylinder, dodecahedron, icosahedron, lathe, octahedron, plane, polyhedron, ring, sphere, tetrahedron,
   torus, torusKnot, tube,
+  type BoxOptions, type CapsuleOptions, type CircleOptions, type ConeOptions, type CylinderOptions, type LatheOptions,
+  type PlaneOptions, type PolyhedronOptions, type RingOptions, type SphereOptions, type TorusKnotOptions, type TorusOptions, type TubeOptions,
   type Geometry, type GeometryGroup, type Vec2Like,
 } from './primitives.ts';
 export { catmullRomCurve, cubicBezierCurve, quadraticBezierCurve, type CatmullRomCurve, type Curve, type CurveType, type Vec3Like } from './curves.ts';

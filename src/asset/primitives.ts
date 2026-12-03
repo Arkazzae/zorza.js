@@ -32,6 +32,116 @@ export interface Geometry {
 /** A 2D point as two numbers or as an object with x and y (a three.js Vector2 has that shape). */
 export type Vec2Like = ArrayLike<number> | { readonly x: number; readonly y: number };
 
+export interface BoxOptions {
+  width?: number;
+  height?: number;
+  depth?: number;
+  widthSegments?: number;
+  heightSegments?: number;
+  depthSegments?: number;
+}
+
+export interface PlaneOptions {
+  width?: number;
+  height?: number;
+  widthSegments?: number;
+  heightSegments?: number;
+}
+
+export interface CircleOptions {
+  radius?: number;
+  segments?: number;
+  thetaStart?: number;
+  thetaLength?: number;
+}
+
+export interface RingOptions {
+  innerRadius?: number;
+  outerRadius?: number;
+  thetaSegments?: number;
+  phiSegments?: number;
+  thetaStart?: number;
+  thetaLength?: number;
+}
+
+export interface SphereOptions {
+  radius?: number;
+  widthSegments?: number;
+  heightSegments?: number;
+  phiStart?: number;
+  phiLength?: number;
+  thetaStart?: number;
+  thetaLength?: number;
+}
+
+export interface CylinderOptions {
+  /** Default for radiusTop and radiusBottom. */
+  radius?: number;
+  radiusTop?: number;
+  radiusBottom?: number;
+  height?: number;
+  radialSegments?: number;
+  heightSegments?: number;
+  openEnded?: boolean;
+  thetaStart?: number;
+  thetaLength?: number;
+}
+
+export interface ConeOptions {
+  radius?: number;
+  height?: number;
+  radialSegments?: number;
+  heightSegments?: number;
+  openEnded?: boolean;
+  thetaStart?: number;
+  thetaLength?: number;
+}
+
+export interface CapsuleOptions {
+  radius?: number;
+  height?: number;
+  capSegments?: number;
+  radialSegments?: number;
+  heightSegments?: number;
+}
+
+export interface TorusOptions {
+  radius?: number;
+  tube?: number;
+  radialSegments?: number;
+  tubularSegments?: number;
+  arc?: number;
+  thetaStart?: number;
+  thetaLength?: number;
+}
+
+export interface TorusKnotOptions {
+  radius?: number;
+  tube?: number;
+  tubularSegments?: number;
+  radialSegments?: number;
+  p?: number;
+  q?: number;
+}
+
+export interface LatheOptions {
+  segments?: number;
+  phiStart?: number;
+  phiLength?: number;
+}
+
+export interface TubeOptions {
+  tubularSegments?: number;
+  radius?: number;
+  radialSegments?: number;
+  closed?: boolean;
+}
+
+export interface PolyhedronOptions {
+  radius?: number;
+  detail?: number;
+}
+
 const TAU = Math.PI * 2;
 
 function finite(fn: string, name: string, v: number): number {
@@ -137,7 +247,14 @@ function rectangle(mesh: Surface, size: number[], divisions: number[], face: num
  * groups, material index 0 to 5 for the faces +x, −x, +y, −y, +z, −z. Each face is a grid of its own vertices, so
  * the edges are sharp; its image is upright seen from outside, with the +y and −y faces upright seen from +z.
  */
-export function box(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1): Geometry {
+export function box(options: BoxOptions): Geometry;
+export function box(
+  width?: number, height?: number, depth?: number, widthSegments?: number, heightSegments?: number, depthSegments?: number,
+): Geometry;
+export function box(width: number | BoxOptions = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1): Geometry {
+  if (typeof width === 'object' && width !== null) {
+    ({ width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1 } = width);
+  }
   const fn = 'box';
   finite(fn, 'width', width); finite(fn, 'height', height); finite(fn, 'depth', depth);
   const ws = count(fn, 'widthSegments', widthSegments), hs = count(fn, 'heightSegments', heightSegments);
@@ -155,7 +272,12 @@ export function box(width = 1, height = 1, depth = 1, widthSegments = 1, heightS
  * A rectangle in the xy plane facing +z, centred at the origin (three.js's PlaneGeometry). For a floor, turn it by
  * −90° about x: `{ rotation: [-Math.PI / 2, 0, 0] }` in a model.
  */
-export function plane(width = 1, height = 1, widthSegments = 1, heightSegments = 1): Geometry {
+export function plane(options: PlaneOptions): Geometry;
+export function plane(width?: number, height?: number, widthSegments?: number, heightSegments?: number): Geometry;
+export function plane(width: number | PlaneOptions = 1, height = 1, widthSegments = 1, heightSegments = 1): Geometry {
+  if (typeof width === 'object' && width !== null) {
+    ({ width = 1, height = 1, widthSegments = 1, heightSegments = 1 } = width);
+  }
   const fn = 'plane';
   finite(fn, 'width', width); finite(fn, 'height', height);
   const gridX = count(fn, 'widthSegments', widthSegments), gridY = count(fn, 'heightSegments', heightSegments);
@@ -168,7 +290,12 @@ export function plane(width = 1, height = 1, widthSegments = 1, heightSegments =
  * A disc (or a sector of one, from `thetaStart` over `thetaLength`, counter-clockwise from +x) in the xy plane
  * facing +z (three.js's CircleGeometry): a centre vertex and a fan of `segments` (at least 3) triangles.
  */
-export function circle(radius = 1, segments = 32, thetaStart = 0, thetaLength = TAU): Geometry {
+export function circle(options: CircleOptions): Geometry;
+export function circle(radius?: number, segments?: number, thetaStart?: number, thetaLength?: number): Geometry;
+export function circle(radius: number | CircleOptions = 1, segments = 32, thetaStart = 0, thetaLength = TAU): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, segments = 32, thetaStart = 0, thetaLength = TAU } = radius);
+  }
   const fn = 'circle';
   nonZero(fn, 'radius', radius); finite(fn, 'thetaStart', thetaStart); finite(fn, 'thetaLength', thetaLength);
   const n = clamped(fn, 'segments', segments, 3);
@@ -187,7 +314,16 @@ export function circle(radius = 1, segments = 32, thetaStart = 0, thetaLength = 
  * A flat ring (or a sector of one) in the xy plane facing +z, between `innerRadius` and `outerRadius`
  * (three.js's RingGeometry): `thetaSegments` (at least 3) around, `phiSegments` (at least 1) across.
  */
-export function ring(innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = TAU): Geometry {
+export function ring(options: RingOptions): Geometry;
+export function ring(
+  innerRadius?: number, outerRadius?: number, thetaSegments?: number, phiSegments?: number, thetaStart?: number, thetaLength?: number,
+): Geometry;
+export function ring(
+  innerRadius: number | RingOptions = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = TAU,
+): Geometry {
+  if (typeof innerRadius === 'object' && innerRadius !== null) {
+    ({ innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phiSegments = 1, thetaStart = 0, thetaLength = TAU } = innerRadius);
+  }
   const fn = 'ring';
   finite(fn, 'innerRadius', innerRadius); nonZero(fn, 'outerRadius', outerRadius);
   finite(fn, 'thetaStart', thetaStart); finite(fn, 'thetaLength', thetaLength);
@@ -213,7 +349,16 @@ export function ring(innerRadius = 0.5, outerRadius = 1, thetaSegments = 32, phi
  * towards +z), `thetaStart` and `thetaLength` from the top (+y) down; a cut sphere is open. u runs once around,
  * v from the top (0) to the bottom (1); the pole rows are offset by half a segment in u, as three's.
  */
-export function sphere(radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = TAU, thetaStart = 0, thetaLength = Math.PI): Geometry {
+export function sphere(options: SphereOptions): Geometry;
+export function sphere(
+  radius?: number, widthSegments?: number, heightSegments?: number, phiStart?: number, phiLength?: number, thetaStart?: number, thetaLength?: number,
+): Geometry;
+export function sphere(
+  radius: number | SphereOptions = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = TAU, thetaStart = 0, thetaLength = Math.PI,
+): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = TAU, thetaStart = 0, thetaLength = Math.PI } = radius);
+  }
   const fn = 'sphere';
   finite(fn, 'radius', radius); finite(fn, 'phiStart', phiStart); finite(fn, 'phiLength', phiLength);
   finite(fn, 'thetaStart', thetaStart); finite(fn, 'thetaLength', thetaLength);
@@ -243,9 +388,17 @@ export function sphere(radius = 1, widthSegments = 32, heightSegments = 16, phiS
  * or every cap when `openEnded`, is left out). theta 0 is +z, then towards +x; `thetaStart` and `thetaLength` cut
  * it around y. The side's u runs once around, v from the top (0) down; each cap has a disc of uv centred at 0.5.
  */
+export function cylinder(options: CylinderOptions): Geometry;
 export function cylinder(
-  radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU,
+  radiusTop?: number, radiusBottom?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean, thetaStart?: number, thetaLength?: number,
+): Geometry;
+export function cylinder(
+  radiusTop: number | CylinderOptions = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU,
 ): Geometry {
+  if (typeof radiusTop === 'object' && radiusTop !== null) {
+    const { radius = 1 } = radiusTop;
+    ({ radiusTop = radius, radiusBottom = radius, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU } = radiusTop);
+  }
   const fn = 'cylinder';
   finite(fn, 'radiusTop', radiusTop); finite(fn, 'radiusBottom', radiusBottom); nonZero(fn, 'height', height);
   finite(fn, 'thetaStart', thetaStart); finite(fn, 'thetaLength', thetaLength);
@@ -285,7 +438,16 @@ export function cylinder(
 }
 
 /** A cone along y, its tip at +height/2 (three.js's ConeGeometry: a cylinder with radiusTop 0; groups 0 and 2). */
-export function cone(radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU): Geometry {
+export function cone(options: ConeOptions): Geometry;
+export function cone(
+  radius?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean, thetaStart?: number, thetaLength?: number,
+): Geometry;
+export function cone(
+  radius: number | ConeOptions = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU,
+): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU } = radius);
+  }
   return cylinder(0, radius, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength);
 }
 
@@ -294,7 +456,12 @@ export function cone(radius = 1, height = 1, radialSegments = 32, heightSegments
  * (so it is height + 2 · radius long in all), with hemispherical ends of `capSegments` rows, `radialSegments`
  * around and `heightSegments` along the straight part. v runs by arc length from the top (0) to the bottom (1).
  */
-export function capsule(radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1): Geometry {
+export function capsule(options: CapsuleOptions): Geometry;
+export function capsule(radius?: number, height?: number, capSegments?: number, radialSegments?: number, heightSegments?: number): Geometry;
+export function capsule(radius: number | CapsuleOptions = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1 } = radius);
+  }
   const fn = 'capsule';
   finite(fn, 'radius', radius); finite(fn, 'height', height);
   height = Math.max(0, height);
@@ -325,7 +492,16 @@ export function capsule(radius = 1, height = 1, capSegments = 4, radialSegments 
  * the tube, `tube` the tube's radius, `radialSegments` around the tube and `tubularSegments` around the ring;
  * `arc` cuts the ring, `thetaStart` and `thetaLength` the tube. u runs around the ring, v around the tube.
  */
-export function torus(radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = TAU, thetaStart = 0, thetaLength = TAU): Geometry {
+export function torus(options: TorusOptions): Geometry;
+export function torus(
+  radius?: number, tube?: number, radialSegments?: number, tubularSegments?: number, arc?: number, thetaStart?: number, thetaLength?: number,
+): Geometry;
+export function torus(
+  radius: number | TorusOptions = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = TAU, thetaStart = 0, thetaLength = TAU,
+): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = TAU, thetaStart = 0, thetaLength = TAU } = radius);
+  }
   const fn = 'torus';
   finite(fn, 'radius', radius); finite(fn, 'tube', tube); finite(fn, 'arc', arc);
   finite(fn, 'thetaStart', thetaStart); finite(fn, 'thetaLength', thetaLength);
@@ -346,13 +522,19 @@ export function torus(radius = 1, tube = 0.4, radialSegments = 12, tubularSegmen
  * A torus knot (three.js's TorusKnotGeometry): a tube of radius `tube` around a (p, q) knot of `radius`, winding p
  * times around its axis of rotational symmetry and q times around a circle in its interior.
  */
-export function torusKnot(radius = 1, tube = 0.4, tubularSegments = 64, radialSegments = 8, p = 2, q = 3): Geometry {
+export function torusKnot(options: TorusKnotOptions): Geometry;
+export function torusKnot(radius?: number, tube?: number, tubularSegments?: number, radialSegments?: number, p?: number, q?: number): Geometry;
+export function torusKnot(radius: number | TorusKnotOptions = 1, tube = 0.4, tubularSegments = 64, radialSegments = 8, p = 2, q = 3): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, tube = 0.4, tubularSegments = 64, radialSegments = 8, p = 2, q = 3 } = radius);
+  }
   const fn = 'torusKnot';
-  finite(fn, 'radius', radius); finite(fn, 'tube', tube); nonZero(fn, 'p', p); finite(fn, 'q', q);
+  const knotRadius = finite(fn, 'radius', radius);
+  finite(fn, 'tube', tube); nonZero(fn, 'p', p); finite(fn, 'q', q);
   const ts = count(fn, 'tubularSegments', tubularSegments), rs = count(fn, 'radialSegments', radialSegments);
   function center(angle: number): Point {
-    const phase = q / p * angle, distance = radius * (2 + Math.cos(phase)) / 2;
-    return [distance * Math.cos(angle), distance * Math.sin(angle), radius / 2 * Math.sin(phase)];
+    const phase = q / p * angle, distance = knotRadius * (2 + Math.cos(phase)) / 2;
+    return [distance * Math.cos(angle), distance * Math.sin(angle), knotRadius / 2 * Math.sin(phase)];
   }
   const mesh = new Surface();
   for (let row = 0; row <= ts; row++) {
@@ -394,7 +576,14 @@ function vec2Of(where: string, p: Vec2Like): [number, number] {
  * so a profile from the bottom up gives outward normals. u runs around, v along the profile from its last point
  * (0) to its first (1).
  */
-export function lathe(points: readonly Vec2Like[] = [[0, -0.5], [0.5, 0], [0, 0.5]], segments = 12, phiStart = 0, phiLength = TAU): Geometry {
+export function lathe(points: readonly Vec2Like[] | undefined, options: LatheOptions): Geometry;
+export function lathe(points?: readonly Vec2Like[], segments?: number, phiStart?: number, phiLength?: number): Geometry;
+export function lathe(
+  points: readonly Vec2Like[] = [[0, -0.5], [0.5, 0], [0, 0.5]], segments: number | LatheOptions = 12, phiStart = 0, phiLength = TAU,
+): Geometry {
+  if (typeof segments === 'object' && segments !== null) {
+    ({ segments = 12, phiStart = 0, phiLength = TAU } = segments);
+  }
   const fn = 'lathe';
   if (!Array.isArray(points) || points.length < 2) fail(`${fn}: points needs at least 2 points, got ${Array.isArray(points) ? points.length : typeof points}`);
   const pts = points.map((p, i) => vec2Of(`${fn}: points[${i}]`, p));
@@ -428,7 +617,14 @@ export function lathe(points: readonly Vec2Like[] = [[0, -0.5], [0.5, 0], [0, 0.
  * (parallel transport, see curves.ts), so the same path gives the same vertices. Without a path, three's default:
  * a quadratic Bézier curve from (−1, −1, 0) through (−1, 1, 0) to (1, 1, 0). u runs along the path, v around.
  */
-export function tube(path: Curve = quadraticBezierCurve([-1, -1, 0], [-1, 1, 0], [1, 1, 0]), tubularSegments = 64, radius = 1, radialSegments = 8, closed = false): Geometry {
+export function tube(path: Curve | undefined, options: TubeOptions): Geometry;
+export function tube(path?: Curve, tubularSegments?: number, radius?: number, radialSegments?: number, closed?: boolean): Geometry;
+export function tube(
+  path: Curve = quadraticBezierCurve([-1, -1, 0], [-1, 1, 0], [1, 1, 0]), tubularSegments: number | TubeOptions = 64, radius = 1, radialSegments = 8, closed = false,
+): Geometry {
+  if (typeof tubularSegments === 'object' && tubularSegments !== null) {
+    ({ tubularSegments = 64, radius = 1, radialSegments = 8, closed = false } = tubularSegments);
+  }
   const fn = 'tube';
   if (!path || typeof path.getPoint !== 'function') fail(`${fn}: path is not a curve (an object with getPoint(t))`);
   finite(fn, 'radius', radius);
@@ -458,7 +654,14 @@ export function tube(path: Curve = quadraticBezierCurve([-1, -1, 0], [-1, 1, 0],
  * are the faces' (flat), else the sphere's (smooth). uv is the vertex's longitude and latitude, as three's, with its
  * fix at the seam (u above 1 there).
  */
-export function polyhedron(vertices: ArrayLike<number>, indices: ArrayLike<number>, radius = 1, detail = 0): Geometry {
+export function polyhedron(vertices: ArrayLike<number>, indices: ArrayLike<number>, options: PolyhedronOptions): Geometry;
+export function polyhedron(vertices: ArrayLike<number>, indices: ArrayLike<number>, radius?: number, detail?: number): Geometry;
+export function polyhedron(
+  vertices: ArrayLike<number>, indices: ArrayLike<number>, radius: number | PolyhedronOptions = 1, detail = 0,
+): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, detail = 0 } = radius);
+  }
   const fn = 'polyhedron';
   if (!vertices || vertices.length < 9 || vertices.length % 3 !== 0) fail(`${fn}: vertices has ${vertices?.length} numbers, expected 3 per point and at least 3 points`);
   for (let i = 0; i < vertices.length; i++) finite(fn, `vertices[${i}]`, vertices[i]);
@@ -468,7 +671,7 @@ export function polyhedron(vertices: ArrayLike<number>, indices: ArrayLike<numbe
     const k = indices[i];
     if (!(Number.isInteger(k) && k >= 0 && k < points)) fail(`${fn}: indices[${i}] is ${k}, not a point (an integer from 0 to ${points - 1})`);
   }
-  finite(fn, 'radius', radius);
+  const outerRadius = finite(fn, 'radius', radius);
   const d = count(fn, 'detail', detail, 0);
   if (d > 256) fail(`${fn}: detail is ${detail}, more than 256`);
   const mesh = new Surface(), layers = d + 1;
@@ -503,7 +706,7 @@ export function polyhedron(vertices: ArrayLike<number>, indices: ArrayLike<numbe
           const right = vertices[b + k] + t * (vertices[c + k] - vertices[b + k]);
           p[k] = width === 0 ? left : left + (step / width) * (right - left);
         }
-        return unit(p).map(v => v * radius) as Point;
+        return unit(p).map(v => v * outerRadius) as Point;
       });
     }
     let lower = row(0);
@@ -520,7 +723,12 @@ export function polyhedron(vertices: ArrayLike<number>, indices: ArrayLike<numbe
 }
 
 /** A tetrahedron inscribed in the four alternating corners of a cube. */
-export function tetrahedron(radius = 1, detail = 0): Geometry {
+export function tetrahedron(options: PolyhedronOptions): Geometry;
+export function tetrahedron(radius?: number, detail?: number): Geometry;
+export function tetrahedron(radius: number | PolyhedronOptions = 1, detail = 0): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, detail = 0 } = radius);
+  }
   const points = [1, -1].flatMap(z => [1, -1].flatMap(y => [y * z, y, z]));
   // Equator viewed from the last corner, then the three sides incident on it.
   const belt = [2, 1, 0];
@@ -529,7 +737,12 @@ export function tetrahedron(radius = 1, detail = 0): Geometry {
   return polyhedron(points, faces, radius, detail);
 }
 
-export function octahedron(radius = 1, detail = 0): Geometry {
+export function octahedron(options: PolyhedronOptions): Geometry;
+export function octahedron(radius?: number, detail?: number): Geometry;
+export function octahedron(radius: number | PolyhedronOptions = 1, detail = 0): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, detail = 0 } = radius);
+  }
   const points = [1, 0, 0, -1, 0, 0];
   for (let i = 0; i < 4; i++) points.push(0, [1, 0, -1, 0][i], [0, 1, 0, -1][i]);
   const faces: number[] = [];
@@ -542,7 +755,12 @@ export function octahedron(radius = 1, detail = 0): Geometry {
 
 const PHI = (1 + Math.sqrt(5)) / 2;
 
-export function icosahedron(radius = 1, detail = 0): Geometry {
+export function icosahedron(options: PolyhedronOptions): Geometry;
+export function icosahedron(radius?: number, detail?: number): Geometry;
+export function icosahedron(radius: number | PolyhedronOptions = 1, detail = 0): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, detail = 0 } = radius);
+  }
   // Two polar caps joined by a staggered belt of ten triangles.
   const north = [-1, PHI, 0], south = [1, -PHI, 0];
   const ring = [[-PHI, 0, 1], [0, 1, PHI], [1, PHI, 0], [0, 1, -PHI], [-PHI, 0, -1]];
@@ -558,7 +776,12 @@ export function icosahedron(radius = 1, detail = 0): Geometry {
   return polyhedron(points, faces, radius, detail);
 }
 
-export function dodecahedron(radius = 1, detail = 0): Geometry {
+export function dodecahedron(options: PolyhedronOptions): Geometry;
+export function dodecahedron(radius?: number, detail?: number): Geometry;
+export function dodecahedron(radius: number | PolyhedronOptions = 1, detail = 0): Geometry {
+  if (typeof radius === 'object' && radius !== null) {
+    ({ radius = 1, detail = 0 } = radius);
+  }
   const points: Point[] = [];
   for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) points.push([x, y, z]);
   for (const axis of [0, 2, 1]) {

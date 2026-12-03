@@ -41,6 +41,29 @@ test('every case has three.js r187\'s layout (fingerprints of its arrays, v flip
   }
 });
 
+test('named primitive options generate the same complete mesh as positional dimensions', () => {
+  assert.deepEqual(box({ width: 2, depthSegments: 4 }), box(2, 1, 1, 1, 1, 4));
+  assert.deepEqual(plane({ heightSegments: 4 }), plane(1, 1, 1, 4));
+  assert.deepEqual(circle({ thetaLength: 2 }), circle(1, 32, 0, 2));
+  assert.deepEqual(ring({ outerRadius: 2, phiSegments: 3 }), ring(0.5, 2, 32, 3));
+  assert.deepEqual(sphere({ thetaLength: 1 }), sphere(1, 32, 16, 0, Math.PI * 2, 0, 1));
+  assert.deepEqual(cylinder({ radius: 2, radiusTop: 1, height: 4, openEnded: true }), cylinder(1, 2, 4, 32, 1, true));
+  assert.deepEqual(cone({ height: 4, openEnded: true }), cone(1, 4, 32, 1, true));
+  assert.deepEqual(capsule({ capSegments: 8 }), capsule(1, 1, 8));
+  assert.deepEqual(torus({ arc: 2 }), torus(1, 0.4, 12, 48, 2));
+  assert.deepEqual(torusKnot({ q: 5 }), torusKnot(1, 0.4, 64, 8, 2, 5));
+  const profile = [[0, 0], [1, 1]];
+  assert.deepEqual(lathe(profile, { phiLength: 1 }), lathe(profile, 12, 0, 1));
+  const curve = quadraticBezierCurve([0, 0, 0], [1, 1, 0], [2, 0, 1]);
+  assert.deepEqual(tube(curve, { radius: 0.25 }), tube(curve, 64, 0.25));
+  const verts = [1, 0, 0, 0, 1, 0, 0, 0, 1], faces = [0, 1, 2];
+  assert.deepEqual(polyhedron(verts, faces, { detail: 1 }), polyhedron(verts, faces, 1, 1));
+  for (const solid of [tetrahedron, octahedron, icosahedron, dodecahedron]) {
+    assert.deepEqual(solid({ detail: 1 }), solid(1, 1));
+  }
+  assert.throws(() => cylinder({ height: 0 }), /height/);
+});
+
 test('a fingerprint notices one value moved by 1e-3 and two values swapped', () => {
   const g = box(1, 2, 3, 2, 1, 1);
   const base = weightedSums(g.positions);

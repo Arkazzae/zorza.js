@@ -44,15 +44,15 @@ export async function buildPrimitivesScene(): Promise<DemoScene> {
 
   // Back row: round solids, a lathe and a tube.
   const back = -3;
-  put('sphere', g.sphere(0.55, 32, 16), -5.25, 0.55, back);
-  put('cylinder', g.cylinder(0.45, 0.45, 1.1, 32, 1), -3.75, 0.55, back);
-  put('cone', g.cone(0.5, 1.1, 32), -2.25, 0.55, back);
-  put('capsule', g.capsule(0.35, 0.6, 6, 24, 1), -0.75, 0.65, back);
+  put('sphere', g.sphere({ radius: 0.55 }), -5.25, 0.55, back);
+  put('cylinder', g.cylinder({ radius: 0.45, height: 1.1 }), -3.75, 0.55, back);
+  put('cone', g.cone({ radius: 0.5, height: 1.1 }), -2.25, 0.55, back);
+  put('capsule', g.capsule({ radius: 0.35, height: 0.6, capSegments: 6, radialSegments: 24 }), -0.75, 0.65, back);
   addStatic(c, {
     mesh: addMesh(c, createModel().add(g.torus(0.42, 0.16, 16, 48), { material: mGrid }).build('torus')),
     position: [0.75, 0.6, back],
   });
-  put('torus knot', g.torusKnot(0.34, 0.11, 128, 12), 2.25, 0.65, back);
+  put('torus knot', g.torusKnot({ radius: 0.34, tube: 0.11, tubularSegments: 128, radialSegments: 12 }), 2.25, 0.65, back);
   const vase: [number, number][] = [[0, 0], [0.3, 0.02], [0.42, 0.25], [0.35, 0.6], [0.2, 0.85], [0.26, 1.05], [0.24, 1.1]];
   put('vase', g.lathe(vase, 32), 3.75, 0, back, mGridBoth);
   // A closed loop around y that rises and falls twice.
@@ -60,7 +60,7 @@ export async function buildPrimitivesScene(): Promise<DemoScene> {
     const a = (i / 8) * Math.PI * 2;
     return [0.5 * Math.cos(a), 0.55 + 0.3 * Math.sin(2 * a), 0.5 * Math.sin(a)];
   }), true);
-  put('tube', g.tube(loop, 96, 0.09, 12, true), 5.25, 0, back);
+  put('tube', g.tube(loop, { tubularSegments: 96, radius: 0.09, radialSegments: 12, closed: true }), 5.25, 0, back);
 
   // Middle row: a box and the polyhedra.
   const mid = -0.8;
