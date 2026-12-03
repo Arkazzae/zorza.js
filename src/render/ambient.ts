@@ -264,8 +264,9 @@ export function prepareAmbient(
     cube.bad = false;
     return;
   }
+  // A held invalid record was validated and reported on its first frame.
+  if (cube.bad && sameBad(cube.badSeen, a)) return;
   if (!ambientValid(a)) {
-    if (cube.bad && sameBad(cube.badSeen, a)) return;
     const b = cube.badSeen;
     b[0] = sky[0]; b[1] = sky[1]; b[2] = sky[2]; b[3] = ground[0]; b[4] = ground[1]; b[5] = ground[2];
     b[6] = num(a.intensity); b[7] = dir[0]; b[8] = dir[1]; b[9] = dir[2];
