@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { CONTACT_BEGIN_2D, CONTACT_END_2D, SENSOR_ENTER_2D, SENSOR_EXIT_2D, RayHit2D, World2D,
   boxShape2D, circleShape2D, convexShape2D, type WorldOptions2D } from '../../src/physics2d/index.ts';
 import { replayPhysics2D } from '../../examples/physics2d/fixtures.ts';
+import { physicsScenes2D } from '../../examples/physics2d/workload-scenes.ts';
 
 const config = { maxBodies: 32, maxColliders: 48, maxContacts: 128, maxEvents: 64 } satisfies WorldOptions2D;
 const point = new Float64Array(3);
@@ -93,6 +94,63 @@ test('a twelve-box stack settles within 5 seconds and stays asleep as one island
   world.applyImpulse(crates[0], 0.4, 0);
   world.stepFixed();
   assert.ok(!world.isSleeping(top));
+});
+
+test('dense stacks stay supported and replay from a snapshot under rotated gravity', () => {
+  const scene = physicsScenes2D().find(({ name }) => name === 'pile')!;
+  const count = scene.bodies.length;
+  for (const [angle, gravity] of [[Math.PI / 2, 9.81], [-0.53, 12], [0, 15.2]]) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const settings = { gravity: [s * gravity, -c * gravity], maxBodies: count, maxColliders: count,
+      maxContacts: count * 8, sleepDelay: 0 } satisfies WorldOptions2D;
+    const world = new World2D(settings);
+    const handles = scene.bodies.map(def => {
+      assert.equal(def.shape.kind, 'box');
+      const body = world.createBody({ type: def.type, position: [c * def.x - s * def.y, s * def.x + c * def.y], angle });
+      world.createCollider(body, { shape: boxShape2D(def.shape.width, def.shape.height) });
+      return body;
+    });
+    for (let tick = 0; tick < 180; tick++) world.stepFixed();
+    const restored = new World2D(settings);
+    restored.restore(world.snapshot());
+    assert.equal(restored.hash(), world.hash());
+    for (let tick = 180; tick < 420; tick++) {
+      world.stepFixed();
+      restored.stepFixed();
+      if (tick % 15 === 0 || tick === 419) assert.equal(restored.hash(), world.hash(), `diverged at tick ${tick + 1}`);
+      if (tick >= 299) assert.ok(world.stats.maxPenetration <= 0.005, `penetration at tick ${tick + 1}`);
+    }
+    for (const body of handles.slice(1)) {
+      const [x, y] = world.writePose(body, point);
+      assert.ok(Math.abs(c * x + s * y) < 10 && -s * x + c * y > 0.2, 'crate remains on the rotated floor');
+    }
+  }
+});
+
+test('distant support islands leave independent contact impulses and restitution alone', () => {
+  const shape = boxShape2D(0.5, 0.5);
+  const mixedWorld = (layout: 'none' | 'separate' | 'tower', restitution: number) => {
+    const world = new World2D({ maxBodies: 40, maxColliders: 40, iterations: 1, sleepDelay: 0 });
+    const base = world.createBody({ type: 'static', position: [0, -0.5] });
+    world.createCollider(base, { shape: boxShape2D(80, 1) });
+    const isolated = world.createBody({ position: [0, 0.249], linearVelocity: [0, restitution ? -4 : 0] });
+    world.createCollider(isolated, { shape, restitution });
+    for (let i = 0; layout !== 'none' && i < 26; i++) {
+      const body = world.createBody({ position: layout === 'tower' ? [10, 0.25 + 0.5 * i] : [5 + i, 0.25] });
+      world.createCollider(body, { shape });
+    }
+    return { world, isolated };
+  };
+  for (const [layout, restitution] of [['separate', 0], ['tower', 0], ['tower', 0.75]] as const) {
+    const baseline = mixedWorld('none', restitution), candidate = mixedWorld(layout, restitution);
+    for (let tick = 0; tick < 3; tick++) {
+      baseline.world.stepFixed();
+      candidate.world.stepFixed();
+      assert.deepEqual(candidate.world.writeVelocity(candidate.isolated, new Float64Array(3)),
+        baseline.world.writeVelocity(baseline.isolated, new Float64Array(3)));
+      if (tick === 0 && restitution) assert.ok(candidate.world.writeVelocity(candidate.isolated, point)[1] > 2.5);
+    }
+  }
 });
 
 test('circle contacts and restitution handle a slope and a grazing impact', () => {

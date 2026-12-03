@@ -35,6 +35,9 @@ const POINT_STRIDE = 6;
 const RX_A = 0, RY_A = 1, RX_B = 2, RY_B = 3, NORMAL_MASS = 4, TANGENT_MASS = 5, TARGET = 6;
 const SOLVE_STRIDE = 7;
 const SOLVE_SPEED_TOLERANCE = 0.0001;
+const MIN_RELAXED_SUPPORTS = 8;
+const SUPPORT_ALIGNMENT = 0.8;
+const NORMAL_RELAXATION = 1.6;
 
 export class ContactFrame2D {
   readonly pairs: Uint32Array;
@@ -94,6 +97,10 @@ export class Contacts2D {
   readonly #seen: Uint8Array;
   readonly #parent: Int32Array;
   readonly #keepAwake: Uint8Array;
+  readonly #supports: Uint32Array;
+  readonly #supportCounts: Uint32Array;
+  readonly #downX: number;
+  readonly #downY: number;
   #ordered = 0;
   #axis = 0;
   #blockQuiet = false;
@@ -102,7 +109,7 @@ export class Contacts2D {
   dropped = 0;
   maxPenetration = 0;
 
-  constructor(bodyCapacity: number, colliderCapacity: number, capacity: number) {
+  constructor(bodyCapacity: number, colliderCapacity: number, capacity: number, gravityX: number, gravityY: number) {
     this.frame = new ContactFrame2D(capacity);
     this.#previous = new ContactFrame2D(capacity);
     this.#solve = new Float64Array(capacity * 2 * SOLVE_STRIDE);
@@ -113,6 +120,13 @@ export class Contacts2D {
     this.#seen = new Uint8Array(colliderCapacity);
     this.#parent = new Int32Array(bodyCapacity);
     this.#keepAwake = new Uint8Array(bodyCapacity);
+    this.#supports = new Uint32Array(capacity);
+    this.#supportCounts = new Uint32Array(bodyCapacity);
+    const scale = Math.max(Math.abs(gravityX), Math.abs(gravityY)) || 1;
+    const x = gravityX / scale, y = gravityY / scale;
+    const length = Math.sqrt(x * x + y * y) || 1;
+    this.#downX = x / length;
+    this.#downY = y / length;
   }
 
   #orderForSweep(store: Store2D): number {
@@ -280,9 +294,8 @@ export class Contacts2D {
     return slot;
   }
 
-  wakeIslands(store: Store2D): void {
-    const parent = this.#parent, active = this.#keepAwake, bodies = store.bodies, frame = this.frame;
-    active.fill(0);
+  #connectBodies(bodies: Float64Array): void {
+    const parent = this.#parent, frame = this.frame;
     for (let i = 0; i < parent.length; i++) parent[i] = i;
     for (let i = 0; i < frame.count; i++) {
       if (frame.manifolds[i * 4 + SENSOR]) continue;
@@ -292,6 +305,12 @@ export class Contacts2D {
         parent[Math.max(ra, rb)] = Math.min(ra, rb);
       }
     }
+  }
+
+  wakeIslands(store: Store2D): void {
+    const active = this.#keepAwake, bodies = store.bodies, frame = this.frame;
+    this.#connectBodies(bodies);
+    active.fill(0);
     for (let i = 0; i < store.bodySlots.capacity; i++) {
       const o = i * BODY_STRIDE;
       if (bodies[o + B.type] === DYNAMIC && !bodies[o + B.asleep]) active[this.#root(i)] = 1;
@@ -335,9 +354,33 @@ export class Contacts2D {
     }
   }
 
-  solve(store: Store2D, h: number, iterations: number): void {
+  #markSupportIslands(bodies: Float64Array, islandsReady: boolean): void {
+    if (!islandsReady) this.#connectBodies(bodies);
+    const supports = this.#supports, counts = this.#supportCounts;
+    counts.fill(0);
+    for (let i = 0; i < this.frame.count; i++) {
+      if (!supports[i]) continue;
+      const a = this.#bodyOffsets[i * 2], b = this.#bodyOffsets[i * 2 + 1];
+      const root = this.#root((bodies[a + B.type] === DYNAMIC ? a : b) / BODY_STRIDE);
+      supports[i] = root + 1;
+      counts[root]++;
+    }
+    // Sharing a floor does not combine unrelated dynamic support islands.
+    for (let i = 0; i < this.frame.count; i++) {
+      if (supports[i] && counts[supports[i] - 1] < MIN_RELAXED_SUPPORTS) supports[i] = 0;
+    }
+  }
+
+  solve(store: Store2D, h: number, iterations: number, islandsReady: boolean): void {
     const frame = this.frame, bodies = store.bodies, data = this.#solve;
-    for (let i = 0; i < frame.count; i++) this.#prepare(store, i, h);
+    const countSupports = frame.count >= MIN_RELAXED_SUPPORTS && (this.#downX !== 0 || this.#downY !== 0);
+    let supports = 0;
+    for (let i = 0; i < frame.count; i++) {
+      this.#prepare(store, i, h, countSupports);
+      if (countSupports) supports += this.#supports[i];
+    }
+    const relax = supports >= MIN_RELAXED_SUPPORTS;
+    if (relax) this.#markSupportIslands(bodies, islandsReady);
     let quietSweeps = 0;
     for (let iteration = 0; iteration < iterations; iteration++) {
       // One correction above the tolerance settles the convergence check for this sweep.
@@ -347,14 +390,16 @@ export class Contacts2D {
         if (frame.manifolds[o + SENSOR]) continue;
         const a = this.#bodyOffsets[i * 2], b = this.#bodyOffsets[i * 2 + 1];
         const nx = frame.manifolds[o + NX], ny = frame.manifolds[o + NY], count = frame.manifolds[o + COUNT];
-        const block = count === 2 && this.#solveBlock(bodies, i, a, b, nx, ny, quiet);
+        const weight = relax && this.#supports[i] ? NORMAL_RELAXATION : 1;
+        const block = count === 2 && this.#solveBlock(bodies, i, a, b, nx, ny, quiet, weight);
         if (block && quiet) quiet = this.#blockQuiet;
         for (let j = 0; j < count; j++) {
           const index = i * 2 + j, p = index * POINT_STRIDE, s = index * SOLVE_STRIDE;
           if (data[s + NORMAL_MASS] === 0) continue;
           const normal = frame.points[p + NORMAL_IMPULSE], tangent = frame.points[p + TANGENT_IMPULSE];
           const massN = data[s + NORMAL_MASS], massT = data[s + TANGENT_MASS];
-          const newNormal = block ? normal : Math.max(0, normal + (data[s + TARGET] - this.#speed(bodies, a, b, s, nx, ny)) * massN);
+          const newNormal = block ? normal :
+            Math.max(0, normal + (data[s + TARGET] - this.#speed(bodies, a, b, s, nx, ny)) * massN * weight);
           const deltaN = newNormal - normal;
           if (deltaN !== 0) {
             if (quiet) quiet = Math.abs(deltaN) / massN <= SOLVE_SPEED_TOLERANCE;
@@ -376,8 +421,9 @@ export class Contacts2D {
     }
   }
 
-  #prepare(store: Store2D, i: number, h: number): void {
+  #prepare(store: Store2D, i: number, h: number, countSupports: boolean): void {
     const frame = this.frame, o = i * 4, data = this.#solve, bodies = store.bodies;
+    if (countSupports) this.#supports[i] = 0;
     if (frame.manifolds[o + SENSOR]) return;
     const a = this.#bodyOffsets[i * 2], b = this.#bodyOffsets[i * 2 + 1];
     const bothInactive = (bodies[a + B.type] !== DYNAMIC || bodies[a + B.asleep]) && (bodies[b + B.type] !== DYNAMIC || bodies[b + B.asleep]);
@@ -385,6 +431,12 @@ export class Contacts2D {
     const ai = store.colliderSlots.slot(frame.pairs[o]) * COLLIDER_STRIDE;
     const bi = store.colliderSlots.slot(frame.pairs[o + 1]) * COLLIDER_STRIDE;
     const restitution = Math.max(store.colliders[ai + C.bounce], store.colliders[bi + C.bounce]);
+    if (countSupports && !bothInactive && restitution === 0 && frame.manifolds[o + COUNT] === 2) {
+      const alignment = Math.abs(nx * this.#downX + ny * this.#downY);
+      if (alignment > SUPPORT_ALIGNMENT &&
+        (bodies[a + B.type] !== DYNAMIC || bodies[a + B.gravityScale] > 0) &&
+        (bodies[b + B.type] !== DYNAMIC || bodies[b + B.gravityScale] > 0)) this.#supports[i] = 1;
+    }
     const mass = bodies[a + B.invMass] + bodies[b + B.invMass], ia = bodies[a + B.invInertia], ib = bodies[b + B.invInertia];
     for (let j = 0; j < frame.manifolds[o + COUNT]; j++) {
       const index = i * 2 + j, p = index * POINT_STRIDE, s = index * SOLVE_STRIDE;
@@ -423,7 +475,7 @@ export class Contacts2D {
       bodies[a + B.omega] * (data[s + RX_A] * y - data[s + RY_A] * x);
   }
 
-  #solveBlock(bodies: Float64Array, i: number, a: number, b: number, nx: number, ny: number, checkQuiet: boolean): boolean {
+  #solveBlock(bodies: Float64Array, i: number, a: number, b: number, nx: number, ny: number, checkQuiet: boolean, weight: number): boolean {
     const s = i * 2 * SOLVE_STRIDE, t = s + SOLVE_STRIDE, data = this.#solve;
     const mass1 = data[s + NORMAL_MASS], mass2 = data[t + NORMAL_MASS];
     if (mass1 === 0 || mass2 === 0) return false;
@@ -446,6 +498,12 @@ export class Contacts2D {
           now2 = 0;
         }
       }
+    }
+    // Over-relax the normal correction along dense support chains and keep
+    // accumulated impulses nonnegative so contacts cannot pull on bodies.
+    if (weight !== 1) {
+      now1 = Math.max(0, old1 + weight * (now1 - old1));
+      now2 = Math.max(0, old2 + weight * (now2 - old2));
     }
     points[p] = now1; points[q] = now2;
     const delta1 = now1 - old1, delta2 = now2 - old2;
