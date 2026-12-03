@@ -73,7 +73,11 @@ We use competent production practices in every engine (no strawmen):
 
 ## Clean and dirty launches
 
-A launch gets marked dirty if any of these trip: foreign CPU exceeds `0.5` cores during the run, idle GPU exceeds `10%` before launch (macOS `IOAccelerator`), OS power/thermal throttling is active (macOS `pmset`), the CPU calibration loop (`harness/calibrate.ts`) runs more than `10%` slower than run best, the GPU calibration loop runs more than `15%` slower than run best, or uncapped neutral `update` runs more than `30%` slower than best for that cell (when best ≥ 0.2 ms).
+The harness marks a launch dirty when foreign CPU use exceeds `0.5` cores, pre-launch GPU utilization exceeds `10%`, or macOS reports a power or thermal limit. CPU and GPU reference times can exceed the reference by up to `10%` and `15%` respectively. The GPU calibration first spends at least `500 ms` on the device and then times bursts of at least `2 ms` each. Strict mode fixes the reference before the timed cells. Other runs use the fastest calibration. In uncapped cells, neutral `update` may be up to `30%` slower than the fastest matching cell when that cell took at least `0.2 ms`.
+
+On Linux, `machine.linux` in each raw record includes the `/proc/pressure/cpu` increase in time with at least one runnable task stalled. It also includes NVIDIA SM clock and utilization samples every `100 ms` if `nvidia-smi` is available. The phase labels identify the reference and the CPU, GPU, heap and cold-load windows. For each GPU, the harness compares the median SM frequency at `50%` utilization or above with the working frequency from the loaded reference. It marks the launch dirty below `90%` of that frequency. An active Gamescope process outside the benchmark's process tree also marks the launch dirty. The Gamescope probe samples before launch, once a second during the run, and at its end.
+
+Missing telemetry appears as `null` values or a probe error in the raw record. Pressure is diagnostic. Use `--launch-when '! pgrep -x gamescope >/dev/null'` to wait for other Gamescope sessions to finish. `--cpus` records the effective CPU list in the launch's `chrome.cpuList` when the kernel exposes it.
 
 > [!NOTE]
 > Reports aggregate clean launches only and mark a cell `DIRTY` if no clean launch exists. Dirty cells get re-queued once (`--requeue 1`). Always pass `--strict` for publishable runs.

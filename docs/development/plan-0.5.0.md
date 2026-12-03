@@ -267,7 +267,9 @@ The owner can pull any "after the gate" row into 0.5.0. A pulled piece lands bef
 | `B8` | `--zorza-tree name=path` for interleaved A/B optimization runs |
 | `B9` | Route `skinned200` through `src/anim` (keeping old FK as `skinned200:fk=1`) |
 
-B1 comes before everything else in this track. The numbers that rank the optimizations below come from a run in which 28 of 32 launches were marked dirty by the bench's own reference workload, so until B1 they order the investigation and prove nothing.
+B1 is implemented. Chrome 158 on macOS verified the launch condition and calibration. The before/after calibration spent 519 ms and 505 ms respectively on the GPU, with every sampled burst above 2 ms. The Linux probe tests cover missing data, CPU pressure, concurrent Gamescope and the 90% clock threshold. R1 still needs to verify the probes on the Linux baseline host.
+
+The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
 ### S: new benchmark scenes (S1–S15)
 

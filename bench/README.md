@@ -71,6 +71,8 @@ Before running any cells, `tools/bench.ts` probes the GPU adapter and records `m
 | `--capped-only`, `--uncapped-only` | off | Run only one launch mode |
 | `--all-modes-every-res` | off | Run both modes at resolutions beyond the first |
 | `--strict`, `--quiet-wait S` | off, `300` | Publishable mode: waits for an idle machine, calibrates against `null`, exits 2 if dirty |
+| `--launch-when COMMAND` | none | Wait before each browser launch until the shell command exits successfully. Checks every 5 s while the condition is false. |
+| `--cpus LIST` | none | On Linux, launch Chrome and its Gamescope wrapper on the given CPU list via `taskset`. Example `--cpus 2,4-7`. |
 | `--retries N`, `--requeue N` | `2`, `1` | Retry failed launches / re-queue dirty cells once |
 | `--skip-build`, `--build-only` | off | Reuse or only build `bench/.out` |
 | `--out <name>` | UTC timestamp | Output file base name |

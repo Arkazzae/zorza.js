@@ -134,8 +134,6 @@ export interface QualityOptions {
   toleranceFrom?: string;
   /** Name the reference pictures that differ from this earlier run's (comparePrevious). */
   previous?: string;
-  /** Shell command every browser launch waits for (until it exits 0): for a GPU shared with other work. */
-  launchWhen?: string;
   /**
    * The two engines Zorza is compared with, and with each other (default the suite's references,
    * QUALITY_ENGINES). For a measurement between other engines of the page (OTHER_QUALITY_ENGINES).
@@ -199,23 +197,12 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const engines = qualityEngines(o.references);
   console.log(`quality: ${list.length} model(s) × ${engines.join(', ')} at ${width}x${height}`);
 
-  let waited = false;
-  const gate = async (): Promise<void> => {
-    if (!o.launchWhen) return;
-    for (let t = 0; spawnSync('sh', ['-c', o.launchWhen], { stdio: 'ignore' }).status !== 0; t++) {
-      if (t % 12 === 0) console.log(`quality:   waiting to launch (${o.launchWhen})`);
-      waited = true;
-      await sleep(5000);
-    }
-  };
-
   const server = await h.startServer();
   const seen: { chrome: string; flags: string[]; gpu: QualityResult['meta']['machine']['gpu'] } = { chrome: '?', flags: [], gpu: null };
   const pageUrl = (engine: string): string => `http://127.0.0.1:${server.port}/bench/pages/quality.html?engine=${engine}&w=${width}&h=${height}`;
 
   /** One launch: the model in one engine, photographed until two pictures in a row are the same. */
   const launch = async (engine: string, file: string, scene: SceneSpec, shotFile: string): Promise<EngineOutcome> => {
-    await gate();
     const b = await h.launchChrome(width, height, false);
     try {
       seen.chrome = b.version; seen.flags = b.flags;
@@ -454,7 +441,6 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const p = result.previous;
   if (p && !p.comparable) console.log(`quality: reference pictures not compared with run ${p.run}: ${p.differences.join('; ')}`);
   else if (p) console.log(`quality: ${p.changed.length} of ${p.compared} reference picture(s) differ from run ${p.run}${p.changed.length ? `: ${p.changed.map((c) => `${c.model} ${c.engine}`).join(', ')}` : ''}`);
-  if (waited) console.log('quality: some launches waited for --launch-when');
   console.log(`quality: wrote ${rel(join(resultsDir, `${o.name}-quality.json`))} and .md; pictures in ${rel(shotsDir)}`);
   return result;
 }
