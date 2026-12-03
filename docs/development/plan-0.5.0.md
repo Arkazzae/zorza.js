@@ -240,7 +240,7 @@ The comparison table carries only numbers printed by the macOS release run F2. T
 | `DispersionTest` | The two references use different IOR spreads. Zorza agrees with three.js at 3.59 mean and 12.23 worst tile. [Dispersion verification](../design/20-custom-shaders.md#piece-g5-verification) |
 | `EnvironmentSpecular` and `EnvironmentOrientation` | The references differ by means of 8.22 and 7.90. All six images match the earlier C7 results pixel for pixel. [Environment verification](../design/23-environments.md#verification-and-open-items) |
 
-The report is `bench/results/g6-khronos-full-quality.md`. The browser build hash was `6ba788e870dadf47`. The quality source hash including the packer was `0793338108a37bbe`. Reproduce the report with `node tools/bench.ts --suite quality --res 1280x960 --out g6-khronos-full`.
+The [recorded measurements](../../bench/results/g6-khronos-full-quality.json) include per-case distances and warnings. The command below also writes a Markdown report and local screenshots. The browser build hash was `6ba788e870dadf47`. The quality source hash including the packer was `0793338108a37bbe`. Reproduce the report with `node tools/bench.ts --suite quality --res 1280x960 --out g6-khronos-full`.
 
 **Quality gate.** Each Khronos case in the quality registry either agrees or is listed in V3 as unsupported, with the reason.
 
