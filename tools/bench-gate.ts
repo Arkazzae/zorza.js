@@ -133,6 +133,13 @@ export const BUNDLE_METRICS: readonly GateMetric[] = [
   metric('bundle-brotli', 'Bundle brotli', 'bundle', 'bundle.brotli'),
 ];
 
+export const STANDARD_FRAME_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'] as const;
+const MAC_RESOLUTIONS = [[1920, 1080], [2560, 1664]] as const;
+const WEBGPU_COMPARISONS = ['three-webgpu', 'babylon-webgpu', 'playcanvas-webgpu'];
+const WEBGL_COMPARISONS = ['three-webgl', 'babylon-webgl', 'playcanvas-webgl'];
+const MAC_COLD_COMPARISONS = [...WEBGPU_COMPARISONS, ...WEBGL_COMPARISONS];
+const MAC_FRAME_COMPARISONS = [...MAC_COLD_COMPARISONS, 'babylon-webgpu:snapshot=fast'];
+
 export interface GateCell extends PairedVerdict {
   engine: string;
   scene: string;
@@ -209,28 +216,35 @@ export function releaseMetrics(platform: 'linux' | 'darwin', repetitions: GateRe
 export function releaseCoverage(runs: readonly GateRun[], platform: 'linux' | 'darwin'): string[] {
   const groups = groupGateRuns(runs).filter(group => group.rows.has('zorza') && [...group.rows.keys()].some(engine => !CONTROL_ENGINES.has(engine)));
   const groupsWithFrames = groups.filter(group => group.scene !== 'bundle' && group.scene !== 'load' && !group.scene.startsWith('load:'));
+  if (platform === 'darwin') return macReleaseCoverage(groups, groupsWithFrames);
   const dimensions = new Set(groupsWithFrames.map(group => [group.width, group.height].join('×')));
-  const required = platform === 'linux' ? ['1920×1080', '3840×2160', '1280×720'] : ['1920×1080', '2560×1664'];
+  const required = ['1920×1080', '3840×2160', '1280×720'];
   const missing = required.filter(size => !dimensions.has(size));
-  if (platform === 'darwin') {
-    const webgl = new Set(groupsWithFrames.filter(group => [...group.rows.keys()].some(engine => engine.includes('webgl')))
-      .map(group => [group.width, group.height].join('×')));
-    for (const size of required) if (!webgl.has(size)) missing.push(`WebGL at ${size}`);
-  }
   for (const scene of ['load', 'load:ktx2']) {
-    const cold = groups.filter(group => group.scene === scene);
-    if (platform === 'linux') {
-      if (!cold.some(group => group.width === 1920 && group.height === 1080)) missing.push(scene === 'load' ? 'cold load' : 'cold load (KTX2)');
-      continue;
-    }
-    for (const size of required) {
-      if (!cold.some(group => `${group.width}×${group.height}` === size)) missing.push(`${scene} at ${size}`);
-      else if (!cold.some(group => `${group.width}×${group.height}` === size && [...group.rows.keys()].some(engine => engine.includes('webgl')))) {
-        missing.push(`WebGL ${scene} at ${size}`);
-      }
-    }
+    if (!groups.some(group => group.scene === scene && group.width === 1920 && group.height === 1080)) missing.push(scene === 'load' ? 'cold load' : 'cold load (KTX2)');
   }
   if (!groups.some(group => group.scene === 'bundle')) missing.push('bundle sizes');
+  return missing;
+}
+
+function macReleaseCoverage(groups: readonly GateGroup[], frames: readonly GateGroup[]): string[] {
+  const missing: string[] = [];
+  const requireComparisons = (scene: string, engines: readonly string[], size?: readonly [number, number]): void => {
+    const sameScene = groups.filter(group => group.scene === scene && (!size || (group.width === size[0] && group.height === size[1])));
+    const absent = engines.filter(engine => !sameScene.some(group => group.rows.has(engine)));
+    if (absent.length) missing.push(`${scene}${size ? ` at ${size.join('×')}` : ''} needs ${absent.join(', ')}`);
+  };
+  const expectedFrames = new Map<string, Set<string>>(STANDARD_FRAME_SCENES.map(scene => [scene, new Set(MAC_FRAME_COMPARISONS)]));
+  for (const group of frames) {
+    const expected = expectedFrames.get(group.scene) ?? new Set<string>();
+    for (const engine of group.rows.keys()) if (!CONTROL_ENGINES.has(engine)) expected.add(engine);
+    expectedFrames.set(group.scene, expected);
+  }
+  for (const size of MAC_RESOLUTIONS) {
+    for (const [scene, engines] of expectedFrames) requireComparisons(scene, [...engines], size);
+    for (const scene of ['load', 'load:ktx2']) requireComparisons(scene, MAC_COLD_COMPARISONS, size);
+  }
+  requireComparisons('bundle', WEBGPU_COMPARISONS);
   return missing;
 }
 

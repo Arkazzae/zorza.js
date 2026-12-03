@@ -41,7 +41,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { bundleSizes } from './bench-bundles.ts';
-import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
+import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, STANDARD_FRAME_SCENES, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench-machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench-trees.ts';
 import { build } from './build.ts';
@@ -69,7 +69,6 @@ const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'en
  * three.js's WebGLRenderer, which --references can put in place of one (bench/README.md, Fog).
  */
 const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
-const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'];
 const LOAD_SCENES = ['load', 'load:ktx2'] as const;
 type LoadScene = typeof LOAD_SCENES[number];
 const isLoadScene = (value: string): value is LoadScene => value === 'load' || value === 'load:ktx2';
@@ -1482,7 +1481,7 @@ async function main(): Promise<void> {
   const fullGate = gate?.mode === 'release' || gate?.mode === 'calibrate';
   const defaultBundles = fullGate && (!gate?.columns || BUNDLE_METRICS.some(metric => gate.columns?.includes(metric.id)));
   const defaultCold = fullGate && (!gate?.columns || gate.columns.includes(LOAD_METRIC.id)) ? LOAD_SCENES : ['load'];
-  const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : [...ALL_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
+  const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : [...STANDARD_FRAME_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
   const hasGlass = scenes.some(s => s.split(':')[0] === 'glass');
   engineTrees = parseBenchTrees(values['zorza-tree'] ?? [], OUT, [...ALL_ENGINES, ...AA_ENGINES]);
   const requestedEngines = values.engines ? values.engines.split(',')
@@ -1501,12 +1500,13 @@ async function main(): Promise<void> {
   if (doLoad && (!Number.isSafeInteger(loadReps) || loadReps < 1 || (gate?.mode === 'release' && loadReps < 9))) {
     throw new Error(gate?.mode === 'release' ? '--gate release requires at least nine cold launches' : '--load-reps expects a positive integer');
   }
-  const loadResolutions = fullGate && gate?.platform === 'darwin' ? resolutions : resolutions.slice(0, 1);
+  const everyResolution = values['all-modes-every-res'] || (fullGate && gate?.platform === 'darwin');
+  const loadResolutions = everyResolution ? resolutions : resolutions.slice(0, 1);
+  const frameResolutions = (scene: string): typeof resolutions => everyResolution || !scene.includes(':') ? resolutions : resolutions.slice(0, 1);
   const doKtx2 = loadScenes.includes('load:ktx2');
   const doBundles = scenes.includes('bundle');
   const frameScenes = scenes.filter(s => !isLoadScene(s) && s !== 'bundle');
   const gateCensus = fullGate && (!gate?.columns || gate.columns.includes('gpu-memory'));
-  const bothModes = values['all-modes-every-res'] || (fullGate && gate?.platform === 'darwin');
   const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
   const name = values.out ?? date;
   const retries = Number(values.retries);
@@ -1714,9 +1714,8 @@ async function main(): Promise<void> {
   }
   const requeueBudget = Number(values.requeue), quietWait = Number(values['quiet-wait']);
   let perRep = 0;
-  for (const scene of frameScenes) for (let ri = 0; ri < resolutions.length; ri++) {
-    if (ri > 0 && scene.includes(':')) continue;
-    perRep += engines.length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !bothModes ? 1 : 2);
+  for (const scene of frameScenes) for (const [ri] of frameResolutions(scene).entries()) {
+    perRep += engines.length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !everyResolution ? 1 : 2);
   }
   let total = reps * perRep + loadReps * loadEngines.length * loadScenes.length * loadResolutions.length;
   let done = 0;
@@ -1783,14 +1782,11 @@ async function main(): Promise<void> {
   try {
     for (let rep = 0; rep < reps; rep++) {
       for (const scene of frameScenes) {
-        for (const [ri, res] of resolutions.entries()) {
+        for (const [ri, res] of frameResolutions(scene).entries()) {
           // Rotate the engine order every repetition so no engine always runs first or last.
           const order = engines.map((_, i) => engines[(i + rep) % engines.length]);
-          // Scene variants (`scene:param`) run at the first resolution only. At further resolutions
-          // only the uncapped launch runs (throughput and GPU time): the CPU split does not depend on
-          // the backing-store size and is measured at the first one.
-          if (ri > 0 && scene.includes(':')) continue;
-          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !bothModes) ? ['uncapped'] : ['capped', 'uncapped'];
+          // The macOS gate collects capped and uncapped launches at both resolutions, including variants.
+          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !everyResolution) ? ['uncapped'] : ['capped', 'uncapped'];
           for (const mode of modes) {
             for (const engine of order) {
               const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
