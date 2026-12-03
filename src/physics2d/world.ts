@@ -392,7 +392,7 @@ export class World2D {
   #tick(): void {
     const h = this.timestep, store = this.#store, b = store.bodies, contacts = this.#contacts;
     contacts.detect(store, this.events);
-    contacts.wakeIslands(store);
+    if (this.#sleepDelay > 0) contacts.wakeIslands(store);
     for (let o = 0; o < b.length; o += BODY_STRIDE) {
       if (b[o + B.type] !== DYNAMIC || b[o + B.asleep]) continue;
       const mass = b[o + B.invMass], scale = b[o + B.gravityScale], damping = 1 + h * b[o + B.damping];
