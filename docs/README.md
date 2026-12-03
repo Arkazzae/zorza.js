@@ -10,7 +10,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
 | [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
-| [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 6+, Vite, and Node |
+| [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
 | [Upgrading from 0.4 to 0.5](start/upgrading-from-0.4.md) | Collider dimensions, scene descriptions and renamed package exports |
 | [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
 | [Requirements](start/requirements.md) | Browser WebGPU support, tested environments, and reference budgets |

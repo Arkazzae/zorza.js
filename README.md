@@ -100,7 +100,7 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 26 built-in scenes (listed in [Quick start](docs/start/quick-start.md#2-run-the-viewer-from-a-clone)), alongside standalone pages for animation, audio, input, and lifecycle under `examples/`.
+Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 26 built-in scenes (listed in [Quick start](docs/start/quick-start.md#2-run-the-viewer-from-a-clone)). The [2D renderer](examples/2d/) and [2D physics playground](examples/physics2d/) also run from the local example server.
 
 ## Benchmarks and visual quality
 
