@@ -19,7 +19,7 @@ import {
 } from '../../src/asset/pack-format.ts';
 import { openPack, type ClipData, type ReducedClipData } from '../../src/asset/pack-reader.ts';
 import { parseGlb, readNodes } from '../../tools/pack/glb.ts';
-import { buildClips, buildSkeleton } from '../../tools/pack/skin.ts';
+import { buildClips, buildSkeleton, sampledSectionToClipData, skeletonInput, type BuiltClip, type BuiltSkeleton } from '../../tools/pack/skin.ts';
 import { writePack } from '../../tools/pack/writer.ts';
 import { inspectPack } from '../../tools/pack/report.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
@@ -150,17 +150,17 @@ test('corrupt reduced sections are rejected at load', () => {
 });
 
 /** A three-joint chain with one animation, as a GLB. */
-function rigGlb(): Uint8Array {
+function rigGlb(jointLength = 0.5): Uint8Array {
   const g = new GltfBuilder();
   const keys = 61, times = Array.from({ length: keys }, (_, k) => k / 30);
   const rot = times.flatMap((t) => aa(0, 0, 1, 0.8 * Math.sin(2 * t)));
   const tr = times.flatMap(() => [0, 1, 0]);
-  const step = times.flatMap((t) => [t < 1 ? 0 : 0.1, 0.5, 0]);
+  const step = times.flatMap((t) => [t < 1 ? 0 : 0.1, jointLength, 0]);
   const sc = times.flatMap(() => [1, 1, 1]);
   const input = g.accessor(times, 'SCALAR', { minMax: true });
   g.node({ name: 'Root', children: [1] });
-  g.node({ name: 'Mid', children: [2], translation: [0, 0.5, 0] });
-  g.node({ name: 'Tip', translation: [0, 0.5, 0] });
+  g.node({ name: 'Mid', children: [2], translation: [0, jointLength, 0] });
+  g.node({ name: 'Tip', translation: [0, jointLength, 0] });
   g.skin({ name: 'rig', joints: [0, 1, 2] });
   g.animation({
     name: 'Swing',
@@ -181,6 +181,25 @@ function rigGlb(): Uint8Array {
   return g.glb();
 }
 
+function writeRigPack(built: BuiltSkeleton, clips: readonly BuiltClip[]): ReturnType<typeof writePack> {
+  const section = new Uint8Array(built.data.buffer, built.data.byteOffset, built.data.byteLength);
+  const clipSections = clips.map(c => ({ name: c.name, kind: 'clip' as const, bytes: c.data, compressible: true }));
+  return writePack([
+    { name: 'skeleton', kind: 'skeleton', bytes: section, compressible: true },
+    ...clipSections,
+  ], {
+    format: 'zorza-pack', version: PACK_VERSION, generator: 'test',
+    models: [{ name: 'rig', source: 'rig.glb', meshes: [], materials: [], skeleton: 0, clips: clips.map((_, i) => i), boundsMin: [0, 0, 0], boundsMax: [0, 0, 0] }],
+    meshes: [], materials: [], textures: [],
+    skeletons: [{ name: built.name, model: 0, jointCount: built.jointCount, names: built.names, parents: built.parents, section: 0 }],
+    clips: clips.map((c, i) => ({
+      name: c.name, model: 0, skeleton: 0, duration: c.duration, encoding: c.encoding, section: i + 1,
+      channelCount: c.channelCount, trackCount: c.trackCount,
+    })),
+    nodes: [], lights: [], probes: [],
+  });
+}
+
 test('packer → pack → reader: compressed clips load as reduced and as sampled; no option keeps sampled-f32', async () => {
   const glb = parseGlb(rigGlb(), 'rig.glb');
   const warnings: string[] = [];
@@ -193,21 +212,7 @@ test('packer → pack → reader: compressed clips load as reduced and as sample
   assert.equal(c.encoding, CLIP_ENCODING_REDUCED_Q16);
   assert.ok(c.compression?.withinTolerance);
   assert.ok(c.data.length < plain[0].data.length, `${c.data.length} ≥ ${plain[0].data.length}`);
-  const written = writePack([
-    { name: 'skeleton', kind: 'skeleton', bytes: new Uint8Array(built.data.buffer, built.data.byteOffset, built.data.byteLength), compressible: true },
-    { name: 'clip', kind: 'clip', bytes: c.data, compressible: true },
-    { name: 'clip-plain', kind: 'clip', bytes: plain[0].data, compressible: true },
-  ], {
-    format: 'zorza-pack', version: PACK_VERSION, generator: 'test',
-    models: [{ name: 'rig', source: 'rig.glb', meshes: [], materials: [], skeleton: 0, clips: [0, 1], boundsMin: [0, 0, 0], boundsMax: [0, 0, 0] }],
-    meshes: [], materials: [], textures: [],
-    skeletons: [{ name: built.name, model: 0, jointCount: built.jointCount, names: built.names, parents: built.parents, section: 0 }],
-    clips: [
-      { name: c.name, model: 0, skeleton: 0, duration: c.duration, encoding: c.encoding, section: 1, channelCount: c.channelCount, trackCount: c.trackCount },
-      { name: 'plain', model: 0, skeleton: 0, duration: plain[0].duration, encoding: plain[0].encoding, section: 2, channelCount: plain[0].channelCount, trackCount: plain[0].trackCount },
-    ],
-    nodes: [], lights: [], probes: [],
-  });
+  const written = writeRigPack(built, [c, { ...plain[0], name: 'plain' }]);
   const pack = await openPack(written.bytes);
   // The packer's --inspect report reads every clip through clip(): it must keep working on reduced clips.
   const report = await inspectPack(written.bytes, 'rig.bin');
@@ -224,9 +229,31 @@ test('packer → pack → reader: compressed clips load as reduced and as sample
   assert.ok(e.max <= 0.0005 * 1.0001, `error ${e.max}`);
 });
 
+test('packer preserves the sampled section when the reduced candidate exceeds the tolerance', async () => {
+  const glb = parseGlb(rigGlb(20), 'rig.glb');
+  const warnings: string[] = [];
+  const warn = (message: string): void => { warnings.push(message); };
+  const built = buildSkeleton(glb, 0, readNodes(glb), warn);
+  const [plain] = buildClips(glb, [built], warn);
+  const source = sampledSectionToClipData(plain.data, plain.name, plain.duration);
+  const skel = createSkeleton(skeletonInput(built));
+  const candidate = compressClip(skel, source);
+  assert.equal(candidate.report.withinTolerance, false);
+  const error = modelError(skel, createClip(skel, source), createClip(skel, reduced(candidate, source)), [candidate.report.maxErrorTime]);
+  assert.ok(error.max > candidate.report.tolerance, 'the reduced candidate independently exceeds the limit');
+
+  const clips = buildClips(glb, [built], warn, { compress: true });
+  const pack = await openPack(writeRigPack(built, clips).bytes);
+  const stored = pack.toc.clips[0];
+  assert.equal(stored.encoding, CLIP_ENCODING_SAMPLED_F32);
+  assert.equal(Buffer.compare(await pack.section(stored.section), plain.data), 0);
+  assert.deepEqual((await pack.clip(0)).data, source.data);
+  assert.match(warnings.join('\n'), /clip 'Swing' kept uncompressed: compression error .* exceeds the 0\.200 mm tolerance/);
+});
+
 const ASSET = process.env.ZORZA_TEST_PACK ?? '';
 
-test('real asset clips compress within tolerance (runs when ZORZA_TEST_PACK is set)', { skip: !(ASSET && existsSync(ASSET)) && 'ZORZA_TEST_PACK is not set' }, async (t) => {
+test('real asset compression agrees with independent model-space measurements (runs when ZORZA_TEST_PACK is set)', { skip: !(ASSET && existsSync(ASSET)) && 'ZORZA_TEST_PACK is not set' }, async (t) => {
   const pack = await openPack(new Uint8Array(readFileSync(ASSET)));
   const model = pack.toc.models.find((m) => m.skeleton >= 0 && m.clips.length > 0);
   assert.ok(model);
@@ -235,9 +262,15 @@ test('real asset clips compress within tolerance (runs when ZORZA_TEST_PACK is s
     const src = await pack.clip(ci);
     const c = compressClip(data, src);
     const r = c.report;
-    const err = modelError(skel, createClip(skel, src), createClip(skel, reduced(c, src)), grid(src.duration, r.frameRate, 2));
+    const times = r.withinTolerance ? grid(src.duration, r.frameRate, 2) : [r.maxErrorTime];
+    const err = modelError(skel, createClip(skel, src), createClip(skel, reduced(c, src)), times);
+    if (!r.withinTolerance) {
+      const limitMm = (r.tolerance * 1000).toFixed(3);
+      t.diagnostic(`${src.name} rejected at ${(err.max * 1000).toFixed(3)} mm on ${data.names[err.joint]}, limit ${limitMm} mm`);
+      assert.ok(err.max > r.tolerance, `${src.name} rejected with independent error ${err.max}`);
+      continue;
+    }
     t.diagnostic(`${src.name}: ${r.rawBytes} → ${r.bytes} B, ${r.keys} keys, ${r.dropped}/${r.constant}/${r.animated} dropped/constant/animated, max ${(err.max * 1000).toFixed(3)} mm at ${data.names[err.joint]}`);
-    assert.ok(r.withinTolerance, `${src.name}: ${r.maxError}`);
     assert.ok(err.max <= r.tolerance * 1.0001, `${src.name}: ${err.max}`);
     assert.ok(r.bytes * 3 < r.rawBytes, `${src.name}: ${r.bytes} vs ${r.rawBytes}`);
   }

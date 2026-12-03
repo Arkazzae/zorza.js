@@ -189,7 +189,7 @@ export interface MaterialChannels {
 
 export interface ClipBuildOptions {
   /**
-   * Compress every clip ('reduced-q16'). `true` uses the defaults
+   * Try 'reduced-q16' compression for every eligible clip. `true` uses the defaults
    * (0.2 mm model-space tolerance at every joint and 3 cm around it).
    */
   compress?: boolean | CompressOptions;
@@ -238,8 +238,8 @@ export function skeletonInput(b: BuiltSkeleton): { names: string[]; parents: num
 }
 
 /**
- * Replaces a built sampled clip by its compressed form. Clips the compressor
- * cannot take (more than 65 536 frames on its grid) stay sampled, with a warning.
+ * Uses the compressed form when its measured error meets the tolerance.
+ * Keeps the sampled clip and warns if compression fails or exceeds the tolerance.
  */
 export function compressBuiltClip(clip: BuiltClip, skeleton: BuiltSkeleton, options: CompressOptions, warn: (m: string) => void): BuiltClip {
   let result;
@@ -251,7 +251,8 @@ export function compressBuiltClip(clip: BuiltClip, skeleton: BuiltSkeleton, opti
   }
   const r = result.report;
   if (!r.withinTolerance) {
-    warn(`clip '${clip.name}': compression error ${(r.maxError * 1000).toFixed(3)} mm at '${r.maxErrorJoint}' exceeds the ${(r.tolerance * 1000).toFixed(3)} mm tolerance`);
+    warn(`clip '${clip.name}' kept uncompressed: compression error ${(r.maxError * 1000).toFixed(3)} mm at '${r.maxErrorJoint}' exceeds the ${(r.tolerance * 1000).toFixed(3)} mm tolerance`);
+    return clip;
   }
   const channels = result.fields.channelJoint.length;
   return {
