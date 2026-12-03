@@ -40,6 +40,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { bundleSizes } from './bench-bundles.ts';
 import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench-machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench-trees.ts';
@@ -69,6 +70,9 @@ const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'en
  */
 const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
 const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'];
+const LOAD_SCENES = ['load', 'load:ktx2'] as const;
+type LoadScene = typeof LOAD_SCENES[number];
+const isLoadScene = (value: string): value is LoadScene => value === 'load' || value === 'load:ktx2';
 const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
 
 let engineTrees = new Map<string, BenchTree>();
@@ -370,27 +374,52 @@ async function vendorVersions(): Promise<Record<string, string>> {
   return out;
 }
 
-async function buildSuite(parts: { render: boolean; physics: boolean; quality?: boolean } = { render: true, physics: true }): Promise<{ ms: number; warnings: string[]; bundleBytes: Record<string, number> }> {
+interface BundleJob { id: string; entry: string; outfile: string; tree?: BenchTree }
+
+function renderBundle(id: string, tree?: BenchTree): BundleJob {
+  return {
+    id,
+    entry: join(OUT, 'bench', 'adapters', `${id}.js`),
+    outfile: join(tree?.output ?? OUT, 'bench', 'bundles', `${id}.js`),
+    tree,
+  };
+}
+
+async function buildSuite(parts: { render: boolean; physics: boolean; quality?: boolean; bundle?: boolean }): Promise<{ ms: number; warnings: string[]; bundleBytes: Record<string, number> }> {
   const t0 = performance.now();
   if (!(await stat(join(VENDOR, 'node_modules')).catch(() => null))) throw new Error('bench/.vendor is missing: run sh bench/fetch-vendors.sh');
   // build() prunes everything in outDir it did not emit, so bundles are written after it.
   const r = await build({ root: ENGINE_ROOT, outDir: OUT, dirs: ['src', 'shaders', 'bench'] });
+  const warnings = [...r.warnings];
+  const jobs = [
+    ...(parts.bundle ? [renderBundle('zorza')] : []),
+    ...(parts.render ? BUNDLES : []).map(id => renderBundle(id)),
+    ...(parts.physics ? PHYSICS_BUNDLES : []).map(id => ({ id: `physics-${id}`, entry: join(OUT, 'bench', 'physics', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `physics-${id}.js`) })),
+    ...(parts.quality ? QUALITY_BUNDLES : []).map(id => ({ id: `quality-${id}`, entry: join(OUT, 'bench', 'quality', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `quality-${id}.js`) })),
+  ];
+  const bundleBytes = await buildBundles(jobs, warnings);
+  if (parts.physics) {
+    // Havok's WebAssembly is a separate file, served next to its bundle.
+    await writeFile(join(OUT, 'bench', 'bundles', 'HavokPhysics.wasm'), await readFile(join(VENDOR, 'node_modules/@babylonjs/havok/lib/esm/HavokPhysics.wasm')));
+  }
+  return { ms: Math.round(performance.now() - t0), warnings, bundleBytes };
+}
+
+async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Promise<Record<string, number>> {
   const esbuild = await import(pathToFileURL(join(VENDOR, 'node_modules/esbuild/lib/main.js')).href) as {
     build(o: Record<string, unknown>): Promise<{ warnings: { text: string }[] }>;
   };
   const bundleBytes: Record<string, number> = {};
-  const warnings = [...r.warnings];
-  const jobs = [
-    ...(parts.render ? BUNDLES : []).map(id => ({ id, entry: join(OUT, 'bench', 'adapters', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `${id}.js`) })),
-    ...(parts.physics ? PHYSICS_BUNDLES : []).map(id => ({ id: `physics-${id}`, entry: join(OUT, 'bench', 'physics', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `physics-${id}.js`) })),
-    ...(parts.quality ? QUALITY_BUNDLES : []).map(id => ({ id: `quality-${id}`, entry: join(OUT, 'bench', 'quality', 'entries', `${id}.js`), outfile: join(OUT, 'bench', 'bundles', `quality-${id}.js`) })),
-  ];
-  for (const { id, entry, outfile } of jobs) {
+  for (const { id, entry, outfile, tree } of jobs) {
     // Resolve the engines from bench/.vendor only. For three's WebGPU build, bare 'three'
     // (imported by the addons) is the WebGPU entry, as three's own WebGPU examples map it.
     const vendorResolve = {
       name: 'vendor',
-      setup(b: { onResolve(o: { filter: RegExp }, cb: (args: { path: string; kind: string; pluginData?: unknown }) => unknown): void; resolve(p: string, o: Record<string, unknown>): Promise<unknown> }) {
+      setup(b: { onResolve(o: { filter: RegExp }, cb: (args: { path: string; kind: string; importer: string; pluginData?: unknown }) => unknown): void; resolve(p: string, o: Record<string, unknown>): Promise<unknown> }) {
+        if (tree) b.onResolve({ filter: /^\.{1,2}\// }, args => {
+          const path = relative(OUT, resolve(dirname(args.importer), args.path));
+          if (path.startsWith(`src${sep}`) || path.startsWith(`shaders${sep}`)) return { path: join(tree.output, path) };
+        });
         b.onResolve({ filter: /^(three|@babylonjs\/|playcanvas|@dimforge\/|cannon-es|jolt-physics)/ }, async args => {
           if (args.pluginData === 'vendor') return undefined; // our own b.resolve below: let esbuild resolve it
           const path = id.endsWith('three-webgpu') && args.path === 'three' ? 'three/webgpu' : args.path;
@@ -412,12 +441,10 @@ async function buildSuite(parts: { render: boolean; physics: boolean; quality?: 
     for (const w of res.warnings) warnings.push(`${id}: ${w.text}`);
     bundleBytes[id] = (await stat(outfile)).size;
   }
-  // Havok's WebAssembly is a separate file, served next to its bundle.
-  await writeFile(join(OUT, 'bench', 'bundles', 'HavokPhysics.wasm'), await readFile(join(VENDOR, 'node_modules/@babylonjs/havok/lib/esm/HavokPhysics.wasm')));
-  return { ms: Math.round(performance.now() - t0), warnings, bundleBytes };
+  return bundleBytes;
 }
 
-async function buildEngineTrees(skip: boolean): Promise<void> {
+async function buildEngineTrees(skip: boolean, bundles: boolean): Promise<void> {
   for (const tree of engineTrees.values()) {
     const source = await stat(join(tree.root, 'src', 'engine.ts')).catch(() => null);
     if (!source?.isFile()) throw new Error(`--zorza-tree ${tree.name} does not contain src/engine.ts: ${tree.root}`);
@@ -431,12 +458,35 @@ async function buildEngineTrees(skip: boolean): Promise<void> {
       tree.build = { engineHash, builtAt: info.builtAt };
     } else {
       const result = await build({ root: tree.root, outDir: tree.output, dirs: ['src', 'shaders'] });
+      if (bundles) await buildBundles([renderBundle('zorza', tree)], result.warnings);
       for (const warning of result.warnings) console.warn(`bench: ${tree.name} build warning: ${warning}`);
       tree.build = { engineHash, builtAt: new Date().toISOString() };
       await writeFile(infoFile, JSON.stringify(tree.build));
     }
     console.log(`bench: ${tree.name} tree ${engineHash}`);
   }
+}
+
+async function measureBundles(engines: readonly string[]): Promise<Run[]> {
+  const sizesByFile = new Map<string, Awaited<ReturnType<typeof bundleSizes>>>();
+  const runs: Run[] = [];
+  for (const engine of engines) {
+    if (engine === 'null') continue;
+    const tree = treeOf(engine);
+    const id = engineBuild(engine.split(':')[0]);
+    if (id !== 'zorza' && !BUNDLES.includes(id)) throw new Error(`no render bundle for ${engine}`);
+    const file = renderBundle(id, tree).outfile;
+    let bundle = sizesByFile.get(file);
+    if (bundle === undefined) {
+      bundle = await bundleSizes(file).catch((err: Error) => {
+        throw new Error(`cannot measure ${engine} bundle at ${file}: ${err.message}. Build with --scenes bundle.`);
+      });
+      sizesByFile.set(file, bundle);
+    }
+    runs.push({ engine, scene: 'bundle', width: 0, height: 0, rep: 0, ok: true, bundle,
+      engineTree: tree?.name, ...(tree?.build ?? currentBuild) });
+  }
+  return runs;
 }
 
 // ---------------------------------------------------------------------------
@@ -1002,10 +1052,22 @@ async function gpuAdapter(port: number, beforeSpawn?: () => Promise<void>): Prom
   } finally { await closeChrome(b); }
 }
 
-async function runLoad(engine: string, rep: number, port: number, width: number, height: number, shotFile: string, file: string, referenceSmMHz?: SmClocks): Promise<Record<string, unknown>> {
+interface LoadSpec {
+  engine: string;
+  scene: LoadScene;
+  rep: number;
+  width: number;
+  height: number;
+  shotFile: string;
+  file: string;
+  assets: Record<string, number>;
+}
+
+async function runLoad(spec: LoadSpec, port: number, referenceSmMHz?: SmClocks): Promise<Run> {
+  const { engine, scene, rep, width, height, shotFile, file, assets } = spec;
   const probe = trackMachine(referenceSmMHz);
   const tree = treeOf(engine);
-  const record: Record<string, unknown> = { engine, scene: 'load', width, height, rep, file, background: backgroundLoad(),
+  const record: Run = { engine, scene, width, height, rep, file, assets, background: backgroundLoad(),
     machine: probe.data, engineTree: tree?.name, ...(tree?.build ?? currentBuild) };
   let b: Browser | undefined;
   try {
@@ -1014,7 +1076,7 @@ async function runLoad(engine: string, rep: number, port: number, width: number,
       await probe.start();
     });
     record.chrome = { version: b.version, flags: b.flags, cpuList: b.cpuList };
-    const url = `${benchPageUrl(port, engine, 'load', width, height)}&file=${encodeURIComponent(file)}`;
+    const url = `${benchPageUrl(port, engine, scene, width, height)}&file=${encodeURIComponent(file)}`;
     let peak = 0, samples = 0;
     probe.mark('load');
     const p = await openPage(b, url, width, height);
@@ -1049,13 +1111,13 @@ async function runLoad(engine: string, rep: number, port: number, width: number,
 }
 
 /** runLoad with the same retry rule as the frame scenes: a failed load is retried, one that never succeeds stays failed. */
-async function runLoadCell(engine: string, rep: number, port: number, shotFile: string, file: string, retries: number, referenceSmMHz?: SmClocks): Promise<Record<string, unknown>> {
-  const failed: Record<string, unknown>[] = [];
+async function runLoadCell(spec: LoadSpec, port: number, retries: number, referenceSmMHz?: SmClocks): Promise<Run> {
+  const failed: Run[] = [];
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const r = await runLoad(engine, rep, port, 1920, 1080, shotFile, file, referenceSmMHz);
+    const r = await runLoad(spec, port, referenceSmMHz);
     if (r.ok) { if (failed.length) r.failedAttempts = failed.map(f => ({ failure: f.failure, error: f.error, startedAt: f.startedAt, machine: f.machine })); return r; }
     failed.push(r);
-    console.log(`bench:   ${engine} load rep ${rep}: launch failed (${r.failure}): ${String(r.error).split('\n')[0].slice(0, 200)}${attempt < retries ? ' — retrying' : ''}`);
+    console.log(`bench:   ${spec.engine} ${spec.scene} rep ${spec.rep}: launch failed (${r.failure}): ${String(r.error).split('\n')[0].slice(0, 200)}${attempt < retries ? ' — retrying' : ''}`);
     if (r.failure === 'browser-crash' || r.failure === 'device-lost') await sleep(3000);
   }
   const last = failed[failed.length - 1];
@@ -1065,14 +1127,15 @@ async function runLoadCell(engine: string, rep: number, port: number, shotFile: 
 // ---------------------------------------------------------------------------
 // load scene assets
 
-async function prepareLoadData(): Promise<{ glb: string; packs: string[]; bytes: Record<string, number> }> {
+interface LoadData { glb: string; packs: string[]; bytes: Record<string, number>; ktx2?: string }
+
+async function prepareLoadData(): Promise<LoadData> {
   const gen = await import(pathToFileURL(join(BENCH, 'gen', 'load-glb.ts')).href) as { writeLoadScene(dir: string): Promise<{ combined: string; parts: string[]; groups: string[][] }>; GENERATOR_VERSION: string };
   const stamp = join(DATA, 'version.txt');
   const have = await readFile(stamp, 'utf8').catch(() => '');
   const packDir = join(DATA, 'packs');
   if (have.trim() !== gen.GENERATOR_VERSION) {
-    await rm(DATA, { recursive: true, force: true });
-    await mkdir(DATA, { recursive: true });
+    await rm(packDir, { recursive: true, force: true });
     const r = await gen.writeLoadScene(DATA);
     const args = [join(ENGINE_ROOT, 'tools', 'pack.ts'), '--out-dir', packDir];
     r.groups.forEach((g, i) => args.push('--group', `load-${i}`, ...g));
@@ -1086,6 +1149,29 @@ async function prepareLoadData(): Promise<{ glb: string; packs: string[]; bytes:
   const packs = (await readdir(packDir)).filter(f => f.endsWith('.bin')).sort();
   for (const f of packs) bytes[`packs/${f}`] = (await stat(join(packDir, f))).size;
   return { glb: '/data/load.glb', packs: packs.map(f => `/data/packs/${f}`), bytes };
+}
+
+async function prepareLoadVariant(engines: readonly string[], data: LoadData): Promise<void> {
+  if (!engines.some(engine => BUNDLES.includes(engine.split(':')[0]))) return;
+  const { prepareKtx2Decoders, prepareKtx2LoadAsset } = await import(pathToFileURL(join(BENCH, 'gen', 'load-ktx2.ts')).href);
+  await prepareKtx2Decoders(VENDOR, OUT, engines);
+  const file = await prepareKtx2LoadAsset(DATA);
+  data.ktx2 = `/data/${file}`;
+  data.bytes[file] = (await stat(join(DATA, file))).size;
+}
+
+function loadFile(scene: LoadScene, engine: string, data: LoadData, packs?: string): string {
+  if (engineBuild(engine.split(':')[0]) === 'zorza') return packs ?? data.packs.join(',');
+  if (scene !== 'load:ktx2' || engine === 'null') return data.glb;
+  if (!data.ktx2) throw new Error(`missing KTX2 load data for ${engine}`);
+  return data.ktx2;
+}
+
+async function loadAssetSizes(file: string): Promise<Record<string, number>> {
+  return Object.fromEntries(await Promise.all(file.split(',').map(async url => {
+    const path = url.slice('/data/'.length);
+    return [path, (await stat(join(DATA, path))).size];
+  })));
 }
 
 async function prepareTreeLoadData(tree: Pick<BenchTree, 'name' | 'root'>): Promise<string> {
@@ -1134,8 +1220,9 @@ function aggregate(runs: Run[]): Record<string, any> {
   const out: Record<string, any> = {};
   const key = (r: Run): string => `${r.scene}|${r.width}x${r.height}|${r.engine}`;
   const groups = new Map<string, Run[]>();
-  for (const r of runs) if (r.scene !== 'load' && !r.superseded) { const k = key(r); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(r); }
+  for (const r of runs) if (r.scene !== 'bundle' && !r.superseded) { const k = key(r); if (!groups.has(k)) groups.set(k, []); groups.get(k)!.push(r); }
   for (const [k, all] of groups) {
+    if (isLoadScene(all[0].scene)) continue;
     // Clean launches only, per mode; a mode with no clean launch keeps its dirty ones and the cell is flagged.
     const pick = (mode: string): Run[] => { const m = all.filter(r => r.mode === mode); const clean = m.filter(r => !isDirty(r)); return clean.some(r => r.ok) ? clean : m; };
     const list = [...pick('capped'), ...pick('uncapped')];
@@ -1175,21 +1262,22 @@ function aggregate(runs: Run[]): Record<string, any> {
       a.nearFloor = a.floorRatio < 2;
     }
   }
-  const loads = runs.filter(r => r.scene === 'load' && !r.superseded);
-  for (const e of [...new Set(loads.map(r => r.engine))]) {
-    const all = loads.filter(r => r.engine === e);
+  for (const [k, all] of groups) {
+    if (!isLoadScene(all[0].scene)) continue;
     const ok = all.filter(r => r.ok);
     const clean = ok.filter(r => !isDirty(r));
     const list = clean.length ? clean : ok;
-    out[`load|${e}`] = {
+    const assets: Record<string, number> | undefined = list.find(r => r.assets)?.assets;
+    out[k] = {
       runs: all.length, failed: all.length - ok.length,
       dirty: usedDirtyReasons(list), dirtyLaunchesLeftOut: ok.length - list.length,
       sources: [...new Set(all.map(r => r.source).filter(Boolean))],
+      assetBytes: assets && Object.values(assets).reduce((sum, size) => sum + size, 0),
       firstFrameMs: agg(list, 'firstFrameMs'), fetchedMs: agg(list, 'load.fetched'), parsedMs: agg(list, 'load.parsed'), uploadedMs: agg(list, 'load.uploaded'),
       firstSubmitMs: agg(list, 'load.firstSubmit'), moduleMs: agg(list, 'setup.moduleMs'), initMs: agg(list, 'setup.initMs'),
       peakHeap: agg(list, 'peakHeapBytes'), heapAfterLoad: agg(list, 'heapAfterLoad.used'),
       shot: list.find(r => r.shot)?.shot ?? null, info: list.find(r => r.info)?.info ?? null,
-      errors: [...new Set(loads.filter(r => r.engine === e).flatMap(r => [r.error, ...(r.errors ?? [])]).filter(Boolean))].slice(0, 5),
+      errors: [...new Set(all.flatMap(r => [r.error, ...(r.errors ?? [])]).filter(Boolean))].slice(0, 5),
     };
   }
   return out;
@@ -1232,7 +1320,8 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
       const margin = cell.margin === null ? '—' : `${(100 * cell.margin).toFixed(2)}%`;
       const verdict = cell.verdict === 'tie' && cell.floor && gate.mode !== 'calibrate' ? 'tie at floor' : cell.verdict;
       const rerun = cell.rerun ? ` on ${cell.rerun.source} after ${cell.rerun.cause}` : '';
-      L.push(`| ${cell.scene} | ${cell.width}×${cell.height} | ${cell.engine} | ${cell.title} | ${cell.pairs} | ${margin} | ${ratio} | ${verdict}${rerun} |`);
+      const size = cell.scene === 'bundle' ? '–' : `${cell.width}×${cell.height}`;
+      L.push(`| ${cell.scene} | ${size} | ${cell.engine} | ${cell.title} | ${cell.pairs} | ${margin} | ${ratio} | ${verdict}${rerun} |`);
     }
     L.push('');
   }
@@ -1248,18 +1337,27 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
     }
     L.push('');
   }
-  if (meta.cleanliness) {
+  if (meta.cleanliness?.launches) {
     const c = meta.cleanliness;
     L.push(
       `${c.dirty} of ${c.launches} launches were dirty${c.dirty ? ` (${c.reasons.map(([k, v]: [string, number]) => `${v} × ${k}`).join(', ')})` : ''}. A later measurement replaced ${c.superseded}.`,
       `CPU reference ${meta.calibrationBest.cpuMs} ms and GPU reference ${meta.calibrationBest.gpuMs} ms. Tables use clean launches where possible and mark cells **DIRTY** when only dirty measurements are available. See [Clean and dirty launches](../render.md#clean-and-dirty-launches) for the thresholds.`, '',
     );
   }
-  if (meta.bundleBytes) L.push(`Competitor bundles (minified, whole library): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
+  const bundles = runs.filter(r => r.scene === 'bundle');
+  if (bundles.length) {
+    L.push('## Bundle sizes', '',
+      'Render adapter and its imports, bundled as minified ES2022 ESM. Sizes are in bytes.', '',
+      '| Engine | Minified | gzip -9 | Brotli 11 |', '|---|---:|---:|---:|');
+    for (const { engine, bundle } of bundles) L.push(`| ${engine} | ${bundle.minified} | ${bundle.gzip} | ${bundle.brotli} |`);
+    L.push('');
+  } else if (meta.bundleBytes) {
+    L.push(`Built bundles (minified): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
+  }
   L.push('Ratios are competitor ÷ Zorza.js for times and Zorza.js ÷ competitor for frame rates, so **> 1× means Zorza.js is better**. Cells are median over repetitions (min–max).', '');
   L.push('Every launch proved it rendered (a lit frame at a fixed index that matches the engine\'s other launches, no lost GPU device or WebGL context, no page error, and the same frame rendered again after the windows); failed launches were retried and a cell that never succeeded counts as failed, with no figures. **near floor** marks an uncapped frame under 2× the empty page\'s (`null`): inspect it before trusting it.', '');
   L.push('Engine CPU is sync plus render time. The uncapped CPU column excluding WebGPU API time subtracts time spent synchronously in `getCurrentTexture` and `queue.submit` per frame. GPU busy is the union of pass timestamp intervals. GPU span includes gaps between passes. The GPU columns report uncapped per-frame medians for WebGPU.', 'For capped runs, p99 is the 99th percentile of frame intervals and dropped counts intervals above 25 ms. Alloc is JS bytes allocated per frame over 900 frames. Retained is heap growth after forced GC. GCs counts minor and major collections. Draws are engine-reported draw calls in the last frame. Shot corr is frame-180 correlation against Zorza.js (1 is identical).', '');
-  const scenes = [...new Set(Object.keys(agg).filter(k => !k.startsWith('load|')).map(k => k.split('|')[0]))];
+  const scenes = [...new Set(Object.keys(agg).map(k => k.split('|')[0]).filter(scene => !isLoadScene(scene)))];
   for (const scene of scenes) {
     const resolutions = [...new Set(Object.keys(agg).filter(k => k.startsWith(scene + '|')).map(k => k.split('|')[1]))];
     for (const res of resolutions) {
@@ -1293,7 +1391,6 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
       if (notes.length) L.push('');
     }
   }
-  const loadKeys = Object.keys(agg).filter(k => k.startsWith('load|'));
   const censusKeys = Object.keys(agg).filter(k => agg[k].census);
   if (censusKeys.length) {
     L.push('## WebGPU resource census', '', '| Scene | Size | Engine | GPU bytes | Buffers | Textures | Passes | Draws | Bundles executed | Upload bytes in frame |',
@@ -1307,16 +1404,19 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
     }
     L.push('');
   }
-  if (loadKeys.length) {
-    L.push('## load', '');
-    L.push(`Files: ${Object.entries(meta.loadBytes ?? {}).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}. Local server, no network shaping, no HTTP cache (Cache-Control: no-store).`, '');
-    const loadRefs = new Set(loadKeys.map(k => k.split('|')[1]).filter(e => !isOwn(e) && !isReference(e))
-      .map(e => refKeyFor(agg, 'load|', e, referenceEngine)).filter(Boolean));
-    L.push('| engine | first frame ms | × | module ms | fetched ms | parsed ms | uploaded ms | first submit ms | peak JS heap (sampled) | heap after load |');
-    L.push('|---|---|---|---|---|---|---|---|---|---|');
-    for (const k of loadKeys) {
-      const a = agg[k], e = k.split('|')[1];
-      L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${fmt(a.firstFrameMs, 0)} | ${loadRefs.has(k) ? 'ref' : isOwn(e) ? '–' : ratio(a.firstFrameMs.median, agg[refKeyFor(agg, 'load|', e, referenceEngine) ?? '']?.firstFrameMs.median)} | ${fmt(a.moduleMs, 0)} | ${fmt(a.fetchedMs, 0)} | ${fmt(a.parsedMs, 0)} | ${fmt(a.uploadedMs, 0)} | ${fmt(a.firstSubmitMs, 0)} | ${bytesFmt(a.peakHeap.median)} | ${bytesFmt(a.heapAfterLoad.median)} |`);
+  const loadGroups = new Set(Object.keys(agg).filter(k => isLoadScene(k.split('|')[0])).map(k => k.slice(0, k.lastIndexOf('|') + 1)));
+  if (loadGroups.size) L.push('Cold loads use a local server with no network shaping or HTTP cache.', '');
+  for (const prefix of loadGroups) {
+    const [scene, size] = prefix.split('|');
+    L.push(`## ${scene} @ ${size}`, '',
+      '| Engine | Assets | Samples | First frame ms | × | Module ms | Fetched ms | Parsed ms | Uploaded ms | First submit ms | Peak JS heap (sampled) | Heap after load |',
+      '|---|---|---:|---|---|---|---|---|---|---|---|---|');
+    const keys = Object.keys(agg).filter(k => k.startsWith(prefix));
+    const loadRefs = new Set(keys.map(k => k.slice(prefix.length)).filter(e => !isOwn(e) && !isReference(e))
+      .map(e => refKeyFor(agg, prefix, e, referenceEngine)).filter(Boolean));
+    for (const k of keys) {
+      const a = agg[k], e = k.slice(prefix.length);
+      L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${bytesFmt(a.assetBytes)} | ${a.firstFrameMs.n} | ${fmt(a.firstFrameMs, 0)} | ${loadRefs.has(k) ? 'ref' : isOwn(e) ? '–' : ratio(a.firstFrameMs.median, agg[refKeyFor(agg, prefix, e, referenceEngine) ?? '']?.firstFrameMs.median)} | ${fmt(a.moduleMs, 0)} | ${fmt(a.fetchedMs, 0)} | ${fmt(a.parsedMs, 0)} | ${fmt(a.uploadedMs, 0)} | ${fmt(a.firstSubmitMs, 0)} | ${bytesFmt(a.peakHeap.median)} | ${bytesFmt(a.heapAfterLoad.median)} |`);
     }
     L.push('');
   }
@@ -1379,7 +1479,10 @@ async function main(): Promise<void> {
   }
   const quick = values.quick;
   const frames = quick ? QUICK : FULL;
-  const scenes = values.scenes ? values.scenes.split(',') : [...ALL_SCENES, 'load'];
+  const fullGate = gate?.mode === 'release' || gate?.mode === 'calibrate';
+  const defaultBundles = fullGate && (!gate?.columns || BUNDLE_METRICS.some(metric => gate.columns?.includes(metric.id)));
+  const defaultCold = fullGate && (!gate?.columns || gate.columns.includes(LOAD_METRIC.id)) ? LOAD_SCENES : ['load'];
+  const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : [...ALL_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
   const hasGlass = scenes.some(s => s.split(':')[0] === 'glass');
   engineTrees = parseBenchTrees(values['zorza-tree'] ?? [], OUT, [...ALL_ENGINES, ...AA_ENGINES]);
   const requestedEngines = values.engines ? values.engines.split(',')
@@ -1392,10 +1495,16 @@ async function main(): Promise<void> {
   const gateReps = gate ? gate.mode === 'release' ? 9 : 5 : undefined;
   const reps = Number(values.reps ?? gateReps ?? (quick ? 1 : 3));
   if (!values.merge && gateReps && reps !== gateReps) throw new Error(`--gate ${gate?.mode} uses ${gateReps} repetitions`);
-  const loadReps = Number(values['load-reps'] ?? reps);
-  const doLoad = scenes.includes('load') && !values['no-load'];
-  const frameScenes = scenes.filter(s => s !== 'load');
-  const fullGate = gate?.mode === 'release' || gate?.mode === 'calibrate';
+  const loadReps = Number(values['load-reps'] ?? (quick && !fullGate ? reps : 9));
+  const loadScenes = values['no-load'] ? [] : scenes.filter(isLoadScene);
+  const doLoad = loadScenes.length > 0;
+  if (doLoad && (!Number.isSafeInteger(loadReps) || loadReps < 1 || (gate?.mode === 'release' && loadReps < 9))) {
+    throw new Error(gate?.mode === 'release' ? '--gate release requires at least nine cold launches' : '--load-reps expects a positive integer');
+  }
+  const loadResolutions = fullGate && gate?.platform === 'darwin' ? resolutions : resolutions.slice(0, 1);
+  const doKtx2 = loadScenes.includes('load:ktx2');
+  const doBundles = scenes.includes('bundle');
+  const frameScenes = scenes.filter(s => !isLoadScene(s) && s !== 'bundle');
   const gateCensus = fullGate && (!gate?.columns || gate.columns.includes('gpu-memory'));
   const bothModes = values['all-modes-every-res'] || (fullGate && gate?.platform === 'darwin');
   const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
@@ -1429,11 +1538,12 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
     return;
   }
-  const suite = values.suite ?? (hasGlass || gate || values['look-parity'] || engineTrees.size ? 'render' : 'all');
+  const suite = values.suite ?? (hasGlass || gate || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
   if (engineTrees.size && suite !== 'render' && suite !== 'all') throw new Error('--zorza-tree requires the render suite');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
+  if (doBundles && (values['look-parity'] || (suite !== 'render' && suite !== 'all'))) throw new Error('the bundle scene requires render measurements');
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
   if (suite !== 'physics' && suite !== 'quality' && !values['look-parity']) console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
   // The engine is built once per suite run; the hash names the src/ + shaders/ that were measured.
@@ -1445,14 +1555,14 @@ async function main(): Promise<void> {
     builtAt = info.builtAt ?? '?';
   } else {
     // Only the bundles the chosen suite needs (the type-stripped tree is always built).
-    const b = await buildSuite(suite === 'quality' ? { render: false, physics: false, quality: true } : { render: suite !== 'physics', physics: suite !== 'render' });
+    const b = await buildSuite(suite === 'quality' ? { render: false, physics: false, quality: true } : { render: suite !== 'physics', physics: suite !== 'render', bundle: doBundles });
     await writeFile(join(OUT, 'build-info.json'), JSON.stringify({ engineHash, builtAt, bundleBytes: b.bundleBytes }));
     for (const w of b.warnings) console.warn(`bench: build warning: ${w}`);
     console.log(`bench: built in ${b.ms} ms; bundles ${Object.entries(b.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
   }
   currentBuild.engineHash = engineHash;
   currentBuild.builtAt = builtAt;
-  await buildEngineTrees(!!values['skip-build']);
+  await buildEngineTrees(!!values['skip-build'], doBundles);
   if (values['build-only']) return;
   if ((suite === 'render' || suite === 'all') && (hasGlass || values.probe?.split(',')[1]?.split(':')[0] === 'glass')) {
     const { prepareGlassData } = await import(pathToFileURL(join(BENCH, 'gen', 'glass-glb.ts')).href);
@@ -1468,21 +1578,21 @@ async function main(): Promise<void> {
       throw new Error('--look-engine expects a render engine or engine variant distinct from the two reference rows');
     }
     const data = doLoad ? await prepareLoadData() : null;
+    if (doKtx2 && data) await prepareLoadVariant([candidate, 'three-webgpu', 'babylon-webgpu'], data);
     const candidateTree = treeOf(candidate);
     const alternatePacks = data && candidateTree ? await prepareTreeLoadData(candidateTree)
       : data && engineTrees.size && candidateBuild === 'zorza'
         ? await prepareTreeLoadData({ name: 'zorza', root: ENGINE_ROOT }) : null;
     const pageUrl = (engine: string, scene: string, port: number): string => {
       const path = benchPageUrl(port, engine, scene, width, height);
-      if (scene !== 'load' || !data) return path + '&parity=1';
-      const file = engine === candidate && alternatePacks ? alternatePacks
-        : engineBuild(engine.split(':')[0]) === 'zorza' ? data.packs.join(',') : data.glb;
+      if (!isLoadScene(scene) || !data) return path + '&parity=1';
+      const file = loadFile(scene, engine, data, engine === candidate ? alternatePacks ?? undefined : undefined);
       return `${path}&parity=1&file=${encodeURIComponent(file)}`;
     };
     const result = await runRenderParity({
       name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, engineHash: candidateTree?.build?.engineHash ?? engineHash,
       candidate, versions: await vendorVersions(),
-      scenes: doLoad ? [...frameScenes, 'load'] : frameScenes,
+      scenes: [...frameScenes, ...loadScenes],
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, waitReady, checkHealth, decodePng, pageUrl },
     });
     if (!result.passed) throw new StopRun(`--look-parity: at least one of ${result.cells} frames failed the comparison`);
@@ -1544,20 +1654,41 @@ async function main(): Promise<void> {
     } finally { if (b) await closeChrome(b); await server.close(); }
     return;
   }
-  const versions = await vendorVersions();
-  let loadData: Awaited<ReturnType<typeof prepareLoadData>> | null = null;
+  const runs: Run[] = doBundles ? await measureBundles(engines) : [];
+  const rawDir = join(BENCH, 'results', 'raw', name);
+  await mkdir(rawDir, { recursive: true });
+  const writeRawRuns = (): Promise<void> => writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+  if (doBundles) await writeRawRuns();
+  if (doBundles && !frameScenes.length && !doLoad) {
+    await writeReport(name, runs, { quick, reps, sources: [name], gate });
+    if (suite === 'all') await physics();
+    return;
+  }
+  const loadEngines = engines.filter(e => !e.includes(':'));
+  const loadCells = new Map<LoadScene, Map<string, Pick<LoadSpec, 'file' | 'assets'>>>();
   const alternateLoads = new Map<string, string>();
   if (doLoad) {
-    loadData = await prepareLoadData();
-    const currentPack = engineTrees.size && engines.some(engine => engineBuild(engine.split(':')[0]) === 'zorza' && !treeOf(engine))
+    const loadData = await prepareLoadData();
+    if (doKtx2) await prepareLoadVariant(loadEngines, loadData);
+    const currentPack = engineTrees.size && loadEngines.some(engine => engineBuild(engine) === 'zorza' && !treeOf(engine))
       ? await prepareTreeLoadData({ name: 'zorza', root: ENGINE_ROOT }) : null;
-    for (const engine of engines) {
-      if (engine.includes(':')) continue;
+    for (const engine of loadEngines) {
       const tree = treeOf(engine);
       if (tree) alternateLoads.set(engine, await prepareTreeLoadData(tree));
       else if (currentPack && engineBuild(engine) === 'zorza') alternateLoads.set(engine, currentPack);
     }
+    const sizesByFile = new Map<string, Record<string, number>>();
+    for (const scene of loadScenes) {
+      const cells = new Map<string, Pick<LoadSpec, 'file' | 'assets'>>();
+      for (const engine of loadEngines) {
+        const file = loadFile(scene, engine, loadData, alternateLoads.get(engine));
+        if (engine !== 'null' && !sizesByFile.has(file)) sizesByFile.set(file, await loadAssetSizes(file));
+        cells.set(engine, { file, assets: engine === 'null' ? {} : sizesByFile.get(file)! });
+      }
+      loadCells.set(scene, cells);
+    }
     console.log(`bench: load data ${Object.entries(loadData.bytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
+    console.log(`bench: ${loadReps} cold launch(es) per engine, scene and resolution`);
   }
   // Strict: refuse to start on a machine that is not quiet, and take the quiet calibration reference.
   const best: Best = newBest();
@@ -1582,27 +1713,22 @@ async function main(): Promise<void> {
     throw error;
   }
   const requeueBudget = Number(values.requeue), quietWait = Number(values['quiet-wait']);
-  const runs: Run[] = [];
-  const rawDir = join(BENCH, 'results', 'raw', name);
-  await mkdir(rawDir, { recursive: true });
-  const writeRawRuns = (): Promise<void> => writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
-  const loadEngines = engines.filter(e => !e.includes(':'));
   let perRep = 0;
   for (const scene of frameScenes) for (let ri = 0; ri < resolutions.length; ri++) {
     if (ri > 0 && scene.includes(':')) continue;
     perRep += engines.length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !bothModes ? 1 : 2);
   }
-  let total = reps * perRep + (doLoad ? loadReps * loadEngines.length : 0);
+  let total = reps * perRep + loadReps * loadEngines.length * loadScenes.length * loadResolutions.length;
   let done = 0;
   const log = (r: Run): void => {
     done++;
     const gpuBusy = get(r, 'gpu.busy.p50');
     const gpuLabel = Number.isFinite(gpuBusy) ? `GPU busy ${gpuBusy} ms` : 'GPU busy n/a';
-    const brief = r.scene === 'load' ? `first frame ${r.firstFrameMs} ms` : r.mode === 'capped'
+    const brief = isLoadScene(r.scene) ? `first frame ${r.firstFrameMs} ms` : r.mode === 'capped'
       ? `cpu ${round(get(r, 'cpu.engine.mean'), 3)} ms, p99 ${get(r, 'intervals.p99')} ms, ${gpuLabel}${r.heap ? `, alloc ${get(r, 'heap.allocatedBytesPerFrame')} B/f` : ''}${r.shot ? `, lit ${r.shot.litFraction}` : ''}`
       : `${get(r, 'intervals.fps')} fps, ${gpuLabel}`;
     const cal = (c: any): string => c ? `${round(median(c.cpuMs), 2)}/${c.gpuMs ? round(median(c.gpuMs), 2) : '–'}` : '?';
-    const env = r.scene === 'load' ? '' : ` | cal cpu/gpu ms ${cal(r.calibrationStart)} → ${cal(r.calibrationEnd)}, others ${r.machine?.foreignCpu?.cores ?? '?'} cores, idle GPU ${r.machine?.idleGpuPercent ?? '?'} %`;
+    const env = isLoadScene(r.scene) ? '' : ` | cal cpu/gpu ms ${cal(r.calibrationStart)} → ${cal(r.calibrationEnd)}, others ${r.machine?.foreignCpu?.cores ?? '?'} cores, idle GPU ${r.machine?.idleGpuPercent ?? '?'} %`;
     const retried = Array.isArray(r.failedAttempts) && r.ok ? ` (after ${r.failedAttempts.length} failed launch(es))` : '';
     console.log(`bench: [${done}/${total}] ${r.engine} ${r.scene} ${r.width}x${r.height} ${r.mode ?? ''} rep ${r.rep}: ${r.ok ? brief + retried + env : `FAILED ${String(r.error ?? r.errors?.[0]).split('\n')[0]}`}`);
   };
@@ -1684,17 +1810,19 @@ async function main(): Promise<void> {
         if (r.ok && !(r.dirty as string[]).length) old.superseded = true;
       }
     }
-    if (doLoad && loadData) {
+    if (doLoad) {
       for (let rep = 0; rep < loadReps; rep++) {
         const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
         const again: { old: Run; label: string; launch: () => Promise<Run> }[] = [];
-        for (const engine of order) {
-          const file = alternateLoads.get(engine) ?? (engineBuild(engine.split(':')[0]) === 'zorza' ? loadData.packs.join(',') : loadData.glb);
-          const label = `${engine} load rep ${rep}`;
-          const launch = (suffix = ''): Promise<Run> => runLoadCell(
-            engine, rep, server.port, join(shotsDir, `load-${engine}-rep${rep}${suffix}.png`.replace(/[:=&]/g, '_')), file, retries, referenceSmMHz,
-          );
-          await measureLaunch(label, () => launch(), old => { again.push({ old, label, launch: () => launch('-retry') }); });
+        for (const [scene, cells] of loadCells) for (const { width, height } of loadResolutions) {
+          for (const engine of order) {
+            const label = `${engine} ${scene} ${width}x${height} rep ${rep}`;
+            const launch = (suffix = ''): Promise<Run> => {
+              const shotFile = join(shotsDir, `${scene}-${width}x${height}-${engine}-rep${rep}${suffix}.png`.replace(/[:=&]/g, '_'));
+              return runLoadCell({ ...cells.get(engine)!, scene, engine, rep, width, height, shotFile }, server.port, retries, referenceSmMHz);
+            };
+            await measureLaunch(label, () => launch(), old => { again.push({ old, label, launch: () => launch('-retry') }); });
+          }
         }
         for (const { old, label, launch } of again) {
           console.log(`bench:   re-running dirty ${label}`);
@@ -1717,7 +1845,7 @@ async function main(): Promise<void> {
 async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[]; quietCalibration?: Pick<Best, 'cpu' | 'gpu'>; gate?: GateOptions }): Promise<void> {
   // Keep the quiet calibration in strict mode. Otherwise judge against the best calibration of the whole run.
   const best: Best = { ...newBest(), ...extra.quietCalibration };
-  for (const r of runs) if (r.ok && r.scene !== 'load') updateBest(best, r, !extra.quietCalibration);
+  for (const r of runs) if (r.ok && !isLoadScene(r.scene)) updateBest(best, r, !extra.quietCalibration);
   for (const r of runs) if (r.ok && (r.calibrationStart || r.machine)) r.dirty = dirtyReasons(r, best);
   const resultsDir = join(BENCH, 'results');
   await mkdir(resultsDir, { recursive: true });
@@ -1728,7 +1856,7 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   for (const [k, a] of Object.entries(aggregated)) {
     if (!a.shot?.thumb) continue;
     const parts = k.split('|');
-    const refKey = parts[0] === 'load' ? `load|${referenceEngine}` : `${parts[0]}|${parts[1]}|${referenceEngine}`;
+    const refKey = `${parts[0]}|${parts[1]}|${referenceEngine}`;
     const ref = aggregated[refKey]?.shot?.thumb;
     if (ref && refKey !== k) a.similarity = compareThumbs(a.shot.thumb, ref);
   }
@@ -1745,16 +1873,12 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
       loadavg: { min: round(Math.min(...l), 2), median: round(median(l), 2), max: round(Math.max(...l), 2) },
     };
   }
-  const loadBytes: Record<string, number> = {};
-  if (await stat(join(DATA, 'load.glb')).catch(() => null)) {
-    loadBytes['load.glb'] = (await stat(join(DATA, 'load.glb'))).size;
-    for (const f of (await readdir(join(DATA, 'packs')).catch(() => [] as string[])).filter(f => f.endsWith('.bin')).sort()) loadBytes[`packs/${f}`] = (await stat(join(DATA, 'packs', f))).size;
-  }
+  const loadBytes: Record<string, number> = Object.assign({}, ...runs.filter(r => isLoadScene(r.scene)).map(r => r.assets ?? {}));
   const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
   const meta = {
     date, name, quick: extra.quick, reps: extra.reps, sources: extra.sources, engines,
     performanceGate, referenceEngine,
-    scenes: [...new Set(runs.map(r => r.scene))], resolutions: [...new Set(runs.map(r => `${r.width}x${r.height}`))],
+    scenes: [...new Set(runs.map(r => r.scene))], resolutions: [...new Set(runs.filter(r => r.scene !== 'bundle').map(r => `${r.width}x${r.height}`))],
     frames: extra.quick ? QUICK : FULL, perEngine, versions: await vendorVersions(),
     engineHash: [...new Set(runs.filter(r => r.engineTree || String(r.engine).startsWith('zorza')).map(r => r.engineHash))].join(', ') || '?',
     bundleBytes: JSON.parse(await readFile(join(OUT, 'build-info.json'), 'utf8').catch(() => '{}')).bundleBytes ?? null,
@@ -1764,7 +1888,7 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
     loadBytes: Object.keys(loadBytes).length ? loadBytes : null,
     calibrationBest: { cpuMs: round(best.cpu, 4), gpuMs: round(best.gpu, 4) },
     cleanliness: {
-      launches: runs.filter(r => r.ok).length,
+      launches: runs.filter(r => r.ok && r.scene !== 'bundle').length,
       dirty: runs.filter(isDirty).length,
       superseded: runs.filter(r => r.superseded).length,
       reasons: Object.entries(runs.flatMap(r => (Array.isArray(r.dirty) ? r.dirty : []).map((d: string) => d

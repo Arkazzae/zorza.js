@@ -23,6 +23,8 @@ cat > "$vendor/package.json" <<'JSON'
     "three": "0.187.0",
     "@babylonjs/core": "9.38.0",
     "@babylonjs/loaders": "9.38.0",
+    "@babylonjs/ktx2decoder": "9.38.0",
+    "babylonjs-ktx2decoder": "9.38.0",
     "playcanvas": "2.24.3",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@dimforge/rapier3d-simd-compat": "0.21.0",
@@ -41,7 +43,7 @@ npm install --no-audit --no-fund --ignore-scripts --loglevel=error
 node -e '
 const fs = require("fs");
 const out = {};
-for (const p of ["three", "@babylonjs/core", "@babylonjs/loaders", "playcanvas", "@dimforge/rapier3d-compat", "@dimforge/rapier3d-simd-compat", "@dimforge/rapier2d-compat", "@babylonjs/havok", "cannon-es", "jolt-physics", "esbuild"]) {
+for (const p of Object.keys(JSON.parse(fs.readFileSync("package.json", "utf8")).dependencies)) {
   out[p] = JSON.parse(fs.readFileSync(`node_modules/${p}/package.json`, "utf8")).version;
 }
 fs.writeFileSync("versions.json", JSON.stringify(out, null, 2) + "\n");

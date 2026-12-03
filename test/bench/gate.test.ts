@@ -83,6 +83,22 @@ test('only a validated A/A margin can qualify a future paired win', () => {
   assert.equal(evaluatePerformanceGate([...reference, ...row('three-webgpu', 1)], good.margins, 5, 'dev', select).status, 'fail');
 });
 
+test('bundle sizes qualify once per artifact and require exact A/A controls', () => {
+  const row = (engine: string, minified: number, gzip = 600, brotli = 400): GateRun => ({
+    engine, rep: 0, ok: true, scene: 'bundle', width: 0, height: 0, bundle: { minified, gzip, brotli },
+  });
+  const baseline = row('zorza', 1000), first = row('zorza-aa1', 1000), second = row('zorza-aa2', 1000);
+  const { margins, report } = calibrateGateMargins([baseline, first, second], 'same-build');
+  assert.equal(report.status, 'pass');
+  assert.equal(calibrateGateMargins([baseline, first, row('zorza-aa2', 1001)], 'different-build').report.status, 'fail');
+
+  const sizeWin = evaluatePerformanceGate([baseline, row('three-webgpu', 2000, 1000, 700)], margins, 9, 'release');
+  assert.equal(sizeWin.status, 'pass');
+  assert.ok(sizeWin.cells.every(cell => cell.pairs === 1 && cell.winP === null && cell.lossP === null));
+  assert.equal(evaluatePerformanceGate([baseline, row('three-webgpu', 1050)], margins, 5, 'dev').status, 'fail');
+  assert.equal(evaluatePerformanceGate([baseline, row('three-webgpu', 0)], margins, 5, 'dev').status, 'incomplete');
+});
+
 test('release profiles use the planned resolutions and gate GPU busy on a GPU-bound Mac', () => {
   const row = (engine: string, busy: number, width: number, height: number): GateRun[] => Array.from({ length: 5 }, (_, rep) => ({
     engine, rep, ok: true, mode: 'uncapped', scene: 'static10k', width, height,
@@ -131,10 +147,16 @@ test('release coverage requires comparisons and detects missing platform runs an
     { ...frame, ...settings },
     { ...frame, ...settings, engine },
   ];
-  assert.deepEqual(releaseCoverage([frame], 'linux'), ['1920×1080', '3840×2160', '1280×720', 'cold load', 'bundle sizes']);
+  assert.deepEqual(releaseCoverage([frame], 'linux'), ['1920×1080', '3840×2160', '1280×720', 'cold load', 'cold load (KTX2)', 'bundle sizes']);
   const dimensions = [...compare({}), ...compare({ width: 3840, height: 2160 }), ...compare({ width: 1280, height: 720 })];
-  assert.deepEqual(releaseCoverage(dimensions, 'linux'), ['cold load', 'bundle sizes']);
-  assert.deepEqual(releaseCoverage([...dimensions, ...compare({ scene: 'load', mode: undefined }), ...compare({ scene: 'bundle', mode: undefined })], 'linux'), []);
+  const load = (scene: string, resolution = {}, engine = 'three-webgpu'): GateRun[] => compare({ scene, mode: undefined, ...resolution }, engine);
+  const bundles = compare({ scene: 'bundle', mode: undefined });
+  assert.deepEqual(releaseCoverage(dimensions, 'linux'), ['cold load', 'cold load (KTX2)', 'bundle sizes']);
+  assert.deepEqual(releaseCoverage([...dimensions, ...load('load'), ...load('load:ktx2'), ...bundles], 'linux'), []);
   const mac = [...compare({}, 'three-webgl'), ...compare({ width: 2560, height: 1664 })];
-  assert.deepEqual(releaseCoverage(mac, 'darwin'), ['WebGL at 2560×1664', 'cold load', 'bundle sizes']);
+  assert.deepEqual(releaseCoverage(mac, 'darwin'), [
+    'WebGL at 2560×1664', 'load at 1920×1080', 'load at 2560×1664', 'load:ktx2 at 1920×1080', 'load:ktx2 at 2560×1664', 'bundle sizes',
+  ]);
+  const macLoads = ['load', 'load:ktx2'].flatMap(scene => [...load(scene, {}, 'three-webgl'), ...load(scene, { width: 2560, height: 1664 }, 'three-webgl')]);
+  assert.deepEqual(releaseCoverage([...mac, ...compare({ width: 2560, height: 1664 }, 'three-webgl'), ...macLoads, ...bundles], 'darwin'), []);
 });
