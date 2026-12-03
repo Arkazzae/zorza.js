@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createOpticalPresentation } from '../../bench/shared/optical-present.ts';
-import { attachRenderOutput, takeRenderOutput } from '../../src/render/internal-output.ts';
+import { attachRenderOutput, takeRenderOutput } from '../../src/render/renderer.ts';
 
 test('engine creation consumes the internal renderer handoff once from its own options', () => {
   const first = {}, second = {};

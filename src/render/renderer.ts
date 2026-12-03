@@ -671,6 +671,19 @@ export interface RenderOutputOverride {
   encode(encoder: GPUCommandEncoder, canvas: GPUTextureView, color: GPUTextureView, depth?: GPUTextureView): void;
 }
 
+// Engine creation consumes this internal handoff before the first await.
+const outputOverrides = new WeakMap<object, RenderOutputOverride>();
+
+export function attachRenderOutput(options: object, output: RenderOutputOverride): void {
+  outputOverrides.set(options, output);
+}
+
+export function takeRenderOutput(options: object): RenderOutputOverride | undefined {
+  const output = outputOverrides.get(options);
+  if (output) outputOverrides.delete(options);
+  return output;
+}
+
 /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
 export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void {
   const device = r.device, stats = r.stats;

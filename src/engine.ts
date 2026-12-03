@@ -35,9 +35,8 @@ import { fail } from './core/assert.ts';
 import { createCamera, type Camera } from './scene/camera.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
-  renderFrame, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
+  renderFrame, takeRenderOutput, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
 } from './render/renderer.ts';
-import { takeRenderOutput } from './render/internal-output.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
   despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,

@@ -66,7 +66,10 @@ async function createBenchmarkEngine(
 ): Promise<Engine> {
   if (opaqueColor === null && !shared) return createEngine(canvas, options);
   if (shared) {
-    const { attachRenderOutput } = await import('../../src/render/internal-output.ts');
+    const { attachRenderOutput } = await import('../../src/render/renderer.ts');
+    if (typeof attachRenderOutput !== 'function') {
+      throw new Error('This Zorza engine predates shared S6 optics. Select post:optics=native or a newer engine tree.');
+    }
     attachRenderOutput(options, shared);
   }
   const tiers = TIERS as Record<Tier, QualityKnobs>;
