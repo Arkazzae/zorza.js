@@ -32,6 +32,18 @@ Bundle sizes (`esbuild 0.28.2`, minified ESM / `gzip -9` / `brotli 11`):
 | `playcanvas-webgpu` | `2,800.9 KiB` | `733.5 KiB` | `569.1 KiB` |
 | `babylon-webgpu` | `8,615.5 KiB` | `1,940.6 KiB` | `1,410.5 KiB` |
 
+## Installed package entry sizes
+
+The package built from `a04807c` was packed with npm and installed in an empty project on the release Mac. Each row is a separate browser ESM bundle built from the installed JavaScript with esbuild 0.28.2, minification, target `es2022` and legal comments disabled. The entry re-exports all names from the indicated subpath, except for the single named export in the second row. Sizes are bytes.
+
+| Entry or export | Minified | gzip level 9 | Brotli quality 11 |
+| --- | ---: | ---: | ---: |
+| `zorzajs` | 458,773 | 164,151 | 137,763 |
+| `createEngine` from `zorzajs` | 359,835 | 128,001 | 107,527 |
+| `zorzajs/physics` | 211,572 | 80,088 | 66,284 |
+| `zorzajs/physics2d` | 35,745 | 13,569 | 12,094 |
+| `zorzajs/2d` | 22,606 | 9,014 | 8,071 |
+
 ## Physics and quality baselines (`release-0.3.0`)
 
 In the Node physics baseline (3 reps, mean ms/step), Zorza ran `pile1000` in `2.23 ms` against Rapier SIMD (`0.43 ms`), Havok (`0.92 ms`), and tuned Jolt (`3.11 ms`), holding overlap to `0.024 mm` vs `7.4–40 mm` on competitor defaults. On the other scenes: `rest2000` `0.60` vs Havok `0.11`, `cylinders200` `0.77` vs Rapier SIMD `0.73`, `rays1000` `1.24` (`0.31` in rays) vs Havok `0.30`, and `chain20` `0.18` vs Havok `0.046`.

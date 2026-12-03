@@ -54,7 +54,7 @@ Internal paths (`zorzajs/src/...`) aren't exported.
 
 The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. Projects that use only `zorzajs/core`, `zorzajs/physics` or `zorzajs/physics2d` can type-check with `"lib": ["ES2023"]` for Node servers and tests.
 
-Vite and other bundlers work with no extra config. A minimal page importing `createEngine` bundles to ~89 kB gzipped; importing only `createOrbit`, `EngineError`, and `vec3` is ~0.8 kB gzipped. Every entry also imports cleanly in plain Node (no browser globals are read at module load), so pure modules like `zorzajs/physics`, `zorzajs/core`, `zorzajs/geometry`, and `zorzajs/asset` run directly on servers and in tests.
+Vite and other bundlers work with their default settings. In the installed-package check, Vite 8.4.0 produced 126.0 kB of gzipped JavaScript for a page importing `createEngine`, 9.2 kB for `createEngine2D`, and 0.8 kB for `createOrbit`, `EngineError` and `vec3`. Each entry also imports in plain Node. Pure modules such as `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/core`, `zorzajs/geometry` and `zorzajs/asset` run directly on servers and in tests.
 
 ## Packing glTF assets
 
