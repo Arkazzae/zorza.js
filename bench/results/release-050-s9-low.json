@@ -1,0 +1,3696 @@
+{
+ "meta": {
+  "date": "2026-12-03T20-08-19",
+  "name": "release-050-s9-low",
+  "quick": false,
+  "reps": 3,
+  "sources": [
+   "release-050-s9-low"
+  ],
+  "engines": [
+   "zorza"
+  ],
+  "referenceEngine": "zorza",
+  "scenes": [
+   "static10k:tier=low"
+  ],
+  "resolutions": [
+   "1280x720"
+  ],
+  "frames": {
+   "shot": 180,
+   "cpu": 480,
+   "gpu": 240,
+   "heap": 900
+  },
+  "perEngine": {
+   "zorza": {
+    "engineHash": [
+     "6158c0351af6f2ae"
+    ],
+    "builtAt": [
+     "2026-12-03T20:05:53.434Z"
+    ],
+    "from": "2026-12-03T20:05:59.075Z",
+    "to": "2026-12-03T20:08:13.127Z",
+    "runs": 6,
+    "failed": 0,
+    "loadavg": {
+     "min": 4.49,
+     "median": 4.96,
+     "max": 5.24
+    }
+   }
+  },
+  "versions": {
+   "three": "0.187.0",
+   "@babylonjs/core": "9.38.0",
+   "@babylonjs/loaders": "9.38.0",
+   "playcanvas": "2.24.3",
+   "esbuild": "0.28.2"
+  },
+  "engineHash": "6158c0351af6f2ae",
+  "bundleBytes": {
+   "three-webgpu": 1306251,
+   "three-webgl": 936412,
+   "babylon-webgpu": 8854518,
+   "babylon-webgl": 8854518,
+   "playcanvas-webgpu": 2902545,
+   "playcanvas-webgl": 2902545
+  },
+  "chrome": "Chrome/158.0.8127.36",
+  "machine": {
+   "cpu": "Apple M5",
+   "cores": 10,
+   "memory": 17179869184,
+   "platform": "darwin",
+   "node": "v26.13.0",
+   "gpu": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "Apple M5",
+    "fallback": false
+   }
+  },
+  "background": {
+   "min": 4.49,
+   "median": 4.96,
+   "max": 5.24
+  },
+  "loadBytes": null,
+  "calibrationBest": {
+   "cpuMs": 3.225,
+   "gpuMs": 1.0328
+  },
+  "cleanliness": {
+   "launches": 6,
+   "dirty": 6,
+   "superseded": 0,
+   "reasons": [
+    [
+     "other processes used N CPU cores",
+     6
+    ],
+    [
+     "CPU reference N % slow",
+     5
+    ]
+   ]
+  }
+ },
+ "aggregated": {
+  "static10k:tier=low|1280x720|zorza": {
+   "runs": 6,
+   "failed": 0,
+   "retriedLaunches": 0,
+   "dirtyLaunchesLeftOut": 0,
+   "dirty": [
+    "other processes used 1.44 CPU cores (WindowServer -daemon 0.29, Codex (Aperitif Renderer) 0.1, Brave Browser Helper (Aperitif) 0.08)",
+    "CPU reference 82 % slow",
+    "other processes used 1.26 CPU cores (WindowServer -daemon 0.27, Cursor Helper (Renderer) 0.08, Codex (Aperitif Renderer) 0.08)",
+    "CPU reference 40 % slow"
+   ],
+   "sources": [],
+   "cappedCpu": {
+    "update": {
+     "median": 0.0003,
+     "min": 0.0003,
+     "max": 0.0005,
+     "n": 3
+    },
+    "sync": {
+     "median": 0.0015,
+     "min": 0.0014,
+     "max": 0.002,
+     "n": 3
+    },
+    "render": {
+     "median": 0.084,
+     "min": 0.0799,
+     "max": 0.0996,
+     "n": 3
+    },
+    "engine": {
+     "median": 0.0855,
+     "min": 0.0813,
+     "max": 0.1016,
+     "n": 3
+    },
+    "engineP95": {
+     "median": 0.115,
+     "min": 0.11,
+     "max": 0.135,
+     "n": 3
+    }
+   },
+   "cappedIntervals": {
+    "p50": {
+     "median": 16.665,
+     "min": 16.665,
+     "max": 16.665,
+     "n": 3
+    },
+    "p95": {
+     "median": 16.67,
+     "min": 16.67,
+     "max": 16.67,
+     "n": 3
+    },
+    "p99": {
+     "median": 16.67,
+     "min": 16.67,
+     "max": 16.67,
+     "n": 3
+    },
+    "max": {
+     "median": 16.67,
+     "min": 16.67,
+     "max": 16.67,
+     "n": 3
+    },
+    "dropped": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "n": 3
+    },
+    "fps": {
+     "median": 60,
+     "min": 60,
+     "max": 60,
+     "n": 3
+    }
+   },
+   "cappedGpu": {
+    "median": 1.9171,
+    "min": 1.9095,
+    "max": 1.9194,
+    "n": 3
+   },
+   "cappedGpuBusy": {
+    "median": 1.9171,
+    "min": 1.9095,
+    "max": 1.9194,
+    "n": 3
+   },
+   "census": {
+    "buffers": 19,
+    "textures": 16,
+    "bufferBytes": 32932224,
+    "textureBytes": 6596619,
+    "gpuBytes": 39528843,
+    "unknownFormats": [],
+    "frame": {
+     "frame": 180,
+     "renderPasses": 2,
+     "computePasses": 0,
+     "directDraws": 1,
+     "bundleExecutions": 87,
+     "bundledDraws": 478,
+     "uploadBytes": 3744
+    },
+    "uploads": {
+     "writeBuffer": 678256,
+     "writeTexture": 208890,
+     "mappedBuffer": 32927760,
+     "externalImage": 786432
+    }
+   },
+   "uncapped": {
+    "fps": {
+     "median": 5293.4,
+     "min": 2964.48,
+     "max": 5883.44,
+     "n": 3
+    },
+    "msPerFrame": {
+     "median": 0.1889,
+     "min": 0.17,
+     "max": 0.3373,
+     "n": 3
+    },
+    "engineCpu": {
+     "median": 0.0409,
+     "min": 0.0362,
+     "max": 0.0808,
+     "n": 3
+    },
+    "engineCpuWithoutGpuApi": {
+     "median": 0.0331,
+     "min": 0.0289,
+     "max": 0.0648,
+     "n": 3
+    },
+    "gpu": {
+     "median": 0.5982,
+     "min": 0.584,
+     "max": 0.8548,
+     "n": 3
+    },
+    "gpuBusy": {
+     "median": 0.5982,
+     "min": 0.584,
+     "max": 0.8548,
+     "n": 3
+    },
+    "gpuPassSum": {
+     "median": 0.9279,
+     "min": 0.9112,
+     "max": 1.2607,
+     "n": 3
+    }
+   },
+   "heap": {
+    "allocPerFrame": {
+     "median": 1667.4,
+     "min": 1659,
+     "max": 1679.2,
+     "n": 3
+    },
+    "retained": {
+     "median": 27704,
+     "min": 27704,
+     "max": 27932,
+     "n": 3
+    },
+    "minorGc": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "n": 3
+    },
+    "majorGc": {
+     "median": 4,
+     "min": 4,
+     "max": 4,
+     "n": 3
+    },
+    "gcMs": {
+     "median": 6.89,
+     "min": 3.93,
+     "max": 8.85,
+     "n": 3
+    },
+    "afterBuild": {
+     "median": 12824372,
+     "min": 12824308,
+     "max": 12825724,
+     "n": 3
+    }
+   },
+   "setup": {
+    "buildMs": {
+     "median": 801.02,
+     "min": 663.81,
+     "max": 895.29,
+     "n": 3
+    },
+    "firstFrameMs": {
+     "median": 21.61,
+     "min": 18.93,
+     "max": 23.26,
+     "n": 3
+    }
+   },
+   "shot": {
+    "file": "bench/.shots/release-050-s9-low/static10k_tier_low-1280x720-zorza.png",
+    "frame": 180,
+    "meanLuma": 72.38,
+    "litFraction": 0.5958
+   },
+   "info": {
+    "drawCalls": 1296,
+    "triangles": 481544,
+    "staticDraws": 1296,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 235,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 673.5750000476837,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0.0001875003178914388,
+     "frame": 0.019958330194155376,
+     "transforms": 0.00010416656732559204,
+     "cull": 0.004666665693124136,
+     "sort": 0.00035416632890701295,
+     "drawList": 0.000020833313465118407,
+     "encode": 0.05833333084980647,
+     "render": 0.09068749397993088,
+     "total": 0.09404166092475255,
+     "shadow": 0,
+     "cluster": 0.001104167103767395,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "errors": []
+  }
+ },
+ "runs": [
+  {
+   "engine": "zorza",
+   "scene": "static10k:tier=low",
+   "width": 1280,
+   "height": 720,
+   "mode": "capped",
+   "rep": 0,
+   "heap": {
+    "frames": 900,
+    "before": {
+     "used": 12824308,
+     "backing": 62456188
+    },
+    "endNoGc": {
+     "used": 12931932,
+     "backing": 62456188
+    },
+    "afterGc": {
+     "used": 12852012,
+     "backing": 62456188
+    },
+    "allocatedBytesPerFrame": 1667.4,
+    "retainedGrowthBytes": 27704,
+    "gc": {
+     "minor": 0,
+     "major": 4,
+     "gcMs": 6.89,
+     "reclaimed": 1393016,
+     "events": 4,
+     "types": {
+      "MajorGC:finalize incremental marking via task": 4
+     }
+    },
+    "note": "allocated = (used at end, no GC − used at start after forced GC) + bytes reclaimed by traced GCs; retained = (JS heap + ArrayBuffer backing stores) after forced GC, end − start"
+   },
+   "censusEnabled": true,
+   "shotFile": "/Users/arkazz/.codex/worktrees/release-050/zorza.js/bench/.shots/release-050-s9-low/static10k_tier_low-1280x720-zorza.png",
+   "attempt": 0,
+   "background": {
+    "loadavg": [
+     4.49,
+     4.4,
+     4.96
+    ],
+    "top": [
+     {
+      "cpu": 89.8,
+      "command": "node"
+     },
+     {
+      "cpu": 23.9,
+      "command": "WindowServer"
+     },
+     {
+      "cpu": 10.1,
+      "command": "Brave Browser Helper (Aperitif Renderer)"
+     },
+     {
+      "cpu": 8.6,
+      "command": "Codex (Aperitif Renderer)"
+     },
+     {
+      "cpu": 8.4,
+      "command": "Brave Browser Helper (Aperitif)"
+     },
+     {
+      "cpu": 6.9,
+      "command": "node"
+     }
+    ]
+   },
+   "machine": {
+    "idleGpuPercent": 0,
+    "limits": null,
+    "foreignCpu": {
+     "cores": 1.44,
+     "top": [
+      {
+       "command": "WindowServer -daemon",
+       "cores": 0.29
+      },
+      {
+       "command": "Codex (Aperitif Renderer)",
+       "cores": 0.1
+      },
+      {
+       "command": "Brave Browser Helper (Aperitif)",
+       "cores": 0.08
+      },
+      {
+       "command": "Cursor Helper (Renderer)",
+       "cores": 0.08
+      },
+      {
+       "command": "Brave Browser Helper (Aperitif Renderer)",
+       "cores": 0.07
+      }
+     ]
+    }
+   },
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T20:05:53.434Z",
+   "straysKilled": 0,
+   "startedAt": "2026-12-03T20:05:59.075Z",
+   "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+     "--headless=new",
+     "--window-size=1280,720",
+     "--force-device-scale-factor=1",
+     "--hide-scrollbars",
+     "--mute-audio",
+     "--disable-background-timer-throttling",
+     "--disable-renderer-backgrounding",
+     "--disable-backgrounding-occluded-windows",
+     "--enable-webgpu-developer-features"
+    ]
+   },
+   "setup": {
+    "moduleMs": 75.02999997138977,
+    "initMs": 326.86500000953674,
+    "sceneGenMs": 255.375,
+    "buildMs": 801.0199999809265,
+    "firstFrameMs": 21.610000014305115
+   },
+   "infoAtStart": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 673.5750000476837,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "canvas": {
+    "width": 1280,
+    "height": 720
+   },
+   "crossOriginIsolated": true,
+   "gpuTimer": true,
+   "calibrationStart": {
+    "cpuMs": [
+     3.4199999570846558,
+     3.4199999570846558,
+     3.4199999570846558,
+     3.4200000762939453,
+     3.4149999618530273
+    ],
+    "gpuMs": [
+     1.03288175,
+     1.0304373333333332,
+     1.0535998333333334,
+     1.03910375,
+     1.0437945
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 526.1512690000001,
+     "samplesMs": [
+      12.394581,
+      12.365248,
+      12.643198,
+      12.469245,
+      12.525534
+     ]
+    }
+   },
+   "shot": {
+    "file": "bench/.shots/release-050-s9-low/static10k_tier_low-1280x720-zorza.png",
+    "frame": 180,
+    "meanLuma": 72.38,
+    "litFraction": 0.5958
+   },
+   "infoAtShot": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 673.5750000476837,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "cpu": {
+    "update": {
+     "mean": 0.0003,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.01
+    },
+    "sync": {
+     "mean": 0.0015,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.01,
+     "max": 0.015
+    },
+    "render": {
+     "mean": 0.084,
+     "p50": 0.085,
+     "p95": 0.11,
+     "p99": 0.135,
+     "max": 0.19
+    },
+    "engine": {
+     "mean": 0.0855,
+     "p50": 0.085,
+     "p95": 0.115,
+     "p99": 0.135,
+     "max": 0.205
+    },
+    "engineWithoutGpuApi": {
+     "mean": 0.069,
+     "p50": 0.07,
+     "p95": 0.09,
+     "p99": 0.12,
+     "max": 0.19
+    },
+    "gpuApi": {
+     "getCurrentTexture": {
+      "mean": 0.0096,
+      "p50": 0.01,
+      "p95": 0.015,
+      "p99": 0.02,
+      "max": 0.025
+     },
+     "queueSubmit": {
+      "mean": 0.0069,
+      "p50": 0.005,
+      "p95": 0.01,
+      "p99": 0.015,
+      "max": 0.015
+     },
+     "getCurrentTextureCalls": 480,
+     "queueSubmitCalls": 480
+    }
+   },
+   "intervals": {
+    "mean": 16.666,
+    "p50": 16.665,
+    "p95": 16.67,
+    "p99": 16.67,
+    "max": 16.67,
+    "dropped": 0,
+    "fps": 60,
+    "msPerFrame": 16.666
+   },
+   "gpu": {
+    "span": {
+     "mean": 1.8982,
+     "p50": 1.9171,
+     "p95": 1.9604,
+     "p99": 2.6406,
+     "max": 2.6921
+    },
+    "busy": {
+     "mean": 1.8982,
+     "p50": 1.9171,
+     "p95": 1.9604,
+     "p99": 2.6406,
+     "max": 2.6921
+    },
+    "passSum": {
+     "mean": 2.9467,
+     "p50": 2.9813,
+     "p95": 3.0397,
+     "p99": 3.735,
+     "max": 4.3364
+    },
+    "samples": 240,
+    "skipped": 0,
+    "skippedReasons": {
+     "untrackedPass": 0,
+     "unavailableTimestamp": 0
+    },
+    "passesPerFrame": 2,
+    "passFrame": {
+     "frame": 661,
+     "passes": [
+      {
+       "kind": "render",
+       "label": "forward",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "scene colour",
+           "format": "rg11b10ufloat",
+           "width": 1088,
+           "height": 612,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "depthStencil": {
+        "view": {
+         "label": "",
+         "texture": {
+          "label": "depth",
+          "format": "depth32float",
+          "width": 1088,
+          "height": 612,
+          "layers": 1,
+          "sampleCount": 1
+         }
+        },
+        "depthLoadOp": "clear",
+        "depthStoreOp": "discard"
+       },
+       "startMs": 0,
+       "endMs": 1.368188
+      },
+      {
+       "kind": "render",
+       "label": "output",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "",
+           "format": "bgra8unorm",
+           "width": 1280,
+           "height": 720,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "startMs": 0.284288,
+       "endMs": 1.952762
+      }
+     ]
+    }
+   },
+   "health": {
+    "deviceLost": null,
+    "contextLost": 0,
+    "gpuErrors": 0,
+    "lastGpuError": null,
+    "frame": 900
+   },
+   "info": {
+    "drawCalls": 1296,
+    "triangles": 481544,
+    "staticDraws": 1296,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 235,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 673.5750000476837,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0.0001875003178914388,
+     "frame": 0.019958330194155376,
+     "transforms": 0.00010416656732559204,
+     "cull": 0.004666665693124136,
+     "sort": 0.00035416632890701295,
+     "drawList": 0.000020833313465118407,
+     "encode": 0.05833333084980647,
+     "render": 0.09068749397993088,
+     "total": 0.09404166092475255,
+     "shadow": 0,
+     "cluster": 0.001104167103767395,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "endCheck": {
+    "meanLuma": 72.38,
+    "litFraction": 0.5958,
+    "mad": 0,
+    "corr": 1
+   },
+   "calibrationEnd": {
+    "cpuMs": [
+     5.865000009536743,
+     5.865000009536743,
+     5.865000009536743,
+     5.865000009536743,
+     5.889999985694885
+    ],
+    "gpuMs": [
+     1.0437930833333333,
+     1.0579665,
+     1.043557,
+     1.05525475,
+     1.0417618333333334
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 523.5275110000001,
+     "samplesMs": [
+      12.525517,
+      12.695598,
+      12.522684,
+      12.663057,
+      12.501142
+     ]
+    }
+   },
+   "census": {
+    "buffers": 19,
+    "textures": 16,
+    "bufferBytes": 32932224,
+    "textureBytes": 6596619,
+    "gpuBytes": 39528843,
+    "unknownFormats": [],
+    "frame": {
+     "frame": 180,
+     "renderPasses": 2,
+     "computePasses": 0,
+     "directDraws": 1,
+     "bundleExecutions": 87,
+     "bundledDraws": 478,
+     "uploadBytes": 3744
+    },
+    "uploads": {
+     "writeBuffer": 678256,
+     "writeTexture": 208890,
+     "mappedBuffer": 32927760,
+     "externalImage": 786432
+    }
+   },
+   "errors": [],
+   "ok": true,
+   "dirty": [
+    "other processes used 1.44 CPU cores (WindowServer -daemon 0.29, Codex (Aperitif Renderer) 0.1, Brave Browser Helper (Aperitif) 0.08)",
+    "CPU reference 82 % slow"
+   ]
+  },
+  {
+   "engine": "zorza",
+   "scene": "static10k:tier=low",
+   "width": 1280,
+   "height": 720,
+   "mode": "uncapped",
+   "rep": 0,
+   "heap": false,
+   "censusEnabled": true,
+   "shotFile": null,
+   "attempt": 0,
+   "background": {
+    "loadavg": [
+     4.97,
+     4.56,
+     5
+    ],
+    "top": [
+     {
+      "cpu": 99.1,
+      "command": "node"
+     },
+     {
+      "cpu": 51.7,
+      "command": "node"
+     },
+     {
+      "cpu": 29.1,
+      "command": "node"
+     },
+     {
+      "cpu": 28.2,
+      "command": "WindowServer"
+     },
+     {
+      "cpu": 23,
+      "command": "cfkit-site-serve-n1XLZx"
+     },
+     {
+      "cpu": 16.8,
+      "command": "node"
+     }
+    ]
+   },
+   "machine": {
+    "idleGpuPercent": 0,
+    "limits": null,
+    "foreignCpu": {
+     "cores": 2.75,
+     "top": [
+      {
+       "command": "node",
+       "cores": 0.52
+      },
+      {
+       "command": "WindowServer -daemon",
+       "cores": 0.32
+      },
+      {
+       "command": "mds_stores",
+       "cores": 0.28
+      },
+      {
+       "command": "Brave Browser Helper (Aperitif Renderer)",
+       "cores": 0.18
+      },
+      {
+       "command": "Brave Browser",
+       "cores": 0.1
+      }
+     ]
+    }
+   },
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T20:05:53.434Z",
+   "straysKilled": 0,
+   "startedAt": "2026-12-03T20:06:39.668Z",
+   "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+     "--headless=new",
+     "--window-size=1280,720",
+     "--force-device-scale-factor=1",
+     "--hide-scrollbars",
+     "--mute-audio",
+     "--disable-background-timer-throttling",
+     "--disable-renderer-backgrounding",
+     "--disable-backgrounding-occluded-windows",
+     "--enable-webgpu-developer-features",
+     "--disable-gpu-vsync",
+     "--disable-frame-rate-limit"
+    ]
+   },
+   "setup": {
+    "moduleMs": 71.89499998092651,
+    "initMs": 122.83000004291534,
+    "sceneGenMs": 274.6299999952316,
+    "buildMs": 853.7849999666214,
+    "firstFrameMs": 23.414999961853027
+   },
+   "infoAtStart": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 733.4249999523163,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0.004999995231628418,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "canvas": {
+    "width": 1280,
+    "height": 720
+   },
+   "crossOriginIsolated": true,
+   "gpuTimer": true,
+   "calibrationStart": {
+    "cpuMs": [
+     4.5,
+     4.559999942779541,
+     4.550000071525574,
+     4.5,
+     4.5299999713897705
+    ],
+    "gpuMs": [
+     1.0547665,
+     1.0389405833333334,
+     1.0601030833333334,
+     1.0465514166666667,
+     1.03578425
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 523.145113,
+     "samplesMs": [
+      12.657198,
+      12.467287,
+      12.721237,
+      12.558617,
+      12.429411
+     ]
+    }
+   },
+   "shot": {
+    "file": null,
+    "frame": 180,
+    "meanLuma": 72.38,
+    "litFraction": 0.5958
+   },
+   "agreement": {
+    "mad": 0,
+    "corr": 1
+   },
+   "cpu": {
+    "update": {
+     "mean": 0.0005,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.015
+    },
+    "sync": {
+     "mean": 0.0011,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.02
+    },
+    "render": {
+     "mean": 0.0797,
+     "p50": 0.07,
+     "p95": 0.145,
+     "p99": 0.215,
+     "max": 0.26
+    },
+    "engine": {
+     "mean": 0.0808,
+     "p50": 0.07,
+     "p95": 0.15,
+     "p99": 0.215,
+     "max": 0.26
+    },
+    "engineWithoutGpuApi": {
+     "mean": 0.0648,
+     "p50": 0.055,
+     "p95": 0.13,
+     "p99": 0.18,
+     "max": 0.22
+    },
+    "gpuApi": {
+     "getCurrentTexture": {
+      "mean": 0.0067,
+      "p50": 0.005,
+      "p95": 0.015,
+      "p99": 0.03,
+      "max": 0.085
+     },
+     "queueSubmit": {
+      "mean": 0.0093,
+      "p50": 0.01,
+      "p95": 0.015,
+      "p99": 0.025,
+      "max": 0.08
+     },
+     "getCurrentTextureCalls": 480,
+     "queueSubmitCalls": 480
+    }
+   },
+   "intervals": {
+    "mean": 0.3373,
+    "p50": 0.315,
+    "p95": 0.51,
+    "p99": 0.83,
+    "max": 1.71,
+    "dropped": 0,
+    "fps": 2964.48,
+    "msPerFrame": 0.3373
+   },
+   "gpu": {
+    "span": {
+     "mean": 0.8599,
+     "p50": 0.8548,
+     "p95": 1.0307,
+     "p99": 1.0805,
+     "max": 1.1089
+    },
+    "busy": {
+     "mean": 0.8599,
+     "p50": 0.8548,
+     "p95": 1.0307,
+     "p99": 1.0805,
+     "max": 1.1089
+    },
+    "passSum": {
+     "mean": 1.2666,
+     "p50": 1.2607,
+     "p95": 1.5015,
+     "p99": 1.5534,
+     "max": 1.6178
+    },
+    "samples": 240,
+    "skipped": 0,
+    "skippedReasons": {
+     "untrackedPass": 0,
+     "unavailableTimestamp": 0
+    },
+    "passesPerFrame": 2,
+    "passFrame": {
+     "frame": 1585,
+     "passes": [
+      {
+       "kind": "render",
+       "label": "forward",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "scene colour",
+           "format": "rg11b10ufloat",
+           "width": 1088,
+           "height": 612,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "depthStencil": {
+        "view": {
+         "label": "",
+         "texture": {
+          "label": "depth",
+          "format": "depth32float",
+          "width": 1088,
+          "height": 612,
+          "layers": 1,
+          "sampleCount": 1
+         }
+        },
+        "depthLoadOp": "clear",
+        "depthStoreOp": "discard"
+       },
+       "startMs": 0,
+       "endMs": 0.46616
+      },
+      {
+       "kind": "render",
+       "label": "output",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "",
+           "format": "bgra8unorm",
+           "width": 1280,
+           "height": 720,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "startMs": 0.112791,
+       "endMs": 0.671407
+      }
+     ]
+    }
+   },
+   "health": {
+    "deviceLost": null,
+    "contextLost": 0,
+    "gpuErrors": 0,
+    "lastGpuError": null,
+    "frame": 1824
+   },
+   "info": {
+    "drawCalls": 1234,
+    "triangles": 457256,
+    "staticDraws": 1234,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 224,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 733.4249999523163,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0.0003958329558372498,
+     "frame": 0.015687501430511473,
+     "transforms": 0.00041666626930236816,
+     "cull": 0.008624999225139618,
+     "sort": 0.0006041670838991801,
+     "drawList": 0.0004166672627131144,
+     "encode": 0.07233333339293797,
+     "render": 0.10714583446582158,
+     "total": 0.11756249914566676,
+     "shadow": 0,
+     "cluster": 0.0009583344062169392,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "endCheck": {
+    "meanLuma": 72.38,
+    "litFraction": 0.5958,
+    "mad": 0,
+    "corr": 1
+   },
+   "calibrationEnd": {
+    "cpuMs": [
+     5.870000004768372,
+     5.669999957084656,
+     5.110000014305115,
+     5.105000019073486,
+     5.104999899864197
+    ],
+    "gpuMs": [
+     1.0396785833333333,
+     1.0440049166666667,
+     1.0366369166666667,
+     1.0418626666666666,
+     1.0605706666666668
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 500.3633270000001,
+     "samplesMs": [
+      12.476143,
+      12.528059,
+      12.439643,
+      12.502352,
+      12.726848
+     ]
+    }
+   },
+   "census": {
+    "buffers": 19,
+    "textures": 16,
+    "bufferBytes": 32932224,
+    "textureBytes": 6596619,
+    "gpuBytes": 39528843,
+    "unknownFormats": [],
+    "frame": {
+     "frame": 180,
+     "renderPasses": 2,
+     "computePasses": 0,
+     "directDraws": 1,
+     "bundleExecutions": 87,
+     "bundledDraws": 478,
+     "uploadBytes": 3744
+    },
+    "uploads": {
+     "writeBuffer": 678256,
+     "writeTexture": 208890,
+     "mappedBuffer": 32927760,
+     "externalImage": 786432
+    }
+   },
+   "errors": [],
+   "ok": true,
+   "dirty": [
+    "other processes used 2.75 CPU cores (node 0.52, WindowServer -daemon 0.32, mds_stores 0.28)",
+    "CPU reference 58 % slow"
+   ]
+  },
+  {
+   "engine": "zorza",
+   "scene": "static10k:tier=low",
+   "width": 1280,
+   "height": 720,
+   "mode": "capped",
+   "rep": 1,
+   "heap": {
+    "frames": 900,
+    "before": {
+     "used": 12825724,
+     "backing": 62456188
+    },
+    "endNoGc": {
+     "used": 12932808,
+     "backing": 62456188
+    },
+    "afterGc": {
+     "used": 12853656,
+     "backing": 62456188
+    },
+    "allocatedBytesPerFrame": 1659,
+    "retainedGrowthBytes": 27932,
+    "gc": {
+     "minor": 0,
+     "major": 4,
+     "gcMs": 8.85,
+     "reclaimed": 1386048,
+     "events": 4,
+     "types": {
+      "MajorGC:finalize incremental marking via task": 4
+     }
+    },
+    "note": "allocated = (used at end, no GC − used at start after forced GC) + bytes reclaimed by traced GCs; retained = (JS heap + ArrayBuffer backing stores) after forced GC, end − start"
+   },
+   "censusEnabled": true,
+   "shotFile": null,
+   "attempt": 0,
+   "background": {
+    "loadavg": [
+     4.89,
+     4.56,
+     4.99
+    ],
+    "top": [
+     {
+      "cpu": 61.5,
+      "command": "cfkit-integration-shop-IvOfRH --command SELECT * FROM courses_modules ORDER BY 1, 2 --json"
+     },
+     {
+      "cpu": 29,
+      "command": "WindowServer"
+     },
+     {
+      "cpu": 15.3,
+      "command": "node"
+     },
+     {
+      "cpu": 12,
+      "command": "mdworker_shared"
+     },
+     {
+      "cpu": 10.1,
+      "command": "Cursor Helper (Renderer)"
+     },
+     {
+      "cpu": 6.5,
+      "command": "mds"
+     }
+    ]
+   },
+   "machine": {
+    "idleGpuPercent": 0,
+    "limits": null,
+    "foreignCpu": {
+     "cores": 1.26,
+     "top": [
+      {
+       "command": "WindowServer -daemon",
+       "cores": 0.27
+      },
+      {
+       "command": "Cursor Helper (Renderer)",
+       "cores": 0.08
+      },
+      {
+       "command": "Codex (Aperitif Renderer)",
+       "cores": 0.08
+      },
+      {
+       "command": "node scripts/site.mjs serve clients/dbe-bledy",
+       "cores": 0.06
+      },
+      {
+       "command": "Cursor Helper",
+       "cores": 0.05
+      }
+     ]
+    }
+   },
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T20:05:53.434Z",
+   "straysKilled": 0,
+   "startedAt": "2026-12-03T20:06:48.117Z",
+   "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+     "--headless=new",
+     "--window-size=1280,720",
+     "--force-device-scale-factor=1",
+     "--hide-scrollbars",
+     "--mute-audio",
+     "--disable-background-timer-throttling",
+     "--disable-renderer-backgrounding",
+     "--disable-backgrounding-occluded-windows",
+     "--enable-webgpu-developer-features"
+    ]
+   },
+   "setup": {
+    "moduleMs": 64.68500006198883,
+    "initMs": 141.23500001430511,
+    "sceneGenMs": 286.3899999856949,
+    "buildMs": 895.289999961853,
+    "firstFrameMs": 23.259999990463257
+   },
+   "infoAtStart": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 769.2999999523163,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "canvas": {
+    "width": 1280,
+    "height": 720
+   },
+   "crossOriginIsolated": true,
+   "gpuTimer": true,
+   "calibrationStart": {
+    "cpuMs": [
+     4.504999995231628,
+     4.5,
+     4.504999995231628,
+     4.495000004768372,
+     4.5
+    ],
+    "gpuMs": [
+     1.0376593333333333,
+     1.0402564166666666,
+     1.0470305833333333,
+     1.0563115,
+     1.0597003333333335
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 523.021386,
+     "samplesMs": [
+      12.451912,
+      12.483077,
+      12.564367,
+      12.675738,
+      12.716404
+     ]
+    }
+   },
+   "shot": {
+    "file": null,
+    "frame": 180,
+    "meanLuma": 72.38,
+    "litFraction": 0.5958
+   },
+   "infoAtShot": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 769.2999999523163,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "agreement": {
+    "mad": 0,
+    "corr": 1
+   },
+   "cpu": {
+    "update": {
+     "mean": 0.0005,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.01
+    },
+    "sync": {
+     "mean": 0.002,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.015
+    },
+    "render": {
+     "mean": 0.0996,
+     "p50": 0.1,
+     "p95": 0.135,
+     "p99": 0.16,
+     "max": 0.295
+    },
+    "engine": {
+     "mean": 0.1016,
+     "p50": 0.1,
+     "p95": 0.135,
+     "p99": 0.165,
+     "max": 0.31
+    },
+    "engineWithoutGpuApi": {
+     "mean": 0.0814,
+     "p50": 0.08,
+     "p95": 0.11,
+     "p99": 0.135,
+     "max": 0.285
+    },
+    "gpuApi": {
+     "getCurrentTexture": {
+      "mean": 0.0116,
+      "p50": 0.01,
+      "p95": 0.015,
+      "p99": 0.02,
+      "max": 0.03
+     },
+     "queueSubmit": {
+      "mean": 0.0087,
+      "p50": 0.01,
+      "p95": 0.015,
+      "p99": 0.015,
+      "max": 0.02
+     },
+     "getCurrentTextureCalls": 480,
+     "queueSubmitCalls": 480
+    }
+   },
+   "intervals": {
+    "mean": 16.666,
+    "p50": 16.665,
+    "p95": 16.67,
+    "p99": 16.67,
+    "max": 16.67,
+    "dropped": 0,
+    "fps": 60,
+    "msPerFrame": 16.666
+   },
+   "gpu": {
+    "span": {
+     "mean": 1.9168,
+     "p50": 1.9095,
+     "p95": 1.9545,
+     "p99": 2.0933,
+     "max": 2.6326
+    },
+    "busy": {
+     "mean": 1.9168,
+     "p50": 1.9095,
+     "p95": 1.9545,
+     "p99": 2.0933,
+     "max": 2.6326
+    },
+    "passSum": {
+     "mean": 2.9797,
+     "p50": 2.973,
+     "p95": 3.0456,
+     "p99": 3.2168,
+     "max": 3.7307
+    },
+    "samples": 240,
+    "skipped": 0,
+    "skippedReasons": {
+     "untrackedPass": 0,
+     "unavailableTimestamp": 0
+    },
+    "passesPerFrame": 2,
+    "passFrame": {
+     "frame": 661,
+     "passes": [
+      {
+       "kind": "render",
+       "label": "forward",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "scene colour",
+           "format": "rg11b10ufloat",
+           "width": 1088,
+           "height": 612,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "depthStencil": {
+        "view": {
+         "label": "",
+         "texture": {
+          "label": "depth",
+          "format": "depth32float",
+          "width": 1088,
+          "height": 612,
+          "layers": 1,
+          "sampleCount": 1
+         }
+        },
+        "depthLoadOp": "clear",
+        "depthStoreOp": "discard"
+       },
+       "startMs": 0,
+       "endMs": 1.383395
+      },
+      {
+       "kind": "render",
+       "label": "output",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "",
+           "format": "bgra8unorm",
+           "width": 1280,
+           "height": 720,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "startMs": 0.284746,
+       "endMs": 1.96722
+      }
+     ]
+    }
+   },
+   "health": {
+    "deviceLost": null,
+    "contextLost": 0,
+    "gpuErrors": 0,
+    "lastGpuError": null,
+    "frame": 900
+   },
+   "info": {
+    "drawCalls": 1234,
+    "triangles": 457256,
+    "staticDraws": 1234,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 224,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 769.2999999523163,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0.00010416656732559204,
+     "frame": 0.015395832061767579,
+     "transforms": 0.0001875003178914388,
+     "cull": 0.003604167699813843,
+     "sort": 0.0004375000794728597,
+     "drawList": 0.00006249994039535523,
+     "encode": 0.0463750014702479,
+     "render": 0.07129166821638742,
+     "total": 0.07358333418766658,
+     "shadow": 0,
+     "cluster": 0.0009374991059303284,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "endCheck": {
+    "meanLuma": 72.38,
+    "litFraction": 0.5958,
+    "mad": 0,
+    "corr": 1
+   },
+   "calibrationEnd": {
+    "cpuMs": [
+     3.2300000190734863,
+     3.2350000143051147,
+     3.225000023841858,
+     3.2249999046325684,
+     3.225000023841858
+    ],
+    "gpuMs": [
+     1.03728625,
+     1.0346230833333332,
+     1.0384980833333333,
+     1.037439,
+     1.0442271666666667
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 500.061578,
+     "samplesMs": [
+      12.447435,
+      12.415477,
+      12.461977,
+      12.449268,
+      12.530726
+     ]
+    }
+   },
+   "census": {
+    "buffers": 19,
+    "textures": 16,
+    "bufferBytes": 32932224,
+    "textureBytes": 6596619,
+    "gpuBytes": 39528843,
+    "unknownFormats": [],
+    "frame": {
+     "frame": 180,
+     "renderPasses": 2,
+     "computePasses": 0,
+     "directDraws": 1,
+     "bundleExecutions": 87,
+     "bundledDraws": 478,
+     "uploadBytes": 3744
+    },
+    "uploads": {
+     "writeBuffer": 678256,
+     "writeTexture": 208890,
+     "mappedBuffer": 32927760,
+     "externalImage": 786432
+    }
+   },
+   "errors": [],
+   "ok": true,
+   "dirty": [
+    "other processes used 1.26 CPU cores (WindowServer -daemon 0.27, Cursor Helper (Renderer) 0.08, Codex (Aperitif Renderer) 0.08)",
+    "CPU reference 40 % slow"
+   ]
+  },
+  {
+   "engine": "zorza",
+   "scene": "static10k:tier=low",
+   "width": 1280,
+   "height": 720,
+   "mode": "uncapped",
+   "rep": 1,
+   "heap": false,
+   "censusEnabled": true,
+   "shotFile": null,
+   "attempt": 0,
+   "background": {
+    "loadavg": [
+     5.13,
+     4.75,
+     5.04
+    ],
+    "top": [
+     {
+      "cpu": 80.9,
+      "command": "mds_stores"
+     },
+     {
+      "cpu": 28.9,
+      "command": "WindowServer"
+     },
+     {
+      "cpu": 27.8,
+      "command": "node"
+     },
+     {
+      "cpu": 13.5,
+      "command": "fseventsd"
+     },
+     {
+      "cpu": 8.5,
+      "command": "node"
+     },
+     {
+      "cpu": 8.3,
+      "command": "mds"
+     }
+    ]
+   },
+   "machine": {
+    "idleGpuPercent": 0,
+    "limits": null,
+    "foreignCpu": {
+     "cores": 0.9,
+     "top": [
+      {
+       "command": "WindowServer -daemon",
+       "cores": 0.2
+      },
+      {
+       "command": "Codex (Aperitif Renderer)",
+       "cores": 0.05
+      },
+      {
+       "command": "fseventsd",
+       "cores": 0.04
+      },
+      {
+       "command": "Codex (Aperitif)",
+       "cores": 0.04
+      },
+      {
+       "command": "Cursor Helper (Renderer)",
+       "cores": 0.03
+      }
+     ]
+    }
+   },
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T20:05:53.434Z",
+   "straysKilled": 0,
+   "startedAt": "2026-12-03T20:07:27.678Z",
+   "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+     "--headless=new",
+     "--window-size=1280,720",
+     "--force-device-scale-factor=1",
+     "--hide-scrollbars",
+     "--mute-audio",
+     "--disable-background-timer-throttling",
+     "--disable-renderer-backgrounding",
+     "--disable-backgrounding-occluded-windows",
+     "--enable-webgpu-developer-features",
+     "--disable-gpu-vsync",
+     "--disable-frame-rate-limit"
+    ]
+   },
+   "setup": {
+    "moduleMs": 68.44999992847443,
+    "initMs": 90,
+    "sceneGenMs": 256.47500002384186,
+    "buildMs": 752.2150000333786,
+    "firstFrameMs": 19.84500002861023
+   },
+   "infoAtStart": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 640.0800000429153,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "canvas": {
+    "width": 1280,
+    "height": 720
+   },
+   "crossOriginIsolated": true,
+   "gpuTimer": true,
+   "calibrationStart": {
+    "cpuMs": [
+     3.9950000047683716,
+     4,
+     4,
+     4,
+     4
+    ],
+    "gpuMs": [
+     1.03741625,
+     1.0493464166666666,
+     1.04731525,
+     1.0383329166666666,
+     1.0391765833333333
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 524.4581459999999,
+     "samplesMs": [
+      12.448995,
+      12.592157,
+      12.567783,
+      12.459995,
+      12.470119
+     ]
+    }
+   },
+   "shot": {
+    "file": null,
+    "frame": 180,
+    "meanLuma": 72.38,
+    "litFraction": 0.5958
+   },
+   "agreement": {
+    "mad": 0,
+    "corr": 1
+   },
+   "cpu": {
+    "update": {
+     "mean": 0.0003,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.01
+    },
+    "sync": {
+     "mean": 0.0005,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.015
+    },
+    "render": {
+     "mean": 0.0403,
+     "p50": 0.035,
+     "p95": 0.09,
+     "p99": 0.145,
+     "max": 0.215
+    },
+    "engine": {
+     "mean": 0.0409,
+     "p50": 0.035,
+     "p95": 0.095,
+     "p99": 0.145,
+     "max": 0.215
+    },
+    "engineWithoutGpuApi": {
+     "mean": 0.0331,
+     "p50": 0.025,
+     "p95": 0.085,
+     "p99": 0.125,
+     "max": 0.18
+    },
+    "gpuApi": {
+     "getCurrentTexture": {
+      "mean": 0.0026,
+      "p50": 0,
+      "p95": 0.005,
+      "p99": 0.015,
+      "max": 0.02
+     },
+     "queueSubmit": {
+      "mean": 0.0052,
+      "p50": 0.005,
+      "p95": 0.01,
+      "p99": 0.015,
+      "max": 0.025
+     },
+     "getCurrentTextureCalls": 480,
+     "queueSubmitCalls": 480
+    }
+   },
+   "intervals": {
+    "mean": 0.1889,
+    "p50": 0.175,
+    "p95": 0.285,
+    "p99": 0.4,
+    "max": 0.615,
+    "dropped": 0,
+    "fps": 5293.4,
+    "msPerFrame": 0.1889
+   },
+   "gpu": {
+    "span": {
+     "mean": 0.6022,
+     "p50": 0.5982,
+     "p95": 0.6564,
+     "p99": 0.8497,
+     "max": 0.899
+    },
+    "busy": {
+     "mean": 0.6022,
+     "p50": 0.5982,
+     "p95": 0.6564,
+     "p99": 0.8497,
+     "max": 0.899
+    },
+    "passSum": {
+     "mean": 0.9328,
+     "p50": 0.9279,
+     "p95": 1.0211,
+     "p99": 1.2579,
+     "max": 1.5128
+    },
+    "samples": 240,
+    "skipped": 0,
+    "skippedReasons": {
+     "untrackedPass": 0,
+     "unavailableTimestamp": 0
+    },
+    "passesPerFrame": 2,
+    "passFrame": {
+     "frame": 711,
+     "passes": [
+      {
+       "kind": "render",
+       "label": "forward",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "scene colour",
+           "format": "rg11b10ufloat",
+           "width": 1088,
+           "height": 612,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "depthStencil": {
+        "view": {
+         "label": "",
+         "texture": {
+          "label": "depth",
+          "format": "depth32float",
+          "width": 1088,
+          "height": 612,
+          "layers": 1,
+          "sampleCount": 1
+         }
+        },
+        "depthLoadOp": "clear",
+        "depthStoreOp": "discard"
+       },
+       "startMs": 0,
+       "endMs": 0.379911
+      },
+      {
+       "kind": "render",
+       "label": "output",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "",
+           "format": "bgra8unorm",
+           "width": 1280,
+           "height": 720,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "startMs": 0.081249,
+       "endMs": 0.548158
+      }
+     ]
+    }
+   },
+   "health": {
+    "deviceLost": null,
+    "contextLost": 0,
+    "gpuErrors": 0,
+    "lastGpuError": null,
+    "frame": 950
+   },
+   "info": {
+    "drawCalls": 224,
+    "triangles": 74998,
+    "staticDraws": 224,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 41,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 640.0800000429153,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0.00027083406845728554,
+     "frame": 0.008333333333333333,
+     "transforms": 0.00020833313465118408,
+     "cull": 0.0037708327174186705,
+     "sort": 0.0004166667660077413,
+     "drawList": 0.00010416656732559204,
+     "encode": 0.1065208300948143,
+     "render": 0.12454166213671367,
+     "total": 0.12862499455610912,
+     "shadow": 0,
+     "cluster": 0.00022916744152704874,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0.004999995231628418,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "endCheck": {
+    "meanLuma": 72.38,
+    "litFraction": 0.5958,
+    "mad": 0,
+    "corr": 1
+   },
+   "calibrationEnd": {
+    "cpuMs": [
+     5.855000019073486,
+     5.855000019073486,
+     5.860000014305115,
+     5.235000014305115,
+     5.0899999141693115
+    ],
+    "gpuMs": [
+     1.0315953333333334,
+     1.0396578333333333,
+     1.04345625,
+     1.0343245,
+     1.0370953333333335
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 523.3821389999999,
+     "samplesMs": [
+      12.379144,
+      12.475894,
+      12.521475,
+      12.411894,
+      12.445144
+     ]
+    }
+   },
+   "census": {
+    "buffers": 19,
+    "textures": 16,
+    "bufferBytes": 32932224,
+    "textureBytes": 6596619,
+    "gpuBytes": 39528843,
+    "unknownFormats": [],
+    "frame": {
+     "frame": 180,
+     "renderPasses": 2,
+     "computePasses": 0,
+     "directDraws": 1,
+     "bundleExecutions": 87,
+     "bundledDraws": 478,
+     "uploadBytes": 3744
+    },
+    "uploads": {
+     "writeBuffer": 678256,
+     "writeTexture": 208890,
+     "mappedBuffer": 32927760,
+     "externalImage": 786432
+    }
+   },
+   "errors": [],
+   "ok": true,
+   "dirty": [
+    "other processes used 0.9 CPU cores (WindowServer -daemon 0.2, Codex (Aperitif Renderer) 0.05, fseventsd 0.04)",
+    "CPU reference 82 % slow"
+   ]
+  },
+  {
+   "engine": "zorza",
+   "scene": "static10k:tier=low",
+   "width": 1280,
+   "height": 720,
+   "mode": "capped",
+   "rep": 2,
+   "heap": {
+    "frames": 900,
+    "before": {
+     "used": 12824372,
+     "backing": 62456188
+    },
+    "endNoGc": {
+     "used": 12911692,
+     "backing": 62456188
+    },
+    "afterGc": {
+     "used": 12852076,
+     "backing": 62456188
+    },
+    "allocatedBytesPerFrame": 1679.2,
+    "retainedGrowthBytes": 27704,
+    "gc": {
+     "minor": 0,
+     "major": 4,
+     "gcMs": 3.93,
+     "reclaimed": 1423928,
+     "events": 4,
+     "types": {
+      "MajorGC:finalize incremental marking via task": 4
+     }
+    },
+    "note": "allocated = (used at end, no GC − used at start after forced GC) + bytes reclaimed by traced GCs; retained = (JS heap + ArrayBuffer backing stores) after forced GC, end − start"
+   },
+   "censusEnabled": true,
+   "shotFile": null,
+   "attempt": 0,
+   "background": {
+    "loadavg": [
+     4.96,
+     4.72,
+     5.03
+    ],
+    "top": [
+     {
+      "cpu": 86.5,
+      "command": "mds_stores"
+     },
+     {
+      "cpu": 37.2,
+      "command": "mds"
+     },
+     {
+      "cpu": 20.1,
+      "command": "WindowServer"
+     },
+     {
+      "cpu": 7.5,
+      "command": "Codex (Aperitif Renderer)"
+     },
+     {
+      "cpu": 6.3,
+      "command": "fseventsd"
+     },
+     {
+      "cpu": 4.6,
+      "command": "Cursor Helper (Renderer)"
+     }
+    ]
+   },
+   "machine": {
+    "idleGpuPercent": 0,
+    "limits": null,
+    "foreignCpu": {
+     "cores": 1.06,
+     "top": [
+      {
+       "command": "WindowServer -daemon",
+       "cores": 0.22
+      },
+      {
+       "command": "mds",
+       "cores": 0.19
+      },
+      {
+       "command": "claude",
+       "cores": 0.06
+      },
+      {
+       "command": "Cursor Helper (Renderer)",
+       "cores": 0.05
+      },
+      {
+       "command": "Codex (Aperitif Renderer)",
+       "cores": 0.04
+      }
+     ]
+    }
+   },
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T20:05:53.434Z",
+   "straysKilled": 0,
+   "startedAt": "2026-12-03T20:07:34.321Z",
+   "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+     "--headless=new",
+     "--window-size=1280,720",
+     "--force-device-scale-factor=1",
+     "--hide-scrollbars",
+     "--mute-audio",
+     "--disable-background-timer-throttling",
+     "--disable-renderer-backgrounding",
+     "--disable-backgrounding-occluded-windows",
+     "--enable-webgpu-developer-features"
+    ]
+   },
+   "setup": {
+    "moduleMs": 50.449999928474426,
+    "initMs": 106.53500008583069,
+    "sceneGenMs": 228.375,
+    "buildMs": 663.8099999427795,
+    "firstFrameMs": 18.929999947547913
+   },
+   "infoAtStart": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 560.6299999952316,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0.004999995231628418,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "canvas": {
+    "width": 1280,
+    "height": 720
+   },
+   "crossOriginIsolated": true,
+   "gpuTimer": true,
+   "calibrationStart": {
+    "cpuMs": [
+     3.4200000762939453,
+     3.4199999570846558,
+     3.4199999570846558,
+     3.4250000715255737,
+     3.4199999570846558
+    ],
+    "gpuMs": [
+     1.0325795833333333,
+     1.0362218333333333,
+     1.0343850833333332,
+     1.0334336666666666,
+     1.03229475
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 525.710921,
+     "samplesMs": [
+      12.390955,
+      12.434662,
+      12.412621,
+      12.401204,
+      12.387537
+     ]
+    }
+   },
+   "shot": {
+    "file": null,
+    "frame": 180,
+    "meanLuma": 72.38,
+    "litFraction": 0.5958
+   },
+   "infoAtShot": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 560.6299999952316,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0.004999995231628418,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "agreement": {
+    "mad": 0,
+    "corr": 1
+   },
+   "cpu": {
+    "update": {
+     "mean": 0.0003,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.01
+    },
+    "sync": {
+     "mean": 0.0014,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.015
+    },
+    "render": {
+     "mean": 0.0799,
+     "p50": 0.08,
+     "p95": 0.11,
+     "p99": 0.13,
+     "max": 0.165
+    },
+    "engine": {
+     "mean": 0.0813,
+     "p50": 0.08,
+     "p95": 0.11,
+     "p99": 0.13,
+     "max": 0.18
+    },
+    "engineWithoutGpuApi": {
+     "mean": 0.0652,
+     "p50": 0.065,
+     "p95": 0.095,
+     "p99": 0.11,
+     "max": 0.16
+    },
+    "gpuApi": {
+     "getCurrentTexture": {
+      "mean": 0.0095,
+      "p50": 0.01,
+      "p95": 0.015,
+      "p99": 0.02,
+      "max": 0.035
+     },
+     "queueSubmit": {
+      "mean": 0.0066,
+      "p50": 0.005,
+      "p95": 0.01,
+      "p99": 0.015,
+      "max": 0.015
+     },
+     "getCurrentTextureCalls": 480,
+     "queueSubmitCalls": 480
+    }
+   },
+   "intervals": {
+    "mean": 16.666,
+    "p50": 16.665,
+    "p95": 16.67,
+    "p99": 16.67,
+    "max": 16.67,
+    "dropped": 0,
+    "fps": 60,
+    "msPerFrame": 16.666
+   },
+   "gpu": {
+    "span": {
+     "mean": 1.9179,
+     "p50": 1.9194,
+     "p95": 1.9572,
+     "p99": 1.9686,
+     "max": 1.9862
+    },
+    "busy": {
+     "mean": 1.9179,
+     "p50": 1.9194,
+     "p95": 1.9572,
+     "p99": 1.9686,
+     "max": 1.9862
+    },
+    "passSum": {
+     "mean": 2.9842,
+     "p50": 2.9837,
+     "p95": 3.0463,
+     "p99": 3.0625,
+     "max": 3.0988
+    },
+    "samples": 240,
+    "skipped": 0,
+    "skippedReasons": {
+     "untrackedPass": 0,
+     "unavailableTimestamp": 0
+    },
+    "passesPerFrame": 2,
+    "passFrame": {
+     "frame": 661,
+     "passes": [
+      {
+       "kind": "render",
+       "label": "forward",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "scene colour",
+           "format": "rg11b10ufloat",
+           "width": 1088,
+           "height": 612,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "depthStencil": {
+        "view": {
+         "label": "",
+         "texture": {
+          "label": "depth",
+          "format": "depth32float",
+          "width": 1088,
+          "height": 612,
+          "layers": 1,
+          "sampleCount": 1
+         }
+        },
+        "depthLoadOp": "clear",
+        "depthStoreOp": "discard"
+       },
+       "startMs": 0,
+       "endMs": 1.377687
+      },
+      {
+       "kind": "render",
+       "label": "output",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "",
+           "format": "bgra8unorm",
+           "width": 1280,
+           "height": 720,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "startMs": 0.284829,
+       "endMs": 1.966845
+      }
+     ]
+    }
+   },
+   "health": {
+    "deviceLost": null,
+    "contextLost": 0,
+    "gpuErrors": 0,
+    "lastGpuError": null,
+    "frame": 900
+   },
+   "info": {
+    "drawCalls": 1234,
+    "triangles": 457256,
+    "staticDraws": 1234,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 224,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 560.6299999952316,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0.00010416656732559204,
+     "frame": 0.0150208314259847,
+     "transforms": 0.000145833690961202,
+     "cull": 0.0031458343068758647,
+     "sort": 0.0003333340088526408,
+     "drawList": 0.00008333325386047363,
+     "encode": 0.04366666277249654,
+     "render": 0.06762499809265136,
+     "total": 0.07041666557391485,
+     "shadow": 0,
+     "cluster": 0.0005625009536743164,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "endCheck": {
+    "meanLuma": 72.38,
+    "litFraction": 0.5958,
+    "mad": 0,
+    "corr": 1
+   },
+   "calibrationEnd": {
+    "cpuMs": [
+     3.21999990940094,
+     3.225000023841858,
+     3.2300000190734863,
+     3.240000009536743,
+     3.2200000286102295
+    ],
+    "gpuMs": [
+     1.0317724166666666,
+     1.045689,
+     1.0344980833333333,
+     1.0327584166666666,
+     1.0294461666666666
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 524.174796,
+     "samplesMs": [
+      12.381269,
+      12.548268,
+      12.413977,
+      12.393101,
+      12.353354
+     ]
+    }
+   },
+   "census": {
+    "buffers": 19,
+    "textures": 16,
+    "bufferBytes": 32932224,
+    "textureBytes": 6596619,
+    "gpuBytes": 39528843,
+    "unknownFormats": [],
+    "frame": {
+     "frame": 180,
+     "renderPasses": 2,
+     "computePasses": 0,
+     "directDraws": 1,
+     "bundleExecutions": 87,
+     "bundledDraws": 478,
+     "uploadBytes": 3744
+    },
+    "uploads": {
+     "writeBuffer": 678256,
+     "writeTexture": 208890,
+     "mappedBuffer": 32927760,
+     "externalImage": 786432
+    }
+   },
+   "errors": [],
+   "ok": true,
+   "dirty": [
+    "other processes used 1.06 CPU cores (WindowServer -daemon 0.22, mds 0.19, claude 0.06)"
+   ]
+  },
+  {
+   "engine": "zorza",
+   "scene": "static10k:tier=low",
+   "width": 1280,
+   "height": 720,
+   "mode": "uncapped",
+   "rep": 2,
+   "heap": false,
+   "censusEnabled": true,
+   "shotFile": null,
+   "attempt": 0,
+   "background": {
+    "loadavg": [
+     5.24,
+     4.89,
+     5.08
+    ],
+    "top": [
+     {
+      "cpu": 90.9,
+      "command": "node"
+     },
+     {
+      "cpu": 19.8,
+      "command": "WindowServer"
+     },
+     {
+      "cpu": 19.6,
+      "command": "workerd"
+     },
+     {
+      "cpu": 15.4,
+      "command": "Cursor Helper (Renderer)"
+     },
+     {
+      "cpu": 10.3,
+      "command": "Codex (Aperitif Renderer)"
+     },
+     {
+      "cpu": 7.2,
+      "command": "claude"
+     }
+    ]
+   },
+   "machine": {
+    "idleGpuPercent": 0,
+    "limits": null,
+    "foreignCpu": {
+     "cores": 1.02,
+     "top": [
+      {
+       "command": "WindowServer -daemon",
+       "cores": 0.2
+      },
+      {
+       "command": "launchd",
+       "cores": 0.04
+      },
+      {
+       "command": "fseventsd",
+       "cores": 0.04
+      },
+      {
+       "command": "sysmond",
+       "cores": 0.04
+      },
+      {
+       "command": "Cursor Helper (Renderer)",
+       "cores": 0.04
+      }
+     ]
+    }
+   },
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T20:05:53.434Z",
+   "straysKilled": 0,
+   "startedAt": "2026-12-03T20:08:13.127Z",
+   "chrome": {
+    "version": "Chrome/158.0.8127.36",
+    "flags": [
+     "--headless=new",
+     "--window-size=1280,720",
+     "--force-device-scale-factor=1",
+     "--hide-scrollbars",
+     "--mute-audio",
+     "--disable-background-timer-throttling",
+     "--disable-renderer-backgrounding",
+     "--disable-backgrounding-occluded-windows",
+     "--enable-webgpu-developer-features",
+     "--disable-gpu-vsync",
+     "--disable-frame-rate-limit"
+    ]
+   },
+   "setup": {
+    "moduleMs": 54.89999997615814,
+    "initMs": 108.68999993801117,
+    "sceneGenMs": 256.93500006198883,
+    "buildMs": 711.1950000524521,
+    "firstFrameMs": 27.264999985694885
+   },
+   "infoAtStart": {
+    "drawCalls": 556,
+    "triangles": 192856,
+    "staticDraws": 556,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 101,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 601.2699999809265,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0,
+     "frame": 0,
+     "transforms": 0,
+     "cull": 0,
+     "sort": 0,
+     "drawList": 0,
+     "encode": 0,
+     "render": 0,
+     "total": 0,
+     "shadow": 0,
+     "cluster": 0,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0.004999995231628418,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "canvas": {
+    "width": 1280,
+    "height": 720
+   },
+   "crossOriginIsolated": true,
+   "gpuTimer": true,
+   "calibrationStart": {
+    "cpuMs": [
+     3.424999952316284,
+     3.4199999570846558,
+     3.4200000762939453,
+     3.4549999237060547,
+     3.4250000715255737
+    ],
+    "gpuMs": [
+     1.0347254166666666,
+     1.04065575,
+     1.0434750833333333,
+     1.0378016666666667,
+     1.0356663333333334
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 524.765303,
+     "samplesMs": [
+      12.416705,
+      12.487869,
+      12.521701,
+      12.45362,
+      12.427996
+     ]
+    }
+   },
+   "shot": {
+    "file": null,
+    "frame": 180,
+    "meanLuma": 72.38,
+    "litFraction": 0.5958
+   },
+   "agreement": {
+    "mad": 0,
+    "corr": 1
+   },
+   "cpu": {
+    "update": {
+     "mean": 0.0003,
+     "p50": 0,
+     "p95": 0,
+     "p99": 0.005,
+     "max": 0.015
+    },
+    "sync": {
+     "mean": 0.0004,
+     "p50": 0,
+     "p95": 0.005,
+     "p99": 0.005,
+     "max": 0.01
+    },
+    "render": {
+     "mean": 0.0358,
+     "p50": 0.03,
+     "p95": 0.07,
+     "p99": 0.115,
+     "max": 0.16
+    },
+    "engine": {
+     "mean": 0.0362,
+     "p50": 0.03,
+     "p95": 0.07,
+     "p99": 0.115,
+     "max": 0.165
+    },
+    "engineWithoutGpuApi": {
+     "mean": 0.0289,
+     "p50": 0.025,
+     "p95": 0.06,
+     "p99": 0.11,
+     "max": 0.145
+    },
+    "gpuApi": {
+     "getCurrentTexture": {
+      "mean": 0.0023,
+      "p50": 0,
+      "p95": 0.005,
+      "p99": 0.015,
+      "max": 0.03
+     },
+     "queueSubmit": {
+      "mean": 0.005,
+      "p50": 0.005,
+      "p95": 0.01,
+      "p99": 0.01,
+      "max": 0.015
+     },
+     "getCurrentTextureCalls": 480,
+     "queueSubmitCalls": 480
+    }
+   },
+   "intervals": {
+    "mean": 0.17,
+    "p50": 0.16,
+    "p95": 0.255,
+    "p99": 0.315,
+    "max": 0.645,
+    "dropped": 0,
+    "fps": 5883.44,
+    "msPerFrame": 0.17
+   },
+   "gpu": {
+    "span": {
+     "mean": 0.5799,
+     "p50": 0.584,
+     "p95": 0.6312,
+     "p99": 0.6449,
+     "max": 0.8475
+    },
+    "busy": {
+     "mean": 0.5799,
+     "p50": 0.584,
+     "p95": 0.6312,
+     "p99": 0.6449,
+     "max": 0.8475
+    },
+    "passSum": {
+     "mean": 0.9036,
+     "p50": 0.9112,
+     "p95": 0.9851,
+     "p99": 1.0086,
+     "max": 1.4244
+    },
+    "samples": 240,
+    "skipped": 0,
+    "skippedReasons": {
+     "untrackedPass": 0,
+     "unavailableTimestamp": 0
+    },
+    "passesPerFrame": 2,
+    "passFrame": {
+     "frame": 713,
+     "passes": [
+      {
+       "kind": "render",
+       "label": "forward",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "scene colour",
+           "format": "rg11b10ufloat",
+           "width": 1088,
+           "height": 612,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "depthStencil": {
+        "view": {
+         "label": "",
+         "texture": {
+          "label": "depth",
+          "format": "depth32float",
+          "width": 1088,
+          "height": 612,
+          "layers": 1,
+          "sampleCount": 1
+         }
+        },
+        "depthLoadOp": "clear",
+        "depthStoreOp": "discard"
+       },
+       "startMs": 0,
+       "endMs": 0.362744
+      },
+      {
+       "kind": "render",
+       "label": "output",
+       "colors": [
+        {
+         "view": {
+          "label": "",
+          "texture": {
+           "label": "",
+           "format": "bgra8unorm",
+           "width": 1280,
+           "height": 720,
+           "layers": 1,
+           "sampleCount": 1
+          }
+         },
+         "loadOp": "clear",
+         "storeOp": "store"
+        }
+       ],
+       "startMs": 0.075374,
+       "endMs": 0.519034
+      }
+     ]
+    }
+   },
+   "health": {
+    "deviceLost": null,
+    "contextLost": 0,
+    "gpuErrors": 0,
+    "lastGpuError": null,
+    "frame": 952
+   },
+   "info": {
+    "drawCalls": 224,
+    "triangles": 74998,
+    "staticDraws": 224,
+    "staticDrawsTotal": 3734,
+    "chunks": 676,
+    "chunksVisible": 41,
+    "dynamicDraws": 0,
+    "dynamicVisible": 0,
+    "dynamicInstances": 0,
+    "uploadBytes": 0,
+    "particles": {
+     "emitters": 0,
+     "live": 0,
+     "drawn": 0,
+     "spawned": 0,
+     "dropped": 0,
+     "sorted": 0,
+     "draws": 0,
+     "uploadBytes": 0
+    },
+    "gpuBufferBytes": 32932224,
+    "gpuTextureBytes": 1269770,
+    "gpuTargetBytes": 5326849,
+    "msaa": 1,
+    "hdrTarget": true,
+    "colorFormat": "rg11b10ufloat",
+    "toneMapping": "PBR Neutral (output pass)",
+    "tier": "low",
+    "opaqueColor": 0,
+    "opaqueColorBytes": 0,
+    "lightPath": "lightCulling auto (auto)",
+    "sceneBuildMs": 601.2699999809265,
+    "pipelines": 24,
+    "lateCompiles": 0,
+    "gpuErrors": 0,
+    "cpuMean": {
+     "update": 0.0002291664481163025,
+     "frame": 0.005083336929480235,
+     "transforms": 0.00018749982118606567,
+     "cull": 0.002395834525426229,
+     "sort": 0.00018749982118606567,
+     "drawList": 0.00018749982118606567,
+     "encode": 0.1507291629910469,
+     "render": 0.16302083333333334,
+     "total": 0.1658333346247673,
+     "shadow": 0,
+     "cluster": 0.00022916744152704874,
+     "lifecycle": 0,
+     "particles": 0
+    },
+    "clusters": {
+     "used": false,
+     "ms": 0,
+     "entries": 0,
+     "overflow": 0,
+     "uploadBytes": 0
+    },
+    "notes": [
+     "engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)",
+     "tier low: MSAA 1×, anisotropy 1, opaqueColor exact; HDR scene colour (rg11b10ufloat) + PBR Neutral output",
+     "statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)",
+     "dynamic instances culled per instance by bounding sphere on the CPU",
+     "envIntensity 0: the environment cube is skipped"
+    ]
+   },
+   "endCheck": {
+    "meanLuma": 72.38,
+    "litFraction": 0.5958,
+    "mad": 0,
+    "corr": 1
+   },
+   "calibrationEnd": {
+    "cpuMs": [
+     8.394999980926514,
+     7.414999961853027,
+     5.085000038146973,
+     5.079999923706055,
+     5.0950000286102295
+    ],
+    "gpuMs": [
+     1.0419180833333332,
+     1.0362585,
+     1.0355779999999999,
+     1.0528415833333333,
+     1.0362306666666667
+    ],
+    "gpuReference": {
+     "burst": 12,
+     "warmupMs": 505.3502890000001,
+     "samplesMs": [
+      12.503017,
+      12.435102,
+      12.426936,
+      12.634099,
+      12.434768
+     ]
+    }
+   },
+   "census": {
+    "buffers": 19,
+    "textures": 16,
+    "bufferBytes": 32932224,
+    "textureBytes": 6596619,
+    "gpuBytes": 39528843,
+    "unknownFormats": [],
+    "frame": {
+     "frame": 180,
+     "renderPasses": 2,
+     "computePasses": 0,
+     "directDraws": 1,
+     "bundleExecutions": 87,
+     "bundledDraws": 478,
+     "uploadBytes": 3744
+    },
+    "uploads": {
+     "writeBuffer": 678256,
+     "writeTexture": 208890,
+     "mappedBuffer": 32927760,
+     "externalImage": 786432
+    }
+   },
+   "errors": [],
+   "ok": true,
+   "dirty": [
+    "other processes used 1.02 CPU cores (WindowServer -daemon 0.2, launchd 0.04, fseventsd 0.04)",
+    "CPU reference 58 % slow"
+   ]
+  }
+ ]
+}
