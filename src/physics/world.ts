@@ -46,6 +46,7 @@ import { collideMeshPair, type MeshCollideContext } from './mesh-collide.ts';
 import { JointStore, type JointDef } from './joints.ts';
 import { continuousCollision } from './ccd.ts';
 import { closestPoint, overlapAabb, overlapShape, rayCast, shapeCast, type PointHit, type QueryFilter, type RayHit, type ShapeHit } from './queries.ts';
+import { WaterStore, type WaterDef } from './water.ts';
 
 export type BodyType = 'static' | 'kinematic' | 'dynamic';
 
@@ -159,6 +160,8 @@ export class World {
   readonly pairs: PairTable;
   readonly joints: JointStore;
   readonly events: EventQueue;
+  private readonly waters: WaterStore;
+  private readonly waterVelocity = new Float64Array(6);
   readonly shapes: Shape[] = [];
   private readonly shapeIds = new Map<Shape, number>();
   private readonly scalars: Float64Array;
@@ -200,6 +203,7 @@ export class World {
     this.generationLimit = split.genLimit;
     this.scalars = reg.f64(8);
     this.bodies = new BodyStore(reg, cfg.maxBodies, split);
+    this.waters = new WaterStore(reg, cfg.maxWaters, cfg.maxBodies);
     this.colliders = new ColliderStore(reg, cfg.maxColliders, split);
     this.contacts = new ContactStore(reg, cfg.maxContacts, cfg.maxManifolds);
     this.staticTree = new AabbTree(reg, cfg.maxColliders * 2);
@@ -322,6 +326,7 @@ export class World {
     const B = this.bodies;
     const b = this.slotOf(handle);
     if (b < 0) return false;
+    if (this.waters.count > 0) this.waters.removeBody(b, handle, this.events);
     this.wake(b);
     this.joints.destroyBodyJoints(this, b);
     // Whatever rested on it must start moving (a static or sleeping support may vanish).
@@ -347,6 +352,27 @@ export class World {
   }
 
   // ---- handles ------------------------------------------------------------------
+
+  /** Registers a fluid volume and returns its handle. */
+  createWater(def: WaterDef): number {
+    const handle = this.waters.create(def);
+    this.wakeForWater();
+    return handle;
+  }
+
+  /** Removes a live volume and wakes bodies that may need to settle again. */
+  destroyWater(handle: number): boolean {
+    if (!this.waters.remove(handle, this.bodies, this.events)) return false;
+    this.wakeForWater();
+    return true;
+  }
+
+  isWaterValid(handle: number): boolean { return this.waters.has(handle); }
+
+  private wakeForWater(): void {
+    const B = this.bodies;
+    for (let b = 0; b < B.high; b++) if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0) this.wake(b);
+  }
 
   /** True while the body lives (Scene's isAlive): false from destroyBody on, also after its slot was reused. */
   isValid(body: number): boolean { return this.slotOf(body) >= 0; }
@@ -1769,6 +1795,7 @@ export class World {
     const cfg = this.config, B = this.bodies, g = cfg.gravity;
     const vel = B.vel, F = B.force, mv = B.invMassVec, iw = B.invInertiaWorld;
     const maxV = cfg.maxLinearSpeed, maxW = cfg.maxAngularSpeed;
+    const hasWater = this.waters.count > 0;
     for (let i = 0; i < this.awakeCount; i++) {
       const b = this.awake[i];
       if (B.type[b] !== BODY_DYNAMIC) continue;
@@ -1785,6 +1812,14 @@ export class World {
       let wx = vel[o + 3] * ad + h * (iw[io] * tx + iw[io + 3] * ty + iw[io + 4] * tz);
       let wy = vel[o + 4] * ad + h * (iw[io + 3] * tx + iw[io + 1] * ty + iw[io + 5] * tz);
       let wz = vel[o + 5] * ad + h * (iw[io + 4] * tx + iw[io + 5] * ty + iw[io + 2] * tz);
+      if (hasWater) {
+        const water = this.waterVelocity;
+        water[0] = vx; water[1] = vy; water[2] = vz;
+        water[3] = wx; water[4] = wy; water[5] = wz;
+        this.waters.integrate(b, B, this.colliders, this.shapes, g, this.sp, water, this.events);
+        vx = water[0]; vy = water[1]; vz = water[2];
+        wx = water[3]; wy = water[4]; wz = water[5];
+      }
       const v2 = vx * vx + vy * vy + vz * vz;
       if (v2 > maxV * maxV) { const s = maxV / Math.sqrt(v2); vx *= s; vy *= s; vz *= s; }
       const w2 = wx * wx + wy * wy + wz * wz;
@@ -2186,7 +2221,7 @@ export class World {
 
   // ---- determinism ----------------------------------------------------------------
 
-  /** 32-bit hash of every body's pose, velocity and sleep state. */
+  /** 32-bit hash of body poses, velocities, sleep states and live water volumes. */
   hash(): number {
     const B = this.bodies, high = B.high;
     let h = 2166136261;
@@ -2194,6 +2229,7 @@ export class World {
     h = hashWords(h, this.hashViews[1], 0, 8 * high);
     h = hashWords(h, this.hashViews[2], 0, 12 * high);
     for (let b = 0; b < high; b++) h = Math.imul(h ^ (B.live[b] | (B.flags[b] << 1)), 16777619);
+    if (this.waters.count > 0) h = this.waters.hash(h, high);
     return h >>> 0;
   }
 

@@ -6,6 +6,7 @@ export {
 } from './world.ts';
 export { COUNT_NARROW, COUNT_CONSTRAINTS, COUNT_VISITS, COUNT_PASSES, COUNT_SIZE } from './solver.ts';
 export { type WorldOptions, type WorldConfig } from './config.ts';
+export { type PlaneWaterDef, type WaterDef, type WaterProperties } from './water.ts';
 export {
   Shape, sphere, box, capsule, cylinder, convexHull, hullFromData, plane, compound,
   SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_BOX, SHAPE_CYLINDER, SHAPE_HULL, SHAPE_PLANE, SHAPE_MESH, SHAPE_HEIGHTFIELD, SHAPE_COMPOUND,
@@ -20,6 +21,7 @@ export {
 } from './store.ts';
 export {
   EventQueue, EVENT_CONTACT_BEGIN, EVENT_CONTACT_PERSIST, EVENT_CONTACT_END, EVENT_SENSOR_ENTER, EVENT_SENSOR_EXIT, EVENT_JOINT_BREAK,
+  EVENT_WATER_ENTER, EVENT_WATER_EXIT,
 } from './events.ts';
 export { type JointDef, type JointType } from './joints.ts';
 export { QueryFilter, RayHit, ShapeHit, PointHit, rayCastCollider } from './queries.ts';

@@ -4,6 +4,7 @@
 // steps, and the heap retained after collecting.
 // Prints one JSON object: { scene: { windows: bytes per window, stepsPerWindow, discarded, retained } }.
 import { GCProfiler } from 'node:v8';
+import { LOCK_RX, LOCK_RY, LOCK_RZ } from '../../src/physics/store.ts';
 import { World, S, ground, table, discStack, axisAngle, rng } from './helpers.ts';
 
 declare const gc: () => void;
@@ -29,6 +30,20 @@ export function scenes(): Scene[] {
     for (let k = 0; k < 6; k++) discStack(w, 12, (k % 3) * 0.06 - 0.06, Math.floor(k / 3) * 0.06);
     const pusher = w.createBody({ type: 'kinematic', shape: S.box(0.01, 0.02, 0.2), position: [-0.3, 0.02, 0] });
     out.push({ name: 'discs', world: w, tick: (ww, i) => { ww.setLinearVelocity(pusher, (i % 600) < 300 ? 0.05 : -0.05, 0, 0); } });
+  }
+  {
+    const w = new World({ maxBodies: 256, enableSleep: false });
+    w.createWater({ kind: 'plane' });
+    const floating = [S.sphere(0.18), S.box(0.16, 0.06, 0.18), S.cylinder(0.12, 0.14), S.capsule(0.1, 0.13)];
+    for (let i = 0; i < 200; i++) {
+      const shape = floating[i % floating.length];
+      w.createBody({
+        shape, mass: shape.volume * 500, position: [i % 20, 0.1 - 0.03 * (i % 7), Math.floor(i / 20)],
+        rotation: axisAngle(1, 0, 0, 0.05 + 0.2 * (i % 5)),
+        locks: i % 2 === 0 ? 0 : LOCK_RX | LOCK_RY | LOCK_RZ,
+      });
+    }
+    out.push({ name: 'floating bodies', world: w });
   }
   return out;
 }

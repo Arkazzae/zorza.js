@@ -191,7 +191,8 @@ export function tangentBasis(out: Float64Array, o: number, n: ArrayLike<number>,
  * (atan z = 2·atan(z / (1 + √(1 + z²)))) brings |z| below 0.415, then a
  * second one below 0.21, where 12 odd Taylor terms reach double precision.
  */
-function atanUnit(z: number): number {
+function atanUnit(out: Float64Array, o: number): void {
+  const z = out[o];
   const z1 = z / (1 + Math.sqrt(1 + z * z));
   const z2 = z1 / (1 + Math.sqrt(1 + z1 * z1));
   const t = z2 * z2;
@@ -208,18 +209,29 @@ function atanUnit(z: number): number {
   p = p * t + 1 / 5;
   p = p * t - 1 / 3;
   p = p * t + 1;
-  return 4 * z2 * p;
+  out[o] = 4 * z2 * p;
 }
+
+const atanScratch = new Float64Array(2);
 
 /** Deterministic atan2 (radians, (−π, π]). */
 export function atan2(y: number, x: number): number {
-  if (x === 0 && y === 0) return 0;
+  atanScratch[0] = y; atanScratch[1] = x;
+  atan2Into(atanScratch, 0);
+  return atanScratch[0];
+}
+
+/** Replaces y at out[o] with atan2(y, x), where x is at out[o+1]. */
+export function atan2Into(out: Float64Array, o: number): void {
+  const y = out[o], x = out[o + 1];
+  if (x === 0 && y === 0) { out[o] = 0; return; }
   const ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
-  let a: number;
-  if (ax >= ay) a = atanUnit(ay / ax);
-  else a = HALF_PI - atanUnit(ax / ay);
+  const swap = ax < ay;
+  out[o] = swap ? ax / ay : ay / ax;
+  atanUnit(out, o);
+  let a = swap ? HALF_PI - out[o] : out[o];
   if (x < 0) a = PI - a;
-  return y < 0 ? -a : a;
+  out[o] = y < 0 ? -a : a;
 }
 
 /** Deterministic acos, input clamped to [−1, 1]. */

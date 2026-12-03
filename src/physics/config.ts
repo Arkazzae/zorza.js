@@ -33,6 +33,8 @@ export interface WorldOptions {
   maxManifolds?: number;
   maxJoints?: number;
   maxEvents?: number;
+  /** Number of water volumes (0–32). Defaults to 16. */
+  maxWaters?: number;
 
   /** Penetration the solver tolerates without pushing (m). Default 0.00001. */
   contactSlop?: number;
@@ -146,6 +148,7 @@ export interface WorldConfig {
   maxManifolds: number;
   maxJoints: number;
   maxEvents: number;
+  maxWaters: number;
   contactSlop: number;
   speculativeDistance: number;
   maxSpeculativeDistance: number;
@@ -204,6 +207,7 @@ export function resolveConfig(o: WorldOptions = {}): WorldConfig {
     maxManifolds: o.maxManifolds ?? Math.max(1024, maxBodies * 8),
     maxJoints: o.maxJoints ?? 1024,
     maxEvents: o.maxEvents ?? 4096,
+    maxWaters: o.maxWaters ?? 16,
     contactSlop: o.contactSlop ?? 0.00001,
     speculativeDistance: o.speculativeDistance ?? 0.002,
     maxSpeculativeDistance: o.maxSpeculativeDistance ?? 0.25,

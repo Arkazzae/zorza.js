@@ -1,0 +1,297 @@
+// Hydrostatic forces from displaced volume and hydrodynamic drag. Registered
+// arrays hold the water handles, properties and immersion flags for rollback.
+
+import { assertFiniteArray, fail } from '../core/assert.ts';
+import { handleSplit, nextGeneration } from '../core/handle.ts';
+import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, type EventQueue } from './events.ts';
+import { quatMul, quatRotate, quatRotateInv } from './math.ts';
+import { SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_SPHERE, type Shape } from './shapes.ts';
+import { hashWords, type StateRegistry } from './state.ts';
+import { CF_SENSOR, type BodyStore, type ColliderStore } from './store.ts';
+import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from './submerged.ts';
+
+export interface WaterProperties {
+  /** Fluid density in kg/m³. Defaults to 1000. */
+  density?: number;
+  /** Linear and angular damping rates for a fully submerged body, in s⁻¹. Defaults to 1. */
+  linearDrag?: number;
+  angularDrag?: number;
+  /** Flow velocity in world space, m/s. Defaults to zero. */
+  velocity?: ArrayLike<number>;
+}
+
+export interface PlaneWaterDef extends WaterProperties {
+  kind: 'plane';
+  /** Normal pointing out of the fluid, default (0, 1, 0). */
+  normal?: ArrayLike<number>;
+  /** Plane offset in metres along the unit normal, default 0. */
+  offset?: number;
+}
+
+export type WaterDef = PlaneWaterDef;
+
+const W_STRIDE = 10;
+const W_NX = 0, W_NY = 1, W_NZ = 2, W_D = 3, W_DENSITY = 4;
+const W_LINEAR = 5, W_ANGULAR = 6, W_FLOW = 7;
+
+export const MAX_WATERS = 32;
+
+function nonnegative(value: number, name: string): number {
+  if (!Number.isFinite(value) || value < 0) fail(`physics water: ${name} must be finite and nonnegative`);
+  return value;
+}
+
+function addOuter(tensor: Float64Array, x: number, y: number, z: number, scale: number): void {
+  tensor[0] += scale * x * x; tensor[1] += scale * y * y; tensor[2] += scale * z * z;
+  tensor[3] += scale * x * y; tensor[4] += scale * x * z; tensor[5] += scale * y * z;
+}
+
+/** Solves (I + h² I_world⁻¹ K)·ω = ω_explicit for the waterplane stiffness. */
+function implicitRotation(K: Float64Array, mass: Float64Array, i: number, params: Float64Array, v: Float64Array): void {
+  const h = params[0];
+  const h2 = h * h * params[1];
+  const xx = K[0] * h2, yy = K[1] * h2, zz = K[2] * h2, xy = K[3] * h2, xz = K[4] * h2, yz = K[5] * h2;
+  const A = mass[i], E = mass[i + 1], I = mass[i + 2], B = mass[i + 3], C = mass[i + 4], F = mass[i + 5];
+  const a = 1 + A * xx + B * xy + C * xz, b = A * xy + B * yy + C * yz, c = A * xz + B * yz + C * zz;
+  const d = B * xx + E * xy + F * xz, e = 1 + B * xy + E * yy + F * yz, f = B * xz + E * yz + F * zz;
+  const g = C * xx + F * xy + I * xz, j = C * xy + F * yy + I * yz, k = 1 + C * xz + F * yz + I * zz;
+  const adj0 = e * k - f * j, adj1 = c * j - b * k, adj2 = b * f - c * e;
+  const inv = 1 / (a * adj0 + d * adj1 + g * adj2);
+  const x = v[3], y = v[4], z = v[5];
+  v[3] = (adj0 * x + adj1 * y + adj2 * z) * inv;
+  v[4] = ((f * g - d * k) * x + (a * k - c * g) * y + (c * d - a * f) * z) * inv;
+  v[5] = ((d * j - e * g) * x + (b * g - a * j) * y + (a * e - b * d) * z) * inv;
+}
+
+export class WaterStore {
+  private readonly live: Int32Array;
+  private readonly generation: Int32Array;
+  private readonly state: Float64Array;
+  private readonly words: Uint32Array;
+  private readonly meta: Int32Array;
+  private readonly wet: Uint32Array;
+  private readonly slotBits: number;
+  private readonly slotMask: number;
+  private readonly generationLimit: number;
+
+  private readonly pose = new Float64Array(7);
+  private readonly plane = new Float64Array(4);
+  private readonly sample = new Float64Array(SUBMERGED_SIZE);
+  private readonly chosen = new Float64Array(SUBMERGED_SIZE);
+  private readonly arm = new Float64Array(3);
+  private readonly angularStiffness = new Float64Array(6);
+  private readonly rotationStep = new Float64Array(2);
+
+  constructor(registry: StateRegistry, capacity: number, bodies: number) {
+    if (!Number.isInteger(capacity) || capacity < 0 || capacity > MAX_WATERS) {
+      fail(`physics: maxWaters must be an integer from 0 to ${MAX_WATERS}`);
+    }
+    const split = handleSplit(Math.max(1, capacity - 1));
+    this.slotBits = split.slotBits;
+    this.slotMask = (1 << split.slotBits) - 1;
+    this.generationLimit = split.genLimit;
+    this.live = registry.i32(capacity);
+    this.generation = registry.i32(capacity, 1);
+    this.state = registry.f64(W_STRIDE * capacity);
+    this.words = new Uint32Array(this.state.buffer);
+    this.meta = registry.i32(2);
+    this.wet = registry.u32(capacity ? bodies : 0);
+  }
+
+  get count(): number { return this.meta[0]; }
+
+  create(def: WaterDef): number {
+    if (def.kind !== 'plane') fail('physics water: unknown volume kind');
+    const normal = def.normal ?? [0, 1, 0];
+    assertFiniteArray(normal, 3, 'physics water normal');
+    const nx = normal[0], ny = normal[1], nz = normal[2];
+    const length = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (!(length > 0) || !Number.isFinite(length)) fail('physics water: invalid plane normal');
+    const offset = def.offset ?? 0;
+    if (!Number.isFinite(offset)) fail('physics water: offset must be finite');
+    const density = nonnegative(def.density ?? 1000, 'density');
+    const linear = nonnegative(def.linearDrag ?? 1, 'linearDrag');
+    const angular = nonnegative(def.angularDrag ?? 1, 'angularDrag');
+    const flow = def.velocity ?? [0, 0, 0];
+    assertFiniteArray(flow, 3, 'physics water velocity');
+
+    const slot = this.live.indexOf(0);
+    if (slot < 0) fail(`physics: water capacity ${this.live.length} reached; raise maxWaters`);
+    const base = slot * W_STRIDE, state = this.state;
+    state[base + W_NX] = nx / length; state[base + W_NY] = ny / length; state[base + W_NZ] = nz / length;
+    state[base + W_D] = offset;
+    state[base + W_DENSITY] = density;
+    state[base + W_LINEAR] = linear; state[base + W_ANGULAR] = angular;
+    state[base + W_FLOW] = flow[0]; state[base + W_FLOW + 1] = flow[1]; state[base + W_FLOW + 2] = flow[2];
+    const handle = (this.generation[slot] << this.slotBits) | slot;
+    this.live[slot] = handle;
+    this.meta[0]++;
+    if (slot >= this.meta[1]) this.meta[1] = slot + 1;
+    return handle;
+  }
+
+  private slotOf(handle: number): number {
+    if (!Number.isInteger(handle) || handle <= 0) return -1;
+    const slot = handle & this.slotMask;
+    return this.live[slot] === handle ? slot : -1;
+  }
+
+  has(handle: number): boolean { return this.slotOf(handle) >= 0; }
+
+  remove(handle: number, bodies: BodyStore, events: EventQueue): boolean {
+    const slot = this.slotOf(handle);
+    if (slot < 0) return false;
+    const bit = 1 << slot;
+    for (let b = 0; b < bodies.high; b++) {
+      if ((this.wet[b] & bit) === 0) continue;
+      this.wet[b] &= ~bit;
+      events.pushWater(EVENT_WATER_EXIT, bodies.handle[b], handle);
+    }
+    this.live[slot] = 0;
+    this.generation[slot] = nextGeneration(this.generation[slot], this.generationLimit);
+    this.state.fill(0, W_STRIDE * slot, W_STRIDE * (slot + 1));
+    this.meta[0]--;
+    while (this.meta[1] > 0 && this.live[this.meta[1] - 1] === 0) this.meta[1]--;
+    return true;
+  }
+
+  removeBody(slot: number, handle: number, events: EventQueue): void {
+    this.setWet(slot, handle, 0, events);
+  }
+
+  private setWet(slot: number, handle: number, mask: number, events: EventQueue): void {
+    let changed = this.wet[slot] ^ mask;
+    while (changed !== 0) {
+      const bit = changed & -changed;
+      const water = 31 - Math.clz32(bit);
+      events.pushWater((mask & bit) ? EVENT_WATER_ENTER : EVENT_WATER_EXIT, handle, this.live[water]);
+      changed &= changed - 1;
+    }
+    this.wet[slot] = mask;
+  }
+
+  hash(seed: number, high: number): number {
+    let h = seed;
+    for (let w = 0; w < this.meta[1]; w++) {
+      if (this.live[w] === 0) continue;
+      h = Math.imul(h ^ this.live[w], 16777619);
+      h = hashWords(h, this.words, 2 * W_STRIDE * w, 2 * W_STRIDE * (w + 1));
+    }
+    return hashWords(h, this.wet, 0, high);
+  }
+
+  private stiffenRotation(shape: Shape, normal: Float64Array): void {
+    const K = this.angularStiffness, pose = this.pose;
+    const nx = normal[0], ny = normal[1], nz = normal[2], pressure = normal[3];
+    // Rotation moves an off-centre shape across the surface.
+    const x = pose[1] * nz - pose[2] * ny, y = pose[2] * nx - pose[0] * nz, z = pose[0] * ny - pose[1] * nx;
+    addOuter(K, x, y, z, pressure);
+    if (shape.type === SHAPE_SPHERE) return;
+    const radius = shape.boundingRadius;
+    const scale = pressure * radius * radius;
+    if (shape.type === SHAPE_CYLINDER || shape.type === SHAPE_CAPSULE) {
+      quatRotate(this.arm, 0, pose, 3, 0, 1, 0);
+      const ax = this.arm[0], ay = this.arm[1], az = this.arm[2];
+      const tx = ay * nz - az * ny, ty = az * nx - ax * nz, tz = ax * ny - ay * nx;
+      const len2 = tx * tx + ty * ty + tz * tz;
+      // When the symmetry axis is tilted, the restoring torque changes only
+      // its inclination. At alignment there are two equivalent tilt axes.
+      if (len2 > 1e-18) { addOuter(K, tx, ty, tz, scale / len2); return; }
+    }
+    // Upper bound on the waterplane second moment about either tilt axis.
+    K[0] += scale; K[1] += scale; K[2] += scale;
+    addOuter(K, nx, ny, nz, -scale);
+  }
+
+  /** Applies a substep of water forces to the already-integrated velocities. */
+  integrate(
+    b: number, bodies: BodyStore, colliders: ColliderStore, shapes: readonly Shape[],
+    gravity: Float64Array, step: Float64Array, velocity: Float64Array, events: EventQueue,
+  ): void {
+    const state = this.state, p = 3 * b, bo = 4 * b;
+    const bx = bodies.pos[p], by = bodies.pos[p + 1], bz = bodies.pos[p + 2];
+    const pose = this.pose, plane = this.plane, sample = this.sample, chosen = this.chosen;
+    const gx = -gravity[0], gy = -gravity[1], gz = -gravity[2], im = bodies.invMassVec;
+    const angularStiffness = this.angularStiffness;
+    angularStiffness.fill(0);
+    const high = this.meta[1];
+    let mask = 0, volume = 0, displaced = 0;
+    let mx = 0, my = 0, mz = 0, kx = 0, ky = 0, kz = 0, surfaceSpeed = 0;
+    let linear = 0, angular = 0, fx = 0, fy = 0, fz = 0;
+    for (let c = bodies.colliderHead[b]; c >= 0; c = colliders.next[c]) {
+      const shape = shapes[colliders.shape[c]];
+      if (shape.volume === 0 || (colliders.flags[c] & CF_SENSOR) !== 0) continue;
+      volume += shape.volume;
+      const co = 3 * c, offset = colliders.comOffset;
+      quatRotate(pose, 0, bodies.rot, bo, offset[co], offset[co + 1], offset[co + 2]);
+      quatMul(pose, 3, bodies.rot, bo, colliders.localRot, 4 * c);
+      const px = bx + pose[0], py = by + pose[1], pz = bz + pose[2];
+      let selected = -1;
+      chosen[SUB_VOLUME] = 0;
+      for (let w = 0; w < high; w++) {
+        if (this.live[w] === 0) continue;
+        const o = w * W_STRIDE;
+        const nx = state[o + W_NX], ny = state[o + W_NY], nz = state[o + W_NZ];
+        const d = state[o + W_D] - (nx * px + ny * py + nz * pz);
+        if (d <= -shape.boundingRadius) continue;
+        quatRotateInv(plane, 0, pose, 3, nx, ny, nz);
+        plane[3] = d;
+        submergedPlane(shape, plane, sample);
+        if (sample[SUB_VOLUME] <= 0) continue;
+        mask |= 1 << w;
+        // A shape displaces fluid once in overlapping waters. The wider
+        // immersion wins and equal volumes keep the lower slot.
+        if (sample[SUB_VOLUME] > chosen[SUB_VOLUME]) { selected = o; chosen.set(sample); }
+      }
+      if (selected < 0) continue;
+      const wet = chosen[SUB_VOLUME], density = state[selected + W_DENSITY];
+      const mass = wet * density, area = chosen[SUB_AREA] * density;
+      quatRotate(this.arm, 0, pose, 3, chosen[SUB_X], chosen[SUB_Y], chosen[SUB_Z]);
+      displaced += mass;
+      mx += (pose[0] + this.arm[0]) * mass;
+      my += (pose[1] + this.arm[1]) * mass;
+      mz += (pose[2] + this.arm[2]) * mass;
+      const nx = state[selected + W_NX], ny = state[selected + W_NY], nz = state[selected + W_NZ];
+      const sx = state[selected + W_FLOW], sy = state[selected + W_FLOW + 1], sz = state[selected + W_FLOW + 2];
+      kx += area * nx; ky += area * ny; kz += area * nz;
+      surfaceSpeed += area * (nx * sx + ny * sy + nz * sz);
+      const pressure = area * (gx * nx + gy * ny + gz * nz);
+      if (pressure > 0) {
+        plane[0] = nx; plane[1] = ny; plane[2] = nz; plane[3] = pressure;
+        this.stiffenRotation(shape, plane);
+      }
+      const drag = wet * state[selected + W_LINEAR];
+      linear += drag; angular += wet * state[selected + W_ANGULAR];
+      fx += drag * sx; fy += drag * sy; fz += drag * sz;
+    }
+    if (this.wet[b] !== (mask >>> 0)) this.setWet(b, bodies.handle[b], mask, events);
+    if (mask === 0) return;
+
+    const h = step[0], dt = h / volume;
+    const ax = gx * im[p], ay = gy * im[p + 1], az = gz * im[p + 2];
+    const damp = 1 / (1 + dt * linear);
+    let vx = im[p] === 0 ? 0 : (velocity[0] + h * displaced * ax + dt * fx) * damp;
+    let vy = im[p + 1] === 0 ? 0 : (velocity[1] + h * displaced * ay + dt * fy) * damp;
+    let vz = im[p + 2] === 0 ? 0 : (velocity[2] + h * displaced * az + dt * fz) * damp;
+    // Implicit heave: dV/dp is the negative waterplane area along its normal.
+    // Solve the rank-one change in buoyant force when advancing by h·v.
+    const stiffness = kx * ax + ky * ay + kz * az;
+    if (stiffness > 0) {
+      const rate = h * h * damp;
+      const correction = rate * (kx * vx + ky * vy + kz * vz - surfaceSpeed) / (1 + rate * stiffness);
+      vx -= ax * correction; vy -= ay * correction; vz -= az * correction;
+    }
+    velocity[0] = vx; velocity[1] = vy; velocity[2] = vz;
+
+    const torqueX = my * gz - mz * gy, torqueY = mz * gx - mx * gz, torqueZ = mx * gy - my * gx;
+    const i = 6 * b, inertia = bodies.invInertiaWorld;
+    const spin = 1 / (1 + dt * angular);
+    velocity[3] = (velocity[3] + h * (inertia[i] * torqueX + inertia[i + 3] * torqueY + inertia[i + 4] * torqueZ)) * spin;
+    velocity[4] = (velocity[4] + h * (inertia[i + 3] * torqueX + inertia[i + 1] * torqueY + inertia[i + 5] * torqueZ)) * spin;
+    velocity[5] = (velocity[5] + h * (inertia[i + 4] * torqueX + inertia[i + 5] * torqueY + inertia[i + 2] * torqueZ)) * spin;
+    if (angularStiffness[0] + angularStiffness[1] + angularStiffness[2] > 0) {
+      this.rotationStep[0] = h; this.rotationStep[1] = spin;
+      implicitRotation(angularStiffness, inertia, i, this.rotationStep, velocity);
+    }
+  }
+}

@@ -2,7 +2,7 @@
 // frame. The plane has a unit outward normal and signed offset (n·x = d).
 // Scratch arrays are shared by the sequential physics step.
 
-import { atan2 } from './math.ts';
+import { atan2Into } from './math.ts';
 import { SHAPE_BOX, SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_HULL, SHAPE_SPHERE, type Shape } from './shapes.ts';
 
 export const SUB_VOLUME = 0, SUB_X = 1, SUB_Y = 2, SUB_Z = 3, SUB_AREA = 4;
@@ -113,6 +113,15 @@ function polyhedron(
 function boxVolume(shape: Shape, plane: Float64Array, out: Float64Array): void {
   // Use the outer extents, as for the box's mass properties.
   const hx = shape.hx + shape.radius, hy = shape.hy + shape.radius, hz = shape.hz + shape.radius;
+  if (plane[0] === 0 && plane[2] === 0) {
+    const cut = plane[3] / Math.abs(plane[1]);
+    if (cut <= -hy) return;
+    if (cut >= hy) { fullShape(shape, out); return; }
+    out[SUB_AREA] = 4 * hx * hz;
+    out[SUB_VOLUME] = out[SUB_AREA] * (cut + hy);
+    out[SUB_Y] = (cut - hy) * (plane[1] < 0 ? -0.5 : 0.5);
+    return;
+  }
   for (let i = 0; i < 8; i++) {
     boxVertices[3 * i] = i & 1 ? hx : -hx;
     boxVertices[3 * i + 1] = i & 2 ? hy : -hy;
@@ -133,46 +142,58 @@ for (let i = 0; i < gauss.length; i += 2) {
   gauss[i] = x * (0.75 - 0.25 * xx);
   gauss[i + 1] *= 0.75 * (1 - xx);
 }
-// Radius, axial and radial components of the plane normal, and plane offset.
-const revolution = new Float64Array(4);
-// Area, radial first moment and width of the wet circle segment.
-const circle = new Float64Array(3);
+// Radius, axial and radial components of the plane normal, plane offset and
+// barrel half length. Scratch also keeps doubles out of call arguments.
+const revolution = new Float64Array(5);
+// Current interval: lower and upper axial coordinates, and cap centre (NaN for a barrel).
+const slice = new Float64Array(3);
+// Area, radial first moment and width of the wet circle segment; radius and cut as input.
+const circle = new Float64Array(5);
 
-function circleSegment(radius: number, cut: number): void {
-  if (cut <= -radius) { circle.fill(0); return; }
+function circleSegment(): void {
+  const radius = circle[3], cut = circle[4];
+  if (cut <= -radius) { circle.fill(0, 0, 3); return; }
   if (cut >= radius) { circle[0] = Math.PI * radius * radius; circle[1] = 0; circle[2] = 0; return; }
   const w = Math.sqrt((radius + cut) * (radius - cut));
   const h = (radius + cut) / radius;
   // The direct circular-segment formula subtracts nearly equal terms here.
-  circle[0] = h < 0.02
-    ? radius * radius * (4 / 3) * h * Math.sqrt(2 * h) * (1 - h * (3 / 20 + h * (3 / 224 + h / 384)))
-    : radius * radius * atan2(w, -cut) + cut * w;
+  if (h < 0.02) {
+    circle[0] = radius * radius * (4 / 3) * h * Math.sqrt(2 * h) * (1 - h * (3 / 20 + h * (3 / 224 + h / 384)));
+  } else {
+    circle[3] = w; circle[4] = -cut;
+    atan2Into(circle, 3);
+    circle[0] = radius * radius * circle[3] + cut * w;
+  }
   circle[1] = -(2 / 3) * w * w * w;
   circle[2] = 2 * w;
 }
 
 /** Fully wet cross-sections over an axial interval. A cap has a varying radius. */
-function addFullSlices(lo: number, hi: number, centre: number | undefined, out: Float64Array): void {
+function addFullSlices(out: Float64Array): void {
+  const lo = slice[0], hi = slice[1], centre = slice[2];
   if (hi <= lo) return;
   const radius = revolution[0], span = hi - lo, mid = (lo + hi) * 0.5;
-  const y = centre === undefined ? 0 : mid - centre;
-  const spread = centre === undefined ? 0 : span * span / 12;
+  const cap = !Number.isNaN(centre);
+  const y = cap ? mid - centre : 0;
+  const spread = cap ? span * span / 12 : 0;
   const mean = (radius - Math.abs(y)) * (radius + Math.abs(y)) - spread;
   const scale = Math.PI * span;
   out[SUB_VOLUME] += scale * mean;
   out[SUB_Y] += scale * (mid * mean - 2 * y * spread);
 }
 
-function addPartialSlices(lo: number, hi: number, centre: number | undefined, out: Float64Array): void {
+function addPartialSlices(out: Float64Array): void {
+  const lo = slice[0], hi = slice[1], centre = slice[2], cap = !Number.isNaN(centre);
   const axial = revolution[1], radial = revolution[2], d = revolution[3], radius = revolution[0];
   const span = hi - lo, mid = (lo + hi) * 0.5;
   for (let i = 0; i < gauss.length; i += 2) {
     const step = span * gauss[i], weight = span * gauss[i + 1];
     for (let sign = -1; sign <= 1; sign += 2) {
       const y = mid + sign * step;
-      const height = centre === undefined ? 0 : Math.abs(y - centre);
-      const r = Math.sqrt((radius - height) * (radius + height));
-      circleSegment(r, (d - axial * y) / radial);
+      const height = cap ? Math.abs(y - centre) : 0;
+      circle[3] = Math.sqrt(Math.max(0, (radius - height) * (radius + height)));
+      circle[4] = (d - axial * y) / radial;
+      circleSegment();
       out[SUB_VOLUME] += weight * circle[0];
       out[SUB_X] += weight * circle[1];
       out[SUB_Y] += weight * circle[0] * y;
@@ -181,20 +202,27 @@ function addPartialSlices(lo: number, hi: number, centre: number | undefined, ou
   }
 }
 
-/** Splits a revolution piece where the plane first and last intersects a slice. */
-function revolutionPiece(lo: number, hi: number, centre: number | undefined, out: Float64Array): void {
+/** Splits the barrel (0) or a hemisphere (±1) where the plane meets its slices. */
+function revolutionPiece(piece: number, out: Float64Array): void {
   const radius = revolution[0], axial = revolution[1], radial = revolution[2], d = revolution[3];
+  const half = revolution[4], cap = piece !== 0;
+  const centre = cap ? piece * half : NaN;
+  const lo = piece < 0 ? -half - radius : piece === 0 ? -half : half;
+  const hi = piece < 0 ? -half : piece === 0 ? half : half + radius;
+  slice[2] = centre;
   if (radial === 0) {
     const cut = d / axial;
-    addFullSlices(lo, Math.min(hi, cut), centre, out);
+    slice[0] = lo; slice[1] = Math.min(hi, cut);
+    addFullSlices(out);
     if (cut >= lo && cut < hi) {
-      const height = centre === undefined ? 0 : Math.abs(cut - centre);
+      const height = cap ? Math.abs(cut - centre) : 0;
       out[SUB_AREA] = Math.PI * (radius - height) * (radius + height) / axial;
     }
     return;
   }
-  if (centre === undefined && axial === 0) {
-    circleSegment(radius, d / radial);
+  if (!cap && axial === 0) {
+    circle[3] = radius; circle[4] = d / radial;
+    circleSegment();
     const span = hi - lo, volume = span * circle[0];
     out[SUB_VOLUME] += volume;
     out[SUB_X] += span * circle[1];
@@ -203,12 +231,15 @@ function revolutionPiece(lo: number, hi: number, centre: number | undefined, out
     return;
   }
   let first: number, last: number;
-  if (centre === undefined) {
+  if (!cap) {
     first = (d - radial * radius) / axial;
     last = (d + radial * radius) / axial;
   } else {
     const height = d - axial * centre;
-    if (Math.abs(height) >= radius) { if (height >= radius) addFullSlices(lo, hi, centre, out); return; }
+    if (Math.abs(height) >= radius) {
+      if (height >= radius) { slice[0] = lo; slice[1] = hi; addFullSlices(out); }
+      return;
+    }
     // The projected Y interval of the plane's intersection circle on the sphere.
     const mid = centre + axial * height;
     const half = radial * Math.sqrt((radius - height) * (radius + height));
@@ -216,9 +247,9 @@ function revolutionPiece(lo: number, hi: number, centre: number | undefined, out
   }
   const a = Math.min(hi, Math.max(first, lo));
   const b = Math.min(hi, Math.max(last, lo));
-  if (lo < a && d >= axial * (lo + a) * 0.5) addFullSlices(lo, a, centre, out);
-  if (a < b) addPartialSlices(a, b, centre, out);
-  if (b < hi && d >= axial * (b + hi) * 0.5) addFullSlices(b, hi, centre, out);
+  if (lo < a && d >= axial * (lo + a) * 0.5) { slice[0] = lo; slice[1] = a; addFullSlices(out); }
+  if (a < b) { slice[0] = a; slice[1] = b; addPartialSlices(out); }
+  if (b < hi && d >= axial * (b + hi) * 0.5) { slice[0] = b; slice[1] = hi; addFullSlices(out); }
 }
 
 function revolutionVolume(shape: Shape, plane: Float64Array, out: Float64Array): void {
@@ -233,10 +264,10 @@ function revolutionVolume(shape: Shape, plane: Float64Array, out: Float64Array):
   if (d <= -extent) return;
   if (d >= extent) { fullShape(shape, out); return; }
 
-  revolution[0] = radius; revolution[1] = axial; revolution[2] = radial; revolution[3] = d;
-  if (capsule) revolutionPiece(-half - radius, -half, -half, out);
-  revolutionPiece(-half, half, undefined, out);
-  if (capsule) revolutionPiece(half, half + radius, half, out);
+  revolution[0] = radius; revolution[1] = axial; revolution[2] = radial; revolution[3] = d; revolution[4] = half;
+  if (capsule) revolutionPiece(-1, out);
+  revolutionPiece(0, out);
+  if (capsule) revolutionPiece(1, out);
 
   const volume = out[SUB_VOLUME];
   if (volume <= 0) { out.fill(0, 0, SUBMERGED_SIZE); return; }

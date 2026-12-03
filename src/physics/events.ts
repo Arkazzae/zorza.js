@@ -8,6 +8,8 @@ export const EVENT_CONTACT_END = 3;
 export const EVENT_SENSOR_ENTER = 4;
 export const EVENT_SENSOR_EXIT = 5;
 export const EVENT_JOINT_BREAK = 6;
+export const EVENT_WATER_ENTER = 7;
+export const EVENT_WATER_EXIT = 8;
 
 export class EventQueue {
   readonly capacity: number;
@@ -26,6 +28,8 @@ export class EventQueue {
   /** Body handles. */
   readonly bodyA: Int32Array;
   readonly bodyB: Int32Array;
+  /** Volume handle for water events. The immersed body's handle is in bodyA. */
+  readonly water: Int32Array;
   /** Representative contact point (deepest point), world. */
   readonly point: Float64Array;
   /** Contact normal from A to B. */
@@ -42,6 +46,7 @@ export class EventQueue {
     this.colliderB = new Int32Array(capacity);
     this.bodyA = new Int32Array(capacity);
     this.bodyB = new Int32Array(capacity);
+    this.water = new Int32Array(capacity);
     this.point = new Float64Array(3 * capacity);
     this.normal = new Float64Array(3 * capacity);
     this.impulse = new Float64Array(capacity);
@@ -56,9 +61,15 @@ export class EventQueue {
     if (i >= this.capacity) { this.dropped++; return -1; }
     this.count = i + 1;
     this.type[i] = type; this.colliderA[i] = ca; this.colliderB[i] = cb; this.bodyA[i] = ba; this.bodyB[i] = bb;
+    this.water[i] = 0;
     this.point[3 * i] = 0; this.point[3 * i + 1] = 0; this.point[3 * i + 2] = 0;
     this.normal[3 * i] = 0; this.normal[3 * i + 1] = 0; this.normal[3 * i + 2] = 0;
     this.impulse[i] = 0; this.speed[i] = 0;
     return i;
+  }
+
+  pushWater(type: number, body: number, water: number): void {
+    const i = this.push(type, 0, 0, body, 0);
+    if (i >= 0) this.water[i] = water;
   }
 }
