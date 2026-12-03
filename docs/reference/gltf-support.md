@@ -34,6 +34,7 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `EXT_texture_webp` | Supported | Stores embedded WebP bytes for browser decoding. |
 | `KHR_animation_pointer` | Supported with limits | Keeps `KHR_texture_transform` offset, rotation, and scale channels for texture slots, including transmission and thickness. Other pointers, including scalar material factors, are skipped with a warning. |
 | `KHR_draco_mesh_compression` | Rejected | Draco mesh compression. Export uncompressed primitives. |
+| `KHR_materials_clearcoat` | Unsupported | Skips the clear coat and its textures with a warning. This affects `ClearCoatTest`, `CompareClearcoat`, and the copper pot in `PotOfCoalsAnimationPointer`. |
 | `KHR_materials_dispersion` | Supported | Keeps dispersion for transmissive volumes. The exact glass path refracts red, green, and blue using separate IORs. See [G5](../design/20-custom-shaders.md#engine-glass-decisions-6-14-20). |
 | `KHR_materials_emissive_strength` | Supported | Applies emissive strength to the material's emissive factor. |
 | `KHR_materials_ior` | Supported | Packs the dielectric index of refraction for Fresnel reflectance and the transmission ray. Defaults to `1.5`. |
