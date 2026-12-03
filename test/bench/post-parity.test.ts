@@ -69,6 +69,10 @@ test('post passes matching effects and detects excessive bloom without losing th
   assert.ok(fail.post?.dof);
   const refs = judgePostFrame(trio(on), trio(off), [bloom, bloom, picture(20, 0)], trio(dof), frame);
   assert.equal(refs.verdict, 'reference disagreement');
+  const missingGain = judgePostFrame(trio(on), trio(off), [bloom, bloom, off], trio(dof), frame);
+  assert.equal(missingGain.verdict, 'reference disagreement');
+  assert.equal(missingGain.post?.bloom?.references.worstRingPercent, null);
+  assert.match(missingGain.note, /unbounded \(zero gain\)/);
 });
 
 test('the combined fixture rejects a candidate that only runs one effect', () => {

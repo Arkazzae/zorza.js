@@ -27,7 +27,7 @@ import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { CameraFrame } from 'playcanvas/build/playcanvas/src/extras/render-passes/camera-frame.js';
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
-import { POST_BLOOM, POST_FOCUS, postBlurPixels } from '../shared/post-scene.ts';
+import { POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, postBlurPixels } from '../shared/post-scene.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -35,7 +35,7 @@ import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
-import { playCanvasIntensity, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
+import { playCanvasIntensity, useSchlickFresnel, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
@@ -223,6 +223,10 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       // Not measured: PlayCanvas's particle system is not wired into this adapter (scene particles100k).
       if (s.particles) throw new Error('playcanvas adapter: scene particles100k is not supported (no particle system wired in)');
       arrays = a;
+      if (s.post && !stockPunctual) {
+        useSchlickFresnel(pc, device);
+        notes.push('post: Schlick grazing reflectance of one, including the effects-off control');
+      }
       if (s.ibl) {
         await addPlayCanvasSky(pc, device, app.scene, s.ibl);
         notes.push('IBL: shared HDR panorama baked once during setup');
@@ -370,16 +374,25 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         postFrame = new CameraFrame(app, camera.camera);
         postFrame.rendering.samples = device.samples;
         postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
-        // CameraFrame adds each mip without normalization.
-        const bloomLevels = Math.max(1, Math.min(6, Math.floor(Math.log2(Math.min(width, height) / 2))));
-        postFrame.bloom.intensity = s.post?.bloom ? POST_BLOOM / bloomLevels : 0;
-        postFrame.bloom.blurLevel = bloomLevels;
-        postFrame.dof.enabled = s.post?.dof ?? false;
-        postFrame.dof.nearBlur = true;
-        postFrame.dof.focusDistance = POST_FOCUS;
-        postFrame.dof.focusRange = POST_FOCUS / 2;
-        postFrame.dof.blurRadius = postBlurPixels(height);
-        postFrame.dof.highQuality = false;
+        if (s.post?.bloom) {
+          // Keep the per-mip gain while removing the broadest mip. HDR grading
+          // scales the scene and blur together before the neutral tone mapper.
+          postFrame.bloom.blurLevel = Math.max(1, Math.min(5, Math.floor(Math.log2(Math.min(width, height) / 2))));
+          postFrame.bloom.intensity = POST_BLOOM / (6 * POST_BLOOM_SCENE_WEIGHT);
+          postFrame.grading.enabled = true;
+          postFrame.grading.brightness = POST_BLOOM_SCENE_WEIGHT;
+        }
+        if (s.post?.dof) {
+          postFrame.dof.enabled = true;
+          postFrame.dof.nearBlur = true;
+          // CameraFrame ramps by distance from an in-focus interval. Place its
+          // near end at 11.7 m and its far end at 21 m for the 6/12/24 m probes.
+          const nearFocus = 0.975 * POST_FOCUS, farFocus = 1.75 * POST_FOCUS;
+          postFrame.dof.focusDistance = (nearFocus + farFocus) / 2;
+          postFrame.dof.focusRange = farFocus - nearFocus;
+          postFrame.dof.blurRadius = postBlurPixels(height);
+          postFrame.dof.highQuality = false;
+        }
         postFrame.update();
         notes.push(`HDR CameraFrame with final Neutral output, bloom ${!!s.post?.bloom}, depth of field ${!!s.post?.dof}`);
       }

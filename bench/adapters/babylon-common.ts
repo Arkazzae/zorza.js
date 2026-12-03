@@ -34,7 +34,7 @@ import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
-import { POST_APERTURE, POST_BLOOM, POST_FOCUS } from '../shared/post-scene.ts';
+import { POST_APERTURE, POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS } from '../shared/post-scene.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
   let engine: any;
@@ -440,17 +440,26 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       if (s.post?.bloom || s.post?.dof || linearBlend) {
         postPipeline = new B.DefaultRenderingPipeline('post', true, scene, [camera], false);
         postPipeline.samples = 4;
-        postPipeline.bloomThreshold = 0;
-        postPipeline.bloomWeight = POST_BLOOM;
-        postPipeline.bloomKernel = Math.max(24, Math.round(height * 0.055));
-        postPipeline.bloomEnabled = s.post?.bloom ?? false;
-        postPipeline.depthOfFieldBlurLevel = B.DepthOfFieldEffectBlurLevel.Medium;
-        postPipeline.depthOfFieldEnabled = s.post?.dof ?? false;
-        const dof = postPipeline.depthOfField;
-        dof.focusDistance = POST_FOCUS * 1000;
-        dof.focalLength = 50;
-        dof.lensSize = POST_APERTURE * 1000;
-        dof.fStop = 1;
+        if (s.post?.bloom) {
+          postPipeline.bloomThreshold = 0;
+          // Widen the Gaussian to reach the outer rings and recover the gain
+          // after matching Zorza's HDR scene weight.
+          postPipeline.bloomKernel = Math.max(24, Math.round(height * 0.105));
+          postPipeline.bloomWeight = POST_BLOOM * 1.1 / POST_BLOOM_SCENE_WEIGHT;
+          postPipeline.bloomEnabled = true;
+          scene.imageProcessingConfiguration.exposure = POST_BLOOM_SCENE_WEIGHT;
+        }
+        if (s.post?.dof) {
+          postPipeline.depthOfFieldBlurLevel = B.DepthOfFieldEffectBlurLevel.Medium;
+          postPipeline.depthOfFieldEnabled = true;
+          const dof = postPipeline.depthOfField;
+          dof.focusDistance = POST_FOCUS * 1000;
+          dof.focalLength = 50;
+          // Scale the aperture from the measured 8.7/4.9 px steps toward
+          // the 15/8 px target while preserving the focus plane.
+          dof.lensSize = POST_APERTURE * 1800;
+          dof.fStop = 1;
+        }
         postPipeline.prepare();
         notes.push(`HDR DefaultRenderingPipeline with final Neutral output, bloom ${!!s.post?.bloom}, depth of field ${!!s.post?.dof}`);
       }

@@ -77,6 +77,17 @@ export function useSharedPunctualLighting(pc: any, device: any): void {
   wgsl.set('lightSpecularGGXPS', wgslSpecular);
 }
 
+/** Use the same unit grazing reflectance as the other S6 opaque adapters. */
+export function useSchlickFresnel(pc: any, device: any): void {
+  for (const [language, vector] of [[pc.SHADERLANGUAGE_GLSL, 'vec3'], [pc.SHADERLANGUAGE_WGSL, 'vec3f']] as const) {
+    const chunks = pc.ShaderChunks.get(device, language);
+    const stock: string | undefined = chunks.get('fresnelSchlickPS');
+    const grazing = `max(${vector}(glossSq * specIntensity), specularity)`;
+    if (!stock?.includes(grazing)) throw new Error('PlayCanvas Fresnel chunk has an unexpected grazing term');
+    chunks.set('fresnelSchlickPS', stock.replace(grazing, `${vector}(1.0)`));
+  }
+}
+
 /** Add the hemisphere to the stock ambient path, including any diffuse IBL. */
 export function useSharedHemisphere(pc: any, device: any, spec: HemisphereLight): void {
   const [x, y, z] = spec.direction;
