@@ -102,6 +102,11 @@ const bench = {
   },
   /** Reference CPU and GPU workloads (bench/harness/calibrate.ts); call with the loop paused. */
   calibrate: (): ReturnType<typeof calibrate> => { pause(); return calibrate(); },
+  async checkOpticalReference() {
+    pause();
+    const { checkOpticalWebGpu } = await import('../quality/check-optical-webgpu.ts');
+    return checkOpticalWebGpu();
+  },
   streaming() {
     return flight ? {
       ...flight.report(),
@@ -140,6 +145,11 @@ canvas.width = width;
 canvas.height = height;
 
 let adapter: Adapter;
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  pause();
+  adapter?.destroy?.();
+});
 let scene: Pick<Scene, 'camera' | 'update'> | null = null;
 let flight: ReturnType<typeof createStreamFlight> | null = null;
 let checkLabels: (() => void) | undefined;

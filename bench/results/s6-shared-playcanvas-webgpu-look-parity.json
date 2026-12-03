@@ -1,0 +1,278 @@
+{
+  "engineHash": "267bc77b55ce762f",
+  "candidate": "playcanvas-webgpu",
+  "width": 1920,
+  "height": 1080,
+  "browser": [
+    "Chrome/158.0.8127.36"
+  ],
+  "versions": {
+    "three": "0.187.0",
+    "@babylonjs/core": "9.38.0",
+    "@babylonjs/loaders": "9.38.0",
+    "playcanvas": "2.24.3",
+    "esbuild": "0.28.2"
+  },
+  "qualifyingResolution": true,
+  "passed": true,
+  "tolerance": {
+    "mean": 6.17,
+    "local": 18.46,
+    "sample": [],
+    "source": "0.5.0 release plan"
+  },
+  "cells": [
+    {
+      "scene": "post:optics=shared",
+      "frame": 60,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 2.9096197503324315,
+          "local": 15.1376953125
+        },
+        "babylon": {
+          "mean": 1.6480383326728394,
+          "local": 3.17578125
+        },
+        "references": {
+          "mean": 1.516296503619311,
+          "local": 13.630208333333334
+        }
+      },
+      "post": {
+        "bloom": {
+          "overallPercent": 2.355645922450294,
+          "worstRingPercent": 5.732992489165079,
+          "references": {
+            "overallPercent": 1.0170181471411106,
+            "worstRingPercent": 6.100185399922886
+          }
+        },
+        "dof": {
+          "nearPx": [
+            15.694444444444443,
+            15.694444444444443,
+            15.694444444444443
+          ],
+          "farPx": [
+            7.640000000000001,
+            7.640000000000001,
+            7.640000000000001
+          ],
+          "focus": {
+            "three": {
+              "mean": 0,
+              "local": 0
+            },
+            "babylon": {
+              "mean": 0,
+              "local": 0
+            },
+            "references": {
+              "mean": 0,
+              "local": 0
+            }
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/playcanvas-webgpu-60.png",
+        "three-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/three-webgpu-60.png",
+        "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/babylon-webgpu-60.png"
+      },
+      "controls": {
+        "off": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/playcanvas-webgpu-60.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/babylon-webgpu-60.png"
+        },
+        "bloom": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/playcanvas-webgpu-60.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/babylon-webgpu-60.png"
+        },
+        "dof": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/playcanvas-webgpu-60.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/babylon-webgpu-60.png"
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "post:optics=shared",
+      "frame": 180,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 2.924411549429299,
+          "local": 15.397786458333334
+        },
+        "babylon": {
+          "mean": 1.6484457135484862,
+          "local": 3.1754557291666665
+        },
+        "references": {
+          "mean": 1.5307464945308884,
+          "local": 13.8134765625
+        }
+      },
+      "post": {
+        "bloom": {
+          "overallPercent": 2.312311677948215,
+          "worstRingPercent": 6.009659969050739,
+          "references": {
+            "overallPercent": 1.003661649358412,
+            "worstRingPercent": 6.3766374436618225
+          }
+        },
+        "dof": {
+          "nearPx": [
+            15.694444444444443,
+            15.694444444444443,
+            15.694444444444443
+          ],
+          "farPx": [
+            7.640000000000001,
+            7.640000000000001,
+            7.640000000000001
+          ],
+          "focus": {
+            "three": {
+              "mean": 0,
+              "local": 0
+            },
+            "babylon": {
+              "mean": 0,
+              "local": 0
+            },
+            "references": {
+              "mean": 0,
+              "local": 0
+            }
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/playcanvas-webgpu-180.png",
+        "three-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/three-webgpu-180.png",
+        "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/babylon-webgpu-180.png"
+      },
+      "controls": {
+        "off": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/playcanvas-webgpu-180.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/babylon-webgpu-180.png"
+        },
+        "bloom": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/playcanvas-webgpu-180.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/babylon-webgpu-180.png"
+        },
+        "dof": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/playcanvas-webgpu-180.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/babylon-webgpu-180.png"
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "post:optics=shared",
+      "frame": 420,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 2.944806108055894,
+          "local": 13.809895833333334
+        },
+        "babylon": {
+          "mean": 1.649339119363468,
+          "local": 3.1751302083333335
+        },
+        "references": {
+          "mean": 1.5462485081818016,
+          "local": 12.317057291666666
+        }
+      },
+      "post": {
+        "bloom": {
+          "overallPercent": 2.442003803412156,
+          "worstRingPercent": 5.346988819303834,
+          "references": {
+            "overallPercent": 1.1411513239693125,
+            "worstRingPercent": 5.643280747364867
+          }
+        },
+        "dof": {
+          "nearPx": [
+            15.694444444444443,
+            15.694444444444443,
+            15.694444444444443
+          ],
+          "farPx": [
+            7.640000000000001,
+            7.640000000000001,
+            7.640000000000001
+          ],
+          "focus": {
+            "three": {
+              "mean": 0,
+              "local": 0
+            },
+            "babylon": {
+              "mean": 0,
+              "local": 0
+            },
+            "references": {
+              "mean": 0,
+              "local": 0
+            }
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/playcanvas-webgpu-420.png",
+        "three-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/three-webgpu-420.png",
+        "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_optics_shared/babylon-webgpu-420.png"
+      },
+      "controls": {
+        "off": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/playcanvas-webgpu-420.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_0_optics_shared/babylon-webgpu-420.png"
+        },
+        "bloom": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/playcanvas-webgpu-420.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_1_dof_0_optics_shared/babylon-webgpu-420.png"
+        },
+        "dof": {
+          "playcanvas-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/playcanvas-webgpu-420.png",
+          "three-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/s6-shared-look-parity/post_bloom_0_dof_1_optics_shared/babylon-webgpu-420.png"
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    }
+  ]
+}

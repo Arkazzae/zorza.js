@@ -40,6 +40,11 @@ test('post creates separate off, bloom and depth controls with the same scene pa
   });
   assert.equal(postControlScenes('post:bloom=0&dof=0'), null);
   assert.equal(postControlScenes('post:bloom=1&dof=0')?.bloom, 'post:bloom=1&dof=0');
+  assert.deepEqual(postControlScenes('post:optics=shared&point=1'), {
+    off: 'post:bloom=0&dof=0&optics=shared&point=1',
+    bloom: 'post:bloom=1&dof=0&optics=shared&point=1',
+    dof: 'post:bloom=0&dof=1&optics=shared&point=1',
+  });
   assert.equal(postControlScenes('glass'), null);
   assert.throws(() => postEffects(new URLSearchParams('dof=maybe')), /expects 0 or 1/);
 });

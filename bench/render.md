@@ -148,6 +148,20 @@ The calibrated run at 1920×1080 captured all 48 images in the same Chrome versi
 
 S6 remains opt-in for timing. The calibrated records preserve all three verdicts and the control image paths for each candidate. [Zorza.js report](results/s6-calibrated-zorza-look-parity.json) · [PlayCanvas report](results/s6-calibrated-playcanvas-webgpu-look-parity.json)
 
+The `post:optics=shared` WebGPU variant gives all four engines the same optical operator. Each still rasterizes and lights its own scene and supplies its own single-sample HDR color and depth. The operator averages 4×4 HDR blocks, applies a normalized separable Gaussian with an 18 px sigma at 1080p and upsamples it for bloom. Depth of field samples a fixed disk with a signed reciprocal-depth circle of confusion around the 12 m focus plane. The combined pass gathers depth of field from the HDR scene and blends in bloom from that same original scene before the shared Neutral display transform. The native measurements above used each engine's own filters and 4× MSAA.
+
+The Zorza adapter selects the alternate output callback only for `post:optics=shared`. It passes that callback to engine creation through a one-use internal handoff keyed by its options object. The callback composes the common effects from Zorza's own resolved color and depth. Plain `post` sets the usual `engine.post` controls and follows the same `executePost` and `executeOutputPass` path as a game using `createEngine`. The native results measure production filter behavior. The shared results compare a common operator applied to each renderer's own inputs. An older checkout supplied with `--zorza-tree` can still build for bundle and native comparisons. Selecting shared optics requires a checkout with the renderer handoff. [Engine handoff](../src/render/renderer.ts) · [Benchmark adapter](adapters/zorza.ts)
+
+Shared optics releases its textures and the adapter's color and depth targets before a replacement build and when the page closes. For the combined effect, the browser benchmark counts four compute passes (downsample, horizontal, vertical and compose) and one presentation pass on the adapter's device. The WebGPU timer and resource census capture these through the same encoder and texture calls as the scene. The native Zorza output-pass timestamp identifies the production output path. [WebGPU timer](harness/gpu-timer.ts) · [Resource census](harness/census.ts)
+
+```sh
+node tools/bench.ts --scenes post:optics=shared --look-parity --look-engine zorza,playcanvas-webgpu --res 1920x1080 --out s6-shared
+```
+
+The [native optical profiles](results/050-s6-native-optics.md) contain per-emitter annuli and edge widths. The 2 px emitter control and the GPU/CPU reference check are diagnostic.
+
+On Apple M5 and Chrome 158.0.8127.36, the shared variant captured all 48 images at 1920×1080 with no capture errors. All six candidate comparisons passed across frames 60, 180 and 420. The largest measured bloom deviations were 2.44% over the frame and 6.38% in an annulus. Defocused step widths ranged from 15.57 to 15.69 px at 6 m and from 7.62 to 7.64 px at 24 m. The GPU agreed with the linear CPU reference to within one half-float step at peak radiance for bloom alone, depth of field alone, and both together. [Zorza.js report](results/s6-shared-zorza-look-parity.json) · [PlayCanvas report](results/s6-shared-playcanvas-webgpu-look-parity.json)
+
 ### Glass benchmark (S13)
 
 `--scenes glass` runs Zorza.js, three.js WebGPU, and Babylon.js WebGPU by default. Both references load the generated GLB with their glTF loaders. Zorza loads a pack with the same room and object geometry in separate models, allowing the room to use its normal static bundles. The moving camera keeps 16 thin panes, 16 attenuating spheres, 16 rough spheres (roughness 0.3–0.8), and 16 masked panes in view.
