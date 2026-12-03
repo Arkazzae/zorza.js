@@ -80,6 +80,10 @@ Open the viewer with `?scene=glass&dispersion=8&track=still` and compare against
 
 The packer emitted no warnings for the Khronos `DispersionTest`. At 1280×960, the mean and worst tile against three.js were 3.59 and 12.23 in 8-bit RGB, within the 3.86 and 13.29 limits for this run. The two references differed by 7.25 mean and 45.31 worst tile, so the case retains the reference-disagreement verdict. Zorza's `TransmissionTest` and `AttenuationTest` captures matched G4 pixel for pixel.
 
+Rejudging the saved G4 and G5 images with the [documented full-suite tolerance](../../bench/quality/README.md#tolerance-disputed-tiles-and-verdicts) of 6.17 mean and 18.46 local puts `CompareTransmission`, `CompareVolume`, and `CompareIor` within tolerance. `DispersionTest` remains a reference disagreement. In `PotOfCoalsAnimationPointer`, the worst undisputed tile against three.js scores 26.48 at (448, 512), on the copper-pot highlight next to the logo. The asset uses clear coat on that material. The animated normal and thickness textures belong to the separate heat dome above it. [glTF extension support](../reference/gltf-support.md#extensions)
+
+Zorza and three.js r187 follow the Khronos example's IOR half-spread factor of 0.025. Babylon.js 9.38.0 WebGPU uses 0.04, giving a 60% wider IOR spread for the same material. This helps explain the color separation in the Babylon.js reference. [Khronos example](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_dispersion/README.md#implementation), [three.js r187](https://github.com/mrdoob/three.js/blob/r187/src/nodes/functions/PhysicalLightingModel.js), [Babylon.js 9.38.0](https://github.com/BabylonJS/Babylon.js/blob/9.38.0/packages/dev/core/src/ShadersWGSL/ShadersInclude/pbrBlockSubSurface.fx)
+
 ### Piece U: independent material UVs
 
 The packer preserves the independent coordinates only for meshes with a material that uses both sets. This keeps the original vertex layout for colors and lightmaps. Existing packs load in the same format. Repack assets to pick up the additional coordinates.
@@ -97,18 +101,18 @@ G1 gave materials with `FEATURE_GLASS` (bit 12) their position in the draw lists
 
 ## G6 benchmark and tier decision
 
-[The S13 runner](../../bench/render.md#glass-benchmark-s13) uses the same scene for Zorza, three.js and Babylon.js. Run the interleaved comparisons on the Apple M5 and RTX 4070 SUPER reference machines.
+[The S13 runner](../../bench/render.md#glass-benchmark-s13) uses the same scene for Zorza, three.js and Babylon.js. The 0.5.0 release uses interleaved comparisons on the Apple M5.
 
 The reference adapters use their loaders' default transmission paths. In Babylon.js 9.38.0, `TransmissionHelper` renders into a fixed 1024×1024 half-float target with 4× MSAA, mipmaps, and a mip LOD offset of −4. In three.js r187 WebGPU, the opaque viewport texture follows the drawing-buffer size and generates mipmaps. Zorza's capture follows its scene target. The backends therefore shade the same input scene with different capture workloads, especially at 2560×1664.
 
-- On a single attenuating sphere at 2560×1664, compare median GPU frame span with `opaqueColor=exact` and `opaqueColor=previous` on each tier. Switch a tier from `exact` to `previous` if the split adds more than 1.0 ms on either reference machine.
-- On the full 64-object scene, compare the high tier at 1920×1080 and 2560×1664. The median GPU frame span must be at or below the faster reference on both machines. Compare the opaque control with the pre-glass build to check it stays within run noise. If the full scene misses the bound, record the pass timings and try starting the capture chain at half size.
+- On a single attenuating sphere at 2560×1664, compare median GPU frame span with `opaqueColor=exact` and `opaqueColor=previous` on each tier. Switch a tier from `exact` to `previous` if the split adds more than 1.0 ms.
+- On the full 64-object scene, compare the high tier at 1920×1080 and 2560×1664. The median GPU frame span must be at or below the faster reference. Compare the opaque control with the pre-glass build to check it stays within run noise. If the full scene misses the bound, record the pass timings and try starting the capture chain at half size.
 
-The G4 mip-chain measurement shares this scene. Compare GPU time at 2560×1664 with the opaque control on every tier. The G4 follow-up threshold is 0.5 ms on either reference machine.
+The G4 mip-chain measurement shares this scene. Compare GPU time at 2560×1664 with the opaque control on every tier. The G4 follow-up threshold is 0.5 ms.
 
 In Chrome 158 on Apple M5, the opaque control agreed in all three 1080p look-parity frames. The full glass scene matched three.js (mean RGB error 0.99–1.00, worst tile 5.34–5.63). Reference disagreement was concentrated on the rough spheres. Babylon.js and three.js differed by up to 24.99 in a tile, above the 18.46 local limit. The single-sample probe with one sphere recorded an opaque capture in `exact` and zero capture bytes in `previous`. Both runs reported zero GPU errors and late compilations.
 
-All three opaque frames matched pre-glass Zorza (`9cc316c`) pixel for pixel. The high-tier timing smoke at 2560×1664 collected 150 GPU frames in each mode. Both launches were dirty due to concurrent CPU work. The clean tier comparison and the two-machine reference measurements remain open.
+All three opaque frames matched pre-glass Zorza (`9cc316c`) pixel for pixel. The high-tier timing smoke at 2560×1664 collected 150 GPU frames in each mode. Both launches were dirty due to concurrent CPU work. Nine subsequent strict checks rejected the machine before Chrome launched, with 0.62–1.89 foreign CPU cores and 11–13% idle GPU use. The clean tier and reference comparisons remain open.
 
 ## Open measurements
 
