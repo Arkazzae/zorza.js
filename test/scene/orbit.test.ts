@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
+import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import { applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit } from '../../src/scene/orbit.ts';
 import { createCamera, updateCamera } from '../../src/scene/camera.ts';
 import { clamp } from '../../src/core/math/scalar.ts';
@@ -357,8 +356,6 @@ test('orbit: detach removes every listener, releases capture and restores touch-
 });
 
 test('orbit: no allocation per frame in updateOrbit and applyOrbit', () => {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc') as () => void;
   const steps: number[] = [{} as unknown as number]; // tagged numbers: the harness must not box (see test/input/alloc.test.ts)
   steps.length = 0;
   for (let i = 0; i < 1000; i++) steps.push(1 / 60 + (i % 3) * 1e-4);
@@ -373,11 +370,5 @@ test('orbit: no allocation per frame in updateOrbit and applyOrbit', () => {
       applyOrbit(o, cam);
     }
   };
-  run(50_000); // warm up
-  gc(); gc();
-  const before = process.memoryUsage().heapUsed, frames = 200_000;
-  run(frames);
-  const perFrame = (process.memoryUsage().heapUsed - before) / frames;
-  // One boxed number per frame would be 12–16 B; an empty loop measures about 1.5 (test/input/alloc.test.ts).
-  assert.ok(perFrame < 8, `heap grew ${perFrame.toFixed(2)} B/frame`);
+  checkFrameAllocations('updateOrbit and applyOrbit', run, 8);
 });
