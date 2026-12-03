@@ -9,7 +9,7 @@ import { checker, planks, softDot, uvGrid } from './textures.ts';
 import { BENCH_HEMISPHERE } from './lighting.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -422,7 +422,7 @@ function buildAnchors(): Scene {
   };
 }
 
-export function buildScene(name: string): Scene {
+export async function buildScene(name: string): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
@@ -431,6 +431,7 @@ export function buildScene(name: string): Scene {
     case 'skinned200': return buildSkinned200();
     case 'lights500': return buildLights500();
     case 'anchors': return buildAnchors();
+    case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }
 }

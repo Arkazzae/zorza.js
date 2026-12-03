@@ -1,6 +1,6 @@
 // Benchmark page. URL parameters:
 //   engine=zorza|three-webgpu|three-webgl|babylon-webgpu|babylon-webgl|playcanvas-webgpu|playcanvas-webgl|null
-//   scene=static10k|instances100k|skinned200|lights500|anchors|glass|load   w=1920 h=1080
+//   scene=static10k|instances100k|skinned200|lights500|anchors|physics-render|glass|load   w=1920 h=1080
 //   file=<url>  (scene=load) content to load; merge=0 (static10k) every static drawn on its own
 //   count=1 or glass=0 select single-sphere or opaque variants of the glass scene
 //   ibl=1  enable the same fixed HDR environment in each rendering adapter
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
       t3 = performance.now();
       await adapter.load!(file, loadTimings, GLASS_SCENE);
     } else {
-      let s = buildScene(sceneName);
+      let s = await buildScene(sceneName);
       if (s.ambient && params.get('hemi') === '0') s = { ...s, ambient: undefined };
       const ibl = params.get('ibl');
       if (ibl === '1' || (sceneName === 'ambient' && ibl !== '0')) {
