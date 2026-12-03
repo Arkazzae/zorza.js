@@ -426,7 +426,10 @@ export async function buildScene(name: string): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
-    case 'ambient': return { ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE };
+    case 'ambient': return {
+      ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE,
+      lights: [], lightPositions: new Float32Array(0),
+    };
     case 'instances100k': return buildInstances100k();
     case 'skinned200': return buildSkinned200();
     case 'lights500': return buildLights500();
