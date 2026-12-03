@@ -2,6 +2,7 @@
 //   engine=zorza|three-webgpu|three-webgl|babylon-webgpu|babylon-webgl|playcanvas-webgpu|playcanvas-webgl|null
 //   scene=static10k|instances100k|skinned200|lights500|load   w=1920 h=1080
 //   file=<url>  (scene=load) content to load; merge=0 (static10k) every static drawn on its own
+//   ibl=1  enable the same fixed HDR environment in each rendering adapter
 //
 // The harness owns the frame loop for every engine (one render per
 // requestAnimationFrame), drives all simulation from the frame index, and
@@ -21,6 +22,7 @@ import { installGpuTimer } from './gpu-timer.ts';
 import { installHealthWatch } from './health.ts';
 import { calibrate } from './calibrate.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
+import { BENCH_IBL } from '../shared/lighting.ts';
 import { LOAD_CAMERA, LOAD_FRAME } from '../shared/load-scene.ts';
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
 import type { Adapter, LoadTimings } from './adapter.ts';
@@ -230,10 +232,20 @@ async function main(): Promise<void> {
     return;
   }
 
-  const s = buildScene(sceneName);
+  const base = buildScene(sceneName);
+  let skyUrl: string | null = null;
+  if (params.get('ibl') === '1') {
+    const { makeEnvironmentSky } = await import('../gen/environment-sky.ts');
+    skyUrl = URL.createObjectURL(new Blob([new Uint8Array(makeEnvironmentSky())], { type: 'application/octet-stream' }));
+  }
+  const s: Scene = skyUrl === null ? base : { ...base, ibl: { ...BENCH_IBL, url: skyUrl } };
   const t3 = performance.now();
   arrays = frameArrays(s);
-  await adapter.build(s, arrays);
+  try {
+    await adapter.build(s, arrays);
+  } finally {
+    if (skyUrl !== null) URL.revokeObjectURL(skyUrl);
+  }
   const t4 = performance.now();
   bench.setup.sceneGenMs = t3 - t2;
   bench.setup.buildMs = t4 - t3;

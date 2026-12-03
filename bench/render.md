@@ -51,7 +51,7 @@ Failed launches retry up to `--retries` (default 2) after cleaning up stray proc
 
 ## Equalised settings and known differences
 
-Every engine runs at `1920×1080` and `2560×1664` (DPR 1), 4× MSAA, Khronos PBR Neutral tone mapping, sRGB output, trilinear filtering with anisotropy 8, shadows/bloom/environment/ambient off (`envIntensity: 0`), glTF point-light falloff `I / d² · (1 - (d/r)⁴)²`, and Lambert diffuse.
+Every engine runs at `1920×1080` and `2560×1664` (DPR 1), 4× MSAA, Khronos PBR Neutral tone mapping, sRGB output, trilinear filtering with anisotropy 8, shadows and bloom off, environment and ambient off by default (`envIntensity: 0`), glTF point-light falloff `I / d² · (1 - (d/r)⁴)²`, and Lambert diffuse.
 
 Four differences can't be equalised without fighting an engine's design, so we document them openly:
 

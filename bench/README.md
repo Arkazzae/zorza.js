@@ -8,7 +8,18 @@ Every engine runs the same scenes, built from one engine-neutral description, ti
 | --- | --- | --- |
 | Render (`--suite render`) | [bench/render.md](render.md) | Frame CPU split, GPU time, uncapped FPS, heap allocations, and cold load across 7 scenes |
 | Physics (`--suite physics`) | [bench/physics/README.md](physics/README.md) | Step time, settling accuracy, overlap, determinism, bundle size, and heap growth across 11 scenes |
-| Quality (`--suite quality`) | [bench/quality/README.md](quality/README.md) | Visual agreement against three.js and Babylon.js across 45 Khronos glTF cases (not timed) |
+| Quality (`--suite quality`) | [bench/quality/README.md](quality/README.md) | Visual agreement against three.js and Babylon.js across 50 cases based on Khronos glTF assets (not timed) |
+
+### HDR lighting in the frame benchmark
+
+Run two variants of the same scene with and without the benchmark's HDR environment.
+
+```sh
+node tools/bench.ts --suite render --scenes static10k:ibl=0,static10k:ibl=1 --no-load
+```
+
+With `ibl=1`, every adapter builds its environment once during setup from the same deterministic Radiance sky as the quality cases. GPU filtering runs before the timed frames. The render scene retains its point lights. Omitting `ibl` or passing `ibl=0` uses the ordinary benchmark configuration.
+
 
 ## Quick start
 
@@ -26,7 +37,7 @@ node tools/bench.ts --scenes instances100k,load --engines zorza,three-webgpu --r
 node tools/bench.ts                                              # render + physics (~4 h full)
 
 # Visual quality suite (not included in --suite all)
-node tools/bench.ts --suite quality                              # all 45 cases x 3 engines (~10 min)
+node tools/bench.ts --suite quality                              # all 50 cases x 3 engines (~10 min)
 node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-from <run>
 ```
 

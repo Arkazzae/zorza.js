@@ -14,6 +14,7 @@ import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, Scene, TextureData } from '../shared/types.ts';
+import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
 import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
 
 async function texture(t: TextureData): Promise<TextureDesc> {
@@ -86,7 +87,7 @@ export function createAdapter(): Adapter {
         notes.push('engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)');
       }
       notes.push('tier high: MSAA 4×, anisotropy 8; HDR scene colour (' + engine.stats.colorFormat + ') + output pass with PBR Neutral, always on (not switchable through the public API)');
-      notes.push('envIntensity 0: the environment cube is not sampled (the shader skips it at intensity 0); competitors have no environment at all');
+
       notes.push(mergeStatics ? 'statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)' : 'merge=0: every static drawn on its own (mergeStatics: false)');
       notes.push('dynamic instances culled per instance by bounding sphere on the CPU');
     },
@@ -113,9 +114,12 @@ export function createAdapter(): Adapter {
       // Particles (scene particles100k): one kind for the fountains, its pipeline compiled with the scene; the
       // engine spawns them and the vertex shader moves them (ARCHITECTURE §18). The dot is the shader's own (no texture).
       const ps = s.particles;
+      const environment = s.ibl ? await engine.createEnvironment(await fetchBenchmarkSky(s.ibl.url), { rotation: s.ibl.rotation }) : undefined;
+      notes.push(s.ibl ? 'IBL: shared HDR panorama baked once during setup' : 'envIntensity 0: the environment cube is skipped');
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, instanceCount + chars), jointCapacity: Math.max(1, chars * J),
         maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
+        ...(environment ? { environment } : {}),
         ...(ps ? {
           particles: [{
             name: 'fountain', capacity: ps.capacity, maxEmitters: ps.count, rate: ps.rate, life: ps.life, speed: ps.speed, spread: ps.spread,
@@ -129,7 +133,7 @@ export function createAdapter(): Adapter {
         for (let i = 0; i < ps.count; i++) es.particles!.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
       }
-      es.envIntensity = 0;
+      es.envIntensity = s.ibl?.intensity ?? 0;
       es.exposure = 1;
       device = es.internal.dynamic.device;
       if (s.instances) {
@@ -216,6 +220,7 @@ export function createAdapter(): Adapter {
       timings.parsed = performance.now();
       es = await engine.createScene(content, { dynamicCapacity: 1, maxLights: lights.length, mergeStatics });
       es.envIntensity = 0;
+      notes.push('envIntensity 0: the environment cube is skipped');
       device = es.internal.dynamic.device;
       timings.uploaded = performance.now();
       camera = engine.createCamera(LOAD_FOV, 0.1);

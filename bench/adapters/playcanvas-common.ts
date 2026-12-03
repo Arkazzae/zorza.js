@@ -23,6 +23,7 @@
 // Colours are given in sRGB (PlayCanvas linearises material and light colours).
 // Camera: TONEMAP_NEUTRAL, GAMMA_SRGB; device antialias (MSAA 4×); anisotropy 8.
 
+import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -132,6 +133,10 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       // Not measured: PlayCanvas's particle system is not wired into this adapter (scene particles100k).
       if (s.particles) throw new Error('playcanvas adapter: scene particles100k is not supported (no particle system wired in)');
       arrays = a;
+      if (s.ibl) {
+        await addPlayCanvasSky(pc, device, app.scene, s.ibl);
+        notes.push('IBL: shared HDR panorama baked once during setup');
+      }
       const textures = s.textures.map(t => new pc.Texture(device, {
         width: t.width, height: t.height, format: t.srgb ? pc.PIXELFORMAT_SRGBA8 : pc.PIXELFORMAT_RGBA8, mipmaps: true,
         minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_REPEAT, addressV: pc.ADDRESS_REPEAT,
