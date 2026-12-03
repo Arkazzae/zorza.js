@@ -112,6 +112,10 @@ The G4 mip-chain measurement shares this scene. Compare GPU time at 2560×1664 w
 
 In Chrome 158 on Apple M5, the opaque control agreed in all three 1080p look-parity frames. The full glass scene matched three.js (mean RGB error 0.99–1.00, worst tile 5.34–5.63). Reference disagreement was concentrated on the rough spheres. Babylon.js and three.js differed by up to 24.99 in a tile, above the 18.46 local limit. The single-sample probe with one sphere recorded an opaque capture in `exact` and zero capture bytes in `previous`. Both runs reported zero GPU errors and late compilations.
 
+In frame 420, the 32×32 tile at (1312, 384) projects inside rough sphere 16. The generated GLB and the decoded pack give that sphere roughness 0.8, transmission 1, thickness 1 and IOR 1.5. The pack uses the material's default IOR. On that tile the mean absolute RGB error is 24.99 between the references, 3.79 between Zorza and three.js, and 28.77 between Zorza and Babylon.js. In the opaque capture the same tile scores 0.34, 0.64 and 0.78 respectively.
+
+Three.js and Zorza choose transmission LOD using viewport width and IOR-scaled roughness. At 1920 pixels and IOR 1.5 the sphere's nominal LOD is 8.73. Three.js uses bicubic sampling and Zorza uses linear texture and mip filtering. Babylon.js samples its 1024² capture with an LOD derived from the microfacet slope and a −4 offset. Squared roughness alone gives a nominal LOD of 5.36 before any geometric roughness adjustment. The different capture and sampling paths are consistent with the RGB difference on the sphere. The material and opaque checks reproduce the agreement with three.js, while the combined result remains reference disagreement.
+
 All three opaque frames matched pre-glass Zorza (`9cc316c`) pixel for pixel. The high-tier timing smoke at 2560×1664 collected 150 GPU frames in each mode. Both launches were dirty due to concurrent CPU work. Nine subsequent strict checks rejected the machine before Chrome launched, with 0.62–1.89 foreign CPU cores and 11–13% idle GPU use. A later check recorded 75% GPU use before launch. The clean tier and reference comparisons remain open.
 
 ## Open measurements
