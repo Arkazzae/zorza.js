@@ -199,34 +199,33 @@ Bundle sizes are deterministic. Each compressor compares one pair of byte counts
 
 ### Collecting the macOS release data
 
-Use the same explicit 19-entry render manifest for R1, R2 and F2. It includes the five standard frame scenes, the qualified additions, both cold-load scenes and the bundle measurement. Physics timing uses the [separate physics suite](physics/README.md).
-
-```sh
-mac_core='static10k,static10k:merge=0,instances100k,skinned200,lights500'
-mac_added='animblend,materials,blend,static10k:fog=1,churn,stream,physics-render,anchors,ambient,ambient:hemi=0,ambient:ibl=0'
-mac_scenes="$mac_core,$mac_added,load,load:ktx2,bundle"
-mac_res='1920x1080,2560x1664'
-```
+R1, R2 and F2 use the same [20-entry macOS render manifest](../tools/bench-gate.ts). It includes the standard frame scenes, the qualified additions, both cold-load scenes and the bundle measurement. `--macos-release` selects the manifest for capture. The macOS release gate selects it by default. Physics timing uses the [separate physics suite](physics/README.md).
 
 Three.js WebGL is included in `lights500`. Its standard material reads the 500 moving point lights from data textures and passed all three 1080p frames against both references. The timed row still needs both release resolutions. [Lights and fog recheck](results/release-050-gl-fog-lights-look-parity.json)
 
-S1 `shadows` and S6 `post` are pending visual agreement between references. S5 `particles` passed the image check and still needs the same sampled-depth work in the timed adapters. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/development/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
+S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and S6 `post` are pending visual agreement between references. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/development/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
 
 Run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1` and `zorza-aa2` to `zorza` and writes `bench/results/r1-gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
 
 ```sh
-node tools/bench.ts --suite render --scenes "$mac_scenes" --res "$mac_res" \
+node tools/bench.ts --suite render --macos-release \
   --gate calibrate --gate-platform darwin --engines zorza --census --strict --out r1
-node tools/bench.ts --suite render --scenes "$mac_scenes" --res "$mac_res" \
-  --reps 5 --all-modes-every-res --census --strict --out r2
-node tools/bench.ts --suite render --scenes "$mac_scenes" --res "$mac_res" \
+node tools/bench.ts --suite render --macos-release --reps 5 --census --strict --out r2
+node tools/bench.ts --suite render \
   --gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json \
   --census --strict --out f2
 ```
 
-Each phase runs capped and uncapped frames at both resolutions. R1 and R2 use five frame repetitions and F2 uses nine. Each cold row starts nine fresh profiles at each resolution. The R1 gate uses the first five cold pairs to set the margin. Cold load uses engine IDs without parameter suffixes. Bundle measurement runs once per engine and has no screen size.
+Each phase runs capped and uncapped frames at 1920×1080 and 2560×1664. R1 and R2 use five frame repetitions and F2 uses nine. Each cold row starts nine fresh profiles at each resolution. The R1 gate uses the first five cold pairs to set the margin. Cold load uses engine IDs without parameter suffixes. Bundle measurement runs once per engine and has no screen size.
 
-Before accepting a report, compare its `meta.scenes` and raw rows with the manifest, including engine, resolution, mode and repetition. The release checker requires all five standard scenes and their comparison engines at both sizes, both cold scenes and the WebGPU bundle comparisons. For added frame scenes it checks both sizes for the scene and engine combinations present in the input. An entirely absent added scene or backend can therefore escape coverage checks. R1 validates A/A margins for the groups it receives, so check its manifest too.
+R2 and F2 add `three-webgpu:batch=1` alongside the ordinary Three.js WebGPU path on `static10k` and `static10k:merge=0`. B6 passed all six look comparisons for these two scenes. A focused diagnostic captures both paths with Zorza at both sizes. Use the full backend set on those two scenes for the final R2 report.
+
+```sh
+node tools/bench.ts --suite render --macos-release --scenes static10k,static10k:merge=0 \
+  --engines null,zorza,three-webgpu --reps 5 --census --strict --out r2-b6-check
+```
+
+The release report marks missing mandatory scene, backend or resolution combinations as `incomplete`, including entirely absent scenes. Both cold scenes and the WebGPU bundle comparisons are required. Optional frame scenes use the engines present in their raw data and require both sizes. R1 validates A/A margins for the groups it receives, so compare the completed R1 sources with the manifest before using its margins for F2.
 
 ### Splitting a long run by scene
 
@@ -235,35 +234,41 @@ The driver writes `bench/results/raw/<name>/runs.json` after each attempted laun
 Build once per phase and keep the checkout, `bench/.out`, vendor packages, Chrome version and flags fixed across its parts. Archive `git rev-parse HEAD` and `bench/.out/build-info.json` with the raw data. `--skip-build` reuses the saved output and build metadata. For the main checkout it trusts the saved metadata, so keep other builds out of that worktree and check the recorded `engineHash` and `builtAt` in the parts.
 
 ```sh
-node tools/bench.ts --suite render --scenes "$mac_scenes" --build-only
+node tools/bench.ts --suite render --macos-release --build-only
 
 run_render_part() {
-  node tools/bench.ts --suite render --scenes "$2" --engines "$4" --res "$mac_res" \
-    --reps "$3" --load-reps 9 --all-modes-every-res --census --strict --skip-build --out "$1"
+  name=$1 scenes=$2 reps=$3
+  shift 3
+  node tools/bench.ts --suite render --macos-release --scenes "$scenes" \
+    --reps "$reps" --load-reps 9 --census --strict --skip-build --out "$name" "$@"
 }
 
-r1_engines='zorza,zorza-aa1,zorza-aa2'
-r2_engines='null,zorza,three-webgpu,three-webgl,babylon-webgpu,babylon-webgpu:snapshot=fast,babylon-webgl,playcanvas-webgpu,playcanvas-webgl'
-f2_engines="$r2_engines,zorza-aa2"
+mac_frames=$(node --input-type=module -e '
+  import { MAC_RELEASE_MANIFEST } from "./tools/bench-gate.ts";
+  console.log([...MAC_RELEASE_MANIFEST.frameEngines.keys()].join(","));
+')
+f2_engines=$(node --input-type=module -e '
+  import { RENDER_COMPARISONS } from "./tools/bench-gate.ts";
+  console.log(["null", "zorza", ...RENDER_COMPARISONS, "zorza-aa2"].join(","));
+')
 ```
 
 For each phase, run complete scene groups with its engine list. Keep the two resolutions, both frame modes, all repetitions and all required control rows together for each scene. The parts use plain render captures with the same census settings as the full commands. Bundle can be its own part and runs without Chrome. For example, split R1 into frame, cold and bundle parts, then grade them together.
 
 ```sh
-run_render_part r1-core "$mac_core" 5 "$r1_engines"
-run_render_part r1-added "$mac_added" 5 "$r1_engines"
-run_render_part r1-cold load,load:ktx2 5 "$r1_engines"
-run_render_part r1-bundle bundle 5 "$r1_engines"
+run_render_part r1-frames "$mac_frames" 5 --engines zorza,zorza-aa1,zorza-aa2
+run_render_part r1-cold load,load:ktx2 5 --engines zorza,zorza-aa1,zorza-aa2
+run_render_part r1-bundle bundle 5 --engines zorza,zorza-aa1,zorza-aa2
 
-node tools/bench.ts --merge r1-core,r1-added,r1-cold,r1-bundle \
+node tools/bench.ts --merge r1-frames,r1-cold,r1-bundle \
   --strict --gate calibrate --gate-platform darwin --out r1
-node tools/bench.ts --merge r2-core,r2-added,r2-cold,r2-bundle --strict --out r2
-node tools/bench.ts --merge f2-core,f2-added,f2-cold,f2-bundle \
+node tools/bench.ts --merge r2-frames,r2-cold,r2-bundle --strict --out r2
+node tools/bench.ts --merge f2-frames,f2-cold,f2-bundle \
   --strict --gate release --gate-platform darwin \
   --gate-margins bench/results/r1-gate-margins.json --out f2
 ```
 
-Use five frame repetitions with `r2_engines` and nine with `f2_engines`. Smaller groups down to one scene are supported. List only the complete accepted source for each scene in the final merge. An overlapping input replaces the display row by engine and scene across resolutions and repetitions. The earlier rows remain in the report as `engine@source` and can still affect the gate. The gate pairs launches within each source, so overlapping partial sources cannot complete each other's repetitions.
+Use the default engine list with five frame repetitions for R2. Use `--engines "$f2_engines"` and nine repetitions for F2. Smaller groups down to one scene are supported. List only the complete accepted source for each scene in the final merge. An overlapping input replaces the display row by engine and scene across resolutions and repetitions. The earlier rows remain in the report as `engine@source` and can still affect the gate. The gate pairs launches within each source, so overlapping partial sources cannot complete each other's repetitions.
 
 `--merge` reads the named raw files and writes the JSON and Markdown reports without building or launching Chrome. Generate the final reports on the release Mac from the capture checkout so the report's host and vendor metadata describe that environment. `--strict` checks each recorded reference and rejects missing references on timed rows or unsuperseded failed or dirty launches. The R1 merge also writes the margins file. A release-only `--gate-rerun <source>` can rejudge a qualifying cell after a dirty launch or A/A failure with nine complete pairs and matching scene, resolution, engine hash, browser version, flags and CPU affinity. It records the initial verdict. An unsuperseded dirty launch still makes the strict merged report incomplete.
 

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { calibrateGateMargins, collectPairedRatios, evaluatePerformanceGate, FRAME_METRICS, groupGateRuns, judgePairedRatios, noiseMargin, pairedRatio, releaseCoverage, releaseMetrics, STANDARD_FRAME_SCENES, tiesAtFloor, type FloorSamples, type GateRun } from '../../tools/bench-gate.ts';
+import { fileURLToPath } from 'node:url';
+import {
+  BUNDLE_METRICS, calibrateGateMargins, collectPairedRatios, evaluatePerformanceGate, evaluateReleaseGate,
+  FRAME_METRICS, groupGateRuns, judgePairedRatios, LOAD_METRIC, LOAD_SCENES, MAC_RELEASE_MANIFEST, noiseMargin,
+  pairedRatio, releaseCoverage, releaseMetrics, tiesAtFloor, type FloorSamples, type GateMargins, type GateRun,
+} from '../../tools/bench-gate.ts';
 
 test('gate wins require both the fixed margin and the full paired sign count', () => {
   const eightOfNine = [1.32, 1.2, 2, 1.19, 1.24, 0.8, 1.11, 1.3, 1.4];
@@ -159,21 +165,84 @@ test('release coverage requires comparisons and detects missing platform runs an
   assert.deepEqual(releaseCoverage([...dimensions, ...load('load'), ...load('load:ktx2'), ...bundles], 'linux'), []);
 });
 
-test('the Mac release requires each standard scene and comparison at both sizes', () => {
-  const gpu = ['three-webgpu', 'babylon-webgpu', 'playcanvas-webgpu'];
-  const comparisons = [...gpu, 'three-webgl', 'babylon-webgl', 'playcanvas-webgl'];
-  const rows = (scene: string, width: number, height: number, engines: string[]): GateRun[] =>
-    ['zorza', ...engines].map(engine => ({ engine, scene, width, height, rep: 0, ok: true }));
-  const runs = [rows('bundle', 0, 0, gpu)];
-  for (const [width, height] of [[1920, 1080], [2560, 1664]]) {
-    for (const scene of STANDARD_FRAME_SCENES) runs.push(rows(scene, width, height, [...comparisons, 'babylon-webgpu:snapshot=fast']));
-    for (const scene of ['load', 'load:ktx2']) runs.push(rows(scene, width, height, comparisons));
+test('the Mac release report requires every manifest scene, backend and resolution', () => {
+  const extraScene = 'skinned200:fk=1';
+  const rows = (scene: string, width: number, height: number, comparisons: readonly string[], mode?: GateRun['mode']): GateRun[] =>
+    ['zorza', ...comparisons].flatMap(engine => {
+      const cost = engine === 'zorza' ? 1 : 2;
+      return Array.from({ length: scene === 'bundle' ? 1 : 9 }, (_, rep) => ({
+        engine, scene, width, height, mode, rep, ok: true,
+        cpu: { engine: { mean: cost, p99: cost } }, intervals: { msPerFrame: cost }, gpu: { busy: { p50: cost * 0.9 } },
+        heap: { allocatedBytesPerFrame: cost, retainedGrowthBytes: cost, before: { used: cost }, gc: { minor: cost, major: 0, gcMs: cost } },
+        census: { gpuBytes: cost }, firstFrameMs: cost,
+        bundle: { minified: cost, gzip: cost, brotli: cost },
+      }));
+    });
+  const frameRows = (scene: string, width: number, height: number, engines: readonly string[]): GateRun[] =>
+    [...rows(scene, width, height, engines, 'capped'), ...rows(scene, width, height, engines, 'uncapped')];
+  const manifest = MAC_RELEASE_MANIFEST;
+  const complete = rows('bundle', 0, 0, manifest.bundleEngines);
+  for (const [width, height] of manifest.resolutions) {
+    for (const [scene, engines] of manifest.frameEngines) complete.push(...frameRows(scene, width, height, engines));
+    for (const scene of LOAD_SCENES) complete.push(...rows(scene, width, height, manifest.coldEngines));
+    complete.push(...frameRows(extraScene, width, height, ['three-webgpu']));
   }
-  const complete = runs.flat();
-  assert.deepEqual(releaseCoverage(complete, 'darwin'), []);
-  const missingRow = complete.filter(run => !(run.engine === 'playcanvas-webgl' && run.scene === 'load:ktx2' && run.width === 2560));
-  assert.deepEqual(releaseCoverage(missingRow, 'darwin'), ['load:ktx2 at 2560×1664 needs playcanvas-webgl']);
-  const missingVariant = [...complete, ...rows('skinned200:fk=1', 1920, 1080, ['three-webgpu'])];
-  assert.deepEqual(releaseCoverage(missingVariant, 'darwin'), ['skinned200:fk=1 at 2560×1664 needs three-webgpu']);
-  assert.ok(releaseCoverage(complete.filter(run => run.scene !== 'lights500'), 'darwin').some(note => note.startsWith('lights500 at 1920×1080')));
+  const margins: GateMargins = {
+    version: 1, calibrationRun: 'fixture', validated: true,
+    margins: [...manifest.scenes, extraScene].flatMap(scene => {
+      const metrics = scene === 'bundle' ? BUNDLE_METRICS : scene.startsWith('load') ? [LOAD_METRIC] : FRAME_METRICS;
+      return metrics.map(metric => ({ scene, metric: metric.id, margin: 0.05 }));
+    }),
+  };
+  const judge = (runs: readonly GateRun[]) => evaluateReleaseGate(runs, margins, 'darwin');
+  const fullReport = judge(complete);
+  assert.equal(fullReport.status, 'pass');
+  assert.deepEqual(fullReport.missing, []);
+  assert.ok(fullReport.cells.some(cell => cell.scene === extraScene && cell.engine === 'three-webgpu'));
+
+  const missingParticles = judge(complete.filter(run => run.scene !== 'particles'));
+  assert.equal(missingParticles.status, 'incomplete');
+  assert.equal(missingParticles.missing?.length, 2);
+  assert.ok(missingParticles.missing?.every(note => note.startsWith('particles at ')));
+
+  const missingBackend = judge(complete.filter(run => !(run.scene === 'ambient:hemi=0' && run.engine === 'playcanvas-webgl')));
+  assert.equal(missingBackend.status, 'incomplete');
+  assert.deepEqual(missingBackend.missing, [
+    'ambient:hemi=0 at 1920×1080 needs playcanvas-webgl', 'ambient:hemi=0 at 2560×1664 needs playcanvas-webgl',
+  ]);
+
+  const missingResolution = judge(complete.filter(run => run.width !== 2560));
+  assert.equal(missingResolution.status, 'incomplete');
+  assert.ok(missingResolution.missing?.some(note => note.startsWith('stream at 2560×1664 needs ')));
+
+  const missingBatch = judge(complete.filter(run => run.engine !== 'three-webgpu:batch=1'));
+  assert.equal(missingBatch.status, 'incomplete');
+  assert.deepEqual(missingBatch.missing, [
+    'static10k at 1920×1080 needs three-webgpu:batch=1', 'static10k:merge=0 at 1920×1080 needs three-webgpu:batch=1',
+    'static10k at 2560×1664 needs three-webgpu:batch=1', 'static10k:merge=0 at 2560×1664 needs three-webgpu:batch=1',
+  ]);
+
+  const missingCold = judge(complete.filter(run => !(run.engine === 'playcanvas-webgl' && run.scene === 'load:ktx2' && run.width === 2560)));
+  assert.equal(missingCold.status, 'incomplete');
+  assert.deepEqual(missingCold.missing, ['load:ktx2 at 2560×1664 needs playcanvas-webgl']);
+  const missingControl = judge(complete.filter(run => !(run.scene === extraScene && run.width === 2560)));
+  assert.deepEqual(missingControl.missing, ['skinned200:fk=1 at 2560×1664 needs three-webgpu']);
+});
+
+test('the Mac release capture schedules BatchedMesh only on the two qualified scenes', () => {
+  const tool = fileURLToPath(new URL('../../tools/bench.ts', import.meta.url));
+  const plan = (...args: string[]): string => {
+    const result = spawnSync(process.execPath, [tool, '--build-only', '--skip-build', ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const variantLine = 'bench: additional frame rows three-webgpu:batch=1 on static10k, three-webgpu:batch=1 on static10k:merge=0';
+  const release = plan('--gate', 'release', '--gate-platform', 'darwin', '--gate-margins', 'unused.json');
+  assert.ok(release.includes(`; scenes ${MAC_RELEASE_MANIFEST.scenes.join(', ')}; 1920x1080, 2560x1664; 9 rep(s)`));
+  assert.equal(release.trimEnd().split('\n').at(-1), variantLine);
+
+  const filter = ['--suite', 'render', '--scenes', 'static10k,static10k:merge=0,static10k:fog=1', '--engines', 'null,zorza,three-webgpu'];
+  const r2Part = plan('--macos-release', '--reps', '5', ...filter);
+  assert.equal(r2Part.trimEnd().split('\n').at(-1), variantLine);
+  assert.doesNotMatch(plan(...filter), /three-webgpu:batch=1/);
 });
