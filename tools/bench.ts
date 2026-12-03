@@ -306,6 +306,10 @@ function dirtyReasons(r: Run, best: Best): string[] {
   if (m.idleGpuPercent !== null && m.idleGpuPercent !== undefined && m.idleGpuPercent > CLEAN.idleGpu) out.push(`GPU ${m.idleGpuPercent} % busy before the launch`);
   if (m.limits) out.push(`power: ${m.limits}`);
   if (m.linux) out.push(...linuxDirtyReasons(m.linux));
+  const streamWindow = r.streaming?.window;
+  if (streamWindow && streamWindow.seen < streamWindow.expected) {
+    out.push(`stream displayed ${streamWindow.seen}/${streamWindow.expected} tiles during the measured windows`);
+  }
   const worst = (k: 'cpuMs' | 'gpuMs'): number => Math.max(calMedian(r.calibrationStart, k), calMedian(r.calibrationEnd, k));
   const cpu = worst('cpuMs'), gpu = worst('gpuMs');
   if (Number.isFinite(cpu) && Number.isFinite(best.cpu) && cpu > best.cpu * (1 + CLEAN.cpu)) out.push(`CPU reference ${round((cpu / best.cpu - 1) * 100, 0)} % slow`);
@@ -878,8 +882,14 @@ function checkLit(spec: RunSpec, shot: ShotStats, what: string): void {
   if (spec.engine !== 'null' && shot.litFraction < MIN_LIT) throw new InvalidRun('blank', `blank frame: ${(shot.litFraction * 100).toFixed(2)} % of pixels lit ${what}`);
 }
 
+interface StreamProgress {
+  at: number;
+  tiles: { tile: number; readyAt?: number; firstFrame?: number; error?: string }[];
+  resources: { bytes: number }[];
+}
+
 async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMHz?: SmClocks): Promise<Record<string, unknown>> {
-  const stream: { STREAM_SHOT: number; STREAM_TILE_COUNT: number } | null = isStreamScene(spec.scene)
+  const stream: { STREAM_SHOT: number; STREAM_TILE_COUNT: number; STREAM_TILE_FRAMES: number } | null = isStreamScene(spec.scene)
     ? await import(pathToFileURL(join(BENCH, 'shared', 'stream-scene.ts')).href) : null;
   if (stream) frames = { ...frames, shot: stream.STREAM_SHOT };
   const probe = trackMachine(referenceSmMHz);
@@ -952,22 +962,37 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     record.gpu = summarizeGpu(gpu);
     record.health = await checkHealth(p, 'after the GPU window');
     if (stream) {
-      const { STREAM_TILE_COUNT } = stream;
-      const progress = await p.evaluate<{
-        tiles: { tile: number; readyAt?: number; firstFrame?: number; error?: string }[];
-        resources: { bytes: number }[];
-      }>('__bench.streaming()');
-      const failures = progress.tiles.filter(tile => tile.error !== undefined);
-      const ready = progress.tiles.filter(tile => tile.readyAt !== undefined).length;
-      const seen = progress.tiles.filter(tile => tile.firstFrame !== undefined).length;
-      record.streaming = { ...progress, ready, seen };
+      const { STREAM_TILE_COUNT, STREAM_TILE_FRAMES } = stream;
+      const measured = await p.evaluate<StreamProgress>('__bench.streaming()');
+      const window = {
+        at: measured.at, expected: STREAM_TILE_COUNT, requested: measured.tiles.length,
+        ready: measured.tiles.filter(tile => tile.readyAt !== undefined).length,
+        seen: measured.tiles.filter(tile => tile.firstFrame !== undefined).length,
+      };
+      record.streaming = { ...measured, window };
+      if (window.requested !== STREAM_TILE_COUNT) {
+        throw new InvalidRun('page-error', `stream requested ${window.requested}/${STREAM_TILE_COUNT} tiles during the measured windows`);
+      }
+      // An uncapped window can end before asynchronous imports finish. Preserve its
+      // measured coverage and verify the completed flight outside the timing windows.
+      const lastFrame = STREAM_TILE_COUNT * STREAM_TILE_FRAMES - 1;
+      const settled = await p.evaluate<StreamProgress>(`__bench.renderAt(${lastFrame}).then(() => __bench.streaming())`, 300000);
+      const failures = settled.tiles.filter(tile => tile.error !== undefined);
+      const ready = settled.tiles.filter(tile => tile.readyAt !== undefined).length;
+      const seen = settled.tiles.filter(tile => tile.firstFrame !== undefined).length;
+      record.streaming = { ...settled, window, ready, seen };
       if (failures.length) throw new InvalidRun('page-error', `stream tile ${failures[0].tile}: ${failures[0].error}`);
-      if (ready !== STREAM_TILE_COUNT || progress.tiles.at(-1)?.firstFrame === undefined) {
+      if (ready !== STREAM_TILE_COUNT || settled.tiles.at(-1)?.firstFrame === undefined) {
         throw new InvalidRun('page-error', `stream incomplete: ${ready}/${STREAM_TILE_COUNT} prepared, ${seen} drawn`);
       }
-      if (spec.engine !== 'null' && progress.resources.filter(asset => asset.bytes > 0).length !== STREAM_TILE_COUNT) {
+      if (spec.engine !== 'null' && settled.resources.filter(asset => asset.bytes > 0).length !== STREAM_TILE_COUNT) {
         throw new InvalidRun('page-error', `expected ${STREAM_TILE_COUNT} streamed file requests with response bytes`);
       }
+      const lastShot = await screenshot(p, spec.width, spec.height, null);
+      checkLit(spec, lastShot, 'at the end of the stream');
+      record.streamLast = { frame: lastFrame, meanLuma: lastShot.meanLuma, litFraction: lastShot.litFraction };
+      const streamHealth = await checkHealth(p, 'after the completed stream');
+      if (Number(streamHealth.gpuErrors) > 0) throw new InvalidRun('page-error', String(streamHealth.lastGpuError ?? 'GPU error in stream'));
     }
     if (spec.heap) {
       const h0 = await heapUsage(p, true);
@@ -1376,11 +1401,13 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
     L.push('');
   }
   const merged = (meta.sources?.length ?? 0) > 1;
-  L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytesFmt(meta.machine.memory)}), ${meta.chrome}. Engine tree hash ${meta.engineHash} (src/ + shaders/). Mode: ${meta.quick ? 'quick' : 'full'}, ${meta.reps} repetition(s), engines interleaved${merged ? ' within each run' : ''}.`, '');
+  const timed = runs.some(r => r.scene !== 'bundle');
+  if (timed) L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytesFmt(meta.machine.memory)}), ${meta.chrome}. Engine tree hash ${meta.engineHash} (src/ + shaders/). Mode: ${meta.quick ? 'quick' : 'full'}, ${meta.reps} repetition(s), engines interleaved${merged ? ' within each run' : ''}.`, '');
+  else L.push(`The bundle sizes come from the build with engine tree hash ${meta.engineHash} (src/ and shaders/).`, '');
   if (merged) L.push(`Merged from runs ${meta.sources.join(', ')} (later runs replace earlier ones per engine and scene; the replaced rows keep an \`@run\` suffix). **Every × compares an engine with the Zorza.js row measured in the same run**, so the machine state matches; the \`ref\` mark shows which row that is. A zorza-only re-run appears as the plain \`zorza\` row next to its own \`null\` control and carries no ratios: compare its null row with \`null@run\` to see how much the machine itself changed between runs.`, '');
   L.push(`Versions: ${Object.entries(meta.versions).map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
-  L.push(`Background load (1-min load average) min ${meta.background.min} / median ${meta.background.median} / max ${meta.background.max} over ${runs.length} runs.`, '');
-  if (meta.perEngine) {
+  if (timed) L.push(`Background load (1-min load average) min ${meta.background.min} / median ${meta.background.median} / max ${meta.background.max} over ${runs.length} runs.`, '');
+  if (timed && meta.perEngine) {
     L.push('| engine | measured (UTC) | engine tree hash | 1-min load avg min / median / max | runs (failed) |', '|---|---|---|---|---|');
     for (const [e, p] of Object.entries(meta.perEngine as Record<string, any>)) {
       L.push(`| ${e} | ${String(p.from ?? '?').slice(0, 16)} → ${String(p.to ?? '?').slice(11, 16)} | ${p.tree || e.startsWith('zorza') ? p.engineHash.join(', ') : '–'} | ${p.loadavg.min} / ${p.loadavg.median} / ${p.loadavg.max} | ${p.runs} (${p.failed}) |`);
@@ -1404,6 +1431,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
       '| Engine | Minified | gzip -9 | Brotli 11 |', '|---|---:|---:|---:|');
     for (const { engine, bundle } of bundles) L.push(`| ${engine} | ${bundle.minified} | ${bundle.gzip} | ${bundle.brotli} |`);
     L.push('');
+    if (!timed) return L.join('\n');
   } else if (meta.bundleBytes) {
     L.push(`Built bundles (minified): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
   }

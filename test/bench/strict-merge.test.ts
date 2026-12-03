@@ -45,6 +45,15 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   const margins = JSON.parse(await readFile(join(results, 'merged-gate-margins.json'), 'utf8'));
   assert.equal(margins.validated, false);
 
+  await save('stream-tail', [{
+    ...row('stream', 1, 1), mode: 'uncapped',
+    streaming: { ready: 16, window: { expected: 16, seen: 2 } },
+  }]);
+  assert.equal(merge('stream-tail').status, 0);
+  const streamReport = JSON.parse(await readFile(join(results, 'merged.json'), 'utf8'));
+  assert.deepEqual(streamReport.runs[0].dirty, ['stream displayed 2/16 tiles during the measured windows']);
+  assert.equal(merge('stream-tail', '--strict').status, 2);
+
   const { strictReference: _reference, ...oldRow } = row('static10k', 1, 1);
   await save('legacy', [oldRow]);
   const legacy = merge('legacy', '--strict');
