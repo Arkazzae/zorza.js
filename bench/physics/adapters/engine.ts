@@ -8,8 +8,9 @@
 // handle, until the body is created.
 
 import * as P from '../../../src/physics/index.ts';
-import type { PhysicsAdapter, Settings } from '../runner.ts';
+import type { PhysicsAdapter, Settings, StepDiagnostics } from '../runner.ts';
 import type { PBody, PScene, PShape } from '../scenes.ts';
+import { trackPairMotion } from '../pair-motion.ts';
 
 export function createAdapter(): PhysicsAdapter {
   let world: P.World | null = null;
@@ -18,6 +19,10 @@ export function createAdapter(): PhysicsAdapter {
   const hit = new P.RayHit();
   const p = [0, 0, 0], q = [0, 0, 0, 1];
   const shapes = new Map<string, P.Shape>();
+  const sweepOptions = [
+    'substeps', 'iterations', 'contactSlop', 'blockSweeps', 'maxRelaxIterations', 'relaxBudget',
+    'collisionSubsteps', 'jointPasses', 'jointSubstepProjection', 'timeToSleep', 'sleepThreshold',
+  ] as const;
   const shapeOf = (s: PShape): P.Shape => {
     const key = JSON.stringify(s);
     let sh = shapes.get(key);
@@ -38,8 +43,8 @@ export function createAdapter(): PhysicsAdapter {
     async init() {},
     build(scene: PScene, settings: Settings) {
       const opts: P.WorldOptions = { gravity: [0, -9.81, 0], timestep: 1 / 60, maxBodies: scene.bodies.length + 8, maxJoints: Math.max(16, scene.joints.length + 1) };
-      if (settings.substeps) opts.substeps = settings.substeps;
-      if (settings.iterations) opts.iterations = settings.iterations;
+      for (const key of sweepOptions) if (settings[key] !== undefined) opts[key] = settings[key];
+      if (settings.supportPass !== undefined) opts.supportPass = settings.supportPass !== 0;
       world = new P.World(opts);
       current = scene;
       shapes.clear();
@@ -61,9 +66,33 @@ export function createAdapter(): PhysicsAdapter {
       out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = q[0]; out[4] = q[1]; out[5] = q[2]; out[6] = q[3];
     },
     awake(i) { return world!.isAwake(ids[i]); },
+    instrument(pairs) {
+      const w = world!;
+      w.setClock(() => performance.now());
+      const samplePairs = pairs ? trackPairMotion(w) : undefined;
+      const before = new Float64Array(P.COUNT_SIZE);
+      const beforeMs = new Float64Array(P.PHASE_COUNT);
+      return (): StepDiagnostics => {
+        const c = w.counters;
+        const parts = Object.fromEntries(P.PHASE_NAMES.map((name, i) => [name, w.timings[i] - beforeMs[i]]));
+        const sample = {
+          narrow: c[P.COUNT_NARROW] - before[P.COUNT_NARROW],
+          constraints: c[P.COUNT_CONSTRAINTS] - before[P.COUNT_CONSTRAINTS],
+          visits: c[P.COUNT_VISITS] - before[P.COUNT_VISITS],
+          passes: c[P.COUNT_PASSES] - before[P.COUNT_PASSES],
+          manifolds: w.stats.manifolds,
+          phasesMs: parts,
+          pairMotion: samplePairs?.(),
+        };
+        before.set(c);
+        beforeMs.set(w.timings);
+        return sample;
+      };
+    },
     describe() {
       const c = world!.config;
-      return { substeps: c.substeps, iterations: c.iterations, collisionSubsteps: c.collisionSubsteps, relaxIterations: c.relaxIterations, contactMode: c.contactMode, supportPass: c.supportPass, sleep: c.enableSleep };
+      return { ...Object.fromEntries(sweepOptions.map(key => [key, c[key]])),
+        relaxIterations: c.relaxIterations, contactMode: c.contactMode, supportPass: c.supportPass, sleep: c.enableSleep };
     },
     dispose() { world = null; current = null; },
   };

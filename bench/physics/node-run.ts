@@ -43,7 +43,7 @@ async function load(id: string): Promise<PhysicsAdapter> {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { engine: { type: 'string' }, scene: { type: 'string' }, settings: { type: 'string', default: '{}' }, heap: { type: 'boolean', default: false }, seed: { type: 'string', default: '1' }, analyze: { type: 'boolean', default: false }, 'probe-geometry': { type: 'boolean', default: false } } });
+  const { values } = parseArgs({ options: { engine: { type: 'string' }, scene: { type: 'string' }, settings: { type: 'string', default: '{}' }, heap: { type: 'boolean', default: false }, seed: { type: 'string', default: '1' }, analyze: { type: 'boolean', default: false }, diagnostics: { type: 'boolean', default: false }, 'pair-motion': { type: 'boolean', default: false }, 'probe-geometry': { type: 'boolean', default: false } } });
   const settings = JSON.parse(values.settings) as Settings;
   const t0 = performance.now();
   const adapter = await load(values.engine!);
@@ -70,7 +70,8 @@ async function main(): Promise<void> {
     return;
   }
   if (values.analyze) {
-    process.stdout.write(JSON.stringify(analyzeScene(adapter, values.scene!, settings, Number(values.seed))) + '\n');
+    const diagnostics = values['pair-motion'] ? 'pairs' : values.diagnostics ? 'phases' : undefined;
+    process.stdout.write(JSON.stringify(analyzeScene(adapter, values.scene!, settings, Number(values.seed), diagnostics)) + '\n');
     return;
   }
   if (values['probe-geometry']) {
