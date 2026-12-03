@@ -18,6 +18,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `static10k:merge=0` | Same as `static10k`, with spatial static merging off in every engine (1st resolution only) | Draw-call stress test on the same camera path |
 | `instances100k` | 100,000 instances of 4 small meshes, 6 tints, ground plane, 4 point lights | Every instance position and rotation rewritten |
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
+| `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
@@ -88,7 +89,7 @@ We use competent production practices in every engine (no strawmen):
 
 | Engine | Setup |
 | --- | --- |
-| Zorza (`adapters/zorza.ts`) | Public API only, `tier: 'high'`, `lightCulling: 'auto'`; statics merged per 16 m chunk and material into bundles; `instances100k` writes `scene.transforms` + `markMoved`; `skinned200` writes flat FK into `scene.joints` (timed in `sync`); `particles100k` uses `SceneOptions.particles` |
+| Zorza (`adapters/zorza.ts`) | Public API only, `tier: 'high'`, `lightCulling: 'auto'`; statics merged per 16 m chunk and material into bundles; `instances100k` writes `scene.transforms` + `markMoved`; `skinned200` sends local rotations to the animation world in `sync`; `particles100k` uses `SceneOptions.particles` |
 | three.js (`adapters/three-common.ts`) | Merged static chunks (`matrixAutoUpdate = false`), frustum culling on; `InstancedMesh` with `DynamicDrawUsage` and inline matrix compose (`frustumCulled = false`); `SkinnedMesh` + `Skeleton`; WebGPU `ClusteredLighting` (32 px tiles × 24 slices); WebGPU instanced `SpriteNodeMaterial` for particles |
 | Babylon.js (`adapters/babylon-common.ts`) | Right-handed CCW, `skipPointerMovePicking`, `blockMaterialDirtyMechanism`, frozen materials; frozen merged statics; thin instances (`thinInstanceBufferUpdated('matrix')`); `ClusteredLightContainer`; `:snapshot=fast` uses `SnapshotRenderingHelper` FAST mode; `GPUParticleSystem` for particles |
 | PlayCanvas (`adapters/playcanvas-common.ts`) | Engine-only `AppBase` driven by harness; merged 16 m static chunks; hardware instancing grouped by mesh and color (24 draws); `SkinInstance` over shared `Mesh`/`Skin`; clustered lighting (`lighting.maxLights = 501`, 24×4×24 cells) |
