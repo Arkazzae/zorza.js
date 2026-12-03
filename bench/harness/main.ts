@@ -144,6 +144,11 @@ canvas.width = width;
 canvas.height = height;
 
 let adapter: Adapter;
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  pause();
+  adapter?.destroy?.();
+});
 let scene: Pick<Scene, 'camera' | 'update'> | null = null;
 let flight: ReturnType<typeof createStreamFlight> | null = null;
 let checkLabels: (() => void) | undefined;

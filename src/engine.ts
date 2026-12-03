@@ -35,8 +35,9 @@ import { fail } from './core/assert.ts';
 import { createCamera, type Camera } from './scene/camera.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
-  renderFrame, type RenderOutputOverride, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
+  renderFrame, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
 } from './render/renderer.ts';
+import { takeRenderOutput } from './render/internal-output.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
   despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
@@ -611,8 +612,7 @@ function destroyedEngine(what: string): never {
 }
 
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
-  const outputSymbol = Symbol.for('zorzajs.bench.renderOutput');
-  const output = (options as EngineOptions & { [outputSymbol]?: RenderOutputOverride })[outputSymbol];
+  const output = takeRenderOutput(options);
   const knobs = knobsFor(options.tier);
   const gpu = await createGpu(canvas, { ...options.gpu, onError: options.onError });
   let renderer: Renderer;

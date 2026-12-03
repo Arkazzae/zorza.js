@@ -4,9 +4,14 @@ import type { PostEffects } from './post-scene.ts';
 import tonemap from '../../shaders/post-tonemap.wgsl.ts';
 import { TONEMAP_NEUTRAL } from '../../src/render/post-tonemap.ts';
 
+export interface OpticalPresentation {
+  encode(encoder: GPUCommandEncoder, canvas: GPUTextureView, color: GPUTextureView, depth?: GPUTextureView): void;
+  destroy(): void;
+}
+
 export async function createOpticalPresentation(
   device: GPUDevice, format: GPUTextureFormat, width: number, height: number, effects: PostEffects, depth?: OpticalDepthInput, flipY = false,
-): Promise<(encoder: GPUCommandEncoder, canvas: GPUTextureView, color: GPUTextureView, depth?: GPUTextureView) => void> {
+): Promise<OpticalPresentation> {
   if (effects.dof && !depth) throw new Error('S6 shared depth of field needs the adapter depth format');
   const filter = effects.bloom || effects.dof
     ? await createOpticalWebGpu(device, width, height, effects.bloom, effects.dof ? depth : undefined, flipY)
@@ -42,21 +47,32 @@ fn fragment(@builtin(position) p: vec4f) -> @location(0) vec4f {
     filter?.destroy();
     throw error;
   }
-  const filterView = filter?.output.createView();
+  let filterView = filter?.output.createView();
   let input: GPUTextureView | undefined, bindings: GPUBindGroup | undefined;
-  return (encoder, canvas, scene, depthView) => {
-    filter?.encode(encoder, scene, depthView);
-    const color = filterView ?? scene;
-    if (input !== color) {
-      input = color;
-      bindings = device.createBindGroup({ label, layout: bindLayout, entries: [{ binding: 0, resource: color }] });
-    }
-    const pass = encoder.beginRenderPass({
-      label, colorAttachments: [{ view: canvas, loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 1 }, storeOp: 'store' }],
-    });
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindings!);
-    pass.draw(3);
-    pass.end();
+  let destroyed = false;
+  return {
+    encode(encoder, canvas, scene, depthView) {
+      if (destroyed) throw new Error('S6 optical presentation is destroyed');
+      filter?.encode(encoder, scene, depthView);
+      const color = filterView ?? scene;
+      if (input !== color) {
+        input = color;
+        bindings = device.createBindGroup({ label, layout: bindLayout, entries: [{ binding: 0, resource: color }] });
+      }
+      const pass = encoder.beginRenderPass({
+        label, colorAttachments: [{ view: canvas, loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 1 }, storeOp: 'store' }],
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, bindings!);
+      pass.draw(3);
+      pass.end();
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      filter?.destroy();
+      input = filterView = undefined;
+      bindings = undefined;
+    },
   };
 }

@@ -41,6 +41,8 @@ export interface Adapter {
   flush(): Promise<void>;
   /** Engine-reported numbers (draw calls, triangles, memory) and every deviation from the common settings. */
   info(): AdapterInfo;
+  /** Releases frame resources and the renderer when the benchmark page closes. */
+  destroy?(): void;
   /**
    * Load scene: called before init() so downloading overlaps device creation and pipeline
    * compilation, as an application would do it. `url` may be a comma-separated list.

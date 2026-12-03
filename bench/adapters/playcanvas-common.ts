@@ -61,10 +61,17 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
   let postFrame: CameraFrame | null = null;
-  let presentOptics: (() => void) | null = null;
+  let sharedOptics: { render(): void; destroy(): void } | null = null;
   let drawCallsLast = 0;
 
   const srgbColor = (c: readonly number[]): any => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
+
+  function releasePost(): void {
+    sharedOptics?.destroy();
+    sharedOptics = null;
+    postFrame?.destroy();
+    postFrame = null;
+  }
 
   function material(color: readonly number[], roughness: number, metallic: number, map: any, alpha?: MaterialData['alpha'], emissive?: MaterialData['emissive']): any {
     const m = new pc.StandardMaterial();
@@ -224,6 +231,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       notes.push(stockPunctual ? 'stock PlayCanvas punctual lighting with legacy diffuse calibration' : 'shared inverse-square punctual lights, normalized Lambert and correlated GGX visibility');
     },
     async build(s: Scene, a: FrameArrays) {
+      releasePost();
       // Not measured: PlayCanvas's particle system is not wired into this adapter (scene particles100k).
       if (s.particles) throw new Error('playcanvas adapter: scene particles100k is not supported (no particle system wired in)');
       arrays = a;
@@ -383,19 +391,36 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         const colorTexture = new pc.Texture(device, { width, height, format: pc.PIXELFORMAT_RGBA16F, mipmaps: false });
         const depthTexture = s.post.dof ? new pc.Texture(device, { width, height, format: pc.PIXELFORMAT_DEPTH, mipmaps: false }) : null;
         const target = new pc.RenderTarget({ colorBuffer: colorTexture, depthBuffer: depthTexture, depth: true, samples: 1 });
-        camera.camera.renderTarget = target;
-        camera.camera.toneMapping = pc.TONEMAP_NONE;
-        camera.camera.gammaCorrection = pc.GAMMA_NONE;
-        const color: GPUTextureView = colorTexture.impl.gpuTexture.createView();
-        const depth: GPUTextureView | undefined = depthTexture?.impl.gpuTexture.createView({ aspect: 'depth-only' });
-        const gpu: GPUDevice = device.wgpu, context: GPUCanvasContext = device.gpuContext;
-        const present = await createOpticalPresentation(gpu, device.canvasConfig.format, width, height, s.post,
-          { mode: 'forward-z', near: s.near, far: s.far });
-        presentOptics = () => {
-          const encoder = gpu.createCommandEncoder();
-          present(encoder, context.getCurrentTexture().createView(), color, depth);
-          gpu.queue.submit([encoder.finish()]);
+        const outputCamera = camera.camera;
+        const { toneMapping, gammaCorrection } = outputCamera;
+        const releaseTarget = (): void => {
+          outputCamera.renderTarget = null;
+          outputCamera.toneMapping = toneMapping;
+          outputCamera.gammaCorrection = gammaCorrection;
+          target.destroy();
+          target.destroyTextureBuffers();
         };
+        try {
+          outputCamera.renderTarget = target;
+          outputCamera.toneMapping = pc.TONEMAP_NONE;
+          outputCamera.gammaCorrection = pc.GAMMA_NONE;
+          const color: GPUTextureView = colorTexture.impl.gpuTexture.createView();
+          const depth: GPUTextureView | undefined = depthTexture?.impl.gpuTexture.createView({ aspect: 'depth-only' });
+          const gpu: GPUDevice = device.wgpu, context: GPUCanvasContext = device.gpuContext;
+          const present = await createOpticalPresentation(gpu, device.canvasConfig.format, width, height, s.post,
+            { mode: 'forward-z', near: s.near, far: s.far });
+          sharedOptics = {
+            render() {
+              const encoder = gpu.createCommandEncoder();
+              present.encode(encoder, context.getCurrentTexture().createView(), color, depth);
+              gpu.queue.submit([encoder.finish()]);
+            },
+            destroy() { present.destroy(); releaseTarget(); },
+          };
+        } catch (error) {
+          releaseTarget();
+          throw error;
+        }
         notes.push('shared optics, single-sample HDR');
       } else if (s.post?.bloom || s.post?.dof || linearBlend) {
         postFrame = new CameraFrame(app, camera.camera);
@@ -455,7 +480,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     render() {
       app.update(1 / 60);
       app.render();
-      presentOptics?.();
+      sharedOptics?.render();
       drawLabels?.();
       // AppBase.tick (bypassed: the harness owns the loop) would move this counter into app.stats.
       drawCallsLast = device._drawCallsPerFrame;
@@ -471,8 +496,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     info(): AdapterInfo {
       return {
         drawCalls: drawCallsLast, triangles: app?.stats?.frame?.triangles,
-        msaa: presentOptics ? 1 : device?.samples, hdrTarget: postFrame !== null || presentOptics !== null,
-        toneMapping: presentOptics ? 'shared Neutral output' : postFrame ? 'TONEMAP_NEUTRAL (CameraFrame)' : 'TONEMAP_NEUTRAL (in shader)',
+        msaa: sharedOptics ? 1 : device?.samples, hdrTarget: postFrame !== null || sharedOptics !== null,
+        toneMapping: sharedOptics ? 'shared Neutral output' : postFrame ? 'TONEMAP_NEUTRAL (CameraFrame)' : 'TONEMAP_NEUTRAL (in shader)',
         lightPath: 'clustered (world-space cell grid)',
         gpuBufferBytes: app?.stats?.vram?.vb !== undefined ? app.stats.vram.vb + app.stats.vram.ib : undefined,
         gpuTextureBytes: app?.stats?.vram?.tex,
@@ -480,6 +505,11 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         ...(closedParticles ? { closedFormParticles: closedParticles.work() } : {}),
         notes,
       };
+    },
+    destroy() {
+      releasePost();
+      app?.destroy();
+      app = null;
     },
     prefetch(url: string, timings: LoadTimings) {
       prefetched = fetchGlb(url).then(b => { timings.fetched = performance.now(); return b; });

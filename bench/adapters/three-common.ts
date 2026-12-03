@@ -39,12 +39,17 @@ import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import type { PostEffects } from '../shared/post-scene.ts';
 
+export interface ThreePost {
+  render(): void;
+  destroy(): void;
+}
+
 export interface ThreeExtras {
   ClusteredLighting?: any;
   CSM?: any;
   CSMShadowNode?: any;
   GLTFLoader: any;
-  makePost(renderer: any, scene: any, camera: any, width: number, height: number, effects: PostEffects): (() => void) | Promise<() => void>;
+  makePost(renderer: any, scene: any, camera: any, width: number, height: number, effects: PostEffects): ThreePost | Promise<ThreePost>;
 }
 
 /** Seconds of particle time per rendered frame (the harness's 60 frames per simulated second). */
@@ -132,7 +137,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let renderer: any;
   let scene3: any;
   let camera: any;
-  let renderPost: (() => void) | null = null;
+  let renderPost: ThreePost | null = null;
   let sharedOptics = false;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
@@ -299,6 +304,9 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       renderer.setClearColor(0x000000, 1);
     },
     async build(s: Scene, a: FrameArrays) {
+      renderPost?.destroy();
+      renderPost = null;
+      sharedOptics = false;
       arrays = a;
       scene3 = new THREE.Scene();
       updateShadowCamera = null;
@@ -542,9 +550,15 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       if (particles) stepParticles(particles);
     },
     render() {
-      if (renderPost) renderPost();
+      if (renderPost) renderPost.render();
       else renderer.render(scene3, camera);
       drawLabels?.();
+    },
+    destroy() {
+      renderPost?.destroy();
+      renderPost = null;
+      renderer?.dispose();
+      renderer = null;
     },
     async flush() {
       if (backend === 'webgpu') await renderer.backend.device.queue.onSubmittedWorkDone();
