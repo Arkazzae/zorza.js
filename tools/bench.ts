@@ -42,6 +42,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench-machine.ts';
+import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench-trees.ts';
 import { build } from './build.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { decodePng, encodePng } from './png.ts';
@@ -70,7 +71,9 @@ const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
 const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'];
 const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
 
-const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) ? 'zorza' : engine;
+let engineTrees = new Map<string, BenchTree>();
+const treeOf = (engine: string): BenchTree | undefined => engineTrees.get(engine.split(':')[0]);
+const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) || engineTrees.has(engine) ? 'zorza' : engine;
 type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: string[]; platform: 'linux' | 'darwin'; rerun?: string };
 
 /**
@@ -84,13 +87,19 @@ function specQuery(engineSpec: string, sceneSpec: string): string {
   return [`engine=${engineBuild(engine)}`, `scene=${scene}`, ep, sp].filter(Boolean).join('&');
 }
 
+function benchPageUrl(port: number, engine: string, scene: string, width: number, height: number): string {
+  const tree = treeOf(engine);
+  const prefix = tree ? `/trees/${tree.name}` : '';
+  return `http://127.0.0.1:${port}${prefix}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}`;
+}
+
 /** Frame counts: both modes stop and photograph frame `shot` before the measured windows. */
 interface Frames { shot: number; cpu: number; gpu: number; heap: number }
 const FULL: Frames = { shot: 180, cpu: 480, gpu: 240, heap: 900 };
 const QUICK: Frames = { shot: 180, cpu: 300, gpu: 150, heap: 900 };
 
 /** The build being measured (engine tree hash and build time), stamped on every run record. */
-const currentBuild = { engineHash: '?', builtAt: '?' };
+const currentBuild: BenchBuild = { engineHash: '?', builtAt: '?' };
 const launchOptions: { when?: string; cpuList?: string } = {};
 
 // ---------------------------------------------------------------------------
@@ -108,7 +117,7 @@ function dist(v: readonly number[]): { mean: number; p50: number; p95: number; p
   return { mean: round(mean(v), 4), p50: round(percentile(v, 50), 4), p95: round(percentile(v, 95), 4), p99: round(percentile(v, 99), 4), max: round(Math.max(...v), 4) };
 }
 
-async function hashTree(dirs: string[]): Promise<string> {
+async function hashTree(dirs: string[], root = ENGINE_ROOT): Promise<string> {
   const h = createHash('sha256');
   const walk = async (d: string): Promise<void> => {
     const entries = (await readdir(d, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name.localeCompare(b.name));
@@ -116,10 +125,10 @@ async function hashTree(dirs: string[]): Promise<string> {
       if (e.name.startsWith('.')) continue;
       const p = join(d, e.name);
       if (e.isDirectory()) await walk(p);
-      else { h.update(relative(ENGINE_ROOT, p)); h.update(await readFile(p)); }
+      else { h.update(relative(root, p)); h.update(await readFile(p)); }
     }
   };
-  for (const d of dirs) await walk(join(ENGINE_ROOT, d));
+  for (const d of dirs) await walk(join(root, d));
   return h.digest('hex').slice(0, 16);
 }
 
@@ -408,6 +417,28 @@ async function buildSuite(parts: { render: boolean; physics: boolean; quality?: 
   return { ms: Math.round(performance.now() - t0), warnings, bundleBytes };
 }
 
+async function buildEngineTrees(skip: boolean): Promise<void> {
+  for (const tree of engineTrees.values()) {
+    const source = await stat(join(tree.root, 'src', 'engine.ts')).catch(() => null);
+    if (!source?.isFile()) throw new Error(`--zorza-tree ${tree.name} does not contain src/engine.ts: ${tree.root}`);
+    const engineHash = await hashTree(['src', 'shaders'], tree.root);
+    const infoFile = join(tree.output, 'build-info.json');
+    if (skip) {
+      const info = JSON.parse(await readFile(infoFile, 'utf8').catch(() => '{}')) as Partial<BenchBuild>;
+      if (info.engineHash !== engineHash || typeof info.builtAt !== 'string') {
+        throw new Error(`--skip-build cannot find the current build for ${tree.name} (${engineHash})`);
+      }
+      tree.build = { engineHash, builtAt: info.builtAt };
+    } else {
+      const result = await build({ root: tree.root, outDir: tree.output, dirs: ['src', 'shaders'] });
+      for (const warning of result.warnings) console.warn(`bench: ${tree.name} build warning: ${warning}`);
+      tree.build = { engineHash, builtAt: new Date().toISOString() };
+      await writeFile(infoFile, JSON.stringify(tree.build));
+    }
+    console.log(`bench: ${tree.name} tree ${engineHash}`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // server: bench/.out at /, bench/.data at /data/, bench/.models at /models/, cross-origin isolated, no caching
 
@@ -422,7 +453,10 @@ async function startBenchServer(): Promise<{ port: number; close(): Promise<void
     const url = new URL(req.url ?? '/', 'http://x');
     let path: string;
     try { path = decodeURIComponent(url.pathname); } catch { path = url.pathname; }
-    const [root, rel] = path.startsWith('/data/') ? [DATA, path.slice(6)] : path.startsWith('/models/') ? [MODELS, path.slice(8)] : [OUT, path.slice(1)];
+    const tree = path.startsWith('/trees/') ? benchTreeRequest(path, engineTrees, OUT) : undefined;
+    if (tree === null) { res.writeHead(404); res.end(); return; }
+    const [root, rel] = tree ? [tree.root, tree.path]
+      : path.startsWith('/data/') ? [DATA, path.slice(6)] : path.startsWith('/models/') ? [MODELS, path.slice(8)] : [OUT, path.slice(1)];
     const file = resolve(root, rel);
     const info = file.startsWith(root + sep) ? await stat(file).catch(() => null) : null;
     if (!info?.isFile()) { res.writeHead(path === '/favicon.ico' ? 204 : 404); res.end(); return; }
@@ -784,7 +818,9 @@ function checkLit(spec: RunSpec, shot: ShotStats, what: string): void {
 async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMHz?: SmClocks): Promise<Record<string, unknown>> {
   const probe = trackMachine(referenceSmMHz);
   const bg = backgroundLoad();
-  const record: Record<string, unknown> = { ...spec, background: bg, machine: probe.data, ...currentBuild };
+  const tree = treeOf(spec.engine);
+  const record: Record<string, unknown> = { ...spec, background: bg, machine: probe.data,
+    engineTree: tree?.name, ...(tree?.build ?? currentBuild) };
   record.straysKilled = killStrays();
   const launch = ++launchCount;
   const key = `${spec.engine}|${spec.scene}|${spec.width}x${spec.height}`;
@@ -796,7 +832,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
       await probe.start();
     });
     record.chrome = { version: b.version, flags: b.flags, cpuList: b.cpuList };
-    const url = `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(spec.engine, spec.scene)}&w=${spec.width}&h=${spec.height}`;
+    const url = benchPageUrl(port, spec.engine, spec.scene, spec.width, spec.height);
     const p = await openPage(b, url, spec.width, spec.height);
     await waitReady(p, 300000);
     const state = await p.evaluate('({ setup: __bench.setup, info: __bench.info, canvas: __bench.canvas, coi: __bench.crossOriginIsolated, gpuTimer: __bench.gpuTimer })');
@@ -968,7 +1004,9 @@ async function gpuAdapter(port: number, beforeSpawn?: () => Promise<void>): Prom
 
 async function runLoad(engine: string, rep: number, port: number, width: number, height: number, shotFile: string, file: string, referenceSmMHz?: SmClocks): Promise<Record<string, unknown>> {
   const probe = trackMachine(referenceSmMHz);
-  const record: Record<string, unknown> = { engine, scene: 'load', width, height, rep, file, background: backgroundLoad(), machine: probe.data, ...currentBuild };
+  const tree = treeOf(engine);
+  const record: Record<string, unknown> = { engine, scene: 'load', width, height, rep, file, background: backgroundLoad(),
+    machine: probe.data, engineTree: tree?.name, ...(tree?.build ?? currentBuild) };
   let b: Browser | undefined;
   try {
     b = await launchChrome(width, height, false, async () => {
@@ -976,7 +1014,7 @@ async function runLoad(engine: string, rep: number, port: number, width: number,
       await probe.start();
     });
     record.chrome = { version: b.version, flags: b.flags, cpuList: b.cpuList };
-    const url = `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(engine, 'load')}&w=${width}&h=${height}&file=${encodeURIComponent(file)}`;
+    const url = `${benchPageUrl(port, engine, 'load', width, height)}&file=${encodeURIComponent(file)}`;
     let peak = 0, samples = 0;
     probe.mark('load');
     const p = await openPage(b, url, width, height);
@@ -1048,6 +1086,27 @@ async function prepareLoadData(): Promise<{ glb: string; packs: string[]; bytes:
   const packs = (await readdir(packDir)).filter(f => f.endsWith('.bin')).sort();
   for (const f of packs) bytes[`packs/${f}`] = (await stat(join(packDir, f))).size;
   return { glb: '/data/load.glb', packs: packs.map(f => `/data/packs/${f}`), bytes };
+}
+
+async function prepareTreeLoadData(tree: Pick<BenchTree, 'name' | 'root'>): Promise<string> {
+  const parts = (await readdir(DATA)).filter(name => /^load-part\d+\.glb$/.test(name)).sort();
+  if (!parts.length) throw new Error('no generated load-scene GLBs found');
+  const packTreeHash = await hashTree(['src', 'tools'], tree.root);
+  const relativeDir = `tree-packs/${packTreeHash}`;
+  const packDir = join(DATA, relativeDir);
+  await mkdir(packDir, { recursive: true });
+  const files = parts.map((_, index) => `load-${index}.bin`);
+  const assetVersion = await readFile(join(DATA, 'version.txt'), 'utf8');
+  const marker = join(packDir, 'version.txt');
+  const complete = await readFile(marker, 'utf8').catch(() => '');
+  if (complete !== assetVersion || !(await Promise.all(files.map(name => stat(join(packDir, name)).catch(() => null)))).every(file => file?.size)) {
+    const args = [join(tree.root, 'tools', 'pack.ts'), '--out-dir', packDir];
+    parts.forEach((name, index) => args.push('--group', `load-${index}`, join(DATA, name)));
+    const pack = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    if (pack.status !== 0) throw new Error(`${tree.name} packer failed:\n${pack.error?.message ?? pack.stderr}`);
+    await writeFile(marker, assetVersion);
+  }
+  return files.map(name => `/data/${relativeDir}/${name}`).join(',');
 }
 
 // ---------------------------------------------------------------------------
@@ -1149,15 +1208,17 @@ const ratio = (v: number, ref: number, higherIsBetter = false): string => {
 /** Zorza's own rows and the null floor: no ratio of their own. */
 const isOwn = (e: string): boolean => /^(zorza(?:-aa[12])?|null)(@|$)/.test(e);
 /** The Zorza.js row measured in the same run as `e` (falls back to the plain zorza row). */
-function refKeyFor(agg: Record<string, any>, prefix: string, e: string): string | null {
+function refKeyFor(agg: Record<string, any>, prefix: string, e: string, referenceEngine = 'zorza'): string | null {
   const src = agg[prefix + e]?.sources?.[0];
-  const own = Object.keys(agg).filter(k => k.startsWith(prefix) && /^zorza(@|$)/.test(k.slice(prefix.length)));
-  return own.find(k => src !== undefined && agg[k].sources?.[0] === src) ?? (agg[prefix + 'zorza'] ? prefix + 'zorza' : null);
+  const own = Object.keys(agg).filter(k => k.startsWith(prefix) && k.slice(prefix.length).split('@')[0] === referenceEngine);
+  return own.find(k => src !== undefined && agg[k].sources?.[0] === src) ?? (agg[prefix + referenceEngine] ? prefix + referenceEngine : null);
 }
 const bytesFmt = (v: number): string => !Number.isFinite(v) ? 'n/a' : Math.abs(v) >= 1 << 20 ? `${(v / (1 << 20)).toFixed(1)} MiB` : Math.abs(v) >= 1024 ? `${(v / 1024).toFixed(1)} KiB` : `${Math.round(v)} B`;
 
 function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run[]): string {
   const L: string[] = [];
+  const referenceEngine: string = meta.referenceEngine ?? 'zorza';
+  const isReference = (engine: string): boolean => engine.split('@')[0] === referenceEngine;
   L.push(`# Benchmark results ${meta.date}`, '');
   if (meta.performanceGate) {
     const gate: GateReport = meta.performanceGate;
@@ -1183,7 +1244,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
   if (meta.perEngine) {
     L.push('| engine | measured (UTC) | engine tree hash | 1-min load avg min / median / max | runs (failed) |', '|---|---|---|---|---|');
     for (const [e, p] of Object.entries(meta.perEngine as Record<string, any>)) {
-      L.push(`| ${e} | ${String(p.from ?? '?').slice(0, 16)} → ${String(p.to ?? '?').slice(11, 16)} | ${e.startsWith('zorza') ? p.engineHash.join(', ') : '–'} | ${p.loadavg.min} / ${p.loadavg.median} / ${p.loadavg.max} | ${p.runs} (${p.failed}) |`);
+      L.push(`| ${e} | ${String(p.from ?? '?').slice(0, 16)} → ${String(p.to ?? '?').slice(11, 16)} | ${p.tree || e.startsWith('zorza') ? p.engineHash.join(', ') : '–'} | ${p.loadavg.min} / ${p.loadavg.median} / ${p.loadavg.max} | ${p.runs} (${p.failed}) |`);
     }
     L.push('');
   }
@@ -1205,12 +1266,12 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
       L.push(`## ${scene} @ ${res}`, '');
       const prefix = `${scene}|${res}|`;
       const engines = Object.keys(agg).filter(k => k.startsWith(prefix)).map(k => k.split('|')[2]);
-      const refs = new Set(engines.filter(e => !isOwn(e)).map(e => refKeyFor(agg, prefix, e)).filter(Boolean));
+      const refs = new Set(engines.filter(e => !isOwn(e) && !isReference(e)).map(e => refKeyFor(agg, prefix, e, referenceEngine)).filter(Boolean));
       L.push('| engine | engine CPU ms | × | update ms | sync ms | render ms | uncapped CPU ms | uncapped CPU excl. API ms | uncapped fps | × | GPU busy ms | × | GPU span ms | p99 ms | dropped | alloc B/frame | retained | GCs | JS heap | draws | shot corr |');
       L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
       for (const e of engines) {
         const a = agg[prefix + e];
-        const ref = agg[refKeyFor(agg, prefix, e) ?? ''];
+        const ref = agg[refKeyFor(agg, prefix, e, referenceEngine) ?? ''];
         const gcs = Number.isFinite(a.heap.minorGc.median) ? `${a.heap.minorGc.median}+${a.heap.majorGc.median}` : 'n/a';
         const x = (v: string): string => (refs.has(prefix + e) ? 'ref' : isOwn(e) ? '–' : v);
         L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.engineCpu, 3)} | ${fmt(a.uncapped.engineCpuWithoutGpuApi, 3)} | ${fmt(a.uncapped.fps, 1)}${a.nearFloor ? ` **near floor (${a.floorRatio}× null)**` : ''} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpuBusy, 2)} | ${x(ratio(a.uncapped.gpuBusy.median, ref?.uncapped.gpuBusy.median))} | ${fmt(a.uncapped.gpu, 2)} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
@@ -1249,12 +1310,13 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
   if (loadKeys.length) {
     L.push('## load', '');
     L.push(`Files: ${Object.entries(meta.loadBytes ?? {}).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}. Local server, no network shaping, no HTTP cache (Cache-Control: no-store).`, '');
-    const loadRefs = new Set(loadKeys.map(k => k.split('|')[1]).filter(e => !isOwn(e)).map(e => refKeyFor(agg, 'load|', e)).filter(Boolean));
+    const loadRefs = new Set(loadKeys.map(k => k.split('|')[1]).filter(e => !isOwn(e) && !isReference(e))
+      .map(e => refKeyFor(agg, 'load|', e, referenceEngine)).filter(Boolean));
     L.push('| engine | first frame ms | × | module ms | fetched ms | parsed ms | uploaded ms | first submit ms | peak JS heap (sampled) | heap after load |');
     L.push('|---|---|---|---|---|---|---|---|---|---|');
     for (const k of loadKeys) {
       const a = agg[k], e = k.split('|')[1];
-      L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${fmt(a.firstFrameMs, 0)} | ${loadRefs.has(k) ? 'ref' : isOwn(e) ? '–' : ratio(a.firstFrameMs.median, agg[refKeyFor(agg, 'load|', e) ?? '']?.firstFrameMs.median)} | ${fmt(a.moduleMs, 0)} | ${fmt(a.fetchedMs, 0)} | ${fmt(a.parsedMs, 0)} | ${fmt(a.uploadedMs, 0)} | ${fmt(a.firstSubmitMs, 0)} | ${bytesFmt(a.peakHeap.median)} | ${bytesFmt(a.heapAfterLoad.median)} |`);
+      L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${fmt(a.firstFrameMs, 0)} | ${loadRefs.has(k) ? 'ref' : isOwn(e) ? '–' : ratio(a.firstFrameMs.median, agg[refKeyFor(agg, 'load|', e, referenceEngine) ?? '']?.firstFrameMs.median)} | ${fmt(a.moduleMs, 0)} | ${fmt(a.fetchedMs, 0)} | ${fmt(a.parsedMs, 0)} | ${fmt(a.uploadedMs, 0)} | ${fmt(a.firstSubmitMs, 0)} | ${bytesFmt(a.peakHeap.median)} | ${bytesFmt(a.heapAfterLoad.median)} |`);
     }
     L.push('');
   }
@@ -1284,6 +1346,7 @@ async function main(): Promise<void> {
       models: { type: 'string' }, 'tolerance-from': { type: 'string' }, previous: { type: 'string' }, 'launch-when': { type: 'string' },
       cpus: { type: 'string' },
       references: { type: 'string' },
+      'zorza-tree': { type: 'string', multiple: true },
       'look-parity': { type: 'boolean', default: false },
       'look-engine': { type: 'string' },
       gate: { type: 'string' }, 'gate-margins': { type: 'string' }, 'gate-columns': { type: 'string' }, 'gate-platform': { type: 'string' },
@@ -1317,7 +1380,9 @@ async function main(): Promise<void> {
   const quick = values.quick;
   const frames = quick ? QUICK : FULL;
   const scenes = values.scenes ? values.scenes.split(',') : [...ALL_SCENES, 'load'];
-  const requestedEngines = values.engines ? values.engines.split(',') : ALL_ENGINES;
+  engineTrees = parseBenchTrees(values['zorza-tree'] ?? [], OUT, [...ALL_ENGINES, ...AA_ENGINES]);
+  const requestedEngines = values.engines ? values.engines.split(',')
+    : engineTrees.size ? ['null', 'zorza', ...engineTrees.keys()] : ALL_ENGINES;
   const requiredEngines = gate?.mode === 'calibrate' ? ['zorza', ...AA_ENGINES]
     : gate?.mode === 'release' ? ['zorza', 'zorza-aa2', 'babylon-webgpu', BABYLON_SNAPSHOT] : [];
   const engines = [...new Set([...requestedEngines, ...requiredEngines])];
@@ -1362,8 +1427,9 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
     return;
   }
-  const suite = values.suite ?? (gate || values['look-parity'] ? 'render' : 'all');
+  const suite = values.suite ?? (gate || values['look-parity'] || engineTrees.size ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
+  if (engineTrees.size && suite !== 'render' && suite !== 'all') throw new Error('--zorza-tree requires the render suite');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
@@ -1384,22 +1450,32 @@ async function main(): Promise<void> {
   }
   currentBuild.engineHash = engineHash;
   currentBuild.builtAt = builtAt;
+  await buildEngineTrees(!!values['skip-build']);
   if (values['build-only']) return;
   if (values['look-parity']) {
     const { runRenderParity } = await import(pathToFileURL(join(BENCH, 'quality', 'render-suite.ts')).href);
     const { width, height } = values.res ? resolutions[0] : { width: 1920, height: 1080 };
     const candidate = values['look-engine'] ?? 'zorza';
     const candidateBuild = candidate.split(':')[0];
-    if (candidate === 'three-webgpu' || candidate === 'babylon-webgpu' || !ALL_ENGINES.includes(candidateBuild) || candidateBuild === 'null') {
+    if (candidate === 'three-webgpu' || candidate === 'babylon-webgpu'
+      || (!ALL_ENGINES.includes(candidateBuild) && !engineTrees.has(candidateBuild)) || candidateBuild === 'null') {
       throw new Error('--look-engine expects a render engine or engine variant distinct from the two reference rows');
     }
     const data = doLoad ? await prepareLoadData() : null;
+    const candidateTree = treeOf(candidate);
+    const alternatePacks = data && candidateTree ? await prepareTreeLoadData(candidateTree)
+      : data && engineTrees.size && candidateBuild === 'zorza'
+        ? await prepareTreeLoadData({ name: 'zorza', root: ENGINE_ROOT }) : null;
     const pageUrl = (engine: string, scene: string, port: number): string => {
-      const file = scene === 'load' && data ? `&file=${encodeURIComponent(engineBuild(engine.split(':')[0]) === 'zorza' ? data.packs.join(',') : data.glb)}` : '';
-      return `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}&parity=1${file}`;
+      const path = benchPageUrl(port, engine, scene, width, height);
+      if (scene !== 'load' || !data) return path + '&parity=1';
+      const file = engine === candidate && alternatePacks ? alternatePacks
+        : engineBuild(engine.split(':')[0]) === 'zorza' ? data.packs.join(',') : data.glb;
+      return `${path}&parity=1&file=${encodeURIComponent(file)}`;
     };
     const result = await runRenderParity({
-      name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, engineHash, candidate, versions: await vendorVersions(),
+      name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, engineHash: candidateTree?.build?.engineHash ?? engineHash,
+      candidate, versions: await vendorVersions(),
       scenes: doLoad ? [...frameScenes, 'load'] : frameScenes,
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, waitReady, checkHealth, decodePng, pageUrl },
     });
@@ -1452,7 +1528,7 @@ async function main(): Promise<void> {
     let b: Browser | undefined;
     try {
       b = await launchChrome(width, height, false);
-      const p = await openPage(b, `http://127.0.0.1:${server.port}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}${values.params ? '&' + values.params : ''}`, width, height);
+      const p = await openPage(b, `${benchPageUrl(server.port, engine, scene, width, height)}${values.params ? '&' + values.params : ''}`, width, height);
       await waitReady(p, 300000);
       await p.evaluate('__bench.run(30).then(() => 0)');
       for (const e of values.eval ?? []) console.log(`${e} =>`, JSON.stringify(await p.evaluate(e).catch((err: Error) => `ERROR ${err.message}`), null, 1)?.slice(0, 4000));
@@ -1464,8 +1540,17 @@ async function main(): Promise<void> {
   }
   const versions = await vendorVersions();
   let loadData: Awaited<ReturnType<typeof prepareLoadData>> | null = null;
+  const alternateLoads = new Map<string, string>();
   if (doLoad) {
     loadData = await prepareLoadData();
+    const currentPack = engineTrees.size && engines.some(engine => engineBuild(engine.split(':')[0]) === 'zorza' && !treeOf(engine))
+      ? await prepareTreeLoadData({ name: 'zorza', root: ENGINE_ROOT }) : null;
+    for (const engine of engines) {
+      if (engine.includes(':')) continue;
+      const tree = treeOf(engine);
+      if (tree) alternateLoads.set(engine, await prepareTreeLoadData(tree));
+      else if (currentPack && engineBuild(engine) === 'zorza') alternateLoads.set(engine, currentPack);
+    }
     console.log(`bench: load data ${Object.entries(loadData.bytes).map(([k, v]) => `${k} ${bytesFmt(v)}`).join(', ')}`);
   }
   // Strict: refuse to start on a machine that is not quiet, and take the quiet calibration reference.
@@ -1598,7 +1683,7 @@ async function main(): Promise<void> {
         const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
         const again: { old: Run; label: string; launch: () => Promise<Run> }[] = [];
         for (const engine of order) {
-          const file = engineBuild(engine.split(':')[0]) === 'zorza' ? loadData.packs.join(',') : loadData.glb;
+          const file = alternateLoads.get(engine) ?? (engineBuild(engine.split(':')[0]) === 'zorza' ? loadData.packs.join(',') : loadData.glb);
           const label = `${engine} load rep ${rep}`;
           const launch = (suffix = ''): Promise<Run> => runLoadCell(
             engine, rep, server.port, join(shotsDir, `load-${engine}-rep${rep}${suffix}.png`.replace(/[:=&]/g, '_')), file, retries, referenceSmMHz,
@@ -1630,13 +1715,14 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   for (const r of runs) if (r.ok && (r.calibrationStart || r.machine)) r.dirty = dirtyReasons(r, best);
   const resultsDir = join(BENCH, 'results');
   await mkdir(resultsDir, { recursive: true });
-  const performanceGate = extra.gate ? await performanceReport(extra.gate, name, resultsDir, runs as GateRun[]) : undefined;
+  const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza' : runs.find(run => run.engineTree)?.engine ?? 'zorza';
+  const performanceGate = extra.gate ? await performanceReport(extra.gate, name, resultsDir, runs as GateRun[], referenceEngine) : undefined;
   const aggregated = aggregate(runs);
-  // Visual similarity to zorza's screenshot of the same scene and resolution.
+  // Visual similarity to the reference tree's screenshot of the same scene and resolution.
   for (const [k, a] of Object.entries(aggregated)) {
     if (!a.shot?.thumb) continue;
     const parts = k.split('|');
-    const refKey = parts[0] === 'load' ? 'load|zorza' : `${parts[0]}|${parts[1]}|zorza`;
+    const refKey = parts[0] === 'load' ? `load|${referenceEngine}` : `${parts[0]}|${parts[1]}|${referenceEngine}`;
     const ref = aggregated[refKey]?.shot?.thumb;
     if (ref && refKey !== k) a.similarity = compareThumbs(a.shot.thumb, ref);
   }
@@ -1648,7 +1734,7 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
     const times = list.map(r => r.startedAt).filter(Boolean).sort();
     const l = list.map(r => r.background?.loadavg?.[0]).filter(Number.isFinite) as number[];
     perEngine[e] = {
-      engineHash: [...new Set(list.map(r => r.engineHash))], builtAt: [...new Set(list.map(r => r.builtAt))],
+      engineHash: [...new Set(list.map(r => r.engineHash))], builtAt: [...new Set(list.map(r => r.builtAt))], tree: list[0]?.engineTree,
       from: times[0], to: times[times.length - 1], runs: list.length, failed: list.filter(r => !r.ok).length,
       loadavg: { min: round(Math.min(...l), 2), median: round(median(l), 2), max: round(Math.max(...l), 2) },
     };
@@ -1661,10 +1747,10 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
   const meta = {
     date, name, quick: extra.quick, reps: extra.reps, sources: extra.sources, engines,
-    performanceGate,
+    performanceGate, referenceEngine,
     scenes: [...new Set(runs.map(r => r.scene))], resolutions: [...new Set(runs.map(r => `${r.width}x${r.height}`))],
     frames: extra.quick ? QUICK : FULL, perEngine, versions: await vendorVersions(),
-    engineHash: [...new Set(runs.filter(r => String(r.engine).startsWith('zorza')).map(r => r.engineHash))].join(', ') || '?',
+    engineHash: [...new Set(runs.filter(r => r.engineTree || String(r.engine).startsWith('zorza')).map(r => r.engineHash))].join(', ') || '?',
     bundleBytes: JSON.parse(await readFile(join(OUT, 'build-info.json'), 'utf8').catch(() => '{}')).bundleBytes ?? null,
     chrome: runs.find(r => r.chrome)?.chrome?.version ?? '?',
     machine: { cpu: cpus()[0]?.model ?? '?', cores: cpus().length, memory: totalmem(), platform: process.platform, node: process.version, gpu: runGpu },
@@ -1693,7 +1779,7 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   }
 }
 
-async function performanceReport(options: GateOptions, name: string, resultsDir: string, runs: GateRun[]): Promise<GateReport> {
+async function performanceReport(options: GateOptions, name: string, resultsDir: string, runs: GateRun[], referenceEngine: string): Promise<GateReport> {
   const fullProfile = options.mode === 'release' || (options.mode === 'calibrate' && !options.columns);
   const profile = fullProfile ? releaseMetrics(options.platform, options.mode === 'release' ? 9 : 5) : metricsFor;
   const selectMetrics: typeof metricsFor = (group, engine) => profile(group, engine)
@@ -1711,7 +1797,11 @@ async function performanceReport(options: GateOptions, name: string, resultsDir:
       || typeof row.metric !== 'string' || !Number.isFinite(row.margin) || row.margin < 0.05)) {
     throw new Error(`invalid performance gate margins in ${marginsFile}`);
   }
-  const sourceRuns = runs.map(run => ({ ...run, source: run.source ?? name }));
+  const sourceRuns = runs.map(run => ({
+    ...run, source: run.source ?? name,
+    // The evaluator pairs its baseline under the Zorza row. Keep the chosen tree's label in the outer report.
+    engine: run.engine === referenceEngine ? 'zorza' : run.engine,
+  }));
   const reruns = options.rerun
     ? (JSON.parse(await readFile(join(BENCH, 'results', 'raw', options.rerun, 'runs.json'), 'utf8')) as GateRun[])
       .map(run => ({ ...run, source: options.rerun }))

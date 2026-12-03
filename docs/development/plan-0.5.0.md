@@ -277,6 +277,8 @@ B5 captures the same frames in Zorza, three.js, and Babylon.js against black. Al
 
 B6 verified six 1080p BatchedMesh frames with merged and unmerged statics. Babylon FAST now records the meshes needed for later camera poses. PlayCanvas originally differed in four of five frame scenes. The shared punctual light equations and GGX gave 16 agreeing WebGPU frames, including cold load, and six agreeing WebGL frames. The pinned versions were three.js 0.187.0, Babylon.js 9.38.0 and PlayCanvas 2.24.3. Qualification of BatchedMesh as a faster path awaits clean timings. [Adapter settings](../../bench/render.md#how-each-adapter-is-set-up)
 
+B8 serves each named checkout's engine modules alongside the shared benchmark harness. Chrome verified two distinct trees, alternating render rows, and cold loads through each tree's own packs. The local run verified build selection and execution. Clean A/B measurements remain part of the optimization and glass gates. [Interleaving checkouts](../../bench/render.md#comparing-zorzajs-checkouts)
+
 The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
 ### S: new benchmark scenes (S1–S15)

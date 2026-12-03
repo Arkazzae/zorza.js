@@ -125,3 +125,15 @@ The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black cl
 Results are stored in `bench/results/<name>-look-parity.{json,md}` with PNGs under `bench/.shots/<name>-look-parity/`. A custom `--res` supplies a diagnostic frame size.
 
 Use `--look-engine` to audit another adapter against the same reference frames. Examples include `three-webgpu:batch=1`, `babylon-webgpu:snapshot=fast`, and `playcanvas-webgpu`.
+
+### Comparing Zorza.js checkouts
+
+```sh
+node tools/bench.ts --scenes static10k --res 1920x1080 --reps 5 --strict \
+  --zorza-tree baseline=../zorza-baseline --zorza-tree candidate=../zorza-candidate \
+  --engines null,candidate,baseline --out static10k-ab
+```
+
+Each named checkout supplies `src/` and `shaders/`. All rows share the current harness, scenes, adapter and Chrome configuration. The report stamps the checkout's source hash on each result. The ordinary `zorza` row serves as the comparison when present. For alternate-only runs the first named row in the engine order serves as the comparison.
+
+The timing driver rotates the engine order each repetition. Cold loads use the same generated GLBs and build each checkout's packs with its own packer. `--skip-build` requires an existing build of the specified checkout content. Select the same named row with `--look-engine` to check visual parity separately.

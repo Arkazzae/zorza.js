@@ -86,6 +86,7 @@ Before running any cells, `tools/bench.ts` probes the GPU adapter and records `m
 | `--probe engine,scene --eval <expr>` | none | Open one page, run 30 frames, evaluate JS, and save a screenshot |
 | `--look-parity` | off | Capture corresponding Zorza.js, three.js and Babylon.js frames and compare them at a fixed tolerance |
 | `--look-engine ENGINE` | `zorza` | Test another adapter or adapter variant against the same three.js and Babylon.js references |
+| `--zorza-tree NAME=PATH` | none | Add a named Zorza.js checkout to interleaved runs. Repeat for multiple trees. |
 
 Physics-specific and quality-specific flags live in [bench/physics/README.md](physics/README.md) and [bench/quality/README.md](quality/README.md).
 
