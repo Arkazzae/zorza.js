@@ -81,7 +81,7 @@ Use the existing macOS and Linux hardware test paths. Pair A/B runs on the same 
 
 Start the implementation with the camera, one RGBA texture and one quad, exercised on a synthetic 448 × 252 grid in `examples/2d/`. Run `npm test`, the architecture and type checks, and `node tools/build.ts` at each engine piece. Once the example exposes `__zorza`, use `node tools/shot.ts --page examples/2d/index.html` for screenshots and the sandbox smoke test. Keep the package validated by `tools/check-package.ts` as the tarball used for the Pyre pilot.
 
-The development build now has `fixture=1`, `surface=1`, `sprites=1000` and `sprites=10000` modes in the shot harness. Chrome on Metal rendered 10,000 atlas sprites in one draw at DPR 1.25. Pyre's seven inspection views matched Canvas2D pixel for pixel in the browser fixture. The same fixture exercised the minimap, PNG capture, a different-sized save and device loss. Paired presentation timings and a live Stellarr session remain release checks.
+The development build now has `fixture=1`, `surface=1`, `sprites=1000` and `sprites=10000` modes in the shot harness. Chrome on Metal rendered 10,000 atlas sprites in one draw at DPR 1.25. Pyre's seven inspection views matched Canvas2D pixel for pixel in the browser fixture. The same fixture exercised the minimap, PNG capture, a different-sized save and device loss. The paired volcano-scene timings and local Stellarr voice test cover the packaged presenter. The WebGPU pilot stays opt-in. The [0.5.0 results](../../bench/results/050-native-2d.md) record both renderer and physics comparisons.
 
 ## 0.5.0 rigid-body physics
 
