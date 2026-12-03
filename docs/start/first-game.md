@@ -17,21 +17,14 @@ import {
 } from 'zorzajs';
 import { color } from 'zorzajs/core';
 import { createActionMap, createInput } from 'zorzajs/input';
-import { World, box as physBox, EVENT_CONTACT_BEGIN } from 'zorzajs/physics';
+import { World, boxShape, EVENT_CONTACT_BEGIN } from 'zorzajs/physics';
 
 function makeMaterial(name: string, hex: number, roughness: number): MaterialDesc {
   const c = color.fromHex(new Float32Array(3), hex);
   return {
     name,
     baseColorFactor: [c[0], c[1], c[2], 1],
-    emissiveFactor: [0, 0, 0],
     roughnessFactor: roughness,
-    metallicFactor: 0,
-    normalScale: 1,
-    occlusionStrength: 1,
-    alphaMode: 'opaque',
-    alphaCutoff: 0.5,
-    doubleSided: false,
   };
 }
 
@@ -56,18 +49,14 @@ const crateMesh = buildMesh({ name: 'crate', ...geometry.box(0.8, 0.8, 0.8), mat
 
 const content: SceneContent = {
   meshes: [floorMesh, playerMesh, crateMesh],
-  textures: [],
   materials,
-  statics: [{ mesh: 0, position: [0, -0.5, 0], rotation: [0, 0, 0, 1], scale: 1 }],
+  statics: [{ mesh: 0, position: [0, -0.5, 0] }],
   lights: [
     {
       kind: 'directional',
-      position: [0, 0, 0],
-      range: 0,
       direction: [-0.4, -1, -0.3],
       color: [1, 0.96, 0.9],
       intensity: 3,
-      layer: 0,
       castShadows: true,
       shadow: { cascades: 2, distance: 30 },
     },
@@ -87,18 +76,17 @@ new ResizeObserver(resize).observe(canvas);
 
 Physics doesn't know about the renderer. Keep two parallel handle arrays and copy poses over each frame.
 
-> [!WARNING]
-> `zorzajs/physics` `box(hx, hy, hz)` takes **half extents**, whereas `geometry.box(w, h, d)` takes full sizes. An `0.8 m` cube needs `physBox(0.4, 0.4, 0.4)`.
+The render mesh and collider use the same full dimensions. An `0.8 m` cube uses `boxShape(0.8, 0.8, 0.8)`.
 
 ```ts
 const world = new World();
-world.createBody({ type: 'static', shape: physBox(10, 0.5, 10), position: [0, -0.5, 0] });
+world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
 
 const bodyHandles: number[] = [];
 const instanceHandles: number[] = [];
 
 const playerBody = world.createBody({
-  shape: physBox(0.4, 0.4, 0.4),
+  shape: boxShape(0.8, 0.8, 0.8),
   mass: 10,
   position: [0, 0.4, 3],
   linearDamping: 2,
@@ -106,7 +94,7 @@ const playerBody = world.createBody({
 bodyHandles.push(playerBody);
 instanceHandles.push(scene.spawn('player'));
 
-const crateShape = physBox(0.4, 0.4, 0.4);
+const crateShape = boxShape(0.8, 0.8, 0.8);
 for (let row = 0; row < 4; row++) {
   bodyHandles.push(
     world.createBody({ shape: crateShape, mass: 5, position: [0, 0.4 + row * 0.82, -1] }),

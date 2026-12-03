@@ -21,7 +21,7 @@ In a game project (`npm install zorzajs`):
 
 ```ts
 import { createEngine, lookAt, fetchPackStream, placeModel, EngineError } from 'zorzajs';
-import { World, box } from 'zorzajs/physics';
+import { World, boxShape } from 'zorzajs/physics';
 import { vec3, quat } from 'zorzajs/core';
 ```
 

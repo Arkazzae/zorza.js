@@ -65,7 +65,7 @@ export async function buildSpecularScene(): Promise<DemoScene> {
   const mColor = addMaterial(c, { name: 'colour only', ...white, specular: { colorTexture: tBands, colorFactor: [10, 10, 10] } });
   const mBoth = addMaterial(c, { name: 'both apart', ...white, specular: { texture: tChecker, colorTexture: tBands, colorFactor: [10, 10, 10] } });
   const mGrille = addMaterial(c, {
-    name: 'specular grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.55, 0.2, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true,
+    name: 'specular grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.55, 0.2, 1], alphaMode: 'mask', doubleSided: true,
     roughnessFactor: 0.35, specular: { colorTexture: tBands, colorFactor: [10, 10, 10] },
   });
   const placedNormal = affineOfTransform({ offset: [0, 0], rotation: Math.PI / 5, scale: [2, 2] });

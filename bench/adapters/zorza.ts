@@ -42,8 +42,7 @@ function mesh(m: MeshData, material: number): MeshDesc {
 
 function material(name: string, color: readonly number[], roughness: number, metallic: number, map?: number): MaterialDesc {
   return {
-    name, baseColorFactor: [color[0], color[1], color[2], 1], emissiveFactor: [0, 0, 0], roughnessFactor: roughness, metallicFactor: metallic,
-    normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, baseColorTexture: map,
+    name, baseColorFactor: [color[0], color[1], color[2], 1], roughnessFactor: roughness, metallicFactor: metallic, baseColorTexture: map,
   };
 }
 

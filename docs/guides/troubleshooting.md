@@ -37,7 +37,7 @@ Quick fixes for the most common setup, rendering, asset, and sandbox errors.
 
 | Symptom | Cause & fix |
 | --- | --- |
-| Physics boxes look half or twice the rendered size | `zorzajs/physics` `box(hx, hy, hz)` takes **half extents**, while `geometry.box(w, h, d)` takes **full dimensions**. |
+| Physics boxes look half or twice the rendered size | Pass the same full width, height and depth to `boxShape` and `geometry.box`. |
 | Physics replay diverges between Node and Chrome | Native `Math.sin`/`Math.cos` differ by 1 ULP across JS engines. Build initial rotations with `axisAngle()` from `zorzajs/physics` instead of `Math.sin`/`Math.cos`. |
 | Fast thin object tunnels through a wall | Enable `ccd: true` on `BodyDef` (or `world.setBullet(body, true)`). |
 

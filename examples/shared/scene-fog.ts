@@ -63,7 +63,7 @@ export async function buildFogScene(): Promise<DemoScene> {
     addStatic(c, { mesh: cube, position: [1.9 * s, 0.4 * s, z], rotation: quatY(0.6), scale: 0.8 * s, materials: [mUnlit] });
   }
   c.lights.push({
-    kind: 'directional', position: [0, 0, 0], direction: [-0.4, -0.75, -0.53], color: [1, 0.95, 0.86], intensity: 3, range: 0, layer: 0,
+    kind: 'directional', direction: [-0.4, -0.75, -0.53], color: [1, 0.95, 0.86], intensity: 3, layer: 0,
     castShadows: true, shadow: { cascades: 4, distance: 180, split: 0.8, blend: 0.15 },
   });
   const spinners = new Int32Array(ROWS.length);

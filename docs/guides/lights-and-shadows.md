@@ -6,23 +6,20 @@ Pass your initial lights in `SceneContent.lights`, then move them or adjust laye
 
 | `kind` | Key fields | Falloff |
 | --- | --- | --- |
-| `'point'` | `position`, `color`, `intensity`, `range` | `color × intensity × (1 - (d / range)⁴)² / max(d², 1e-4)` (zero at `range`) |
-| `'spot'` | Point fields + `direction` (pointing away from light), `innerAngle`, `outerAngle` | Point falloff × smooth cone (`outerAngle` default `45°`, `innerAngle` default `0.8 × outer`, half-angles in radians) |
-| `'directional'` | `direction` (direction light travels), `color`, `intensity` | None (`position` and `range` are required by the type and ignored) |
+| `'point'` | `position`, `range` | `color × intensity × (1 - (d / range)⁴)² / max(d², 1e-4)` (zero at `range`) |
+| `'spot'` | Point fields + `direction` (pointing away from light), `innerAngle`, `outerAngle` | Point falloff × smooth cone. Use half-angles in radians. |
+| `'directional'` | `direction` (direction light travels) | None |
 
-Light colors are linear RGB. Up to 3 directional lights shade a scene, and the first shadowed directional light receives cascades. Set `SceneOptions.maxLights` (default `max(64, content.lights.length)`) at scene build if you plan to add lights later via `scene.setLight`.
+Lights default to linear white, intensity 1, layer 0 and all channels. Up to 3 directional lights shade a scene, and the first shadowed directional light receives cascades. Set `SceneOptions.maxLights` (default `max(64, content.lights?.length ?? 0)`) at scene build if you plan to add lights later via `scene.setLight`.
 
 ```ts
 import type { LightDesc } from 'zorzajs';
 
 const sun: LightDesc = {
   kind: 'directional',
-  position: [0, 0, 0],
-  range: 0,
   direction: [-0.45, -0.72, -0.53],
   color: [1, 0.95, 0.85],
   intensity: 3,
-  layer: 0,
   castShadows: true,
   shadow: { cascades: 3, distance: 45 },
 };

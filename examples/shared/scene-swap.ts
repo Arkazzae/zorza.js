@@ -44,7 +44,7 @@ export async function buildSwapScene(freshAt: number | null = null): Promise<Dem
     normalUv: affineOfTransform({ offset: [0.25, 0], rotation: 0, scale: [3, 3] }),
   });
   const mGrille = addMaterial(c, {
-    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true,
+    name: 'grille', baseColorTexture: tGrille, baseColorFactor: [1, 0.85, 0.7, 1], alphaMode: 'mask', doubleSided: true,
     metallicFactor: 0.6, roughnessFactor: 0.45, uvScaleOffset: [3, 3, 0, 0],
   });
   const mGlass = addMaterial(c, { name: 'glass', baseColorFactor: [0.55, 0.75, 1, 0.35], alphaMode: 'blend', roughnessFactor: 0.1 });

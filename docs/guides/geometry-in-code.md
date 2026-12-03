@@ -34,8 +34,7 @@ const crate = buildMesh({ name: 'crate', ...geometry.box(1, 1, 1), material: 2 }
 const ball = buildMesh({ name: 'ball', ...geometry.sphere(0.5, 24, 12) });
 ```
 
-> [!WARNING]
-> `zorzajs/physics` also exports `box`, `sphere`, `capsule`, `cylinder`, and `plane`, taking half extents instead of full sizes. If a file uses both, keep `geometry` namespaced (`import { geometry } from 'zorzajs'` or `import * as geometry from 'zorzajs/geometry'`).
+Pair the render mesh with a collider from `zorzajs/physics`, such as `boxShape(1, 1, 1)` for the crate above.
 
 ## Curves
 

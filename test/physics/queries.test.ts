@@ -52,11 +52,11 @@ function scene(seed: number): World {
   const w = new World({ gravity: [0, 0, 0] });
   const r = rng(seed);
   const hull = S.convexHull([0.3, 0, 0, -0.2, 0, 0, 0, 0.25, 0, 0, -0.3, 0, 0, 0, 0.2, 0.1, 0.1, -0.25, 0.2, 0.2, 0.1]);
-  const shapes = [S.sphere(0.2), S.box(0.3, 0.2, 0.15), S.box(0.3, 0.2, 0.25, 0.05), S.capsule(0.3, 0.12), S.cylinder(0.2, 0.25), S.cylinder(0.15, 0.3, 0.04), hull];
+  const shapes = [S.sphereShape(0.2), S.boxShape(0.6, 0.4, 0.3), S.boxShape(0.6, 0.4, 0.5, 0.05), S.capsuleShape(0.12, 0.6), S.cylinderShape(0.25, 0.4), S.cylinderShape(0.3, 0.3, 0.04), hull];
   for (let i = 0; i < 40; i++) {
     w.createBody({ type: i % 3 === 0 ? 'static' : 'dynamic', shape: shapes[i % shapes.length], position: [(r() - 0.5) * 6, (r() - 0.5) * 6, (r() - 0.5) * 6], rotation: axisAngle(0.36, 0.48, 0.8, r() * 6) });
   }
-  w.createBody({ type: 'static', shape: S.plane(0, 1, 0, -4) });
+  w.createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, -4) });
   return w;
 }
 
@@ -102,9 +102,9 @@ test('ray casts match per-collider brute force and sphere tracing', () => {
 
 test('ray filters: mask, excluded body, sensors', () => {
   const w = new World({ gravity: [0, 0, 0] });
-  const a = w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 2], category: 2 });
-  const b = w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 4], category: 4 });
-  w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 1], sensor: true });
+  const a = w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 2], category: 2 });
+  const b = w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 4], category: 4 });
+  w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 1], sensor: true });
   const hit = new RayHit(), f = new QueryFilter();
   w.rayCast(0, 0, 0, 0, 0, 1, 10, hit);
   assert.equal(hit.body, a);
@@ -123,7 +123,7 @@ test('ray filters: mask, excluded body, sensors', () => {
 test('sphere casts, overlaps and closest points match brute force', () => {
   const w = scene(3);
   const r = rng(4);
-  const R = 0.15, ball = S.sphere(R);
+  const R = 0.15, ball = S.sphereShape(R);
   const sh = new ShapeHit(), ph = new PointHit();
   const out = new Int32Array(64);
   let casts = 0;
@@ -165,8 +165,8 @@ test('sphere casts, overlaps and closest points match brute force', () => {
 
 test('box cast lands flat on a plane and an AABB overlap matches brute force', () => {
   const w = new World({ gravity: [0, 0, 0] });
-  w.createBody({ type: 'static', shape: S.plane(0, 1, 0, 0) });
-  const box = S.box(0.5, 0.25, 0.5);
+  w.createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, 0) });
+  const box = S.boxShape(1, 0.5, 1);
   const hit = new ShapeHit();
   w.shapeCast(box, [0, 2, 0], [0, 0, 0, 1], 0, -1, 0, 5, hit);
   assert.ok(hit.hit && Math.abs(hit.distance - 1.75) < 1e-9, `box cast ${hit.distance}`);

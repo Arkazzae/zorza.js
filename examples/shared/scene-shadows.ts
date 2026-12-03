@@ -39,7 +39,7 @@ export async function buildShadowsScene(): Promise<DemoScene> {
   const mRed = addMaterial(c, { name: 'red', baseColorFactor: srgb(170, 50, 40), roughnessFactor: 0.5 });
   const mBlue = addMaterial(c, { name: 'blue', baseColorFactor: srgb(50, 90, 170), roughnessFactor: 0.4 });
   const mBrass = addMaterial(c, { name: 'brass', baseColorFactor: srgb(220, 180, 110), metallicFactor: 1, roughnessFactor: 0.35 });
-  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.6 });
+  const mGrille = addMaterial(c, { name: 'grille', baseColorTexture: tGrille, alphaMode: 'mask', doubleSided: true, roughnessFactor: 0.5, metallicFactor: 0.6 });
   const mSkin = addMaterial(c, { name: 'capsule', baseColorFactor: srgb(160, 120, 96), roughnessFactor: 0.55 });
   const mLamp = addMaterial(c, { name: 'lamp', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [12, 9, 5], roughnessFactor: 1 });
 

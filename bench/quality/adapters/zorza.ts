@@ -88,10 +88,10 @@ export function createAdapter(): QualityAdapter {
       if (spec.fog) {
         const exempt = new Set(spec.fog.exempt ?? []);
         for (const name of exempt) if (!materials.some((m) => m.name === name)) throw new Error(`zorza: no material '${name}' to draw without fog`);
-        materials = materials.map((m) => (exempt.has(m.name) ? { ...m, fog: false } : m));
+        materials = materials.map((m) => (m.name !== undefined && exempt.has(m.name) ? { ...m, fog: false } : m));
         notes.push(`${describeFog(spec.fog)}: SceneOptions.fog at the view depth${exempt.size ? '; MaterialDesc.fog false on the exempt' : ''}`);
       }
-      const lights: LightDesc[] = spec.lights.map((l) => ({ kind: 'point', position: l.position, color: l.color, intensity: l.intensity, range: l.range, layer: 0 }));
+      const lights: LightDesc[] = spec.lights.map((l) => ({ kind: 'point', position: l.position, color: l.color, intensity: l.intensity, range: l.range }));
       const content: SceneContent = { meshes: pc.meshes, textures: pc.textures, materials, statics, lights };
       const skeletonIds = [...new Set(skinned.flatMap((s) => [s.skeleton, s.morphSkeleton]).filter((s) => s >= 0))];
       const joints = skeletonIds.reduce((n, s) => n + pack.toc.skeletons[s].jointCount, 0);

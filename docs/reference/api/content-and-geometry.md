@@ -7,21 +7,53 @@ Exported from `zorzajs` (with primitives under `geometry.*`) and `zorzajs/geomet
 ```ts
 interface SceneContent {
   meshes: readonly MeshDesc[];
-  textures: readonly TextureDesc[];
-  materials: readonly MaterialDesc[];
-  statics: readonly StaticInstanceDesc[];
-  lights: readonly LightDesc[];
+  textures?: readonly TextureDesc[];
+  materials?: readonly MaterialDesc[];
+  statics?: readonly StaticInstanceDesc[];
+  lights?: readonly LightDesc[];
   lightmaps?: LightmapSetDesc;
 }
 ```
 
-| Descriptor | Fields |
+Omit `materials` to use one default material at index 0. Omit `textures`, `statics` or `lights` to use an empty list. Omitting `lightmaps` gives the scene no baked lightmaps.
+
+| Descriptor | Required | Defaults |
+| --- | --- | --- |
+| `StaticInstanceDesc` | `mesh` | `position` = `[0, 0, 0]`, `rotation` = `[0, 0, 0, 1]`, `scale` = `1`. Omit `materials` for the mesh's materials, `tint` for white, `lightmap` for unbaked lighting, `lightMask` for all channels, `castShadows` for true, and `morphWeights` for the mesh's defaults. |
+| `MaterialDesc` | — | See material defaults below. |
+| `TextureDesc` | `usage` and either `image` or `bytes` with `mime` | `name` = `texture${index}`, `mipmaps` = true. `colorSpace` is sRGB for base colour, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit colour space must match the usage. |
+| `LightDesc` | `kind` and the fields for that kind | Linear white, intensity `1`, layer `0`, all channels, shadows off. |
+| `MeshDesc` | Name, quantized vertex and index buffers, ranges and submeshes | Optional bounds, vertex colours, morph targets and verified indices. Use `buildMesh` to create the buffers from arrays. |
+
+A static's scale can be a number or three axis scales. Each scale component must be non-zero. A decoded texture's `image` can be an `ImageBitmap`, canvas, `ImageData` or `TexturePixels`.
+
+### Material defaults
+
+| Fields | Default |
 | --- | --- |
-| `StaticInstanceDesc` | `mesh`, `position`, `rotation` (unit quat), `scale` (number or `[sx, sy, sz]`, non-zero), optional `materials`, `tint`, `lightmap`, `lightMask`, `castShadows`, `morphWeights` |
-| `MaterialDesc` | Required: `name`, `baseColorFactor`, `emissiveFactor`, `roughnessFactor`, `metallicFactor`, `normalScale`, `occlusionStrength`, `alphaMode` (`'opaque' \| 'mask' \| 'blend' \| 'additive'`), `alphaCutoff`, `doubleSided`. Optional: `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `unlit`, `specular` (`MaterialSpecular`), `fog`, `wrap` (`'repeat' \| 'clamp'`), `sampler` (`MaterialSampler`), `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked`, `animatedUv` (`TextureSlot[]`: the slots `Scene.setTextureTransform` may move, fixed at scene build), `baseColorUv` (the starting base-color placement, only when `'baseColor'` is animated) |
-| `TextureDesc` | `name`, `usage` (`'baseColor' \| 'emissive' \| 'normal' \| 'orm' \| 'specular'`), `colorSpace` (`'srgb' \| 'linear'`), optional `mipmaps` (`true`), plus either `image` (`ImageBitmap \| HTMLCanvasElement \| OffscreenCanvas \| ImageData \| TexturePixels`) or `bytes` + `mime` |
-| `LightDesc` | `kind` (`'point' \| 'spot' \| 'directional'`), `position`, `range`, `color`, `intensity`, `layer` (`0–7`), optional `direction` (`[0, -1, 0]`), `innerAngle`, `outerAngle`, `channels`, `castShadows`, `shadow` (`ShadowDesc`) |
-| `MeshDesc` | Quantized `static` (24 B) or `skinned` (32 B) vertex buffer, indices (`uint16`/`uint32`), `aabbMin`/`aabbMax`, `uvMin`/`uvMax`, `submeshes`, optional `boundsMin`/`boundsMax`, `vertexColors`, `morph` (`MorphDesc`), `indicesChecked` |
+| `name` | `material${index}` for diagnostics |
+| `baseColorFactor`, `emissiveFactor` | Linear RGBA `[1, 1, 1, 1]` and linear RGB `[0, 0, 0]` |
+| `roughnessFactor`, `metallicFactor` | `1` and `0`. Packed materials retain the glTF values, including glTF's metallic default. |
+| `normalScale`, `occlusionStrength` | `1` and `1` |
+| `alphaMode`, `alphaCutoff` | `'opaque'` and `0.5`. Other modes are `'mask'`, `'blend'` and `'additive'`. The cutoff applies to masks. |
+| `doubleSided`, `unlit`, `fog` | False, false and true |
+| `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture`, `specular` | Neutral texture bindings and ordinary PBR specular |
+| `ior`, `glass` | Index of refraction `1.5` and zero transmission |
+| `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
+| `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
+| `animatedUv`, `baseColorUv` | No animated slots or starting base-colour transform. List the slots that `Scene.setTextureTransform` can change at run time. |
+
+Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time.
+
+### Light kinds
+
+| Kind | Required fields in addition to `kind` |
+| --- | --- |
+| `'directional'` | `direction` in the direction the light travels |
+| `'point'` | `position` and `range` in metres |
+| `'spot'` | `position`, `range`, `direction`, `innerAngle` and `outerAngle`. The angles are cone half-angles in radians. |
+
+Set `castShadows: true` at scene build and optionally provide `shadow` settings for the light's kind. See [Lights and shadows](../../guides/lights-and-shadows.md#shadows).
 
 ## Mesh builders (`buildMesh`, `buildMeshes`)
 

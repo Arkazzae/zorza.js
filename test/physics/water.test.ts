@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TZ, World, type WorldOptions } from '../../src/physics/index.ts';
-import { box, compound, sphere } from '../../src/physics/shapes.ts';
+import { boxFromHalfExtents, compound, sphereShape } from '../../src/physics/shapes.ts';
 import { heightfield } from '../../src/physics/heightfield.ts';
 import { compileWaves, sampleWaterField, sampleWaves } from '../../src/physics/water-surface.ts';
 
@@ -21,7 +21,7 @@ function close(actual: number, expected: number, tolerance = 1e-10): void {
 test('a half-density sphere balances at half its volume under sideways gravity', () => {
   const w = world({ gravity: [-9.81, 0, 0] });
   const water = w.createWater({ kind: 'plane', normal: [2, 0, 0], offset: 1 });
-  const shape = sphere(0.3);
+  const shape = sphereShape(0.3);
   const body = w.createBody({ shape, mass: shape.volume * 500, position: [1, 0, 0] });
   for (let i = 0; i < 180; i++) w.fixedStep();
   const p = new Float64Array(3);
@@ -37,7 +37,7 @@ test('implicit heave and pitch restore equilibrium at a shallow box draft', () =
   const mass = 0.02, draft = mass / (1000 * area);
   const height = halfHeight - draft;
   const body = w.createBody({
-    shape: box(0.25, halfHeight, 0.25), mass, position: [0, height - 0.00005, 0],
+    shape: boxFromHalfExtents(0.25, halfHeight, 0.25), mass, position: [0, height - 0.00005, 0],
     rotation: [Math.sin(1e-5), 0, 0, Math.cos(1e-5)],
   });
   const p = new Float64Array(3), q = new Float64Array(4);
@@ -55,7 +55,7 @@ test('implicit heave and pitch restore equilibrium at a shallow box draft', () =
 test('implicit flow and angular drag apply on every substep and respect locked axes', () => {
   const w = world({ gravity: [0, 0, 0], timestep: 0.1, substeps: 2, collisionSubsteps: 1 });
   w.createWater({ kind: 'plane', offset: 10, density: 0, linearDrag: 5, angularDrag: 10, velocity: [2, 0, -1] });
-  const body = w.createBody({ shape: sphere(0.3), position: [0, 0, 0], angularVelocity: [0, 0, 5], locks: LOCK_TZ });
+  const body = w.createBody({ shape: sphereShape(0.3), position: [0, 0, 0], angularVelocity: [0, 0, 5], locks: LOCK_TZ });
   w.fixedStep();
   const v = new Float64Array(3);
   w.getLinearVelocity(body, v);
@@ -68,7 +68,7 @@ test('implicit flow and angular drag apply on every substep and respect locked a
 test('displaced volume applies a torque around the centre of mass of a compound body', () => {
   const w = world();
   w.createWater({ kind: 'plane', linearDrag: 0, angularDrag: 0 });
-  const shape = sphere(0.25);
+  const shape = sphereShape(0.25);
   const body = w.createBody({
     shape: compound([{ shape, position: [-1, -1, 0] }, { shape, position: [1, 1, 0] }]),
     mass: 2 * shape.volume * 1000,
@@ -86,7 +86,7 @@ test('water events identify live handles and account for destruction and re-entr
   assert.throws(() => w.createWater({ kind: 'plane', normal: [0, 0, 0] }), /normal/);
   const water = w.createWater({ kind: 'plane' });
   assert.throws(() => w.createWater({ kind: 'plane' }), /capacity/);
-  const body = w.createBody({ shape: sphere(0.5), position: [0, -0.2, 0] });
+  const body = w.createBody({ shape: sphereShape(0.5), position: [0, -0.2, 0] });
   w.step(1 / 60);
   assert.deepEqual(events(w), [[EVENT_WATER_ENTER, body, water]]);
   w.step(1 / 60);
@@ -113,7 +113,7 @@ test('water events identify live handles and account for destruction and re-entr
 
 test('overlapping planes report both volumes and displace the body once', () => {
   const w = world();
-  const shape = sphere(0.3);
+  const shape = sphereShape(0.3);
   const a = w.createWater({ kind: 'plane' }), b = w.createWater({ kind: 'plane' });
   const body = w.createBody({ shape, mass: 500 * shape.volume });
   w.step(1 / 60);
@@ -133,7 +133,7 @@ test('snapshots restore water properties, handles, and the next immersion events
   assert.equal(w.hash(), dryHash);
   assert.ok(!w.isWaterValid(water));
   assert.equal(w.createWater({ kind: 'plane', offset: -0.03, linearDrag: 2 }), water);
-  w.createBody({ shape: sphere(0.25), position: [0, 0.35, 0], mass: 25 });
+  w.createBody({ shape: sphereShape(0.25), position: [0, 0.35, 0], mass: 25 });
   const start = w.snapshot();
   const run = (): { hash: number[]; transitions: number[][] } => {
     const hash: number[] = [], transitions: number[][] = [];
@@ -155,7 +155,7 @@ test('snapshots restore water properties, handles, and the next immersion events
 
 test('worlds without water keep the same checksums with water capacity enabled or disabled', () => {
   const a = world({ maxWaters: 0 }), b = world();
-  const shape = sphere(0.25);
+  const shape = sphereShape(0.25);
   for (const w of [a, b]) w.createBody({ shape, position: [0, 1, 0], mass: 10 });
   for (let i = 0; i < 60; i++) {
     a.fixedStep(); b.fixedStep();
@@ -166,7 +166,7 @@ test('worlds without water keep the same checksums with water capacity enabled o
 test('a water box clips a shallow body at both the side and the surface', () => {
   const w = world();
   const water = w.createWater({ kind: 'box', min: [-1, -1, -1], max: [0, 0, 1] });
-  const shape = box(0.5, 0.5, 0.5);
+  const shape = boxFromHalfExtents(0.5, 0.5, 0.5);
   const body = w.createBody({ shape, mass: shape.volume * 250, locks: LOCK_RX | LOCK_RY | LOCK_RZ });
   for (let i = 0; i < 60; i++) w.fixedStep();
   const pos = new Float64Array(3);
@@ -178,7 +178,7 @@ test('a water box clips a shallow body at both the side and the surface', () => 
 test('a submerged sphere spanning a water-box side displaces only the wet half', () => {
   const w = world();
   w.createWater({ kind: 'box', min: [-2, -2, -2], max: [0, 2, 2] });
-  const shape = sphere(0.2);
+  const shape = sphereShape(0.2);
   const body = w.createBody({ shape, mass: 500 * shape.volume, locks: LOCK_RX | LOCK_RY | LOCK_RZ });
   for (let i = 0; i < 60; i++) w.fixedStep();
   const velocity = new Float64Array(3);
@@ -193,7 +193,7 @@ test('finite water boxes ignore bodies beyond their side walls and below their f
   const water = w.createWater({ kind: 'box', min, max });
   // The world owns a copy of the bounds.
   max[0] = 15;
-  const shape = sphere(0.2);
+  const shape = sphereShape(0.2);
   const side = w.createBody({ shape, position: [2.4, -0.5, 0] });
   w.createBody({ shape, position: [0, -2.4, 0] });
   w.step(1 / 60);
@@ -232,7 +232,7 @@ test('heightfield water interpolates the terrain triangles and respects its grid
   const w = world();
   const water = w.createWater({ kind: 'heightfield', field: flat, origin: [-1, 0, -1] });
   flat.heights.fill(4);
-  const shape = sphere(0.25);
+  const shape = sphereShape(0.25);
   const wet = w.createBody({ shape, mass: shape.volume * 500, position: [0, 0.2, 0] });
   w.createBody({ shape, position: [2, 0, 0] });
   for (let i = 0; i < 10; i++) w.fixedStep();
@@ -245,7 +245,7 @@ test('four disjoint buoyancy slices follow a full wavelength across a wide shape
   const w = world({ timestep: 1e-4, collisionSubsteps: 1, substeps: 1 });
   const waves = [{ direction: [1, 0], amplitude: 0.1, wavelength: 1, period: 1, steepness: 0 }];
   w.createWater({ kind: 'waves', waves, linearDrag: 0, angularDrag: 0 });
-  const shape = box(0.5, 0.15, 0.12), mass = 500 * shape.volume;
+  const shape = boxFromHalfExtents(0.5, 0.15, 0.12), mass = 500 * shape.volume;
   const locks = LOCK_RX | LOCK_RY | LOCK_RZ;
   assert.throws(() => w.createBody({ shape, buoyancySlices: 5 }), /buoyancySlices/);
   const four = w.createBody({ shape, mass, position: [0.25, 0, 0], locks, buoyancySlices: 4 });
@@ -263,7 +263,7 @@ test('waves wake bodies and replay from a snapshot with the same clock and surfa
   const water = w.createWater({
     kind: 'waves', height: 0.03, waves: [{ direction: [1, 0], amplitude: 0.08, wavelength: 3, period: 2 }],
   });
-  const shape = sphere(0.25);
+  const shape = sphereShape(0.25);
   const body = w.createBody({ shape, mass: shape.volume * 500, position: [0, 0.06, 0], awake: false });
   assert.ok(!w.isAwake(body));
   w.step(1 / 60);

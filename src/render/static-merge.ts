@@ -21,7 +21,8 @@
 // Pure: no GPU access, so it is tested in Node.
 
 import { bakeFrame, linearTRS } from '../core/math/bake-frame.ts';
-import type { MeshDesc, StaticInstanceDesc } from './content-types.ts';
+import type { MeshDesc } from './content-types.ts';
+import type { ResolvedStatic } from './content-defaults.ts';
 import { decodeVertices, encodeVertices, type VertexStreams } from './vertex-layout.ts';
 
 /**
@@ -41,7 +42,7 @@ export function staticUniform(scale: number | ArrayLike<number>): number {
 
 export interface MergeInput {
   readonly meshes: readonly MeshDesc[];
-  readonly statics: readonly StaticInstanceDesc[];
+  readonly statics: readonly ResolvedStatic[];
   /** Per material: true when it may be merged (not blended). */
   readonly mergeableMaterial: (material: number) => boolean;
   /** Spatial chunk of each static; merging never crosses chunks, so chunks stay cullable. */
@@ -99,7 +100,7 @@ interface Unit {
  * stretch twins).
  */
 export function staysInstanced(
-  meshes: readonly MeshDesc[], statics: readonly StaticInstanceDesc[], uses: ArrayLike<number>, si: number,
+  meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], uses: ArrayLike<number>, si: number,
   mergeableMaterial: (material: number) => boolean, maxVertices = MERGE_MAX_VERTICES,
 ): boolean {
   const s = statics[si], m = meshes[s.mesh];
@@ -230,7 +231,7 @@ export function mergeStatics(input: MergeInput): MergeResult {
  * A mirror flips the winding of the unit's triangles in place.
  */
 function bakeStretched(
-  u: Unit, d: VertexStreams, out: VertexStreams, vo: number, axes: readonly number[], lm: StaticInstanceDesc['lightmap'],
+  u: Unit, d: VertexStreams, out: VertexStreams, vo: number, axes: readonly number[], lm: ResolvedStatic['lightmap'],
   rot: (x: number, y: number, z: number, o: Float32Array, at: number) => void,
   px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number,
 ): void {

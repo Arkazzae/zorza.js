@@ -42,8 +42,7 @@ const f32 = Math.fround;
 
 function mat(name: string, over: Partial<MaterialDesc> = {}): MaterialDesc {
   return {
-    name, baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1,
-    occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false, ...over,
+    name, ...over,
   };
 }
 
@@ -347,7 +346,7 @@ test('a scene: statics and spawned instances of an animated material move togeth
         { mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }, { mesh: 0, position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: 1 },
         { mesh: 1, position: [0, -0.1, 0], rotation: [0, 0, 0, 1], scale: 4 },
       ],
-      lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, castShadows: true }],
+      lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, -0.2], color: [1, 1, 1], intensity: 50, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
     };
     const scene: Scene = await engine.createScene(content, { mergeStatics: false });
     const h = scene.spawn('pool');

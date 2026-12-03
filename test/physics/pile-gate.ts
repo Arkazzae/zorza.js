@@ -25,6 +25,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import type { Shape } from '../../src/physics/shapes.ts';
 import { measureOverlaps, worldSolids } from './overlap-ruler.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -45,8 +46,14 @@ function cli(): Cli {
 
 // ---- engine loading -----------------------------------------------------------
 
+interface SceneShapes {
+  box(hx: number, hy: number, hz: number): Shape;
+  cylinder(halfHeight: number, radius: number): Shape;
+  sphere(radius: number): Shape;
+}
+
 interface Engine {
-  World: any; S: any;
+  World: any; S: SceneShapes;
   EVENT_CONTACT_BEGIN: number; BODY_DYNAMIC: number; BF_AWAKE: number;
   /** Manifold layout (store.ts) for reading the engine's own contact points. */
   MS: number; M_COUNT: number; M_POINTS: number; PS: number; P_SEP: number; KF_SENSOR: number; KF_TOUCHING: number; KF_DISABLED: number;
@@ -57,8 +64,14 @@ async function loadEngine(root: string): Promise<Engine> {
   const [W, S, E, St, Sv] = await Promise.all([m('world.ts'), m('shapes.ts'), m('events.ts'), m('store.ts'), m('solver.ts')]);
   watchStages(Sv.ContactSolver?.prototype);
   watchSleep(W.World.prototype);
+  // The scene data uses half extents so the same gate can compare earlier trees via --root.
+  const shapes: SceneShapes = typeof S.boxShape === 'function' ? {
+    box: (hx, hy, hz) => S.boxShape(2 * hx, 2 * hy, 2 * hz),
+    cylinder: (halfHeight, radius) => S.cylinderShape(radius, 2 * halfHeight),
+    sphere: S.sphereShape,
+  } : S as SceneShapes;
   return {
-    World: W.World, S, EVENT_CONTACT_BEGIN: E.EVENT_CONTACT_BEGIN, BODY_DYNAMIC: St.BODY_DYNAMIC, BF_AWAKE: St.BF_AWAKE,
+    World: W.World, S: shapes, EVENT_CONTACT_BEGIN: E.EVENT_CONTACT_BEGIN, BODY_DYNAMIC: St.BODY_DYNAMIC, BF_AWAKE: St.BF_AWAKE,
     MS: St.MS, M_COUNT: St.M_COUNT, M_POINTS: St.M_POINTS, PS: St.PS, P_SEP: St.P_SEP, KF_SENSOR: St.KF_SENSOR,
     KF_TOUCHING: St.KF_TOUCHING, KF_DISABLED: St.KF_DISABLED,
   };

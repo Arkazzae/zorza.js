@@ -21,7 +21,7 @@ export function stack(w: World, shape: Shape, count: number, base: Vec, halfHeig
 
 /** A 2D pyramid of cubes (half size h) in the XY plane, `rows` at the bottom: rows·(rows+1)/2 boxes. */
 export function pyramid(w: World, rows: number, h: number, base: Vec, def: BodyDef = {}, gap = 0): number[] {
-  const box = S.box(h, h, h);
+  const box = S.boxFromHalfExtents(h, h, h);
   const out: number[] = [];
   const pitch = 2 * h + gap;
   for (let row = 0; row < rows; row++) {
@@ -54,7 +54,7 @@ export function chain(w: World, o: ChainOptions): { bodies: number[]; joints: nu
   const len = 2 * (o.linkHalfLength + o.linkRadius);
   // Capsules run along local +Y: rotate +Y onto the chain direction.
   const rot = rotationFromTo(0, 1, 0, dx, dy, dz);
-  const shape = S.capsule(o.linkHalfLength, o.linkRadius);
+  const shape = S.capsuleFromHalfHeight(o.linkRadius, o.linkHalfLength);
   const bodies: number[] = [], joints: number[] = [];
   let prev = o.anchor ?? w.staticBody();
   for (let i = 0; i < o.links; i++) {
@@ -87,11 +87,11 @@ export function ragdoll(w: World, position: Vec, scale = 1, def: BodyDef = {}, g
   const part = (shape: Shape, p: number[], rot?: number[]): number => w.createBody({
     density: 1000, linearDamping: 0.1, angularDamping: 0.5, rollingResistance: 0.02 * k, ...def, group, shape, position: p, rotation: rot ?? [0, 0, 0, 1],
   });
-  const limb = (h: number, r: number): Shape => S.capsule(h * k, r * k);
+  const limb = (h: number, r: number): Shape => S.capsuleFromHalfHeight(r * k, h * k);
   const sideways = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
-  const pelvis = part(S.box(0.16 * k, 0.1 * k, 0.1 * k), at(0, 1.0, 0));
-  const torso = part(S.box(0.18 * k, 0.22 * k, 0.11 * k), at(0, 1.33, 0));
-  const head = part(S.sphere(0.11 * k), at(0, 1.68, 0));
+  const pelvis = part(S.boxFromHalfExtents(0.16 * k, 0.1 * k, 0.1 * k), at(0, 1.0, 0));
+  const torso = part(S.boxFromHalfExtents(0.18 * k, 0.22 * k, 0.11 * k), at(0, 1.33, 0));
+  const head = part(S.sphereShape(0.11 * k), at(0, 1.68, 0));
   const upperArmL = part(limb(0.11, 0.05), at(-0.34, 1.47, 0), sideways);
   const lowerArmL = part(limb(0.1, 0.045), at(-0.62, 1.47, 0), sideways);
   const upperArmR = part(limb(0.11, 0.05), at(0.34, 1.47, 0), sideways);

@@ -8,12 +8,37 @@
 A WebGPU 3D game engine written in TypeScript with zero dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
 
 > [!NOTE]
-> Pre-1.0 (`0.4.0-dev`). The API is still moving.
+> Pre-1.0. The API is still moving.
 
 ## Install
 
 ```sh
 npm install zorzajs
+```
+
+Add a `<canvas id="view"></canvas>` to the page and run this TypeScript in a browser with WebGPU.
+
+<!-- first-mesh -->
+
+```ts
+import { buildMesh, createEngine, geometry, lookAt } from 'zorzajs';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
+const engine = await createEngine(canvas);
+const scene = await engine.createScene({
+  meshes: [buildMesh({ name: 'cube', ...geometry.box() })],
+  materials: [{ baseColorFactor: [0.6, 0.12, 0.08, 1], roughnessFactor: 0.4 }],
+  lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
+});
+
+const cube = scene.spawn('cube');
+const camera = engine.createCamera();
+lookAt(camera, 2.5, 2, 3.5, 0, 0, 0);
+engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+engine.start(scene, camera, (_dt, time) => {
+  const half = time * 0.5;
+  scene.setTransform(cube, 0, 0, 0, 0, Math.sin(half), 0, Math.cos(half), 1);
+});
 ```
 
 The package ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no runtime dependencies and no install scripts. It works in any bundler or plain Node; if you use TypeScript, you need **TypeScript 6.0+** (for built-in WebGPU `lib.dom` types). See [Installing](docs/start/installing.md) for subpath imports and git installs.
@@ -71,7 +96,7 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 25 built-in scenes (listed in [Quick start](docs/start/quick-start.md#1-run-the-viewer)), alongside standalone pages for animation, audio, input, and lifecycle under `examples/`.
+Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 25 built-in scenes (listed in [Quick start](docs/start/quick-start.md#2-run-the-viewer-from-a-clone)), alongside standalone pages for animation, audio, input, and lifecycle under `examples/`.
 
 ## Benchmarks and visual quality
 

@@ -53,7 +53,7 @@ export class CharacterController {
 
   constructor(world: World, o: CharacterOptions) {
     this.world = world;
-    this.shape = S.capsule(o.halfHeight, o.radius);
+    this.shape = S.capsuleFromHalfHeight(o.radius, o.halfHeight);
     this.maxSlope = o.maxSlope ?? 0.8;
     this.cosSlope = cos(this.maxSlope);
     this.stepHeight = o.stepHeight ?? 0.3;

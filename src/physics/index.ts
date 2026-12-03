@@ -9,7 +9,7 @@ export { type WorldOptions, type WorldConfig } from './config.ts';
 export { type BoxWaterDef, type HeightfieldWaterDef, type PlaneWaterDef, type WaterDef, type WaterProperties, type WavesWaterDef } from './water.ts';
 export { type GerstnerWave } from './water-surface.ts';
 export {
-  Shape, sphere, box, capsule, cylinder, convexHull, hullFromData, plane, compound,
+  Shape, sphereShape, boxShape, capsuleShape, cylinderShape, convexHull, hullFromData, halfSpace, compound,
   SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_BOX, SHAPE_CYLINDER, SHAPE_HULL, SHAPE_PLANE, SHAPE_MESH, SHAPE_HEIGHTFIELD, SHAPE_COMPOUND,
   type CompoundChild, type ColliderMaterial, type CombineRule, type ShapeKind,
 } from './shapes.ts';

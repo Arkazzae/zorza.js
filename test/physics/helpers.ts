@@ -11,11 +11,11 @@ export const DISC_H = 0.00165;
 export const DISC_MASS = 0.0115;
 
 export function table(w: World, halfThickness = 0.02, friction = 0.5): number {
-  return w.createBody({ type: 'static', shape: S.box(1, halfThickness, 1), position: [0, -halfThickness, 0], friction });
+  return w.createBody({ type: 'static', shape: S.boxShape(2, 2 * halfThickness, 2), position: [0, -halfThickness, 0], friction });
 }
 
 export function ground(w: World): number {
-  return w.createBody({ type: 'static', shape: S.box(20, 0.5, 20), position: [0, -0.5, 0] });
+  return w.createBody({ type: 'static', shape: S.boxShape(40, 1, 40), position: [0, -0.5, 0] });
 }
 
 export function run(w: World, steps: number, each?: (step: number) => void): void {
@@ -75,7 +75,7 @@ export function axisAngle(x: number, y: number, z: number, angle: number): numbe
 }
 
 export function discStack(w: World, n: number, x = 0, z = 0): number[] {
-  const disc = S.cylinder(DISC_H, DISC_R);
+  const disc = S.cylinderShape(DISC_R, 2 * DISC_H);
   const out: number[] = [];
   for (let i = 0; i < n; i++) out.push(w.createBody({ shape: disc, mass: DISC_MASS, position: [x, DISC_H + i * 2 * DISC_H, z], friction: 0.5 }));
   return out;

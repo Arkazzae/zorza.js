@@ -19,6 +19,7 @@ export function textureSourceKind(t: TextureDesc): TextureSourceKind {
   const hasBytes = t.bytes !== undefined && t.bytes !== null;
   if (image !== undefined && image !== null) {
     if (hasBytes) fail(`${where}: give image or bytes, not both`);
+    if (t.mime !== undefined) fail(`${where}: mime is only used with encoded bytes`);
     if (typeof image !== 'object') fail(`${where}: image must be an ImageBitmap, a canvas, ImageData or { width, height, data }`);
     const o = image as Record<string, unknown>;
     if ('data' in o) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { box, capsule, convexHull, cylinder, sphere, type Shape } from '../../src/physics/shapes.ts';
+import { boxFromHalfExtents, capsuleFromHalfHeight, convexHull, cylinderShape, sphereShape, type Shape } from '../../src/physics/shapes.ts';
 import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from '../../src/physics/submerged.ts';
 
 function submerged(shape: Shape, normal: readonly number[], offset: number): Float64Array {
@@ -15,7 +15,7 @@ function close(actual: number, expected: number, tolerance = 1e-12): void {
 
 test('sphere displacement gives the analytic hemisphere volume, centroid and waterplane', () => {
   const radius = 2;
-  const s = sphere(radius);
+  const s = sphereShape(radius);
   const normal = [0.6, -0.8, 0];
   const half = submerged(s, normal, 0);
   close(half[SUB_VOLUME], s.volume / 2);
@@ -29,7 +29,7 @@ test('sphere displacement gives the analytic hemisphere volume, centroid and wat
 
 test('the sphere cap formula retains a shallow draft', () => {
   const depth = 1e-10;
-  const cap = submerged(sphere(1), [0, 1, 0], -1 + depth);
+  const cap = submerged(sphereShape(1), [0, 1, 0], -1 + depth);
   assert.ok(cap[SUB_VOLUME] > 0);
   close(cap[SUB_VOLUME] / (Math.PI * depth * depth), 1, 1e-6);
   close(cap[SUB_Y], -1, depth);
@@ -37,7 +37,7 @@ test('the sphere cap formula retains a shallow draft', () => {
 });
 
 test('box displacement starts and ends at the outer extents', () => {
-  const b = box(1, 2, 3, 0.1);
+  const b = boxFromHalfExtents(1, 2, 3, 0.1);
   const cap = submerged(b, [0, 1, 0], -1.5);
   close(cap[SUB_VOLUME], 6);
   close(cap[SUB_Y], -1.75);
@@ -48,7 +48,7 @@ test('box displacement starts and ends at the outer extents', () => {
 
 test('an oblique plane cuts a cube into a triangular prism', () => {
   const root = 1 / Math.sqrt(2);
-  const half = submerged(box(1, 1, 1), [root, root, 0], 0);
+  const half = submerged(boxFromHalfExtents(1, 1, 1), [root, root, 0], 0);
   close(half[SUB_VOLUME], 4);
   close(half[SUB_X], -1 / 3);
   close(half[SUB_Y], -1 / 3);
@@ -70,7 +70,7 @@ test('a clipped tetrahedral hull keeps its volume and centroid when translated',
 });
 
 test('complementary oblique cuts reconstruct the original solid moments', () => {
-  const b = box(0.7, 1.2, 1.9);
+  const b = boxFromHalfExtents(0.7, 1.2, 1.9);
   const hull = convexHull([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const normal = [2 / 3, -1 / 3, 2 / 3];
   const opposite = normal.map(x => -x);
@@ -87,7 +87,7 @@ test('complementary oblique cuts reconstruct the original solid moments', () => 
 });
 
 test('cylinder displacement through its axis is a half-disc extruded along the cylinder', () => {
-  const c = cylinder(2, 1);
+  const c = cylinderShape(1, 4);
   const half = submerged(c, [1, 0, 0], 0);
   close(half[SUB_VOLUME], c.volume / 2);
   close(half[SUB_X], -4 / (3 * Math.PI));
@@ -96,7 +96,7 @@ test('cylinder displacement through its axis is a half-disc extruded along the c
 });
 
 test('an oblique cylinder cut gives the moments of a disk swept to a sloping plane', () => {
-  const c = cylinder(2, 1);
+  const c = cylinderShape(1, 4);
   const half = submerged(c, [0.6, 0.8, 0], 0);
   const slope = 0.6 / 0.8;
   close(half[SUB_VOLUME], c.volume / 2, 1e-7);
@@ -107,7 +107,7 @@ test('an oblique cylinder cut gives the moments of a disk swept to a sloping pla
 
 test('a capsule cut across the middle combines the lower hemisphere with the barrel', () => {
   const radius = 0.6, half = 1;
-  const s = capsule(half, radius);
+  const s = capsuleFromHalfHeight(radius, half);
   const cut = submerged(s, [0, -1, 0], 0);
   const cap = (2 / 3) * Math.PI * radius ** 3;
   const barrel = Math.PI * radius ** 2 * half;
@@ -117,7 +117,7 @@ test('a capsule cut across the middle combines the lower hemisphere with the bar
 });
 
 test('oblique cuts of a capsule conserve the displaced moments and match the derivative of volume', () => {
-  const c = capsule(0.9, 0.4);
+  const c = capsuleFromHalfHeight(0.4, 0.9);
   const normal = [-0.48, 0.6, 0.64];
   const opposite = normal.map(x => -x);
   const h = 1e-5;

@@ -43,7 +43,7 @@ new World(options?: WorldOptions): World
 
 | Category | Exports |
 | --- | --- |
-| **Shapes** | `Shape`, `sphere`, `box(hx, hy, hz, r?)`, `capsule`, `cylinder`, `convexHull`, `buildHull`, `hullFromData`, `compound`, `plane`, `triangleMesh`, `heightfield`, `SHAPE_*` |
+| **Shapes** | `Shape`, `sphereShape(radius)`, `boxShape(width, height, depth, rounding?)`, `capsuleShape(radius, height)`, `cylinderShape(radius, height, rounding?)`, `convexHull`, `buildHull`, `hullFromData`, `compound`, `halfSpace(nx, ny, nz, offset?)`, `triangleMesh`, `heightfield`, `SHAPE_*` |
 | **Body & locks** | `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC`, `LOCK_TX/TY/TZ/RX/RY/RZ`, types `BodyDef`, `BodyType`, `ColliderDef`, `ColliderMaterial`, `CombineRule`, `WorldOptions`, `WorldConfig`, `JointDef`, `JointType` |
 | **Water** | Types `WaterDef`, `PlaneWaterDef`, `BoxWaterDef`, `WavesWaterDef`, `HeightfieldWaterDef`, `WaterProperties`, `GerstnerWave` |
 | **Events** | `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT` |

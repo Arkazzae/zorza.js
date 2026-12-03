@@ -10,7 +10,7 @@ import { heightfield } from '../../src/physics/heightfield.ts';
 test('builders: stack, pyramid and chain', () => {
   const w = new World();
   ground(w);
-  const s = stack(w, S.box(0.2, 0.2, 0.2), 6, [3, 0, 0], 0.2);
+  const s = stack(w, S.boxShape(0.4, 0.4, 0.4), 6, [3, 0, 0], 0.2);
   const p = pyramid(w, 10, 0.25, [0, 0, 0]);
   assert.equal(s.length, 6);
   assert.equal(p.length, 55);
@@ -41,9 +41,9 @@ test('ragdoll falls onto the ground and comes to rest in one piece', () => {
 test('character controller walks, slides along walls, climbs steps and slopes', () => {
   const w = new World();
   ground(w);
-  w.createBody({ type: 'static', shape: S.box(0.1, 1, 3), position: [2, 1, 0] });                 // wall at x = 2
-  w.createBody({ type: 'static', shape: S.box(0.5, 0.1, 0.5), position: [-2, 0.1, 0] });           // 0.2 m step
-  w.createBody({ type: 'static', shape: S.box(0.5, 0.4, 0.5), position: [-2, 0.4, 3] });           // 0.8 m ledge
+  w.createBody({ type: 'static', shape: S.boxShape(0.2, 2, 6), position: [2, 1, 0] });                 // wall at x = 2
+  w.createBody({ type: 'static', shape: S.boxShape(1, 0.2, 1), position: [-2, 0.1, 0] });           // 0.2 m step
+  w.createBody({ type: 'static', shape: S.boxShape(1, 0.8, 1), position: [-2, 0.4, 3] });           // 0.8 m ledge
   const ch = new CharacterController(w, { radius: 0.3, halfHeight: 0.6, position: [0, 0.91, 0], stepHeight: 0.3 });
   const dt = 1 / 60;
   const walk = (vx: number, vz: number, steps: number): void => { for (let i = 0; i < steps; i++) { ch.move(vx * dt, -9.81 * dt * dt * 10, vz * dt, dt); w.step(dt); } };
@@ -64,7 +64,7 @@ test('character controller walks, slides along walls, climbs steps and slopes', 
   assert.ok(ch.position[0] > -1.5 + 0.3 - 0.05, `stopped at the ledge: x ${ch.position[0]}`);
   // Pushes a dynamic box.
   ch.setPosition(0, 0.91, -1.5);
-  const box = w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [0.8, 0.2, -1.5], density: 100 });
+  const box = w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0.8, 0.2, -1.5], density: 100 });
   walk(1.5, 0, 90);
   assert.ok(pos(w, box)[0] > 1.0, `box pushed to ${pos(w, box)[0]}`);
 });
@@ -72,8 +72,8 @@ test('character controller walks, slides along walls, climbs steps and slopes', 
 test('debug draw writes lines for every shape kind and respects the buffer', () => {
   const w = new World();
   ground(w);
-  w.createBody({ type: 'static', shape: S.plane(0, 1, 0, -1) });
-  const shapes = [S.sphere(0.2), S.box(0.2, 0.1, 0.3, 0.02), S.capsule(0.2, 0.1), S.cylinder(0.1, 0.2), S.convexHull([0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0.1, -0.2, 0.1])];
+  w.createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, -1) });
+  const shapes = [S.sphereShape(0.2), S.boxShape(0.4, 0.2, 0.6, 0.02), S.capsuleShape(0.1, 0.4), S.cylinderShape(0.2, 0.2), S.convexHull([0.2, 0, 0, -0.2, 0, 0, 0, 0.2, 0, 0, 0, 0.2, 0, 0, -0.2, 0.1, -0.2, 0.1])];
   const bodies = shapes.map((shape, i) => w.createBody({ shape, position: [i - 2, 0.5, 0] }));
   w.createJoint({ type: 'ball', bodyA: bodies[0], bodyB: bodies[1], anchor: [-1.5, 0.5, 0] });
   w.createBody({ type: 'static', shape: triangleMesh([0, 0, 0, 1, 0, 0, 0, 0, 1], [0, 2, 1]), position: [5, 0, 0] });

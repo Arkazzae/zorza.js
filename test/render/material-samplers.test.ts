@@ -2,6 +2,7 @@
 // distinct state; a material without one draws with exactly the sampler, bind groups and shaders of
 // before; the shadow pass's alpha test binds the same bind group, so it samples the same way.
 import { test } from 'node:test';
+import { resolveMaterial } from '../../src/render/content-defaults.ts';
 import assert from 'node:assert/strict';
 import forwardWgsl, { forwardPlacedWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
@@ -16,8 +17,7 @@ import { createEngine, lookAt } from '../../src/engine.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const BASE: MaterialDesc = {
-  name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0, normalScale: 1,
-  occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+  name: 'm', roughnessFactor: 0.5,
 };
 const ADDRESS = ['repeat', 'clamp-to-edge', 'mirror-repeat'] as const;
 const FILTER = ['linear', 'nearest'] as const;
@@ -127,7 +127,7 @@ test('one sampler per distinct state, made at scene build and kept for later sce
     { ...BASE, name: 'untextured' },
   ];
   const layout = {} as GPUBindGroupLayout;
-  const set = createMaterialSet(device, createMemory(), layout, defaults, descs, TEXTURE_DESCS, textures(device));
+  const set = createMaterialSet(device, createMemory(), layout, defaults, descs.map(resolveMaterial), TEXTURE_DESCS, textures(device));
   // Two new states (clamp U only; nearest without mipmaps): two samplers more, never one per material.
   assert.equal(rec.samplers.length, 4);
   assert.deepEqual(rec.samplers.slice(2).map((d) => d.label), ['material.clamp-to-edge|repeat|linear|linear|linear', 'material.repeat|repeat|nearest|nearest|none']);
@@ -139,7 +139,7 @@ test('one sampler per distinct state, made at scene build and kept for later sce
   assert.equal(samplerOf(set.bindGroups[1]), samplerOf(set.bindGroups[2]));
   assert.equal((samplerOf(set.bindGroups[4]) as unknown as { descriptor: GPUSamplerDescriptor }).descriptor.magFilter, 'nearest');
   // A later scene asks for no sampler it was made for already.
-  const again = createMaterialSet(device, createMemory(), layout, defaults, descs.slice(2, 4), TEXTURE_DESCS, textures(device));
+  const again = createMaterialSet(device, createMemory(), layout, defaults, descs.slice(2, 4).map(resolveMaterial), TEXTURE_DESCS, textures(device));
   assert.equal(rec.samplers.length, 4);
   assert.equal(samplerOf(again.bindGroups[0]), samplerOf(set.bindGroups[1]));
 });
@@ -157,7 +157,7 @@ test('default content: the bind groups partition materials exactly as the key of
   // normalTexture 0 is an sRGB texture here: the format check would refuse it, so give the normal slot a texture of its own format.
   const texs = [...textures(device), device.createTexture({ label: 'n', size: [4, 4], format: 'rg8unorm', usage: 0 })];
   const fixed = descs.map((m) => (m.normalTexture === 0 ? { ...m, normalTexture: 2 } : m));
-  const set = createMaterialSet(device, createMemory(), {} as GPUBindGroupLayout, defaults, fixed, [...TEXTURE_DESCS, { name: 'n', usage: 'normal', colorSpace: 'linear' }], texs);
+  const set = createMaterialSet(device, createMemory(), {} as GPUBindGroupLayout, defaults, fixed.map(resolveMaterial), [...TEXTURE_DESCS, { name: 'n', usage: 'normal' }], texs);
   // The key createMaterialSet had before samplers were per material.
   const before = new Map<string, number>();
   const want = fixed.map((m) => {
@@ -210,7 +210,7 @@ test('the shadow pass alpha-tests a mask material through the bind group, and so
     };
     const image = { width: 8, height: 8, close() {} } as unknown as ImageBitmap;
     const fence: MaterialSampler = { addressModeU: 'clamp-to-edge', addressModeV: 'mirror-repeat', magFilter: 'nearest', minFilter: 'nearest', mipmapFilter: 'nearest' };
-    const content: SceneContent = {
+    const content = {
       meshes: [quad('floor', 0), quad('fence', 1)],
       textures: [{ name: 'leaves', usage: 'baseColor', colorSpace: 'srgb', image }],
       materials: [
@@ -221,8 +221,8 @@ test('the shadow pass alpha-tests a mask material through the bind group, and so
         { mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 4 },
         { mesh: 1, position: [0, 1, 0], rotation: [0, 0, 0, 1], scale: 1 },
       ],
-      lights: [{ kind: 'directional', position: [0, 0, 0], direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 3, range: 0, layer: 0, castShadows: true }],
-    };
+      lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 3, layer: 0, castShadows: true }],
+    } satisfies SceneContent;
     const scene = await engine.createScene(content);
     const camera = engine.createCamera();
     lookAt(camera, 0, 3, 6, 0, 0, 0);

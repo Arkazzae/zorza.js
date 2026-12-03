@@ -122,7 +122,7 @@ const CONSUMER_TS = `import {
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
 import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
 import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
-import { box, sphere, World, type BodyDef } from 'zorzajs/physics';
+import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
 import { openPack, type PackContent as AssetContent } from 'zorzajs/asset';
 import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
 import { catmullRomCurve, cylinder, tube, type BuildOptions, type Geometry, type Model } from 'zorzajs/geometry';
@@ -147,8 +147,8 @@ export async function start(canvas: HTMLCanvasElement, url: string): Promise<Gam
   createActionMap(input);
   const anim = createAnimWorld();
   const world = new World();
-  const def: BodyDef = { shape: sphere(0.5), mass: 1, position: [0, 2, 0] };
-  world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
+  const def: BodyDef = { shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] };
+  world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
   world.createBody(def);
   return { engine, scene, camera, input, anim, world };
 }
@@ -172,6 +172,15 @@ export function fail(message: string): never {
 
 export const reader: typeof openPack = openPack;
 
+export function contentContract(scene: Scene): void {
+  scene.setLight(0, { kind: 'point', position: [1, 2, 3], range: 5 });
+  const misplaced = { kind: 'directional' as const, direction: [0, -1, 0], position: [0, 1, 0] };
+  // @ts-expect-error Directional lights reject position even through a variable.
+  scene.setLight(0, misplaced);
+  // @ts-expect-error Spot lights need both cone half-angles.
+  scene.setLight(0, { kind: 'spot', position: [0, 1, 0], range: 5, direction: [0, -1, 0], outerAngle: 0.7 });
+}
+
 export function model(): MeshDesc {
   const options: BuildOptions = { flat: true };
   const body: Geometry = geometry.box(1, 2, 1);
@@ -182,12 +191,12 @@ export function model(): MeshDesc {
 `;
 
 const CONSUMER_NODE_TS = `import { quat, vec3 } from 'zorzajs/core';
-import { box, RayHit, sphere, World } from 'zorzajs/physics';
+import { boxShape, RayHit, sphereShape, World } from 'zorzajs/physics';
 
 export function run(): number {
   const world = new World();
-  world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
-  const ball = world.createBody({ shape: sphere(0.5), mass: 1, position: [0, 2, 0] });
+  world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+  const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
   for (let i = 0; i < 60; i++) world.step(1 / 60);
   const p = new Float64Array(3);
   world.getPosition(ball, p);
@@ -206,12 +215,12 @@ import * as input from 'zorzajs/input';
 import * as asset from 'zorzajs/asset';
 import * as geometry from 'zorzajs/geometry';
 import { vec3 } from 'zorzajs/core';
-import { World, box, sphere } from 'zorzajs/physics';
+import { World, boxShape, sphereShape } from 'zorzajs/physics';
 
 const cross = vec3.cross(vec3.create(), vec3.create(1, 0, 0), vec3.create(0, 1, 0));
 const world = new World();
-world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] });
-const ball = world.createBody({ shape: sphere(0.5), mass: 1, position: [0, 2, 0] });
+world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+const ball = world.createBody({ shape: sphereShape(0.5), mass: 1, position: [0, 2, 0] });
 for (let i = 0; i < 120; i++) world.step(1 / 60);
 const p = new Float64Array(3);
 world.getPosition(ball, p);
@@ -286,6 +295,17 @@ function checkContents(packageDir: string, packDir: string): { outcome: Outcome;
 }
 
 function checkTypes(consumer: string, temp: string, versions: readonly string[]): Outcome[] {
+  const installedPackage = join(consumer, 'node_modules', 'zorzajs');
+  const readme = readFileSync(join(installedPackage, 'README.md'), 'utf8');
+  const example = /<!-- first-mesh -->\r?\n\r?\n```ts\r?\n([\s\S]*?)\r?\n```/.exec(readme)?.[1];
+  if (example === undefined || example.split(/\r?\n/).length >= 20) {
+    throw new Error('the installed README needs a first-mesh TypeScript example under 20 lines');
+  }
+  const manifest: { name: string; exports: Record<string, unknown> } = JSON.parse(readFileSync(join(installedPackage, 'package.json'), 'utf8'));
+  const exports = Object.keys(manifest.exports).filter(path => path !== './package.json')
+    .map(path => `export * from ${JSON.stringify(manifest.name + path.slice(1))};`).join('\n');
+  writeFileSync(join(consumer, 'readme.ts'), example);
+  writeFileSync(join(consumer, 'all-exports.ts'), exports);
   writeFileSync(join(consumer, 'consumer.ts'), CONSUMER_TS);
   writeFileSync(join(consumer, 'consumer-node.ts'), CONSUMER_NODE_TS);
   const outcomes: Outcome[] = [];
@@ -311,13 +331,15 @@ function checkTypes(consumer: string, temp: string, versions: readonly string[])
       const withWebGpuTypes = browser && needsWebGpuTypes;
       const webGpuTypes = withWebGpuTypes ? { types: [WEBGPU_TYPES], typeRoots: [nodeModules] } : {};
       const config = join(consumer, `tsconfig.${name.toLowerCase().replace(/[^a-z]+/g, '-')}.json`);
-      writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options, ...webGpuTypes }, files: [file] }, null, 2));
+      const files = browser ? [file, 'readme.ts', 'all-exports.ts'] : [file];
+      writeFileSync(config, JSON.stringify({ compilerOptions: { ...STRICT_CONSUMER, ...options, ...webGpuTypes }, files }, null, 2));
       const r = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], consumer);
       const output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
       const errors = errorCount(output);
+      const coverage = browser ? `${what}, README first mesh and shared export names` : what;
       outcomes.push({
         name: `TypeScript ${installed}, ${name}`, ok: r.status === 0 && errors === 0,
-        detail: `${what}${withWebGpuTypes ? `, ${WEBGPU_TYPES}@${WEBGPU_TYPES_VERSION}` : ''}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
+        detail: `${coverage}${withWebGpuTypes ? `, ${WEBGPU_TYPES}@${WEBGPU_TYPES_VERSION}` : ''}: ${errors} error${errors === 1 ? '' : 's'}${r.status !== 0 && output ? `\n${output.split('\n').slice(0, 30).join('\n')}` : ''}`,
       });
     }
   }

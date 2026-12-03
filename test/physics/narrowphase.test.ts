@@ -110,12 +110,12 @@ const hullPts: number[] = [];
 }
 
 const SHAPES: [string, Shape][] = [
-  ['sphere', S.sphere(0.04)],
-  ['capsule', S.capsule(0.05, 0.025)],
-  ['box', S.box(0.05, 0.03, 0.04)],
-  ['roundbox', S.box(0.05, 0.04, 0.03, 0.008)],
-  ['cylinder', S.cylinder(0.02, 0.05)],
-  ['disc', S.cylinder(0.00165, 0.0195)],
+  ['sphere', S.sphereShape(0.04)],
+  ['capsule', S.capsuleShape(0.025, 0.1)],
+  ['box', S.boxShape(0.1, 0.06, 0.08)],
+  ['roundbox', S.boxShape(0.1, 0.08, 0.06, 0.008)],
+  ['cylinder', S.cylinderShape(0.05, 0.04)],
+  ['disc', S.cylinderShape(0.0195, 0.0033)],
   ['hull', S.convexHull(hullPts)],
 ];
 
@@ -177,7 +177,7 @@ for (let i = 0; i < SHAPES.length; i++) {
 }
 
 test('narrow phase: convex shapes against a plane', () => {
-  const plane = S.plane(0, 1, 0, 0);
+  const plane = S.halfSpace(0, 1, 0, 0);
   const r = rng(77);
   for (const [name, A] of SHAPES) {
     for (let t = 0; t < 30; t++) {
@@ -203,9 +203,9 @@ test('narrow phase: a shallow box–disc contact stays on the near face with a c
   // Pose and cached axis from the disc pile, seed 1 at step 328. The real
   // overlap is about 49 nm. Rejecting a thin GJK tetrahedron here put the
   // contact on the underside of the box, with a reported depth of 43.3 mm.
-  proxyA.setShape(S.box(0.5, 0.02, 0.5));
+  proxyA.setShape(S.boxShape(1, 0.04, 1));
   proxyA.setTransform([0, -0.02, 0], 0, [1, 0, 0, 0, 1, 0, 0, 0, 1], 0);
-  proxyB.setShape(S.cylinder(0.00165, 0.0195));
+  proxyB.setShape(S.cylinderShape(0.0195, 0.0033));
   proxyB.setTransform([-0.045569452316752, 0.001650118046572147, -0.06028514745586487], 0, [
     0.4004123762256374, 0.0000034280593710552544, -0.916335052780143,
     0.000008561077236853372, -0.9999999999633551, -1.0704760192030064e-10,
@@ -224,7 +224,7 @@ test('narrow phase: resting face contacts give stable 4-point manifolds', () => 
   // Box on box and disc on disc, slightly penetrating, many small perturbations:
   // always a face normal and four points.
   const r = rng(3);
-  for (const [A, B, hA, hB] of [[S.box(0.5, 0.5, 0.5), S.box(0.5, 0.5, 0.5), 0.5, 0.5], [S.cylinder(0.00165, 0.0195), S.cylinder(0.00165, 0.0195), 0.00165, 0.00165]] as const) {
+  for (const [A, B, hA, hB] of [[S.boxShape(1, 1, 1), S.boxShape(1, 1, 1), 0.5, 0.5], [S.cylinderShape(0.0195, 0.0033), S.cylinderShape(0.0195, 0.0033), 0.00165, 0.00165]] as const) {
     for (let t = 0; t < 50; t++) {
       const tilt = 0.003 * (r() - 0.5);
       const pa: Pose = { p: [0, 0, 0], m: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), q: [0, 0, 0, 1] };

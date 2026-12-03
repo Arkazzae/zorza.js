@@ -23,20 +23,22 @@ createOrbit(yaw = 0.6, pitch = 0.35, dist = 6, opts?);  attachOrbit(o, el, keyTa
 focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
 
 // Scene content & options
-SceneContent { meshes: MeshDesc[]; textures: TextureDesc[]; materials: MaterialDesc[]; statics: StaticInstanceDesc[]; lights: LightDesc[] }
+SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
   keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? },
   stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[] }
-StaticInstanceDesc { mesh; position; rotation; scale: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
-MaterialDesc { name; baseColorFactor: [r, g, b, a]; emissiveFactor: [r, g, b]; roughnessFactor; metallicFactor;
-  normalScale; occlusionStrength; alphaMode: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff; doubleSided;
-  unlit?; fog?; specular?: MaterialSpecular; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
+StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
+MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]; roughnessFactor?; metallicFactor?;
+  normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
+  unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
   wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv? }
-TextureDesc { name; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular'; colorSpace: 'srgb' | 'linear';
-  image?: ImageBitmap | HTMLCanvasElement | OffscreenCanvas | ImageData | { width, height, data }; bytes?; mime?; mipmaps? = true }
+TextureDesc { name?; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
+  & ({ image: TextureImage } | { bytes: Uint8Array; mime: string })
 normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels
-LightDesc { kind: 'point' | 'spot' | 'directional'; position; direction?; color; intensity; range; layer: 0..7;
-  channels?; innerAngle?; outerAngle?; castShadows?; shadow?: ShadowDesc }
+LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
+  { kind: 'directional'; direction } | { kind: 'point'; position; range } |
+  { kind: 'spot'; position; range; direction; innerAngle; outerAngle }
+)
 
 // Scene instances, lights, particles, attachments & anchors
 Scene.spawn(mesh: number | string, { materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
@@ -73,7 +75,7 @@ Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section
 // Standalone modules
 // zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex), scalar, EngineError
 // zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
-//                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphere/box(hx,hy,hz)/capsule/cylinder/convexHull/compound/plane/triangleMesh/heightfield,
+//                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
 //                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore
 // zorzajs/anim:    createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
 // zorzajs/input:   createInput (beginFrame, beginTick, claim, record, replay), createActionMap, createLook, createTouchControls, createGestures, createPickList, Key

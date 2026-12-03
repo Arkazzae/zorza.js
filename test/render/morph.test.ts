@@ -237,7 +237,7 @@ test('pipelines: the morph module, group 2 layout and depth pipelines are made o
 
 test('variants of a scene: content without morph targets asks for what it did before; morph variants only for meshes with targets', async () => {
   const { mesh } = await morphedPatch();
-  const material = { name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque' as const, alphaCutoff: 0.5, doubleSided: false };
+  const material = { name: 'm' };
   const plain: SceneContent = { meshes: [quadMesh('q')], textures: [], materials: [material], statics: [], lights: [] };
   const { cache } = recordingCache();
   const { forward } = createForwardPipelines(cache, 'rgba16float', 4);
@@ -392,13 +392,13 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'high' });
   const { mesh } = await morphedPatch();
-  const material = { name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque' as const, alphaCutoff: 0.5, doubleSided: false };
+  const material = { name: 'm' };
   const camera = engine.createCamera();
   lookAt(camera, 0, 4, 10, 0, 0, 0);
-  const plainContent: SceneContent = {
+  const plainContent = {
     meshes: [quadMesh('q')], textures: [], materials: [material], statics: [{ mesh: 0, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }],
-    lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, 0], color: [1, 1, 1], intensity: 10, range: 20, layer: 0, castShadows: true }],
-  };
+    lights: [{ kind: 'spot', position: [0, 5, 2], direction: [0, -1, 0], color: [1, 1, 1], intensity: 10, range: 20, layer: 0, innerAngle: (Math.PI / 4) * 0.8, outerAngle: Math.PI / 4, castShadows: true }],
+  } satisfies SceneContent;
   const plain = await engine.createScene(plainContent);
   engine.frame(plain, camera, 16);
   assert.equal(plain.internal.dynamic.morph, null);
@@ -406,13 +406,13 @@ test('a scene with morph targets: statics drawn as instances with their weights,
   const plainPipelines = engine.stats.pipelines;
   plain.destroy();
 
-  const content: SceneContent = {
+  const content = {
     ...plainContent, meshes: [quadMesh('q'), mesh],
     statics: [
       ...plainContent.statics,
       { mesh: 1, position: [3, 0, 0], rotation: [0, 0, 0, 1], scale: 1, morphWeights: [1, 0] },
     ],
-  };
+  } satisfies SceneContent;
   await assert.rejects(engine.createScene({ ...content, statics: [{ ...content.statics[0], morphWeights: [1] }] }), /static 0: morph weights given for mesh 0, which has no morph targets/);
   const scene = await engine.createScene(content);
   // The morphed mesh placed once is not merged; the quad is.

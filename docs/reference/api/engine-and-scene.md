@@ -44,7 +44,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `dynamicCapacity` | `1024` | Initial dynamic instance capacity (grows on demand) |
 | `maxInstances` | `max(65535, dynamicCapacity)` | Max live instances; sets `generationLimit` |
 | `jointCapacity` | `1024` | Initial joint matrix capacity |
-| `maxLights` | `max(64, content.lights.length)` | Maximum light slots |
+| `maxLights` | `max(64, content.lights?.length ?? 0)` | Maximum light slots |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning |
 | `lightCulling` | `'auto'` | `'auto'` (clustered ≥ 12 local lights), `'flat'`, or `'clustered'` |
 | `fog` | none | `{ space?, color?, density? }` enables fog variants and live `scene.fog` |
@@ -81,7 +81,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `stretch`, `markStretched` | `Float32Array`, `(first, count) => void` | Bulk 4-float ratio slots (`rx, ry, rz, 0`); pair with `writeScale()` |
 | `setTint`, `setVisible` | `(h, r, g, b, a)`, `(h, visible)` | Linear RGBA tint; visibility toggle |
 | `setUvTransform` | `(h, su, sv, ou, ov) => void` | Per-instance UV scale/offset (use with `spriteCell()`); applies after the material's placement, before it on a material whose first textured slot is animated |
-| `setTextureTransform` | `(material, slot, offsetU, offsetV, rotation, scaleU, scaleV) => void` | Moves a material's texture slot (`TextureSlot`: `'baseColor' \| 'normal' \| 'orm' \| 'emissive' \| 'specular'`) for every instance and static drawn with it: its whole `KHR_texture_transform` from the mesh UVs. The slot must be in `MaterialDesc.animatedUv`, else `EngineError`; one upload of the changed parameter blocks per frame; unchanged values write nothing; allocation-free. [Animating a material](../../guides/materials-and-textures.md#animating-a-material) |
+| `setTextureTransform` | `(material, slot, offsetU, offsetV, rotation, scaleU, scaleV) => void` | Moves a material's texture slot (`TextureSlot`: `'baseColor' \| 'normal' \| 'orm' \| 'emissive' \| 'specular' \| 'transmission' \| 'thickness'`) for every instance and static drawn with it: its whole `KHR_texture_transform` from the mesh UVs. The slot must be in `MaterialDesc.animatedUv`, else `EngineError`; one upload of the changed parameter blocks per frame; unchanged values write nothing; allocation-free. [Animating a material](../../guides/materials-and-textures.md#animating-a-material) |
 | `setMaterial` | `(h, material, submesh?) => void` | Swap material in place (zero shader compile) |
 | `setMorphWeights` | `(h, weights, offset = 0) => void` | Update morph target weights (uploads changed blocks only) |
 | `setLight`, `setLightPosition`, `setLightDirection`, `setLayerIntensity` | `(index, ...)` | Runtime light updates (`layer` 0–7) |

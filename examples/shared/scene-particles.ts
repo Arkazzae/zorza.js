@@ -59,7 +59,7 @@ export async function buildParticlesScene(soft = true): Promise<DemoScene> {
   b = builder(); box(b, 0.4, 0.4, 0.4);
   const cube = addMesh(c, finish(b, 'cube', { material: mCube }));
   c.lights.push({
-    kind: 'directional', position: [0, 0, 0], direction: [-0.35, -0.8, -0.45], color: [1, 0.96, 0.9], intensity: 2.2, range: 0, layer: 0,
+    kind: 'directional', direction: [-0.35, -0.8, -0.45], color: [1, 0.96, 0.9], intensity: 2.2, layer: 0,
     castShadows: true, shadow: { cascades: 2, distance: 30 },
   });
   c.lights.push({ kind: 'point', position: [-2.5, 1.2, 0], color: [1, 0.55, 0.2], intensity: 6, range: 6, layer: 0 });

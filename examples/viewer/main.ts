@@ -260,8 +260,11 @@ async function main(): Promise<void> {
   const shadowRes = params.get('shadowres'), moveThreshold = params.get('movethreshold');
   const content = shadowRes === null && moveThreshold === null ? demo.content : {
     ...demo.content,
-    lights: demo.content.lights.map(l => !l.castShadows ? l : {
-      ...l, shadow: { ...l.shadow, ...(shadowRes !== null ? { resolution: Number(shadowRes) } : {}), ...(moveThreshold !== null ? { moveThreshold: Number(moveThreshold) } : {}) },
+    lights: demo.content.lights?.map(l => {
+      if (!l.castShadows) return l;
+      const resolution = shadowRes === null ? l.shadow?.resolution : Number(shadowRes);
+      if (l.kind === 'directional') return { ...l, shadow: { ...l.shadow, resolution } };
+      return { ...l, shadow: { ...l.shadow, resolution, moveThreshold: moveThreshold === null ? l.shadow?.moveThreshold : Number(moveThreshold) } };
     }),
   };
   // Fog is decided when the scene is built (ARCHITECTURE §17): fog=1 adds it to any scene, fog=0 removes it.
@@ -276,7 +279,7 @@ async function main(): Promise<void> {
   if (params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
   if (params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
   if (params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
-  if (params.get('shadows') === '0') demo.content.lights.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
+  if (params.get('shadows') === '0') demo.content.lights?.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
   const split = params.get('split'), splitRequest = scene.internal.split;
   if (split !== null && split !== '0') {
     splitRequest.force = true;

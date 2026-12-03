@@ -9,12 +9,12 @@ For joints, ray and shape queries, contact events, CCD, `CharacterController`, b
 Physics handles and scene instance handles are separate integers. Advance the physics world each frame and copy interpolated poses over to the scene:
 
 ```ts
-import { World, axisAngle, box, cylinder } from 'zorzajs/physics';
+import { World, axisAngle, boxShape, cylinderShape } from 'zorzajs/physics';
 
 const world = new World(); // 1/60 s fixed step, 4 substeps, gravity (0, -9.81, 0)
-world.createBody({ type: 'static', shape: box(10, 0.5, 10), position: [0, -0.5, 0] }); // top at y = 0
+world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] }); // top at y = 0
 
-const crateShape = box(0.5, 0.5, 0.5); // half extents = 1 m cube
+const crateShape = boxShape(1, 1, 1)
 const bodies: number[] = [];
 const instances: number[] = [];
 for (let i = 0; i < 5; i++) {
@@ -31,7 +31,7 @@ for (let i = 0; i < 5; i++) {
 
 // Fast thin disc with continuous collision detection:
 world.createBody({
-  shape: cylinder(0.002, 0.02),
+  shape: cylinderShape(0.02, 0.004),
   mass: 0.01,
   position: [2, 1, 0],
   linearVelocity: [0, -3, 0],
@@ -96,13 +96,13 @@ Shapes are immutable and can be shared across any number of bodies and worlds:
 
 | Constructor | Notes |
 | --- | --- |
-| `sphere(radius)` | Convex |
-| `box(hx, hy, hz, rounding = 0)` | **Half extents** (outer dimensions stay exact when rounded) |
-| `capsule(halfHeight, radius)` | Aligned along local `+Y` (`halfHeight` is half the straight middle) |
-| `cylinder(halfHeight, radius, rounding = 0)` | Aligned along local `+Y`, with a dedicated narrow-phase path for thin discs |
+| `sphereShape(radius)` | Convex |
+| `boxShape(width, height, depth, rounding = 0)` | Full outer dimensions, including any rounding |
+| `capsuleShape(radius, height)` | Aligned along local `+Y`. The middle segment has length `height`, plus `radius` at each end. |
+| `cylinderShape(radius, height, rounding = 0)` | Full outer height along local `+Y`, with a dedicated narrow-phase path for thin discs |
 | `convexHull(points, rounding = 0)` | Flat `x,y,z` point cloud (≥ 4 non-coplanar points); share via `buildHull` + `hullFromData` |
 | `compound(children)` | Array of `{ shape, position?, rotation?, ...material }` |
-| `plane(nx, ny, nz, offset = 0)` | Static or kinematic only (`n · x ≤ offset` is solid) |
+| `halfSpace(nx, ny, nz, offset = 0)` | Static or kinematic only. The normal is normalized and `n · x ≤ offset` is solid. |
 | `triangleMesh(vertices, indices, opts?)` | Static or kinematic only; BVH with active-edge filtering (`activeEdgeAngle = 0.05` rad) |
 | `heightfield(cols, rows, heights, cellX, cellZ)` | Static or kinematic only; `heights[k * cols + i]` at `(i * cellX, h, k * cellZ)` |
 

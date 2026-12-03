@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, S, ground, run } from './helpers.ts';
-import { box, sphere, capsule, axisAngle } from '../../src/physics/index.ts';
+import { boxShape, sphereShape, capsuleShape, axisAngle } from '../../src/physics/index.ts';
 import { EVENT_CONTACT_BEGIN, EVENT_CONTACT_END, EVENT_JOINT_BREAK, EVENT_SENSOR_ENTER } from '../../src/physics/events.ts';
 import { PointHit, QueryFilter, RayHit, ShapeHit, rayCastCollider } from '../../src/physics/queries.ts';
 
@@ -33,8 +33,8 @@ test('handles: slot and generation, 0 never live, one split for bodies, collider
   const w = new World();
   // Default capacities: 4 096 bodies, 8 192 colliders, 1 024 joints; slots 0 … 8 191 take 13 bits.
   assert.equal(w.generationLimit, 2 ** 17 - 1);
-  const a = w.createBody({ shape: S.sphere(0.1) });
-  const b = w.createBody({ shape: S.sphere(0.1), position: [1, 0, 0] });
+  const a = w.createBody({ shape: S.sphereShape(0.1) });
+  const b = w.createBody({ shape: S.sphereShape(0.1), position: [1, 0, 0] });
   assert.ok(a > 0 && a < 2 ** 30 && b > 0 && b < 2 ** 30);
   assert.equal(w.slotOf(a), 0, 'a fresh world hands out slots from 0');
   assert.equal(w.slotOf(b), 1);
@@ -54,13 +54,13 @@ test('handles: slot and generation, 0 never live, one split for bodies, collider
 test('a destroyed body\'s handle stays dead when its slot is reused: reads answer fixed values, writes do nothing', () => {
   const w = new World({ enableSleep: false });
   const g = ground(w);
-  const a = w.createBody({ shape: S.box(0.2, 0.2, 0.2), position: [0, 1, 0] });
+  const a = w.createBody({ shape: S.boxShape(0.4, 0.4, 0.4), position: [0, 1, 0] });
   const slot = w.slotOf(a);
   assert.equal(w.destroyBody(a), true);
   assert.equal(w.destroyBody(a), false, 'a second destroy is a no-op');
   assert.equal(w.isValid(a), false);
   assert.equal(w.slotOf(a), -1);
-  const b = w.createBody({ shape: S.sphere(0.2), position: [2, 1, 0], linearVelocity: [0.5, 0, 0] });
+  const b = w.createBody({ shape: S.sphereShape(0.2), position: [2, 1, 0], linearVelocity: [0.5, 0, 0] });
   assert.equal(w.slotOf(b), slot, 'the new body reuses the slot');
   assert.notEqual(b, a);
   assert.equal(w.isValid(a), false, 'the old handle does not name the new body');
@@ -85,7 +85,7 @@ test('a destroyed body\'s handle stays dead when its slot is reused: reads answe
   assert.deepEqual(Array.from(m.subarray(0, 12)), new Array(12).fill(9), 'a dead handle\'s matrix is left as it was');
   assert.notEqual(m[15], 9, 'the live body\'s matrix is written');
   // Creating something on a dead body throws, as before for joints.
-  assert.throws(() => w.addCollider(a, S.sphere(0.1)), /live body/);
+  assert.throws(() => w.addCollider(a, S.sphereShape(0.1)), /live body/);
   assert.throws(() => w.createJoint({ type: 'ball', bodyA: a, bodyB: g }), /live bodies/);
   // The live body still answers, and the same writes through its handle do change the state.
   const p = [0, 0, 0];
@@ -97,14 +97,14 @@ test('a destroyed body\'s handle stays dead when its slot is reused: reads answe
 
 test('collider handles: dead after removeCollider or their body\'s destruction, never the collider that reuses the slot', () => {
   const w = new World({ gravity: [0, 0, 0] });
-  const a = w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 3] });
+  const a = w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 3] });
   const b = w.createBody({ type: 'static', position: [0, 0, 6] });
-  const c1 = w.addCollider(a, S.sphere(0.2), { position: [0, 1, 0] });
+  const c1 = w.addCollider(a, S.sphereShape(0.2), { position: [0, 1, 0] });
   assert.equal(w.getColliderBody(c1), a);
   const slot = w.colliderSlotOf(c1);
   assert.equal(w.removeCollider(c1), true);
   assert.equal(w.removeCollider(c1), false);
-  const c2 = w.addCollider(b, S.box(0.5, 0.5, 0.5));
+  const c2 = w.addCollider(b, S.boxShape(1, 1, 1));
   assert.equal(w.colliderSlotOf(c2), slot, 'the new collider reuses the slot');
   assert.notEqual(c2, c1);
   assert.equal(w.isColliderValid(c1), false);
@@ -130,8 +130,8 @@ test('collider handles: dead after removeCollider or their body\'s destruction, 
 test('joint handles: dead after destroyJoint, never the joint that reuses the slot; reads and writes of a dead joint', () => {
   const w = new World({ enableSleep: false });
   const post = w.staticBody();
-  const door = w.createBody({ shape: S.box(0.5, 1, 0.05), position: [0.5, 1, 0] });
-  const arm = w.createBody({ shape: S.box(0.05, 0.3, 0.05), position: [3, 1, 0] });
+  const door = w.createBody({ shape: S.boxShape(1, 2, 0.1), position: [0.5, 1, 0] });
+  const arm = w.createBody({ shape: S.boxShape(0.1, 0.6, 0.1), position: [3, 1, 0] });
   const j1 = w.createJoint({ type: 'hinge', bodyA: post, bodyB: door, anchor: [0, 1, 0], axis: [0, 1, 0] });
   const slot = w.jointSlotOf(j1);
   assert.equal(w.destroyJoint(j1), true);
@@ -163,8 +163,8 @@ test('joint handles: dead after destroyJoint, never the joint that reuses the sl
 test('a joint whose body is destroyed is destroyed with it (not broken): its handle dies, the other body wakes', () => {
   const w = new World();
   const top = w.staticBody();
-  const bob = w.createBody({ shape: S.sphere(0.1), position: [0, 1, 0] });
-  const tail = w.createBody({ shape: S.sphere(0.1), position: [0, 0.5, 0] });
+  const bob = w.createBody({ shape: S.sphereShape(0.1), position: [0, 1, 0] });
+  const tail = w.createBody({ shape: S.sphereShape(0.1), position: [0, 0.5, 0] });
   const j1 = w.createJoint({ type: 'ball', bodyA: top, bodyB: bob, anchor: [0, 1.5, 0] });
   const j2 = w.createJoint({ type: 'distance', bodyA: bob, bodyB: tail });
   run(w, 240);
@@ -185,7 +185,7 @@ test('a joint whose body is destroyed is destroyed with it (not broken): its han
 test('a broken joint lives on until destroyJoint; its break event carries handles', () => {
   const w = new World({ enableSleep: false });
   const hook = w.staticBody();
-  const heavy = w.createBody({ shape: S.box(0.05, 0.05, 0.05), position: [1, 1, 0], density: 8000 });
+  const heavy = w.createBody({ shape: S.boxShape(0.1, 0.1, 0.1), position: [1, 1, 0], density: 8000 });
   const j = w.createJoint({ type: 'ball', bodyA: hook, bodyB: heavy, anchor: [1, 1.05, 0], breakForce: 20 });
   let seen = 0;
   for (let i = 0; i < 30 && !seen; i++) {
@@ -207,9 +207,9 @@ test('a broken joint lives on until destroyJoint; its break event carries handle
 test('events carry handles, also when the slot is reused before the game reads them', () => {
   const w = new World();
   const g = ground(w);
-  const ball = w.createBody({ shape: S.sphere(0.1), position: [0, 0.3, 0] });
-  const sensor = w.createBody({ type: 'static', shape: S.box(0.3, 0.3, 0.3), position: [2, 0.3, 0], sensor: true });
-  const probe = w.createBody({ shape: S.sphere(0.05), position: [2, 1, 0] });
+  const ball = w.createBody({ shape: S.sphereShape(0.1), position: [0, 0.3, 0] });
+  const sensor = w.createBody({ type: 'static', shape: S.boxShape(0.6, 0.6, 0.6), position: [2, 0.3, 0], sensor: true });
+  const probe = w.createBody({ shape: S.sphereShape(0.05), position: [2, 1, 0] });
   let begin = -1, enter = -1;
   for (let i = 0; i < 60; i++) {
     w.step(1 / 60);
@@ -233,7 +233,7 @@ test('events carry handles, also when the slot is reused before the game reads t
   w.events.clear();
   const ballSlot = w.slotOf(ball);
   w.destroyBody(ball);
-  const reuse = w.createBody({ shape: S.sphere(0.1), position: [0, 0.3, 0] });
+  const reuse = w.createBody({ shape: S.sphereShape(0.1), position: [0, 0.3, 0] });
   assert.equal(w.slotOf(reuse), ballSlot, 'the new body took the slot before the queue was read');
   const E = w.events;
   let end = -1;
@@ -248,25 +248,25 @@ test('events carry handles, also when the slot is reused before the game reads t
 
 test('queries return handles; a dead excluded body excludes nothing, not the body that took its slot', () => {
   const w = new World({ gravity: [0, 0, 0] });
-  const a = w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 2] });
+  const a = w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 2] });
   const f = new QueryFilter();
   f.excludeBody = a;
   const hit = new RayHit();
   assert.equal(w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f), false, 'the live excluded body is skipped');
   w.destroyBody(a);
-  const b = w.createBody({ type: 'static', shape: S.box(0.5, 0.5, 0.5), position: [0, 0, 4] });
+  const b = w.createBody({ type: 'static', shape: S.boxShape(1, 1, 1), position: [0, 0, 4] });
   assert.equal(w.slotOf(b), 0, 'b took a\'s slot');
   assert.equal(w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f), true, 'the stale excluded handle does not exclude b');
   assert.equal(hit.body, b);
   assert.equal(w.getColliderBody(hit.collider), b);
   const sh = new ShapeHit(), ph = new PointHit();
-  assert.ok(w.shapeCast(S.sphere(0.1), [0, 0, 0], [0, 0, 0, 1], 0, 0, 1, 10, sh, f) && sh.body === b && w.getColliderBody(sh.collider) === b);
+  assert.ok(w.shapeCast(S.sphereShape(0.1), [0, 0, 0], [0, 0, 0, 1], 0, 0, 1, 10, sh, f) && sh.body === b && w.getColliderBody(sh.collider) === b);
   assert.ok(w.closestPoint(0, 0, 0, 10, ph, f) && ph.body === b && w.getColliderBody(ph.collider) === b);
   const out = new Int32Array(4);
   const n = w.overlapAabb(-1, -1, 3, 1, 1, 5, out, f);
   assert.equal(n, 1);
   assert.equal(w.getColliderBody(out[0]), b);
-  assert.equal(w.overlapShape(S.sphere(0.6), [0, 0, 4], [0, 0, 0, 1], out, f), 1);
+  assert.equal(w.overlapShape(S.sphereShape(0.6), [0, 0, 4], [0, 0, 0, 1], out, f), 1);
   assert.equal(w.getColliderBody(out[0]), b);
   f.excludeBody = b;
   assert.equal(w.rayCast(0, 0, 0, 0, 0, 1, 10, hit, f), false);
@@ -275,9 +275,9 @@ test('queries return handles; a dead excluded body excludes nothing, not the bod
 
 test('writeTransforms keeps the slot layout: a body\'s pose is at offset + slotOf(handle) · stride', () => {
   const w = new World({ gravity: [0, 0, 0] });
-  const hs = [0, 1, 2, 3].map(i => w.createBody({ shape: S.sphere(0.1), position: [i, 2 * i, 0], rotation: axisAngle(0, 1, 0, i) }));
+  const hs = [0, 1, 2, 3].map(i => w.createBody({ shape: S.sphereShape(0.1), position: [i, 2 * i, 0], rotation: axisAngle(0, 1, 0, i) }));
   w.destroyBody(hs[1]);
-  const reuse = w.createBody({ shape: S.sphere(0.1), position: [9, 8, 7] });
+  const reuse = w.createBody({ shape: S.sphereShape(0.1), position: [9, 8, 7] });
   const out = new Float64Array(3 + 8 * 4).fill(-1);
   assert.equal(w.writeTransforms(out, 8, 3), 4, 'four body slots');
   const p = [0, 0, 0], q = [0, 0, 0, 1];
@@ -292,16 +292,16 @@ test('writeTransforms keeps the slot layout: a body\'s pose is at offset + slotO
 test('restore brings handles back: dead ones live again, later ones die, and the next ones repeat', () => {
   const w = new World();
   ground(w);
-  const a = w.createBody({ shape: S.sphere(0.1), position: [0, 1, 0] });
+  const a = w.createBody({ shape: S.sphereShape(0.1), position: [0, 1, 0] });
   const snap = w.snapshot();
   w.destroyBody(a);
-  const b = w.createBody({ shape: S.sphere(0.1), position: [0, 2, 0] });
-  const c = w.createBody({ shape: S.sphere(0.1), position: [0, 3, 0] });
+  const b = w.createBody({ shape: S.sphereShape(0.1), position: [0, 2, 0] });
+  const c = w.createBody({ shape: S.sphereShape(0.1), position: [0, 3, 0] });
   w.restore(snap);
   assert.ok(w.isValid(a));
   assert.ok(!w.isValid(b) && !w.isValid(c));
   w.destroyBody(a);
-  assert.equal(w.createBody({ shape: S.sphere(0.1), position: [0, 2, 0] }), b, 'the same history hands out the same handles');
+  assert.equal(w.createBody({ shape: S.sphereShape(0.1), position: [0, 2, 0] }), b, 'the same history hands out the same handles');
 });
 
 test('generations wrap after generationLimit reuses of one slot, skipping 0; the wrap is counted', () => {
@@ -324,9 +324,9 @@ test('generations wrap after generationLimit reuses of one slot, skipping 0; the
   assert.equal(h, first, 'the generationLimit-th reuse repeats the first handle');
   assert.equal(w.slotOf(h), 0);
   // Collider and joint slots count their wraps in the same stat.
-  const c = w.addCollider(h, S.sphere(0.1));
+  const c = w.addCollider(h, S.sphereShape(0.1));
   let cc = c;
-  for (let k = 0; k < L; k++) { w.removeCollider(cc); cc = w.addCollider(h, S.sphere(0.1)); }
+  for (let k = 0; k < L; k++) { w.removeCollider(cc); cc = w.addCollider(h, S.sphereShape(0.1)); }
   assert.equal(cc, c);
   assert.equal(w.stats.generationWraps, 2);
 });
@@ -338,8 +338,8 @@ test('generations wrap after generationLimit reuses of one slot, skipping 0; the
  */
 function churn(steps: number): { hashes: number[]; events: number; count: number } {
   const w = new World({ maxBodies: 128, maxJoints: 32 });
-  w.createBody({ type: 'static', shape: box(6, 0.5, 6), position: [0, -0.5, 0] });
-  const shapes = [box(0.2, 0.15, 0.1), sphere(0.15), capsule(0.12, 0.08)];
+  w.createBody({ type: 'static', shape: boxShape(12, 1, 12), position: [0, -0.5, 0] });
+  const shapes = [boxShape(0.4, 0.3, 0.2), sphereShape(0.15), capsuleShape(0.08, 0.24)];
   let seed = 2024;
   const rnd = (): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
   const spawn = (i: number): number => w.createBody({
@@ -365,7 +365,7 @@ function churn(steps: number): { hashes: number[]; events: number; count: number
       }
     }
     if (s % 5 === 1) { const i = bodies.indexOf(0); if (i >= 0) bodies[i] = spawn(i); }
-    if (s % 11 === 4) { const i = Math.floor(rnd() * bodies.length); if (bodies[i] !== 0) extra.push({ id: w.addCollider(bodies[i], sphere(0.05), { position: [0.2, 0, 0] }), body: i }); }
+    if (s % 11 === 4) { const i = Math.floor(rnd() * bodies.length); if (bodies[i] !== 0) extra.push({ id: w.addCollider(bodies[i], sphereShape(0.05), { position: [0.2, 0, 0] }), body: i }); }
     if (s % 13 === 6 && extra.length) w.removeCollider(extra.shift()!.id);
     if (s % 17 === 8) {
       const a = Math.floor(rnd() * bodies.length), b = Math.floor(rnd() * bodies.length);

@@ -16,8 +16,8 @@ const device = { createBuffer: () => ({}) } as unknown as GPUDevice;
 test('directional lights: range 0 (skipped by the local walk), unit direction, listed separately', () => {
   const list = createLightList(device, createMemory(), 8);
   writeLight(list, 0, { kind: 'point', position: [1, 2, 3], color: [1, 1, 1], intensity: 2, range: 5, layer: 0 });
-  writeLight(list, 1, { kind: 'directional', position: [9, 9, 9], direction: [0, -2, 0], color: [1, 0.5, 0.25], intensity: 4, range: 0, layer: 3 });
-  writeLight(list, 2, { kind: 'directional', position: [0, 0, 0], direction: [1, -1, 0], color: [1, 1, 1], intensity: 1, range: 0, layer: 0 });
+  writeLight(list, 1, { kind: 'directional', direction: [0, -2, 0], color: [1, 0.5, 0.25], intensity: 4, layer: 3 });
+  writeLight(list, 2, { kind: 'directional', direction: [1, -1, 0], color: [1, 1, 1], intensity: 1, layer: 0 });
   const o = LIGHT_FLOATS;
   assert.equal(list.f32[o + L_POS + 3], 0);
   assert.deepEqual([...list.f32.subarray(o + L_DIR, o + L_DIR + 3)], [0, -1, 0]);
@@ -36,7 +36,7 @@ test('directional lights: range 0 (skipped by the local walk), unit direction, l
 
 test('shadow word: first view + 1 while requested and assigned, kept when the light is rewritten', () => {
   const list = createLightList(device, createMemory(), 4);
-  const spot = { kind: 'spot', position: [0, 4, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 10, range: 10, layer: 0, outerAngle: 0.6, castShadows: true } as const;
+  const spot = { kind: 'spot', position: [0, 4, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 10, range: 10, layer: 0, innerAngle: 0.6 * 0.8, outerAngle: 0.6, castShadows: true } as const;
   writeLight(list, 0, spot);
   assert.equal(list.u32[L_INFO + 2], 0, 'no view assigned yet');
   list.shadowView[0] = 5;
@@ -48,7 +48,7 @@ test('shadow word: first view + 1 while requested and assigned, kept when the li
   assert.equal(list.u32[L_INFO + 2], 0, 'shadows off');
   writeLight(list, 0, spot);
   assert.equal(list.u32[L_INFO + 2], 6, 'and on again');
-  assert.throws(() => writeLight(list, 0, { ...spot, kind: 'point' }), /cannot change kind/);
+  assert.throws(() => writeLight(list, 0, { kind: 'point', position: spot.position, range: spot.range }), /cannot change kind/);
   assert.equal(list.u32[L_INFO], LIGHT_SPOT);
 });
 

@@ -9,6 +9,7 @@ import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, t
 import { createBufferWithData, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
+import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import { fitSize, isPixels, texelBytes, texelSize, textureSourceKind } from './texture-sources.ts';
@@ -451,7 +452,7 @@ export function materialSampler(device: GPUDevice, defaults: MaterialDefaults, s
   return sampler;
 }
 
-function formatFor(t: TextureDesc): GPUTextureFormat {
+function formatFor(t: ResolvedTexture): GPUTextureFormat {
   switch (t.usage) {
     case 'baseColor':
     case 'emissive':
@@ -487,7 +488,7 @@ function formatFor(t: TextureDesc): GPUTextureFormat {
  * canvas stores premultiplied pixels, and that read un-premultiplies them.
  */
 export async function uploadTextures(
-  device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly TextureDesc[], maxSize: number,
+  device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
 ): Promise<GPUTexture[]> {
   const kinds = descs.map(textureSourceKind);
   const formats = descs.map(formatFor);
@@ -703,6 +704,12 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
  */
 export function buildMaterialTables(
   descs: readonly MaterialDesc[], textureCount: number, fog: FogSpace | null = null, glassFallback = false,
+): MaterialTables {
+  return buildResolvedMaterialTables(descs.map(resolveMaterial), textureCount, fog, glassFallback);
+}
+
+function buildResolvedMaterialTables(
+  descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean,
 ): MaterialTables {
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
@@ -1023,10 +1030,10 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf'>,
  */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
-  descs: readonly MaterialDesc[], textureDescs: readonly TextureDesc[], textures: readonly GPUTexture[],
+  descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage'>[], textures: readonly GPUTexture[],
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false,
 ): MaterialSet {
-  const tables = buildMaterialTables(descs, textures.length, fog, glassFallback);
+  const tables = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);

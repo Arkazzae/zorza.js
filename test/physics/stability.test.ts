@@ -5,7 +5,7 @@ import { World, S, ground, table, run, pos, upY, speed, discStack, axisAngle, DI
 test('a resting box comes to zero velocity and sleeps', () => {
   const w = new World();
   ground(w);
-  const b = w.createBody({ shape: S.box(0.5, 0.5, 0.5), position: [0, 0.6, 0] });
+  const b = w.createBody({ shape: S.boxShape(1, 1, 1), position: [0, 0.6, 0] });
   let slept = -1;
   run(w, 300, i => { if (slept < 0 && !w.isAwake(b)) slept = i; });
   assert.ok(slept > 0 && slept < 120, `slept at step ${slept}`);
@@ -17,7 +17,7 @@ test('a stack of 10 boxes stays in place for 10 s', () => {
   const w = new World({ enableSleep: false });
   ground(w);
   const bs: number[] = [];
-  for (let i = 0; i < 10; i++) bs.push(w.createBody({ shape: S.box(0.5, 0.5, 0.5), position: [0, 0.5 + i, 0] }));
+  for (let i = 0; i < 10; i++) bs.push(w.createBody({ shape: S.boxShape(1, 1, 1), position: [0, 0.5 + i, 0] }));
   run(w, 600);
   bs.forEach((b, i) => {
     const p = pos(w, b);
@@ -47,7 +47,7 @@ test('discs poured on a stack keep it standing', () => {
   const discs = discStack(w, 10);
   run(w, 60);
   // Drop five more discs onto the stack, one every quarter second.
-  const disc = S.cylinder(DISC_H, DISC_R);
+  const disc = S.cylinderShape(DISC_R, 2 * DISC_H);
   for (let i = 0; i < 5; i++) {
     discs.push(w.createBody({ shape: disc, mass: 0.0115, position: [0.002 * (i - 2), 0.05 + 0.01 * i, 0.001 * i], friction: 0.5 }));
     run(w, 15);
@@ -63,7 +63,7 @@ test('a coin dropped on its edge comes to rest', () => {
   for (const tilt of [0, 0.15]) {
     const w = new World();
     table(w, 0.01);
-    const coin = S.cylinder(0.001, 0.012);
+    const coin = S.cylinderShape(0.012, 0.002);
     const b = w.createBody({ shape: coin, density: 8900, position: [0, 0.03, 0], rotation: axisAngle(1, 0, 0, Math.PI / 2 - tilt), rollingResistance: 0.0005 });
     let slept = -1;
     run(w, 900, i => { if (slept < 0 && !w.isAwake(b)) slept = i; });
@@ -78,7 +78,7 @@ test('a coin dropped on its edge comes to rest', () => {
 test('a pyramid of 55 boxes holds', () => {
   const w = new World();
   ground(w);
-  const box = S.box(0.5, 0.5, 0.5);
+  const box = S.boxShape(1, 1, 1);
   const bs: number[] = [], start: number[][] = [];
   for (let row = 0; row < 10; row++) for (let i = 0; i < 10 - row; i++) {
     const p = [(i - (9 - row) / 2) * 1.0, 0.5 + row, 0];
@@ -97,8 +97,8 @@ test('a pyramid of 55 boxes holds', () => {
 test('continuous collision: a 4 cm coin at 10 m/s does not pass a 2 cm table', () => {
   for (const tilt of [0, 0.6, Math.PI / 2]) {
     const w = new World();
-    w.createBody({ type: 'static', shape: S.box(3, 0.01, 3), position: [0, -0.01, 0] });
-    const b = w.createBody({ shape: S.cylinder(0.0015, 0.02), position: [0, 0.3, 0], rotation: axisAngle(1, 0, 0, tilt), linearVelocity: [0.5, -10, 0], angularVelocity: [3, 20, 1], ccd: true });
+    w.createBody({ type: 'static', shape: S.boxShape(6, 0.02, 6), position: [0, -0.01, 0] });
+    const b = w.createBody({ shape: S.cylinderShape(0.02, 0.003), position: [0, 0.3, 0], rotation: axisAngle(1, 0, 0, tilt), linearVelocity: [0.5, -10, 0], angularVelocity: [3, 20, 1], ccd: true });
     let minY = Infinity;
     run(w, 180, () => { minY = Math.min(minY, pos(w, b)[1]); });
     // Lowest centre height is the half thickness (lying flat) minus slop.
@@ -109,8 +109,8 @@ test('continuous collision: a 4 cm coin at 10 m/s does not pass a 2 cm table', (
 
 test('a fast small sphere stays above a thin static plate without ccd thanks to speculative contacts', () => {
   const w = new World();
-  w.createBody({ type: 'static', shape: S.box(0.5, 0.005, 0.5), position: [0, -0.005, 0] });
-  const b = w.createBody({ shape: S.sphere(0.01), position: [0, 0.5, 0], linearVelocity: [0, -20, 0] });
+  w.createBody({ type: 'static', shape: S.boxShape(1, 0.01, 1), position: [0, -0.005, 0] });
+  const b = w.createBody({ shape: S.sphereShape(0.01), position: [0, 0.5, 0], linearVelocity: [0, -20, 0] });
   let minY = Infinity;
   run(w, 120, () => { minY = Math.min(minY, pos(w, b)[1]); });
   assert.ok(minY > 0.005, `sphere reached ${minY}`);

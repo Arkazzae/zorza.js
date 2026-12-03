@@ -24,8 +24,7 @@ import { createShadowPipelines, ensureShadowMorph, fillShadowDepth } from '../..
 import { MODULE_EXTENDED, MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR } from '../../shaders/forward.wgsl.ts';
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1,
-  occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+  name: 'm',
 };
 
 function recordingCache() {
@@ -110,7 +109,7 @@ test('the table: words above bit 11 numbered from 2 560 in the order scene build
     meshes: [mesh('static', false, false), mesh('skinned', true, true)], textures: [], statics: [], lights: [],
     materials: [{ ...MATERIAL, name: 'a', specular: { factor: 0.5 } }, { ...MATERIAL, name: 'b', alphaMode: 'mask', doubleSided: true, baseColorTexture: 0 }],
   };
-  const textured = [{ name: 't', usage: 'baseColor', colorSpace: 'srgb' }] as SceneContent['textures'];
+  const textured = [{ usage: 'baseColor', image: { width: 1, height: 1, data: new Uint8Array(4) } }] satisfies SceneContent['textures'];
   const first = forwardVariantsFor({ ...content, textures: textured }, forward);
   const a = featureWord(0, 0, SPECULAR_FACTORS), b = featureWord(TEX_BASE);
   assert.deepEqual([...first].sort((x, y) => x - y), [

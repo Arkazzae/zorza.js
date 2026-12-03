@@ -39,8 +39,7 @@ import { undoAmbient, undoCustomEnvironment } from './ambient-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 
 const MATERIAL: MaterialDesc = {
-  name: 'm', baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 1, metallicFactor: 0, normalScale: 1,
-  occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
+  name: 'm',
 };
 const ADDITIVE: MaterialDesc = { ...MATERIAL, name: 'additive', alphaMode: 'additive' };
 
@@ -445,7 +444,7 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
     lookAt(camera, 0, 2, 5, 0, 0, 0);
     const materials = [MATERIAL, { ...MATERIAL, name: 'blend', alphaMode: 'blend' as const }, ADDITIVE];
     const meshes = [quadMesh('q', 0), quadMesh('p', 2)];
-    const sun: LightDesc = { kind: 'directional', position: [0, 0, 0], range: 0, direction: [0, -1, -0.3], color: [1, 1, 1], intensity: 3, castShadows: true, layer: 0 };
+    const sun: LightDesc = { kind: 'directional', direction: [0, -1, -0.3], intensity: 3, castShadows: true };
     // Content without an additive material creates no additive module and keys its bind groups as before.
     const without = await engine.createScene({ meshes: [meshes[0]], textures: [], materials: materials.slice(0, 2), statics: [], lights: [] });
     assert.equal(without.internal.materials.bindGroups.length, 1);

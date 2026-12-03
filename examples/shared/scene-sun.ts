@@ -88,7 +88,7 @@ export async function buildSunScene(): Promise<DemoScene> {
   const rotor = addMesh(c, finish(b, 'rotor', { material: mRotor }));
   const l = Math.hypot(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2]);
   c.lights.push({
-    kind: 'directional', position: [0, 0, 0], direction: SUN_DIRECTION.map(v => v / l), color: [1, 0.93, 0.82], intensity: 3.2, range: 0, layer: 0,
+    kind: 'directional', direction: SUN_DIRECTION.map(v => v / l), color: [1, 0.93, 0.82], intensity: 3.2, layer: 0,
     castShadows: true, shadow: { cascades: 4, distance: 110, split: 0.8, blend: 0.15 },
   });
   const content = finishContent(c);

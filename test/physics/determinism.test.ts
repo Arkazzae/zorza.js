@@ -12,10 +12,10 @@ const PHYSICS = resolve(HERE, '../../src/physics');
 function scene(seed: number, opts = {}): World {
   const w = new World({ maxBodies: 512, ...opts });
   table(w, 0.05);
-  w.createBody({ type: 'static', shape: S.plane(0, 1, 0, -0.5) });
+  w.createBody({ type: 'static', shape: S.halfSpace(0, 1, 0, -0.5) });
   const r = rng(seed);
   const hull = S.convexHull([0.1, 0, 0, -0.1, 0, 0, 0, 0.12, 0, 0, -0.08, 0, 0, 0, 0.1, 0, 0.05, -0.1, 0.07, 0.07, 0.07]);
-  const shapes = [S.sphere(0.05), S.box(0.06, 0.04, 0.05), S.capsule(0.05, 0.03), S.cylinder(0.03, 0.05), hull, S.box(0.05, 0.05, 0.05, 0.01)];
+  const shapes = [S.sphereShape(0.05), S.boxShape(0.12, 0.08, 0.1), S.capsuleShape(0.03, 0.1), S.cylinderShape(0.05, 0.06), hull, S.boxShape(0.1, 0.1, 0.1, 0.01)];
   for (let i = 0; i < 40; i++) {
     w.createBody({
       shape: shapes[i % shapes.length],
@@ -27,7 +27,7 @@ function scene(seed: number, opts = {}): World {
     });
   }
   discStack(w, 8, 0.6, 0.6);
-  const k = w.createBody({ type: 'kinematic', shape: S.box(0.2, 0.02, 0.2), position: [-0.6, 0.1, -0.6] });
+  const k = w.createBody({ type: 'kinematic', shape: S.boxShape(0.4, 0.04, 0.4), position: [-0.6, 0.1, -0.6] });
   w.setAngularVelocity(k, 0, 1, 0);
   return w;
 }
@@ -70,7 +70,7 @@ test('a snapshot taken while discs pour onto a pile restores bit for bit', () =>
   // pushed out and the sleep timers it holds, new bodies after the restore.
   const w = new World();
   table(w);
-  const disc = S.cylinder(0.00165, 0.0195);
+  const disc = S.cylinderShape(0.0195, 0.0033);
   const pour = (i: number): void => {
     if (i % 6 !== 0 || i >= 60) return;
     const r = rng(100 + i);
@@ -94,7 +94,7 @@ test('restore undoes bodies created and destroyed after the snapshot', () => {
   for (let i = 0; i < 120; i++) { w.step(1 / 60); ref.push(w.hash()); }
   w.restore(snap);
   // Mutate: add bodies, delete some, then go back.
-  const extra = w.createBody({ shape: S.sphere(0.04), position: [0, 1, 0] });
+  const extra = w.createBody({ shape: S.sphereShape(0.04), position: [0, 1, 0] });
   w.destroyBody(w.bodies.handle[5]);
   w.destroyBody(w.bodies.handle[9]);
   for (let i = 0; i < 30; i++) w.step(1 / 60);
@@ -111,11 +111,11 @@ test('sleeping and waking survive a restore', () => {
   assert.ok(discs.every(c => !w.isAwake(c)), 'stack asleep');
   const snap = w.snapshot();
   const ref: number[] = [];
-  const ball = w.createBody({ shape: S.sphere(0.01), position: [0.005, 0.1, 0], density: 7800 });
+  const ball = w.createBody({ shape: S.sphereShape(0.01), position: [0.005, 0.1, 0], density: 7800 });
   for (let i = 0; i < 90; i++) { w.step(1 / 60); ref.push(w.hash()); }
   assert.ok(discs.some(c => w.isAwake(c)) || w.bodies.sleepTime[slot(w, discs[0])] > 0, 'impact woke the stack');
   w.restore(snap);
-  const ball2 = w.createBody({ shape: S.sphere(0.01), position: [0.005, 0.1, 0], density: 7800 });
+  const ball2 = w.createBody({ shape: S.sphereShape(0.01), position: [0.005, 0.1, 0], density: 7800 });
   assert.equal(ball2, ball);
   for (let i = 0; i < 90; i++) { w.step(1 / 60); assert.equal(w.hash(), ref[i]); }
 });

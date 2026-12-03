@@ -17,6 +17,7 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { SceneContent } from './content-types.ts';
+import { DEFAULT_MATERIALS, resolveContent, type ResolvedContent } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, featureIndex, materialLayoutFor,
   variantOf, type ForwardPipelines,
@@ -297,7 +298,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
   const environment = r.environments.acquire(opts.environment);
   const mem = createMemory(r.mem);
   try {
-    return await buildRenderScene(r, content, opts, mem, environment);
+    return await buildRenderScene(r, resolveContent(content), opts, mem, environment);
   } catch (e) {
     environment.users--;
     releaseScope(mem);
@@ -306,7 +307,7 @@ export async function createRenderScene(r: Renderer, content: SceneContent, opts
 }
 
 async function buildRenderScene(
-  r: Renderer, content: SceneContent, opts: SceneOptions, mem: GpuMemory, environment: EnvironmentBinding,
+  r: Renderer, content: ResolvedContent, opts: SceneOptions, mem: GpuMemory, environment: EnvironmentBinding,
 ): Promise<RenderScene> {
   const t0 = performance.now();
   const device = r.device;
@@ -499,7 +500,7 @@ export function forwardVariantsFor(
     }
   }
   const out = new Set<number>();
-  for (const [i, m] of content.materials.entries()) {
+  for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
     const features = materialFeatures(m, fog, glassFallback);
     for (const k of kinds) {
       const word = features | (k & ~1);

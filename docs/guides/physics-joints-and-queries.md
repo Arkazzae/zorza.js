@@ -7,9 +7,9 @@ Covers joints, scene queries, contact events, continuous collision detection, `C
 `world.createJoint(def)` takes world-space `anchor` and `axis` at creation and returns a joint handle. Pass `world.staticBody()` when pinning a body to the world.
 
 ```ts
-import { box, chain, sphere } from 'zorzajs/physics';
+import { boxShape, chain, sphereShape } from 'zorzajs/physics';
 
-const door = world.createBody({ shape: box(0.5, 1, 0.05), position: [5, 1.05, 0] });
+const door = world.createBody({ shape: boxShape(1, 2, 0.1), position: [5, 1.05, 0] });
 const hinge = world.createJoint({
   type: 'hinge',
   bodyA: world.staticBody(),
@@ -30,7 +30,7 @@ const rope = chain(world, {
   linkRadius: 0.03,
   linkHalfLength: 0.1,
 });
-const lamp = world.createBody({ shape: sphere(0.2), position: [2.8, 8, 0], mass: 3 });
+const lamp = world.createBody({ shape: sphereShape(0.2), position: [2.8, 8, 0], mass: 3 });
 world.createJoint({
   type: 'ball',
   bodyA: rope.bodies[rope.bodies.length - 1],
@@ -56,7 +56,7 @@ Control joints at runtime with `setJointMotor`, `setJointLimits`, `setJointSprin
 Allocate `RayHit`, `ShapeHit`, `PointHit`, `QueryFilter`, and output `Int32Array` buffers once at load time and reuse them every frame:
 
 ```ts
-import { PointHit, QueryFilter, RayHit, ShapeHit, capsule } from 'zorzajs/physics';
+import { PointHit, QueryFilter, RayHit, ShapeHit, capsuleShape } from 'zorzajs/physics';
 
 const filter = new QueryFilter();
 filter.excludeBody = playerBody;
@@ -66,7 +66,7 @@ const rayHit = new RayHit();
 const sweep = new ShapeHit();
 const nearest = new PointHit();
 const overlaps = new Int32Array(64);
-const probe = capsule(0.5, 0.3);
+const probe = capsuleShape(0.3, 1);
 
 if (world.rayCast(0, 10, 0, 0, -1, 0, 20, rayHit, filter)) {
   // rayHit.body, rayHit.collider, rayHit.distance, rayHit.point, rayHit.normal, rayHit.triangle

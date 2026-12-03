@@ -29,17 +29,13 @@ export function addTexture(c: ContentBuilder, t: TextureDesc): number {
   return c.textures.length - 1;
 }
 
-export function addMaterial(c: ContentBuilder, m: Partial<MaterialDesc> & { name: string }): number {
-  c.materials.push({
-    baseColorFactor: [1, 1, 1, 1], emissiveFactor: [0, 0, 0], roughnessFactor: 0.5, metallicFactor: 0,
-    normalScale: 1, occlusionStrength: 1, alphaMode: 'opaque', alphaCutoff: 0.5, doubleSided: false,
-    ...m,
-  });
+export function addMaterial(c: ContentBuilder, m: MaterialDesc & { name: string }): number {
+  c.materials.push({ roughnessFactor: 0.5, ...m });
   return c.materials.length - 1;
 }
 
-export function addStatic(c: ContentBuilder, s: Partial<StaticInstanceDesc> & { mesh: number }): number {
-  c.statics.push({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1, ...s });
+export function addStatic(c: ContentBuilder, s: StaticInstanceDesc): number {
+  c.statics.push(s);
   return c.statics.length - 1;
 }
 
