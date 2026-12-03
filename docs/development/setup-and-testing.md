@@ -68,5 +68,9 @@ Runs on pushes and pull requests to `main` and `dev` (Ubuntu, Node 26) in two jo
 
 Triggered by `v*` tags or manual dispatch on `main`. The build job checks that the tag matches `package.json` (rejecting `-dev`), runs tests, architecture checks, `build-package.ts`, and `check-package.ts --out`, then uploads the verified tarball. A separate publish job (`id-token: write`) verifies the tarball digest and manifest before running `npm publish --provenance`, targeting the `next` dist-tag for pre-releases containing `-` and `latest` otherwise.
 
+### `.github/workflows/examples.yml`
+
+Publishing a stable GitHub Release builds the browser examples from that tag and deploys them to GitHub Pages. Select **GitHub Actions** as the Pages source in repository settings. The site opens the viewer by default. Each example is also available under its own `examples/<name>/` path.
+
 > [!NOTE]
 > CI doesn't run GPU browser tests, benchmarks, or the quality suite. Run those locally on real hardware before merging rendering or physics changes.
