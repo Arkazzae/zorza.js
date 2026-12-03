@@ -230,6 +230,10 @@ test('the model list keeps its own rules', () => {
     // A name is a folder, a file and part of a URL and of shell words in bench/fetch-models.sh.
     assert.match(m.name, /^[A-Za-z0-9]+$/, m.name);
     assert.ok(m.reason.length > 20, `${m.name} says why it is in the set`);
+    if (m.model) {
+      const own = MODELS.find(x => x.name === m.model);
+      assert.ok(own && !own.model, `${m.name}: draws ${m.model}, which must be a listed model of its own`);
+    }
     // The noise floor is read from still pictures only: an animation adds each engine's sampler to the difference.
     if (m.calibration) assert.ok(m.animation === undefined && m.time === undefined, `${m.name} is a calibration model with an animation`);
     // A GLB assembled from a .gltf is the one other container fetch-models.sh knows.

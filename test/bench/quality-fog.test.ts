@@ -114,10 +114,8 @@ test('the fog cases: listed models drawn three times at depth, light, middle and
   const fogged = MODELS.filter((m) => m.fog);
   assert.ok(fogged.length >= 2, 'fog cases');
   const features = new Set<string>();
-  for (const m of MODELS.filter((x) => x.model || x.fog || x.copies)) {
+  for (const m of MODELS.filter((x) => x.fog || x.copies)) {
     assert.ok(!m.calibration, `${m.name}: a case with copies or fog is not a calibration model`);
-    const own = MODELS.find((x) => x.name === m.model);
-    if (m.model) assert.ok(own && !own.model, `${m.name}: draws ${m.model}, which must be a listed model of its own`);
     // Copies side by side are the per-axis scale cases' (test/bench/quality-scale.test.ts); fog is only on copies at depth.
     if (m.copies?.layout === 'across') {
       assert.ok(!m.fog, `${m.name}: fog on copies side by side`);
