@@ -93,7 +93,11 @@ test('release profiles use the planned resolutions and gate GPU busy on a GPU-bo
   const mac = releaseMetrics('darwin', 5), linux = releaseMetrics('linux', 5);
   assert.equal(mac(cpuBound, 'three-webgpu').some(metric => metric.id === 'gpu-busy'), false);
   assert.equal(mac(gpuBound, 'three-webgpu').some(metric => metric.id === 'gpu-busy'), true);
-  assert.equal(mac(gpuBound, 'three-webgl').some(metric => metric.id.startsWith('gpu-')), false);
+  assert.deepEqual(mac(gpuBound, 'three-webgl').map(metric => metric.id), ['engine-cpu', 'frame-time']);
+  assert.deepEqual(mac({ ...gpuBound, scene: 'load' }, 'three-webgl').map(metric => metric.id), ['cold-load']);
+  assert.deepEqual(mac({ ...gpuBound, scene: 'bundle' }, 'three-webgl'), []);
+  const [aa] = groupGateRuns([...row('zorza', 0.6, 1920, 1080), ...row('zorza-aa2', 0.6, 1920, 1080)]);
+  assert.equal(mac(aa, 'zorza-aa2').some(metric => metric.id === 'gpu-busy'), true);
   assert.deepEqual(linux({ ...cpuBound, width: 3840, height: 2160 }, 'three-webgpu').map(metric => metric.id), ['gpu-busy', 'frame-time']);
   assert.equal(linux({ ...cpuBound, width: 1280, height: 720 }, 'three-webgpu').length, FRAME_METRICS.length);
   assert.deepEqual(linux({ ...cpuBound, width: 800, height: 600 }, 'three-webgpu'), []);

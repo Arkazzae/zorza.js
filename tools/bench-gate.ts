@@ -186,7 +186,9 @@ function gpuBound(group: GateGroup, engine: string, repetitions: GateRepetitions
 export function releaseMetrics(platform: 'linux' | 'darwin', repetitions: GateRepetitions): SelectMetrics {
   return (group, engine) => {
     const metrics = metricsFor(group, engine);
-    if (group.scene === 'bundle' || group.scene === 'load' || group.scene.startsWith('load:')) return metrics;
+    const macWebGL = platform === 'darwin' && engine.includes('webgl');
+    if (group.scene === 'bundle') return macWebGL ? [] : metrics;
+    if (group.scene === 'load' || group.scene.startsWith('load:')) return metrics;
     const { width, height } = group;
     const primary = width === 1920 && height === 1080;
     if (platform === 'linux') {
@@ -194,7 +196,9 @@ export function releaseMetrics(platform: 'linux' | 'darwin', repetitions: GateRe
       return primary || (width === 1280 && height === 720) ? metrics : [];
     }
     if (!primary && !(width === 2560 && height === 1664)) return [];
-    if (!metrics.some(metric => metric.id === 'gpu-busy')) return metrics;
+    if (macWebGL) return metrics.filter(metric => metric.id === 'engine-cpu' || metric.id === 'frame-time');
+    // Calibrate GPU busy even if this build is CPU-bound. A later competitor can be GPU-bound.
+    if (engine === 'zorza-aa2') return metrics;
     const zorza = gpuBound(group, 'zorza', repetitions), candidate = gpuBound(group, engine, repetitions);
     return zorza === false && candidate === false ? metrics.filter(metric => metric.id !== 'gpu-busy') : metrics;
   };
