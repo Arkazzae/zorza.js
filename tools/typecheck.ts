@@ -133,8 +133,8 @@ function main(): number {
     console.error(`typecheck: @types/node is missing from ${typesNode}`);
     return 1;
   }
-  // Node runs the tests, including tests of renderer and Web Audio types.
-  if (typesNode) projects.push({ name: 'node', dirs: ['tools', 'test'], options: { lib: BROWSER_OPTIONS.lib, types: ['node'], typeRoots: [typesNode] } });
+  // Node runs the tests and the standalone 2D comparison runner.
+  if (typesNode) projects.push({ name: 'node', dirs: ['tools', 'test', 'bench/physics2d', 'bench/render2d'], options: { lib: BROWSER_OPTIONS.lib, types: ['node'], typeRoots: [typesNode] } });
 
   const temp = mkdtempSync(join(tmpdir(), 'zorza-typecheck-'));
   let status = 0;

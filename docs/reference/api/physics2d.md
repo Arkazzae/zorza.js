@@ -1,0 +1,38 @@
+# Rigid-body physics 2D
+
+The `zorzajs/physics2d` entry runs in Node and browsers. It uses meters, seconds and radians, with **+X right, +Y up, and positive angles counterclockwise**.
+
+```ts
+import { World2D, boxShape2D, circleShape2D } from 'zorzajs/physics2d';
+
+const world = new World2D();
+const ground = world.createBody({ type: 'static', position: [0, -0.5] });
+world.createCollider(ground, { shape: boxShape2D(8, 1) });
+const ball = world.createBody({ position: [0, 3] });
+world.createCollider(ball, { shape: circleShape2D(0.25), density: 1 });
+const pose = new Float64Array(3);
+
+world.stepFixed();
+world.writePose(ball, pose); // x, y, angle
+```
+
+| API | Contract |
+| --- | --- |
+| `new World2D(options)` | Defaults to gravity [0, −9.81], a 1/60 s step, up to 8 ticks per host frame and 32 solver iterations per tick. Body, collider, contact and event capacities are fixed. |
+| `createBody`, `destroyBody`, `createCollider`, `destroyCollider` | Static, kinematic or dynamic bodies with generation-checked handles. A body can carry multiple colliders. Destroying a body removes its colliders. Handles are scoped to one world and one object kind. |
+| `boxShape2D`, `circleShape2D`, `convexShape2D` | Boxes take full sizes, circles take radius, and polygons take 3–8 ordered XY pairs. Either winding is accepted. Vertices must form a strictly convex boundary. |
+| `setPose`, `writePose`, `setVelocity`, `writeVelocity` | Poses refer to the authored body origin. Linear velocity is at the center of mass. Reads write into caller-owned storage. |
+| `applyForce`, `applyImpulse` | Apply an XY vector at an optional world point. The center of mass is the default point. A force is consumed at the next fixed tick. |
+| `getMass`, `getInertia`, `isSleeping`, `isBodyValid`, `isColliderValid` | Read mass, scalar inertia about the center of mass, island sleeping and handle validity. Infinite mass or inertia represents an immovable degree of freedom. |
+| `step(dt)`, `stepFixed()` | Advance with bounded catch-up or advance exactly one tick. Read `stats` for excess time dropped, candidate pairs, penetration, contact capacity pressure and CCD impacts. |
+| `queryPoint`, `queryAabb`, `rayCast` | Point queries test exact shape containment. AABB queries return overlapping collider bounds. Buffer queries return the number written. A segment cast gives the closest hit, with ties in collider slot order. A ray starting inside reports fraction 0 with a zero normal. |
+| `hash()`, `snapshot(out?)`, `restore(bytes)` | Replay state and versioned binary snapshots for a world with the same capacity and settings. The caller can preallocate `snapshotBytes` bytes. Event buffers reset on restore and the following tick continues the event sequence. |
+| `writeDebugLines(out)` | Writes outline segments as packed x₀, y₀, x₁, y₁ records and returns the number written. |
+
+Use collider `category` and `mask` with `setColliderFilter` to decide which pairs interact. A pair passes if each collider's mask includes at least one of the other's category bits. Queries can pass their own mask, category and sensor preference.
+
+Read `events` after a step. Each fixed tick appends ended pairs, followed by new pairs, in deterministic broad-phase order. Solid contacts include speculative pairs close enough for the solver to limit closing speed. Sensor events track geometric overlap. A removed collider can still appear in the next end event with its original handle. The queue reports dropped events when its capacity is exhausted.
+
+Enable `ccd: true` on a dynamic body with one centered solid circle to sweep it against static solids. This version resolves up to four impacts per tick. Sensors sample at fixed ticks, so a projectile can cross a sensor between samples.
+
+To display a physics pose with [`zorzajs/2d`](2d.md), map the physics Y and angle to the renderer's opposite signs. The playground combines both modules. [Playground](../../../examples/physics2d/index.html)

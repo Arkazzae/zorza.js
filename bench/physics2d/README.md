@@ -1,0 +1,13 @@
+# 2D rigid-body comparison
+
+The runner compares Zorza and Rapier 2D 0.21.0 in Node and Chrome. It uses the same fixed tick, gravity, shapes, masses, initial poses, materials, and scene lengths. The vendor package is used by this benchmark alone.
+
+```sh
+sh bench/fetch-vendors.sh
+node bench/physics2d/run.ts --reps 7 --rapier-iterations 4 \
+  --rapier-stack-frequency 60 --rapier-ccd-length-unit 0.1 --out /tmp/physics2d.json
+```
+
+Default Rapier settings can be inspected with `node bench/physics2d/run.ts --reps 1`. Its default 4 iterations miss the overlap limit in the 12-crate stack and thin-wall CCD. The comparison above increases the contact frequency on the 12-crate scene and uses a 0.1 m length scale for CCD. It retains the default frequency and scale for the other scenes. Pass `--no-browser` for Node alone, or `--rapier-dir` to use an isolated copy of the pinned package.
+
+The quality pass runs before timing. A failed gate excludes that configuration from timing and exits with a nonzero status. The report includes the per-run samples, quality limits, solver settings, runtime, hardware and revision. See the [0.5.0 results](../results/050-native-2d.md).

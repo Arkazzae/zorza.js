@@ -9,10 +9,12 @@ For a single-screen cheat sheet, see [API digest](api-digest.md). For task-orien
 | Reference page | Package entry | Covers |
 | --- | --- | --- |
 | [Engine, Scene, Camera, Post, Anchors](api/engine-and-scene.md) | `zorzajs` | `createEngine`, `checkSupport`, `Engine`, `SceneOptions`, `Scene`, `SpawnOptions`, `AttachOptions`, `Camera`, `Orbit`, `Post`, `Anchors` |
+| [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, camera, atlas sprites, runtime RGBA8 textures, and line overlays |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry` | `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
 | [Particles](api/particles.md) | `zorzajs` | `Particles`, `EmitterOptions`, `ParticleKindDesc` |
 | [Pack Reader](api/packs.md) | `zorzajs`, `zorzajs/asset` | `fetchPackStream`, `openPack`, `openPackStream`, `placeModel`, `Pack`, `PackContent`, `PackError` |
 | [Physics](api/physics.md) | `zorzajs/physics` | `World`, bodies, colliders, shapes, joints, queries, events, `CharacterController`, builders, `debugDraw` |
+| [Physics 2D](api/physics2d.md) | `zorzajs/physics2d` | `World2D`, XY rigid bodies, shapes, sensors, queries, circle CCD, and replay snapshots |
 | [Animation, Audio, Input, Core](api/modules.md) | `zorzajs/anim`, `/audio`, `/input`, `/core` | Entry points and primary exports for standalone subsystems |
 
 ## Importing

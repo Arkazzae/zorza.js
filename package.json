@@ -22,10 +22,12 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./2d": "./src/2d/index.ts",
     "./anim": "./src/anim/index.ts",
     "./audio": "./src/audio/index.ts",
     "./input": "./src/input/index.ts",
     "./physics": "./src/physics/index.ts",
+    "./physics2d": "./src/physics2d/index.ts",
     "./asset": "./src/asset/pack-reader.ts",
     "./geometry": "./src/asset/geometry.ts",
     "./core": "./src/core/index.ts",
