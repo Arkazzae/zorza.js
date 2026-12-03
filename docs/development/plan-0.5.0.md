@@ -428,6 +428,14 @@ Sources read include Erin Catto's [Solver2D comparison](https://box2d.org/posts/
 
 These checks determine publication. The sections below retain the criteria for evaluating the full comparison and its supporting evidence.
 
+### Published 0.5.0
+
+GitHub and npm published `v0.5.0` from `d720f1b` on December 3, 2026. A fresh `npm install zorzajs` resolved to 0.5.0. The stable tarball matched the artifact tested by GitHub Actions byte for byte (SHA-256 `27b60abab89483dcc71418055aa5db87828fa05770a70ecd308bf7f3c5e512e0`). [GitHub release](https://github.com/Arkazzae/zorza.js/releases/tag/v0.5.0) · [npm publication workflow](https://github.com/Arkazzae/zorza.js/actions/runs/47198657990)
+
+On the release Mac, all 1,193 tests passed with the real Fox pack enabled. Both npm versions (`0.5.0-rc.0` and `0.5.0`) passed all 19 package checks, including the CLI on Node 24.0.0. Chrome 158 on Apple Metal rendered the rotating README cube, changed a sprite from red to green and loaded a triangle packed by the installed CLI. Each scene finished without console or WebGPU errors. The deployed viewer also rendered on hardware WebGPU with 16 draw calls and zero GPU errors at frame 31. [Live viewer](https://arkazzae.github.io/zorza.js/examples/viewer/) · [Pages deployment](https://github.com/Arkazzae/zorza.js/actions/runs/47199866887)
+
+The first push of the release to `main` checked all 117 commit messages since 0.4.0. One historical subject (`b3d5e51`) exceeded the 72-character limit by one character. The code, type and package checks passed on the same release commit on `dev`. [Initial main check](https://github.com/Arkazzae/zorza.js/actions/runs/47199875935) · [Release commit checks](https://github.com/Arkazzae/zorza.js/actions/runs/47198635818)
+
 ### Performance gate
 
 #### Gated columns (10)
