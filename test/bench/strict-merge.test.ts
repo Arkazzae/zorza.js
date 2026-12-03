@@ -4,6 +4,27 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { collectQuietReference } from '../../tools/bench.ts';
+
+test('strict initialization discards noisy reference windows before fixing the baseline', async () => {
+  const clean = { best: { cpu: 3, gpu: 5, update: {} } };
+  let attempts = 0;
+  const waits: string[] = [];
+  const result = await collectQuietReference(async () => ++attempts === 1 ? { reason: 'busy GPU' } : clean,
+    performance.now() + 30_000, async (reason, remaining) => {
+      assert.ok(remaining > 0 && remaining <= 30);
+      waits.push(reason);
+    });
+  assert.equal(result, clean);
+  assert.deepEqual(waits, ['busy GPU']);
+  assert.equal(attempts, 2);
+
+  const unexpectedWait = async (): Promise<never> => { throw new Error('unexpected retry'); };
+  await assert.rejects(collectQuietReference(async () => ({ reason: 'busy CPU' }), 0, unexpectedWait), /busy CPU/);
+  assert.equal(await collectQuietReference(async () => clean, 0, unexpectedWait), clean);
+  await assert.rejects(collectQuietReference(async () => { throw new Error('lost browser'); },
+    performance.now() + 30_000, unexpectedWait), /lost browser/);
+});
 
 test('merging benchmarks preserves the fixed calibration of each strict source', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'zorza-strict-merge-'));
