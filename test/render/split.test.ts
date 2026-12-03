@@ -5,9 +5,8 @@
 // in part B, the copy (no MSAA) or the depth resolve (a part-B reader) between
 // the parts, the timer's gap slot; opaqueColor is the engine's, allocated once,
 // remade on resize, released with the engine; steady split frames create
-// nothing; 'previous' never splits. With glass (a feature word with the glass
-// bit, piece G1: it draws like the plain material until G3), part A ends at
-// DynamicSet.glassStart and part B draws the glass first.
+// nothing; 'previous' never splits. With glass, part A ends at DynamicSet.glassStart
+// and part B draws the glass first. A visible solid or blended glass draw requests the split.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,8 +18,6 @@ import { allocatedSize, createTargets } from '../../src/render/targets.ts';
 import { TIERS } from '../../src/render/quality.ts';
 import { PASS_AMBIENT, PASS_COUNT, PASS_GLASS, type PostChain } from '../../src/render/post-chain.ts';
 import { createMemory, mipCount } from '../../src/gpu/resources.ts';
-import { BASE_VARIANTS, featureIndex } from '../../src/render/forward-pipelines.ts';
-import { FEATURE_GLASS } from '../../src/render/materials.ts';
 import type { PipelineCache } from '../../src/gpu/pipeline-cache.ts';
 
 function mesh(name: string, material: number, size = 1): MeshDesc {
@@ -320,50 +317,97 @@ test('knobs: opaqueColor is \'exact\' on every tier; under \'previous\' the spli
   assert.deepEqual([mem.bufferBytes, mem.textureBytes, mem.targetBytes], [0, 0, 0]);
 });
 
-test('glass: part A ends at glassStart, part B draws the glass first and then the blended items; the one pass draws it among the solids', async () => {
+test('visible glass splits automatically, draws before blend bundles and binds the captured background', async () => {
   const r = await rig('high');
   try {
-    const scene = await r.engine.createScene(content());
-    // The crate's material (1, opaque) as glass for what is spawned from here on: its word numbered as a scene build
-    // numbers it, and its variants drawn with the plain word's pipelines (the glass's own come with G3).
-    const rs = scene.internal, dyn = rs.dynamic, word = rs.materials.featuresOf[1], glass = (word | FEATURE_GLASS) >>> 0;
-    const index = featureIndex(dyn.features!, glass, 'test glass'), pipelines = rs.dynamicResources.pipelines;
-    for (let b = 0; b < BASE_VARIANTS; b++) pipelines[index * BASE_VARIANTS + b] = pipelines[word * BASE_VARIANTS + b];
-    rs.materials.featuresOf[1] = glass;
-    for (let i = 0; i < 6; i++) scene.setPosition(scene.spawn(i % 2 ? 'pane' : 'crate'), i - 3, 0.5, 2);
-    // Two crates in the floor's material: an opaque dynamic solid that is no glass.
-    for (let i = 0; i < 2; i++) scene.setPosition(scene.spawn('crate', { materials: [0] }), i - 1, 0.5, 4);
-    frame(r, scene);
-    const single = frame(r, scene);
-    assert.deepEqual(single.map(e => e.label), ['forward']);
-    const glassDraws = dyn.opaqueEnd - dyn.glassStart;
-    assert.ok(glassDraws === 1 && dyn.glassStart > 0, `one glass draw after the other solids: [${dyn.glassStart}, ${dyn.opaqueEnd})`);
+    const base = content(), glass = { transmissionFactor: 0.8 };
+    const scene = await r.engine.createScene({
+      ...base,
+      materials: [
+        ...base.materials, material('solid glass', { glass }), material('double-sided glass', { glass, doubleSided: true }),
+        material('masked glass', { glass, alphaMode: 'mask' }),
+      ],
+    });
+    const { dynamic: dyn, materials } = scene.internal;
+    const groups = materials.bindGroupOf.subarray(4);
+    assert.equal(new Set(groups).size, 3, 'glass materials with the same textures separate alpha and culling state');
+    const h = scene.spawn('crate', { materials: [4] });
+    scene.setPosition(h, 0, 0.5, 2);
     const draws = (calls: string[]): string[] => calls.filter(c => c.startsWith('drawIndexed(') || c.startsWith('executeBundles('));
-    const one = draws(single[0].calls), bundles = one.flatMap((c, i) => (c.startsWith('executeBundles(') ? [i] : []));
-    // The static solids' bundles (in batches), the dynamic solids, then the static blend bundles (one batch here).
-    const blendBundles = bundles[bundles.length - 1];
-    assert.ok(one[blendBundles - 1].startsWith('drawIndexed(') && one[blendBundles].includes('.blend#'), 'the blend bundles follow the dynamic solids');
-    scene.internal.split.force = true;
     const split = frame(r, scene);
     assert.deepEqual(split.map(e => e.label), ['forward A', 'forward B']);
-    const a = split[0], b = split[1];
-    // The one pass's draws in its order, split at the glass.
-    assert.deepEqual([...draws(a.calls), ...draws(b.calls)], one);
-    assert.equal(draws(a.calls).length, blendBundles - glassDraws, 'part A: the solids before the glass');
+    const [a, b] = split;
+    assert.equal(dyn.opaqueEnd - dyn.glassStart, 1, 'one solid glass draw');
     const bd = draws(b.calls);
-    assert.ok(bd.slice(0, glassDraws).every(c => c.startsWith('drawIndexed(')) && bd[glassDraws].startsWith('executeBundles('), 'part B opens with the glass');
+    assert.ok(bd[0].startsWith('drawIndexed(') && bd[1].includes('.blend#'), 'part B opens with the glass, then the static blend bundle');
     assert.match(b.calls[0], /^setBindGroup\(3,forward\.targets#/, 'group 3 bound before it');
-    // blend=0 draws what part A draws, in one pass (the frame split=show shows): no glass, no blended item.
-    scene.internal.split.force = false;
+    assert.ok(b.calls.filter(c => c.startsWith('setBindGroup(3,')).length >= 2, 'group 3 rebound after the blend bundle');
+    assert.ok(b.calls.some(c => c.startsWith('setPipeline(') && c.includes('.glass0')), 'real glass pipeline');
+
+    scene.setPosition(h, 1000, 0.5, 2);
+    assert.deepEqual(frame(r, scene).map(e => e.label), ['forward'], 'a culled pane needs no split');
+    scene.setPosition(h, 0, 0.5, 2);
     scene.internal.split.skipBlended = true;
     const skipped = frame(r, scene);
-    assert.deepEqual(draws(skipped[0].calls), draws(a.calls));
+    assert.deepEqual(skipped.map(e => e.label), ['forward']);
+    assert.deepEqual(draws(skipped[0].calls), draws(a.calls), 'blend=0 draws only part A in one pass');
+
     scene.internal.split.force = true;
     const skippedSplit = frame(r, scene);
     assert.deepEqual(draws(skippedSplit[0].calls), draws(a.calls));
     assert.deepEqual(draws(skippedSplit[1].calls), [], 'part B draws nothing');
     assert.deepEqual(r.fake.misuse, []);
   } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('blended glass alone requests part A colour, including with single-sample rendering', async () => {
+  const r = await rig('low');
+  try {
+    const base = content();
+    const scene = await r.engine.createScene({
+      ...base,
+      materials: [...base.materials, material('transmissive blend', { glass: { transmissionFactor: 1 }, alphaMode: 'blend' })],
+    });
+    const h = scene.spawn('pane', { materials: [4] });
+    scene.setPosition(h, 0, 0.5, 2);
+    const f = frame(r, scene);
+    assert.deepEqual(f.map(e => e.label), ['forward A', 'copy', 'forward B']);
+    assert.equal(scene.internal.dynamic.blendedGlassVisible, true);
+    assert.equal(scene.internal.dynamic.glassStart, scene.internal.dynamic.opaqueEnd);
+    assert.ok(r.log.some(e => e.copy?.to === 'opaque colour'));
+    scene.setVisible(h, false);
+    assert.deepEqual(frame(r, scene).map(e => e.label), ['forward']);
+    assert.equal(scene.internal.dynamic.blendedGlassVisible, false);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('previous draws glass as a blend without creating an opaque colour target', async () => {
+  const r = await rig('high');
+  const knobs = r.engine.knobs as { opaqueColor: 'exact' | 'previous' };
+  const saved = knobs.opaqueColor;
+  knobs.opaqueColor = 'previous';
+  try {
+    const base = content();
+    const scene = await r.engine.createScene({
+      ...base,
+      materials: [...base.materials, material('fallback glass', { glass: { transmissionFactor: 1 } })],
+    });
+    const h = scene.spawn('crate', { materials: [4] });
+    scene.setPosition(h, 0, 0.5, 2);
+    const f = frame(r, scene);
+    assert.deepEqual(f.map(e => e.label), ['forward']);
+    assert.ok(f[0].calls.some(c => c.startsWith('setPipeline(') && c.includes('.blend.') && c.includes('.glass0.fallback')));
+    assert.equal(r.engine.stats.opaqueColorBytes, 0);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    knobs.opaqueColor = saved;
     r.engine.destroy();
     r.fake.restore();
   }

@@ -248,6 +248,7 @@ export interface RenderScene {
   readonly chunkCenter: Float32Array;
   readonly blendDistance: Float32Array;
   readonly dynamic: DynamicSet;
+  readonly hasBlendedGlass: boolean;
   readonly lights: LightList;
   /** Shadow views, atlases and their per-frame state. */
   readonly shadows: ShadowSystem;
@@ -335,7 +336,8 @@ async function buildRenderScene(
   }
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
-  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins);
+  const glassFallback = r.knobs.opaqueColor === 'previous';
+  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
@@ -352,7 +354,7 @@ async function buildRenderScene(
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
-    fogSpace,
+    fogSpace, glassFallback,
   );
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
@@ -457,6 +459,7 @@ async function buildRenderScene(
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
+    hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readsTargets(i)),
     dynamicResources: {
       pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
       drawBindGroup: dynamic.bindGroup, morphDrawBindGroup: dynamic.morphBindGroup,
@@ -482,7 +485,7 @@ async function buildRenderScene(
  * `fp`.
  */
 export function forwardVariantsFor(
-  content: SceneContent, fp: ForwardPipelines | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>,
+  content: SceneContent, fp: ForwardPipelines | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -497,13 +500,13 @@ export function forwardVariantsFor(
   }
   const out = new Set<number>();
   for (const [i, m] of content.materials.entries()) {
-    const features = materialFeatures(m, fog);
+    const features = materialFeatures(m, fog, glassFallback);
     for (const k of kinds) {
       const word = features | (k & ~1);
       const index = (word & ~FEATURE_LOW) === 0 ? word
         : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
-          : fail('forwardVariantsFor: content with morph targets, fog, additive materials or stretch twins needs the forward pipelines');
-      out.add(variantOf(index, k & 1, alphaClass(m), m.doubleSided ? 1 : 0));
+          : fail('forwardVariantsFor: content with morph targets, fog, additive materials, glass or stretch twins needs the forward pipelines');
+      out.add(variantOf(index, k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
     }
   }
   return out;
@@ -672,15 +675,6 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
-  // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
-  prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth);
-  r.fpass.late = fx;
-  if (r.post.outputDirty) {
-    resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
-    r.post.outputDirty = false;
-  }
-  // The main pass keeps its depth only on frames something reads the scene depth.
-  r.fpass.depth.depthStoreOp = r.post.needsDepth ? 'store' : 'discard';
   const rw = targets.renderWidth, rh = targets.renderHeight;
 
   const f = r.frame.f32, u = r.frame.u32;
@@ -710,7 +704,17 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const c2 = performance.now();
 
   const dyn = scene.dynamic;
-  prepareDynamic(device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
+  prepareDynamic(device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass);
+  // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
+  const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
+  prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView);
+  r.fpass.late = fx;
+  if (r.post.outputDirty) {
+    resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
+    r.post.outputDirty = false;
+  }
+  // The main pass keeps its depth only on frames something reads the scene depth.
+  r.fpass.depth.depthStoreOp = r.post.needsDepth ? 'store' : 'discard';
   scene.dynamicResources.drawBindGroup = dyn.bindGroup; // replaced when the dynamic set grows
   scene.dynamicResources.morphDrawBindGroup = dyn.morphBindGroup;
   const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;

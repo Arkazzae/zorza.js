@@ -22,9 +22,9 @@ function rgba(width: number, height: number, seed = 1): Uint8Array {
   return data;
 }
 
-const COLOR_SPACE: Record<TextureUsage, 'srgb' | 'linear'> = { baseColor: 'srgb', emissive: 'srgb', specular: 'srgb', normal: 'linear', orm: 'linear' };
+const COLOR_SPACE: Record<TextureUsage, 'srgb' | 'linear'> = { baseColor: 'srgb', emissive: 'srgb', specular: 'srgb', normal: 'linear', orm: 'linear', transmission: 'linear', thickness: 'linear' };
 const FORMAT: Record<TextureUsage, string> = {
-  baseColor: 'rgba8unorm-srgb', emissive: 'rgba8unorm-srgb', specular: 'rgba8unorm-srgb', normal: 'rg8unorm', orm: 'rgba8unorm',
+  baseColor: 'rgba8unorm-srgb', emissive: 'rgba8unorm-srgb', specular: 'rgba8unorm-srgb', normal: 'rg8unorm', orm: 'rgba8unorm', transmission: 'rgba8unorm', thickness: 'rgba8unorm',
 };
 
 function desc(usage: TextureUsage, image: unknown, extra: Partial<TextureDesc> = {}): TextureDesc {

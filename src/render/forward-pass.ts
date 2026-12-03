@@ -206,10 +206,10 @@ export function resizeForwardPass(pass: ForwardPass, t: RenderTargets): void {
  */
 export function prepareSplit(
   device: GPUDevice, cache: PipelineCache, mem: GpuMemory, pass: ForwardPass, t: RenderTargets, post: PostChain,
-  req: SplitRequest, knobs: QualityKnobs, readerDepth = false,
+  req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false,
 ): void {
   const wantsDepth = req.depth || readerDepth;
-  const split = knobs.opaqueColor === 'exact' && (req.force || wantsDepth || req.show);
+  const split = knobs.opaqueColor === 'exact' && (req.force || wantsDepth || req.show || (glassInView && !req.skipBlended));
   pass.split = split;
   pass.skipBlended = req.skipBlended;
   pass.timerMask = 0;

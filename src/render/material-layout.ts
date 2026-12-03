@@ -15,7 +15,7 @@
 //   regions 1 and 2  the texture placements of a material that places a texture differently from its others
 //             (MaterialDesc.normalUv, ormUv, emissiveUv; placement blocks A and B below)
 //   region 3  KHR_materials_specular (MaterialDesc.specular; the specular block below)
-//   regions 4 and 5  reserved: the engine's glass and its textures' placements
+//   regions 4 and 5  the glass factors and the two glass texture placements
 //   region 6  the base colour's placement of a material whose base colour is animated (MaterialDesc.animatedUv;
 //             the base placement block below; ARCHITECTURE §8, Material animation)
 
@@ -40,11 +40,13 @@ export const REGION_PARAMETERS = 0;
 export const REGION_PLACEMENT_A = 1;
 export const REGION_PLACEMENT_B = 2;
 export const REGION_SPECULAR = 3;
+export const REGION_GLASS = 4;
+export const REGION_GLASS_PLACEMENT = 5;
 export const REGION_BASE_PLACEMENT = 6;
 
 /** The regions a scene's parameter array has: up to the highest one its materials use (`base`: an animated base colour). */
-export function materialRegions(placed: boolean, specular: boolean, base = false): number {
-  return base ? REGION_BASE_PLACEMENT + 1 : specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
+export function materialRegions(placed: boolean, specular: boolean, base = false, glass = false): number {
+  return base ? REGION_BASE_PLACEMENT + 1 : glass ? REGION_GLASS_PLACEMENT + 1 : specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
 }
 
 // Placement block A (N + i), as float indices into the block. A 2×2 linear part is (a, b, c, d),
@@ -70,6 +72,15 @@ export const MB_EMISSIVE_OFFSET = M_EMISSIVE;
  */
 export const MB_NORMAL_FRAME = M_EMISSIVE + 2;
 export const MB_NORMAL_HANDED = M_PBR;
+
+/** Glass block: transmission, thickness, reciprocal attenuation distance and IOR (baseColor); attenuation RGB and original alpha class (emissive); baked scale (pbr.xyz). */
+export const MG_FACTORS = M_BASE_COLOR;
+export const MG_ATTENUATION = M_EMISSIVE;
+export const MG_SCALE = M_PBR;
+export const MG_TRANSMISSION_LINEAR = M_BASE_COLOR;
+export const MG_THICKNESS_LINEAR = M_EMISSIVE;
+export const MG_TRANSMISSION_OFFSET = M_PBR;
+export const MG_THICKNESS_OFFSET = M_PBR + 2;
 
 // Specular block (3·N + i), in scenes with a KHR_materials_specular material.
 /**

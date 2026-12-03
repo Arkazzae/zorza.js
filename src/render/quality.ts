@@ -38,8 +38,8 @@ export interface QualityKnobs {
   /**
    * How what is behind a refracting item is read (ARCHITECTURE §20, Frame slots; owner decision 14):
    * 'exact' splits the main pass on the frames that need it and reads part A's colour (opaqueColor);
-   * 'previous' keeps one main pass on every frame and will read the last frame's colour (not built yet:
-   * under it the split never runs). 'exact' on every tier until the measurement in §20, Open, says otherwise.
+   * 'previous' keeps one main pass and draws glass as a blended stand-in.
+   * 'exact' on every tier until the measurement in §20, Open, says otherwise.
    */
   readonly opaqueColor: 'exact' | 'previous';
 }

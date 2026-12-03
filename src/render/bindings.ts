@@ -60,6 +60,12 @@ export const SPECULAR_TEXTURES: readonly BindingDef[] = [
   { binding: 7, wgsl: 'var specularColorTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
 ];
 
+/** Group 1 of glass: linear transmission (R) and thickness (G) maps. */
+export const GLASS_TEXTURES: readonly BindingDef[] = [
+  { binding: 8, wgsl: 'var transmissionTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+  { binding: 9, wgsl: 'var thicknessTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+];
+
 /**
  * Group 2 — draw: one bind group per draw list (static world, dynamic set).
  * instance_index → drawOrder → instances[] record → transforms[] slot.
@@ -92,7 +98,7 @@ export const MORPH_DRAW_GROUP: readonly BindingDef[] = [...DRAW_GROUP, ...MORPH_
 
 /**
  * Group 3 — targets (ARCHITECTURE §20, Bindings and Frame slots): what part B of a split main pass
- * samples. In no layout of today's pipelines; the engine's glass variants (piece G3) bind it. The
+ * samples. The engine's exact glass variants bind it. The
  * renderer makes the bind group the first frame that splits and again on resize, binds it at the start
  * of part B and after the static blend bundles (executing bundles clears a pass's bindings), and never
  * records it into a bundle.

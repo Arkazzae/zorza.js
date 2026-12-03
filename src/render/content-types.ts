@@ -91,7 +91,7 @@ export interface MorphDesc {
  * What the texture is sampled as; decides the GPU format. 'specular' (KHR_materials_specular) is sRGB RGBA:
  * the specular colour in RGB, the specular weight in A, which an sRGB texture leaves linear.
  */
-export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm' | 'specular';
+export type TextureUsage = 'baseColor' | 'emissive' | 'normal' | 'orm' | 'specular' | 'transmission' | 'thickness';
 export type ColorSpace = 'srgb' | 'linear';
 
 /**
@@ -179,7 +179,27 @@ export interface MaterialSpecular {
  * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Scene.setTextureTransform): base colour,
  * normal, ORM, emissive, or the specular textures (one placement serves both).
  */
-export type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular';
+export type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
+
+/** Dielectric transmission and volume (KHR_materials_transmission and KHR_materials_volume). */
+export interface MaterialGlass {
+  /** Fraction of light transmitted through the dielectric, from 0 to 1. */
+  readonly transmissionFactor: number;
+  /** Approximate distance across the volume in mesh units. Default 0, a thin surface. */
+  readonly thicknessFactor?: number;
+  /** Distance in world units at which light takes on attenuationColor. Default Infinity. */
+  readonly attenuationDistance?: number;
+  /** Linear RGB transmittance after travelling attenuationDistance. Default [1, 1, 1]. */
+  readonly attenuationColor?: ArrayLike<number>;
+  /** Linear texture indices. Transmission samples red and thickness samples green. */
+  readonly transmissionTexture?: number;
+  readonly thicknessTexture?: number;
+  /** Texture placements relative to the placed uv0, as MaterialDesc.normalUv. */
+  readonly transmissionUv?: ArrayLike<number>;
+  readonly thicknessUv?: ArrayLike<number>;
+  /** Axis lengths baked into packed mesh geometry. Multiplied by the current instance scale. */
+  readonly thicknessScale?: ArrayLike<number>;
+}
 
 export interface MaterialDesc {
   readonly name: string;
@@ -207,6 +227,10 @@ export interface MaterialDesc {
    * ignored on an unlit material, as the extension excludes the two.
    */
   readonly specular?: MaterialSpecular;
+  /** Dielectric index of refraction. Defaults to 1.5. Zero selects glTF's perfectly reflective compatibility mode. */
+  readonly ior?: number;
+  /** Transmission and volume of a lit material. */
+  readonly glass?: MaterialGlass;
   /**
    * In a scene built with fog (SceneOptions.fog), false draws this material without it: a sky dome, a skybox or
    * anything that stands for what lies beyond the fog. Default true; ignored in a scene without fog. Such a material

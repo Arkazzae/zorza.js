@@ -33,7 +33,7 @@
 // samples the base colour texture at the material's animated placement
 // (FORWARD_BASE_UV_EDITS, on the text with every other feature but additive).
 
-import { SPECULAR_TEXTURES, bindingsWgsl } from '../src/render/bindings.ts';
+import { GLASS_TEXTURES, SPECULAR_TEXTURES, TARGETS_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
   MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, REGION_BASE_PLACEMENT, REGION_PLACEMENT_A,
@@ -48,6 +48,7 @@ import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/brdf.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 import { forwardStretchPiece } from './stretch.wgsl.ts';
+import { MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, REGION_GLASS, REGION_GLASS_PLACEMENT } from '../src/render/material-layout.ts';
 
 // The three pieces the placed module adds. Each starts with a line break and is spliced in at the
 // end of a line, so leaving them out gives back the default text byte for byte.
@@ -543,6 +544,106 @@ export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = 
   return specularText[k] = editText(text, FORWARD_SPECULAR_EDITS, 'specular');
 }
 
+// Glass samples its own material textures before the mask test. The resolved background is sampled explicitly
+// at level zero, so it can also be read after the mask test and at a divergent projected coordinate.
+const GLASS_SAMPLE = /* wgsl */ `
+  let g = materials[${REGION_GLASS}u * frame.counts.w + in.ids.x];
+  s.glass = g.baseColor;
+  s.attenuation = g.emissive.rgb;
+  s.thicknessScale = g.pbr.xyz;
+  if (MAP_TRANSMISSION || MAP_THICKNESS) {
+    let gp = materials[${REGION_GLASS_PLACEMENT}u * frame.counts.w + in.ids.x];
+    if (MAP_TRANSMISSION) {
+      let m = ${materialFloatsWgsl('gp', MG_TRANSMISSION_LINEAR, 4)};
+      let coord = vec2f(dot(m.xy, uv), dot(m.zw, uv)) + ${materialFloatsWgsl('gp', MG_TRANSMISSION_OFFSET, 2)};
+      s.glass.x *= textureSample(transmissionTex, materialSampler, coord).r;
+    }
+    if (MAP_THICKNESS) {
+      let m = ${materialFloatsWgsl('gp', MG_THICKNESS_LINEAR, 4)};
+      let coord = vec2f(dot(m.xy, uv), dot(m.zw, uv)) + ${materialFloatsWgsl('gp', MG_THICKNESS_OFFSET, 2)};
+      s.glass.y *= textureSample(thicknessTex, materialSampler, coord).g;
+    }
+  }`;
+
+const GLASS_REFRACTION = /* wgsl */ `
+${bindingsWgsl(3, TARGETS_GROUP)}
+fn refractedColor(in: VsOut, s: Surface, V: vec3f, NoV: f32, display: bool) -> vec3f {
+  let weight = s.glass.x * (1.0 - s.metallic);
+  if (weight <= 0.0 || s.glass.w == 0.0) { return vec3f(0.0); }
+
+  // Refract from the front interface and approximate travel to the far side by the declared thickness.
+  // Three.js uses the model's axis lengths to turn that mesh-space distance into world units.
+  let direction = refract(-V, s.n, 1.0 / s.glass.w);
+  let ray = direction * (s.glass.y * in.modelScale * s.thicknessScale);
+  let exitClip = frame.viewProj * vec4f(in.world + ray, 1.0);
+  var pixel = in.clip.xy;
+  if (s.glass.y > 0.0 && exitClip.w > 0.0) {
+    pixel = (exitClip.xy / exitClip.w * vec2f(0.5, -0.5) + 0.5) * frame.viewport.xy;
+  }
+  // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
+  let uv = clamp(pixel, vec2f(0.5), frame.viewport.xy - 0.5) / vec2f(textureDimensions(opaqueColor, 0));
+  var background = textureSampleLevel(opaqueColor, opaqueSampler, uv, 0.0).rgb;
+  if (display) { background = linearizeGlassColor(background); }
+
+  var attenuation = vec3f(1.0);
+  let distance = length(ray);
+  if (distance > 0.0 && s.glass.z > 0.0) {
+    attenuation = pow(s.attenuation, vec3f(min(distance * s.glass.z, 1e20)));
+  }
+  // The integrated Fresnel share reflected by the dielectric is unavailable for transmission.
+  let reflection = clamp(envBRDFApproxSpecular(s.specular.rgb, s.specular.a, s.roughness, NoV), vec3f(0.0), vec3f(1.0));
+  return background * attenuation * s.base * (vec3f(1.0) - reflection) * weight;
+}
+
+fn linearizeGlassColor(srgb: vec3f) -> vec3f {
+  let c = max(srgb, vec3f(0.0));
+  return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+}
+`;
+
+const glassText = new Map<number, string>();
+
+function forwardGlassWgsl(features: number): string {
+  const cached = glassText.get(features);
+  if (cached !== undefined) return cached;
+  const fallback = (features & MODULE_GLASS_FALLBACK) !== 0;
+  const display = (features & MODULE_GLASS_DISPLAY) !== 0;
+  const base = forwardModuleWgsl((features & ~(MODULE_GLASS | MODULE_GLASS_FALLBACK | MODULE_GLASS_DISPLAY)) | MODULE_SPECULAR);
+  const helpers = fallback ? '' : GLASS_REFRACTION;
+  const alpha = fallback ? /* wgsl */ `
+  if (g.emissive.w == 0.0) { s.alpha = 1.0; }
+  if (g.emissive.w == 1.0) { s.alpha = select(0.0, 1.0, s.alpha >= m.emissive.w); }
+  let through = s.glass.x * (1.0 - s.metallic) * (1.0 - s.specular.r);
+  s.alpha *= 1.0 - through * max(s.attenuation.r, max(s.attenuation.g, s.attenuation.b));` : '';
+  const diffuse = fallback ? '1.0' : '(1.0 - s.glass.x)';
+  const transmitted = fallback || display ? '' : ' + refractedColor(in, s, V, NoV, false)';
+  const edits: (readonly [string, string, number])[] = [
+    ['override MAP_EMISSIVE: bool = true;', `override MAP_EMISSIVE: bool = true;
+override MAP_TRANSMISSION: bool = false;
+override MAP_THICKNESS: bool = false;
+${bindingsWgsl(1, GLASS_TEXTURES)}`, 1],
+    ['  emissive: vec3f,', '  emissive: vec3f,\n  glass: vec4f,\n  attenuation: vec3f,\n  thicknessScale: vec3f,', 1],
+    [' * specularWeight, specularWeight);', ` * specularWeight, specularWeight);${GLASS_SAMPLE}${alpha}`, 1],
+    ['let diffuseColor = s.base * (1.0 - s.metallic);', `let diffuseColor = s.base * (1.0 - s.metallic) * ${diffuse};`, 1],
+    ['a, maxMip, indirectDiffuse, s.specular.rgb,', `a, maxMip, indirectDiffuse * ${diffuse}, s.specular.rgb,`, 1],
+    ['  var direct = vec3f(0.0);', `  var direct = vec3f(0.0)${transmitted};`, 1],
+  ];
+  if (!fallback) edits.push(
+    ['  @location(5) @interpolate(flat) ids:', '  @location(6) @interpolate(flat) modelScale: vec3f,\n  @location(5) @interpolate(flat) ids:', 1],
+    ['  o.ids = ', '  o.modelScale = vec3f(abs(f.ps.w));\n  o.ids = ', 1],
+    ['\nfn shadeSurface(', `${helpers}
+fn shadeSurface(`, 1],
+  );
+  if (!fallback && (features & MODULE_STRETCH)) {
+    edits.push(['  return finishVertex(f, s.local, s.normal, s.tangent, s.sign, v.uv);', `  var out = finishVertex(f, s.local, s.normal, s.tangent, s.sign, v.uv);
+  out.modelScale *= abs(stretchRatios(f));
+  return out;`, features & MODULE_MORPH ? 4 : 2]);
+  }
+  const text = editText(base, edits, 'glass');
+  glassText.set(features, text);
+  return text;
+}
+
 // Fog (ARCHITECTURE §17; shaders/fog.wgsl.ts). The fog module of a text is that text with the edits below, made by
 // replacing text as the specular edits are, so every text without fog stays as it is: the frame block gains the fog
 // field after its last one (FrameFogStruct, from the same field list as FrameStruct), the fog functions go
@@ -587,13 +688,17 @@ export const MODULE_STRETCH = 32;
 export const MODULE_ADDITIVE = 64;
 export const MODULE_BASE_UV = 128;
 export const MODULE_DISPLAY_COLOR = 256;
+export const MODULE_GLASS = 512;
+export const MODULE_GLASS_FALLBACK = 1024;
+// Internal to the display module: compose refraction after tone mapping the reflected light.
+const MODULE_GLASS_DISPLAY = 2048;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
   const stretch = (features & MODULE_STRETCH) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}${features & MODULE_GLASS ? '.glass' : ''}${features & MODULE_GLASS_FALLBACK ? '.fallback' : ''}`;
 }
 
 // An animated base-colour placement (materials.ts FEATURE_BASE_UV; ARCHITECTURE §8, Material animation): the base colour
@@ -644,10 +749,19 @@ function forwardDisplayWgsl(features: number): string {
   if (cached !== undefined) return cached;
 
   const fog = (features & MODULE_FOG) !== 0;
-  const base = forwardModuleWgsl(features & ~(MODULE_DISPLAY_COLOR | MODULE_FOG));
+  const exactGlass = (features & (MODULE_GLASS | MODULE_GLASS_FALLBACK)) === MODULE_GLASS;
+  const base = forwardModuleWgsl((features & ~(MODULE_DISPLAY_COLOR | MODULE_FOG)) | (exactGlass ? MODULE_GLASS_DISPLAY : 0));
   const display = 'displaySurface(shadeSurface(in, s))';
-  const color = fog ? `mix(${display}, frame.fog.rgb, fogFactor(in.clip))` : display;
-  const helpers = DISPLAY_SURFACE_WGSL + (fog ? FOG_WGSL : '');
+  const fogMix = exactGlass ? 'fogFactor(in.clip) * (1.0 - s.glass.x * (1.0 - s.metallic))' : 'fogFactor(in.clip)';
+  const surface = fog ? `mix(${display}, frame.fog.rgb, ${fogMix})` : display;
+  const color = exactGlass ? `composeDisplayGlass(in, s, ${surface})` : surface;
+  const glass = exactGlass ? /* wgsl */ `
+fn composeDisplayGlass(in: VsOut, s: Surface, surface: vec3f) -> vec3f {
+  let V = normalize(frame.camera.xyz - in.world);
+  let transmitted = refractedColor(in, s, V, max(dot(s.n, V), 1e-4), true);
+  return linearToSrgb(clamp(linearizeGlassColor(surface) + transmitted, vec3f(0.0), vec3f(1.0)));
+}` : '';
+  const helpers = DISPLAY_SURFACE_WGSL + (fog ? FOG_WGSL : '') + glass;
   const edits: (readonly [string, string, number])[] = [
     ['\n@fragment\nfn fs_opaque(', `\n${helpers}\n@fragment\nfn fs_opaque(`, 1],
     ['  return vec4f(shadeSurface(in, s), 1.0);', `  return vec4f(${color}, 1.0);`, 2],
@@ -684,6 +798,7 @@ export function forwardModuleWgsl(features: number): string {
   // appended piece is vertex code only, so the fog edits find their anchors in the base text exactly as often as
   // without it, and the fog stretch text is the fog text of the base with the same piece appended.
   if (features & MODULE_FOG) return forwardFogWgsl(features);
+  if (features & MODULE_GLASS) return forwardGlassWgsl(features);
   if (features & MODULE_STRETCH) {
     const base = (features & ~MODULE_STRETCH) | MODULE_EXTENDED;
     let text = stretchText.get(base);

@@ -90,7 +90,7 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, type FeatureTable } from './forward-pipelines.ts';
+import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, type FeatureTable } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
@@ -337,6 +337,7 @@ export interface DynamicSet {
    * Written by prepareDynamic.
    */
   glassStart: number;
+  blendedGlassVisible: boolean;
   opaqueEnd: number;
   // GPU
   recordBuffer: GPUBuffer;
@@ -510,7 +511,7 @@ export function createDynamicSet(
     blendMoves: new Uint32Array(BLEND_MOVES), blendMoveCount: 0, orderDirty: false,
     records, recordsU32: new Uint32Array(records.buffer), coldMark: new Uint8Array(ic), coldList: new Int32Array(ic), coldCount: 0,
     drawOrder: new Uint32Array(ic), sorter: createKeySorter(ic), uploadSorter: createKeySorter(Math.max(n, ic)),
-    list: createDrawList(ic), glassStart: 0, opaqueEnd: 0,
+    list: createDrawList(ic), glassStart: 0, blendedGlassVisible: false, opaqueEnd: 0,
     recordBuffer: createBuffer(device, mem, 'dynamic records', ic * INSTANCE_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     transformBuffer: createBuffer(device, mem, 'dynamic transforms', n * (stretch === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
     orderBuffer: createBuffer(device, mem, 'dynamic draw order', ic * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
@@ -1836,7 +1837,7 @@ function uploadStretch(set: DynamicSet, device: GPUDevice, st: DynamicStretch, t
  */
 export function prepareDynamic(
   device: GPUDevice, set: DynamicSet, arena: MeshArena, planes: Float32Array,
-  eyeX: number, eyeY: number, eyeZ: number,
+  eyeX: number, eyeY: number, eyeZ: number, checkBlendedGlass = false,
 ): void {
   const t0 = performance.now();
   let uploadBytes = 0, moved = 0;
@@ -1967,6 +1968,8 @@ export function prepareDynamic(
   sortKeys(set.sorter, m);
   const t3 = performance.now();
   let prevV = -1, prevB = -1, prevG = -1;
+  let blendedGlassVisible = false;
+  const features = checkBlendedGlass ? set.features : null;
   for (let k = 0; k < m; k++) {
     const it = values[k];
     order[n] = it;
@@ -1976,6 +1979,7 @@ export function prepareDynamic(
     } else {
       pushDraw(list, v, b, g, n, 1);
       prevV = v; prevB = b; prevG = g;
+      if (features !== null && !blendedGlassVisible) blendedGlassVisible = (variantWord(features, v) & FEATURE_GLASS) !== 0;
     }
     triangles += geo.indexCount[g] / 3;
     n++;
@@ -1985,6 +1989,7 @@ export function prepareDynamic(
     uploadBytes += n * 4;
   }
   const t4 = performance.now();
+  set.blendedGlassVisible = blendedGlassVisible;
   set.visibleItems = n;
   set.culled = culled;
   set.triangles = triangles;
