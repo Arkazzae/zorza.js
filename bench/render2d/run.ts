@@ -57,6 +57,10 @@ async function launch(stage: string, scene: Scene, mode: Mode, timestamps = fals
   if (timestamps && !stats.gpuPassMs) throw new Error(`${scene}/${mode} returned no GPU timestamps.`);
   const { width, height, rgb } = decodePng(await readFile(screenshot));
   if (`${width}x${height}` !== sizes[scene]) throw new Error(`Unexpected screenshot size for ${scene}/${mode}.`);
+  if (!rgb.some((value, i) => i % 3 === 0 && value === 201)) {
+    throw new Error(`${scene}/${mode} did not capture the fixture palette.`);
+  }
+  if (mode !== 'canvas2d' && stats.drawCalls !== 1) throw new Error(`${scene}/${mode} should draw one batch.`);
   const pixelHash = createHash('sha256').update(rgb).digest('hex');
   return { chrome: chrome.version, adapter, pixelHash, ...stats };
 }
