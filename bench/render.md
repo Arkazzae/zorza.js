@@ -33,7 +33,11 @@ Each engine, scene, and repetition runs two separate Chrome launches (window siz
 
 ### GPU, heap, and load measurements
 
-For WebGPU engines, `harness/gpu-timer.ts` injects `timestamp-query` (running Chrome with `--enable-webgpu-developer-features`) and stamps every render and compute pass during the GPU window. It reports the median frame span (`last pass end - first pass begin`) along with `passSum`, `samples`, and `passesPerFrame`. Zorza's own timestamps are turned off during measurement. WebGL has no GPU timestamps in Chrome (`n/a`).
+For WebGPU engines, `harness/gpu-timer.ts` enables `timestamp-query` with Chrome's `--enable-webgpu-developer-features`. The GPU window stamps render and compute passes. A batch readback resolves the query pages after the last measured frame, which avoids the per-frame readbacks that saturated fast uncapped runs.
+
+The report gives **GPU busy** as the union of each frame's pass intervals. **GPU span** includes gaps from the first pass start to the last pass end. `passSum` adds each pass's duration. A complete frame contributes to all three distributions. Raw records give the sample count, `skippedReasons` for untracked passes or unavailable timestamp pairs, and `passFrame` with a representative complete frame's relative pass times, color and depth/stencil attachments, resolve targets, and load/store operations. Attachment views with unobserved backing textures carry a `null` texture field. The WebGL rows show GPU timings as `n/a`.
+
+The CPU window records synchronous time spent in WebGPU `getCurrentTexture` and `queue.submit`, including the number of calls. The uncapped report includes engine CPU time before and after subtracting these two durations per frame. The GPU and heap windows run without these timers.
 
 The heap window forces a GC (`used0`), traces 900 frames through CDP (`v8`, `devtools.timeline`), reads `used1`, then forces another GC (`used2`). Allocated bytes per frame equal `((used1 - used0) + reclaimedByTracedGCs) / 900`, and retained growth equals `(used2 + backing2) - (used0 + backing0)`.
 

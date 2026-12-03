@@ -688,11 +688,30 @@ interface RunSpec {
   attempt?: number;
 }
 
-interface PhaseResult { frames: number; update: number[]; sync: number[]; render: number[]; stamps: number[]; wallMs: number; gpu: { span: number[]; sum: number[]; skipped: number; passes: number } | null }
+interface PhaseResult {
+  frames: number;
+  update: number[];
+  sync: number[];
+  render: number[];
+  stamps: number[];
+  wallMs: number;
+  gpu: { span: number[]; busy?: number[]; sum: number[]; skipped: number; skippedReasons?: unknown; passes: number; passFrame?: unknown } | null;
+  gpuApi?: { getCurrentTexture: number[]; queueSubmit: number[]; getCurrentTextureCalls: number; queueSubmitCalls: number } | null;
+}
 
 function summarizeCpu(r: PhaseResult): Record<string, unknown> {
   const engine = r.sync.map((s, i) => s + r.render[i]);
-  return { update: dist(r.update), sync: dist(r.sync), render: dist(r.render), engine: dist(engine) };
+  const summary = { update: dist(r.update), sync: dist(r.sync), render: dist(r.render), engine: dist(engine) };
+  const api = r.gpuApi;
+  if (!api) return summary;
+  return {
+    ...summary,
+    engineWithoutGpuApi: dist(engine.map((ms, i) => Math.max(0, ms - api.getCurrentTexture[i] - api.queueSubmit[i]))),
+    gpuApi: {
+      getCurrentTexture: dist(api.getCurrentTexture), queueSubmit: dist(api.queueSubmit),
+      getCurrentTextureCalls: api.getCurrentTextureCalls, queueSubmitCalls: api.queueSubmitCalls,
+    },
+  };
 }
 
 function summarizeIntervals(r: PhaseResult): Record<string, unknown> {
@@ -703,8 +722,12 @@ function summarizeIntervals(r: PhaseResult): Record<string, unknown> {
 }
 
 function summarizeGpu(r: PhaseResult): Record<string, unknown> | null {
-  if (!r.gpu || r.gpu.span.length === 0) return null;
-  return { span: dist(r.gpu.span), passSum: dist(r.gpu.sum), samples: r.gpu.span.length, skipped: r.gpu.skipped, passesPerFrame: r.gpu.passes };
+  if (!r.gpu || (r.gpu.span.length === 0 && r.gpu.skipped === 0)) return null;
+  return {
+    span: dist(r.gpu.span), busy: r.gpu.busy ? dist(r.gpu.busy) : null, passSum: dist(r.gpu.sum),
+    samples: r.gpu.span.length, skipped: r.gpu.skipped, skippedReasons: r.gpu.skippedReasons,
+    passesPerFrame: r.gpu.passes, passFrame: r.gpu.passFrame ?? null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -796,7 +819,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
       await sleep(500);
     }
     probe.mark('cpu');
-    const cpu = await p.evaluate<PhaseResult>(`__bench.run(${frames.cpu})`);
+    const cpu = await p.evaluate<PhaseResult>(`__bench.run(${frames.cpu}, { api: true })`);
     probe.mark('setup');
     record.cpu = summarizeCpu(cpu);
     record.intervals = summarizeIntervals(cpu);
@@ -1048,8 +1071,8 @@ function aggregate(runs: Run[]): Record<string, any> {
       sources: [...new Set(list.map(r => r.source).filter(Boolean))],
       cappedCpu: { update: agg(capped, 'cpu.update.mean'), sync: agg(capped, 'cpu.sync.mean'), render: agg(capped, 'cpu.render.mean'), engine: agg(capped, 'cpu.engine.mean'), engineP95: agg(capped, 'cpu.engine.p95') },
       cappedIntervals: { p50: agg(capped, 'intervals.p50'), p95: agg(capped, 'intervals.p95'), p99: agg(capped, 'intervals.p99'), max: agg(capped, 'intervals.max'), dropped: agg(capped, 'intervals.dropped'), fps: agg(capped, 'intervals.fps') },
-      cappedGpu: agg(capped, 'gpu.span.p50'),
-      uncapped: { fps: agg(uncapped, 'intervals.fps'), msPerFrame: agg(uncapped, 'intervals.msPerFrame'), engineCpu: agg(uncapped, 'cpu.engine.mean'), gpu: agg(uncapped, 'gpu.span.p50'), gpuPassSum: agg(uncapped, 'gpu.passSum.p50') },
+      cappedGpu: agg(capped, 'gpu.span.p50'), cappedGpuBusy: agg(capped, 'gpu.busy.p50'),
+      uncapped: { fps: agg(uncapped, 'intervals.fps'), msPerFrame: agg(uncapped, 'intervals.msPerFrame'), engineCpu: agg(uncapped, 'cpu.engine.mean'), engineCpuWithoutGpuApi: agg(uncapped, 'cpu.engineWithoutGpuApi.mean'), gpu: agg(uncapped, 'gpu.span.p50'), gpuBusy: agg(uncapped, 'gpu.busy.p50'), gpuPassSum: agg(uncapped, 'gpu.passSum.p50') },
       heap: { allocPerFrame: agg(capped, 'heap.allocatedBytesPerFrame'), retained: agg(capped, 'heap.retainedGrowthBytes'), minorGc: agg(capped, 'heap.gc.minor'), majorGc: agg(capped, 'heap.gc.major'), gcMs: agg(capped, 'heap.gc.gcMs'), afterBuild: agg(capped, 'heap.before.used') },
       setup: { buildMs: agg(capped, 'setup.buildMs'), firstFrameMs: agg(capped, 'setup.firstFrameMs') },
       shot: list.find(r => r.ok && r.shot)?.shot ?? list.find(r => r.shot)?.shot ?? null,
@@ -1135,7 +1158,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
   if (meta.bundleBytes) L.push(`Competitor bundles (minified, whole library): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
   L.push('Ratios are competitor ÷ Zorza.js for times and Zorza.js ÷ competitor for frame rates, so **> 1× means Zorza.js is better**. Cells are median over repetitions (min–max).', '');
   L.push('Every launch proved it rendered (a lit frame at a fixed index that matches the engine\'s other launches, no lost GPU device or WebGL context, no page error, and the same frame rendered again after the windows); failed launches were retried and a cell that never succeeded counts as failed, with no figures. **near floor** marks an uncapped frame under 2× the empty page\'s (`null`): inspect it before trusting it.', '');
-  L.push('Columns: **engine CPU** = sync + render per frame (mean, capped run); **update** = the shared scene update (identical code); **uncapped** = frames per second with vsync and the frame cap off; **GPU** = harness timestamp span per frame (median, uncapped run; WebGL: n/a); **p99** = capped frame-interval 99th percentile; **dropped** = capped intervals over 25 ms in the CPU window; **alloc** = JS bytes allocated per frame; **retained** = heap growth over 900 frames after forced GC; **GCs** = minor+major GCs in 900 frames; **JS heap** = used JS heap after scene build (forced GC); **draws** = engine-reported draw calls in the last frame; **shot corr** = correlation of the frame-180 screenshot with Zorza.js\'s (1 = same image).', '');
+  L.push('Engine CPU is sync plus render time. The uncapped CPU column excluding WebGPU API time subtracts time spent synchronously in `getCurrentTexture` and `queue.submit` per frame. GPU busy is the union of pass timestamp intervals. GPU span includes gaps between passes. The GPU columns report uncapped per-frame medians for WebGPU.', 'For capped runs, p99 is the 99th percentile of frame intervals and dropped counts intervals above 25 ms. Alloc is JS bytes allocated per frame over 900 frames. Retained is heap growth after forced GC. GCs counts minor and major collections. Draws are engine-reported draw calls in the last frame. Shot corr is frame-180 correlation against Zorza.js (1 is identical).', '');
   const scenes = [...new Set(Object.keys(agg).filter(k => !k.startsWith('load|')).map(k => k.split('|')[0]))];
   for (const scene of scenes) {
     const resolutions = [...new Set(Object.keys(agg).filter(k => k.startsWith(scene + '|')).map(k => k.split('|')[1]))];
@@ -1144,14 +1167,14 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
       const prefix = `${scene}|${res}|`;
       const engines = Object.keys(agg).filter(k => k.startsWith(prefix)).map(k => k.split('|')[2]);
       const refs = new Set(engines.filter(e => !isOwn(e)).map(e => refKeyFor(agg, prefix, e)).filter(Boolean));
-      L.push('| engine | engine CPU ms | × | update ms | sync ms | render ms | uncapped fps | × | GPU ms | × | p99 ms | dropped | alloc B/frame | retained | GCs | JS heap | draws | shot corr |');
-      L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+      L.push('| engine | engine CPU ms | × | update ms | sync ms | render ms | uncapped CPU ms | uncapped CPU excl. API ms | uncapped fps | × | GPU busy ms | × | GPU span ms | p99 ms | dropped | alloc B/frame | retained | GCs | JS heap | draws | shot corr |');
+      L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
       for (const e of engines) {
         const a = agg[prefix + e];
         const ref = agg[refKeyFor(agg, prefix, e) ?? ''];
         const gcs = Number.isFinite(a.heap.minorGc.median) ? `${a.heap.minorGc.median}+${a.heap.majorGc.median}` : 'n/a';
         const x = (v: string): string => (refs.has(prefix + e) ? 'ref' : isOwn(e) ? '–' : v);
-        L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.fps, 1)}${a.nearFloor ? ` **near floor (${a.floorRatio}× null)**` : ''} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpu, 2)} | ${x(ratio(a.uncapped.gpu.median, ref?.uncapped.gpu.median))} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
+        L.push(`| ${e}${a.failed ? ` (${a.failed} failed)` : ''}${a.dirty ? ' **DIRTY**' : ''} | ${fmt(a.cappedCpu.engine, 3)} | ${x(ratio(a.cappedCpu.engine.median, ref?.cappedCpu.engine.median))} | ${fmt(a.cappedCpu.update, 3)} | ${fmt(a.cappedCpu.sync, 3)} | ${fmt(a.cappedCpu.render, 3)} | ${fmt(a.uncapped.engineCpu, 3)} | ${fmt(a.uncapped.engineCpuWithoutGpuApi, 3)} | ${fmt(a.uncapped.fps, 1)}${a.nearFloor ? ` **near floor (${a.floorRatio}× null)**` : ''} | ${x(ratio(a.uncapped.fps.median, ref?.uncapped.fps.median, true))} | ${fmt(a.uncapped.gpuBusy, 2)} | ${x(ratio(a.uncapped.gpuBusy.median, ref?.uncapped.gpuBusy.median))} | ${fmt(a.uncapped.gpu, 2)} | ${fmt(a.cappedIntervals.p99, 1)} | ${fmt(a.cappedIntervals.dropped, 0)} | ${fmt(a.heap.allocPerFrame, 0)} | ${Number.isFinite(a.heap.retained.median) ? bytesFmt(a.heap.retained.median) : 'n/a'} | ${gcs} | ${Number.isFinite(a.heap.afterBuild.median) ? bytesFmt(a.heap.afterBuild.median) : 'n/a'} | ${a.info?.drawCalls ?? '?'} | ${e === 'zorza' ? 'ref' : e.startsWith('null') ? '–' : a.similarity ? a.similarity.corr.toFixed(2) : '?'} |`);
       }
       L.push('');
       for (const k of Object.keys(agg).filter(k => k.startsWith(prefix + 'null@'))) {
@@ -1377,9 +1400,11 @@ async function main(): Promise<void> {
   let done = 0;
   const log = (r: Run): void => {
     done++;
+    const gpuBusy = get(r, 'gpu.busy.p50');
+    const gpuLabel = Number.isFinite(gpuBusy) ? `GPU busy ${gpuBusy} ms` : 'GPU busy n/a';
     const brief = r.scene === 'load' ? `first frame ${r.firstFrameMs} ms` : r.mode === 'capped'
-      ? `cpu ${round(get(r, 'cpu.engine.mean'), 3)} ms, p99 ${get(r, 'intervals.p99')} ms, gpu ${get(r, 'gpu.span.p50')} ms${r.heap ? `, alloc ${get(r, 'heap.allocatedBytesPerFrame')} B/f` : ''}${r.shot ? `, lit ${r.shot.litFraction}` : ''}`
-      : `${get(r, 'intervals.fps')} fps, gpu ${get(r, 'gpu.span.p50')} ms`;
+      ? `cpu ${round(get(r, 'cpu.engine.mean'), 3)} ms, p99 ${get(r, 'intervals.p99')} ms, ${gpuLabel}${r.heap ? `, alloc ${get(r, 'heap.allocatedBytesPerFrame')} B/f` : ''}${r.shot ? `, lit ${r.shot.litFraction}` : ''}`
+      : `${get(r, 'intervals.fps')} fps, ${gpuLabel}`;
     const cal = (c: any): string => c ? `${round(median(c.cpuMs), 2)}/${c.gpuMs ? round(median(c.gpuMs), 2) : '–'}` : '?';
     const env = r.scene === 'load' ? '' : ` | cal cpu/gpu ms ${cal(r.calibrationStart)} → ${cal(r.calibrationEnd)}, others ${r.machine?.foreignCpu?.cores ?? '?'} cores, idle GPU ${r.machine?.idleGpuPercent ?? '?'} %`;
     const retried = Array.isArray(r.failedAttempts) && r.ok ? ` (after ${r.failedAttempts.length} failed launch(es))` : '';

@@ -92,7 +92,7 @@ Summary ratios are always `competitor / zorza` for times and `zorza / competitor
 | Path | What's in it |
 | --- | --- |
 | `shared/` | Neutral scene specs (`types.ts`, `scenes.ts`), procedural geometry and textures, spatial static merge (`merge.ts`), TRS-to-mat4 helper (`math.ts`) |
-| `harness/` | Shared frame loop, 3-part CPU timer, WebGPU `gpu-timer.ts`, device/context `health.ts`, machine `calibrate.ts`, `__bench` API |
+| `harness/` | Shared frame loop, CPU timing, WebGPU pass and API measurements, device and context health, machine calibration, `__bench` API |
 | `adapters/` | Per-engine adapters (`zorza.ts`, `three-common.ts`, `babylon-common.ts`, `playcanvas-common.ts`, `null.ts`) and backend entries |
 | `pages/` | HTML runners (`index.html`, `physics.html`, `quality.html`) |
 | `gen/load-glb.ts` | Generates the ~53 MiB `load.glb` and four part GLBs into `bench/.data/` |

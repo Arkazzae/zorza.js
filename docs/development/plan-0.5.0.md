@@ -271,6 +271,8 @@ The owner can pull any "after the gate" row into 0.5.0. A pulled piece lands bef
 
 B1 is implemented. Chrome 158 on macOS verified the launch condition and calibration. The before/after calibration spent 519 ms and 505 ms respectively on the GPU, with every sampled burst above 2 ms. The Linux probe tests cover missing data, CPU pressure, concurrent Gamescope and the 90% clock threshold. R1 still needs to verify the probes on the Linux baseline host.
 
+B2 records GPU busy time, representative per-pass attachments, and the two synchronous WebGPU API costs. On Chrome 158 and macOS, the six-row smoke run captured 749 of 750 GPU frames across the five WebGPU rows and logged one unavailable frame. The 1,100-frame Zorza run across multiple query pages captured all 1,100 frames. These runs verified the instrumentation. R1 supplies comparable timings.
+
 The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
 ### S: new benchmark scenes (S1–S15)

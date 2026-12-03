@@ -18,7 +18,8 @@
 //   pause(), resume()
 // Nothing in the frame path allocates (the `null` engine measures exactly that).
 
-import { installGpuTimer } from './gpu-timer.ts';
+import { installGpuTimer, type GpuTimer, type PassFrame } from './gpu-timer.ts';
+import { installGpuApiTimer } from './gpu-api-timer.ts';
 import { installHealthWatch } from './health.ts';
 import { calibrate } from './calibrate.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
@@ -30,6 +31,7 @@ import type { Adapter, LoadTimings } from './adapter.ts';
 // Before any engine module is loaded, so every device gets timestamp queries
 // and every device or WebGL context is watched for loss.
 const gpuTimer = installGpuTimer();
+const gpuApiTimer = installGpuApiTimer();
 const health = installHealthWatch();
 
 const MODULES: Record<string, string> = {
@@ -53,7 +55,11 @@ interface RunResult {
   /** requestAnimationFrame timestamps of the recorded frames. */
   stamps: number[];
   wallMs: number;
-  gpu: { span: number[]; sum: number[]; skipped: number; passes: number } | null;
+  gpu: {
+    span: number[]; busy: number[]; sum: number[]; skipped: number; skippedReasons: GpuTimer['skippedReasons'];
+    passes: number; passFrame: PassFrame | null;
+  } | null;
+  gpuApi: { getCurrentTexture: number[]; queueSubmit: number[]; getCurrentTextureCalls: number; queueSubmitCalls: number } | null;
 }
 
 const params = new URLSearchParams(location.search);
@@ -102,6 +108,7 @@ const pose: CameraPose = { eye: new Float64Array(3), target: new Float64Array(3)
 // ---- frame loop ----
 const CAP = 4096;
 const recUpdate = new Float64Array(CAP), recSync = new Float64Array(CAP), recRender = new Float64Array(CAP), recStamp = new Float64Array(CAP);
+const recGetCurrentTexture = new Float64Array(CAP), recQueueSubmit = new Float64Array(CAP);
 let recTarget = 0, recCount = 0, recFirst = 0;
 let recDone: (() => void) | null = null;
 let stopAt = -1;
@@ -115,17 +122,25 @@ function tick(ts: number): void {
   const frame = ++bench.frame;
   const s = scene!;
   s.camera(frame, pose);
+  if (gpuTimer.active) gpuTimer.beginFrame(frame);
+  if (gpuApiTimer.active) {
+    gpuApiTimer.getCurrentTextureMs = 0;
+    gpuApiTimer.queueSubmitMs = 0;
+  }
   const t0 = performance.now();
   s.update(frame, arrays);
   const t1 = performance.now();
   adapter.sync(frame, pose);
   const t2 = performance.now();
-  gpuTimer.beginFrame();
   adapter.render(frame, ts);
   const t3 = performance.now();
-  gpuTimer.endFrame();
+  if (gpuTimer.active) gpuTimer.endFrame();
   if (recCount < recTarget) {
     recUpdate[recCount] = t1 - t0; recSync[recCount] = t2 - t1; recRender[recCount] = t3 - t2; recStamp[recCount] = ts;
+    if (gpuApiTimer.active) {
+      recGetCurrentTexture[recCount] = gpuApiTimer.getCurrentTextureMs;
+      recQueueSubmit[recCount] = gpuApiTimer.queueSubmitMs;
+    }
     if (++recCount === recTarget && recDone) recDone();
   }
   if (frame === stopAt) {
@@ -146,10 +161,14 @@ function pause(): void {
   cancelAnimationFrame(raf);
 }
 
-async function run(n: number, opts: { gpu?: boolean; summary?: boolean } = {}): Promise<RunResult | { frames: number }> {
+async function run(n: number, opts: { gpu?: boolean; api?: boolean; summary?: boolean } = {}): Promise<RunResult | { frames: number }> {
   if (!(n > 0 && n <= CAP)) throw new Error(`run: 1..${CAP} frames`);
-  gpuTimer.spans.length = 0; gpuTimer.sums.length = 0; gpuTimer.skipped = 0;
   gpuTimer.active = opts.gpu === true && gpuTimer.available;
+  if (gpuTimer.active) gpuTimer.beginWindow();
+  gpuTimer.captureViews = gpuTimer.active;
+  gpuApiTimer.active = opts.api === true && !opts.gpu && !opts.summary;
+  gpuApiTimer.getCurrentTextureCalls = 0;
+  gpuApiTimer.queueSubmitCalls = 0;
   recCount = 0; recTarget = n; recFirst = bench.frame + 1;
   const started = performance.now();
   await new Promise<void>(ok => { recDone = ok; resume(); });
@@ -157,14 +176,26 @@ async function run(n: number, opts: { gpu?: boolean; summary?: boolean } = {}): 
   recDone = null; recTarget = 0;
   const gpu = gpuTimer.active;
   gpuTimer.active = false;
-  if (gpu) await gpuTimer.drain();
+  gpuTimer.captureViews = true;
+  gpuApiTimer.active = false;
+  if (gpu) { pause(); await gpuTimer.drain(); }
   // Heap window: return nothing that allocates, so the reading after it measures the frames only.
   if (opts.summary) return { frames: n };
   return {
     frames: n, firstFrame: recFirst, wallMs,
     update: Array.from(recUpdate.subarray(0, n)), sync: Array.from(recSync.subarray(0, n)),
     render: Array.from(recRender.subarray(0, n)), stamps: Array.from(recStamp.subarray(0, n)),
-    gpu: gpu ? { span: gpuTimer.spans.slice(), sum: gpuTimer.sums.slice(), skipped: gpuTimer.skipped, passes: gpuTimer.passesLastFrame } : null,
+    gpu: gpu ? {
+      span: gpuTimer.spans.slice(), busy: gpuTimer.busy.slice(), sum: gpuTimer.sums.slice(),
+      skipped: gpuTimer.skipped, skippedReasons: { ...gpuTimer.skippedReasons },
+      passes: gpuTimer.passesLastFrame, passFrame: gpuTimer.passFrame,
+    } : null,
+    gpuApi: gpuApiTimer.getCurrentTextureCalls || gpuApiTimer.queueSubmitCalls ? {
+      getCurrentTexture: Array.from(recGetCurrentTexture.subarray(0, n)),
+      queueSubmit: Array.from(recQueueSubmit.subarray(0, n)),
+      getCurrentTextureCalls: gpuApiTimer.getCurrentTextureCalls,
+      queueSubmitCalls: gpuApiTimer.queueSubmitCalls,
+    } : null,
   };
 }
 
