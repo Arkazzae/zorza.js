@@ -17,6 +17,7 @@
 //              calls the math;
 //   cli        the installed bin builds and inspects a GLB pack, and the matching
 //              installed zorzajs/asset reads its compressed mesh;
+//   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
 //   vite       a Vite build of a page that imports only createEngine, and of
 //              one that imports only createOrbit, EngineError and vec3, with
 //              their sizes.
@@ -246,9 +247,9 @@ const VITE_PAGES: Readonly<Record<string, { what: string; main: string }>> = {
 
 interface Outcome { name: string; ok: boolean; detail: string }
 
-function run(command: string, args: readonly string[], cwd: string): SpawnSyncReturns<string> {
+function run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): SpawnSyncReturns<string> {
   // npm is npm.cmd on Windows, which only a shell runs.
-  return spawnSync(command, args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28, shell: process.platform === 'win32' && command === 'npm' });
+  return spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 1 << 28, shell: process.platform === 'win32' && command === 'npm' });
 }
 
 function npm(args: readonly string[], cwd: string): string {
@@ -384,18 +385,24 @@ function writeCliFixture(path: string): void {
   writeFileSync(path, glb);
 }
 
-function checkCli(consumer: string, cliNode?: string): Outcome {
+type InstalledCli = (args: string[], env?: NodeJS.ProcessEnv) => SpawnSyncReturns<string>;
+
+function checkCli(consumer: string, cliNode?: string): Outcome[] {
   const node = cliNode ? resolve(cliNode) : process.execPath;
   const version = run(node, ['--version'], consumer);
   const name = `CLI (Node ${version.stdout?.trim() || node})`;
-  if (version.status !== 0) return { name, ok: false, detail: version.error?.message ?? version.stderr };
+  if (version.status !== 0) return [{ name, ok: false, detail: version.error?.message ?? version.stderr }];
   const installed = join(consumer, 'node_modules', 'zorzajs');
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) as { bin?: Record<string, string> };
   const bin = manifest.bin?.['zorzajs'];
-  if (!bin) return { name, ok: false, detail: 'the installed package has no zorzajs bin' };
-  const cli = (args: string[]): SpawnSyncReturns<string> => cliNode
-    ? run(node, [join(installed, bin), ...args], consumer)
-    : run('npm', ['exec', '--offline', '--', 'zorzajs', ...args], consumer);
+  if (!bin) return [{ name, ok: false, detail: 'the installed package has no zorzajs bin' }];
+  const cli: InstalledCli = (args, env) => cliNode
+    ? run(node, [join(installed, bin), ...args], consumer, env)
+    : run('npm', ['exec', '--offline', '--', 'zorzajs', ...args], consumer, env);
+  return [checkPackCli(consumer, node, cli, name), checkAudioCli(consumer, cli, `${name} audio`)];
+}
+
+function checkPackCli(consumer: string, node: string, cli: InstalledCli, name: string): Outcome {
   writeCliFixture(join(consumer, 'level.glb'));
   const built = cli(['pack', 'level.glb', '--out', 'public/level.bin']);
   if (built.status !== 0) return { name, ok: false, detail: `pack failed:\n${built.stderr || built.stdout || built.error?.message}` };
@@ -414,6 +421,38 @@ assert.equal((await pack.mesh(0)).submeshes[0].indexCount, 6);
   return read.status === 0
     ? { name, ok: true, detail: 'built a GLB pack, inspected the compressed data and loaded its mesh with zorzajs/asset' }
     : { name, ok: false, detail: read.stderr || read.stdout || read.error?.message || 'pack reader failed' };
+}
+
+function checkAudioCli(consumer: string, cli: InstalledCli, name: string): Outcome {
+  const env = { ...process.env, FFMPEG: join(consumer, 'missing-ffmpeg') };
+  const commands = ['sprite', 'manifest', 'envelope', 'loudness'];
+  const help = cli(['audio', '--help'], env);
+  if (help.status !== 0 || !commands.every(command => help.stdout.includes(`zorzajs audio ${command} `))) {
+    return { name, ok: false, detail: `audio help did not list all four commands:\n${help.stderr || help.stdout || help.error?.message}` };
+  }
+  mkdirSync(join(consumer, 'audio'));
+  // The manifest reads filenames alone. The codec tools reach the executable before they read the fixture.
+  writeFileSync(join(consumer, 'audio', 'click.wav'), '');
+  const manifest = cli(['audio', 'manifest', 'audio', '--out', 'public/library.json', '--prefix', 'audio/'], env);
+  if (manifest.status !== 0) {
+    return { name, ok: false, detail: `audio manifest failed:\n${manifest.stderr || manifest.stdout || manifest.error?.message}` };
+  }
+  const library = JSON.parse(readFileSync(join(consumer, 'public', 'library.json'), 'utf8')) as { files?: string[] };
+  if (library.files?.length !== 1 || library.files[0] !== 'audio/click.wav') {
+    return { name, ok: false, detail: 'audio manifest did not include audio/click.wav' };
+  }
+  const codecCommands = [
+    ['sprite', 'audio', '--out', 'public/sprite'],
+    ['envelope', 'audio', '--out', 'public/envelopes.json'],
+    ['loudness', 'audio'],
+  ];
+  for (const args of codecCommands) {
+    const result = cli(['audio', ...args], env);
+    if (result.status !== 1 || !/Install FFmpeg and add ffmpeg to PATH/.test(result.stderr)) {
+      return { name, ok: false, detail: `audio ${args[0]} did not diagnose missing FFmpeg:\n${result.stderr || result.stdout || result.error?.message}` };
+    }
+  }
+  return { name, ok: true, detail: 'listed all four commands, generated a manifest and diagnosed missing FFmpeg for all codec commands' };
 }
 
 function checkVite(tarball: string, temp: string, version: string): Outcome[] {
@@ -479,7 +518,7 @@ function main(): number {
     writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'zorza-package-check', version: '0.0.0', private: true, type: 'module' }));
     npm(['install', tarball], consumer);
     report(checkNode(consumer));
-    report(checkCli(consumer, values['cli-node']));
+    for (const o of checkCli(consumer, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);
     for (const o of checkVite(tarball, temp, values.vite)) report(o);
   } catch (error) {

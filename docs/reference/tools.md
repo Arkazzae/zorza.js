@@ -1,7 +1,7 @@
 # CLI tools reference
 
 > [!NOTE]
-> Every script in `tools/` runs directly on Node.js 24+ with zero installed dependencies. Three exceptions need external binaries: `build-package.ts` requires `TSC=/path/to/tsc`, `check-package.ts` fetches TypeScript and Vite into a temp directory, and `tools/audio/*` require `ffmpeg` and `ffprobe`.
+> Scripts in `tools/` run directly on Node.js 24+. `build-package.ts` requires `TSC=/path/to/tsc`. `check-package.ts` fetches TypeScript and Vite into a temporary directory. The audio sprite, envelope, and loudness tools require `ffmpeg`.
 
 | Tool | Purpose |
 | --- | --- |
@@ -127,7 +127,7 @@ Builds the publishable npm package into `package/` (or `--out`): type-stripped `
 node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
 ```
 
-Packs `--package` (`package/`) with `npm pack`, installs the tarball into a temp directory, and runs 10 checks: tarball contents (only `package.json`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, and `dist/`, with all four files present), plain Node import and execution across all 8 entries, strict `tsc --noEmit` under `bundler` and `nodenext` (plus Node-only `core`/`physics` without `lib.dom`) for each TS version, and Vite production bundling. `--out` keeps the verified tarball; `--keep` preserves the temp directory.
+Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all eight entries in Node, and runs the installed pack and audio commands. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core` and `physics` without `lib.dom`. `--out` keeps the verified tarball; `--keep` preserves the temp directory.
 
 ## `chrome-gamescope.sh`
 
@@ -138,14 +138,16 @@ Headless Linux gamescope wrapper for `tools/shot.ts` and `tools/bench.ts`. Passe
 
 ## Audio tools
 
-Scripts in `tools/audio/` require `ffmpeg` and `ffprobe` (`FFMPEG` / `FFPROBE` env overrides).
+Run `npx zorzajs audio --help` from a project with `zorzajs` installed. Sprite, envelope, and loudness require `ffmpeg` on `PATH`. Set `FFMPEG` to use a specific executable. The manifest reads filenames and runs without FFmpeg.
+
+In a source checkout, the same commands run as `node tools/audio/<command>.ts`.
 
 | Command | Flags | Output |
 | --- | --- | --- |
-| `node tools/audio/sprite.ts <inputs...> --out <base>` | `--formats webm,mp3`, `--rate 48000`, `--channels 2`, `--gap 0.25`, `--loop a,b`, `--bitrate 128k`, `--align 128`, `--verify` | `<base>.<fmt>` + Howler-compatible `<base>.json` for `audio.defineSprite()` |
-| `node tools/audio/manifest.ts <dir> --out <manifest.json>` | `--prefix audio/`, `--languages pl` | `{ files, entries }` for `audio.defineLibrary()` (skips `_` and `.` prefixes) |
-| `node tools/audio/envelope.ts <inputs...> --out <envelopes.json>` | `--rate 100`, `--root <dir>`, `--encoding u8\|f32` | Precomputed dialogue loudness envelopes for `audio.dialogue.mouth()` |
-| `node tools/audio/loudness.ts <inputs...>` | `--target=-16` *(use `=`)*, `--json <report.json>`, `--root <dir>`, `--concurrency 6` | EBU R128 integrated loudness (LUFS), range, true peak, and gain offset per file/folder |
+| `npx zorzajs audio sprite <inputs...> --out <base>` | `--formats webm,mp3`, `--rate 48000`, `--channels 2`, `--gap 0.25`, `--loop a,b`, `--bitrate 128k`, `--align 128`, `--verify` | `<base>.<fmt>` + Howler-compatible `<base>.json` for `audio.defineSprite()` |
+| `npx zorzajs audio manifest <dir> --out <manifest.json>` | `--prefix audio/`, `--languages pl` | `{ files, entries }` for `audio.defineLibrary()` (skips `_` and `.` prefixes) |
+| `npx zorzajs audio envelope <inputs...> --out <envelopes.json>` | `--rate 100`, `--root <dir>`, `--encoding u8\|f32` | Precomputed dialogue loudness envelopes for `audio.dialogue.mouth()` |
+| `npx zorzajs audio loudness <inputs...>` | `--target=-16` *(use `=`)*, `--json <report.json>`, `--root <dir>`, `--concurrency 6` | EBU R128 integrated loudness (LUFS), range, true peak, and gain offset per file/folder |
 
 ## `brdf-fit.ts`
 

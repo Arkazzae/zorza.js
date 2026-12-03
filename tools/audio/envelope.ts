@@ -13,8 +13,8 @@
 
 import { readdir, stat, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runAudioScript, type AudioCommand } from './command.ts';
 import { computeRms } from '../../src/audio/envelope.ts';
 import { decodePcm } from './ffmpeg.ts';
 
@@ -43,15 +43,12 @@ export function encodeEnvelope(values: Float32Array, peak: number, encoding: 'u8
   return hex;
 }
 
-async function main(): Promise<void> {
+async function run(args: string[]): Promise<void | 2> {
   const { values, positionals } = parseArgs({
-    allowPositionals: true,
+    args, allowPositionals: true,
     options: { out: { type: 'string' }, rate: { type: 'string', default: '100' }, root: { type: 'string' }, encoding: { type: 'string', default: 'u8' } },
   });
-  if (!values.out || positionals.length === 0) {
-    console.error('usage: node tools/audio/envelope.ts <dir | files…> --out <envelopes.json> [--rate 100] [--root <dir>] [--encoding u8|f32]');
-    process.exit(2);
-  }
+  if (!values.out || positionals.length === 0) return 2;
   const rate = Number(values.rate);
   const encoding = values.encoding === 'f32' ? 'f32' : 'u8';
   const files: string[] = [];
@@ -69,4 +66,9 @@ async function main(): Promise<void> {
   console.log(JSON.stringify({ out: resolve(values.out), files: files.length, rate, encoding }));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+export const envelopeCommand: AudioCommand = {
+  usage: '<dir | files…> --out <envelopes.json> [--rate 100] [--root <dir>] [--encoding u8|f32]',
+  run,
+};
+
+await runAudioScript('envelope', import.meta.url, envelopeCommand);

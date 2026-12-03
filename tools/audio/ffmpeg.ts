@@ -18,9 +18,20 @@ export function run(cmd: string, args: string[], input?: Buffer): Promise<RunRes
     p.stdout.on('data', (d: Buffer) => out.push(d));
     // setEncoding decodes across reads, so a character split between two reads survives.
     p.stderr.setEncoding('utf8').on('data', (d: string) => { err += d; if (err.length > 4e6) err = err.slice(-2e6); });
-    p.on('error', e => reject(new Error(`${cmd}: ${e.message} (is it installed?)`)));
+    p.on('error', (error: NodeJS.ErrnoException) => {
+      const message = error.code === 'ENOENT'
+        ? `FFmpeg executable '${cmd}' was not found. Install FFmpeg and add ffmpeg to PATH, or set FFMPEG to its path.`
+        : `Could not launch '${cmd}': ${error.message}`;
+      reject(new Error(message, { cause: error }));
+    });
     p.on('close', code => resolve({ code: code ?? -1, stdout: Buffer.concat(out), stderr: err }));
-    if (input && p.stdin) { p.stdin.end(input); }
+    if (input && p.stdin) {
+      // A child that exits before reading its input reports its own failure on close.
+      p.stdin.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EPIPE') reject(error);
+      });
+      p.stdin.end(input);
+    }
   });
 }
 

@@ -9,8 +9,8 @@
 
 import { readdir, stat, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runAudioScript, type AudioCommand } from './command.ts';
 import { scanLibrary } from '../../src/audio/library.ts';
 
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.opus', '.webm', '.m4a', '.flac']);
@@ -29,9 +29,9 @@ export async function listAudio(dir: string): Promise<string[]> {
   return out;
 }
 
-async function main(): Promise<void> {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, prefix: { type: 'string', default: '' }, languages: { type: 'string', default: 'pl' } } });
-  if (!values.out || positionals.length !== 1) { console.error('usage: node tools/audio/manifest.ts <dir> --out <manifest.json> [--prefix audio/] [--languages pl]'); process.exit(2); }
+async function run(args: string[]): Promise<void | 2> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' }, prefix: { type: 'string', default: '' }, languages: { type: 'string', default: 'pl' } } });
+  if (!values.out || positionals.length !== 1) return 2;
   const files = (await listAudio(resolve(positionals[0]))).map(f => values.prefix + f);
   const entries = scanLibrary(files, { root: values.prefix, languages: values.languages.split(',').filter(Boolean) });
   await mkdir(dirname(resolve(values.out)), { recursive: true });
@@ -39,4 +39,9 @@ async function main(): Promise<void> {
   console.log(JSON.stringify({ out: resolve(values.out), files: files.length, sounds: entries.length }));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+export const manifestCommand: AudioCommand = {
+  usage: '<dir> --out <manifest.json> [--prefix audio/] [--languages pl]',
+  run,
+};
+
+await runAudioScript('manifest', import.meta.url, manifestCommand);

@@ -10,8 +10,8 @@
 
 import { readdir, stat, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runAudioScript, type AudioCommand } from './command.ts';
 import { measureLoudness, type Loudness } from './ffmpeg.ts';
 
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.opus', '.webm', '.m4a', '.flac']);
@@ -41,9 +41,9 @@ export function median(xs: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-async function main(): Promise<void> {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { target: { type: 'string', default: '-16' }, json: { type: 'string' }, root: { type: 'string' }, concurrency: { type: 'string', default: '6' } } });
-  if (positionals.length === 0) { console.error('usage: node tools/audio/loudness.ts <dir | files…> [--target=-16] [--json report.json]'); process.exit(2); }
+async function run(args: string[]): Promise<void | 2> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { target: { type: 'string', default: '-16' }, json: { type: 'string' }, root: { type: 'string' }, concurrency: { type: 'string', default: '6' } } });
+  if (positionals.length === 0) return 2;
   const target = Number(values.target);
   const files: string[] = [];
   for (const p of positionals) await walk(resolve(p), files);
@@ -75,4 +75,9 @@ async function main(): Promise<void> {
 
 function fmt(x: number): string { return Number.isFinite(x) ? x.toFixed(1).padStart(6) : '  -inf'; }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+export const loudnessCommand: AudioCommand = {
+  usage: '<dir | files…> [--target=-16] [--json report.json] [--root <dir>] [--concurrency 6]',
+  run,
+};
+
+await runAudioScript('loudness', import.meta.url, loudnessCommand);

@@ -23,8 +23,8 @@
 
 import { readdir, stat, writeFile, mkdir } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { runAudioScript, type AudioCommand } from './command.ts';
 import { decodePcm, encodePcm } from './ffmpeg.ts';
 
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.opus', '.webm', '.m4a', '.flac', '.aac']);
@@ -91,19 +91,16 @@ export function locate(whole: Float32Array, clip: Float32Array, expected: number
   return lag;
 }
 
-async function main(): Promise<void> {
+async function run(args: string[]): Promise<void | 2> {
   const { values, positionals } = parseArgs({
-    allowPositionals: true,
+    args, allowPositionals: true,
     options: {
       out: { type: 'string' }, formats: { type: 'string', default: 'webm,mp3' }, rate: { type: 'string', default: '48000' },
       channels: { type: 'string', default: '2' }, gap: { type: 'string', default: '0.25' }, loop: { type: 'string', default: '' },
       bitrate: { type: 'string' }, align: { type: 'string', default: '128' }, verify: { type: 'boolean', default: false },
     },
   });
-  if (!values.out || positionals.length === 0) {
-    console.error('usage: node tools/audio/sprite.ts <dir | files…> --out <path/base> [--formats webm,mp3] [--rate 48000] [--channels 2] [--gap 0.25] [--loop a,b] [--verify]');
-    process.exit(2);
-  }
+  if (!values.out || positionals.length === 0) return 2;
   const rate = Number(values.rate), channels = Number(values.channels), gap = Number(values.gap), align = Math.max(1, Number(values.align));
   const loops = new Set(values.loop.split(',').filter(Boolean));
   const files = await listInputs(positionals);
@@ -144,4 +141,9 @@ async function main(): Promise<void> {
   console.log(JSON.stringify(report, null, 1));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+export const spriteCommand: AudioCommand = {
+  usage: '<dir | files…> --out <path/base> [--formats webm,mp3] [--rate 48000] [--channels 2] [--gap 0.25] [--loop a,b] [--bitrate 128k] [--align 128] [--verify]',
+  run,
+};
+
+await runAudioScript('sprite', import.meta.url, spriteCommand);
