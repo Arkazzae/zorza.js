@@ -1590,27 +1590,32 @@ async function main(): Promise<void> {
   if (values['look-parity']) {
     const { runRenderParity } = await import(pathToFileURL(join(BENCH, 'quality', 'render-suite.ts')).href);
     const { width, height } = values.res ? resolutions[0] : { width: 1920, height: 1080 };
-    const candidate = values['look-engine'] ?? 'zorza';
-    const candidateBuild = candidate.split(':')[0];
-    if (candidate === 'three-webgpu' || candidate === 'babylon-webgpu'
-      || (!ALL_ENGINES.includes(candidateBuild) && !engineTrees.has(candidateBuild)) || candidateBuild === 'null') {
-      throw new Error('--look-engine expects a render engine or engine variant distinct from the two reference rows');
+    const candidates = [...new Set((values['look-engine'] ?? 'zorza').split(','))];
+    const candidateHashes: Record<string, string> = {};
+    for (const candidate of candidates) {
+      const base = candidate.split(':')[0];
+      if (candidate === 'three-webgpu' || candidate === 'babylon-webgpu' || base === 'null' || (!ALL_ENGINES.includes(base) && !engineTrees.has(base))) {
+        throw new Error('--look-engine expects render engines or variants distinct from the two reference rows');
+      }
+      candidateHashes[candidate] = treeOf(candidate)?.build?.engineHash ?? engineHash;
     }
     const data = doLoad ? await prepareLoadData() : null;
-    if (doKtx2 && data) await prepareLoadVariant([candidate, 'three-webgpu', 'babylon-webgpu'], data);
-    const candidateTree = treeOf(candidate);
-    const alternatePacks = data && candidateTree ? await prepareTreeLoadData(candidateTree)
-      : data && engineTrees.size && candidateBuild === 'zorza'
-        ? await prepareTreeLoadData({ name: 'zorza', root: ENGINE_ROOT }) : null;
+    if (doKtx2 && data) await prepareLoadVariant([...candidates, 'three-webgpu', 'babylon-webgpu'], data);
+    const alternatePacks = new Map<string, string>();
+    if (data && engineTrees.size) for (const candidate of candidates) {
+      const base = candidate.split(':')[0];
+      const tree = treeOf(candidate) ?? (base === 'zorza' ? { name: 'zorza', root: ENGINE_ROOT } : null);
+      if (tree && !alternatePacks.has(base)) alternatePacks.set(base, await prepareTreeLoadData(tree));
+    }
     const pageUrl = (engine: string, scene: string, port: number): string => {
       const path = benchPageUrl(port, engine, scene, width, height);
       if (!isLoadScene(scene) || !data) return path + '&parity=1';
-      const file = loadFile(scene, engine, data, engine === candidate ? alternatePacks ?? undefined : undefined);
+      const file = loadFile(scene, engine, data, alternatePacks.get(engine.split(':')[0]));
       return `${path}&parity=1&file=${encodeURIComponent(file)}`;
     };
     const result = await runRenderParity({
-      name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, engineHash: candidateTree?.build?.engineHash ?? engineHash,
-      candidate, versions: await vendorVersions(),
+      name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, candidateHashes,
+      candidates, versions: await vendorVersions(),
       scenes: [...frameScenes, ...loadScenes],
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, waitReady, checkHealth, decodePng, pageUrl },
     });

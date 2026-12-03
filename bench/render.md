@@ -182,6 +182,8 @@ node tools/bench.ts --look-parity --scenes static10k,instances100k,load --out pa
 
 The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black clear color. The load scene contributes its first completed frame. The report uses the glTF quality suite's display RGB measures with fixed limits of 6.17 mean and 18.46 local. Both references must agree before the Zorza.js frame can pass. A missing picture and a reference disagreement each leave the comparison unqualified.
 
+Pass a comma-separated `--look-engine` list to compare several candidates to the same reference captures. For example, `--look-engine zorza,playcanvas-webgpu,three-webgl,babylon-webgl,playcanvas-webgl` opens each browser in turn and writes one report per candidate under `<name>-<candidate>-look-parity`.
+
 Results are stored in `bench/results/<name>-look-parity.{json,md}` with PNGs under `bench/.shots/<name>-look-parity/`. A custom `--res` supplies a diagnostic frame size.
 
 Use `--look-engine` to audit another adapter against the same reference frames. Examples include `three-webgpu:batch=1`, `babylon-webgpu:snapshot=fast`, and `playcanvas-webgpu`.
