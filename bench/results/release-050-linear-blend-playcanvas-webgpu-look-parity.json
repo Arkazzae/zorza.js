@@ -1,0 +1,119 @@
+{
+  "engineHash": "e21971cfc216b61f",
+  "candidate": "playcanvas-webgpu",
+  "width": 1920,
+  "height": 1080,
+  "browser": [
+    "Chrome/158.0.8127.36"
+  ],
+  "versions": {
+    "three": "0.187.0",
+    "@babylonjs/core": "9.38.0",
+    "@babylonjs/loaders": "9.38.0",
+    "playcanvas": "2.24.3",
+    "esbuild": "0.28.2"
+  },
+  "qualifyingResolution": true,
+  "passed": true,
+  "tolerance": {
+    "mean": 6.17,
+    "local": 18.46,
+    "sample": [],
+    "source": "0.5.0 release plan"
+  },
+  "cells": [
+    {
+      "scene": "blend",
+      "frame": 60,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 1.7768145252477046,
+          "local": 2.2874348958333335
+        },
+        "babylon": {
+          "mean": 4.315498438360052,
+          "local": 11.787434895833334
+        },
+        "references": {
+          "mean": 3.3873827674340955,
+          "local": 10.6123046875
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/playcanvas-webgpu-60.png",
+        "three-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/three-webgpu-60.png",
+        "babylon-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/babylon-webgpu-60.png"
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "blend",
+      "frame": 180,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 3.6951090327325424,
+          "local": 9.599609375
+        },
+        "babylon": {
+          "mean": 4.453895590346829,
+          "local": 10.309244791666666
+        },
+        "references": {
+          "mean": 2.800695570420213,
+          "local": 9.813368055555555
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/playcanvas-webgpu-180.png",
+        "three-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/three-webgpu-180.png",
+        "babylon-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/babylon-webgpu-180.png"
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "blend",
+      "frame": 420,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 2.4754855727358356,
+          "local": 9.3583984375
+        },
+        "babylon": {
+          "mean": 4.3952021616579575,
+          "local": 9.9453125
+        },
+        "references": {
+          "mean": 2.693633864204262,
+          "local": 9.929253472222221
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/playcanvas-webgpu-420.png",
+        "three-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/three-webgpu-420.png",
+        "babylon-webgpu": "bench/.shots/release-050-linear-blend-look-parity/blend/babylon-webgpu-420.png"
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    }
+  ]
+}

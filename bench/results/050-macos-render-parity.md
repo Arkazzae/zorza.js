@@ -29,4 +29,10 @@ Commit `a4aa1f2` passed all 36 candidate-frame comparisons for S3 and S8 at 1920
 | [PlayCanvas WebGL](release-050-materials-churn-playcanvas-webgl-look-parity.json) | 6.49 | 7.28 |
 | [Babylon.js WebGPU FAST snapshot](release-050-materials-churn-babylon-webgpu%253Asnapshot%253Dfast-look-parity.json) | 6.26 | 5.91 |
 
-S3 changes the material of 256 live drawables every frame across 256 uploaded 1024×1024 textures. S8 removes 2,000 of 50,000 live instances before adding their replacements each frame. All eight adapters reported 48,000 live instances after removal and 50,000 after replacement. Rewinding from frame 420 to frame 60 reproduced the live instance fingerprint in every adapter. The maximum difference from the original frame was one RGB level.
+S3 changes the material of 256 live drawables every frame across 256 uploaded 1024×1024 textures. S8 removes 2,000 of 50,000 live instances before adding their replacements each frame. All eight renderer configurations reported 48,000 live instances after removal and 50,000 after replacement. Rewinding from frame 420 to frame 60 reproduced the live instance fingerprint in every configuration. The maximum difference from the original frame was one RGB level.
+
+## Blended panes and masked foliage
+
+The original S4 reference images disagreed on all three frames. Babylon.js applied tone mapping before alpha compositing. Using a linear HDR target for compositing and applying Neutral tone mapping to the result reduced the worst reference tile error from 28.00 to 10.61. The scene uses the same 5,000 translucent panes and 2,000 alpha-masked leaves in both runs.
+
+All 18 candidate-frame comparisons passed on commit `ce5611e`. The worst tile error against either reference was 11.79. [Zorza.js](release-050-linear-blend-zorza-look-parity.json) · [PlayCanvas WebGPU](release-050-linear-blend-playcanvas-webgpu-look-parity.json) · [Three.js WebGL](release-050-linear-blend-three-webgl-look-parity.json) · [Babylon.js WebGL](release-050-linear-blend-babylon-webgl-look-parity.json) · [PlayCanvas WebGL](release-050-linear-blend-playcanvas-webgl-look-parity.json) · [Babylon.js WebGPU FAST snapshot](release-050-linear-blend-babylon-webgpu%253Asnapshot%253Dfast-look-parity.json)
