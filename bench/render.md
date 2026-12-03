@@ -20,6 +20,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `instances100k` | 100,000 instances of 4 small meshes, 6 tints, ground plane, 4 point lights | Every instance position and rotation rewritten |
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
 | `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
+| `animblend` *(opt-in)* | 300 characters with 60 joints and three sampled clips | Two clips crossfade under a masked upper-body layer. Graph work goes in scene update, and each renderer's own joint palette work goes in engine time |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
 | `physics-render` | Live `pile1000`, with 1,000 half-metre crates, a floor and four walls | The shared solver steps at 60 Hz and writes transforms in `update`. Each renderer syncs and submits its own instances. |
 | `anchors` | 500 boxes, each with a numbered HTML label above it | Orbit the grid, project the labels, and update their CSS positions and visibility |
