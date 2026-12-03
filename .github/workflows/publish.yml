@@ -51,17 +51,13 @@ jobs:
               exit 1
               ;;
           esac
+      - run: npm ci --ignore-scripts
       - name: Test
         run: npm test
       - name: Architecture check
         run: node tools/check-architecture.ts
-      # npm gets JavaScript and declarations built into package/; the compiler is installed
-      # outside the repository for this run only (ARCHITECTURE §1).
       - name: Build the package
-        run: |
-          set -eu
-          npm install --global --prefix "$RUNNER_TEMP/typescript" --ignore-scripts --no-audit --no-fund typescript@6.0.3
-          TSC="$RUNNER_TEMP/typescript/bin/tsc" node tools/build-package.ts
+        run: node tools/build-package.ts
       - name: Pack and check the package
         id: pack
         run: |

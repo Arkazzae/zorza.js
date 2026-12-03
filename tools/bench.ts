@@ -52,8 +52,9 @@ import {
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench/machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
 import { build } from './build.ts';
+import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
-import { decodePng, encodePng } from './png.ts';
+import { decodePng, encodePng } from './bench/png.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BENCH = join(ENGINE_ROOT, 'bench');
@@ -340,7 +341,7 @@ async function waitForQuiet(seconds: number, sampleSeconds: number, note: (messa
 }
 
 // ---------------------------------------------------------------------------
-// screenshot statistics (PNG decoding: tools/png.ts)
+// screenshot statistics (PNG decoding: tools/bench/png.ts)
 
 interface ShotStats { meanLuma: number; litFraction: number; thumb: number[] }
 
@@ -539,40 +540,6 @@ async function startBenchServer(): Promise<{ port: number; close(): Promise<void
 // ---------------------------------------------------------------------------
 // Chrome over the DevTools protocol (the approach of tools/shot.ts)
 
-interface CdpMessage { id?: number; method?: string; params?: any; result?: any; error?: { message: string }; sessionId?: string }
-
-class Cdp {
-  ws: WebSocket;
-  nextId = 0;
-  pending = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void; method: string }>();
-  listeners = new Set<(m: CdpMessage) => void>();
-  /** Set when the browser went away: every later call fails at once instead of waiting forever. */
-  closed = false;
-  constructor(ws: WebSocket) {
-    this.ws = ws;
-    ws.onmessage = ev => {
-      const msg = JSON.parse(String(ev.data)) as CdpMessage;
-      if (msg.id !== undefined) {
-        const p = this.pending.get(msg.id);
-        if (!p) return;
-        this.pending.delete(msg.id);
-        if (msg.error) p.fail(new Error(`${p.method}: ${msg.error.message}`)); else p.ok(msg.result ?? {});
-      } else for (const l of this.listeners) l(msg);
-    };
-    ws.onclose = () => { this.closed = true; for (const p of this.pending.values()) p.fail(new Error(`${p.method}: DevTools connection closed`)); this.pending.clear(); };
-  }
-  static connect(url: string): Promise<Cdp> {
-    return new Promise((ok, fail) => { const ws = new WebSocket(url); ws.onopen = () => ok(new Cdp(ws)); ws.onerror = () => fail(new Error(`cannot connect to ${url}`)); });
-  }
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
-    if (this.closed || this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error(`${method}: DevTools connection closed`));
-    const id = ++this.nextId;
-    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((ok, fail) => this.pending.set(id, { ok, fail, method }));
-  }
-  on(fn: (m: CdpMessage) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
-}
-
 interface Browser { proc: ChildProcess; cdp: Cdp; profile: string; version: string; flags: string[]; cpuList?: string }
 
 /** Profiles of the Chrome instances this process started (a crashed instance can leave helpers behind). */
@@ -638,26 +605,12 @@ async function launchChrome(width: number, height: number, uncapped: boolean, be
   const proc = cpuList === undefined
     ? spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] })
     : spawn('taskset', ['--cpu-list', cpuList, CHROME, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let spawnError: Error | undefined;
-  proc.once('error', error => { spawnError = error; });
-  let err = '';
-  // setEncoding decodes across reads, so a character split between two reads survives.
-  proc.stderr?.setEncoding('utf8').on('data', (d: string) => { err = (err + d).slice(-8000); });
   try {
-    for (let i = 0; i < 300; i++) {
-      if (spawnError || proc.exitCode !== null || proc.signalCode !== null) break;
-      const text = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
-      if (text.includes('\n')) {
-        const [port, path] = text.trim().split('\n');
-        const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${path}`);
-        const version = (await cdp.send('Browser.getVersion')).product as string;
-        const status = cpuList === undefined ? '' : await readFile(`/proc/${proc.pid}/status`, 'utf8').catch(() => '');
-        const effectiveCpuList = /^Cpus_allowed_list:[ \t]*(.+)$/m.exec(status)?.[1];
-        return { proc, cdp, profile, version, flags, cpuList: effectiveCpuList ?? cpuList };
-      }
-      await sleep(50);
-    }
-    throw new Error(`Chrome did not start\n${spawnError?.message ?? err}`);
+    const { cdp } = await connectToChrome(proc, profile);
+    const version = (await cdp.send('Browser.getVersion')).product as string;
+    const status = cpuList === undefined ? '' : await readFile(`/proc/${proc.pid}/status`, 'utf8').catch(() => '');
+    const effectiveCpuList = /^Cpus_allowed_list:[ \t]*(.+)$/m.exec(status)?.[1];
+    return { proc, cdp, profile, version, flags, cpuList: effectiveCpuList ?? cpuList };
   } catch (error) {
     proc.kill('SIGKILL');
     await cleanChromeProfile(profile);

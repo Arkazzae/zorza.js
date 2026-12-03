@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { EYE_Z, FOV_Y, PROBES, RADIUS } from '../../examples/environment/fixture.ts';
 import { FOG_COLOR, terrainSamples, TERRAIN_CASES } from '../../examples/environment/terrain-fixture.ts';
 import { build } from '../../tools/build.ts';
-import { decodePng, encodePng } from '../../tools/png.ts';
+import { decodePng, encodePng } from '../../tools/bench/png.ts';
 import { comparePictures, differenceImage, type Picture } from './metrics.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');

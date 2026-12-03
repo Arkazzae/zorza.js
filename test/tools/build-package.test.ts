@@ -1,9 +1,6 @@
 // The npm package build (tools/build-package.ts): the file map from sources to
 // dist/, the published package.json, the specifier rewrite in JavaScript and in
-// declarations, and a JavaScript-only build of the real entries: positions kept,
-// no `.ts` specifier left, and every entry importable under Node from the built
-// files. The declarations need a compiler and the network-free test suite has
-// none; tools/check-package.ts checks them (CI runs it on every pull request).
+// declarations, and a complete build of the real entries under Node.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -12,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rewriteSpecifiers } from '../../tools/build.ts';
 import {
-  buildPackage, compilerFromEnv, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
+  buildPackage, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, type PackageResult, type RepoManifest,
 } from '../../tools/build-package.ts';
 import { allowedInTarball, tarballProblems } from '../../tools/check-package.ts';
@@ -164,17 +161,18 @@ describe('text repeated in declarations', () => {
   });
 });
 
-describe('a JavaScript-only build of the entries', () => {
+describe('the published build of the entries', () => {
   let dir: string;
   let result: PackageResult;
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'zorza-build-package-'));
-    result = await buildPackage({ root: ROOT, outDir: join(dir, 'package'), tsc: null });
+    result = await buildPackage({ root: ROOT, outDir: join(dir, 'package') });
   });
   after(async () => { await rm(dir, { recursive: true, force: true }); });
 
-  test('writes the .js of every source the entries reach, the manifest, README.md and LICENSE, and nothing else', () => {
-    const expected = ['LICENSE', 'README.md', 'package.json', ...result.sources.filter(s => !s.endsWith('.d.ts')).map(jsPathOf)].sort();
+  test('writes JavaScript, library declarations, and package metadata', () => {
+    const expected = ['LICENSE', 'README.md', 'package.json', ...result.sources.filter(s => !s.endsWith('.d.ts')).map(jsPathOf),
+      ...result.sources.filter(s => !s.startsWith('tools/')).map(declarationPathOf)].sort();
     assert.deepEqual(result.files, expected);
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
   });
@@ -216,7 +214,7 @@ describe('a JavaScript-only build of the entries', () => {
   });
 
   test('a second build replaces the first', async () => {
-    const again = await buildPackage({ root: ROOT, outDir: result.outDir, tsc: null });
+    const again = await buildPackage({ root: ROOT, outDir: result.outDir });
     assert.deepEqual(again.files, result.files);
   });
 });
@@ -228,16 +226,11 @@ describe('safety', () => {
       await mkdir(join(dir, 'other'));
       await writeFile(join(dir, 'other', 'keep.txt'), 'mine');
       for (const outDir of [ROOT, join(ROOT, 'src'), join(ROOT, 'tools', 'x'), dirname(ROOT), join(dir, 'other')]) {
-        await assert.rejects(buildPackage({ root: ROOT, outDir, tsc: null }), /refusing to empty/, outDir);
+        await assert.rejects(buildPackage({ root: ROOT, outDir }), /refusing to empty/, outDir);
       }
       assert.equal(await readFile(join(dir, 'other', 'keep.txt'), 'utf8'), 'mine');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
-
-  test('without TSC the build stops and says how to give a compiler', () => {
-    assert.throws(() => compilerFromEnv(undefined), /TSC is not set/);
-    assert.throws(() => compilerFromEnv(''), /TSC is not set/);
   });
 });

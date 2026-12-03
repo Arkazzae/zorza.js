@@ -1,6 +1,6 @@
 # Contributing
 
-There is no `npm install` step and no `node_modules`. Node.js 24+ runs every TypeScript file and CLI tool directly.
+Use Node.js 24+ and run `npm ci` after cloning. This installs the repository's pinned TypeScript compiler and Node types. The published engine has zero runtime dependencies.
 
 > [!TIP]
 > After cloning, enable the repo's commit-message hook so CI doesn't reject your commit subjects later:
@@ -23,11 +23,11 @@ Allowed types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `cho
 | Command | What it does |
 | --- | --- |
 | `npm test` | Runs all unit tests (`test/**/*.test.ts`) with `node --test`. |
-| `npm run check-architecture` | Checks module import direction, zero dependencies, erasable TS, `.ts` extensions, and physics determinism. Pass `--exceptions` to see recorded exceptions. |
-| `npm run typecheck` | Runs strict browser type-checking with a local `tsc` (`TSC=/path/to/tsc`). Skips if none is found. |
+| `npm run check-architecture` | Checks module import direction, zero runtime dependencies, erasable TS, `.ts` extensions, and physics determinism. Pass `--exceptions` to see recorded exceptions. |
+| `npm run typecheck` | Checks browser and Node code with the repository compiler. |
 | `node tools/build.ts [--watch]` | Strips types from `src/`, `shaders/`, and `examples/` into `dist/`. |
-| `TSC=/path/to/tsc node tools/build-package.ts` | Builds the publishable npm package into `package/` (git-ignored). |
-| `node tools/check-package.ts` | Packs `package/` and tests the tarball against TypeScript 6/7, Node, and Vite in a temp folder (needs network). |
+| `node tools/build-package.ts` | Builds the publishable npm package into `package/` (git-ignored). |
+| `node tools/check-package.ts` | Packs `package/` and tests the tarball against supported TypeScript versions, Node, and Vite in a temp folder (needs network). |
 | `node tools/serve.ts [--mode opaque\|origin\|plain]` | Serves `dist/` on `http://localhost:4180/` (defaults to an `opaque` sandbox iframe). |
 | `node tools/shot.ts --page examples/<name>/index.html` | Runs a page in Chrome via CDP, saves a screenshot, and prints JSON stats. Exits non-zero on any error. |
 | `node tools/pack.ts <model.glb> --out <pack.bin>` | Packs GLB files into a `.bin` asset pack (`--inspect <pack.bin>` verifies one). |

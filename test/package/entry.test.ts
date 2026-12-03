@@ -13,7 +13,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { findImports, ID, lex, PUNCT, STR, type Token } from '../../tools/check-architecture.ts';
+import ts from 'typescript';
+import { findImports, parseSource, walkSource } from '../../tools/typescript-source.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
@@ -109,60 +110,17 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
 };
 
-const isId = (t: Token | undefined, v: string): boolean => t !== undefined && t.type === ID && t.value === v;
-const isPunct = (t: Token | undefined, v: string): boolean => t !== undefined && t.type === PUNCT && t.value === v;
 const rel = (abs: string): string => relative(ROOT, abs).split(sep).join('/');
 
-/** The declaration behind each export, including types and aliases. */
-function exportedBindings(file: string, cache = new Map<string, Map<string, string>>()): Map<string, string> {
-  const cached = cache.get(file);
-  if (cached !== undefined) return cached;
-  const bindings = new Map<string, string>();
-  const explicit = new Map<string, string>();
-  cache.set(file, bindings);
-  const namespace = (source: string): string => `${source}#*`;
-  const t = lex(readFileSync(file, 'utf8'));
-  for (let i = 0; i < t.length; i++) {
-    if (!isId(t[i], 'export') || isPunct(t[i - 1], '.')) continue;
-    let j = i + 1;
-    if (isId(t[j], 'type') && (isPunct(t[j + 1], '{') || isPunct(t[j + 1], '*'))) j++;
-    if (isPunct(t[j], '*')) {
-      if (isId(t[j + 1], 'as')) {
-        const source = resolve(dirname(file), t[j + 4].value);
-        explicit.set(t[j + 2].value, namespace(source));
-      } else {
-        const source = resolve(dirname(file), t[j + 2].value);
-        for (const [name, binding] of exportedBindings(source, cache)) if (name !== 'default') bindings.set(name, binding);
-      }
-      continue;
-    }
-    if (isPunct(t[j], '{')) {
-      const start = ++j;
-      while (!isPunct(t[j], '}')) j++;
-      const source = isId(t[j + 1], 'from') ? resolve(dirname(file), t[j + 2].value) : file;
-      const target = source === file ? undefined : exportedBindings(source, cache);
-      for (let k = start; k < j;) {
-        if (isId(t[k], 'type') && t[k + 1].type === ID && !isId(t[k + 1], 'as')) k++;
-        const local = t[k++].value;
-        const aliased = isId(t[k], 'as');
-        const name = aliased ? t[k + 1].value : local;
-        if (aliased) k += 2;
-        if (isPunct(t[k], ',')) k++;
-        explicit.set(name, target?.get(local) ?? `${source}#${local}`);
-      }
-      continue;
-    }
-    const defaultExport = isId(t[j], 'default');
-    if (defaultExport) explicit.set('default', `${file}#default`);
-    while (['declare', 'default', 'async', 'abstract'].includes(t[j]?.value ?? '') && t[j].type === ID) j++;
-    if (['function', 'class', 'interface', 'type', 'const', 'let', 'var'].includes(t[j]?.value ?? '')) {
-      let k = j + 1;
-      if (isPunct(t[k], '*')) k++;
-      if (!defaultExport && t[k]?.type === ID) explicit.set(t[k].value, `${file}#${t[k].value}`);
-    }
-  }
-  for (const [name, binding] of explicit) bindings.set(name, binding);
-  return bindings;
+const program = ts.createProgram(Object.values(ENTRIES).map(file => join(ROOT, file)), {
+  module: ts.ModuleKind.Preserve, allowImportingTsExtensions: true, types: [], noEmit: true,
+});
+const checker = program.getTypeChecker();
+
+function exportedBindings(file: string): Map<string, ts.Symbol | string> {
+  const source = program.getSourceFile(file)!;
+  const exports = checker.getExportsOfModule(checker.getSymbolAtLocation(source)!);
+  return new Map(exports.map(symbol => [symbol.name, symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol]));
 }
 
 /** Every file a program that imports `entry` loads: relative imports of every form (type-only too) and `/// <reference path>`. */
@@ -172,7 +130,7 @@ function reach(entry: string): Set<string> {
   while (queue.length > 0) {
     const file = queue.shift()!;
     const code = readFileSync(file, 'utf8');
-    const specs = findImports(lex(code)).map(r => r.specifier);
+    const specs = findImports(parseSource(code)).map(r => r.specifier);
     for (const m of code.matchAll(/^\/\/\/\s*<reference\s+path="([^"]+)"\s*\/>/gm)) specs.push(m[1]);
     for (const s of specs) {
       if (!s.startsWith('./') && !s.startsWith('../')) continue;
@@ -184,14 +142,14 @@ function reach(entry: string): Set<string> {
   return seen;
 }
 
-test('package.json: the exports map on the sources, nothing run at install, no dependencies', () => {
+test('package.json: the exports map on the sources, nothing run at install, no runtime dependencies', () => {
   // TypeScript reads the exports map; "types" names the main entry for tools that read only that field.
   assert.equal(pkg.types, pkg.exports['.']);
   assert.deepEqual(pkg.exports, {
     ...Object.fromEntries(Object.entries(ENTRIES).map(([k, v]) => [k, `./${v}`])),
     './package.json': './package.json',
   });
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+  for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies'] as const) {
     assert.equal(pkg[field], undefined, `${field}: the engine has none (ARCHITECTURE §1)`);
   }
   // A git install must work without running anything: pnpm 10 refuses to install a git dependency
@@ -232,8 +190,7 @@ test('each entry exports the public names of ARCHITECTURE §10', async () => {
 });
 
 test('package entries share names only when they export the same binding', async () => {
-  const cache = new Map<string, Map<string, string>>();
-  const seen = new Map<string, Map<string, string>>();
+  const seen = new Map<string, Map<string, ts.Symbol | string>>();
   const urls = Object.keys(ENTRIES).map(subpath => import.meta.resolve(specifier(subpath)));
   const aggregate = urls.map(url => `export * from ${JSON.stringify(url)};`).join('\n');
   // Node's aggregate namespace drops ambiguous names even when two distinct constants have the same value.
@@ -241,7 +198,7 @@ test('package entries share names only when they export the same binding', async
 
   for (const [subpath, file] of Object.entries(ENTRIES)) {
     const entry = specifier(subpath);
-    const bindings = new Map(exportedBindings(join(ROOT, file), cache));
+    const bindings = exportedBindings(join(ROOT, file));
     const runtime = await import(import.meta.resolve(entry)) as Record<string, unknown>;
     for (const name of Object.keys(runtime)) if (name !== 'default' && !Object.hasOwn(combined, name)) bindings.set(name, entry);
     for (const [name, binding] of bindings) {
@@ -275,17 +232,9 @@ test('physics shape factories use full dimensions and replace the old exports', 
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
   for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts']) {
-    const t = lex(readFileSync(join(ROOT, file), 'utf8'));
-    for (let i = 0; i < t.length;) {
-      assert.ok(isId(t[i], 'export'), `${file}:${t[i].line}: only \`export … from\` statements belong in an entry`);
-      let depth = 0, from = false;
-      for (; i < t.length; i++) {
-        if (isPunct(t[i], '{')) depth++;
-        else if (isPunct(t[i], '}')) depth--;
-        else if (depth === 0 && isId(t[i], 'from') && t[i + 1]?.type === STR) from = true;
-        else if (depth === 0 && isPunct(t[i], ';')) { i++; break; }
-      }
-      assert.ok(from, `${file}: an export without \`from\``);
+    const source = parseSource(readFileSync(join(ROOT, file), 'utf8'));
+    for (const statement of source.statements) {
+      assert.ok(ts.isExportDeclaration(statement) && statement.moduleSpecifier, `${file}: only re-exports belong in this entry`);
     }
   }
 });
@@ -315,18 +264,19 @@ test('the WebGPU flag globals the sources use are declared, on every path that u
     assert.match(declarations, new RegExp(`declare var ${m[1]}: ${m[1]};`));
     for (const member of m[2].matchAll(/readonly (\w+): number;/g)) declared.add(`${m[1]}.${member[1]}`);
   }
-  const flags = /\b(GPU(?:BufferUsage|TextureUsage|ShaderStage|MapMode|ColorWrite))\.([A-Z_]+)\b/g;
+  const flags = /^GPU(?:BufferUsage|TextureUsage|ShaderStage|MapMode|ColorWrite)$/;
   const users = new Set<string>();
   const walk = (dir: string): void => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, e.name);
       if (e.isDirectory()) walk(path);
       else if (e.name.endsWith('.ts') && !e.name.endsWith('.d.ts')) {
-        const code = lex(readFileSync(path, 'utf8')).filter(t => t.type !== STR).map(t => t.value).join(' ').replace(/ \. /g, '.');
-        for (const m of code.matchAll(flags)) {
+        walkSource(parseSource(readFileSync(path, 'utf8')), node => {
+          if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || !flags.test(node.expression.text)) return;
+          const member = `${node.expression.text}.${node.name.text}`;
           users.add(path);
-          assert.ok(declared.has(`${m[1]}.${m[2]}`), `${rel(path)} uses ${m[1]}.${m[2]}, which src/gpu/webgpu-constants.d.ts does not declare`);
-        }
+          assert.ok(declared.has(member), `${rel(path)} uses ${member}, which src/gpu/webgpu-constants.d.ts does not declare`);
+        });
       }
     }
   };

@@ -1,4 +1,4 @@
-// tools/check-architecture.ts: the lexer and import finder, every rule on a small
+// tools/check-architecture.ts: TypeScript source analysis, every rule on a small
 // generated source tree, a clean run on this repository, and a mutation check
 // (each kind of violation introduced into a scratch copy of the repository must
 // be reported at its file and line).
@@ -10,8 +10,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkArchitecture, findImports, lex, ID, MODULES, PUNCT, REGEX, ROOTS, STR, TEMPLATE, tableCycles, type Edge, type Violation,
+  checkArchitecture, MODULES, ROOTS, tableCycles, type Edge, type Violation,
 } from '../../tools/check-architecture.ts';
+import { findImports, parseSource } from '../../tools/typescript-source.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -36,28 +37,14 @@ function check(files: Record<string, string>, options?: Parameters<typeof checkA
 
 const brief = (v: readonly Violation[]): string[] => v.map(x => `${x.file}:${x.line} ${x.rule}`);
 
-describe('lexer', () => {
-  test('strings, comments, template text and regular expressions are not code', () => {
-    const src = [
-      `const a = 'import x from "./no.ts"'; // import y from './no.ts'`,
-      `/* document.title; Math.sin(1) */ const b = "Math.sin";`,
-      'const c = `document ${ { k: "}" }.k } Math.cos ${`nested ${1}`}`;',
-      `const d = /['"\`]/g.test(a) ? 1 : 2, e = a.length / 2 / 3;`,
-    ].join('\n');
-    const tokens = lex(src);
-    const ids = tokens.filter(t => t.type === ID).map(t => t.value);
-    assert.ok(!ids.includes('document') && !ids.includes('import') && !ids.includes('Math'), ids.join(' '));
-    assert.equal(tokens.filter(t => t.type === REGEX).length, 1);
-    assert.deepEqual(tokens.filter(t => t.type === PUNCT && t.value === '/').map(t => t.line), [4, 4]);
-    assert.ok(tokens.some(t => t.type === TEMPLATE));
-    assert.deepEqual(tokens.filter(t => t.type === STR).map(t => t.value), ['import x from "./no.ts"', 'Math.sin', '}']);
-    assert.equal(tokens[tokens.length - 1].line, 4);
-  });
-
-  test('`**`, optional chaining and spread are single tokens; line numbers follow template and comment newlines', () => {
-    const tokens = lex('a ** b; c?.d; f(...g);\n`x\ny`\n/*\n*/ z');
-    assert.deepEqual(tokens.filter(t => t.type === PUNCT && t.value.length > 1).map(t => t.value), ['**', '?.', '...']);
-    assert.equal(tokens.find(t => t.value === 'z')!.line, 5);
+describe('source analysis', () => {
+  test('checks expressions inside templates and ignores text, comments and regular expressions', () => {
+    const v = check({ 'src/physics/p.ts': [
+      "const s = 'Math.random()'; /* Math.cos(0) */ const re = /Math.sin/;",
+      'const t = `Math.exp ${`nested ${Math.sin(1)}`}`;',
+      'const f = (a: number) => a / 2 / 3 ** 2;',
+    ].join('\n') });
+    assert.deepEqual(brief(v), ['src/physics/p.ts:2 determinism', 'src/physics/p.ts:3 determinism']);
   });
 
   test('findImports: every static and dynamic form, and nothing in strings or property names', () => {
@@ -82,7 +69,7 @@ describe('lexer', () => {
       `import.meta.url;`,
       `import { from } from './from.ts';`,
     ].join('\n');
-    const found = findImports(lex(src)).map(r => `${r.line} ${r.form} ${r.specifier}`);
+    const found = findImports(parseSource(src)).map(r => `${r.line} ${r.form} ${r.specifier}`);
     assert.deepEqual(found, [
       '1 import ./a.ts', '2 import ../b.ts', '3 import ./e.ts', '4 import ./side.ts', '5 import ./t.ts', '9 import ./multi.ts',
       '10 export ./g.ts', '11 export ./star.ts', '12 export ./ns.ts', '13 export ./u.ts', '15 dynamic ./lazy.ts', '16 url ./worker.ts',
@@ -146,6 +133,18 @@ describe('rules on generated trees', () => {
       'bench/b.ts': `import * as THREE from 'three';\nimport { join } from 'node:path';\nexport const b = [THREE, join];\n`,
     });
     assert.deepEqual(brief(v), ['examples/e.ts:1 node', 'src/render/r.ts:1 node', 'src/render/r.ts:2 package', 'tools/t.ts:2 package']);
+  });
+
+  test('declared dev dependencies are confined to development tools and tests', () => {
+    const source = "import ts from 'typescript';";
+    const v = check({
+      'package.json': JSON.stringify({ devDependencies: { typescript: '6.0.3' } }),
+      'tools/check.ts': source,
+      'test/check.test.ts': source,
+      'src/core/impl.ts': source,
+      'examples/example.ts': source,
+    });
+    assert.deepEqual(brief(v), ['examples/example.ts:1 package', 'src/core/impl.ts:1 package']);
   });
 
   test('browser: a browser global in tools/, and one reached through runtime imports; strings, declarations and Node\'s navigator are not', () => {
@@ -217,6 +216,7 @@ describe('mutation check: each kind of violation in a copy of this repository is
   let copy = '';
   before(() => {
     copy = mkdtempSync(join(tmpdir(), 'zorza-arch-repo-'));
+    cpSync(join(ROOT, 'package.json'), join(copy, 'package.json'));
     for (const r of ROOTS) cpSync(join(ROOT, r), join(copy, r), { recursive: true, filter: (src) => !/[\\/](\.[^\\/]*|node_modules|dist)$/.test(src) });
   });
   after(() => rmSync(copy, { recursive: true, force: true }));
@@ -266,7 +266,7 @@ describe('mutation check: each kind of violation in a copy of this repository is
   test('node', () => has(mutate([['src/render/sort.ts', '', `import { readFileSync } from 'node:fs';\nexport const read = readFileSync;\n`]]), 'src/render/sort.ts:1 node'));
   test('package', () => has(mutate([['src/ui/anchors.ts', '', `import * as THREE from 'three';\nexport const three = THREE;\n`]]), 'src/ui/anchors.ts:1 package'));
   test('browser, in tools/ and reached from tools/', () => {
-    has(mutate([['tools/png.ts', '', `export const title = (): string => document.title;\n`]]), 'tools/png.ts:1 browser');
+    has(mutate([['tools/bench/png.ts', '', `export const title = (): string => document.title;\n`]]), 'tools/bench/png.ts:1 browser');
     has(mutate([['tools/pack.ts', '', `import { createGpu } from '../src/gpu/gpu.ts';\nexport const gpu = createGpu;\n`]]), 'tools/pack.ts:1 browser');
   });
   test('erasable', () => has(mutate([['src/core/handle.ts', '', `export enum Kind { A }\n`]]), 'src/core/handle.ts:1 erasable'));

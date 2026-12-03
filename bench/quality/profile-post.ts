@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { measureBloom, POST_BLOOM_RINGS, stepBlurWidth } from './post-parity.ts';
 import { applyReferenceOptics } from '../shared/optical-reference.ts';
 import { postEffects, postProbePixels } from '../shared/post-scene.ts';
-import { decodePng } from '../../tools/png.ts';
+import { decodePng } from '../../tools/bench/png.ts';
 
 type Captures = Record<string, string | null>;
 

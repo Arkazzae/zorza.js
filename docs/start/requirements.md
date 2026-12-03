@@ -44,7 +44,7 @@ Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict
 | Tool | Requirement |
 | --- | --- |
 | Node.js | **24+** (`"node": ">=24"`) for repo tools and tests |
-| TypeScript (optional) | **6.0+** for `node tools/typecheck.ts` and `node tools/build-package.ts` |
+| Development dependencies | Run `npm ci` for tests, type-checking, architecture checks, and package builds |
 | `ffmpeg` and `ffprobe` (optional) | Only for audio prep scripts in `tools/audio/` |
 | Chrome + `gamescope` (Linux only) | For automated browser tests (`tools/shot.ts`) and benchmarks (`tools/bench.ts`); macOS uses headless Chrome directly |
 

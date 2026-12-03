@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { comparisonOutput, writeComparisonJson } from '../../tools/bench/paths.ts';
 import { build } from '../../tools/build.ts';
-import { decodePng } from '../../tools/png.ts';
+import { decodePng } from '../../tools/bench/png.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const sizes = { surface448: '448x252', surface896: '896x504', patch896: '896x504',

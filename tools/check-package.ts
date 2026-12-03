@@ -28,7 +28,7 @@
 // uploads exactly that file and publishes it.
 //
 // TypeScript and Vite are installed from npm into the temporary directory,
-// never into the repository (ARCHITECTURE §1), so the check needs the network.
+// so each consumer is tested independently of the repository toolchain.
 // Exits non-zero when any check fails.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -533,7 +533,7 @@ function main(): number {
   }
   const packageDir = resolve(values.package ?? join(ENGINE_ROOT, PACKAGE_DIR));
   if (registryVersion === undefined && !existsSync(join(packageDir, 'package.json'))) {
-    console.error(`check-package: no package at ${packageDir}; build it first with TSC=/path/to/tsc node tools/build-package.ts`);
+    console.error(`check-package: no package at ${packageDir}; build it first with node tools/build-package.ts`);
     return 1;
   }
   const temp = mkdtempSync(join(tmpdir(), 'zorza-check-package-'));

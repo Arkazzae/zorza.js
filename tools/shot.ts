@@ -21,67 +21,17 @@
 // frames were only measured with both. No vsync or frame-rate flags: frame
 // intervals stay at the display's 60 Hz.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-
-// ---- minimal DevTools protocol client over Node's built-in WebSocket ----
-
-interface CdpMessage {
-  id?: number;
-  method?: string;
-  params?: Record<string, any>;
-  result?: Record<string, any>;
-  error?: { message: string };
-  sessionId?: string;
-}
-
-class Cdp {
-  ws: WebSocket;
-  nextId = 0;
-  pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; method: string }>();
-  listeners = new Set<(m: CdpMessage) => void>();
-
-  constructor(ws: WebSocket) {
-    this.ws = ws;
-    ws.onmessage = event => {
-      const msg = JSON.parse(String(event.data)) as CdpMessage;
-      if (msg.id !== undefined) {
-        const p = this.pending.get(msg.id);
-        if (!p) return;
-        this.pending.delete(msg.id);
-        if (msg.error) p.reject(new Error(`${p.method}: ${msg.error.message}`));
-        else p.resolve(msg.result ?? {});
-      } else {
-        for (const l of this.listeners) l(msg);
-      }
-    };
-    ws.onclose = () => { for (const p of this.pending.values()) p.reject(new Error(`${p.method}: DevTools connection closed`)); this.pending.clear(); };
-  }
-
-  static connect(url: string): Promise<Cdp> {
-    return new Promise((ok, fail) => {
-      const ws = new WebSocket(url);
-      ws.onopen = () => ok(new Cdp(ws));
-      ws.onerror = () => fail(new Error(`cannot connect to DevTools at ${url}`));
-    });
-  }
-
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<any> {
-    const id = ++this.nextId;
-    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method }));
-  }
-
-  on(fn: (m: CdpMessage) => void): void { this.listeners.add(fn); }
-}
 
 async function launchChrome(flags: string[], profile: string, headful: boolean): Promise<{ proc: ChildProcess; cdp: Cdp; stderr: () => string }> {
   const args = [
@@ -92,21 +42,12 @@ async function launchChrome(flags: string[], profile: string, headful: boolean):
     ...flags, 'about:blank',
   ];
   const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-  let err = '';
-  // setEncoding decodes across reads, so a character split between two reads survives.
-  proc.stderr?.setEncoding('utf8').on('data', (d: string) => { err = (err + d).slice(-20000); });
-  const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 300; i++) {
-    const text = await readFile(portFile, 'utf8').catch(() => '');
-    if (text.includes('\n')) {
-      const [port, path] = text.trim().split('\n');
-      return { proc, cdp: await Cdp.connect(`ws://127.0.0.1:${port}${path}`), stderr: () => err };
-    }
-    if (proc.exitCode !== null) break;
-    await sleep(50);
+  try {
+    return { proc, ...await connectToChrome(proc, profile) };
+  } catch (error) {
+    proc.kill('SIGKILL');
+    throw error;
   }
-  proc.kill('SIGKILL');
-  throw new Error(`Chrome did not start (${CHROME})\n${err.slice(-2000)}`);
 }
 
 // ---- measurement helpers ----

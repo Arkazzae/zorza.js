@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-A WebGPU game engine written in TypeScript with zero dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
+A WebGPU game engine written in TypeScript with zero runtime dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
 
 > [!NOTE]
 > Pre-1.0. The API is still moving. For an npm release, use the docs at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
@@ -47,7 +47,7 @@ Most web 3D engines grew out of WebGL scene graphs and added WebGPU later. Zorza
 
 - Zero steady-state frame allocations. Live transforms, bounds, joints, and particles sit in pre-sized typed arrays addressed by integer handles, so garbage collection stays out of your frame loop.
 - No mid-game shader hitches. Every pipeline variant finishes compiling during `createEngine` or `createScene` before frame one (`engine.stats.lateCompiles` tracks this at runtime).
-- Zero dependencies and no WebAssembly. Renderer, animation, audio, input, deterministic 3D physics, geometry builders, and math are all pure TypeScript. Every non-rendering subsystem imports standalone under `zorzajs/*` and runs in browsers or Node.
+- Zero runtime dependencies and no WebAssembly. Renderer, animation, audio, input, deterministic 3D physics, geometry builders, and math are all pure TypeScript. Every non-rendering subsystem imports standalone under `zorzajs/*` and runs in browsers or Node.
 - Build-time asset packs or meshes in code. Build geometry directly with `geometry.*`, `createModel`, and `buildMesh`, or bake glTF `.glb` files ahead of time with `npx zorzajs pack` into streaming `.bin` packs whose quantized buffers upload straight to the GPU without browser parsing or HTTP `Range` requests.
 - Built for restrictive iframes and deterministic simulation. Everything runs cleanly inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no `blob:` workers), and `zorzajs/physics` produces bit-identical results across Node and Chrome with FNV-1a hashing and binary snapshots.
 
@@ -89,7 +89,7 @@ Animation, audio, input, physics, asset loading, geometry builders, and math all
 
 ## Try the examples locally
 
-From a clone of this repository, you only need Node.js 24 or newer (there's no `npm install` step):
+The example viewer runs directly from a clone with Node.js 24 or newer. To work on the engine, run `npm ci` once for the development checks.
 
 ```sh
 git clone https://github.com/Arkazzae/zorza.js.git

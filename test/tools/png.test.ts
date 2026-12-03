@@ -1,9 +1,9 @@
-// tools/png.ts: what the encoder writes, the decoder reads back, and the file
+// tools/bench/png.ts: what the encoder writes, the decoder reads back, and the file
 // is a PNG another program accepts (signature, chunk order, checksums).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crc32, deflateSync } from 'node:zlib';
-import { decodePng, encodePng } from '../../tools/png.ts';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { decodePng, encodePng } from '../../tools/bench/png.ts';
 
 function picture(width: number, height: number): { width: number; height: number; rgb: Uint8Array } {
   const rgb = new Uint8Array(width * height * 3);
@@ -41,6 +41,14 @@ test('encodePng writes a well-formed file: signature, IHDR IDAT IEND, a valid ch
   assert.equal(header.readUInt32BE(0), 5);
   assert.equal(header.readUInt32BE(4), 4);
   assert.deepEqual([...header.subarray(8)], [8, 2, 0, 0, 0]);
+});
+
+test('load textures use the Up filter on every row', () => {
+  const img = { width: 1, height: 2, rgb: Uint8Array.of(10, 30, 250, 13, 20, 2) };
+  const encoded = encodePng(img, 'up');
+  const data = chunks(encoded).find(chunk => chunk.name === 'IDAT')!.data;
+  assert.deepEqual([...inflateSync(data)], [2, 10, 30, 250, 2, 3, 246, 8]);
+  assert.deepEqual(decodePng(encoded), img);
 });
 
 test('encodePng refuses a pixel array of the wrong length', () => {

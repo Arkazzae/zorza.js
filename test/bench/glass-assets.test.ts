@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GLASS_COUNTS, glassAssetName } from '../../bench/shared/glass-scene.ts';
 import { buildGlassAssets } from '../../bench/gen/glass-glb.ts';
-import { encodePng } from '../../tools/png.ts';
+import { encodePng } from '../../tools/bench/png.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { parseGlb, readNodes, type Glb } from '../../tools/pack/glb.ts';
 

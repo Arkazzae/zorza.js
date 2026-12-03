@@ -7,7 +7,7 @@
 // four packs at or below 16 MiB (ARCHITECTURE §8: keep each pack ≤ 16 MiB).
 // Deterministic: same bytes on every run.
 
-import { deflateSync } from 'node:zlib';
+import { encodePng } from '../../tools/bench/png.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LOAD_MODELS, LOAD_RING } from '../shared/load-scene.ts';
@@ -16,41 +16,6 @@ import { createRng } from '../shared/rng.ts';
 export const GENERATOR_VERSION = 'load-glb v2';
 const TEX = 2048;
 const SEG_U = 256, SEG_V = 240;
-
-// ---- PNG ----
-
-const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-function crc32(bufs: Uint8Array[]): number {
-  let c = 0xffffffff;
-  for (const b of bufs) for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-function chunk(type: string, data: Uint8Array): Uint8Array {
-  const out = new Uint8Array(12 + data.length);
-  const dv = new DataView(out.buffer);
-  dv.setUint32(0, data.length);
-  const t = new TextEncoder().encode(type);
-  out.set(t, 4); out.set(data, 8);
-  dv.setUint32(8 + data.length, crc32([t, data]));
-  return out;
-}
-/** RGB8 PNG, filter "Up" on every row (good for smooth images). */
-function png(width: number, height: number, rgb: Uint8Array): Uint8Array {
-  const stride = width * 3;
-  const raw = new Uint8Array((stride + 1) * height);
-  for (let y = 0; y < height; y++) {
-    raw[y * (stride + 1)] = 2;
-    for (let i = 0; i < stride; i++) raw[y * (stride + 1) + 1 + i] = (rgb[y * stride + i] - (y > 0 ? rgb[(y - 1) * stride + i] : 0)) & 255;
-  }
-  const ihdr = new Uint8Array(13);
-  const dv = new DataView(ihdr.buffer);
-  dv.setUint32(0, width); dv.setUint32(4, height); ihdr[8] = 8; ihdr[9] = 2;
-  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', new Uint8Array(0))];
-  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
-  let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
-}
 
 // ---- textures ----
 
@@ -90,7 +55,8 @@ function materialTextures(index: number): { base: Uint8Array; normal: Uint8Array
     orm[i * 3 + 1] = Math.max(0, Math.min(255, 90 + 150 * (1 - h))); // roughness
     orm[i * 3 + 2] = index === 1 ? Math.max(0, Math.min(255, 200 * h)) : 0; // metallic
   }
-  return { base: png(TEX, TEX, base), normal: png(TEX, TEX, normal), orm: png(TEX, TEX, orm) };
+  const png = (rgb: Uint8Array) => encodePng({ width: TEX, height: TEX, rgb }, 'up');
+  return { base: png(base), normal: png(normal), orm: png(orm) };
 }
 
 // ---- meshes ----

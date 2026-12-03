@@ -3,7 +3,7 @@
 // publication, README.md and LICENSE. The publish
 // workflow runs it, then tools/check-package.ts, then `npm publish ./package`.
 //
-//   TSC=/path/to/tsc node tools/build-package.ts [--out <dir>]
+//   node tools/build-package.ts [--out <dir>]
 //
 // The repository's own package.json keeps "exports" on the TypeScript sources,
 // so a git install and the repository's pages work without a build (ARCHITECTURE
@@ -13,24 +13,18 @@
 // in strip mode), so line and column in each .js equal the .ts source and no
 // source maps are needed; relative `.ts` specifiers become `.js`, which has
 // the same length. Declarations: `tsc --declaration --emitDeclarationOnly`
-// with the options tools/typecheck.ts checks the browser code with, then the
+// with the browser options from tsconfig.json, then the
 // same specifier rewrite (tsc keeps `.ts` in declaration output) and the
 // `/// <reference path>` directives of the sources (tsc drops those).
-//
-// The compiler comes from TSC (a tsc binary, or a tsc.js run with this Node),
-// as for tools/typecheck.ts; the repository takes no dependency on it
-// (ARCHITECTURE §1). Without TSC the script stops and says so.
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import ts from 'typescript';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { isBuiltin } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { BuildError, BuildFailure, checkModuleSyntax, rewriteSpecifiers, stripFile } from './build.ts';
-import { findImports, lex } from './check-architecture.ts';
-import { atLeast, BROWSER_OPTIONS, baseCompilerOptions, probe, type Compiler } from './typecheck.ts';
+import { findImports, parseSource } from './typescript-source.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -131,7 +125,7 @@ export function reachedFiles(root: string, entries: readonly string[]): string[]
   while (queue.length > 0) {
     const file = queue.shift()!;
     const code = readFileSync(join(root, file), 'utf8');
-    const specs = findImports(lex(code)).map(r => r.specifier);
+    const specs = findImports(parseSource(code)).map(r => r.specifier);
     for (const m of code.matchAll(REFERENCE)) specs.push(m[1]);
     for (const spec of specs) {
       if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
@@ -157,7 +151,7 @@ export function multilineLiteralTypes(dts: string): string[] {
 /** Relative specifiers in built code that still end in `.ts` (a `.d.ts` reference is fine). */
 export function leftoverTsSpecifiers(code: string): string[] {
   const found: string[] = [];
-  for (const r of findImports(lex(code))) {
+  for (const r of findImports(parseSource(code))) {
     if ((r.specifier.startsWith('./') || r.specifier.startsWith('../')) && r.specifier.endsWith('.ts') && !r.specifier.endsWith('.d.ts')) {
       found.push(r.specifier);
     }
@@ -170,8 +164,6 @@ export interface PackageOptions {
   root: string;
   /** Output directory; it is emptied first. Defaults to <root>/package. */
   outDir?: string;
-  /** The compiler for the declarations. null builds the JavaScript only (the tests use that; a published package never). */
-  tsc: Compiler | null;
 }
 
 export interface PackageResult {
@@ -211,24 +203,20 @@ function guardOutDir(root: string, outDir: string, name: string): void {
   if (!built) refuse(`it is not empty and holds no earlier build of ${name}`);
 }
 
-/** Runs tsc over the entries and writes the declarations into outDir/dist. */
-function emitDeclarations(root: string, outDir: string, entries: readonly string[], tsc: Compiler): void {
-  const temp = mkdtempSync(join(tmpdir(), 'zorza-package-'));
-  try {
-    const { noEmit: _, ...base } = baseCompilerOptions(tsc.version);
-    const config = join(temp, 'tsconfig.json');
-    writeFileSync(config, JSON.stringify({
-      compilerOptions: {
-        ...base, ...BROWSER_OPTIONS,
-        declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: join(outDir, DIST), newLine: 'lf',
-      },
-      files: entries.map(e => join(root, e)),
-    }, null, 2));
-    const run = spawnSync(tsc.command[0], [...tsc.command.slice(1), '-p', config, '--pretty', 'false'], { encoding: 'utf8', cwd: root, maxBuffer: 1 << 26 });
-    const output = `${run.stdout ?? ''}${run.stderr ?? ''}`.trim();
-    if (run.status !== 0) throw new Error(`tsc failed to emit the declarations (TypeScript ${tsc.version.join('.')}, exit ${run.status}):\n${output || run.error?.message || ''}`);
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
+/** Emit declarations with the same strict browser options as npm run typecheck. */
+function emitDeclarations(root: string, outDir: string, entries: readonly string[]): void {
+  const config = ts.parseJsonConfigFileContent({
+    extends: join(ENGINE_ROOT, 'tsconfig.json'),
+    compilerOptions: { noEmit: false, noEmitOnError: true, declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: join(outDir, DIST), newLine: 'lf' },
+    files: entries,
+    include: [],
+  }, ts.sys, root);
+  const program = ts.createProgram(config.fileNames, config.options);
+  const diagnostics = [...config.errors, ...program.emit().diagnostics];
+  if (diagnostics.length) {
+    throw new Error(ts.formatDiagnostics(diagnostics, {
+      getCurrentDirectory: () => root, getNewLine: () => '\n', getCanonicalFileName: path => path,
+    }));
   }
 }
 
@@ -275,21 +263,19 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   if (errors.length > 0) throw new BuildFailure(errors);
 
   // Declarations.
-  if (options.tsc) {
-    emitDeclarations(root, outDir, declarationSources, options.tsc);
-    for (const source of declarationSources) {
-      const target = join(outDir, declarationPathOf(source));
-      if (source.endsWith('.d.ts')) {
-        await mkdir(dirname(target), { recursive: true });
-        await copyFile(join(root, source), target);
-        continue;
-      }
-      if (!existsSync(target)) throw new Error(`tsc wrote no declarations for ${source}`);
-      let dts = rewriteSpecifiers(await readFile(target, 'utf8'));
-      const directives = referenceDirectives(await readFile(join(root, source), 'utf8')).filter(d => !dts.includes(d));
-      if (directives.length > 0) dts = `${directives.join('\n')}\n${dts}`;
-      await writeFile(target, dts);
+  emitDeclarations(root, outDir, declarationSources);
+  for (const source of declarationSources) {
+    const target = join(outDir, declarationPathOf(source));
+    if (source.endsWith('.d.ts')) {
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(join(root, source), target);
+      continue;
     }
+    if (!existsSync(target)) throw new Error(`tsc wrote no declarations for ${source}`);
+    let dts = rewriteSpecifiers(await readFile(target, 'utf8'));
+    const directives = referenceDirectives(await readFile(join(root, source), 'utf8')).filter(d => !dts.includes(d));
+    if (directives.length > 0) dts = `${directives.join('\n')}\n${dts}`;
+    await writeFile(target, dts);
   }
 
   // The rest of the package.
@@ -302,7 +288,7 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   const files = listFiles(outDir).sort();
   const expected = new Set<string>(['package.json', ...ROOT_FILES]);
   for (const s of sources) if (!s.endsWith('.d.ts')) expected.add(jsPathOf(s));
-  if (options.tsc) for (const s of declarationSources) expected.add(declarationPathOf(s));
+  for (const s of declarationSources) expected.add(declarationPathOf(s));
   const extra = files.filter(f => !expected.has(f));
   const missing = [...expected].filter(f => !files.includes(f));
   if (extra.length > 0 || missing.length > 0) {
@@ -319,7 +305,7 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
         problems.push(`${file}: ${name} is declared with its whole text as its type; annotate the export as string`);
       }
     }
-    const specs = findImports(lex(code)).map(r => r.specifier);
+    const specs = findImports(parseSource(code)).map(r => r.specifier);
     // In the JavaScript a reference directive is a comment that nothing reads.
     if (file.endsWith('.d.ts')) for (const m of code.matchAll(REFERENCE)) specs.push(m[1]);
     for (const spec of specs) {
@@ -338,28 +324,13 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   return { outDir, manifest, sources, files, jsBytes, declarationBytes, ms: Math.round(performance.now() - started) };
 }
 
-/** The compiler TSC names, or an Error that says how to give one. */
-export function compilerFromEnv(value: string | undefined): Compiler {
-  if (!value) {
-    throw new Error('TSC is not set. The declarations need a TypeScript compiler, and the repository has none (ARCHITECTURE §1).\n'
-      + 'Install one outside the repository and point TSC at it, for example:\n'
-      + '  npm install --prefix /tmp/ts --ignore-scripts typescript@6.0.3\n'
-      + '  TSC=/tmp/ts/node_modules/.bin/tsc node tools/build-package.ts');
-  }
-  const tsc = value.endsWith('.js') ? probe([process.execPath, value], 'TSC') : probe([value], 'TSC');
-  if (!tsc) throw new Error(`TSC=${value} is not a working TypeScript compiler (\`${value} --version\` failed)`);
-  if (!atLeast(tsc.version, 6, 0)) throw new Error(`TSC is TypeScript ${tsc.version.join('.')}; the engine needs 6.0 or newer (lib.dom has the WebGPU types from 6.0)`);
-  return tsc;
-}
-
 async function main(): Promise<number> {
   const { values } = parseArgs({ options: { out: { type: 'string' } } });
   try {
-    const tsc = compilerFromEnv(process.env.TSC);
-    const r = await buildPackage({ root: ENGINE_ROOT, outDir: values.out, tsc });
+    const r = await buildPackage({ root: ENGINE_ROOT, outDir: values.out });
     const kB = (n: number): string => `${(n / 1024).toFixed(0)} kB`;
     console.log(`build-package: ${r.manifest.name}@${r.manifest.version}: ${r.sources.length} sources -> ${r.files.length} files `
-      + `(${kB(r.jsBytes)} JavaScript, ${kB(r.declarationBytes)} declarations; TypeScript ${tsc.version.join('.')}) `
+      + `(${kB(r.jsBytes)} JavaScript, ${kB(r.declarationBytes)} declarations; TypeScript ${ts.version}) `
       + `-> ${relative(process.cwd(), r.outDir) || '.'} (${r.ms} ms)`);
     return 0;
   } catch (error) {

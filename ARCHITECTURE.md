@@ -11,7 +11,7 @@ These rules apply across the repository and are enforced automatically wherever 
 
 - Stay game-agnostic. Nothing in the repo knows about a specific game, art pipeline, or custom schema; input is standard glTF 2.0, and every feature must serve at least two unrelated game genres unchanged.
 - Stay measurably faster than alternatives. Rendering is judged in [`bench/`](bench/README.md) against three.js, Babylon.js, and PlayCanvas on identical scenes; physics against Rapier, Havok, Jolt, and cannon-es.
-- Zero dependencies. No runtime or dev npm packages and no WebAssembly. Node 24+ runs `.ts` directly, the browser gets type-stripped ES modules, and competing engines live only in git-ignored `bench/.vendor/`.
+- The engine and published CLI have zero runtime dependencies and use no WebAssembly. Repository checks and package builds use TypeScript and Node types from `devDependencies`. Node 24+ runs `.ts` directly, the browser gets type-stripped ES modules, and competing engines live only in git-ignored `bench/.vendor/`.
 - Erasable TypeScript only. Don't use `enum`, `namespace`, constructor parameter properties, or decorators. Every relative import ends in `.ts`, and files use `lower-kebab-case.ts`.
 - Compute-free base paths. WebGPU is the primary backend, but every feature's base path must work without compute shaders so a future WebGL 2 compatibility tier can run the same game code and packs. Shader struct and binding declarations come from single-source TypeScript tables.
 - Zero frame-loop allocations. Don't allocate objects, arrays, closures, or strings in steady-state frames. Math functions write into `out` buffers, and runtime state lives in pre-sized typed arrays. Allocate only at load time and resize.
@@ -53,7 +53,7 @@ src/
   engine.ts renderer orchestration and public engine entry
   index.ts  npm package entry (`zorzajs`)
 shaders/    WGSL modules (explicitly typed as `string`)
-tools/      zero-dep Node CLI tools (`build`, `serve`, `shot`, `pack`, `bench`, `check-architecture`, ...)
+tools/      Node CLI tools (`build`, `serve`, `shot`, `pack`, `bench`, `check-architecture`, ...)
 ```
 
 The core dependency spine runs one way: `core` ← `gpu` ← `render` ← `engine`. Standalone subsystems (`asset`, `anim`, `physics`, `audio`, `input`) depend only on `core` (plus `gpu` where uploads exist), and `physics`, `audio`, `input`, `asset`, `geometry`, and `core` all run without the renderer.
@@ -153,14 +153,14 @@ Prepared `.glb` files pass through `tools/pack.ts` into little-endian `.bin` pac
 
 ## 9. Tools (`tools/`)
 
-Every CLI script runs directly on Node 24+ with zero dependencies (full reference: [docs/reference/tools.md](docs/reference/tools.md)):
+Every CLI script runs directly on Node 24+ (full reference: [docs/reference/tools.md](docs/reference/tools.md)):
 
 - `build.ts`: type-strips `src/`, `shaders/`, and `examples/` into `dist/`.
 - `serve.ts`: serves `dist/` in `opaque`, `origin`, or `plain` mode.
 - `shot.ts`: runs a page in Chrome via CDP, saves a PNG, checks errors and heap growth, and prints JSON.
 - `pack.ts`: builds and inspects `.bin` packs.
 - `bench.ts` and `bench-physics.ts`: cross-engine render, physics, and quality benchmark drivers.
-- `check-architecture.ts` and `typecheck.ts`: static architecture guard and optional `tsc --noEmit`.
+- `check-architecture.ts` enforces the module rules. `npm run typecheck` checks both browser and Node projects.
 - `build-package.ts` and `check-package.ts`: builds and verifies the publishable npm package.
 - `audio/*`, `brdf-fit.ts`, and `chrome-gamescope.sh`: audio prep tools (ffmpeg), BRDF refitter, and Linux gamescope wrapper.
 

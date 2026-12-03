@@ -1,7 +1,7 @@
 # CLI tools reference
 
 > [!NOTE]
-> Scripts in `tools/` run directly on Node.js 24+. `build-package.ts` requires `TSC=/path/to/tsc`. `check-package.ts` fetches TypeScript and Vite into a temporary directory. The audio sprite, envelope, and loudness tools require `ffmpeg`.
+> Scripts in `tools/` run directly on Node.js 24+. Run `npm ci` at the repository root before checking types, architecture or the npm package. `check-package.ts` fetches TypeScript and Vite into a temporary directory. The audio sprite, envelope, and loudness tools require `ffmpeg`.
 
 | Tool | Purpose |
 | --- | --- |
@@ -11,15 +11,15 @@
 | [`shot.ts`](#shotts) | Run a page in Chrome via CDP, capture screenshot & JSON stats |
 | [`bench.ts`](#benchts) | Render, physics, and visual quality benchmark driver |
 | [`bench-physics.ts`](#bench-physicsts) | Standalone Zorza physics phase micro-benchmark |
-| [`check-architecture.ts`](#check-architecturets) | Enforce import map, erasable TS, zero-deps, and determinism |
-| [`typecheck.ts`](#typecheckts) | Optional strict browser typecheck using local `tsc` |
+| [`check-architecture.ts`](#check-architecturets) | Enforce import map, erasable TS, zero runtime dependencies, and determinism |
+| [`npm run typecheck`](#type-checking) | Strict type-checking of browser and Node code |
 | [`build-package.ts`](#build-packagets) | Build the publishable npm package into `package/` |
-| [`check-package.ts`](#check-packagets) | Pack and verify the npm tarball across TS 6/7, Node, and Vite |
+| [`check-package.ts`](#check-packagets) | Pack and verify the npm tarball across supported TypeScript versions, Node, and Vite |
 | [`chrome-gamescope.sh`](#chrome-gamescopesh) | Headless gamescope Chrome wrapper for Linux WebGPU |
 | [`audio/`](#audio-tools) | Audio sprites, library manifests, dialogue envelopes, loudness |
 | [`brdf-fit.ts`](#brdf-fitts) | Refit GGX multiple-scattering polynomial constants (`src/render/brdf.ts`) |
 
-Library helpers (not CLI commands): `tools/chrome.ts` (reads `CHROME`, `CHROME_FLAGS`, `CHROME_HEADLESS`) and `tools/png.ts` (dependency-free PNG codec).
+Screenshots and benchmarks share the DevTools client in `tools/cdp.ts` and the browser settings in `tools/chrome.ts`. Benchmark screenshots and load textures use the PNG codec in `tools/bench/png.ts`.
 
 ## `build.ts`
 
@@ -103,20 +103,20 @@ Runs Zorza's physics module standalone in Node (240-step JIT warmup copy, then t
 node tools/check-architecture.ts [--root <dir>] [--exceptions]
 ```
 
-Checks 9 rules: `direction`, `type-only`, `cycle`, `node` (no `node:` in browser code), `package` (zero deps outside `bench/`), `browser` (no browser globals reachable from `tools/`), `erasable`, `extension` (relative imports end in `.ts`), and `determinism` (strict arithmetic in `src/physics/` and `src/asset/pack-format.ts`). Exit codes: `0` pass, `1` violation, `2` bad `--root`.
+Checks 9 rules: `direction`, `type-only`, `cycle`, `node` (no `node:` in browser code), `package` (zero runtime dependencies in browser code, declared dev dependencies in tools and tests), `browser` (no browser globals reachable from `tools/`), `erasable`, `extension` (relative imports end in `.ts`), and `determinism` (strict arithmetic in `src/physics/` and `src/asset/pack-format.ts`). Exit codes: `0` pass, `1` violation, `2` bad `--root`.
 
-## `typecheck.ts`
+## Type-checking
 
 ```sh
-TSC=/path/to/tsc node tools/typecheck.ts
+npm run typecheck
 ```
 
-Runs strict `tsc --noEmit` on `src/`, `shaders/`, and `examples/` (with `noUnusedLocals` and `noUnusedParameters`, plus `tools/` and `test/` if `@types/node` is found). Uses the `TSC` env var or the newest `tsc` on the machine; skips and exits `0` if none is found.
+The pinned compiler checks `src/`, `shaders/` and `examples/` with the browser configuration. The Node configuration checks tools, tests, and the 2D benchmark runners with `@types/node`. Either failure makes the command exit nonzero.
 
 ## `build-package.ts`
 
 ```sh
-TSC=/path/to/tsc node tools/build-package.ts [--out <dir>]
+node tools/build-package.ts [--out <dir>]
 ```
 
 Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js`, `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. Verifies every export target and fails if any declaration embeds a multiline WGSL string. Requires TypeScript 6.0+.
