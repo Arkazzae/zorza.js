@@ -4,6 +4,27 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { collectQuietReference } from '../../tools/bench.ts';
+
+test('strict initialization discards noisy reference windows before fixing the baseline', async () => {
+  const clean = { best: { cpu: 3, gpu: 5, update: {} } };
+  let attempts = 0;
+  const waits: string[] = [];
+  const result = await collectQuietReference(async () => ++attempts === 1 ? { reason: 'busy GPU' } : clean,
+    performance.now() + 30_000, async (reason, remaining) => {
+      assert.ok(remaining > 0 && remaining <= 30);
+      waits.push(reason);
+    });
+  assert.equal(result, clean);
+  assert.deepEqual(waits, ['busy GPU']);
+  assert.equal(attempts, 2);
+
+  const unexpectedWait = async (): Promise<never> => { throw new Error('unexpected retry'); };
+  await assert.rejects(collectQuietReference(async () => ({ reason: 'busy CPU' }), 0, unexpectedWait), /busy CPU/);
+  assert.equal(await collectQuietReference(async () => clean, 0, unexpectedWait), clean);
+  await assert.rejects(collectQuietReference(async () => { throw new Error('lost browser'); },
+    performance.now() + 30_000, unexpectedWait), /lost browser/);
+});
 
 test('merging benchmarks preserves the fixed calibration of each strict source', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'zorza-strict-merge-'));
@@ -44,6 +65,15 @@ test('merging benchmarks preserves the fixed calibration of each strict source',
   assert.match(dirty.stderr, /1 failed or dirty launches/);
   const margins = JSON.parse(await readFile(join(results, 'merged-gate-margins.json'), 'utf8'));
   assert.equal(margins.validated, false);
+
+  await save('stream-tail', [{
+    ...row('stream', 1, 1), mode: 'uncapped',
+    streaming: { ready: 16, window: { expected: 16, seen: 2 } },
+  }]);
+  assert.equal(merge('stream-tail').status, 0);
+  const streamReport = JSON.parse(await readFile(join(results, 'merged.json'), 'utf8'));
+  assert.deepEqual(streamReport.runs[0].dirty, ['stream displayed 2/16 tiles during the measured windows']);
+  assert.equal(merge('stream-tail', '--strict').status, 2);
 
   const { strictReference: _reference, ...oldRow } = row('static10k', 1, 1);
   await save('legacy', [oldRow]);

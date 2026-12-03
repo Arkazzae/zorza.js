@@ -3,7 +3,7 @@ import { S5_CORNERS, S5_INDICES, s5Batches, s5GLSL, s5WGSL } from './s5-shaders.
 
 export function bindPlayCanvasS5(pc: any, device: any, addRender: (meshes: any[]) => unknown, spec: ClosedFormParticles): S5Binding {
   const materials = [false, true].map(control => {
-    const glsl = s5GLSL(control, spec.soft, 's5Record', 'matrix_view', 'matrix_projection', 'vertex_position');
+    const glsl = s5GLSL(control, spec.soft, 'playcanvas');
     const wgsl = s5WGSL(control, spec.soft, 'playcanvas');
     const material = new pc.ShaderMaterial({
       uniqueName: `s5-${Number(control)}`,

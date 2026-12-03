@@ -13,4 +13,15 @@ Chrome 158.0.8127.36 captured the streaming scene at 1920×1080 at frames 60, 18
 
 Each cell gives the higher mean and the higher worst-tile RGB errors from its comparisons with three.js WebGPU and Babylon.js WebGPU on the 0–255 scale. The mean limit is 6.17 and the worst-tile limit is 18.46. All 18 streaming comparisons and all six cold-load comparisons pass. Babylon.js FAST was rechecked after restarting its snapshot for every active tile.
 
+## Driver smoke at 1280×720
+
+Babylon.js WebGPU FAST ran in both capped and uncapped modes on the release Mac. Both launches requested and prepared all 16 GLBs, rendered the last view at frame 383, and replayed the initial view at frame 16 with a thumbnail correlation of 1 and MAD of 0. GPU errors were zero.
+
+| Mode | Requests during timing | Tiles ready during timing | Tiles drawn during timing | Tiles prepared by verification |
+| --- | ---: | ---: | ---: | ---: |
+| Capped | 16 | 16 | 16 | 16 |
+| Uncapped | 16 | 7 | 7 | 16 |
+
+Both launches were marked DIRTY due to background load. The uncapped record also flags the seven tiles drawn during the measured windows. The remaining preparations and the last-frame check took place after timing stopped.
+
 [Raw comparisons](050-stream-look-parity.json) · [Streaming workload](../render.md#streaming-a-camera-route)

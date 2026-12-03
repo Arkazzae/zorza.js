@@ -65,10 +65,11 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
   const { width, height, helpers: h } = options;
   const candidates = options.candidates;
   const engines = [...candidates, ...REFERENCES];
+  const scenes = new Set(options.scenes.flatMap(scene => scene === 'particles' ? [scene, 'particles:wall=shifted'] : [scene]));
   const resultsDir = join(options.benchDir, 'results');
   const shotsDir = join(options.benchDir, '.shots', options.name + '-look-parity');
   await mkdir(resultsDir, { recursive: true });
-  console.log(`look parity: ${options.scenes.length} scene(s) × ${engines.join(', ')} at ${width}×${height}`);
+  console.log(`look parity: ${scenes.size} scene(s) × ${engines.join(', ')} at ${width}×${height}`);
 
   const server = await h.startServer();
   const allCells = new Map(candidates.map(candidate => [candidate, [] as ParityCell[]]));
@@ -129,11 +130,18 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
   };
 
   try {
-    for (const scene of options.scenes) {
+    for (const scene of scenes) {
       const frames: readonly Frame[] = scene === 'load' || scene === 'load:ktx2' ? ['first'] : LOOK_PARITY_FRAMES;
       const post = postControlScenes(scene);
       const shadowsOff = scene === 'shadows' ? 'shadows:shadows=0' : null;
-      const softOff = scene === 'particles' ? 'particles:soft=0' : null;
+      const [baseScene, variants] = scene.split(':');
+      const params = new URLSearchParams(variants);
+      const shifted = params.get('wall') === 'shifted';
+      let softOff: string | null = null;
+      if (baseScene === 'particles' && params.get('soft') !== '0') {
+        params.set('soft', '0');
+        softOff = `particles:${params}`;
+      }
       const referenceCaptures = new Map<string, [Capture, Capture]>();
       for (const path of new Set([scene, shadowsOff, softOff, post?.off, post?.bloom, post?.dof])) {
         if (path) referenceCaptures.set(path, [await capture(REFERENCES[0], path, frames), await capture(REFERENCES[1], path, frames)]);
@@ -165,16 +173,17 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
             [rows[i], shot?.churn ? { work: shot.churn, rewind: shot.rewind } : null])) : undefined;
           const softProbes = softOff && typeof frame === 'number' ? on.map((pic, i) => {
             const hard = pictures(softOff)[i];
-            return pic && hard ? particleDepthProbe(pic, hard, frame) : null;
+            return pic && hard ? particleDepthProbe(pic, hard, frame, shifted) : null;
           }) : undefined;
-          const particles = scene.split(':')[0] === 'particles' ? Object.fromEntries(frameAt(scene).map((shot, i) =>
+          const particles = baseScene === 'particles' ? Object.fromEntries(frameAt(scene).map((shot, i) =>
             [rows[i], shot?.particle ? { work: shot.particle, rewind: shot.rewind, depth: softProbes?.[i] ?? undefined } : null])) : undefined;
           if (softOff && result.verdict === 'agrees') {
             const hard = judgeRenderFrame(...pictures(softOff));
             if (hard.verdict !== 'agrees') result = { ...hard, note: `depth-off control: ${hard.note}` };
             else if (!softProbes?.every(probe => probe?.passed)) {
               const referenceMiss = !softProbes?.[1]?.passed || !softProbes?.[2]?.passed;
-              result = { ...result, verdict: referenceMiss ? 'reference disagreement' : 'differs', note: 'soft particle did not fade against the depth wall' };
+              const note = shifted ? 'particle fade did not follow the depth panel' : 'soft particle did not fade against the depth wall';
+              result = { ...result, verdict: referenceMiss ? 'reference disagreement' : 'differs', note };
             }
           }
           allCells.get(candidate)!.push({

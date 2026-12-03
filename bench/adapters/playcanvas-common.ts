@@ -426,7 +426,10 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         postFrame = new CameraFrame(app, camera.camera);
         postFrame.rendering.samples = device.samples;
         postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
-        if (s.closedFormParticles) postFrame.rendering.renderFormats = [pc.PIXELFORMAT_RGBA16F];
+        if (s.closedFormParticles) {
+          postFrame.rendering.renderFormats = [pc.PIXELFORMAT_RGBA16F];
+          postFrame.rendering.sceneDepthMap = s.closedFormParticles.soft;
+        }
         if (s.post?.bloom) {
           // Keep the per-mip gain while removing the broadest mip. HDR grading
           // scales the scene and blur together before the neutral tone mapper.

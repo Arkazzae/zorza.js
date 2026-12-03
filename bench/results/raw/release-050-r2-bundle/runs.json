@@ -1,0 +1,122 @@
+[
+ {
+  "engine": "zorza",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 463476,
+   "gzip": 168235,
+   "brotli": 140361
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "three-webgpu",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 1292177,
+   "gzip": 370655,
+   "brotli": 298972
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "three-webgl",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 934514,
+   "gzip": 252276,
+   "brotli": 205415
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "babylon-webgpu",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 8839310,
+   "gzip": 1987742,
+   "brotli": 1448908
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "babylon-webgpu:snapshot=fast",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 8839310,
+   "gzip": 1987742,
+   "brotli": 1448908
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "babylon-webgl",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 8839310,
+   "gzip": 1987744,
+   "brotli": 1448891
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "playcanvas-webgpu",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 2888364,
+   "gzip": 756384,
+   "brotli": 589058
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "playcanvas-webgl",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 2888364,
+   "gzip": 756386,
+   "brotli": 589022
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ }
+]

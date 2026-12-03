@@ -1,11 +1,21 @@
 import {
   PLUME_COLOR, PLUME_EMITTERS, PLUME_GRAVITY, PLUME_SIZE, SOFT_COLOR, SOFT_DISTANCE,
-  SOFT_SIZE, WALL_Z, s5Binding, type ClosedFormParticles, type S5Binding,
+  SOFT_SIZE, s5Binding, type ClosedFormParticles, type S5Binding,
 } from '../shared/closed-form-particles.ts';
 import { S5_CORNERS, S5_INDICES, s5Batches, s5GLSL } from './s5-shaders.ts';
 
-export function bindThreeS5(THREE: any, scene: any, spec: ClosedFormParticles, webgpu: boolean): S5Binding {
+const PARTICLE_LAYER = 1;
+
+export function bindThreeS5(
+  THREE: any, scene: any, camera: any, renderer: any, spec: ClosedFormParticles, webgpu: boolean, width: number, height: number,
+): S5Binding & { renderDepth?: () => void } {
   const clock = webgpu ? THREE.TSL.uniform(0) : { value: 0 };
+  // Use a single-sample depth texture independent of the multisampled HDR pass.
+  const depth = spec.soft ? new THREE.DepthTexture(width, height, THREE.UnsignedIntType) : null;
+  const Target = webgpu ? THREE.RenderTarget : THREE.WebGLRenderTarget;
+  const depthTarget = depth ? new Target(width, height, { depthTexture: depth }) : null;
+  const depthMaterial = depth ? new THREE.MeshBasicMaterial({ colorWrite: false }) : null;
+  if (depth) camera.layers.enable(PARTICLE_LAYER);
   const materials = [false, true].map(control => {
     const options = {
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
@@ -14,8 +24,12 @@ export function bindThreeS5(THREE: any, scene: any, spec: ClosedFormParticles, w
       blendSrcAlpha: THREE.OneFactor, blendDstAlpha: control ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
     };
     if (!webgpu) {
-      const { vertex, fragment } = s5GLSL(control, spec.soft, 's5Record', 'viewMatrix', 'projectionMatrix', 'position');
-      return new THREE.ShaderMaterial({ ...options, uniforms: { s5Time: clock }, vertexShader: `attribute vec4 s5Record;\n${vertex}`, fragmentShader: fragment });
+      const { vertex, fragment } = s5GLSL(control, spec.soft, 'three');
+      const uniforms = {
+        s5Time: clock,
+        ...(control && depth ? { s5Depth: { value: depth }, s5Near: { value: camera.near }, s5Far: { value: camera.far } } : {}),
+      };
+      return new THREE.ShaderMaterial({ ...options, uniforms, vertexShader: `attribute vec4 s5Record;\n${vertex}`, fragmentShader: fragment });
     }
     const TSL = THREE.TSL;
     const material = new THREE.MeshBasicNodeMaterial(options);
@@ -28,7 +42,12 @@ export function bindThreeS5(THREE: any, scene: any, spec: ClosedFormParticles, w
     const corner = TSL.varying(vertex);
     const radial = TSL.float(1).sub(corner.dot(corner)).max(0);
     const color = control ? SOFT_COLOR : PLUME_COLOR;
-    const fade = control && spec.soft ? TSL.varying(center.z).sub(WALL_Z).div(SOFT_DISTANCE).clamp(0, 1) : TSL.float(1);
+    let fade = TSL.float(1);
+    if (control && depth) {
+      const opaqueDepth = TSL.textureLoad(depth, TSL.ivec2(TSL.screenCoordinate));
+      const opaqueZ = TSL.perspectiveDepthToViewZ(opaqueDepth, TSL.cameraNear, TSL.cameraFar);
+      fade = TSL.varying(view.z).sub(opaqueZ).div(SOFT_DISTANCE).clamp(0, 1);
+    }
     const alpha = radial.mul(radial).mul(color[3]).mul(fade);
     material.fragmentNode = TSL.vec4(TSL.vec3(...color.slice(0, 3)).mul(alpha), control ? alpha : 0);
     return material;
@@ -43,8 +62,28 @@ export function bindThreeS5(THREE: any, scene: any, spec: ClosedFormParticles, w
     const mesh = new THREE.Mesh(geometry, materials[Number(control)]);
     mesh.frustumCulled = false;
     mesh.renderOrder = Number(control);
+    if (depth) mesh.layers.set(PARTICLE_LAYER);
     scene.add(mesh);
     return () => geometry.instanceCount;
   });
-  return s5Binding(spec, time => { clock.value = time; }, counts);
+  const binding = s5Binding(spec, time => { clock.value = time; }, counts);
+  if (!depthTarget) return binding;
+  return {
+    ...binding,
+    renderDepth() {
+      const previousTarget = renderer.getRenderTarget();
+      const previousMaterial = scene.overrideMaterial;
+      const previousLayers = camera.layers.mask;
+      try {
+        camera.layers.disable(PARTICLE_LAYER);
+        scene.overrideMaterial = depthMaterial;
+        renderer.setRenderTarget(depthTarget);
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(previousTarget);
+        scene.overrideMaterial = previousMaterial;
+        camera.layers.mask = previousLayers;
+      }
+    },
+  };
 }

@@ -550,7 +550,7 @@ function buildShadows(): Scene {
 export async function buildScene(name: string, params = new URLSearchParams()): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
-    case 'particles': return buildClosedFormParticles(params.get('soft') !== '0');
+    case 'particles': return buildClosedFormParticles(params.get('soft') !== '0', params.get('wall') === 'shifted');
     case 'static10k': return buildStatic10k();
     case 'post': return buildPostScene(buildStatic10k(), postEffects(params));
     case 'ambient': return {

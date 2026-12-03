@@ -43,6 +43,20 @@ Babylon.js now derives its directional normal offset from the world-space width 
 
 Babylon.js WebGL agrees with Babylon.js WebGPU on at least 99.98% of the mask pixels in each frame. Zorza.js fits the RGB tolerances against both references at all three frames. The reference mean still exceeds 6.17, so the overall verdict remains reference disagreement.
 
+### Lighting and ground contact
+
+An offline ray test sampled every eighth pixel in frames 60, 180 and 420. Rays intersected the same rotated caster boxes as the fixture. The analysis used points outside both spot cones and discarded pixels with a luminance step in the unshadowed reference. Open faces also needed a clear sun ray and a margin from the face edge. A ground sample counted as contact when the first blocker on its sun ray was within 0.7 m.
+
+| Renderer | Mean luminance lost on open sides (18,947 samples) | Mean luminance lost on open tops (7,494 samples) | Contact samples below half their unshadowed luminance (357 samples) |
+| --- | ---: | ---: | ---: |
+| Zorza.js | 0.88 | 0.01 | 83.75% |
+| Three.js WebGPU | 0.16 | 0.00 | 90.48% |
+| Babylon.js WebGPU, fixed world offset | 20.33 | 27.45 | 84.87% |
+| Babylon.js WebGPU, per-cascade offset | 8.08 | 7.57 | 78.15% |
+| PlayCanvas WebGPU | 14.38 | 12.95 | 84.03% |
+
+The per-cascade offset recovers direct light on the boxes and also lightens physically blocked ground near the casters. In the far cascade, 27 of 37 contact samples crossed the half-luminance threshold with Babylon.js's fixed offset. The per-cascade offset reduced that count to 17. PlayCanvas's open-top loss rises from 4.26 in cascade two to 16.39 in cascade four. This is consistent with depth-filtering and bias operating at different world scales. Additional normal offset risks losing more contact shadow. The recorded verdict is reference disagreement.
+
 [Zorza.js repeat](release-050-s1-cascade-bias-zorza-look-parity.json) · [PlayCanvas repeat](release-050-s1-cascade-bias-playcanvas-webgpu-look-parity.json) · [Babylon.js WebGL repeat](release-050-s1-cascade-bias-babylon-webgl-look-parity.json)
 
 [Zorza.js measurements](release-050-s1-far-only-zorza-look-parity.json) · [PlayCanvas measurements](release-050-s1-far-only-playcanvas-webgpu-look-parity.json)
