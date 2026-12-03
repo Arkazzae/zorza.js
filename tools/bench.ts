@@ -41,7 +41,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { bundleSizes } from './bench-bundles.ts';
-import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, STANDARD_FRAME_SCENES, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
+import {
+  BABYLON_SNAPSHOT, BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, evaluateReleaseGate,
+  FRAME_METRICS, LOAD_METRIC, LOAD_SCENES, MAC_RELEASE_MANIFEST, metricsFor, releaseMetrics, RENDER_COMPARISONS,
+  STANDARD_FRAME_SCENES, type GateMargins, type GateReport, type GateRun,
+} from './bench-gate.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench-machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench-trees.ts';
 import { build } from './build.ts';
@@ -59,8 +63,7 @@ const MODELS = join(BENCH, '.models');
 
 // `null` is the harness floor and a drift control (same work in every run); Babylon's WebGPU
 // engine runs twice: default rendering and snapshot rendering (its documented WebGPU fast path).
-const BABYLON_SNAPSHOT = 'babylon-webgpu:snapshot=fast';
-const ALL_ENGINES = ['null', 'zorza', 'three-webgpu', 'three-webgl', 'babylon-webgpu', BABYLON_SNAPSHOT, 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
+const ALL_ENGINES = ['null', 'zorza', ...RENDER_COMPARISONS];
 const BUNDLES = ['three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
 /** Physics bundles (bench/physics/entries): competitors for the browser runs, and the engine module for its size. */
 const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'engine-size'];
@@ -69,7 +72,6 @@ const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'en
  * three.js's WebGLRenderer, which --references can put in place of one (bench/README.md, Fog).
  */
 const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
-const LOAD_SCENES = ['load', 'load:ktx2'] as const;
 type LoadScene = typeof LOAD_SCENES[number];
 const isStreamScene = (value: string): boolean => value.split(':')[0] === 'stream';
 const isLoadScene = (value: string): value is LoadScene => value === 'load' || value === 'load:ktx2';
@@ -1536,7 +1538,7 @@ async function main(): Promise<void> {
       census: { type: 'boolean', default: false },
       retries: { type: 'string', default: '2' }, 'inject-fault': { type: 'string' },
       strict: { type: 'boolean', default: false }, requeue: { type: 'string', default: '1' }, 'quiet-wait': { type: 'string', default: '300' },
-      'all-modes-every-res': { type: 'boolean', default: false },
+      'all-modes-every-res': { type: 'boolean', default: false }, 'macos-release': { type: 'boolean', default: false },
       probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
       merge: { type: 'string' },
       suite: { type: 'string' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
@@ -1578,9 +1580,11 @@ async function main(): Promise<void> {
   const quick = values.quick;
   const frames = quick ? QUICK : FULL;
   const fullGate = gate?.mode === 'release' || gate?.mode === 'calibrate';
+  const macReleasePlan = values['macos-release'] || (gate?.mode === 'release' && gate.platform === 'darwin');
   const defaultBundles = fullGate && (!gate?.columns || BUNDLE_METRICS.some(metric => gate.columns?.includes(metric.id)));
   const defaultCold = fullGate && (!gate?.columns || gate.columns.includes(LOAD_METRIC.id)) ? LOAD_SCENES : ['load'];
-  const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : [...STANDARD_FRAME_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
+  const defaultScenes = macReleasePlan ? MAC_RELEASE_MANIFEST.scenes : [...STANDARD_FRAME_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
+  const scenes: readonly string[] = values.scenes ? [...new Set(values.scenes.split(','))] : defaultScenes;
   const isGlass = (scene: string): boolean => scene.split(':')[0] === 'glass';
   const hasGlass = scenes.some(isGlass);
   const hasStream = scenes.some(isStreamScene);
@@ -1593,10 +1597,19 @@ async function main(): Promise<void> {
   const requiredEngines = gate?.mode === 'calibrate' ? ['zorza', ...AA_ENGINES]
     : gate?.mode === 'release' ? ['zorza', 'zorza-aa2', 'babylon-webgpu', BABYLON_SNAPSHOT] : [];
   const engines = [...new Set([...requestedEngines, ...requiredEngines])];
+  const defaultReleaseRows = macReleasePlan && !values.engines && !engineTrees.size;
+  const releaseRows = (comparisons: readonly string[]): string[] => [...new Set(['null', 'zorza', ...comparisons, ...requiredEngines])];
   const defaultGlassRows = new Set(['null', ...glassEngines, ...AA_ENGINES]);
-  const selectedFrames = (scene: string): string[] => !values.engines && isGlass(scene)
-    ? engines.filter(engine => defaultGlassRows.has(engine)) : engines;
-  const resolutions = (values.res ?? (quick ? '1920x1080' : '1920x1080,2560x1664')).split(',').map(s => { const [w, h] = s.split('x').map(Number); return { width: w, height: h }; });
+  const selectedFrames = (scene: string): string[] => {
+    if (!values.engines && isGlass(scene)) return engines.filter(engine => defaultGlassRows.has(engine));
+    const plannedEngines = macReleasePlan && MAC_RELEASE_MANIFEST.frameEngines.get(scene);
+    if (!plannedEngines) return engines;
+    if (defaultReleaseRows) return releaseRows(plannedEngines);
+    // Apply the manifest's variants only on their own scenes and only for selected base engines.
+    return [...new Set([...engines, ...plannedEngines.filter(engine => engines.includes(engine.split(':')[0]))])];
+  };
+  const fullResolutions = MAC_RELEASE_MANIFEST.resolutions.map(([width, height]) => `${width}x${height}`).join(',');
+  const resolutions = (values.res ?? (quick ? '1920x1080' : fullResolutions)).split(',').map(s => { const [w, h] = s.split('x').map(Number); return { width: w, height: h }; });
   const gateReps = gate ? gate.mode === 'release' ? 9 : 5 : undefined;
   const reps = Number(values.reps ?? gateReps ?? (quick ? 1 : 3));
   const quietWait = Number(values['quiet-wait']);
@@ -1608,7 +1621,7 @@ async function main(): Promise<void> {
   if (doLoad && (!Number.isSafeInteger(loadReps) || loadReps < 1 || (gate?.mode === 'release' && loadReps < 9))) {
     throw new Error(gate?.mode === 'release' ? '--gate release requires at least nine cold launches' : '--load-reps expects a positive integer');
   }
-  const everyResolution = values['all-modes-every-res'] || (fullGate && gate?.platform === 'darwin');
+  const everyResolution = values['all-modes-every-res'] || macReleasePlan || (fullGate && gate?.platform === 'darwin');
   const loadResolutions = everyResolution ? resolutions : resolutions.slice(0, 1);
   const frameResolutions = (scene: string): typeof resolutions => everyResolution || !scene.includes(':') ? resolutions : resolutions.slice(0, 1);
   const doKtx2 = loadScenes.includes('load:ktx2');
@@ -1646,14 +1659,18 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate, strictMerge: values.strict });
     return;
   }
-  const suite = values.suite ?? (hasGlass || hasPost || hasStream || gate || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
+  const suite = values.suite ?? (hasGlass || hasPost || hasStream || gate || macReleasePlan || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
   if (engineTrees.size && suite !== 'render' && suite !== 'all') throw new Error('--zorza-tree requires the render suite');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   if (values['look-parity'] && (suite !== 'render' || gate)) throw new Error('--look-parity runs the render suite in a separate invocation from --gate');
   if (doBundles && (values['look-parity'] || (suite !== 'render' && suite !== 'all'))) throw new Error('the bundle scene requires render measurements');
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
-  if (suite !== 'physics' && suite !== 'quality' && !values['look-parity']) console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
+  if (suite !== 'physics' && suite !== 'quality' && !values['look-parity']) {
+    console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
+    const variants = frameScenes.flatMap(scene => selectedFrames(scene).filter(engine => !engines.includes(engine)).map(engine => `${engine} on ${scene}`));
+    if (variants.length) console.log(`bench: additional frame rows ${variants.join(', ')}`);
+  }
   // The engine is built once per suite run; the hash names the src/ + shaders/ that were measured.
   let engineHash = await hashTree(['src', 'shaders']);
   let builtAt = new Date().toISOString();
@@ -1790,7 +1807,7 @@ async function main(): Promise<void> {
     if (suite === 'all') await physics();
     return;
   }
-  const loadEngines = engines.filter(e => !e.includes(':'));
+  const loadEngines = (defaultReleaseRows ? releaseRows(MAC_RELEASE_MANIFEST.coldEngines) : engines).filter(e => !e.includes(':'));
   const loadCells = new Map<LoadScene, Map<string, Pick<LoadSpec, 'file' | 'assets'>>>();
   const alternateLoads = new Map<string, string>();
   if (doLoad) {
@@ -2049,8 +2066,7 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
 }
 
 async function performanceReport(options: GateOptions, name: string, resultsDir: string, runs: GateRun[], referenceEngine: string, invalidLaunches: boolean): Promise<GateReport> {
-  const fullProfile = options.mode === 'release' || (options.mode === 'calibrate' && !options.columns);
-  const profile = fullProfile ? releaseMetrics(options.platform, options.mode === 'release' ? 9 : 5) : metricsFor;
+  const profile = options.mode === 'calibrate' && !options.columns ? releaseMetrics(options.platform, 5) : metricsFor;
   const selectMetrics: typeof metricsFor = (group, engine) => profile(group, engine)
     .filter(metric => !options.columns || options.columns.includes(metric.id));
   const marginsFile = options.marginsFile ?? join(resultsDir, `${name}-gate-margins.json`);
@@ -2083,11 +2099,8 @@ async function performanceReport(options: GateOptions, name: string, resultsDir:
     assessLaunches(reruns, undefined, true);
     invalidLaunches ||= reruns.some(r => !r.superseded && (!r.ok || isDirty(r)));
   }
-  const report = evaluatePerformanceGate(sourceRuns, margins, options.mode === 'release' ? 9 : 5, options.mode, selectMetrics, reruns);
-  if (options.mode === 'release') {
-    report.missing = releaseCoverage(sourceRuns, options.platform);
-    if (report.missing.length) report.status = 'incomplete';
-  }
+  const report = options.mode === 'release' ? evaluateReleaseGate(sourceRuns, margins, options.platform, reruns)
+    : evaluatePerformanceGate(sourceRuns, margins, 5, 'dev', selectMetrics);
   if (invalidLaunches) report.status = 'incomplete';
   return report;
 }

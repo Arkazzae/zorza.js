@@ -134,11 +134,23 @@ export const BUNDLE_METRICS: readonly GateMetric[] = [
 ];
 
 export const STANDARD_FRAME_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'] as const;
-const MAC_RESOLUTIONS = [[1920, 1080], [2560, 1664]] as const;
-const WEBGPU_COMPARISONS = ['three-webgpu', 'babylon-webgpu', 'playcanvas-webgpu'];
-const WEBGL_COMPARISONS = ['three-webgl', 'babylon-webgl', 'playcanvas-webgl'];
-const MAC_COLD_COMPARISONS = [...WEBGPU_COMPARISONS, ...WEBGL_COMPARISONS];
-const MAC_FRAME_COMPARISONS = [...MAC_COLD_COMPARISONS, 'babylon-webgpu:snapshot=fast'];
+export const LOAD_SCENES = ['load', 'load:ktx2'] as const;
+export const BABYLON_SNAPSHOT = 'babylon-webgpu:snapshot=fast';
+export const RENDER_COMPARISONS = ['three-webgpu', 'three-webgl', 'babylon-webgpu', BABYLON_SNAPSHOT, 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'] as const;
+const MAC_RELEASE_FRAME_SCENES = [
+  ...STANDARD_FRAME_SCENES, 'animblend', 'materials', 'blend', 'particles', 'static10k:fog=1',
+  'churn', 'stream', 'physics-render', 'anchors', 'ambient', 'ambient:hemi=0', 'ambient:ibl=0',
+];
+
+export const MAC_RELEASE_MANIFEST = {
+  resolutions: [[1920, 1080], [2560, 1664]],
+  frameEngines: new Map<string, readonly string[]>(MAC_RELEASE_FRAME_SCENES.map(scene => [scene,
+    scene === 'static10k' || scene === 'static10k:merge=0' ? [...RENDER_COMPARISONS, 'three-webgpu:batch=1'] : RENDER_COMPARISONS,
+  ])),
+  coldEngines: RENDER_COMPARISONS.filter(engine => !engine.includes(':')),
+  bundleEngines: RENDER_COMPARISONS.filter(engine => engine.endsWith('-webgpu')),
+  scenes: [...MAC_RELEASE_FRAME_SCENES, ...LOAD_SCENES, 'bundle'],
+} as const;
 
 export interface GateCell extends PairedVerdict {
   engine: string;
@@ -204,7 +216,7 @@ export function releaseMetrics(platform: 'linux' | 'darwin', repetitions: GateRe
       if (width === 3840 && height === 2160) return metrics.filter(metric => metric.id === 'gpu-busy' || metric.id === 'frame-time');
       return primary || (width === 1280 && height === 720) ? metrics : [];
     }
-    if (!primary && !(width === 2560 && height === 1664)) return [];
+    if (!MAC_RELEASE_MANIFEST.resolutions.some(([w, h]) => width === w && height === h)) return [];
     if (macWebGL) return metrics.filter(metric => metric.id === 'engine-cpu' || metric.id === 'frame-time');
     // Calibrate GPU busy even if this build is CPU-bound. A later competitor can be GPU-bound.
     if (engine === 'zorza-aa2') return metrics;
@@ -234,17 +246,17 @@ function macReleaseCoverage(groups: readonly GateGroup[], frames: readonly GateG
     const absent = engines.filter(engine => !sameScene.some(group => group.rows.has(engine)));
     if (absent.length) missing.push(`${scene}${size ? ` at ${size.join('×')}` : ''} needs ${absent.join(', ')}`);
   };
-  const expectedFrames = new Map<string, Set<string>>(STANDARD_FRAME_SCENES.map(scene => [scene, new Set(MAC_FRAME_COMPARISONS)]));
+  const expectedFrames = new Map([...MAC_RELEASE_MANIFEST.frameEngines].map(([scene, engines]) => [scene, new Set(engines)]));
   for (const group of frames) {
     const expected = expectedFrames.get(group.scene) ?? new Set<string>();
     for (const engine of group.rows.keys()) if (!CONTROL_ENGINES.has(engine)) expected.add(engine);
     expectedFrames.set(group.scene, expected);
   }
-  for (const size of MAC_RESOLUTIONS) {
+  for (const size of MAC_RELEASE_MANIFEST.resolutions) {
     for (const [scene, engines] of expectedFrames) requireComparisons(scene, [...engines], size);
-    for (const scene of ['load', 'load:ktx2']) requireComparisons(scene, MAC_COLD_COMPARISONS, size);
+    for (const scene of LOAD_SCENES) requireComparisons(scene, MAC_RELEASE_MANIFEST.coldEngines, size);
   }
-  requireComparisons('bundle', WEBGPU_COMPARISONS);
+  requireComparisons('bundle', MAC_RELEASE_MANIFEST.bundleEngines);
   return missing;
 }
 
@@ -369,6 +381,13 @@ export function evaluatePerformanceGate(
   }
   const incomplete = cells.length === 0 || cells.some(cell => cell.verdict === 'incomplete');
   return { mode, status: incomplete ? 'incomplete' : cells.every(cell => cell.passed) ? 'pass' : 'fail', cells };
+}
+
+export function evaluateReleaseGate(runs: readonly GateRun[], margins: GateMargins, platform: 'linux' | 'darwin', reruns: readonly GateRun[] = []): GateReport {
+  const report = evaluatePerformanceGate(runs, margins, 9, 'release', releaseMetrics(platform, 9), reruns);
+  report.missing = releaseCoverage(runs, platform);
+  if (report.missing.length) report.status = 'incomplete';
+  return report;
 }
 
 function median(values: readonly number[]): number {
