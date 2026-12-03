@@ -1584,7 +1584,7 @@ async function main(): Promise<void> {
   const defaultBundles = fullGate && (!gate?.columns || BUNDLE_METRICS.some(metric => gate.columns?.includes(metric.id)));
   const defaultCold = fullGate && (!gate?.columns || gate.columns.includes(LOAD_METRIC.id)) ? LOAD_SCENES : ['load'];
   const defaultScenes = macReleasePlan ? MAC_RELEASE_MANIFEST.scenes : [...STANDARD_FRAME_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
-  const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : defaultScenes;
+  const scenes: readonly string[] = values.scenes ? [...new Set(values.scenes.split(','))] : defaultScenes;
   const isGlass = (scene: string): boolean => scene.split(':')[0] === 'glass';
   const hasGlass = scenes.some(isGlass);
   const hasStream = scenes.some(isStreamScene);
