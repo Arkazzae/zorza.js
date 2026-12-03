@@ -159,6 +159,15 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       generator.cascadeBlendPercentage = 0;
       generator.stabilizeCascades = true;
       configure(generator);
+      // Match the directional bias in shadow texels at the current cascade.
+      generator.getShadowMap()?.onBeforeRenderObservable.add((cascade: number) => {
+        const min = generator.getCascadeMinExtents(cascade);
+        const max = generator.getCascadeMaxExtents(cascade);
+        if (min && max) {
+          const worldTexel = Math.max(max.x - min.x, max.y - min.y) / resolution;
+          generator.normalBias = 1.5 * worldTexel;
+        }
+      });
     }
     for (const spot of spots) {
       const light = new B.SpotLight('spot', new B.Vector3(...spot.position), new B.Vector3(...spot.direction), 2 * spot.outer, 1, scene);
