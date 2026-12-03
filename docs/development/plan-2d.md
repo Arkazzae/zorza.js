@@ -130,7 +130,7 @@ Freeze scene sizes, solver settings and tolerances after validating the referenc
 | Replay | 900 ticks of seeded inputs with snapshots at ticks 300 and 600 | Node and Chrome agree at every tick, both from a fresh run and from each snapshot onward. Check event order as well as state. |
 | Broad phase and sensor churn | Sparse movement, a dense pile, mostly shared X intervals, and repeated sensor creation/removal | Seeded overlap oracle, stable event records, candidate counts, and p50/p95 step time after warm-up. |
 
-Use the Box2D manuals as references for contact, query and event behavior. Follow the repo's notice process for source-derived code. [Box2D collision](https://box2d.org/documentation/md_collision.html) · [Box2D simulation](https://box2d.org/documentation/md_simulation.html) · [Zorza third-party notices](../../THIRD_PARTY_NOTICES.md)
+Use the Box2D manuals as references for contact, query and event behavior. [Box2D collision](https://box2d.org/documentation/md_collision.html) · [Box2D simulation](https://box2d.org/documentation/md_simulation.html)
 
 The development solver passes the 12-box stack, the moving platform, the seeded sensor overlap oracle and the 1 cm wall fixture. The playground compares the digest of the 900-tick stream, including its events and continuations from snapshots at ticks 300 and 600. Run the node fixture and the same browser workload before comparing step times:
 

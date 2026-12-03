@@ -388,18 +388,10 @@ function churn(steps: number): { hashes: number[]; events: number; count: number
   return { hashes, events: ev, count };
 }
 
-test('the step works on slots: creating and destroying bodies, colliders and joints gives the bits it gave before handles had generations', () => {
-  // Recorded with the module as it was before (3cd4cc2, handles were bare slots), the same
-  // scene and inputs; the step path did not change, so neither may these. A change that moves
-  // them on purpose records the new values and says why.
-  // Re-recorded 2026-12-01: restitution takes its approach speed from the bodies' velocities
-  // between substeps instead of the transient ones inside the solver's passes (this scene has
-  // restitution 0.1, so fewer contacts bounce), and that speed is also what a contact event
-  // reports as its impact speed. Again for the same day's next change: an island woken in the
-  // middle of a narrow-phase pass has its own contacts collided in that pass (bodies here sleep
-  // and are woken by new ones). The handle bookkeeping this test guards did not change.
+test('creating and destroying bodies, colliders and joints reproduces the recorded poses and contact events', () => {
+  // 0.5.1 creates contacts in collider-slot order and computes spring coefficients from unit-mass stiffness.
   assert.deepEqual(churn(300), {
-    hashes: [3837102069, 77273852, 1576524965, 675273206, 1063020257, 1525920062, 4123382945, 1277979885, 2429945094, 201291726],
-    events: 3132437980, count: 688,
+    hashes: [1338948183, 2225461153, 1587653000, 3441135760, 3891534726, 3241581930, 592480031, 1146475588, 3635792172, 346744036],
+    events: 3324796448, count: 634,
   });
 });

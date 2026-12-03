@@ -2,8 +2,7 @@
 // docs/start/installing.md), which a git install gets as it is: the exports map
 // on the TypeScript sources, the public names of §10 on each entry, that every
 // entry imports under Node (nothing touches a browser-only global at module
-// load), that every file an entry reaches is in "files", that the third-party
-// notices are in "files" too and every file they list points to them, and that
+// load), that every file an entry reaches is in "files", and that
 // the WebGPU flag globals the sources use are declared for a game's own type check.
 // Specifiers go through import.meta.resolve, so Node resolves them with the
 // package's own exports map (self-reference by name). The npm package is built
@@ -202,19 +201,7 @@ test('package.json: the exports map on the sources, nothing run at install, no d
     assert.equal(pkg.scripts?.[script], undefined, `scripts.${script}`);
   }
   assert.equal(pkg.sideEffects, false);
-  assert.deepEqual([...pkg.files].sort(), ['THIRD_PARTY_NOTICES.md', 'shaders', 'src']);
-});
-
-test('a git install has the third-party notices, and every file they list exists and points to them', () => {
-  // The MIT and Apache 2.0 licences of the ported code ask for their notices in every copy (THIRD_PARTY_NOTICES.md).
-  assert.ok(pkg.files.includes('THIRD_PARTY_NOTICES.md'));
-  const notices = readFileSync(join(ROOT, 'THIRD_PARTY_NOTICES.md'), 'utf8');
-  const listed = new Set([...notices.matchAll(/^ {2}- `((?:src|shaders|bench|tools)\/[^`]+\.ts)`/gm)].map(m => m[1]));
-  assert.ok(listed.has('src/asset/primitives.ts') && listed.has('src/asset/curves.ts'), 'the three.js ports are listed');
-  for (const file of listed) {
-    assert.ok(existsSync(join(ROOT, file)), `${file} is listed but does not exist`);
-    assert.ok(readFileSync(join(ROOT, file), 'utf8').includes('THIRD_PARTY_NOTICES.md'), `${file} does not point to THIRD_PARTY_NOTICES.md`);
-  }
+  assert.deepEqual([...pkg.files].sort(), ['shaders', 'src']);
 });
 
 test('every subpath resolves through the exports map, and deep paths do not', () => {

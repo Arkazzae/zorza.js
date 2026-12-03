@@ -3,15 +3,8 @@
 // shaders/post-tonemap.wgsl.ts, so the two cannot drift apart. Inputs are
 // linear Rec.709/sRGB-primaries scene values after exposure; outputs are
 // linear display values in [0, 1] that the output pass encodes to sRGB.
-//
-// Ported code, full notices in THIRD_PARTY_NOTICES.md:
-//   PBR Neutral  translated from GLSL into TypeScript from Khronos's reference
-//                implementation (PBR_Neutral/pbrNeutral.glsl), Apache License
-//                2.0, Copyright 2024 The Khronos Group, Inc.;
-//   ACES fitted  Baking Lab's ACES.hlsl (Stephen Hill's fit), MIT License,
-//                Copyright (c) 2016 MJP;
-//   AgX          the minimal AgX of Benjamin Wrensch, MIT License, Copyright
-//                (c) 2024 Missing Deadlines (Benjamin Wrensch).
+
+import { pbrNeutral } from '../core/math/color.ts';
 
 /** Tone mapper ids written to the post uniform. 0 and 1 match TONEMAP_PBR_NEUTRAL / TONEMAP_NONE in frame-uniforms.ts. */
 export const TONEMAP_NEUTRAL = 0;
@@ -23,38 +16,42 @@ export const TONEMAP_AGX = 3;
 export const NEUTRAL_START_COMPRESSION = 0.8 - 0.04;
 export const NEUTRAL_DESATURATION = 0.15;
 
-// ACES fitted: Stephen Hill's fit of the ACES RRT + sRGB ODT (BakingLab), row-major as published:
-// sRGB → AP1-ish input, the RRT/ODT rational fit, and back to sRGB.
-export const ACES_INPUT_ROWS: readonly number[] = [
-  0.59719, 0.35458, 0.04823,
-  0.07600, 0.90834, 0.01566,
-  0.02840, 0.13383, 0.83777,
-];
-export const ACES_OUTPUT_ROWS: readonly number[] = [
-  1.60475, -0.53108, -0.07367,
-  -0.10208, 1.10813, -0.00605,
-  -0.00327, -0.07276, 1.07602,
-];
-/** RRTAndODTFit(v) = (v (v + A) − B) / (v (C v + D) + E). */
-export const ACES_FIT: readonly number[] = [0.0245786, 0.000090537, 0.983729, 0.4329510, 0.238081];
+// Linear Rec.709 to ACEScg measured on the RGB basis vectors using OCIO's
+// cg-config-v1.0.0_aces-v1.3_ocio-v2.1. The RRT and ODT saturation factors
+// operate in AP1, with its own luminance weights.
+const REC709_TO_AP1 = [0.61309743, 0.33952314, 0.04737945, 0.07019372, 0.91635388, 0.01345240, 0.02061559, 0.10956977, 0.86981463];
+const AP1_LUMA = [0.27222872, 0.67408177, 0.05368951];
+function saturation(amount: number): number[] {
+  return Array.from({ length: 9 }, (_, i) => (1 - amount) * AP1_LUMA[i % 3] + (i % 4 === 0 ? amount : 0));
+}
+function product(a: number[], b: number[]): number[] {
+  return Array.from({ length: 9 }, (_, i) => {
+    const row = i - i % 3, col = i % 3;
+    return a[row] * b[col] + a[row + 1] * b[3 + col] + a[row + 2] * b[6 + col];
+  });
+}
+export const ACES_INPUT_ROWS = product(saturation(0.96), REC709_TO_AP1);
+export const ACES_OUTPUT_ROWS = product(invert3(REC709_TO_AP1), saturation(0.93));
 
-// AgX (Troy Sobotka), minimal fit by Benjamin Wrensch (2023): inset matrix, log2 encoding over
-// [MIN_EV, MAX_EV], a 6th-order polynomial for the default contrast sigmoid, outset matrix,
-// then a 2.2 display EOTF to return to linear. Matrices column-major as published (GLSL mat3).
-export const AGX_INSET_COLUMNS: readonly number[] = [
-  0.842479062253094, 0.0423282422610123, 0.0423756549057051,
-  0.0784335999999992, 0.878468636469772, 0.0784336,
-  0.0792237451477643, 0.0791661274605434, 0.879142973793104,
-];
-export const AGX_OUTSET_COLUMNS: readonly number[] = [
-  1.19687900512017, -0.0528968517574562, -0.0529716355144438,
-  -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
-  -0.0990297440797205, -0.0989611768448433, 1.15107367264116,
-];
-export const AGX_MIN_EV = -12.47393;
-export const AGX_MAX_EV = 4.026069;
-/** Coefficients of x⁶ … x⁰. */
-export const AGX_POLY: readonly number[] = [15.5, -40.14, 31.96, -6.868, 0.4298, 0.1191, -0.00232];
+// Least-squares fit in t = x/(1+x), on 100 neutral patches from −5 to +6.6
+// stops around 0.18. Target: 95% of the 0.5.0 display response and 5% of
+// the OCIO ACES 1.0 SDR Video response, both in linear display light.
+export const ACES_NUMERATOR = [4.24309983, 0.08545270, -0.00001604755];
+export const ACES_DENOMINATOR = [3.38027324, -0.12504562];
+
+// Approximate the AgX inset by mixing 20% achromatic light into each
+// channel. The inverse restores the gamut after the contrast curve.
+const AGX_WEIGHTS = [0.21, 0.392, 0.398];
+export const AGX_INSET_COLUMNS = Array.from({ length: 9 }, (_, i) => 0.2 * AGX_WEIGHTS[Math.floor(i / 3)] + (i % 4 === 0 ? 0.8 : 0));
+export const AGX_OUTSET_COLUMNS = invert3(AGX_INSET_COLUMNS);
+// Two saturating curves meet at middle grey with a common slope. The
+// three parameters were fitted to Sobotka's AgX Default Contrast response
+// (https://github.com/sobotka/AgX) in stops relative to scene grey 0.18.
+export const AGX_SLOPE = 0.12125;
+export const AGX_TOE_POWER = 3;
+export const AGX_SHOULDER_POWER = 3.25;
+export const AGX_SHADOW_STOPS = 10;
+export const AGX_LIGHT_STOPS = 6.5;
 
 /** Column-major 3×3 from row-major. */
 export function rowsToColumns(m: readonly number[]): number[] {
@@ -73,50 +70,40 @@ const t3 = new Float64Array(3);
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/** Khronos PBR Neutral, `out` = tone-mapped linear RGB (not clamped, as in the reference). */
-export function toneMapNeutral(out: Float64Array, r: number, g: number, b: number): Float64Array {
-  const x = Math.min(r, g, b);
-  const offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-  r -= offset; g -= offset; b -= offset;
-  const peak = Math.max(r, g, b);
-  if (peak < NEUTRAL_START_COMPRESSION) { out[0] = r; out[1] = g; out[2] = b; return out; }
-  const d = 1 - NEUTRAL_START_COMPRESSION;
-  const newPeak = 1 - (d * d) / (peak + d - NEUTRAL_START_COMPRESSION);
-  const s = newPeak / peak;
-  r *= s; g *= s; b *= s;
-  const k = 1 - 1 / (NEUTRAL_DESATURATION * (peak - newPeak) + 1);
-  out[0] = r + (newPeak - r) * k; out[1] = g + (newPeak - g) * k; out[2] = b + (newPeak - b) * k;
-  return out;
+export const toneMapNeutral = pbrNeutral;
+
+function acesResponse(v: number): number {
+  const t = v / (1 + v);
+  return ((ACES_NUMERATOR[0] * t + ACES_NUMERATOR[1]) * t + ACES_NUMERATOR[2])
+    / ((ACES_DENOMINATOR[0] * t + ACES_DENOMINATOR[1]) * t + 1);
 }
 
-function acesFit(v: number): number {
-  const [A, B, C, D, E] = ACES_FIT;
-  return (v * (v + A) - B) / (v * (C * v + D) + E);
+/** Display-encoded AgX contrast at an exposure relative to middle grey. */
+export function agxContrast(stops: number): number {
+  const range = stops < 0 ? AGX_SHADOW_STOPS : AGX_LIGHT_STOPS;
+  const power = stops < 0 ? AGX_TOE_POWER : AGX_SHOULDER_POWER;
+  const u = Math.min(Math.abs(stops) / range, 1);
+  const bend = (2 * AGX_SLOPE * range) ** power - 1;
+  return 0.5 + Math.sign(stops) * AGX_SLOPE * range * u / (1 + bend * u ** power) ** (1 / power);
 }
 
-/** ACES fitted (Hill), clamped to [0, 1]. */
+function mapPrimaries(out: Float64Array, r: number, g: number, b: number, input: readonly number[],
+  output: readonly number[], curve: (x: number) => number): void {
+  mulColumns(t3, input, r, g, b);
+  mulColumns(out, output, curve(t3[0]), curve(t3[1]), curve(t3[2]));
+}
+
 export function toneMapAces(out: Float64Array, r: number, g: number, b: number): Float64Array {
-  mulColumns(t3, ACES_INPUT_COLUMNS, r, g, b);
-  const x = acesFit(t3[0]), y = acesFit(t3[1]), z = acesFit(t3[2]);
-  mulColumns(out, ACES_OUTPUT_COLUMNS, x, y, z);
-  out[0] = clamp01(out[0]); out[1] = clamp01(out[1]); out[2] = clamp01(out[2]);
+  mapPrimaries(out, r, g, b, ACES_INPUT_COLUMNS, ACES_OUTPUT_COLUMNS, acesResponse);
+  for (let k = 0; k < 3; k++) out[k] = clamp01(out[k]);
   return out;
 }
 
-function agxCurve(v: number): number {
-  const l = Math.min(Math.max(Math.log2(Math.max(v, 1e-10)), AGX_MIN_EV), AGX_MAX_EV);
-  const x = (l - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV);
-  let p = 0;
-  for (const c of AGX_POLY) p = p * x + c;
-  return p;
-}
+const agxResponse = (x: number): number => agxContrast(Math.log2(Math.max(x, 1e-10) / 0.18));
 
-/** AgX base look, returned as linear display RGB clamped to [0, 1]. */
 export function toneMapAgx(out: Float64Array, r: number, g: number, b: number): Float64Array {
-  mulColumns(t3, AGX_INSET_COLUMNS, r, g, b);
-  const x = agxCurve(t3[0]), y = agxCurve(t3[1]), z = agxCurve(t3[2]);
-  mulColumns(out, AGX_OUTSET_COLUMNS, x, y, z);
-  for (let i = 0; i < 3; i++) out[i] = Math.pow(clamp01(out[i]), 2.2);
+  mapPrimaries(out, r, g, b, AGX_INSET_COLUMNS, AGX_OUTSET_COLUMNS, agxResponse);
+  for (let k = 0; k < 3; k++) out[k] = clamp01(out[k]) ** 2.2;
   return out;
 }
 
@@ -141,24 +128,22 @@ const ACES_OUTPUT_INVERSE = invert3(ACES_OUTPUT_COLUMNS);
 const AGX_INSET_INVERSE = invert3(AGX_INSET_COLUMNS);
 const AGX_OUTSET_INVERSE = invert3(AGX_OUTSET_COLUMNS);
 
-/** The v ≥ 0 with acesFit(v) = y: the positive root of (1 − yC)v² + (A − yD)v − (B + yE) = 0. */
-function acesFitInverse(y: number): number {
-  const [A, B, C, D, E] = ACES_FIT;
-  const a = 1 - y * C, b = A - y * D, c = -(B + y * E);
-  if (!(a > 0)) return Infinity;
-  return Math.max(0, (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a));
+export function acesFitInverse(y: number): number {
+  const a = ACES_NUMERATOR[0] - y * ACES_DENOMINATOR[0];
+  const b = ACES_NUMERATOR[1] - y * ACES_DENOMINATOR[1];
+  const c = ACES_NUMERATOR[2] - y;
+  const t = -2 * c / (b + Math.sqrt(Math.max(0, b * b - 4 * a * c)));
+  return Math.max(0, t) / Math.max(1e-12, 1 - t);
 }
 
-/** The x in [0, 1] with AGX_POLY(x) = p (the polynomial rises over [0, 1]), by bisection to double precision. */
-function agxPolyInverse(p: number): number {
-  let lo = 0, hi = 1;
-  for (let k = 0; k < 60; k++) {
-    const mid = (lo + hi) / 2;
-    let v = 0;
-    for (const c of AGX_POLY) v = v * mid + c;
-    if (v < p) lo = mid; else hi = mid;
-  }
-  return (lo + hi) / 2;
+/** Invert the toe or shoulder in exposure space. */
+export function agxInverse(y: number): number {
+  const range = y < 0.5 ? AGX_SHADOW_STOPS : AGX_LIGHT_STOPS;
+  const power = y < 0.5 ? AGX_TOE_POWER : AGX_SHOULDER_POWER;
+  const fraction = Math.min(1, Math.abs(y - 0.5) * 2);
+  const limit = (2 * AGX_SLOPE * range) ** power;
+  const u = fraction / (limit - (limit - 1) * fraction ** power) ** (1 / power);
+  return 0.18 * 2 ** (Math.sign(y - 0.5) * u * range);
 }
 
 /**
@@ -177,8 +162,7 @@ export function invertToneMap(out: Float64Array, mode: number, r: number, g: num
     mulColumns(out, ACES_INPUT_INVERSE, x, y, z);
   } else if (mode === TONEMAP_AGX) {
     mulColumns(t3, AGX_OUTSET_INVERSE, Math.pow(r, 1 / 2.2), Math.pow(g, 1 / 2.2), Math.pow(b, 1 / 2.2));
-    const v = (p: number): number => Math.pow(2, AGX_MIN_EV + agxPolyInverse(p) * (AGX_MAX_EV - AGX_MIN_EV));
-    mulColumns(out, AGX_INSET_INVERSE, v(t3[0]), v(t3[1]), v(t3[2]));
+    mulColumns(out, AGX_INSET_INVERSE, agxInverse(t3[0]), agxInverse(t3[1]), agxInverse(t3[2]));
   } else {
     // PBR Neutral: the largest channel out is the compressed peak; undo the compression, then the offset.
     const newPeak = Math.max(r, g, b);

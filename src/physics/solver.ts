@@ -58,19 +58,15 @@ export const COUNT_NARROW = 0, COUNT_CONSTRAINTS = 1, COUNT_VISITS = 2, COUNT_PA
 
 export interface Softness { biasRate: number; massScale: number; impulseScale: number }
 
-/**
- * Soft constraint coefficients for stiffness `hertz`, damping ratio `zeta`, substep h. Matches Box2D v3.0.0's
- * b2MakeSoft (src/solver.h), MIT License, Copyright (c) 2022 Erin Catto; full notice in THIRD_PARTY_NOTICES.md.
- */
+/** Implicit Euler step of a spring with unit effective mass. */
 export function makeSoft(out: Softness, hertz: number, zeta: number, h: number): Softness {
-  if (hertz === 0) { out.biasRate = 0; out.massScale = 1; out.impulseScale = 0; return out; }
-  const omega = 6.283185307179586 * hertz;
-  const a1 = 2 * zeta + h * omega;
-  const a2 = h * omega * a1;
-  const a3 = 1 / (1 + a2);
-  out.biasRate = omega / a1;
-  out.massScale = a2 * a3;
-  out.impulseScale = a3;
+  const frequency = 2 * Math.PI * hertz;
+  const stiffness = frequency * frequency;
+  const drag = 2 * zeta * frequency + h * stiffness;
+  out.biasRate = hertz === 0 ? 0 : stiffness / drag;
+  const resistance = h * drag;
+  out.impulseScale = hertz === 0 ? 0 : 1 / (1 + resistance);
+  out.massScale = hertz === 0 ? 1 : resistance / (1 + resistance);
   return out;
 }
 

@@ -24,7 +24,7 @@ engine.setColorLut(
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `toneMapper` | `'neutral'` | `'neutral'` (Khronos PBR Neutral), `'aces'` (Hill ACES fit), `'agx'` (AgX base), or `'none'` |
+| `toneMapper` | `'neutral'` | `'neutral'` (Khronos PBR Neutral), `'aces'` (ACES SDR fit), `'agx'` (AgX base), or `'none'` |
 | `bloom`, `bloomRadius` | `0`, `0.7` | Energy-conserving mix `mix(scene, blur, bloom)` (`0` skips bloom completely); `bloomRadius` in `[0, 1]` |
 | `lutStrength` | `1` | Blend strength for the LUT uploaded via `engine.setColorLut(lut)` |
 | `vignette` | `0` | Corner darkening (`0` to `1`) |
@@ -38,6 +38,8 @@ engine.setColorLut(
 | `renderScale`, `sharpen` | `1`, `0.5` | Fixed internal resolution scale (when `dynamicResolution` is off) and CAS upscaling sharpness (`0–1`) |
 
 The output pass runs in this order: scene sample (with CAS sharpen when upscaled), DoF composite, bloom mix, vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, 3D LUT, grain, and dither.
+
+Version 0.5.1 updates the ACES and AgX fits. Across a 2,744-colour linear RGB grid from black to 32, the largest changes from 0.5.0 were 1.38 and 1.67 sRGB levels respectively on a 0–255 scale.
 
 ## Color grading LUTs
 

@@ -1,9 +1,5 @@
 // Column-major 4×4 matrices on Float32Array(16), column vectors:
 // element (row r, column c) is m[c * 4 + r]; mul(out, a, b) computes a · b.
-//
-// invert matches gl-matrix v3.4.4's mat4.invert, MIT License, Copyright (c)
-// 2015-2025, Brandon Jones, Colin MacKenzie IV; full notice in
-// THIRD_PARTY_NOTICES.md.
 
 export type Mat4 = Float32Array;
 export type Mat4Like = ArrayLike<number>;
@@ -55,38 +51,27 @@ export function transpose(out: Mat4, a: Mat4Like): Mat4 {
   return out;
 }
 
+// Each row of the inverse is the normal to the other three columns in 4D,
+// scaled so that its dot product with its own column is one. Compute all
+// cofactors before committing the result so out can alias a.
+const cofactors = new Float64Array(16);
+
 /** Returns false (and leaves out untouched) when a is singular. */
 export function invert(out: Mat4, a: Mat4Like): boolean {
-  const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
-  const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
-  const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
-  const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
-  const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10;
-  const b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11;
-  const b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
-  const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30;
-  const b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31;
-  const b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
-  const det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
-  // det − det is NaN for ±Infinity and NaN; avoids a Number.isFinite call in the frame path.
-  if (det === 0 || det - det !== 0) return false;
-  const d = 1 / det;
-  out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * d;
-  out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * d;
-  out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * d;
-  out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * d;
-  out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * d;
-  out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * d;
-  out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * d;
-  out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * d;
-  out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * d;
-  out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * d;
-  out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * d;
-  out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * d;
-  out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * d;
-  out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * d;
-  out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * d;
-  out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * d;
+  for (let col = 0; col < 4; col++) {
+    const u = 4 * ((col + 1) % 4), v = 4 * ((col + 2) % 4), w = 4 * ((col + 3) % 4);
+    for (let row = 0; row < 4; row++) {
+      const i = (row + 1) % 4, j = (row + 2) % 4, k = (row + 3) % 4;
+      const areaI = a[v + j] * a[w + k] - a[v + k] * a[w + j];
+      const areaJ = a[v + k] * a[w + i] - a[v + i] * a[w + k];
+      const areaK = a[v + i] * a[w + j] - a[v + j] * a[w + i];
+      const volume = a[u + i] * areaI + a[u + j] * areaJ + a[u + k] * areaK;
+      cofactors[4 * row + col] = ((row + col) & 1) ? -volume : volume;
+    }
+  }
+  const det = a[0] * cofactors[0] + a[1] * cofactors[4] + a[2] * cofactors[8] + a[3] * cofactors[12];
+  if (det === 0 || !Number.isFinite(det)) return false;
+  for (let i = 0; i < 16; i++) out[i] = cofactors[i] / det;
   return true;
 }
 

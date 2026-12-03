@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rewriteSpecifiers } from '../../tools/build.ts';
 import {
   buildPackage, compilerFromEnv, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
-  NOTICES, publishedManifest, reachedFiles, referenceDirectives, type PackageResult, type RepoManifest,
+  publishedManifest, reachedFiles, referenceDirectives, type PackageResult, type RepoManifest,
 } from '../../tools/build-package.ts';
 import { allowedInTarball, tarballProblems } from '../../tools/check-package.ts';
 
@@ -90,9 +90,8 @@ describe('the published package.json', () => {
     assert.equal(published.types, (published.exports['.'] as { types: string }).types);
   });
 
-  test('ships dist/ and the third-party notices with a CLI and no install scripts', () => {
-    // npm adds package.json, README.md and LICENSE by itself; THIRD_PARTY_NOTICES.md only when "files" names it.
-    assert.deepEqual(published.files, [DIST, NOTICES]);
+  test('ships dist/ with a CLI and no install scripts', () => {
+    assert.deepEqual(published.files, [DIST]);
     assert.deepEqual(published.bin, { zorzajs: './dist/tools/cli.js' });
     assert.equal(published.sideEffects, false);
     for (const field of ['scripts', 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'engines', 'private']) {
@@ -100,8 +99,8 @@ describe('the published package.json', () => {
     }
   });
 
-  test('the tarball filter accepts the manifest, readme, licence, third-party notices and dist/ only', () => {
-    for (const p of ['package.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'dist/src/index.js', 'dist/src/index.d.ts']) {
+  test('the tarball filter accepts the manifest, readme, licence and dist/ only', () => {
+    for (const p of ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts']) {
       assert.ok(allowedInTarball(p), p);
     }
     for (const p of ['src/index.ts', 'test/package/entry.test.ts', 'tools/build.ts', 'examples/viewer/main.ts', 'dist/src/index.ts', 'dist/x.map']) {
@@ -109,11 +108,11 @@ describe('the published package.json', () => {
     }
   });
 
-  test('the contents check fails a tarball without the third-party notices, the licence or the readme', () => {
+  test('the contents check fails a tarball without the licence or the readme', () => {
     const exportsMap = { '.': { types: './dist/src/index.d.ts', default: './dist/src/index.js' }, './package.json': './package.json' };
-    const full = ['package.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/tools/cli.js'];
+    const full = ['package.json', 'README.md', 'LICENSE', 'dist/src/index.js', 'dist/src/index.d.ts', 'dist/tools/cli.js'];
     assert.deepEqual(tarballProblems(full, exportsMap), []);
-    for (const file of ['THIRD_PARTY_NOTICES.md', 'LICENSE', 'README.md']) {
+    for (const file of ['LICENSE', 'README.md']) {
       assert.deepEqual(tarballProblems(full.filter(p => p !== file), exportsMap), [`missing ${file}`], file);
     }
     assert.deepEqual(tarballProblems([...full, 'src/index.ts'], exportsMap), ['unexpected src/index.ts']);
@@ -174,8 +173,8 @@ describe('a JavaScript-only build of the entries', () => {
   });
   after(async () => { await rm(dir, { recursive: true, force: true }); });
 
-  test('writes the .js of every source the entries reach, the manifest, README.md, LICENSE and THIRD_PARTY_NOTICES.md, and nothing else', () => {
-    const expected = ['LICENSE', 'README.md', NOTICES, 'package.json', ...result.sources.filter(s => !s.endsWith('.d.ts')).map(jsPathOf)].sort();
+  test('writes the .js of every source the entries reach, the manifest, README.md and LICENSE, and nothing else', () => {
+    const expected = ['LICENSE', 'README.md', 'package.json', ...result.sources.filter(s => !s.endsWith('.d.ts')).map(jsPathOf)].sort();
     assert.deepEqual(result.files, expected);
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
   });
@@ -187,13 +186,6 @@ describe('a JavaScript-only build of the entries', () => {
       assert.equal(js.length, ts.length, source);
       assert.deepEqual(js.split('\n').map(l => l.length), ts.split('\n').map(l => l.length), source);
       assert.deepEqual(leftoverTsSpecifiers(js), [], source);
-    }
-  });
-
-  test('the .js of a file with ported code keeps the comment that points to the third-party notices', async () => {
-    for (const source of ['src/asset/primitives.ts', 'src/asset/curves.ts', 'src/physics/broadphase.ts', 'shaders/post-tonemap.wgsl.ts']) {
-      const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
-      assert.ok(js.includes(NOTICES), source);
     }
   });
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACES_INPUT_WGSL, ACES_OUTPUT_WGSL, AGX_INSET_COLUMNS, AGX_MAX_EV, AGX_MIN_EV, AGX_POLY, debugRampValue, linearToSrgb,
+  ACES_INPUT_WGSL, ACES_OUTPUT_WGSL, AGX_INSET_COLUMNS, AGX_SLOPE, AGX_SHOULDER_POWER, AGX_TOE_POWER, agxContrast, agxInverse, debugRampValue, linearToSrgb,
   rowsToColumns, toneMap, toneMapAces, toneMapAgx, toneMapNeutral, wgslFloat, TONEMAP_ACES, TONEMAP_AGX, TONEMAP_LINEAR, TONEMAP_NEUTRAL,
   ACES_INPUT_ROWS,
 } from '../../src/render/post-tonemap.ts';
@@ -37,27 +37,21 @@ test('PBR Neutral: identity minus the toe offset below the shoulder, published s
   }
 });
 
-test('ACES fitted (Hill): rows of both matrices sum to one, so grey follows the rational fit', () => {
-  for (let r = 0; r < 3; r++) near(ACES_INPUT_ROWS[r * 3] + ACES_INPUT_ROWS[r * 3 + 1] + ACES_INPUT_ROWS[r * 3 + 2], 1, 1e-4);
-  // RRTAndODTFit(1) = (1.0245786 − 0.000090537) / (0.983729 + 0.432951 + 0.238081).
-  near(toneMapAces(o, 1, 1, 1)[1], (1.0245786 - 0.000090537) / 1.654761, 2e-4);
+test('ACES keeps black, middle grey, diffuse white and clipped highlights on the SDR response', () => {
+  for (let r = 0; r < 3; r++) near(ACES_INPUT_ROWS.slice(r * 3, r * 3 + 3).reduce((a, b) => a + b), 1, 1e-6);
+  near(toneMapAces(o, 1, 1, 1)[1], 0.6191, 5e-4);
   near(toneMapAces(o, 0.18, 0.18, 0.18)[1], 0.1056, 5e-4);
-  assert.equal(toneMapAces(o, 0, 0, 0)[0], 0, 'black clamps to 0');
+  assert.equal(toneMapAces(o, 0, 0, 0)[0], 0);
   near(toneMapAces(o, 1e4, 1e4, 1e4)[0], 1, 1e-3);
 });
 
-test('AgX: mid grey lands at display 0.5 (log encoding + sigmoid), saturated warm colours keep their hue order', () => {
-  // log2(0.18) normalised over [MIN_EV, MAX_EV] ≈ 0.606; the sigmoid gives ≈ 0.497 display-encoded.
-  const x = (Math.log2(0.18) - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV);
-  near(x, 0.60606, 1e-4);
-  let p = 0;
-  for (const c of AGX_POLY) p = p * x + c;
-  near(p, 0.4968, 5e-4);
-  near(Math.pow(toneMapAgx(o, 0.18, 0.18, 0.18)[0], 1 / 2.2), 0.4968, 2e-3);
+test('AgX contrast spans 16.5 stops with a continuous slope at grey and an invertible shoulder', () => {
+  near(agxContrast(-10), 0, 1e-12);
+  near(agxContrast(6.5), 1, 1e-12);
+  near(Math.pow(toneMapAgx(o, 0.18, 0.18, 0.18)[0], 1 / 2.2), 0.5, 1e-10);
+  for (let ev = -10; ev <= 6.5; ev += 0.25) near(agxInverse(agxContrast(ev)), 0.18 * 2 ** ev, 1e-10);
   const [r, g, b] = toneMapAgx(o, 4, 1.2, 0.2);
   assert.ok(r > g && g > b, 'orange stays orange');
-  // Inset matrix columns are the published GLSL mat3 columns.
-  assert.equal(AGX_INSET_COLUMNS.length, 9);
 });
 
 test('tone mapper ids match the frame uniform constants and dispatch to the right operator', () => {
@@ -82,8 +76,7 @@ test('sRGB encoding reference points', () => {
 test('WGSL tone mappers and debug ramp are generated from the TypeScript constants', () => {
   assert.ok(tonemapWgsl.includes(ACES_INPUT_WGSL) && tonemapWgsl.includes(ACES_OUTPUT_WGSL));
   assert.equal(ACES_INPUT_WGSL, `mat3x3f(${rowsToColumns(ACES_INPUT_ROWS).map(wgslFloat).join(', ')})`);
-  for (const c of AGX_POLY) assert.ok(tonemapWgsl.includes(wgslFloat(c)), `poly ${c}`);
-  assert.ok(tonemapWgsl.includes(wgslFloat(AGX_MIN_EV)) && tonemapWgsl.includes(wgslFloat(AGX_MAX_EV)));
+  for (const c of [AGX_SLOPE, AGX_TOE_POWER, AGX_SHOULDER_POWER, ...AGX_INSET_COLUMNS]) assert.ok(tonemapWgsl.includes(wgslFloat(c)));
   assert.ok(outputWgsl.includes(tonemapWgsl), 'the output pass embeds the chunk');
   // Ramp CPU twin: band 0 is white at 2^(−8 + 14 u); the last band is a dark linear gradient.
   near(debugRampValue(o, 0.5, 0.01)[0], 2 ** -1, 1e-12);

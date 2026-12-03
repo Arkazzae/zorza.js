@@ -1228,6 +1228,7 @@ export class World {
       let end = this.movingTree.query(x0, y0, z0, x1, y1, z1, buf, 0);
       const movingEnd = end;
       if (C.tree[c] === 1) end = this.staticTree.query(x0, y0, z0, x1, y1, z1, buf, end);
+      let fresh = 0;
       for (let j = 0; j < end; j++) {
         const d = (j < movingEnd ? this.movingTree : this.staticTree).data[buf[j]];
         if (d === c) continue;
@@ -1236,8 +1237,21 @@ export class World {
         const lo = c < d ? c : d, hi = c < d ? d : c;
         if (this.pairs.find(lo, hi) >= 0) continue;
         if (!this.shouldCollide(c, d)) continue;
-        this.createContact(c, d);
+        buf[fresh++] = d;
       }
+      // Contact slots determine constraint iteration order. Make that order
+      // independent of tree traversal, including after restoring older trees.
+      let gap = 1;
+      while (gap * 3 + 1 < fresh) gap = gap * 3 + 1;
+      for (; gap > 0; gap = Math.floor(gap / 3)) {
+        for (let j = gap; j < fresh; j++) {
+          const value = buf[j];
+          let k = j;
+          while (k >= gap && buf[k - gap] > value) { buf[k] = buf[k - gap]; k -= gap; }
+          buf[k] = value;
+        }
+      }
+      for (let j = 0; j < fresh; j++) this.createContact(c, buf[j]);
     }
     for (let i = 0; i < n; i++) C.moved[this.moveBuf[i]] = 0;
     this.moveMeta[0] = 0;

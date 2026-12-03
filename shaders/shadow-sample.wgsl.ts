@@ -8,50 +8,39 @@
 // towards the light (constant bias). Casters add a slope-scaled bias in the
 // depth pipeline (shadow-pipelines.ts). textureSampleCompareLevel because the
 // light loops are non-uniform control flow.
-//
-// shadowPcf follows SampleShadowMapOptimizedPCF (the 5×5 case) of MJP's
-// Shadows sample, Shadows/Mesh.hlsl, MIT License, Copyright (c) 2016 MJP; full
-// notice in THIRD_PARTY_NOTICES.md.
 
 export default /* wgsl */ `
 fn shadowTap(uv: vec2f, rect: vec4f, page: i32, depth: f32) -> f32 {
   return textureSampleCompareLevel(shadowAtlas, shadowSampler, clamp(uv, rect.xy, rect.zw), page, depth);
 }
 
-// 5×5 tent-weighted PCF from 9 bilinear comparison taps (Castaño 2013, the
-// filter of The Witness): smooth, so edges do not flicker as texels move.
+// A separable five-texel footprint with weights [1, 3, 4, 3, 1].
+// Subtexel translation splits each coefficient over neighbouring texels.
+// Pack two adjacent weights into the position and weight of a linear tap.
+fn shadowPair(pair: u32, fraction: vec2f) -> vec4f {
+  let kernel = array<f32, 7>(0.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0);
+  let i = pair * 2u;
+  let left = mix(vec2f(kernel[i + 1u]), vec2f(kernel[i]), fraction);
+  let right = mix(vec2f(kernel[i + 2u]), vec2f(kernel[i + 1u]), fraction);
+  let weight = left + right;
+  return vec4f(vec2f(f32(i) - 2.0) + right / weight, weight);
+}
+
 fn shadowPcf(view: u32, P: vec3f) -> f32 {
-  let h = frame.shadowMatrices[view] * vec4f(P, 1.0);
-  let p = h.xyz / h.w;
-  let rect = frame.shadowRects[view];
-  let page = i32(frame.shadowParams[view].x);
-  let size = frame.shadowAtlas.x;
-  let inv = frame.shadowAtlas.y;
-  let uv = p.xy * size;
-  let base = floor(uv + 0.5);
-  let s = uv.x + 0.5 - base.x;
-  let t = uv.y + 0.5 - base.y;
-  let b = (base - 0.5) * inv;
-  let uw0 = 4.0 - 3.0 * s;
-  let uw2 = 1.0 + 3.0 * s;
-  let u0 = (3.0 - 2.0 * s) / uw0 - 2.0;
-  let u1 = (3.0 + s) / 7.0;
-  let u2 = s / uw2 + 2.0;
-  let vw0 = 4.0 - 3.0 * t;
-  let vw2 = 1.0 + 3.0 * t;
-  let v0 = (3.0 - 2.0 * t) / vw0 - 2.0;
-  let v1 = (3.0 + t) / 7.0;
-  let v2 = t / vw2 + 2.0;
-  var sum = uw0 * vw0 * shadowTap(b + vec2f(u0, v0) * inv, rect, page, p.z);
-  sum += 7.0 * vw0 * shadowTap(b + vec2f(u1, v0) * inv, rect, page, p.z);
-  sum += uw2 * vw0 * shadowTap(b + vec2f(u2, v0) * inv, rect, page, p.z);
-  sum += uw0 * 7.0 * shadowTap(b + vec2f(u0, v1) * inv, rect, page, p.z);
-  sum += 49.0 * shadowTap(b + vec2f(u1, v1) * inv, rect, page, p.z);
-  sum += uw2 * 7.0 * shadowTap(b + vec2f(u2, v1) * inv, rect, page, p.z);
-  sum += uw0 * vw2 * shadowTap(b + vec2f(u0, v2) * inv, rect, page, p.z);
-  sum += 7.0 * vw2 * shadowTap(b + vec2f(u1, v2) * inv, rect, page, p.z);
-  sum += uw2 * vw2 * shadowTap(b + vec2f(u2, v2) * inv, rect, page, p.z);
-  return sum * (1.0 / 144.0);
+  let clip = frame.shadowMatrices[view] * vec4f(P, 1.0);
+  let coord = clip.xyz / clip.w;
+  let grid = coord.xy * frame.shadowAtlas.x + 0.5;
+  let origin = floor(grid) - 0.5;
+  let phase = fract(grid);
+  let taps = array<vec4f, 3>(shadowPair(0u, phase), shadowPair(1u, phase), shadowPair(2u, phase));
+  var result = 0.0;
+  for (var y = 0u; y < 3u; y++) {
+    for (var x = 0u; x < 3u; x++) {
+      let uv = (origin + vec2f(taps[x].x, taps[y].y)) * frame.shadowAtlas.y;
+      result += taps[x].z * taps[y].w * shadowTap(uv, frame.shadowRects[view], i32(frame.shadowParams[view].x), coord.z);
+    }
+  }
+  return result / 144.0;
 }
 
 // Cube face of a direction from a point light: +X −X +Y −Y +Z −Z (shadow-math.ts cubeFace).

@@ -2,8 +2,8 @@
 // would meet it: packs it, installs the tarball into throwaway projects in a
 // temporary directory and checks
 //
-//   contents   the tarball holds package.json, README.md, LICENSE,
-//              THIRD_PARTY_NOTICES.md and dist/ only, every export target is
+//   contents   the tarball holds package.json, README.md, LICENSE
+//              and dist/ only, every export target is
 //              in it, every library .js has its .d.ts, and the CLI is in it;
 //   types      tsc --noEmit on a file that imports every entry, with a strict
 //              consumer tsconfig (strict, noUncheckedIndexedAccess,
@@ -46,7 +46,7 @@ const WEBGPU_TYPES = '@webgpu/types';
 const WEBGPU_TYPES_VERSION = '0.1.74';
 export const VITE_VERSION = '8.4.0';
 
-/** Paths a published tarball must hold besides the built files: manifest, readme, licence and third-party notices. */
+/** Paths a published tarball must hold besides the built files: manifest, readme and licence. */
 export const REQUIRED_IN_TARBALL: readonly string[] = ['package.json', ...ROOT_FILES];
 
 /** Paths a published tarball may hold: those it must hold and the built files. */

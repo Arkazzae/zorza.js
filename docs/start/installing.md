@@ -19,7 +19,7 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
 | `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
-| `npm install --save-exact zorzajs@0.5.0` | `"0.5.0"` | Pins an exact version; `npm update` leaves it alone. |
+| `npm install --save-exact zorzajs@0.5.1` | `"0.5.1"` | Pins an exact version; `npm update` leaves it alone. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
 | `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 

@@ -27,31 +27,23 @@ export function luminance(r: number, g: number, b: number): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/**
- * Khronos PBR Neutral tone mapping, reference CPU implementation matching
- * shaders/output.wgsl.ts (used by tests and tools). Translated from GLSL into
- * TypeScript from Khronos's reference implementation
- * (PBR_Neutral/pbrNeutral.glsl), Apache License 2.0, Copyright 2024 The
- * Khronos Group, Inc.; full notice in THIRD_PARTY_NOTICES.md.
+/** Khronos PBR Neutral, evaluated as a peak and distances from that peak.
+ * Equations: https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral#pbr-neutral-specification
  */
-export function pbrNeutral(out: Float32Array, r: number, g: number, b: number): Float32Array {
-  const startCompression = 0.8 - 0.04;
-  const desaturation = 0.15;
-  const x = Math.min(r, g, b);
-  const offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-  r -= offset; g -= offset; b -= offset;
-  const peak = Math.max(r, g, b);
-  if (peak < startCompression) {
-    out[0] = r; out[1] = g; out[2] = b;
-    return out;
+export function pbrNeutral<T extends Float32Array | Float64Array>(out: T, r: number, g: number, b: number): T {
+  const high = Math.max(r, g, b), low = Math.min(r, g, b);
+  const toe = Math.min(0, low - 0.08);
+  const offset = 0.04 - toe * toe / 0.16;
+  const peak = high - offset;
+  if (peak <= 0.76) {
+    out[0] = r - offset; out[1] = g - offset; out[2] = b - offset;
+  } else {
+    const excess = peak - 0.76;
+    const white = 0.76 + 0.24 * (excess / (0.24 + excess));
+    const chroma = (white / peak) / (1 + 0.15 * (peak - white));
+    out[0] = white - (high - r) * chroma;
+    out[1] = white - (high - g) * chroma;
+    out[2] = white - (high - b) * chroma;
   }
-  const d = 1 - startCompression;
-  const newPeak = 1 - (d * d) / (peak + d - startCompression);
-  const s = newPeak / peak;
-  r *= s; g *= s; b *= s;
-  const t = 1 - 1 / (desaturation * (peak - newPeak) + 1);
-  out[0] = r + (newPeak - r) * t;
-  out[1] = g + (newPeak - g) * t;
-  out[2] = b + (newPeak - b) * t;
   return out;
 }

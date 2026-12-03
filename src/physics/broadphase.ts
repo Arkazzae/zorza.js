@@ -1,11 +1,5 @@
-// Dynamic AABB tree (bounding-volume hierarchy of fat leaf boxes): most
-// steps need no update, surface-area insertion cost, AVL rotations to keep
-// the height logarithmic. All nodes live in registered typed arrays, so a
-// snapshot restores the exact tree and therefore the exact pair order.
-//
-// The tree matches Box2D v2.4.1's b2DynamicTree (b2_dynamic_tree.cpp), in 3D
-// with surface area in place of perimeter. MIT License, Copyright (c) 2019
-// Erin Catto; full notice in THIRD_PARTY_NOTICES.md.
+// Height-balanced spatial hierarchy. The snapshot stores every link, bound
+// and proxy handle, so restore also recovers the traversal order.
 
 import { fail } from '../core/assert.ts';
 import type { StateRegistry } from './state.ts';
@@ -48,203 +42,144 @@ export class AabbTree {
   get nodeCount(): number { return this.meta[2]; }
   get leafCount(): number { return this.meta[3]; }
 
-  private allocNode(): number {
-    const n = this.meta[1];
-    if (n === NULL) fail('physics: broad-phase tree is full; raise maxColliders');
-    this.meta[1] = this.parent[n];
-    this.parent[n] = NULL; this.child1[n] = NULL; this.child2[n] = NULL; this.height[n] = 0; this.data[n] = NULL;
+  private claim(): number {
+    const node = this.meta[1];
+    if (node < 0) fail('physics: broad-phase tree is full; raise maxColliders');
+    this.meta[1] = this.parent[node];
     this.meta[2]++;
-    return n;
+    this.parent[node] = this.child1[node] = this.child2[node] = NULL;
+    this.height[node] = 0;
+    this.data[node] = NULL;
+    return node;
   }
 
-  private freeNode(n: number): void {
-    this.parent[n] = this.meta[1];
-    this.height[n] = -1;
-    this.meta[1] = n;
+  private release(node: number): void {
+    this.height[node] = -1;
+    this.parent[node] = this.meta[1];
+    this.meta[1] = node;
     this.meta[2]--;
   }
 
-  isLeaf(n: number): boolean { return this.child1[n] === NULL; }
+  isLeaf(node: number): boolean { return this.child1[node] === NULL; }
 
   createProxy(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, data: number): number {
-    const n = this.allocNode();
-    const b = this.box, o = 6 * n;
-    b[o] = x0; b[o + 1] = y0; b[o + 2] = z0; b[o + 3] = x1; b[o + 4] = y1; b[o + 5] = z1;
-    this.data[n] = data;
-    this.height[n] = 0;
-    this.insertLeaf(n);
+    const needed = this.root === NULL ? 1 : 2;
+    if (this.nodeCount + needed > this.capacity) fail('physics: broad-phase tree is full; raise maxColliders');
+    const leaf = this.claim(), i = 6 * leaf;
+    this.box[i] = x0; this.box[i + 1] = y0; this.box[i + 2] = z0;
+    this.box[i + 3] = x1; this.box[i + 4] = y1; this.box[i + 5] = z1;
+    this.data[leaf] = data;
+    this.attach(leaf);
     this.meta[3]++;
-    return n;
+    return leaf;
   }
 
-  destroyProxy(n: number): void {
-    this.removeLeaf(n);
-    this.freeNode(n);
+  destroyProxy(leaf: number): void {
+    this.detach(leaf);
+    this.release(leaf);
     this.meta[3]--;
   }
 
-  /** Replaces a leaf's box (call when the tight box left the fat one). */
-  moveProxy(n: number, bounds: ArrayLike<number>): void {
-    this.removeLeaf(n);
-    const b = this.box, o = 6 * n;
-    for (let k = 0; k < 6; k++) b[o + k] = bounds[k];
-    this.insertLeaf(n);
+  moveProxy(leaf: number, bounds: ArrayLike<number>): void {
+    this.detach(leaf);
+    for (let k = 0; k < 6; k++) this.box[6 * leaf + k] = bounds[k];
+    this.attach(leaf);
   }
 
-  /** Fat box contains [x0..x1]? */
-  contains(n: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
-    const b = this.box, o = 6 * n;
-    return b[o] <= x0 && b[o + 1] <= y0 && b[o + 2] <= z0 && b[o + 3] >= x1 && b[o + 4] >= y1 && b[o + 5] >= z1;
+  contains(node: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+    const i = 6 * node, b = this.box;
+    return x0 >= b[i] && y0 >= b[i + 1] && z0 >= b[i + 2] &&
+      x1 <= b[i + 3] && y1 <= b[i + 4] && z1 <= b[i + 5];
   }
 
-  /**
-   * Leaves overlapping the box, written to out[start..]; returns the new end.
-   * Stops at out.length.
-   */
   query(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: Int32Array, start: number): number {
-    let w = start;
-    const root = this.meta[0];
-    if (root === NULL) return w;
-    const b = this.box, st = this.stack, c1 = this.child1, c2 = this.child2;
-    let sp = 0;
-    st[sp++] = root;
-    const max = out.length;
-    while (sp > 0) {
-      const n = st[--sp];
-      const o = 6 * n;
-      if (b[o] > x1 || b[o + 3] < x0 || b[o + 1] > y1 || b[o + 4] < y0 || b[o + 2] > z1 || b[o + 5] < z0) continue;
-      const a = c1[n];
-      if (a === NULL) {
-        if (w < max) out[w++] = n;
-      } else if (sp + 2 <= st.length) {
-        st[sp++] = a;
-        st[sp++] = c2[n];
+    if (this.root === NULL) return start;
+    let pending = 1, end = start;
+    this.stack[0] = this.root;
+    while (pending && end < out.length) {
+      const node = this.stack[--pending], i = node * 6;
+      if (x1 < this.box[i] || y1 < this.box[i + 1] || z1 < this.box[i + 2] ||
+          x0 > this.box[i + 3] || y0 > this.box[i + 4] || z0 > this.box[i + 5]) continue;
+      if (this.isLeaf(node)) out[end++] = node;
+      else {
+        this.stack[pending++] = this.child1[node];
+        this.stack[pending++] = this.child2[node];
       }
     }
-    return w;
+    return end;
   }
 
-  private insertLeaf(leaf: number): void {
-    const root = this.meta[0];
-    if (root === NULL) { this.root = leaf; this.parent[leaf] = NULL; return; }
-    const b = this.box, lo = 6 * leaf;
-    const lx0 = b[lo], ly0 = b[lo + 1], lz0 = b[lo + 2], lx1 = b[lo + 3], ly1 = b[lo + 4], lz1 = b[lo + 5];
-    let index = root;
-    while (this.child1[index] !== NULL) {
-      const c1 = this.child1[index], c2 = this.child2[index];
-      const o = 6 * index;
-      const area = surface(b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5]);
-      const combined = surface(Math.min(b[o], lx0), Math.min(b[o + 1], ly0), Math.min(b[o + 2], lz0),
-        Math.max(b[o + 3], lx1), Math.max(b[o + 4], ly1), Math.max(b[o + 5], lz1));
-      const cost = 2 * combined;
-      const inherit = 2 * (combined - area);
-      const cost1 = this.descendCost(c1, lx0, ly0, lz0, lx1, ly1, lz1) + inherit;
-      const cost2 = this.descendCost(c2, lx0, ly0, lz0, lx1, ly1, lz1) + inherit;
-      if (cost < cost1 && cost < cost2) break;
-      index = cost1 < cost2 ? c1 : c2;
+  private swapLink(owner: number, old: number, replacement: number): void {
+    this.parent[replacement] = owner;
+    if (owner === NULL) this.root = replacement;
+    else if (this.child1[owner] === old) this.child1[owner] = replacement;
+    else this.child2[owner] = replacement;
+  }
+
+  // Minimise the extra span along the three axes. Equal costs descend
+  // into the shallower branch, including for coincident colliders.
+  private growth(node: number, leaf: number): number {
+    let extra = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const a = 6 * node + axis, b = 6 * leaf + axis;
+      extra += Math.max(0, this.box[a] - this.box[b]) + Math.max(0, this.box[b + 3] - this.box[a + 3]);
     }
-    const sibling = index;
-    const oldParent = this.parent[sibling];
-    const np = this.allocNode();
-    this.parent[np] = oldParent;
-    const so = 6 * sibling, po = 6 * np;
-    b[po] = Math.min(b[so], lx0); b[po + 1] = Math.min(b[so + 1], ly0); b[po + 2] = Math.min(b[so + 2], lz0);
-    b[po + 3] = Math.max(b[so + 3], lx1); b[po + 4] = Math.max(b[so + 4], ly1); b[po + 5] = Math.max(b[so + 5], lz1);
-    this.height[np] = this.height[sibling] + 1;
-    if (oldParent !== NULL) {
-      if (this.child1[oldParent] === sibling) this.child1[oldParent] = np;
-      else this.child2[oldParent] = np;
-    } else {
-      this.root = np;
+    return extra;
+  }
+
+  private attach(leaf: number): void {
+    if (this.root === NULL) { this.swapLink(NULL, NULL, leaf); return; }
+    let peer = this.root;
+    while (!this.isLeaf(peer)) {
+      const a = this.child1[peer], b = this.child2[peer];
+      const delta = this.growth(a, leaf) - this.growth(b, leaf);
+      peer = delta < 0 || (delta === 0 && this.height[a] <= this.height[b]) ? a : b;
     }
-    this.child1[np] = sibling; this.child2[np] = leaf;
-    this.parent[sibling] = np; this.parent[leaf] = np;
-    this.refitUp(this.parent[leaf]);
+    const fork = this.claim();
+    this.swapLink(this.parent[peer], peer, fork);
+    this.parent[leaf] = this.parent[peer] = fork;
+    this.child1[fork] = peer;
+    this.child2[fork] = leaf;
+    this.refit(fork);
   }
 
-  private descendCost(c: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number {
-    const b = this.box, o = 6 * c;
-    const s = surface(Math.min(b[o], x0), Math.min(b[o + 1], y0), Math.min(b[o + 2], z0),
-      Math.max(b[o + 3], x1), Math.max(b[o + 4], y1), Math.max(b[o + 5], z1));
-    if (this.child1[c] === NULL) return s;
-    return s - surface(b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5]);
+  private detach(leaf: number): void {
+    const fork = this.parent[leaf];
+    if (fork === NULL) { this.root = NULL; return; }
+    const peer = this.child1[fork] === leaf ? this.child2[fork] : this.child1[fork];
+    const owner = this.parent[fork];
+    this.swapLink(owner, fork, peer);
+    this.parent[leaf] = NULL;
+    this.release(fork);
+    this.refit(owner);
   }
 
-  private removeLeaf(leaf: number): void {
-    if (leaf === this.meta[0]) { this.root = NULL; return; }
-    const p = this.parent[leaf];
-    const g = this.parent[p];
-    const sibling = this.child1[p] === leaf ? this.child2[p] : this.child1[p];
-    if (g !== NULL) {
-      if (this.child1[g] === p) this.child1[g] = sibling; else this.child2[g] = sibling;
-      this.parent[sibling] = g;
-      this.freeNode(p);
-      this.refitUp(g);
-    } else {
-      this.root = sibling;
-      this.parent[sibling] = NULL;
-      this.freeNode(p);
+  private measure(node: number): void {
+    const a = this.child1[node], b = this.child2[node];
+    this.height[node] = 1 + Math.max(this.height[a], this.height[b]);
+    for (let k = 0; k < 3; k++) {
+      this.box[6 * node + k] = Math.min(this.box[6 * a + k], this.box[6 * b + k]);
+      this.box[6 * node + k + 3] = Math.max(this.box[6 * a + k + 3], this.box[6 * b + k + 3]);
     }
   }
 
-  private refitUp(index: number): void {
-    const b = this.box;
-    while (index !== NULL) {
-      index = this.balance(index);
-      const c1 = this.child1[index], c2 = this.child2[index];
-      this.height[index] = 1 + Math.max(this.height[c1], this.height[c2]);
-      const o = 6 * index, o1 = 6 * c1, o2 = 6 * c2;
-      b[o] = Math.min(b[o1], b[o2]); b[o + 1] = Math.min(b[o1 + 1], b[o2 + 1]); b[o + 2] = Math.min(b[o1 + 2], b[o2 + 2]);
-      b[o + 3] = Math.max(b[o1 + 3], b[o2 + 3]); b[o + 4] = Math.max(b[o1 + 4], b[o2 + 4]); b[o + 5] = Math.max(b[o1 + 5], b[o2 + 5]);
-      index = this.parent[index];
-    }
-  }
-
-  private combine(n: number, a: number, c: number): void {
-    const b = this.box, o = 6 * n, oa = 6 * a, oc = 6 * c;
-    b[o] = Math.min(b[oa], b[oc]); b[o + 1] = Math.min(b[oa + 1], b[oc + 1]); b[o + 2] = Math.min(b[oa + 2], b[oc + 2]);
-    b[o + 3] = Math.max(b[oa + 3], b[oc + 3]); b[o + 4] = Math.max(b[oa + 4], b[oc + 4]); b[o + 5] = Math.max(b[oa + 5], b[oc + 5]);
-  }
-
-  /** AVL rotation at node iA; returns the new subtree root. */
-  private balance(iA: number): number {
-    const H = this.height, P = this.parent, C1 = this.child1, C2 = this.child2;
-    if (C1[iA] === NULL || H[iA] < 2) return iA;
-    const iB = C1[iA], iC = C2[iA];
-    const bal = H[iC] - H[iB];
-    if (bal > 1) {
-      const iF = C1[iC], iG = C2[iC];
-      C1[iC] = iA; P[iC] = P[iA]; P[iA] = iC;
-      const pc = P[iC];
-      if (pc !== NULL) { if (C1[pc] === iA) C1[pc] = iC; else C2[pc] = iC; } else this.root = iC;
-      if (H[iF] > H[iG]) {
-        C2[iC] = iF; C2[iA] = iG; P[iG] = iA;
-        this.combine(iA, iB, iG); this.combine(iC, iA, iF);
-        H[iA] = 1 + Math.max(H[iB], H[iG]); H[iC] = 1 + Math.max(H[iA], H[iF]);
-      } else {
-        C2[iC] = iG; C2[iA] = iF; P[iF] = iA;
-        this.combine(iA, iB, iF); this.combine(iC, iA, iG);
-        H[iA] = 1 + Math.max(H[iB], H[iF]); H[iC] = 1 + Math.max(H[iA], H[iG]);
+  private refit(node: number): void {
+    while (node !== NULL) {
+      const a = this.child1[node], b = this.child2[node];
+      if (Math.abs(this.height[a] - this.height[b]) > 1) {
+        // Keep this root in place. Exchange the shallow subtree with the
+        // deepest grandchild so neither side can differ by two levels.
+        const tall = this.height[a] > this.height[b] ? a : b;
+        const short = tall === a ? b : a;
+        const u = this.child1[tall], v = this.child2[tall];
+        const deep = this.height[u] >= this.height[v] ? u : v;
+        this.swapLink(tall, deep, short);
+        this.swapLink(node, short, deep);
+        this.measure(tall);
       }
-      return iC;
+      this.measure(node);
+      node = this.parent[node];
     }
-    if (bal < -1) {
-      const iD = C1[iB], iE = C2[iB];
-      C1[iB] = iA; P[iB] = P[iA]; P[iA] = iB;
-      const pb = P[iB];
-      if (pb !== NULL) { if (C1[pb] === iA) C1[pb] = iB; else C2[pb] = iB; } else this.root = iB;
-      if (H[iD] > H[iE]) {
-        C2[iB] = iD; C1[iA] = iE; P[iE] = iA;
-        this.combine(iA, iC, iE); this.combine(iB, iA, iD);
-        H[iA] = 1 + Math.max(H[iC], H[iE]); H[iB] = 1 + Math.max(H[iA], H[iD]);
-      } else {
-        C2[iB] = iE; C1[iA] = iD; P[iD] = iA;
-        this.combine(iA, iC, iD); this.combine(iB, iA, iE);
-        H[iA] = 1 + Math.max(H[iC], H[iD]); H[iB] = 1 + Math.max(H[iA], H[iE]);
-      }
-      return iB;
-    }
-    return iA;
   }
 
   /** Checks structural invariants; returns an error message or null (tests). */
@@ -275,11 +210,6 @@ export class AabbTree {
     if (nodes !== this.meta[2]) return `node count ${nodes} ≠ ${this.meta[2]}`;
     return null;
   }
-}
-
-function surface(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number {
-  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-  return dx * dy + dy * dz + dz * dx;
 }
 
 /** Open-addressing map from an ordered pair (a < b) to a contact index. */

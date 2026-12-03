@@ -85,6 +85,9 @@ test('mat4: mul, invert, transpose, singular', () => {
   const singular = new Float32Array(16);
   const out = mat4.create();
   assert.equal(mat4.invert(out, singular), false);
+  // An exact row dependency with no zero row or column.
+  const dependent = Float32Array.of(3, -2, 1, 1, 5, 1, 4, 6, 1, 3, 5, 4, 4, -1, 2, 3);
+  assert.equal(mat4.invert(out, dependent), false);
   closeArr(out, mat4.create());
   // in-place transpose
   const t = mat4.fromTranslation(mat4.create(), [1, 2, 3]);

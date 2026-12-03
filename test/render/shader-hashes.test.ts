@@ -1,3 +1,4 @@
+// The 0.5.1 fixtures use the separable PCF sampler in all forward variants.
 // The text of every forward and shadow module the engine can create, hashed against a fixture (ARCHITECTURE §20,
 // Performance rules, rule 1): a change that alters a module's text must change this table and say why. The
 // default forward text and the shadow texts are the ones every scene compiles; the others are created only by
@@ -40,30 +41,30 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
  * where it differs].
  */
 const FIXTURE: Record<string, readonly [string, string?, string?]> = {
-  'forward': ['1c6afa0959db38169294de439a6037812afdf84090a4bb255c0e127e156b2d2f', '6d78fbcbc8b3e46ebf9897fda2cafffd873d8cae21e4321adafefa9dda2757e1'],
-  'forward.placed': ['907118059d267b4318c9f2a0343004b7a988f156b44481132c80a055af92c721', 'a71086a6bdf88cb061aa7a74fdd11188452b7589171ccf6619516a9bd850190a', 'c0c80221ac4d1c5a8a21724a08e1581e22cd4e85358ceb01421af0fce4fce344'],
-  'forward.extended': ['ff06660da929c0de271421bb820404a250721a4d58510a4c25dd1b9c5f4a89cb', 'bf83ae5359130d7bdc9a1c32738bbab6ef619db4d80d8889f70126310b1a3857'],
-  'forward.placed.extended': ['7908a847077248e8f903dc9565f353be1d05afd7e182854472e5557e412adb2a', '2cceeab447355b0922d98b95ef9c9dbb6c86c4d9fa3b16771ad71458e576e9d5', 'ffdc5ec92de9314c382c7577dd6839c0b7ad61c313d28b518aecde5dc7066e8a'],
-  'forward.morph': ['9a1fea8d0f9a4baf0e2efdedd024dc6e0488fedfd038da5b98488284ac944e91', 'c3f00f0ef6a4c4b686d350d6d30663aadcca7a1ca18bfe58bf6f8e5dc492dc6f'],
-  'forward.placed.morph': ['aa2335d7328876d64ba9b500988b4e016e7c86f29a7805f58c42ec98d52e3d5b', '6cd557935366ecb194ecf4c2786cae7908da3fb2e1061c0ecf088555b0cd77e7', '915b4a1c4466458913d43893fdb0e721417570e8656621890e14e66c771508a6'],
-  'forward.specular': ['529a14af5c2bc8a634a6c4dd3b813014c629afa1a90c085a52709cd00a4437ec', '903f94b0068fe476e167df5269fc47cf6cf16660fc6d941354fa7c6200fc945b', 'f892a2f339f2786561f8365e1cea57d0fe1ef1b87d29c2cd524f79bc0042d9b1'],
-  'forward.placed.specular': ['519fa7eaadc65cf12f6767599c5f28f7b8e0193d46b34fb8535300a893058846', '8fc925ab49bfd3999758f2527fecef03172169a3db505a4ea9b148525aa8183e', '725c4803a25dbe54733327d8e29af5a6ac024897450f67f6bd90e44350bf0b1f'],
-  'forward.extended.specular': ['b3e307750a01273f8d320923aab1e81a06a65bbaff29380cbe1fc96ae277f11c', 'd09b86c6243ab16eacf7906302b1dda1995b6efbc04436f1152342591d68bd01', '60f2abb399b66dced7e29ac2bef6e4a71816f0d850acf3468ec15bbc59e9915a'],
-  'forward.placed.extended.specular': ['0a6d0251e1254f920d0355843bd63bb78f25b8d43895b7a66a224093f96fa1f8', '21deb1e9faf7be0e14be7c9691179a6b2ece8ab392e4fa648a4f504784838de7', '1a6fe4abd2a2bb9452adb3639d410ea86268f5c5791034333607179946936d52'],
-  'forward.morph.specular': ['533fa628fed7dbf726c64f26f4fd4c652f0615bae30b1cd366933e5a91859332', '056016609939bef03248e62a0ed27a1bcb638663a941107323ff1a65cfc94656', 'f14fa1f2d5da61ace11658a785002a641eaa90abfef5f0230f4fb16be8c1716d'],
-  'forward.placed.morph.specular': ['3f287afbceaca501ded3260c481b20e64c5bb25aa14a6ed46da24b4ec86f8de2', '455c77e66685e08234ef9b4933801e10ab8b22de335d935881ff3754920bf2dd', '3fdf2809cb6dc17065df25e608b09bea160b8324ce741329c951e22b13c28327'],
+  'forward': ['866484f5793fdec90a45fe6936812081f182f8c8e677dae2c6e2500105620427', 'd552f52567aedab81e9cd33a15e65a49298ea912801c37eba8740cadeafd6971'],
+  'forward.placed': ['745900cf8094492c7186864eda660f35819ed25e4509042a004bff24b85255a4', 'b0217be1625284713dff8d7b89a32ef55df41912b9feba622bb7888843b0174d', 'd7c8e02a9ad9d6c0a33456fe7f1789ffd42036df1bb19400f5d69b55133f9a37'],
+  'forward.extended': ['f1b528751819d75b154e73341509e27f46395f7667828cdcf0e4f9841a9dba36', 'db267332df97a607542e276517901e0c461fd72344678a1ccab815469655d177'],
+  'forward.placed.extended': ['f3c3847e7f0a367bd87920075abe30d9497727fc87e4baa0b912dd45ec0d13c6', 'e2b5c54d9b626a21d439a9097f61ddf51d488f2fd55a80ceb9556c7e1141a262', '86bdc5aa3524cc5c0bafe0bbf8eb285ced789d6126c70e6159b4f8519871a217'],
+  'forward.morph': ['d10c2a7fd3faf34e6651aaa0f953b7c468413571770816e2a032db74549a0faa', 'a9066145adc9e3b206808c03f4145008a03e0a1de5cf916250693e9560272257'],
+  'forward.placed.morph': ['329d95a6da747d52b519c406385a06a000141e082a65539189f4d79e13e1d14e', '21d39789d019b3d393c1a7b7f948358ad43fad68a17d171ca5b5224dbc85b710', '3b2142275dbf6d3130fc49997e42050e69b11cebc10472667de64dc944902d86'],
+  'forward.specular': ['c71c73b3ba4d950957060a0b83fba2b1e55e14a02bc759651ecc60da4f265611', '7adcb7308f0d27c62af6fff57540cef4ccefc9b24ce2c8d94ab455730e272944', 'a7e0da307a21aa0ad7c691899aa24be27f6adaecf53b4987e04fc31cb05444ef'],
+  'forward.placed.specular': ['b9464daa6efd25150b8265c2bd36f4d96550954b3b2add0996d15e98f046ab83', 'fe424627e280adac5273dbe30415f44f20eace669f0166b334e464b2ce1689bc', '6f48ad8a09deaf6f0a3edeb71556c9721c08c06bde2e141b25ed4a8917202d43'],
+  'forward.extended.specular': ['35089c02ebbd44401d666b1e28bb631c42afc8e3703a3d998c1b6e725b211be2', 'd7fbbfd99c928396f5b897b151f5bc2296779b65401420ad2da4c2ee8c4c75d7', '055a64dbac052b52cb838fdb5f5c16d2a47cd420a12197c104b90f18ff8a44a4'],
+  'forward.placed.extended.specular': ['0f86e75c9630992aedc85ed6f026a3c38e0fdff7e7fe0a0f2deafd1ec924f11e', '84563376aba49f6e462b9911ae1223bba0524eb8a218f93337e490d8ca7a90f3', '2a049811dfa243ecc2874e0116b9a0c9b86e0c30a47ca357635ab37145c20199'],
+  'forward.morph.specular': ['e5f11a2d46688fdc72dbc875ad582d64525f091d6d9ca66ae4910d2e38d2ebcb', 'eb250fb4b9dd20d98108ab8af4c09993892d49791ebd540f3d0bf7df1842c37e', '9b89323645f36013e568e56371ed11008345e1e3bba27f7f9dacdd9fa7e132ea'],
+  'forward.placed.morph.specular': ['15689a409699f011cb3561d4517a7bb69b6c57d2c37df7e6ab5094ae5e21c272', '4ea5cb20e8136566a9b326dcd9d1a65eb625e201b6cd3d85f78e35aae3dc2fe2', '99984e8599574b130810383956d440a2e1122b87e969e3d22a486c03ac128d10'],
   'shadow.depth': ['a95cbedd666849e8155bbdd9a6053fa6d03b8d421bb352bec40403e0476f4940'],
   'shadow.depth.morph': ['6bb4ec3a532922dadf820b95aac467914f16378327d669fcb384513801a28611'],
   'shadow.tile': ['54aa476499c55befd0a98c3ac94eb770b6f58b5b69c324649482c61ba60372df'],
   // The stretch modules (per-axis instance scale), new with it.
-  'forward.stretch': ['f62d2097714dca05d98f937da9d38b6f750f53afdc4391f61587f2d2d6d78861', 'b237eb31be6b2fe5313113b4a41e547ce65d7c421d1e2ae8372425b873852efe'],
-  'forward.placed.stretch': ['d14932bad52db90f0abe2e09bc9b2bd93470767f8a961d97c866cdf40fe0afa7', '7d39a35ed7a29c21a7f08121065607c7ddea98a27da92f36e5e8fe5330ef6a14'],
-  'forward.morph.stretch': ['125eef42b2350bb12fb77f7bcc7ec8c70b8a2fa19c04d828c213881e514a452b', '85bfd6befa96b736981ff8a21ab92e844415a407fc175afa0140f6d5aa58b890'],
-  'forward.placed.morph.stretch': ['0c4f6677a5e44783dd17c30c24c33fa924de6988a6ee4022adae500a45d330cd', 'ca6cb189144a76b7c89f4826aa1b5e2d4fb34162dc36a2d965cfb4288d72e54f'],
-  'forward.stretch.specular': ['17839aa050524efea159f7454bc808d9eb3f8f1b3181f464a6f4f6da4454d3de', '0396e32c1d8282e980e49bd75a9c8e3d02bcd15c9c2dd7abe907153745d83999'],
-  'forward.placed.stretch.specular': ['b0bce50e2be1b3f00111368b593a9c52c188cc68e9f5219d9303719bb8aaab8e', 'f82dae0e34cdd70050280d5f2ba36eeea06b9af3adc3ecec2c861da267a4a718'],
-  'forward.morph.stretch.specular': ['e63aaf0fe6d2c7dd91819732be50ed301c4cfb8208b611aa821ae4abd27da261', '6cecc5fba0a7444d1edb4e362a39793e6a7aedd2d0eb442ec35fd9c9621daec0'],
-  'forward.placed.morph.stretch.specular': ['2033513b79f13eb39569a4604506880a086513a8dad0242769f5bbc6acec10b0', 'dacad9b0f244bded106934312d6be9694105b710d272b1347469941809ce0307'],
+  'forward.stretch': ['fc8ed178a6c25317d6e323a62e798e49864a1a7edd66beedcb0f37b47542dfb3', 'e883673080f7f93edba4240a17ea7d09b78acc125b6a9e3b1ce1fae54cd444eb'],
+  'forward.placed.stretch': ['3edc3b7507ee34e6de011a565abdde1e070527c7ef898cadb910178eeff71181', 'a063b8b9c355cd067653f5097aa10818a6ddc6c785548ea032fc370ae2bbb190'],
+  'forward.morph.stretch': ['036d0dc3892b2a4de76fe2d80db639db9ddf101d4820725202393271695d6e69', '6a889c343baa44a132d8930a39bf8b63b8c3a718a21b3e357179481c1d3c819f'],
+  'forward.placed.morph.stretch': ['58a250ef8161e0a4d79a86661c00ad28972ae15cc0ce5bca57f9498d34b81095', 'ad9bec90cad02b55f914d31458439bda15bd44ae5c827627d4760846226d61a7'],
+  'forward.stretch.specular': ['19ae99fadd932bb24accfc1ee8016a90c82591f2e0af44f40682dcd4557006e4', '08dc4a9a19fd54e2a52bf1e7257febd1aeeeb47bac0e139667456d4326253adf'],
+  'forward.placed.stretch.specular': ['935d935b833e2ba3d8025a64b27ff9ce4cd22b0684f56ec438deb1289981de50', '1648a2e6251444108b3e9dda96b0478cd93fb1ed733d6234f5c591f276709d78'],
+  'forward.morph.stretch.specular': ['6d5efd885f8af42d6efbf0339986926428da81e6ee1e5247bbae49e515b3585b', 'af4de58fd11e20c8d0871ebc822d81c6b9034a758a8ef0ce1d0eb2d20b7d5e1a'],
+  'forward.placed.morph.stretch.specular': ['a9c1e75d3313f9e4951a018b232916bab4606f3c083fedb4822c3210507382df', '46b788975f0970d609cd961ff228888e20ddc07b82b442167415d0d9e39bafd3'],
   'shadow.depth.stretch': ['78c3b26faa43f4e05b53912b3949675a553f10d9001ef100b3fc3ca392a62a0e'],
   'shadow.depth.morph.stretch': ['05c53aff5dcc1712baf878c54ae56da79553ddbd90c9e71a7c39781387e3f632'],
 };
@@ -141,18 +142,18 @@ test('module texts: the feature word changed the placed and specular texts in th
  * fog text, its edits undone, is its text without fog byte for byte. [now, before the ambient cube].
  */
 const FOG_FIXTURE: Record<string, readonly [string, string]> = {
-  'forward.fog': ['a42124e7b455a9fcd5a4f050917a214eefb311e604f1b8de80a1560adce3e088', 'c2886b19654c5cc7cab605203ebbc4007637fd411bfb7651d297690645de1c01'],
-  'forward.placed.fog': ['3e362bca18d3619af58919c84cce93cc2e4754bde5d9b1a9fdd3fab3b96e848a', 'ff07874659a9a4f66150a3a5175d864f3b93143a286381c6ac2d2516ad49dd14'],
-  'forward.extended.fog': ['10a468c709944843cb0e36ba8a8873a469377a37876379f6016d681386f3c1ae', '28535de569a7f2f0455d0b539a7d53470367ea0c5db8d66ff4ef04068de418bf'],
-  'forward.placed.extended.fog': ['b2322eddd385be78135442c99e9db48feed8de6649a61578f09e8e754424abd4', 'bdad57b9e12e7ba85bf18af702843c424742d0b893b23ae17631bdb455cfeb1c'],
-  'forward.morph.fog': ['307f5405823fff818802ba97b50e430cbe683aff831281acc0ffec072cc8131c', '425c6439804a563b3bbf108068785b72d7071371971d3c66baf2555b50cc3448'],
-  'forward.placed.morph.fog': ['2a4687ad7fb47ebd40a58c918135d22a8c2012ae4d1ecd3d0cfe7f86c5ba5332', 'e51ad080666da14d52bba9f0967d627a96f7923b3513de518dba94aefe9c817b'],
-  'forward.specular.fog': ['abbb6e8064f213bae14b940ecac9b235a3fd432bdf06320f62291f5150dc1a6d', '9da3693acad819f8dcd731d93d857d60c9f2775f99b573fed379399c1735808c'],
-  'forward.placed.specular.fog': ['22a5a8a4a753fd50004ad5b60617770a40b606091f0e672fa63575a7592cf3a1', 'f1b8a4efea6d60638783148b4a0ab09f8f538a0887273756a129ac0460ce9ce9'],
-  'forward.extended.specular.fog': ['4a2271ed464c231467080fdbb7c5eb6f0f16c158fbafcb1f438ebdeecd3f4a64', 'f1178f334a89fc795728c87f5675093b63601e98d7338b2e95ae1f06ccd414c1'],
-  'forward.placed.extended.specular.fog': ['4a5873b53d6fcd736b93e9fcd0631abf488fea57244279400f372968e0de52c7', 'bcae72c1753db248a6597b90ac7c10306fa5dca6f47c8ab0cf4e66cf82622de6'],
-  'forward.morph.specular.fog': ['bfe56352371c99bf9bd892b87bd1896cadab7366f333bf96a925ed61b25e32c6', 'a2527a0d247ccf14ffe081332286ab67b3bbcae692d2a153f7945464ecc3d927'],
-  'forward.placed.morph.specular.fog': ['4f54fc66278905557924f1079bd18752544dded1c4502ab5507dd319154382e6', '75e622043cb58943426ff041dd7f970cedf4045a94eefd68576fb669f6f3f271'],
+  'forward.fog': ['bf122cb4b92ad50a1433b00699f779289033f1ce081d3175a27bd4fd4cc6d954', '60e4208548b5174eac9740df64536a9b679a2b0871b0c501eeb4f5adb36e9a19'],
+  'forward.placed.fog': ['c577a37cd0c7380ab0f13770572637345b8a3d7415f6c667f5a629b87525a2fa', '63d3f9acb84d71928a7fc78585128c3379cea23336933dbffd8438cef96d794a'],
+  'forward.extended.fog': ['837b4dbcd0362fdbdb09a9953a1f8fa556f0364908ca7c64511a89e1fce7da1c', '791fe0cd69cce634c73dc3343e35abf41a8f6faf058d62614a1f4d0b42dec66a'],
+  'forward.placed.extended.fog': ['c1ce19fb5dd20484116ef7657d54e8435729dda61ba7811c783a1cd373110cbc', '7be3c49ea84dc54a31aaef1f77ce61fdf68ed032e9bab8e62b23cf1f59531332'],
+  'forward.morph.fog': ['6dfcaf464580a7535d82a24992f5a400749fe50dde8c536d74ad3bc91b5494af', '804da44ae3ec71c157d3f3980d0c7b7036a59a682b34e5e22f52660c42d2d43b'],
+  'forward.placed.morph.fog': ['f8e1185e605f2fd4881488d903c717ce512e92ac9e02605b7465a851714c7f16', 'd13b5590dab59761d14fee6f83bde0df0b586492767e35eeb5a0dd92fd48d992'],
+  'forward.specular.fog': ['c667d2bffab6463206e2b4eb4fa9c5654f6dbbbd75ccfec5ea9659323ab7579f', '2768eccd8270c328a6ba0cea7d17a805a776f3ce4ea0c8e83d1d736a421dd8cd'],
+  'forward.placed.specular.fog': ['8b2e9fee6286212e4955f7ed264e8f7d144a86cad2b9d19ecbb58778de261091', 'd382830a6456ff2195925d41c0b496bd3660b2eddee1da1843b05f01ddb1c9f2'],
+  'forward.extended.specular.fog': ['6eac8e22363ae312473e3dcabad3a2f73a80f2a053599ca8dab4d0220c21de69', '811238f4c865f39320375a9001f29d5a265d810bd43d5357aba9350727ed7ce5'],
+  'forward.placed.extended.specular.fog': ['aa17e853d95679c4e401d405cb3e3e11537a6830648193e7d19930433c80bc72', 'e4886405ac75f503c4960cc533d5be6a0f3120ec4e5fb7a911d045681703cfb0'],
+  'forward.morph.specular.fog': ['36e708eca09f695d110a09fb5a0aacbfc8e20fd48c6b21f1f9e1fcc78dad8f82', 'cc2c1e3b5f2d613d1b5c74c0da22a21ee29c83e4bbe1d8e96977aee1af0f82d7'],
+  'forward.placed.morph.specular.fog': ['1b3480fb8cba5d46c43ed73781869ebb459624329f36749c5c9ec94c6125aba6', '4268f94a8e24f26de99d7c8fe748670710dea5e20f33ec3ed34a26abb46c76f7'],
 };
 
 test('module texts: every fog module hashes as its fixture says', () => {
@@ -171,14 +172,14 @@ test('module texts: every fog module hashes as its fixture says', () => {
  * appended; the merge changed none of the texts above.
  */
 const FOG_STRETCH_FIXTURE: Record<string, readonly [string, string]> = {
-  'forward.stretch.fog': ['08ba0989c1b6595dd2135cdba787c6ef7cda52cbdb9e945b14c92b3eb0bd5269', '812bd29c9d897af9dcce304ab84821f2e57554a7a3f589ef3df7e7444166dfcf'],
-  'forward.placed.stretch.fog': ['1fd9fb3ad7611d3f23c2aab62ebf71400444d87de1eb9cfccce32c55bca892c0', 'c43bd7f0e449009bd9b6b0374e351fbe59ae079235ec1f8ba58903fb2cf7bc72'],
-  'forward.morph.stretch.fog': ['e97f9654050c2108cde49ab6465a076b3f3808e4451ea9d01feab511e880a34a', '12142555e0c02e91cb902e0d30cebeb54bd66806babc51744029a43383336ad3'],
-  'forward.placed.morph.stretch.fog': ['60b67bae08e9d6661f5904ab1bb29755010c8fb9baab4e64557fb9cdb736f735', 'de2b17779de30ce1848262c47ff7dc544e185e802299d7da97717e361e343ec8'],
-  'forward.stretch.specular.fog': ['2f691f6deb968a0d673032f533e37a998f4a7a2b62e7169811e2c5ef24d95ec8', '133c494684e51b56de9215a4772a7188dc653b1242a0229ff40cfb0fec2088ff'],
-  'forward.placed.stretch.specular.fog': ['022dbf28b705e248df6d856518904d68a859098806b48095344e82d9ab454788', '6965b485afa2300f30de48a70677afe3e6676e28bced6d2dcc4b1c57b044ba2d'],
-  'forward.morph.stretch.specular.fog': ['5a7d2fa03bb916600a5adeac9f64396906363abee7a171529cd0669c9c28fc73', 'f421ca94b5eb66953cd38894b4e851e471868f4b836158121745afbdc3351712'],
-  'forward.placed.morph.stretch.specular.fog': ['3f0a5e6e1dad7f0a7a6a27c43808e5f1f7f7ad1d26a28f84abd3abb0e282e64f', 'fd52495511cc33ef4b67466f3b1e9762f04734f102aae8b88e67f01ebdc727ce'],
+  'forward.stretch.fog': ['b1eeb8963f0ba5abeb6e8e871a0ca91cfbe86deff96a90be4c7b430bf492eaf2', '827dc30eaf05f56124fb7094ce97fd0f1fbd1b7fa00acc5f21ef3ac6d3e9d65f'],
+  'forward.placed.stretch.fog': ['0b1dcdaf81c8ca87e8d945f1cff68ce900973ae31aeccfaef8dd0cda1e5856a4', '0fac2d189b67a764fc26dbad056adbb5ad9c2f16fb0583a0409616e548fbc9d3'],
+  'forward.morph.stretch.fog': ['7aac20889246ba41592455b9eff87e725c3288073801d621d93df6c115ae15a2', 'bfe23749157aefb91b97c03355ab314b737cac276e509c6510dea693666d5820'],
+  'forward.placed.morph.stretch.fog': ['0d1dbb504245213e5c4fa81ac61368dc2620a69709d98ac53a412aabf122d46a', 'b557bc359adddaa06aa91d83271be2c5328705e183aabd08fdda0e72d6b53e7b'],
+  'forward.stretch.specular.fog': ['e0853eb95e8cc6610cd67c011d832c9b15fd5d680608ed4e8eb54d6ec57fa216', 'c74123ea49fb11517197daceacda57f9852a066b8b248209c0e8c9cf7a636dfe'],
+  'forward.placed.stretch.specular.fog': ['8877b19accf45904d6e524d24f889e421b864c892f9173088a269d7576786d75', 'c1db9458236aaecd561016acd78a065a428f57c97c14a232dd5a0e31be70dcc1'],
+  'forward.morph.stretch.specular.fog': ['5c5a6a5eda0dc25b21d06d16d61d1217c73e202e8f3c0c7b0057b05b35428f25', '41a6ed074ecd80fc87264378572b58387099f32548cf7694cae52a654c8856bc'],
+  'forward.placed.morph.stretch.specular.fog': ['5b9f86b471bc5d7f0dda021e2d838c509ff93c287b687be278e6148a3a7fab62', '6ae92fd26d40b6155bdd79f96841ba31da010b009cb5e7869c427aba0244eca4'],
 };
 
 test('module texts: every fog stretch module is the fog text of its base with the stretch piece, and hashes as its fixture says', () => {

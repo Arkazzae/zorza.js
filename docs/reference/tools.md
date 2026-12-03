@@ -119,7 +119,7 @@ Runs strict `tsc --noEmit` on `src/`, `shaders/`, and `examples/` (with `noUnuse
 TSC=/path/to/tsc node tools/build-package.ts [--out <dir>]
 ```
 
-Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js`, `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`. Verifies every export target and fails if any declaration embeds a multiline WGSL string. Requires TypeScript 6.0+.
+Builds the publishable npm package into `package/` (or `--out`): type-stripped `.js`, `tsc` `.d.ts` declarations with `.ts` to `.js` rewrites, `webgpu-constants.d.ts`, `package.json`, `README.md`, and `LICENSE`. Verifies every export target and fails if any declaration embeds a multiline WGSL string. Requires TypeScript 6.0+.
 
 ## `check-package.ts`
 

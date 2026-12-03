@@ -18,12 +18,11 @@
 // on its own at run time is a mesh of its own (build it from a model of its own and attach it with scene.attach).
 // Load-time code: it allocates and validates, failing with an EngineError that names the part.
 //
-// quatFromEuler and the local matrix follow three.js r187's Quaternion.setFromEuler and Matrix4.compose, MIT
-// License, Copyright © 2010-2026 three.js authors; full notice in THIRD_PARTY_NOTICES.md.
+
 
 import { fail } from '../core/assert.ts';
 import { srgbToLinear } from '../core/math/color.ts';
-import type { EulerOrder } from '../core/math/quat.ts';
+import { fromEuler, type EulerOrder } from '../core/math/quat.ts';
 import type { MeshDesc } from '../render/content-types.ts';
 import { buildMesh, type MeshInput, type SubmeshInput } from './mesh-builder.ts';
 import type { GeometryGroup } from './primitives.ts';
@@ -146,26 +145,12 @@ function finiteList(where: string, v: ArrayLike<number> | undefined, n: number):
 
 const ORDERS: readonly string[] = ['XYZ', 'YXZ', 'ZXY', 'ZYX', 'YZX', 'XZY'];
 
-/** three.js's Quaternion.setFromEuler, as src/core/math/quat.ts fromEuler, in float64. */
-function quatFromEuler(x: number, y: number, z: number, order: EulerOrder): [number, number, number, number] {
-  const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2);
-  const s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
-  switch (order) {
-    case 'XYZ': return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3];
-    case 'YXZ': return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3];
-    case 'ZXY': return [s1 * c2 * c3 - c1 * s2 * s3, c1 * s2 * c3 + s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3];
-    case 'ZYX': return [s1 * c2 * c3 - c1 * s2 * s3, c1 * s2 * c3 + s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3];
-    case 'YZX': return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 + s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3];
-    case 'XZY': return [s1 * c2 * c3 - c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3];
-  }
-}
-
-/** The local matrix of `t` (three.js's Matrix4.compose: translation · rotation · scale). */
+/** Row-major translation, rotation and per-axis scale. */
 function localOf(where: string, t: Transform | undefined): Affine {
   if (t === undefined) return IDENTITY;
   if (t === null || typeof t !== 'object') fail(`${where}: the options are not an object`);
   const p = t.position === undefined ? [0, 0, 0] : finiteList(`${where}: position`, t.position, 3);
-  let q: [number, number, number, number] = [0, 0, 0, 1];
+  let q: ArrayLike<number> = [0, 0, 0, 1];
   if (t.rotation !== undefined && t.quaternion !== undefined) fail(`${where}: give rotation or quaternion, not both`);
   if (t.rotation !== undefined) {
     const r = t.rotation as ArrayLike<unknown>;
@@ -178,7 +163,7 @@ function localOf(where: string, t: Transform | undefined): Affine {
       }
       order = r[3] as EulerOrder;
     }
-    q = quatFromEuler(angles[0], angles[1], angles[2], order);
+    q = fromEuler(new Float64Array(4), angles[0], angles[1], angles[2], order);
   } else if (t.quaternion !== undefined) {
     const v = finiteList(`${where}: quaternion`, t.quaternion, 4);
     const l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
@@ -190,14 +175,16 @@ function localOf(where: string, t: Transform | undefined): Affine {
   else if (typeof t.scale === 'number') s = finiteList(`${where}: scale`, [t.scale, t.scale, t.scale], 3);
   else s = finiteList(`${where}: scale`, t.scale, 3);
   for (let i = 0; i < 3; i++) if (s[i] === 0) fail(`${where}: scale[${i}] is 0, which flattens the part and leaves its normals undefined`);
-  const [x, y, z, w] = q;
-  const x2 = x + x, y2 = y + y, z2 = z + z;
-  const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
-  return Float64Array.of(
-    (1 - (yy + zz)) * s[0], (xy - wz) * s[1], (xz + wy) * s[2], p[0],
-    (xy + wz) * s[0], (1 - (xx + zz)) * s[1], (yz - wx) * s[2], p[1],
-    (xz - wy) * s[0], (yz + wx) * s[1], (1 - (xx + yy)) * s[2], p[2],
-  );
+  const matrix = new Float64Array(12);
+  for (let col = 0; col < 3; col++) {
+    // Rotate each scaled basis vector using q v q*, then append translation.
+    const j = (col + 1) % 3, k = (col + 2) % 3;
+    matrix[4 * col + col] = s[col] * (1 - 2 * (q[j] ** 2 + q[k] ** 2));
+    matrix[4 * j + col] = 2 * s[col] * (q[j] * q[col] + q[3] * q[k]);
+    matrix[4 * k + col] = 2 * s[col] * (q[k] * q[col] - q[3] * q[j]);
+    matrix[4 * col + 3] = p[col];
+  }
+  return matrix;
 }
 
 /** a · b for 3×4 affine matrices. */

@@ -1,6 +1,6 @@
 // Builds the npm package of the engine into package/: JavaScript and .d.ts
 // declarations for the library, a JavaScript CLI, a package.json for
-// publication, README.md, LICENSE and THIRD_PARTY_NOTICES.md. The publish
+// publication, README.md and LICENSE. The publish
 // workflow runs it, then tools/check-package.ts, then `npm publish ./package`.
 //
 //   TSC=/path/to/tsc node tools/build-package.ts [--out <dir>]
@@ -39,13 +39,8 @@ export const PACKAGE_DIR = 'package';
 /** The directory inside the package that holds the built files, mirroring the repository (dist/src, dist/shaders). */
 export const DIST = 'dist';
 const CLI_ENTRY = 'tools/cli.ts';
-/**
- * The notices and licence texts of the code ported from other projects. npm puts README.md and LICENSE in every
- * tarball by itself but not this, so the published "files" names it, as the repository's does for a git install.
- */
-export const NOTICES = 'THIRD_PARTY_NOTICES.md';
 /** Files copied unchanged from the repository root into the package. */
-export const ROOT_FILES: readonly string[] = ['README.md', 'LICENSE', NOTICES];
+export const ROOT_FILES: readonly string[] = ['README.md', 'LICENSE'];
 
 /** The fields of the repository's package.json this script reads. */
 export interface RepoManifest {
@@ -106,7 +101,7 @@ export function publishedManifest(repo: RepoManifest): Record<string, unknown> {
   exports['./package.json'] = './package.json';
   out.exports = exports;
   out.bin = { zorzajs: `./${jsPathOf(CLI_ENTRY)}` };
-  out.files = [DIST, NOTICES];
+  out.files = [DIST];
   out.sideEffects = false;
   return out;
 }

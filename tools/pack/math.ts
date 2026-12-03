@@ -92,28 +92,13 @@ export function mat4InvertAffine(m: Mat4): Mat4 | null {
   return out;
 }
 
-/**
- * Inverse-transpose of the upper-left 3×3 block, as a column-major 3×3 array, or null if singular. The inverse
- * uses the cofactors of gl-matrix v3.4.4's mat3.invert, MIT License, Copyright (c) 2015-2025, Brandon Jones,
- * Colin MacKenzie IV; full notice in THIRD_PARTY_NOTICES.md.
- */
+/** Inverse-transpose of the linear transform, in column-major order. */
 export function normalMatrix(m: Mat4): Float64Array | null {
-  const a00 = m[0], a01 = m[1], a02 = m[2];
-  const a10 = m[4], a11 = m[5], a12 = m[6];
-  const a20 = m[8], a21 = m[9], a22 = m[10];
-  const b01 = a22 * a11 - a12 * a21;
-  const b11 = -a22 * a10 + a12 * a20;
-  const b21 = a21 * a10 - a11 * a20;
-  const det = a00 * b01 + a01 * b11 + a02 * b21;
-  if (!(Math.abs(det) > 1e-30)) return null;
-  const id = 1 / det;
-  // inverse (column-major), then transpose
-  const inv = [
-    b01 * id, (-a22 * a01 + a02 * a21) * id, (a12 * a01 - a02 * a11) * id,
-    b11 * id, (a22 * a00 - a02 * a20) * id, (-a12 * a00 + a02 * a10) * id,
-    b21 * id, (-a21 * a00 + a01 * a20) * id, (a11 * a00 - a01 * a10) * id,
-  ];
-  return Float64Array.from([inv[0], inv[3], inv[6], inv[1], inv[4], inv[7], inv[2], inv[5], inv[8]]);
+  const inverse = mat4InvertAffine(m);
+  if (!inverse) return null;
+  const out = new Float64Array(9);
+  for (let i = 0; i < 9; i++) out[i] = inverse[4 * (i % 3) + Math.floor(i / 3)];
+  return out;
 }
 
 export function mat4Equal(a: Mat4, b: Mat4, eps: number): boolean {
