@@ -310,6 +310,8 @@ The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S1
 
 `animblend` runs S2 with 300 characters, 60 joints and three sampled clips. The render driver also includes `physics-render` for S11 and `anchors` for S12. S3 material changes, S4 blending and masking, and S8 instance replacement passed all 54 look comparisons on the release Mac. [Frames and capture records](../../bench/results/050-macos-render-parity.md#materials-and-instance-replacement). Hardware qualification continues for S1 shadows and S6 post effects. S10 streaming is in development. S14 follows the analytic-sky decision.
 
+S1 passes all six unshadowed controls at 1080p, and every measured shadow-mask pair reaches 98%. Three.js and Babylon.js still exceed the RGB tolerance outside the shadow-edge tiles. [Shadow scene results](../../bench/results/050-shadow-look-parity.md)
+
 S15 and S2 passed all 24 look comparisons in Chrome 158 at 1080p. [Ambient and animation blend results](../../bench/results/050-s15-s2-look-parity.md)
 
 A scene whose feature has not landed by R1 is not gated in 0.5.0.
