@@ -211,6 +211,22 @@ test('snapshots restore the accumulator, handle generations, and warm contact st
   assert.throws(() => new World2D({ ...config, gravity: [0, 0] }).restore(w.snapshot()), /settings/);
 });
 
+test('restoring a reused collider slot rebuilds its polygon geometry', () => {
+  const world = new World2D(config), hit = new RayHit2D();
+  const body = world.createBody({ type: 'static', angle: 0.13 });
+  const collider = world.createCollider(body, { shape: boxShape2D(1.7, 0.6), angle: 0.31 });
+  const snapshot = world.snapshot();
+  assert.ok(world.rayCast(-3, 0, 6, 0, hit));
+  const original = [hit.fraction, hit.normalX, hit.normalY];
+  world.destroyCollider(collider);
+  world.createCollider(body, { shape: boxShape2D(0.35, 2.4), angle: -0.43 });
+  assert.ok(world.rayCast(-3, 0, 6, 0, hit));
+  assert.notDeepEqual([hit.fraction, hit.normalX, hit.normalY], original);
+  world.restore(snapshot);
+  assert.ok(world.rayCast(-3, 0, 6, 0, hit));
+  assert.deepEqual([hit.fraction, hit.normalX, hit.normalY], original);
+});
+
 test('capacity pressure is bounded and reported, and debug lines fill caller-owned storage', () => {
   const world = new World2D({ ...config, maxEvents: 0, maxContacts: 1, gravity: [0, 0] });
   for (let i = 0; i < 3; i++) {
