@@ -1544,6 +1544,12 @@ export function setMirrored(set: DynamicSet, h: number, mirrored: number): void 
   set.epoch++;
 }
 
+export function checkUniformMeshScale(mesh: number, names: ReadonlyMap<string, number> | null, sx: number, sy: number, sz: number): void {
+  if (sx === sy && sy === sz && sx >= 0) return;
+  const name = names === null ? undefined : [...names].find(([, i]) => i === mesh)?.[0];
+  fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need the mesh listed in SceneOptions.stretch`);
+}
+
 /**
  * The per-axis scale of instance h (Scene.setScale): word 3 the largest |component|, the ratios the components divided
  * by it. A stretch-capable instance whose ratios gain or lose a mirror moves its items to the other rows (setMirrored);
@@ -1556,10 +1562,7 @@ export function setDynamicScale(set: DynamicSet, h: number, sx: number, sy: numb
   if (!(Number.isFinite(sx) && Number.isFinite(sy) && Number.isFinite(sz))) fail(`setScale: scale (${sx}, ${sy}, ${sz}) is not finite`);
   const st = set.st;
   if (st === null || st.capable[h] === 0) {
-    if (!(sx === sy && sy === sz && sx >= 0)) {
-      const mesh = set.mesh[h], name = names === null ? undefined : [...names].find(([, i]) => i === mesh)?.[0];
-      fail(`setScale: (${sx}, ${sy}, ${sz}) on an instance of mesh ${mesh}${name !== undefined ? ` (${name})` : ''}: unequal or negative components need the mesh listed in SceneOptions.stretch`);
-    }
+    checkUniformMeshScale(set.mesh[h], names, sx, sy, sz);
     set.transforms[h * TRANSFORM_FLOATS + 3] = sx;
     markDirty(set, h);
     return;

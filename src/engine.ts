@@ -40,8 +40,8 @@ import {
 } from './render/renderer.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
-  despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
-  setDynamicMaterial, setDynamicTint, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions,
+  checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
+  setDynamicMaterial, setDynamicTint, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -96,7 +96,8 @@ export interface SceneOptions extends RenderSceneOptions {
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
 export type { Environment, EnvironmentCube, EnvironmentImage, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
-export type { SpawnOptions } from './render/dynamic-draws.ts';
+/** Initial pose and appearance of a dynamic instance. Omitted pose components use identity. */
+export interface SpawnOptions extends DrawSpawnOptions, InstanceTransform {}
 export type { LightKind, ShadowDesc } from './render/content-types.ts';
 export type { LightCulling } from './render/cluster-lights.ts';
 export { lookAt, updateCamera } from './scene/camera.ts';
@@ -424,6 +425,25 @@ function destroyedScene(what: string): never {
   return fail(`${what}: the scene was destroyed`);
 }
 
+function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTransform, rotation: ArrayLike<number> | undefined): void {
+  const dyn = st.dyn, t = dyn.transforms, o = slot * 8;
+  const { position, scale } = transform;
+  if (position === undefined && rotation === undefined && scale === undefined) return;
+  if (typeof scale === 'number') {
+    if (dyn.st === null) t[o + 3] = scale;
+    else writeUniformScale(dyn, slot, scale);
+  } else if (scale !== undefined) {
+    setDynamicScale(dyn, slot, scale[0], scale[1], scale[2], st.internal.arena.names);
+  }
+  if (position !== undefined) {
+    t[o] = position[0]; t[o + 1] = position[1]; t[o + 2] = position[2];
+  }
+  if (rotation !== undefined) {
+    t[o + 4] = rotation[0]; t[o + 5] = rotation[1]; t[o + 6] = rotation[2]; t[o + 7] = rotation[3];
+  }
+  markDirty(dyn, slot);
+}
+
 /** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
 function wrapScene(
   renderer: Renderer, internal: RenderScene, release: (scene: Scene, internal: RenderScene) => void, fx: ParticleSystem | null = null,
@@ -452,8 +472,15 @@ function wrapScene(
     spawn(mesh, options) {
       const s = st ?? destroyedScene('spawn');
       const index = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
-      // The slot first: a spawn that grows storage replaces dyn.handles, so the array is read after it.
+      const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
+      const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
+      const scale = options?.scale;
+      if (scale !== undefined && typeof scale !== 'number' && s.dyn.st?.listed[index] !== 1) {
+        checkUniformMeshScale(index, s.internal.arena.names, scale[0], scale[1], scale[2]);
+      }
+      // Validate before allocating a slot. Storage growth may replace both transforms and handles.
       const slot = spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, options);
+      if (hasPose) writeNamedTransform(s, slot, options, rotation);
       return s.dyn.handles[slot];
     },
     despawn(h) {
@@ -483,21 +510,8 @@ function wrapScene(
         if (dyn.st === null) t[o + 3] = scale;
         else writeUniformScale(dyn, slot, scale);
       } else {
-        const { position, scale } = transform;
-        const rotation = readTransformRotation(transform, st.poseScratch);
-        if (position === undefined && rotation === undefined && scale === undefined) return;
-        if (typeof scale === 'number') {
-          if (dyn.st === null) t[o + 3] = scale;
-          else writeUniformScale(dyn, slot, scale);
-        } else if (scale !== undefined) {
-          setDynamicScale(dyn, slot, scale[0], scale[1], scale[2], st.internal.arena.names);
-        }
-        if (position !== undefined) {
-          t[o] = position[0]; t[o + 1] = position[1]; t[o + 2] = position[2];
-        }
-        if (rotation !== undefined) {
-          t[o + 4] = rotation[0]; t[o + 5] = rotation[1]; t[o + 6] = rotation[2]; t[o + 7] = rotation[3];
-        }
+        writeNamedTransform(st, slot, transform, readTransformRotation(transform, st.poseScratch));
+        return;
       }
       markDirty(dyn, slot);
     },

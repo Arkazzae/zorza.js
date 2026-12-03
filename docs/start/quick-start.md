@@ -24,8 +24,7 @@ const scene = await engine.createScene({
   lights: [{ kind: 'directional', direction: [-0.45, -1, -0.35], intensity: 3 }],
 });
 
-const crate = scene.spawn('crate');
-scene.setPosition(crate, 0, 0.5, 0);
+const crate = scene.spawn('crate', { position: [0, 0.5, 0] });
 const camera = engine.createCamera({ position: [3, 2.5, 5], target: [0, 0.5, 0] });
 
 const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);

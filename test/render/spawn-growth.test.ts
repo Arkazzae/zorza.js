@@ -101,6 +101,27 @@ test('setRotation replaces only the orientation, including after storage grows o
 
 const KINDS = ['crate', 'glass', 'pair', 'figure'] as const;
 
+test('spawn validates the initial pose before allocating and applies it to new or reused slots', async () => {
+  await withScene({ dynamicCapacity: 1, stretch: ['crate'] }, (r, scene) => {
+    const first = scene.spawn('crate', { position: [2, 3, 4], euler: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
+    const q = Math.fround(Math.SQRT1_2);
+    const slot = scene.slotOf(first);
+    const pose = (h: number) => Array.from(scene.transforms.subarray(scene.slotOf(h) * 8, scene.slotOf(h) * 8 + 8));
+    assert.deepEqual(pose(first), [2, 3, 4, 4, 0, q, 0, q]);
+    assert.deepEqual(Array.from(scene.stretch.subarray(slot * 4, slot * 4 + 3)), [-0.5, 1, 0.25]);
+    assert.throws(() => scene.spawn('glass', { scale: [1, 2, 1] }), /stretch/);
+    assert.throws(() => scene.spawn('crate', { position: [1, NaN, 0] }), /finite/);
+    assert.equal(scene.instancesAlive, 1);
+    const second = scene.spawn('glass', { quaternion: [0, 0, 1, 0], scale: 2 });
+    assert.deepEqual(pose(second), [0, 0, 0, 2, 0, 0, 1, 0]);
+    scene.despawn(first);
+    frame(r, scene);
+    const reused = scene.spawn('crate', { position: [0, 5, 0] });
+    assert.equal(scene.slotOf(reused), slot);
+    assert.deepEqual(pose(reused), [0, 5, 0, 1, 0, 0, 0, 1]);
+  });
+});
+
 test('named transforms and interpolated body poses preserve omitted fields and respect handle generations', async () => {
   await withScene({ stretch: ['crate'] }, (r, scene) => {
     const crate = scene.spawn('crate');
