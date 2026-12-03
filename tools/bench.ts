@@ -33,7 +33,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { cpus, loadavg, tmpdir, totalmem } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
@@ -1681,7 +1681,11 @@ async function main(): Promise<void> {
   const runs: Run[] = doBundles ? await measureBundles(engines) : [];
   const rawDir = join(BENCH, 'results', 'raw', name);
   await mkdir(rawDir, { recursive: true });
-  const writeRawRuns = (): Promise<void> => writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+  const writeRawRuns = async (): Promise<void> => {
+    const tmp = join(rawDir, `runs.${process.pid}.tmp`);
+    await writeFile(tmp, JSON.stringify(runs, null, 1));
+    await rename(tmp, join(rawDir, 'runs.json'));
+  };
   if (doBundles) await writeRawRuns();
   if (doBundles && !frameScenes.length && !doLoad) {
     await writeReport(name, runs, { quick, reps, sources: [name], gate });
@@ -1808,7 +1812,7 @@ async function main(): Promise<void> {
           for (const mode of modes) {
             for (const engine of order) {
               const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
-              const heap = mode === 'capped' && !values['no-heap'] && (ri === 0 || fullGate === true);
+              const heap = mode === 'capped' && !values['no-heap'] && (ri === 0 || everyResolution || fullGate === true);
               const censusEnabled = values.census || (mode === 'capped' && gateCensus);
               const spec: RunSpec = { engine, scene, width: res.width, height: res.height, mode, rep, heap, censusEnabled, shotFile };
               await measure(spec);
@@ -1918,8 +1922,12 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   await writeFile(join(resultsDir, `${name}.md`), markdown(meta, aggregated, runs));
   console.log(`bench: wrote ${relative(process.cwd(), join(resultsDir, `${name}.json`))} and .md`);
   if (performanceGate && performanceGate.status !== 'pass') throw new StopRun(`--gate ${performanceGate.mode}: ${performanceGate.status}`);
-  if (extra.quietCalibration && Object.values(aggregated).some(cell => cell.dirty)) {
-    throw new StopRun('--strict: the final report contains a cell measured only in dirty launches');
+  if (extra.quietCalibration) {
+    const invalid = runs.filter(r => !r.superseded && (!r.ok || isDirty(r)));
+    if (invalid.length) {
+      const first = invalid[0];
+      throw new StopRun(`--strict: ${invalid.length} failed or dirty launches in final report; first: ${first.engine} ${first.scene} rep ${first.rep}`);
+    }
   }
 }
 

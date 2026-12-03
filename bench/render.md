@@ -160,7 +160,7 @@ Bundle sizes are deterministic. Each compressor compares one pair of byte counts
 Use the same explicit `--scenes` list for R1, R2 and F2, including `load,load:ktx2,bundle`. The built-in list covers `static10k`, `static10k:merge=0`, `instances100k`, `skinned200` and `lights500`. Qualify the additional release scenes before adding them to the shared list. Glass tier qualification has its own command above.
 
 - R1 uses `--gate calibrate --gate-platform darwin --engines zorza --strict --out r1`. The driver adds the two A/A rows and writes the margins.
-- R2 uses `--suite render --reps 5 --all-modes-every-res --strict --out r2` with the comparison engines.
+- R2 uses `--suite render --reps 5 --all-modes-every-res --census --strict --out r2` with the comparison engines.
 - F2 uses `--gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json --strict --out f2`.
 
 Pass `--res 1920x1080,2560x1664` to each run. These modes include every requested scene variant at both resolutions, use capped and uncapped frame launches, and start nine cold profiles for each cold-load row. The three.js WebGL row currently exceeds the fragment uniform limit on `lights500`. A failed row stays visible in the report.
