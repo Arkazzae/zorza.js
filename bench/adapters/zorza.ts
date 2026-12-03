@@ -16,6 +16,7 @@ import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene, TextureData } from '../shared/types.ts';
+import { POST_APERTURE, POST_BLOOM, POST_BLOOM_RADIUS, POST_FOCUS, POST_MAX_BLUR } from '../shared/post-scene.ts';
 import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
@@ -48,6 +49,7 @@ function material(m: MaterialData): MaterialDesc {
     name: m.name, baseColorFactor: [...m.color, m.alpha?.mode === 'blend' ? m.alpha.opacity : 1],
     roughnessFactor: m.roughness, metallicFactor: m.metallic, baseColorTexture: m.map,
     alphaMode: m.alpha?.mode, alphaCutoff: m.alpha?.mode === 'mask' ? m.alpha.cutoff : undefined,
+    emissiveFactor: m.emissive,
   };
 }
 
@@ -236,6 +238,14 @@ export function createAdapter(): Adapter {
           es.setTransform(handle, x, y, z, 0, 0, 0, 1, 1);
           return handle;
         }, (handle, index) => es.setMaterial(handle, index));
+      }
+      if (s.post) {
+        if (s.post.dof && !TIERS[engine.stats.tier as Tier].depthOfField) throw new Error('Zorza post depth of field needs the high or ultra tier');
+        Object.assign(engine.post, {
+          bloom: s.post.bloom ? POST_BLOOM : 0, bloomRadius: POST_BLOOM_RADIUS, dither: 0,
+          depthOfField: s.post.dof, focusDistance: POST_FOCUS, aperture: POST_APERTURE, maxBlur: POST_MAX_BLUR,
+        });
+        notes.push(`post: bloom ${s.post.bloom}, depth of field ${s.post.dof}, dither off`);
       }
       if (s.anchors) {
         const points = s.anchors;

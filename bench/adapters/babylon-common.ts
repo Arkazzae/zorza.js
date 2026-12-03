@@ -33,11 +33,13 @@ import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
+import { POST_APERTURE, POST_BLOOM, POST_FOCUS } from '../shared/post-scene.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
   let engine: any;
   let scene: any;
   let camera: any;
+  let postPipeline: any;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let target: any;
@@ -81,6 +83,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     // Counter-clockwise front faces (the content's winding; Babylon's default is clockwise even
     // with useRightHandedSystem — its glTF loader sets the same thing on every material).
     m.sideOrientation = B.Material.CounterClockWiseSideOrientation;
+    if (desc.emissive) m.emissiveColor.set(...desc.emissive);
     return m;
   }
 
@@ -385,6 +388,23 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       }
       setupCamera(s.fovY, s.near, s.far);
       if (s.shadowLighting) addShadowLights(s.shadowLighting, casters);
+      if (s.post?.bloom || s.post?.dof) {
+        postPipeline = new B.DefaultRenderingPipeline('post', true, scene, [camera], false);
+        postPipeline.samples = 4;
+        postPipeline.bloomThreshold = 0;
+        postPipeline.bloomWeight = POST_BLOOM;
+        postPipeline.bloomKernel = Math.max(24, Math.round(height * 0.055));
+        postPipeline.bloomEnabled = s.post.bloom;
+        postPipeline.depthOfFieldBlurLevel = B.DepthOfFieldEffectBlurLevel.Medium;
+        postPipeline.depthOfFieldEnabled = s.post.dof;
+        const dof = postPipeline.depthOfField;
+        dof.focusDistance = POST_FOCUS * 1000;
+        dof.focalLength = 50;
+        dof.lensSize = POST_APERTURE * 1000;
+        dof.fStop = 1;
+        postPipeline.prepare();
+        notes.push(`post: HDR DefaultRenderingPipeline, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+      }
       if (s.anchors) {
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => scene.getTransformMatrix().m);
       }
@@ -450,7 +470,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       return {
         drawCalls: drawCallsLast, triangles: scene ? scene.getActiveIndices() / 3 : undefined,
         activeMeshes: scene?.getActiveMeshes?.().length,
-        msaa: 4, hdrTarget: false, toneMapping: 'KHR PBR Neutral (in material)',
+        msaa: postPipeline?.samples ?? 4, hdrTarget: !!postPipeline, toneMapping: postPipeline ? 'KHR PBR Neutral (image processing)' : 'KHR PBR Neutral (in material)',
         lightPath: lights.length > 8 ? 'ClusteredLightContainer' : 'forward, lights per material (maxSimultaneousLights 8)',
         ...(particleSystems.length ? {
           particles: {

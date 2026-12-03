@@ -24,8 +24,10 @@
 
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
+import { CameraFrame } from 'playcanvas/build/playcanvas/src/extras/render-passes/camera-frame.js';
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
+import { POST_BLOOM, POST_FOCUS, postBlurPixels } from '../shared/post-scene.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -52,11 +54,12 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let stockPunctual = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
+  let postFrame: CameraFrame | null = null;
   let drawCallsLast = 0;
 
   const srgbColor = (c: readonly number[]): any => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
 
-  function material(color: readonly number[], roughness: number, metallic: number, map: any, alpha?: MaterialData['alpha']): any {
+  function material(color: readonly number[], roughness: number, metallic: number, map: any, alpha?: MaterialData['alpha'], emissive?: MaterialData['emissive']): any {
     const m = new pc.StandardMaterial();
     m.diffuse = srgbColor(color);
     m.useMetalness = true;
@@ -72,6 +75,11 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       m.alphaTest = alpha.cutoff;
       m.opacityMap = map;
       m.opacityMapChannel = 'a';
+    }
+    if (emissive) {
+      const intensity = Math.max(1, ...emissive);
+      m.emissive = srgbColor(emissive.map(c => c / intensity));
+      m.emissiveIntensity = intensity;
     }
     m.update();
     return m;
@@ -209,7 +217,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_REPEAT, addressV: pc.ADDRESS_REPEAT,
         anisotropy: 8, levels: [t.pixels],
       }));
-      const materials = s.materials.map(m => material(m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null, m.alpha));
+      const materials = s.materials.map(m => material(m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null, m.alpha, m.emissive));
       // Statics.
       const addStaticRender = (mesh: any, material: number): any => {
         const receive = !!s.shadowLighting?.enabled;
@@ -320,6 +328,23 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }
       setupCamera(s.fovY, s.near, s.far);
       if (s.shadowLighting) addShadowLights(s.shadowLighting);
+      if (s.post?.bloom || s.post?.dof) {
+        postFrame = new CameraFrame(app, camera.camera);
+        postFrame.rendering.samples = device.samples;
+        postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
+        // CameraFrame adds each mip without normalization.
+        const bloomLevels = Math.max(1, Math.min(6, Math.floor(Math.log2(Math.min(width, height) / 2))));
+        postFrame.bloom.intensity = s.post.bloom ? POST_BLOOM / bloomLevels : 0;
+        postFrame.bloom.blurLevel = bloomLevels;
+        postFrame.dof.enabled = s.post.dof;
+        postFrame.dof.nearBlur = true;
+        postFrame.dof.focusDistance = POST_FOCUS;
+        postFrame.dof.focusRange = POST_FOCUS / 2;
+        postFrame.dof.blurRadius = postBlurPixels(height);
+        postFrame.dof.highQuality = false;
+        postFrame.update();
+        notes.push(`post: HDR CameraFrame, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+      }
       if (s.anchors) {
         const matrix = new pc.Mat4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.mul2(camera.camera.projectionMatrix, camera.camera.viewMatrix).data);
@@ -364,7 +389,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     info(): AdapterInfo {
       return {
         drawCalls: drawCallsLast, triangles: app?.stats?.frame?.triangles,
-        msaa: device?.samples, hdrTarget: false, toneMapping: 'TONEMAP_NEUTRAL (in shader)',
+        msaa: device?.samples, hdrTarget: postFrame !== null, toneMapping: postFrame ? 'TONEMAP_NEUTRAL (CameraFrame)' : 'TONEMAP_NEUTRAL (in shader)',
         lightPath: 'clustered (world-space cell grid)',
         gpuBufferBytes: app?.stats?.vram?.vb !== undefined ? app.stats.vram.vb + app.stats.vram.ib : undefined,
         gpuTextureBytes: app?.stats?.vram?.tex,

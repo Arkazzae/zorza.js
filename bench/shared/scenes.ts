@@ -11,7 +11,9 @@ import { SHADOW_LIGHTING } from './shadow-lighting.ts';
 import { createAnimBlendUpdate } from './animblend.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows'] as const;
+import { buildPostScene, postEffects } from './post-scene.ts';
+
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -542,10 +544,11 @@ function buildShadows(): Scene {
   };
 }
 
-export async function buildScene(name: string): Promise<Scene> {
+export async function buildScene(name: string, params = new URLSearchParams()): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
+    case 'post': return buildPostScene(buildStatic10k(), postEffects(params));
     case 'ambient': return {
       ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE,
       lights: [], lightPositions: new Float32Array(0),

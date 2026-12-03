@@ -35,12 +35,14 @@ import { trsToMat4 } from '../shared/math.ts';
 import { createRng } from '../shared/rng.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
+import type { PostEffects } from '../shared/post-scene.ts';
 
 export interface ThreeExtras {
   ClusteredLighting?: any;
   CSM?: any;
   CSMShadowNode?: any;
   GLTFLoader: any;
+  makePost(renderer: any, scene: any, camera: any, width: number, height: number, effects: PostEffects): () => void;
 }
 
 /** Seconds of particle time per rendered frame (the harness's 60 frames per simulated second). */
@@ -128,6 +130,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let renderer: any;
   let scene3: any;
   let camera: any;
+  let renderPost: (() => void) | null = null;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let arrays: FrameArrays;
@@ -313,6 +316,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         roughness: m.roughness, metalness: m.metallic, map: m.map !== undefined ? textures[m.map] : null,
         transparent: m.alpha?.mode === 'blend', depthWrite: m.alpha?.mode !== 'blend',
         opacity: m.alpha?.mode === 'blend' ? m.alpha.opacity : 1, alphaTest: m.alpha?.mode === 'mask' ? m.alpha.cutoff : 0,
+        ...(m.emissive ? { emissive: new THREE.Color().setRGB(...m.emissive, THREE.LinearSRGBColorSpace) } : {}),
       }));
       if (s.fog && backend === 'webgl2') {
         // WebGLRenderer normally blends fog in display space. Use its own exp² factor in
@@ -474,6 +478,10 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
+      if (s.post?.bloom || s.post?.dof) {
+        renderPost = extras.makePost(renderer, scene3, camera, width, height, s.post);
+        notes.push(`post: ${backend === 'webgpu' ? 'RenderPipeline' : 'EffectComposer'}, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+      }
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
@@ -505,7 +513,8 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       if (particles) stepParticles(particles);
     },
     render() {
-      renderer.render(scene3, camera);
+      if (renderPost) renderPost();
+      else renderer.render(scene3, camera);
       drawLabels?.();
     },
     async flush() {
@@ -519,7 +528,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       const r = renderer?.info?.render ?? {};
       return {
         drawCalls: r.drawCalls ?? r.calls, triangles: r.triangles,
-        msaa: 4, hdrTarget: backend === 'webgpu', toneMapping: 'NeutralToneMapping (PBR Neutral)',
+        msaa: 4, hdrTarget: backend === 'webgpu' || renderPost !== null, toneMapping: 'NeutralToneMapping (PBR Neutral)',
         lightPath: updateLightTiles ? 'WebGL2 world-space tiles (all 500 lights)' : extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
         geometries: renderer?.info?.memory?.geometries, textures: renderer?.info?.memory?.textures,
         ...(particles ? { particles: { alive: particles.alive, time: particles.time, uploadBytes: particles.alive * 32 } } : {}),

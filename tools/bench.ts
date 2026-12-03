@@ -1496,6 +1496,7 @@ async function main(): Promise<void> {
   const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : [...STANDARD_FRAME_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
   const isGlass = (scene: string): boolean => scene.split(':')[0] === 'glass';
   const hasGlass = scenes.some(isGlass);
+  const hasPost = scenes.some(scene => scene.split(':')[0] === 'post');
   engineTrees = parseBenchTrees(values['zorza-tree'] ?? [], OUT, [...ALL_ENGINES, ...AA_ENGINES]);
   const glassEngines = ['zorza', 'three-webgpu', 'babylon-webgpu', ...engineTrees.keys()];
   const requestedEngines = values.engines ? values.engines.split(',')
@@ -1557,7 +1558,7 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
     return;
   }
-  const suite = values.suite ?? (hasGlass || gate || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
+  const suite = values.suite ?? (hasGlass || hasPost || gate || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
   if (engineTrees.size && suite !== 'render' && suite !== 'all') throw new Error('--zorza-tree requires the render suite');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');

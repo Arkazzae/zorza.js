@@ -32,6 +32,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
+| `post` *(opt-in)* | The static10k field, eight emissive probes, and a step edge on each of three depth planes | The camera translates sideways while bloom and depth of field run at the output resolution |
 
 ## How timing works
 
@@ -105,6 +106,18 @@ We use competent production practices in every engine (no strawmen):
 The release runner includes both Babylon.js WebGPU rows. The FAST row records all eligible meshes at the initial camera pose, so moving the camera can reveal geometry after recording.
 
 `three-webgpu:batch=1` uses one `BatchedMesh` per material. With merged statics it batches the same 16 m chunks. With `merge=0` it batches each static placement with shared geometry where possible. Record this as its own timing row to measure the cost and benefit. [three.js BatchedMesh documentation](https://threejs.org/docs/pages/BatchedMesh.html)
+
+### Post benchmark (S6)
+
+`--scenes post` renders the static10k field from a laterally moving camera. Eight emissive marks sit at the 12 m focus distance. Three depth-of-field test edges sit at 6 m, 12 m and 24 m. The switches `bloom=0` and `dof=0` reuse the same geometry, camera and lighting. Zorza uses its high or ultra tier for depth of field.
+
+The adapters use Zorza's post chain, three.js `RenderPipeline` or `EffectComposer`, Babylon.js's HDR `DefaultRenderingPipeline`, and PlayCanvas's `CameraFrame`. The bloom and depth-of-field kernels, depth passes, and physical camera parameters differ across engines. The image controls measure the resulting blur and added luma.
+
+```sh
+node tools/bench.ts --scenes post --look-parity --look-engine zorza,playcanvas-webgpu --res 1920x1080 --out s6
+```
+
+The JSON report keeps every variant's frame paths and individual effect measurements. The visual gate first checks the effects-off control against both references, then checks positive display-luma gain for bloom over the frame (5%) and four rings around each emitter (10%). For depth of field it checks full image tolerance on the focus-plane crop and 10–90% step-edge widths within one pixel on both defocused planes. The combined frame also has to differ from both single-effect controls.
 
 ### Glass benchmark (S13)
 
