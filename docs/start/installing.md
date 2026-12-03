@@ -1,6 +1,6 @@
 # Installing
 
-This page is for games in their own repository using `zorzajs` as a dependency. If you're running example pages inside a clone of this repo, see [Quick start](quick-start.md) instead.
+This page is for games in their own repository using `zorzajs` as a dependency. If you're running example pages inside a clone of this repo, see [Quick start](quick-start.md) instead. For an npm release, read this page at the matching [release tag](https://github.com/Arkazzae/zorza.js/tags).
 
 ## Install from npm
 
@@ -18,10 +18,10 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 
 | Command | Writes to `package.json` | Behavior |
 | --- | --- | --- |
-| `npm install zorzajs` | `"^0.4.0"` | Tracks compatible 0.4.x releases (pre-1.0 minor bumps won't auto-upgrade). |
+| `npm install zorzajs` | `"^<latest>"` | Tracks compatible releases. Before 1.0, a new minor release needs an explicit upgrade. |
 | `npm install --save-exact zorzajs@0.4.0` | `"0.4.0"` | Pins an exact version; `npm update` leaves it alone. |
 | `npm install zorzajs@latest` | `"^<latest>"` | Moves to the latest release. |
-| `npm install zorzajs@next` | `"^<prerelease>"` | Installs a pre-release (`0.4.0-alpha.1`, etc.). |
+| `npm install zorzajs@next` | `"^<prerelease>"` | Installs the pre-release published to `next`, when available. |
 
 ## Package entries
 
@@ -56,7 +56,7 @@ Vite and other bundlers work with no extra config. A minimal page importing `cre
 
 ## Packing glTF assets
 
-From 0.5.0, the npm package includes the `zorzajs` command. Run it in the project where you installed the engine so the packer and the reader come from the same version.
+This version of the npm package includes the `zorzajs` command. Run it in the project where you installed the engine so the packer and reader come from the same version.
 
 ```sh
 npx zorzajs pack level.glb --out public/level.bin

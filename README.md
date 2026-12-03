@@ -8,7 +8,7 @@
 A WebGPU 3D game engine written in TypeScript with zero dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
 
 > [!NOTE]
-> Pre-1.0. The API is still moving.
+> Pre-1.0. The API is still moving. For an npm release, use the docs at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
 
 ## Install
 
@@ -41,7 +41,7 @@ engine.start(scene, camera, (_dt, time) => {
 });
 ```
 
-The package ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no runtime dependencies and no install scripts. It works in any bundler or plain Node; if you use TypeScript, you need **TypeScript 6.0+** (for built-in WebGPU `lib.dom` types). See [Installing](docs/start/installing.md) for subpath imports and git installs.
+The package ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no runtime dependencies and no install scripts. It works in any bundler or plain Node; if you use TypeScript, you need **TypeScript 5.7.2+** and `@webgpu/types` for browser projects on TypeScript 5.x. See [Installing](docs/start/installing.md) for subpath imports and git installs.
 
 ## What sets Zorza apart
 
@@ -108,7 +108,7 @@ Setup and commands live in [bench/README.md](bench/README.md).
 
 Start at the [documentation index](docs/README.md), or jump straight to:
 
-- [Installing](docs/start/installing.md) for npm, subpaths, TypeScript 6+, and git installs
+- [Installing](docs/start/installing.md) for npm, subpaths, TypeScript, and git installs
 - [Quick start](docs/start/quick-start.md) to run the viewer and build a scene
 - [Your first game](docs/start/first-game.md) for a walkthrough combining rendering, input, and physics
 - [Conventions](docs/start/conventions.md) for axes, units, colors, and frame order
