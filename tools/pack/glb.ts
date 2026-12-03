@@ -28,7 +28,7 @@ const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
 
 /** Extensions the packer understands when they are required. */
-const SUPPORTED_EXTENSIONS = new Set([
+export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_texture_transform',
   'KHR_materials_emissive_strength',
   'KHR_materials_specular',
@@ -44,7 +44,7 @@ const SUPPORTED_EXTENSIONS = new Set([
   'KHR_animation_pointer',
 ]);
 
-const REJECTED_EXTENSIONS: Record<string, string> = {
+export const REJECTED_EXTENSIONS: Readonly<Record<string, string>> = {
   KHR_draco_mesh_compression: 'Draco mesh compression',
   EXT_meshopt_compression: 'meshopt buffer compression',
   KHR_meshopt_compression: 'meshopt buffer compression',

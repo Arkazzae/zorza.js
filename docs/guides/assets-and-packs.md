@@ -6,7 +6,7 @@ Zorza doesn't parse glTF files in the browser. Instead, you convert prepared `.g
 art tools ──▶ prepared .glb ──tools/pack.ts──▶ .bin pack (ZRZ1) ──src/asset──▶ GPU
 ```
 
-Export standard glTF 2.0 `.glb` files at final triangle counts, real-world meters (`+Y` up), embedded PNG/JPEG/WebP textures, and MikkTSpace tangents if your normal maps require them. `tools/pack.ts` quantizes vertex streams, generates missing tangents, optimizes index cache order, compresses sections with `deflate-raw`, and stores images as raw encoded bytes for the browser to decode.
+Export standard glTF 2.0 `.glb` files at final triangle counts, real-world meters (`+Y` up), embedded PNG/JPEG/WebP textures, and MikkTSpace tangents if your normal maps require them. `tools/pack.ts` quantizes vertex streams, generates missing tangents, optimizes index cache order, compresses sections with `deflate-raw`, and stores images as raw encoded bytes for the browser to decode. Check the [glTF support table](../reference/gltf-support.md) before exporting assets that use extensions.
 
 ## Packing (`tools/pack.ts`)
 

@@ -108,6 +108,8 @@ The viewer's `scene=water` shows water moving on static pools and spawned tiles 
 
 ## glTF material handling in `tools/pack.ts`
 
+See [glTF support](../reference/gltf-support.md) for all packer extension limits.
+
 | glTF feature | Packer behavior |
 | --- | --- |
 | `pbrMetallicRoughness`, `normalTexture`, `occlusionTexture`, `emissiveTexture`, `alphaMode`, `alphaCutoff`, `doubleSided` | Kept |
@@ -116,9 +118,10 @@ The viewer's `scene=water` shows water moving on static pools and spawned tiles 
 | `KHR_materials_emissive_strength` | Multiplied into `emissiveFactor` |
 | `KHR_materials_unlit` | Sets `unlit: true` |
 | `KHR_materials_specular` | Maps to `MaterialDesc.specular` (dropped with a warning if combined with `unlit`) |
-| `KHR_texture_transform`, `EXT_texture_webp`, `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing` | Supported (`EXT_texture_webp` preferred over fallback image) |
+| `KHR_materials_ior`, `KHR_materials_transmission`, `KHR_materials_volume` | Keep `MaterialDesc.ior` and the transmission, thickness, and attenuation data in `MaterialDesc.glass` |
+| `KHR_texture_transform`, `EXT_texture_webp` | Keep texture placement within the packer limits. Prefer the WebP source when present. |
 | `KHR_animation_pointer` | Tracks on a texture slot's `KHR_texture_transform` offset, rotation, or scale are packed with their clip and mark the slot in `animatedUv`; other pointers are left out with a warning |
-| Unrecognized optional extensions | Ignored with a warning; draws as plain PBR |
+| Unrecognized optional extensions | Ignored with a warning; supported material properties still apply |
 | Unrecognized `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, non-PNG/JPEG/WebP images | Fails packing, naming the file and feature |
 
 Always check stderr warnings from `tools/pack.ts` and `PackContent.warnings` so you notice any degraded material right away.

@@ -59,6 +59,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
+| [glTF support](reference/gltf-support.md) | Core glTF features and extensions the packer keeps, skips, or rejects |
 | [Pack format](reference/pack-format.md) | `ZRZ1` binary pack layout, TOC, codecs, and limits |
 | [Architecture](../ARCHITECTURE.md) | System contract, invariants, and module boundaries |
 
