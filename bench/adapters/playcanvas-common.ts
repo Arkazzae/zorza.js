@@ -23,6 +23,7 @@
 // Camera: TONEMAP_NEUTRAL, GAMMA_SRGB; device antialias (MSAA 4×); anisotropy 8.
 
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
+import { describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -141,6 +142,12 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       if (s.ibl) {
         await addPlayCanvasSky(pc, device, app.scene, s.ibl);
         notes.push('IBL: shared HDR panorama baked once during setup');
+      }
+      if (s.fog) {
+        app.scene.fog.type = pc.FOG_EXP2;
+        app.scene.fog.density = s.fog.density;
+        app.scene.fog.color = srgbColor(s.fog.color);
+        notes.push(describeFog(s.fog));
       }
       const textures = s.textures.map(t => new pc.Texture(device, {
         width: t.width, height: t.height, format: t.srgb ? pc.PIXELFORMAT_SRGBA8 : pc.PIXELFORMAT_RGBA8, mipmaps: true,

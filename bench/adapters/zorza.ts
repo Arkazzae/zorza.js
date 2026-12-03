@@ -16,6 +16,7 @@ import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, Scene, TextureData } from '../shared/types.ts';
 import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
+import { describeFog } from '../quality/fog.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
 
 async function texture(t: TextureData): Promise<TextureDesc> {
@@ -137,11 +138,13 @@ export function createAdapter(): Adapter {
       // engine spawns them and the vertex shader moves them (ARCHITECTURE §18). The dot is the shader's own (no texture).
       const ps = s.particles;
       const environment = s.ibl ? await engine.createEnvironment(await fetchBenchmarkSky(s.ibl.url), { rotation: s.ibl.rotation }) : undefined;
+      if (s.fog) notes.push(describeFog(s.fog));
       notes.push(s.ibl ? 'IBL: shared HDR panorama baked once during setup' : 'envIntensity 0: the environment cube is skipped');
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, instanceCount + chars), jointCapacity: Math.max(1, chars * J),
         maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
         ...(environment ? { environment } : {}),
+        ...(s.fog ? { fog: s.fog } : {}),
         ...(ps ? {
           particles: [{
             name: 'fountain', capacity: ps.capacity, maxEmitters: ps.count, rate: ps.rate, life: ps.life, speed: ps.speed, spread: ps.spread,

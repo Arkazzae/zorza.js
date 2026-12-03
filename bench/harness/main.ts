@@ -4,6 +4,7 @@
 //   file=<url>  (scene=load) content to load; merge=0 (static10k) every static drawn on its own
 //   count=1 or glass=0 select single-sphere or opaque variants of the glass scene
 //   ibl=1  enable the same fixed HDR environment in each rendering adapter
+//   fog=1  add exp² fog to the static10k flight
 //
 // The harness owns the frame loop for every engine (one render per
 // requestAnimationFrame), drives all simulation from the frame index, and
@@ -250,6 +251,8 @@ async function main(): Promise<void> {
   const t1 = performance.now();
   const loadTimings: LoadTimings = {};
   const isGlass = sceneName === 'glass';
+  const withFog = params.get('fog') === '1';
+  if (withFog && sceneName !== 'static10k') throw new Error('fog=1 is a static10k scene variant');
   const fromFile = sceneName === 'load' || isGlass;
   // Comma-separated list (zorza loads several packs); each resolved against the page.
   const asset = isGlass ? `/glass-assets/${glassAssetName(params)}.${engineId === 'zorza' ? 'bin' : 'glb'}` : '/data/load.glb';
@@ -292,7 +295,11 @@ async function main(): Promise<void> {
         const { makeEnvironmentSky } = await import('../gen/environment-sky.ts');
         skyUrl = URL.createObjectURL(new Blob([new Uint8Array(makeEnvironmentSky())], { type: 'application/octet-stream' }));
       }
-      const s: Scene = skyUrl === null ? base : { ...base, ibl: { ...BENCH_IBL, url: skyUrl } };
+      const s: Scene = {
+        ...base,
+        ...(skyUrl === null ? {} : { ibl: { ...BENCH_IBL, url: skyUrl } }),
+        ...(withFog ? { fog: { color: [0.25, 0.3, 0.38], density: 0.008 } } : {}),
+      };
       t3 = performance.now();
       arrays = frameArrays(s);
       await adapter.build(s, arrays);
