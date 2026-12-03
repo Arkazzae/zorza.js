@@ -202,6 +202,8 @@ Missing telemetry appears as `null` values or a probe error in the raw record. P
 
 ## Performance gate
 
+**December 3, 2026 publication decision.** The one-hour 0.5.0 publication window uses an installed npm `next` candidate and a representative Chrome smoke test. Full R1/R2/F2, G6 timings and optimizations that depend on those measurements move to follow-up work. Keep the manifest, tools, screenshots and recorded results available. Keep noisy timings marked as diagnostic and scope comparisons to the workload and conditions measured. [Publication checks](../docs/development/plan-0.5.0.md#publication-checks-for-050) · [S9 low-tier diagnostic](results/release-050-s9-low.md)
+
 A calibration run adds `zorza-aa1` and `zorza-aa2`, both using the same build and parameters as `zorza`. The first control fixes the margin at the greater of 5% or the p90 absolute paired deviation for each scene and metric. The second control must tie in at least 95% of its cells before the margin file can qualify a later run.
 
 ```sh
@@ -223,7 +225,7 @@ Three.js WebGL is included in `lights500`. Its standard material reads the 500 m
 
 S5 `particles` enters the manifest after 36/36 comparisons using rendered opaque depth. S1 `shadows` and native S6 `post` still have reference image differences above tolerance. Shared S6 passes its separate WebGPU image check. S9 is a separate 720p low-tier diagnostic. S13 `glass` has a separate G6 cost run and unresolved full-scene reference images. S14 `aurora` depends on the analytic sky. [Scene status and capture records](../docs/development/plan-0.5.0.md#s-new-benchmark-scenes-s1s15)
 
-Run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1` and `zorza-aa2` to `zorza` and writes `bench/results/r1-gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
+For the full comparison, run the phases in order on the release Mac. Prepare the vendor packages and KTX2 tool as described under [cold load](#gpu-heap-and-load-measurements). R1 adds `zorza-aa1` and `zorza-aa2` to `zorza` and writes `bench/results/r1-gate-margins.json`. R2 uses the default comparison rows, including `null` and Babylon WebGPU FAST. F2 adds `zorza-aa2` to the comparison rows and reads the validated R1 margins.
 
 ```sh
 node tools/bench.ts --suite render --macos-release \

@@ -2,9 +2,11 @@
 
 Roadmap and release gate for 0.5.0. Measured numbers, root-cause hypotheses, new-scene specs, and the first-use findings behind tracks A, T and V live in [Plan 0.5.0: baseline and hypotheses](plan-0.5.0-baseline.md).
 
+The December 3, 2026 publication decision is recorded under [Release gate](#release-gate).
+
 ## Goals
 
-1. **Performance.** Beat `three-webgpu`, `babylon-webgpu` (including `:snapshot=fast`), and `playcanvas-webgpu` across every gated benchmark scene with identical visuals, along with any faster parity-passing documented path such as three's `BatchedMesh`, plus WebGL rows on macOS for CPU, uncapped frame time, and cold load.
+1. **Performance target.** Beat `three-webgpu`, `babylon-webgpu` (including `:snapshot=fast`), and `playcanvas-webgpu` across the full benchmark suite with identical visuals, along with any faster parity-passing documented path such as three's `BatchedMesh`, plus WebGL rows on macOS for CPU, uncapped frame time, and cold load.
 2. **First use.** A newcomer gets from `npm install zorzajs` to a lit, moving mesh in under 20 lines of code, never needs a clone of this repository, and cannot write a call that compiles but means something else.
 3. **Statements match the product.** Every claim in `README.md` and `docs/start/` is either checked by a test or printed from a measured run of the released version.
 
@@ -222,7 +224,7 @@ One still from the viewer, made with `tools/shot.ts`, below the banner.
 
 ### V6: numbers in the README
 
-The comparison table carries only numbers printed by the macOS release run F2. The physics row carries the matched-accuracy numbers of O9, with the default-settings ones beside them.
+Full render comparisons use the macOS F2 report. Physics comparisons cite the matched-accuracy settings of O9 and show the default settings alongside. For this publication, each performance claim names the measured workload and conditions. Keep noisy timings marked as diagnostic and leave any overall performance verdict to the full comparison.
 
 ## G: glass and the quality suite
 
@@ -230,7 +232,7 @@ The comparison table carries only numbers printed by the macOS release run F2. T
 
 **Work.** After glass shading (C6): the later glass steps of [design 20](../design/20-custom-shaders.md) in their order, the second UV set for `MultiUVTest`, and packing `PotOfCoalsAnimationPointer`. Glass changes the forward pass, so each step shows that scenes without glass are pixel-identical and no slower (B8).
 
-**G6/S13.** The glass benchmark supports 64 objects, a single sphere, and opaque controls. The 1080p opaque control passes look parity. The glass frames show a reference disagreement on rough spheres. [Benchmark and tier decision](../design/20-custom-shaders.md#g6-benchmark-and-tier-decision)
+**G6/S13.** The glass benchmark supports 64 objects, a single sphere, and opaque controls. The 1080p opaque control passes look parity. The glass frames show a reference disagreement on rough spheres. Clean G6 timings and the resulting tier decision are follow-up work. [Benchmark and tier decision](../design/20-custom-shaders.md#g6-benchmark-and-tier-decision) · [Low-tier preflight](../../bench/results/050-g6-low-preflight.md)
 
 **Full quality run.** On Apple M5, Chrome 158.0.8127.36 rendered all 51 cases at 1280×960. The 12 calibration cases set limits of 6.19 mean and 18.48 worst tile. The suite marked 47 cases as agreeing, including seven with warnings. There were no missing or rejected cases.
 
@@ -250,7 +252,7 @@ The `zorzajs/2d` entry covers an orthographic camera, atlas sprites, lines and t
 
 ## Unfinished designs
 
-Every design in [docs/design](../design/README.md) has parts that are not built. This table places each of them. "After the gate" means after the release run: once R1 has run, only optimizations and fixes change the engine.
+Every design in [docs/design](../design/README.md) has parts that are not built. Items marked "after the gate" are scheduled after the full benchmark run.
 
 | Design | Built | Not built | Where it goes (proposal, Q16) |
 | --- | --- | --- | --- |
@@ -304,7 +306,7 @@ The numbers that rank the optimizations below come from a run in which the old r
 
 ### S: new benchmark scenes (S1–S15)
 
-Each render comparison uses hardware Chrome on the release Mac. The 1080p look check captures frames 60, 180 and 420 against Three.js WebGPU and Babylon.js WebGPU. The release includes features available at R1. [Scene specifications](plan-0.5.0-baseline.md#new-scenes-s1s15)
+Each render comparison uses hardware Chrome on the release Mac. The 1080p look check captures frames 60, 180 and 420 against Three.js WebGPU and Babylon.js WebGPU. The full benchmark uses the qualified scenes in the R1 manifest. [Scene specifications](plan-0.5.0-baseline.md#new-scenes-s1s15)
 
 | Scenes | Result on the release Mac |
 | --- | --- |
@@ -354,7 +356,7 @@ Rules for every O piece:
 
 ### O9 in detail: physics
 
-The owner's decision: physics is not conceded. Every physics cell of the gate is to be won. When ordinary tuning does not get there, the answer is to look further, at published work, at other engines and at unusual designs, and not to ship the loss.
+The full comparison targets a win in every physics cell. Where ordinary tuning falls short, O9 considers published work, other engines and alternative designs.
 
 Where it stands (Node, 3 reps, default settings): `pile1000` takes 2.23 ms a step against 0.43 for Rapier SIMD, `rest2000` 0.60 against 0.11 for Havok, and `chain20` 0.18 against 0.046. Zorza holds overlap to 0.024 mm where the others, at their defaults, allow 7.4–40 mm, so these numbers compare different amounts of work.
 
@@ -410,12 +412,21 @@ Sources read include Erin Catto's [Solver2D comparison](https://box2d.org/posts/
 ### F: release run and publication
 
 - `F2` runs the 9-rep `--strict` release suite on the same Mac as R1 and R2.
-- `F3` commits the final results (`git add -f`) and updates `bench/README.md`, `README.md`, and the baseline tables.
-- `F4` writes the migration notes, one entry per break made by track A with the old form and the new one. Then a release candidate goes to the npm tag `next` and is installed into an empty project (plain Node import, a Vite build, a strict type check, the CLI). Then the release goes to `latest`, and only after that does the default branch show the 0.5.0 docs.
+- `F3` archives the full comparison and updates `bench/README.md`, `README.md` and the baseline tables when the results are ready.
+- `F4` writes the migration notes, with one entry per break made by track A, then follows the publication checks below.
 
 ## Release gate
 
-0.5.0 ships when all five gates below pass.
+**December 3, 2026 decision.** Use a publication window of at most one hour for 0.5.0. Full R1/R2/F2, G6 timings and optimizations that depend on those measurements move to follow-up work. Keep the full benchmark manifest, tools, screenshots and recorded results. Retain the noise and cleanliness labels on diagnostic timings and keep release claims specific to verified workloads and metrics.
+
+### Publication checks for 0.5.0
+
+1. On the release revision, pass `npm test`, `node tools/typecheck.ts` with the release compiler, and `node tools/build.ts`.
+2. Publish the release candidate to npm `next`. In a clean project install `zorzajs@next`, verify the resolved RC version, and check a plain Node import, a Vite production build, strict TypeScript and the installed pack CLI.
+3. Smoke-test representative scenes in Chrome using the installed RC. Exercise paths such as the README moving mesh, a packed 3D scene and native 2D. Check that they render and respond as expected without console or WebGPU errors.
+4. Once the candidate checks pass, publish the stable 0.5.0 package to npm `latest`. Verify that the dist-tag and a fresh `npm install zorzajs` both resolve to 0.5.0, then run the README example from that installation. Update the default-branch docs after confirming the published package.
+
+These checks determine publication. The sections below retain the criteria for evaluating the full comparison and its supporting evidence.
 
 ### Performance gate
 
@@ -450,7 +461,7 @@ Each bundle column compares one exact pair of byte counts at a fixed 5% margin. 
 
 A cell passes the gate if it wins or ties **at floor** (both uncapped `≤ 1.25 × null`, p99 at vsync with 0 dropped frames, and allocations/GCs within the `null` spread). Non-floor ties fail the gate just like losses. Each failing cell gets at most one fixed 9-rep re-run, replacing the original only when a dirty cause or A/A failure is confirmed.
 
-A physics cell may not stay lost (see [Decided](#decided)). What happens to any other cell that cannot be won is open (Q12).
+The full comparison targets a win in every physics cell (see [Decided](#decided)). Q12 covers how to report cells that miss their target.
 
 ### Visual parity gate
 
@@ -489,16 +500,17 @@ The order follows from four constraints.
 1. **Track A lands before B6, the S scenes and R1.** A1, A2 and A5 rewrite the examples, the tests and the bench adapters. Bench scenes written before them would be written twice, and R1 fixes the noise margins for everything after it, so the code it measures should already have its final API.
 2. **Track C lands before track A** (precondition 2). Glass shading and A1 both edit `src/render/content-types.ts`, and water adds names to `zorzajs/physics`, the entry A2 renames.
 3. **Nothing else runs during R1, R2 or F2.** They need a quiet machine. Documentation and tool pieces fill the time between them, not the time during them.
-4. **Only O pieces and fixes change the engine after R1.** A feature that changes a frame path after R1 would move the baseline under the optimizations. So the carry-in, the glass steps and the environment pieces land before R1, and a feature that misses R1 waits until after the release run.
+4. **Only O pieces and fixes change the engine between R1 and F2 in the full comparison.** A feature that changes a frame path would move the baseline under the optimizations.
 
 | Phase | Work | Ends when |
 | ---: | --- | --- |
 | 0 | T5; C1–C3 | Checks run on `dev`; the stopped work is pushed; 0.4.0 has had its full check, and 0.4.1 is out if the check confirmed a defect |
 | 1 | C4 and C5 (physics); C6, then C7 (render); T1, T4, T6, T7; V2, V3; B1–B5, which touch only the bench harness; O9.2 and O9.3, which change no engine code | The stopped work is on `dev`; the bench tells a clean launch from a dirty one; the physics candidates are ranked |
-| 2 | A3's test first (it lists the collisions), then A1 → A2 → A5, with A4's list going to the owner in parallel; V1 (needs A1); accepted A4 fixes; B6–B9; S scenes that are ready; environments A4 and the later glass steps; D renderer and benchmark | The first-use gate passes, the 0.5.0 API is final, and the 3D scenes selected for the gate have look parity. Track D has its own visual and package checks. |
-| 3 | R1, then R2 | Noise margins are fixed; every loss is a number from a clean run |
-| 4 | O1–O10+ with O9.4 and O9.5, one at a time, each A/B'd against the tree before it; T2, T3, V4, V5 | Every gated cell wins or is at floor |
-| 5 | F2, F3, V6, F4 | 0.5.0 is on npm `latest` and the default branch shows it |
+| 2 | A3's test first (it lists the collisions), then A1 → A2 → A5, with A4's list going to the owner in parallel; V1 (needs A1); accepted A4 fixes; B6–B9; S scenes that are ready; environments A4 and the later glass steps; D renderer and benchmark | The first-use checks pass, the 0.5.0 API is final, and render and 2D verification results are recorded |
+| 3 | F4 and the 0.5.0 publication checks | npm `latest` is verified and the default branch shows 0.5.0 |
+| Follow-up | R1, R2, G6 timings, measurement-driven O work, then F2, F3 and V6 | Noise margins, qualified results and any remaining losses or uncertainties are documented |
+
+T2, T3, V4 and V5 follow their own scopes in tracks T and V.
 
 ## Decisions and open questions
 
@@ -509,7 +521,8 @@ The order follows from four constraints.
 | Breaking changes are free in 0.5.0 | No aliases, no deprecation period, no compatibility types; migration notes instead |
 | The work stopped when 0.4.0 shipped moves into 0.5.0 | Track C, before track A and before R1 |
 | The Mac is the release hardware for 0.5.0 (Q6, Q8) | R1, R2 and F2 use the local Mac. The Linux desktop run (F1) was removed from the release scope. |
-| Physics is not conceded | Every physics cell of the gate is to be won, and O9 looks further before anything is given up. Q7 still stands: an option that needs WebAssembly, Workers or compute shaders comes to the owner with numbers |
+| Physics performance target | The full comparison targets a win in every physics cell. Q7 still applies to proposals for WebAssembly, Workers or compute shaders |
+| December 3, 2026 publication decision | Run the [short publication checks](#publication-checks-for-050) for 0.5.0. The full timing campaign and its dependent optimizations follow separately |
 
 ### Open, with a recommendation
 
@@ -526,7 +539,7 @@ Each recommendation is the default this plan follows until the owner says otherw
 | Q9 | Keep `babylon-webgpu:snapshot=fast` in the gate? | Yes |
 | Q10 | Particles scene: shared closed-form shader or stock paths? | Shared closed-form gated; stock paths as info row |
 | Q11 | Measure real phones in 0.5.0? | No; use 720p `low` tier (S9) |
-| Q12 | What happens to a gated cell outside physics that cannot be won? | Decide per cell, with its numbers; no such cell is known today |
+| Q12 | How should the full comparison report a gated cell outside physics that misses its target? | Decide per cell, with its numbers |
 | Q13 | The physics builders get new names (A2), which follows from the decision above. Do the new ones also take the same sizes as the geometry builders? | Yes (`boxShape(width, height, depth)`); the alternative keeps half extents under the new names, as Rapier and Jolt do |
 | Q14 | What is the CLI called? | One bin `zorzajs` with subcommands, so `npx zorzajs pack` works without a local install |
 | Q15 | Publish the examples to GitHub Pages? | Yes, on each release |
@@ -562,10 +575,8 @@ Each recommendation is the default this plan follows until the owner says otherw
 
 ## Done means
 
-- npm `latest` is 0.5.0, and `npm install zorzajs` followed by the README example draws the cube.
+- The [publication checks](#publication-checks-for-050) pass, including the fresh `latest` install and README example.
 - `npx zorzajs pack` (or the name Q14 settles) turns a `.glb` into a pack without a clone.
 - No two package entries export one name with two meanings.
-- Every gated cell in the release run wins or ties at floor, with look parity. The physics cells are among them.
 - The work stopped when 0.4.0 shipped has landed.
-- Each Khronos quality case agrees or is listed as unsupported.
 - The migration notes list every break, and the README and `docs/start/` describe exactly the version that installs.
