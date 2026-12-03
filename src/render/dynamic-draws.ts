@@ -89,7 +89,7 @@
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
-import { createDrawList, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
+import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, type FeatureTable } from './forward-pipelines.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
@@ -1999,4 +1999,16 @@ export function prepareDynamic(
   set.msCull = t2 - t1;
   set.msSort = t3 - t2;
   set.msWrite = t4 - t3;
+}
+
+/** Checks the already visible part-B items, where both solid and alpha-blended glass are drawn. */
+export function roughGlassVisible(set: DynamicSet, roughMaterials: Uint8Array): boolean {
+  const { list, glassStart, drawOrder, recordsU32, visibleItems } = set;
+  if (glassStart === list.count) return false;
+  // One draw can instance several materials with the same bindings, so check the instance records.
+  const first = list.data[glassStart * DRAW_FIELDS + D_FIRST_INSTANCE];
+  for (let i = first; i < visibleItems; i++) {
+    if (roughMaterials[recordsU32[drawOrder[i] * INSTANCE_FLOATS + I_MATERIAL]] === 1) return true;
+  }
+  return false;
 }

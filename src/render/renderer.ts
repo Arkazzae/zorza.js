@@ -37,9 +37,10 @@ import { createEnvironmentStore, type Environment, type EnvironmentBinding, type
 import { buildStaticWorld, cullChunks, planStatics, spawnStatics, staticReadsTargets, type StaticWorld } from './static-world.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
-import { createDynamicSet, enableDynamicMorph, prepareDynamic, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
+import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
 import {
   createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
@@ -250,6 +251,7 @@ export interface RenderScene {
   readonly blendDistance: Float32Array;
   readonly dynamic: DynamicSet;
   readonly hasBlendedGlass: boolean;
+  readonly roughGlass: { materials: Uint8Array; mipPipeline: GlassMipPipeline } | null;
   readonly lights: LightList;
   /** Shadow views, atlases and their per-frame state. */
   readonly shadows: ShadowSystem;
@@ -338,6 +340,8 @@ async function buildRenderScene(
   // Forward variants for every feature word the content can draw with (any of its materials on any of
   // its meshes' layouts and geometry features), compiled while the textures decode and upload.
   const glassFallback = r.knobs.opaqueColor === 'previous';
+  const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
+    readsTargets(i) && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
@@ -350,7 +354,9 @@ async function buildRenderScene(
   // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
   if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
-  const compiling = Promise.all(jobs).finally(() => endLoad(r.cache));
+  const roughGlassReady = roughMaterials?.includes(1)
+    ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
+  const compiling = Promise.all([roughGlassReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
@@ -370,7 +376,7 @@ async function buildRenderScene(
   }
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
-  await compiling;
+  const [roughGlass] = await compiling;
   // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
 
@@ -461,6 +467,7 @@ async function buildRenderScene(
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readsTargets(i)),
+    roughGlass,
     dynamicResources: {
       pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
       drawBindGroup: dynamic.bindGroup, morphDrawBindGroup: dynamic.morphBindGroup,
@@ -708,7 +715,10 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   prepareDynamic(device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass);
   // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
-  prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView);
+  const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;
+  const glassMipPipeline = rough !== null && roughGlassVisible(dyn, rough.materials)
+    ? rough.mipPipeline : null;
+  prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
   r.fpass.late = fx;
   if (r.post.outputDirty) {
     resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);

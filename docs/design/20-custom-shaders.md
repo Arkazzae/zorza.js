@@ -1,6 +1,6 @@
 # RFC 20: Custom shaders and refractive glass (`src/render/`, `shaders/`)
 
-Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), and **G3** (refraction and volume) are built. Engine glass pieces **U, G4–G6** and custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
+Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), and **G4** (rough refraction) are built. Engine glass pieces **U, G5–G6** and custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
 
 ## 5-rung shader ladder (Decision 5)
 
@@ -40,15 +40,15 @@ Measured G2 split overhead on a desktop GPU (uncapped, 6k frames, no glass) is `
 
 ## Engine glass (Decisions 6, 14, 20)
 
-G3 implements screen-space `KHR_materials_transmission`, `KHR_materials_volume`, and `KHR_materials_ior`. Dielectric F0 comes from the specular block, `((ior - 1) / (ior + 1))²`. A projected refracted ray samples level 0 of `opaqueColor`. Thickness is in mesh units and follows the mesh and instance scale. Beer–Lambert attenuation uses the ray length in world units. [Khronos volume specification](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_volume) The capture contains Part A, so transmission through overlapping glass surfaces shares the frozen opaque background.
+G3 implements screen-space `KHR_materials_transmission`, `KHR_materials_volume`, and `KHR_materials_ior`. Dielectric F0 comes from the specular block, `((ior - 1) / (ior + 1))²`. A projected refracted ray samples `opaqueColor`. G3 used level 0 for every surface. Thickness is in mesh units and follows the mesh and instance scale. Beer–Lambert attenuation uses the ray length in world units. [Khronos volume specification](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_volume) The capture contains Part A, so transmission through overlapping glass surfaces shares the frozen opaque background.
 
 Glass uses bindings 8–9 and material parameter regions 4–5. Alpha coverage and culling remain independent of transmission. Glass casts no shadow, and static instances with glass go through the dynamic draw list. The packer retains both linear data maps (transmission in R and thickness in G), preserves their independent UV placements, and gives differently scaled volume nodes separate material blocks. Clips animate both map transforms, including every scaled variant of the target material.
 
-G4 adds the rough-glass mip chain, a 13-tap downsample built when rough glass is visible. Its planned level is `log2(renderW) * roughness * clamp(2 * ior - 2, 0, 1)`. The later dispersion pass adds three taps with channel IOR offsets.
+G4 fills the smaller levels of `opaqueColor` with a 13-tap filter after Part A and before Part B. The frame builds them when a visible glass draw has a positive roughness factor and an IOR greater than one. The shader samples `log2(renderW) * roughness * clamp(2 * ior - 2, 0, 1)` with trilinear filtering. ORM supplies the per-pixel roughness when present. At reduced render scales the first downsample extends the capture edge across the untouched part of the allocation. The later dispersion pass adds three taps with channel IOR offsets.
 
 ### Piece G3 verification
 
-Open the viewer with `?scene=glass` for thin, volumetric, masked, and blended examples. `track=still` freezes both maps. `split=show` shows the opaque capture and `blend=0` draws the same geometry in one pass. The capture and one-pass screenshots matched. The moving and frozen maps changed 41,025 RGB channel values at 960×540. High, low with a reduced viewport, HDR fog, display-space fog, and the blended stand-in ran with zero GPU errors and late compilations.
+Open the viewer with `?scene=glass` for thin frosted, volumetric, masked, and blended examples. `track=still` freezes both maps. `split=show` shows the opaque capture and `blend=0` draws the same geometry in one pass. The capture and one-pass screenshots matched. The moving and frozen maps changed 41,025 RGB channel values at 960×540. High, low with a reduced viewport, HDR fog, display-space fog, and the blended stand-in ran with zero GPU errors and late compilations.
 
 The 25 existing viewer scenes matched the pre-G3 build pixel for pixel at 960×540 in Chrome 158 on Apple M5, with the same pipeline counts and zero late compilations and GPU errors.
 
@@ -63,6 +63,14 @@ The Khronos quality cases used 1280×960, 4× MSAA, three.js WebGPU r187 and Bab
 | `CompareIor` | References disagree, mean 3.89 between them. |
 
 `PotOfCoalsAnimationPointer` also packed and rendered repeatably with an animated thickness map. Its clearcoat extension emitted packer warnings. The two references disagreed by a mean of 6.07.
+
+### Piece G4 verification
+
+Chrome 158 on Apple M5 rendered all 25 viewer scenes without glass pixel for pixel at 960×540 with the same pipeline counts. Polished glass and the diagnostic level-0 capture also matched. In the frosted pane, mean horizontal adjacent-channel change fell from 5.79 to 0.85 in 8-bit RGB. The MSAA, single-sample 510×287 render inside a 963×541 viewport, and display-fog variants reported zero GPU errors and late compilations.
+
+The frame tests cover MSAA resolve and single-sample copy, reuse across changes of render scale, resize, and omission of the mip passes when the rough pane is hidden, culled, or skipped. The visual runs were on battery power. A qualified B8 timing comparison remains open.
+
+At 1280×960 the 12 reference captures for the six Khronos glass cases matched the G3 reference captures. `TransmissionTest` went from `differs` to `agrees` with its existing warning. Its worst undisputed tile against three.js dropped from 14.61 to 12.57, below the 13.29 limit. `AttenuationTest` still agrees. `CompareTransmission`, `CompareVolume`, `CompareIor`, and `PotOfCoalsAnimationPointer` retain the reference-disagreement verdict.
 
 ### Piece G1: routing (built 2026-12-01)
 

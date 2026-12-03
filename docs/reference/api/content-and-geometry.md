@@ -43,7 +43,7 @@ A static's scale can be a number or three axis scales. Each scale component must
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `animatedUv`, `baseColorUv` | No animated slots or starting base-colour transform. List the slots that `Scene.setTextureTransform` can change at run time. |
 
-Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time.
+Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. Increase `roughnessFactor` to blur the transmitted image when `ior` is greater than 1. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time.
 
 ### Light kinds
 

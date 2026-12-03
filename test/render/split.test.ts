@@ -323,7 +323,7 @@ test('visible glass splits automatically, draws before blend bundles and binds t
     const scene = await r.engine.createScene({
       ...base,
       materials: [
-        ...base.materials, material('solid glass', { glass }), material('double-sided glass', { glass, doubleSided: true }),
+        ...base.materials, material('solid glass', { glass, roughnessFactor: 0 }), material('double-sided glass', { glass, doubleSided: true }),
         material('masked glass', { glass, alphaMode: 'mask' }),
       ],
     });
@@ -362,18 +362,74 @@ test('visible glass splits automatically, draws before blend bundles and binds t
   }
 });
 
+function glassMipLabels(width: number, height: number, tier: Tier): string[] {
+  const scale = TIERS[tier].maxRenderScale;
+  const levels = mipCount(allocatedSize(width, scale), allocatedSize(height, scale));
+  return Array.from({ length: levels - 1 }, (_, i) => `glass mip ${i + 1}`);
+}
+
+test('visible rough glass fills the capture chain after the MSAA resolve and reuses it until resize', async () => {
+  const r = await rig('high');
+  try {
+    const base = content(), glass = { transmissionFactor: 0.8 };
+    const scene = await r.engine.createScene({
+      ...base,
+      materials: [
+        ...base.materials, material('polished glass', { glass, roughnessFactor: 0 }),
+        material('rough glass', { glass, roughnessFactor: 0.65 }),
+        material('no refraction blur', { glass, roughnessFactor: 0.65, ior: 1 }),
+      ],
+    });
+    const polished = scene.spawn('crate', { materials: [4] });
+    const rough = scene.spawn('crate', { materials: [6] });
+    scene.setPosition(polished, -1, 0.5, 2);
+    scene.setPosition(rough, 1, 0.5, 2);
+    assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', 'forward B'], 'roughness zero and IOR one read only level zero');
+    scene.setMaterial(rough, 5);
+    const f = frame(r, scene);
+    const expected = ['forward A', ...glassMipLabels(r.fake.canvas.width, r.fake.canvas.height, 'high'), 'forward B'];
+    assert.deepEqual(f.map(e => e.label), expected);
+    assert.equal(scene.internal.dynamic.opaqueEnd - scene.internal.dynamic.glassStart, 1, 'one draw instances the two glass materials');
+    for (const mip of f.slice(1, -1)) {
+      assert.ok(mip.calls.some(c => c.startsWith('setPipeline(glass.mip.')), mip.label);
+      assert.ok(mip.calls.some(c => c === 'draw(3)'), mip.label);
+    }
+    frame(r, scene); // warm the third canvas view before counting allocations
+    const created = { ...r.fake.created };
+    r.engine.post.renderScale = 0.77;
+    assert.deepEqual(frame(r, scene).map(e => e.label), expected);
+    for (const kind of ['texture', 'view', 'bindGroup', 'pipeline']) assert.equal(r.fake.created[kind], created[kind], kind);
+    scene.setVisible(rough, false);
+    assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', 'forward B'], 'a hidden pane cannot request blur');
+    scene.setVisible(rough, true);
+    scene.setPosition(rough, 1000, 0.5, 2);
+    assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', 'forward B'], 'a culled pane cannot request blur');
+    scene.setPosition(rough, 1, 0.5, 2);
+    r.engine.resize(131, 73, 1);
+    assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', ...glassMipLabels(131, 73, 'high'), 'forward B']);
+    scene.internal.split.force = true;
+    scene.internal.split.skipBlended = true;
+    assert.deepEqual(frame(r, scene).map(e => e.label), ['forward A', 'forward B'], 'forcing the capture alone does not build mips');
+    assert.equal(r.engine.stats.lateCompiles, 0);
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
 test('blended glass alone requests part A colour, including with single-sample rendering', async () => {
   const r = await rig('low');
   try {
     const base = content();
     const scene = await r.engine.createScene({
       ...base,
-      materials: [...base.materials, material('transmissive blend', { glass: { transmissionFactor: 1 }, alphaMode: 'blend' })],
+      materials: [...base.materials, material('transmissive blend', { glass: { transmissionFactor: 1 }, alphaMode: 'blend', roughnessFactor: 0.6 })],
     });
     const h = scene.spawn('pane', { materials: [4] });
     scene.setPosition(h, 0, 0.5, 2);
     const f = frame(r, scene);
-    assert.deepEqual(f.map(e => e.label), ['forward A', 'copy', 'forward B']);
+    assert.deepEqual(f.map(e => e.label), ['forward A', 'copy', ...glassMipLabels(r.fake.canvas.width, r.fake.canvas.height, 'low'), 'forward B']);
     assert.equal(scene.internal.dynamic.blendedGlassVisible, true);
     assert.equal(scene.internal.dynamic.glassStart, scene.internal.dynamic.opaqueEnd);
     assert.ok(r.log.some(e => e.copy?.to === 'opaque colour'));

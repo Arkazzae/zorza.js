@@ -545,10 +545,11 @@ export function forwardSpecularWgsl(placed: boolean, extended: boolean, morph = 
 }
 
 // Glass samples its own material textures before the mask test. The resolved background is sampled explicitly
-// at level zero, so it can also be read after the mask test and at a divergent projected coordinate.
+// at an explicit level, so it can also be read after the mask test and at a divergent projected coordinate.
 const GLASS_SAMPLE = /* wgsl */ `
   let g = materials[${REGION_GLASS}u * frame.counts.w + in.ids.x];
   s.glass = g.baseColor;
+  s.transmissionRoughness = clamp(m.pbr.x * orm.g, 0.0, 1.0);
   s.attenuation = g.emissive.rgb;
   s.thicknessScale = g.pbr.xyz;
   if (MAP_TRANSMISSION || MAP_THICKNESS) {
@@ -582,7 +583,8 @@ fn refractedColor(in: VsOut, s: Surface, V: vec3f, NoV: f32, display: bool) -> v
   }
   // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
   let uv = clamp(pixel, vec2f(0.5), frame.viewport.xy - 0.5) / vec2f(textureDimensions(opaqueColor, 0));
-  var background = textureSampleLevel(opaqueColor, opaqueSampler, uv, 0.0).rgb;
+  let lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * s.glass.w - 2.0, 0.0, 1.0);
+  var background = textureSampleLevel(opaqueColor, opaqueSampler, uv, lod).rgb;
   if (display) { background = linearizeGlassColor(background); }
 
   var attenuation = vec3f(1.0);
@@ -622,7 +624,7 @@ function forwardGlassWgsl(features: number): string {
 override MAP_TRANSMISSION: bool = false;
 override MAP_THICKNESS: bool = false;
 ${bindingsWgsl(1, GLASS_TEXTURES)}`, 1],
-    ['  emissive: vec3f,', '  emissive: vec3f,\n  glass: vec4f,\n  attenuation: vec3f,\n  thicknessScale: vec3f,', 1],
+    ['  emissive: vec3f,', '  emissive: vec3f,\n  glass: vec4f,\n  transmissionRoughness: f32,\n  attenuation: vec3f,\n  thicknessScale: vec3f,', 1],
     [' * specularWeight, specularWeight);', ` * specularWeight, specularWeight);${GLASS_SAMPLE}${alpha}`, 1],
     ['let diffuseColor = s.base * (1.0 - s.metallic);', `let diffuseColor = s.base * (1.0 - s.metallic) * ${diffuse};`, 1],
     ['a, maxMip, indirectDiffuse, s.specular.rgb,', `a, maxMip, indirectDiffuse * ${diffuse}, s.specular.rgb,`, 1],

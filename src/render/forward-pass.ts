@@ -27,6 +27,7 @@ import { layoutEntries, TARGETS_GROUP } from './bindings.ts';
 import { bindDepthResolve, executeDepthResolve, type DepthResolvePass } from './post-depth-pass.ts';
 import { PASS_GLASS, type PostChain } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
+import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
 
 /**
  * What asks a scene's frames to split the main pass. Test switches for now (viewer `split=1|depth|show`,
@@ -90,6 +91,8 @@ export interface ForwardPass {
   /** This frame (prepareSplit): the main pass splits; part A's depth is made for part B; blended items are skipped. */
   split: boolean;
   opaqueDepth: boolean;
+  /** The frame builds mips only when it draws rough glass. */
+  glassMips: GlassMipChain | null;
   skipBlended: boolean;
   /** Timer bits of this frame's split (PASS_GLASS on frames that split). */
   timerMask: number;
@@ -145,7 +148,7 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     copyDst: { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
     copySize: { width: 1, height: 1, depthOrArrayLayers: 1 },
     batches: [], pending: [],
-    split: false, opaqueDepth: false, skipBlended: false, timerMask: 0,
+    split: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
     targetsLayout: null, targetsSampler: null, targetsGroup: null, targetsView: null, depthResolve: null, shown: null, late: null,
   };
 }
@@ -206,7 +209,7 @@ export function resizeForwardPass(pass: ForwardPass, t: RenderTargets): void {
  */
 export function prepareSplit(
   device: GPUDevice, cache: PipelineCache, mem: GpuMemory, pass: ForwardPass, t: RenderTargets, post: PostChain,
-  req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false,
+  req: SplitRequest, knobs: QualityKnobs, readerDepth = false, glassInView = false, glassMipPipeline: GlassMipPipeline | null = null,
 ): void {
   const wantsDepth = req.depth || readerDepth;
   const split = knobs.opaqueColor === 'exact' && (req.force || wantsDepth || req.show || (glassInView && !req.skipBlended));
@@ -214,6 +217,7 @@ export function prepareSplit(
   pass.skipBlended = req.skipBlended;
   pass.timerMask = 0;
   pass.opaqueDepth = false;
+  pass.glassMips = null;
   let shown: GPUTextureView | null = null;
   if (split) {
     ensureOpaqueColor(device, mem, t);
@@ -228,6 +232,10 @@ export function prepareSplit(
         entries: [{ binding: 0, resource: t.opaqueColorView! }, { binding: 1, resource: pass.targetsSampler }],
       });
       pass.targetsView = t.opaqueColorView;
+    }
+    if (glassMipPipeline !== null && !req.skipBlended) {
+      t.glassMips ??= bindGlassMipChain(device, glassMipPipeline, t.opaqueColor!, t.opaqueColorLevel0!, pass.targetsSampler!, post.buffer);
+      pass.glassMips = t.glassMips;
     }
     const a = pass.colorA, b = pass.colorB;
     if (t.msaaView) {
@@ -324,6 +332,7 @@ function executeSplit(
   let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources, dyn.glassStart);
   a.end();
   if (t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
+  if (pass.glassMips !== null) executeGlassMipChain(pass.glassMips, encoder);
   if (pass.opaqueDepth) {
     const resolve = pass.depthResolve!;
     resolve.desc.timestampWrites = undefined; // timed with the gap (PASS_GLASS); the post chain times its own run

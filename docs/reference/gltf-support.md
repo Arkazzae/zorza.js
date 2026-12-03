@@ -38,7 +38,7 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `KHR_materials_emissive_strength` | Supported | Applies emissive strength to the material's emissive factor. |
 | `KHR_materials_ior` | Supported | Packs the dielectric index of refraction for Fresnel reflectance and the transmission ray. Defaults to `1.5`. |
 | `KHR_materials_specular` | Supported | Keeps the dielectric specular factor, color, and both texture slots. |
-| `KHR_materials_transmission` | Supported | Keeps the factor and red-channel map. The renderer refracts the opaque scene capture at mip level 0. Overlapping glass draws sample that same capture. Rough-glass mips are planned in [G4](../design/20-custom-shaders.md#engine-glass-decisions-6-14-20). |
+| `KHR_materials_transmission` | Supported | Keeps the factor and red-channel map. The renderer refracts the opaque scene capture and samples its mip chain for rough glass. Overlapping glass draws sample that same capture. See [G4](../design/20-custom-shaders.md#engine-glass-decisions-6-14-20) for the blur calculation. |
 | `KHR_materials_unlit` | Supported | Draws base color and alpha without PBR lighting. |
 | `KHR_materials_volume` | Supported with limits | On transmissive materials, keeps thickness, the green-channel thickness map, attenuation color, and attenuation distance. The renderer applies attenuation along the refracted path. |
 | `KHR_mesh_quantization` | Supported | Decodes quantized integer vertex attributes and requantizes them into the packed vertex layout. |

@@ -38,7 +38,7 @@
 //                    instance, one swapping in and out of it), a scrolling alpha-tested grille, an unlit falling sheet;
 //                    track=still|const draws the build-time placements (never set, or set every frame), static=1 the same
 //                    materials unanimated at the transforms of time at=s (default the hold time), tile=0 without tiling
-//   scene=glass      thin, solid, masked and blended refraction over a patterned backdrop; track=still pauses the maps
+//   scene=glass      frosted, solid, masked and blended refraction over a patterned backdrop; track=still pauses the maps
 //   scene=daylight   the city of scene=sun on a bright day: its sun and a hemisphere ambient light (Scene.ambient,
 //                    ARCHITECTURE §23), no fill lights, no environment
 //   env=x       Scene.envIntensity after the scene's own setup (env=0: the environment off, as the bench runs)

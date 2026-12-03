@@ -19,10 +19,11 @@
 // every mip level. The first frame that splits allocates it (ensureOpaqueColor);
 // a resize reallocates it once it exists. Level 0 is part A's resolve target, or
 // without MSAA the destination of the copy of the scene colour; the levels above
-// it are the rough glass's chain (piece G4), not written yet.
+// it are filled on frames with visible rough glass.
 
 import { createTexture, mipCount, releaseTexture, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
+import type { GlassMipChain } from './glass-mip-pass.ts';
 
 export interface RenderTargets {
   /** Allocated size (canvas × maxScale, rounded up). */
@@ -56,6 +57,8 @@ export interface RenderTargets {
   opaqueColorView: GPUTextureView | null;
   /** Level 0 of opaqueColor: part A's resolve target, or the copy's destination without MSAA. */
   opaqueColorLevel0: GPUTextureView | null;
+  /** Per-mip views and bindings, kept while this capture texture lives. */
+  glassMips: GlassMipChain | null;
   /** Bytes of opaqueColor (0 until allocated; also counted in the engine's targetBytes). */
   opaqueColorBytes: number;
   /** msaa, depth, scene, resolved depth, opaque colour. */
@@ -68,7 +71,7 @@ export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number
     canvasWidth: 0, canvasHeight: 0, renderWidth: 0, renderHeight: 0,
     msaa: null, msaaView: null, depth: null, depthView: null, scene: null, sceneView: null,
     sceneDepth: null, sceneDepthView: null, sceneDepthValid: false,
-    opaqueColor: null, opaqueColorView: null, opaqueColorLevel0: null, opaqueColorBytes: 0, descs: [null, null, null, null, null],
+    opaqueColor: null, opaqueColorView: null, opaqueColorLevel0: null, glassMips: null, opaqueColorBytes: 0, descs: [null, null, null, null, null],
   };
 }
 
@@ -88,7 +91,7 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   if (hadResolvedDepth) releaseTexture(mem, t.sceneDepth);
   releaseTexture(mem, t.opaqueColor);
   t.sceneDepth = null; t.sceneDepthView = null; t.sceneDepthValid = false;
-  t.opaqueColor = null; t.opaqueColorView = null; t.opaqueColorLevel0 = null; t.opaqueColorBytes = 0;
+  t.opaqueColor = null; t.opaqueColorView = null; t.opaqueColorLevel0 = null; t.glassMips = null; t.opaqueColorBytes = 0;
   t.canvasWidth = canvasWidth; t.canvasHeight = canvasHeight;
   const width = allocatedSize(canvasWidth, t.maxScale), height = allocatedSize(canvasHeight, t.maxScale);
   t.width = width; t.height = height;

@@ -26,7 +26,7 @@ export async function buildGlassScene(still = false): Promise<DemoScene> {
   const wall = addMaterial(c, { name: 'backdrop', baseColorTexture: backdrop, unlit: true });
   const marker = addMaterial(c, { name: 'vertical markers', baseColorFactor: srgb(236, 132, 81), unlit: true });
   const thin = addMaterial(c, {
-    name: 'thin sheet', baseColorFactor: [0.76, 0.94, 1, 1], roughnessFactor: 0.08, doubleSided: true,
+    name: 'frosted sheet', baseColorFactor: [0.76, 0.94, 1, 1], roughnessFactor: 0.58, doubleSided: true,
     glass: { transmissionFactor: 0.96 },
   });
   const volume = addMaterial(c, {
