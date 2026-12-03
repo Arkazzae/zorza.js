@@ -50,6 +50,19 @@ Runs 2 and 3 gave Zorza the shorter Chrome step in all nine pairs, with median p
 
 The 900-tick dense horizontal-gravity replay matched in both runtimes. Its digest was `1418821823`. Both runtimes restored snapshots at ticks 300 and 600 and kept the resumed world identical on every following tick. Peak penetration during that continuation was 0.50 mm.
 
+### Other 2D workloads
+
+The two consecutive runs used the same five fixtures and seven repetitions per engine at revisions `2f74b43` and `1c7ef18`. The table shows Zorza step times in milliseconds, using the median of the seven means. Quality values are the worse of Node and Chrome for each revision. Both engines passed the common limits in both runs. These rows report measured medians.
+
+| Fixture | Quality, previous → candidate | Node ms | Chrome ms |
+| --- | --- | ---: | ---: |
+| 12-crate stack | Peak overlap 1.241 → 0.343 mm, sleep failures 0 → 0 | 0.01149 → 0.00766 | 0.01224 → 0.01224 |
+| 192 sparse sensors | Sensor mismatches 0 → 0 | 0.01324 → 0.01211 | 0.01198 → 0.01406 |
+| 192 sensors sharing an X interval | Sensor mismatches 0 → 0 | 0.01006 → 0.00910 | 0.00859 → 0.00990 |
+| 12 thin-wall CCD lanes | Peak wall-distance error 0.025 → 0.025 mm | 0.00779 → 0.00705 | 0.00833 → 0.00833 |
+
+The observed Chrome median increased on both sensor scenes. The measured Node median decreased on both. Both sensor fixtures recorded zero event mismatches in both runtimes.
+
 ## Renderer against Canvas2D
 
 All five fixtures matched pixel for pixel in every launch. The atlas fixtures used one Zorza draw at both batch sizes. The timings are medians of five independent Chrome launches per mode. CPU paint includes the work in the browser API call. The WebGPU pass column comes from a separate timestamp launch, with the pass median reported in milliseconds. Capped p99 frame intervals were 16.8 ms across the table. [Fixture and measurement details](../render2d/README.md)
