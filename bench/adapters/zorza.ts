@@ -14,7 +14,7 @@ import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureD
 import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
-import type { CameraPose, FrameArrays, MeshData, Scene, TextureData } from '../shared/types.ts';
+import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene, TextureData } from '../shared/types.ts';
 import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
@@ -42,9 +42,11 @@ function mesh(m: MeshData, material: number): MeshDesc {
   };
 }
 
-function material(name: string, color: readonly number[], roughness: number, metallic: number, map?: number): MaterialDesc {
+function material(m: MaterialData): MaterialDesc {
   return {
-    name, baseColorFactor: [color[0], color[1], color[2], 1], roughnessFactor: roughness, metallicFactor: metallic, baseColorTexture: map,
+    name: m.name, baseColorFactor: [...m.color, m.alpha?.mode === 'blend' ? m.alpha.opacity : 1],
+    roughnessFactor: m.roughness, metallicFactor: m.metallic, baseColorTexture: m.map,
+    alphaMode: m.alpha?.mode, alphaCutoff: m.alpha?.mode === 'mask' ? m.alpha.cutoff : undefined,
   };
 }
 
@@ -121,7 +123,7 @@ export function createAdapter(): Adapter {
     async build(s: Scene, a: FrameArrays) {
       scene = s; arrays = a;
       const textures = await Promise.all(s.textures.map(texture));
-      const materials = s.materials.map(m => material(m.name, m.color, m.roughness, m.metallic, m.map));
+      const materials = s.materials.map(material);
       const firstMaterial = new Int32Array(s.meshes.length).fill(0);
       for (let i = s.statics.count - 1; i >= 0; i--) firstMaterial[s.statics.mesh[i]] = s.statics.material[i];
       if (s.instances) for (let m = 0; m < s.meshes.length; m++) if (s.instances.materialOfMesh[m] >= 0) firstMaterial[m] = s.instances.materialOfMesh[m];

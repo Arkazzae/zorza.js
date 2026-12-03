@@ -27,7 +27,7 @@ import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addBabylonHemisphere, addBabylonSky } from '../shared/adapt-lighting.ts';
 import { babylonFog, describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
-import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
+import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
@@ -56,12 +56,21 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let drawCallsLast = 0, drawCallsTotal = 0;
   let particleSystems: any[] = [];
 
-  function pbr(name: string, color: readonly number[], roughness: number, metallic: number, map: any): any {
+  function pbr(desc: MaterialData, map: any): any {
+    const { name, color, roughness, metallic, alpha } = desc;
     const m = new B.PBRMaterial(name, scene);
     m.albedoColor = new B.Color3(color[0], color[1], color[2]);
     m.metallic = metallic;
     m.roughness = roughness;
     if (map) m.albedoTexture = map;
+    if (alpha?.mode === 'blend') {
+      m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+      m.alpha = alpha.opacity;
+    } else if (alpha?.mode === 'mask') {
+      m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHATEST;
+      m.alphaCutOff = alpha.cutoff;
+      if (map) map.hasAlpha = true;
+    }
     m.useGLTFLightFalloff = true;
     m.usePhysicalLightFalloff = false;
     m.brdf.baseDiffuseModel = B.Constants.MATERIAL_DIFFUSE_MODEL_LAMBERT;
@@ -163,7 +172,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         tex.anisotropicFilteringLevel = 8;
         return tex;
       });
-      materials = s.materials.map(m => pbr(m.name, m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null));
+      materials = s.materials.map(m => pbr(m, m.map !== undefined ? textures[m.map] : null));
       // Statics.
       if (merge) {
         let k = 0;

@@ -43,6 +43,7 @@ export interface MaterialData {
   readonly color: readonly [number, number, number];
   readonly roughness: number;
   readonly metallic: number;
+  readonly alpha?: { mode: 'blend'; opacity: number } | { mode: 'mask'; cutoff: number };
   /** Index into Scene.textures (sRGB base colour), multiplied by color. */
   readonly map?: number;
 }

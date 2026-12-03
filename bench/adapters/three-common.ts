@@ -248,6 +248,8 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       const materials = s.materials.map(m => new THREE.MeshStandardMaterial({
         color: new THREE.Color().setRGB(m.color[0], m.color[1], m.color[2], THREE.LinearSRGBColorSpace),
         roughness: m.roughness, metalness: m.metallic, map: m.map !== undefined ? textures[m.map] : null,
+        transparent: m.alpha?.mode === 'blend', depthWrite: m.alpha?.mode !== 'blend',
+        opacity: m.alpha?.mode === 'blend' ? m.alpha.opacity : 1, alphaTest: m.alpha?.mode === 'mask' ? m.alpha.cutoff : 0,
       }));
       // Statics.
       if (batchStatics) {

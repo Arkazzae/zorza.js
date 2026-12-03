@@ -26,7 +26,7 @@ import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
-import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
+import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
@@ -53,7 +53,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
 
   const srgbColor = (c: readonly number[]): any => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
 
-  function material(color: readonly number[], roughness: number, metallic: number, map: any): any {
+  function material(color: readonly number[], roughness: number, metallic: number, map: any, alpha?: MaterialData['alpha']): any {
     const m = new pc.StandardMaterial();
     m.diffuse = srgbColor(color);
     m.useMetalness = true;
@@ -61,6 +61,15 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     m.metalness = metallic;
     m.gloss = 1 - roughness;
     if (map) m.diffuseMap = map;
+    if (alpha?.mode === 'blend') {
+      m.blendType = pc.BLEND_NORMAL;
+      m.opacity = alpha.opacity;
+      m.depthWrite = false;
+    } else if (alpha?.mode === 'mask') {
+      m.alphaTest = alpha.cutoff;
+      m.opacityMap = map;
+      m.opacityMapChannel = 'a';
+    }
     m.update();
     return m;
   }
@@ -165,7 +174,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_REPEAT, addressV: pc.ADDRESS_REPEAT,
         anisotropy: 8, levels: [t.pixels],
       }));
-      const materials = s.materials.map(m => material(m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null));
+      const materials = s.materials.map(m => material(m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null, m.alpha));
       // Statics.
       if (merge) {
         for (const g of mergeStatics(s)) {

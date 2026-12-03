@@ -4,12 +4,12 @@
 // and the screenshot see the same state at the same frame.
 
 import { createRng, srgb } from './rng.ts';
-import { box, builder, capsule, cylinder, finish, plane, sphere, torus, triangleCount } from './geometry.ts';
+import { box, builder, capsule, cylinder, finish, grid, plane, sphere, torus, triangleCount } from './geometry.ts';
 import { checker, planks, softDot, uvGrid } from './textures.ts';
 import { BENCH_HEMISPHERE } from './lighting.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -395,6 +395,42 @@ export function buildParticles100k(): Scene {
   };
 }
 
+function buildBlend(): Scene {
+  const b = builder();
+  grid(b, 1, 1, (u, v, out) => { out.p = [u - 0.5, 0.5 - v, 0]; out.n = [0, 0, 1]; });
+  const meshes = [finish(b, 'card')];
+  const size = 64, pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) / size, v = (y + 0.5) / size;
+    const distance = Math.abs(u - 0.5);
+    const leaf = distance < Math.sin(Math.PI * v) * (0.25 + 0.08 * Math.cos(v * 24)) || distance < 0.026;
+    pixels[(y * size + x) * 4 + 3] = leaf ? 255 : 0;
+  }
+  const list = new StaticList();
+  for (let row = 0; row < 25; row++) for (let column = 0; column < 40; column++) {
+    const x = (column - 19.5) * 1.15, y = (row - 12) * 1.15;
+    for (let layer = 0; layer < 5; layer++) {
+      list.add(0, layer % 2, x + 0.06 * layer, y + 0.03 * layer, -1.6 + layer * 0.55, 0, 0.8);
+    }
+    list.add(0, 2, x - 0.35, y, -0.75, 0, 0.9);
+    list.add(0, 2, x + 0.34, y + 0.14, 0.3, 0, 0.75);
+  }
+  const statics = list.done();
+  return {
+    name: 'blend', meshes, statics, textures: [{ name: 'leaf', width: size, height: size, pixels, srgb: true }],
+    materials: [
+      { name: 'amber', color: [0.85, 0.44, 0.17], metallic: 0, roughness: 0.55, alpha: { mode: 'blend', opacity: 0.36 } },
+      { name: 'blue', color: [0.17, 0.44, 0.85], metallic: 0, roughness: 0.55, alpha: { mode: 'blend', opacity: 0.46 } },
+      { name: 'foliage', color: [0.24, 0.54, 0.13], metallic: 0, roughness: 0.9, map: 0, alpha: { mode: 'mask', cutoff: 0.5 } },
+    ],
+    lights: [{ color: [1, 1, 1], intensity: 2700, range: 120 }], lightPositions: new Float32Array([-8, 8, 28]), lightsMove: false,
+    instances: null, skinned: null, fovY: FOV, near: 0.1, far: 140, clear: CLEAR, chunkSize: 16,
+    triangles: staticTriangles(meshes, statics),
+    camera(frame, out) { setPose(out, 10 * Math.sin(frame / 180), 3 * Math.cos(frame / 240), 30, 0, 0, 0); },
+    update() {},
+  };
+}
+
 function buildAnchors(): Scene {
   const b = builder();
   box(b, 0.7, 0.7, 0.7);
@@ -431,6 +467,7 @@ export async function buildScene(name: string): Promise<Scene> {
     case 'skinned200': return buildSkinned200();
     case 'lights500': return buildLights500();
     case 'anchors': return buildAnchors();
+    case 'blend': return buildBlend();
     case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }
