@@ -7,10 +7,11 @@ import { createRng, srgb } from './rng.ts';
 import { box, builder, capsule, cylinder, finish, grid, plane, sphere, torus, triangleCount } from './geometry.ts';
 import { checker, planks, softDot, uvGrid } from './textures.ts';
 import { BENCH_HEMISPHERE } from './lighting.ts';
+import { SHADOW_LIGHTING } from './shadow-lighting.ts';
 import { createAnimBlendUpdate } from './animblend.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -508,6 +509,39 @@ function buildAnchors(): Scene {
   };
 }
 
+function buildShadows(): Scene {
+  const floor = builder(), boxProp = builder(), pillar = builder();
+  plane(floor, 220, 220, 8, 8, 1);
+  box(boxProp, 1.65, 1.1, 1.25);
+  box(pillar, 0.9, 2.8, 0.85);
+  const meshes = [finish(floor, 'ground'), finish(boxProp, 'block'), finish(pillar, 'pillar')];
+  const materials: MaterialData[] = [
+    { name: 'ground', color: [0.48, 0.46, 0.42], roughness: 0.95, metallic: 0 },
+    { name: 'stone', color: [0.54, 0.57, 0.58], roughness: 0.85, metallic: 0 },
+    { name: 'terracotta', color: [0.52, 0.25, 0.14], roughness: 0.87, metallic: 0 },
+  ];
+  const placement = new StaticList();
+  placement.add(0, SHADOW_LIGHTING.groundMaterial, 0, 0, 0);
+  const rng = createRng(31);
+  for (let z = 0; z < 40; z++) for (let x = 0; x < 50; x++) {
+    const mesh = rng() < 0.65 ? 1 : 2;
+    const scale = 0.8 + rng() * 0.5;
+    placement.add(mesh, mesh, (x - 24.5) * 2.8 + rng() - 0.5, -meshes[mesh].min[1] * scale,
+      (z - 19.5) * 2.8 + rng() - 0.5, rng() * 2 * Math.PI, scale);
+  }
+  const statics = placement.done();
+  return {
+    name: 'shadows', meshes, materials, statics, textures: [], instances: null, skinned: null,
+    lights: [], lightPositions: new Float32Array(0), lightsMove: false, shadowLighting: SHADOW_LIGHTING,
+    fovY: FOV, near: 0.3, far: 180, clear: CLEAR, chunkSize: 16, triangles: staticTriangles(meshes, statics),
+    camera(frame, out) {
+      const angle = frame * 0.0035;
+      setPose(out, 56 * Math.sin(angle), 15 + 3 * Math.cos(2 * angle), 56 * Math.cos(angle), 0, 1.3, 0);
+    },
+    update() {},
+  };
+}
+
 export async function buildScene(name: string): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
@@ -524,6 +558,7 @@ export async function buildScene(name: string): Promise<Scene> {
     case 'blend': return buildBlend();
     case 'materials': return buildMaterials();
     case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
+    case 'shadows': return buildShadows();
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }
 }

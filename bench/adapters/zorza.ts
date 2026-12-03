@@ -134,10 +134,22 @@ export function createAdapter(): Adapter {
       const statics: StaticInstanceDesc[] = [];
       for (let i = 0; i < s.statics.count; i++) {
         const t = s.statics.trs, o = i * 8;
-        statics.push({ mesh: s.statics.mesh[i], position: [t[o], t[o + 1], t[o + 2]], rotation: [t[o + 4], t[o + 5], t[o + 6], t[o + 7]], scale: t[o + 3], materials: [s.statics.material[i]] });
+        const material = s.statics.material[i];
+        statics.push({
+          mesh: s.statics.mesh[i], position: [t[o], t[o + 1], t[o + 2]], rotation: [t[o + 4], t[o + 5], t[o + 6], t[o + 7]],
+          scale: t[o + 3], materials: [material],
+          ...(s.shadowLighting ? { castShadows: material !== s.shadowLighting.groundMaterial } : {}),
+        });
       }
       lightCount = s.lights.length; lightsMove = s.lightsMove;
       const lights = s.lights.map((l, i) => pointLight(s.lightPositions.subarray(i * 3, i * 3 + 3), l.color, l.intensity, l.range));
+      if (s.shadowLighting) {
+        const { sun, spots, enabled, cascades, distance, split } = s.shadowLighting;
+        lights.push({ ...sun, kind: 'directional', castShadows: enabled, shadow: { cascades, distance, split, blend: 0 } });
+        for (const { inner, outer, ...spot } of spots) {
+          lights.push({ ...spot, kind: 'spot', innerAngle: inner, outerAngle: outer, castShadows: enabled, shadow: { near: 0.1 } });
+        }
+      }
       const content: SceneContent = { meshes, textures, materials, statics, lights };
       instanceCount = s.instances?.count ?? 0;
       chars = s.skinned?.count ?? 0;
@@ -150,7 +162,7 @@ export function createAdapter(): Adapter {
       notes.push(s.ibl ? 'IBL: shared HDR panorama baked once during setup' : 'envIntensity 0: the environment cube is skipped');
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, instanceCount + chars + (s.materialSwaps?.positions.length ?? 0) / 3), jointCapacity: Math.max(1, chars * J),
-        maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
+        maxLights: Math.max(1, lights.length), mergeStatics, chunkSize: s.chunkSize,
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
         ...(s.ambient ? { ambient: s.ambient } : {}),

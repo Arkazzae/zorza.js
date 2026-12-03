@@ -7,6 +7,7 @@
 // linear, UV origin top-left (texture row 0 is v = 0 in every engine).
 
 import type { HemisphereLight, ImageBasedLight } from './lighting.ts';
+import type { ShadowLighting } from './shadow-lighting.ts';
 import type { FogSpec } from '../quality/fit.ts';
 
 export interface MeshData {
@@ -168,6 +169,8 @@ export interface Scene {
   readonly fog?: Pick<FogSpec, 'color' | 'density'>;
   /** Optional diffuse sky and ground contribution. */
   readonly ambient?: HemisphereLight;
+  /** Directional and spot lighting for the shadow workload and its control. */
+  readonly shadowLighting?: ShadowLighting;
   /** Particle fountains (scene particles100k only). */
   readonly particles?: ParticleSet;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */

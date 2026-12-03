@@ -34,9 +34,12 @@ import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { createRng } from '../shared/rng.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
+import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 
 export interface ThreeExtras {
   ClusteredLighting?: any;
+  CSM?: any;
+  CSMShadowNode?: any;
   GLTFLoader: any;
 }
 
@@ -141,6 +144,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let ktx2 = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
+  let updateShadowCamera: (() => void) | null = null;
 
   const geometryOf = (positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array): any => {
     const g = new THREE.BufferGeometry();
@@ -153,6 +157,61 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     return g;
   };
   const meshGeometry = (m: MeshData): any => geometryOf(m.positions, m.normals, m.uvs, m.indices);
+
+  function addStaticMesh(mesh: any, s: Scene, material: number): void {
+    if (s.shadowLighting?.enabled) {
+      mesh.castShadow = material !== s.shadowLighting.groundMaterial;
+      mesh.receiveShadow = true;
+    }
+    scene3.add(mesh);
+  }
+
+  function addShadowLights(spec: ShadowLighting, materials: readonly any[]): void {
+    const { sun, spots, enabled, cascades, distance, resolution, split } = spec;
+    const color = (rgb: readonly [number, number, number]): any => new THREE.Color().setRGB(...rgb);
+    const configure = (light: any): void => {
+      light.castShadow = enabled;
+      if (!enabled) return;
+      light.shadow.mapSize.set(resolution, resolution);
+      light.shadow.bias = -0.00004;
+      light.shadow.normalBias = 0.04;
+    };
+    const splitCascade = (count: number, near: number, far: number, breaks: number[]): void => {
+      for (let i = 1; i < count; i++) {
+        const fraction = i / count;
+        const uniform = near + (far - near) * fraction;
+        const logarithmic = near * (far / near) ** fraction;
+        breaks.push(((1 - split) * uniform + split * logarithmic) / far);
+      }
+      breaks.push(1);
+    };
+    const direction = new THREE.Vector3(...sun.direction);
+    if (enabled && backend === 'webgl2') {
+      const csm = new extras.CSM({
+        camera, parent: scene3, cascades, maxFar: distance, mode: 'custom', customSplitsCallback: splitCascade,
+        lightDirection: direction, lightIntensity: sun.intensity, shadowMapSize: resolution, shadowBias: -0.00004,
+      });
+      for (const light of csm.lights) { light.color.copy(color(sun.color)); configure(light); }
+      for (const material of materials) csm.setupMaterial(material);
+      updateShadowCamera = () => { camera.updateMatrixWorld(); csm.update(); };
+    } else {
+      const light = new THREE.DirectionalLight(color(sun.color), sun.intensity);
+      light.position.copy(direction).multiplyScalar(-1);
+      configure(light);
+      if (enabled) light.shadow.shadowNode = new extras.CSMShadowNode(light, { cascades, maxFar: distance, mode: 'custom', customSplitsCallback: splitCascade });
+      scene3.add(light, light.target);
+    }
+    for (const spot of spots) {
+      const light = new THREE.SpotLight(color(spot.color), spot.intensity, spot.range, spot.outer, 1 - spot.inner / spot.outer, 2);
+      light.position.set(...spot.position);
+      light.target.position.set(...spot.direction).add(light.position);
+      configure(light);
+      light.shadow.camera.near = 0.1;
+      scene3.add(light, light.target);
+    }
+    renderer.shadowMap.enabled = enabled;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+  }
 
   function addBatchedStatics(s: Scene, materials: readonly any[]): void {
     type Geometry = Pick<MeshData, 'positions' | 'normals' | 'uvs' | 'indices'>;
@@ -192,7 +251,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         }
       }
       mesh.computeBoundingSphere();
-      scene3.add(mesh);
+      addStaticMesh(mesh, s, material);
     }
     notes.push(merge
       ? 'one BatchedMesh per material, with the original merged chunks and per-chunk culling'
@@ -231,6 +290,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     async build(s: Scene, a: FrameArrays) {
       arrays = a;
       scene3 = new THREE.Scene();
+      updateShadowCamera = null;
       if (s.fog) {
         scene3.fog = new THREE.FogExp2(new THREE.Color().setRGB(...s.fog.color, THREE.LinearSRGBColorSpace), s.fog.density);
         notes.push(describeFog(s.fog));
@@ -274,7 +334,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         for (const g of mergeStatics(s)) {
           const mesh = new THREE.Mesh(geometryOf(g.positions, g.normals, g.uvs, g.indices), materials[g.material]);
           mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-          scene3.add(mesh);
+          addStaticMesh(mesh, s, g.material);
         }
         notes.push('statics merged per 16 m chunk × material (same grouping as zorza), per-mesh frustum culling');
       } else {
@@ -286,7 +346,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
           const t = s.statics.trs, o = i * 8;
           mesh.position.set(t[o], t[o + 1], t[o + 2]); mesh.scale.setScalar(t[o + 3]); mesh.quaternion.set(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
           mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-          scene3.add(mesh);
+          addStaticMesh(mesh, s, s.statics.material[i]);
         }
         notes.push('merge=0: one Mesh per static, matrixAutoUpdate off');
       }
@@ -413,6 +473,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
           return mesh;
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
+      if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
@@ -422,6 +483,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       swapMaterials?.(frame);
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+      updateShadowCamera?.();
       if (instanced.length) {
         const src = arrays.instanceTrs;
         for (let k = 0; k < instanced.length; k++) {

@@ -31,6 +31,7 @@ import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
+import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import { playCanvasIntensity, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
@@ -88,9 +89,9 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   }
   const fromData = (m: MeshData, extra?: (mesh: any) => void): any => meshOf(m.positions, m.normals, m.uvs, m.indices, extra);
 
-  function addRender(meshInstances: any[], parent?: any): any {
+  function addRender(meshInstances: any[], parent?: any, castShadows = false, receiveShadows = false): any {
     const e = new pc.Entity();
-    e.addComponent('render', { meshInstances, castShadows: false, receiveShadows: false });
+    e.addComponent('render', { meshInstances, castShadows, receiveShadows });
     (parent ?? app.root).addChild(e);
     return e;
   }
@@ -113,6 +114,38 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       toneMapping: pc.TONEMAP_NEUTRAL, gammaCorrection: pc.GAMMA_SRGB,
     });
     app.root.addChild(camera);
+  }
+
+  function addShadowLights(spec: ShadowLighting): void {
+    const { sun, spots, enabled, cascades, distance, resolution, split } = spec;
+    const lighting = app.scene.lighting;
+    lighting.shadowsEnabled = enabled;
+    lighting.shadowAtlasResolution = resolution * 2;
+    lighting.atlasSplit = [2];
+    const shared = { castShadows: enabled, shadowResolution: resolution, shadowType: pc.SHADOW_PCF3_32F, shadowBias: 0.03, normalOffsetBias: 0.04 };
+    const orient = (light: any, dir: readonly [number, number, number]): void => {
+      const target = new pc.Vec3(...dir).add(light.getPosition());
+      light.lookAt(target);
+      light.rotateLocal(90, 0, 0);
+    };
+    const directional = new pc.Entity('sun');
+    directional.addComponent('light', {
+      ...shared, type: 'directional', color: srgbColor(sun.color), intensity: sun.intensity,
+      numCascades: cascades, shadowDistance: distance, cascadeDistribution: split, cascadeBlend: 0,
+    });
+    app.root.addChild(directional);
+    orient(directional, sun.direction);
+    for (const spot of spots) {
+      const light = new pc.Entity('spot');
+      light.addComponent('light', {
+        ...shared, type: 'spot', color: srgbColor(spot.color), intensity: playCanvasIntensity(spot.intensity, stockPunctual),
+        range: spot.range, falloffMode: pc.LIGHTFALLOFF_INVERSESQUARED,
+        innerConeAngle: spot.inner * 180 / Math.PI, outerConeAngle: spot.outer * 180 / Math.PI,
+      });
+      app.root.addChild(light);
+      light.setPosition(...spot.position);
+      orient(light, spot.direction);
+    }
   }
 
   const adapter: Adapter & { debug: unknown } = {
@@ -178,9 +211,14 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }));
       const materials = s.materials.map(m => material(m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null, m.alpha));
       // Statics.
+      const addStaticRender = (mesh: any, material: number): any => {
+        const receive = !!s.shadowLighting?.enabled;
+        const cast = receive && material !== s.shadowLighting?.groundMaterial;
+        return addRender([mesh], undefined, cast, receive);
+      };
       if (merge) {
         for (const g of mergeStatics(s)) {
-          addRender([new pc.MeshInstance(meshOf(g.positions, g.normals, g.uvs, g.indices), materials[g.material])]);
+          addStaticRender(new pc.MeshInstance(meshOf(g.positions, g.normals, g.uvs, g.indices), materials[g.material]), g.material);
         }
         notes.push('statics merged per 16 m chunk × material (same grouping as zorza), per-mesh-instance frustum culling');
       } else {
@@ -188,7 +226,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         for (let i = 0; i < s.statics.count; i++) {
           const mi = s.statics.mesh[i];
           if (!meshes.has(mi)) meshes.set(mi, fromData(s.meshes[mi]));
-          const e = addRender([new pc.MeshInstance(meshes.get(mi), materials[s.statics.material[i]])]);
+          const material = s.statics.material[i];
+          const e = addStaticRender(new pc.MeshInstance(meshes.get(mi), materials[material]), material);
           const t = s.statics.trs, o = i * 8;
           e.setLocalPosition(t[o], t[o + 1], t[o + 2]); e.setLocalScale(t[o + 3], t[o + 3], t[o + 3]); e.setLocalRotation(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
         }
@@ -280,6 +319,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       setupCamera(s.fovY, s.near, s.far);
+      if (s.shadowLighting) addShadowLights(s.shadowLighting);
       if (s.anchors) {
         const matrix = new pc.Mat4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.mul2(camera.camera.projectionMatrix, camera.camera.viewMatrix).data);

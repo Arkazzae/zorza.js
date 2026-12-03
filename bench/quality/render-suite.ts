@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement } from './look-parity.ts';
+import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement, type RenderPictures } from './look-parity.ts';
+import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
 import type { Picture } from './metrics.ts';
 
 const REFERENCES = ['three-webgpu', 'babylon-webgpu'] as const;
@@ -42,6 +43,8 @@ interface ParityCell extends RenderFrameJudgement {
   images: Record<string, string | null>;
   captureErrors: Record<string, string>;
   attempts: Record<string, number>;
+  shadow?: ShadowJudgement['shadow'];
+  controlImages?: Record<string, string | null>;
 }
 
 export async function runRenderParity(options: RenderParityOptions): Promise<{ passed: boolean; cells: number }> {
@@ -95,18 +98,29 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
       const frames: readonly Frame[] = scene === 'load' || scene === 'load:ktx2' ? ['first'] : LOOK_PARITY_FRAMES;
       const three = await capture(REFERENCES[0], scene, frames);
       const babylon = await capture(REFERENCES[1], scene, frames);
+      const control = scene === 'shadows' ? 'shadows:shadows=0' : null;
+      const threeOff = control ? await capture(REFERENCES[0], control, frames) : null;
+      const babylonOff = control ? await capture(REFERENCES[1], control, frames) : null;
       for (const candidate of candidates) {
         const tested = await capture(candidate, scene, frames);
+        const testedOff = control ? await capture(candidate, control, frames) : null;
         for (const frame of frames) {
           const a = tested.frames.get(frame), b = three.frames.get(frame), c = babylon.frames.get(frame);
-          const result = judgeRenderFrame(a?.picture ?? null, b?.picture ?? null, c?.picture ?? null);
+          const on: RenderPictures = [a?.picture ?? null, b?.picture ?? null, c?.picture ?? null];
+          const off = [testedOff?.frames.get(frame), threeOff?.frames.get(frame), babylonOff?.frames.get(frame)] as const;
+          const result = control ? judgeShadowFrame(on, [off[0]?.picture ?? null, off[1]?.picture ?? null, off[2]?.picture ?? null])
+            : judgeRenderFrame(...on);
           const captureErrors: ParityCell['captureErrors'] = {};
           if (tested.error) captureErrors[candidate] = tested.error;
           if (three.error) captureErrors['three-webgpu'] = three.error;
           if (babylon.error) captureErrors['babylon-webgpu'] = babylon.error;
+          if (testedOff?.error) captureErrors[`${candidate} (unshadowed)`] = testedOff.error;
+          if (threeOff?.error) captureErrors['three-webgpu (unshadowed)'] = threeOff.error;
+          if (babylonOff?.error) captureErrors['babylon-webgpu (unshadowed)'] = babylonOff.error;
           allCells.get(candidate)!.push({
             scene, frame, ...result,
             images: { [candidate]: a?.path ?? null, 'three-webgpu': b?.path ?? null, 'babylon-webgpu': c?.path ?? null },
+            ...(control ? { controlImages: { [candidate]: off[0]?.path ?? null, 'three-webgpu': off[1]?.path ?? null, 'babylon-webgpu': off[2]?.path ?? null } } : {}),
             captureErrors, attempts: { [candidate]: tested.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
           });
           console.log(`look parity: ${candidate} ${scene} frame ${frame} ${result.verdict}`);
@@ -125,6 +139,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
     const path = join(resultsDir, options.name + suffix + '-look-parity');
     await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
     const dist = (distance: { mean: number; local: number } | null): string => distance ? `${distance.mean.toFixed(2)} / ${distance.local.toFixed(2)}` : '—';
+    const shadowRows = cells.filter(cell => cell.shadow);
     await writeFile(path + '.md', [
       '# Render look parity', '',
       `Frame size ${width}×${height}. Mean tolerance ${LOOK_PARITY_TOLERANCE.mean} and local tolerance ${LOOK_PARITY_TOLERANCE.local}.`,
@@ -132,6 +147,10 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
       `| Scene | Frame | ${candidate} ↔ three.js | ${candidate} ↔ Babylon.js | References | Verdict |`,
       '|---|---:|---:|---:|---:|---|',
       ...cells.map(cell => `| ${cell.scene} | ${cell.frame} | ${dist(cell.distances.three)} | ${dist(cell.distances.babylon)} | ${dist(cell.distances.references)} | ${cell.verdict} |`),
+      ...(shadowRows.length ? ['', 'Shadow-mask agreement over pixels visible in both controls.', '',
+        '| Frame | Candidate and three.js | Candidate and Babylon.js | References |', '|---:|---:|---:|---:|',
+        ...shadowRows.map(({ frame, shadow }) => `| ${frame} | ${(100 * shadow!.three.agreement).toFixed(2)}% | ${(100 * shadow!.babylon.agreement).toFixed(2)}% | ${(100 * shadow!.references.agreement).toFixed(2)}% |`),
+      ] : []),
       '',
     ].join('\n'));
     console.log(`look parity: wrote ${relative(options.root, path)}.json and .md`);

@@ -28,6 +28,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `anchors` | 500 boxes, each with a numbered HTML label above it | Orbit the grid, project the labels, and update their CSS positions and visibility |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
+| `shadows` *(opt-in)* | 2,000 casters on a receiving floor, a sun and two spots | Four directional cascades over 120 m plus two spot shadow maps, all at 1024² on the high tier |
 | `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
@@ -188,6 +189,8 @@ Pass a comma-separated `--look-engine` list to compare several candidates to the
 Results are stored in `bench/results/<name>-look-parity.{json,md}` with PNGs under `bench/.shots/<name>-look-parity/`. A custom `--res` supplies a diagnostic frame size.
 
 Use `--look-engine` to audit another adapter against the same reference frames. Examples include `three-webgpu:batch=1`, `babylon-webgpu:snapshot=fast`, and `playcanvas-webgpu`.
+
+For S1, `--scenes shadows --look-parity` also captures the same frame and lighting with the shadow maps disabled. The control must pass the normal RGB limits. The report compares visible masks at the same pixels using half the unshadowed luminance as the cutoff. It requires 98% agreement and applies the RGB limits outside tiles that touch a mask edge. Running `shadows:shadows=0` on its own measures the control. [three.js WebGPU cascades](https://threejs.org/docs/pages/CSMShadowNode.html), [Babylon.js cascades](https://doc.babylonjs.com/features/featuresDeepDive/lights/shadows_csm)
 
 ### Comparing Zorza.js checkouts
 

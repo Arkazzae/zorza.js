@@ -27,6 +27,7 @@ import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addBabylonHemisphere, addBabylonSky } from '../shared/adapt-lighting.ts';
 import { babylonFog, describeFog } from '../quality/fog.ts';
+import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -117,6 +118,45 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     target = new B.Vector3(0, 0, 0);
   }
 
+  function addShadowLights(spec: ShadowLighting, casters: readonly any[]): void {
+    const { sun, spots, enabled, cascades, distance, resolution, split } = spec;
+    const color = (light: any, rgb: readonly [number, number, number], intensity: number): void => {
+      light.diffuse = new B.Color3(...rgb);
+      light.specular = new B.Color3(...rgb);
+      light.intensity = intensity;
+      light.shadowEnabled = enabled;
+    };
+    const configure = (generator: any): void => {
+      generator.usePercentageCloserFiltering = true;
+      generator.filteringQuality = B.ShadowGenerator.QUALITY_HIGH;
+      generator.bias = 0.00004;
+      generator.normalBias = 0.04;
+      for (const mesh of casters) generator.addShadowCaster(mesh, false);
+    };
+    scene.shadowsEnabled = enabled;
+    const directional = new B.DirectionalLight('sun', new B.Vector3(...sun.direction), scene);
+    color(directional, sun.color, sun.intensity);
+    if (enabled) {
+      const generator = new B.CascadedShadowGenerator(resolution, directional, true, camera);
+      generator.numCascades = cascades;
+      generator.shadowMaxZ = distance;
+      generator.lambda = split;
+      generator.cascadeBlendPercentage = 0;
+      generator.stabilizeCascades = true;
+      configure(generator);
+    }
+    for (const spot of spots) {
+      const light = new B.SpotLight('spot', new B.Vector3(...spot.position), new B.Vector3(...spot.direction), 2 * spot.outer, 1, scene);
+      light.innerAngle = 2 * spot.inner;
+      light.range = spot.range;
+      light.falloffType = B.Light.FALLOFF_GLTF;
+      light.shadowMinZ = 0.1;
+      light.shadowMaxZ = spot.range;
+      color(light, spot.color, spot.intensity);
+      if (enabled) configure(new B.ShadowGenerator(resolution, light));
+    }
+  }
+
   const adapter: Adapter & { debug: unknown } = {
     get debug() { return { engine, scene, B }; },
     id: `babylon-${backend === 'webgpu' ? 'webgpu' : 'webgl'}`, version: B.Engine.Version ?? B.AbstractEngine?.Version ?? '?', backend,
@@ -176,11 +216,19 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       });
       materials = s.materials.map(m => pbr(m, m.map !== undefined ? textures[m.map] : null));
       // Statics.
+      const casters: any[] = [];
+      const registerShadowMesh = (mesh: any, material: number): void => {
+        if (s.shadowLighting?.enabled) {
+          mesh.receiveShadows = true;
+          if (material !== s.shadowLighting.groundMaterial) casters.push(mesh);
+        }
+      };
       if (merge) {
         let k = 0;
         for (const g of mergeStatics(s)) {
           const mesh = meshOf(`chunk${k++}`, g.positions, g.normals, g.uvs, g.indices);
           mesh.material = materials[g.material];
+          registerShadowMesh(mesh, g.material);
           mesh.freezeWorldMatrix();
           mesh.doNotSyncBoundingInfo = true;
         }
@@ -192,6 +240,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
           let mesh: any;
           if (!sources.has(mi)) { mesh = fromData(`static${i}`, s.meshes[mi]); sources.set(mi, mesh); } else mesh = sources.get(mi).clone(`static${i}`);
           mesh.material = materials[s.statics.material[i]];
+          registerShadowMesh(mesh, s.statics.material[i]);
           const t = s.statics.trs, o = i * 8;
           mesh.position.set(t[o], t[o + 1], t[o + 2]); mesh.scaling.setAll(t[o + 3]);
           mesh.rotationQuaternion = new B.Quaternion(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
@@ -335,6 +384,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       setupCamera(s.fovY, s.near, s.far);
+      if (s.shadowLighting) addShadowLights(s.shadowLighting, casters);
       if (s.anchors) {
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => scene.getTransformMatrix().m);
       }

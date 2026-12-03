@@ -6,6 +6,7 @@
 //   ibl=1  enable the same fixed HDR environment in each rendering adapter
 //   fog=1  add exp² fog to the static10k flight
 //   scene=ambient  hemisphere and HDR lighting, with hemi=0 / ibl=0 control cases
+//   scene=shadows  directional cascades and spot shadows, shadows=0 disables their maps
 //
 // The harness owns the frame loop for every engine (one render per
 // requestAnimationFrame), drives all simulation from the frame index, and
@@ -297,6 +298,7 @@ async function main(): Promise<void> {
     } else {
       let s = await buildScene(sceneName);
       if (s.ambient && params.get('hemi') === '0') s = { ...s, ambient: undefined };
+      if (s.shadowLighting && params.get('shadows') === '0') s = { ...s, shadowLighting: { ...s.shadowLighting, enabled: false } };
       const ibl = params.get('ibl');
       if (ibl === '1' || (sceneName === 'ambient' && ibl !== '0')) {
         const { makeEnvironmentSky } = await import('../gen/environment-sky.ts');
