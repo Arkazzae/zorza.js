@@ -42,7 +42,6 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { bundleSizes } from './bench-bundles.ts';
 import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, STANDARD_FRAME_SCENES, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
-import { checkChurnFrame, type ChurnStats } from '../bench/shared/churn.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench-machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench-trees.ts';
 import { build } from './build.ts';
@@ -909,9 +908,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     await p.evaluate(`__bench.runTo(${frames.shot})`);
     const verifyChurn = spec.scene.split(':')[0] === 'churn' && spec.engine !== 'null';
     if (verifyChurn) {
-      const work = await p.evaluate<ChurnStats>('__bench.adapterInfo().churn');
-      checkChurnFrame(work, frames.shot);
-      record.churnAtShot = work;
+      record.churnAtShot = await p.evaluate(`__bench.verifyChurn(${frames.shot})`);
     }
     const start = await screenshot(p, spec.width, spec.height, spec.shotFile);
     record.shot = { file: spec.shotFile ? relative(ENGINE_ROOT, spec.shotFile) : null, frame: frames.shot, ...start };
@@ -968,9 +965,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     // died, a context that was lost or an engine that stopped drawing cannot produce it.
     await p.evaluate(`__bench.renderAt(${frames.shot})`);
     if (verifyChurn) {
-      const work = await p.evaluate<ChurnStats>('__bench.adapterInfo().churn');
-      checkChurnFrame(work, frames.shot, true);
-      record.churnReplay = work;
+      record.churnReplay = await p.evaluate(`__bench.verifyChurn(${frames.shot}, true)`);
     }
     const end = await screenshot(p, spec.width, spec.height, null);
     await checkHealth(p, 'at the end');

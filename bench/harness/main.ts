@@ -28,6 +28,7 @@ import { installGpuApiTimer } from './gpu-api-timer.ts';
 import { installHealthWatch } from './health.ts';
 import { calibrate } from './calibrate.ts';
 import { checkAnchorLabels } from './check-anchor-labels.ts';
+import { checkChurnFrame } from '../shared/churn.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
 import { BENCH_IBL } from '../shared/lighting.ts';
 import { LOAD_CAMERA, LOAD_FRAME, LOAD_SCENE } from '../shared/load-scene.ts';
@@ -98,6 +99,11 @@ const bench = {
   /** Reference CPU and GPU workloads (bench/harness/calibrate.ts); call with the loop paused. */
   calibrate: (): ReturnType<typeof calibrate> => { pause(); return calibrate(); },
   adapterInfo: (): unknown => (adapter ? adapter.info() : null),
+  verifyChurn(frame: number, rewind = false) {
+    const stats = adapter?.info().churn;
+    checkChurnFrame(stats, frame, rewind);
+    return stats;
+  },
   /** Development aid: the adapter's engine objects, for tools/bench.ts --probe. */
   debug: (): unknown => (adapter as unknown as { debug?: unknown })?.debug,
 };
