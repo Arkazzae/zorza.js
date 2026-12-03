@@ -30,10 +30,22 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
 | `shadows` *(opt-in)* | 2,000 casters on a receiving floor, a sun and two spots | Four directional cascades over 120 m plus two spot shadow maps, all at 1024² on the high tier |
+| `stream` *(opt-in)* | The same road geometry split into 16 GLBs and Zorza packs, with each asset carrying its nearby road sections | The camera flies continuously. A tile request starts four frames before the next section. The previous section can keep drawing while the next loads |
 | `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 | `post` *(opt-in)* | The static10k field, eight emissive probes, and a step edge on each of three depth planes | The camera translates sideways while bloom and depth of field run at the output resolution |
+
+### Streaming a camera route
+
+```sh
+node tools/bench.ts --suite render --scenes stream --engines zorza,three-webgpu,babylon-webgpu,playcanvas-webgpu --out stream
+node tools/bench.ts --look-parity --scenes stream --out stream-check
+```
+
+The measured flight photographs frame 16, before the next load starts. Every 24 frames the camera enters the next section. Each loader stages a replacement while the active section renders. The assets share overlapping road geometry at consistent world positions. One section draws at a time and the loaded sections stay available to replay the same frame at the end. The `null` floor uses the camera schedule without loading files. Babylon.js snapshot mode records each active tile again after its first render and pauses replay while assets stage.
+
+Raw `streaming` records list response bytes and timestamps, preparation milestones, the intended handover frame and the first submitted frame for each tile. A missed intermediate section has no first frame. Zorza's stream parses and decodes sections while bytes arrive, so its completion time includes overlapping work. The GPU column measures the frames in its own sampling window. Many tiles arrive in the earlier CPU window, and the per-tile milestones and interval distribution cover that part of the flight. Look parity waits for each photographed section and compares exact camera poses at frames 60, 180 and 420.
 
 ## How timing works
 

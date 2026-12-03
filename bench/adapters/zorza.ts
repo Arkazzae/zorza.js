@@ -90,7 +90,7 @@ export function createAdapter(): Adapter {
   let lightCount = 0, lightsMove = false;
   const notes: string[] = [];
   let mergeStatics = true;
-  let parity = false;
+  let parity = false, streaming = false;
   let prefetched: Promise<Awaited<ReturnType<Awaited<ReturnType<typeof fetchPackStream>>['content']>>[]> | null = null;
 
   const adapter: Adapter = {
@@ -99,6 +99,7 @@ export function createAdapter(): Adapter {
       mergeStatics = o.params.get('merge') !== '0';
       legacyFk = o.params.get('fk') === '1';
       parity = o.params.get('parity') === '1';
+      streaming = o.params.get('scene') === 'stream';
       const tier = o.params.get('tier') ?? 'high';
       if (!Object.hasOwn(TIERS, tier)) throw new Error(`unknown Zorza quality tier ${tier}`);
       const opaqueColor = o.params.get('opaqueColor');
@@ -339,6 +340,11 @@ export function createAdapter(): Adapter {
         .then(c => { timings.fetched = performance.now(); return c; });
     },
     async load(url: string, timings: LoadTimings, loaded: LoadedScene) {
+      const show = await adapter.stageLoad!(url, timings, loaded);
+      show();
+      notes.push('envIntensity 0: the environment cube is skipped');
+    },
+    async stageLoad(url: string, timings: LoadTimings, loaded: LoadedScene) {
       const contents = await (prefetched ?? Promise.all(url.split(',').map(async u => (await fetchPackStream(u)).content())));
       timings.fetched ??= performance.now();
       const meshes: MeshDesc[] = [], textures: TextureDesc[] = [], materials: MaterialDesc[] = [];
@@ -357,14 +363,17 @@ export function createAdapter(): Adapter {
       const lights = loaded.lights.map(l => pointLight(l.position, l.light.color, l.light.intensity, l.light.range));
       const content: SceneContent = { meshes, textures, materials, statics, lights };
       timings.parsed = performance.now();
-      es = await engine.createScene(content, { dynamicCapacity: 1, maxLights: lights.length, mergeStatics });
-      es.envIntensity = 0;
-      if (parity) es.clearColor.fill(0);
-      notes.push('envIntensity 0: the environment cube is skipped');
-      device = es.internal.dynamic.device;
+      const next = await engine.createScene(content, { dynamicCapacity: 1, maxLights: lights.length, mergeStatics });
+      next.envIntensity = 0;
+      if (parity || streaming) next.clearColor.fill(0);
+      const nextCamera = engine.createCamera(loaded.fovY, loaded.near);
       timings.uploaded = performance.now();
-      camera = engine.createCamera(loaded.fovY, loaded.near);
-      lightCount = 0;
+      return () => {
+        es = next;
+        device = es.internal.dynamic.device;
+        camera = nextCamera;
+        lightCount = 0;
+      };
     },
   };
 

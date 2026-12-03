@@ -33,7 +33,7 @@ import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
-import type { LoadedScene } from '../shared/load-scene.ts';
+import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import { POST_APERTURE, POST_BLOOM, POST_FOCUS } from '../shared/post-scene.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
@@ -57,6 +57,9 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   // mostly-static WebGPU scenes): the frame's command list is recorded once and replayed.
   let snapshot = '';
   let snapshotHelper: any = null;
+  let streamSnapshot = false;
+  let stagedLoads = 0;
+  let recordStreamSnapshot = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
   let materials: any[] = [];
@@ -100,26 +103,31 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   }
   const fromData = (name: string, m: MeshData, extra?: (vd: any) => void): any => meshOf(name, m.positions, m.normals, m.uvs, m.indices, extra);
 
-  function setupScene(): void {
-    scene = new B.Scene(engine);
-    scene.useRightHandedSystem = true;
-    scene.clearColor = new B.Color4(0, 0, 0, 1);
-    scene.ambientColor = new B.Color3(0, 0, 0);
+  function makeScene(): any {
+    const next = new B.Scene(engine);
+    next.useRightHandedSystem = true;
+    next.clearColor = new B.Color4(0, 0, 0, 1);
+    next.ambientColor = new B.Color3(0, 0, 0);
     // Not scene.performancePriority = Intermediate: besides skipping pointer-move picking it makes
     // every mesh created afterwards alwaysSelectAsActiveMesh, which turns frustum culling off.
-    scene.skipPointerMovePicking = true;
-    scene.autoClear = true;
-    const ip = scene.imageProcessingConfiguration;
+    next.skipPointerMovePicking = true;
+    next.autoClear = true;
+    const ip = next.imageProcessingConfiguration;
     ip.toneMappingEnabled = true;
     ip.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL;
     ip.exposure = 1; ip.contrast = 1;
+    return next;
   }
 
+  function makeCamera(next: any, fovY: number, near: number, far: number): any {
+    const nextCamera = new B.TargetCamera('camera', new B.Vector3(0, 1, 5), next);
+    nextCamera.fov = fovY; nextCamera.minZ = near; nextCamera.maxZ = far;
+    nextCamera.fovMode = B.Camera.FOVMODE_VERTICAL_FIXED;
+    next.activeCamera = nextCamera;
+    return nextCamera;
+  }
   function setupCamera(fovY: number, near: number, far: number): void {
-    camera = new B.TargetCamera('camera', new B.Vector3(0, 1, 5), scene);
-    camera.fov = fovY; camera.minZ = near; camera.maxZ = far;
-    camera.fovMode = B.Camera.FOVMODE_VERTICAL_FIXED;
-    scene.activeCamera = camera;
+    camera = makeCamera(scene, fovY, near, far);
     target = new B.Vector3(0, 0, 0);
   }
 
@@ -162,6 +170,30 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     }
   }
 
+  function prepareSnapshot(): void {
+    if (snapshot === 'fast') {
+      // FAST replays the draws recorded at its first camera pose. Include geometry
+      // outside that pose so the later camera poses can still reveal it.
+      for (const mesh of scene.meshes) mesh.alwaysSelectAsActiveMesh = true;
+      snapshotHelper = new B.SnapshotRenderingHelper(scene);
+    } else {
+      engine.snapshotRenderingMode = B.Constants.SNAPSHOTRENDERING_STANDARD;
+    }
+  }
+
+  function enableSnapshot(): void {
+    if (snapshotHelper) snapshotHelper.enableSnapshotRendering();
+    else engine.snapshotRendering = true;
+  }
+
+  function clearStreamSnapshot(): void {
+    // Cancel callbacks from the previous scene before its recorder can touch the shared engine.
+    snapshotHelper?.dispose();
+    snapshotHelper = null;
+    engine.snapshotRendering = false;
+    recordStreamSnapshot = false;
+  }
+
   const adapter: Adapter & { debug: unknown } = {
     get debug() { return { engine, scene, B }; },
     id: `babylon-${backend === 'webgpu' ? 'webgpu' : 'webgl'}`, version: B.Engine.Version ?? B.AbstractEngine?.Version ?? '?', backend,
@@ -169,6 +201,8 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
       snapshot = o.params.get('snapshot') ?? '';
+      streamSnapshot = backend === 'webgpu' && snapshot !== '' && o.params.get('scene') === 'stream';
+      if (streamSnapshot) notes.push('WebGPU snapshot recording restarts after each streamed scene is active');
       if (o.params.has('ktx2')) {
         const decoder = (file: string): string => new URL(`/bench/decoders/babylon/${file}`, location.href).href;
         Object.assign(B.KhronosTextureContainer2.URLConfig, {
@@ -198,7 +232,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     },
     async build(s: Scene, a: FrameArrays) {
       arrays = a;
-      setupScene();
+      scene = makeScene();
       if (s.fog) {
         const fog = babylonFog(s.fog, engine.useExactSrgbConversions === true);
         scene.fogMode = B.Scene.FOGMODE_EXP2;
@@ -427,16 +461,10 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       for (const m of materials) m.freeze();
       scene.blockMaterialDirtyMechanism = true;
       if (snapshot && backend === 'webgpu') {
-        if (snapshot === 'fast') {
-          // FAST replays the draws recorded at its first camera pose. Include geometry
-          // outside that pose so the later camera poses can still reveal it.
-          for (const mesh of scene.meshes) mesh.alwaysSelectAsActiveMesh = true;
-          snapshotHelper = new B.SnapshotRenderingHelper(scene);
-          notes.push('snapshot rendering FAST (SnapshotRenderingHelper): command list recorded once and replayed, transforms pushed by the helper; no per-frame culling');
-        } else {
-          engine.snapshotRenderingMode = B.Constants.SNAPSHOTRENDERING_STANDARD;
-          notes.push('snapshot rendering STANDARD: command list recorded once and replayed; no per-frame culling');
-        }
+        prepareSnapshot();
+        notes.push(snapshot === 'fast'
+          ? 'snapshot rendering FAST (SnapshotRenderingHelper): command list recorded once and replayed, transforms pushed by the helper; no per-frame culling'
+          : 'snapshot rendering STANDARD: command list recorded once and replayed; no per-frame culling');
       }
     },
     sync(frame: number, pose: CameraPose) {
@@ -464,12 +492,15 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       }
     },
     render(frame: number) {
-      if (snapshot && frame === 2 && backend === 'webgpu') {
-        if (snapshotHelper) snapshotHelper.enableSnapshotRendering(); else engine.snapshotRendering = true;
-      }
+      if (snapshot && frame === 2 && backend === 'webgpu' && !streamSnapshot) enableSnapshot();
       engine.beginFrame();
       scene.render();
       engine.endFrame();
+      if (recordStreamSnapshot && stagedLoads === 0) {
+        recordStreamSnapshot = false;
+        prepareSnapshot();
+        enableSnapshot();
+      }
       drawLabels?.();
       // The counter accumulates until fetched; read per frame for info().
       drawCallsLast = engine._drawCalls ? engine._drawCalls.current - drawCallsTotal : 0;
@@ -486,6 +517,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       return {
         drawCalls: drawCallsLast, triangles: scene ? scene.getActiveIndices() / 3 : undefined,
         activeMeshes: scene?.getActiveMeshes?.().length,
+        ...(streamSnapshot ? { streamSnapshotActive: engine.snapshotRendering === true } : {}),
         ...(churn ? { churn: churn.stats() } : {}),
         msaa: postPipeline?.samples ?? 4, hdrTarget: !!postPipeline, toneMapping: postPipeline ? 'KHR PBR Neutral (image processing)' : 'KHR PBR Neutral (in material)',
         lightPath: lights.length > 8 ? 'ClusteredLightContainer' : 'forward, lights per material (maxSimultaneousLights 8)',
@@ -500,28 +532,53 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       };
     },
     prefetch(url: string, timings: LoadTimings) {
-      prefetched = fetch(url).then(r => r.arrayBuffer()).then(b => { timings.fetched = performance.now(); return b; });
+      prefetched = fetchGlb(url).then(b => { timings.fetched = performance.now(); return b; });
     },
     async load(url: string, timings: LoadTimings, content: LoadedScene) {
-      // The loader's default DOM loading screen would cover the canvas in the first-frame screenshot.
-      B.SceneLoader.ShowLoadingScreen = false;
-      setupScene();
-      const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
-      await loadGltf!(new Uint8Array(buffer), scene);
-      timings.parsed = performance.now();
-      for (const l of content.lights) {
-        const pl = new B.PointLight('l', new B.Vector3(l.position[0], l.position[1], l.position[2]), scene);
-        pl.diffuse = new B.Color3(...l.light.color); pl.specular = new B.Color3(...l.light.color);
-        pl.intensity = l.light.intensity; pl.range = l.light.range; pl.radius = 0;
-      }
-      for (const m of scene.materials) { if (m.useGLTFLightFalloff !== undefined) { m.useGLTFLightFalloff = true; m.usePhysicalLightFalloff = false; } }
-      for (const mesh of scene.meshes) { mesh.freezeWorldMatrix?.(); mesh.isPickable = false; }
-      setupCamera(content.fovY, content.near, content.far);
+      const show = await adapter.stageLoad!(url, timings, content);
+      show();
       arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
-      // Compile every effect and upload every texture before the first frame (Babylon's load-screen practice).
-      await scene.whenReadyAsync();
-      timings.uploaded = performance.now();
-      notes.push('ImportMeshAsync (glTF loader), scene.whenReadyAsync before the first frame');
+      notes.push('AppendSceneAsync (glTF loader), scene.whenReadyAsync before the first frame');
+    },
+    async stageLoad(url: string, timings: LoadTimings, content: LoadedScene) {
+      // The loader's default DOM loading screen would cover the canvas.
+      B.SceneLoader.ShowLoadingScreen = false;
+      if (streamSnapshot) {
+        stagedLoads++;
+        clearStreamSnapshot();
+      }
+      const next = makeScene();
+      try {
+        const buffer = await (prefetched ?? fetchGlb(url));
+        timings.fetched ??= performance.now();
+        await loadGltf!(new Uint8Array(buffer), next);
+        timings.parsed = performance.now();
+        for (const l of content.lights) {
+          const pl = new B.PointLight('l', new B.Vector3(l.position[0], l.position[1], l.position[2]), next);
+          pl.diffuse = new B.Color3(...l.light.color); pl.specular = new B.Color3(...l.light.color);
+          pl.intensity = l.light.intensity; pl.range = l.light.range; pl.radius = 0;
+        }
+        for (const m of next.materials) { if (m.useGLTFLightFalloff !== undefined) { m.useGLTFLightFalloff = true; m.usePhysicalLightFalloff = false; } }
+        for (const mesh of next.meshes) { mesh.freezeWorldMatrix?.(); mesh.isPickable = false; }
+        const nextCamera = makeCamera(next, content.fovY, content.near, content.far);
+        // Compile every effect and upload every texture before the first frame (Babylon's load-screen practice).
+        await next.whenReadyAsync();
+        timings.uploaded = performance.now();
+        return () => {
+          scene = next;
+          camera = nextCamera;
+          target ??= new B.Vector3(0, 0, 0);
+          if (streamSnapshot) {
+            clearStreamSnapshot();
+            recordStreamSnapshot = true;
+          }
+        };
+      } catch (error) {
+        next.dispose();
+        throw error;
+      } finally {
+        if (streamSnapshot) stagedLoads--;
+      }
     },
   };
   return adapter;

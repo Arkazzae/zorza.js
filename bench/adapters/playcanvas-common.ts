@@ -33,7 +33,7 @@ import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
-import type { LoadedScene } from '../shared/load-scene.ts';
+import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import { playCanvasIntensity, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
 
@@ -43,6 +43,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let app: any;
   let device: any;
   let camera: any;
+  let loadedRoot: any;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
@@ -106,14 +107,14 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     return e;
   }
 
-  function addLight(position: ArrayLike<number>, color: readonly number[], intensity: number, range: number): any {
+  function addLight(position: ArrayLike<number>, color: readonly number[], intensity: number, range: number, parent = app.root): any {
     const e = new pc.Entity();
     e.addComponent('light', {
       type: 'omni', color: srgbColor(color), intensity: playCanvasIntensity(intensity, stockPunctual), range,
       falloffMode: pc.LIGHTFALLOFF_INVERSESQUARED, castShadows: false, affectSpecularity: true,
     });
     e.setPosition(position[0], position[1], position[2]);
-    app.root.addChild(e);
+    parent.addChild(e);
     return e;
   }
 
@@ -156,6 +157,28 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       light.setPosition(...spot.position);
       orient(light, spot.direction);
     }
+  }
+
+  async function loadEntity(url: string, timings: LoadTimings): Promise<any> {
+    // The prefetched bytes go in through a blob URL (PlayCanvas's documented way to load in-memory files).
+    const buffer = await (prefetched ?? fetchGlb(url));
+    timings.fetched ??= performance.now();
+    const blobUrl = URL.createObjectURL(new Blob([buffer]));
+    const asset: any = await new Promise((ok, fail) => app.assets.loadFromUrlAndFilename(blobUrl, 'load.glb', 'container', (err: unknown, a: unknown) => (err ? fail(err) : ok(a))))
+      .finally(() => URL.revokeObjectURL(blobUrl));
+    timings.parsed = performance.now();
+    const entity = asset.resource.instantiateRenderEntity({ castShadows: false, receiveShadows: false });
+    if (!stockPunctual) {
+      type LoadedMaterial = { enableGGXSpecular: boolean; update(): void };
+      const renders: { meshInstances: { material: LoadedMaterial }[] | null }[] = entity.findComponents('render');
+      const materials = new Set<LoadedMaterial>();
+      for (const render of renders) for (const instance of render.meshInstances ?? []) materials.add(instance.material);
+      for (const material of materials) {
+        material.enableGGXSpecular = true;
+        material.update();
+      }
+    }
+    return entity;
   }
 
   const adapter: Adapter & { debug: unknown } = {
@@ -414,31 +437,32 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       };
     },
     prefetch(url: string, timings: LoadTimings) {
-      prefetched = fetch(url).then(r => r.arrayBuffer()).then(b => { timings.fetched = performance.now(); return b; });
+      prefetched = fetchGlb(url).then(b => { timings.fetched = performance.now(); return b; });
     },
     async load(url: string, timings: LoadTimings, content: LoadedScene) {
-      // The prefetched bytes go in through a blob URL (PlayCanvas's documented way to load in-memory files).
-      const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
-      const blobUrl = URL.createObjectURL(new Blob([buffer]));
-      const asset: any = await new Promise((ok, fail) => app.assets.loadFromUrlAndFilename(blobUrl, 'load.glb', 'container', (err: unknown, a: unknown) => (err ? fail(err) : ok(a))));
-      timings.parsed = performance.now();
-      const entity = asset.resource.instantiateRenderEntity({ castShadows: false, receiveShadows: false });
+      const entity = await loadEntity(url, timings);
       app.root.addChild(entity);
-      if (!stockPunctual) {
-        type LoadedMaterial = { enableGGXSpecular: boolean; update(): void };
-        const renders: { meshInstances: { material: LoadedMaterial }[] | null }[] = entity.findComponents('render');
-        const materials = new Set<LoadedMaterial>();
-        for (const render of renders) for (const instance of render.meshInstances ?? []) materials.add(instance.material);
-        for (const material of materials) {
-          material.enableGGXSpecular = true;
-          material.update();
-        }
-      }
       for (const l of content.lights) addLight(l.position, l.light.color, l.light.intensity, l.light.range);
       setupCamera(content.fovY, content.near, content.far);
       arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
       timings.uploaded = performance.now();
       notes.push('assets.loadFromUrl(container), instantiateRenderEntity; shaders compile on the first frame');
+    },
+    async stageLoad(url: string, timings: LoadTimings, content: LoadedScene) {
+      const entity = await loadEntity(url, timings);
+      entity.enabled = false;
+      for (const l of content.lights) addLight(l.position, l.light.color, l.light.intensity, l.light.range, entity);
+      timings.uploaded = performance.now();
+      return () => {
+        if (loadedRoot) {
+          loadedRoot.enabled = false;
+          app.root.removeChild(loadedRoot);
+        }
+        app.root.addChild(entity);
+        entity.enabled = true;
+        loadedRoot = entity;
+        if (!camera) setupCamera(content.fovY, content.near, content.far);
+      };
     },
   };
   return adapter;

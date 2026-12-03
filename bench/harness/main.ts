@@ -5,6 +5,7 @@
 //   count=1 or glass=0 select single-sphere or opaque variants of the glass scene
 //   ibl=1  enable the same fixed HDR environment in each rendering adapter
 //   fog=1  add exp² fog to the static10k flight
+//   scene=stream  load 16 assets while the camera flies along a road
 //   scene=ambient  hemisphere and HDR lighting, with hemi=0 / ibl=0 control cases
 //   scene=shadows  directional cascades and spot shadows, shadows=0 disables their maps
 //   scene=post  static10k with bloom and depth of field, with bloom=0 / dof=0 controls
@@ -21,17 +22,19 @@
 //   health()      → device / context loss and GPU errors so far, frame index
 //   calibrate()   → Promise<{ cpuMs, gpuMs }>  fixed reference workloads (loop paused)
 //   pause(), resume()
-// Nothing in the frame path allocates (the `null` engine measures exactly that).
+// Fixed scenes keep the frame loop allocation-free. The stream schedules its own I/O.
 
 import { installGpuTimer, type GpuTimer, type PassFrame } from './gpu-timer.ts';
 import { installGpuApiTimer } from './gpu-api-timer.ts';
 import { installHealthWatch } from './health.ts';
 import { calibrate } from './calibrate.ts';
 import { checkAnchorLabels } from './check-anchor-labels.ts';
+import { createStreamFlight } from './stream-flight.ts';
 import { checkChurnFrame } from '../shared/churn.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
 import { BENCH_IBL } from '../shared/lighting.ts';
 import { LOAD_CAMERA, LOAD_FRAME, LOAD_SCENE } from '../shared/load-scene.ts';
+import { STREAM_SCENE, streamCamera, streamTileName } from '../shared/stream-scene.ts';
 import { GLASS_SCENE, glassAssetName, glassCamera } from '../shared/glass-scene.ts';
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
 import type { Adapter, LoadTimings } from './adapter.ts';
@@ -98,6 +101,15 @@ const bench = {
   },
   /** Reference CPU and GPU workloads (bench/harness/calibrate.ts); call with the loop paused. */
   calibrate: (): ReturnType<typeof calibrate> => { pause(); return calibrate(); },
+  streaming() {
+    return flight ? {
+      ...flight.report(),
+      resources: performance.getEntriesByType('resource').filter(entry => /\/stream-assets\//.test(entry.name)).map(entry => ({
+        file: new URL(entry.name).pathname, bytes: (entry as PerformanceResourceTiming).encodedBodySize,
+        start: entry.startTime, end: (entry as PerformanceResourceTiming).responseEnd,
+      })),
+    } : null;
+  },
   adapterInfo: (): unknown => (adapter ? adapter.info() : null),
   verifyChurn(frame: number, rewind = false) {
     const stats = adapter?.info().churn;
@@ -122,6 +134,7 @@ canvas.height = height;
 
 let adapter: Adapter;
 let scene: Pick<Scene, 'camera' | 'update'> | null = null;
+let flight: ReturnType<typeof createStreamFlight> | null = null;
 let checkLabels: (() => void) | undefined;
 let arrays: FrameArrays;
 const pose: CameraPose = { eye: new Float64Array(3), target: new Float64Array(3) };
@@ -152,10 +165,12 @@ function tick(ts: number): void {
   const t0 = performance.now();
   s.update(frame, arrays);
   const t1 = performance.now();
+  flight?.step(frame);
   adapter.sync(frame, pose);
   const t2 = performance.now();
   adapter.render(frame, ts);
   const t3 = performance.now();
+  flight?.submitted(frame, t3);
   if (gpuTimer.active) gpuTimer.endFrame();
   gpuWork?.endFrame();
   if (recCount < recTarget) {
@@ -223,10 +238,15 @@ async function run(n: number, opts: { gpu?: boolean; api?: boolean; summary?: bo
 }
 
 async function runTo(frame: number): Promise<void> {
-  if (bench.frame >= frame) { pause(); return; }
-  stopAt = frame;
-  await new Promise<void>(ok => { stopDone = ok; resume(); });
-  stopDone = null; stopAt = -1;
+  if (bench.frame < frame) {
+    stopAt = frame;
+    await new Promise<void>(ok => { stopDone = ok; resume(); });
+    stopDone = null; stopAt = -1;
+  } else {
+    pause();
+    if (!flight) return;
+  }
+  if (flight) { await renderAt(frame); return; }
   await adapter.flush();
   checkLabels?.();
 }
@@ -240,6 +260,7 @@ async function renderAt(frame: number): Promise<void> {
   pause();
   const s = scene;
   if (!s) throw new Error('renderAt: no frame scene');
+  if (flight) await flight.prepareFrame(frame);
   s.camera(frame, pose);
   s.update(frame, arrays);
   // Twice, the second time in the next animation frame: an engine may apply part of a frame's
@@ -249,6 +270,7 @@ async function renderAt(frame: number): Promise<void> {
     if (i > 0) await new Promise(ok => requestAnimationFrame(ok));
     adapter.sync(frame, pose);
     adapter.render(frame, performance.now());
+    flight?.submitted(frame, performance.now());
   }
   await adapter.flush();
   checkLabels?.();
@@ -302,6 +324,19 @@ async function main(): Promise<void> {
       scene = { camera: glassCamera, update() {} };
       t3 = performance.now();
       await adapter.load!(file, loadTimings, GLASS_SCENE);
+    } else if (sceneName === 'stream') {
+      const stageLoad = adapter.stageLoad?.bind(adapter);
+      if (!stageLoad) throw new Error(`${engineId} does not stage streaming scenes`);
+      const directory = params.get('streamDir') ?? '/stream-assets';
+      const extension = engineId === 'zorza' ? 'bin' : 'glb';
+      flight = createStreamFlight((tile, timings) => {
+        const url = new URL(`${directory}/${streamTileName(tile)}.${extension}`, location.href).href;
+        return stageLoad(url, timings, STREAM_SCENE);
+      }, () => performance.now());
+      arrays = frameArrays();
+      scene = { camera: streamCamera, update() {} };
+      t3 = performance.now();
+      await flight.prepareFrame(0);
     } else {
       let s = await buildScene(sceneName, params);
       if (s.ambient && params.get('hemi') === '0') s = { ...s, ambient: undefined };
@@ -330,6 +365,7 @@ async function main(): Promise<void> {
   scene.update(0, arrays);
   adapter.sync(0, pose);
   adapter.render(0, performance.now());
+  flight?.submitted(0, performance.now());
   await adapter.flush();
   bench.setup.firstFrameMs = performance.now() - t4;
   bench.info = adapter.info();

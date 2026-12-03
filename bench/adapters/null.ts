@@ -30,5 +30,6 @@ export function createAdapter(): Adapter {
     flush() { return device.queue.onSubmittedWorkDone(); },
     info() { return { drawCalls: 0, notes: ['one cleared WebGPU pass per frame: the harness and WebGPU presentation floor'] }; },
     async load() {},
+    async stageLoad() { return () => {}; },
   };
 }

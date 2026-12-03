@@ -71,6 +71,7 @@ const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'en
 const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
 const LOAD_SCENES = ['load', 'load:ktx2'] as const;
 type LoadScene = typeof LOAD_SCENES[number];
+const isStreamScene = (value: string): boolean => value.split(':')[0] === 'stream';
 const isLoadScene = (value: string): value is LoadScene => value === 'load' || value === 'load:ktx2';
 const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
 
@@ -93,7 +94,8 @@ function specQuery(engineSpec: string, sceneSpec: string): string {
 function benchPageUrl(port: number, engine: string, scene: string, width: number, height: number): string {
   const tree = treeOf(engine);
   const prefix = tree ? `/trees/${tree.name}` : '';
-  return `http://127.0.0.1:${port}${prefix}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}`;
+  const stream = tree && isStreamScene(scene) ? `&streamDir=${encodeURIComponent('/stream-assets/' + tree.name)}` : '';
+  return `http://127.0.0.1:${port}${prefix}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}${stream}`;
 }
 
 /** Frame counts: both modes stop and photograph frame `shot` before the measured windows. */
@@ -877,6 +879,9 @@ function checkLit(spec: RunSpec, shot: ShotStats, what: string): void {
 }
 
 async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMHz?: SmClocks): Promise<Record<string, unknown>> {
+  const stream: { STREAM_SHOT: number; STREAM_TILE_COUNT: number } | null = isStreamScene(spec.scene)
+    ? await import(pathToFileURL(join(BENCH, 'shared', 'stream-scene.ts')).href) : null;
+  if (stream) frames = { ...frames, shot: stream.STREAM_SHOT };
   const probe = trackMachine(referenceSmMHz);
   const bg = backgroundLoad();
   const tree = treeOf(spec.engine);
@@ -940,6 +945,24 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     probe.mark('setup');
     record.gpu = summarizeGpu(gpu);
     record.health = await checkHealth(p, 'after the GPU window');
+    if (stream) {
+      const { STREAM_TILE_COUNT } = stream;
+      const progress = await p.evaluate<{
+        tiles: { tile: number; readyAt?: number; firstFrame?: number; error?: string }[];
+        resources: { bytes: number }[];
+      }>('__bench.streaming()');
+      const failures = progress.tiles.filter(tile => tile.error !== undefined);
+      const ready = progress.tiles.filter(tile => tile.readyAt !== undefined).length;
+      const seen = progress.tiles.filter(tile => tile.firstFrame !== undefined).length;
+      record.streaming = { ...progress, ready, seen };
+      if (failures.length) throw new InvalidRun('page-error', `stream tile ${failures[0].tile}: ${failures[0].error}`);
+      if (ready !== STREAM_TILE_COUNT || progress.tiles.at(-1)?.firstFrame === undefined) {
+        throw new InvalidRun('page-error', `stream incomplete: ${ready}/${STREAM_TILE_COUNT} prepared, ${seen} drawn`);
+      }
+      if (spec.engine !== 'null' && progress.resources.filter(asset => asset.bytes > 0).length !== STREAM_TILE_COUNT) {
+        throw new InvalidRun('page-error', `expected ${STREAM_TILE_COUNT} streamed file requests with response bytes`);
+      }
+    }
     if (spec.heap) {
       const h0 = await heapUsage(p, true);
       let h1 = h0;
@@ -1374,7 +1397,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
   }
   L.push('Ratios are competitor ÷ Zorza.js for times and Zorza.js ÷ competitor for frame rates, so **> 1× means Zorza.js is better**. Cells are median over repetitions (min–max).', '');
   L.push('Every launch proved it rendered (a lit frame at a fixed index that matches the engine\'s other launches, no lost GPU device or WebGL context, no page error, and the same frame rendered again after the windows); failed launches were retried and a cell that never succeeded counts as failed, with no figures. **near floor** marks an uncapped frame under 2× the empty page\'s (`null`): inspect it before trusting it.', '');
-  L.push('Engine CPU is sync plus render time. The uncapped CPU column excluding WebGPU API time subtracts time spent synchronously in `getCurrentTexture` and `queue.submit` per frame. GPU busy is the union of pass timestamp intervals. GPU span includes gaps between passes. The GPU columns report uncapped per-frame medians for WebGPU.', 'For capped runs, p99 is the 99th percentile of frame intervals and dropped counts intervals above 25 ms. Alloc is JS bytes allocated per frame over 900 frames. Retained is heap growth after forced GC. GCs counts minor and major collections. Draws are engine-reported draw calls in the last frame. Shot corr is frame-180 correlation against Zorza.js (1 is identical).', '');
+  L.push('Engine CPU is sync plus render time. The uncapped CPU column excluding WebGPU API time subtracts time spent synchronously in `getCurrentTexture` and `queue.submit` per frame. GPU busy is the union of pass timestamp intervals. GPU span includes gaps between passes. The GPU columns report uncapped per-frame medians for WebGPU.', 'For capped runs, p99 is the 99th percentile of frame intervals and dropped counts intervals above 25 ms. Alloc is JS bytes allocated per frame over 900 frames. Retained is heap growth after forced GC. GCs counts minor and major collections. Draws are engine-reported draw calls in the last frame. Shot corr compares the fixed screenshot against Zorza.js (1 is identical).', '');
   const scenes = [...new Set(Object.keys(agg).map(k => k.split('|')[0]).filter(scene => !isLoadScene(scene)))];
   for (const scene of scenes) {
     const resolutions = [...new Set(Object.keys(agg).filter(k => k.startsWith(scene + '|')).map(k => k.split('|')[1]))];
@@ -1503,6 +1526,7 @@ async function main(): Promise<void> {
   const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : [...STANDARD_FRAME_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
   const isGlass = (scene: string): boolean => scene.split(':')[0] === 'glass';
   const hasGlass = scenes.some(isGlass);
+  const hasStream = scenes.some(isStreamScene);
   const hasPost = scenes.some(scene => scene.split(':')[0] === 'post');
   engineTrees = parseBenchTrees(values['zorza-tree'] ?? [], OUT, [...ALL_ENGINES, ...AA_ENGINES]);
   const glassEngines = ['zorza', 'three-webgpu', 'babylon-webgpu', ...engineTrees.keys()];
@@ -1565,7 +1589,7 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
     return;
   }
-  const suite = values.suite ?? (hasGlass || hasPost || gate || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
+  const suite = values.suite ?? (hasGlass || hasPost || hasStream || gate || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
   if (engineTrees.size && suite !== 'render' && suite !== 'all') throw new Error('--zorza-tree requires the render suite');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
@@ -1594,6 +1618,15 @@ async function main(): Promise<void> {
   if ((suite === 'render' || suite === 'all') && (hasGlass || values.probe?.split(',')[1]?.split(':')[0] === 'glass')) {
     const { prepareGlassData } = await import(pathToFileURL(join(BENCH, 'gen', 'glass-glb.ts')).href);
     await prepareGlassData(join(OUT, 'glass-assets'), join(ENGINE_ROOT, 'tools', 'pack.ts'), encodePng);
+  }
+  if ((suite === 'render' || suite === 'all') && (hasStream || isStreamScene(values.probe?.split(',')[1] ?? ''))) {
+    const { prepareStreamData } = await import(pathToFileURL(join(BENCH, 'gen', 'stream-glb.ts')).href);
+    const directory = join(OUT, 'stream-assets');
+    const packers = [{ directory, packer: join(ENGINE_ROOT, 'tools', 'pack.ts') }];
+    for (const tree of engineTrees.values()) {
+      packers.push({ directory: join(directory, tree.name), packer: join(tree.root, 'tools', 'pack.ts') });
+    }
+    await prepareStreamData(directory, packers);
   }
   if (values['look-parity']) {
     const { runRenderParity } = await import(pathToFileURL(join(BENCH, 'quality', 'render-suite.ts')).href);

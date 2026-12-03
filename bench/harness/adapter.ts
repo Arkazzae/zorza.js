@@ -47,6 +47,8 @@ export interface Adapter {
   prefetch?(url: string, timings: LoadTimings): void;
   /** Builds file-backed content before the harness renders and flushes the first frame. */
   load?(url: string, timings: LoadTimings, scene: LoadedScene): Promise<void>;
+  /** Prepares file-backed content while a different scene keeps rendering. */
+  stageLoad?(url: string, timings: LoadTimings, scene: LoadedScene): Promise<() => void>;
 }
 
 export interface AdapterInfo {

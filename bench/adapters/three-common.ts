@@ -34,7 +34,7 @@ import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { createRng } from '../shared/rng.ts';
-import type { LoadedScene } from '../shared/load-scene.ts';
+import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import type { PostEffects } from '../shared/post-scene.ts';
 
@@ -263,8 +263,11 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       : 'one BatchedMesh per material, sharing the unmerged geometry with per-instance culling');
   }
 
+  function makeCamera(fovY: number, near: number, far: number): any {
+    return new THREE.PerspectiveCamera((fovY * 180) / Math.PI, width / height, near, far);
+  }
   function setupCamera(fovY: number, near: number, far: number): void {
-    camera = new THREE.PerspectiveCamera((fovY * 180) / Math.PI, width / height, near, far);
+    camera = makeCamera(fovY, near, far);
   }
 
   const adapter: Adapter & { debug: unknown } = {
@@ -553,30 +556,36 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       };
     },
     prefetch(url: string, timings: LoadTimings) {
-      prefetched = fetch(url).then(r => r.arrayBuffer()).then(b => { timings.fetched = performance.now(); return b; });
+      prefetched = fetchGlb(url).then(b => { timings.fetched = performance.now(); return b; });
     },
     async load(url: string, timings: LoadTimings, content: LoadedScene) {
-      scene3 = new THREE.Scene();
-      const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
+      const show = await adapter.stageLoad!(url, timings, content);
+      show();
+      arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
+      notes.push('GLTFLoader (images decoded with createImageBitmap), compileAsync before the first frame; textures upload on first render');
+    },
+    async stageLoad(url: string, timings: LoadTimings, content: LoadedScene) {
+      const next = new THREE.Scene();
+      const buffer = await (prefetched ?? fetchGlb(url));
+      timings.fetched ??= performance.now();
       const loader = new extras.GLTFLoader();
       const decoder = ktx2 ? new (await import('three/addons/loaders/KTX2Loader.js')).KTX2Loader()
         .setTranscoderPath('/bench/decoders/basis/').detectSupport(renderer) : null;
       if (decoder) loader.setKTX2Loader(decoder);
       const gltf = await loader.parseAsync(buffer, url.slice(0, url.lastIndexOf('/') + 1)).finally(() => decoder?.dispose());
       timings.parsed = performance.now();
-      scene3.add(gltf.scene);
+      next.add(gltf.scene);
       gltf.scene.traverse((o: any) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
       for (const l of content.lights) {
         const pl = new THREE.PointLight(new THREE.Color().setRGB(l.light.color[0], l.light.color[1], l.light.color[2], THREE.LinearSRGBColorSpace), l.light.intensity, l.light.range, 2);
         pl.position.set(l.position[0], l.position[1], l.position[2]);
-        scene3.add(pl);
+        next.add(pl);
       }
-      setupCamera(content.fovY, content.near, content.far);
-      arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
+      const nextCamera = makeCamera(content.fovY, content.near, content.far);
       // Compile every pipeline/program before the first frame, as three recommends for a load screen.
-      await renderer.compileAsync(scene3, camera);
+      await renderer.compileAsync(next, nextCamera);
       timings.uploaded = performance.now();
-      notes.push('GLTFLoader (images decoded with createImageBitmap), compileAsync before the first frame; textures upload on first render');
+      return () => { scene3 = next; camera = nextCamera; };
     },
   };
   return adapter;
