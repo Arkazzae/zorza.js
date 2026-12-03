@@ -5,8 +5,8 @@
 //   demo=clips|blend|ik|lookat|springs|crowd
 //   file=<url>          a pack with a skinned model and clips (default: the procedural character)
 //   model=<name>        model in the pack (default: the first with a skeleton)
-//   clips=reduced|raw   reduced (default): clips compressed at load with the packer's
-//                       compressor and sampled from the quantised form; raw: f32 tracks as stored
+//   clips=reduced|raw   reduced (default): try compressing sampled clips at load and use the
+//                       result only within tolerance; raw: play the clips as stored
 //   count=N             crowd size (default 200)
 //   Joints (names or indices; guessed from the rig when absent):
 //   ik=upper,lower,end[;upper,lower,end]   look=a,b,c   eyes=a,b   springs=a,b,c[;d,e]   upper=<joint>
@@ -30,7 +30,7 @@ import { bitmapTexture, checker } from '../shared/texture-gen.ts';
 import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, srgb, type ContentBuilder } from '../shared/content.ts';
 import { proceduralCharacter } from '../shared/procedural-character.ts';
 import {
-  compileGraph, createAnimWorld, createClip, createSkeleton,
+  compileGraph, createAnimWorld, createClip, createSkeleton, ENCODING_REDUCED,
   type AnimClip, type AnimGraph, type AnimInstance, type AnimWorld, type GraphDesc, type LookAt, type Skeleton, type TwoBoneIK,
 } from '../../src/anim/index.ts';
 import { compressClip } from '../../src/anim/compress.ts';
@@ -138,13 +138,21 @@ async function main(): Promise<void> {
   const ch = await loadCharacter(c);
   const skel: Skeleton = createSkeleton(ch.skeletonData);
   const clips: AnimClip[] = [];
-  const compression: { clip: string; rawBytes: number; bytes: number; keys: number; maxErrorMm: number; at: string }[] = [];
+  const compression: {
+    clip: string; rawBytes: number; bytes: number; keys: number;
+    maxErrorMm: number; toleranceMm: number; withinTolerance: boolean; at: string;
+  }[] = [];
   const tLoad = performance.now();
   for (const data of ch.clips) {
     if ('keyFrames' in data || clipsMode === 'raw') { clips.push(createClip(skel, data)); continue; }
-    const r = compressClip(ch.skeletonData, data);
-    compression.push({ clip: data.name, rawBytes: r.report.rawBytes, bytes: r.report.bytes, keys: r.report.keys, maxErrorMm: r.report.maxError * 1000, at: r.report.maxErrorJoint });
-    clips.push(createClip(skel, { ...r.fields, name: data.name, skeleton: data.skeleton, duration: data.duration }));
+    const { fields, report } = compressClip(ch.skeletonData, data);
+    compression.push({
+      clip: data.name, rawBytes: report.rawBytes, bytes: report.bytes, keys: report.keys,
+      maxErrorMm: report.maxError * 1000, toleranceMm: report.tolerance * 1000,
+      withinTolerance: report.withinTolerance, at: report.maxErrorJoint,
+    });
+    const playback = report.withinTolerance ? { ...fields, name: data.name, skeleton: data.skeleton, duration: data.duration } : data;
+    clips.push(createClip(skel, playback));
   }
   const compressMs = performance.now() - tLoad;
   if (clips.length === 0) {
@@ -156,6 +164,9 @@ async function main(): Promise<void> {
     }));
   }
   const clipNames = clips.map((k) => k.name);
+  const clipEncodings = clips.map((clip) => ({ name: clip.name, encoding: clip.encoding === ENCODING_REDUCED ? 'reduced-q16' : 'sampled-f32' }));
+  const playbackEncoding = clipEncodings.every((clip) => clip.encoding === clipEncodings[0].encoding) ? clipEncodings[0].encoding : 'mixed';
+  const fallbackCount = compression.filter((attempt) => !attempt.withinTolerance).length;
   /** A clip whose name says it is an idle, else the first one (base for the single-character demos). */
   const restingClip = (): string => clipNames.find((n) => /idle|stand|breath/i.test(n)) ?? clipNames[0];
   const pickClip = (key: string, fallback: number): string => {
@@ -436,7 +447,8 @@ async function main(): Promise<void> {
 
   const eventCounts: Record<string, number> = {};
   const info = {
-    demo, source: ch.source, clips: clipsMode, clipNames, instances: world.instances.length, jointsPerInstance: skel.jointCount,
+    demo, source: ch.source, clips: clipsMode, clipNames, clipEncodings, playbackEncoding, fallbackCount,
+    instances: world.instances.length, jointsPerInstance: skel.jointCount,
     compressMs, compression, picked, events: eventCounts,
   };
   Object.assign(engine.stats as object, { anim: world.stats, animInfo: info });
@@ -475,7 +487,8 @@ async function main(): Promise<void> {
     if (!harness.ready && engine.clock.frame >= warmup) harness.ready = true;
     if (showHud && engine.clock.frame % 30 === 0) {
       const a = world.stats, m = a.mean;
-      hud.textContent = `anim demo=${demo} · ${ch.source} · clips ${clipsMode} · ${a.instances} instances × ${skel.jointCount} joints (${a.evaluated} evaluated, ${a.invisible} invisible, ${a.unchanged} unchanged)\n`
+      const fallbacks = fallbackCount ? ` (${fallbackCount} kept as sampled)` : '';
+      hud.textContent = `anim demo=${demo} · ${ch.source} · clips ${playbackEncoding}${fallbacks} · ${a.instances} instances × ${skel.jointCount} joints (${a.evaluated} evaluated, ${a.invisible} invisible, ${a.unchanged} unchanged)\n`
         + `anim cpu ${m.total.toFixed(3)} ms mean: logic ${m.logic.toFixed(3)} · sample ${m.sample.toFixed(3)} · blend ${m.blend.toFixed(3)} · hierarchy ${m.hierarchy.toFixed(3)} · procedural ${m.procedural.toFixed(3)} · output ${m.output.toFixed(3)}\n`
         + `joints written ${a.jointsWritten} · events ${JSON.stringify(eventCounts)}\n`
         + `frame ${s.frameMsP50.toFixed(2)} ms p50 · cpu ${s.cpuMean.total.toFixed(3)} ms · gpu ${s.timestampQuery ? `${s.gpuMsMean.toFixed(2)} ms` : 'n/a'} · tris ${(s.triangles / 1e6).toFixed(2)}M · draws ${s.drawCalls}`;
