@@ -31,6 +31,17 @@ world.writePose(ball, pose); // x, y, angle
 
 Use collider `category` and `mask` with `setColliderFilter` to decide which pairs interact. A pair passes if each collider's mask includes at least one of the other's category bits. Queries can pass their own mask, category and sensor preference.
 
+Pass endpoints to find the nearest collider, or bounds to collect all collider handles in an area.
+
+```ts
+const hit = world.rayCast({ from: [0, 3], to: [0, -3], filter: { includeSensors: false } });
+if (hit) console.log(hit.body, hit.x, hit.y);
+const nearby = world.queryAabb({ min: [-1, -1], max: [1, 1] });
+const underPointer = world.queryPoint({ point: [pointerX, pointerY] });
+```
+
+A missed cast returns `null`. These calls return independent results. Supply `out` to reuse a `RayHit2D` or a `number[]`. The positional overloads still accept fixed buffers and return their original boolean or count.
+
 Read `events` after a step. Each fixed tick appends ended pairs, followed by new pairs, in deterministic broad-phase order. Solid contacts include speculative pairs close enough for the solver to limit closing speed. Sensor events track geometric overlap. A removed collider can still appear in the next end event with its original handle. The queue reports dropped events when its capacity is exhausted.
 
 Enable `ccd: true` on a dynamic body with one centered solid circle to sweep it against static solids. This version resolves up to four impacts per tick. Sensors sample at fixed ticks, so a projectile can cross a sensor between samples.

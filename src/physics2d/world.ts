@@ -56,6 +56,26 @@ export interface QueryFilter2D extends Filter2D {
   includeSensors?: boolean;
 }
 
+export interface PointQueryOptions2D {
+  point: ArrayLike<number>;
+  filter?: QueryFilter2D;
+  out?: number[];
+}
+
+export interface AabbQueryOptions2D {
+  min: ArrayLike<number>;
+  max: ArrayLike<number>;
+  filter?: QueryFilter2D;
+  out?: number[];
+}
+
+export interface RayCastOptions2D {
+  from: ArrayLike<number>;
+  to: ArrayLike<number>;
+  filter?: QueryFilter2D;
+  out?: RayHit2D;
+}
+
 export class RayHit2D {
   collider = 0;
   body = 0;
@@ -471,32 +491,49 @@ export class World2D {
     }
   }
 
-  queryPoint(x: number, y: number, out: Uint32Array, filter?: QueryFilter2D): number {
-    finite(x, 'query x'); finite(y, 'query y');
-    return this.#query(x, y, x, y, out, filter, true);
+  queryPoint(options: PointQueryOptions2D): number[];
+  queryPoint(x: number, y: number, out: Uint32Array, filter?: QueryFilter2D): number;
+  queryPoint(x: number | PointQueryOptions2D, y?: number, out?: Uint32Array, filter?: QueryFilter2D): number | number[] {
+    if (typeof x === 'number') return this.#query(x, y!, x, y!, out!, filter, true);
+    const px = x.point[0], py = x.point[1];
+    return this.#query(px, py, px, py, x.out ?? [], x.filter, true);
   }
 
-  queryAabb(minX: number, minY: number, maxX: number, maxY: number, out: Uint32Array, filter?: QueryFilter2D): number {
-    finite(minX, 'query minimum x'); finite(minY, 'query minimum y');
-    finite(maxX, 'query maximum x'); finite(maxY, 'query maximum y');
-    if (minX > maxX || minY > maxY) fail('2D physics: inverted query bounds');
-    return this.#query(minX, minY, maxX, maxY, out, filter, false);
+  queryAabb(options: AabbQueryOptions2D): number[];
+  queryAabb(minX: number, minY: number, maxX: number, maxY: number, out: Uint32Array, filter?: QueryFilter2D): number;
+  queryAabb(minX: number | AabbQueryOptions2D, minY?: number, maxX?: number, maxY?: number, out?: Uint32Array, filter?: QueryFilter2D): number | number[] {
+    if (typeof minX === 'number') return this.#query(minX, minY!, maxX!, maxY!, out!, filter, false);
+    const { min, max } = minX;
+    return this.#query(min[0], min[1], max[0], max[1], minX.out ?? [], minX.filter, false);
   }
 
-  #query(x0: number, y0: number, x1: number, y1: number, out: Uint32Array, filter: QueryFilter2D | undefined, point: boolean): number {
+  #query(x0: number, y0: number, x1: number, y1: number, out: Uint32Array | number[], filter: QueryFilter2D | undefined, point: boolean): number | number[] {
+    finite(x0, 'query minimum x'); finite(y0, 'query minimum y');
+    finite(x1, 'query maximum x'); finite(y1, 'query maximum y');
+    if (x0 > x1 || y0 > y1) fail('2D physics: inverted query bounds');
     const store = this.#store, c = store.colliders, category = uint(filter?.category ?? UINT_MAX), mask = uint(filter?.mask ?? UINT_MAX);
     const sensors = filter?.includeSensors ?? true;
+    const limit = Array.isArray(out) ? store.colliderSlots.capacity : out.length;
     let count = 0;
-    for (let i = 0; i < store.colliderSlots.capacity && count < out.length; i++) {
+    for (let i = 0; i < store.colliderSlots.capacity && count < limit; i++) {
       const o = i * COLLIDER_STRIDE, handle = store.colliderSlots.handles[i];
       if (!handle || !queryAllows(c, o, category, mask, sensors) || c[o + C.minX] > x1 || c[o + C.minY] > y1 ||
         c[o + C.maxX] < x0 || c[o + C.maxY] < y0 || (point && !containsPoint2D(store, i, x0, y0))) continue;
       out[count++] = handle;
     }
+    if (Array.isArray(out)) { out.length = count; return out; }
     return count;
   }
 
-  rayCast(x0: number, y0: number, x1: number, y1: number, out: RayHit2D, filter?: QueryFilter2D): boolean {
+  rayCast(options: RayCastOptions2D): RayHit2D | null;
+  rayCast(x0: number, y0: number, x1: number, y1: number, out: RayHit2D, filter?: QueryFilter2D): boolean;
+  rayCast(segment: number | RayCastOptions2D, y0?: number, x1?: number, y1?: number, out?: RayHit2D, filter?: QueryFilter2D): boolean | RayHit2D | null {
+    if (typeof segment === 'number') return this.#rayCast(segment, y0!, x1!, y1!, out!, filter);
+    const hit = segment.out ?? new RayHit2D();
+    return this.#rayCast(segment.from[0], segment.from[1], segment.to[0], segment.to[1], hit, segment.filter) ? hit : null;
+  }
+
+  #rayCast(x0: number, y0: number, x1: number, y1: number, out: RayHit2D, filter?: QueryFilter2D): boolean {
     finite(x0, 'ray start x'); finite(y0, 'ray start y'); finite(x1, 'ray end x'); finite(y1, 'ray end y');
     const dx = x1 - x0, dy = y1 - y0, store = this.#store, hit = this.#hit, c = store.colliders;
     const category = uint(filter?.category ?? UINT_MAX), mask = uint(filter?.mask ?? UINT_MAX), sensors = filter?.includeSensors ?? true;
