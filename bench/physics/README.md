@@ -15,7 +15,7 @@ node tools/bench.ts --suite physics --physics-phases seeds --seeds 12 --physics-
 | --- | --- | --- |
 | `--physics-engines a,b` | `engine,rapier,rapier-simd,havok,jolt,cannon` | Engines to include (`engine` is Zorza `src/physics`) |
 | `--physics-scenes a,b` | all 11 scenes | Filter scenes |
-| `--physics-phases a,b` | `tune,node,heap,browser,profile,settle` | Phases to run (`seeds` is opt-in) |
+| `--physics-phases a,b` | `tune,node,heap,browser,profile,settle` | Phases to run (`seeds` and `qualify` are opt-in) |
 | `--no-browser` | off | Skip the Chrome phase |
 | `--seeds N`, `--seed-timing N`, `--physics-jobs N` | `12`, `3`, `1` | Multi-seed `seeds` phase sizing and parallel workers |
 
@@ -64,6 +64,29 @@ The suite runs up to 8 phases:
 6. `profile`: V8 CPU self-time profile per function inside `src/physics/`.
 7. `settle`: records poses at every step on `pour`, `bin`, `pile1000`, `cylinders200`, and `rest2000`, splits timings into active (first impact until all asleep) and settled phases, measures residual interpenetration against nominal shapes (`bench/physics/overlap.ts`), counts lost bodies and sleep delay, and runs a shape-rounding probe.
 8. `seeds` (opt-in): runs `--seeds` seeds (`--seed-timing` timed) on `pour`, `bin`, `pile1000`, and `cylinders200`, reporting medians, p10–p90, worst case, and pass rates for overlap ≤ 0.1 / 0.5 / 1 mm and sleep ≤ 3 s.
+
+## Correctness qualification for 0.5.0
+
+```sh
+node tools/bench.ts --suite physics --physics-phases qualify --skip-build --out 050-qualify
+```
+
+The qualification pass runs both stacks and `disc-ccd` for every candidate on Node. A configuration qualifies only if all three scenes pass. It checks each engine's default first, tries the earlier tuning candidates, and sweeps Rapier's solver iterations, internal PGS iterations, and length units plus Jolt's penetration slop and velocity and position steps. Havok supplies its default settings. Cannon's default records its unavailable CCD as unsupported.
+
+`bench/results/raw/050-qualify-physics/qualification.json` records each scene's verdict, effective settings, version, checks, and final pose hash when available. `--physics-engines` filters the engines. This pass records no timings. If a scene fails to execute, the command writes the result and exits with an error.
+
+The 0.5.0 qualification run used engine revision `047fe3d` on macOS arm64 with Node 26.13.0. All 321 scene runs completed or reported unsupported. The default verdicts and qualification totals were:
+
+| Engine | Cylinder stack | Box stack | Disc with CCD | Qualified trials |
+| --- | --- | --- | --- | ---: |
+| Zorza | Pass | Pass | Pass | 6 / 6 |
+| Rapier 0.21.0 | Fail | Pass | Pass | 0 / 36 |
+| Rapier SIMD 0.21.0 | Fail | Pass | Pass | 0 / 36 |
+| Havok 1.3.14 | Fail | Pass | Unsupported | 0 / 1 |
+| Jolt 1.1.2 | Fail | Pass | Pass | 1 / 27 |
+| cannon-es 0.20.0 | Fail | Fail | Unsupported | 0 / 1 |
+
+Every Rapier trial passed the disc check and failed the thin-cylinder stack, including both builds with 16 solver iterations, eight internal PGS iterations, and 0.05 mm allowed penetration. Jolt qualified with `{"collision":4,"velocity":20,"slop":0.001}` and the default two position steps. Those results identify the configurations eligible for the subsequent timing comparison. The overlap and chain-gap comparisons in [O9.2](../../docs/development/physics-reading-pass.md#4-what-o92-should-record-to-confirm-or-drop-these) still need their own runs.
 
 ## Standalone Zorza physics tools
 

@@ -24,6 +24,7 @@ import { gzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { IMPACT_DV, REST_ANGULAR, REST_LINEAR } from './runner.ts';
+import { qualifyConfiguration, qualificationSettings } from './qualification.ts';
 
 export const PHYSICS_ENGINES = ['engine', 'rapier', 'rapier-simd', 'havok', 'jolt', 'cannon'];
 export const PHYSICS_SCENE_LIST = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'];
@@ -57,7 +58,7 @@ export interface SuiteOptions {
   engines: string[];
   scenes: string[];
   browser: boolean;
-  /** Phases to run (default all but seeds): tune, node, heap, browser, profile, settle, seeds. Without tune, tuning.json of this run name is reused if present. */
+  /** Phases to run. Qualify and seeds are opt-in. Without tune, tuning.json of this run name is reused if present. */
   phases?: string[];
   /** Seeds phase: seeds per engine × configuration × scene (default 12), how many of them also get a timing run (default 3), analysis runs in parallel (default 1). */
   seeds?: number;
@@ -125,11 +126,33 @@ async function gz(file: string): Promise<number> {
 
 export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   const log = (m: string): void => console.log(`physics: ${m}`);
-  log(`engines ${o.engines.join(', ')}; scenes ${o.scenes.join(', ')}; ${o.reps} rep(s); phases ${o.phases?.join(', ') ?? 'all'}${o.browser ? '' : ' (no browser)'}`);
+  const qualificationOnly = o.phases?.length === 1 && o.phases[0] === 'qualify';
+  if (!qualificationOnly) log(`engines ${o.engines.join(', ')}; scenes ${o.scenes.join(', ')}; ${o.reps} rep(s); phases ${o.phases?.join(', ') ?? 'all'}${o.browser ? '' : ' (no browser)'}`);
   const runs: Run[] = [];
   const rawDir = join(o.benchDir, 'results', 'raw', `${o.name}-physics`);
   await mkdir(rawDir, { recursive: true });
   const save = (): Promise<void> => writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+
+  if (o.phases?.includes('qualify')) {
+    log(`qualify on Node: ${o.engines.join(', ')}`);
+    const engines = o.engines.map(engine => {
+      const settings = qualificationSettings(engine, CANDIDATES[engine] ?? []);
+      const trials = settings.map(setting => qualifyConfiguration(setting, scene => {
+        const result = nodeRun(o, engine, scene, setting);
+        if (result.error) return { error: result.error };
+        return { version: result.version, supported: result.supported, note: result.note, checks: result.checks, effective: result.effective, hash: result.hash };
+      }));
+      log(`qualify ${engine}: ${trials.filter(t => t.eligible).length}/${trials.length} trials eligible`);
+      return { engine, trials };
+    });
+    const output = join(rawDir, 'qualification.json');
+    await writeFile(output, JSON.stringify({ node: process.version, engines }, null, 2) + '\n');
+    log(`wrote ${relative(process.cwd(), output)}`);
+    if (engines.some(e => e.trials.some(t => t.trials.some(s => s.outcome.status === 'error')))) {
+      throw new Error('Physics qualification could not run some scenes. See qualification.json for details.');
+    }
+    if (qualificationOnly) return;
+  }
 
   // 1. sizes
   const bundles = join(o.outDir, 'bench', 'bundles');
@@ -150,7 +173,7 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   await sizeOf('cannon', 'physics-cannon.js');
   log(`sizes (gzip): ${Object.entries(sizes).map(([k, v]) => `${k} ${(v.totalGzip / 1024).toFixed(0)} KiB`).join(', ')}`);
 
-  // Every phase runs by default except seeds (long): ask for it with --physics-phases.
+  // Seeds and qualification are opt-in.
   const phase = (p: string): boolean => (o.phases ? o.phases.includes(p) : p !== 'seeds');
   // 2. tuning
   let tuned: Record<string, { settings: Record<string, number> | null; tried: Run[] }> = {};
