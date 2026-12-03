@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { calibrateGateMargins, collectPairedRatios, evaluatePerformanceGate, FRAME_METRICS, groupGateRuns, judgePairedRatios, noiseMargin, pairedRatio, releaseCoverage, releaseMetrics, tiesAtFloor, type FloorSamples, type GateRun } from '../../tools/bench-gate.ts';
+import { calibrateGateMargins, collectPairedRatios, evaluatePerformanceGate, FRAME_METRICS, groupGateRuns, judgePairedRatios, noiseMargin, pairedRatio, releaseCoverage, releaseMetrics, STANDARD_FRAME_SCENES, tiesAtFloor, type FloorSamples, type GateRun } from '../../tools/bench-gate.ts';
 
 test('gate wins require both the fixed margin and the full paired sign count', () => {
   const eightOfNine = [1.32, 1.2, 2, 1.19, 1.24, 0.8, 1.11, 1.3, 1.4];
@@ -153,10 +153,23 @@ test('release coverage requires comparisons and detects missing platform runs an
   const bundles = compare({ scene: 'bundle', mode: undefined });
   assert.deepEqual(releaseCoverage(dimensions, 'linux'), ['cold load', 'cold load (KTX2)', 'bundle sizes']);
   assert.deepEqual(releaseCoverage([...dimensions, ...load('load'), ...load('load:ktx2'), ...bundles], 'linux'), []);
-  const mac = [...compare({}, 'three-webgl'), ...compare({ width: 2560, height: 1664 })];
-  assert.deepEqual(releaseCoverage(mac, 'darwin'), [
-    'WebGL at 2560×1664', 'load at 1920×1080', 'load at 2560×1664', 'load:ktx2 at 1920×1080', 'load:ktx2 at 2560×1664', 'bundle sizes',
-  ]);
-  const macLoads = ['load', 'load:ktx2'].flatMap(scene => [...load(scene, {}, 'three-webgl'), ...load(scene, { width: 2560, height: 1664 }, 'three-webgl')]);
-  assert.deepEqual(releaseCoverage([...mac, ...compare({ width: 2560, height: 1664 }, 'three-webgl'), ...macLoads, ...bundles], 'darwin'), []);
+});
+
+test('the Mac release requires each standard scene and comparison at both sizes', () => {
+  const gpu = ['three-webgpu', 'babylon-webgpu', 'playcanvas-webgpu'];
+  const comparisons = [...gpu, 'three-webgl', 'babylon-webgl', 'playcanvas-webgl'];
+  const rows = (scene: string, width: number, height: number, engines: string[]): GateRun[] =>
+    ['zorza', ...engines].map(engine => ({ engine, scene, width, height, rep: 0, ok: true }));
+  const runs = [rows('bundle', 0, 0, gpu)];
+  for (const [width, height] of [[1920, 1080], [2560, 1664]]) {
+    for (const scene of STANDARD_FRAME_SCENES) runs.push(rows(scene, width, height, [...comparisons, 'babylon-webgpu:snapshot=fast']));
+    for (const scene of ['load', 'load:ktx2']) runs.push(rows(scene, width, height, comparisons));
+  }
+  const complete = runs.flat();
+  assert.deepEqual(releaseCoverage(complete, 'darwin'), []);
+  const missingRow = complete.filter(run => !(run.engine === 'playcanvas-webgl' && run.scene === 'load:ktx2' && run.width === 2560));
+  assert.deepEqual(releaseCoverage(missingRow, 'darwin'), ['load:ktx2 at 2560×1664 needs playcanvas-webgl']);
+  const missingVariant = [...complete, ...rows('skinned200:fk=1', 1920, 1080, ['three-webgpu'])];
+  assert.deepEqual(releaseCoverage(missingVariant, 'darwin'), ['skinned200:fk=1 at 2560×1664 needs three-webgpu']);
+  assert.ok(releaseCoverage(complete.filter(run => run.scene !== 'lights500'), 'darwin').some(note => note.startsWith('lights500 at 1920×1080')));
 });

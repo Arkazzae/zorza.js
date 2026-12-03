@@ -137,16 +137,28 @@ Missing telemetry appears as `null` values or a probe error in the raw record. P
 A calibration run adds `zorza-aa1` and `zorza-aa2`, both using the same build and parameters as `zorza`. The first control fixes the margin at the greater of 5% or the p90 absolute paired deviation for each scene and metric. The second control must tie in at least 95% of its cells before the margin file can qualify a later run.
 
 ```sh
-node tools/bench.ts --merge baseline-0.5.0-render --gate calibrate --gate-platform linux --out r1
+node tools/bench.ts --merge baseline-0.5.0-render --gate calibrate --gate-platform darwin --out r1
 node tools/bench.ts --merge candidate --gate dev --gate-columns engine-cpu,gpu-busy --gate-margins bench/results/r1-gate-margins.json
-node tools/bench.ts --merge final-render --gate release --gate-platform linux --gate-margins bench/results/r1-gate-margins.json --gate-rerun final-recheck
+node tools/bench.ts --merge final-render --gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json --gate-rerun final-recheck
 ```
 
 The first command reads five repetitions from the baseline. The development gate uses five pairs, and the release gate uses nine. Measurements must share a source, scene, resolution, phase and repetition. Each win needs the fixed margin and the planned sign count of 5/5 or 8/9. A tied frame cell passes at the floor only when both rows stay within 1.25 times the median uncapped `null` frame, each capped p99 stays within the 60 Hz frame budget plus 0.1 ms with zero dropped frames, and allocation and GC stay at or below the largest matching `null` samples.
 
-The Linux release profile uses 1080p for the main comparisons, 4K for GPU busy and uncapped frame time, and 720p for the low tier. The macOS profile uses 1080p and 2560×1664, with WebGL rows and GPU busy when either WebGPU row's median GPU-to-frame-time ratio is at least 85%. Required measurements with missing pairs or a missing validated margin report `incomplete`. A qualifying release rerun uses the same scene, resolution, build, browser flags, and CPU affinity and supplies nine complete pairs. The report retains the original verdict and the reason it used the rerun.
+The macOS profile uses 1080p and 2560×1664. WebGL gates engine CPU, uncapped frame time and cold load. The report also shows its other measurements. WebGPU gates GPU busy when either row's median GPU-to-frame-time ratio is at least 85%. The Linux profile is available for other runs at 1080p, 4K and 720p. Required measurements with missing pairs or a missing validated margin report `incomplete`. A qualifying release rerun uses the same scene, resolution, build, browser flags, and CPU affinity and supplies nine complete pairs. The report retains the original verdict and the reason it used the rerun.
 
 Bundle sizes are deterministic. Each compressor compares one pair of byte counts at a fixed 5% margin. Both A/A controls must match exactly. The default calibration and release profiles include both cold scenes and bundle sizes. For cold load, the Linux profile expects 1080p and macOS expects 1080p and 2560×1664, including WebGL. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/development/plan-0.5.0.md#release-gate)
+
+### Collecting the macOS release data
+
+Use the same explicit `--scenes` list for R1, R2 and F2, including `load,load:ktx2,bundle`. The built-in list covers `static10k`, `static10k:merge=0`, `instances100k`, `skinned200` and `lights500`. Qualify the additional release scenes before adding them to the shared list. Glass tier qualification has its own command above.
+
+- R1 uses `--gate calibrate --gate-platform darwin --engines zorza --strict --out r1`. The driver adds the two A/A rows and writes the margins.
+- R2 uses `--suite render --reps 5 --all-modes-every-res --strict --out r2` with the comparison engines.
+- F2 uses `--gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json --strict --out f2`.
+
+Pass `--res 1920x1080,2560x1664` to each run. These modes include every requested scene variant at both resolutions, use capped and uncapped frame launches, and start nine cold profiles for each cold-load row. The three.js WebGL row currently exceeds the fragment uniform limit on `lights500`. A failed row stays visible in the report.
+
+The release report checks each standard scene and comparison backend at both sizes. It also checks both cold scenes, the WebGPU bundle rows, and both sizes for any added frame scenario and engine. Every comparison must have a Zorza.js row from the same raw run.
 
 ### Measuring bundle sizes
 
