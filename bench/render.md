@@ -266,10 +266,12 @@ node tools/bench.ts --suite render --scenes churn --look-parity \
 
 S5 creates 20 bursts of 5,000 live particles and a separate one-particle alpha control. Fixed spawn records use the same seeded box offsets and initial speeds on every adapter. A frame index gives the shader age at 60 Hz within an eight-second loop, so seeking to frame 60 restores the original particle positions without simulation warm-up. Zorza uses its native particle renderer. The reference backends use instanced quads and compute the same position in their vertex shaders.
 
-The soft particle moves towards an opaque wall and fades over 0.95 m. Zorza samples its opaque depth texture. The reference shaders evaluate the known depth of that plane under a camera looking along −Z, with the renderer's depth test enabled. The billboard stays inside the wall's projection. Both control modes share geometry, time, alpha and blending. Mode `soft=0` sets the wall fade to 1. Look parity checks the rendered population and control for frames 60, 180 and 420, then compares a second render of frame 60.
+The soft particle moves towards opaque geometry and fades over 0.95 m. Zorza uses its existing opaque depth texture. Both three.js backends rasterize a single-sample depth texture in a separate pass. Babylon.js uses its camera-space depth renderer and PlayCanvas uses the CameraFrame depth prepass. Each reference samples the resulting depth in the soft particle fragment shader. Depth production and sampling are part of the measured frame. Mode `soft=0` keeps the same geometry, time and alpha blending and disables the depth fade.
+
+Look parity checks frames 60, 180 and 420, then renders frame 60 again for each control. It also checks a shifted wall with a nearer panel behind the left half of the billboard. The left probe must darken by at least two display-luma levels with soft particles enabled. The right probe faces the wall beyond the fade range and must stay within one level of the hard control. The original [18 Mac image comparisons](results/050-s5-particle-parity.md) used the analytical reference wall depth.
 
 ```sh
 node tools/bench.ts --suite render --scenes particles --look-parity \
   --look-engine zorza,three-webgl,babylon-webgl,playcanvas-webgpu,playcanvas-webgl,babylon-webgpu:snapshot=fast \
-  --res 1920x1080 --out s5-particles
+  --res 1920x1080 --out release-050-s5-depth
 ```

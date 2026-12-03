@@ -86,16 +86,27 @@ export function softRecord(): Float32Array {
 }
 
 export function s5Camera(frame: number, out: CameraPose): void {
-  // The soft control always sees the front of the same plane along −Z.
+  // Keep the billboard plane parallel to the image as the camera moves.
   const x = Math.sin(frame / 180);
   out.eye[0] = x; out.eye[1] = 3.35; out.eye[2] = 16;
   out.target[0] = x; out.target[1] = 3.35; out.target[2] = 0;
 }
 
-export function buildClosedFormParticles(soft: boolean): Scene {
+export function buildClosedFormParticles(soft: boolean, shifted = false): Scene {
   const ground = builder(), wall = builder();
   plane(ground, 58, 46, 1, 1, 1);
   box(wall, 4.8, 3.8, 0.2);
+  const meshes = [finish(ground, 'ground'), finish(wall, 'soft-depth-wall')];
+  const wallZ = shifted ? WALL_Z - 1.5 : WALL_Z;
+  const statics = [0, -3.1, 0, 1, 0, 0, 0, 1, 0, -0.45, wallZ - 0.1, 1, 0, 0, 0, 1];
+  if (shifted) {
+    // The rear wall is outside the fade range. The closer panel covers only
+    // the left half of the billboard, where it remains inside the fade range.
+    const panel = builder();
+    box(panel, 2, 3.8, 0.2);
+    meshes.push(finish(panel, 'soft-depth-panel'));
+    statics.push(-1, -0.45, WALL_Z + 0.02, 1, 0, 0, 0, 1);
+  }
   const sources = new Float32Array(PLUME_EMITTERS * 3);
   for (let i = 0; i < PLUME_EMITTERS; i++) {
     sources[i * 3] = ((i % 5) - 2) * 3.05;
@@ -103,19 +114,20 @@ export function buildClosedFormParticles(soft: boolean): Scene {
     sources[i * 3 + 2] = (i % 2 - 0.5) * 0.55;
   }
   return {
-    name: 'particles', meshes: [finish(ground, 'ground'), finish(wall, 'soft-depth-wall')], textures: [],
+    name: 'particles', meshes, textures: [],
     materials: [
       { name: 'ground', color: [0.105, 0.12, 0.14], roughness: 0.92, metallic: 0 },
       { name: 'depth-wall', color: [0.19, 0.19, 0.19], roughness: 0.92, metallic: 0 },
     ],
     statics: {
-      count: 2, mesh: Int32Array.of(0, 1), material: Int32Array.of(0, 1),
-      trs: Float32Array.of(0, -3.1, 0, 1, 0, 0, 0, 1, 0, -0.45, WALL_Z - 0.1, 1, 0, 0, 0, 1),
+      count: meshes.length, mesh: shifted ? Int32Array.of(0, 1, 2) : Int32Array.of(0, 1),
+      material: shifted ? Int32Array.of(0, 1, 1) : Int32Array.of(0, 1), trs: Float32Array.from(statics),
     },
     lights: [{ color: [1, 0.96, 0.9], intensity: 270, range: 80 }],
     lightPositions: Float32Array.of(0, 7, 9), lightsMove: false,
     instances: null, skinned: null, closedFormParticles: { sources, soft },
-    fovY: S5_FOV, near: 0.1, far: 120, clear: [0.012, 0.010, 0.009], chunkSize: 16, triangles: 14,
+    fovY: S5_FOV, near: 0.1, far: 120, clear: [0.012, 0.010, 0.009], chunkSize: 16,
+    triangles: meshes.reduce((count, mesh) => count + mesh.indices.length / 3, 0),
     camera: s5Camera,
     update() {},
   };

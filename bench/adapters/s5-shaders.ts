@@ -1,6 +1,6 @@
 import {
   PLUME_COLOR, PLUME_EMITTERS, PLUME_GRAVITY, PLUME_SIZE, SOFT_COLOR, SOFT_DISTANCE, SOFT_SIZE,
-  WALL_Z, plumeRecords, softRecord, type ClosedFormParticles,
+  plumeRecords, softRecord, type ClosedFormParticles,
 } from '../shared/closed-form-particles.ts';
 
 export const S5_CORNERS = Float32Array.of(-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0);
@@ -12,34 +12,53 @@ export function s5Batches(spec: ClosedFormParticles): Float32Array[] {
   return batches;
 }
 
-/**
- * The reference shaders reproduce the plane's view depth analytically.
- * The control billboard projects fully inside the plane, and the engine's
- * hardware depth test still clips against the actual opaque geometry.
- */
-export function s5GLSL(control: boolean, soft: boolean, record: string, view: string, projection: string, corner: string) {
+export function s5GLSL(control: boolean, soft: boolean, renderer: 'three' | 'babylon' | 'playcanvas') {
+  const [record, view, projection, corner] = {
+    three: ['s5Record', 'viewMatrix', 'projectionMatrix', 'position'],
+    babylon: ['world0', 'view', 'projection', 'position'],
+    playcanvas: ['s5Record', 'matrix_view', 'matrix_projection', 'vertex_position'],
+  }[renderer];
   const color = (control ? SOFT_COLOR : PLUME_COLOR).join(', ');
   const half = (control ? SOFT_SIZE : PLUME_SIZE) * 0.5;
   const motion = control ? 'center.z -= spawn.w * s5Time;' : `center.y += spawn.w * s5Time + ${PLUME_GRAVITY * 0.5} * s5Time * s5Time;`;
-  const gap = control && soft ? ` * clamp((s5Z - (${WALL_Z}.0)) / ${SOFT_DISTANCE}, 0.0, 1.0)` : '';
+  const depth = control && soft;
+  const depthShader = {
+    three: `uniform highp sampler2D s5Depth;
+      uniform float s5Near;
+      uniform float s5Far;
+      float s5SceneDepth() {
+        float z = texelFetch(s5Depth, ivec2(gl_FragCoord.xy), 0).r;
+        return (s5Near * s5Far) / (s5Far - z * (s5Far - s5Near));
+      }`,
+    babylon: `uniform highp sampler2D s5Depth;
+      float s5SceneDepth() {
+        float viewZ = texelFetch(s5Depth, ivec2(gl_FragCoord.xy), 0).r;
+        return viewZ < 0.0 ? -viewZ : s5ViewDepth + ${SOFT_DISTANCE};
+      }`,
+    playcanvas: `#include "screenDepthPS"
+      float s5SceneDepth() { return getLinearScreenDepth(); }`,
+  }[renderer];
+  const gap = depth ? ` * clamp((s5SceneDepth() - s5ViewDepth) / ${SOFT_DISTANCE}, 0.0, 1.0)` : '';
+  const varying = depth ? 'varying float s5ViewDepth;' : '';
   return {
     vertex: `
       uniform float s5Time;
       varying vec2 s5Corner;
-      varying float s5Z;
+      ${varying}
       void main(void) {
         vec4 spawn = ${record};
         vec3 center = spawn.xyz;
         ${motion}
         s5Corner = ${corner}.xy;
-        s5Z = center.z;
         vec4 p = ${view} * vec4(center, 1.0);
+        ${depth ? 's5ViewDepth = -p.z;' : ''}
         p.xy += s5Corner * ${half};
         gl_Position = ${projection} * p;
       }`,
     fragment: `
       varying vec2 s5Corner;
-      varying float s5Z;
+      ${varying}
+      ${depth ? depthShader : ''}
       void main(void) {
         const vec4 c = vec4(${color});
         float radial = max(0.0, 1.0 - dot(s5Corner, s5Corner));
@@ -58,15 +77,22 @@ export function s5WGSL(control: boolean, soft: boolean, renderer: 'babylon' | 'p
   const color = (control ? SOFT_COLOR : PLUME_COLOR).join(', ');
   const half = (control ? SOFT_SIZE : PLUME_SIZE) * 0.5;
   const motion = control ? 'vec3f(0.0, 0.0, -spawn.w * t)' : `vec3f(0.0, spawn.w * t + ${PLUME_GRAVITY * 0.5} * t * t, 0.0)`;
-  const gap = control && soft ? ` * clamp((input.s5Z - (${WALL_Z}.0)) / ${SOFT_DISTANCE}, 0.0, 1.0)` : '';
+  const depth = control && soft;
+  const depthShader = babylon ? `var s5Depth: texture_2d<f32>;
+      fn s5SceneDepth(coord: vec2f, particleDepth: f32) -> f32 {
+        let viewZ = textureLoad(s5Depth, vec2i(coord), 0).r;
+        return select(particleDepth + ${SOFT_DISTANCE}, -viewZ, viewZ < 0.0);
+      }` : '#include "screenDepthPS"';
+  const sceneDepth = babylon ? 's5SceneDepth(fragmentInputs.position.xy, input.s5ViewDepth)' : 'getLinearScreenDepthFrag()';
+  const gap = depth ? ` * clamp((${sceneDepth} - input.s5ViewDepth) / ${SOFT_DISTANCE}, 0.0, 1.0)` : '';
   const vertexBody = (input: string, output: string) => `
       let spawn = ${input}.${record};
       let t = ${clock};
       let center = spawn.xyz + ${motion};
       let corner = ${input}.${corner}.xy;
       ${output}.s5Corner = corner;
-      ${output}.s5Z = center.z;
       let p = ${matrices}.${view} * vec4f(center, 1.0);
+      ${depth ? `${output}.s5ViewDepth = -p.z;` : ''}
       ${output}.position = ${matrices}.${projection} * vec4f(p.xy + corner * ${half}, p.zw);
   `;
   const fragmentBody = (output: string) => `
@@ -75,7 +101,7 @@ export function s5WGSL(control: boolean, soft: boolean, renderer: 'babylon' | 'p
       let a = c.a * radial * radial${gap};
       ${output}.color = vec4f(c.rgb * a, ${control ? 'a' : '0.0'});
   `;
-  const varyings = 'varying s5Corner: vec2f;\nvarying s5Z: f32;';
+  const varyings = `varying s5Corner: vec2f;${depth ? '\nvarying s5ViewDepth: f32;' : ''}`;
   return {
     vertex: `
       attribute ${corner}: vec3f;
@@ -92,6 +118,7 @@ export function s5WGSL(control: boolean, soft: boolean, renderer: 'babylon' | 'p
     `,
     fragment: `
       ${varyings}
+      ${depth ? depthShader : ''}
       ${babylon ? `@fragment fn main(input: FragmentInputs) -> FragmentOutputs { ${fragmentBody('fragmentOutputs')} }`
         : `@fragment fn fragmentMain(input: FragmentInput) -> FragmentOutput { var output: FragmentOutput; ${fragmentBody('output')} return output; }`}
     `,
