@@ -1,5 +1,7 @@
 # 0.5.0 O9.2 physics against Jolt
 
+The recorded `bin` timings used the original offset-layer fixture and centre-based retention rule. The [correctness follow-up](#bin-fixture-and-retention-correction) exercises the corrected scene.
+
 The comparison used Zorza engine revision `5ba091f` and Jolt 1.1.2's single-threaded WASM build on an Apple M5, macOS 27.0, on AC power. Node was 26.13.0 and headless Chrome was 158.0.8127.36. The regular timing series used three sequential repetitions per row with alternating order. These are development measurements on the canonical scene seed. The release runs R1/R2 and the Linux hardware-counter probe remain separate.
 
 The [procedure](../physics/README.md#o92-same-accuracy-limits-and-timings) derives per-scene error limits from the same Jolt setup on both runtimes. Both engines have to keep the two stacks standing and pass CCD. The comparison also checks final overlap depth and pair counts, retained bodies, peak chain gap and the ray oracle where applicable. This is a shared error budget. The measured errors below show how far apart the trajectories still are. Jolt's thin cylinders have a 0.5 mm convex radius in this adapter. The ruler measures overlap against the nominal geometry.
@@ -233,3 +235,36 @@ The cold Node CPU profiles sampled every 100 µs. The functions below had the hi
 - `chain20` `joints.ts#pointMass` 6.8 ms, `joints.ts#applyLinear` 5.8 ms, `joints.ts#solve` 5.4 ms, `joints.ts#frames` 4.9 ms.
 
 The relative-motion data and CPU profiles are stored in the local raw results. The padded-versus-trimmed cache-miss experiment needs a Linux host with `perf stat`.
+
+## Bin fixture and retention correction
+
+The original canonical fixture started with 41 box–wall overlaps deeper than 0.1 mm, with a maximum depth of 52.979 mm. Jolt used a 50 mm box convex radius, while Zorza used sharp boxes. The new fixture centres all layers inside the existing walls, preserving the box mass, size, spacing, drop heights, and friction. Every box clears the opening, including those starting above the rim. Jolt uses zero convex radius for all boxes in this scene.
+
+The benchmark now counts lateral losses when the whole nominal body has cleared an exterior wall face or floor edge. It uses the sampled height at the last outward crossing to describe wall exits, and compares total lateral losses across engines. The seed summary includes bodies lost over the wall. Earlier timing results remain attached to the original fixture.
+
+Node 26.13.0 on the Apple M5, 1,200 fixed steps per run, default Zorza and the qualified Jolt settings from above.
+
+| Seed | Minimum initial wall clearance | Initial overlapping pairs | Lost, Zorza / Jolt | Awake at end, Zorza / Jolt | Final pose hashes, Zorza / Jolt |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 | 21.447 mm | 0 | 0 / 0 | 0 / 0 | `57973f31` / `235beb79` |
+| 2 | 1.830 mm | 0 | 0 / 0 | 20 / 0 | `1bbbe29a` / `bf37e622` |
+| 17 | 2.107 mm | 0 | 0 / 1 | 0 / 0 | `fa097171` / `3794f7fc` |
+
+Reading the built poses back from both adapters found at most 0.252 µm of initial position difference from the shared descriptor. On seed 1 both scenes also finished with every centre inside the inner faces, which gives zero lateral losses under the previous rule as well. Peak final overlap was 0.023 mm in Zorza and 0.996 mm in Jolt. Zorza's seed 2 still had 20 awake bodies at the simulation horizon.
+
+`pour` reproduced the previous trajectories and retained all 200 cylinders in each checked configuration. At seed 1 its 46 initial overlap pairs are unchanged.
+
+| Configuration | Pose hash | Rest from step | Asleep from step |
+| --- | --- | ---: | ---: |
+| Zorza default | `14fd1d08` | — | — |
+| Zorza with 1 mm contact slop | `16b7716b` | 751 | 750 |
+| Qualified Jolt | `f809712f` | 980 | 979 |
+
+```sh
+node bench/physics/node-run.ts --engine engine --scene bin --seed 1 --analyze
+node bench/physics/node-run.ts --engine jolt --scene bin --seed 1 --settings '{"collision":4,"velocity":20,"slop":0.001}' --analyze
+node bench/physics/node-run.ts --engine engine --scene pour --settings '{"contactSlop":0.001}' --analyze
+node bench/physics/node-run.ts --engine jolt --scene pour --settings '{"collision":4,"velocity":20,"slop":0.001}' --analyze
+```
+
+The follow-up collected correctness data. A fresh `match-scan` is required before timing the corrected fixture.

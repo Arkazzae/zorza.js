@@ -24,6 +24,7 @@
 // environment texture, no shadows.
 
 import { addBabylonSky } from '../shared/adapt-lighting.ts';
+import { babylonFog, describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -141,6 +142,13 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     async build(s: Scene, a: FrameArrays) {
       arrays = a;
       setupScene();
+      if (s.fog) {
+        const fog = babylonFog(s.fog, engine.useExactSrgbConversions === true);
+        scene.fogMode = B.Scene.FOGMODE_EXP2;
+        scene.fogDensity = fog.density;
+        scene.fogColor = new B.Color3(...fog.color);
+        notes.push(describeFog(s.fog));
+      }
       if (s.ibl) {
         await addBabylonSky(B, scene, s.ibl);
         notes.push('IBL: shared HDR panorama baked once during setup');

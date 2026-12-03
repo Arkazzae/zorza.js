@@ -22,7 +22,7 @@
 //              one that imports only createOrbit, EngineError and vec3, with
 //              their sizes.
 //
-//   node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep]
+//   node tools/check-package.ts [--package <dir> | --from-npm <tag-or-version>] [--out <dir>] [--typescript <versions>] [--vite 8.4.0] [--cli-node <path>] [--keep]
 //
 // --out keeps the tarball it checked in that directory: the publish workflow
 // uploads exactly that file and publishes it.
@@ -269,13 +269,18 @@ function listFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function checkContents(packageDir: string, packDir: string): { outcome: Outcome; tarball: string } {
-  const out = npm(['pack', packageDir, '--pack-destination', packDir, '--json'], packDir);
-  type PackInfo = { filename: string; size: number; unpackedSize: number; entryCount: number; files: { path: string }[] };
+type PackInfo = { filename: string; size: number; unpackedSize: number; entryCount: number; files: { path: string }[] };
+
+function pack(source: string, packDir: string): PackInfo {
+  const out = npm(['pack', source, '--pack-destination', packDir, '--json'], packDir);
   // npm 11 prints an array of results, npm 12 an object keyed by package name.
   const parsed = JSON.parse(out) as PackInfo[] | Record<string, PackInfo>;
   const info = (Array.isArray(parsed) ? parsed : Object.values(parsed))[0];
   if (!info) throw new Error(`npm pack printed no result:\n${out}`);
+  return info;
+}
+
+function checkContents(info: PackInfo, packageDir: string): Outcome {
   const paths = info.files.map(f => f.path);
   const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as {
     exports: Record<string, string | Record<string, string>>;
@@ -284,14 +289,10 @@ function checkContents(packageDir: string, packDir: string): { outcome: Outcome;
   const problems = tarballProblems(paths, manifest.exports);
   const bin = manifest.bin?.['zorzajs'];
   if (!bin || !paths.includes(bin.replace(/^\.\//, ''))) problems.push('missing zorzajs executable');
-  const tarball = join(packDir, info.filename);
   return {
-    tarball,
-    outcome: {
-      name: 'contents', ok: problems.length === 0,
-      detail: `${info.filename}: ${info.entryCount} files, ${kB(info.size)} packed, ${kB(info.unpackedSize)} unpacked`
-        + (problems.length ? `\n  ${problems.slice(0, 20).join('\n  ')}${problems.length > 20 ? `\n  … ${problems.length - 20} more` : ''}` : `; only ${REQUIRED_IN_TARBALL.join(', ')} and dist/`),
-    },
+    name: 'contents', ok: problems.length === 0,
+    detail: `${info.filename}: ${info.entryCount} files, ${kB(info.size)} packed, ${kB(info.unpackedSize)} unpacked`
+      + (problems.length ? `\n  ${problems.slice(0, 20).join('\n  ')}${problems.length > 20 ? `\n  … ${problems.length - 20} more` : ''}` : `; only ${REQUIRED_IN_TARBALL.join(', ')} and dist/`),
   };
 }
 
@@ -488,7 +489,8 @@ function checkVite(tarball: string, temp: string, version: string): Outcome[] {
 function main(): number {
   const { values } = parseArgs({
     options: {
-      package: { type: 'string', default: join(ENGINE_ROOT, PACKAGE_DIR) },
+      package: { type: 'string' },
+      'from-npm': { type: 'string' },
       typescript: { type: 'string', default: TYPESCRIPT_VERSIONS.join(',') },
       vite: { type: 'string', default: VITE_VERSION },
       'cli-node': { type: 'string' },
@@ -496,8 +498,13 @@ function main(): number {
       out: { type: 'string' },
     },
   });
-  const packageDir = resolve(values.package);
-  if (!existsSync(join(packageDir, 'package.json'))) {
+  const registryVersion = values['from-npm'];
+  if (registryVersion !== undefined && (values.package !== undefined || !/^[a-zA-Z0-9][a-zA-Z0-9.+-]*$/.test(registryVersion))) {
+    console.error('check-package: --from-npm takes a registry tag or version and cannot be combined with --package');
+    return 1;
+  }
+  const packageDir = resolve(values.package ?? join(ENGINE_ROOT, PACKAGE_DIR));
+  if (registryVersion === undefined && !existsSync(join(packageDir, 'package.json'))) {
     console.error(`check-package: no package at ${packageDir}; build it first with TSC=/path/to/tsc node tools/build-package.ts`);
     return 1;
   }
@@ -510,13 +517,14 @@ function main(): number {
   try {
     const packDir = values.out ? resolve(values.out) : temp;
     mkdirSync(packDir, { recursive: true });
-    const { outcome, tarball } = checkContents(packageDir, packDir);
-    report(outcome);
+    const info = pack(registryVersion === undefined ? packageDir : `zorzajs@${registryVersion}`, packDir);
+    const tarball = join(packDir, info.filename);
     if (values.out) console.log(`check-package: tarball ${tarball}`);
     const consumer = join(temp, 'consumer');
     mkdirSync(consumer, { recursive: true });
     writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'zorza-package-check', version: '0.0.0', private: true, type: 'module' }));
     npm(['install', tarball], consumer);
+    report(checkContents(info, join(consumer, 'node_modules', 'zorzajs')));
     report(checkNode(consumer));
     for (const o of checkCli(consumer, values['cli-node'])) report(o);
     for (const o of checkTypes(consumer, temp, values.typescript.split(',').map(v => v.trim()).filter(Boolean))) report(o);

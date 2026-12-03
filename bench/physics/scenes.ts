@@ -8,7 +8,8 @@
 import { createRng } from '../shared/rng.ts';
 
 export type PShape =
-  | { kind: 'box'; hx: number; hy: number; hz: number }
+  // Sharp boxes request zero corner radius from adapters that otherwise round them.
+  | { kind: 'box'; hx: number; hy: number; hz: number; sharp?: true }
   | { kind: 'cylinder'; r: number; hh: number } // axis +Y
   | { kind: 'sphere'; r: number };
 
@@ -29,11 +30,10 @@ export interface PBody {
 /** Where the bodies should stay: the top of the floor and, if walled, the inner faces of the walls. */
 export interface Container {
   floorTop: number;
-  /** Half extent (x and z) of the floor's top face: a body outside it fell off rather than through. */
+  /** Half extent (x and z) of the floor's top face. */
   floorHalf: number;
-  /** Inner faces of the walls at ±innerHalf in x and z (absent: no walls), up to wallTop. */
-  innerHalf?: number;
-  wallTop?: number;
+  /** Square rim with inner and outer faces at the given half extents. */
+  wall?: { innerHalf: number; outerHalf: number; top: number };
 }
 
 export interface PJoint {
@@ -95,8 +95,8 @@ function tilt(rng: () => number, max: number): [number, number, number, number] 
 export const CYL = { r: 0.0195, hh: 0.00165, mass: 0.0115 };
 
 /**
- * Seeds. Seed 1 is each scene exactly as defined (for pour and bin: identical to the engine's own
- * acceptance scenes). Another seed draws the random start positions and orientations from a
+ * Seeds. Seed 1 is each scene exactly as defined (pour matches the engine's own acceptance
+ * scene). Another seed draws the random start positions and orientations from a
  * different stream and shuffles the order in which the dynamic bodies are created (and, for pour,
  * dropped), without changing what the scene is: same bodies, same layout rules, same heights.
  */
@@ -122,7 +122,7 @@ function pile1000(seed = 1): PScene {
       // 0.85 m spacing: a yawed 0.5 m box reaches 0.354 m from its centre, so no two start overlapping.
       p: [(x - 4.5) * 0.85 + (rng() - 0.5) * 0.1, 1 + y * 0.85, (z - 4.5) * 0.85 + (rng() - 0.5) * 0.1], q: yaw(rng() * Math.PI) });
   }
-  return { ...base, name: 'pile1000', bodies: shuffled(bodies, seed), steps: 600, container: { floorTop: 0, floorHalf: 10, innerHalf: 5, wallTop: 4 } };
+  return { ...base, name: 'pile1000', bodies: shuffled(bodies, seed), steps: 600, container: { floorTop: 0, floorHalf: 10, wall: { innerHalf: 5, outerHalf: 5.5, top: 4 } } };
 }
 
 /** 2. 2,000 boxes resting on the ground, not touching each other: sleeping / idle cost. */
@@ -167,12 +167,12 @@ function pour(seed = 1): PScene {
     bodies.push({ shape: { kind: 'cylinder', r: CYL.r, hh: CYL.hh }, dynamic: true, mass: CYL.mass, p,
       q: [q[0] / l, q[1] / l, q[2] / l, q[3] / l], v: [0, -1, 0], spawnStep: 6 * Math.floor(k / 10) });
   }
-  return { ...base, friction: 0.5, restitution: 0.2, name: 'pour', bodies: shuffled(bodies, seed), steps: 1200, container: { floorTop: 0, floorHalf: 0.5, innerHalf: 0.48, wallTop: 0.04 } };
+  return { ...base, friction: 0.5, restitution: 0.2, name: 'pour', bodies: shuffled(bodies, seed), steps: 1200, container: { floorTop: 0, floorHalf: 0.5, wall: { innerHalf: 0.48, outerHalf: 0.52, top: 0.04 } } };
 }
 
 /**
  * 3c. bin: 1,000 boxes (0.5 m, density 1,000 kg/m³: 125 kg) dropped as ten 10×10 layers 0.8 m
- * apart, odd layers shifted 0.1 m, each box yawed by sin(0.7·i) rad, into an 8 m bin with 4 m
+ * apart, each box yawed by sin(0.7·i) rad, into an 8 m bin with 4 m
  * walls (7.5 m inside), about five layers deep once settled; 1,200 steps. Friction 0.6,
  * restitution 0 everywhere.
  */
@@ -180,17 +180,19 @@ function bin(seed = 1): PScene {
   const bodies: PBody[] = [staticBox(10, 0.5, 10, 0, -0.5, 0)];
   const wall = (x: number, z: number, turned: boolean): PBody => ({ ...staticBox(0.25, 2, 4, x, 2, z), q: turned ? yaw(Math.PI / 2) : ID });
   bodies.push(wall(-4, 0, false), wall(4, 0, false), wall(0, -4, true), wall(0, 4, true));
+  for (const body of bodies) if (body.shape.kind === 'box') body.shape.sharp = true;
   // Seed > 1: each box moved up to ±2 cm sideways (neighbours stay apart: 0.75 m spacing, at most
   // 0.71 m across two yawed boxes) and yawed by a random angle in the same ±1 rad range.
+  // Centred grid: even a corner of a rotated and jittered box fits through the opening.
   const rng = seed === 1 ? null : createRng(seedOf(77, seed));
   let i = 0;
   for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) for (let z = 0; z < 10; z++) {
     const jx = rng ? (rng() - 0.5) * 0.04 : 0, jz = rng ? (rng() - 0.5) * 0.04 : 0, a = rng ? (rng() - 0.5) * 2 : Math.sin(i * 0.7);
     i++;
-    bodies.push({ shape: { kind: 'box', hx: 0.25, hy: 0.25, hz: 0.25 }, dynamic: true, mass: 125,
-      p: [x * 0.75 - 3.4 + (y % 2) * 0.1 + jx, 1 + y * 0.8, z * 0.75 - 3.4 + jz], q: yaw(a) });
+    bodies.push({ shape: { kind: 'box', hx: 0.25, hy: 0.25, hz: 0.25, sharp: true }, dynamic: true, mass: 125,
+      p: [(x - 4.5) * 0.75 + jx, 1 + y * 0.8, (z - 4.5) * 0.75 + jz], q: yaw(a) });
   }
-  return { ...base, friction: 0.6, restitution: 0, name: 'bin', bodies: shuffled(bodies, seed), steps: 1200, container: { floorTop: 0, floorHalf: 10, innerHalf: 3.75, wallTop: 4 } };
+  return { ...base, friction: 0.6, restitution: 0, name: 'bin', bodies: shuffled(bodies, seed), steps: 1200, container: { floorTop: 0, floorHalf: 10, wall: { innerHalf: 3.75, outerHalf: 4.25, top: 4 } } };
 }
 
 /** 4a. A stack of 20 thin cylinders on the slab: does it stand for 10 s, and does it sleep. */

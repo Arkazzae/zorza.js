@@ -15,6 +15,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | Scene | Content | Per-frame work |
 | --- | --- | --- |
 | `static10k` | 10,000 distinct meshes (~2.6 M triangles) on a 400 m field, 7 materials (3 textured), 4 point lights | Camera flies a fixed path 5–9 m above ground |
+| `static10k:fog=1` | The same field in exp² fog, density 0.008/m and linear RGB (0.25, 0.30, 0.38) | Identical flight with fog evaluated on the visible surfaces |
 | `static10k:merge=0` | Same as `static10k`, with spatial static merging off in every engine | Draw-call stress test on the same camera path |
 | `instances100k` | 100,000 instances of 4 small meshes, 6 tints, ground plane, 4 point lights | Every instance position and rotation rewritten |
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |

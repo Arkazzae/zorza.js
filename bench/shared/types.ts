@@ -7,6 +7,7 @@
 // linear, UV origin top-left (texture row 0 is v = 0 in every engine).
 
 import type { ImageBasedLight } from './lighting.ts';
+import type { FogSpec } from '../quality/fit.ts';
 
 export interface MeshData {
   readonly name: string;
@@ -158,6 +159,8 @@ export interface Scene {
   readonly skinned: SkinnedSet | null;
   /** Optional shared HDR source prepared before timing. */
   readonly ibl?: ImageBasedLight;
+  /** Shared exp² fog over the entire procedural scene. */
+  readonly fog?: Pick<FogSpec, 'color' | 'density'>;
   /** Particle fountains (scene particles100k only). */
   readonly particles?: ParticleSet;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */

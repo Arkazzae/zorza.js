@@ -1,10 +1,12 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { qualifyConfiguration } from './qualification.ts';
+import { lateralLoss } from './retention.ts';
 import type { RunResult, SettleResult, Settings } from './runner.ts';
 
 export const MATCH_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'rays1000', 'chain20', 'pour', 'bin'];
 export const JOLT_MATCH: Settings = { collision: 4, velocity: 20, slop: 0.001 };
+export const MATCH_SCAN_VERSION = 2;
 const ENGINE_SWEEP: readonly Settings[] = [
   {},
   { substeps: 1 }, { substeps: 2 }, { substeps: 3 }, { substeps: 8 },
@@ -25,7 +27,8 @@ export function withinAccuracy(candidate: Quality, reference: Quality): boolean 
   return candidate.supported && reference.supported && Number.isFinite(c.maxDepth) && Number.isFinite(r.maxDepth)
     && c.maxDepth <= r.maxDepth + EPS_MM / 1000 && cFloor <= rFloor
     && (['0.1mm', '0.5mm', '1mm'] as const).every(k => c.over[k] <= r.over[k])
-    && (Object.keys(reference.lost) as (keyof Quality['lost'])[]).every(k => candidate.lost[k] <= reference.lost[k])
+    && candidate.lost.throughFloor <= reference.lost.throughFloor && candidate.lost.sunkIntoFloor <= reference.lost.sunkIntoFloor
+    && lateralLoss(candidate.lost) <= lateralLoss(reference.lost)
     && (reference.peakJointGapMm === null || (Number.isFinite(reference.peakJointGapMm)
       && candidate.peakJointGapMm !== null && Number.isFinite(candidate.peakJointGapMm)
       && candidate.peakJointGapMm <= reference.peakJointGapMm + EPS_MM))
@@ -36,7 +39,11 @@ export function withinAccuracy(candidate: Quality, reference: Quality): boolean 
 type Quality = Omit<SettleResult, 'allAsleep' | 'awake' | 'maxLinear' | 'maxAngular' | 'maxDv'>;
 type Row = { quality: Quality; matches: boolean; workPerActiveStep: number };
 type Case = { scene: string; selected: Settings | null; reference: Quality; joltDefault: Quality; trials: Row[] };
-export interface MatchScan { cases: Case[]; qualification: { engine: string; result: ReturnType<typeof qualifyConfiguration> }[] }
+export interface MatchScan {
+  version: number;
+  cases: Case[];
+  qualification: { engine: string; result: ReturnType<typeof qualifyConfiguration> }[];
+}
 
 type Failure = { error: string };
 export type MatchRunResult = RunResult | SettleResult | Failure;
@@ -87,7 +94,8 @@ export async function scanMatch(rawDir: string, scenes: string[], jobs: number, 
   };
   if (!(await qualify('jolt', JOLT_MATCH)).eligible) throw new Error('Jolt reference failed the three correctness scenes');
   const cases: Case[] = [];
-  const save = (): Promise<void> => writeFile(join(rawDir, 'match-scan.json'), JSON.stringify({ cases, qualification: [...qualifications.values()] }, null, 2) + '\n');
+  const save = (): Promise<void> => writeFile(join(rawDir, 'match-scan.json'),
+    JSON.stringify({ version: MATCH_SCAN_VERSION, cases, qualification: [...qualifications.values()] }, null, 2) + '\n');
   for (const scene of scenes) {
     const [reference, joltDefault] = await Promise.all([analyze(run, 'jolt', scene, JOLT_MATCH), analyze(run, 'jolt', scene, {})]);
     const scan = async (settings: Settings): Promise<Row> => {

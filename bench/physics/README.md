@@ -40,7 +40,7 @@ All scenes use SI units, gravity `(0, -9.81, 0)`, fixed `dt = 1/60 s`, default f
 | `rest2000` | 2,000 non-touching boxes resting on ground (sleep and idle cost) | 600 |
 | `cylinders200` | 200 thin cylinders (r 19.5 mm, h 3.3 mm, 11.5 g) poured onto a 2 m slab | 600 |
 | `pour` | 200 thin cylinders poured randomly from 15–25 cm onto a 1 m rimmed slab (10 every 6th step, restitution 0.2) | 1,200 |
-| `bin` | 1,000 boxes (0.5 m, 125 kg) in ten 10×10 layers dropped into an 8 m bin (friction 0.6) | 1,200 |
+| `bin` | 1,000 sharp-edged boxes (0.5 m, 125 kg) in ten centred 10×10 layers dropped into an 8 m bin (friction 0.6) | 1,200 |
 | `cylinderstack20` | 20-cylinder vertical stack (correctness: stands after 10 s) | 600 |
 | `boxstack10` | 10-box vertical stack (correctness: stands after 10 s) | 600 |
 | `disc`, `disc-ccd` | 4 cm × 4 mm disc (12 g) fired at 10 m/s into a 2 cm plate 1 m away (CCD off / on) | 60 |
@@ -50,7 +50,9 @@ All scenes use SI units, gravity `(0, -9.81, 0)`, fixed `dt = 1/60 s`, default f
 A stack counts as standing when top sideways drift stays under `0.5r` (cylinders) or `1/8` width (boxes), height loss is under 2 elements, and max tilt is `≤ 10°`. `disc-ccd` passes if the disc center doesn't cross the plate's far face.
 
 > [!NOTE]
-> Both `pour` and `bin` intentionally start with initial overlaps (46 pairs > 0.1 mm in `pour`, 41 wall-overlapping pairs in `bin`). Every engine starts from the same state and has to resolve them; initial overlap counts print in the report.
+The benchmark `bin` starts with positive clearance between all boxes and the walls. Every layer fits through the opening, including boxes above the rim. Jolt uses zero convex radius for the boxes, floor and walls in this scene. The standalone Zorza stress scene keeps its offset layers and deliberate wall overlaps. `pour` keeps its original spawn batches, which have 46 nominal overlaps deeper than 0.1 mm at seed 1.
+
+The retention check counts a body after its entire nominal projection clears an outer wall face or floor edge. It measures floor penetration with the body's vertical support. The labels for wall exits use the height of the last outward crossing of the inner wall face by the centre, interpolated between steps. They describe the sampled trajectory.
 
 ## Phases
 
@@ -95,7 +97,7 @@ node tools/bench.ts --suite physics --physics-phases match-scan --physics-jobs 4
 node tools/bench.ts --suite physics --physics-phases match-time --reps 3 --out 050-o92
 ```
 
-`match-scan` uses qualified Jolt as the reference. On each scene, Zorza must retain at least as many bodies in every recorded escape or floor-loss category and have no more overlap pairs at 0.1, 0.5, or 1 mm. Its deepest overlap and the chain's peak joint separation have a 0.1 mm allowance against the reference. The chain probe measures all ball-joint anchor pairs at every fixed step. The rays dry run checks nearest-hit distances against 25 analytic intersections in each engine's own scene, with no hit mismatches and a 0.1 mm limit. Timing also checks hit coverage over all 30,000 queries.
+`match-scan` uses qualified Jolt as the reference. On each scene, Zorza must lose no more bodies laterally (over or through the wall, or off the floor) and have no more losses in either floor-penetration category. It must also have no more overlap pairs at 0.1, 0.5, or 1 mm. Its deepest overlap and the chain's peak joint separation have a 0.1 mm allowance against the reference. The chain probe measures all ball-joint anchor pairs at every fixed step. The rays dry run checks nearest-hit distances against 25 analytic intersections in each engine's own scene, with no hit mismatches and a 0.1 mm limit. Timing also checks hit coverage over all 30,000 queries.
 
 The scan changes one solver factor at a time, keeping both substep counts in the collision-substep sweep. It tries a combination of the lowest-work matching one-factor candidates, then selects the lowest documented work proxy per scene among those that also pass both stacks and CCD. The proxy sums narrow calls, constraint visits and solver passes per active step. The parallel scan's phase timings are diagnostic. `match-time` reruns the checks in each runtime, runs one launch at a time with the order reversed every other repetition, and confirms each timing trajectory against a separate analysis by final pose hash. The two defaults remain visible alongside the qualified Jolt and matching Zorza settings. A scene outside the common limits remains an informational timing.
 

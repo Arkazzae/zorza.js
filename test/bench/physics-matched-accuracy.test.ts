@@ -34,6 +34,13 @@ test('analysis and timing must use the same trajectory, and step one is reported
   assert.throws(() => stepStatistics(timing, { ...analysis, hash: 'different' }), /diverged/);
 });
 
+test('equal lateral losses qualify even when the final escape categories differ', () => {
+  const overWall = { ...reference, lost: { ...reference.lost, overWall: 1 } };
+  assert.equal(withinAccuracy({ ...reference, lost: { ...reference.lost, fellOff: 1 } }, overWall), true);
+  assert.equal(withinAccuracy({ ...reference, lost: { ...reference.lost, fellOff: 1, throughWall: 1 } }, overWall), false);
+  assert.equal(withinAccuracy({ ...reference, lost: { ...reference.lost, throughFloor: 1 } }, overWall), false);
+});
+
 test('ray accuracy includes nearest-hit distance as well as whether a hit was reported', () => {
   const ray = { tested: 25, maxErrorMm: 0.01, hitMismatches: 0 };
   const measured = { ...reference, rayAccuracy: ray };
