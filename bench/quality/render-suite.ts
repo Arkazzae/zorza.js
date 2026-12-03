@@ -3,8 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement } from './look-parity.ts';
 import type { Picture } from './metrics.ts';
 
-const ENGINES = ['zorza', 'three-webgpu', 'babylon-webgpu'] as const;
-type Engine = typeof ENGINES[number];
+const REFERENCES = ['three-webgpu', 'babylon-webgpu'] as const;
 type Frame = number | 'first';
 
 interface Page {
@@ -19,8 +18,10 @@ interface RenderParityOptions {
   width: number;
   height: number;
   scenes: string[];
+  candidate?: string;
   retries: number;
   engineHash: string;
+  versions: Record<string, string>;
   helpers: {
     startServer(): Promise<{ port: number; close(): Promise<void> }>;
     launchChrome(width: number, height: number, uncapped: boolean): Promise<any>;
@@ -29,7 +30,7 @@ interface RenderParityOptions {
     waitReady(page: Page, timeoutMs: number): Promise<void>;
     checkHealth(page: Page, where: string): Promise<Record<string, unknown>>;
     decodePng(data: Buffer): Picture;
-    pageUrl(engine: Engine, scene: string, port: number): string;
+    pageUrl(engine: string, scene: string, port: number): string;
   };
 }
 
@@ -38,22 +39,24 @@ interface Capture { frames: Map<Frame, CapturedFrame>; error?: string; version?:
 interface ParityCell extends RenderFrameJudgement {
   scene: string;
   frame: Frame;
-  images: Record<Engine, string | null>;
-  captureErrors: Partial<Record<Engine, string>>;
-  attempts: Record<Engine, number>;
+  images: Record<string, string | null>;
+  captureErrors: Record<string, string>;
+  attempts: Record<string, number>;
 }
 
 export async function runRenderParity(options: RenderParityOptions): Promise<{ passed: boolean; cells: number }> {
   const { width, height, helpers: h } = options;
+  const candidate = options.candidate ?? 'zorza';
+  const engines = [candidate, ...REFERENCES];
   const resultsDir = join(options.benchDir, 'results');
   const shotsDir = join(options.benchDir, '.shots', options.name + '-look-parity');
   await mkdir(resultsDir, { recursive: true });
-  console.log(`look parity: ${options.scenes.length} scene(s) × ${ENGINES.join(', ')} at ${width}×${height}`);
+  console.log(`look parity: ${options.scenes.length} scene(s) × ${engines.join(', ')} at ${width}×${height}`);
 
   const server = await h.startServer();
   const cells: ParityCell[] = [];
   const versions = new Set<string>();
-  const capture = async (engine: Engine, scene: string, frames: readonly Frame[]): Promise<Capture> => {
+  const capture = async (engine: string, scene: string, frames: readonly Frame[]): Promise<Capture> => {
     let error = '';
     for (let attempt = 1; attempt <= options.retries + 1; attempt++) {
       let browser: Awaited<ReturnType<typeof h.launchChrome>> | undefined;
@@ -70,7 +73,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           const png = Buffer.from(result.data, 'base64');
           const picture = h.decodePng(png);
           if (picture.width !== width || picture.height !== height) throw new Error(`captured ${picture.width}×${picture.height}, expected ${width}×${height}`);
-          const path = join(shotsDir, scene.replace(/[^a-zA-Z0-9._-]+/g, '_'), `${engine}-${frame}.png`);
+          const path = join(shotsDir, scene.replace(/[^a-zA-Z0-9._-]+/g, '_'), `${engine.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${frame}.png`);
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, png);
           images.set(frame, { path: relative(options.root, path), picture });
@@ -89,18 +92,18 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
   try {
     for (const scene of options.scenes) {
       const frames: readonly Frame[] = scene === 'load' ? ['first'] : LOOK_PARITY_FRAMES;
-      const [zorza, three, babylon] = await captureAll(scene, frames);
+      const [tested, three, babylon] = await captureAll(scene, frames);
       for (const frame of frames) {
-        const a = zorza.frames.get(frame), b = three.frames.get(frame), c = babylon.frames.get(frame);
+        const a = tested.frames.get(frame), b = three.frames.get(frame), c = babylon.frames.get(frame);
         const result = judgeRenderFrame(a?.picture ?? null, b?.picture ?? null, c?.picture ?? null);
         const captureErrors: ParityCell['captureErrors'] = {};
-        if (zorza.error) captureErrors.zorza = zorza.error;
+        if (tested.error) captureErrors[candidate] = tested.error;
         if (three.error) captureErrors['three-webgpu'] = three.error;
         if (babylon.error) captureErrors['babylon-webgpu'] = babylon.error;
         cells.push({
           scene, frame, ...result,
-          images: { zorza: a?.path ?? null, 'three-webgpu': b?.path ?? null, 'babylon-webgpu': c?.path ?? null },
-          captureErrors, attempts: { zorza: zorza.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
+          images: { [candidate]: a?.path ?? null, 'three-webgpu': b?.path ?? null, 'babylon-webgpu': c?.path ?? null },
+          captureErrors, attempts: { [candidate]: tested.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
         });
         console.log(`look parity: ${scene} frame ${frame} ${result.verdict}`);
       }
@@ -109,7 +112,8 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
 
   const passed = cells.length > 0 && cells.every(cell => cell.verdict === 'agrees');
   const qualifyingResolution = width === 1920 && height === 1080;
-  const report = { engineHash: options.engineHash, width, height, browser: [...versions], qualifyingResolution, passed, tolerance: LOOK_PARITY_TOLERANCE, cells };
+  const report = { engineHash: options.engineHash, candidate, width, height, browser: [...versions], versions: options.versions,
+    qualifyingResolution, passed, tolerance: LOOK_PARITY_TOLERANCE, cells };
   const path = join(resultsDir, options.name + '-look-parity');
   await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
   const dist = (distance: { mean: number; local: number } | null): string => distance ? `${distance.mean.toFixed(2)} / ${distance.local.toFixed(2)}` : '—';
@@ -117,7 +121,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
     '# Render look parity', '',
     `Frame size ${width}×${height}. Mean tolerance ${LOOK_PARITY_TOLERANCE.mean} and local tolerance ${LOOK_PARITY_TOLERANCE.local}.`,
     qualifyingResolution ? 'Release resolution.' : 'Diagnostic resolution.', '',
-    '| Scene | Frame | Zorza ↔ three.js | Zorza ↔ Babylon.js | References | Verdict |',
+    `| Scene | Frame | ${candidate} ↔ three.js | ${candidate} ↔ Babylon.js | References | Verdict |`,
     '|---|---:|---:|---:|---:|---|',
     ...cells.map(cell => `| ${cell.scene} | ${cell.frame} | ${dist(cell.distances.three)} | ${dist(cell.distances.babylon)} | ${dist(cell.distances.references)} | ${cell.verdict} |`),
     '',
@@ -127,7 +131,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
 
   async function captureAll(scene: string, frames: readonly Frame[]): Promise<[Capture, Capture, Capture]> {
     const launches: Capture[] = [];
-    for (const engine of ENGINES) {
+    for (const engine of engines) {
       const launch = await capture(engine, scene, frames);
       if (launch.version) versions.add(launch.version);
       launches.push(launch);

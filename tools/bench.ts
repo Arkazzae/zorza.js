@@ -57,7 +57,8 @@ const MODELS = join(BENCH, '.models');
 
 // `null` is the harness floor and a drift control (same work in every run); Babylon's WebGPU
 // engine runs twice: default rendering and snapshot rendering (its documented WebGPU fast path).
-const ALL_ENGINES = ['null', 'zorza', 'three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgpu:snapshot=fast', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
+const BABYLON_SNAPSHOT = 'babylon-webgpu:snapshot=fast';
+const ALL_ENGINES = ['null', 'zorza', 'three-webgpu', 'three-webgl', 'babylon-webgpu', BABYLON_SNAPSHOT, 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
 const BUNDLES = ['three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
 /** Physics bundles (bench/physics/entries): competitors for the browser runs, and the engine module for its size. */
 const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'engine-size'];
@@ -1284,6 +1285,7 @@ async function main(): Promise<void> {
       cpus: { type: 'string' },
       references: { type: 'string' },
       'look-parity': { type: 'boolean', default: false },
+      'look-engine': { type: 'string' },
       gate: { type: 'string' }, 'gate-margins': { type: 'string' }, 'gate-columns': { type: 'string' }, 'gate-platform': { type: 'string' },
       'gate-rerun': { type: 'string' },
     },
@@ -1316,8 +1318,9 @@ async function main(): Promise<void> {
   const frames = quick ? QUICK : FULL;
   const scenes = values.scenes ? values.scenes.split(',') : [...ALL_SCENES, 'load'];
   const requestedEngines = values.engines ? values.engines.split(',') : ALL_ENGINES;
-  const controls = gate?.mode === 'calibrate' ? AA_ENGINES : gate?.mode === 'release' ? ['zorza-aa2'] : [];
-  const engines = controls.length ? [...new Set([...requestedEngines, 'zorza', ...controls])] : requestedEngines;
+  const requiredEngines = gate?.mode === 'calibrate' ? ['zorza', ...AA_ENGINES]
+    : gate?.mode === 'release' ? ['zorza', 'zorza-aa2', 'babylon-webgpu', BABYLON_SNAPSHOT] : [];
+  const engines = [...new Set([...requestedEngines, ...requiredEngines])];
   const resolutions = (values.res ?? (quick ? '1920x1080' : '1920x1080,2560x1664')).split(',').map(s => { const [w, h] = s.split('x').map(Number); return { width: w, height: h }; });
   const gateReps = gate ? gate.mode === 'release' ? 9 : 5 : undefined;
   const reps = Number(values.reps ?? gateReps ?? (quick ? 1 : 3));
@@ -1385,13 +1388,18 @@ async function main(): Promise<void> {
   if (values['look-parity']) {
     const { runRenderParity } = await import(pathToFileURL(join(BENCH, 'quality', 'render-suite.ts')).href);
     const { width, height } = values.res ? resolutions[0] : { width: 1920, height: 1080 };
+    const candidate = values['look-engine'] ?? 'zorza';
+    const candidateBuild = candidate.split(':')[0];
+    if (candidate === 'three-webgpu' || candidate === 'babylon-webgpu' || !ALL_ENGINES.includes(candidateBuild) || candidateBuild === 'null') {
+      throw new Error('--look-engine expects a render engine or engine variant distinct from the two reference rows');
+    }
     const data = doLoad ? await prepareLoadData() : null;
     const pageUrl = (engine: string, scene: string, port: number): string => {
-      const file = scene === 'load' && data ? `&file=${encodeURIComponent(engine === 'zorza' ? data.packs.join(',') : data.glb)}` : '';
+      const file = scene === 'load' && data ? `&file=${encodeURIComponent(engineBuild(engine.split(':')[0]) === 'zorza' ? data.packs.join(',') : data.glb)}` : '';
       return `http://127.0.0.1:${port}/bench/pages/index.html?${specQuery(engine, scene)}&w=${width}&h=${height}&parity=1${file}`;
     };
     const result = await runRenderParity({
-      name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, engineHash,
+      name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, engineHash, candidate, versions: await vendorVersions(),
       scenes: doLoad ? [...frameScenes, 'load'] : frameScenes,
       helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, waitReady, checkHealth, decodePng, pageUrl },
     });
