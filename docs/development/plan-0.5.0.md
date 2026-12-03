@@ -312,6 +312,8 @@ The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S1
 
 S1 passes all six unshadowed controls at 1080p, and every measured shadow-mask pair reaches 98%. Three.js and Babylon.js still exceed the RGB tolerance outside the shadow-edge tiles. [Shadow scene results](../../bench/results/050-shadow-look-parity.md)
 
+S10 streams 16 packs or GLBs during a continuous camera flight. All 18 streaming captures and six cold-load checks agree in Chrome 158 at 1080p. [Streaming scene results](../../bench/results/050-stream-look-parity.md)
+
 S15 and S2 passed all 24 look comparisons in Chrome 158 at 1080p. [Ambient and animation blend results](../../bench/results/050-s15-s2-look-parity.md)
 
 A scene whose feature has not landed by R1 is not gated in 0.5.0.

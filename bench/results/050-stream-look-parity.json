@@ -1,0 +1,928 @@
+[
+  {
+    "engineHash": "e21971cfc216b61f",
+    "candidate": "zorza",
+    "width": 1920,
+    "height": 1080,
+    "browser": [
+      "Chrome/158.0.8127.36"
+    ],
+    "versions": {
+      "three": "0.187.0",
+      "@babylonjs/core": "9.38.0",
+      "@babylonjs/loaders": "9.38.0",
+      "playcanvas": "2.24.3",
+      "esbuild": "0.28.2"
+    },
+    "qualifyingResolution": true,
+    "passed": true,
+    "tolerance": {
+      "mean": 6.17,
+      "local": 18.46,
+      "sample": [],
+      "source": "0.5.0 release plan"
+    },
+    "cells": [
+      {
+        "scene": "stream",
+        "frame": 60,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.4906454153806584,
+            "local": 0.7252604166666666
+          },
+          "babylon": {
+            "mean": 3.554944058641975,
+            "local": 5.879231770833333
+          },
+          "references": {
+            "mean": 3.274934574331276,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "zorza": "bench/.shots/release-050-s10-look-parity/stream/zorza-60.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-60.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "zorza": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 180,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.4903962175159798,
+            "local": 0.7698567708333334
+          },
+          "babylon": {
+            "mean": 3.6216835989154874,
+            "local": 5.879557291666667
+          },
+          "references": {
+            "mean": 3.3433001086056997,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "zorza": "bench/.shots/release-050-s10-look-parity/stream/zorza-180.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-180.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "zorza": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 420,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.49010979295267487,
+            "local": 0.6787109375
+          },
+          "babylon": {
+            "mean": 3.587702867798354,
+            "local": 5.879231770833333
+          },
+          "references": {
+            "mean": 3.3072461741255146,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "zorza": "bench/.shots/release-050-s10-look-parity/stream/zorza-420.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-420.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "zorza": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "load",
+        "frame": "first",
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 1.8453643063043506,
+            "local": 4.790690104166667
+          },
+          "babylon": {
+            "mean": 2.49592719638336,
+            "local": 5.947265625
+          },
+          "references": {
+            "mean": 2.930571260518324,
+            "local": 6.3681640625
+          }
+        },
+        "images": {
+          "zorza": "bench/.shots/release-050-s10-look-parity/load/zorza-first.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/load/three-webgpu-first.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/load/babylon-webgpu-first.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "zorza": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      }
+    ]
+  },
+  {
+    "engineHash": "e21971cfc216b61f",
+    "candidate": "playcanvas-webgpu",
+    "width": 1920,
+    "height": 1080,
+    "browser": [
+      "Chrome/158.0.8127.36"
+    ],
+    "versions": {
+      "three": "0.187.0",
+      "@babylonjs/core": "9.38.0",
+      "@babylonjs/loaders": "9.38.0",
+      "playcanvas": "2.24.3",
+      "esbuild": "0.28.2"
+    },
+    "qualifyingResolution": true,
+    "passed": true,
+    "tolerance": {
+      "mean": 6.17,
+      "local": 18.46,
+      "sample": [],
+      "source": "0.5.0 release plan"
+    },
+    "cells": [
+      {
+        "scene": "stream",
+        "frame": 60,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.015445923353909465,
+            "local": 0.3076171875
+          },
+          "babylon": {
+            "mean": 3.2687646283436216,
+            "local": 5.666666666666667
+          },
+          "references": {
+            "mean": 3.274934574331276,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "playcanvas-webgpu": "bench/.shots/release-050-s10-look-parity/stream/playcanvas-webgpu-60.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-60.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgpu": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 180,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.01700524766793534,
+            "local": 0.3544921875
+          },
+          "babylon": {
+            "mean": 3.336332689672556,
+            "local": 5.666666666666667
+          },
+          "references": {
+            "mean": 3.3433001086056997,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "playcanvas-webgpu": "bench/.shots/release-050-s10-look-parity/stream/playcanvas-webgpu-180.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-180.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgpu": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 420,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.01606786908436214,
+            "local": 0.3863932291666667
+          },
+          "babylon": {
+            "mean": 3.301309156378601,
+            "local": 5.666666666666667
+          },
+          "references": {
+            "mean": 3.3072461741255146,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "playcanvas-webgpu": "bench/.shots/release-050-s10-look-parity/stream/playcanvas-webgpu-420.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-420.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgpu": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "load",
+        "frame": "first",
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 2.002316299234945,
+            "local": 6.020182291666667
+          },
+          "babylon": {
+            "mean": 3.9185334606079163,
+            "local": 9.7578125
+          },
+          "references": {
+            "mean": 2.930571260518324,
+            "local": 6.3681640625
+          }
+        },
+        "images": {
+          "playcanvas-webgpu": "bench/.shots/release-050-s10-look-parity/load/playcanvas-webgpu-first.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/load/three-webgpu-first.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/load/babylon-webgpu-first.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgpu": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      }
+    ]
+  },
+  {
+    "engineHash": "e21971cfc216b61f",
+    "candidate": "three-webgl",
+    "width": 1920,
+    "height": 1080,
+    "browser": [
+      "Chrome/158.0.8127.36"
+    ],
+    "versions": {
+      "three": "0.187.0",
+      "@babylonjs/core": "9.38.0",
+      "@babylonjs/loaders": "9.38.0",
+      "playcanvas": "2.24.3",
+      "esbuild": "0.28.2"
+    },
+    "qualifyingResolution": true,
+    "passed": true,
+    "tolerance": {
+      "mean": 6.17,
+      "local": 18.46,
+      "sample": [],
+      "source": "0.5.0 release plan"
+    },
+    "cells": [
+      {
+        "scene": "stream",
+        "frame": 60,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.04445360725308642,
+            "local": 1.0559895833333333
+          },
+          "babylon": {
+            "mean": 3.300550090020576,
+            "local": 5.689453125
+          },
+          "references": {
+            "mean": 3.274934574331276,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "three-webgl": "bench/.shots/release-050-s10-look-parity/stream/three-webgl-60.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-60.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "three-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 180,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.04119670106168662,
+            "local": 0.9449869791666666
+          },
+          "babylon": {
+            "mean": 3.3632296402894353,
+            "local": 5.687174479166667
+          },
+          "references": {
+            "mean": 3.3433001086056997,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "three-webgl": "bench/.shots/release-050-s10-look-parity/stream/three-webgl-180.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-180.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "three-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 420,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.040058031121399176,
+            "local": 1.2470703125
+          },
+          "babylon": {
+            "mean": 3.327660429526749,
+            "local": 5.666666666666667
+          },
+          "references": {
+            "mean": 3.3072461741255146,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "three-webgl": "bench/.shots/release-050-s10-look-parity/stream/three-webgl-420.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-420.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "three-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "load",
+        "frame": "first",
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.298375432521774,
+            "local": 1.1015625
+          },
+          "babylon": {
+            "mean": 2.9374483966973886,
+            "local": 6.283854166666667
+          },
+          "references": {
+            "mean": 2.930571260518324,
+            "local": 6.3681640625
+          }
+        },
+        "images": {
+          "three-webgl": "bench/.shots/release-050-s10-look-parity/load/three-webgl-first.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/load/three-webgpu-first.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/load/babylon-webgpu-first.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "three-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      }
+    ]
+  },
+  {
+    "engineHash": "e21971cfc216b61f",
+    "candidate": "babylon-webgl",
+    "width": 1920,
+    "height": 1080,
+    "browser": [
+      "Chrome/158.0.8127.36"
+    ],
+    "versions": {
+      "three": "0.187.0",
+      "@babylonjs/core": "9.38.0",
+      "@babylonjs/loaders": "9.38.0",
+      "playcanvas": "2.24.3",
+      "esbuild": "0.28.2"
+    },
+    "qualifyingResolution": true,
+    "passed": true,
+    "tolerance": {
+      "mean": 6.17,
+      "local": 18.46,
+      "sample": [],
+      "source": "0.5.0 release plan"
+    },
+    "cells": [
+      {
+        "scene": "stream",
+        "frame": 60,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 3.30358297968107,
+            "local": 5.693033854166667
+          },
+          "babylon": {
+            "mean": 0.03506719393004115,
+            "local": 0.9111328125
+          },
+          "references": {
+            "mean": 3.274934574331276,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "babylon-webgl": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgl-60.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-60.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 180,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 3.3673771048382584,
+            "local": 5.698893229166667
+          },
+          "babylon": {
+            "mean": 0.02967671639123001,
+            "local": 0.8095703125
+          },
+          "references": {
+            "mean": 3.3433001086056997,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "babylon-webgl": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgl-180.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-180.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 420,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 3.331329250257202,
+            "local": 5.666666666666667
+          },
+          "babylon": {
+            "mean": 0.03002957818930041,
+            "local": 1.0833333333333333
+          },
+          "references": {
+            "mean": 3.3072461741255146,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "babylon-webgl": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgl-420.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-420.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "load",
+        "frame": "first",
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 3.007913997072445,
+            "local": 6.414388020833333
+          },
+          "babylon": {
+            "mean": 0.21426864947734522,
+            "local": 1.0328776041666667
+          },
+          "references": {
+            "mean": 2.930571260518324,
+            "local": 6.3681640625
+          }
+        },
+        "images": {
+          "babylon-webgl": "bench/.shots/release-050-s10-look-parity/load/babylon-webgl-first.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/load/three-webgpu-first.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/load/babylon-webgpu-first.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      }
+    ]
+  },
+  {
+    "engineHash": "e21971cfc216b61f",
+    "candidate": "playcanvas-webgl",
+    "width": 1920,
+    "height": 1080,
+    "browser": [
+      "Chrome/158.0.8127.36"
+    ],
+    "versions": {
+      "three": "0.187.0",
+      "@babylonjs/core": "9.38.0",
+      "@babylonjs/loaders": "9.38.0",
+      "playcanvas": "2.24.3",
+      "esbuild": "0.28.2"
+    },
+    "qualifyingResolution": true,
+    "passed": true,
+    "tolerance": {
+      "mean": 6.17,
+      "local": 18.46,
+      "sample": [],
+      "source": "0.5.0 release plan"
+    },
+    "cells": [
+      {
+        "scene": "stream",
+        "frame": 60,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.044413901748971196,
+            "local": 1.0559895833333333
+          },
+          "babylon": {
+            "mean": 3.3005184220679014,
+            "local": 5.689453125
+          },
+          "references": {
+            "mean": 3.274934574331276,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "playcanvas-webgl": "bench/.shots/release-050-s10-look-parity/stream/playcanvas-webgl-60.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-60.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 180,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.04119863011496515,
+            "local": 0.9449869791666666
+          },
+          "babylon": {
+            "mean": 3.3631810924485923,
+            "local": 5.687174479166667
+          },
+          "references": {
+            "mean": 3.3433001086056997,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "playcanvas-webgl": "bench/.shots/release-050-s10-look-parity/stream/playcanvas-webgl-180.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-180.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 420,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 0.04014628343621399,
+            "local": 1.2470703125
+          },
+          "babylon": {
+            "mean": 3.3278464184670784,
+            "local": 5.666666666666667
+          },
+          "references": {
+            "mean": 3.3072461741255146,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "playcanvas-webgl": "bench/.shots/release-050-s10-look-parity/stream/playcanvas-webgl-420.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/stream/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/stream/babylon-webgpu-420.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "load",
+        "frame": "first",
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 2.0753886341853227,
+            "local": 6.018229166666667
+          },
+          "babylon": {
+            "mean": 4.025469497090846,
+            "local": 9.847330729166666
+          },
+          "references": {
+            "mean": 2.930571260518324,
+            "local": 6.3681640625
+          }
+        },
+        "images": {
+          "playcanvas-webgl": "bench/.shots/release-050-s10-look-parity/load/playcanvas-webgl-first.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/load/three-webgpu-first.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/load/babylon-webgpu-first.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "playcanvas-webgl": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      }
+    ]
+  },
+  {
+    "engineHash": "e21971cfc216b61f",
+    "candidate": "babylon-webgpu:snapshot=fast",
+    "width": 1920,
+    "height": 1080,
+    "browser": [
+      "Chrome/158.0.8127.36"
+    ],
+    "versions": {
+      "three": "0.187.0",
+      "@babylonjs/core": "9.38.0",
+      "@babylonjs/loaders": "9.38.0",
+      "playcanvas": "2.24.3",
+      "esbuild": "0.28.2"
+    },
+    "qualifyingResolution": true,
+    "passed": true,
+    "tolerance": {
+      "mean": 6.17,
+      "local": 18.46,
+      "sample": [],
+      "source": "0.5.0 release plan"
+    },
+    "cells": [
+      {
+        "scene": "stream",
+        "frame": 60,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 3.274934574331276,
+            "local": 5.666666666666667
+          },
+          "babylon": {
+            "mean": 0,
+            "local": 0
+          },
+          "references": {
+            "mean": 3.274934574331276,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "babylon-webgpu:snapshot=fast": "bench/.shots/release-050-s10-snapshot-look-parity/stream/babylon-webgpu_snapshot_fast-60.png",
+          "three-webgpu": "bench/.shots/release-050-s10-snapshot-look-parity/stream/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-snapshot-look-parity/stream/babylon-webgpu-60.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgpu:snapshot=fast": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 180,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 3.3433001086056997,
+            "local": 5.666666666666667
+          },
+          "babylon": {
+            "mean": 0,
+            "local": 0
+          },
+          "references": {
+            "mean": 3.3433001086056997,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "babylon-webgpu:snapshot=fast": "bench/.shots/release-050-s10-snapshot-look-parity/stream/babylon-webgpu_snapshot_fast-180.png",
+          "three-webgpu": "bench/.shots/release-050-s10-snapshot-look-parity/stream/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-snapshot-look-parity/stream/babylon-webgpu-180.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgpu:snapshot=fast": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      },
+      {
+        "scene": "stream",
+        "frame": 420,
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 3.3072461741255146,
+            "local": 5.666666666666667
+          },
+          "babylon": {
+            "mean": 0,
+            "local": 0
+          },
+          "references": {
+            "mean": 3.3072461741255146,
+            "local": 5.666666666666667
+          }
+        },
+        "images": {
+          "babylon-webgpu:snapshot=fast": "bench/.shots/release-050-s10-snapshot-look-parity/stream/babylon-webgpu_snapshot_fast-420.png",
+          "three-webgpu": "bench/.shots/release-050-s10-snapshot-look-parity/stream/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-snapshot-look-parity/stream/babylon-webgpu-420.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgpu:snapshot=fast": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      }
+    ]
+  },
+  {
+    "engineHash": "e21971cfc216b61f",
+    "candidate": "babylon-webgpu:snapshot=fast",
+    "width": 1920,
+    "height": 1080,
+    "browser": [
+      "Chrome/158.0.8127.36"
+    ],
+    "versions": {
+      "three": "0.187.0",
+      "@babylonjs/core": "9.38.0",
+      "@babylonjs/loaders": "9.38.0",
+      "playcanvas": "2.24.3",
+      "esbuild": "0.28.2"
+    },
+    "qualifyingResolution": true,
+    "passed": true,
+    "tolerance": {
+      "mean": 6.17,
+      "local": 18.46,
+      "sample": [],
+      "source": "0.5.0 release plan"
+    },
+    "cells": [
+      {
+        "scene": "load",
+        "frame": "first",
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 2.9305664590010445,
+            "local": 6.3681640625
+          },
+          "babylon": {
+            "mean": 0.00008409893398594106,
+            "local": 0.004231770833333333
+          },
+          "references": {
+            "mean": 2.930571260518324,
+            "local": 6.3681640625
+          }
+        },
+        "images": {
+          "babylon-webgpu:snapshot=fast": "bench/.shots/release-050-s10-look-parity/load/babylon-webgpu_snapshot_fast-first.png",
+          "three-webgpu": "bench/.shots/release-050-s10-look-parity/load/three-webgpu-first.png",
+          "babylon-webgpu": "bench/.shots/release-050-s10-look-parity/load/babylon-webgpu-first.png"
+        },
+        "captureErrors": {},
+        "attempts": {
+          "babylon-webgpu:snapshot=fast": 1,
+          "three-webgpu": 1,
+          "babylon-webgpu": 1
+        }
+      }
+    ]
+  }
+]
