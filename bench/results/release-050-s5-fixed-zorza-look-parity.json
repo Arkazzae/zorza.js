@@ -1,0 +1,593 @@
+{
+  "engineHash": "e21971cfc216b61f",
+  "candidate": "zorza",
+  "width": 1920,
+  "height": 1080,
+  "browser": [
+    "Chrome/158.0.8127.36"
+  ],
+  "versions": {
+    "three": "0.187.0",
+    "@babylonjs/core": "9.38.0",
+    "@babylonjs/loaders": "9.38.0",
+    "playcanvas": "2.24.3",
+    "esbuild": "0.28.2"
+  },
+  "qualifyingResolution": true,
+  "passed": true,
+  "tolerance": {
+    "mean": 6.17,
+    "local": 18.46,
+    "sample": [],
+    "source": "0.5.0 release plan"
+  },
+  "cells": [
+    {
+      "scene": "particles",
+      "frame": 60,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 0.9470659780098671,
+          "local": 1.8291015625
+        },
+        "babylon": {
+          "mean": 5.489747977675325,
+          "local": 8.499348958333334
+        },
+        "references": {
+          "mean": 5.172970399981004,
+          "local": 8.279296875
+        }
+      },
+      "images": {
+        "zorza": "bench/.shots/release-050-s5-fixed-look-parity/particles/zorza-60.png",
+        "three-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles/three-webgpu-60.png",
+        "babylon-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles/babylon-webgpu-60.png"
+      },
+      "controls": {
+        "depthOff": {
+          "zorza": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/zorza-60.png",
+          "three-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/babylon-webgpu-60.png"
+        }
+      },
+      "particles": {
+        "zorza": {
+          "work": {
+            "frame": 60,
+            "time": 1,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "rewind": {
+            "path": "bench/.shots/release-050-s5-fixed-look-parity/particles/zorza-60-replay.png",
+            "max": 0,
+            "particle": {
+              "frame": 60,
+              "time": 1,
+              "counts": [
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                1
+              ],
+              "soft": true
+            }
+          },
+          "depth": {
+            "x": 937,
+            "y": 810,
+            "samples": 361,
+            "lumaOn": 173.48340166204986,
+            "lumaOff": 194.82900775623264,
+            "drop": 21.345606094182788,
+            "passed": true
+          }
+        },
+        "three-webgpu": {
+          "work": {
+            "frame": 60,
+            "time": 1,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "rewind": {
+            "path": "bench/.shots/release-050-s5-fixed-look-parity/particles/three-webgpu-60-replay.png",
+            "max": 0,
+            "particle": {
+              "frame": 60,
+              "time": 1,
+              "counts": [
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                1
+              ],
+              "soft": true
+            }
+          },
+          "depth": {
+            "x": 937,
+            "y": 810,
+            "samples": 361,
+            "lumaOn": 174.0999972299161,
+            "lumaOff": 195.35497451523526,
+            "drop": 21.254977285319136,
+            "passed": true
+          }
+        },
+        "babylon-webgpu": {
+          "work": {
+            "frame": 60,
+            "time": 1,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "rewind": {
+            "path": "bench/.shots/release-050-s5-fixed-look-parity/particles/babylon-webgpu-60-replay.png",
+            "max": 0,
+            "particle": {
+              "frame": 60,
+              "time": 1,
+              "counts": [
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                5000,
+                1
+              ],
+              "soft": true
+            }
+          },
+          "depth": {
+            "x": 937,
+            "y": 810,
+            "samples": 361,
+            "lumaOn": 172.80797063711816,
+            "lumaOff": 194.1932997229912,
+            "drop": 21.385329085873032,
+            "passed": true
+          }
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "zorza": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "particles",
+      "frame": 180,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 0.8741351475211625,
+          "local": 1.8258463541666667
+        },
+        "babylon": {
+          "mean": 5.4010540824424265,
+          "local": 8.499348958333334
+        },
+        "references": {
+          "mean": 5.10710265521315,
+          "local": 8.281575520833334
+        }
+      },
+      "images": {
+        "zorza": "bench/.shots/release-050-s5-fixed-look-parity/particles/zorza-180.png",
+        "three-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles/three-webgpu-180.png",
+        "babylon-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles/babylon-webgpu-180.png"
+      },
+      "controls": {
+        "depthOff": {
+          "zorza": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/zorza-180.png",
+          "three-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/babylon-webgpu-180.png"
+        }
+      },
+      "particles": {
+        "zorza": {
+          "work": {
+            "frame": 180,
+            "time": 3,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "depth": {
+            "x": 900,
+            "y": 809,
+            "samples": 361,
+            "lumaOn": 161.94129861495878,
+            "lumaOff": 194.7921789473686,
+            "drop": 32.85088033240984,
+            "passed": true
+          }
+        },
+        "three-webgpu": {
+          "work": {
+            "frame": 180,
+            "time": 3,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "depth": {
+            "x": 900,
+            "y": 809,
+            "samples": 361,
+            "lumaOn": 162.39498116343432,
+            "lumaOff": 195.34708642659257,
+            "drop": 32.95210526315824,
+            "passed": true
+          }
+        },
+        "babylon-webgpu": {
+          "work": {
+            "frame": 180,
+            "time": 3,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "depth": {
+            "x": 900,
+            "y": 809,
+            "samples": 361,
+            "lumaOn": 161.01689695290762,
+            "lumaOff": 194.1667479224371,
+            "drop": 33.14985096952949,
+            "passed": true
+          }
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "zorza": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "particles",
+      "frame": 420,
+      "verdict": "agrees",
+      "note": "",
+      "distances": {
+        "three": {
+          "mean": 0.7776056523939077,
+          "local": 1.40625
+        },
+        "babylon": {
+          "mean": 5.265534371968398,
+          "local": 8.499674479166666
+        },
+        "references": {
+          "mean": 5.0035113052577875,
+          "local": 8.277669270833334
+        }
+      },
+      "images": {
+        "zorza": "bench/.shots/release-050-s5-fixed-look-parity/particles/zorza-420.png",
+        "three-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles/three-webgpu-420.png",
+        "babylon-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles/babylon-webgpu-420.png"
+      },
+      "controls": {
+        "depthOff": {
+          "zorza": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/zorza-420.png",
+          "three-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/release-050-s5-fixed-look-parity/particles_soft_0/babylon-webgpu-420.png"
+        }
+      },
+      "particles": {
+        "zorza": {
+          "work": {
+            "frame": 420,
+            "time": 7,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "depth": {
+            "x": 909,
+            "y": 806,
+            "samples": 361,
+            "lumaOn": 134.3334598337952,
+            "lumaOff": 194.77534736842122,
+            "drop": 60.44188753462601,
+            "passed": true
+          }
+        },
+        "three-webgpu": {
+          "work": {
+            "frame": 420,
+            "time": 7,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "depth": {
+            "x": 909,
+            "y": 806,
+            "samples": 361,
+            "lumaOn": 134.84928975069283,
+            "lumaOff": 195.30887202216036,
+            "drop": 60.459582271467504,
+            "passed": true
+          }
+        },
+        "babylon-webgpu": {
+          "work": {
+            "frame": 420,
+            "time": 7,
+            "counts": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              1
+            ],
+            "soft": true
+          },
+          "depth": {
+            "x": 909,
+            "y": 806,
+            "samples": 361,
+            "lumaOn": 133.80974847645422,
+            "lumaOff": 194.14098060941777,
+            "drop": 60.33123213296353,
+            "passed": true
+          }
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "zorza": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    }
+  ]
+}

@@ -266,10 +266,10 @@ node tools/bench.ts --suite render --scenes churn --look-parity \
 
 S5 creates 20 bursts of 5,000 live particles and a separate one-particle alpha control. Fixed spawn records use the same seeded box offsets and initial speeds on every adapter. A frame index gives the shader age at 60 Hz within an eight-second loop, so seeking to frame 60 restores the original particle positions without simulation warm-up. Zorza uses its native particle renderer. The reference backends use instanced quads and compute the same position in their vertex shaders.
 
-The soft particle moves towards an opaque wall and fades over 0.95 m. Zorza samples its opaque depth texture. The reference shaders evaluate the known depth of that plane under a camera looking along −Z, with the renderer's depth test enabled. The billboard stays inside the wall's projection. The paired `soft=0` control keeps the geometry, time, alpha and blending and removes the depth fade. Look parity checks the rendered population and control for frames 60, 180 and 420, then compares a second render of frame 60.
+The soft particle moves towards an opaque wall and fades over 0.95 m. Zorza samples its opaque depth texture. The reference shaders evaluate the known depth of that plane under a camera looking along −Z, with the renderer's depth test enabled. The billboard stays inside the wall's projection. Both control modes share geometry, time, alpha and blending. Mode `soft=0` sets the wall fade to 1. Look parity checks the rendered population and control for frames 60, 180 and 420, then compares a second render of frame 60.
 
 ```sh
 node tools/bench.ts --suite render --scenes particles --look-parity \
-  --look-engine zorza,three-webgl,babylon-webgl,playcanvas-webgpu,playcanvas-webgl \
+  --look-engine zorza,three-webgl,babylon-webgl,playcanvas-webgpu,playcanvas-webgl,babylon-webgpu:snapshot=fast \
   --res 1920x1080 --out s5-particles
 ```
