@@ -43,9 +43,22 @@ export const REGION_SPECULAR = 3;
 export const REGION_GLASS = 4;
 export const REGION_GLASS_PLACEMENT = 5;
 export const REGION_BASE_PLACEMENT = 6;
+export const REGION_SECONDARY_UV = 7;
+
+export const UV1_NORMAL = 1 << 1;
+export const UV1_ORM = 1 << 2;
+export const UV1_EMISSIVE = 1 << 3;
+export const UV1_SPECULAR = 1 << 4;
+export const UV1_TRANSMISSION = 1 << 5;
+export const UV1_THICKNESS = 1 << 6;
+export const UV1_SPECULAR_COLOR = 1 << 7;
+export const MS_COLOR_UV_LINEAR = M_BASE_COLOR;
+export const MS_COLOR_UV_OFFSET = M_EMISSIVE;
+export const M_SECONDARY_SLOTS = M_EMISSIVE + 2;
 
 /** The regions a scene's parameter array has: up to the highest one its materials use (`base`: an animated base colour). */
-export function materialRegions(placed: boolean, specular: boolean, base = false, glass = false): number {
+export function materialRegions(placed: boolean, specular: boolean, base = false, glass = false, secondaryUv = false): number {
+  if (secondaryUv) return REGION_SECONDARY_UV + 1;
   return base ? REGION_BASE_PLACEMENT + 1 : glass ? REGION_GLASS_PLACEMENT + 1 : specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
 }
 

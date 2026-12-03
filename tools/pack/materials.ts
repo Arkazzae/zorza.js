@@ -21,7 +21,7 @@ import type {
   Vec3,
   Vec4,
 } from '../../src/asset/pack-format.ts';
-import { bakeFor, placeMaterialUv, type UvSlot } from '../../src/asset/texture-transform.ts';
+import { bakeFor, placeMaterialUv, slotRefs, type UvSlot } from '../../src/asset/texture-transform.ts';
 import { placeMaterialSampler } from '../../src/asset/texture-sampler.ts';
 import type { UvPlacement } from '../../src/asset/texture-transform.ts';
 import { GlbError, bufferViewBytes } from './glb.ts';
@@ -452,6 +452,9 @@ export function buildMaterial(
   // A transform a clip moves (KHR_animation_pointer, `animated`) is never baked (ARCHITECTURE §8, Material animation).
   const bake = bakeFor(material, animated);
   if (bake) material.uvBake = bake;
+  if (Object.values(slotRefs(material)).some(ref => ref !== null && ref.texCoord !== (bake?.texCoord ?? 0))) {
+    material.secondaryUv = true;
+  }
   const uv = placeMaterialUv(material, animated);
   for (const note of uv.notes) warn(`${glb.file}: ${where}: ${note}`);
   // Samplers are kept per texture as the file gives them; the renderer binds one per material (the reader says it again at load).

@@ -55,6 +55,8 @@ export interface MeshDesc {
    * pipeline variants of its own and cannot take a lightmap (createScene fails on a static that gives one).
    */
   readonly vertexColors?: boolean;
+  /** Optional second set of material coordinates, two little-endian float32 values per vertex. */
+  readonly secondaryUv?: Uint8Array;
   /**
    * Morph targets (glTF primitive targets): per-vertex deltas the vertex shader adds, weighted by the
    * instance's morph weights, before skinning. A mesh with them draws with pipeline variants of its own
@@ -175,6 +177,8 @@ export interface MaterialSpecular {
    * [a, b, c, d, tx, ty] as MaterialDesc.normalUv (default: none).
    */
   readonly uv?: ArrayLike<number>;
+  /** Colour texture placement when this material uses two UV sets. Defaults to uv. */
+  readonly colorUv?: ArrayLike<number>;
 }
 
 /**
@@ -182,6 +186,9 @@ export interface MaterialSpecular {
  * normal, ORM, emissive, or the specular textures (one placement serves both).
  */
 export type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness';
+
+/** Texture slots that can sample the mesh's independent material UVs. Base colour always uses the primary set. */
+export type SecondaryUvSlot = Exclude<TextureSlot, 'baseColor'> | 'specularColor';
 
 /** Dielectric transmission and volume (KHR_materials_transmission and KHR_materials_volume). */
 export interface MaterialGlass {
@@ -281,6 +288,8 @@ export interface MaterialDesc {
    * only when both were packed with the same one; the scene build and spawn check it.
    */
   readonly uvBaked?: ArrayLike<number>;
+  /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
+  readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**
    * Slots whose placement Scene.setTextureTransform may move while the scene runs (ARCHITECTURE §8, Material
    * animation); the pack reader sets it for the slots a clip's KHR_animation_pointer tracks move. Each must hold a

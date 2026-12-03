@@ -33,6 +33,8 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 
 Vertex streams use the fixed renderer layouts (`24 B` static, `32 B` skinned). Skeleton and clip binary layouts are defined by `skeletonSectionLayout`, `clipSectionLayout`, and `reducedClipSectionLayout` in `src/asset/pack-format.ts`.
 
+For meshes that sample both material UV sets, `mesh.secondaryUv` points to a `vertices` section with two little-endian float32 values per vertex in primary vertex order. The primary stride and the lightmap or color fields keep their layout. A material marked `secondaryUv: true` reads that stream for texture references whose `texCoord` differs from its packed primary basis.
+
 ## Inspecting a pack
 
 ```sh

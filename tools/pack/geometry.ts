@@ -184,6 +184,7 @@ export interface BuildMeshOptions {
 /** One GPU mesh: one vertex buffer, one index buffer, absolute indices. */
 export interface BuiltChunk {
   vertexBytes: Uint8Array;
+  secondaryUv: Uint8Array | null;
   vertexCount: number;
   indexBytes: Uint8Array;
   indexCount: number;
@@ -225,6 +226,7 @@ interface PreparedPart {
   name: string;
   material: number;
   vertices: Uint8Array;
+  secondaryUv: Uint8Array | null;
   vertexCount: number;
   indices: Uint32Array;
   boundsMin: Vec3;
@@ -340,6 +342,7 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
   const indexFormat: 'uint16' | 'uint32' = vertexCount <= UINT16_MAX_VERTICES ? 'uint16' : 'uint32';
   const indexSize = indexFormat === 'uint16' ? 2 : 4;
   const vertexBytes = new Uint8Array(vertexCount * stride);
+  const secondaryUv = parts.some(p => p.secondaryUv) ? new Uint8Array(vertexCount * 8) : null;
   const indexBytes = new Uint8Array(alignUp(indexCount * indexSize, 4));
   const idv = new DataView(indexBytes.buffer);
   const submeshes: TocSubmesh[] = [];
@@ -357,6 +360,7 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
       submeshes.push(sm);
     }
     vertexBytes.set(p.vertices, vertexAt * stride);
+    if (p.secondaryUv) secondaryUv!.set(p.secondaryUv, vertexAt * 8);
     for (let i = 0; i < p.indices.length; i++) {
       const value = p.indices[i] + vertexAt;
       if (indexSize === 2) idv.setUint16((indexAt + i) * 2, value, true);
@@ -392,7 +396,7 @@ function assembleChunk(parts: PreparedPart[], stride: number, morph: MorphLayout
     extents = morphExtents(morphBytes, vertexCount, T, morph.attributes, morph.scales, morph.ranges);
   }
   return {
-    vertexBytes, vertexCount, indexBytes, indexCount, indexFormat, boundsMin, boundsMax, restMin, restMax, submeshes, parts: tocParts,
+    vertexBytes, secondaryUv, vertexCount, indexBytes, indexCount, indexFormat, boundsMin, boundsMax, restMin, restMax, submeshes, parts: tocParts,
     morphBytes, morphExtents: extents,
   };
 }
@@ -510,13 +514,22 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
   for (const w of work) {
     stats.preWeldVertices += w.streams.count;
     const bytes = quantizeStreams(w.streams, layout, ranges, stats.errors, hasColor);
-    let records = bytes;
+    let records = bytes, recordStride = stride;
+    const alternate = w.streams.secondaryUv;
+    if (alternate) {
+      const encoded = new Uint8Array(alternate.length * 4);
+      const view = new DataView(encoded.buffer);
+      for (let i = 0; i < alternate.length; i++) view.setFloat32(i * 4, alternate[i], true);
+      records = joinRecords(records, recordStride, encoded, 8, w.streams.count);
+      recordStride += 8;
+    }
+    const meshStride = recordStride;
     if (morph) {
       const q = quantizeMorph(w.streams, morph);
       (stats.morph as NonNullable<MeshBuildStats['morph']>).positionError = Math.max((stats.morph as NonNullable<MeshBuildStats['morph']>).positionError, q.error);
-      records = joinRecords(bytes, stride, q.bytes, morphStride, w.streams.count);
+      records = joinRecords(records, recordStride, q.bytes, morphStride, w.streams.count);
+      recordStride += morphStride;
     }
-    const recordStride = stride + morphStride;
     const welded = weldVertices(records, recordStride, w.indices);
     const clean = removeDegenerateTriangles(welded.vertices, recordStride, welded.indices, morph === null);
     stats.degenerate += clean.removed;
@@ -529,9 +542,12 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     const optimized = optimizeVertexCache(clean.indices, welded.vertexCount);
     missesAfter += acmr(optimized, welded.vertexCount) * tris;
     const ordered = reorderVerticesFirstUse(welded.vertices, recordStride, optimized);
-    const [vertices, morphBytes]: [Uint8Array, Uint8Array | null] = morph
-      ? splitRecords(ordered.vertices, stride, morphStride, ordered.vertexCount)
+    const [meshBytes, morphBytes] = morph
+      ? splitRecords(ordered.vertices, meshStride, morphStride, ordered.vertexCount)
       : [ordered.vertices, null];
+    const [vertices, secondaryUv] = alternate
+      ? splitRecords(meshBytes, stride, 8, ordered.vertexCount)
+      : [meshBytes, null];
     const p = w.streams.position;
     const bmin: Vec3 = [Infinity, Infinity, Infinity];
     const bmax: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -562,6 +578,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
       name: w.input.prim.name,
       material: w.input.material,
       vertices,
+      secondaryUv,
       vertexCount: ordered.vertexCount,
       indices: ordered.indices,
       boundsMin: mmin,
@@ -624,7 +641,7 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
       stats.instanced.parts++;
       stats.instanced.vertices += p.vertexCount;
       stats.instanced.triangles += p.indices.length / 3;
-      stats.instanced.bytes += p.vertexCount * stride + p.indices.length * indexSize;
+      stats.instanced.bytes += p.vertexCount * (stride + (chunks[k].secondaryUv ? 8 : 0)) + p.indices.length * indexSize;
       // One entry of the parts array and the comma that separates it from the next.
       stats.instanced.tocBytes += utf8.encode(JSON.stringify(chunks[k].parts[j])).length + 1;
     });

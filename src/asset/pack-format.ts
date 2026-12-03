@@ -495,6 +495,8 @@ export interface TocMesh {
   vertexCount: number;
   /** Section index of the vertex bytes (vertexCount × vertexStride). */
   vertices: number;
+  /** Optional vertices section containing two little-endian float32 material UV values per vertex. */
+  secondaryUv?: number;
   /** Section index of the index bytes (indexCount × 2 or 4, padded to a multiple of 4). */
   indices: number;
   /** uint16 exactly when vertexCount ≤ 65 535. */
@@ -684,6 +686,8 @@ export interface TocMaterial {
    * TEXCOORD_0 untouched.
    */
   uvBake?: { texCoord: number; matrix: [number, number, number, number] };
+  /** True when alternate texture references sample an independent material UV stream. */
+  secondaryUv?: true;
 }
 
 export interface TocSkeleton {
@@ -1195,6 +1199,10 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     if (vs.rawLength !== vertexCount * stride) {
       fail(`${p}.vertices`, `section holds ${vs.rawLength} bytes, expected ${vertexCount} × ${stride}`);
     }
+    if (m.secondaryUv !== undefined) {
+      const uv = sectionKind(m.secondaryUv, `${p}.secondaryUv`, 'vertices');
+      if (uv.rawLength !== vertexCount * 8) fail(`${p}.secondaryUv`, `section holds ${uv.rawLength} bytes, expected ${vertexCount} × 8`);
+    }
     const is = sectionKind(m.indices, `${p}.indices`, 'indices');
     if (is.rawLength !== alignUp(indexCount * indexSize, 4)) {
       fail(`${p}.indices`, `section holds ${is.rawLength} bytes, expected ${indexCount} × ${indexSize} padded to 4`);
@@ -1220,7 +1228,10 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     for (let j = 0; j < subs.length; j++) {
       const sp = `${p}.submeshes[${j}]`;
       const s = obj(subs[j], sp);
-      int(s.material, `${sp}.material`, 0, materials.length - 1);
+      const material = int(s.material, `${sp}.material`, 0, materials.length - 1);
+      if (m.secondaryUv === undefined && (materials[material] as TocMaterial | null)?.secondaryUv === true) {
+        fail(`${p}.secondaryUv`, `required by submesh ${j}'s material`);
+      }
       const first = int(s.firstIndex, `${sp}.firstIndex`, 0, indexCount);
       const count = int(s.indexCount, `${sp}.indexCount`, 0, indexCount - first);
       if (first % 3 !== 0 || count % 3 !== 0) fail(sp, 'index range is not whole triangles');
@@ -1328,6 +1339,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       validateTextureRef(g.transmissionTexture, `${pGlass}.transmissionTexture`, textures.length, false);
       validateTextureRef(g.thicknessTexture, `${pGlass}.thicknessTexture`, textures.length, false);
     }
+    if (m.secondaryUv !== undefined && m.secondaryUv !== true) fail(`${p}.secondaryUv`, 'expected true');
     if (m.uvBake !== undefined) {
       const b = obj(m.uvBake, `${p}.uvBake`);
       int(b.texCoord, `${p}.uvBake.texCoord`, 0, 1);

@@ -361,8 +361,16 @@ async function buildRenderScene(
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
-    fogSpace, glassFallback,
+    fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined),
   );
+  if (materials.secondaryOf) {
+    for (const [i, mesh] of content.meshes.entries()) {
+      if (mesh.secondaryUv) continue;
+      for (const { material } of mesh.submeshes) {
+        if (materials.secondaryOf[material]) fail(`mesh ${i} (${mesh.name}): material ${material} needs the mesh's secondary UV stream`);
+      }
+    }
+  }
   // A static's material override must fit the UVs its mesh was packed with; checked here because merging
   // hides which material a mesh came with. Overrides out of range are reported by the static world.
   for (const [i, s] of content.statics.entries()) {
@@ -371,7 +379,7 @@ async function buildRenderScene(
     const count = content.materials.length;
     for (let k = 0; k < subs.length; k++) {
       const m = s.materials[k], own = subs[k].material;
-      if (m >= 0 && m < count && own >= 0 && own < count) checkMaterialOverride(materials, own, m, `static ${i}: submesh ${k}`);
+      if (m >= 0 && m < count && own >= 0 && own < count) checkMaterialOverride(materials, own, m, `static ${i}: submesh ${k}`, geometryFeatures(content.meshes[s.mesh]));
     }
   }
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
@@ -471,7 +479,7 @@ async function buildRenderScene(
     dynamicResources: {
       pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
       drawBindGroup: dynamic.bindGroup, morphDrawBindGroup: dynamic.morphBindGroup,
-      geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+      geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,

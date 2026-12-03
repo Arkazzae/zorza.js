@@ -55,13 +55,13 @@ Every WGSL file (`shaders/*.wgsl.ts`) exports explicitly typed `: string` values
 | `9–11` | `SPECULAR_*` | 5 states: none, factors, weight tex, color tex, both (`forward.specular`) |
 | `12` | `FEATURE_GLASS` | Engine glass: opaque/mask items take sort class 3, code 15; statics spawn into the dynamic set (§20 piece G1). |
 | `13–15` | Glass options | Transmission map, thickness map, blended stand-in |
-| `16–23` | Reserved | Further glass features and second UV set |
+| `16–23` | Reserved | Further glass features |
 | `24` | `FEATURE_BASE_UV` | Animated base-color placement: `FORWARD_BASE_UV_EDITS` (one edit of the base-color sampling line, `MODULE_BASE_UV`, `.baseuv` in module and pipeline names); part of the bind-group key only when set |
 | `25` | `FEATURE_MORPH` | `vs_static_morph` / `vs_skinned_morph`, `shadow.depth.morph` |
 | `26` | `FEATURE_FOG` | `FORWARD_FOG_EDITS` (scene fog minus opt-outs) |
 | `27` | `FEATURE_ADDITIVE` | `fs_additive` appended last after fog |
 | `28` | `FEATURE_DISPLAY_COLOR` | Display sRGB in the forward pass (`.srgb` modules and pipelines) |
-| `29` | Reserved | Morph extensions |
+| `29` | `FEATURE_SECONDARY_UV` | Geometry supplies a second vertex buffer for mixed material UV sets. |
 | `30–31` | `FEATURE_STRETCH`, `FEATURE_MIRROR` | `shaders/stretch.wgsl.ts`; mirror sets `frontFace: 'cw'` |
 
 Low 12 bits map directly to identity indices `0–2,559` (30,720 variants). Any higher feature word gets a stable index `2,560–5,439` in the engine-life table `ForwardPipelines.features` (up to `2,880` words; the 2,881st throws `EngineError`). Computing `variant = featureIndex * 12 + baseVariant` gives engine variants `0–65,279` and reserves `65,280–65,535` for custom pipelines. Forward and shadow depth tables both pre-size to `65,536`, and spawn lookup uses an allocation-free 8,192-slot open-addressed typed-array hash.

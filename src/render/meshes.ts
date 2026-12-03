@@ -13,7 +13,7 @@ import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH, geometryFeatures } from './materials.ts';
 import { MORPH_WORDS } from './morph.ts';
-import { strideOf } from './vertex-layout.ts';
+import { SECONDARY_UV_STRIDE, strideOf } from './vertex-layout.ts';
 
 export const LAYOUT_STATIC = 0;
 export const LAYOUT_SKINNED = 1;
@@ -86,6 +86,9 @@ function validateMesh(m: MeshDesc, i: number, materialCount: number): void {
   const where = `mesh ${i} (${m.name})`;
   const stride = strideOf(m.layout);
   if (m.layout !== 'static' && m.layout !== 'skinned') fail(`${where}: unknown layout ${m.layout}`);
+  if (m.secondaryUv !== undefined && m.secondaryUv.byteLength !== m.vertexCount * SECONDARY_UV_STRIDE) {
+    fail(`${where}: secondaryUv needs two float32 values per vertex`);
+  }
   if (m.vertices.byteLength !== m.vertexCount * stride) fail(`${where}: ${m.vertices.byteLength} vertex bytes, expected ${m.vertexCount} × ${stride}`);
   const isz = m.indexFormat === 'uint16' ? 2 : m.indexFormat === 'uint32' ? 4 : fail(`${where}: bad indexFormat`);
   if (m.indices.byteLength % isz !== 0) fail(`${where}: index bytes not a multiple of ${isz}`);
@@ -141,12 +144,15 @@ export function createMeshArena(
 ): MeshArena {
   const vertexBytes = [0, 0];
   const indexBytes = [0, 0];
+  const secondaryLayouts = [false, false];
   let submeshTotal = 0;
   for (let i = 0; i < meshes.length; i++) {
     const m = meshes[i];
     validateMesh(m, i, materialCount);
     if (skip && skip[i]) { submeshTotal += m.submeshes.length; continue; }
-    vertexBytes[m.layout === 'skinned' ? 1 : 0] += m.vertices.byteLength;
+    const layout = m.layout === 'skinned' ? 1 : 0;
+    vertexBytes[layout] += m.vertices.byteLength;
+    if (m.secondaryUv) secondaryLayouts[layout] = true;
     // Keep every mesh's index block 4-byte aligned (uint16 meshes may have odd counts).
     indexBytes[m.indexFormat === 'uint32' ? 1 : 0] += (m.indices.byteLength + 3) & ~3;
     submeshTotal += m.submeshes.length;
@@ -155,6 +161,9 @@ export function createMeshArena(
   if (twins) for (let i = 0; i < meshes.length; i++) if (twins[i]) twinTotal += 2 * meshes[i].submeshes.length;
   submeshTotal += twinTotal;
   const vdata = [new Uint8Array(vertexBytes[0]), new Uint8Array(vertexBytes[1])];
+  const secondaryData = secondaryLayouts.map((used, layout) => used
+    ? new Uint8Array(vertexBytes[layout] / strideOf(layout === LAYOUT_SKINNED ? 'skinned' : 'static') * SECONDARY_UV_STRIDE)
+    : null);
   const idata = [new Uint8Array(indexBytes[0]), new Uint8Array(indexBytes[1])];
   const vfill = [0, 0], ifill = [0, 0];
   const geometry: GeometryTable = {
@@ -185,6 +194,7 @@ export function createMeshArena(
     const ibase = ifill[fmt] / isz;
     if (!(skip && skip[i])) {
       vdata[layout].set(m.vertices, vfill[layout]);
+      if (m.secondaryUv) secondaryData[layout]!.set(m.secondaryUv, vbase * SECONDARY_UV_STRIDE);
       vfill[layout] += m.vertices.byteLength;
       idata[fmt].set(m.indices, ifill[fmt]);
       ifill[fmt] += (m.indices.byteLength + 3) & ~3;
@@ -255,6 +265,11 @@ export function createMeshArena(
     }
   }
   const vertexBuffers = vdata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX) : null);
+  if (secondaryLayouts[0] || secondaryLayouts[1]) {
+    for (const [layout, data] of secondaryData.entries()) {
+      vertexBuffers[2 + layout] = data ? createBufferWithData(device, mem, `vertices.secondaryUv.${layout}`, data, GPUBufferUsage.VERTEX) : null;
+    }
+  }
   const indexBuffers = idata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'indices.u32' : 'indices.u16', d, GPUBufferUsage.INDEX) : null);
   return {
     vertexBuffers, indexBuffers, geometry, firstGeometry, twinGeometry, firstVertex, submeshCount, meshInfo, bounds, aabbs, cullRadius, uploaded,

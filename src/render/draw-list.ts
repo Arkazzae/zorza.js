@@ -2,6 +2,7 @@
 // records static lists into render bundles at scene build and replays the
 // per-frame dynamic list into the pass, setting state only when it changes.
 
+import { FEATURE_SECONDARY_UV } from './materials.ts';
 import type { GeometryTable } from './meshes.ts';
 
 export const DRAW_FIELDS = 5;
@@ -43,6 +44,8 @@ export interface DrawResources {
   geometry: GeometryTable;
   vertexBuffers: (GPUBuffer | null)[];
   indexBuffers: (GPUBuffer | null)[];
+  /** Shadow pipelines use the primary vertex buffer alone. */
+  secondaryUv?: boolean;
 }
 
 const INDEX_FORMATS: GPUIndexFormat[] = ['uint16', 'uint32'];
@@ -65,7 +68,7 @@ export function encodeDraws(
   enc.setBindGroup(0, r.frameBindGroup);
   enc.setBindGroup(2, r.drawBindGroup);
   const d = list.data, g = r.geometry;
-  let pipeline = -1, bindGroup = -1, layout = -1, indexFormat = -1, triangles = 0, morph = false;
+  let pipeline = -1, bindGroup = -1, layout = -1, indexFormat = -1, triangles = 0, morph = false, secondaryLayout = -1;
   for (let i = begin; i < end; i++) {
     const o = i * DRAW_FIELDS;
     const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
@@ -76,6 +79,10 @@ export function encodeDraws(
     if (b !== bindGroup) { enc.setBindGroup(1, r.materialBindGroups[b]); bindGroup = b; }
     const l = g.layout[geo];
     if (l !== layout) { enc.setVertexBuffer(0, r.vertexBuffers[l]!); layout = l; }
+    if (r.secondaryUv === true && (g.features[geo] & FEATURE_SECONDARY_UV) !== 0 && secondaryLayout !== l) {
+      enc.setVertexBuffer(1, r.vertexBuffers[2 + l]!);
+      secondaryLayout = l;
+    }
     const f = g.indexFormat[geo];
     if (f !== indexFormat) { enc.setIndexBuffer(r.indexBuffers[f]!, INDEX_FORMATS[f]); indexFormat = f; }
     const n = d[o + D_INSTANCE_COUNT];

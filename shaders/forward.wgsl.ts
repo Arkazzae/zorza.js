@@ -48,6 +48,10 @@ import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/brdf.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 import { forwardStretchPiece } from './stretch.wgsl.ts';
+import {
+  M_SECONDARY_SLOTS, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, REGION_SECONDARY_UV, UV1_EMISSIVE, UV1_NORMAL, UV1_ORM,
+  UV1_SPECULAR, UV1_SPECULAR_COLOR, UV1_THICKNESS, UV1_TRANSMISSION,
+} from '../src/render/material-layout.ts';
 import { MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, REGION_GLASS, REGION_GLASS_PLACEMENT } from '../src/render/material-layout.ts';
 
 // The three pieces the placed module adds. Each starts with a line break and is spliced in at the
@@ -694,13 +698,14 @@ export const MODULE_GLASS = 512;
 export const MODULE_GLASS_FALLBACK = 1024;
 // Internal to the display module: compose refraction after tone mapping the reflected light.
 const MODULE_GLASS_DISPLAY = 2048;
+export const MODULE_SECONDARY_UV = 4096;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
   const stretch = (features & MODULE_STRETCH) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}${features & MODULE_GLASS ? '.glass' : ''}${features & MODULE_GLASS_FALLBACK ? '.fallback' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}${features & MODULE_GLASS ? '.glass' : ''}${features & MODULE_GLASS_FALLBACK ? '.fallback' : ''}${features & MODULE_SECONDARY_UV ? '.uv1' : ''}`;
 }
 
 // An animated base-colour placement (materials.ts FEATURE_BASE_UV; ARCHITECTURE §8, Material animation): the base colour
@@ -778,8 +783,69 @@ fn composeDisplayGlass(in: VsOut, s: Surface, surface: vec3f) -> vec3f {
   return text;
 }
 
+const secondaryUvText = new Map<number, string>();
+
+function forwardSecondaryUvWgsl(features: number): string {
+  const cached = secondaryUvText.get(features);
+  if (cached !== undefined) return cached;
+  const placed = (features & MODULE_PLACED) !== 0;
+  let text = forwardModuleWgsl(features & ~MODULE_SECONDARY_UV);
+  text = text.replace(/(struct (?:StaticIn|SkinnedIn) \{)/g, '$1\n  @location(5) secondaryUv: vec2f,');
+  text = text.replace('struct VsOut {', 'struct VsOut {\n  @location(7) secondaryUv: vec2f,');
+  text = text.replace('bitangentSign: f32, uv: vec4f) -> VsOut', 'bitangentSign: f32, uv: vec4f, secondaryUv: vec2f) -> VsOut');
+  text = text.replace('  o.tint = inst.tint;', '  o.secondaryUv = secondaryUv;\n  o.tint = inst.tint;');
+  text = text.replace(/(finishVertex\([^\n]*), v\.uv\)/g, '$1, v.uv, v.secondaryUv)');
+  text = text.replace('  let uv = in.uv.xy;', /* wgsl */ `  let uv = in.uv.xy;
+  let alt = materials[${REGION_SECONDARY_UV}u * frame.counts.w + in.ids.x];
+  let uvSlots = u32(${materialFloatsWgsl('alt', M_SECONDARY_SLOTS, 1)});
+  let normalInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_NORMAL}u) != 0u);
+  let ormInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_ORM}u) != 0u);
+  let emissiveInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_EMISSIVE}u) != 0u);`);
+  if (placed) {
+    for (const [slot, input] of [['Normal', 'normalInput'], ['Orm', 'ormInput'], ['Emissive', 'emissiveInput']]) {
+      text = text.replace(new RegExp(`var uv${slot} = uv;`), `var uv${slot} = ${input};`);
+      text = text.replace(new RegExp(`(uv${slot} = placeUv[^\n]*), uv\\);`), `$1, ${input});`);
+    }
+  } else {
+    text = text.replace('normalTex, materialSampler, uv)', 'normalTex, materialSampler, normalInput)');
+    text = text.replace('ormTex, materialSampler, uv)', 'ormTex, materialSampler, ormInput)');
+    text = text.replace('emissiveTex, materialSampler, uv)', 'emissiveTex, materialSampler, emissiveInput)');
+  }
+  text = text.replace('    // Two-channel normal map', /* wgsl */ `    // The packed tangent frame belongs to the primary UVs. Recover the alternate frame from its own gradients.
+    let dpX = dpdx(in.world);
+    let dpY = dpdy(in.world);
+    let duvX = dpdx(${placed ? 'uvNormal' : 'normalInput'});
+    let duvY = dpdy(${placed ? 'uvNormal' : 'normalInput'});
+    if ((uvSlots & ${UV1_NORMAL}u) != 0u) {
+      let det = duvX.x * duvY.y - duvX.y * duvY.x;
+      let u = (dpX * duvY.y - dpY * duvX.y) * sign(det);
+      let v = (dpY * duvX.x - dpX * duvY.x) * sign(det);
+      let planeU = u - ng * dot(ng, u);
+      if (dot(planeU, planeU) > 0.0) {
+        t = normalize(planeU);
+        let side = cross(ng, t);
+        b = select(side, -side, dot(side, v) < 0.0);
+      }
+    }
+    // Two-channel normal map`);
+  text = text.replace('  let specularUv =', /* wgsl */ `  let specularInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_SPECULAR}u) != 0u);
+  let colorInput = select(uv, in.secondaryUv, (uvSlots & ${UV1_SPECULAR_COLOR}u) != 0u);
+  let colorUv = vec2f(dot(${materialFloatsWgsl('alt', MS_COLOR_UV_LINEAR, 4)}.xy, colorInput),
+    dot(${materialFloatsWgsl('alt', MS_COLOR_UV_LINEAR, 4)}.zw, colorInput)) + ${materialFloatsWgsl('alt', MS_COLOR_UV_OFFSET, 2)};
+  let specularUv =`);
+  text = text.replace(/(let specularUv = [^;]*);/, line => line.replace(/, uv\)/g, ', specularInput)'));
+  text = text.replace('specularColorTex, materialSampler, specularUv)', 'specularColorTex, materialSampler, colorUv)');
+  for (const [texture, bit] of [['transmissionTex', UV1_TRANSMISSION], ['thicknessTex', UV1_THICKNESS]] as const) {
+    text = text.replace(new RegExp(String.raw`(let coord = vec2f[^\n]*;\n      s\.glass\.[xy] \*= textureSample\(${texture})`), line =>
+      line.replaceAll(', uv)', `, select(uv, in.secondaryUv, (uvSlots & ${bit}u) != 0u))`));
+  }
+  secondaryUvText.set(features, text);
+  return text;
+}
+
 /** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
 export function forwardModuleWgsl(features: number): string {
+  if (features & MODULE_SECONDARY_UV) return forwardSecondaryUvWgsl(features);
   // Display fog mixes after colour conversion, while each fragment still has its own depth and straight alpha.
   if (features & MODULE_DISPLAY_COLOR) return forwardDisplayWgsl(features);
   // Additive is made last of all: its piece is appended to the text with every other feature, fog included.

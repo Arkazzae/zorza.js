@@ -121,7 +121,7 @@ test('texture placement: a scale and offset shared by every texture is folded; n
   assert.deepEqual(placeMaterialUv(material({ baseColorTexture: ref(0) })).fold, null);
   assert.equal(basisSlot(material({})), null);
   const none = { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null };
-  assert.deepEqual(placeMaterialUv(material({})), { fold: null, residual: none, total: none, notes: [] });
+  assert.deepEqual(placeMaterialUv(material({})), { fold: null, secondary: [], residual: none, total: none, notes: [] });
 });
 
 test('texture placement: uv0 follows the first textured slot; a slot placed differently gets a residual', () => {

@@ -354,7 +354,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   const resources: DrawResources = {
     pipelines: forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup: input.frameBindGroup,
     drawBindGroup: bindGroup, morphDrawBindGroup: morphBindGroup,
-    geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+    geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
   };
   const record = (list: DrawList, label: string): GPURenderBundle[] | null => {
     if (list.count === 0) return null;

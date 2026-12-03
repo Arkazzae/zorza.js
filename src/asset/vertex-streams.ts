@@ -48,6 +48,8 @@ export interface VertexStreams {
   tangent: Float32Array | null;
   uv0: Float32Array | null;
   uv1: Float32Array | null;
+  /** The alternate raw set for a glTF material that uses both sets. */
+  secondaryUv?: Float32Array;
   /** COLOR_0 as linear RGBA floats, 4 per vertex (A = 1 for a VEC3 accessor); null without COLOR_0. */
   color: Float32Array | null;
   /** 4 joint indices per vertex, already remapped to the packed skeleton order. */
@@ -91,6 +93,7 @@ export function gatherStreams(s: VertexStreams, sourceIndex: ArrayLike<number>):
     tangent: pick(s.tangent, 4, f32),
     uv0: pick(s.uv0, 2, f32),
     uv1: pick(s.uv1, 2, f32),
+    ...(s.secondaryUv ? { secondaryUv: pick(s.secondaryUv, 2, f32) as Float32Array } : {}),
     color: pick(s.color, 4, f32),
     joints: pick(s.joints, 4, u8),
     weights: pick(s.weights, 4, u8),

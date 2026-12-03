@@ -40,6 +40,11 @@ export function vertexBufferLayout(layout: VertexLayoutName): GPUVertexBufferLay
     : { arrayStride: STATIC_STRIDE, stepMode: 'vertex', attributes: STATIC_ATTRIBUTES };
 }
 
+export const SECONDARY_UV_STRIDE = 8;
+export const SECONDARY_UV_LAYOUT: GPUVertexBufferLayout = {
+  arrayStride: SECONDARY_UV_STRIDE, stepMode: 'vertex', attributes: [{ shaderLocation: 5, offset: 0, format: 'float32x2' }],
+};
+
 /** Float vertex streams, the input to encodeVertices and output of decodeVertices. */
 export interface VertexStreams {
   count: number;

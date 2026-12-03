@@ -13,7 +13,7 @@
 export * from './engine.ts';
 export { EngineError } from './core/assert.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
-export type { MaterialGlass, MaterialSpecular } from './render/content-types.ts';
+export type { MaterialGlass, MaterialSpecular, SecondaryUvSlot } from './render/content-types.ts';
 export {
   Pack, PackError, fetchPackStream, openPack, openPackStream, placeModel,
   type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type ReducedClipData, type SkeletonData, type StreamPackOptions,

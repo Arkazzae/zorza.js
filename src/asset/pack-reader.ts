@@ -536,8 +536,9 @@ export class Pack {
     const index = typeof ref === 'string' ? this.meshIndex(ref) : ref;
     const m = this.toc.meshes[index];
     if (!m) throw new PackError(`pack: no mesh ${ref}`);
-    const [vertices, indices, deltas] = await Promise.all([
+    const [vertices, indices, deltas, secondaryUv] = await Promise.all([
       this.section(m.vertices), this.section(m.indices), m.morph ? this.section(m.morph.section) : null,
+      m.secondaryUv === undefined ? null : this.section(m.secondaryUv),
     ]);
     if (this.verify) {
       const n = m.indexCount;
@@ -579,6 +580,7 @@ export class Pack {
       uvMin: m.uv0Offset,
       uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
       ...(m.vertexColors ? { vertexColors: true } : {}),
+      ...(secondaryUv ? { secondaryUv } : {}),
       // The deltas as the GPU reads them (the TOC check made sure the section has targets × vertices entries).
       ...(m.morph && deltas ? {
         morph: { targetCount: m.morph.targets, attributes: m.morph.attributes, deltas, scales: m.morph.scales, weights: m.morph.weights },
@@ -824,8 +826,8 @@ export class Pack {
 
 /**
  * Maps a pack material onto the renderer's MaterialDesc. MaterialDesc has one
- * ORM slot read as R occlusion, G roughness, B metallic, one UV set and one
- * sampler, so some glTF features degrade; each degradation is reported.
+ * ORM slot read as R occlusion, G roughness, B metallic, and one sampler.
+ * The packer records an independent UV stream when the material uses two sets.
  * Texture transforms (KHR_texture_transform) are placed by placeMaterialUv:
  * what the packer baked is in uv0, a scale and offset go to the instance
  * record, and a texture placed differently from the first one gets a
@@ -878,6 +880,7 @@ function toMaterialDesc(
     ...(m.emissiveTexture && lit ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
     ...(sampler.state && !isDefaultSampler(sampler.state) ? { sampler: sampler.state } : {}),
     ...(uv.fold ? { uvScaleOffset: uv.fold } : {}),
+    ...(lit && uv.secondary.length > 0 ? { secondaryUv: uv.secondary } : {}),
     ...(uv.residual.normal && lit ? { normalUv: uv.residual.normal } : {}),
     ...(uv.residual.orm && orm && lit ? { ormUv: uv.residual.orm } : {}),
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
@@ -929,23 +932,25 @@ function animatedSlotsOf(
 
 /**
  * KHR_materials_specular of a pack material. Both of its textures come from the sRGB texture of their image (the
- * weight is A, which sRGB leaves linear), so one image that holds both is one texture. One placement
- * serves both: a weight texture placed differently from the colour texture is sampled at the colour texture's.
+ * weight is A, which sRGB leaves linear), so one image that holds both is one texture. A mixed-UV material can
+ * place the two textures independently. Older packs use the colour texture's placement for both.
  */
 function toMaterialSpecular(
   s: TocSpecular, uv: UvPlacement, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number, warn: (message: string) => void,
 ): MaterialSpecular {
   const weight = uv.residual.specular, color = uv.residual.specularColor;
-  if (s.texture && s.colorTexture && JSON.stringify(weight) !== JSON.stringify(color)) {
+  const separate = uv.secondary.length > 0 && s.texture !== null && s.colorTexture !== null;
+  if (!separate && s.texture && s.colorTexture && JSON.stringify(weight) !== JSON.stringify(color)) {
     warn('specularTexture is placed differently from specularColorTexture, and one placement serves both; sampled at specularColorTexture\'s');
   }
-  const place = s.colorTexture ? color : weight;
+  const place = separate || !s.colorTexture ? weight : color;
   return {
     factor: s.factor,
     colorFactor: s.colorFactor,
     ...(s.texture ? { texture: textureIndex(s.texture, 'specular') } : {}),
     ...(s.colorTexture ? { colorTexture: textureIndex(s.colorTexture, 'specular') } : {}),
     ...(place ? { uv: place } : {}),
+    ...(uv.secondary.length > 0 && s.colorTexture ? { colorUv: color ?? [1, 0, 0, 1, 0, 0] } : {}),
   };
 }
 

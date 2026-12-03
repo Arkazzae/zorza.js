@@ -15,7 +15,7 @@ The packer converts prepared glTF 2.0 `.glb` files into Zorza `.bin` packs. Thes
 | Points and line primitives | Unsupported | Skipped with a warning. The packer builds triangle meshes. |
 | Vertex attributes | Supported with limits | Reads `POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `TEXCOORD_1`, `COLOR_0`, and the skin joint and weight streams. Missing normals and tangents are generated. Other vertex attributes are skipped with a warning. |
 | Vertex color and lightmap UV | Supported with limits | `COLOR_0` uses the same packed vertex space as the lightmap UV. If both are present the packer keeps the color and warns that the mesh cannot take a lightmap. |
-| Independent texture coordinates per material slot | Planned | The packer can bake a shared mapping from `TEXCOORD_1` into the base UV and retain a separate lightmap UV where available. General per-slot use of a second UV set is the `MultiUVTest` work in [track G](../development/plan-0.5.0.md#g-glass-and-the-quality-suite). Texture references to UV sets above 1 are rejected. |
+| Independent texture coordinates per material slot | Supported | Textures can select `TEXCOORD_0` or `TEXCOORD_1` independently, including transform overrides. Repack older mixed-UV assets to store the second set. UV sets above 1 are rejected. |
 | Morph targets and weights | Supported with limits | Keeps position, normal, and tangent deltas and default and animated weights. A normal or tangent delta needs the corresponding base stream. Other morph attributes are dropped with a warning. |
 | Skins | Supported with limits | Keeps inverse bind matrices and rest transforms. A skin can contain 256 joints. The packer keeps and renormalizes each vertex's four strongest influences. |
 | Animation | Supported with limits | Keeps joint or rigid-mesh node TRS and morph-weight tracks with `STEP`, `LINEAR`, and `CUBICSPLINE` interpolation. A model cannot combine a skin with rigid node animation. `--no-node-animation` bakes rigid nodes at rest. |
@@ -44,4 +44,4 @@ The packer rejects an unsupported extension in `extensionsRequired`. It warns an
 | `KHR_mesh_quantization` | Supported | Decodes quantized integer vertex attributes and requantizes them into the packed vertex layout. |
 | `KHR_meshopt_compression` | Rejected | meshopt buffer compression. Export with uncompressed buffer views. |
 | `KHR_texture_basisu` | Rejected | KTX2/Basis Universal textures. Export embedded PNG, JPEG, or WebP, or supply an optional-extension fallback. |
-| `KHR_texture_transform` | Supported with limits | Keeps the applicable texture coordinate set, offset, rotation, and scale through baking or draw-time transforms. Multiple texture slots still share the packed material's UV layout. |
+| `KHR_texture_transform` | Supported with limits | Keeps the applicable texture coordinate set, offset, rotation, and scale through baking or draw-time transforms. Each slot can use either stored set. |

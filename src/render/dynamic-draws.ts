@@ -1058,7 +1058,7 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
   for (let s = 0; s < subs; s++) {
     const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[g0 + s];
     if (!(material >= 0 && material < materials.alphaOf.length)) fail(`spawn: material ${material} out of range`);
-    if (mats !== undefined) checkMaterialOverride(materials, arena.geometry.material[g0 + s], material, `spawn: mesh ${mesh} submesh ${s}`);
+    if (mats !== undefined) checkMaterialOverride(materials, arena.geometry.material[g0 + s], material, `spawn: mesh ${mesh} submesh ${s}`, arena.geometry.features[g0 + s]);
   }
   const bucket = bucketOf(set, signatureOf(arena, mesh, mats));
   if (mats === undefined) {
@@ -1407,7 +1407,10 @@ export function setDynamicMaterial(
     variants[s - from] = -1;
     if (u32[it * INSTANCE_FLOATS + I_MATERIAL] === material) continue;
     const own = arena.geometry.material[own0 + s];
-    if (!overrideFits(materials, own, material)) checkMaterialOverride(materials, own, material, `setMaterial: mesh ${mesh} submesh ${s}`);
+    const geometry = arena.geometry.features[own0 + s];
+    if (!overrideFits(materials, own, material, geometry)) {
+      checkMaterialOverride(materials, own, material, `setMaterial: mesh ${mesh} submesh ${s}`, geometry);
+    }
     const variant = swapVariant(set, arena, materials, set.itemGeometry[it], material, pipelines);
     if (variant < 0) {
       const word = (materials.featuresOf[material] | arena.geometry.features[set.itemGeometry[it]]) >>> 0;

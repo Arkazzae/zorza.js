@@ -488,6 +488,12 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             const m = materialOf(prim.material, world);
             // The share of the material's texture placement that only the UVs can carry (uv.ts).
             const bake = materials[m.index].uvBake;
+            if (materials[m.index].secondaryUv) {
+              const set = bake?.texCoord === 1 ? 0 : 1;
+              const alternate = set === 1 ? prim.streams.uv1 : prim.streams.uv0;
+              if (!alternate) warn(`${input.file}: part '${primName}' has no TEXCOORD_${set} for the material's second UV set; it samples a single texel`);
+              prim.streams.secondaryUv = alternate ?? new Float32Array(prim.streams.count * 2);
+            }
             if (bake && !bakeUv(prim.streams, bake)) {
               warn(
                 `${input.file}: part '${primName}' has no TEXCOORD_${bake.texCoord}, which the textures of material ` +
@@ -539,7 +545,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const uv = builtMaterials[i].uv, tt = stats.textureTransforms;
         if (materials[i].uvBake) tt.baked++;
         if (uv.fold) tt.folded++;
-        if (uv.residual.normal || uv.residual.orm || uv.residual.emissive || uv.residual.transmission || uv.residual.thickness) tt.shader++;
+        if (uv.secondary.length > 0 || uv.residual.normal || uv.residual.orm || uv.residual.emissive || uv.residual.transmission || uv.residual.thickness) tt.shader++;
         if (uv.notes.length > 0) tt.refused++;
       }
       const meshIndices: number[] = [];
@@ -578,6 +584,9 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         mesh.chunks.forEach((chunk, k) => {
           const chunkName = chunkNames[k];
           const vertices = addSection({ name: `mesh/${chunkName}/vertices`, kind: 'vertices', bytes: chunk.vertexBytes, compressible: true });
+          const secondaryUv = chunk.secondaryUv ? addSection({
+            name: `mesh/${chunkName}/secondary-uv`, kind: 'vertices', bytes: chunk.secondaryUv, compressible: true,
+          }) : undefined;
           const indices = addSection({ name: `mesh/${chunkName}/indices`, kind: 'indices', bytes: chunk.indexBytes, compressible: true });
           const morphSection = chunk.morphBytes ? addSection({ name: `mesh/${chunkName}/morph`, kind: 'morph', bytes: chunk.morphBytes, compressible: true }) : -1;
           meshIndices.push(meshes.length);
@@ -597,6 +606,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             vertexStride: mesh.vertexStride,
             vertexCount: chunk.vertexCount,
             vertices,
+            ...(secondaryUv === undefined ? {} : { secondaryUv }),
             indices,
             indexFormat: chunk.indexFormat,
             indexCount: chunk.indexCount,
@@ -827,6 +837,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   sorted.forEach((p, i) => (finalIndex[p.seq] = i));
   for (const m of meshes) {
     m.vertices = finalIndex[m.vertices];
+    if (m.secondaryUv !== undefined) m.secondaryUv = finalIndex[m.secondaryUv];
     m.indices = finalIndex[m.indices];
     if (m.morph) m.morph.section = finalIndex[m.morph.section];
   }

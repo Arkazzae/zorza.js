@@ -102,7 +102,9 @@ export function bakeFor(m: TocMaterial, animated: ReadonlySet<UvSlot> | null = n
 export interface UvPlacement {
   /** uv0 scale and offset to fold into the instance record, [su, sv, ou, ov]; null when it is the identity. */
   fold: [number, number, number, number] | null;
-  /** Per slot, the transform the shader applies on top of the folded uv0; null when the slot samples that as it is. */
+  /** Slots that sample the alternate raw stream. Their residuals apply directly to its coordinates. */
+  secondary: Exclude<UvSlot, 'baseColor'>[];
+  /** Per slot, the transform the shader applies to its input coordinates; null when already in place. */
   residual: Record<UvSlot, UvAffine | null>;
   /**
    * Per textured slot, the map from the stored uv0 to the UV its texture is sampled with: what the
@@ -134,6 +136,7 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
   const refs = slotRefs(m);
   const out: UvPlacement = {
     fold: null,
+    secondary: [],
     residual: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null },
     total: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null },
     notes: [],
@@ -157,6 +160,15 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
     );
   };
 
+  const placeSecondary = (s: UvSlot, ref: TocTextureRef): boolean => {
+    if (m.secondaryUv !== true || s === 'baseColor' || ref.texCoord === bakedSet) return false;
+    out.secondary.push(s);
+    const wanted = affineOfTransform(ref.transform);
+    out.total[s] = wanted;
+    if (!uvAffine.isIdentity(wanted, 0)) out.residual[s] = wanted;
+    return true;
+  };
+
   // The basis: whatever of its transform is not in the UVs must be a scale and an offset.
   const basisRef = refs[basis] as TocTextureRef;
   checkSet(basis, basisRef);
@@ -165,7 +177,7 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
     const bakedIdentity = baked[0] === 1 && baked[1] === 0 && baked[2] === 0 && baked[3] === 1;
     for (const s of UV_SLOTS) {
       const ref = refs[s];
-      if (!ref) continue;
+      if (!ref || placeSecondary(s, ref)) continue;
       if (s !== basis) checkSet(s, ref);
       const wantedSlot = affineOfTransform(ref.transform);
       const residual = bakedIdentity ? wantedSlot : uvAffine.compose(uvAffine.create(), wantedSlot, unbake);
@@ -204,7 +216,7 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
   const sameAsBasis = (ref: TocTextureRef): boolean => scaleOnly && JSON.stringify(ref.transform) === JSON.stringify(basisRef.transform);
   for (const s of UV_SLOTS) {
     const ref = refs[s];
-    if (!ref || s === basis) continue;
+    if (!ref || s === basis || placeSecondary(s, ref)) continue;
     checkSet(s, ref);
     out.total[s] = seen;
     if (sameAsBasis(ref)) continue;
@@ -227,7 +239,7 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
  */
 export function normalFrameTurns(p: UvPlacement): boolean {
   const total = p.total.normal;
-  if (!p.residual.normal || !total) return false;
+  if (!p.residual.normal || !total || p.secondary.includes('normal')) return false;
   const f = uvAffine.tangentFrame([0, 0, 0], total);
   return !(f[0] === 1 && f[1] === 0 && f[2] === 1);
 }

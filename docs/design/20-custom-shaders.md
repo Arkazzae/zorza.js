@@ -1,6 +1,6 @@
 # RFC 20: Custom shaders and refractive glass (`src/render/`, `shaders/`)
 
-Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), and **G4** (rough refraction) are built. Engine glass pieces **U, G5–G6** and custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
+Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), and **G4** (rough refraction) are built. Piece **U** supports mixed material UV sets. Engine glass pieces **G5–G6** and custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
 
 ## 5-rung shader ladder (Decision 5)
 
@@ -71,6 +71,12 @@ Chrome 158 on Apple M5 rendered all 25 viewer scenes without glass pixel for pix
 The frame tests cover MSAA resolve and single-sample copy, reuse across changes of render scale, resize, and omission of the mip passes when the rough pane is hidden, culled, or skipped. The visual runs were on battery power. A qualified B8 timing comparison remains open.
 
 At 1280×960 the 12 reference captures for the six Khronos glass cases matched the G3 reference captures. `TransmissionTest` went from `differs` to `agrees` with its existing warning. Its worst undisputed tile against three.js dropped from 14.61 to 12.57, below the 13.29 limit. `AttenuationTest` still agrees. `CompareTransmission`, `CompareVolume`, `CompareIor`, and `PotOfCoalsAnimationPointer` retain the reference-disagreement verdict.
+
+### Piece U: independent material UVs
+
+The packer preserves the independent coordinates only for meshes with a material that uses both sets. This keeps the original vertex layout for colors and lightmaps. Existing packs load in the same format. Repack assets to pick up the additional coordinates.
+
+The packer emitted no warnings for `MultiUVTest`. At 1280×960 in Chrome 158, mean RGB error against three.js dropped from 16.37 to 2.37, and against Babylon.js from 16.12 to 2.31. Both comparisons fit the 3.86 mean and 13.29 worst-tile thresholds. The two references differ by a mean of 4.48, so the suite's overall verdict remains reference disagreement.
 
 ### Piece G1: routing (built 2026-12-01)
 

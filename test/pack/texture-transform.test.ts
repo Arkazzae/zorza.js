@@ -23,7 +23,8 @@ interface QuadOptions {
   /** Builds the material from texture indices: base 256×128, normal 64×64, ORM 32×32, emissive 16×16. */
   material: (tex: { base: number; normal: number; orm: number; emissive: number }) => any;
   tangents?: boolean;
-  uv1?: boolean;
+  uv1?: boolean | number[];
+  colors?: boolean;
   /** TEXCOORD_0 in place of UV0. */
   uv0?: number[];
 }
@@ -34,7 +35,8 @@ function quadGlb(o: QuadOptions): Uint8Array {
     POSITION: g.accessor(POSITIONS, 'VEC3', { minMax: true }), NORMAL: g.accessor(NORMALS, 'VEC3'), TEXCOORD_0: g.accessor(o.uv0 ?? UV0, 'VEC2'),
   };
   if (o.tangents) attributes.TANGENT = g.accessor(TANGENTS, 'VEC4');
-  if (o.uv1) attributes.TEXCOORD_1 = g.accessor(UV1, 'VEC2');
+  if (o.uv1) attributes.TEXCOORD_1 = g.accessor(o.uv1 === true ? UV1 : o.uv1, 'VEC2');
+  if (o.colors) attributes.COLOR_0 = g.accessor([1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1], 'VEC4');
   const tex = {
     base: g.texture(g.image(fakePng(256, 128, 1), 'image/png', 'base')),
     normal: g.texture(g.image(fakePng(64, 64, 2), 'image/png', 'normal')),
@@ -299,21 +301,73 @@ test('what is refused is said when packing and again when loading, with the mate
   assert.equal(r.warnings.length, 1);
   assert.match(r.warnings[0], /quad\.glb: part 'quad' has no TEXCOORD_1, which the textures of material 'placed' are placed with/);
 
-  // Two UV sets in one material.
-  r = pack(quadGlb({ uv1: true, material: (x) => ({ pbrMetallicRoughness: { baseColorTexture: { index: x.base } }, emissiveTexture: { index: x.emissive, texCoord: 1 } }) }));
-  assert.equal(r.warnings.length, 1);
-  assert.match(r.warnings[0], /quad\.glb: materials\[0\] \('placed'\): emissiveTexture uses TEXCOORD_1 but baseColorTexture uses TEXCOORD_0/);
-  assert.deepEqual(counts(r), { baked: 0, folded: 0, shader: 0, refused: 1 });
-  const content = await (await openPack(r.bytes)).content();
-  assert.equal(content.warnings.length, 1);
-  assert.match(content.warnings[0], /^material 'placed': emissiveTexture uses TEXCOORD_1 but baseColorTexture uses TEXCOORD_0/);
-
   // A pack whose TOC lacks the bake record for a rotation (written by an older packer): reported at load.
   r = pack(quadGlb({ material: (x) => ({ pbrMetallicRoughness: { baseColorTexture: { index: x.base, ...tt({ rotation: 0.5 }) } } }) }));
   const old = JSON.parse(JSON.stringify(r.toc)) as PackToc;
   delete old.materials[0].uvBake;
   const { placeMaterialUv } = await import('../../src/asset/texture-transform.ts');
   assert.match(placeMaterialUv(old.materials[0]).notes[0], /rotates and was not applied when this pack was written/);
+});
+
+test('mixed UVs round trip through welding and reordering alongside vertex colors', async () => {
+  const tiled = UV1.map(v => v * 4 - 1.5);
+  for (const basis of [0, 1]) {
+    const r = pack(quadGlb({ uv1: tiled, colors: true, material: (x) => ({
+      pbrMetallicRoughness: { baseColorTexture: { index: x.base, texCoord: basis, ...tt({ offset: [0.2, 0.1] }) } },
+      emissiveTexture: { index: x.emissive, texCoord: 1 - basis, ...tt({ offset: [0.25, 0.5], scale: [-2, 3] }) },
+      emissiveFactor: [1, 1, 1],
+    }) }));
+    const p = await openPack(r.bytes), content = await p.content();
+    const [mesh] = content.meshes, [material] = content.materials;
+    assert.ok(mesh.secondaryUv);
+    assert.equal(mesh.vertexColors, true);
+    assert.equal(r.toc.meshes[0].hasUv1, false);
+    assert.deepEqual(content.warnings, []);
+    assert.deepEqual(material.secondaryUv, ['emissive']);
+    assert.deepEqual(material.uvScaleOffset, [1, 1, 0.2, 0.1]);
+    assert.deepEqual(material.emissiveUv, [-2, 0, 0, 3, 0.25, 0.5]);
+    const v = new DataView(mesh.vertices.buffer, mesh.vertices.byteOffset, mesh.vertices.byteLength);
+    const alt = new DataView(mesh.secondaryUv.buffer, mesh.secondaryUv.byteOffset, mesh.secondaryUv.byteLength);
+    const source = basis === 0 ? tiled : UV0;
+    for (let i = 0; i < mesh.vertexCount; i++) {
+      const x = v.getUint16(i * 24, true) > 0;
+      const y = v.getUint16(i * 24 + 2, true) > 0;
+      const corner = y ? x ? 2 : 3 : x ? 1 : 0;
+      assert.deepEqual([alt.getFloat32(i * 8, true), alt.getFloat32(i * 8 + 4, true)], source.slice(corner * 2, corner * 2 + 2));
+    }
+    const withoutSection = structuredClone(r.toc);
+    delete withoutSection.meshes[0].secondaryUv;
+    assert.throws(() => validatePackToc(withoutSection, r.toc.sections[0].offset), /secondaryUv.*required/);
+  }
+});
+
+test('a later model retains its alternate UV section when the writer moves images after geometry', async () => {
+  const ordinary = quadGlb({ material: t => ({ emissiveTexture: { index: t.emissive } }) });
+  const mixed = quadGlb({ uv1: true, material: t => ({
+    pbrMetallicRoughness: { baseColorTexture: { index: t.base } },
+    emissiveTexture: { index: t.emissive, texCoord: 1 },
+  }) });
+  for (const order of ['priority', 'input'] as const) {
+    const result = buildPack([{ file: 'ordinary.glb', bytes: ordinary }, { file: 'mixed.glb', bytes: mixed }], { order });
+    const pack = await openPack(result.bytes);
+    const mesh = await pack.mesh(1);
+    assert.ok(mesh.secondaryUv);
+    assert.equal(mesh.secondaryUv.byteLength, mesh.vertexCount * 8);
+    assert.match(pack.toc.sections[pack.toc.meshes[1].secondaryUv!].name, /secondary-uv$/);
+  }
+});
+
+test('older mixed-UV packs still use their primary UV placement and report the downgrade', async () => {
+  const r = pack(quadGlb({ uv1: true, material: (x) => ({
+    pbrMetallicRoughness: { baseColorTexture: { index: x.base } },
+    emissiveTexture: { index: x.emissive, texCoord: 1 },
+  }) }));
+  const old = structuredClone(r.toc.materials[0]);
+  delete old.secondaryUv;
+  const { placeMaterialUv } = await import('../../src/asset/texture-transform.ts');
+  const uv = placeMaterialUv(old);
+  assert.deepEqual(uv.secondary, []);
+  assert.match(uv.notes[0], /emissiveTexture uses TEXCOORD_1 but baseColorTexture uses TEXCOORD_0/);
 });
 
 test('the TOC validator accepts the bake record and rejects a malformed one', () => {

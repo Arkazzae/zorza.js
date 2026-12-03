@@ -17,6 +17,7 @@ import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR,
   MG_ATTENUATION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
+  MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
 } from './material-layout.ts';
 
@@ -149,6 +150,8 @@ export const FEATURE_FOG = 1 << 26;
 export const FEATURE_ADDITIVE = 1 << 27;
 /** Every material in a display-fog scene writes sRGB, including materials with fog disabled. */
 export const FEATURE_DISPLAY_COLOR = 1 << 28;
+/** Geometry carries a second material UV vertex stream. */
+export const FEATURE_SECONDARY_UV = 1 << 29;
 /**
  * A stretch twin row (ARCHITECTURE §5, Instance data): the geometry is drawn by instances with a per-axis scale, whose
  * ratios the vertex stage reads from the region behind the transform slots (the stretch entry points).
@@ -176,8 +179,8 @@ function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpac
 }
 
 /** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
-export function geometryFeatures(mesh: Pick<MeshDesc, 'vertexColors' | 'morph'>): number {
-  return (mesh.vertexColors === true ? FEATURE_COLORS : 0) | (mesh.morph ? FEATURE_MORPH : 0);
+export function geometryFeatures(mesh: Pick<MeshDesc, 'vertexColors' | 'morph' | 'secondaryUv'>): number {
+  return (mesh.vertexColors === true ? FEATURE_COLORS : 0) | (mesh.morph ? FEATURE_MORPH : 0) | (mesh.secondaryUv ? FEATURE_SECONDARY_UV : 0);
 }
 
 /** The specular state (SPECULAR_*) in a feature word. */
@@ -291,6 +294,12 @@ export interface MaterialPlacement {
   readonly unfolded: boolean;
 }
 
+function secondarySlots(m: MaterialDesc): number {
+  let bits = 0;
+  if (m.secondaryUv) for (const slot of m.secondaryUv) bits |= slot === 'specularColor' ? UV1_SPECULAR_COLOR : textureSlotBit(slot);
+  return bits;
+}
+
 const IDENTITY_UV: readonly number[] = [1, 0, 0, 1, 0, 0];
 
 /**
@@ -302,7 +311,7 @@ const IDENTITY_UV: readonly number[] = [1, 0, 0, 1, 0, 0];
  * fragment stage unless that is the identity and the slot is not animated.
  */
 export function materialPlacement(m: MaterialDesc): MaterialPlacement {
-  const animated = animatedSlots(m), sampled = sampledSlots(m);
+  const animated = animatedSlots(m), sampled = sampledSlots(m), secondary = secondarySlots(m);
   const basis = sampled & -sampled;
   const unfolded = basis !== 0 && (animated & basis) !== 0;
   const so = m.uvScaleOffset;
@@ -315,7 +324,7 @@ export function materialPlacement(m: MaterialDesc): MaterialPlacement {
     unfolded && f !== null ? composeUv([0, 0, 0, 0, 0, 0], own ?? IDENTITY_UV, f) : own;
   const slot = (bit: number, own: ArrayLike<number> | undefined): ArrayLike<number> | null => {
     if ((sampled & bit) === 0) return null;
-    const placed = onRaw(own);
+    const placed = (secondary & bit) !== 0 ? own : onRaw(own);
     if (placed !== undefined && !isIdentityUv(placed)) return placed;
     return animated & bit ? IDENTITY_UV : null;
   };
@@ -327,7 +336,7 @@ export function materialPlacement(m: MaterialDesc): MaterialPlacement {
     normal: lit ? slot(ANIM_NORMAL, m.normalUv) : null,
     orm: lit ? slot(ANIM_ORM, m.ormUv) : null,
     emissive: lit ? slot(ANIM_EMISSIVE, m.emissiveUv) : null,
-    specular: sp === null ? null : onRaw(sp.uv) ?? null,
+    specular: sp === null ? null : (secondary & ANIM_SPECULAR ? sp.uv : onRaw(sp.uv)) ?? null,
     transmission: slot(ANIM_TRANSMISSION, m.glass?.transmissionUv),
     thickness: slot(ANIM_THICKNESS, m.glass?.thicknessUv),
     animated,
@@ -588,6 +597,7 @@ export interface MaterialSet {
   dirtyEnd: number;
   /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
   readonly animatedOf: Uint8Array;
+  readonly secondaryOf?: Uint8Array;
   /**
    * Per animated material: 6 numbers, the inverse of the map from the stored uv0 to uv0 as the records carry it (the
    * fold after the packer's bake), which carries a slot's whole transform to its placement relative to the records.
@@ -619,6 +629,7 @@ export interface MaterialTables {
   readonly uvBakeOf: Uint16Array;
   readonly names: readonly string[];
   readonly animatedOf: Uint8Array;
+  readonly secondaryOf?: Uint8Array;
   readonly unseen: Float64Array;
   readonly unseenIdentity: Uint8Array;
 }
@@ -644,6 +655,15 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
   for (const [key, n] of [['uvScaleOffset', 4], ['normalUv', 6], ['ormUv', 6], ['emissiveUv', 6], ['uvBaked', 5], ['baseColorUv', 6]] as const) {
     numbers(m[key], n, key);
   }
+  if (m.secondaryUv !== undefined) {
+    if (!Array.isArray(m.secondaryUv)) fail(`${where}: secondaryUv must be an array of texture slots`);
+    for (const slot of m.secondaryUv) {
+      const bound = slot === 'specularColor' ? m.unlit !== true && has(m.specular?.colorTexture)
+        : slot === 'specular' ? m.unlit !== true && has(m.specular?.texture)
+        : (sampledSlots(m) & textureSlotBit(slot)) !== 0;
+      if (!bound || String(slot) === 'baseColor') fail(`${where}: secondaryUv names unavailable slot ${String(slot)}`);
+    }
+  }
   if (m.animatedUv !== undefined) {
     if (!Array.isArray(m.animatedUv)) fail(`${where}: animatedUv must be an array of texture slots`);
     const sampled = sampledSlots(m);
@@ -664,6 +684,7 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
     if (s.factor !== undefined && !Number.isFinite(s.factor)) fail(`${where}: specular.factor must be a finite number`);
     numbers(s.colorFactor, 3, 'specular.colorFactor');
     numbers(s.uv, 6, 'specular.uv');
+    numbers(s.colorUv, 6, 'specular.colorUv');
     for (const key of ['texture', 'colorTexture'] as const) {
       const t = s[key];
       if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: specular.${key} ${t} out of range`);
@@ -709,7 +730,7 @@ export function buildMaterialTables(
 }
 
 function buildResolvedMaterialTables(
-  descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean,
+  descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, needsSecondary = false,
 ): MaterialTables {
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
@@ -728,7 +749,8 @@ function buildResolvedMaterialTables(
     if (featuresOf[i] & FEATURE_GLASS) glass = true;
   }
   // Regions of N blocks up to the highest one a material uses; one, as it always was, when none needs more.
-  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular, base, glass) * n);
+  const secondaryOf = needsSecondary || descs.some(m => m.secondaryUv?.length) ? Uint8Array.from(descs, secondarySlots) : undefined;
+  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular, base, glass, secondaryOf !== undefined) * n);
   const animatedOf = new Uint8Array(n);
   const unseen = new Float64Array(n * 6);
   const unseenIdentity = new Uint8Array(n);
@@ -770,6 +792,16 @@ function buildResolvedMaterialTables(
       let id = bakes.get(key);
       if (id === undefined) { id = bakes.size + 1; bakes.set(key, id); }
       uvBakeOf[i] = id;
+    }
+    if (secondaryOf) {
+      const side = (REGION_SECONDARY_UV * n + i) * MATERIAL_FLOATS;
+      data[side + M_SECONDARY_SLOTS] = secondaryOf[i];
+      const sp = m.specular;
+      const color = sp?.colorUv;
+      const colorUv = color && p.unfolded && !(secondaryOf[i] & UV1_SPECULAR_COLOR) && m.uvScaleOffset
+        ? composeUv([0, 0, 0, 0, 0, 0], color, [m.uvScaleOffset[0], 0, 0, m.uvScaleOffset[1], m.uvScaleOffset[2], m.uvScaleOffset[3]])
+        : color;
+      place(side + MS_COLOR_UV_LINEAR, side + MS_COLOR_UV_OFFSET, colorUv ?? p.specular ?? IDENTITY_UV);
     }
     if (specular) {
       // Every material has the block, so a specular pipeline reads defined numbers whatever material it is given;
@@ -822,7 +854,7 @@ function buildResolvedMaterialTables(
   }
   return {
     data, placed, specular, base, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
-    unseen, unseenIdentity,
+    unseen, unseenIdentity, ...(secondaryOf ? { secondaryOf } : {}),
   };
 }
 
@@ -919,6 +951,9 @@ function placeTextureTransform(set: MaterialSet, material: number, slot: Texture
   }
   // Block k·N + material of region k starts at float k·stride + own (no closure: this is called every frame).
   const data = set.data, stride = n * MATERIAL_FLOATS, own = material * MATERIAL_FLOATS;
+  const secondary = set.secondaryOf?.[material] ?? 0;
+  const primary = r;
+  if (secondary & bit) r = t;
   switch (bit) {
     case ANIM_BASE: {
       const b = REGION_BASE_PLACEMENT * stride + own;
@@ -956,6 +991,10 @@ function placeTextureTransform(set: MaterialSet, material: number, slot: Texture
     default: {
       const b = REGION_SPECULAR * stride + own;
       if (writePlacement(data, b + MS_UV_LINEAR, b + MS_UV_OFFSET, r)) markParams(set, b);
+      if (set.secondaryOf) {
+        const side = REGION_SECONDARY_UV * stride + own;
+        if (writePlacement(data, side + MS_COLOR_UV_LINEAR, side + MS_COLOR_UV_OFFSET, secondary & UV1_SPECULAR_COLOR ? t : primary)) markParams(set, side);
+      }
     }
   }
 }
@@ -1005,9 +1044,12 @@ export function uploadMaterialParams(device: GPUDevice, set: MaterialSet): numbe
  * materials fit anywhere. Fails at load, naming both.
  */
 export function checkMaterialOverride(
-  t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' | 'names'>, own: number, material: number, where: string,
+  t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' | 'names' | 'secondaryOf'>, own: number, material: number, where: string, geometry = 0,
 ): void {
-  if (overrideFits(t, own, material)) return;
+  if (overrideFits(t, own, material, geometry)) return;
+  if (t.secondaryOf?.[material] && !(geometry & FEATURE_SECONDARY_UV)) {
+    fail(`${where}: material ${material} (${t.names[material]}) needs the mesh's secondary UV stream`);
+  }
   fail(
     `${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): `
     + `${t.uvBakeOf[material] ? 'its texture transform was written into the UVs of its own geometry when packing' : 'the geometry was packed with the texture transform of its own material in its UVs'}, `
@@ -1016,7 +1058,8 @@ export function checkMaterialOverride(
 }
 
 /** checkMaterialOverride's rule without its message, for a caller that may not allocate one (Scene.setMaterial). */
-export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf'>, own: number, material: number): boolean {
+export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' | 'secondaryOf'>, own: number, material: number, geometry = 0): boolean {
+  if (t.secondaryOf?.[material] && !(geometry & FEATURE_SECONDARY_UV)) return false;
   const textured = (t.featuresOf[material] & TEX_ALL) !== 0 || featureSpecular(t.featuresOf[material]) > SPECULAR_FACTORS
     || (t.featuresOf[material] & (FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP)) !== 0;
   return material === own || !textured || t.uvBakeOf[material] === t.uvBakeOf[own];
@@ -1031,9 +1074,9 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf'>,
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage'>[], textures: readonly GPUTexture[],
-  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false,
+  featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, needsSecondary = false,
 ): MaterialSet {
-  const tables = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback);
+  const tables = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);
@@ -1118,6 +1161,6 @@ export function createMaterialSet(
   device.queue.writeBuffer(params, 0, data);
   return {
     params, count: n, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
-    data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity,
+    data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
 }

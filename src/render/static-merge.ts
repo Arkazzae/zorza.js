@@ -105,8 +105,8 @@ export function staysInstanced(
 ): boolean {
   const s = statics[si], m = meshes[s.mesh];
   const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
-  // A mesh with morph targets is drawn by the morph variants from its own vertices and deltas: never merged.
-  return !(uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined
+  // Keep the vertex order of meshes with morph deltas or an independent material UV stream.
+  return !(uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined && m.secondaryUv === undefined
     && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
 }
 
