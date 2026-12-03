@@ -294,6 +294,17 @@ export function cos(x: number): number {
   return q === 0 ? cosKernel(r) : q === 1 ? -sinKernel(r) : q === 2 ? -cosKernel(r) : sinKernel(r);
 }
 
+/** Replaces an angle with its sine and cosine, sharing the range reduction. */
+export function sinCosInto(out: Float64Array, o: number): void {
+  const x = out[o];
+  if (x === 0) { out[o + 1] = 1; return; }
+  reduce(x);
+  const q = red[0], r = red[1];
+  const s = sinKernel(r), c = cosKernel(r);
+  out[o] = q === 0 ? s : q === 1 ? c : q === 2 ? -s : -c;
+  out[o + 1] = q === 0 ? c : q === 1 ? -s : q === 2 ? -c : s;
+}
+
 /**
  * Wraps an angle to (−π, π] with arithmetic only. Joint angles come from
  * atan2 and stay in range; this guards accumulated motor targets.

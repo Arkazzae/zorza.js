@@ -6,6 +6,7 @@ import { quatToMat3 } from './math.ts';
 import { rayDisplacedShape } from './queries.ts';
 import type { Shape } from './shapes.ts';
 import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from './submerged.ts';
+import { SURFACE_Y, type SurfaceSampler } from './water-surface.ts';
 
 const nodes = new Float64Array([
   -0.9602898564975363, -0.7966664774136267, -0.5255324099163290, -0.1834346424956498,
@@ -18,7 +19,7 @@ const weights = new Float64Array([
 
 export class BoundedSubmersion {
   private readonly basis = new Float64Array(9);
-  private readonly shapeBounds = new Float64Array(6);
+  readonly shapeBounds = new Float64Array(6);
   private readonly clipped = new Float64Array(6);
   private readonly plane = new Float64Array(4);
   private readonly ray = new Float64Array(6);
@@ -61,35 +62,69 @@ export class BoundedSubmersion {
       if (face !== 4) out[SUB_AREA] = 0;
       return;
     }
-    this.integrateBox(shape, out);
+    this.integrate(shape, out, origin, null, 1);
   }
 
-  private integrateBox(shape: Shape, out: Float64Array): void {
+  containsFootprint(origin: Float64Array, bounds: Float64Array, o: number): boolean {
+    const b = this.shapeBounds;
+    return origin[0] + b[0] >= bounds[o] && origin[0] + b[3] <= bounds[o + 3]
+      && origin[2] + b[2] >= bounds[o + 2] && origin[2] + b[5] <= bounds[o + 5];
+  }
+
+  /** Integrates columns below a curved surface across disjoint footprint slices. */
+  surface(
+    shape: Shape, origin: Float64Array, bounds: Float64Array, o: number, sampler: SurfaceSampler, slices: number, out: Float64Array,
+  ): void {
+    out.fill(0, 0, SUBMERGED_SIZE);
+    const b = this.shapeBounds, clipped = this.clipped;
+    clipped.set(b);
+    if (o >= 0) {
+      clipped[0] = Math.max(b[0], bounds[o] - origin[0]);
+      clipped[2] = Math.max(b[2], bounds[o + 2] - origin[2]);
+      clipped[3] = Math.min(b[3], bounds[o + 3] - origin[0]);
+      clipped[5] = Math.min(b[5], bounds[o + 5] - origin[2]);
+      if (clipped[0] >= clipped[3] || clipped[2] >= clipped[5]) return;
+    }
+    this.integrate(shape, out, origin, sampler, slices);
+  }
+
+  private integrate(shape: Shape, out: Float64Array, origin: Float64Array, sampler: SurfaceSampler | null, slices: number): void {
     const m = this.basis, b = this.clipped, ray = this.ray, distance = this.distance;
     const bottom = this.shapeBounds[1], top = this.shapeBounds[4];
-    const hx = (b[3] - b[0]) * 0.5, hz = (b[5] - b[2]) * 0.5;
-    const cx = b[0] + hx, cz = b[2] + hz;
+    const width = b[3] - b[0], depth = b[5] - b[2];
+    const alongX = width >= depth;
+    const hx = width * 0.5 / (alongX ? slices : 1), hz = depth * 0.5 / (alongX ? 1 : slices);
     let volume = 0, area = 0, mx = 0, my = 0, mz = 0;
-    for (let iz = 0; iz < nodes.length; iz++) {
-      const z = cz + hz * nodes[iz], wz = hz * weights[iz];
-      for (let ix = 0; ix < nodes.length; ix++) {
-        const x = cx + hx * nodes[ix];
-        const nx = m[0] * x + m[6] * z, ny = m[1] * x + m[7] * z, nz = m[2] * x + m[8] * z;
-        const ax = m[3], ay = m[4], az = m[5];
-        ray[0] = nx + ax * bottom; ray[1] = ny + ay * bottom; ray[2] = nz + az * bottom;
-        ray[3] = ax; ray[4] = ay; ray[5] = az;
-        if (!rayDisplacedShape(shape, ray, distance)) continue;
-        const lower = bottom + distance[0];
-        ray[0] = nx + ax * top; ray[1] = ny + ay * top; ray[2] = nz + az * top;
-        ray[3] = -ax; ray[4] = -ay; ray[5] = -az;
-        if (!rayDisplacedShape(shape, ray, distance)) continue;
-        const upper = top - distance[0];
-        const lo = Math.max(b[1], lower), hi = Math.min(b[4], upper);
-        if (hi <= lo) continue;
-        const weight = hx * weights[ix] * wz, wet = (hi - lo) * weight;
-        volume += wet;
-        mx += wet * x; my += wet * (lo + hi) * 0.5; mz += wet * z;
-        if (b[4] < upper) area += weight;
+    for (let s = 0; s < slices; s++) {
+      const cx = b[0] + hx * (1 + (alongX ? 2 * s : 0));
+      const cz = b[2] + hz * (1 + (alongX ? 0 : 2 * s));
+      for (let iz = 0; iz < nodes.length; iz++) {
+        const z = cz + hz * nodes[iz], wz = hz * weights[iz];
+        for (let ix = 0; ix < nodes.length; ix++) {
+          const x = cx + hx * nodes[ix];
+          const nx = m[0] * x + m[6] * z, ny = m[1] * x + m[7] * z, nz = m[2] * x + m[8] * z;
+          const ax = m[3], ay = m[4], az = m[5];
+          ray[0] = nx + ax * bottom; ray[1] = ny + ay * bottom; ray[2] = nz + az * bottom;
+          ray[3] = ax; ray[4] = ay; ray[5] = az;
+          if (!rayDisplacedShape(shape, ray, distance)) continue;
+          const lower = bottom + distance[0];
+          ray[0] = nx + ax * top; ray[1] = ny + ay * top; ray[2] = nz + az * top;
+          ray[3] = -ax; ray[4] = -ay; ray[5] = -az;
+          if (!rayDisplacedShape(shape, ray, distance)) continue;
+          const upper = top - distance[0];
+          let surface = b[4];
+          if (sampler) {
+            sampler.at[0] = origin[0] + x; sampler.at[1] = origin[2] + z;
+            sampler.sample();
+            surface = sampler.result[SURFACE_Y] - origin[1];
+          }
+          const lo = Math.max(b[1], lower), hi = Math.min(surface, upper);
+          if (hi <= lo) continue;
+          const weight = hx * weights[ix] * wz, wet = (hi - lo) * weight;
+          volume += wet;
+          mx += wet * x; my += wet * (lo + hi) * 0.5; mz += wet * z;
+          if (surface < upper) area += weight;
+        }
       }
     }
     if (volume === 0) return;

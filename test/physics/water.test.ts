@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TZ, World, type WorldOptions } from '../../src/physics/index.ts';
 import { box, compound, sphere } from '../../src/physics/shapes.ts';
+import { heightfield } from '../../src/physics/heightfield.ts';
+import { compileWaves, sampleWaterField, sampleWaves } from '../../src/physics/water-surface.ts';
 
 function world(options: WorldOptions = {}): World {
   return new World({ maxBodies: 16, maxEvents: 64, enableSleep: false, ...options });
@@ -199,4 +201,83 @@ test('finite water boxes ignore bodies beyond their side walls and below their f
   w.setTransform(side, [1.9, -0.5, 0]);
   w.step(1 / 60);
   assert.deepEqual(events(w), [[EVENT_WATER_ENTER, side, water]]);
+});
+
+test('Gerstner sampling recovers the surface and fluid velocity at a displaced world point', () => {
+  const amplitude = 0.3, steepness = 0.7, wavelength = 4, period = 2.5, time = 0.23;
+  const wave = compileWaves([{ direction: [2, 0], amplitude, wavelength, period, steepness }]);
+  assert.throws(() => compileWaves(Array(9).fill({ direction: [1, 0], amplitude, wavelength })), /at most 8/);
+  const out = new Float64Array(4), base = 1.2;
+  const freq = 2 * Math.PI / period;
+  for (const x of [-1.4, -0.02, 0, 0.7, 1.25, 2.15]) {
+    const phase = 2 * Math.PI / wavelength * x - freq * time;
+    const worldX = x + steepness * amplitude * Math.cos(phase);
+    sampleWaves(wave.data, 0, wave.data.length, Float64Array.of(worldX, 0, time, base, wave.chop), out);
+    close(out[0], base + amplitude * Math.sin(phase), 1e-8);
+    close(out[1], steepness * amplitude * freq * Math.sin(phase), 1e-8);
+    close(out[2], -amplitude * freq * Math.cos(phase), 1e-8);
+    close(out[3], 0);
+  }
+});
+
+test('heightfield water interpolates the terrain triangles and respects its grid boundary', () => {
+  const field = heightfield(2, 2, [0, 2, 1, 6], 1, 1).heightfield!;
+  const origin = Float64Array.of(10, 4, -10), out = new Float64Array(4);
+  sampleWaterField(field, origin, 0, Float64Array.of(10.75, -9.75), out);
+  close(out[0], 6.5);
+  sampleWaterField(field, origin, 0, Float64Array.of(10.25, -9.25), out);
+  close(out[0], 6);
+
+  const flat = heightfield(2, 2, [0.2, 0.2, 0.2, 0.2], 2, 2).heightfield!;
+  const w = world();
+  const water = w.createWater({ kind: 'heightfield', field: flat, origin: [-1, 0, -1] });
+  flat.heights.fill(4);
+  const shape = sphere(0.25);
+  const wet = w.createBody({ shape, mass: shape.volume * 500, position: [0, 0.2, 0] });
+  w.createBody({ shape, position: [2, 0, 0] });
+  for (let i = 0; i < 10; i++) w.fixedStep();
+  assert.deepEqual(events(w), [[EVENT_WATER_ENTER, wet, water]]);
+  w.getPosition(wet, out);
+  close(out[1], 0.2);
+});
+
+test('four disjoint buoyancy slices follow a full wavelength across a wide shape', () => {
+  const w = world({ timestep: 1e-4, collisionSubsteps: 1, substeps: 1 });
+  const waves = [{ direction: [1, 0], amplitude: 0.1, wavelength: 1, period: 1, steepness: 0 }];
+  w.createWater({ kind: 'waves', waves, linearDrag: 0, angularDrag: 0 });
+  const shape = box(0.5, 0.15, 0.12), mass = 500 * shape.volume;
+  const locks = LOCK_RX | LOCK_RY | LOCK_RZ;
+  assert.throws(() => w.createBody({ shape, buoyancySlices: 5 }), /buoyancySlices/);
+  const four = w.createBody({ shape, mass, position: [0.25, 0, 0], locks, buoyancySlices: 4 });
+  const flat = w.createBody({ shape, mass, position: [0.25, 0, 2], locks });
+  w.fixedStep();
+  const out = new Float64Array(3);
+  w.getLinearVelocity(four, out);
+  close(out[1], 0, 1e-9);
+  w.getLinearVelocity(flat, out);
+  assert.ok(out[1] > 4e-4, `the single plane estimates a crest, got ${out[1]} m/s`);
+});
+
+test('waves wake bodies and replay from a snapshot with the same clock and surface', () => {
+  const w = world();
+  const water = w.createWater({
+    kind: 'waves', height: 0.03, waves: [{ direction: [1, 0], amplitude: 0.08, wavelength: 3, period: 2 }],
+  });
+  const shape = sphere(0.25);
+  const body = w.createBody({ shape, mass: shape.volume * 500, position: [0, 0.06, 0], awake: false });
+  assert.ok(!w.isAwake(body));
+  w.step(1 / 60);
+  assert.ok(w.isAwake(body));
+  for (let i = 0; i < 45; i++) w.step(1 / 60);
+  const snap = w.snapshot();
+  const record = (): number[] => {
+    const hashes: number[] = [];
+    for (let i = 0; i < 90; i++) { w.step(1 / 60); hashes.push(w.hash()); }
+    return hashes;
+  };
+  const first = record();
+  w.destroyWater(water);
+  w.restore(snap);
+  assert.ok(w.isWaterValid(water));
+  assert.deepEqual(record(), first);
 });

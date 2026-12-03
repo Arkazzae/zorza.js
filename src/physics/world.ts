@@ -74,6 +74,8 @@ export interface BodyDef extends ColliderMaterial {
   linearDamping?: number;
   angularDamping?: number;
   gravityScale?: number;
+  /** Footprint slices for curved water surfaces, from 1 to 4. Defaults to 1. */
+  buoyancySlices?: number;
   /** Overrides the mass from shapes and density; inertia scales with it. */
   mass?: number;
   /** Overrides the centre of mass (body frame). */
@@ -233,7 +235,7 @@ export class World {
     this.meshCtx = { proxy: new Convex(), builders: [new ManifoldBuilder(), new ManifoldBuilder(), new ManifoldBuilder(), new ManifoldBuilder()], count: 0, triangles: new Int32Array(4096) };
     const B = this.bodies;
     this.hashViews = [
-      new Uint32Array(B.pos.buffer), new Uint32Array(B.rot.buffer), new Uint32Array(B.vel.buffer),
+      new Uint32Array(B.pos.buffer), new Uint32Array(B.rot.buffer), new Uint32Array(B.vel.buffer), new Uint32Array(this.scalars.buffer),
     ];
   }
 
@@ -258,8 +260,11 @@ export class World {
     if (def.linearVelocity) assertFiniteArray(def.linearVelocity, 3, 'physics: createBody linearVelocity');
     if (def.angularVelocity) assertFiniteArray(def.angularVelocity, 3, 'physics: createBody angularVelocity');
     if (def.mass !== undefined && !Number.isFinite(def.mass)) fail(`physics: createBody mass must be finite, got ${def.mass}`);
+    const slices = def.buoyancySlices ?? 1;
+    if (!Number.isInteger(slices) || slices < 1 || slices > 4) fail('physics: buoyancySlices must be an integer from 1 to 4');
     const B = this.bodies;
     const b = B.alloc();
+    this.waters.setSlices(b, slices);
     const type = def.type === 'static' ? BODY_STATIC : def.type === 'kinematic' ? BODY_KINEMATIC : BODY_DYNAMIC;
     B.type[b] = type;
     let flags = 0;
@@ -1541,6 +1546,12 @@ export class World {
     const cfg = this.config, B = this.bodies;
     const h = cfg.timestep;
     if (this.clock !== null) this.clockMark[0] = this.clock();
+    const waves = this.waters.timeVarying;
+    if (waves) {
+      for (let b = 0; b < B.high; b++) {
+        if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0 && this.waters.nearWaves(B, b)) this.wake(b);
+      }
+    }
     // Interpolation start pose (awake bodies only: a sleeping world costs nothing here).
     this.buildAwake();
     for (let i = 0; i < this.awakeCount; i++) {
@@ -1561,6 +1572,7 @@ export class World {
       this.collide();
       this.mark(PHASE_NARROW);
       this.sp[1] = h / nc;
+      if (waves) this.sp[2] = this.scalars[S_TIME] + k * this.sp[1];
       this.solve();
       this.mark(PHASE_SOLVER);
       this.finalizeBodies();
@@ -1637,7 +1649,9 @@ export class World {
     J.prepare();
     const ngs = cfg.contactMode === 'ngs', rigid = cfg.contactMode === 'rigid';
     const tol = P[P_TOL];
+    const waveTime = this.sp[2], waves = this.waters.timeVarying;
     for (let s = 0; s < n; s++) {
+      if (waves) this.sp[2] = waveTime + s * sh;
       this.integrateVelocities();
       S.trackApproach(B);
       J.warmStart(this);
@@ -1862,7 +1876,8 @@ export class World {
   }
 
   /** Substep length for the integrators (array slot: doubles passed as arguments get boxed). */
-  private readonly sp = new Float64Array(2);
+  /** Solver dt, collision dt and water time at the beginning of a solver substep. */
+  private readonly sp = new Float64Array(3);
   private readonly gyroM = new Float64Array(9);
   private readonly gyroQ = new Float64Array(4);
   private readonly gyroI = new Float64Array(12);
@@ -2230,6 +2245,7 @@ export class World {
     h = hashWords(h, this.hashViews[2], 0, 12 * high);
     for (let b = 0; b < high; b++) h = Math.imul(h ^ (B.live[b] | (B.flags[b] << 1)), 16777619);
     if (this.waters.count > 0) h = this.waters.hash(h, high);
+    if (this.waters.timeVarying) h = hashWords(h, this.hashViews[3], 2 * S_TIME, 2 * (S_TIME + 1));
     return h >>> 0;
   }
 

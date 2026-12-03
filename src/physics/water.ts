@@ -5,11 +5,15 @@ import { assertFiniteArray, fail } from '../core/assert.ts';
 import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { BoundedSubmersion } from './bounded-submersion.ts';
 import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, type EventQueue } from './events.ts';
+import { heightfield, type HeightfieldData } from './heightfield.ts';
 import { quatMul, quatRotate, quatRotateInv } from './math.ts';
 import { SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_SPHERE, type Shape } from './shapes.ts';
 import { hashWords, type StateRegistry } from './state.ts';
 import { CF_SENSOR, type BodyStore, type ColliderStore } from './store.ts';
 import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from './submerged.ts';
+import {
+  compileWaves, MAX_WAVES, SURFACE_VX, SURFACE_VY, SURFACE_VZ, SURFACE_Y, SurfaceSampler, WAVE_STRIDE, type GerstnerWave,
+} from './water-surface.ts';
 
 export interface WaterProperties {
   /** Fluid density in kg/m³. Defaults to 1000. */
@@ -36,13 +40,28 @@ export interface BoxWaterDef extends WaterProperties {
   max: ArrayLike<number>;
 }
 
-export type WaterDef = PlaneWaterDef | BoxWaterDef;
+export interface WavesWaterDef extends WaterProperties {
+  kind: 'waves';
+  /** Mean surface elevation in world space. Defaults to zero. */
+  height?: number;
+  waves: readonly GerstnerWave[];
+}
 
-const W_STRIDE = 17;
+export interface HeightfieldWaterDef extends WaterProperties {
+  kind: 'heightfield';
+  field: HeightfieldData;
+  /** Grid's (0, 0) corner and height origin in world space. */
+  origin?: ArrayLike<number>;
+}
+
+export type WaterDef = PlaneWaterDef | BoxWaterDef | WavesWaterDef | HeightfieldWaterDef;
+
+const W_STRIDE = 23;
 const W_NX = 0, W_NY = 1, W_NZ = 2, W_D = 3, W_DENSITY = 4;
 const W_LINEAR = 5, W_ANGULAR = 6, W_FLOW = 7;
 const W_KIND = 10, W_BOUNDS = 11;
-const WATER_PLANE = 1, WATER_BOX = 2;
+const W_SURFACE = 17, W_AMPLITUDE = 18, W_CHOP = 19, W_ORIGIN = 20;
+const WATER_PLANE = 1, WATER_BOX = 2, WATER_WAVES = 3, WATER_FIELD = 4;
 
 export const MAX_WATERS = 32;
 
@@ -80,6 +99,14 @@ export class WaterStore {
   private readonly words: Uint32Array;
   private readonly meta: Int32Array;
   private readonly wet: Uint32Array;
+  private readonly slices: Uint8Array;
+  private readonly waveData: Float64Array;
+  private readonly waveWords: Uint32Array;
+  // Like collision shapes, field samples are immutable definitions indexed by snapshots.
+  private readonly fields: HeightfieldData[] = [];
+  private readonly fieldIds = new WeakMap<HeightfieldData, number>();
+  private readonly fieldHashes: number[] = [];
+  private readonly sampler: SurfaceSampler;
   private readonly slotBits: number;
   private readonly slotMask: number;
   private readonly generationLimit: number;
@@ -93,6 +120,9 @@ export class WaterStore {
   private readonly arm = new Float64Array(3);
   private readonly angularStiffness = new Float64Array(6);
   private readonly rotationStep = new Float64Array(2);
+  // Normal, plane offset in the shape frame and fluid velocity.
+  private readonly planeProperties = new Float64Array(7);
+  private readonly chosenProperties = new Float64Array(7);
 
   constructor(registry: StateRegistry, capacity: number, bodies: number) {
     if (!Number.isInteger(capacity) || capacity < 0 || capacity > MAX_WATERS) {
@@ -106,14 +136,52 @@ export class WaterStore {
     this.generation = registry.i32(capacity, 1);
     this.state = registry.f64(W_STRIDE * capacity);
     this.words = new Uint32Array(this.state.buffer);
-    this.meta = registry.i32(2);
+    this.meta = registry.i32(3);
     this.wet = registry.u32(capacity ? bodies : 0);
+    this.slices = registry.u8(capacity ? bodies : 0);
+    this.waveData = registry.f64(capacity * MAX_WAVES * WAVE_STRIDE);
+    this.waveWords = new Uint32Array(this.waveData.buffer);
+    this.sampler = new SurfaceSampler(this.state, this.waveData);
   }
 
   get count(): number { return this.meta[0]; }
+  get timeVarying(): boolean { return this.meta[2] > 0; }
+
+  setSlices(slot: number, slices: number): void { this.slices[slot] = slices; }
+
+  nearWaves(bodies: BodyStore, body: number): boolean {
+    const y = bodies.pos[3 * body + 1], extent = bodies.extent[body];
+    for (let w = 0; w < this.meta[1]; w++) {
+      if (this.live[w] === 0) continue;
+      const o = w * W_STRIDE, state = this.state;
+      if (state[o + W_KIND] !== WATER_WAVES || state[o + W_AMPLITUDE] === 0) continue;
+      if (y - extent < state[o + W_D] && y + extent > state[o + W_ORIGIN + 1] - state[o + W_AMPLITUDE]) return true;
+    }
+    return false;
+  }
+
+  private fieldId(data: HeightfieldData): number {
+    const found = this.fieldIds.get(data);
+    if (found !== undefined) return found;
+    if (!Number.isInteger(data.cols) || !Number.isInteger(data.rows) || !Number.isFinite(data.cellX) || !Number.isFinite(data.cellZ)) {
+      fail('physics water: invalid heightfield dimensions');
+    }
+    const field = heightfield(data.cols, data.rows, data.heights, data.cellX, data.cellZ).heightfield!;
+    const id = this.fields.length;
+    this.fields.push(field);
+    this.fieldIds.set(data, id);
+    const dimensions = Float64Array.of(field.cols, field.rows, field.cellX, field.cellZ);
+    const hash = hashWords(2166136261, new Uint32Array(dimensions.buffer), 0, 2 * dimensions.length);
+    this.fieldHashes.push(hashWords(hash, new Uint32Array(field.heights.buffer), 0, 2 * field.heights.length));
+    return id;
+  }
 
   create(def: WaterDef): number {
-    if (def.kind !== 'plane' && def.kind !== 'box') fail('physics water: unknown volume kind');
+    if (def.kind !== 'plane' && def.kind !== 'box' && def.kind !== 'waves' && def.kind !== 'heightfield') {
+      fail('physics water: unknown volume kind');
+    }
+    const slot = this.live.indexOf(0);
+    if (slot < 0) fail(`physics: water capacity ${this.live.length} reached; raise maxWaters`);
     const normal = (def.kind === 'plane' ? def.normal : undefined) ?? [0, 1, 0];
     assertFiniteArray(normal, 3, 'physics water normal');
     const nx = normal[0], ny = normal[1], nz = normal[2];
@@ -124,28 +192,48 @@ export class WaterStore {
       assertFiniteArray(def.max, 3, 'physics water box max');
       for (let k = 0; k < 3; k++) if (!(def.max[k] > def.min[k])) fail('physics water: box max must exceed min on all axes');
     }
-    const offset = def.kind === 'box' ? def.max[1] : def.offset ?? 0;
-    if (!Number.isFinite(offset)) fail('physics water: offset must be finite');
     const density = nonnegative(def.density ?? 1000, 'density');
     const linear = nonnegative(def.linearDrag ?? 1, 'linearDrag');
     const angular = nonnegative(def.angularDrag ?? 1, 'angularDrag');
     const flow = def.velocity ?? [0, 0, 0];
     assertFiniteArray(flow, 3, 'physics water velocity');
 
-    const slot = this.live.indexOf(0);
-    if (slot < 0) fail(`physics: water capacity ${this.live.length} reached; raise maxWaters`);
+    const wave = def.kind === 'waves' ? compileWaves(def.waves) : null;
+    const origin = (def.kind === 'heightfield' ? def.origin : undefined) ?? [0, 0, 0];
+    assertFiniteArray(origin, 3, 'physics water surface origin');
+    const fieldId = def.kind === 'heightfield' ? this.fieldId(def.field) : -1;
+    let offset = 0;
+    if (def.kind === 'plane') offset = def.offset ?? 0;
+    else if (def.kind === 'box') offset = def.max[1];
+    else if (def.kind === 'waves') offset = (def.height ?? 0) + wave!.amplitude;
+    else offset = origin[1] + this.fields[fieldId].maxHeight;
+    if (!Number.isFinite(offset)) fail('physics water: surface elevation must be finite');
     const base = slot * W_STRIDE, state = this.state;
     state[base + W_NX] = nx / length; state[base + W_NY] = ny / length; state[base + W_NZ] = nz / length;
     state[base + W_D] = offset;
     state[base + W_DENSITY] = density;
     state[base + W_LINEAR] = linear; state[base + W_ANGULAR] = angular;
     state[base + W_FLOW] = flow[0]; state[base + W_FLOW + 1] = flow[1]; state[base + W_FLOW + 2] = flow[2];
-    state[base + W_KIND] = def.kind === 'plane' ? WATER_PLANE : WATER_BOX;
+    state[base + W_KIND] = def.kind === 'plane' ? WATER_PLANE : def.kind === 'box' ? WATER_BOX : def.kind === 'waves' ? WATER_WAVES : WATER_FIELD;
     if (def.kind === 'box') {
       for (let k = 0; k < 3; k++) {
         state[base + W_BOUNDS + k] = def.min[k];
         state[base + W_BOUNDS + 3 + k] = def.max[k];
       }
+    } else if (def.kind === 'heightfield') {
+      const field = this.fields[fieldId];
+      state[base + W_SURFACE] = fieldId;
+      state[base + W_ORIGIN] = origin[0]; state[base + W_ORIGIN + 1] = origin[1]; state[base + W_ORIGIN + 2] = origin[2];
+      state[base + W_BOUNDS] = origin[0]; state[base + W_BOUNDS + 2] = origin[2];
+      state[base + W_BOUNDS + 3] = origin[0] + (field.cols - 1) * field.cellX;
+      state[base + W_BOUNDS + 5] = origin[2] + (field.rows - 1) * field.cellZ;
+    } else if (def.kind === 'waves') {
+      this.waveData.set(wave!.data, slot * MAX_WAVES * WAVE_STRIDE);
+      state[base + W_SURFACE] = def.waves.length;
+      state[base + W_ORIGIN + 1] = def.height ?? 0;
+      state[base + W_AMPLITUDE] = wave!.amplitude;
+      state[base + W_CHOP] = wave!.chop;
+      if (wave!.amplitude > 0) this.meta[2]++;
     }
     const handle = (this.generation[slot] << this.slotBits) | slot;
     this.live[slot] = handle;
@@ -173,6 +261,11 @@ export class WaterStore {
     }
     this.live[slot] = 0;
     this.generation[slot] = nextGeneration(this.generation[slot], this.generationLimit);
+    const o = W_STRIDE * slot;
+    if (this.state[o + W_KIND] === WATER_WAVES) {
+      if (this.state[o + W_AMPLITUDE] > 0) this.meta[2]--;
+      this.waveData.fill(0, slot * MAX_WAVES * WAVE_STRIDE, (slot + 1) * MAX_WAVES * WAVE_STRIDE);
+    }
     this.state.fill(0, W_STRIDE * slot, W_STRIDE * (slot + 1));
     this.meta[0]--;
     while (this.meta[1] > 0 && this.live[this.meta[1] - 1] === 0) this.meta[1]--;
@@ -200,8 +293,41 @@ export class WaterStore {
       if (this.live[w] === 0) continue;
       h = Math.imul(h ^ this.live[w], 16777619);
       h = hashWords(h, this.words, 2 * W_STRIDE * w, 2 * W_STRIDE * (w + 1));
+      const o = W_STRIDE * w, kind = this.state[o + W_KIND];
+      if (kind === WATER_WAVES) {
+        const start = 2 * w * MAX_WAVES * WAVE_STRIDE;
+        h = hashWords(h, this.waveWords, start, start + 2 * WAVE_STRIDE * this.state[o + W_SURFACE]);
+      } else if (kind === WATER_FIELD) {
+        h = Math.imul(h ^ this.fieldHashes[this.state[o + W_SURFACE]], 16777619);
+      }
     }
-    return hashWords(h, this.wet, 0, high);
+    h = hashWords(h, this.wet, 0, high);
+    for (let b = 0; b < high; b++) h = Math.imul(h ^ this.slices[b], 16777619);
+    return h;
+  }
+
+  private fitSurface(w: number, step: Float64Array): void {
+    const state = this.state, o = w * W_STRIDE;
+    const sampler = this.sampler, at = sampler.at, result = sampler.result, props = this.planeProperties;
+    const field = state[o + W_KIND] === WATER_FIELD;
+    if (field) sampler.useField(this.fields[state[o + W_SURFACE]], o + W_ORIGIN);
+    else sampler.useWaves(w, state[o + W_SURFACE]);
+    at[2] = step[2]; at[3] = state[o + W_ORIGIN + 1]; at[4] = state[o + W_CHOP];
+    const b = this.bounded.shapeBounds, origin = this.origin;
+    const x = origin[0] + 0.5 * (b[0] + b[3]), z = origin[2] + 0.5 * (b[2] + b[5]);
+    at[0] = x; at[1] = z; sampler.sample();
+    const center = result[SURFACE_Y];
+    props[4] += result[SURFACE_VX]; props[5] += result[SURFACE_VY]; props[6] += result[SURFACE_VZ];
+    at[0] = origin[0] + b[0]; sampler.sample(); const left = result[SURFACE_Y];
+    at[0] = origin[0] + b[3]; sampler.sample(); const right = result[SURFACE_Y];
+    at[0] = x; at[1] = origin[2] + b[2]; sampler.sample(); const front = result[SURFACE_Y];
+    at[1] = origin[2] + b[5]; sampler.sample(); const back = result[SURFACE_Y];
+    const dx = (right - left) / (b[3] - b[0]), dz = (back - front) / (b[5] - b[2]);
+    const inv = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+    // Average the two Simpson quadratics to fit the equivalent waterplane.
+    const height = center + ((left - center) + (right - center) + (front - center) + (back - center)) / 12;
+    props[0] = -dx * inv; props[1] = inv; props[2] = -dz * inv;
+    props[3] = inv * (height - origin[1] - dx * (x - origin[0]) - dz * (z - origin[2]));
   }
 
   private stiffenRotation(shape: Shape, normal: Float64Array): void {
@@ -235,6 +361,7 @@ export class WaterStore {
     const state = this.state, p = 3 * b, bo = 4 * b;
     const bx = bodies.pos[p], by = bodies.pos[p + 1], bz = bodies.pos[p + 2];
     const pose = this.pose, plane = this.plane, sample = this.sample, chosen = this.chosen;
+    const props = this.planeProperties, chosenProps = this.chosenProperties;
     const gx = -gravity[0], gy = -gravity[1], gz = -gravity[2], im = bodies.invMassVec;
     const angularStiffness = this.angularStiffness;
     angularStiffness.fill(0);
@@ -259,23 +386,35 @@ export class WaterStore {
         const nx = state[o + W_NX], ny = state[o + W_NY], nz = state[o + W_NZ];
         const d = state[o + W_D] - (nx * px + ny * py + nz * pz);
         if (d <= -shape.boundingRadius) continue;
-        if (state[o + W_KIND] === WATER_BOX) {
+        props[0] = nx; props[1] = ny; props[2] = nz; props[3] = d;
+        props[4] = state[o + W_FLOW]; props[5] = state[o + W_FLOW + 1]; props[6] = state[o + W_FLOW + 2];
+        const kind = state[o + W_KIND];
+        if (kind !== WATER_PLANE) {
           if (!bounded) {
             this.origin[0] = px; this.origin[1] = py; this.origin[2] = pz;
             this.bounded.prepare(shape, pose);
             bounded = true;
           }
+        }
+        if (kind === WATER_BOX) {
           this.bounded.box(shape, this.origin, state, o + W_BOUNDS, sample);
         } else {
-          quatRotateInv(plane, 0, pose, 3, nx, ny, nz);
-          plane[3] = d;
-          submergedPlane(shape, plane, sample);
+          if (kind !== WATER_PLANE) this.fitSurface(w, step);
+          const slices = this.slices[b], field = kind === WATER_FIELD;
+          if (kind !== WATER_PLANE && (slices > 1 || field && !this.bounded.containsFootprint(this.origin, state, o + W_BOUNDS))) {
+            this.bounded.surface(shape, this.origin, state, field ? o + W_BOUNDS : -1, this.sampler, slices, sample);
+            sample[SUB_AREA] /= props[1];
+          } else {
+            quatRotateInv(plane, 0, pose, 3, props[0], props[1], props[2]);
+            plane[3] = props[3];
+            submergedPlane(shape, plane, sample);
+          }
         }
         if (sample[SUB_VOLUME] <= 0) continue;
         mask |= 1 << w;
         // A shape displaces fluid once in overlapping waters. The wider
         // immersion wins and equal volumes keep the lower slot.
-        if (sample[SUB_VOLUME] > chosen[SUB_VOLUME]) { selected = o; chosen.set(sample); }
+        if (sample[SUB_VOLUME] > chosen[SUB_VOLUME]) { selected = o; chosen.set(sample); chosenProps.set(props); }
       }
       if (selected < 0) continue;
       const wet = chosen[SUB_VOLUME], density = state[selected + W_DENSITY];
@@ -285,8 +424,8 @@ export class WaterStore {
       mx += (pose[0] + this.arm[0]) * mass;
       my += (pose[1] + this.arm[1]) * mass;
       mz += (pose[2] + this.arm[2]) * mass;
-      const nx = state[selected + W_NX], ny = state[selected + W_NY], nz = state[selected + W_NZ];
-      const sx = state[selected + W_FLOW], sy = state[selected + W_FLOW + 1], sz = state[selected + W_FLOW + 2];
+      const nx = chosenProps[0], ny = chosenProps[1], nz = chosenProps[2];
+      const sx = chosenProps[4], sy = chosenProps[5], sz = chosenProps[6];
       kx += area * nx; ky += area * ny; kz += area * nz;
       surfaceSpeed += area * (nx * sx + ny * sy + nz * sz);
       const pressure = area * (gx * nx + gy * ny + gz * nz);
