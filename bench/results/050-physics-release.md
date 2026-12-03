@@ -36,4 +36,31 @@ node tools/bench.ts --suite physics --physics-phases match-scan --physics-scenes
 node tools/bench.ts --suite physics --physics-phases match-time --physics-scenes bin --reps 9 --out 050-bin-release
 ```
 
-The existing six development comparisons and this corrected `bin` series cover every scene in the matched-accuracy physics workload. The release-wide A/A calibration and timing series are tracked separately.
+## Nine paired repetitions on the six other scenes
+
+The Apple M5 ran on AC power with Node 26.13.0 and headless Chrome 158.0.8127.36. The measured source was `ad06bcb`. Jolt 1.1.2 used four collision steps, 20 velocity steps, two position steps and 1 mm penetration slop. Both engines passed the two stack controls and CCD under the settings shown, then passed the scene-specific accuracy checks. Timing rechecked the final pose hash against the separate analysis. The data also include each engine's defaults and their qualification results.
+
+The times are medians of nine whole-scene mean steps. Ratios are the medians of the nine paired Jolt/Zorza step ratios. Wins count pairs in which Zorza took less time.
+
+| Scene | Zorza setting selected by the scan | Node Zorza / Jolt (ms) | Node ratio · wins | Chrome Zorza / Jolt (ms) | Chrome ratio · wins |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `pile1000` | `substeps: 1` | 2.038 / 2.981 | 1.62× · 7/9 | 1.638 / 2.654 | 1.66× · 9/9 |
+| `rest2000` | `substeps: 2, collisionSubsteps: 1` | 0.478 / 2.582 | 4.87× · 9/9 | 0.362 / 2.445 | 6.18× · 9/9 |
+| `cylinders200` | Default | 0.862 / 6.970 | 7.79× · 9/9 | 0.796 / 7.269 | 9.23× · 9/9 |
+| `rays1000` | `substeps: 1` | 1.120 / 2.594 | 2.54× · 9/9 | 1.134 / 3.508 | 3.15× · 9/9 |
+| `chain20` | `substeps: 8` | 0.311 / 0.471 | 1.69× · 9/9 | 0.231 / 0.419 | 1.82× · 9/9 |
+| `pour` | `contactSlop: 0.003` | 1.433 / 24.859 | 17.00× · 9/9 | 1.220 / 23.743 | 19.45× · 9/9 |
+
+Eleven of the twelve rows met the numerical thresholds of at least eight wins and a 5% paired median advantage. On `pile1000` in Node the selected setting won 7/9. Default Zorza also qualified on that scene and won 8/9 at 1.32× in Node and 9/9 at 1.37× in Chrome.
+
+In `rays1000` both engines made all 30,000 required hits in every repetition, with zero mismatches on the 25 analytic probes. Jolt's worst probe error was 0.02244 mm and Zorza's was below 0.000001 mm. Query-only time in ms was 0.333 / 0.152 in Node and 0.322 / 0.201 in Chrome, in Zorza/Jolt order. Step plus query in the same order was 1.453 / 2.746 in Node and 1.463 / 3.705 in Chrome.
+
+In `pour` both engines retained all 200 cylinders in both runtimes. Zorza's selected setting left one cylinder awake at the horizon, compared with 189 at default Zorza settings. Qualified Jolt slept from step 979. The selected Zorza and Jolt final maximum overlaps were 3.117 mm and 3.512 mm.
+
+The times are diagnostic. The preflight observed 0.53–1.06 foreign CPU cores, and an external Chromium process reached 7.30 cores in the Node samples and 8.44 in the Chrome samples. The standalone matched-accuracy runner records background load and has no separate A/A calibration. The raw timing exports retain CPU percentages and generalize unrelated process names. [Host preflight](raw/050-six-release-evidence/host-before-timing.json) · [Accuracy scan](raw/050-six-release-evidence/match-scan.json) · [Node measurements and controls](raw/050-six-release-evidence/match-time-node.json) · [Chrome measurements and controls](raw/050-six-release-evidence/match-time-Chrome.json)
+
+```sh
+scenes_3d=pile1000,rest2000,cylinders200,rays1000,chain20,pour
+node tools/bench.ts --suite physics --physics-phases match-scan --physics-engines engine,jolt --physics-scenes "$scenes_3d" --physics-jobs 2 --out 050-six-release
+node tools/bench.ts --suite physics --physics-phases match-time --physics-engines engine,jolt --physics-scenes "$scenes_3d" --reps 9 --skip-build --out 050-six-release
+```
