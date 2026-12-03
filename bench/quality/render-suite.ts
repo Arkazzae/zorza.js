@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement } from './look-parity.ts';
+import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement, type RenderPictures } from './look-parity.ts';
+import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
+import { judgePostFrame, postControlScenes, type PostMeasurements } from './post-parity.ts';
 import type { Picture } from './metrics.ts';
 
 const REFERENCES = ['three-webgpu', 'babylon-webgpu'] as const;
@@ -18,9 +20,9 @@ interface RenderParityOptions {
   width: number;
   height: number;
   scenes: string[];
-  candidate?: string;
+  candidates: string[];
   retries: number;
-  engineHash: string;
+  candidateHashes: Record<string, string>;
   versions: Record<string, string>;
   helpers: {
     startServer(): Promise<{ port: number; close(): Promise<void> }>;
@@ -35,26 +37,30 @@ interface RenderParityOptions {
 }
 
 interface CapturedFrame { path: string; picture: Picture }
-interface Capture { frames: Map<Frame, CapturedFrame>; error?: string; version?: string; attempts: number }
+interface Capture { frames: Map<Frame, CapturedFrame>; error?: string; attempts: number }
 interface ParityCell extends RenderFrameJudgement {
   scene: string;
   frame: Frame;
   images: Record<string, string | null>;
   captureErrors: Record<string, string>;
   attempts: Record<string, number>;
+  shadow?: ShadowJudgement['shadow'];
+  controlImages?: Record<string, string | null>;
+  controls?: Record<string, Record<string, string | null>>;
+  post?: PostMeasurements;
 }
 
 export async function runRenderParity(options: RenderParityOptions): Promise<{ passed: boolean; cells: number }> {
   const { width, height, helpers: h } = options;
-  const candidate = options.candidate ?? 'zorza';
-  const engines = [candidate, ...REFERENCES];
+  const candidates = options.candidates;
+  const engines = [...candidates, ...REFERENCES];
   const resultsDir = join(options.benchDir, 'results');
   const shotsDir = join(options.benchDir, '.shots', options.name + '-look-parity');
   await mkdir(resultsDir, { recursive: true });
   console.log(`look parity: ${options.scenes.length} scene(s) × ${engines.join(', ')} at ${width}×${height}`);
 
   const server = await h.startServer();
-  const cells: ParityCell[] = [];
+  const allCells = new Map(candidates.map(candidate => [candidate, [] as ParityCell[]]));
   const versions = new Set<string>();
   const capture = async (engine: string, scene: string, frames: readonly Frame[]): Promise<Capture> => {
     let error = '';
@@ -78,7 +84,8 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           await writeFile(path, png);
           images.set(frame, { path: relative(options.root, path), picture });
         }
-        return { frames: images, version: browser.version, attempts: attempt };
+        if (browser.version) versions.add(browser.version);
+        return { frames: images, attempts: attempt };
       } catch (reason) {
         error = (reason instanceof Error ? reason.message : String(reason)).slice(0, 1000);
         console.log(`look parity: ${engine} ${scene} launch ${attempt} failed (${error.split('\n')[0]})`);
@@ -92,50 +99,88 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
   try {
     for (const scene of options.scenes) {
       const frames: readonly Frame[] = scene === 'load' || scene === 'load:ktx2' ? ['first'] : LOOK_PARITY_FRAMES;
-      const [tested, three, babylon] = await captureAll(scene, frames);
-      for (const frame of frames) {
-        const a = tested.frames.get(frame), b = three.frames.get(frame), c = babylon.frames.get(frame);
-        const result = judgeRenderFrame(a?.picture ?? null, b?.picture ?? null, c?.picture ?? null);
+      const post = postControlScenes(scene);
+      const shadowsOff = scene === 'shadows' ? 'shadows:shadows=0' : null;
+      const referenceCaptures = new Map<string, [Capture, Capture]>();
+      for (const path of new Set([scene, shadowsOff, post?.off, post?.bloom, post?.dof])) {
+        if (path) referenceCaptures.set(path, [await capture(REFERENCES[0], path, frames), await capture(REFERENCES[1], path, frames)]);
+      }
+      for (const candidate of candidates) {
+        const rows = [candidate, ...REFERENCES];
+        const captures = new Map<string, [Capture, Capture, Capture]>();
+        for (const [path, [three, babylon]] of referenceCaptures) captures.set(path, [await capture(candidate, path, frames), three, babylon]);
+        const [tested, three, babylon] = captures.get(scene)!;
         const captureErrors: ParityCell['captureErrors'] = {};
-        if (tested.error) captureErrors[candidate] = tested.error;
-        if (three.error) captureErrors['three-webgpu'] = three.error;
-        if (babylon.error) captureErrors['babylon-webgpu'] = babylon.error;
-        cells.push({
-          scene, frame, ...result,
-          images: { [candidate]: a?.path ?? null, 'three-webgpu': b?.path ?? null, 'babylon-webgpu': c?.path ?? null },
-          captureErrors, attempts: { [candidate]: tested.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
-        });
-        console.log(`look parity: ${scene} frame ${frame} ${result.verdict}`);
+        for (const [path, variants] of captures) {
+          variants.forEach((row, i) => { if (row.error) captureErrors[path === scene ? rows[i] : `${path}/${rows[i]}`] = row.error; });
+        }
+        for (const frame of frames) {
+          const frameAt = (path: string) => captures.get(path)!.map(row => row.frames.get(frame));
+          const pictures = (path: string): RenderPictures => {
+            const [a, b, c] = frameAt(path);
+            return [a?.picture ?? null, b?.picture ?? null, c?.picture ?? null];
+          };
+          const images = (path: string): Record<string, string | null> =>
+            Object.fromEntries(frameAt(path).map((shot, i) => [rows[i], shot?.path ?? null]));
+          const on = pictures(scene);
+          const result = post && frame !== 'first'
+            ? judgePostFrame(on, pictures(post.off), post.bloom ? pictures(post.bloom) : null, post.dof ? pictures(post.dof) : null, frame)
+            : shadowsOff ? judgeShadowFrame(on, pictures(shadowsOff)) : judgeRenderFrame(...on);
+          const controls = post ? Object.fromEntries(
+            Object.entries(post).flatMap(([effect, path]) => path ? [[effect, images(path)]] : [])) : undefined;
+          allCells.get(candidate)!.push({
+            scene, frame, ...result,
+            images: images(scene), ...(controls ? { controls } : {}),
+            ...(shadowsOff ? { controlImages: images(shadowsOff) } : {}),
+            captureErrors, attempts: { [candidate]: tested.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
+          });
+          console.log(`look parity: ${candidate} ${scene} frame ${frame} ${result.verdict}`);
+        }
       }
     }
   } finally { await server.close(); }
 
-  const passed = cells.length > 0 && cells.every(cell => cell.verdict === 'agrees');
-  const qualifyingResolution = width === 1920 && height === 1080;
-  const report = { engineHash: options.engineHash, candidate, width, height, browser: [...versions], versions: options.versions,
-    qualifyingResolution, passed, tolerance: LOOK_PARITY_TOLERANCE, cells };
-  const path = join(resultsDir, options.name + '-look-parity');
-  await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
-  const dist = (distance: { mean: number; local: number } | null): string => distance ? `${distance.mean.toFixed(2)} / ${distance.local.toFixed(2)}` : '—';
-  await writeFile(path + '.md', [
-    '# Render look parity', '',
-    `Frame size ${width}×${height}. Mean tolerance ${LOOK_PARITY_TOLERANCE.mean} and local tolerance ${LOOK_PARITY_TOLERANCE.local}.`,
-    qualifyingResolution ? 'Release resolution.' : 'Diagnostic resolution.', '',
-    `| Scene | Frame | ${candidate} ↔ three.js | ${candidate} ↔ Babylon.js | References | Verdict |`,
-    '|---|---:|---:|---:|---:|---|',
-    ...cells.map(cell => `| ${cell.scene} | ${cell.frame} | ${dist(cell.distances.three)} | ${dist(cell.distances.babylon)} | ${dist(cell.distances.references)} | ${cell.verdict} |`),
-    '',
-  ].join('\n'));
-  console.log(`look parity: wrote ${relative(options.root, path)}.json and .md`);
-  return { passed, cells: cells.length };
-
-  async function captureAll(scene: string, frames: readonly Frame[]): Promise<[Capture, Capture, Capture]> {
-    const launches: Capture[] = [];
-    for (const engine of engines) {
-      const launch = await capture(engine, scene, frames);
-      if (launch.version) versions.add(launch.version);
-      launches.push(launch);
-    }
-    return [launches[0], launches[1], launches[2]];
+  let allPassed = true, count = 0;
+  for (const [candidate, cells] of allCells) {
+    const passed = cells.length > 0 && cells.every(cell => cell.verdict === 'agrees');
+    const qualifyingResolution = width === 1920 && height === 1080;
+    const report = { engineHash: options.candidateHashes[candidate], candidate, width, height, browser: [...versions], versions: options.versions,
+      qualifyingResolution, passed, tolerance: LOOK_PARITY_TOLERANCE, cells };
+    const suffix = candidates.length === 1 ? '' : '-' + encodeURIComponent(candidate);
+    const path = join(resultsDir, options.name + suffix + '-look-parity');
+    await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
+    const dist = (distance: { mean: number; local: number } | null): string => distance ? `${distance.mean.toFixed(2)} / ${distance.local.toFixed(2)}` : '—';
+    const shadowRows = cells.filter(cell => cell.shadow);
+    const postCells = cells.filter(cell => cell.controls);
+    await writeFile(path + '.md', [
+      '# Render look parity', '',
+      `Frame size ${width}×${height}. Mean tolerance ${LOOK_PARITY_TOLERANCE.mean} and local tolerance ${LOOK_PARITY_TOLERANCE.local}.`,
+      qualifyingResolution ? 'Release resolution.' : 'Diagnostic resolution.', '',
+      `| Scene | Frame | ${candidate} ↔ three.js | ${candidate} ↔ Babylon.js | References | Verdict |`,
+      '|---|---:|---:|---:|---:|---|',
+      ...cells.map(cell => `| ${cell.scene} | ${cell.frame} | ${dist(cell.distances.three)} | ${dist(cell.distances.babylon)} | ${dist(cell.distances.references)} | ${cell.verdict} |`),
+      ...(shadowRows.length ? ['', 'Shadow-mask agreement over pixels visible in both controls.', '',
+        '| Frame | Candidate and three.js | Candidate and Babylon.js | References |', '|---:|---:|---:|---:|',
+        ...shadowRows.map(({ frame, shadow }) => `| ${frame} | ${(100 * shadow!.three.agreement).toFixed(2)}% | ${(100 * shadow!.babylon.agreement).toFixed(2)}% | ${(100 * shadow!.references.agreement).toFixed(2)}% |`),
+      ] : []),
+      '',
+      ...(postCells.length ? [
+        '## Post-processing controls', '',
+        'The main table shows the effects-off distances. The rows below compare bloom-only and depth-of-field-only against that frame.', '',
+        '| Scene | Frame | Bloom candidate overall / ring | Bloom refs overall / ring | DoF near / far widths (px, candidate / three / Babylon) | Result |',
+        '|---|---:|---|---|---|---|',
+        ...postCells.map(cell => {
+          const bloom = cell.post?.bloom, dof = cell.post?.dof;
+          const percentages = (p: { overallPercent: number; worstRingPercent: number }): string => `${p.overallPercent.toFixed(2)}% / ${p.worstRingPercent.toFixed(2)}%`;
+          const widths = (xs: number[]): string => xs.map(x => x.toFixed(2)).join(' / ');
+          return `| ${cell.scene} | ${cell.frame} | ${bloom ? percentages(bloom) : '—'} | ${bloom ? percentages(bloom.references) : '—'} | ${dof ? `near ${widths(dof.nearPx)} and far ${widths(dof.farPx)}` : '—'} | ${cell.note || cell.verdict} |`;
+        }),
+        '',
+      ] : []),
+    ].join('\n'));
+    console.log(`look parity: wrote ${relative(options.root, path)}.json and .md`);
+    allPassed &&= passed;
+    count += cells.length;
   }
+  return { passed: allPassed && count > 0, cells: count };
 }

@@ -4,12 +4,16 @@
 // and the screenshot see the same state at the same frame.
 
 import { createRng, srgb } from './rng.ts';
-import { box, builder, capsule, cylinder, finish, plane, sphere, torus, triangleCount } from './geometry.ts';
+import { box, builder, capsule, cylinder, finish, grid, plane, sphere, torus, triangleCount } from './geometry.ts';
 import { checker, planks, softDot, uvGrid } from './textures.ts';
 import { BENCH_HEMISPHERE } from './lighting.ts';
+import { SHADOW_LIGHTING } from './shadow-lighting.ts';
+import { createAnimBlendUpdate } from './animblend.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render'] as const;
+import { buildPostScene, postEffects } from './post-scene.ts';
+
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -219,6 +223,10 @@ export const JOINTS = 40;
 const BODY_HEIGHT = 1.8;
 
 export function buildSkinned200(): Scene {
+  return buildSpineScene('skinned200', SKINNED_COUNT, JOINTS);
+}
+
+function buildSpineScene(name: string, C: number, jointCount: number): Scene & { skinned: SkinnedSet } {
   const textures: TextureData[] = [checker('checker', 256, 8, [170, 168, 160], [95, 92, 88]), uvGrid('uvgrid', 256)];
   const materials: MaterialData[] = [
     { name: 'ground', color: [1, 1, 1], roughness: 0.9, metallic: 0, map: 0 },
@@ -226,14 +234,14 @@ export function buildSkinned200(): Scene {
   ];
   const meshes: MeshData[] = [];
   let b = builder(); plane(b, 80, 60, 4, 4, 20); meshes.push(finish(b, 'ground'));
-  const seg = BODY_HEIGHT / (JOINTS - 1);
+  const seg = BODY_HEIGHT / (jointCount - 1);
   // Uniform cubic B-spline weights over the four joints around the vertex height: smooth, sum 1.
   const skin = (p: [number, number, number]): { j: number[]; w: number[] } => {
-    const t = Math.min(JOINTS - 1 - 1e-6, Math.max(0, p[1] / seg));
+    const t = Math.min(jointCount - 1 - 1e-6, Math.max(0, p[1] / seg));
     const j0 = Math.floor(t), f = t - j0;
     const w = [(1 - f) ** 3 / 6, (3 * f ** 3 - 6 * f ** 2 + 4) / 6, (-3 * f ** 3 + 3 * f ** 2 + 3 * f + 1) / 6, f ** 3 / 6];
     const acc = new Map<number, number>();
-    for (let k = 0; k < 4; k++) { const j = Math.min(JOINTS - 1, Math.max(0, j0 - 1 + k)); acc.set(j, (acc.get(j) ?? 0) + w[k]); }
+    for (let k = 0; k < 4; k++) { const j = Math.min(jointCount - 1, Math.max(0, j0 - 1 + k)); acc.set(j, (acc.get(j) ?? 0) + w[k]); }
     const js = [...acc.keys()], ws = [...acc.values()];
     while (js.length < 4) { js.push(0); ws.push(0); }
     return { j: js, w: ws };
@@ -247,15 +255,17 @@ export function buildSkinned200(): Scene {
   st.add(0, 0, 0, 0, 0);
   const statics = st.done();
 
-  const parents = new Int16Array(JOINTS), rest = new Float32Array(JOINTS * 3), invBind = new Float32Array(JOINTS * 16);
-  for (let j = 0; j < JOINTS; j++) {
+  const parents = new Int16Array(jointCount), rest = new Float32Array(jointCount * 3), invBind = new Float32Array(jointCount * 16);
+  for (let j = 0; j < jointCount; j++) {
     parents[j] = j - 1;
     rest[j * 3 + 1] = j === 0 ? 0 : seg;
     const o = j * 16;
     invBind[o] = invBind[o + 5] = invBind[o + 10] = invBind[o + 15] = 1;
     invBind[o + 13] = -j * seg;
   }
-  const C = SKINNED_COUNT, COLS = 20;
+  const COLS = 20;
+  const centerRow = (Math.ceil(C / COLS) - 1) / 2;
+  const cameraZ = C === SKINNED_COUNT ? 24 : 30;
   const placement = new Float32Array(C * 4);
   const phase = new Float32Array(C);
   const rng = createRng(11);
@@ -263,11 +273,11 @@ export function buildSkinned200(): Scene {
     const gx = c % COLS, gz = Math.floor(c / COLS);
     placement[c * 4] = (gx - (COLS - 1) / 2) * 2.0 + (rng() - 0.5) * 0.6;
     placement[c * 4 + 1] = 0;
-    placement[c * 4 + 2] = (gz - 4.5) * 2.2 + (rng() - 0.5) * 0.6;
+    placement[c * 4 + 2] = (gz - centerRow) * 2.2 + (rng() - 0.5) * 0.6;
     placement[c * 4 + 3] = rng() * Math.PI * 2;
     phase[c] = rng() * Math.PI * 2;
   }
-  const skinned: SkinnedSet = { mesh: 1, material: 1, count: C, jointCount: JOINTS, parents, restTranslation: rest, inverseBind: invBind, placement };
+  const skinned: SkinnedSet = { mesh: 1, material: 1, count: C, jointCount, parents, restTranslation: rest, inverseBind: invBind, placement };
   const lights: LightData[] = [];
   const lp: number[] = [];
   for (let k = 0; k < 4; k++) {
@@ -276,30 +286,35 @@ export function buildSkinned200(): Scene {
     lp.push(Math.cos(a) * 18, 14, Math.sin(a) * 14);
   }
   return {
-    name: 'skinned200', meshes, textures, materials, statics, lights, lightPositions: fixedLights(lights, lp), lightsMove: false,
+    name, meshes, textures, materials, statics, lights, lightPositions: fixedLights(lights, lp), lightsMove: false,
     instances: null, skinned, fovY: FOV, near: 0.1, far: 1500, clear: CLEAR, chunkSize: 16,
     triangles: staticTriangles(meshes, statics) + C * triangleCount(body),
     camera(frame, out) {
       const t = frame / 60;
-      setPose(out, 7 * Math.sin(0.1 * t), 7, 24, 0, 1.2, 0);
+      setPose(out, 7 * Math.sin(0.1 * t), 7, cameraZ, 0, 1.2, 0);
     },
     update(frame: number, arrays: FrameArrays) {
       const t = frame * STEP;
       const q = arrays.jointRotations;
       for (let c = 0; c < C; c++) {
         const ph = phase[c];
-        for (let j = 0; j < JOINTS; j++) {
+        for (let j = 0; j < jointCount; j++) {
           // Swaying spine: a rotation about Z then X per joint, travelling waves along the chain.
           const az = 0.5 * (0.07 * Math.sin(2.1 * t + 0.35 * j + ph));
           const ax = 0.5 * (0.05 * Math.sin(1.7 * t + 0.28 * j + 1.3 * ph));
           const cz = Math.cos(az), sz = Math.sin(az), cx = Math.cos(ax), sx = Math.sin(ax);
           // qz(az) · qx(ax)
-          const o = (c * JOINTS + j) * 4;
+          const o = (c * jointCount + j) * 4;
           q[o] = cz * sx; q[o + 1] = sz * sx; q[o + 2] = sz * cx; q[o + 3] = cz * cx;
         }
       }
     },
   };
+}
+
+function buildAnimBlend(): Scene {
+  const scene = buildSpineScene('animblend', 300, 60);
+  return { ...scene, update: createAnimBlendUpdate(scene.skinned) };
 }
 
 // ---------------------------------------------------------------------------
@@ -395,6 +410,80 @@ export function buildParticles100k(): Scene {
   };
 }
 
+function buildMaterials(): Scene {
+  const count = 256, size = 1024, stride = 17;
+  // Offset views give each upload a distinct 1024² pattern. Sharing source storage keeps the
+  // fixture's JS backing buffer at 4 MiB while every adapter creates all 256 GPU textures.
+  const backing = new Uint8Array((size * size + (count - 1) * stride) * 4);
+  for (let p = 0; p < backing.length / 4; p++) {
+    const x = p % size, y = Math.floor(p / size) % size;
+    const stripe = ((x >>> 5) ^ (y >>> 5)) & 1;
+    backing[p * 4] = 60 + (x * 3 + y) % 120 + 60 * stripe;
+    backing[p * 4 + 1] = 70 + (x + y * 2) % 132;
+    backing[p * 4 + 2] = 75 + (x + y) % 108 + 48 * (1 - stripe);
+    backing[p * 4 + 3] = 255;
+  }
+  const textures: TextureData[] = [], materials: MaterialData[] = [];
+  for (let i = 0; i < count; i++) {
+    const pixels = backing.subarray(i * stride * 4, (i * stride + size * size) * 4);
+    textures.push({ name: `map-${i}`, width: size, height: size, pixels, srgb: true });
+    materials.push({ name: `material-${i}`, color: [0.35 + (i % 5) * 0.15, 0.4 + (i % 7) * 0.1, 0.3 + (i % 3) * 0.25],
+      roughness: 0.35 + (i % 8) * 0.08, metallic: (i % 4) * 0.15, map: i });
+  }
+  const b = builder(); box(b, 0.7, 0.7, 0.7);
+  const tile = finish(b, 'tile');
+  const meshes = [tile, { ...tile, name: 'swatch' }];
+  const list = new StaticList();
+  for (let i = 0; i < 4000; i++) list.add(0, i % count, (i % 80 - 39.5) * 1.1, 0, (Math.floor(i / 80) - 24.5) * 1.1);
+  const statics = list.done();
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) positions.set([(i % 16 - 7.5) * 1.55, 1.5, (Math.floor(i / 16) - 7.5) * 1.55], i * 3);
+  return {
+    name: 'materials', meshes, materials, textures, statics, materialSwaps: { mesh: 1, positions },
+    lights: [{ color: [1, 1, 1], intensity: 6200, range: 160 }], lightPositions: new Float32Array([-8, 39, 12]), lightsMove: false,
+    instances: null, skinned: null, fovY: FOV, near: 0.1, far: 180, clear: CLEAR, chunkSize: 16,
+    triangles: staticTriangles(meshes, statics),
+    camera(frame, out) { const a = frame * 0.0015; setPose(out, 41 * Math.sin(a), 29, 41 * Math.cos(a), 0, 0, 0); },
+    update() {},
+  };
+}
+
+function buildBlend(): Scene {
+  const b = builder();
+  grid(b, 1, 1, (u, v, out) => { out.p = [u - 0.5, 0.5 - v, 0]; out.n = [0, 0, 1]; });
+  const meshes = [finish(b, 'card')];
+  const size = 64, pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) / size, v = (y + 0.5) / size;
+    const distance = Math.abs(u - 0.5);
+    const leaf = distance < Math.sin(Math.PI * v) * (0.25 + 0.08 * Math.cos(v * 24)) || distance < 0.026;
+    pixels[(y * size + x) * 4 + 3] = leaf ? 255 : 0;
+  }
+  const list = new StaticList();
+  for (let row = 0; row < 25; row++) for (let column = 0; column < 40; column++) {
+    const x = (column - 19.5) * 1.15, y = (row - 12) * 1.15;
+    for (let layer = 0; layer < 5; layer++) {
+      list.add(0, layer % 2, x + 0.06 * layer, y + 0.03 * layer, -1.6 + layer * 0.55, 0, 0.8);
+    }
+    list.add(0, 2, x - 0.35, y, -0.75, 0, 0.9);
+    list.add(0, 2, x + 0.34, y + 0.14, 0.3, 0, 0.75);
+  }
+  const statics = list.done();
+  return {
+    name: 'blend', meshes, statics, textures: [{ name: 'leaf', width: size, height: size, pixels, srgb: true }],
+    materials: [
+      { name: 'amber', color: [0.85, 0.44, 0.17], metallic: 0, roughness: 0.55, alpha: { mode: 'blend', opacity: 0.36 } },
+      { name: 'blue', color: [0.17, 0.44, 0.85], metallic: 0, roughness: 0.55, alpha: { mode: 'blend', opacity: 0.46 } },
+      { name: 'foliage', color: [0.24, 0.54, 0.13], metallic: 0, roughness: 0.9, map: 0, alpha: { mode: 'mask', cutoff: 0.5 } },
+    ],
+    lights: [{ color: [1, 1, 1], intensity: 2700, range: 120 }], lightPositions: new Float32Array([-8, 8, 28]), lightsMove: false,
+    instances: null, skinned: null, fovY: FOV, near: 0.1, far: 140, clear: CLEAR, chunkSize: 16,
+    triangles: staticTriangles(meshes, statics),
+    camera(frame, out) { setPose(out, 10 * Math.sin(frame / 180), 3 * Math.cos(frame / 240), 30, 0, 0, 0); },
+    update() {},
+  };
+}
+
 function buildAnchors(): Scene {
   const b = builder();
   box(b, 0.7, 0.7, 0.7);
@@ -422,16 +511,57 @@ function buildAnchors(): Scene {
   };
 }
 
-export async function buildScene(name: string): Promise<Scene> {
+function buildShadows(): Scene {
+  const floor = builder(), boxProp = builder(), pillar = builder();
+  plane(floor, 220, 220, 8, 8, 1);
+  box(boxProp, 1.65, 1.1, 1.25);
+  box(pillar, 0.9, 2.8, 0.85);
+  const meshes = [finish(floor, 'ground'), finish(boxProp, 'block'), finish(pillar, 'pillar')];
+  const materials: MaterialData[] = [
+    { name: 'ground', color: [0.48, 0.46, 0.42], roughness: 0.95, metallic: 0 },
+    { name: 'stone', color: [0.54, 0.57, 0.58], roughness: 0.85, metallic: 0 },
+    { name: 'terracotta', color: [0.52, 0.25, 0.14], roughness: 0.87, metallic: 0 },
+  ];
+  const placement = new StaticList();
+  placement.add(0, SHADOW_LIGHTING.groundMaterial, 0, 0, 0);
+  const rng = createRng(31);
+  for (let z = 0; z < 40; z++) for (let x = 0; x < 50; x++) {
+    const mesh = rng() < 0.65 ? 1 : 2;
+    const scale = 0.8 + rng() * 0.5;
+    placement.add(mesh, mesh, (x - 24.5) * 2.8 + rng() - 0.5, -meshes[mesh].min[1] * scale,
+      (z - 19.5) * 2.8 + rng() - 0.5, rng() * 2 * Math.PI, scale);
+  }
+  const statics = placement.done();
+  return {
+    name: 'shadows', meshes, materials, statics, textures: [], instances: null, skinned: null,
+    lights: [], lightPositions: new Float32Array(0), lightsMove: false, shadowLighting: SHADOW_LIGHTING,
+    fovY: FOV, near: 0.3, far: 180, clear: CLEAR, chunkSize: 16, triangles: staticTriangles(meshes, statics),
+    camera(frame, out) {
+      const angle = frame * 0.0035;
+      setPose(out, 56 * Math.sin(angle), 15 + 3 * Math.cos(2 * angle), 56 * Math.cos(angle), 0, 1.3, 0);
+    },
+    update() {},
+  };
+}
+
+export async function buildScene(name: string, params = new URLSearchParams()): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
-    case 'ambient': return { ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE };
+    case 'post': return buildPostScene(buildStatic10k(), postEffects(params));
+    case 'ambient': return {
+      ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE,
+      lights: [], lightPositions: new Float32Array(0),
+    };
     case 'instances100k': return buildInstances100k();
     case 'skinned200': return buildSkinned200();
+    case 'animblend': return buildAnimBlend();
     case 'lights500': return buildLights500();
     case 'anchors': return buildAnchors();
+    case 'blend': return buildBlend();
+    case 'materials': return buildMaterials();
     case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
+    case 'shadows': return buildShadows();
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }
 }

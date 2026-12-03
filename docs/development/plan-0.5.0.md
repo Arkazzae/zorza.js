@@ -240,7 +240,7 @@ The comparison table carries only numbers printed by the macOS release run F2. T
 | `DispersionTest` | The two references use different IOR spreads. Zorza agrees with three.js at 3.59 mean and 12.23 worst tile. [Dispersion verification](../design/20-custom-shaders.md#piece-g5-verification) |
 | `EnvironmentSpecular` and `EnvironmentOrientation` | The references differ by means of 8.22 and 7.90. All six images match the earlier C7 results pixel for pixel. [Environment verification](../design/23-environments.md#verification-and-open-items) |
 
-The report is `bench/results/g6-khronos-full-quality.md`. The browser build hash was `6ba788e870dadf47`. The quality source hash including the packer was `0793338108a37bbe`. Reproduce the report with `node tools/bench.ts --suite quality --res 1280x960 --out g6-khronos-full`.
+The [recorded measurements](../../bench/results/g6-khronos-full-quality.json) include per-case distances and warnings. The command below also writes a Markdown report and local screenshots. The browser build hash was `6ba788e870dadf47`. The quality source hash including the packer was `0793338108a37bbe`. Reproduce the report with `node tools/bench.ts --suite quality --res 1280x960 --out g6-khronos-full`.
 
 **Quality gate.** Each Khronos case in the quality registry either agrees or is listed in V3 as unsupported, with the reason.
 
@@ -308,11 +308,15 @@ Eleven scene specifications are ready after B5 (`S1 shadows`, `S2 animblend`, `S
 
 The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S13, and `ambient`, `ambient:hemi=0` and `ambient:ibl=0` for S15. The S9 information row uses `--engines zorza --scenes static10k:tier=low --res 1280x720`. The current `particles100k` workload has four emitters. S5 still needs the shared twenty-emitter workload and its soft-alpha control.
 
-The remaining shared render fixtures are S1 shadows, S2 animation blending, S3 material changes, S4 blending and masking, S6 post effects, S8 churn, S10 streaming, S11 physics rendered live, and S12 anchors. The lifecycle and anchor examples exercise their engine paths separately, and the physics benchmark covers the simulation part of S11. S14 follows the analytic-sky decision.
+`animblend` runs S2 with 300 characters, 60 joints and three sampled clips. The render driver also includes `physics-render` for S11 and `anchors` for S12. The remaining fixtures at this point are S1 shadows, S3 material changes, S4 blending and masking, S6 post effects, S8 churn and S10 streaming. S14 follows the analytic-sky decision.
+
+S15 and S2 passed all 24 look comparisons in Chrome 158 at 1080p. [Ambient and animation blend results](../../bench/results/050-s15-s2-look-parity.md)
 
 A scene whose feature has not landed by R1 is not gated in 0.5.0.
 
 S7 is available as `static10k:fog=1`. On the release Mac, frames 60, 180 and 420 at 1080p passed the image tolerances against both reference engines in Chrome 158. [Zorza.js comparisons](../../bench/results/release-050-s7-look-parity.md) · [PlayCanvas comparisons](../../bench/results/release-050-s7-playcanvas-look-parity.md)
+
+S11 `physics-render` and S12 `anchors` pass the 1080p image checks on WebGPU and WebGL. Each scene passed all 15 comparisons, using the same two reference engines. [macOS render comparisons](../../bench/results/050-macos-render-parity.md)
 
 ### R: clean baselines
 

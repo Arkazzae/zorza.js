@@ -23,19 +23,26 @@
 // Colour: NeutralToneMapping (Khronos PBR Neutral), sRGB output, MSAA 4×
 // (antialias: true), anisotropy 8, no environment, no shadows.
 
+import { bindThreeGlLights } from './three-gl-lights.ts';
+import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addThreeHemisphere, addThreeSky } from '../shared/adapt-lighting.ts';
-import { describeFog, webglHorizonColor } from '../quality/fog.ts';
+import { describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { createRng } from '../shared/rng.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
+import type { ShadowLighting } from '../shared/shadow-lighting.ts';
+import type { PostEffects } from '../shared/post-scene.ts';
 
 export interface ThreeExtras {
   ClusteredLighting?: any;
+  CSM?: any;
+  CSMShadowNode?: any;
   GLTFLoader: any;
+  makePost(renderer: any, scene: any, camera: any, width: number, height: number, effects: PostEffects): () => void;
 }
 
 /** Seconds of particle time per rendered frame (the harness's 60 frames per simulated second). */
@@ -123,13 +130,16 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let renderer: any;
   let scene3: any;
   let camera: any;
+  let renderPost: (() => void) | null = null;
   let drawLabels: (() => void) | undefined;
+  let swapMaterials: ((frame: number) => void) | undefined;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; array: Float32Array }[] = [];
   let bones: any[] = [];
   let chars = 0, J = 0;
   let lights: any[] = [];
   let lightsMove = false;
+  let updateLightTiles: ((positions: Float32Array) => void) | undefined;
   let particles: CpuParticles | null = null;
   const notes: string[] = [];
   let merge = true;
@@ -137,6 +147,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let ktx2 = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
+  let updateShadowCamera: (() => void) | null = null;
 
   const geometryOf = (positions: Float32Array, normals: Float32Array, uvs: Float32Array, indices: Uint16Array | Uint32Array): any => {
     const g = new THREE.BufferGeometry();
@@ -149,6 +160,61 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     return g;
   };
   const meshGeometry = (m: MeshData): any => geometryOf(m.positions, m.normals, m.uvs, m.indices);
+
+  function addStaticMesh(mesh: any, s: Scene, material: number): void {
+    if (s.shadowLighting?.enabled) {
+      mesh.castShadow = material !== s.shadowLighting.groundMaterial;
+      mesh.receiveShadow = true;
+    }
+    scene3.add(mesh);
+  }
+
+  function addShadowLights(spec: ShadowLighting, materials: readonly any[]): void {
+    const { sun, spots, enabled, cascades, distance, resolution, split } = spec;
+    const color = (rgb: readonly [number, number, number]): any => new THREE.Color().setRGB(...rgb);
+    const configure = (light: any): void => {
+      light.castShadow = enabled;
+      if (!enabled) return;
+      light.shadow.mapSize.set(resolution, resolution);
+      light.shadow.bias = -0.00004;
+      light.shadow.normalBias = 0.04;
+    };
+    const splitCascade = (count: number, near: number, far: number, breaks: number[]): void => {
+      for (let i = 1; i < count; i++) {
+        const fraction = i / count;
+        const uniform = near + (far - near) * fraction;
+        const logarithmic = near * (far / near) ** fraction;
+        breaks.push(((1 - split) * uniform + split * logarithmic) / far);
+      }
+      breaks.push(1);
+    };
+    const direction = new THREE.Vector3(...sun.direction);
+    if (enabled && backend === 'webgl2') {
+      const csm = new extras.CSM({
+        camera, parent: scene3, cascades, maxFar: distance, mode: 'custom', customSplitsCallback: splitCascade,
+        lightDirection: direction, lightIntensity: sun.intensity, shadowMapSize: resolution, shadowBias: -0.00004,
+      });
+      for (const light of csm.lights) { light.color.copy(color(sun.color)); configure(light); }
+      for (const material of materials) csm.setupMaterial(material);
+      updateShadowCamera = () => { camera.updateMatrixWorld(); csm.update(); };
+    } else {
+      const light = new THREE.DirectionalLight(color(sun.color), sun.intensity);
+      light.position.copy(direction).multiplyScalar(-1);
+      configure(light);
+      if (enabled) light.shadow.shadowNode = new extras.CSMShadowNode(light, { cascades, maxFar: distance, mode: 'custom', customSplitsCallback: splitCascade });
+      scene3.add(light, light.target);
+    }
+    for (const spot of spots) {
+      const light = new THREE.SpotLight(color(spot.color), spot.intensity, spot.range, spot.outer, 1 - spot.inner / spot.outer, 2);
+      light.position.set(...spot.position);
+      light.target.position.set(...spot.direction).add(light.position);
+      configure(light);
+      light.shadow.camera.near = 0.1;
+      scene3.add(light, light.target);
+    }
+    renderer.shadowMap.enabled = enabled;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+  }
 
   function addBatchedStatics(s: Scene, materials: readonly any[]): void {
     type Geometry = Pick<MeshData, 'positions' | 'normals' | 'uvs' | 'indices'>;
@@ -188,7 +254,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         }
       }
       mesh.computeBoundingSphere();
-      scene3.add(mesh);
+      addStaticMesh(mesh, s, material);
     }
     notes.push(merge
       ? 'one BatchedMesh per material, with the original merged chunks and per-chunk culling'
@@ -227,9 +293,9 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     async build(s: Scene, a: FrameArrays) {
       arrays = a;
       scene3 = new THREE.Scene();
+      updateShadowCamera = null;
       if (s.fog) {
-        const color = backend === 'webgpu' ? s.fog.color : webglHorizonColor(s.fog);
-        scene3.fog = new THREE.FogExp2(new THREE.Color().setRGB(...color, THREE.LinearSRGBColorSpace), s.fog.density);
+        scene3.fog = new THREE.FogExp2(new THREE.Color().setRGB(...s.fog.color, THREE.LinearSRGBColorSpace), s.fog.density);
         notes.push(describeFog(s.fog));
       }
       if (s.ibl) {
@@ -248,7 +314,23 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       const materials = s.materials.map(m => new THREE.MeshStandardMaterial({
         color: new THREE.Color().setRGB(m.color[0], m.color[1], m.color[2], THREE.LinearSRGBColorSpace),
         roughness: m.roughness, metalness: m.metallic, map: m.map !== undefined ? textures[m.map] : null,
+        transparent: m.alpha?.mode === 'blend', depthWrite: m.alpha?.mode !== 'blend',
+        opacity: m.alpha?.mode === 'blend' ? m.alpha.opacity : 1, alphaTest: m.alpha?.mode === 'mask' ? m.alpha.cutoff : 0,
+        ...(m.emissive ? { emissive: new THREE.Color().setRGB(...m.emissive, THREE.LinearSRGBColorSpace) } : {}),
       }));
+      if (s.fog && backend === 'webgl2') {
+        // WebGLRenderer normally blends fog in display space. Use its own exp² factor in
+        // linear lighting space, then run its normal Neutral tone map and sRGB conversion.
+        const linearFog = { value: scene3.fog.color };
+        const fogChunk = THREE.ShaderChunk.fog_fragment.replace(/\bfogColor\b/g, 'benchLinearFog');
+        for (const mat of materials) mat.onBeforeCompile = (shader: { uniforms: Record<string, unknown>; fragmentShader: string }) => {
+          shader.uniforms.benchLinearFog = linearFog;
+          shader.fragmentShader = 'uniform vec3 benchLinearFog;\n' + shader.fragmentShader
+            .replace('#include <fog_fragment>', '')
+            .replace('#include <tonemapping_fragment>', fogChunk + '\n#include <tonemapping_fragment>');
+        };
+        notes.push('WebGL exp² fog mixes in linear RGB before tone mapping, matching the WebGPU scene');
+      }
       // Statics.
       if (batchStatics) {
         addBatchedStatics(s, materials);
@@ -256,7 +338,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         for (const g of mergeStatics(s)) {
           const mesh = new THREE.Mesh(geometryOf(g.positions, g.normals, g.uvs, g.indices), materials[g.material]);
           mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-          scene3.add(mesh);
+          addStaticMesh(mesh, s, g.material);
         }
         notes.push('statics merged per 16 m chunk × material (same grouping as zorza), per-mesh frustum culling');
       } else {
@@ -268,7 +350,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
           const t = s.statics.trs, o = i * 8;
           mesh.position.set(t[o], t[o + 1], t[o + 2]); mesh.scale.setScalar(t[o + 3]); mesh.quaternion.set(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
           mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-          scene3.add(mesh);
+          addStaticMesh(mesh, s, s.statics.material[i]);
         }
         notes.push('merge=0: one Mesh per static, matrixAutoUpdate off');
       }
@@ -326,17 +408,24 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       // Lights.
       lights = [];
       lightsMove = s.lightsMove;
-      for (let i = 0; i < s.lights.length; i++) {
-        const l = s.lights[i];
-        const pl = new THREE.PointLight(new THREE.Color().setRGB(l.color[0], l.color[1], l.color[2], THREE.LinearSRGBColorSpace), l.intensity, l.range, 2);
-        pl.position.set(s.lightPositions[i * 3], s.lightPositions[i * 3 + 1], s.lightPositions[i * 3 + 2]);
-        scene3.add(pl);
-        lights.push(pl);
+      setupCamera(s.fovY, s.near, s.far);
+      if (backend === 'webgl2' && s.name === 'lights500') {
+        updateLightTiles = bindThreeGlLights(THREE, scene3, camera, materials, s.lights);
+        updateLightTiles(s.lightPositions);
+        notes.push('500 point lights in float textures, binned by XZ tile; standard WebGLRenderer physical lighting');
+      } else {
+        for (let i = 0; i < s.lights.length; i++) {
+          const l = s.lights[i];
+          const pl = new THREE.PointLight(new THREE.Color().setRGB(l.color[0], l.color[1], l.color[2], THREE.LinearSRGBColorSpace), l.intensity, l.range, 2);
+          pl.position.set(s.lightPositions[i * 3], s.lightPositions[i * 3 + 1], s.lightPositions[i * 3 + 2]);
+          scene3.add(pl);
+          lights.push(pl);
+        }
       }
       if (s.lights.length > 16 && backend === 'webgpu' && extras.ClusteredLighting) {
         renderer.lighting = new extras.ClusteredLighting(1024, 32, 24, 128);
         notes.push('ClusteredLighting addon (Forward+ clustered, 32 px tiles × 24 depth slices, up to 128 lights per cluster)');
-      } else if (s.lights.length > 16) {
+      } else if (s.lights.length > 16 && !updateLightTiles) {
         notes.push('no many-light path in WebGLRenderer: every light is a uniform in every shader (forward, unrolled)');
       }
       // Particles: CPU simulation into two instanced attributes, one instanced Sprite (WebGPURenderer only).
@@ -378,15 +467,31 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         };
         notes.push('particles: CPU-simulated every frame in sync (spawn on the rate schedule into a ring per fountain, closed-form ballistic position, size and colour lerp, live particles written compacted), counted as engine CPU; two instanced vec4 attributes (position+size, RGBA) uploaded with addUpdateRange over the live part; one instanced Sprite (count = live) with SpriteNodeMaterial, additive, depthWrite off, the RGBA8 dot texture');
       }
-      setupCamera(s.fovY, s.near, s.far);
+      const swaps = s.materialSwaps;
+      if (swaps) {
+        const geometry = meshGeometry(s.meshes[swaps.mesh]);
+        swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
+          const mesh = new THREE.Mesh(geometry, materials[i]);
+          mesh.position.set(x, y, z);
+          scene3.add(mesh);
+          return mesh;
+        }, (mesh, index) => { mesh.material = materials[index]; });
+      }
+      if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
+      if (s.post?.bloom || s.post?.dof) {
+        renderPost = extras.makePost(renderer, scene3, camera, width, height, s.post);
+        notes.push(`post: ${backend === 'webgpu' ? 'RenderPipeline' : 'EffectComposer'}, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+      }
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
       }
     },
-    sync(_frame: number, pose: CameraPose) {
+    sync(frame: number, pose: CameraPose) {
+      swapMaterials?.(frame);
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+      updateShadowCamera?.();
       if (instanced.length) {
         const src = arrays.instanceTrs;
         for (let k = 0; k < instanced.length; k++) {
@@ -401,13 +506,15 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       }
       if (lightsMove) {
         const p = arrays.lightPositions;
+        updateLightTiles?.(p);
         for (let i = 0; i < lights.length; i++) lights[i].position.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       }
       // One frame of particle time per call (an own clock, not the frame index: renderAt repeats a frame late).
       if (particles) stepParticles(particles);
     },
     render() {
-      renderer.render(scene3, camera);
+      if (renderPost) renderPost();
+      else renderer.render(scene3, camera);
       drawLabels?.();
     },
     async flush() {
@@ -421,8 +528,8 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       const r = renderer?.info?.render ?? {};
       return {
         drawCalls: r.drawCalls ?? r.calls, triangles: r.triangles,
-        msaa: 4, hdrTarget: backend === 'webgpu', toneMapping: 'NeutralToneMapping (PBR Neutral)',
-        lightPath: extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
+        msaa: 4, hdrTarget: backend === 'webgpu' || renderPost !== null, toneMapping: 'NeutralToneMapping (PBR Neutral)',
+        lightPath: updateLightTiles ? 'WebGL2 world-space tiles (all 500 lights)' : extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
         geometries: renderer?.info?.memory?.geometries, textures: renderer?.info?.memory?.textures,
         ...(particles ? { particles: { alive: particles.alive, time: particles.time, uploadBytes: particles.alive * 32 } } : {}),
         notes,

@@ -4,6 +4,8 @@ import { distanceOf, judge, within, type Distance, type Tolerance, type Verdict 
 export const LOOK_PARITY_FRAMES = [60, 180, 420] as const;
 export const LOOK_PARITY_TOLERANCE: Tolerance = { mean: 6.17, local: 18.46, sample: [], source: '0.5.0 release plan' };
 
+export type RenderPictures = readonly [candidate: Picture | null, three: Picture | null, babylon: Picture | null];
+
 export interface RenderFrameJudgement {
   verdict: Verdict;
   note: string;

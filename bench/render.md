@@ -6,7 +6,7 @@ Compares Zorza.js against three.js, Babylon.js, and PlayCanvas on identical scen
 
 The default run includes 9 rows: `null` (empty-loop floor), `zorza`, `three-webgpu`, `three-webgl`, `babylon-webgpu`, `babylon-webgpu:snapshot=fast`, `babylon-webgl`, `playcanvas-webgpu`, and `playcanvas-webgl`.
 
-The cold-load scenes use the engine rows without a parameter suffix. `three-webgl` fails `lights500` (fragment uniforms exceed `MAX_FRAGMENT_UNIFORM_VECTORS`) and throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
+The cold-load scenes use the engine rows without a parameter suffix. `three-webgl` uses a world-space light grid and float data textures for all 500 moving point lights in `lights500`. It throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
 
 ## Scenes
 
@@ -20,14 +20,19 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `instances100k` | 100,000 instances of 4 small meshes, 6 tints, ground plane, 4 point lights | Every instance position and rotation rewritten |
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
 | `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
+| `animblend` *(opt-in)* | 300 characters with 60 joints and three sampled clips | Two clips crossfade under a masked upper-body layer. Graph work goes in scene update, and each renderer's own joint palette work goes in engine time |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
+| `materials` | 4,000 static boxes and 256 dynamic boxes, with a different 1024² texture on each of 256 materials | Every dynamic box switches to the next material on every frame |
+| `blend` | 5,000 amber and blue alpha-blended panes with 2,000 interleaved foliage cards cut out by a shared RGBA texture | The camera moves sideways across the overlapping layers |
 | `physics-render` | Live `pile1000`, with 1,000 half-metre crates, a floor and four walls | The shared solver steps at 60 Hz and writes transforms in `update`. Each renderer syncs and submits its own instances. |
 | `anchors` | 500 boxes, each with a numbered HTML label above it | Orbit the grid, project the labels, and update their CSS positions and visibility |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
-| `ambient` *(opt-in)* | The static flight with a diffuse sky/ground hemisphere and a shared HDR panorama | The same flight with both lighting sources. `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
+| `shadows` *(opt-in)* | 2,000 casters on a receiving floor, a sun and two spots | Four directional cascades over 120 m plus two spot shadow maps, all at 1024² on the high tier |
+| `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
+| `post` *(opt-in)* | The static10k field, eight emissive probes, and a step edge on each of three depth planes | The camera translates sideways while bloom and depth of field run at the output resolution |
 
 ## How timing works
 
@@ -102,6 +107,18 @@ The release runner includes both Babylon.js WebGPU rows. The FAST row records al
 
 `three-webgpu:batch=1` uses one `BatchedMesh` per material. With merged statics it batches the same 16 m chunks. With `merge=0` it batches each static placement with shared geometry where possible. Record this as its own timing row to measure the cost and benefit. [three.js BatchedMesh documentation](https://threejs.org/docs/pages/BatchedMesh.html)
 
+### Post benchmark (S6)
+
+`--scenes post` renders the static10k field from a laterally moving camera. Eight emissive marks sit at the 12 m focus distance. Three depth-of-field test edges sit at 6 m, 12 m and 24 m. The switches `bloom=0` and `dof=0` reuse the same geometry, camera and lighting. Zorza uses its high or ultra tier for depth of field.
+
+The adapters use Zorza's post chain, three.js `RenderPipeline` or `EffectComposer`, Babylon.js's HDR `DefaultRenderingPipeline`, and PlayCanvas's `CameraFrame`. The bloom and depth-of-field kernels, depth passes, and physical camera parameters differ across engines. The image controls measure the resulting blur and added luma.
+
+```sh
+node tools/bench.ts --scenes post --look-parity --look-engine zorza,playcanvas-webgpu --res 1920x1080 --out s6
+```
+
+The JSON report keeps every variant's frame paths and individual effect measurements. The visual gate first checks the effects-off control against both references, then checks positive display-luma gain for bloom over the frame (5%) and four rings around each emitter (10%). For depth of field it checks full image tolerance on the focus-plane crop and 10–90% step-edge widths within one pixel on both defocused planes. The combined frame also has to differ from both single-effect controls.
+
 ### Glass benchmark (S13)
 
 `--scenes glass` runs Zorza.js, three.js WebGPU, and Babylon.js WebGPU by default. Both references load the generated GLB with their glTF loaders. Zorza loads a pack with the same room and object geometry in separate models, allowing the room to use its normal static bundles. The moving camera keeps 16 thin panes, 16 attenuating spheres, 16 rough spheres (roughness 0.3–0.8), and 16 masked panes in view.
@@ -157,7 +174,7 @@ Bundle sizes are deterministic. Each compressor compares one pair of byte counts
 Use the same explicit `--scenes` list for R1, R2 and F2, including `load,load:ktx2,bundle`. The built-in list covers `static10k`, `static10k:merge=0`, `instances100k`, `skinned200` and `lights500`. Qualify the additional release scenes before adding them to the shared list. Glass tier qualification has its own command above.
 
 - R1 uses `--gate calibrate --gate-platform darwin --engines zorza --strict --out r1`. The driver adds the two A/A rows and writes the margins.
-- R2 uses `--suite render --reps 5 --all-modes-every-res --strict --out r2` with the comparison engines.
+- R2 uses `--suite render --reps 5 --all-modes-every-res --census --strict --out r2` with the comparison engines.
 - F2 uses `--gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json --strict --out f2`.
 
 Pass `--res 1920x1080,2560x1664` to each run. These modes include every requested scene variant at both resolutions, use capped and uncapped frame launches, and start nine cold profiles for each cold-load row. The three.js WebGL row currently exceeds the fragment uniform limit on `lights500`. A failed row stays visible in the report.
@@ -180,9 +197,13 @@ node tools/bench.ts --look-parity --scenes static10k,instances100k,load --out pa
 
 The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black clear color. The load scene contributes its first completed frame. The report uses the glTF quality suite's display RGB measures with fixed limits of 6.17 mean and 18.46 local. Both references must agree before the Zorza.js frame can pass. A missing picture and a reference disagreement each leave the comparison unqualified.
 
+Pass a comma-separated `--look-engine` list to compare several candidates to the same reference captures. For example, `--look-engine zorza,playcanvas-webgpu,three-webgl,babylon-webgl,playcanvas-webgl` opens each browser in turn and writes one report per candidate under `<name>-<candidate>-look-parity`.
+
 Results are stored in `bench/results/<name>-look-parity.{json,md}` with PNGs under `bench/.shots/<name>-look-parity/`. A custom `--res` supplies a diagnostic frame size.
 
 Use `--look-engine` to audit another adapter against the same reference frames. Examples include `three-webgpu:batch=1`, `babylon-webgpu:snapshot=fast`, and `playcanvas-webgpu`.
+
+For S1, `--scenes shadows --look-parity` also captures the same frame and lighting with the shadow maps disabled. The control must pass the normal RGB limits. The report compares visible masks at the same pixels using half the unshadowed luminance as the cutoff. It requires 98% agreement and applies the RGB limits outside tiles that touch a mask edge. Running `shadows:shadows=0` on its own measures the control. [three.js WebGPU cascades](https://threejs.org/docs/pages/CSMShadowNode.html), [Babylon.js cascades](https://doc.babylonjs.com/features/featuresDeepDive/lights/shadows_csm)
 
 ### Comparing Zorza.js checkouts
 

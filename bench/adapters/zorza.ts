@@ -6,6 +6,7 @@
 // to the animation world during sync. The fk=1 control uses the previous
 // palette writer with the same input rotations.
 
+import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createLabelWriter } from '../shared/anchor-labels.ts';
 import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
@@ -14,7 +15,8 @@ import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureD
 import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
-import type { CameraPose, FrameArrays, MeshData, Scene, TextureData } from '../shared/types.ts';
+import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene, TextureData } from '../shared/types.ts';
+import { POST_APERTURE, POST_BLOOM, POST_BLOOM_RADIUS, POST_FOCUS, POST_MAX_BLUR } from '../shared/post-scene.ts';
 import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
@@ -42,9 +44,12 @@ function mesh(m: MeshData, material: number): MeshDesc {
   };
 }
 
-function material(name: string, color: readonly number[], roughness: number, metallic: number, map?: number): MaterialDesc {
+function material(m: MaterialData): MaterialDesc {
   return {
-    name, baseColorFactor: [color[0], color[1], color[2], 1], roughnessFactor: roughness, metallicFactor: metallic, baseColorTexture: map,
+    name: m.name, baseColorFactor: [...m.color, m.alpha?.mode === 'blend' ? m.alpha.opacity : 1],
+    roughnessFactor: m.roughness, metallicFactor: m.metallic, baseColorTexture: m.map,
+    alphaMode: m.alpha?.mode, alphaCutoff: m.alpha?.mode === 'mask' ? m.alpha.cutoff : undefined,
+    emissiveFactor: m.emissive,
   };
 }
 
@@ -69,6 +74,7 @@ export function createAdapter(): Adapter {
   let es: EngineScene;
   let camera: Camera;
   let drawLabels: (() => void) | undefined;
+  let swapMaterials: ((frame: number) => void) | undefined;
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -121,7 +127,7 @@ export function createAdapter(): Adapter {
     async build(s: Scene, a: FrameArrays) {
       scene = s; arrays = a;
       const textures = await Promise.all(s.textures.map(texture));
-      const materials = s.materials.map(m => material(m.name, m.color, m.roughness, m.metallic, m.map));
+      const materials = s.materials.map(material);
       const firstMaterial = new Int32Array(s.meshes.length).fill(0);
       for (let i = s.statics.count - 1; i >= 0; i--) firstMaterial[s.statics.mesh[i]] = s.statics.material[i];
       if (s.instances) for (let m = 0; m < s.meshes.length; m++) if (s.instances.materialOfMesh[m] >= 0) firstMaterial[m] = s.instances.materialOfMesh[m];
@@ -130,10 +136,22 @@ export function createAdapter(): Adapter {
       const statics: StaticInstanceDesc[] = [];
       for (let i = 0; i < s.statics.count; i++) {
         const t = s.statics.trs, o = i * 8;
-        statics.push({ mesh: s.statics.mesh[i], position: [t[o], t[o + 1], t[o + 2]], rotation: [t[o + 4], t[o + 5], t[o + 6], t[o + 7]], scale: t[o + 3], materials: [s.statics.material[i]] });
+        const material = s.statics.material[i];
+        statics.push({
+          mesh: s.statics.mesh[i], position: [t[o], t[o + 1], t[o + 2]], rotation: [t[o + 4], t[o + 5], t[o + 6], t[o + 7]],
+          scale: t[o + 3], materials: [material],
+          ...(s.shadowLighting ? { castShadows: material !== s.shadowLighting.groundMaterial } : {}),
+        });
       }
       lightCount = s.lights.length; lightsMove = s.lightsMove;
       const lights = s.lights.map((l, i) => pointLight(s.lightPositions.subarray(i * 3, i * 3 + 3), l.color, l.intensity, l.range));
+      if (s.shadowLighting) {
+        const { sun, spots, enabled, cascades, distance, split } = s.shadowLighting;
+        lights.push({ ...sun, kind: 'directional', castShadows: enabled, shadow: { cascades, distance, split, blend: 0 } });
+        for (const { inner, outer, ...spot } of spots) {
+          lights.push({ ...spot, kind: 'spot', innerAngle: inner, outerAngle: outer, castShadows: enabled, shadow: { near: 0.1 } });
+        }
+      }
       const content: SceneContent = { meshes, textures, materials, statics, lights };
       instanceCount = s.instances?.count ?? 0;
       chars = s.skinned?.count ?? 0;
@@ -145,8 +163,8 @@ export function createAdapter(): Adapter {
       if (s.fog) notes.push(describeFog(s.fog));
       notes.push(s.ibl ? 'IBL: shared HDR panorama baked once during setup' : 'envIntensity 0: the environment cube is skipped');
       es = await engine.createScene(content, {
-        dynamicCapacity: Math.max(1, instanceCount + chars), jointCapacity: Math.max(1, chars * J),
-        maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
+        dynamicCapacity: Math.max(1, instanceCount + chars + (s.materialSwaps?.positions.length ?? 0) / 3), jointCapacity: Math.max(1, chars * J),
+        maxLights: Math.max(1, lights.length), mergeStatics, chunkSize: s.chunkSize,
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
         ...(s.ambient ? { ambient: s.ambient } : {}),
@@ -213,6 +231,22 @@ export function createAdapter(): Adapter {
         }
       }
       camera = engine.createCamera(s.fovY, s.near);
+      const swaps = s.materialSwaps;
+      if (swaps) {
+        swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
+          const handle = es.spawn(swaps.mesh, { materials: [i] });
+          es.setTransform(handle, x, y, z, 0, 0, 0, 1, 1);
+          return handle;
+        }, (handle, index) => es.setMaterial(handle, index));
+      }
+      if (s.post) {
+        if (s.post.dof && !TIERS[engine.stats.tier as Tier].depthOfField) throw new Error('Zorza post depth of field needs the high or ultra tier');
+        Object.assign(engine.post, {
+          bloom: s.post.bloom ? POST_BLOOM : 0, bloomRadius: POST_BLOOM_RADIUS, dither: 0,
+          depthOfField: s.post.dof, focusDistance: POST_FOCUS, aperture: POST_APERTURE, maxBlur: POST_MAX_BLUR,
+        });
+        notes.push(`post: bloom ${s.post.bloom}, depth of field ${s.post.dof}, dither off`);
+      }
       if (s.anchors) {
         const points = s.anchors;
         const offsets = new Int32Array(points.length / 3);
@@ -230,7 +264,8 @@ export function createAdapter(): Adapter {
         };
       }
     },
-    sync(_frame: number, pose: CameraPose) {
+    sync(frame: number, pose: CameraPose) {
+      swapMaterials?.(frame);
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {

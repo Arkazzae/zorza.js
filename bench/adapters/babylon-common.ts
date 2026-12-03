@@ -23,20 +23,25 @@
 // not as a post-process), MSAA 4× (antialias: true), anisotropy 8, no
 // environment texture, no shadows.
 
+import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addBabylonHemisphere, addBabylonSky } from '../shared/adapt-lighting.ts';
 import { babylonFog, describeFog } from '../quality/fog.ts';
+import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
-import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
+import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
+import { POST_APERTURE, POST_BLOOM, POST_FOCUS } from '../shared/post-scene.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
   let engine: any;
   let scene: any;
   let camera: any;
+  let postPipeline: any;
   let drawLabels: (() => void) | undefined;
+  let swapMaterials: ((frame: number) => void) | undefined;
   let target: any;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; matrices: Float32Array }[] = [];
@@ -56,12 +61,21 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let drawCallsLast = 0, drawCallsTotal = 0;
   let particleSystems: any[] = [];
 
-  function pbr(name: string, color: readonly number[], roughness: number, metallic: number, map: any): any {
+  function pbr(desc: MaterialData, map: any): any {
+    const { name, color, roughness, metallic, alpha } = desc;
     const m = new B.PBRMaterial(name, scene);
     m.albedoColor = new B.Color3(color[0], color[1], color[2]);
     m.metallic = metallic;
     m.roughness = roughness;
     if (map) m.albedoTexture = map;
+    if (alpha?.mode === 'blend') {
+      m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+      m.alpha = alpha.opacity;
+    } else if (alpha?.mode === 'mask') {
+      m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHATEST;
+      m.alphaCutOff = alpha.cutoff;
+      if (map) map.hasAlpha = true;
+    }
     m.useGLTFLightFalloff = true;
     m.usePhysicalLightFalloff = false;
     m.brdf.baseDiffuseModel = B.Constants.MATERIAL_DIFFUSE_MODEL_LAMBERT;
@@ -69,6 +83,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     // Counter-clockwise front faces (the content's winding; Babylon's default is clockwise even
     // with useRightHandedSystem — its glTF loader sets the same thing on every material).
     m.sideOrientation = B.Material.CounterClockWiseSideOrientation;
+    if (desc.emissive) m.emissiveColor.set(...desc.emissive);
     return m;
   }
 
@@ -104,6 +119,45 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     camera.fovMode = B.Camera.FOVMODE_VERTICAL_FIXED;
     scene.activeCamera = camera;
     target = new B.Vector3(0, 0, 0);
+  }
+
+  function addShadowLights(spec: ShadowLighting, casters: readonly any[]): void {
+    const { sun, spots, enabled, cascades, distance, resolution, split } = spec;
+    const color = (light: any, rgb: readonly [number, number, number], intensity: number): void => {
+      light.diffuse = new B.Color3(...rgb);
+      light.specular = new B.Color3(...rgb);
+      light.intensity = intensity;
+      light.shadowEnabled = enabled;
+    };
+    const configure = (generator: any): void => {
+      generator.usePercentageCloserFiltering = true;
+      generator.filteringQuality = B.ShadowGenerator.QUALITY_HIGH;
+      generator.bias = 0.00004;
+      generator.normalBias = 0.04;
+      for (const mesh of casters) generator.addShadowCaster(mesh, false);
+    };
+    scene.shadowsEnabled = enabled;
+    const directional = new B.DirectionalLight('sun', new B.Vector3(...sun.direction), scene);
+    color(directional, sun.color, sun.intensity);
+    if (enabled) {
+      const generator = new B.CascadedShadowGenerator(resolution, directional, true, camera);
+      generator.numCascades = cascades;
+      generator.shadowMaxZ = distance;
+      generator.lambda = split;
+      generator.cascadeBlendPercentage = 0;
+      generator.stabilizeCascades = true;
+      configure(generator);
+    }
+    for (const spot of spots) {
+      const light = new B.SpotLight('spot', new B.Vector3(...spot.position), new B.Vector3(...spot.direction), 2 * spot.outer, 1, scene);
+      light.innerAngle = 2 * spot.inner;
+      light.range = spot.range;
+      light.falloffType = B.Light.FALLOFF_GLTF;
+      light.shadowMinZ = 0.1;
+      light.shadowMaxZ = spot.range;
+      color(light, spot.color, spot.intensity);
+      if (enabled) configure(new B.ShadowGenerator(resolution, light));
+    }
   }
 
   const adapter: Adapter & { debug: unknown } = {
@@ -163,13 +217,21 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         tex.anisotropicFilteringLevel = 8;
         return tex;
       });
-      materials = s.materials.map(m => pbr(m.name, m.color, m.roughness, m.metallic, m.map !== undefined ? textures[m.map] : null));
+      materials = s.materials.map(m => pbr(m, m.map !== undefined ? textures[m.map] : null));
       // Statics.
+      const casters: any[] = [];
+      const registerShadowMesh = (mesh: any, material: number): void => {
+        if (s.shadowLighting?.enabled) {
+          mesh.receiveShadows = true;
+          if (material !== s.shadowLighting.groundMaterial) casters.push(mesh);
+        }
+      };
       if (merge) {
         let k = 0;
         for (const g of mergeStatics(s)) {
           const mesh = meshOf(`chunk${k++}`, g.positions, g.normals, g.uvs, g.indices);
           mesh.material = materials[g.material];
+          registerShadowMesh(mesh, g.material);
           mesh.freezeWorldMatrix();
           mesh.doNotSyncBoundingInfo = true;
         }
@@ -181,6 +243,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
           let mesh: any;
           if (!sources.has(mi)) { mesh = fromData(`static${i}`, s.meshes[mi]); sources.set(mi, mesh); } else mesh = sources.get(mi).clone(`static${i}`);
           mesh.material = materials[s.statics.material[i]];
+          registerShadowMesh(mesh, s.statics.material[i]);
           const t = s.statics.trs, o = i * 8;
           mesh.position.set(t[o], t[o + 1], t[o + 2]); mesh.scaling.setAll(t[o + 3]);
           mesh.rotationQuaternion = new B.Quaternion(t[o + 4], t[o + 5], t[o + 6], t[o + 7]);
@@ -313,7 +376,35 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
           : B.WebGL2ParticleSystem && platform instanceof B.WebGL2ParticleSystem ? 'WebGL2ParticleSystem (transform feedback update)' : 'unknown platform';
         notes.push(`particles: ${ps.count} GPUParticleSystem (${platformName}), capacity ${ps.capacity}, emitRateControl (slots = emitRate × maxLifeTime, each particle lives its own life, dead slots culled in the vertex shader); ConeParticleEmitter angle 2 × spread, radius 1, spawn point only, radiusRange 1 (directions uniform in tan θ, not in solid angle); emitPower = speed range; gravity; size and colour gradients over life (colour in gamma, ${stops + 1} stops); BLENDMODE_ADD; billboard ALL; useConstantAnimationDeltaTime + updateSpeed ${updateSpeed.toFixed(6)} = 1/60 s per frame; explicit Euler step per frame`);
       }
+      const swaps = s.materialSwaps;
+      if (swaps) {
+        const source = fromData('swatch0', s.meshes[swaps.mesh]);
+        swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
+          const mesh = i === 0 ? source : source.clone(`swatch${i}`);
+          mesh.position.set(x, y, z);
+          mesh.material = materials[i];
+          return mesh;
+        }, (mesh, index) => { mesh.material = materials[index]; });
+      }
       setupCamera(s.fovY, s.near, s.far);
+      if (s.shadowLighting) addShadowLights(s.shadowLighting, casters);
+      if (s.post?.bloom || s.post?.dof) {
+        postPipeline = new B.DefaultRenderingPipeline('post', true, scene, [camera], false);
+        postPipeline.samples = 4;
+        postPipeline.bloomThreshold = 0;
+        postPipeline.bloomWeight = POST_BLOOM;
+        postPipeline.bloomKernel = Math.max(24, Math.round(height * 0.055));
+        postPipeline.bloomEnabled = s.post.bloom;
+        postPipeline.depthOfFieldBlurLevel = B.DepthOfFieldEffectBlurLevel.Medium;
+        postPipeline.depthOfFieldEnabled = s.post.dof;
+        const dof = postPipeline.depthOfField;
+        dof.focusDistance = POST_FOCUS * 1000;
+        dof.focalLength = 50;
+        dof.lensSize = POST_APERTURE * 1000;
+        dof.fStop = 1;
+        postPipeline.prepare();
+        notes.push(`post: HDR DefaultRenderingPipeline, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+      }
       if (s.anchors) {
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => scene.getTransformMatrix().m);
       }
@@ -333,7 +424,9 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         }
       }
     },
-    sync(_frame: number, pose: CameraPose) {
+    sync(frame: number, pose: CameraPose) {
+      swapMaterials?.(frame);
+      if (swapMaterials && snapshot && engine.snapshotRendering) engine.snapshotRenderingReset();
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       target.set(pose.target[0], pose.target[1], pose.target[2]);
       camera.setTarget(target);
@@ -377,7 +470,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       return {
         drawCalls: drawCallsLast, triangles: scene ? scene.getActiveIndices() / 3 : undefined,
         activeMeshes: scene?.getActiveMeshes?.().length,
-        msaa: 4, hdrTarget: false, toneMapping: 'KHR PBR Neutral (in material)',
+        msaa: postPipeline?.samples ?? 4, hdrTarget: !!postPipeline, toneMapping: postPipeline ? 'KHR PBR Neutral (image processing)' : 'KHR PBR Neutral (in material)',
         lightPath: lights.length > 8 ? 'ClusteredLightContainer' : 'forward, lights per material (maxSimultaneousLights 8)',
         ...(particleSystems.length ? {
           particles: {

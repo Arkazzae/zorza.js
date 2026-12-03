@@ -7,7 +7,9 @@
 // linear, UV origin top-left (texture row 0 is v = 0 in every engine).
 
 import type { HemisphereLight, ImageBasedLight } from './lighting.ts';
+import type { ShadowLighting } from './shadow-lighting.ts';
 import type { FogSpec } from '../quality/fit.ts';
+import type { PostEffects } from './post-scene.ts';
 
 export interface MeshData {
   readonly name: string;
@@ -43,6 +45,9 @@ export interface MaterialData {
   readonly color: readonly [number, number, number];
   readonly roughness: number;
   readonly metallic: number;
+  readonly alpha?: { mode: 'blend'; opacity: number } | { mode: 'mask'; cutoff: number };
+  /** Scene-linear RGB emitted before tone mapping. */
+  readonly emissive?: readonly [number, number, number];
   /** Index into Scene.textures (sRGB base colour), multiplied by color. */
   readonly map?: number;
 }
@@ -161,10 +166,16 @@ export interface Scene {
   readonly ibl?: ImageBasedLight;
   /** World-space xyz positions of live HTML labels. */
   readonly anchors?: Float32Array;
+  /** Individual dynamic drawables whose material changes every frame. */
+  readonly materialSwaps?: { mesh: number; positions: Float32Array };
   /** Shared exp² fog over the entire procedural scene. */
   readonly fog?: Pick<FogSpec, 'color' | 'density'>;
+  /** Post-processing toggles on the shared S6 fixture. */
+  readonly post?: PostEffects;
   /** Optional diffuse sky and ground contribution. */
   readonly ambient?: HemisphereLight;
+  /** Directional and spot lighting for the shadow workload and its control. */
+  readonly shadowLighting?: ShadowLighting;
   /** Particle fountains (scene particles100k only). */
   readonly particles?: ParticleSet;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */
