@@ -105,6 +105,7 @@ const bench = {
   streaming() {
     return flight ? {
       ...flight.report(),
+      at: performance.now(),
       resources: performance.getEntriesByType('resource').filter(entry => /\/stream-assets\//.test(entry.name)).map(entry => ({
         file: new URL(entry.name).pathname, bytes: (entry as PerformanceResourceTiming).encodedBodySize,
         start: entry.startTime, end: (entry as PerformanceResourceTiming).responseEnd,
