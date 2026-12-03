@@ -28,6 +28,9 @@ import { cpus, totalmem } from 'node:os';
 import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ASSETS_COMMIT, ASSETS_REPO, MODELS, UNSTEADY_LAUNCHES, fileOf, pictureExtensions, type ModelSpec } from './models.ts';
+import { makeEnvironmentSky } from '../gen/environment-sky.ts';
+import { SKY_FILE } from '../shared/lighting.ts';
+import { isolateLightingMaterials, withBenchmarkLighting } from './lighting.ts';
 import { DEFAULT_TIME, DEFAULT_VIEW, fitScene, readGlb, type SceneSpec } from './fit.ts';
 import { comparePictures, differenceImage, pictureStats, type Picture } from './metrics.ts';
 import { deriveTolerance, distanceOf, judge, judgeWhole, summarise, type Measured, type Tolerance } from './verdict.ts';
@@ -191,6 +194,7 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
     if (!(await stat(join(modelsDir, file, `${file}.glb`)).catch(() => null))) throw new Error(`quality: bench/.models/${file}/${file}.glb is missing: run sh bench/fetch-models.sh`);
   }
   await mkdir(packDir, { recursive: true });
+  if (list.some(m => m.lighting && m.lighting !== 'hemisphere')) await writeFile(join(packDir, SKY_FILE), makeEnvironmentSky());
   await mkdir(rawDir, { recursive: true });
   const engines = qualityEngines(o.references);
   console.log(`quality: ${list.length} model(s) × ${engines.join(', ')} at ${width}x${height}`);
@@ -285,7 +289,9 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
   const results: ModelResult[] = [];
   try {
     for (const [index, spec] of list.entries()) {
-      const file = fileOf(spec), dir = join(modelsDir, file), glb = join(dir, `${file}.glb`);
+      const file = fileOf(spec), dir = join(modelsDir, file);
+      const source = join(dir, `${file}.glb`);
+      const glb = spec.lighting && spec.lighting !== 'mixed' ? join(packDir, `${spec.name}.glb`) : source;
       const metadata = JSON.parse(await readFile(join(dir, 'metadata.json'), 'utf8').catch(() => '{}'));
       const licences: Licence[] = (Array.isArray(metadata.legal) ? metadata.legal : []).map((l: any) => ({ spdx: String(l.spdx ?? l.license ?? '?'), artist: l.artist, owner: l.owner, what: l.what }));
       const result: ModelResult = {
@@ -297,10 +303,16 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
       if (spec.unsteady?.length) result.unsteady = spec.unsteady.map((u) => ({ ...u }));
       results.push(result);
       try {
-        const doc = readGlb(new Uint8Array(await readFile(glb)));
+        let bytes = new Uint8Array(await readFile(source));
+        if (spec.lighting && spec.lighting !== 'mixed') {
+          bytes = new Uint8Array(isolateLightingMaterials(bytes, spec.lighting));
+          await writeFile(glb, bytes);
+        }
+        const doc = readGlb(bytes);
         result.extensionsUsed = Array.isArray(doc.json.extensionsUsed) ? doc.json.extensionsUsed.map(String) : [];
         const { bounds: _bounds, ...scene } = fitScene(doc, width / height, spec.view ?? DEFAULT_VIEW, spec.animation ?? 0, spec.time ?? DEFAULT_TIME, spec.copies);
         result.scene = spec.fog ? { ...scene, fog: { ...spec.fog, color: [...spec.fog.color], ...(spec.fog.exempt ? { exempt: [...spec.fog.exempt] } : {}) } } : scene;
+        if (spec.lighting) result.scene = withBenchmarkLighting(result.scene, spec.lighting);
       } catch (e) {
         result.sceneError = (e as Error).message;
       }
@@ -320,7 +332,8 @@ export async function runQualitySuite(o: QualityOptions): Promise<QualityResult>
         if (!result.scene) outcome = { ok: false, failure: 'no-scene', error: result.sceneError ?? '', warnings: [], notes: [], attempts: 0 };
         else if (engine === zorza && !result.pack.ok) outcome = { ok: false, failure: 'no-pack', error: 'the packer rejected the file', warnings: [], notes: [], attempts: 0 };
         else {
-          const url = engine === zorza ? `/data/quality/${spec.name}.bin` : `/models/${file}/${file}.glb`;
+          const referenceUrl = glb === source ? `/models/${file}/${file}.glb` : `/data/quality/${spec.name}.glb`;
+          const url = engine === zorza ? `/data/quality/${spec.name}.bin` : referenceUrl;
           const launches = unsteady.has(engine) ? UNSTEADY_LAUNCHES : 1;
           outcome = await cell(engine, url, result.scene, join(shotsDir, spec.name, shotName(engine, 0)));
           // Each further launch proves it rendered as the first did; one that gives no picture leaves the engine

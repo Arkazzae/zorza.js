@@ -11,6 +11,7 @@
 // engines get that GLB.
 
 import type { CopiesSpec, FogSpec } from './fit.ts';
+import type { LightingCase } from './lighting.ts';
 
 export const ASSETS_REPO = 'https://github.com/KhronosGroup/glTF-Sample-Assets';
 /** The commit every file is fetched at; change it here and run bench/fetch-models.sh again. */
@@ -20,7 +21,7 @@ export type Feature =
   | 'metallic-roughness' | 'normal maps' | 'texture coordinates and samplers' | 'alpha modes' | 'emissive strength'
   | 'unlit' | 'texture transform' | 'vertex colours' | 'clearcoat' | 'transmission' | 'volume' | 'ior' | 'specular'
   | 'scale and orientation' | 'node animation' | 'skinning' | 'morph targets' | 'multiple UV sets' | 'instancing'
-  | 'required extensions' | 'fog';
+  | 'required extensions' | 'fog' | 'ambient and IBL';
 
 export interface ModelSpec {
   /**
@@ -37,6 +38,8 @@ export interface ModelSpec {
   readonly copies?: CopiesSpec;
   /** Fog over the scene (fit.ts FogSpec): the colour is linear, scene-referred. Never on a calibration model. */
   readonly fog?: FogSpec;
+  /** Procedural lighting control for the shared sphere grid. */
+  readonly lighting?: LightingCase;
   /** The feature it tests; the report's summary groups by it. */
   readonly feature: Feature;
   /** Why it is in the set. */
@@ -157,7 +160,7 @@ export const MODELS: readonly ModelSpec[] = [
   { name: 'SimpleInstancing', feature: 'instancing', reason: 'EXT_mesh_gpu_instancing: 125 instances of one box' },
 
   // A file may demand what the packer only tolerates when it is optional.
-  { name: 'PotOfCoalsAnimationPointer', feature: 'required extensions', reason: 'lists KHR_materials_transmission, volume and specular as required, which the packer accepts with a warning only when they are merely used' },
+  { name: 'PotOfCoalsAnimationPointer', feature: 'required extensions', reason: 'requires transmission, volume and specular, and animates the thickness map through KHR_animation_pointer' },
 
   // Fog: listed models drawn three times at depth, so one picture holds the same materials under light,
   // middle and heavy fog (bench/README.md, Fog). Densities give a fog factor of about 0.3, 0.6 and 0.8 at
@@ -174,6 +177,18 @@ export const MODELS: readonly ModelSpec[] = [
     fog: { color: FOG_COLOR, density: 0.032 },
     reason: 'exponential-squared fog on KHR_materials_unlit surfaces, which are fogged like lit ones, at three distances',
   },
+
+  // The untextured sphere grid keeps geometry fixed across the four lighting contributions and the yaw control.
+  { name: 'HemisphereOnly', model: 'MetalRoughSpheresNoTextures', view: FRONT, feature: 'ambient and IBL',
+    lighting: 'hemisphere', reason: 'tilted sky/ground hemisphere on dielectrics with specular weight zero' },
+  { name: 'EnvironmentDiffuse', model: 'MetalRoughSpheresNoTextures', view: FRONT, feature: 'ambient and IBL',
+    lighting: 'diffuse', reason: 'diffuse irradiance alone from the shared Radiance panorama' },
+  { name: 'EnvironmentSpecular', model: 'MetalRoughSpheresNoTextures', view: FRONT, feature: 'ambient and IBL',
+    lighting: 'specular', reason: 'the shared HDR panorama reflected on metal across the roughness ramp' },
+  { name: 'EnvironmentAndLights', model: 'MetalRoughSpheresNoTextures', view: FRONT, feature: 'ambient and IBL',
+    lighting: 'mixed', reason: 'custom HDR and hemisphere indirect light alongside the three fitted point lights' },
+  { name: 'EnvironmentOrientation', model: 'MetalRoughSpheresNoTextures', view: FRONT, feature: 'ambient and IBL',
+    lighting: 'rotated', reason: 'the same reflecting grid as EnvironmentSpecular, with the HDR source yawed 90 degrees' },
 
   // Per-axis scale and mirrors: a listed model drawn four times side by side, each copy scaled per axis about the
   // file's origin (bench/README.md, Per-axis scale). Smooth and normal-mapped glossy spheres, so a normal or tangent

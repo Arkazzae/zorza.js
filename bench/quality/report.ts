@@ -141,7 +141,8 @@ export interface QualityResult {
 export const CONDITIONS: readonly string[] = [
   'the same file: the GLB for the references, the pack tools/pack.ts makes of that GLB for Zorza',
   'camera: fitted in Node to the box of the file\'s POSITION bounds (bench/quality/fit.ts), 30° vertical field of view, the same eye, target and near plane in every engine',
-  'lights: three point lights placed relative to the camera, four bounding radii from the model and never nearer than 1 unit, intensity I / d² · (1 − (d / range)⁴)², Lambert diffuse; no environment, no ambient light, no shadows; lights and cameras stored in a file are left out',
+  'lights in the glTF cases: three point lights fitted around the model with Lambert diffuse and glTF falloff. The cases defining an HDR environment or hemisphere use the same source and settings in all engines.',
+  'shadows are off. Lights and cameras stored in a GLB are left out.',
   'tone mapping Khronos PBR Neutral at exposure 1, sRGB output, black background, 4× MSAA, device pixel ratio 1, anisotropy 8',
   'animated models: the same animation at the same time in seconds, drawn twice across an animation frame before the picture is taken',
   'Zorza: Scene.clearColor black and output dither off (the benchmark keeps both at their defaults and records them)',
@@ -163,7 +164,7 @@ export const NOT_EQUALISED: readonly string[] = [
   'Culling: off in the references; Zorza\'s chunk and bounding-sphere culling cannot be switched off through its public API.',
   'Blend order: each engine sorts blended surfaces by its own rule.',
   'Animation: each engine samples key frames and skins with its own code, Zorza through src/anim.',
-  'Environment: none in any engine, so a material feature that shows mostly in reflections is tested only by what three point lights reveal of it.',
+  'Environment cases share the RGBE source, intensity and yaw. Each engine builds its own diffuse and specular maps and uses its own BRDF integration and roughness-to-mip mapping.',
   'Fog distance (fog cases): three.js takes the view depth, Babylon.js the distance from the camera, which is longer off the view axis (up to 9.5 % in the corners of the frame). The fog formula and colour are equalised (bench/README.md, Fog).',
 ];
 
@@ -312,6 +313,8 @@ export function formatReport(r: QualityResult): string {
       L.push(`${m.scene.copies.length} copies side by side, each scaled per axis about the file's origin, then moved: ${m.scene.copies.map((t, k) => `scale (${scales[k].map((v) => f(v)).join(', ')}) by (${t.map((v) => f(v)).join(', ')})`).join('; ')}.`, '');
     } else if (m.scene?.copies) L.push(`${m.scene.copies.length} copies at depth, each moved by ${m.scene.copies.map((t) => `(${t.map((v) => f(v)).join(', ')})`).join(', ')}.`, '');
     if (m.scene?.fog) L.push(`Fog: ${describeFog(m.scene.fog)}.`, '');
+    if (m.scene?.ibl) L.push(`HDR environment: ${m.scene.ibl.url}, intensity ${m.scene.ibl.intensity}, yaw ${f(m.scene.ibl.rotation, 3)} radians.`, '');
+    if (m.scene?.ambient) L.push(`Hemisphere intensity ${m.scene.ambient.intensity}, sky (${m.scene.ambient.sky.join(', ')}), ground (${m.scene.ambient.ground.join(', ')}), direction (${m.scene.ambient.direction.join(', ')}).`, '');
     if (m.scene?.animation) L.push(`Animation ${m.scene.animation.names.map((n) => `'${n}'`).join(', ')} at ${f(m.scene.animation.time, 3)} s of ${f(m.scene.animation.duration, 3)} s.`, '');
     if (m.extensionsUsed?.length) L.push(`Extensions used: ${m.extensionsUsed.join(', ')}.`, '');
     for (const u of m.unsteady ?? []) L.push(`Unsteady in ${u.engine} (${u.seen}): launched ${1 + (m.engines[u.engine]?.more?.length ?? 0)} time(s) in this run.`, '');

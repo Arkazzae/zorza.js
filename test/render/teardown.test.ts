@@ -170,7 +170,7 @@ test('a shared environment is retained during scene loading and released after i
   }
 });
 
-test('invalid input and GPU validation errors release the map and table allocations', async () => {
+test('invalid input and GPU validation errors release allocations and allow a fresh environment bake', async () => {
   for (const validationErrorAt of [undefined, 1, 2]) {
     const { engine, fake } = await rig({ validationErrorAt });
     try {
@@ -180,6 +180,14 @@ test('invalid input and GPU validation errors release the map and table allocati
       await assert.rejects(engine.createEnvironment(input, { size: 16 }), /invalid linear radiance|injected environment validation error/);
       assert.deepEqual(memory(engine), before);
       assert.deepEqual(sameMembers(fake.live, allocation), { missing: [], extra: [] });
+      // A failed BRDF bake must clear its shared promise. A later scene can use the retried maps.
+      const environment = await engine.createEnvironment(hdr, { size: 16 });
+      const scene = await engine.createScene(content(), { environment });
+      assert.equal(scene.internal.environment.ggx, true);
+      scene.destroy();
+      environment.destroy();
+      assert.deepEqual(sameMembers(fake.live, allocation), { missing: [], extra: ['texture environment BRDF'] });
+      assert.deepEqual(fake.misuse, []);
     } finally {
       engine.destroy();
       fake.restore();

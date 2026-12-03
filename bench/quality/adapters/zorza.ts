@@ -15,6 +15,7 @@ import {
 } from '../../../src/anim/index.ts';
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
+import { fetchBenchmarkSky } from '../../shared/adapt-lighting.ts';
 import { describeFog } from '../fog.ts';
 
 export function createAdapter(): QualityAdapter {
@@ -95,10 +96,13 @@ export function createAdapter(): QualityAdapter {
       const skeletonIds = [...new Set(skinned.flatMap((s) => [s.skeleton, s.morphSkeleton]).filter((s) => s >= 0))];
       const joints = skeletonIds.reduce((n, s) => n + pack.toc.skeletons[s].jointCount, 0);
       const spawned = scales ? scales.length * stretched.length : 0;
+      const environment = spec.ibl ? await engine.createEnvironment(await fetchBenchmarkSky(spec.ibl.url), { rotation: spec.ibl.rotation }) : undefined;
       es = await engine.createScene(content, {
         dynamicCapacity: Math.max(1, skinned.length + spawned), jointCapacity: Math.max(1, joints), maxLights: Math.max(1, lights.length),
         ...(spec.fog ? { fog: { color: spec.fog.color, density: spec.fog.density } } : {}),
         ...(scales ? { stretch: stretched } : {}),
+        ...(environment ? { environment } : {}),
+        ...(spec.ambient ? { ambient: spec.ambient } : {}),
       });
       if (scales) {
         spec.copies!.forEach((t, k) => {
@@ -106,10 +110,12 @@ export function createAdapter(): QualityAdapter {
           for (const mesh of stretched) es.setTransformAxes(es.spawn(mesh), t[0], t[1], t[2], 0, 0, 0, 1, s[0], s[1], s[2]);
         });
       }
-      es.envIntensity = 0;
+      es.envIntensity = spec.ibl?.intensity ?? 0;
       es.exposure = 1;
       es.clearColor.fill(0);
-      notes.push('envIntensity 0: the procedural environment cube is not sampled; Scene.clearColor black');
+      notes.push(spec.ibl ? `Custom RGBE environment at intensity ${es.envIntensity}, yaw ${spec.ibl.rotation} radians; clear black`
+        : 'envIntensity 0: the procedural environment cube is not sampled; Scene.clearColor black');
+      if (spec.ambient) notes.push('SceneOptions.ambient supplies the shared sky/ground hemisphere');
       device = es.internal.dynamic.device;
 
       // One animated instance per skeleton; every mesh skinned to it shares its joint range.

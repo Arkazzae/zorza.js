@@ -197,12 +197,18 @@ try {
     const reference = shot('reference.html', 'three-webgl');
     const candidate = shot('index.html', 'zorza');
     const a = decodePng(await readFile(reference.path)), b = decodePng(await readFile(candidate.path));
+    const probes = Object.fromEntries(PROBES.map(probe => [probe.name, readProbe(a, b, probe.x)]));
+    for (const [name, probe] of Object.entries(probes)) {
+      if (intensity > 0 && (probe.three.every(c => c === 0) || probe.zorza.every(c => c === 0))) {
+        throw new Error(`${name}: an engine captured a black probe under a lit environment`);
+      }
+    }
     const { mad, coveredMad, worstTile } = comparePictures(a, b);
     const summary = {
       source: values.source, rotation, intensity, size: SIZE,
       chrome: candidate.report.chrome.version, adapter: candidate.report.adapter,
       three: version, mad, coveredMad, worstTile,
-      probes: Object.fromEntries(PROBES.map(probe => [probe.name, readProbe(a, b, probe.x)])),
+      probes,
     };
     await writeFile(join(out, 'difference.png'), encodePng(differenceImage(a, b)));
     await writeFile(join(out, 'comparison.json'), JSON.stringify(summary, null, 2) + '\n');

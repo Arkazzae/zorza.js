@@ -4,6 +4,8 @@
 // anything: a camera fitted to one engine's idea of the bounds would move with
 // that engine's mistakes. Pure and tested (test/bench/quality-fit.test.ts).
 
+import type { HemisphereLight, ImageBasedLight } from '../shared/lighting.ts';
+
 export interface GlbDoc {
   json: any;
   /** The BIN chunk, when the file has one. */
@@ -82,6 +84,8 @@ export interface SceneSpec {
   copyScales?: [number, number, number][];
   /** Fog over the scene (absent: none). */
   fog?: FogSpec;
+  ambient?: HemisphereLight;
+  ibl?: ImageBasedLight;
 }
 
 /** Copies of one model (copyOffsets). */

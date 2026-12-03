@@ -14,6 +14,7 @@
 
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
+import { addThreeHemisphere, addThreeSky } from '../../shared/adapt-lighting.ts';
 import { describeFog, webglHorizonColor } from '../fog.ts';
 
 export function createThreeAdapter(THREE: any, GLTFLoader: any, backend: 'webgpu' | 'webgl'): QualityAdapter {
@@ -100,6 +101,14 @@ export function createThreeAdapter(THREE: any, GLTFLoader: any, backend: 'webgpu
         });
         for (const name of exempt) if (!off.has(name)) throw new Error(`three: no material '${name}' to draw without fog`);
         notes.push(`${describeFog(spec.fog)}: scene.fog = FogExp2${backend === 'webgl' ? ` with linear colour (${color.map((c) => c.toFixed(4)).join(', ')}), the colour's Neutral tone mapping, so that full fog shows what WebGPURenderer shows` : ''}; distance = view depth${exempt.size ? '; material.fog = false on the exempt' : ''}`);
+      }
+      if (spec.ambient) {
+        addThreeHemisphere(THREE, scene, spec.ambient);
+        notes.push('three.js uses the shared sky/ground hemisphere');
+      }
+      if (spec.ibl) {
+        await addThreeSky(THREE, scene, spec.ibl);
+        notes.push(`three.js filters the shared RGBE panorama at intensity ${spec.ibl.intensity}, yaw ${spec.ibl.rotation} radians`);
       }
       for (const l of spec.lights) {
         const light = new THREE.PointLight(new THREE.Color().setRGB(l.color[0], l.color[1], l.color[2], THREE.LinearSRGBColorSpace), l.intensity, l.range, 2);

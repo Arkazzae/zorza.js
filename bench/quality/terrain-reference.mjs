@@ -39,7 +39,7 @@ function panorama({ data, width, height }) {
 async function main() {
   const stage = caseFrom(params);
   const [source, materials] = await Promise.all([terrainEnvironment(params), terrainMaterials(params.has('textures'), canvas.clientHeight)]);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
   renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
   renderer.setClearColor(0, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

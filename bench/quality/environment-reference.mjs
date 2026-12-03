@@ -8,7 +8,7 @@ const harness = { ready: false, error: null, frame: 0, stats: { revision: THREE.
 globalThis.__zorza = harness;
 
 function main() {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
   renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.setClearColor(0, 1);

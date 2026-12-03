@@ -11,7 +11,7 @@ export interface QualityAdapter {
   readonly version: string;
   /**
    * Creates the renderer with the settings the bench equalises (bench/README.md): 4× MSAA, Khronos
-   * PBR Neutral tone mapping, sRGB output, black background, no environment, no shadows, no post effects.
+   * PBR Neutral tone mapping, sRGB output, black background, no shadows or post effects.
    */
   init(canvas: HTMLCanvasElement, width: number, height: number): Promise<void>;
   /**

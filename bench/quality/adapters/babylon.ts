@@ -11,6 +11,7 @@
 
 import type { QualityAdapter, QualityInfo } from '../adapter.ts';
 import type { SceneSpec } from '../fit.ts';
+import { addBabylonHemisphere, addBabylonSky } from '../../shared/adapt-lighting.ts';
 import { babylonFog, describeFog } from '../fog.ts';
 
 /** Frames per second the glTF loader converts key times with (its `targetFps` default). */
@@ -165,6 +166,14 @@ export function createBabylonAdapter(B: any, registeredGLTFExtensions?: Readonly
         notes.push(`${describeFog(spec.fog)}: Scene.fogMode FOGMODE_EXP2, fogDensity ${f.density.toPrecision(6)} (ρ / √2.2) and fogColor (${f.color.map((c) => c.toFixed(4)).join(', ')}) (c^(1/2.2)), which undo the PBR shader's power 2.2 on the visibility and the colour; distance = length of the view-space position${exempt.size ? '; material.fogEnabled = false on the exempt' : ''}`);
       }
 
+      if (spec.ambient) {
+        addBabylonHemisphere(B, scene, spec.ambient);
+        notes.push('Babylon.js uses the shared sky/ground hemisphere');
+      }
+      if (spec.ibl) {
+        await addBabylonSky(B, scene, spec.ibl);
+        notes.push(`Babylon.js filters the shared RGBE panorama at intensity ${spec.ibl.intensity}, yaw ${spec.ibl.rotation} radians`);
+      }
       for (const l of spec.lights) {
         const light = new B.PointLight('light', new B.Vector3(l.position[0], l.position[1], l.position[2]), scene);
         light.diffuse = new B.Color3(l.color[0], l.color[1], l.color[2]);

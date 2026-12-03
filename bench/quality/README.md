@@ -1,18 +1,18 @@
 # Visual quality suite
 
-Draws 45 test cases from 41 public [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) in Zorza.js, `three-webgpu`, and `babylon-webgpu` under identical conditions and compares the screenshots pixel by pixel. Nothing in this suite is timed.
+Draws 50 test cases from 41 public [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) in Zorza.js, `three-webgpu`, and `babylon-webgpu` under identical conditions and compares the screenshots pixel by pixel. Nothing in this suite is timed.
 
 ## Running
 
 ```sh
 sh bench/fetch-models.sh                                           # once (~48 MB into bench/.models/)
-node tools/bench.ts --suite quality                                # all 45 cases x 3 engines (~10 min)
+node tools/bench.ts --suite quality                                # all 50 cases x 3 engines (~10 min)
 node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-from <run>
 ```
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--models a,b` | all 45 cases | Run a subset of cases from `bench/quality/models.ts` |
+| `--models a,b` | all 50 cases | Run a subset of cases from `bench/quality/models.ts` |
 | `--res WxH` | `1280x960` | Viewport dimensions at DPR 1 |
 | `--out <name>` | UTC timestamp | Output base name (`bench/results/<name>-quality.{json,md}`) |
 | `--retries N` | `2` | Retries per failed launch |
@@ -25,6 +25,25 @@ node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-f
 > When running a subset with `--models` that includes fewer than 5 calibration models, pass `--tolerance-from <run>` to reuse tolerances from a full earlier run — otherwise cases come back `not judged`.
 
 Reports land in `bench/results/<name>-quality.{json,md}`, per-tile raw sums in `bench/results/raw/<name>-quality/models.json`, and screenshots plus `4× |a - b|` diff images in `bench/.shots/<name>-quality/<case>/`.
+
+## Ambient and HDR lighting
+
+The five lighting cases reuse the Khronos sphere grid with the same camera and geometry. The suite generates a deterministic 1024×512 Radiance RGBE panorama and serves it to each engine. Its blue upper sky and off-axis warm panel expose vertical or horizontal flips and yaw errors. Each engine filters the same input according to its own lighting implementation.
+
+```sh
+node tools/bench.ts --suite quality --models HemisphereOnly,EnvironmentDiffuse,EnvironmentSpecular,EnvironmentAndLights,EnvironmentOrientation \
+  --tolerance-from <existing-full-run>
+```
+
+| Case | Lighting and materials |
+| --- | --- |
+| `HemisphereOnly` | Tilted sky/ground hemisphere on dielectrics with specular weight 0 |
+| `EnvironmentDiffuse` | HDR irradiance on the same dielectrics |
+| `EnvironmentSpecular` | HDR reflection on metals across the source roughness ramp |
+| `EnvironmentAndLights` | The original metal and dielectric grid with the HDR panorama, hemisphere and three fitted point lights |
+| `EnvironmentOrientation` | The specular case with the panorama yawed +90° about +Y |
+
+Babylon.js takes the HDR through its stock texture loader. Its adapter suppresses the extra Z reflection in right-handed mode, applies the inverse yaw to sampling and sets PBR environment intensity. The hemisphere adapter divides the light intensity by π to match the shared Lambert scale. [Babylon.js HDR environment documentation](https://doc.babylonjs.com/features/featuresDeepDive/materials/using/HDREnvironment)
 
 ## Shared environment
 
@@ -58,12 +77,13 @@ Pass `--terrain-textures /path/to/textures` to supply `grass.webp` and `soil.web
 
 Run with `--terrain --fog-space srgb` to compare Zorza's display-space fog with Three.js WebGL. The fog stages read the shared sRGB fog colour directly, and the earlier stages still sample the linear scene targets. This run writes to `bench/.shots/terrain-srgb/` by default.
 
-## What's in the 45 cases
+## What's in the 50 cases
 
 Models are pinned to Khronos `glTF-Sample-Assets` commit `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea` (fetched with each model's `LICENSE.md` and `metadata.json`, never committed):
 
 - 41 source models (40 `.glb` files plus `TextureTransformTest`, assembled byte-for-byte from `.gltf` by `quality/glb-from-gltf.ts`) covering 21 feature categories: metallic-roughness PBR, normal maps and tangent handedness, UVs and samplers, alpha modes, emissive strength, unlit, texture transforms, vertex colors, clearcoat, transmission, volume, IOR, specular, negative scale, node animation, skinning, morph targets, second UV set, GPU instancing, and required extensions.
 - 3 fog cases reusing existing files as 3 receding copies with linear fog `[0.25, 0.30, 0.38]`: `AlphaBlendModeTestRow` (no-fog control), `AlphaBlendModeTestFog` (density `0.027`, `MatCutoff75` exempt), and `UnlitTestFog` (density `0.032`).
+- 5 ambient and HDR lighting cases reusing `MetalRoughSpheresNoTextures`.
 - 1 per-axis scale and mirror case (`CompareNormalStretch`): 4 copies of `CompareNormal` in a 2×2 grid with scales `(1.5, 0.7, 1)`, `(0.8, 1.3, 2.2)`, `(-1, 1.4, 0.8)`, and `(-1.2, -0.8, -1.5)`.
 
 ## Equal conditions
