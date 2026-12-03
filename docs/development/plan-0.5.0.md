@@ -308,7 +308,9 @@ Eleven scene specifications are ready after B5 (`S1 shadows`, `S2 animblend`, `S
 
 The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S13, and `ambient`, `ambient:hemi=0` and `ambient:ibl=0` for S15. The S9 information row uses `--engines zorza --scenes static10k:tier=low --res 1280x720`. The current `particles100k` workload has four emitters. S5 still needs the shared twenty-emitter workload and its soft-alpha control.
 
-The remaining shared render fixtures are S1 shadows, S2 animation blending, S3 material changes, S4 blending and masking, S6 post effects, S8 churn, S10 streaming, S11 physics rendered live, and S12 anchors. The lifecycle and anchor examples exercise their engine paths separately, and the physics benchmark covers the simulation part of S11. S14 follows the analytic-sky decision.
+`animblend` runs S2 with 300 characters, 60 joints and three sampled clips. The render driver also includes `physics-render` for S11 and `anchors` for S12. The remaining fixtures at this point are S1 shadows, S3 material changes, S4 blending and masking, S6 post effects, S8 churn and S10 streaming. S14 follows the analytic-sky decision.
+
+S15 and S2 passed all 24 look comparisons in Chrome 158 at 1080p. [Ambient and animation blend results](../../bench/results/050-s15-s2-look-parity.md)
 
 A scene whose feature has not landed by R1 is not gated in 0.5.0.
 
