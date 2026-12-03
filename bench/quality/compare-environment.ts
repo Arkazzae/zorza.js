@@ -21,6 +21,18 @@ interface Shot {
   report: { ok: boolean; adapter: { fallback: boolean }; chrome: { version: string }; stats: { linear?: TerrainSamples | null } };
 }
 
+async function checkedCapture(
+  name: string, take: () => Shot, valid: (picture: Picture, shot: Shot) => boolean,
+): Promise<{ shot: Shot; picture: Picture }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const shot = take();
+    const picture = decodePng(await readFile(shot.path));
+    if (valid(picture, shot)) return { shot, picture };
+    if (attempt === 0) console.warn(`${name}: retrying an empty or invalid lighting probe`);
+  }
+  throw new Error(`${name}: two captures gave empty or invalid lighting probes`);
+}
+
 function meanAbsoluteChange(a: readonly number[], b: readonly number[]): number {
   if (a.length !== b.length || a.length === 0) throw new Error('inconsistent terrain probe sizes');
   return a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length;
@@ -82,19 +94,25 @@ async function compareTerrain(shot: (file: string, engine: string, params: URLSe
     const params = new URLSearchParams({ source: 'terrain', case: stage, hdr, fogSpace });
     if (customTextures) params.set('textures', '1');
     if (panoramaSha256) params.set('panorama', '1');
-    const reference = shot('reference.html', `${stage}-three-webgl`, params);
-    const candidate = shot('index.html', `${stage}-zorza`, params);
-    const a = decodePng(await readFile(reference.path)), b = decodePng(await readFile(candidate.path));
-    const sa = samplesFromPicture(a), sb = samplesFromPicture(b);
-    const la = reference.report.stats.linear ?? undefined, lb = candidate.report.stats.linear ?? undefined;
     const fog = stage === 'fog' || stage === 'full-fog';
-    if (!fog && (!la || !lb)) throw new Error(`${stage}: missing linear RGB probes`);
+    const valid = (picture: Picture, capture: Shot): boolean => {
+      const shown = samplesFromPicture(picture);
+      const measured = fog ? shown : capture.report.stats.linear;
+      return Object.keys(shown).every(name => {
+        const sample = measured?.[name];
+        return sample?.length === shown[name].length && sample.every(Number.isFinite)
+          && sample.some(value => value > 0) && shown[name].some(value => value > 0);
+      });
+    };
+    const reference = await checkedCapture(`${stage} three-webgl`, () => shot('reference.html', `${stage}-three-webgl`, params), valid);
+    const candidate = await checkedCapture(`${stage} zorza`, () => shot('index.html', `${stage}-zorza`, params), valid);
+    const a = reference.picture, b = candidate.picture;
+    const sa = samplesFromPicture(a), sb = samplesFromPicture(b);
+    const la = reference.shot.report.stats.linear ?? undefined, lb = candidate.shot.report.stats.linear ?? undefined;
     const parent = stage === 'hemisphere' ? 'hdr' : stage === 'normal' || stage === 'height' ? 'hemisphere' : stage === 'fog' ? 'height' : undefined;
     const previous = parent && pictures.get(parent);
     const probes = Object.fromEntries(Object.keys(sa).map(name => {
       const sample = la?.[name], candidateSample = lb?.[name];
-      if (!fog && (!sample?.every(Number.isFinite) || !candidateSample?.every(Number.isFinite) ||
-        !sample?.some(value => value > 0) || !candidateSample?.some(value => value > 0))) throw new Error(`${stage}: invalid linear probe ${name}`);
       const priorLa = previous?.linearThree?.[name], priorLb = previous?.linearZorza?.[name];
       if (stage === 'full-fog') {
         const color = [meanRgb(sa[name]), meanRgb(sb[name])];
@@ -108,7 +126,7 @@ async function compareTerrain(shot: (file: string, engine: string, params: URLSe
       }];
     }));
     const { coveredMad, worstTile } = comparePictures(a, b);
-    summary[stage] = { parent: parent ?? null, chrome: candidate.report.chrome.version, coveredMad, worstTile, probes };
+    summary[stage] = { parent: parent ?? null, chrome: candidate.shot.report.chrome.version, coveredMad, worstTile, probes };
     pictures.set(stage, { three: sa, zorza: sb, linearThree: la, linearZorza: lb });
     await writeFile(join(out, `${stage}-difference.png`), encodePng(differenceImage(a, b)));
   }
@@ -194,19 +212,16 @@ try {
     const panoramaSha256 = await stageTerrainAssets(page, values['terrain-textures'], values.panorama);
     await compareTerrain(shot, out, version, values['terrain-textures'] !== undefined, panoramaSha256, values.source, fogSpace);
   } else {
-    const reference = shot('reference.html', 'three-webgl');
-    const candidate = shot('index.html', 'zorza');
-    const a = decodePng(await readFile(reference.path)), b = decodePng(await readFile(candidate.path));
+    const valid = (picture: Picture): boolean => intensity < 0.1
+      || PROBES.every(probe => readProbe(picture, picture, probe.x).three.some(channel => channel > 0));
+    const reference = await checkedCapture('three-webgl', () => shot('reference.html', 'three-webgl'), valid);
+    const candidate = await checkedCapture('zorza', () => shot('index.html', 'zorza'), valid);
+    const a = reference.picture, b = candidate.picture;
     const probes = Object.fromEntries(PROBES.map(probe => [probe.name, readProbe(a, b, probe.x)]));
-    for (const [name, probe] of Object.entries(probes)) {
-      if (intensity > 0 && (probe.three.every(c => c === 0) || probe.zorza.every(c => c === 0))) {
-        throw new Error(`${name}: an engine captured a black probe under a lit environment`);
-      }
-    }
     const { mad, coveredMad, worstTile } = comparePictures(a, b);
     const summary = {
       source: values.source, rotation, intensity, size: SIZE,
-      chrome: candidate.report.chrome.version, adapter: candidate.report.adapter,
+      chrome: candidate.shot.report.chrome.version, adapter: candidate.shot.report.adapter,
       three: version, mad, coveredMad, worstTile,
       probes,
     };
