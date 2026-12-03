@@ -1089,7 +1089,8 @@ async function runCell(spec: RunSpec, port: number, frames: Frames, retries: num
 }
 
 /** Quiet reference for the calibration workloads (--strict): the empty page, three calibrations, the best of them. */
-async function referenceCalibration(port: number): Promise<{ best: Best; smMHz?: SmClocks }> {
+type QuietReference = { best: Best; smMHz?: SmClocks };
+async function referenceCalibration(port: number): Promise<QuietReference | { reason: string }> {
   const probe = trackMachine();
   const best = newBest();
   let b: Browser | undefined;
@@ -1104,9 +1105,25 @@ async function referenceCalibration(port: number): Promise<{ best: Best; smMHz?:
     if (b) await closeChrome(b);
   }
   const dirty = dirtyReasons({ machine: probe.data }, best);
-  if (dirty.length) throw new StopRun(`--strict: quiet reference was dirty: ${dirty.join('; ')}`);
+  if (dirty.length) return { reason: `--strict: quiet reference was dirty: ${dirty.join('; ')}` };
   const smMHz = probe.data.linux ? workingSmClocks(probe.data.linux.gpu.samples) : undefined;
   return { best, smMHz };
+}
+
+/** A dirty reference never supplies a timing. Retry only before the first measured launch. */
+export async function collectQuietReference(
+  measure: () => Promise<QuietReference | { reason: string }>,
+  deadline: number,
+  waitToRetry: (reason: string, remainingSeconds: number) => Promise<void>,
+): Promise<QuietReference> {
+  for (;;) {
+    const sample = await measure();
+    if ('best' in sample) return sample;
+    const remaining = (deadline - performance.now()) / 1000;
+    if (remaining <= 0) throw new StopRun(sample.reason);
+    await waitToRetry(sample.reason, remaining);
+    if (performance.now() >= deadline) throw new StopRun(sample.reason);
+  }
 }
 
 interface GpuAdapter { vendor: string; architecture: string; description: string; fallback: boolean }
@@ -1804,15 +1821,21 @@ async function main(): Promise<void> {
   const server = await startBenchServer();
   let referenceSmMHz: SmClocks | undefined;
   try {
+    let referenceDeadline = 0;
+    const note = (message: string): void => console.log(`bench: ${message}`);
     const gpu = runGpu = await gpuAdapter(server.port, values.strict ? async () => {
-      const m = await waitForQuiet(quietWait, 3, message => console.log(`bench: ${message}`));
+      referenceDeadline = performance.now() + quietWait * 1000;
+      const m = await waitForQuiet(quietWait, 3, note);
       console.log(`bench: strict mode: quiet (other processes ${m.foreignCores} cores, GPU ${m.idleGpu ?? '?'} % busy)`);
     } : undefined);
     if (!gpu) console.log('bench: no WebGPU adapter: only WebGL engines can run');
     else if (gpu.fallback) throw new Error(`the WebGPU adapter is a software one (${gpu.description || gpu.architecture}): its timings say nothing about this machine. See tools/chrome.ts for the Chrome set-up this platform needs`);
     else console.log(`bench: GPU adapter: ${gpu.description || `${gpu.vendor} ${gpu.architecture}`}`);
     if (values.strict) {
-      const ref = await referenceCalibration(server.port);
+      const ref = await collectQuietReference(() => referenceCalibration(server.port), referenceDeadline, async (reason, remaining) => {
+        note(`${reason}. Discarded before the first measured launch.`);
+        await waitForQuiet(remaining, 3, note);
+      });
       best.cpu = ref.best.cpu; best.gpu = ref.best.gpu; referenceSmMHz = ref.smMHz;
       console.log(`bench: quiet reference: CPU ${round(best.cpu, 3)} ms, GPU ${round(best.gpu, 3)} ms`);
     }
