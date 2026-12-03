@@ -29,6 +29,9 @@ new World(options?: WorldOptions): World
 | `createWater(def)`, `destroyWater(w)`, `isWaterValid(w)` | water lifecycle | Registers a `WaterDef` and returns a generation-checked handle |
 | `setJointMotor`, `setJointLimits`, `setJointSpring` | joint control | Runtime motor/limit/spring adjustments |
 | `getJointValue`, `getJointAnchors(j, out)`, `getJointForce`, `getJointTorque` | joint queries | Current angle/distance, world anchors, reaction loads |
+| `rayCast({ from, to, filter?, out? })`, `shapeCast({ shape, from, to, rotation?, filter?, out? })` | `RayHit \| null`, `ShapeHit \| null` | Closest hit between two world points. Optional rotation is a unit quaternion, default identity. |
+| `overlapAabb({ min, max, filter?, out? })`, `overlapShape({ shape, position, rotation?, filter?, out? })` | `number[]` | All overlapping collider handles. Supply a list in `out` to reuse it. |
+| `closestPoint({ point, maxDistance, filter?, out? })` | `PointHit \| null` | Nearest surface in range. |
 | `rayCast(ox, oy, oz, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | First ray hit across all shapes (unit direction) |
 | `shapeCast(shape, pos, rot, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | Convex sweep (skips triangle meshes and heightfields) |
 | `overlapShape`, `overlapAabb` | `(... , out: Int32Array, filter?) => number` | Writes overlapping collider handles; returns count |

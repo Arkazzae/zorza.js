@@ -7,6 +7,41 @@ import { World, S, rng, axisAngle } from './helpers.ts';
 import { PointHit, QueryFilter, RayHit, ShapeHit, rayCastCollider } from '../../src/physics/queries.ts';
 import type { Shape } from '../../src/physics/shapes.ts';
 
+test('named queries use world-space endpoints and owned or reusable results', () => {
+  const w = new World();
+  const body = w.createBody({ type: 'static', shape: S.sphereShape(1), position: [0, 3, 0] });
+  const from = [0, 0, 0], to = [0, 10, 0], ball = S.sphereShape(0.5);
+  const ray = w.rayCast({ from, to });
+  assert.equal(ray?.body, body);
+  assert.equal(ray?.distance, 2);
+  assert.equal(w.rayCast({ from, to, filter: { excludeBody: body } }), null);
+  const reusable = new RayHit();
+  assert.equal(w.rayCast({ from, to, out: reusable }), reusable);
+  assert.equal(w.rayCast({ from, to: [0, 1, 0], out: reusable }), null);
+  assert.equal(reusable.hit, false);
+  assert.equal(w.rayCast({ from, to: from }), null);
+  assert.equal(ray?.hit, true, 'a previous result belongs to the caller');
+  const swept = w.shapeCast({ shape: ball, from, to });
+  assert.equal(swept?.body, body);
+  assert.ok(Math.abs(swept!.distance - 1.5) < 1e-4);
+  const closest = w.closestPoint({ point: from, maxDistance: 3 });
+  assert.equal(closest?.distance, 2);
+  assert.equal(w.closestPoint({ point: from, maxDistance: 1 }), null);
+  const hits = w.overlapShape({ shape: ball, position: [0, 3, 0] });
+  assert.deepEqual(hits, [ray!.collider]);
+  assert.equal(w.overlapAabb({ min: [4, 4, 4], max: [5, 5, 5], out: hits }), hits);
+  assert.deepEqual(hits, []);
+});
+
+test('overlap results cover the configured world capacity', () => {
+  const count = 4100;
+  const w = new World({ maxBodies: count, maxColliders: count });
+  const shape = S.sphereShape(0.25);
+  for (let i = 0; i < count; i++) w.createBody({ type: 'static', shape, position: [i, 0, 0] });
+  const hits = w.overlapAabb({ min: [-1, -1, -1], max: [count, 1, 1] });
+  assert.equal(new Set(hits).size, count);
+});
+
 /** Signed distance from world point p to collider c (hulls: max-of-planes lower bound outside). */
 function sdf(w: World, c: number, p: ArrayLike<number>): number {
   const C = w.colliders, s: Shape = w.shapes[C.shape[c]];

@@ -45,8 +45,13 @@ import { accumulateMass, SHAPE_COMPOUND, SHAPE_CYLINDER, SHAPE_HEIGHTFIELD, SHAP
 import { collideMeshPair, type MeshCollideContext } from './mesh-collide.ts';
 import { JointStore, type JointDef } from './joints.ts';
 import { continuousCollision } from './ccd.ts';
-import { closestPoint, overlapAabb, overlapShape, rayCast, shapeCast, type PointHit, type QueryFilter, type RayHit, type ShapeHit } from './queries.ts';
+import {
+  closestPoint, overlapAabb, overlapShape, rayCast, shapeCast, PointHit, RayHit, ShapeHit,
+  type ClosestPointOptions, type OverlapAabbOptions, type OverlapShapeOptions, type QueryFilterOptions, type RayCastOptions, type ShapeCastOptions,
+} from './queries.ts';
 import { WaterStore, type WaterDef } from './water.ts';
+
+const IDENTITY_ROTATION = [0, 0, 0, 1] as const;
 
 export type BodyType = 'static' | 'kinematic' | 'dynamic';
 
@@ -948,25 +953,67 @@ export class World {
 
   // ---- queries ------------------------------------------------------------------
 
-  /** Closest ray hit from (ox, oy, oz) along (dx, dy, dz) within maxDistance metres. */
-  rayCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit, filter: QueryFilter | null = null): boolean {
-    return rayCast(this, ox, oy, oz, dx, dy, dz, maxDistance, hit, filter);
+  /** Closest hit on the segment from `from` to `to`, or null. Pass `out` to reuse a hit record. */
+  rayCast(options: RayCastOptions): RayHit | null;
+  rayCast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit, filter?: QueryFilterOptions | null): boolean;
+  rayCast(ox: number | RayCastOptions, oy?: number, oz?: number, dx?: number, dy?: number, dz?: number, maxDistance?: number, hit?: RayHit, filter?: QueryFilterOptions | null): boolean | RayHit | null {
+    if (typeof ox === 'number') return rayCast(this, ox, oy!, oz!, dx!, dy!, dz!, maxDistance, hit!, filter);
+    const { from, to } = ox;
+    assertFiniteArray(from, 3, 'rayCast from');
+    assertFiniteArray(to, 3, 'rayCast to');
+    const out = ox.out ?? new RayHit();
+    return rayCast(this, from[0], from[1], from[2], to[0] - from[0], to[1] - from[1], to[2] - from[2], undefined, out, ox.filter) ? out : null;
   }
-  /** Sweeps a convex shape along a direction; first collider hit. */
-  shapeCast(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, dx: number, dy: number, dz: number, maxDistance: number, hit: ShapeHit, filter: QueryFilter | null = null): boolean {
-    return shapeCast(this, shape, position, rotation, dx, dy, dz, maxDistance, hit, filter);
+
+  /** Sweeps a convex shape between world positions at a fixed orientation. */
+  shapeCast(options: ShapeCastOptions): ShapeHit | null;
+  shapeCast(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, dx: number, dy: number, dz: number, maxDistance: number, hit: ShapeHit, filter?: QueryFilterOptions | null): boolean;
+  shapeCast(shape: Shape | ShapeCastOptions, position?: ArrayLike<number>, rotation?: ArrayLike<number>, dx?: number, dy?: number, dz?: number, maxDistance?: number, hit?: ShapeHit, filter?: QueryFilterOptions | null): boolean | ShapeHit | null {
+    if (!('shape' in shape)) return shapeCast(this, this.queryBuf, shape, position!, rotation!, dx!, dy!, dz!, maxDistance, hit!, filter);
+    const { from, to } = shape;
+    assertFiniteArray(from, 3, 'shapeCast from');
+    assertFiniteArray(to, 3, 'shapeCast to');
+    const q = shape.rotation ?? IDENTITY_ROTATION;
+    assertFiniteArray(q, 4, 'shapeCast rotation');
+    const out = shape.out ?? new ShapeHit();
+    return shapeCast(this, this.queryBuf, shape.shape, from, q, to[0] - from[0], to[1] - from[1], to[2] - from[2], undefined, out, shape.filter) ? out : null;
   }
-  /** Colliders touching a convex shape at a pose, written to out; returns the count. */
-  overlapShape(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, out: Int32Array, filter: QueryFilter | null = null): number {
-    return overlapShape(this, shape, position, rotation, out, filter);
+
+  /** All colliders touching the shape. A supplied result list is replaced in place. */
+  overlapShape(options: OverlapShapeOptions): number[];
+  overlapShape(shape: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, out: Int32Array, filter?: QueryFilterOptions | null): number;
+  overlapShape(shape: Shape | OverlapShapeOptions, position?: ArrayLike<number>, rotation?: ArrayLike<number>, out?: Int32Array, filter?: QueryFilterOptions | null): number | number[] {
+    if (!('shape' in shape)) return overlapShape(this, this.queryBuf, shape, position!, rotation!, out!, filter);
+    assertFiniteArray(shape.position, 3, 'overlapShape position');
+    const q = shape.rotation ?? IDENTITY_ROTATION;
+    assertFiniteArray(q, 4, 'overlapShape rotation');
+    const result = shape.out ?? [];
+    overlapShape(this, this.queryBuf, shape.shape, shape.position, q, result, shape.filter);
+    return result;
   }
-  /** Colliders whose boxes overlap a world box. */
-  overlapAabb(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array, filter: QueryFilter | null = null): number {
-    return overlapAabb(this, minX, minY, minZ, maxX, maxY, maxZ, out, filter);
+
+  /** All colliders whose bounds overlap the box. A supplied result list is replaced in place. */
+  overlapAabb(options: OverlapAabbOptions): number[];
+  overlapAabb(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array, filter?: QueryFilterOptions | null): number;
+  overlapAabb(minX: number | OverlapAabbOptions, minY?: number, minZ?: number, maxX?: number, maxY?: number, maxZ?: number, out?: Int32Array, filter?: QueryFilterOptions | null): number | number[] {
+    if (typeof minX === 'number') return overlapAabb(this, this.queryBuf, minX, minY!, minZ!, maxX!, maxY!, maxZ!, out!, filter);
+    const { min, max } = minX;
+    assertFiniteArray(min, 3, 'overlapAabb min');
+    assertFiniteArray(max, 3, 'overlapAabb max');
+    const result = minX.out ?? [];
+    overlapAabb(this, this.queryBuf, min[0], min[1], min[2], max[0], max[1], max[2], result, minX.filter);
+    return result;
   }
-  /** Nearest collider surface point within maxDistance. */
-  closestPoint(x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter: QueryFilter | null = null): boolean {
-    return closestPoint(this, x, y, z, maxDistance, hit, filter);
+
+  /** Nearest collider surface point within maxDistance metres, or null. */
+  closestPoint(options: ClosestPointOptions): PointHit | null;
+  closestPoint(x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter?: QueryFilterOptions | null): boolean;
+  closestPoint(x: number | ClosestPointOptions, y?: number, z?: number, maxDistance?: number, hit?: PointHit, filter?: QueryFilterOptions | null): boolean | PointHit | null {
+    if (typeof x === 'number') return closestPoint(this, this.queryBuf, x, y!, z!, maxDistance!, hit!, filter);
+    assertFiniteArray(x.point, 3, 'closestPoint point');
+    if (!(x.maxDistance >= 0)) fail('closestPoint: maxDistance must be non-negative');
+    const out = x.out ?? new PointHit();
+    return closestPoint(this, this.queryBuf, x.point[0], x.point[1], x.point[2], x.maxDistance, out, x.filter) ? out : null;
   }
 
   // ---- joints -------------------------------------------------------------------

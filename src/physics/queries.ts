@@ -31,6 +31,49 @@ export class QueryFilter {
   excludeDynamic = false;
 }
 
+/** Specify only the filter fields that differ from their defaults. */
+export type QueryFilterOptions = Partial<QueryFilter>;
+
+interface SegmentQuery {
+  /** World-space endpoints in metres. */
+  from: ArrayLike<number>;
+  to: ArrayLike<number>;
+  filter?: QueryFilterOptions;
+}
+
+export interface RayCastOptions extends SegmentQuery {
+  out?: RayHit;
+}
+
+export interface ShapeCastOptions extends SegmentQuery {
+  shape: Shape;
+  /** Unit quaternion xyzw, default identity. */
+  rotation?: ArrayLike<number>;
+  out?: ShapeHit;
+}
+
+export interface OverlapShapeOptions {
+  shape: Shape;
+  position: ArrayLike<number>;
+  rotation?: ArrayLike<number>;
+  filter?: QueryFilterOptions;
+  out?: number[];
+}
+
+export interface OverlapAabbOptions {
+  min: ArrayLike<number>;
+  max: ArrayLike<number>;
+  filter?: QueryFilterOptions;
+  out?: number[];
+}
+
+export interface ClosestPointOptions {
+  point: ArrayLike<number>;
+  maxDistance: number;
+  filter?: QueryFilterOptions;
+  out?: PointHit;
+}
+
 export class RayHit {
   hit = false;
   /** Collider and body handles of the hit (0 before the first hit). */
@@ -73,7 +116,6 @@ export class PointHit {
 
 const DEFAULT_FILTER = new QueryFilter();
 const stack = new Int32Array(256);
-const cand = new Int32Array(4096);
 const proxy = new Convex();
 const probe = new Convex();
 const gr = new GjkResult();
@@ -85,15 +127,15 @@ const seed = new Float64Array(3);
 /** Slots of the filter's excluded bodies for the running query (−1: none); set once per query by useFilter. */
 let excludeA = -1, excludeB = -1;
 
-function useFilter(w: World, f: QueryFilter): void {
-  excludeA = w.slotOf(f.excludeBody);
-  excludeB = w.slotOf(f.excludeBody2);
+function useFilter(w: World, f: QueryFilterOptions): void {
+  excludeA = w.slotOf(f.excludeBody ?? 0);
+  excludeB = w.slotOf(f.excludeBody2 ?? 0);
 }
 
-function passes(w: World, c: number, f: QueryFilter): boolean {
+function passes(w: World, c: number, f: QueryFilterOptions): boolean {
   const C = w.colliders, B = w.bodies;
   if (!C.live[c]) return false;
-  if ((C.category[c] & f.mask) === 0) return false;
+  if ((C.category[c] & (f.mask ?? 0xffffffff)) === 0) return false;
   if (!f.includeSensors && (C.flags[c] & CF_SENSOR)) return false;
   const b = C.body[c];
   if (b === excludeA || b === excludeB) return false;
@@ -328,7 +370,7 @@ const orig = new Float64Array(3);
  * Closest hit of the ray o + t·dir (dir need not be unit; distance is in
  * metres) up to maxDistance. Returns hit.hit.
  */
-export function rayCast(w: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number, hit: RayHit, filter: QueryFilter | null = null): boolean {
+export function rayCast(w: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number | undefined, hit: RayHit, filter: QueryFilterOptions | null = null): boolean {
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
   hit.hit = false;
@@ -336,7 +378,7 @@ export function rayCast(w: World, ox: number, oy: number, oz: number, dx: number
   if (!(l > 0)) return false;
   dirU[0] = dx / l; dirU[1] = dy / l; dirU[2] = dz / l;
   orig[0] = ox; orig[1] = oy; orig[2] = oz;
-  let best = maxDistance;
+  let best = maxDistance ?? l;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
     best = rayTree(w, tree, f, best, hit);
@@ -344,7 +386,7 @@ export function rayCast(w: World, ox: number, oy: number, oz: number, dx: number
   return hit.hit;
 }
 
-function rayTree(w: World, tree: AabbTree, f: QueryFilter, best: number, hit: RayHit): number {
+function rayTree(w: World, tree: AabbTree, f: QueryFilterOptions, best: number, hit: RayHit): number {
   const root = tree.root;
   if (root < 0) return best;
   const bx = tree.box, c1 = tree.child1, c2 = tree.child2;
@@ -437,17 +479,18 @@ function probeDistance(w: World, c: number): number {
  * Writes collider handles to out and returns the count (at most out.length).
  * Meshes and heightfields are tested triangle by triangle.
  */
-export function overlapShape(w: World, s: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, out: Int32Array, filter: QueryFilter | null = null): number {
+export function overlapShape(w: World, cand: Int32Array, s: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, out: Int32Array | number[], filter: QueryFilterOptions | null = null): number {
   if (!s.isConvex) fail('physics: overlapShape needs a convex shape');
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
   setProbe(s, position, rotation);
   const a = shapeAabb;
+  const limit = Array.isArray(out) ? Infinity : out.length;
   let n = 0;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
     const end = tree.query(a[0], a[1], a[2], a[3], a[4], a[5], cand, 0);
-    for (let i = 0; i < end && n < out.length; i++) {
+    for (let i = 0; i < end && n < limit; i++) {
       const c = tree.data[cand[i]];
       if (!passes(w, c, f)) continue;
       const cs = w.shapes[w.colliders.shape[c]];
@@ -464,24 +507,27 @@ export function overlapShape(w: World, s: Shape, position: ArrayLike<number>, ro
       if (hitIt) out[n++] = w.colliders.handle[c];
     }
   }
+  if (Array.isArray(out)) out.length = n;
   return n;
 }
 
 /** Colliders whose (tight) boxes overlap the box: their handles to out; returns the count. */
-export function overlapAabb(w: World, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array, filter: QueryFilter | null = null): number {
+export function overlapAabb(w: World, cand: Int32Array, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, out: Int32Array | number[], filter: QueryFilterOptions | null = null): number {
   const f = filter ?? DEFAULT_FILTER, A = w.colliders.aabb;
   useFilter(w, f);
+  const limit = Array.isArray(out) ? Infinity : out.length;
   let n = 0;
   for (let ti = 0; ti < 2; ti++) {
     const tree = ti === 0 ? w.staticTree : w.movingTree;
     const end = tree.query(minX, minY, minZ, maxX, maxY, maxZ, cand, 0);
-    for (let i = 0; i < end && n < out.length; i++) {
+    for (let i = 0; i < end && n < limit; i++) {
       const c = tree.data[cand[i]];
       if (!passes(w, c, f)) continue;
       const o = 6 * c;
       if (A[o] <= maxX && A[o + 3] >= minX && A[o + 1] <= maxY && A[o + 4] >= minY && A[o + 2] <= maxZ && A[o + 5] >= minZ) out[n++] = w.colliders.handle[c];
     }
   }
+  if (Array.isArray(out)) out.length = n;
   return n;
 }
 
@@ -490,13 +536,14 @@ export function overlapAabb(w: World, minX: number, minY: number, minZ: number, 
  * (conservative advancement on GJK distances; rotation stays fixed). Meshes,
  * heightfields and planes are swept against triangle by triangle / exactly.
  */
-export function shapeCast(w: World, s: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, dx: number, dy: number, dz: number, maxDistance: number, hit: ShapeHit, filter: QueryFilter | null = null): boolean {
+export function shapeCast(w: World, cand: Int32Array, s: Shape, position: ArrayLike<number>, rotation: ArrayLike<number>, dx: number, dy: number, dz: number, maxDistance: number | undefined, hit: ShapeHit, filter: QueryFilterOptions | null = null): boolean {
   if (!s.isConvex) fail('physics: shapeCast needs a convex shape');
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
   hit.hit = false;
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(l > 0)) return false;
+  maxDistance ??= l;
   const ux = dx / l, uy = dy / l, uz = dz / l;
   setProbe(s, position, rotation);
   const sx = probe.p[0], sy = probe.p[1], sz = probe.p[2];
@@ -562,7 +609,7 @@ export function shapeCast(w: World, s: Shape, position: ArrayLike<number>, rotat
  * Closest collider surface point to (x, y, z) within maxDistance. Points
  * inside a convex collider report distance 0 and inside = true.
  */
-export function closestPoint(w: World, x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter: QueryFilter | null = null): boolean {
+export function closestPoint(w: World, cand: Int32Array, x: number, y: number, z: number, maxDistance: number, hit: PointHit, filter: QueryFilterOptions | null = null): boolean {
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
   hit.hit = false;

@@ -25,7 +25,10 @@ export {
   EVENT_WATER_ENTER, EVENT_WATER_EXIT,
 } from './events.ts';
 export { type JointDef, type JointType } from './joints.ts';
-export { QueryFilter, RayHit, ShapeHit, PointHit, rayCastCollider } from './queries.ts';
+export {
+  QueryFilter, RayHit, ShapeHit, PointHit, rayCastCollider,
+  type QueryFilterOptions, type RayCastOptions, type ShapeCastOptions, type ClosestPointOptions, type OverlapShapeOptions, type OverlapAabbOptions,
+} from './queries.ts';
 export { debugDraw, DEBUG_SHAPES, DEBUG_AABBS, DEBUG_CONTACTS, DEBUG_JOINTS, DEBUG_COLORS } from './debug-draw.ts';
 export { stack, pyramid, chain, ragdoll, rotationFromTo, axisAngle, type ChainOptions, type Ragdoll } from './builders.ts';
 export { CharacterController, type CharacterOptions } from './character.ts';

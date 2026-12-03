@@ -53,36 +53,23 @@ Control joints at runtime with `setJointMotor`, `setJointLimits`, `setJointSprin
 
 ## Scene queries
 
-Allocate `RayHit`, `ShapeHit`, `PointHit`, `QueryFilter`, and output `Int32Array` buffers once at load time and reuse them every frame:
+Pass world-space endpoints to cast a ray or sweep a convex shape. A single-hit query returns the closest hit or `null`. Overlaps return collider handles.
 
 ```ts
-import { PointHit, QueryFilter, RayHit, ShapeHit, capsuleShape } from 'zorzajs/physics';
+import { capsuleShape } from 'zorzajs/physics';
 
-const filter = new QueryFilter();
-filter.excludeBody = playerBody;
-filter.mask = 0x0001;
+const filter = { excludeBody: playerBody, mask: 0x0001 };
+const ground = world.rayCast({ from: [0, 10, 0], to: [0, -10, 0], filter });
+if (ground) placeMarker(ground.point, ground.normal);
 
-const rayHit = new RayHit();
-const sweep = new ShapeHit();
-const nearest = new PointHit();
-const overlaps = new Int32Array(64);
 const probe = capsuleShape(0.3, 1);
-
-if (world.rayCast(0, 10, 0, 0, -1, 0, 20, rayHit, filter)) {
-  // rayHit.body, rayHit.collider, rayHit.distance, rayHit.point, rayHit.normal, rayHit.triangle
-}
-if (world.shapeCast(probe, [0, 2, 0], [0, 0, 0, 1], 1, 0, 0, 5, sweep, filter)) {
-  // sweep.distance, sweep.normal, sweep.startsOverlapping
-}
-const n = world.overlapShape(probe, [0, 2, 0], [0, 0, 0, 1], overlaps, filter); // collider handles
-const m = world.overlapAabb(-1, 0, -1, 1, 2, 1, overlaps, null);
-if (world.closestPoint(0, 3, 0, 2, nearest, filter)) {
-  // nearest.point, nearest.normal, nearest.inside
-}
+const sweep = world.shapeCast({ shape: probe, from: [0, 2, 0], to: [5, 2, 0], filter });
+const touching = world.overlapShape({ shape: probe, position: [0, 2, 0], filter });
+const nearby = world.overlapAabb({ min: [-1, 0, -1], max: [1, 2, 1] });
+const nearest = world.closestPoint({ point: [0, 3, 0], maxDistance: 2, filter });
 ```
 
-> [!WARNING]
-> Always pass unit directions to `rayCast` and `shapeCast`. `shapeCast` and `closestPoint` skip triangle meshes and heightfields, whereas `rayCast` hits every shape (populating `rayHit.triangle` on mesh and heightfield hits).
+For repeated casts, keep the query object and set `out: new RayHit()`, `new ShapeHit()`, or `new PointHit()` once. The result is that record on a hit and `null` on a miss. For overlaps, supply a reusable `number[]` in `out` and each call replaces its contents. Shape casts and closest-point queries skip triangle meshes and heightfields. A ray can hit either and reports the triangle index.
 
 `QueryFilter` supports `mask`, `excludeBody`, `excludeBody2`, `includeSensors` (`false`), `excludeStatic`, and `excludeDynamic`.
 
