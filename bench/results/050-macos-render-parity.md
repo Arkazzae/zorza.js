@@ -15,3 +15,18 @@ The anchor checks also verified all 500 label texts and visibility states, and e
 The first Three.js WebGL fog run exceeded the local error limit on all three frames, with a worst tile score of 26.23 against Babylon.js. Applying fog in linear RGB before tone mapping brought that score down to 15.57. All five candidates now agree with both references in all three scenes.
 
 Three.js WebGL also rendered all 500 moving point lights using the standard material with light records in data textures. All three frames agreed with both references. The maximum tile errors were 2.71 against Three.js WebGPU and 7.39 against Babylon.js WebGPU. [1080p recheck](release-050-gl-fog-lights-look-parity.json)
+
+## Materials and instance replacement
+
+Commit `a4aa1f2` passed all 36 candidate-frame comparisons for S3 and S8 at 1920×1080. The columns give the largest tile error against either reference over frames 60, 180 and 420. The limit was 18.46.
+
+| Candidate and capture record | S3 material changes | S8 instance replacement |
+| --- | ---: | ---: |
+| [Zorza.js](release-050-materials-churn-zorza-look-parity.json) | 6.38 | 6.04 |
+| [PlayCanvas WebGPU](release-050-materials-churn-playcanvas-webgpu-look-parity.json) | 5.77 | 5.68 |
+| [Three.js WebGL](release-050-materials-churn-three-webgl-look-parity.json) | 6.19 | 6.50 |
+| [Babylon.js WebGL](release-050-materials-churn-babylon-webgl-look-parity.json) | 6.51 | 7.43 |
+| [PlayCanvas WebGL](release-050-materials-churn-playcanvas-webgl-look-parity.json) | 6.49 | 7.28 |
+| [Babylon.js WebGPU FAST snapshot](release-050-materials-churn-babylon-webgpu%253Asnapshot%253Dfast-look-parity.json) | 6.26 | 5.91 |
+
+S3 changes the material of 256 live drawables every frame across 256 uploaded 1024×1024 textures. S8 removes 2,000 of 50,000 live instances before adding their replacements each frame. All eight adapters reported 48,000 live instances after removal and 50,000 after replacement. Rewinding from frame 420 to frame 60 reproduced the live instance fingerprint in every adapter. The maximum difference from the original frame was one RGB level.
