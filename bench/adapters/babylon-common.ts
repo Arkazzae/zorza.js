@@ -111,6 +111,21 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
       snapshot = o.params.get('snapshot') ?? '';
+      if (o.params.has('ktx2')) {
+        const decoder = (file: string): string => new URL(`/bench/decoders/babylon/${file}`, location.href).href;
+        Object.assign(B.KhronosTextureContainer2.URLConfig, {
+          jsDecoderModule: decoder('babylon.ktx2Decoder.js'),
+          wasmUASTCToASTC: decoder('uastc_astc.wasm'),
+          wasmUASTCToBC7: decoder('uastc_bc7.wasm'),
+          wasmUASTCToRGBA_UNORM: decoder('uastc_rgba8_unorm_v2.wasm'),
+          wasmUASTCToRGBA_SRGB: decoder('uastc_rgba8_srgb_v2.wasm'),
+          wasmUASTCToR8_UNORM: decoder('uastc_r8_unorm.wasm'),
+          wasmUASTCToRG8_UNORM: decoder('uastc_rg8_unorm.wasm'),
+          jsMSCTranscoder: decoder('msc_basis_transcoder.js'),
+          wasmMSCTranscoder: decoder('msc_basis_transcoder.wasm'),
+          wasmZSTDDecoder: decoder('zstddec.wasm'),
+        });
+      }
       if (backend === 'webgpu') {
         engine = new B.WebGPUEngine(canvas, { antialias: true, adaptToDeviceRatio: false, powerPreference: 'high-performance', stencil: false });
         await engine.initAsync();

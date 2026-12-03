@@ -109,6 +109,11 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
       stockPunctual = o.params.get('punctual') === 'stock';
+      if (o.params.has('ktx2')) pc.basisInitialize({
+        glueUrl: '/bench/decoders/basis/basis_transcoder.js',
+        wasmUrl: '/bench/decoders/basis/basis_transcoder.wasm',
+        lazyInit: true,
+      });
       device = await pc.createGraphicsDevice(canvas, { deviceTypes: [backend === 'webgpu' ? pc.DEVICETYPE_WEBGPU : pc.DEVICETYPE_WEBGL2], antialias: true, powerPreference: 'high-performance', alpha: false });
       if ((backend === 'webgpu') !== device.isWebGPU) throw new Error(`playcanvas: wanted ${backend}, got ${device.deviceType}`);
       device.maxPixelRatio = 1;

@@ -132,6 +132,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   const notes: string[] = [];
   let merge = true;
   let batchStatics = false;
+  let ktx2 = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
 
@@ -203,6 +204,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
       batchStatics = backend === 'webgpu' && o.params.get('batch') === '1';
+      ktx2 = o.params.has('ktx2');
       if (backend === 'webgpu') {
         renderer = new THREE.WebGPURenderer({ canvas, antialias: true, powerPreference: 'high-performance', trackTimestamp: false });
         await renderer.init();
@@ -424,7 +426,11 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     async load(url: string, timings: LoadTimings, content: LoadedScene) {
       scene3 = new THREE.Scene();
       const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
-      const gltf = await new extras.GLTFLoader().parseAsync(buffer, url.slice(0, url.lastIndexOf('/') + 1));
+      const loader = new extras.GLTFLoader();
+      const decoder = ktx2 ? new (await import('three/addons/loaders/KTX2Loader.js')).KTX2Loader()
+        .setTranscoderPath('/bench/decoders/basis/').detectSupport(renderer) : null;
+      if (decoder) loader.setKTX2Loader(decoder);
+      const gltf = await loader.parseAsync(buffer, url.slice(0, url.lastIndexOf('/') + 1)).finally(() => decoder?.dispose());
       timings.parsed = performance.now();
       scene3.add(gltf.scene);
       gltf.scene.traverse((o: any) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });

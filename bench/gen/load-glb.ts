@@ -141,8 +141,11 @@ function sculpture(k: number): Model {
 // ---- GLB writer ----
 
 interface Placed { model: Model; material: number; translation: number[]; yaw: number }
+type MaterialTextures = ReturnType<typeof materialTextures>;
+const MATERIAL_IDS = [0, 1, 2, 3];
+const BASISU = 'KHR_texture_basisu';
 
-function writeGlb(placed: Placed[], textures: { base: Uint8Array; normal: Uint8Array; orm: Uint8Array }[], materialIds: number[]): Uint8Array {
+function writeGlb(placed: Placed[], textures: MaterialTextures[], materialIds: number[], ktx2 = false): Uint8Array {
   const chunks: Uint8Array[] = [];
   let offset = 0;
   const bufferViews: any[] = [], accessors: any[] = [];
@@ -162,7 +165,12 @@ function writeGlb(placed: Placed[], textures: { base: Uint8Array; normal: Uint8A
   const matIndex = new Map<number, number>();
   for (const m of materialIds) {
     const t = textures[m];
-    const img = (bytes: Uint8Array): number => { images.push({ bufferView: view(bytes), mimeType: 'image/png' }); gltfTextures.push({ source: images.length - 1, sampler: 0 }); return gltfTextures.length - 1; };
+    const img = (bytes: Uint8Array): number => {
+      const source = images.length;
+      images.push({ bufferView: view(bytes), mimeType: ktx2 ? 'image/ktx2' : 'image/png' });
+      gltfTextures.push(ktx2 ? { extensions: { [BASISU]: { source } }, sampler: 0 } : { source, sampler: 0 });
+      return gltfTextures.length - 1;
+    };
     const base = img(t.base), normal = img(t.normal), orm = img(t.orm);
     materials.push({
       name: `material${m}`,
@@ -189,6 +197,7 @@ function writeGlb(placed: Placed[], textures: { base: Uint8Array; normal: Uint8A
     scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, materials, textures: gltfTextures, images,
     samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
     accessors, bufferViews, buffers: [{ byteLength: 0 }],
+    ...(ktx2 ? { extensionsUsed: [BASISU], extensionsRequired: [BASISU] } : {}),
   };
   const binLength = offset + ((4 - (offset % 4)) % 4);
   json.buffers[0].byteLength = binLength;
@@ -210,16 +219,19 @@ function writeGlb(placed: Placed[], textures: { base: Uint8Array; normal: Uint8A
   return out;
 }
 
+function placedModels(): Placed[] {
+  return Array.from({ length: LOAD_MODELS }, (_, k) => {
+    const a = (k / LOAD_MODELS) * Math.PI * 2;
+    return { model: sculpture(k), material: k >> 1, translation: [Math.sin(a) * LOAD_RING, 1.4, Math.cos(a) * LOAD_RING], yaw: a };
+  });
+}
+
 export async function writeLoadScene(dir: string): Promise<{ combined: string; parts: string[]; groups: string[][] }> {
   await mkdir(dir, { recursive: true });
-  const textures = [0, 1, 2, 3].map(materialTextures);
-  const placed: Placed[] = [];
-  for (let k = 0; k < LOAD_MODELS; k++) {
-    const a = (k / LOAD_MODELS) * Math.PI * 2;
-    placed.push({ model: sculpture(k), material: k >> 1, translation: [Math.sin(a) * LOAD_RING, 1.4, Math.cos(a) * LOAD_RING], yaw: a });
-  }
+  const textures = MATERIAL_IDS.map(materialTextures);
+  const placed = placedModels();
   const combined = join(dir, 'load.glb');
-  await writeFile(combined, writeGlb(placed, textures, [0, 1, 2, 3]));
+  await writeFile(combined, writeGlb(placed, textures, MATERIAL_IDS));
   const parts: string[] = [];
   for (let g = 0; g < 4; g++) {
     const file = join(dir, `load-part${g}.glb`);
@@ -227,4 +239,13 @@ export async function writeLoadScene(dir: string): Promise<{ combined: string; p
     parts.push(file);
   }
   return { combined, parts, groups: parts.map(p => [p]) };
+}
+
+export async function writeKtx2LoadScene(file: string, encode: (png: Uint8Array, texture: keyof MaterialTextures) => Promise<Uint8Array>): Promise<void> {
+  const textures: MaterialTextures[] = [];
+  for (const id of MATERIAL_IDS) {
+    const { base, normal, orm } = materialTextures(id);
+    textures.push({ base: await encode(base, 'base'), normal: await encode(normal, 'normal'), orm: await encode(orm, 'orm') });
+  }
+  await writeFile(file, writeGlb(placedModels(), textures, MATERIAL_IDS, true));
 }

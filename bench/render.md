@@ -6,7 +6,7 @@ Compares Zorza.js against three.js, Babylon.js, and PlayCanvas on identical scen
 
 The default run includes 9 rows: `null` (empty-loop floor), `zorza`, `three-webgpu`, `three-webgl`, `babylon-webgpu`, `babylon-webgpu:snapshot=fast`, `babylon-webgl`, `playcanvas-webgpu`, and `playcanvas-webgl`.
 
-Variant rows with a `:` suffix don't run on `load`. `three-webgl` fails `lights500` (fragment uniforms exceed `MAX_FRAGMENT_UNIFORM_VECTORS`) and throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
+The cold-load scenes use the engine rows without a parameter suffix. `three-webgl` fails `lights500` (fragment uniforms exceed `MAX_FRAGMENT_UNIFORM_VECTORS`) and throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
 
 ## Scenes
 
@@ -19,8 +19,10 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `static10k:merge=0` | Same as `static10k`, with spatial static merging off in every engine (1st resolution only) | Draw-call stress test on the same camera path |
 | `instances100k` | 100,000 instances of 4 small meshes, 6 tints, ground plane, 4 point lights | Every instance position and rotation rewritten |
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
+| `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
+| `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 
@@ -51,7 +53,15 @@ The frame counters include render and compute passes, direct draws, executed bun
 
 The heap window forces a GC (`used0`), traces 900 frames through CDP (`v8`, `devtools.timeline`), reads `used1`, then forces another GC (`used2`). Allocated bytes per frame equal `((used1 - used0) + reclaimedByTracedGCs) / 900`, and retained growth equals `(used2 + backing2) - (used0 + backing0)`.
 
-Cold `load` hands the asset URL to the adapter before device creation and times from navigation start until the first frame finishes on the GPU (`queue.onSubmittedWorkDone()` or WebGL `readPixels`), polling `Runtime.getHeapUsage` every 20 ms for peak JS heap. Any uncapped `msPerFrame` below `2 × null` is flagged as near-floor.
+Both cold scenes hand the asset URL to the adapter before device creation and time from navigation start until the first frame finishes on the GPU (`queue.onSubmittedWorkDone()` or WebGL `readPixels`). The driver polls `Runtime.getHeapUsage` every 20 ms for peak JS heap. A full run starts nine fresh Chrome profiles per row. Use `--quick` or `--load-reps` for functional checks. Any uncapped `msPerFrame` below `2 × null` is flagged as near-floor.
+
+```sh
+sh bench/fetch-vendors.sh
+KTX=/path/to/ktx node tools/bench.ts --suite render --scenes load,load:ktx2 --out cold-load
+KTX=/path/to/ktx node tools/bench.ts --scenes load:ktx2 --look-parity --out cold-load-ktx2-look
+```
+
+The KTX2 variant uses KTX-Software 4.4.2 to encode the generated material maps once. Set `KTX` when `ktx` lives outside PATH. The generated GLB contains only KTX2 images and records `KHR_texture_basisu` as required. Base color is sRGB and normal and ORM are linear. The decoders come from the pinned benchmark vendor packages and are served from the same origin as the GLB. [KTX-Software 4.4.2](https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2), [KHR_texture_basisu](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_texture_basisu)
 
 ## Render proof and health checks
 
@@ -80,7 +90,7 @@ We use competent production practices in every engine (no strawmen):
 
 | Engine | Setup |
 | --- | --- |
-| Zorza (`adapters/zorza.ts`) | Public API only, `tier: 'high'`, `lightCulling: 'auto'`; statics merged per 16 m chunk and material into bundles; `instances100k` writes `scene.transforms` + `markMoved`; `skinned200` writes flat FK into `scene.joints` (timed in `sync`); `particles100k` uses `SceneOptions.particles` |
+| Zorza (`adapters/zorza.ts`) | Public API only, `tier: 'high'`, `lightCulling: 'auto'`; statics merged per 16 m chunk and material into bundles; `instances100k` writes `scene.transforms` + `markMoved`; `skinned200` sends local rotations to the animation world in `sync`; `particles100k` uses `SceneOptions.particles` |
 | three.js (`adapters/three-common.ts`) | Merged static chunks (`matrixAutoUpdate = false`), frustum culling on; `InstancedMesh` with `DynamicDrawUsage` and inline matrix compose (`frustumCulled = false`); `SkinnedMesh` + `Skeleton`; WebGPU `ClusteredLighting` (32 px tiles × 24 slices); WebGPU instanced `SpriteNodeMaterial` for particles |
 | Babylon.js (`adapters/babylon-common.ts`) | Right-handed CCW, `skipPointerMovePicking`, `blockMaterialDirtyMechanism`, frozen materials; frozen merged statics; thin instances (`thinInstanceBufferUpdated('matrix')`); `ClusteredLightContainer`; `:snapshot=fast` uses `SnapshotRenderingHelper` FAST mode; `GPUParticleSystem` for particles |
 | PlayCanvas (`adapters/playcanvas-common.ts`) | Engine-only `AppBase` driven by harness; merged 16 m static chunks; hardware instancing grouped by mesh and color (24 draws); `SkinInstance` over shared `Mesh`/`Skin`; clustered lighting (`lighting.maxLights = 501`, 24×4×24 cells) |
@@ -137,7 +147,15 @@ The first command reads five repetitions from the baseline. The development gate
 
 The Linux release profile uses 1080p for the main comparisons, 4K for GPU busy and uncapped frame time, and 720p for the low tier. The macOS profile uses 1080p and 2560×1664, with WebGL rows and GPU busy when either WebGPU row's median GPU-to-frame-time ratio is at least 85%. Required measurements with missing pairs or a missing validated margin report `incomplete`. A qualifying release rerun uses the same scene, resolution, build, browser flags, and CPU affinity and supplies nine complete pairs. The report retains the original verdict and the reason it used the rerun.
 
-The release report also expects cold-load and bundle measurements. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/development/plan-0.5.0.md#release-gate)
+Bundle sizes are deterministic. Each compressor compares one pair of byte counts at a fixed 5% margin. Both A/A controls must match exactly. The default calibration and release profiles include both cold scenes and bundle sizes. For cold load, the Linux profile expects 1080p and macOS expects 1080p and 2560×1664, including WebGL. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/development/plan-0.5.0.md#release-gate)
+
+### Measuring bundle sizes
+
+```sh
+node tools/bench.ts --scenes bundle --out render-bundle-sizes
+```
+
+This command runs without Chrome. For each engine it measures the render adapter and its JavaScript imports, including the code it uses to load scene files. The raw report records byte counts for minified ES2022 ESM, gzip level 9 and Brotli quality 11. Engine variants that use the same code share an artifact. With `--zorza-tree`, each named checkout uses its own engine source with the shared adapter. The browser uses its normal module layout for timed launches. Separate decoder files and scene assets are outside the bundle column.
 
 ### Look parity
 

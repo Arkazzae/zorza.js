@@ -271,7 +271,7 @@ B1 is implemented. Chrome 158 on macOS verified the launch condition and calibra
 
 B2 records GPU busy time, representative per-pass attachments, and the two synchronous WebGPU API costs. On Chrome 158 and macOS, the six-row smoke run captured 749 of 750 GPU frames across the five WebGPU rows and logged one unavailable frame. The 1,100-frame Zorza run across multiple query pages captured all 1,100 frames. These runs verified the instrumentation. R1 supplies comparable timings.
 
-B3 evaluates paired performance in the render report and writes the A/A margins for later runs. Tests cover the fixed sign rule, floor ties, the Linux and macOS profiles, and a single eligible rerun. Synthetic reports have exercised a validated margin, a win, and a failing tie. B4 and B7 supply the remaining measurements for the full release profile. [Using the performance gate](../../bench/render.md#performance-gate)
+B3 evaluates paired performance in the render report and writes the A/A margins for later runs. Tests cover the fixed sign rule, floor ties, the Linux and macOS profiles, and a single eligible rerun. Synthetic reports have exercised a validated margin, a win, and a failing tie. [Using the performance gate](../../bench/render.md#performance-gate)
 
 B4 writes a separate WebGPU census for the sampled frame. Chrome 158 verified frame 180 in the four WebGPU engines and the `null` control, including Zorza's render bundles and per-frame upload counts. The WebGL launch recorded no WebGPU census. These runs verified the counters. R1 supplies comparable measurements. [WebGPU resource census](../../bench/render.md#webgpu-resource-census)
 
@@ -279,7 +279,11 @@ B5 captures the same frames in Zorza, three.js, and Babylon.js against black. Al
 
 B6 verified six 1080p BatchedMesh frames with merged and unmerged statics. Babylon FAST now records the meshes needed for later camera poses. PlayCanvas originally differed in four of five frame scenes. The shared punctual light equations and GGX gave 16 agreeing WebGPU frames, including cold load, and six agreeing WebGL frames. The pinned versions were three.js 0.187.0, Babylon.js 9.38.0 and PlayCanvas 2.24.3. Qualification of BatchedMesh as a faster path awaits clean timings. [Adapter settings](../../bench/render.md#how-each-adapter-is-set-up)
 
+B7 records minified, gzip and Brotli sizes for the render adapters. The bundle-only run measured two Zorza checkouts and passed all three A/A columns. Chrome 158 completed nine cold launches on Zorza and all 14 format checks at 1080p across the WebGPU and WebGL rows. The KTX2 GLB preserves the 40 geometry accessors and reduces the GLB from 53.23 to 50.39 MiB. Both references agreed in the KTX2 look-parity check. The smoke timings were dirty. [Cold-load and bundle commands](../../bench/render.md#gpu-heap-and-load-measurements)
+
 B8 serves each named checkout's engine modules alongside the shared benchmark harness. Chrome verified two distinct trees, alternating render rows, and cold loads through each tree's own packs. The local run verified build selection and execution. Clean A/B measurements remain part of the optimization and glass gates. [Interleaving checkouts](../../bench/render.md#comparing-zorzajs-checkouts)
+
+B9 gives both skinning paths the same 200-character pose stream. The default feeds local rotations into the animation world. `skinned200:fk=1` runs the original palette writer. The two paths produced identical 1080p captures at frames 60, 180 and 420 and both passed comparison with three.js and Babylon.js. [Render scenes](../../bench/render.md#scenes)
 
 The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
@@ -396,7 +400,7 @@ Sources read include Erin Catto's [Solver2D comparison](https://box2d.org/posts/
 | 5 | Allocation | `B/frame` plus GC count and time over 900 frames |
 | 6 | Retained heap | Net heap plus ArrayBuffer growth over 900 frames (must also pass §11 bound) |
 | 7 | JS heap after build | Post-GC heap after scene construction |
-| 8 | Cold load | Navigation start to first finished GPU frame (≥ 9 cold launches) |
+| 8 | Cold load | Navigation start to first finished GPU frame (`load` and `load:ktx2`, ≥ 9 cold launches each) |
 | 9 | GPU memory | WebGPU census of alive buffers and textures (excluding swapchain) |
 | 10 | Bundle size | esbuild minified ESM (`es2022`), `gzip -9` and `brotli 11` |
 
@@ -411,6 +415,8 @@ The release host is the Apple M5 Mac running Chrome 158 headless on Metal. It ga
 Each repetition computes the paired ratio `r_i = competitor_i / zorza_i`. The noise margin `m = max(5%, p90(|r - 1|) of R1's zorza-aa1 row per column & scene)` gets fixed once after R1 and validated on `zorza-aa2` (requiring at least 95% ties).
 
 In a 9-rep release run, a win requires `median(r) >= 1 + m` and at least `8/9` reps with `r_i > 1` (`p ≈ 0.02`). In a 5-rep dev A/B run, a win requires `median(r) >= 1 + m` and `5/5` reps with `r_i > 1` (`p ≈ 0.03`).
+
+Each bundle column compares one exact pair of byte counts at a fixed 5% margin. Both A/A controls must produce identical sizes.
 
 A cell passes the gate if it wins or ties **at floor** (both uncapped `≤ 1.25 × null`, p99 at vsync with 0 dropped frames, and allocations/GCs within the `null` spread). Non-floor ties fail the gate just like losses. Each failing cell gets at most one fixed 9-rep re-run, replacing the original only when a dirty cause or A/A failure is confirmed.
 

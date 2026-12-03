@@ -2,13 +2,12 @@
 // its examples use it. Statics are merged per 16 m chunk and material and
 // recorded into render bundles (the default); dynamic instances write the
 // engine's transform array directly, so the scene update fills it in place and
-// sync only marks the range moved. Skinning does not go through src/anim:
-// this adapter does forward kinematics and the
-// inverse-bind multiply itself, in flat typed-array code, and counts it as
-// engine work (sync): in the other engines the same work happens inside the
-// engine.
+// sync only marks the range moved. Skinning sends the neutral scene's pose
+// to the animation world during sync. The fk=1 control uses the previous
+// palette writer with the same input rotations.
 
 import { createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
+import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/render/content-types.ts';
 import { encodeVertices } from '../../src/render/vertex-layout.ts';
@@ -74,6 +73,8 @@ export function createAdapter(): Adapter {
   let instanceCount = 0, instanceSlot = 0;
   // Skinning
   let chars = 0, J = 0, jointFirst = 0;
+  let legacyFk = false, skinWorld: AnimWorld | null = null;
+  const jointInputs: Float32Array[] = [];
   let parents: Int16Array, rest: Float32Array, invBind: Float32Array;
   let model: Float64Array; // 12 floats (3×4 rows) per joint, per character
   let lightCount = 0, lightsMove = false;
@@ -86,6 +87,7 @@ export function createAdapter(): Adapter {
     id: 'zorza', version: 'working tree', backend: 'webgpu',
     async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
       mergeStatics = o.params.get('merge') !== '0';
+      legacyFk = o.params.get('fk') === '1';
       parity = o.params.get('parity') === '1';
       const tier = o.params.get('tier') ?? 'high';
       if (!Object.hasOwn(TIERS, tier)) throw new Error(`unknown Zorza quality tier ${tier}`);
@@ -172,14 +174,35 @@ export function createAdapter(): Adapter {
         // The scene update writes the engine's own transform array: same layout, no copy.
         a.instanceTrs = es.transforms.subarray(instanceSlot * 8, (instanceSlot + inst.count) * 8);
       }
+      skinWorld = null;
+      jointInputs.length = 0;
       if (s.skinned) {
         const sk = s.skinned;
-        parents = sk.parents; rest = sk.restTranslation; invBind = sk.inverseBind;
-        model = new Float64Array(J * 12);
+        let skeleton: Skeleton | null = null;
+        if (legacyFk) {
+          parents = sk.parents; rest = sk.restTranslation; invBind = sk.inverseBind;
+          model = new Float64Array(J * 12);
+        } else {
+          const restRotation = new Float32Array(J * 4);
+          const names = Array.from({ length: J }, (_, j) => `joint-${j}`);
+          for (let j = 0; j < J; j++) restRotation[j * 4 + 3] = 1;
+          skeleton = createSkeleton({
+            names, parents: sk.parents, inverseBind: sk.inverseBind, restTranslation: sk.restTranslation,
+            restRotation, restScale: new Float32Array(J * 3).fill(1),
+          });
+          skinWorld = createAnimWorld({ timings: false });
+        }
         for (let c = 0; c < chars; c++) {
-          const first = es.allocateJoints(J);
-          if (c === 0) jointFirst = first;
-          else if (first !== jointFirst + c * J) throw new Error('zorza adapter: joint ranges must be contiguous');
+          let first: number;
+          if (skeleton && skinWorld) {
+            const inst = skinWorld.add(skeleton, { sink: es });
+            first = inst.jointOffset;
+            jointInputs.push(a.jointRotations.subarray(c * J * 4, (c + 1) * J * 4));
+          } else {
+            first = es.allocateJoints(J);
+            if (c === 0) jointFirst = first;
+            else if (first !== jointFirst + c * J) throw new Error('zorza adapter: joint ranges must be contiguous');
+          }
           const h = es.spawn(sk.mesh, { jointOffset: first });
           const p = sk.placement, yaw = p[c * 4 + 3];
           es.setTransform(h, p[c * 4], p[c * 4 + 1], p[c * 4 + 2], 0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2), 1);
@@ -194,7 +217,17 @@ export function createAdapter(): Adapter {
         const p = arrays.lightPositions;
         for (let i = 0; i < lightCount; i++) es.setLightPosition(i, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       }
-      if (chars > 0) skin();
+      if (skinWorld) {
+        const instances = skinWorld.instances;
+        for (let c = 0; c < instances.length; c++) {
+          const inst = instances[c];
+          inst.input.r.set(jointInputs[c]);
+          inst.dirty = true;
+        }
+        skinWorld.update(1 / 60);
+      } else if (chars > 0) {
+        skinLegacy();
+      }
     },
     render(_frame: number, now: number) {
       engine.frame(es, camera, now);
@@ -213,6 +246,7 @@ export function createAdapter(): Adapter {
           ? `lightCulling ${(es as unknown as { lightCulling: string }).lightCulling} (${(es.internal as unknown as { clusters?: { mode: string } }).clusters?.mode ?? '?'})`
           : 'flat loop over every light per fragment',
         sceneBuildMs: st.sceneBuildMs, pipelines: st.pipelines, lateCompiles: st.lateCompiles, gpuErrors: st.gpuErrors,
+        ...(chars > 0 ? { skinning: { path: skinWorld ? 'animation-world' : 'legacy-fk', jointsWritten: skinWorld?.stats.jointsWritten ?? chars * J } } : {}),
         cpuMean: { ...st.cpuMean },
         clusters: (() => {
           const c = (es?.internal as unknown as { clusters?: { used: boolean; ms: number; entries: number; overflow: number; uploadBytes: number } })?.clusters;
@@ -259,7 +293,7 @@ export function createAdapter(): Adapter {
 
   // Forward kinematics into the engine's joint array: model[j] = model[parent] · T(rest) · R(q),
   // skin[j] = model[j] · inverseBind[j], written as three rows of a 3×4.
-  function skin(): void {
+  function skinLegacy(): void {
     const q = arrays.jointRotations, out = es.joints;
     for (let c = 0; c < chars; c++) {
       for (let j = 0; j < J; j++) {
