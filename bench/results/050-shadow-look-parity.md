@@ -31,4 +31,18 @@ Ray intersection with the fixture's rotated boxes places pixel (180, 525) in fra
 
 Babylon.js produced the same differences in a repeat with back-face casters. These two lit face interiors are useful probes for testing directional normal bias in units of shadow texels. The same test can verify that the floor retains its contact shadows at the 98% mask threshold.
 
+## Directional bias per cascade
+
+Babylon.js now derives its directional normal offset from the world-space width of each shadow-map texel. The 1080p repeat completed all 30 captures and all nine unshadowed controls. The point at (180, 525) rose from RGB (84, 84, 82) to (96, 97, 94) under shadows. At (180, 800) it rose from (93, 93, 91) to (116, 117, 114).
+
+| Frame | Reference mask agreement | Reference RGB before | Reference RGB after | Zorza.js vs Babylon.js after |
+| --- | ---: | --- | --- | --- |
+| 60 | 98.70% | 16.78 / 32.62 | 6.57 / 14.02 | 5.75 / 13.30 |
+| 180 | 99.13% | 16.41 / 31.44 | 6.34 / 14.10 | 5.77 / 12.76 |
+| 420 | 98.95% | 15.59 / 31.18 | 6.61 / 15.21 | 6.04 / 13.78 |
+
+Babylon.js WebGL agrees with Babylon.js WebGPU on at least 99.98% of the mask pixels in each frame. Zorza.js fits the RGB tolerances against both references at all three frames. The reference mean still exceeds 6.17, so the overall verdict remains reference disagreement.
+
+[Zorza.js repeat](release-050-s1-cascade-bias-zorza-look-parity.json) · [PlayCanvas repeat](release-050-s1-cascade-bias-playcanvas-webgpu-look-parity.json) · [Babylon.js WebGL repeat](release-050-s1-cascade-bias-babylon-webgl-look-parity.json)
+
 [Zorza.js measurements](release-050-s1-far-only-zorza-look-parity.json) · [PlayCanvas measurements](release-050-s1-far-only-playcanvas-webgpu-look-parity.json)

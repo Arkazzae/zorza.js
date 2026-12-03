@@ -1,0 +1,401 @@
+{
+  "engineHash": "97add9d25971828d",
+  "candidate": "playcanvas-webgpu",
+  "width": 1920,
+  "height": 1080,
+  "browser": [
+    "Chrome/158.0.8127.36"
+  ],
+  "versions": {
+    "three": "0.187.0",
+    "@babylonjs/core": "9.38.0",
+    "@babylonjs/loaders": "9.38.0",
+    "playcanvas": "2.24.3",
+    "esbuild": "0.28.2"
+  },
+  "qualifyingResolution": true,
+  "passed": false,
+  "tolerance": {
+    "mean": 6.17,
+    "local": 18.46,
+    "sample": [],
+    "source": "0.5.0 release plan"
+  },
+  "cells": [
+    {
+      "scene": "shadows",
+      "frame": 60,
+      "verdict": "reference disagreement",
+      "note": "The reference masks or colors exceed the shadow tolerance",
+      "distances": {
+        "three": {
+          "mean": 9.443138678403436,
+          "local": 19.316731770833332,
+          "at": [
+            512,
+            544
+          ],
+          "covered": 705248
+        },
+        "babylon": {
+          "mean": 6.5449296804901955,
+          "local": 13.6328125,
+          "at": [
+            384,
+            608
+          ],
+          "covered": 804305
+        },
+        "references": {
+          "mean": 6.566838354983204,
+          "local": 14.017252604166666,
+          "at": [
+            32,
+            640
+          ],
+          "covered": 785532
+        }
+      },
+      "shadow": {
+        "three": {
+          "agreement": 0.9858920109977966,
+          "pixels": 1333358,
+          "shadowed": [
+            47202,
+            52083
+          ],
+          "outsideEdges": {
+            "mean": 9.443138678403436,
+            "local": 19.316731770833332,
+            "at": [
+              512,
+              544
+            ],
+            "covered": 705248
+          },
+          "edgeTiles": 679
+        },
+        "babylon": {
+          "agreement": 0.9902174744524891,
+          "pixels": 1333398,
+          "shadowed": [
+            47206,
+            38330
+          ],
+          "outsideEdges": {
+            "mean": 6.5449296804901955,
+            "local": 13.6328125,
+            "at": [
+              384,
+              608
+            ],
+            "covered": 804305
+          },
+          "edgeTiles": 576
+        },
+        "references": {
+          "agreement": 0.9869661475325002,
+          "pixels": 1333374,
+          "shadowed": [
+            52083,
+            38328
+          ],
+          "outsideEdges": {
+            "mean": 6.566838354983204,
+            "local": 14.017252604166666,
+            "at": [
+              32,
+              640
+            ],
+            "covered": 785532
+          },
+          "edgeTiles": 596
+        }
+      },
+      "control": {
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 2.8498390240500244,
+            "local": 4.105902777777778
+          },
+          "babylon": {
+            "mean": 3.6218439185140805,
+            "local": 7.563151041666667
+          },
+          "references": {
+            "mean": 2.090790780070136,
+            "local": 6.431640625
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/playcanvas-webgpu-60.png",
+        "three-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/three-webgpu-60.png",
+        "babylon-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/babylon-webgpu-60.png"
+      },
+      "controlImages": {
+        "playcanvas-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/playcanvas-webgpu-60.png",
+        "three-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/three-webgpu-60.png",
+        "babylon-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/babylon-webgpu-60.png"
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "shadows",
+      "frame": 180,
+      "verdict": "reference disagreement",
+      "note": "The reference masks or colors exceed the shadow tolerance",
+      "distances": {
+        "three": {
+          "mean": 9.29334582679454,
+          "local": 17.744140625,
+          "at": [
+            192,
+            576
+          ],
+          "covered": 830301
+        },
+        "babylon": {
+          "mean": 6.461634487959526,
+          "local": 11.653971354166666,
+          "at": [
+            896,
+            640
+          ],
+          "covered": 910540
+        },
+        "references": {
+          "mean": 6.340944888976895,
+          "local": 14.0966796875,
+          "at": [
+            1152,
+            608
+          ],
+          "covered": 888824
+        }
+      },
+      "shadow": {
+        "three": {
+          "agreement": 0.9911200858356956,
+          "pixels": 1343031,
+          "shadowed": [
+            31056,
+            35934
+          ],
+          "outsideEdges": {
+            "mean": 9.29334582679454,
+            "local": 17.744140625,
+            "at": [
+              192,
+              576
+            ],
+            "covered": 830301
+          },
+          "edgeTiles": 522
+        },
+        "babylon": {
+          "agreement": 0.9937992068822251,
+          "pixels": 1343054,
+          "shadowed": [
+            31057,
+            25769
+          ],
+          "outsideEdges": {
+            "mean": 6.461634487959526,
+            "local": 11.653971354166666,
+            "at": [
+              896,
+              640
+            ],
+            "covered": 910540
+          },
+          "edgeTiles": 442
+        },
+        "references": {
+          "agreement": 0.9912623665249236,
+          "pixels": 1343041,
+          "shadowed": [
+            35934,
+            25769
+          ],
+          "outsideEdges": {
+            "mean": 6.340944888976895,
+            "local": 14.0966796875,
+            "at": [
+              1152,
+              608
+            ],
+            "covered": 888824
+          },
+          "edgeTiles": 464
+        }
+      },
+      "control": {
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 2.7695614136322515,
+            "local": 4.1845703125
+          },
+          "babylon": {
+            "mean": 3.5238110827467213,
+            "local": 5.418619791666667
+          },
+          "references": {
+            "mean": 1.8902500664674626,
+            "local": 5.3349609375
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/playcanvas-webgpu-180.png",
+        "three-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/three-webgpu-180.png",
+        "babylon-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/babylon-webgpu-180.png"
+      },
+      "controlImages": {
+        "playcanvas-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/playcanvas-webgpu-180.png",
+        "three-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/three-webgpu-180.png",
+        "babylon-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/babylon-webgpu-180.png"
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "shadows",
+      "frame": 420,
+      "verdict": "reference disagreement",
+      "note": "The reference masks or colors exceed the shadow tolerance",
+      "distances": {
+        "three": {
+          "mean": 8.835459942608596,
+          "local": 17.784505208333332,
+          "at": [
+            1184,
+            928
+          ],
+          "covered": 733327
+        },
+        "babylon": {
+          "mean": 6.303870295551695,
+          "local": 11.11935763888889,
+          "at": [
+            1248,
+            1056
+          ],
+          "covered": 785108
+        },
+        "references": {
+          "mean": 6.608705065074079,
+          "local": 15.213216145833334,
+          "at": [
+            128,
+            608
+          ],
+          "covered": 772914
+        }
+      },
+      "shadow": {
+        "three": {
+          "agreement": 0.9883944670491938,
+          "pixels": 1156345,
+          "shadowed": [
+            45897,
+            48893
+          ],
+          "outsideEdges": {
+            "mean": 8.835459942608596,
+            "local": 17.784505208333332,
+            "at": [
+              1184,
+              928
+            ],
+            "covered": 733327
+          },
+          "edgeTiles": 479
+        },
+        "babylon": {
+          "agreement": 0.9916805022309847,
+          "pixels": 1156440,
+          "shadowed": [
+            45899,
+            39924
+          ],
+          "outsideEdges": {
+            "mean": 6.303870295551695,
+            "local": 11.11935763888889,
+            "at": [
+              1248,
+              1056
+            ],
+            "covered": 785108
+          },
+          "edgeTiles": 421
+        },
+        "references": {
+          "agreement": 0.9895147014694984,
+          "pixels": 1156381,
+          "shadowed": [
+            48893,
+            39926
+          ],
+          "outsideEdges": {
+            "mean": 6.608705065074079,
+            "local": 15.213216145833334,
+            "at": [
+              128,
+              608
+            ],
+            "covered": 772914
+          },
+          "edgeTiles": 437
+        }
+      },
+      "control": {
+        "verdict": "agrees",
+        "note": "",
+        "distances": {
+          "three": {
+            "mean": 2.8128203088568515,
+            "local": 4.336371527777778
+          },
+          "babylon": {
+            "mean": 3.507304987543219,
+            "local": 7.504231770833333
+          },
+          "references": {
+            "mean": 2.18608883222605,
+            "local": 6.207356770833333
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/playcanvas-webgpu-420.png",
+        "three-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/three-webgpu-420.png",
+        "babylon-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows/babylon-webgpu-420.png"
+      },
+      "controlImages": {
+        "playcanvas-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/playcanvas-webgpu-420.png",
+        "three-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/three-webgpu-420.png",
+        "babylon-webgpu": "bench/.shots/release-050-s1-cascade-bias-look-parity/shadows_shadows_0/babylon-webgpu-420.png"
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    }
+  ]
+}
