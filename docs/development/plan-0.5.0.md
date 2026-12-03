@@ -308,7 +308,7 @@ Each render comparison uses hardware Chrome on the release Mac. The 1080p look c
 
 | Scenes | Result on the release Mac |
 | --- | --- |
-| S1 shadows | All six effects-off comparisons pass. Every shadow-mask comparison exceeds 98%. The references still disagree on RGB outside shadow-edge tiles. [Shadow captures and surface probes](../../bench/results/050-shadow-look-parity.md) |
+| S1 shadows | The directional-bias repeat passes all nine effects-off controls and reaches at least 98.70% reference mask agreement. The references still exceed the 6.17 RGB mean limit outside shadow-edge tiles. [Shadow captures and surface probes](../../bench/results/050-shadow-look-parity.md#directional-bias-per-cascade) |
 | S2 animation blend and S15 ambient | All 72 candidate-frame comparisons pass across three ambient variants and the 300-character, 60-joint animation scene. The terrain study also records linear and display RGB under both fog modes. [Ambient and animation](../../bench/results/050-s15-s2-look-parity.md) · [Terrain RGB](../../bench/results/050-terrain-rgb.md) |
 | S3 materials, S4 blend and S8 churn | All 54 comparisons pass. The work includes 256 material changes per frame, 5,000 translucent panes and 2,000 replacements per frame in a population of 50,000 live instances. [Captures and replay](../../bench/results/050-macos-render-parity.md#materials-and-instance-replacement) |
 | S5 particles | All 18 comparisons pass for 20 emitters of 5,000 particles and the soft-alpha depth control. Every renderer reproduced frame 60 exactly with the control enabled and disabled. The first reference captures use the analytical depth of the fixture wall. The timing comparison needs sampled scene depth in each adapter. `particles100k` runs the separate four-emitter workload. [Particle comparisons](../../bench/results/050-s5-particle-parity.md) |
@@ -322,7 +322,9 @@ Each render comparison uses hardware Chrome on the release Mac. The 1080p look c
 ### R: clean baselines
 
 - `R1` calibrates and validates the A/A noise margins on the release Mac at both gated resolutions (5 reps, `--strict`).
-- `R2` measures the competitors on the same Mac at `2560×1664` and `1920×1080`, including WebGL and physics.
+- `R2` measures the render competitors on the same Mac at `2560×1664` and `1920×1080` (5 reps, `--strict`), including WebGL. The physics results come from the separate [physics suite](../../bench/physics/README.md).
+
+R1, R2 and F2 use the same [render scene manifest and capture commands](../../bench/render.md#collecting-the-macos-release-data).
 
 The deterministic bundle columns were measured on `e200af2`. Both A/A controls matched Zorza byte for byte in all three formats. Across seven competitor configurations, Zorza had the smaller build in all 21 comparisons. Browser timings require their own calibration. [Bundle A/A](../../bench/results/release-050-r1-bundle.md) · [Raw sizes and comparisons](../../bench/results/release-050-r2-bundle.md)
 
