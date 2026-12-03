@@ -342,22 +342,23 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }
       setupCamera(s.fovY, s.near, s.far);
       if (s.shadowLighting) addShadowLights(s.shadowLighting);
-      if (s.post?.bloom || s.post?.dof) {
+      const linearBlend = s.materials.some(m => m.alpha?.mode === 'blend');
+      if (s.post?.bloom || s.post?.dof || linearBlend) {
         postFrame = new CameraFrame(app, camera.camera);
         postFrame.rendering.samples = device.samples;
         postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
         // CameraFrame adds each mip without normalization.
         const bloomLevels = Math.max(1, Math.min(6, Math.floor(Math.log2(Math.min(width, height) / 2))));
-        postFrame.bloom.intensity = s.post.bloom ? POST_BLOOM / bloomLevels : 0;
+        postFrame.bloom.intensity = s.post?.bloom ? POST_BLOOM / bloomLevels : 0;
         postFrame.bloom.blurLevel = bloomLevels;
-        postFrame.dof.enabled = s.post.dof;
+        postFrame.dof.enabled = s.post?.dof ?? false;
         postFrame.dof.nearBlur = true;
         postFrame.dof.focusDistance = POST_FOCUS;
         postFrame.dof.focusRange = POST_FOCUS / 2;
         postFrame.dof.blurRadius = postBlurPixels(height);
         postFrame.dof.highQuality = false;
         postFrame.update();
-        notes.push(`post: HDR CameraFrame, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+        notes.push(`HDR CameraFrame with final Neutral output, bloom ${!!s.post?.bloom}, depth of field ${!!s.post?.dof}`);
       }
       if (s.anchors) {
         const matrix = new pc.Mat4();

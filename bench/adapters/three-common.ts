@@ -283,7 +283,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       } else {
         renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
         renderer.debug.checkShaderErrors = false;
-        notes.push('WebGLRenderer: tone mapping and sRGB conversion inline in the material shaders, no HDR target; MSAA from the default framebuffer (antialias: true)');
+        notes.push('WebGLRenderer with antialiasing enabled');
       }
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
@@ -491,9 +491,11 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
-      if (s.post?.bloom || s.post?.dof) {
-        renderPost = extras.makePost(renderer, scene3, camera, width, height, s.post);
-        notes.push(`post: ${backend === 'webgpu' ? 'RenderPipeline' : 'EffectComposer'}, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+      const linearBlend = backend === 'webgl2' && s.materials.some(m => m.alpha?.mode === 'blend');
+      if (s.post?.bloom || s.post?.dof || linearBlend) {
+        const effects = s.post ?? { bloom: false, dof: false };
+        renderPost = extras.makePost(renderer, scene3, camera, width, height, effects);
+        notes.push(`HDR ${backend === 'webgpu' ? 'RenderPipeline' : 'EffectComposer'} with final Neutral output, bloom ${effects.bloom}, depth of field ${effects.dof}`);
       }
       if (s.anchors) {
         const matrix = new THREE.Matrix4();

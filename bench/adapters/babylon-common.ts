@@ -194,7 +194,6 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       engine.disablePerformanceMonitorInBackground = true;
       engine.enableOfflineSupport = false;
       notes.push(backend === 'webgpu' ? 'WebGPUEngine with WGSL core shaders' : 'WebGL2 Engine');
-      notes.push('tone mapping (KHR PBR Neutral) and sRGB conversion inline in the material shader; no HDR target; MSAA 4× on the canvas');
       notes.push('PBRMaterial: Lambert diffuse (default would be EON), glTF light falloff');
     },
     async build(s: Scene, a: FrameArrays) {
@@ -402,22 +401,24 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       }
       setupCamera(s.fovY, s.near, s.far);
       if (s.shadowLighting) addShadowLights(s.shadowLighting, casters);
-      if (s.post?.bloom || s.post?.dof) {
+      // Alpha compositing must finish in linear light before the display transform.
+      const linearBlend = s.materials.some(m => m.alpha?.mode === 'blend');
+      if (s.post?.bloom || s.post?.dof || linearBlend) {
         postPipeline = new B.DefaultRenderingPipeline('post', true, scene, [camera], false);
         postPipeline.samples = 4;
         postPipeline.bloomThreshold = 0;
         postPipeline.bloomWeight = POST_BLOOM;
         postPipeline.bloomKernel = Math.max(24, Math.round(height * 0.055));
-        postPipeline.bloomEnabled = s.post.bloom;
+        postPipeline.bloomEnabled = s.post?.bloom ?? false;
         postPipeline.depthOfFieldBlurLevel = B.DepthOfFieldEffectBlurLevel.Medium;
-        postPipeline.depthOfFieldEnabled = s.post.dof;
+        postPipeline.depthOfFieldEnabled = s.post?.dof ?? false;
         const dof = postPipeline.depthOfField;
         dof.focusDistance = POST_FOCUS * 1000;
         dof.focalLength = 50;
         dof.lensSize = POST_APERTURE * 1000;
         dof.fStop = 1;
         postPipeline.prepare();
-        notes.push(`post: HDR DefaultRenderingPipeline, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+        notes.push(`HDR DefaultRenderingPipeline with final Neutral output, bloom ${!!s.post?.bloom}, depth of field ${!!s.post?.dof}`);
       }
       if (s.anchors) {
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => scene.getTransformMatrix().m);
