@@ -130,6 +130,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let particles: CpuParticles | null = null;
   const notes: string[] = [];
   let merge = true;
+  let batchStatics = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
 
@@ -145,6 +146,51 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   };
   const meshGeometry = (m: MeshData): any => geometryOf(m.positions, m.normals, m.uvs, m.indices);
 
+  function addBatchedStatics(s: Scene, materials: readonly any[]): void {
+    type Geometry = Pick<MeshData, 'positions' | 'normals' | 'uvs' | 'indices'>;
+    const groups = new Map<number, { geometry: Geometry; trsOffset?: number }[]>();
+    const add = (material: number, geometry: Geometry, trsOffset?: number): void => {
+      const entries = groups.get(material);
+      if (entries) entries.push({ geometry, trsOffset });
+      else groups.set(material, [{ geometry, trsOffset }]);
+    };
+    if (merge) {
+      for (const chunk of mergeStatics(s)) add(chunk.material, chunk);
+    } else {
+      for (let i = 0; i < s.statics.count; i++) add(s.statics.material[i], s.meshes[s.statics.mesh[i]], i * 8);
+    }
+
+    const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), scale = new THREE.Vector3(), rotation = new THREE.Quaternion();
+    const trs = s.statics.trs;
+    for (const [material, entries] of groups) {
+      const shapes = [...new Set(entries.map(entry => entry.geometry))];
+      const vertices = shapes.reduce((count, shape) => count + shape.positions.length / 3, 0);
+      const indices = shapes.reduce((count, shape) => count + shape.indices.length, 0);
+      const mesh = new THREE.BatchedMesh(entries.length, vertices, indices, materials[material]);
+      mesh.matrixAutoUpdate = false;
+      const geometryIds = new Map<Geometry, number>();
+      for (const shape of shapes) {
+        const geometry = geometryOf(shape.positions, shape.normals, shape.uvs, shape.indices);
+        geometryIds.set(shape, mesh.addGeometry(geometry));
+        geometry.dispose();
+      }
+      for (const { geometry, trsOffset: o } of entries) {
+        const id = mesh.addInstance(geometryIds.get(geometry)!);
+        if (o !== undefined) {
+          position.set(trs[o], trs[o + 1], trs[o + 2]);
+          scale.setScalar(trs[o + 3]);
+          rotation.set(trs[o + 4], trs[o + 5], trs[o + 6], trs[o + 7]);
+          mesh.setMatrixAt(id, matrix.compose(position, rotation, scale));
+        }
+      }
+      mesh.computeBoundingSphere();
+      scene3.add(mesh);
+    }
+    notes.push(merge
+      ? 'one BatchedMesh per material, with the original merged chunks and per-chunk culling'
+      : 'one BatchedMesh per material, sharing the unmerged geometry with per-instance culling');
+  }
+
   function setupCamera(fovY: number, near: number, far: number): void {
     camera = new THREE.PerspectiveCamera((fovY * 180) / Math.PI, width / height, near, far);
   }
@@ -155,6 +201,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
+      batchStatics = backend === 'webgpu' && o.params.get('batch') === '1';
       if (backend === 'webgpu') {
         renderer = new THREE.WebGPURenderer({ canvas, antialias: true, powerPreference: 'high-performance', trackTimestamp: false });
         await renderer.init();
@@ -192,7 +239,9 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         roughness: m.roughness, metalness: m.metallic, map: m.map !== undefined ? textures[m.map] : null,
       }));
       // Statics.
-      if (merge) {
+      if (batchStatics) {
+        addBatchedStatics(s, materials);
+      } else if (merge) {
         for (const g of mergeStatics(s)) {
           const mesh = new THREE.Mesh(geometryOf(g.positions, g.normals, g.uvs, g.indices), materials[g.material]);
           mesh.matrixAutoUpdate = false; mesh.updateMatrix();
