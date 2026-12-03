@@ -26,7 +26,7 @@
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addThreeHemisphere, addThreeSky } from '../shared/adapt-lighting.ts';
-import { describeFog, webglHorizonColor } from '../quality/fog.ts';
+import { describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -230,8 +230,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       arrays = a;
       scene3 = new THREE.Scene();
       if (s.fog) {
-        const color = backend === 'webgpu' ? s.fog.color : webglHorizonColor(s.fog);
-        scene3.fog = new THREE.FogExp2(new THREE.Color().setRGB(...color, THREE.LinearSRGBColorSpace), s.fog.density);
+        scene3.fog = new THREE.FogExp2(new THREE.Color().setRGB(...s.fog.color, THREE.LinearSRGBColorSpace), s.fog.density);
         notes.push(describeFog(s.fog));
       }
       if (s.ibl) {
@@ -253,6 +252,19 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         transparent: m.alpha?.mode === 'blend', depthWrite: m.alpha?.mode !== 'blend',
         opacity: m.alpha?.mode === 'blend' ? m.alpha.opacity : 1, alphaTest: m.alpha?.mode === 'mask' ? m.alpha.cutoff : 0,
       }));
+      if (s.fog && backend === 'webgl2') {
+        // WebGLRenderer normally blends fog in display space. Use its own exp² factor in
+        // linear lighting space, then run its normal Neutral tone map and sRGB conversion.
+        const linearFog = { value: scene3.fog.color };
+        const fogChunk = THREE.ShaderChunk.fog_fragment.replace(/\bfogColor\b/g, 'benchLinearFog');
+        for (const mat of materials) mat.onBeforeCompile = (shader: { uniforms: Record<string, unknown>; fragmentShader: string }) => {
+          shader.uniforms.benchLinearFog = linearFog;
+          shader.fragmentShader = 'uniform vec3 benchLinearFog;\n' + shader.fragmentShader
+            .replace('#include <fog_fragment>', '')
+            .replace('#include <tonemapping_fragment>', fogChunk + '\n#include <tonemapping_fragment>');
+        };
+        notes.push('WebGL exp² fog mixes in linear RGB before tone mapping, matching the WebGPU scene');
+      }
       // Statics.
       if (batchStatics) {
         addBatchedStatics(s, materials);
