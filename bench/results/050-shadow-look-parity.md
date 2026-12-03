@@ -15,4 +15,20 @@ The first run put the reference cameras' far plane at 180 m. It cut off a strip 
 
 RGB values are mean / worst tile on the 0–255 scale. Every measured mask pair reaches 98%. The three.js and Babylon.js references differ outside the shadow-edge tiles by a mean of 15.59–16.78, above the 6.17 limit. All six candidate-frame results therefore retain the reference-disagreement verdict.
 
+## Directly lit stone faces
+
+Ray intersection with the fixture's rotated boxes places pixel (180, 525) in frame 60 at (−42.471, 0.744, 4.251) m, 0.291 m inside the nearest face edge. The dot product of the surface normal and the direction toward the sun is 0.403. The ray from the surface to the sun meets no box, and the surface position is outside both spot cones. Pixel (180, 800) hits another stone face under the same visibility conditions, 0.547 m inside its edge.
+
+| Pixel | Candidate | RGB without shadows | RGB with shadows |
+| --- | --- | --- | --- |
+| (180, 525) | Zorza.js | 113, 114, 110 | 113, 114, 110 |
+| (180, 525) | Three.js WebGPU | 113, 114, 111 | 113, 114, 111 |
+| (180, 525) | Babylon.js WebGPU | 113, 114, 110 | 84, 84, 82 |
+| (180, 525) | PlayCanvas WebGPU | 116, 117, 113 | 85, 86, 83 |
+| (180, 800) | Three.js WebGPU | 123, 124, 120 | 123, 124, 120 |
+| (180, 800) | Babylon.js WebGPU | 122, 123, 120 | 93, 93, 91 |
+| (180, 800) | PlayCanvas WebGPU | 126, 126, 123 | 102, 102, 99 |
+
+Babylon.js produced the same differences in a repeat with back-face casters. These two lit face interiors are useful probes for testing directional normal bias in units of shadow texels. The same test can verify that the floor retains its contact shadows at the 98% mask threshold.
+
 [Zorza.js measurements](release-050-s1-far-only-zorza-look-parity.json) · [PlayCanvas measurements](release-050-s1-far-only-playcanvas-webgpu-look-parity.json)
