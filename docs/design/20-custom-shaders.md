@@ -99,6 +99,8 @@ G1 gave materials with `FEATURE_GLASS` (bit 12) their position in the draw lists
 
 [The S13 runner](../../bench/render.md#glass-benchmark-s13) uses the same scene for Zorza, three.js and Babylon.js. Run the interleaved comparisons on the Apple M5 and RTX 4070 SUPER reference machines.
 
+The reference adapters use their loaders' default transmission paths. In Babylon.js 9.38.0, `TransmissionHelper` renders into a fixed 1024×1024 half-float target with 4× MSAA, mipmaps, and a mip LOD offset of −4. In three.js r187 WebGPU, the opaque viewport texture follows the drawing-buffer size and generates mipmaps. Zorza's capture follows its scene target. The backends therefore shade the same input scene with different capture workloads, especially at 2560×1664.
+
 - On a single attenuating sphere at 2560×1664, compare median GPU frame span with `opaqueColor=exact` and `opaqueColor=previous` on each tier. Switch a tier from `exact` to `previous` if the split adds more than 1.0 ms on either reference machine.
 - On the full 64-object scene, compare the high tier at 1920×1080 and 2560×1664. The median GPU frame span must be at or below the faster reference on both machines. Compare the opaque control with the pre-glass build to check it stays within run noise. If the full scene misses the bound, record the pass timings and try starting the capture chain at half size.
 
