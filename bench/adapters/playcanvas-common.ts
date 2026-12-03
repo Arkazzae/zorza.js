@@ -16,10 +16,9 @@
 //              matrix palette and uploads the bone texture in render();
 //   lights     omni lights with inverse-squared falloff and range; PlayCanvas's
 //              clustered lighting (enabled by default) is its many-light path.
-// Light units: PlayCanvas's punctual falloff is 16/(d²+1)·window and its
-// Lambert term has no 1/π, so intensity = zorza intensity / 16π (diffuse
-// matches for d ≫ 1 m; specular is π× dimmer relative to diffuse). Intensities
-// below 1 are passed as v^(1/2.2) because PlayCanvas applies x^2.2 to them.
+// Light units: the benchmark uses its shared inverse-square range window,
+// Lambert normalization and correlated GGX visibility via ShaderChunks.
+// The earlier stock path is available as punctual=stock for image checks.
 // Colours are given in sRGB (PlayCanvas linearises material and light colours).
 // Camera: TONEMAP_NEUTRAL, GAMMA_SRGB; device antialias (MSAA 4×); anisotropy 8.
 
@@ -29,6 +28,7 @@ import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.t
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
+import { playCanvasIntensity, useSharedPunctualLighting } from './playcanvas-light.ts';
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
@@ -43,17 +43,18 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let lightsMove = false;
   const notes: string[] = [];
   let merge = true;
+  let stockPunctual = false;
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
   let drawCallsLast = 0;
 
   const srgbColor = (c: readonly number[]): any => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
-  const pcIntensity = (i: number): number => { const v = i / (16 * Math.PI); return v >= 1 ? v : Math.pow(v, 1 / 2.2); };
 
   function material(color: readonly number[], roughness: number, metallic: number, map: any): any {
     const m = new pc.StandardMaterial();
     m.diffuse = srgbColor(color);
     m.useMetalness = true;
+    m.enableGGXSpecular = !stockPunctual;
     m.metalness = metallic;
     m.gloss = 1 - roughness;
     if (map) m.diffuseMap = map;
@@ -83,7 +84,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   function addLight(position: ArrayLike<number>, color: readonly number[], intensity: number, range: number): any {
     const e = new pc.Entity();
     e.addComponent('light', {
-      type: 'omni', color: srgbColor(color), intensity: pcIntensity(intensity), range,
+      type: 'omni', color: srgbColor(color), intensity: playCanvasIntensity(intensity, stockPunctual), range,
       falloffMode: pc.LIGHTFALLOFF_INVERSESQUARED, castShadows: false, affectSpecularity: true,
     });
     e.setPosition(position[0], position[1], position[2]);
@@ -106,6 +107,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
       width = o.width; height = o.height;
       merge = o.params.get('merge') !== '0';
+      stockPunctual = o.params.get('punctual') === 'stock';
       device = await pc.createGraphicsDevice(canvas, { deviceTypes: [backend === 'webgpu' ? pc.DEVICETYPE_WEBGPU : pc.DEVICETYPE_WEBGL2], antialias: true, powerPreference: 'high-performance', alpha: false });
       if ((backend === 'webgpu') !== device.isWebGPU) throw new Error(`playcanvas: wanted ${backend}, got ${device.deviceType}`);
       device.maxPixelRatio = 1;
@@ -115,6 +117,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       options.resourceHandlers = [pc.TextureHandler, pc.ContainerHandler];
       app = new pc.AppBase(canvas);
       app.init(options);
+      // AppBase.init installs the stock chunks. Override them before the first scene builds a material.
+      if (!stockPunctual) useSharedPunctualLighting(pc, device);
       app.setCanvasFillMode(pc.FILLMODE_NONE);
       app.setCanvasResolution(pc.RESOLUTION_FIXED, width, height);
       app.scene.ambientLight = new pc.Color(0, 0, 0);
@@ -128,6 +132,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       app.autoRender = false;
       notes.push(`${device.deviceType} device; tone mapping and sRGB conversion inline in the forward shader (no HDR target); MSAA ${device.samples}×`);
       notes.push('clustered lighting (PlayCanvas default for omni/spot lights), shadows/cookies/area lights off');
+      notes.push(stockPunctual ? 'stock PlayCanvas punctual lighting with legacy diffuse calibration' : 'shared inverse-square punctual lights, normalized Lambert and correlated GGX visibility');
     },
     async build(s: Scene, a: FrameArrays) {
       // Not measured: PlayCanvas's particle system is not wired into this adapter (scene particles100k).
@@ -293,6 +298,16 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       timings.parsed = performance.now();
       const entity = asset.resource.instantiateRenderEntity({ castShadows: false, receiveShadows: false });
       app.root.addChild(entity);
+      if (!stockPunctual) {
+        type LoadedMaterial = { enableGGXSpecular: boolean; update(): void };
+        const renders: { meshInstances: { material: LoadedMaterial }[] | null }[] = entity.findComponents('render');
+        const materials = new Set<LoadedMaterial>();
+        for (const render of renders) for (const instance of render.meshInstances ?? []) materials.add(instance.material);
+        for (const material of materials) {
+          material.enableGGXSpecular = true;
+          material.update();
+        }
+      }
       for (const l of LOAD_LIGHTS) addLight(l.position, l.light.color, l.light.intensity, l.light.range);
       setupCamera(LOAD_FOV, 0.1, 1500);
       arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
