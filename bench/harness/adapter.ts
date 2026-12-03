@@ -8,6 +8,7 @@
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
 import type { ChurnStats } from '../shared/churn.ts';
+import type { S5Work } from '../shared/closed-form-particles.ts';
 
 export interface AdapterOptions {
   width: number;
@@ -53,6 +54,7 @@ export interface Adapter {
 
 export interface AdapterInfo {
   churn?: ChurnStats;
+  closedFormParticles?: S5Work;
   drawCalls?: number;
   triangles?: number;
   gpuBufferBytes?: number;

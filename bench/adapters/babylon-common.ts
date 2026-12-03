@@ -35,6 +35,7 @@ import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import { POST_APERTURE, POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS } from '../shared/post-scene.ts';
+import { bindBabylonS5 } from './babylon-s5.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
   let engine: any;
@@ -44,6 +45,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
+  let closedParticles: ReturnType<typeof bindBabylonS5> | undefined;
   let target: any;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; matrices: Float32Array }[] = [];
@@ -435,8 +437,12 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       }
       setupCamera(s.fovY, s.near, s.far);
       if (s.shadowLighting) addShadowLights(s.shadowLighting, casters);
+      if (s.closedFormParticles) {
+        closedParticles = bindBabylonS5(B, scene, s.closedFormParticles, backend === 'webgpu');
+        notes.push('particles: 20 thin-instance plume draws and one soft control, closed-form vertex motion, linear HDR composition');
+      }
       // Alpha compositing must finish in linear light before the display transform.
-      const linearBlend = s.materials.some(m => m.alpha?.mode === 'blend');
+      const linearBlend = s.closedFormParticles || s.materials.some(m => m.alpha?.mode === 'blend');
       if (s.post?.bloom || s.post?.dof || linearBlend) {
         postPipeline = new B.DefaultRenderingPipeline('post', true, scene, [camera], false);
         postPipeline.samples = 4;
@@ -479,6 +485,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     sync(frame: number, pose: CameraPose) {
       swapMaterials?.(frame);
       churn?.sync(frame);
+      closedParticles?.sync(frame);
       if (swapMaterials && snapshot && engine.snapshotRendering) engine.snapshotRenderingReset();
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       target.set(pose.target[0], pose.target[1], pose.target[2]);
@@ -528,6 +535,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         activeMeshes: scene?.getActiveMeshes?.().length,
         ...(streamSnapshot ? { streamSnapshotActive: engine.snapshotRendering === true } : {}),
         ...(churn ? { churn: churn.stats() } : {}),
+        ...(closedParticles ? { closedFormParticles: closedParticles.work() } : {}),
         msaa: postPipeline?.samples ?? 4, hdrTarget: !!postPipeline, toneMapping: postPipeline ? 'KHR PBR Neutral (image processing)' : 'KHR PBR Neutral (in material)',
         lightPath: lights.length > 8 ? 'ClusteredLightContainer' : 'forward, lights per material (maxSimultaneousLights 8)',
         ...(particleSystems.length ? {

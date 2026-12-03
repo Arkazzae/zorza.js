@@ -16,6 +16,8 @@ import { compileKind, PARTICLE_PERIOD } from '../../src/fx/particle-kinds.ts';
 import { CURVE_SAMPLES, PARTICLE_RECORD_FLOATS, ParticleKindStruct } from '../../shaders/particles.wgsl.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
 import { MOTION_IO, particleMotion, pcg } from '../../src/fx/particle-motion.ts';
+import { bindNativeS5, nativeS5Kinds } from '../../bench/adapters/zorza-s5.ts';
+import { buildClosedFormParticles, checkS5Frame, PARTICLES_PER_PLUME, PLUME_EMITTERS, plumeRecords } from '../../bench/shared/closed-form-particles.ts';
 
 function mesh(name: string): MeshDesc {
   return {
@@ -85,6 +87,36 @@ function frame(r: Rig, scene: Scene): void {
 const system = (scene: Scene): ParticleSystem => scene.internal.effects as ParticleSystem;
 
 const fire: ParticleKindDesc = { name: 'fire', capacity: 8, maxEmitters: 2, life: 1, size: 0.2 };
+
+test('S5 native particle rings match reference spawn records and seek without respawning', async () => {
+  const r = await rig();
+  try {
+    const spec = buildClosedFormParticles(true).closedFormParticles!;
+    const scene = await r.engine.createScene(content(), { particles: nativeS5Kinds(spec.soft) });
+    const binding = bindNativeS5(scene, spec);
+    binding.sync(0);
+    frame(r, scene);
+    checkS5Frame(binding.work(), 0, true);
+    assert.equal(r.engine.stats.particles.spawned, PLUME_EMITTERS * PARTICLES_PER_PLUME + 1);
+    assert.ok(r.draws.some(draw => draw.pipeline.includes('.soft.') && draw.count === 1));
+    const state = system(scene).debug!;
+    for (let emitter = 0; emitter < PLUME_EMITTERS; emitter++) {
+      const shared = plumeRecords(spec.sources, emitter);
+      for (const particle of [0, 1, 123, PARTICLES_PER_PLUME - 1]) {
+        const o = (emitter * PARTICLES_PER_PLUME + particle) * PARTICLE_RECORD_FLOATS;
+        const record = state.records[0];
+        assert.deepEqual([record[o], record[o + 1], record[o + 2], record[o + 5]], [...shared.subarray(particle * 4, particle * 4 + 4)]);
+      }
+    }
+    for (const tick of [60, 180, 420, 60, 960]) {
+      binding.sync(tick);
+      frame(r, scene);
+      checkS5Frame(binding.work(), tick, true);
+      assert.equal(r.engine.stats.particles.spawned, 0);
+      assert.equal(r.engine.stats.particles.live, PLUME_EMITTERS * PARTICLES_PER_PLUME + 1);
+    }
+  } finally { r.engine.destroy(); r.fake.restore(); }
+});
 
 test('a scene without particles compiles, allocates and draws nothing of them', async () => {
   const r = await rig();

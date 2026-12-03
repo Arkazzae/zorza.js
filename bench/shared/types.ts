@@ -11,6 +11,7 @@ import type { ShadowLighting } from './shadow-lighting.ts';
 import type { FogSpec } from '../quality/fit.ts';
 import type { PostEffects } from './post-scene.ts';
 import type { ChurnSpec } from './churn.ts';
+import type { ClosedFormParticles } from './closed-form-particles.ts';
 
 export interface MeshData {
   readonly name: string;
@@ -181,6 +182,8 @@ export interface Scene {
   readonly shadowLighting?: ShadowLighting;
   /** Particle fountains (scene particles100k only). */
   readonly particles?: ParticleSet;
+  /** S5 burst population, whose absolute clock is a function of the benchmark frame. */
+  readonly closedFormParticles?: ClosedFormParticles;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */
   readonly fovY: number;
   readonly near: number;

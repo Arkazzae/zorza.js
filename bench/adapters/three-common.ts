@@ -33,6 +33,7 @@ import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../s
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
+import { bindThreeS5 } from './three-s5.ts';
 import { createRng } from '../shared/rng.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
@@ -135,6 +136,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
+  let closedParticles: ReturnType<typeof bindThreeS5> | undefined;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; array: Float32Array }[] = [];
   let bones: any[] = [];
@@ -494,7 +496,11 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
-      const linearBlend = backend === 'webgl2' && s.materials.some(m => m.alpha?.mode === 'blend');
+      if (s.closedFormParticles) {
+        closedParticles = bindThreeS5(THREE, scene3, s.closedFormParticles, backend === 'webgpu');
+        notes.push('particles: 20 instanced plume draws and one soft control, closed-form vertex motion, linear HDR composition');
+      }
+      const linearBlend = s.closedFormParticles || (backend === 'webgl2' && s.materials.some(m => m.alpha?.mode === 'blend'));
       if (s.post?.bloom || s.post?.dof || linearBlend) {
         const effects = s.post ?? { bloom: false, dof: false };
         renderPost = extras.makePost(renderer, scene3, camera, width, height, effects);
@@ -508,6 +514,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     sync(frame: number, pose: CameraPose) {
       swapMaterials?.(frame);
       churn?.sync(frame);
+      closedParticles?.sync(frame);
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       updateShadowCamera?.();
@@ -551,6 +558,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         lightPath: updateLightTiles ? 'WebGL2 world-space tiles (all 500 lights)' : extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
         geometries: renderer?.info?.memory?.geometries, textures: renderer?.info?.memory?.textures,
         ...(churn ? { churn: churn.stats() } : {}),
+        ...(closedParticles ? { closedFormParticles: closedParticles.work() } : {}),
         ...(particles ? { particles: { alive: particles.alive, time: particles.time, uploadBytes: particles.alive * 32 } } : {}),
         notes,
       };
