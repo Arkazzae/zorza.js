@@ -1376,11 +1376,13 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
     L.push('');
   }
   const merged = (meta.sources?.length ?? 0) > 1;
-  L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytesFmt(meta.machine.memory)}), ${meta.chrome}. Engine tree hash ${meta.engineHash} (src/ + shaders/). Mode: ${meta.quick ? 'quick' : 'full'}, ${meta.reps} repetition(s), engines interleaved${merged ? ' within each run' : ''}.`, '');
+  const timed = runs.some(r => r.scene !== 'bundle');
+  if (timed) L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytesFmt(meta.machine.memory)}), ${meta.chrome}. Engine tree hash ${meta.engineHash} (src/ + shaders/). Mode: ${meta.quick ? 'quick' : 'full'}, ${meta.reps} repetition(s), engines interleaved${merged ? ' within each run' : ''}.`, '');
+  else L.push(`The bundle sizes come from the build with engine tree hash ${meta.engineHash} (src/ and shaders/).`, '');
   if (merged) L.push(`Merged from runs ${meta.sources.join(', ')} (later runs replace earlier ones per engine and scene; the replaced rows keep an \`@run\` suffix). **Every × compares an engine with the Zorza.js row measured in the same run**, so the machine state matches; the \`ref\` mark shows which row that is. A zorza-only re-run appears as the plain \`zorza\` row next to its own \`null\` control and carries no ratios: compare its null row with \`null@run\` to see how much the machine itself changed between runs.`, '');
   L.push(`Versions: ${Object.entries(meta.versions).map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
-  L.push(`Background load (1-min load average) min ${meta.background.min} / median ${meta.background.median} / max ${meta.background.max} over ${runs.length} runs.`, '');
-  if (meta.perEngine) {
+  if (timed) L.push(`Background load (1-min load average) min ${meta.background.min} / median ${meta.background.median} / max ${meta.background.max} over ${runs.length} runs.`, '');
+  if (timed && meta.perEngine) {
     L.push('| engine | measured (UTC) | engine tree hash | 1-min load avg min / median / max | runs (failed) |', '|---|---|---|---|---|');
     for (const [e, p] of Object.entries(meta.perEngine as Record<string, any>)) {
       L.push(`| ${e} | ${String(p.from ?? '?').slice(0, 16)} → ${String(p.to ?? '?').slice(11, 16)} | ${p.tree || e.startsWith('zorza') ? p.engineHash.join(', ') : '–'} | ${p.loadavg.min} / ${p.loadavg.median} / ${p.loadavg.max} | ${p.runs} (${p.failed}) |`);
@@ -1404,6 +1406,7 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
       '| Engine | Minified | gzip -9 | Brotli 11 |', '|---|---:|---:|---:|');
     for (const { engine, bundle } of bundles) L.push(`| ${engine} | ${bundle.minified} | ${bundle.gzip} | ${bundle.brotli} |`);
     L.push('');
+    if (!timed) return L.join('\n');
   } else if (meta.bundleBytes) {
     L.push(`Built bundles (minified): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
   }

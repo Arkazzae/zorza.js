@@ -1,0 +1,732 @@
+{
+ "meta": {
+  "date": "2026-12-03T19-15-03",
+  "name": "release-050-r2-bundle",
+  "quick": false,
+  "reps": 1,
+  "sources": [
+   "release-050-r2-bundle"
+  ],
+  "engines": [
+   "zorza",
+   "three-webgpu",
+   "three-webgl",
+   "babylon-webgpu",
+   "babylon-webgpu:snapshot=fast",
+   "babylon-webgl",
+   "playcanvas-webgpu",
+   "playcanvas-webgl"
+  ],
+  "performanceGate": {
+   "mode": "dev",
+   "status": "pass",
+   "cells": [
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "three-webgpu",
+     "metric": "bundle-minified",
+     "title": "Minified bundle",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 2.7880127557845498,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "three-webgpu",
+     "metric": "bundle-gzip",
+     "title": "Bundle gzip",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 2.20319790768865,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "three-webgpu",
+     "metric": "bundle-brotli",
+     "title": "Bundle brotli",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 2.1300218721724695,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "three-webgl",
+     "metric": "bundle-minified",
+     "title": "Minified bundle",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 2.016315839439367,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "three-webgl",
+     "metric": "bundle-gzip",
+     "title": "Bundle gzip",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 1.4995452789253128,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "three-webgl",
+     "metric": "bundle-brotli",
+     "title": "Bundle brotli",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 1.4634763217702924,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgpu",
+     "metric": "bundle-minified",
+     "title": "Minified bundle",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 19.07177502179185,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgpu",
+     "metric": "bundle-gzip",
+     "title": "Bundle gzip",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 11.81527030641662,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgpu",
+     "metric": "bundle-brotli",
+     "title": "Bundle brotli",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 10.32272497346129,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgpu:snapshot=fast",
+     "metric": "bundle-minified",
+     "title": "Minified bundle",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 19.07177502179185,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgpu:snapshot=fast",
+     "metric": "bundle-gzip",
+     "title": "Bundle gzip",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 11.81527030641662,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgpu:snapshot=fast",
+     "metric": "bundle-brotli",
+     "title": "Bundle brotli",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 10.32272497346129,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgl",
+     "metric": "bundle-minified",
+     "title": "Minified bundle",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 19.07177502179185,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgl",
+     "metric": "bundle-gzip",
+     "title": "Bundle gzip",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 11.81528219454929,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "babylon-webgl",
+     "metric": "bundle-brotli",
+     "title": "Bundle brotli",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 10.3226038571968,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "playcanvas-webgpu",
+     "metric": "bundle-minified",
+     "title": "Minified bundle",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 6.23196023095047,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "playcanvas-webgpu",
+     "metric": "bundle-gzip",
+     "title": "Bundle gzip",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 4.495996671322852,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "playcanvas-webgpu",
+     "metric": "bundle-brotli",
+     "title": "Bundle brotli",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 4.196735560447703,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "playcanvas-webgl",
+     "metric": "bundle-minified",
+     "title": "Minified bundle",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 6.23196023095047,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "playcanvas-webgl",
+     "metric": "bundle-gzip",
+     "title": "Bundle gzip",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 4.4960085594555235,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    },
+    {
+     "scene": "bundle",
+     "width": 0,
+     "height": 0,
+     "source": "release-050-r2-bundle",
+     "engine": "playcanvas-webgl",
+     "metric": "bundle-brotli",
+     "title": "Bundle brotli",
+     "margin": 0.05,
+     "verdict": "win",
+     "pairs": 1,
+     "higher": 1,
+     "lower": 0,
+     "medianRatio": 4.196479078946431,
+     "winP": null,
+     "lossP": null,
+     "floor": false,
+     "passed": true
+    }
+   ]
+  },
+  "referenceEngine": "zorza",
+  "scenes": [
+   "bundle"
+  ],
+  "resolutions": [],
+  "frames": {
+   "shot": 180,
+   "cpu": 480,
+   "gpu": 240,
+   "heap": 900
+  },
+  "perEngine": {
+   "zorza": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   },
+   "three-webgpu": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   },
+   "three-webgl": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   },
+   "babylon-webgpu": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   },
+   "babylon-webgpu:snapshot=fast": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   },
+   "babylon-webgl": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   },
+   "playcanvas-webgpu": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   },
+   "playcanvas-webgl": {
+    "engineHash": [
+     "97add9d25971828d"
+    ],
+    "builtAt": [
+     "2026-12-03T19:12:47.818Z"
+    ],
+    "runs": 1,
+    "failed": 0,
+    "loadavg": {
+     "min": null,
+     "median": null,
+     "max": null
+    }
+   }
+  },
+  "versions": {
+   "three": "0.187.0",
+   "@babylonjs/core": "9.38.0",
+   "@babylonjs/loaders": "9.38.0",
+   "playcanvas": "2.24.3",
+   "esbuild": "0.28.2"
+  },
+  "engineHash": "97add9d25971828d",
+  "bundleBytes": {
+   "zorza": 463476,
+   "three-webgpu": 1292177,
+   "three-webgl": 934514,
+   "babylon-webgpu": 8839310,
+   "babylon-webgl": 8839310,
+   "playcanvas-webgpu": 2888364,
+   "playcanvas-webgl": 2888364
+  },
+  "chrome": "?",
+  "machine": {
+   "cpu": "Apple M5",
+   "cores": 10,
+   "memory": 17179869184,
+   "platform": "darwin",
+   "node": "v26.13.0",
+   "gpu": null
+  },
+  "background": {
+   "min": null,
+   "median": null,
+   "max": null
+  },
+  "loadBytes": null,
+  "calibrationBest": {
+   "cpuMs": null,
+   "gpuMs": null
+  },
+  "cleanliness": {
+   "launches": 0,
+   "dirty": 0,
+   "superseded": 0,
+   "reasons": []
+  }
+ },
+ "aggregated": {},
+ "runs": [
+  {
+   "engine": "zorza",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 463476,
+    "gzip": 168235,
+    "brotli": 140361
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  },
+  {
+   "engine": "three-webgpu",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 1292177,
+    "gzip": 370655,
+    "brotli": 298972
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  },
+  {
+   "engine": "three-webgl",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 934514,
+    "gzip": 252276,
+    "brotli": 205415
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  },
+  {
+   "engine": "babylon-webgpu",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 8839310,
+    "gzip": 1987742,
+    "brotli": 1448908
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  },
+  {
+   "engine": "babylon-webgpu:snapshot=fast",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 8839310,
+    "gzip": 1987742,
+    "brotli": 1448908
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  },
+  {
+   "engine": "babylon-webgl",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 8839310,
+    "gzip": 1987744,
+    "brotli": 1448891
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  },
+  {
+   "engine": "playcanvas-webgpu",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 2888364,
+    "gzip": 756384,
+    "brotli": 589058
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  },
+  {
+   "engine": "playcanvas-webgl",
+   "scene": "bundle",
+   "width": 0,
+   "height": 0,
+   "rep": 0,
+   "ok": true,
+   "bundle": {
+    "minified": 2888364,
+    "gzip": 756386,
+    "brotli": 589022
+   },
+   "engineHash": "97add9d25971828d",
+   "builtAt": "2026-12-03T19:12:47.818Z",
+   "source": "release-050-r2-bundle"
+  }
+ ]
+}

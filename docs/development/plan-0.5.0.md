@@ -304,28 +304,27 @@ The numbers that rank the optimizations below come from a run in which the old r
 
 ### S: new benchmark scenes (S1–S15)
 
-Eleven scene specifications are ready after B5 (`S1 shadows`, `S2 animblend`, `S3 materials`, `S4 blend`, `S6 post`, `S7 static10k:fog=1`, `S8 churn`, `S9 720p/low`, `S10 stream`, `S11 physics-render`, `S12 anchors`). Four follow their feature work (`S5 particles`, `S13 glass`, `S14 aurora`, `S15 ambient`). Full specs are in [plan-0.5.0-baseline.md](plan-0.5.0-baseline.md#new-scenes-s1s15).
+Each render comparison uses hardware Chrome on the release Mac. The 1080p look check captures frames 60, 180 and 420 against Three.js WebGPU and Babylon.js WebGPU. The release includes features available at R1. [Scene specifications](plan-0.5.0-baseline.md#new-scenes-s1s15)
 
-The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S13, and `ambient`, `ambient:hemi=0` and `ambient:ibl=0` for S15. The S9 information row uses `--engines zorza --scenes static10k:tier=low --res 1280x720`. The current `particles100k` workload has four emitters. S5 still needs the shared twenty-emitter workload and its soft-alpha control.
-
-`animblend` runs S2 with 300 characters, 60 joints and three sampled clips. The render driver also includes `physics-render` for S11 and `anchors` for S12. S3 material changes, S4 blending and masking, and S8 instance replacement passed all 54 look comparisons on the release Mac. [Frames and capture records](../../bench/results/050-macos-render-parity.md#materials-and-instance-replacement). Hardware qualification continues for S1 shadows and S6 post effects. S10 streaming is in development. S14 follows the analytic-sky decision.
-
-S1 passes all six unshadowed controls at 1080p, and every measured shadow-mask pair reaches 98%. Three.js and Babylon.js still exceed the RGB tolerance outside the shadow-edge tiles. [Shadow scene results](../../bench/results/050-shadow-look-parity.md)
-
-S10 streams 16 packs or GLBs during a continuous camera flight. All 18 streaming captures and six cold-load checks agree in Chrome 158 at 1080p. [Streaming scene results](../../bench/results/050-stream-look-parity.md)
-
-S15 and S2 passed all 24 look comparisons in Chrome 158 at 1080p. [Ambient and animation blend results](../../bench/results/050-s15-s2-look-parity.md)
-
-A scene whose feature has not landed by R1 is not gated in 0.5.0.
-
-S7 is available as `static10k:fog=1`. On the release Mac, frames 60, 180 and 420 at 1080p passed the image tolerances against both reference engines in Chrome 158. [Zorza.js comparisons](../../bench/results/release-050-s7-look-parity.md) · [PlayCanvas comparisons](../../bench/results/release-050-s7-playcanvas-look-parity.md)
-
-S7 fog, S11 `physics-render` and S12 `anchors` pass all 45 candidate-frame comparisons at 1080p on WebGPU and WebGL. The Three.js WebGL recheck also passed all three frames of `lights500`. [macOS render comparisons](../../bench/results/050-macos-render-parity.md)
+| Scenes | Result on the release Mac |
+| --- | --- |
+| S1 shadows | All six effects-off comparisons pass. Every shadow-mask comparison exceeds 98%. The references still disagree on RGB outside shadow-edge tiles. [Shadow captures and surface probes](../../bench/results/050-shadow-look-parity.md) |
+| S2 animation blend and S15 ambient | All 72 candidate-frame comparisons pass across three ambient variants and the 300-character, 60-joint animation scene. The terrain study also records linear and display RGB under both fog modes. [Ambient and animation](../../bench/results/050-s15-s2-look-parity.md) · [Terrain RGB](../../bench/results/050-terrain-rgb.md) |
+| S3 materials, S4 blend and S8 churn | All 54 comparisons pass. The work includes 256 material changes per frame, 5,000 translucent panes and 2,000 replacements per frame in a population of 50,000 live instances. [Captures and replay](../../bench/results/050-macos-render-parity.md#materials-and-instance-replacement) |
+| S5 particles | All 18 comparisons pass for 20 emitters of 5,000 particles and the soft-alpha depth control. Every renderer reproduced frame 60 exactly with the control enabled and disabled. The first reference captures use the analytical depth of the fixture wall. The timing comparison needs sampled scene depth in each adapter. `particles100k` runs the separate four-emitter workload. [Particle comparisons](../../bench/results/050-s5-particle-parity.md) |
+| S6 post processing | All six effects-off comparisons pass. The native bloom and depth-of-field references still exceed the effect-on tolerances. [Zorza.js control measurements](../../bench/results/s6-calibrated-zorza-look-parity.json) · [PlayCanvas control measurements](../../bench/results/s6-calibrated-playcanvas-webgpu-look-parity.json) |
+| S7 fog, S11 physics-render and S12 anchors | All 45 comparisons pass. The physics scene advances a common 1,000-box simulation. The anchors scene verifies text, visibility and screen positions for 500 HTML labels. [Rendering and label measurements](../../bench/results/050-macos-render-parity.md) |
+| S9 low tier | The informational row runs `--engines zorza --scenes static10k:tier=low --res 1280x720`. |
+| S10 streaming | All 18 streaming comparisons and six cold-load controls pass. The camera flies across 16 file-backed sections. [Streaming results](../../bench/results/050-stream-look-parity.md) |
+| S13 glass | The opaque control passes. The references disagree on rough spheres in the full glass scene. Tier cost requires clean paired timings. [Glass measurements and tier policy](../design/20-custom-shaders.md#g6-benchmark-and-tier-decision) |
+| S14 aurora | This scene depends on the analytic sky described in Q20. |
 
 ### R: clean baselines
 
 - `R1` calibrates and validates the A/A noise margins on the release Mac at both gated resolutions (5 reps, `--strict`).
 - `R2` measures the competitors on the same Mac at `2560×1664` and `1920×1080`, including WebGL and physics.
+
+The deterministic bundle columns were measured on `e200af2`. Both A/A controls matched Zorza byte for byte in all three formats. Across seven competitor configurations, Zorza had the smaller build in all 21 comparisons. Browser timings require their own calibration. [Bundle A/A](../../bench/results/release-050-r1-bundle.md) · [Raw sizes and comparisons](../../bench/results/release-050-r2-bundle.md)
 
 ### O: optimizations
 

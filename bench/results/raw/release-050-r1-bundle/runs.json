@@ -1,0 +1,47 @@
+[
+ {
+  "engine": "zorza",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 463476,
+   "gzip": 168235,
+   "brotli": 140361
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "zorza-aa1",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 463476,
+   "gzip": 168235,
+   "brotli": 140361
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ },
+ {
+  "engine": "zorza-aa2",
+  "scene": "bundle",
+  "width": 0,
+  "height": 0,
+  "rep": 0,
+  "ok": true,
+  "bundle": {
+   "minified": 463476,
+   "gzip": 168235,
+   "brotli": 140361
+  },
+  "engineHash": "97add9d25971828d",
+  "builtAt": "2026-12-03T19:12:47.818Z"
+ }
+]
