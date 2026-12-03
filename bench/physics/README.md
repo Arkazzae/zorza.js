@@ -15,9 +15,9 @@ node tools/bench.ts --suite physics --physics-phases seeds --seeds 12 --physics-
 | --- | --- | --- |
 | `--physics-engines a,b` | `engine,rapier,rapier-simd,havok,jolt,cannon` | Engines to include (`engine` is Zorza `src/physics`) |
 | `--physics-scenes a,b` | all 11 scenes | Filter scenes |
-| `--physics-phases a,b` | `tune,node,heap,browser,profile,settle` | Phases to run (`seeds` is opt-in) |
+| `--physics-phases a,b` | `tune,node,heap,browser,profile,settle` | Phases to run (`seeds`, `qualify`, `match-scan`, and `match-time` are opt-in) |
 | `--no-browser` | off | Skip the Chrome phase |
-| `--seeds N`, `--seed-timing N`, `--physics-jobs N` | `12`, `3`, `1` | Multi-seed `seeds` phase sizing and parallel workers |
+| `--seeds N`, `--seed-timing N`, `--physics-jobs N` | `12`, `3`, `1` | Multi-seed `seeds` phase sizing and parallel workers for `seeds` and `match-scan` |
 
 ## Engines
 
@@ -64,6 +64,46 @@ The suite runs up to 8 phases:
 6. `profile`: V8 CPU self-time profile per function inside `src/physics/`.
 7. `settle`: records poses at every step on `pour`, `bin`, `pile1000`, `cylinders200`, and `rest2000`, splits timings into active (first impact until all asleep) and settled phases, measures residual interpenetration against nominal shapes (`bench/physics/overlap.ts`), counts lost bodies and sleep delay, and runs a shape-rounding probe.
 8. `seeds` (opt-in): runs `--seeds` seeds (`--seed-timing` timed) on `pour`, `bin`, `pile1000`, and `cylinders200`, reporting medians, p10–p90, worst case, and pass rates for overlap ≤ 0.1 / 0.5 / 1 mm and sleep ≤ 3 s.
+
+## Correctness qualification for 0.5.0
+
+```sh
+node tools/bench.ts --suite physics --physics-phases qualify --skip-build --out 050-qualify
+```
+
+The qualification pass runs both stacks and `disc-ccd` for every candidate on Node. A configuration qualifies only if all three scenes pass. It checks each engine's default first, tries the earlier tuning candidates, and sweeps Rapier's solver iterations, internal PGS iterations, and length units plus Jolt's penetration slop and velocity and position steps. Havok supplies its default settings. Cannon's default records its unavailable CCD as unsupported.
+
+`bench/results/raw/050-qualify-physics/qualification.json` records each scene's verdict, effective settings, version, checks, and final pose hash when available. `--physics-engines` filters the engines. This pass records no timings. If a scene fails to execute, the command writes the result and exits with an error.
+
+The 0.5.0 qualification run used engine revision `047fe3d` on macOS arm64 with Node 26.13.0. All 321 scene runs completed or reported unsupported. The default verdicts and qualification totals were:
+
+| Engine | Cylinder stack | Box stack | Disc with CCD | Qualified trials |
+| --- | --- | --- | --- | ---: |
+| Zorza | Pass | Pass | Pass | 6 / 6 |
+| Rapier 0.21.0 | Fail | Pass | Pass | 0 / 36 |
+| Rapier SIMD 0.21.0 | Fail | Pass | Pass | 0 / 36 |
+| Havok 1.3.14 | Fail | Pass | Unsupported | 0 / 1 |
+| Jolt 1.1.2 | Fail | Pass | Pass | 1 / 27 |
+| cannon-es 0.20.0 | Fail | Fail | Unsupported | 0 / 1 |
+
+Every Rapier trial passed the disc check and failed the thin-cylinder stack, including both builds with 16 solver iterations, eight internal PGS iterations, and 0.05 mm allowed penetration. Jolt qualified with `{"collision":4,"velocity":20,"slop":0.001}` and the default two position steps.
+
+## O9.2 same-accuracy limits and timings
+
+```sh
+node tools/bench.ts --suite physics --physics-phases match-scan --physics-jobs 4 --skip-build --out 050-o92
+node tools/bench.ts --suite physics --physics-phases match-time --reps 3 --out 050-o92
+```
+
+`match-scan` uses qualified Jolt as the reference. On each scene, Zorza must retain at least as many bodies in every recorded escape or floor-loss category and have no more overlap pairs at 0.1, 0.5, or 1 mm. Its deepest overlap and the chain's peak joint separation have a 0.1 mm allowance against the reference. The chain probe measures all ball-joint anchor pairs at every fixed step. The rays dry run checks nearest-hit distances against 25 analytic intersections in each engine's own scene, with no hit mismatches and a 0.1 mm limit. Timing also checks hit coverage over all 30,000 queries.
+
+The scan changes one solver factor at a time, keeping both substep counts in the collision-substep sweep. It tries a combination of the lowest-work matching one-factor candidates, then selects the lowest documented work proxy per scene among those that also pass both stacks and CCD. The proxy sums narrow calls, constraint visits and solver passes per active step. The parallel scan's phase timings are diagnostic. `match-time` reruns the checks in each runtime, runs one launch at a time with the order reversed every other repetition, and confirms each timing trajectory against a separate analysis by final pose hash. The two defaults remain visible alongside the qualified Jolt and matching Zorza settings. A scene outside the common limits remains an informational timing.
+
+The three JSON files under `bench/results/raw/050-o92-physics/` contain the scan, Node timings and Chrome timings. Timings include the whole-scene mean, first step separately, mean after step one, active median and p95, settled median and ray-query time. Analyses record sleep and rest, the overlap distribution, peak and final chain gap, and Zorza's work and phase time. Use `--no-browser` for a Node-only run.
+
+[Recorded O9.2 results](../results/050-o92-physics.md)
+
+For the optional contact-recycling probe, run `node bench/physics/node-run.ts --engine engine --scene pile1000 --analyze --pair-motion`. It counts active narrow-phase calls whose measured relative movement bound remains below 1, 10, 100, or 1,000 µm since the same pair's previous call. First observations count in the denominator.
 
 ## Standalone Zorza physics tools
 
