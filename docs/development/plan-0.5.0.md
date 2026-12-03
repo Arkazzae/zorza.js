@@ -269,6 +269,8 @@ B1 is implemented. Chrome 158 on macOS verified the launch condition and calibra
 
 B2 records GPU busy time, representative per-pass attachments, and the two synchronous WebGPU API costs. On Chrome 158 and macOS, the six-row smoke run captured 749 of 750 GPU frames across the five WebGPU rows and logged one unavailable frame. The 1,100-frame Zorza run across multiple query pages captured all 1,100 frames. These runs verified the instrumentation. R1 supplies comparable timings.
 
+B3 evaluates paired performance in the render report and writes the A/A margins for later runs. Tests cover the fixed sign rule, floor ties, the Linux and macOS profiles, and a single eligible rerun. Synthetic reports have exercised a validated margin, a win, and a failing tie. B4 and B7 supply the remaining measurements for the full release profile. [Using the performance gate](../../bench/render.md#performance-gate)
+
 The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
 ### S: new benchmark scenes (S1–S15)

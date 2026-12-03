@@ -40,6 +40,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, FRAME_METRICS, LOAD_METRIC, metricsFor, releaseCoverage, releaseMetrics, type GateMargins, type GateReport, type GateRun } from './bench-gate.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench-machine.ts';
 import { build } from './build.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -66,6 +67,10 @@ const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'en
  */
 const QUALITY_BUNDLES = ['three-webgpu', 'babylon-webgpu', 'three-webgl'];
 const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'static10k:merge=0'];
+const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
+
+const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) ? 'zorza' : engine;
+type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: string[]; platform: 'linux' | 'darwin'; rerun?: string };
 
 /**
  * Engine and scene names may carry URL parameters after a colon, e.g.
@@ -75,7 +80,7 @@ const ALL_SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'st
 function specQuery(engineSpec: string, sceneSpec: string): string {
   const [engine, ep = ''] = engineSpec.split(':');
   const [scene, sp = ''] = sceneSpec.split(':');
-  return [`engine=${engine}`, `scene=${scene}`, ep, sp].filter(Boolean).join('&');
+  return [`engine=${engineBuild(engine)}`, `scene=${scene}`, ep, sp].filter(Boolean).join('&');
 }
 
 /** Frame counts: both modes stop and photograph frame `shot` before the measured windows. */
@@ -1124,7 +1129,7 @@ const ratio = (v: number, ref: number, higherIsBetter = false): string => {
   return `${r.toFixed(2)}×`;
 };
 /** Zorza's own rows and the null floor: no ratio of their own. */
-const isOwn = (e: string): boolean => /^(zorza|null)(@|$)/.test(e);
+const isOwn = (e: string): boolean => /^(zorza(?:-aa[12])?|null)(@|$)/.test(e);
 /** The Zorza.js row measured in the same run as `e` (falls back to the plain zorza row). */
 function refKeyFor(agg: Record<string, any>, prefix: string, e: string): string | null {
   const src = agg[prefix + e]?.sources?.[0];
@@ -1136,6 +1141,22 @@ const bytesFmt = (v: number): string => !Number.isFinite(v) ? 'n/a' : Math.abs(v
 function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run[]): string {
   const L: string[] = [];
   L.push(`# Benchmark results ${meta.date}`, '');
+  if (meta.performanceGate) {
+    const gate: GateReport = meta.performanceGate;
+    L.push(`## Performance gate · ${gate.mode} · ${gate.status.toUpperCase()}`, '');
+    if (gate.validation) L.push(`The second A/A row tied in ${gate.validation.ties} of ${gate.validation.total} cells (${(100 * gate.validation.tieRate).toFixed(1)}%).`, '');
+    if (gate.missing?.length) L.push(`Required measurements still missing include ${gate.missing.join(', ')}.`, '');
+    L.push('| Scene | Size | Engine | Metric | Pairs | Margin | Median ratio | Verdict |',
+      '|---|---|---|---|---:|---:|---:|---|');
+    for (const cell of gate.cells) {
+      const ratio = cell.medianRatio === 'Infinity' ? '∞' : cell.medianRatio === null ? '—' : cell.medianRatio.toFixed(3);
+      const margin = cell.margin === null ? '—' : `${(100 * cell.margin).toFixed(2)}%`;
+      const verdict = cell.verdict === 'tie' && cell.floor && gate.mode !== 'calibrate' ? 'tie at floor' : cell.verdict;
+      const rerun = cell.rerun ? ` on ${cell.rerun.source} after ${cell.rerun.cause}` : '';
+      L.push(`| ${cell.scene} | ${cell.width}×${cell.height} | ${cell.engine} | ${cell.title} | ${cell.pairs} | ${margin} | ${ratio} | ${verdict}${rerun} |`);
+    }
+    L.push('');
+  }
   const merged = (meta.sources?.length ?? 0) > 1;
   L.push(`Machine: ${meta.machine.cpu} (${meta.machine.cores} cores, ${bytesFmt(meta.machine.memory)}), ${meta.chrome}. Engine tree hash ${meta.engineHash} (src/ + shaders/). Mode: ${meta.quick ? 'quick' : 'full'}, ${meta.reps} repetition(s), engines interleaved${merged ? ' within each run' : ''}.`, '');
   if (merged) L.push(`Merged from runs ${meta.sources.join(', ')} (later runs replace earlier ones per engine and scene; the replaced rows keep an \`@run\` suffix). **Every × compares an engine with the Zorza.js row measured in the same run**, so the machine state matches; the \`ref\` mark shows which row that is. A zorza-only re-run appears as the plain \`zorza\` row next to its own \`null\` control and carries no ratios: compare its null row with \`null@run\` to see how much the machine itself changed between runs.`, '');
@@ -1226,13 +1247,31 @@ async function main(): Promise<void> {
       'all-modes-every-res': { type: 'boolean', default: false },
       probe: { type: 'string' }, eval: { type: 'string', multiple: true }, params: { type: 'string', default: '' },
       merge: { type: 'string' },
-      suite: { type: 'string', default: 'all' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
+      suite: { type: 'string' }, 'physics-engines': { type: 'string' }, 'physics-scenes': { type: 'string' }, 'no-browser': { type: 'boolean', default: false }, 'physics-phases': { type: 'string' },
       seeds: { type: 'string' }, 'seed-timing': { type: 'string' }, 'physics-jobs': { type: 'string' },
       models: { type: 'string' }, 'tolerance-from': { type: 'string' }, previous: { type: 'string' }, 'launch-when': { type: 'string' },
       cpus: { type: 'string' },
       references: { type: 'string' },
+      gate: { type: 'string' }, 'gate-margins': { type: 'string' }, 'gate-columns': { type: 'string' }, 'gate-platform': { type: 'string' },
+      'gate-rerun': { type: 'string' },
     },
   });
+  let gate: GateOptions | undefined;
+  const gateMode = values.gate;
+  if (gateMode !== undefined) {
+    if (gateMode !== 'calibrate' && gateMode !== 'dev' && gateMode !== 'release') throw new Error('--gate expects calibrate, dev or release');
+    const marginsFile = values['gate-margins'];
+    if (gateMode !== 'calibrate' && !marginsFile) throw new Error('--gate-margins must point to a calibrated A/A margin file');
+    const columns = values['gate-columns']?.split(',');
+    const supported = new Set([...FRAME_METRICS, ...BUNDLE_METRICS, LOAD_METRIC].map(metric => metric.id));
+    if (columns?.some(column => !supported.has(column))) throw new Error(`--gate-columns accepts ${[...supported].join(', ')}`);
+    if (columns && gateMode === 'release') throw new Error('--gate release requires the full set of columns');
+    const platform = values['gate-platform'] ?? process.platform;
+    if (platform !== 'linux' && platform !== 'darwin') throw new Error('--gate-platform expects linux or darwin');
+    const rerun = values['gate-rerun'];
+    if (rerun && gateMode !== 'release') throw new Error('--gate-rerun requires --gate release');
+    gate = { mode: gateMode, marginsFile, columns, platform, rerun };
+  }
   launchOptions.when = values['launch-when'];
   launchOptions.cpuList = values.cpus;
   if (values.cpus !== undefined) {
@@ -1244,9 +1283,13 @@ async function main(): Promise<void> {
   const quick = values.quick;
   const frames = quick ? QUICK : FULL;
   const scenes = values.scenes ? values.scenes.split(',') : [...ALL_SCENES, 'load'];
-  const engines = values.engines ? values.engines.split(',') : ALL_ENGINES;
+  const requestedEngines = values.engines ? values.engines.split(',') : ALL_ENGINES;
+  const controls = gate?.mode === 'calibrate' ? AA_ENGINES : gate?.mode === 'release' ? ['zorza-aa2'] : [];
+  const engines = controls.length ? [...new Set([...requestedEngines, 'zorza', ...controls])] : requestedEngines;
   const resolutions = (values.res ?? (quick ? '1920x1080' : '1920x1080,2560x1664')).split(',').map(s => { const [w, h] = s.split('x').map(Number); return { width: w, height: h }; });
-  const reps = Number(values.reps ?? (quick ? 1 : 3));
+  const gateReps = gate ? gate.mode === 'release' ? 9 : 5 : undefined;
+  const reps = Number(values.reps ?? gateReps ?? (quick ? 1 : 3));
+  if (!values.merge && gateReps && reps !== gateReps) throw new Error(`--gate ${gate?.mode} uses ${gateReps} repetitions`);
   const loadReps = Number(values['load-reps'] ?? reps);
   const doLoad = scenes.includes('load') && !values['no-load'];
   const frameScenes = scenes.filter(s => s !== 'load');
@@ -1277,11 +1320,12 @@ async function main(): Promise<void> {
       }
     }
     const runs = [...[...chosen.values()].flat(), ...replaced];
-    await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources });
+    await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
     return;
   }
-  const suite = values.suite;
+  const suite = values.suite ?? (gate ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
+  if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
   // Each suite prints its own plan: the physics and quality suites print theirs when they start.
   if (suite !== 'physics' && suite !== 'quality') console.log(`bench: engines ${engines.join(', ')}; scenes ${scenes.join(', ')}; ${resolutions.map(r => `${r.width}x${r.height}`).join(', ')}; ${reps} rep(s)${quick ? ' (quick)' : ''}`);
   // The engine is built once per suite run; the hash names the src/ + shaders/ that were measured.
@@ -1491,7 +1535,7 @@ async function main(): Promise<void> {
         const order = loadEngines.map((_, i) => loadEngines[(i + rep) % loadEngines.length]);
         const again: { old: Run; label: string; launch: () => Promise<Run> }[] = [];
         for (const engine of order) {
-          const file = engine.split(':')[0] === 'zorza' ? loadData.packs.join(',') : loadData.glb;
+          const file = engineBuild(engine.split(':')[0]) === 'zorza' ? loadData.packs.join(',') : loadData.glb;
           const label = `${engine} load rep ${rep}`;
           const launch = (suffix = ''): Promise<Run> => runLoadCell(
             engine, rep, server.port, join(shotsDir, `load-${engine}-rep${rep}${suffix}.png`.replace(/[:=&]/g, '_')), file, retries, referenceSmMHz,
@@ -1511,16 +1555,19 @@ async function main(): Promise<void> {
   }
 
   try {
-    await writeReport(name, runs, { quick, reps, sources: [name], quietCalibration: values.strict ? { cpu: best.cpu, gpu: best.gpu } : undefined });
+    await writeReport(name, runs, { quick, reps, sources: [name], gate, quietCalibration: values.strict ? { cpu: best.cpu, gpu: best.gpu } : undefined });
   } finally { await writeRawRuns(); }
   if (suite === 'all') await physics();
 }
 
-async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[]; quietCalibration?: Pick<Best, 'cpu' | 'gpu'> }): Promise<void> {
+async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[]; quietCalibration?: Pick<Best, 'cpu' | 'gpu'>; gate?: GateOptions }): Promise<void> {
   // Keep the quiet calibration in strict mode. Otherwise judge against the best calibration of the whole run.
   const best: Best = { ...newBest(), ...extra.quietCalibration };
   for (const r of runs) if (r.ok && r.scene !== 'load') updateBest(best, r, !extra.quietCalibration);
   for (const r of runs) if (r.ok && (r.calibrationStart || r.machine)) r.dirty = dirtyReasons(r, best);
+  const resultsDir = join(BENCH, 'results');
+  await mkdir(resultsDir, { recursive: true });
+  const performanceGate = extra.gate ? await performanceReport(extra.gate, name, resultsDir, runs as GateRun[]) : undefined;
   const aggregated = aggregate(runs);
   // Visual similarity to zorza's screenshot of the same scene and resolution.
   for (const [k, a] of Object.entries(aggregated)) {
@@ -1551,6 +1598,7 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
   const meta = {
     date, name, quick: extra.quick, reps: extra.reps, sources: extra.sources, engines,
+    performanceGate,
     scenes: [...new Set(runs.map(r => r.scene))], resolutions: [...new Set(runs.map(r => `${r.width}x${r.height}`))],
     frames: extra.quick ? QUICK : FULL, perEngine, versions: await vendorVersions(),
     engineHash: [...new Set(runs.filter(r => String(r.engine).startsWith('zorza')).map(r => r.engineHash))].join(', ') || '?',
@@ -1571,16 +1619,46 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
         .replace(/ \(PID [\d, ]+\)$/, ''))).reduce((m: Record<string, number>, d: string) => { m[d] = (m[d] ?? 0) + 1; return m; }, {})),
     },
   };
-  const resultsDir = join(BENCH, 'results');
-  await mkdir(resultsDir, { recursive: true });
   const slim = runs.map(r => { const c = { ...r }; if (c.shot) c.shot = { ...c.shot, thumb: undefined }; return c; });
   for (const a of Object.values(aggregated)) if (a.shot) a.shot = { ...a.shot, thumb: undefined };
   await writeFile(join(resultsDir, `${name}.json`), JSON.stringify({ meta, aggregated, runs: slim }, null, 1));
   await writeFile(join(resultsDir, `${name}.md`), markdown(meta, aggregated, runs));
   console.log(`bench: wrote ${relative(process.cwd(), join(resultsDir, `${name}.json`))} and .md`);
+  if (performanceGate && performanceGate.status !== 'pass') throw new StopRun(`--gate ${performanceGate.mode}: ${performanceGate.status}`);
   if (extra.quietCalibration && Object.values(aggregated).some(cell => cell.dirty)) {
     throw new StopRun('--strict: the final report contains a cell measured only in dirty launches');
   }
+}
+
+async function performanceReport(options: GateOptions, name: string, resultsDir: string, runs: GateRun[]): Promise<GateReport> {
+  const fullProfile = options.mode === 'release' || (options.mode === 'calibrate' && !options.columns);
+  const profile = fullProfile ? releaseMetrics(options.platform, options.mode === 'release' ? 9 : 5) : metricsFor;
+  const selectMetrics: typeof metricsFor = (group, engine) => profile(group, engine)
+    .filter(metric => !options.columns || options.columns.includes(metric.id));
+  const marginsFile = options.marginsFile ?? join(resultsDir, `${name}-gate-margins.json`);
+  if (options.mode === 'calibrate') {
+    const { report, margins } = calibrateGateMargins(runs, name, selectMetrics);
+    await writeFile(marginsFile, JSON.stringify(margins, null, 2) + '\n');
+    console.log(`bench: wrote ${relative(process.cwd(), marginsFile)} (${report.status})`);
+    return report;
+  }
+  const margins: GateMargins = JSON.parse(await readFile(marginsFile, 'utf8'));
+  if (margins?.version !== 1 || typeof margins.calibrationRun !== 'string' || typeof margins.validated !== 'boolean'
+    || !Array.isArray(margins.margins) || margins.margins.some(row => !row || typeof row.scene !== 'string'
+      || typeof row.metric !== 'string' || !Number.isFinite(row.margin) || row.margin < 0.05)) {
+    throw new Error(`invalid performance gate margins in ${marginsFile}`);
+  }
+  const sourceRuns = runs.map(run => ({ ...run, source: run.source ?? name }));
+  const reruns = options.rerun
+    ? (JSON.parse(await readFile(join(BENCH, 'results', 'raw', options.rerun, 'runs.json'), 'utf8')) as GateRun[])
+      .map(run => ({ ...run, source: options.rerun }))
+    : [];
+  const report = evaluatePerformanceGate(sourceRuns, margins, options.mode === 'release' ? 9 : 5, options.mode, selectMetrics, reruns);
+  if (options.mode === 'release') {
+    report.missing = releaseCoverage(sourceRuns, options.platform);
+    if (report.missing.length) report.status = 'incomplete';
+  }
+  return report;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

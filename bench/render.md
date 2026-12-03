@@ -85,3 +85,19 @@ Missing telemetry appears as `null` values or a probe error in the raw record. P
 
 > [!NOTE]
 > Reports aggregate clean launches only and mark a cell `DIRTY` if no clean launch exists. Dirty cells get re-queued once (`--requeue 1`). Always pass `--strict` for publishable runs.
+
+## Performance gate
+
+A calibration run adds `zorza-aa1` and `zorza-aa2`, both using the same build and parameters as `zorza`. The first control fixes the margin at the greater of 5% or the p90 absolute paired deviation for each scene and metric. The second control must tie in at least 95% of its cells before the margin file can qualify a later run.
+
+```sh
+node tools/bench.ts --merge baseline-0.5.0-render --gate calibrate --gate-platform linux --out r1
+node tools/bench.ts --merge candidate --gate dev --gate-columns engine-cpu,gpu-busy --gate-margins bench/results/r1-gate-margins.json
+node tools/bench.ts --merge final-render --gate release --gate-platform linux --gate-margins bench/results/r1-gate-margins.json --gate-rerun final-recheck
+```
+
+The first command reads five repetitions from the baseline. The development gate uses five pairs, and the release gate uses nine. Measurements must share a source, scene, resolution, phase and repetition. Each win needs the fixed margin and the planned sign count of 5/5 or 8/9. A tied frame cell passes at the floor only when both rows stay within 1.25 times the median uncapped `null` frame, each capped p99 stays within the 60 Hz frame budget plus 0.1 ms with zero dropped frames, and allocation and GC stay at or below the largest matching `null` samples.
+
+The Linux release profile uses 1080p for the main comparisons, 4K for GPU busy and uncapped frame time, and 720p for the low tier. The macOS profile uses 1080p and 2560×1664, with WebGL rows and GPU busy when either WebGPU row's median GPU-to-frame-time ratio is at least 85%. Required measurements with missing pairs or a missing validated margin report `incomplete`. A qualifying release rerun uses the same scene, resolution, build, browser flags, and CPU affinity and supplies nine complete pairs. The report retains the original verdict and the reason it used the rerun.
+
+The release report also expects cold-load and bundle measurements. The visual, physics, and first-use checks live in the release plan. [Zorza.js 0.5.0 release gate](../docs/development/plan-0.5.0.md#release-gate)

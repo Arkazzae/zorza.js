@@ -77,6 +77,11 @@ Before running any cells, `tools/bench.ts` probes the GPU adapter and records `m
 | `--skip-build`, `--build-only` | off | Reuse or only build `bench/.out` |
 | `--out <name>` | UTC timestamp | Output file base name |
 | `--merge a,b --out c` | none | Merge raw runs into one report (last listed source wins per engine and scene) |
+| `--gate calibrate`, `--gate dev`, `--gate release` | off | Calibrate A/A noise or evaluate paired results at 5 or 9 repetitions |
+| `--gate-margins FILE` | run-specific path on calibration | Write calibrated margins or use them to evaluate a later run |
+| `--gate-platform linux\|darwin` | current platform | Use the measured platform's release profile when reading stored runs |
+| `--gate-columns a,b` | all | Limit calibration or development evaluation to selected metric IDs |
+| `--gate-rerun RUN` | none | Consider one fixed release rerun with a documented dirty launch or A/A failure |
 | `--probe engine,scene --eval <expr>` | none | Open one page, run 30 frames, evaluate JS, and save a screenshot |
 
 Physics-specific and quality-specific flags live in [bench/physics/README.md](physics/README.md) and [bench/quality/README.md](quality/README.md).
