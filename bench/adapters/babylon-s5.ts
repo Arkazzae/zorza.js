@@ -2,16 +2,44 @@ import { PLUME_EMITTERS, s5Binding, type ClosedFormParticles, type S5Binding } f
 import { S5_CORNERS, S5_INDICES, s5Batches, s5GLSL, s5WGSL } from './s5-shaders.ts';
 
 export function bindBabylonS5(B: any, scene: any, spec: ClosedFormParticles, webgpu: boolean): S5Binding {
+  const depth = spec.soft
+    ? scene.enableDepthRenderer(scene.activeCamera, false, true, B.Texture.NEAREST_SAMPLINGMODE, true)
+    : null;
+  if (depth?.isPacked) throw new Error('particles: Babylon requires a float camera-space depth target');
+  const depthMap = depth?.getDepthMap();
+  const engine = scene.getEngine();
+  if (webgpu && depthMap) {
+    const opaqueMeshes = scene.meshes.filter((mesh: any) => mesh.material && !mesh.material.disableDepthWrite);
+    // FAST replays the depth renderer's bundle without its usual uniform
+    // updates. Refresh the camera matrices on the buffers recorded by its draws.
+    depthMap.onBeforeRenderObservable.add(() => {
+      if (!engine.snapshotRendering || engine.snapshotRenderingMode !== B.Constants.SNAPSHOTRENDERING_FAST) return;
+      const view = scene.getViewMatrix(), viewProjection = scene.getTransformMatrix();
+      for (const mesh of opaqueMeshes) {
+        for (const subMesh of mesh.subMeshes) {
+          const draw = subMesh._getDrawWrapper(depthMap.renderPassId);
+          const effect = draw?.effect;
+          const uniforms = effect?.getPipelineContext()?.uniformBuffer;
+          const buffer = draw?.drawContext?.buffers.LeftOver;
+          if (buffer && uniforms?.setDataBuffer(buffer)) {
+            effect.setMatrix('view', view);
+            effect.setMatrix('viewProjection', viewProjection);
+            uniforms.update();
+          }
+        }
+      }
+    });
+  }
   // Snapshot replay can skip material binding. The recorded draws keep the
   // same UBO, whose time we write independently of the material each frame.
-  const clock = webgpu ? new B.UniformBuffer(scene.getEngine(), undefined, true, 's5-clock', false, false) : null;
+  const clock = webgpu ? new B.UniformBuffer(engine, undefined, true, 's5-clock', false, false) : null;
   if (clock) {
     clock.addUniform('time', 1);
     clock.create();
     scene.onDisposeObservable.addOnce(() => clock.dispose());
   }
   const materials = [false, true].map(control => {
-    const { vertex, fragment } = webgpu ? s5WGSL(control, spec.soft, 'babylon') : s5GLSL(control, spec.soft, 'world0', 'view', 'projection', 'position');
+    const { vertex, fragment } = webgpu ? s5WGSL(control, spec.soft, 'babylon') : s5GLSL(control, spec.soft, 'babylon');
     const material = new B.ShaderMaterial(`s5-${Number(control)}`, scene, {
       vertexSource: webgpu ? vertex : `
         attribute vec3 position;
@@ -30,6 +58,7 @@ export function bindBabylonS5(B: any, scene: any, spec: ClosedFormParticles, web
     material.disableDepthWrite = true;
     material.alphaMode = control ? B.Constants.ALPHA_PREMULTIPLIED_PORTERDUFF : B.Constants.ALPHA_ONEONE;
     if (clock) material.setUniformBuffer('s5Clock', clock);
+    if (control && depthMap) material.setTexture('s5Depth', depthMap);
     return material;
   });
   const counts = s5Batches(spec).map((records, i) => {

@@ -497,7 +497,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       }
       if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
       if (s.closedFormParticles) {
-        closedParticles = bindThreeS5(THREE, scene3, s.closedFormParticles, backend === 'webgpu');
+        closedParticles = bindThreeS5(THREE, scene3, camera, renderer, s.closedFormParticles, backend === 'webgpu', width, height);
         notes.push('particles: 20 instanced plume draws and one soft control, closed-form vertex motion, linear HDR composition');
       }
       const linearBlend = s.closedFormParticles || (backend === 'webgl2' && s.materials.some(m => m.alpha?.mode === 'blend'));
@@ -539,6 +539,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       if (particles) stepParticles(particles);
     },
     render() {
+      closedParticles?.renderDepth?.();
       if (renderPost) renderPost();
       else renderer.render(scene3, camera);
       drawLabels?.();
