@@ -140,18 +140,19 @@ async function main(): Promise<void> {
         uploadBytes += stats?.textureUploadBytes ?? (sprites ? 0 : (patch ? region.width * region.height : width * height) * 4);
         instanceBytes += stats?.instanceUploadBytes ?? 0;
       }
-      if (stats?.gpuPassMs !== null && stats?.gpuPassMs !== undefined && stats.gpuSampleFrame !== previousGpuFrame) {
+      if (stats && stats.gpuPassMs !== null && stats.gpuSampleFrame !== previousGpuFrame) {
         gpu[gpuCount++] = stats.gpuPassMs;
-        previousGpuFrame = stats.gpuSampleFrame;
       }
     }
+    previousGpuFrame = stats?.gpuSampleFrame ?? 0;
     previous = now;
     i++;
     if (i < WARM + MEASURED) requestAnimationFrame(finish);
     else {
       harness.stats = { name, mode, width, height, updates, drawCalls: stats?.drawCalls ?? (sprites || 1),
         uploadBytes, instanceBytes, initMs, cpu: summarize(cpu), frameMs: summarize(intervals), gpuPassMs: summarize(gpu, gpuCount),
-        gpuErrors: stats?.gpuErrors ?? 0, lateCompiles: stats?.lateCompiles ?? 0 };
+        gpuErrors: stats?.gpuErrors ?? 0, lateCompiles: stats?.lateCompiles ?? 0,
+        fallbackAdapter: stats?.fallbackAdapter ?? false };
       draw(3, true); // Every launch captures the same fixture frame after timing.
       harness.ready = true;
       requestAnimationFrame(steady);

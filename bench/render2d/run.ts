@@ -17,7 +17,7 @@ type Timing = { mean: number; median: number; p95: number; p99: number; count: n
 type FrameStats = {
   cpu: Timing; frameMs: Timing; gpuPassMs: Timing | null; initMs: number;
   updates: number; drawCalls: number; uploadBytes: number; instanceBytes: number;
-  gpuErrors: number; lateCompiles: number;
+  gpuErrors: number; lateCompiles: number; fallbackAdapter: boolean;
 };
 type Launch = { chrome: { version: string }; adapter: { architecture: string; description: string; fallback: boolean } | null; stats: FrameStats };
 
@@ -50,7 +50,9 @@ async function launch(stage: string, scene: Scene, mode: Mode, timestamps = fals
     '--url-params', params.toString(), '--out', screenshot], { encoding: 'utf8', timeout: 90_000 });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed.');
   const { chrome, adapter, stats } = JSON.parse(result.stdout) as Launch;
-  if (mode !== 'canvas2d' && (!adapter || adapter.fallback)) throw new Error(`${scene}/${mode} did not use a hardware WebGPU adapter.`);
+  if (mode !== 'canvas2d' && (!adapter || adapter.fallback || stats.fallbackAdapter)) {
+    throw new Error(`${scene}/${mode} did not use a hardware WebGPU adapter.`);
+  }
   if (stats.gpuErrors || stats.lateCompiles) throw new Error(`${scene}/${mode} reported GPU errors or late compiles.`);
   if (timestamps && !stats.gpuPassMs) throw new Error(`${scene}/${mode} returned no GPU timestamps.`);
   const { width, height, rgb } = decodePng(await readFile(screenshot));
