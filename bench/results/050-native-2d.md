@@ -20,6 +20,12 @@ The dense pile remains open for optimization. A Zorza step took 3.30× as long i
 
 The Node stack ratio ranged from 0.84 to 1.70. Chrome stack ratios ranged from 1.15 to 1.89. The dense pile ratios stayed below 0.36 in every paired run.
 
+### Dense pile profile
+
+The Node CPU profile sampled 26 independent runs of the dense fixture after the same 180-tick warmup. The contact solve accounted for 84% of samples attributed to physics code, and contact detection accounted for 10%. A separately instrumented run hit the 32-sweep cap in all 9,984 sampled pile ticks. It processed an average of 65.3 contact manifolds per tick. The twelve-crate stack averaged 8.0 sweeps, with 1,950 of 9,984 ticks reaching the cap.
+
+The solver exits early after two sweeps in which every impulse correction stays within the velocity tolerance. A correction above the tolerance anywhere in the pile keeps the whole contact set active for another sweep, up to the cap. The profile points to the repeated impulse solve as the main target for reducing pile step time.
+
 ## Renderer against Canvas2D
 
 All five fixtures matched pixel for pixel in every launch. The atlas fixtures used one Zorza draw at both batch sizes. The timings are medians of five independent Chrome launches per mode. CPU paint includes the work in the browser API call. The WebGPU pass column comes from a separate timestamp launch, with the pass median reported in milliseconds. Capped p99 frame intervals were 16.8 ms across the table. [Fixture and measurement details](../render2d/README.md)
