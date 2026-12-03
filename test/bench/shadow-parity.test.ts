@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LOOK_PARITY_FRAMES } from '../../bench/quality/look-parity.ts';
 import { judgeShadowFrame } from '../../bench/quality/shadows.ts';
 import type { Picture } from '../../bench/quality/metrics.ts';
 import { buildScene } from '../../bench/shared/scenes.ts';
@@ -46,4 +47,18 @@ test('the shadow scene places 2000 casters and one receiving floor', async () =>
   assert.equal(spec.spots.length, 2);
   assert.equal(scene.statics.material.filter(material => material === spec.groundMaterial).length, 1);
   assert.equal(scene.statics.count, 2001);
+
+  const ground = scene.meshes[scene.statics.mesh[scene.statics.material.indexOf(spec.groundMaterial)]];
+  const pose = { eye: new Float64Array(3), target: new Float64Array(3) };
+  for (const frame of LOOK_PARITY_FRAMES) {
+    scene.camera(frame, pose);
+    const [ex, ey, ez] = pose.eye;
+    const direction = pose.target.map((coord, axis) => coord - pose.eye[axis]);
+    const [dx, dy, dz] = direction;
+    const length = Math.hypot(dx, dy, dz);
+    for (const x of [ground.min[0], ground.max[0]]) for (const z of [ground.min[2], ground.max[2]]) {
+      const depth = ((x - ex) * dx - ey * dy + (z - ez) * dz) / length;
+      assert.ok(depth < scene.far, `the camera clips the receiving floor at frame ${frame}`);
+    }
+  }
 });

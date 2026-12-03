@@ -536,7 +536,8 @@ function buildShadows(): Scene {
   return {
     name: 'shadows', meshes, materials, statics, textures: [], instances: null, skinned: null,
     lights: [], lightPositions: new Float32Array(0), lightsMove: false, shadowLighting: SHADOW_LIGHTING,
-    fovY: FOV, near: 0.3, far: 180, clear: CLEAR, chunkSize: 16, triangles: staticTriangles(meshes, statics),
+    // The full receiving floor fits inside the finite far plane used by the reference cameras.
+    fovY: FOV, near: 0.3, far: 260, clear: CLEAR, chunkSize: 16, triangles: staticTriangles(meshes, statics),
     camera(frame, out) {
       const angle = frame * 0.0035;
       setPose(out, 56 * Math.sin(angle), 15 + 3 * Math.cos(2 * angle), 56 * Math.cos(angle), 0, 1.3, 0);
