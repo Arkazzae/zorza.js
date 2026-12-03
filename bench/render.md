@@ -34,6 +34,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
+| `particles` *(opt-in)* | 20 plumes × 5,000 live particles, plus a separate soft-alpha emitter against a wall | Every adapter evaluates the same closed-form ballistic motion in the vertex shader at the requested frame |
 | `post` *(opt-in)* | The static10k field, eight emissive probes, and a step edge on each of three depth planes | The camera translates sideways while bloom and depth of field run at the output resolution |
 
 ### Streaming a camera route
@@ -259,4 +260,16 @@ Before each image capture the harness checks that the population went down to 48
 node tools/bench.ts --suite render --scenes churn --look-parity \
   --look-engine zorza,three-webgl,babylon-webgl,babylon-webgpu:snapshot=fast,playcanvas-webgpu,playcanvas-webgl \
   --res 1920x1080 --out s8-churn
+```
+
+### Shared closed-form particles
+
+S5 creates 20 bursts of 5,000 live particles and a separate one-particle alpha control. Fixed spawn records use the same seeded box offsets and initial speeds on every adapter. A frame index gives the shader age at 60 Hz within an eight-second loop, so seeking to frame 60 restores the original particle positions without simulation warm-up. Zorza uses its native particle renderer. The reference backends use instanced quads and compute the same position in their vertex shaders.
+
+The soft particle moves towards an opaque wall and fades over 0.95 m. Zorza samples its opaque depth texture. The reference shaders evaluate the known depth of that plane under a camera looking along −Z, with the renderer's depth test enabled. The billboard stays inside the wall's projection. Both control modes share geometry, time, alpha and blending. Mode `soft=0` sets the wall fade to 1. Look parity checks the rendered population and control for frames 60, 180 and 420, then compares a second render of frame 60.
+
+```sh
+node tools/bench.ts --suite render --scenes particles --look-parity \
+  --look-engine zorza,three-webgl,babylon-webgl,playcanvas-webgpu,playcanvas-webgl,babylon-webgpu:snapshot=fast \
+  --res 1920x1080 --out s5-particles
 ```

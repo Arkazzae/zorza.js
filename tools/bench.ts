@@ -911,9 +911,15 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     // Both modes stop at the same frame index first and photograph it: the state there is a
     // function of the frame index, so the picture must match this engine's earlier launches.
     await p.evaluate(`__bench.runTo(${frames.shot})`);
-    const verifyChurn = spec.scene.split(':')[0] === 'churn' && spec.engine !== 'null';
+    const [baseScene, sceneVariants] = spec.scene.split(':');
+    const verifyChurn = baseScene === 'churn' && spec.engine !== 'null';
+    const verifyS5 = baseScene === 'particles' && spec.engine !== 'null';
+    const soft = new URLSearchParams(sceneVariants).get('soft') !== '0';
     if (verifyChurn) {
       record.churnAtShot = await p.evaluate(`__bench.verifyChurn(${frames.shot})`);
+    }
+    if (verifyS5) {
+      record.particlesAtShot = await p.evaluate(`__bench.verifyS5(${frames.shot}, ${soft})`);
     }
     const start = await screenshot(p, spec.width, spec.height, spec.shotFile);
     record.shot = { file: spec.shotFile ? relative(ENGINE_ROOT, spec.shotFile) : null, frame: frames.shot, ...start };
@@ -989,6 +995,9 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     await p.evaluate(`__bench.renderAt(${frames.shot})`);
     if (verifyChurn) {
       record.churnReplay = await p.evaluate(`__bench.verifyChurn(${frames.shot}, true)`);
+    }
+    if (verifyS5) {
+      record.particlesReplay = await p.evaluate(`__bench.verifyS5(${frames.shot}, ${soft})`);
     }
     const end = await screenshot(p, spec.width, spec.height, null);
     await checkHealth(p, 'at the end');

@@ -5,6 +5,8 @@ import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
 import { formatBloomPercent, judgePostFrame, postControlScenes, type PostMeasurements, type ReportedBloomDistance } from './post-parity.ts';
 import { comparePictures, type Picture } from './metrics.ts';
 import { checkChurnFrame, type ChurnStats } from '../shared/churn.ts';
+import type { S5Work } from '../shared/closed-form-particles.ts';
+import { particleDepthProbe } from './particle-parity.ts';
 
 const REFERENCES = ['three-webgpu', 'babylon-webgpu'] as const;
 type Frame = number | 'first';
@@ -41,7 +43,8 @@ interface CapturedFrame {
   path: string;
   picture: Picture;
   churn?: ChurnStats;
-  rewind?: { path: string; max: number; work: ChurnStats };
+  particle?: S5Work;
+  rewind?: { path: string; max: number; work?: ChurnStats; particle?: S5Work };
 }
 interface Capture { frames: Map<Frame, CapturedFrame>; error?: string; attempts: number }
 interface ParityCell extends RenderFrameJudgement {
@@ -55,6 +58,7 @@ interface ParityCell extends RenderFrameJudgement {
   controls?: Record<string, Record<string, string | null>>;
   post?: PostMeasurements;
   churn?: Record<string, { work: ChurnStats; rewind?: CapturedFrame['rewind'] } | null>;
+  particles?: Record<string, { work: S5Work; rewind?: CapturedFrame['rewind']; depth?: ReturnType<typeof particleDepthProbe> } | null>;
 }
 
 export async function runRenderParity(options: RenderParityOptions): Promise<{ passed: boolean; cells: number }> {
@@ -79,6 +83,9 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
         await h.waitReady(page, 300000);
         const images = new Map<Frame, CapturedFrame>();
         const isChurn = scene.split(':')[0] === 'churn';
+        const [baseScene, variants] = scene.split(':');
+        const isS5 = baseScene === 'particles';
+        const soft = new URLSearchParams(variants).get('soft') !== '0';
         const take = async (frame: Frame, restored = false): Promise<CapturedFrame> => {
           const result = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, clip: { x: 0, y: 0, width, height, scale: 1 } });
           const health = await h.checkHealth(page, `after parity frame ${frame}`);
@@ -88,23 +95,24 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           if (picture.width !== width || picture.height !== height) throw new Error(`captured ${picture.width}×${picture.height}, expected ${width}×${height}`);
           const churn = isChurn && typeof frame === 'number' ? await page.evaluate<ChurnStats>('__bench.adapterInfo().churn') : undefined;
           if (isChurn && typeof frame === 'number') checkChurnFrame(churn, frame, restored);
+          const particle = isS5 && typeof frame === 'number' ? await page.evaluate<S5Work>(`__bench.verifyS5(${frame}, ${soft})`) : undefined;
           const suffix = restored ? '-replay' : '';
           const path = join(shotsDir, scene.replace(/[^a-zA-Z0-9._-]+/g, '_'), `${engine.replace(/[^a-zA-Z0-9._-]+/g, '_')}-${frame}${suffix}.png`);
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, png);
-          return { path: relative(options.root, path), picture, churn };
+          return { path: relative(options.root, path), picture, churn, particle };
         };
         for (const frame of frames) {
           if (frame !== 'first') await page.evaluate(`__bench.runTo(${frame})`);
           images.set(frame, await take(frame));
         }
-        if (isChurn && typeof frames[0] === 'number') {
+        if ((isChurn || isS5) && typeof frames[0] === 'number') {
           const first = images.get(frames[0])!;
           await page.evaluate(`__bench.renderAt(${frames[0]})`);
           const restored = await take(frames[0], true);
           const diff = comparePictures(first.picture, restored.picture);
-          if (diff.max > 1) throw new Error(`churn: frame ${frames[0]} replay differs by ${diff.max} RGB levels`);
-          first.rewind = { path: restored.path, max: diff.max, work: restored.churn! };
+          if (diff.max > 1) throw new Error(`${scene}: frame ${frames[0]} replay differs by ${diff.max} RGB levels`);
+          first.rewind = { path: restored.path, max: diff.max, work: restored.churn, particle: restored.particle };
         }
         if (browser.version) versions.add(browser.version);
         return { frames: images, attempts: attempt };
@@ -123,8 +131,9 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
       const frames: readonly Frame[] = scene === 'load' || scene === 'load:ktx2' ? ['first'] : LOOK_PARITY_FRAMES;
       const post = postControlScenes(scene);
       const shadowsOff = scene === 'shadows' ? 'shadows:shadows=0' : null;
+      const softOff = scene === 'particles' ? 'particles:soft=0' : null;
       const referenceCaptures = new Map<string, [Capture, Capture]>();
-      for (const path of new Set([scene, shadowsOff, post?.off, post?.bloom, post?.dof])) {
+      for (const path of new Set([scene, shadowsOff, softOff, post?.off, post?.bloom, post?.dof])) {
         if (path) referenceCaptures.set(path, [await capture(REFERENCES[0], path, frames), await capture(REFERENCES[1], path, frames)]);
       }
       for (const candidate of candidates) {
@@ -145,16 +154,30 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           const images = (path: string): Record<string, string | null> =>
             Object.fromEntries(frameAt(path).map((shot, i) => [rows[i], shot?.path ?? null]));
           const on = pictures(scene);
-          const result = post && frame !== 'first'
+          let result = post && frame !== 'first'
             ? judgePostFrame(on, pictures(post.off), post.bloom ? pictures(post.bloom) : null, post.dof ? pictures(post.dof) : null, frame)
             : shadowsOff ? judgeShadowFrame(on, pictures(shadowsOff)) : judgeRenderFrame(...on);
           const controls = post ? Object.fromEntries(
-            Object.entries(post).flatMap(([effect, path]) => path ? [[effect, images(path)]] : [])) : undefined;
+            Object.entries(post).flatMap(([effect, path]) => path ? [[effect, images(path)]] : [])) : softOff ? { depthOff: images(softOff) } : undefined;
           const churn = scene.split(':')[0] === 'churn' ? Object.fromEntries(frameAt(scene).map((shot, i) =>
             [rows[i], shot?.churn ? { work: shot.churn, rewind: shot.rewind } : null])) : undefined;
+          const softProbes = softOff && typeof frame === 'number' ? on.map((pic, i) => {
+            const hard = pictures(softOff)[i];
+            return pic && hard ? particleDepthProbe(pic, hard, frame) : null;
+          }) : undefined;
+          const particles = scene.split(':')[0] === 'particles' ? Object.fromEntries(frameAt(scene).map((shot, i) =>
+            [rows[i], shot?.particle ? { work: shot.particle, rewind: shot.rewind, depth: softProbes?.[i] ?? undefined } : null])) : undefined;
+          if (softOff && result.verdict === 'agrees') {
+            const hard = judgeRenderFrame(...pictures(softOff));
+            if (hard.verdict !== 'agrees') result = { ...hard, note: `depth-off control: ${hard.note}` };
+            else if (!softProbes?.every(probe => probe?.passed)) {
+              const referenceMiss = !softProbes?.[1]?.passed || !softProbes?.[2]?.passed;
+              result = { ...result, verdict: referenceMiss ? 'reference disagreement' : 'differs', note: 'soft particle did not fade against the depth wall' };
+            }
+          }
           allCells.get(candidate)!.push({
             scene, frame, ...result,
-            images: images(scene), ...(controls ? { controls } : {}), ...(churn ? { churn } : {}),
+            images: images(scene), ...(controls ? { controls } : {}), ...(churn ? { churn } : {}), ...(particles ? { particles } : {}),
             ...(shadowsOff ? { controlImages: images(shadowsOff) } : {}),
             captureErrors, attempts: { [candidate]: tested.attempts, 'three-webgpu': three.attempts, 'babylon-webgpu': babylon.attempts },
           });
@@ -175,7 +198,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
     await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
     const dist = (distance: { mean: number; local: number } | null): string => distance ? `${distance.mean.toFixed(2)} / ${distance.local.toFixed(2)}` : '—';
     const shadowRows = cells.filter(cell => cell.shadow);
-    const postCells = cells.filter(cell => cell.controls);
+    const postCells = cells.filter(cell => cell.controls && !cell.particles);
     await writeFile(path + '.md', [
       '# Render look parity', '',
       `Frame size ${width}×${height}. Mean tolerance ${LOOK_PARITY_TOLERANCE.mean} and local tolerance ${LOOK_PARITY_TOLERANCE.local}.`,

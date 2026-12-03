@@ -13,8 +13,9 @@ import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, Partic
 
 import { buildPostScene, postEffects } from './post-scene.ts';
 import { buildChurn } from './churn-scene.ts';
+import { buildClosedFormParticles } from './closed-form-particles.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post', 'churn'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post', 'churn', 'particles'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -549,6 +550,7 @@ function buildShadows(): Scene {
 export async function buildScene(name: string, params = new URLSearchParams()): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
+    case 'particles': return buildClosedFormParticles(params.get('soft') !== '0');
     case 'static10k': return buildStatic10k();
     case 'post': return buildPostScene(buildStatic10k(), postEffects(params));
     case 'ambient': return {

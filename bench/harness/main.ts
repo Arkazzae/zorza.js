@@ -31,6 +31,7 @@ import { calibrate } from './calibrate.ts';
 import { checkAnchorLabels } from './check-anchor-labels.ts';
 import { createStreamFlight } from './stream-flight.ts';
 import { checkChurnFrame } from '../shared/churn.ts';
+import { checkS5Frame } from '../shared/closed-form-particles.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
 import { BENCH_IBL } from '../shared/lighting.ts';
 import { LOAD_CAMERA, LOAD_FRAME, LOAD_SCENE } from '../shared/load-scene.ts';
@@ -115,6 +116,11 @@ const bench = {
     const stats = adapter?.info().churn;
     checkChurnFrame(stats, frame, rewind);
     return stats;
+  },
+  verifyS5(frame: number, soft: boolean) {
+    const work = adapter?.info().closedFormParticles;
+    checkS5Frame(work, frame, soft);
+    return work;
   },
   /** Development aid: the adapter's engine objects, for tools/bench.ts --probe. */
   debug: (): unknown => (adapter as unknown as { debug?: unknown })?.debug,

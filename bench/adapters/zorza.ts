@@ -9,6 +9,7 @@
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createLabelWriter } from '../shared/anchor-labels.ts';
 import { bindChurn, CHURN_COUNT, CHURN_PER_FRAME } from '../shared/churn.ts';
+import { bindNativeS5, nativeS5Kinds } from './zorza-s5.ts';
 import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
@@ -77,6 +78,7 @@ export function createAdapter(): Adapter {
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
+  let closedParticles: ReturnType<typeof bindNativeS5> | undefined;
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -163,6 +165,7 @@ export function createAdapter(): Adapter {
       // Particles (scene particles100k): one kind for the fountains, its pipeline compiled with the scene; the
       // engine spawns them and the vertex shader moves them (ARCHITECTURE §18). The dot is the shader's own (no texture).
       const ps = s.particles;
+      const s5 = s.closedFormParticles;
       const environment = s.ibl ? await engine.createEnvironment(await fetchBenchmarkSky(s.ibl.url), { rotation: s.ibl.rotation }) : undefined;
       if (s.fog) notes.push(describeFog(s.fog));
       notes.push(s.ibl ? 'IBL: shared HDR panorama baked once during setup' : 'envIntensity 0: the environment cube is skipped');
@@ -174,6 +177,7 @@ export function createAdapter(): Adapter {
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
         ...(s.ambient ? { ambient: s.ambient } : {}),
+        ...(s5 ? { particles: nativeS5Kinds(s5.soft) } : {}),
         ...(ps ? {
           particles: [{
             name: 'fountain', capacity: ps.capacity, maxEmitters: ps.count, rate: ps.rate, life: ps.life, speed: ps.speed, spread: ps.spread,
@@ -186,6 +190,10 @@ export function createAdapter(): Adapter {
       if (ps) {
         for (let i = 0; i < ps.count; i++) es.particles!.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
+      }
+      if (s5) {
+        closedParticles = bindNativeS5(es, s5);
+        notes.push('particles: 20 native bursts of 5,000, closed-form vertex motion at the shared absolute time, one depth-faded alpha control');
       }
       es.envIntensity = s.ibl?.intensity ?? 0;
       if (s.ambient) notes.push('SceneOptions.ambient supplies the shared sky and ground');
@@ -287,6 +295,7 @@ export function createAdapter(): Adapter {
     sync(frame: number, pose: CameraPose) {
       swapMaterials?.(frame);
       churn?.sync(frame);
+      closedParticles?.sync(frame);
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {
@@ -324,6 +333,7 @@ export function createAdapter(): Adapter {
           : 'flat loop over every light per fragment',
         sceneBuildMs: st.sceneBuildMs, pipelines: st.pipelines, lateCompiles: st.lateCompiles, gpuErrors: st.gpuErrors,
         ...(churn ? { churn: churn.stats() } : {}),
+        ...(closedParticles ? { closedFormParticles: closedParticles.work() } : {}),
         ...(chars > 0 ? { skinning: { path: skinWorld ? 'animation-world' : 'legacy-fk', jointsWritten: skinWorld?.stats.jointsWritten ?? chars * J } } : {}),
         cpuMean: { ...st.cpuMean },
         clusters: (() => {

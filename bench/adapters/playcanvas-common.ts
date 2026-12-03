@@ -34,6 +34,7 @@ import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
+import { bindPlayCanvasS5 } from './playcanvas-s5.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
 import { playCanvasIntensity, useSchlickFresnel, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
 
@@ -47,6 +48,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
+  let closedParticles: ReturnType<typeof bindPlayCanvasS5> | undefined;
   let arrays: FrameArrays;
   let groups: { vb: any; data: Float32Array; ids: Int32Array }[] = [];
   let boneNodes: any[] = [];
@@ -369,11 +371,16 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
       }
       setupCamera(s.fovY, s.near, s.far);
       if (s.shadowLighting) addShadowLights(s.shadowLighting);
-      const linearBlend = s.materials.some(m => m.alpha?.mode === 'blend');
+      if (s.closedFormParticles) {
+        closedParticles = bindPlayCanvasS5(pc, device, addRender, s.closedFormParticles);
+        notes.push('particles: 20 hardware instance plume draws and one soft control, closed-form vertex motion, linear HDR composition');
+      }
+      const linearBlend = s.closedFormParticles || s.materials.some(m => m.alpha?.mode === 'blend');
       if (s.post?.bloom || s.post?.dof || linearBlend) {
         postFrame = new CameraFrame(app, camera.camera);
         postFrame.rendering.samples = device.samples;
         postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
+        if (s.closedFormParticles) postFrame.rendering.renderFormats = [pc.PIXELFORMAT_RGBA16F];
         if (s.post?.bloom) {
           // Keep the per-mip gain while removing the broadest mip. HDR grading
           // scales the scene and blur together before the neutral tone mapper.
@@ -404,6 +411,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     sync(frame: number, pose: CameraPose) {
       swapMaterials?.(frame);
       churn?.sync(frame);
+      closedParticles?.sync(frame);
       camera.setPosition(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       if (groups.length) {
@@ -446,6 +454,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         gpuBufferBytes: app?.stats?.vram?.vb !== undefined ? app.stats.vram.vb + app.stats.vram.ib : undefined,
         gpuTextureBytes: app?.stats?.vram?.tex,
         ...(churn ? { churn: churn.stats() } : {}),
+        ...(closedParticles ? { closedFormParticles: closedParticles.work() } : {}),
         notes,
       };
     },
