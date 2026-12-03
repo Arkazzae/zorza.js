@@ -146,7 +146,7 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   if (o.phases?.includes('match-time')) {
     if (!Number.isInteger(o.reps) || o.reps < 1) throw new Error('Physics match timing requires at least one repetition');
     const scan = JSON.parse(await readFile(join(rawDir, 'match-scan.json'), 'utf8')) as MatchScan;
-    if (scan.version !== MATCH_SCAN_VERSION) throw new Error('Physics accuracy scan predates the current fixture or loss rules. Run --physics-phases match-scan again.');
+    if (scan.version !== MATCH_SCAN_VERSION) throw new Error('Physics accuracy scan predates the current benchmark method. Run --physics-phases match-scan again.');
     const scenes = MATCH_SCENES.filter(s => o.scenes.includes(s));
     const missing = scenes.filter(scene => !scan.cases.some(c => c.scene === scene));
     if (!scenes.length || missing.length) throw new Error(`Physics match timing needs a completed scan for every requested O9.2 scene${missing.length ? `: ${missing.join(', ')}` : ''}`);
