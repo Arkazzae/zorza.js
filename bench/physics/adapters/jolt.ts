@@ -55,7 +55,7 @@ export function createJoltAdapter(init: (opts?: Record<string, unknown>) => Prom
         const key = JSON.stringify(s);
         let sh = cache.get(key);
         if (!sh) {
-          sh = s.kind === 'box' ? new J.BoxShape(new J.Vec3(s.hx, s.hy, s.hz), Math.min(0.05, 0.5 * Math.min(s.hx, s.hy, s.hz)), null)
+          sh = s.kind === 'box' ? new J.BoxShape(new J.Vec3(s.hx, s.hy, s.hz), s.sharp ? 0 : Math.min(0.05, 0.5 * Math.min(s.hx, s.hy, s.hz)), null)
             : s.kind === 'cylinder' ? new J.CylinderShape(s.hh, s.r, Math.min(0.0005, 0.5 * s.hh), null)
               : new J.SphereShape(s.r, null);
           sh.AddRef();
