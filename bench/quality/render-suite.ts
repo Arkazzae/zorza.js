@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement, type RenderPictures } from './look-parity.ts';
 import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
-import { judgePostFrame, postControlScenes, type PostMeasurements } from './post-parity.ts';
+import { formatBloomPercent, judgePostFrame, postControlScenes, type PostMeasurements, type ReportedBloomDistance } from './post-parity.ts';
 import { comparePictures, type Picture } from './metrics.ts';
 import { checkChurnFrame, type ChurnStats } from '../shared/churn.ts';
 
@@ -195,7 +195,8 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
         '|---|---:|---|---|---|---|',
         ...postCells.map(cell => {
           const bloom = cell.post?.bloom, dof = cell.post?.dof;
-          const percentages = (p: { overallPercent: number; worstRingPercent: number }): string => `${p.overallPercent.toFixed(2)}% / ${p.worstRingPercent.toFixed(2)}%`;
+          const percentages = (p: ReportedBloomDistance): string =>
+            `${formatBloomPercent(p.overallPercent)} / ${formatBloomPercent(p.worstRingPercent)}`;
           const widths = (xs: number[]): string => xs.map(x => x.toFixed(2)).join(' / ');
           return `| ${cell.scene} | ${cell.frame} | ${bloom ? percentages(bloom) : '—'} | ${bloom ? percentages(bloom.references) : '—'} | ${dof ? `near ${widths(dof.nearPx)} and far ${widths(dof.farPx)}` : '—'} | ${cell.note || cell.verdict} |`;
         }),

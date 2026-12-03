@@ -5,8 +5,9 @@ import { postEffects, postProbePixels, POST_FOCUS } from '../shared/post-scene.t
 type Point = { x: number; y: number };
 interface BloomProfile { total: number; rings: number[][] }
 interface BloomDistance { overallPercent: number; worstRingPercent: number }
+export interface ReportedBloomDistance { overallPercent: number | null; worstRingPercent: number | null }
 export interface PostMeasurements {
-  bloom?: BloomDistance & { references: BloomDistance };
+  bloom?: ReportedBloomDistance & { references: ReportedBloomDistance };
   dof?: { nearPx: number[]; farPx: number[]; focus: RenderFrameJudgement['distances'] };
 }
 export interface PostFrameJudgement extends RenderFrameJudgement {
@@ -106,13 +107,26 @@ function complete(pictures: RenderPictures): pictures is readonly [Picture, Pict
 
 function bloomDistance(a: BloomProfile, b: BloomProfile, symmetric = false): BloomDistance {
   const percentApart = (value: number, reference: number): number => {
+    if (value === reference) return 0;
     const base = symmetric ? Math.min(value, reference) : reference;
-    return Math.abs(value - reference) * 100 / Math.max(base, Number.EPSILON);
+    return Math.abs(value - reference) * 100 / base;
   };
   return {
     overallPercent: percentApart(a.total, b.total),
     worstRingPercent: Math.max(...a.rings.flatMap((row, i) => row.map((light, j) => percentApart(light, b.rings[i][j])))),
   };
+}
+
+function reportBloomDistance(distance: BloomDistance): ReportedBloomDistance {
+  const { overallPercent, worstRingPercent } = distance;
+  return {
+    overallPercent: Number.isFinite(overallPercent) ? overallPercent : null,
+    worstRingPercent: Number.isFinite(worstRingPercent) ? worstRingPercent : null,
+  };
+}
+
+export function formatBloomPercent(value: number | null): string {
+  return value === null ? 'unbounded (zero gain)' : `${value.toFixed(2)}%`;
 }
 
 export function judgePostFrame(
@@ -145,18 +159,20 @@ export function judgePostFrame(
     const [candidate, three, babylon] = bloom.map((image, i) => measureBloom(image, off[i], emitters));
     const refs = bloomDistance(three, babylon, true);
     const pairs = [bloomDistance(candidate, three), bloomDistance(candidate, babylon)];
-    post.bloom = {
+    const worst = {
       overallPercent: Math.max(...pairs.map(pair => pair.overallPercent)),
       worstRingPercent: Math.max(...pairs.map(pair => pair.worstRingPercent)),
-      references: refs,
     };
+    post.bloom = { ...reportBloomDistance(worst), references: reportBloomDistance(refs) };
     const within = (pair: BloomDistance): boolean =>
       pair.overallPercent <= BLOOM_TOTAL_LIMIT && pair.worstRingPercent <= BLOOM_RING_LIMIT;
     const visible = (profile: BloomProfile): boolean => profile.total > 0 && profile.rings.every(row => row.some(light => light > 0));
+    const distanceNote = ({ overallPercent, worstRingPercent }: ReportedBloomDistance): string =>
+      `${formatBloomPercent(overallPercent)} overall and ${formatBloomPercent(worstRingPercent)} in the worst ring`;
     if (![three, babylon].every(visible) || !within(refs)) {
-      failures.push({ verdict: 'reference disagreement', note: `bloom references differ by ${refs.overallPercent.toFixed(2)}% overall and up to ${refs.worstRingPercent.toFixed(2)}% by ring` });
-    } else if (!visible(candidate) || !within(post.bloom)) {
-      failures.push({ verdict: 'differs', note: `bloom differs by ${post.bloom.overallPercent.toFixed(2)}% overall and up to ${post.bloom.worstRingPercent.toFixed(2)}% by ring` });
+      failures.push({ verdict: 'reference disagreement', note: `bloom reference differences were ${distanceNote(post.bloom.references)}` });
+    } else if (!visible(candidate) || !within(worst)) {
+      failures.push({ verdict: 'differs', note: `bloom differences were ${distanceNote(post.bloom)}` });
     }
   }
   if (dof) {
