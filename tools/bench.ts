@@ -589,6 +589,7 @@ interface Page {
   send(method: string, params?: Record<string, unknown>): Promise<any>;
   evaluate<T = any>(expr: string, timeoutMs?: number): Promise<T>;
   errors: string[];
+  close(): Promise<void>;
 }
 
 async function openPage(b: Browser, url: string, width: number, height: number): Promise<Page> {
@@ -614,7 +615,8 @@ async function openPage(b: Browser, url: string, width: number, height: number):
     return r.result.value;
   };
   await send('Page.navigate', { url });
-  return { session, send, evaluate, errors };
+  const close = async (): Promise<void> => { await b.cdp.send('Target.closeTarget', { targetId }); };
+  return { session, send, evaluate, errors, close };
 }
 
 async function waitReady(p: Page, timeoutMs: number, onPoll?: () => Promise<void>): Promise<void> {
@@ -689,6 +691,7 @@ async function traceGc(b: Browser, body: () => Promise<void>): Promise<{ minor: 
 
 interface RunSpec {
   engine: string; scene: string; width: number; height: number; mode: 'capped' | 'uncapped'; rep: number; heap: boolean; shotFile: string | null;
+  censusEnabled?: boolean;
   /** 0 for the first launch of this cell, then 1, 2, … for retries. */
   attempt?: number;
 }
@@ -785,6 +788,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
   const launch = ++launchCount;
   const key = `${spec.engine}|${spec.scene}|${spec.width}x${spec.height}`;
   let b: Browser | undefined;
+  let probeFinished = false;
   try {
     b = await launchChrome(spec.width, spec.height, spec.mode === 'uncapped', async () => {
       record.startedAt = new Date().toISOString();
@@ -869,6 +873,18 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     probe.mark('reference');
     record.calibrationEnd = await p.evaluate('__bench.calibrate()', 60000);
     probe.mark('setup');
+    if (spec.censusEnabled) {
+      await probe.finish(b.profile);
+      probeFinished = true;
+      await p.close();
+      const censusPage = await openPage(b, url + '&census=1', spec.width, spec.height);
+      await waitReady(censusPage, 300000);
+      await censusPage.evaluate(`__bench.runTo(${frames.shot})`);
+      await censusPage.send('HeapProfiler.collectGarbage');
+      record.census = await censusPage.evaluate('__bench.census()');
+      const censusHealth = await checkHealth(censusPage, 'after the census');
+      if (Number(censusHealth.gpuErrors) > 0) throw new InvalidRun('page-error', String(censusHealth.lastGpuError ?? 'GPU error in census'));
+    }
     record.errors = p.errors.slice(0, 20);
     record.ok = true;
     if (!ref && spec.engine !== 'null') referenceThumbs.set(key, start.thumb);
@@ -877,7 +893,7 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     record.error = (e as Error).message.slice(0, 3000);
     record.failure = e instanceof InvalidRun ? e.kind : failureKind(record.error as string);
   } finally {
-    await probe.finish(b?.profile);
+    if (!probeFinished) await probe.finish(b?.profile);
     if (b) await closeChrome(b);
   }
   if (!record.ok) {
@@ -1077,6 +1093,7 @@ function aggregate(runs: Run[]): Record<string, any> {
       cappedCpu: { update: agg(capped, 'cpu.update.mean'), sync: agg(capped, 'cpu.sync.mean'), render: agg(capped, 'cpu.render.mean'), engine: agg(capped, 'cpu.engine.mean'), engineP95: agg(capped, 'cpu.engine.p95') },
       cappedIntervals: { p50: agg(capped, 'intervals.p50'), p95: agg(capped, 'intervals.p95'), p99: agg(capped, 'intervals.p99'), max: agg(capped, 'intervals.max'), dropped: agg(capped, 'intervals.dropped'), fps: agg(capped, 'intervals.fps') },
       cappedGpu: agg(capped, 'gpu.span.p50'), cappedGpuBusy: agg(capped, 'gpu.busy.p50'),
+      census: list.find(r => r.ok && r.census)?.census ?? null,
       uncapped: { fps: agg(uncapped, 'intervals.fps'), msPerFrame: agg(uncapped, 'intervals.msPerFrame'), engineCpu: agg(uncapped, 'cpu.engine.mean'), engineCpuWithoutGpuApi: agg(uncapped, 'cpu.engineWithoutGpuApi.mean'), gpu: agg(uncapped, 'gpu.span.p50'), gpuBusy: agg(uncapped, 'gpu.busy.p50'), gpuPassSum: agg(uncapped, 'gpu.passSum.p50') },
       heap: { allocPerFrame: agg(capped, 'heap.allocatedBytesPerFrame'), retained: agg(capped, 'heap.retainedGrowthBytes'), minorGc: agg(capped, 'heap.gc.minor'), majorGc: agg(capped, 'heap.gc.major'), gcMs: agg(capped, 'heap.gc.gcMs'), afterBuild: agg(capped, 'heap.before.used') },
       setup: { buildMs: agg(capped, 'setup.buildMs'), firstFrameMs: agg(capped, 'setup.firstFrameMs') },
@@ -1215,6 +1232,19 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
     }
   }
   const loadKeys = Object.keys(agg).filter(k => k.startsWith('load|'));
+  const censusKeys = Object.keys(agg).filter(k => agg[k].census);
+  if (censusKeys.length) {
+    L.push('## WebGPU resource census', '', '| Scene | Size | Engine | GPU bytes | Buffers | Textures | Passes | Draws | Bundles executed | Upload bytes in frame |',
+      '|---|---|---|---:|---:|---:|---:|---:|---:|---:|');
+    for (const key of censusKeys) {
+      const [scene, size, engine] = key.split('|');
+      const { buffers, textures, gpuBytes, frame } = agg[key].census;
+      const passes = frame ? frame.renderPasses + frame.computePasses : 'n/a';
+      const draws = frame ? frame.directDraws + frame.bundledDraws : 'n/a';
+      L.push(`| ${scene} | ${size} | ${engine} | ${bytesFmt(gpuBytes)} | ${buffers} | ${textures} | ${passes} | ${draws} | ${frame?.bundleExecutions ?? 'n/a'} | ${frame ? bytesFmt(frame.uploadBytes) : 'n/a'} |`);
+    }
+    L.push('');
+  }
   if (loadKeys.length) {
     L.push('## load', '');
     L.push(`Files: ${Object.entries(meta.loadBytes ?? {}).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}. Local server, no network shaping, no HTTP cache (Cache-Control: no-store).`, '');
@@ -1242,6 +1272,7 @@ async function main(): Promise<void> {
       quick: { type: 'boolean', default: false }, 'no-load': { type: 'boolean', default: false }, 'skip-build': { type: 'boolean', default: false },
       out: { type: 'string' }, 'load-reps': { type: 'string' }, 'build-only': { type: 'boolean', default: false },
       'no-heap': { type: 'boolean', default: false }, 'capped-only': { type: 'boolean', default: false }, 'uncapped-only': { type: 'boolean', default: false },
+      census: { type: 'boolean', default: false },
       retries: { type: 'string', default: '2' }, 'inject-fault': { type: 'string' },
       strict: { type: 'boolean', default: false }, requeue: { type: 'string', default: '1' }, 'quiet-wait': { type: 'string', default: '300' },
       'all-modes-every-res': { type: 'boolean', default: false },
@@ -1293,6 +1324,9 @@ async function main(): Promise<void> {
   const loadReps = Number(values['load-reps'] ?? reps);
   const doLoad = scenes.includes('load') && !values['no-load'];
   const frameScenes = scenes.filter(s => s !== 'load');
+  const fullGate = gate?.mode === 'release' || gate?.mode === 'calibrate';
+  const gateCensus = fullGate && (!gate?.columns || gate.columns.includes('gpu-memory'));
+  const bothModes = values['all-modes-every-res'] || (fullGate && gate?.platform === 'darwin');
   const date = new Date().toISOString().replace(/[:]/g, '-').replace(/\..*$/, '');
   const name = values.out ?? date;
   const retries = Number(values.retries);
@@ -1438,7 +1472,7 @@ async function main(): Promise<void> {
   let perRep = 0;
   for (const scene of frameScenes) for (let ri = 0; ri < resolutions.length; ri++) {
     if (ri > 0 && scene.includes(':')) continue;
-    perRep += engines.length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !values['all-modes-every-res'] ? 1 : 2);
+    perRep += engines.length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !bothModes ? 1 : 2);
   }
   let total = reps * perRep + (doLoad ? loadReps * loadEngines.length : 0);
   let done = 0;
@@ -1512,11 +1546,13 @@ async function main(): Promise<void> {
           // only the uncapped launch runs (throughput and GPU time): the CPU split does not depend on
           // the backing-store size and is measured at the first one.
           if (ri > 0 && scene.includes(':')) continue;
-          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !values['all-modes-every-res']) ? ['uncapped'] : ['capped', 'uncapped'];
+          const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !bothModes) ? ['uncapped'] : ['capped', 'uncapped'];
           for (const mode of modes) {
             for (const engine of order) {
               const shotFile = rep === 0 && (mode === 'capped' || ri > 0) ? join(shotsDir, `${scene}-${res.width}x${res.height}-${engine}.png`.replace(/[:=&]/g, '_')) : null;
-              const spec: RunSpec = { engine, scene, width: res.width, height: res.height, mode, rep, heap: mode === 'capped' && ri === 0 && !values['no-heap'], shotFile };
+              const heap = mode === 'capped' && !values['no-heap'] && (ri === 0 || fullGate === true);
+              const censusEnabled = values.census || (mode === 'capped' && gateCensus);
+              const spec: RunSpec = { engine, scene, width: res.width, height: res.height, mode, rep, heap, censusEnabled, shotFile };
               await measure(spec);
             }
           }
@@ -1526,7 +1562,7 @@ async function main(): Promise<void> {
       const again = requeue.splice(0);
       for (const old of again) {
         console.log(`bench:   re-running dirty ${old.engine} ${old.scene} ${old.width}x${old.height} ${old.mode} rep ${old.rep}`);
-        const r = await measure({ engine: old.engine, scene: old.scene, width: old.width, height: old.height, mode: old.mode, rep: old.rep, heap: old.heap === true || typeof old.heap === 'object', shotFile: null }, false);
+        const r = await measure({ engine: old.engine, scene: old.scene, width: old.width, height: old.height, mode: old.mode, rep: old.rep, heap: old.heap === true || typeof old.heap === 'object', censusEnabled: old.censusEnabled, shotFile: null }, false);
         if (r.ok && !(r.dirty as string[]).length) old.superseded = true;
       }
     }

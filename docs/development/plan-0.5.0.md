@@ -271,6 +271,8 @@ B2 records GPU busy time, representative per-pass attachments, and the two synch
 
 B3 evaluates paired performance in the render report and writes the A/A margins for later runs. Tests cover the fixed sign rule, floor ties, the Linux and macOS profiles, and a single eligible rerun. Synthetic reports have exercised a validated margin, a win, and a failing tie. B4 and B7 supply the remaining measurements for the full release profile. [Using the performance gate](../../bench/render.md#performance-gate)
 
+B4 writes a separate WebGPU census for the sampled frame. Chrome 158 verified frame 180 in the four WebGPU engines and the `null` control, including Zorza's render bundles and per-frame upload counts. The WebGL launch recorded no WebGPU census. These runs verified the counters. R1 supplies comparable measurements. [WebGPU resource census](../../bench/render.md#webgpu-resource-census)
+
 The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
 ### S: new benchmark scenes (S1–S15)

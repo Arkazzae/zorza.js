@@ -30,9 +30,13 @@ import type { Adapter, LoadTimings } from './adapter.ts';
 
 // Before any engine module is loaded, so every device gets timestamp queries
 // and every device or WebGL context is watched for loss.
+const params = new URLSearchParams(location.search);
 const gpuTimer = installGpuTimer();
 const gpuApiTimer = installGpuApiTimer();
 const health = installHealthWatch();
+const census = params.get('census') === '1' && typeof GPUDevice !== 'undefined' ? await import('./census.ts') : null;
+const resources = census?.trackGpuResources();
+const gpuWork = census?.trackGpuWork();
 
 const MODULES: Record<string, string> = {
   null: '../adapters/null.js',
@@ -62,7 +66,6 @@ interface RunResult {
   gpuApi: { getCurrentTexture: number[]; queueSubmit: number[]; getCurrentTextureCalls: number; queueSubmitCalls: number } | null;
 }
 
-const params = new URLSearchParams(location.search);
 const engineId = params.get('engine') ?? 'null';
 const sceneName = params.get('scene') ?? 'instances100k';
 const width = Number(params.get('w') ?? 1920), height = Number(params.get('h') ?? 1080);
@@ -81,6 +84,10 @@ const bench = {
   canvas: { width: 0, height: 0 },
   run, runTo, renderAt, pause, resume,
   health: () => ({ ...health, frame: bench.frame }),
+  census() {
+    const memory = resources?.();
+    return memory ? { ...memory, ...gpuWork?.read() } : null;
+  },
   /** Reference CPU and GPU workloads (bench/harness/calibrate.ts); call with the loop paused. */
   calibrate: (): ReturnType<typeof calibrate> => { pause(); return calibrate(); },
   adapterInfo: (): unknown => (adapter ? adapter.info() : null),
@@ -122,6 +129,7 @@ function tick(ts: number): void {
   const frame = ++bench.frame;
   const s = scene!;
   s.camera(frame, pose);
+  gpuWork?.beginFrame(frame);
   if (gpuTimer.active) gpuTimer.beginFrame(frame);
   if (gpuApiTimer.active) {
     gpuApiTimer.getCurrentTextureMs = 0;
@@ -135,6 +143,7 @@ function tick(ts: number): void {
   adapter.render(frame, ts);
   const t3 = performance.now();
   if (gpuTimer.active) gpuTimer.endFrame();
+  gpuWork?.endFrame();
   if (recCount < recTarget) {
     recUpdate[recCount] = t1 - t0; recSync[recCount] = t2 - t1; recRender[recCount] = t3 - t2; recStamp[recCount] = ts;
     if (gpuApiTimer.active) {

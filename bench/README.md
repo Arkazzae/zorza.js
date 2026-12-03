@@ -68,6 +68,7 @@ Before running any cells, `tools/bench.ts` probes the GPU adapter and records `m
 | `--res WxH,...` | `1920x1080,2560x1664` | Backing-store resolutions at DPR 1 (`1280x960` for quality) |
 | `--reps N`, `--load-reps N` | `3` (`1` with `--quick`) | Repetitions per cell |
 | `--no-load`, `--no-heap` | off | Skip `load` or the 900-frame heap trace |
+| `--census` | off outside gated capped launches | Collect WebGPU memory, pass, draw, bundle and upload counts on a separate page |
 | `--capped-only`, `--uncapped-only` | off | Run only one launch mode |
 | `--all-modes-every-res` | off | Run both modes at resolutions beyond the first |
 | `--strict`, `--quiet-wait S` | off, `300` | Publishable mode: waits for an idle machine, calibrates against `null`, exits 2 if dirty |

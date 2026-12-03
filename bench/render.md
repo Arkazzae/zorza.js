@@ -39,6 +39,14 @@ The report gives **GPU busy** as the union of each frame's pass intervals. **GPU
 
 The CPU window records synchronous time spent in WebGPU `getCurrentTexture` and `queue.submit`, including the number of calls. The uncapped report includes engine CPU time before and after subtracting these two durations per frame. The GPU and heap windows run without these timers.
 
+### WebGPU resource census
+
+`--census` collects memory and command counts on a fresh page after the timed windows. Calibration and release reports also collect it for capped launches. The page advances the same scene to frame 180 and takes a snapshot after the adapter flushes and Chrome collects garbage. The raw record supplies `census.gpuBytes` to the performance gate.
+
+The memory figure estimates logical storage from buffer sizes and texture formats, dimensions, samples and mip levels. The tracker follows live texture views, bind groups and render bundles and removes explicitly destroyed resources. Swapchain images are outside the census. Driver layout and hidden allocations can affect actual VRAM, particularly for depth and stencil. An unrecognized texture format leaves the combined byte count unavailable. [WebGPU texture formats](https://www.w3.org/TR/webgpu/#texture-formats)
+
+The frame counters include render and compute passes, direct draws, executed bundles and their recorded draws. Upload counts cover queue buffer and texture writes, external-image copies, and exposed ranges of write-mapped buffers. The texture total includes padding between copied rows or images. The raw record separates the upload sources and keeps a total accumulated since page load.
+
 The heap window forces a GC (`used0`), traces 900 frames through CDP (`v8`, `devtools.timeline`), reads `used1`, then forces another GC (`used2`). Allocated bytes per frame equal `((used1 - used0) + reclaimedByTracedGCs) / 900`, and retained growth equals `(used2 + backing2) - (used0 + backing0)`.
 
 Cold `load` hands the asset URL to the adapter before device creation and times from navigation start until the first frame finishes on the GPU (`queue.onSubmittedWorkDone()` or WebGL `readPixels`), polling `Runtime.getHeapUsage` every 20 ms for peak JS heap. Any uncapped `msPerFrame` below `2 × null` is flagged as near-floor.
