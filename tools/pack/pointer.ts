@@ -34,6 +34,8 @@ const SLOT_POINTERS: readonly [string, UvSlot][] = [
   ['emissiveTexture', 'emissive'],
   ['extensions/KHR_materials_specular/specularTexture', 'specular'],
   ['extensions/KHR_materials_specular/specularColorTexture', 'specularColor'],
+  ['extensions/KHR_materials_transmission/transmissionTexture', 'transmission'],
+  ['extensions/KHR_materials_volume/thicknessTexture', 'thickness'],
 ];
 const PROPERTIES: Record<string, number> = {
   offset: CLIP_PATH_TEXTURE_OFFSET, rotation: CLIP_PATH_TEXTURE_ROTATION, scale: CLIP_PATH_TEXTURE_SCALE,

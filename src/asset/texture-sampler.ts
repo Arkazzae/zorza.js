@@ -45,7 +45,7 @@ const UNLIT_SLOTS: readonly UvSlot[] = ['baseColor'];
 
 const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
-  specular: 'specularTexture', specularColor: 'specularColorTexture',
+  specular: 'specularTexture', specularColor: 'specularColorTexture', transmission: 'transmissionTexture', thickness: 'thicknessTexture',
 };
 
 export interface MaterialSamplerChoice {

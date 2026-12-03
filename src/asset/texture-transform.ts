@@ -41,14 +41,15 @@ export function affineOfTransform(t: TocTextureTransform | null): UvAffine {
 }
 
 /** The renderer's texture slots, in the order the first textured one is chosen in; the two specular ones are KHR_materials_specular's. */
-export type UvSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor';
-export const UV_SLOTS: readonly UvSlot[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor'];
+export type UvSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness';
+export const UV_SLOTS: readonly UvSlot[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness'];
 
 /** The texture of each renderer slot. The ORM slot is the metallic-roughness image (an occlusion-only image is not bound). */
 export function slotRefs(m: TocMaterial): Record<UvSlot, TocTextureRef | null> {
   return {
     baseColor: m.baseColorTexture, normal: m.normalTexture, orm: m.roughness ?? m.metallic, emissive: m.emissiveTexture,
     specular: m.specular?.texture ?? null, specularColor: m.specular?.colorTexture ?? null,
+    transmission: m.glass?.transmissionTexture ?? null, thickness: m.glass?.thicknessTexture ?? null,
   };
 }
 
@@ -114,7 +115,7 @@ export interface UvPlacement {
 
 const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
-  specular: 'specularTexture', specularColor: 'specularColorTexture',
+  specular: 'specularTexture', specularColor: 'specularColorTexture', transmission: 'transmissionTexture', thickness: 'thicknessTexture',
 };
 
 /** A linear part counts as a scale when its off-diagonal terms are rounding noise next to the diagonal. */
@@ -133,8 +134,8 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
   const refs = slotRefs(m);
   const out: UvPlacement = {
     fold: null,
-    residual: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null },
-    total: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null },
+    residual: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null },
+    total: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null },
     notes: [],
   };
   const basis = basisSlot(m);

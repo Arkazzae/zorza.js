@@ -53,7 +53,7 @@ export interface MaterialTracks {
   readonly data: Float32Array;
 }
 
-const SLOTS: readonly string[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular'];
+const SLOTS: readonly string[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'transmission', 'thickness'];
 
 /**
  * Binds the material channels of `clip` (a sampled clip, Pack.clip) to a scene's materials: target t moves scene

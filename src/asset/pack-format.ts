@@ -562,7 +562,7 @@ export interface TocMorph {
  * 'specular' and 'specularColor' are KHR_materials_specular's textures, read in A and in RGB (sRGB); they
  * appear only in packs with that extension. An image used for either is drawn from its sRGB texture.
  */
-export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor';
+export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness';
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -632,6 +632,18 @@ export interface TocSpecular {
   colorTexture: TocTextureRef | null;
 }
 
+/** Transmission and volume properties. An omitted attenuation distance means infinity. */
+export interface TocGlass {
+  transmissionFactor: number;
+  thicknessFactor: number;
+  /** Axis lengths of the glTF node transform baked into the mesh. Identity when absent. */
+  thicknessScale?: Vec3;
+  attenuationDistance?: number;
+  attenuationColor: Vec3;
+  transmissionTexture: TocTextureRef | null;
+  thicknessTexture: TocTextureRef | null;
+}
+
 export interface TocMaterial {
   name: string;
   model: number;
@@ -661,6 +673,8 @@ export interface TocMaterial {
   ormPacked: boolean;
   /** KHR_materials_specular; written only when the material has it, so other packs keep their bytes. */
   specular?: TocSpecular;
+  ior?: number;
+  glass?: TocGlass;
   /**
    * What the packer already applied to the uv0 of every part it packed with this material:
    * uv0 = matrix · TEXCOORD_<texCoord>, matrix = [a, b, c, d] (u' = a·u + b·v, v' = c·u + d·v).
@@ -743,8 +757,8 @@ export function clipPathFloats(path: number, weights = 1): number {
 }
 
 /** The texture slots a material channel can move (TocClipTarget.slot): the renderer's slots, both specular textures apart. */
-export type TocTargetSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor';
-export const TOC_TARGET_SLOTS: readonly TocTargetSlot[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor'];
+export type TocTargetSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness';
+export const TOC_TARGET_SLOTS: readonly TocTargetSlot[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness'];
 
 /** What the material channels of a clip move (TocClip.targets): one texture slot of one of the model's materials. */
 export interface TocClipTarget {
@@ -1258,7 +1272,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     int(t.width, `${p}.width`, 0, 1 << 16);
     int(t.height, `${p}.height`, 0, 1 << 16);
     oneOf(t.colorSpace, `${p}.colorSpace`, ['srgb', 'linear', 'both'] as const);
-    const usages: readonly TextureUsage[] = ['baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor'];
+    const usages: readonly TextureUsage[] = ['baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness'];
     arr(t.usages, `${p}.usages`).forEach((u, j) => oneOf(u, `${p}.usages[${j}]`, usages));
     str(t.hash, `${p}.hash`);
   }
@@ -1292,6 +1306,27 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       vec(s.colorFactor, `${p}.specular.colorFactor`, 3);
       validateTextureRef(s.texture, `${p}.specular.texture`, textures.length, false);
       validateTextureRef(s.colorTexture, `${p}.specular.colorTexture`, textures.length, false);
+    }
+    if (m.ior !== undefined) {
+      const ior = fin(m.ior, `${p}.ior`);
+      if (ior !== 0 && ior < 1) fail(`${p}.ior`, 'expected zero or at least one');
+    }
+    if (m.glass !== undefined) {
+      const pGlass = `${p}.glass`, g = obj(m.glass, pGlass);
+      const transmission = fin(g.transmissionFactor, `${pGlass}.transmissionFactor`);
+      if (transmission < 0 || transmission > 1) fail(`${pGlass}.transmissionFactor`, 'expected [0, 1]');
+      if (fin(g.thicknessFactor, `${pGlass}.thicknessFactor`) < 0) fail(`${pGlass}.thicknessFactor`, 'expected zero or greater');
+      if (g.attenuationDistance !== undefined && fin(g.attenuationDistance, `${pGlass}.attenuationDistance`) <= 0) {
+        fail(`${pGlass}.attenuationDistance`, 'expected positive distance');
+      }
+      if (g.thicknessScale !== undefined) {
+        vec(g.thicknessScale, `${pGlass}.thicknessScale`, 3);
+        if ((g.thicknessScale as number[]).some(scale => scale < 0)) fail(`${pGlass}.thicknessScale`, 'expected non-negative lengths');
+      }
+      vec(g.attenuationColor, `${pGlass}.attenuationColor`, 3);
+      if ((g.attenuationColor as number[]).some(c => c < 0 || c > 1)) fail(`${pGlass}.attenuationColor`, 'expected RGB in [0, 1]');
+      validateTextureRef(g.transmissionTexture, `${pGlass}.transmissionTexture`, textures.length, false);
+      validateTextureRef(g.thicknessTexture, `${pGlass}.thicknessTexture`, textures.length, false);
     }
     if (m.uvBake !== undefined) {
       const b = obj(m.uvBake, `${p}.uvBake`);

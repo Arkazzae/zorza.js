@@ -763,8 +763,8 @@ export class Pack {
 
     const textureIndex = (ref: TocTextureRef, usage: TextureUsage): number => {
       const colorSpace: ColorSpace = usage === 'baseColor' || usage === 'emissive' || usage === 'specular' ? 'srgb' : 'linear';
-      // One GPU texture per image and colour space: base colour, emissive and both specular slots share an sRGB texture.
-      const key = `${ref.texture}:${colorSpace}`;
+      // A normal map needs RG8; preserve RGB as well when the image feeds other linear data slots.
+      const key = `${ref.texture}:${usage === 'normal' ? 'normal' : colorSpace}`;
       let i = textureOf.get(key);
       if (i === undefined) {
         i = textureJobs.length;
@@ -882,6 +882,18 @@ function toMaterialDesc(
     ...(uv.residual.orm && orm && lit ? { ormUv: uv.residual.orm } : {}),
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
     ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, textureIndex, warn) } : {}),
+    ...(m.ior !== undefined && lit ? { ior: m.ior } : {}),
+    ...(m.glass && lit ? { glass: {
+      transmissionFactor: m.glass.transmissionFactor,
+      thicknessFactor: m.glass.thicknessFactor,
+      ...(m.glass.thicknessScale ? { thicknessScale: m.glass.thicknessScale } : {}),
+      attenuationDistance: m.glass.attenuationDistance,
+      attenuationColor: m.glass.attenuationColor,
+      ...(m.glass.transmissionTexture ? { transmissionTexture: textureIndex(m.glass.transmissionTexture, 'transmission') } : {}),
+      ...(m.glass.thicknessTexture ? { thicknessTexture: textureIndex(m.glass.thicknessTexture, 'thickness') } : {}),
+      ...(uv.residual.transmission ? { transmissionUv: uv.residual.transmission } : {}),
+      ...(uv.residual.thickness ? { thicknessUv: uv.residual.thickness } : {}),
+    } } : {}),
     ...(m.uvBake ? { uvBaked: [...m.uvBake.matrix, m.uvBake.texCoord] } : {}),
     ...(animatedUv.length > 0 ? { animatedUv } : {}),
     ...(animatedUv.includes('baseColor') && uv.residual.baseColor ? { baseColorUv: uv.residual.baseColor } : {}),

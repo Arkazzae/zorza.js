@@ -14,6 +14,7 @@ import type {
   TocMaterial,
   TocSampler,
   TocSpecular,
+  TocGlass,
   TocTexture,
   TocTextureRef,
   TocTextureTransform,
@@ -67,7 +68,7 @@ export class ImageTable {
 export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace {
   // The specular weight is read from A, which an sRGB texture leaves linear: the reader draws both specular slots from the sRGB texture.
   const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor');
-  const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness');
+  const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness' || u === 'transmission' || u === 'thickness');
   return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
 }
 
@@ -201,6 +202,11 @@ function samplerOf(glb: Glb, index: unknown, where: string, warn: (m: string) =>
 function finiteVec(v: unknown, n: number): v is number[] {
   return Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 }
+
+const SUPPORTED_MATERIAL_EXTENSIONS = new Set([
+  'KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_materials_specular',
+  'KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume',
+]);
 
 interface MaterialContext {
   glb: Glb;
@@ -365,11 +371,37 @@ export function buildMaterial(
   const alphaMode = alphaModes[m.alphaMode ?? 'OPAQUE'];
   if (!alphaMode) fail(`unknown alphaMode ${m.alphaMode}`);
   for (const ext of Object.keys(m.extensions ?? {})) {
-    if (ext !== 'KHR_materials_emissive_strength' && ext !== 'KHR_materials_unlit' && ext !== 'KHR_materials_specular') {
+    if (!SUPPORTED_MATERIAL_EXTENSIONS.has(ext)) {
       warn(`${glb.file}: ${where} ignores ${ext}`);
     }
   }
   const unlit = m.extensions?.KHR_materials_unlit !== undefined;
+
+  const extensions = m.extensions;
+  for (const key of ['KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume']) {
+    const ext = extensions?.[key];
+    if (ext === undefined) continue;
+    if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail(`${key} is not an object`);
+    if (unlit) warn(`${glb.file}: ${where} ignores ${key} on an unlit material`);
+  }
+  const ior = unlit ? 1.5 : num(extensions?.KHR_materials_ior?.ior, 1.5, 'ior');
+  if (ior !== 0 && ior < 1) fail('ior must be zero or at least one');
+  const transmission = unlit ? undefined : extensions?.KHR_materials_transmission;
+  const volume = unlit ? undefined : extensions?.KHR_materials_volume;
+  const transmissionFactor = num(transmission?.transmissionFactor, 0, 'transmissionFactor');
+  const thicknessFactor = num(volume?.thicknessFactor, 0, 'thicknessFactor');
+  const attenuationColor = volume?.attenuationColor ?? [1, 1, 1];
+  const attenuationDistance = volume?.attenuationDistance;
+  if (transmissionFactor < 0 || transmissionFactor > 1) fail('transmissionFactor must be in [0, 1]');
+  if (thicknessFactor < 0) fail('thicknessFactor must be non-negative');
+  if (!finiteVec(attenuationColor, 3) || attenuationColor.some((c: number) => c < 0 || c > 1)) fail('attenuationColor must be RGB in [0, 1]');
+  if (attenuationDistance !== undefined && num(attenuationDistance, 1, 'attenuationDistance') <= 0) fail('attenuationDistance must be positive');
+  const glass: TocGlass | undefined = transmissionFactor > 0 ? {
+    transmissionFactor, thicknessFactor, attenuationColor: [...attenuationColor] as Vec3,
+    ...(attenuationDistance !== undefined ? { attenuationDistance } : {}),
+    transmissionTexture: textureRef(ctx, transmission.transmissionTexture, 'transmission', `${where} transmissionTexture`),
+    thicknessTexture: thicknessFactor > 0 ? textureRef(ctx, volume?.thicknessTexture, 'thickness', `${where} thicknessTexture`) : null,
+  } : undefined;
 
   const baseColorTexture = textureRef(ctx, pbr.baseColorTexture, 'baseColor', `${where} baseColorTexture`);
   const normalTexture = textureRef(ctx, m.normalTexture, 'normal', `${where} normalTexture`);
@@ -412,6 +444,8 @@ export function buildMaterial(
     metallic,
     ormPacked,
     ...(specular ? { specular } : {}),
+    ...(ior !== 1.5 ? { ior } : {}),
+    ...(glass ? { glass } : {}),
   };
   // Texture transforms: the packer bakes what a scale and an offset cannot express, and says here
   // what the renderer will not show as the file asks (the reader says it again at load).

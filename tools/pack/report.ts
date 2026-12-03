@@ -184,10 +184,14 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
       m.metallic ? `metallic=${m.metallic.texture}.b` : '',
       m.specular?.texture ? `specular=${m.specular.texture.texture}.a` : '',
       m.specular?.colorTexture ? `specularColor=${m.specular.colorTexture.texture}` : '',
+      m.glass?.transmissionTexture ? `transmission=${m.glass.transmissionTexture.texture}.r` : '',
+      m.glass?.thicknessTexture ? `thickness=${m.glass.thicknessTexture.texture}.g` : '',
     ].filter(Boolean);
+    const glass = m.glass ? `, transmission ${m.glass.transmissionFactor}, thickness ${m.glass.thicknessFactor}` : '';
+    const ior = m.ior === undefined ? '' : `, ior ${m.ior}`;
     out.push(
       `material ${i} '${m.name}': ${m.alphaMode}${m.doubleSided ? ', double-sided' : ''}, rough ${m.roughnessFactor.toFixed(2)}, ` +
-        `metal ${m.metallicFactor.toFixed(2)}${slots.length ? `, ${slots.join(' ')}` : ''}${m.ormPacked ? ' (ORM packed)' : ''}`,
+        `metal ${m.metallicFactor.toFixed(2)}${ior}${glass}${slots.length ? `, ${slots.join(' ')}` : ''}${m.ormPacked ? ' (ORM packed)' : ''}`,
     );
   }
   for (let i = 0; i < toc.skeletons.length; i++) {

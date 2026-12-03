@@ -367,12 +367,16 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
 
       // Materials, in order of first use.
       const imageIndex = new Map<number, number>();
-      const materialMap = new Map<number, { index: number; normalMapped: boolean }>();
+      type MaterialUse = { index: number; normalMapped: boolean };
+      const materialMap = new Map<number, MaterialUse>();
+      // Only volumes need separate parameter blocks when placements baked into geometry differ in scale.
+      const volumes = new Map<number, Map<string, MaterialUse>>();
+      const firstMaterial = materials.length;
       const imagesBefore = images.images.length;
       // KHR_animation_pointer tracks on texture transforms: the slots they move are known before the materials are built.
       const pointers = readPointerChannels(glb, warn);
       const animatedSlots = animatedSlotsOf(pointers);
-      const materialOf = (gltfIndex: number): { index: number; normalMapped: boolean } => {
+      const materialOf = (gltfIndex: number, world: Mat4 | null): MaterialUse => {
         let m = materialMap.get(gltfIndex);
         if (!m) {
           const b = buildMaterial(glb, gltfIndex, modelIndex, images, imageIndex, warn, animatedSlots.get(gltfIndex) ?? null);
@@ -381,6 +385,30 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           builtMaterials.push(b);
           materialMap.set(gltfIndex, m);
         }
+        const b = builtMaterials[m.index], g = b.material.glass;
+        if (!g || g.thicknessFactor === 0) return m;
+        const scale: Vec3 = world ? [
+          Math.hypot(world[0], world[1], world[2]), Math.hypot(world[4], world[5], world[6]), Math.hypot(world[8], world[9], world[10]),
+        ] : [1, 1, 1];
+        // Axis lengths of rotation-only transforms can differ from one by rounding.
+        for (let k = 0; k < scale.length; k++) if (Math.abs(scale[k] - 1) < 1e-6) scale[k] = 1;
+        const key = scale.join(',');
+        let variants = volumes.get(gltfIndex);
+        if (!variants) volumes.set(gltfIndex, variants = new Map());
+        const found = variants.get(key);
+        if (found) return found;
+        const glass = { ...g };
+        delete glass.thicknessScale;
+        if (scale.some(x => x !== 1)) glass.thicknessScale = scale;
+        if (variants.size === 0) {
+          b.material.glass = glass;
+        } else {
+          m = { index: materials.length, normalMapped: b.normalMapped };
+          const material = { ...b.material, glass };
+          materials.push(material);
+          builtMaterials.push({ ...b, material });
+        }
+        variants.set(key, m);
         return m;
       };
 
@@ -457,7 +485,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
               }
             }
             if (joint >= 0) bindToJoint(prim.streams, joint);
-            const m = materialOf(prim.material);
+            const m = materialOf(prim.material, world);
             // The share of the material's texture placement that only the UVs can carry (uv.ts).
             const bake = materials[m.index].uvBake;
             if (bake && !bakeUv(prim.streams, bake)) {
@@ -501,17 +529,17 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       // Meshes (their sections come first in the file so geometry streams before textures).
       const skeletonBase = skeletons.length;
       const stats: AssetStats = {
-        name, source: input.file, meshes: [], materials: materialMap.size, joints: 0, clips: [],
+        name, source: input.file, meshes: [], materials: materials.length - firstMaterial, joints: 0, clips: [],
         nodeAnimation: rigid ? { animatedNodes: rigid.animatedCount, staticNodes: rigid.staticCount } : null,
         textureTransforms: { baked: 0, folded: 0, shader: 0, refused: 0, worstTexels: 0, worstMaterial: '' },
       };
       // Per pack material sampled through a transform: its worst uv0 error in texels, and that texture's without the transform.
       const placedErrors = new Map<number, { texels: number; plain: number; slot: string }>();
-      for (const m of materialMap.values()) {
-        const uv = builtMaterials[m.index].uv, tt = stats.textureTransforms;
-        if (materials[m.index].uvBake) tt.baked++;
+      for (let i = firstMaterial; i < materials.length; i++) {
+        const uv = builtMaterials[i].uv, tt = stats.textureTransforms;
+        if (materials[i].uvBake) tt.baked++;
         if (uv.fold) tt.folded++;
-        if (uv.residual.normal || uv.residual.orm || uv.residual.emissive) tt.shader++;
+        if (uv.residual.normal || uv.residual.orm || uv.residual.emissive || uv.residual.transmission || uv.residual.thickness) tt.shader++;
         if (uv.notes.length > 0) tt.refused++;
       }
       const meshIndices: number[] = [];
@@ -615,6 +643,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
               [mat.roughness, total.orm, 'metallicRoughnessTexture'],
               [mat.specular?.texture ?? null, total.specular, 'specularTexture'],
               [mat.specular?.colorTexture ?? null, total.specularColor, 'specularColorTexture'],
+              [mat.glass?.transmissionTexture ?? null, total.transmission, 'transmissionTexture'],
+              [mat.glass?.thicknessTexture ?? null, total.thickness, 'thicknessTexture'],
             ] as const;
             for (const [ref, map, slot] of refs) {
               if (!ref || ref.texCoord !== set) continue;
@@ -690,7 +720,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       }
 
       // Clips. Material channels name the model's materials by their place in its list (TocModel.materials).
-      const materialIndices = [...materialMap.values()].map((m) => m.index).sort((a, b) => a - b);
+      const materialIndices = Array.from({ length: materials.length - firstMaterial }, (_, i) => firstMaterial + i);
       const materialChannels = pointers.map((list, a): MaterialChannels | null => {
         if (list.length === 0) return null;
         const out: MaterialChannels = { targets: [], channels: [] };
@@ -700,10 +730,17 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             warn(`${input.file}: animations[${a}] moves a texture transform of material ${c.material}, which no part of the model is drawn with; left out`);
             continue;
           }
-          const local = materialIndices.indexOf(built.index);
-          let target = out.targets.findIndex((t) => t.material === local && t.slot === c.slot);
-          if (target < 0) target = out.targets.push({ material: local, slot: c.slot }) - 1;
-          out.channels.push({ target, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output });
+          const glass = materials[built.index].glass;
+          if ((c.slot === 'transmission' && !glass?.transmissionTexture) || (c.slot === 'thickness' && !glass?.thicknessTexture)) {
+            warn(`${input.file}: animations[${a}] moves ${c.slot} of material ${c.material}, which has no active glass texture; left out`);
+            continue;
+          }
+          for (const variant of volumes.get(c.material)?.values() ?? [built]) {
+            const local = variant.index - firstMaterial;
+            let target = out.targets.findIndex((t) => t.material === local && t.slot === c.slot);
+            if (target < 0) target = out.targets.push({ material: local, slot: c.slot }) - 1;
+            out.channels.push({ target, path: c.path, interpolation: c.interpolation, input: c.input, output: c.output });
+          }
         }
         return out;
       });

@@ -16,6 +16,7 @@ import { createClip } from '../../src/anim/clip.ts';
 import { createSkeleton } from '../../src/anim/skeleton.ts';
 import type { TextureSlot } from '../../src/render/content-types.ts';
 import { buildMaterialTables, setTextureTransform, type MaterialSet } from '../../src/render/materials.ts';
+import { MATERIAL_FLOATS, MG_THICKNESS_LINEAR, MG_TRANSMISSION_OFFSET, MS_FACTOR, REGION_GLASS_PLACEMENT, REGION_SPECULAR } from '../../src/render/material-layout.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { parseTexturePointer } from '../../tools/pack/pointer.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
@@ -245,4 +246,61 @@ test('with a skeleton: material channels join the animation\'s clip, which the j
   sampleMaterialTracks(createMaterialTracks(data, entry.materials), 1.5, sink);
   assert.deepEqual(sink.calls.map((c) => c[0]), [content.materials.findIndex((m) => m.name === 'tiles')]);
   near(sink.calls[0][2], [1, 0.5, 0, 3, 3], 1e-6, 'tiles at 1.5 s');
+});
+
+test('glass: a shared image keeps linear data, and each scale variant gets both animated placements', async () => {
+  const g = new GltfBuilder();
+  const texture = g.texture(g.image(fakePng(32, 32, 3), 'image/png', 'shared'));
+  const material = g.material({
+    name: 'refractive glass',
+    pbrMetallicRoughness: { baseColorTexture: { index: texture } },
+    extensions: {
+      KHR_materials_ior: { ior: 2 },
+      KHR_materials_transmission: { transmissionFactor: 0.9, transmissionTexture: { index: texture } },
+      KHR_materials_volume: { thicknessFactor: 0.3, thicknessTexture: { index: texture }, attenuationColor: [0.2, 0.7, 1] },
+    },
+  });
+  const attributes = { POSITION: g.accessor(POSITIONS, 'VEC3', { minMax: true }), NORMAL: g.accessor(NORMALS, 'VEC3'), TEXCOORD_0: g.accessor(UV0, 'VEC2') };
+  const mesh = g.mesh({ primitives: [{ attributes, material, indices: g.accessor(INDICES, 'SCALAR', { componentType: 5123 }) }] });
+  g.scene([
+    g.node({ mesh, scale: [2, 3, 4] }), g.node({ mesh, translation: [5, 0, 0] }),
+    g.node({ mesh, translation: [10, 0, 0], scale: [2, 3, 4] }),
+  ]);
+  const input = g.accessor([0, 1], 'SCALAR', { minMax: true });
+  g.animation({
+    samplers: [
+      { input, output: g.accessor([0, 0, 0.5, 0.25], 'VEC2') },
+      { input, output: g.accessor([0, Math.PI / 2], 'SCALAR') },
+    ],
+    channels: [
+      { sampler: 0, target: ptr(material, 'extensions/KHR_materials_transmission/transmissionTexture', 'offset') },
+      { sampler: 1, target: ptr(material, 'extensions/KHR_materials_volume/thicknessTexture', 'rotation') },
+    ],
+  });
+  g.json.extensionsRequired = ['KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_ior', 'KHR_animation_pointer'];
+  const r = buildPack([{ file: 'glass.glb', bytes: g.glb() }]);
+  assert.equal(r.warnings.length, 0, r.warnings.join('\n'));
+  assert.equal(r.toc.materials.length, 2);
+  assert.deepEqual(r.toc.materials.map(m => m.glass?.thicknessScale), [[2, 3, 4], undefined]);
+  assert.equal(r.toc.materials[0].glass?.attenuationDistance, undefined);
+  assert.equal(r.toc.textures[0].colorSpace, 'both');
+
+  const pack = await openPack(r.bytes);
+  const c = await pack.content(), entry = c.models.get('glass')!;
+  assert.deepEqual(c.textures.map(t => t.colorSpace).sort(), ['linear', 'srgb']);
+  assert.ok(c.materials.every(m => m.ior === 2 && m.glass?.transmissionTexture === m.glass?.thicknessTexture
+    && m.baseColorTexture !== m.glass?.transmissionTexture));
+  assert.deepEqual(c.materials.map(m => m.animatedUv), [['transmission', 'thickness'], ['transmission', 'thickness']]);
+
+  const t = buildMaterialTables(c.materials, c.textures.length), count = c.materials.length;
+  const set = { ...t, count, dirtyFirst: 0, dirtyEnd: 0 } as unknown as MaterialSet;
+  const tracks = createMaterialTracks(await pack.clip(entry.clips[0]), entry.materials);
+  sampleMaterialTracks(tracks, 0.5, { setTextureTransform: (m, slot, x, y, r, u, v) => setTextureTransform(set, m, slot, x, y, r, u, v) });
+  for (let i = 0; i < count; i++) {
+    const at = (REGION_GLASS_PLACEMENT * count + i) * MATERIAL_FLOATS;
+    near(set.data.subarray(at + MG_TRANSMISSION_OFFSET, at + MG_TRANSMISSION_OFFSET + 2), [0.25, 0.125], 1e-6, 'transmission offset');
+    near(set.data.subarray(at + MG_THICKNESS_LINEAR, at + MG_THICKNESS_LINEAR + 4), [Math.SQRT1_2, Math.SQRT1_2, -Math.SQRT1_2, Math.SQRT1_2], 1e-6, 'thickness rotation');
+    const spec = (REGION_SPECULAR * count + i) * MATERIAL_FLOATS + MS_FACTOR;
+    near(set.data.subarray(spec, spec + 4), [1 / 9, 1 / 9, 1 / 9, 1], 1e-6, 'IOR 2 normal-incidence reflection');
+  }
 });
