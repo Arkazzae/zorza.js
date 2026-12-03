@@ -17,7 +17,7 @@ Every engine runs the same scenes, built from one engine-neutral description, ti
 | Workload | Result |
 | --- | --- |
 | [Render comparisons](results/050-macos-render-parity.md) | Fog, 500 projected HTML labels and a live 1,000-box pile agree across all 45 candidate frames. Three.js WebGL also passes the 500-light scene. |
-| [Ambient light and animation](results/050-s15-s2-look-parity.md) | 24 frames agree across the hemisphere, HDR lighting and layered animation fixtures. |
+| [Ambient light and animation](results/050-s15-s2-look-parity.md) | 48 additional comparisons agree across WebGL and Babylon WebGPU FAST for the ambient and layered animation fixtures. |
 | [glTF and lighting registry](results/g6-khronos-full-quality.json) | 47 of 51 cases agree. The reference renderers differ in three cases. Zorza omits the copper pot's clearcoat in one case. |
 | [3D physics](results/050-physics-release.md) | Zorza and Jolt retained all 1,000 boxes in the container. Zorza had the shorter mean step in all nine pairs in each runtime. |
 | [Native 2D and Pyre](results/050-native-2d.md) | Pixel comparisons, upload sizes, Node and Chrome replay, and Pyre host and guest state. |
