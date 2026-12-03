@@ -1482,14 +1482,19 @@ async function main(): Promise<void> {
   const defaultBundles = fullGate && (!gate?.columns || BUNDLE_METRICS.some(metric => gate.columns?.includes(metric.id)));
   const defaultCold = fullGate && (!gate?.columns || gate.columns.includes(LOAD_METRIC.id)) ? LOAD_SCENES : ['load'];
   const scenes = values.scenes ? [...new Set(values.scenes.split(','))] : [...STANDARD_FRAME_SCENES, ...defaultCold, ...(defaultBundles ? ['bundle'] : [])];
-  const hasGlass = scenes.some(s => s.split(':')[0] === 'glass');
+  const isGlass = (scene: string): boolean => scene.split(':')[0] === 'glass';
+  const hasGlass = scenes.some(isGlass);
   engineTrees = parseBenchTrees(values['zorza-tree'] ?? [], OUT, [...ALL_ENGINES, ...AA_ENGINES]);
+  const glassEngines = ['zorza', 'three-webgpu', 'babylon-webgpu', ...engineTrees.keys()];
   const requestedEngines = values.engines ? values.engines.split(',')
-    : hasGlass ? ['zorza', 'three-webgpu', 'babylon-webgpu', ...engineTrees.keys()]
+    : scenes.every(isGlass) ? glassEngines
       : engineTrees.size ? ['null', 'zorza', ...engineTrees.keys()] : ALL_ENGINES;
   const requiredEngines = gate?.mode === 'calibrate' ? ['zorza', ...AA_ENGINES]
     : gate?.mode === 'release' ? ['zorza', 'zorza-aa2', 'babylon-webgpu', BABYLON_SNAPSHOT] : [];
   const engines = [...new Set([...requestedEngines, ...requiredEngines])];
+  const defaultGlassRows = new Set(['null', ...glassEngines, ...AA_ENGINES]);
+  const selectedFrames = (scene: string): string[] => !values.engines && isGlass(scene)
+    ? engines.filter(engine => defaultGlassRows.has(engine)) : engines;
   const resolutions = (values.res ?? (quick ? '1920x1080' : '1920x1080,2560x1664')).split(',').map(s => { const [w, h] = s.split('x').map(Number); return { width: w, height: h }; });
   const gateReps = gate ? gate.mode === 'release' ? 9 : 5 : undefined;
   const reps = Number(values.reps ?? gateReps ?? (quick ? 1 : 3));
@@ -1715,7 +1720,7 @@ async function main(): Promise<void> {
   const requeueBudget = Number(values.requeue), quietWait = Number(values['quiet-wait']);
   let perRep = 0;
   for (const scene of frameScenes) for (const [ri] of frameResolutions(scene).entries()) {
-    perRep += engines.length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !everyResolution ? 1 : 2);
+    perRep += selectedFrames(scene).length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !everyResolution ? 1 : 2);
   }
   let total = reps * perRep + loadReps * loadEngines.length * loadScenes.length * loadResolutions.length;
   let done = 0;
@@ -1782,9 +1787,10 @@ async function main(): Promise<void> {
   try {
     for (let rep = 0; rep < reps; rep++) {
       for (const scene of frameScenes) {
+        const rows = selectedFrames(scene);
+        // Rotate the engine order every repetition so no engine always runs first or last.
+        const order = rows.map((_, i) => rows[(i + rep) % rows.length]);
         for (const [ri, res] of frameResolutions(scene).entries()) {
-          // Rotate the engine order every repetition so no engine always runs first or last.
-          const order = engines.map((_, i) => engines[(i + rep) % engines.length]);
           // The macOS gate collects capped and uncapped launches at both resolutions, including variants.
           const modes: ('capped' | 'uncapped')[] = values['capped-only'] ? ['capped'] : values['uncapped-only'] || (ri > 0 && !everyResolution) ? ['uncapped'] : ['capped', 'uncapped'];
           for (const mode of modes) {
