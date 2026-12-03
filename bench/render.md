@@ -20,6 +20,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `instances100k` | 100,000 instances of 4 small meshes, 6 tints, ground plane, 4 point lights | Every instance position and rotation rewritten |
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
 | `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
+| `animblend` *(opt-in)* | 300 characters with 60 joints and three sampled clips | Two clips crossfade under a masked upper-body layer. Graph work goes in scene update, and each renderer's own joint palette work goes in engine time |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
 | `materials` | 4,000 static boxes and 256 dynamic boxes, with a different 1024² texture on each of 256 materials | Every dynamic box switches to the next material on every frame |
 | `blend` | 5,000 amber and blue alpha-blended panes with 2,000 interleaved foliage cards cut out by a shared RGBA texture | The camera moves sideways across the overlapping layers |
@@ -27,7 +28,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `anchors` | 500 boxes, each with a numbered HTML label above it | Orbit the grid, project the labels, and update their CSS positions and visibility |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
-| `ambient` *(opt-in)* | The static flight with a diffuse sky/ground hemisphere and a shared HDR panorama | The same flight with both lighting sources. `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
+| `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 

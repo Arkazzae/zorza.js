@@ -7,9 +7,10 @@ import { createRng, srgb } from './rng.ts';
 import { box, builder, capsule, cylinder, finish, grid, plane, sphere, torus, triangleCount } from './geometry.ts';
 import { checker, planks, softDot, uvGrid } from './textures.ts';
 import { BENCH_HEMISPHERE } from './lighting.ts';
+import { createAnimBlendUpdate } from './animblend.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -219,6 +220,10 @@ export const JOINTS = 40;
 const BODY_HEIGHT = 1.8;
 
 export function buildSkinned200(): Scene {
+  return buildSpineScene('skinned200', SKINNED_COUNT, JOINTS);
+}
+
+function buildSpineScene(name: string, C: number, jointCount: number): Scene & { skinned: SkinnedSet } {
   const textures: TextureData[] = [checker('checker', 256, 8, [170, 168, 160], [95, 92, 88]), uvGrid('uvgrid', 256)];
   const materials: MaterialData[] = [
     { name: 'ground', color: [1, 1, 1], roughness: 0.9, metallic: 0, map: 0 },
@@ -226,14 +231,14 @@ export function buildSkinned200(): Scene {
   ];
   const meshes: MeshData[] = [];
   let b = builder(); plane(b, 80, 60, 4, 4, 20); meshes.push(finish(b, 'ground'));
-  const seg = BODY_HEIGHT / (JOINTS - 1);
+  const seg = BODY_HEIGHT / (jointCount - 1);
   // Uniform cubic B-spline weights over the four joints around the vertex height: smooth, sum 1.
   const skin = (p: [number, number, number]): { j: number[]; w: number[] } => {
-    const t = Math.min(JOINTS - 1 - 1e-6, Math.max(0, p[1] / seg));
+    const t = Math.min(jointCount - 1 - 1e-6, Math.max(0, p[1] / seg));
     const j0 = Math.floor(t), f = t - j0;
     const w = [(1 - f) ** 3 / 6, (3 * f ** 3 - 6 * f ** 2 + 4) / 6, (-3 * f ** 3 + 3 * f ** 2 + 3 * f + 1) / 6, f ** 3 / 6];
     const acc = new Map<number, number>();
-    for (let k = 0; k < 4; k++) { const j = Math.min(JOINTS - 1, Math.max(0, j0 - 1 + k)); acc.set(j, (acc.get(j) ?? 0) + w[k]); }
+    for (let k = 0; k < 4; k++) { const j = Math.min(jointCount - 1, Math.max(0, j0 - 1 + k)); acc.set(j, (acc.get(j) ?? 0) + w[k]); }
     const js = [...acc.keys()], ws = [...acc.values()];
     while (js.length < 4) { js.push(0); ws.push(0); }
     return { j: js, w: ws };
@@ -247,15 +252,17 @@ export function buildSkinned200(): Scene {
   st.add(0, 0, 0, 0, 0);
   const statics = st.done();
 
-  const parents = new Int16Array(JOINTS), rest = new Float32Array(JOINTS * 3), invBind = new Float32Array(JOINTS * 16);
-  for (let j = 0; j < JOINTS; j++) {
+  const parents = new Int16Array(jointCount), rest = new Float32Array(jointCount * 3), invBind = new Float32Array(jointCount * 16);
+  for (let j = 0; j < jointCount; j++) {
     parents[j] = j - 1;
     rest[j * 3 + 1] = j === 0 ? 0 : seg;
     const o = j * 16;
     invBind[o] = invBind[o + 5] = invBind[o + 10] = invBind[o + 15] = 1;
     invBind[o + 13] = -j * seg;
   }
-  const C = SKINNED_COUNT, COLS = 20;
+  const COLS = 20;
+  const centerRow = (Math.ceil(C / COLS) - 1) / 2;
+  const cameraZ = C === SKINNED_COUNT ? 24 : 30;
   const placement = new Float32Array(C * 4);
   const phase = new Float32Array(C);
   const rng = createRng(11);
@@ -263,11 +270,11 @@ export function buildSkinned200(): Scene {
     const gx = c % COLS, gz = Math.floor(c / COLS);
     placement[c * 4] = (gx - (COLS - 1) / 2) * 2.0 + (rng() - 0.5) * 0.6;
     placement[c * 4 + 1] = 0;
-    placement[c * 4 + 2] = (gz - 4.5) * 2.2 + (rng() - 0.5) * 0.6;
+    placement[c * 4 + 2] = (gz - centerRow) * 2.2 + (rng() - 0.5) * 0.6;
     placement[c * 4 + 3] = rng() * Math.PI * 2;
     phase[c] = rng() * Math.PI * 2;
   }
-  const skinned: SkinnedSet = { mesh: 1, material: 1, count: C, jointCount: JOINTS, parents, restTranslation: rest, inverseBind: invBind, placement };
+  const skinned: SkinnedSet = { mesh: 1, material: 1, count: C, jointCount, parents, restTranslation: rest, inverseBind: invBind, placement };
   const lights: LightData[] = [];
   const lp: number[] = [];
   for (let k = 0; k < 4; k++) {
@@ -276,30 +283,35 @@ export function buildSkinned200(): Scene {
     lp.push(Math.cos(a) * 18, 14, Math.sin(a) * 14);
   }
   return {
-    name: 'skinned200', meshes, textures, materials, statics, lights, lightPositions: fixedLights(lights, lp), lightsMove: false,
+    name, meshes, textures, materials, statics, lights, lightPositions: fixedLights(lights, lp), lightsMove: false,
     instances: null, skinned, fovY: FOV, near: 0.1, far: 1500, clear: CLEAR, chunkSize: 16,
     triangles: staticTriangles(meshes, statics) + C * triangleCount(body),
     camera(frame, out) {
       const t = frame / 60;
-      setPose(out, 7 * Math.sin(0.1 * t), 7, 24, 0, 1.2, 0);
+      setPose(out, 7 * Math.sin(0.1 * t), 7, cameraZ, 0, 1.2, 0);
     },
     update(frame: number, arrays: FrameArrays) {
       const t = frame * STEP;
       const q = arrays.jointRotations;
       for (let c = 0; c < C; c++) {
         const ph = phase[c];
-        for (let j = 0; j < JOINTS; j++) {
+        for (let j = 0; j < jointCount; j++) {
           // Swaying spine: a rotation about Z then X per joint, travelling waves along the chain.
           const az = 0.5 * (0.07 * Math.sin(2.1 * t + 0.35 * j + ph));
           const ax = 0.5 * (0.05 * Math.sin(1.7 * t + 0.28 * j + 1.3 * ph));
           const cz = Math.cos(az), sz = Math.sin(az), cx = Math.cos(ax), sx = Math.sin(ax);
           // qz(az) · qx(ax)
-          const o = (c * JOINTS + j) * 4;
+          const o = (c * jointCount + j) * 4;
           q[o] = cz * sx; q[o + 1] = sz * sx; q[o + 2] = sz * cx; q[o + 3] = cz * cx;
         }
       }
     },
   };
+}
+
+function buildAnimBlend(): Scene {
+  const scene = buildSpineScene('animblend', 300, 60);
+  return { ...scene, update: createAnimBlendUpdate(scene.skinned) };
 }
 
 // ---------------------------------------------------------------------------
@@ -500,9 +512,13 @@ export async function buildScene(name: string): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
-    case 'ambient': return { ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE };
+    case 'ambient': return {
+      ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE,
+      lights: [], lightPositions: new Float32Array(0),
+    };
     case 'instances100k': return buildInstances100k();
     case 'skinned200': return buildSkinned200();
+    case 'animblend': return buildAnimBlend();
     case 'lights500': return buildLights500();
     case 'anchors': return buildAnchors();
     case 'blend': return buildBlend();
