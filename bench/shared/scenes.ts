@@ -6,9 +6,10 @@
 import { createRng, srgb } from './rng.ts';
 import { box, builder, capsule, cylinder, finish, plane, sphere, torus, triangleCount } from './geometry.ts';
 import { checker, planks, softDot, uvGrid } from './textures.ts';
+import { BENCH_HEMISPHERE } from './lighting.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -394,13 +395,43 @@ export function buildParticles100k(): Scene {
   };
 }
 
-export function buildScene(name: string): Scene {
+function buildAnchors(): Scene {
+  const b = builder();
+  box(b, 0.7, 0.7, 0.7);
+  const meshes = [finish(b, 'marker')];
+  const list = new StaticList();
+  const anchors = new Float32Array(500 * 3);
+  for (let i = 0; i < 500; i++) {
+    const x = (i % 25 - 12) * 2, z = (Math.floor(i / 25) - 9.5) * 2;
+    list.add(0, 0, x, 0, z);
+    anchors.set([x, 0.55, z], i * 3);
+  }
+  const statics = list.done();
+  return {
+    name: 'anchors', anchors, meshes, statics, textures: [],
+    materials: [{ name: 'marker', color: [0.4, 0.5, 0.6], roughness: 0.8, metallic: 0 }],
+    lights: [{ color: [1, 1, 1], intensity: 4000, range: 120 }],
+    lightPositions: new Float32Array([0, 28, 12]), lightsMove: false,
+    instances: null, skinned: null, fovY: FOV, near: 0.1, far: 150, clear: CLEAR, chunkSize: 16,
+    triangles: staticTriangles(meshes, statics),
+    camera(frame, out) {
+      const angle = frame * 0.003;
+      setPose(out, 27 * Math.sin(angle), 19, 27 * Math.cos(angle), 0, 0, 0);
+    },
+    update() {},
+  };
+}
+
+export async function buildScene(name: string): Promise<Scene> {
   switch (name) {
     case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
+    case 'ambient': return { ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE };
     case 'instances100k': return buildInstances100k();
     case 'skinned200': return buildSkinned200();
     case 'lights500': return buildLights500();
+    case 'anchors': return buildAnchors();
+    case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }
 }

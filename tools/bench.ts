@@ -330,6 +330,18 @@ async function machineNow(seconds: number): Promise<{ quiet: boolean; reasons: s
   return { quiet: reasons.length === 0, reasons, foreignCores: f.cores, top: f.top, idleGpu, limits };
 }
 
+/** Wait with Chrome closed so background work can finish before calibration or retry. */
+async function waitForQuiet(seconds: number, sampleSeconds: number, note: (message: string) => void): Promise<Awaited<ReturnType<typeof machineNow>>> {
+  const deadline = performance.now() + seconds * 1000;
+  for (;;) {
+    const state = await machineNow(sampleSeconds);
+    if (state.quiet) return state;
+    const reason = state.reasons.join('; ');
+    if (performance.now() >= deadline) throw new StopRun(`--strict: the machine did not become quiet within ${seconds} s: ${reason}`);
+    note(`waiting for quiet: ${reason}`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // screenshot statistics (PNG decoding: tools/png.ts)
 
@@ -1498,6 +1510,8 @@ async function main(): Promise<void> {
   const resolutions = (values.res ?? (quick ? '1920x1080' : '1920x1080,2560x1664')).split(',').map(s => { const [w, h] = s.split('x').map(Number); return { width: w, height: h }; });
   const gateReps = gate ? gate.mode === 'release' ? 9 : 5 : undefined;
   const reps = Number(values.reps ?? gateReps ?? (quick ? 1 : 3));
+  const quietWait = Number(values['quiet-wait']);
+  if (!Number.isFinite(quietWait) || quietWait < 0) throw new Error('--quiet-wait expects a nonnegative number of seconds');
   if (!values.merge && gateReps && reps !== gateReps) throw new Error(`--gate ${gate?.mode} uses ${gateReps} repetitions`);
   const loadReps = Number(values['load-reps'] ?? (quick && !fullGate ? reps : 9));
   const loadScenes = values['no-load'] ? [] : scenes.filter(isLoadScene);
@@ -1701,8 +1715,7 @@ async function main(): Promise<void> {
   let referenceSmMHz: SmClocks | undefined;
   try {
     const gpu = runGpu = await gpuAdapter(server.port, values.strict ? async () => {
-      const m = await machineNow(3);
-      if (!m.quiet) throw new StopRun(`--strict: the machine is not quiet, not starting: ${m.reasons.join('; ')}`);
+      const m = await waitForQuiet(quietWait, 3, message => console.log(`bench: ${message}`));
       console.log(`bench: strict mode: quiet (other processes ${m.foreignCores} cores, GPU ${m.idleGpu ?? '?'} % busy)`);
     } : undefined);
     if (!gpu) console.log('bench: no WebGPU adapter: only WebGL engines can run');
@@ -1717,7 +1730,7 @@ async function main(): Promise<void> {
     await server.close();
     throw error;
   }
-  const requeueBudget = Number(values.requeue), quietWait = Number(values['quiet-wait']);
+  const requeueBudget = Number(values.requeue);
   let perRep = 0;
   for (const scene of frameScenes) for (const [ri] of frameResolutions(scene).entries()) {
     perRep += selectedFrames(scene).length * (values['capped-only'] || values['uncapped-only'] ? 1 : ri > 0 && !everyResolution ? 1 : 2);
@@ -1766,13 +1779,7 @@ async function main(): Promise<void> {
         r.superseded = true;
         total++;
         if (tries >= requeueBudget + 1) throw new StopRun(`--strict: ${label} stayed dirty in ${tries + 1} launches: ${dirty.join('; ')}`);
-        const t0 = Date.now();
-        for (;;) {
-          const m = await machineNow(5);
-          if (m.quiet) break;
-          if ((Date.now() - t0) / 1000 > quietWait) throw new StopRun(`--strict: the machine did not become quiet within ${quietWait} s: ${m.reasons.join('; ')}`);
-          note(`waiting for quiet: ${m.reasons.join('; ')}`);
-        }
+        await waitForQuiet(quietWait, 5, note);
         continue;
       }
       if (requeueDirty && requeueBudget > 0) { requeueDirty(r); total++; }

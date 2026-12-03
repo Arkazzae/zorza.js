@@ -294,7 +294,11 @@ The numbers that rank the optimizations below come from a run in which the old r
 
 ### S: new benchmark scenes (S1–S15)
 
-Eleven scenes are ready right after B5 (`S1 shadows`, `S2 animblend`, `S3 materials`, `S4 blend`, `S6 post`, `S7 static10k:fog=1`, `S8 churn`, `S9 720p/low`, `S10 stream`, `S11 physics-render`, `S12 anchors`), plus four gated on features (`S5 particles`, `S13 glass`, `S14 aurora`, `S15 ambient`). Full specs are in [plan-0.5.0-baseline.md](plan-0.5.0-baseline.md#new-scenes-s1s15).
+Eleven scene specifications are ready after B5 (`S1 shadows`, `S2 animblend`, `S3 materials`, `S4 blend`, `S6 post`, `S7 static10k:fog=1`, `S8 churn`, `S9 720p/low`, `S10 stream`, `S11 physics-render`, `S12 anchors`). Four follow their feature work (`S5 particles`, `S13 glass`, `S14 aurora`, `S15 ambient`). Full specs are in [plan-0.5.0-baseline.md](plan-0.5.0-baseline.md#new-scenes-s1s15).
+
+The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S13, and `ambient`, `ambient:hemi=0` and `ambient:ibl=0` for S15. The S9 information row uses `--engines zorza --scenes static10k:tier=low --res 1280x720`. The current `particles100k` workload has four emitters. S5 still needs the shared twenty-emitter workload and its soft-alpha control.
+
+The remaining shared render fixtures are S1 shadows, S2 animation blending, S3 material changes, S4 blending and masking, S6 post effects, S8 churn, S10 streaming, S11 physics rendered live, and S12 anchors. The lifecycle and anchor examples exercise their engine paths separately, and the physics benchmark covers the simulation part of S11. S14 follows the analytic-sky decision.
 
 A scene whose feature has not landed by R1 is not gated in 0.5.0.
 
@@ -343,7 +347,7 @@ Where it stands (Node, 3 reps, default settings): `pile1000` takes 2.23 ms a ste
 | `O9.4` | The top candidates as Node prototypes on the gate scenes (`pile1000`, `rest2000`, `chain20`, `cylinders200`, `rays1000`, `pour`, `bin`) | A number per candidate; each is kept or dropped, with the record |
 | `O9.5` | Build the winners | The physics gate passes; determinism hashes are recorded again where the algorithm changed |
 
-O9.3 is recorded in [the physics reading pass](physics-reading-pass.md). [O9.2's Apple M5 run](../../bench/results/050-o92-physics.md) compared Zorza and qualified Jolt in Node and Chrome. Six scenes met the common accuracy limits. The `bin` sweep missed Jolt's body-retention limit, and the Linux hardware-counter probe remains open.
+O9.3 is recorded in [the physics reading pass](physics-reading-pass.md). [O9.2's Apple M5 development run](../../bench/results/050-o92-physics.md) compared Zorza and qualified Jolt in Node and Chrome. The six scenes that met the common accuracy limits favoured Zorza on mean step time. In the [corrected `bin` follow-up](../../bench/results/050-physics-release.md), Zorza retained all 1,000 boxes and won all nine pairs in each runtime at the common accuracy limits. The release-wide timing series remains separate.
 
 Each candidate in O9.3 is scored on expected gain, on cost, and on which rule of the engine it touches:
 

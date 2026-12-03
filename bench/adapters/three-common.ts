@@ -23,7 +23,8 @@
 // Colour: NeutralToneMapping (Khronos PBR Neutral), sRGB output, MSAA 4×
 // (antialias: true), anisotropy 8, no environment, no shadows.
 
-import { addThreeSky } from '../shared/adapt-lighting.ts';
+import { createMatrixLabels } from '../shared/anchor-labels.ts';
+import { addThreeHemisphere, addThreeSky } from '../shared/adapt-lighting.ts';
 import { describeFog, webglHorizonColor } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../shared/types.ts';
@@ -122,6 +123,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let renderer: any;
   let scene3: any;
   let camera: any;
+  let drawLabels: (() => void) | undefined;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; array: Float32Array }[] = [];
   let bones: any[] = [];
@@ -234,6 +236,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         await addThreeSky(THREE, scene3, s.ibl);
         notes.push('IBL: shared HDR panorama baked once during setup');
       }
+      if (s.ambient) addThreeHemisphere(THREE, scene3, s.ambient);
       const textures = s.textures.map(t => {
         const tex = new THREE.DataTexture(t.pixels, t.width, t.height, THREE.RGBAFormat, THREE.UnsignedByteType);
         tex.colorSpace = t.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -376,6 +379,10 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         notes.push('particles: CPU-simulated every frame in sync (spawn on the rate schedule into a ring per fountain, closed-form ballistic position, size and colour lerp, live particles written compacted), counted as engine CPU; two instanced vec4 attributes (position+size, RGBA) uploaded with addUpdateRange over the live part; one instanced Sprite (count = live) with SpriteNodeMaterial, additive, depthWrite off, the RGBA8 dot texture');
       }
       setupCamera(s.fovY, s.near, s.far);
+      if (s.anchors) {
+        const matrix = new THREE.Matrix4();
+        drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
+      }
     },
     sync(_frame: number, pose: CameraPose) {
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
@@ -401,6 +408,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     },
     render() {
       renderer.render(scene3, camera);
+      drawLabels?.();
     },
     async flush() {
       if (backend === 'webgpu') await renderer.backend.device.queue.onSubmittedWorkDone();

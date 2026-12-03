@@ -28,10 +28,12 @@ The package has no dependencies and no install scripts. It ships compiled ES mod
 | Entry | Contents | Needs renderer? |
 | --- | --- | --- |
 | `zorzajs` | Renderer (`createEngine`, `Engine`, `Scene`, `Camera`, `PostSettings`, anchors, particles), WebGPU check (`checkSupport`), pack reader (`fetchPackStream`, `openPack`, `placeModel`), orbit camera, `geometry.*` primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight`, `EngineError` | Yes |
+| `zorzajs/2d` | WebGPU sprites, RGBA textures, line overlays and an orthographic camera. [2D renderer](../reference/api/2d.md) | Yes |
 | `zorzajs/anim` | Skeletons, clips, layered graphs, `createAnimWorld`, IK, look-at, spring bones | No |
 | `zorzajs/audio` | `createAudio`, buses, spatial sound, music, dialogue, sprites, reverb | No |
 | `zorzajs/input` | `createInput`, action maps, contexts, `createLook`, touch controls, gestures, picking, replay | No |
 | `zorzajs/physics` | `World`, shapes, joints, queries, `CharacterController`, builders, `debugDraw` | No |
+| `zorzajs/physics2d` | `World2D`, circles and convex polygons, contacts, sensors, queries and snapshots. [2D physics](../reference/api/physics2d.md) | No |
 | `zorzajs/asset` | Streaming and buffer `.bin` pack reader alone | No |
 | `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, `buildMesh`, `buildMeshes` | No |
 | `zorzajs/core` | Allocation-free math (`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, `scalar`) and `EngineError` | No |
@@ -50,7 +52,7 @@ Internal paths (`zorzajs/src/...`) aren't exported.
 > [!IMPORTANT]
 > The npm package supports **TypeScript 5.7.2 and newer**. For browser code, include `"DOM"` in `compilerOptions.lib`. In TypeScript 5.x, install `@webgpu/types` as a development dependency and add `"@webgpu/types"` to `compilerOptions.types`. TypeScript 6.0 and 7.0 include the WebGPU interfaces in `lib.dom`.
 
-The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. Projects that use only `zorzajs/core` and `zorzajs/physics` can type-check with `"lib": ["ES2023"]` for Node servers and tests.
+The npm package passes strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `isolatedModules`, and `"skipLibCheck": false` under both `"bundler"` and `"nodenext"` module resolution. Projects that use only `zorzajs/core`, `zorzajs/physics` or `zorzajs/physics2d` can type-check with `"lib": ["ES2023"]` for Node servers and tests.
 
 Vite and other bundlers work with no extra config. A minimal page importing `createEngine` bundles to ~89 kB gzipped; importing only `createOrbit`, `EngineError`, and `vec3` is ~0.8 kB gzipped. Every entry also imports cleanly in plain Node (no browser globals are read at module load), so pure modules like `zorzajs/physics`, `zorzajs/core`, `zorzajs/geometry`, and `zorzajs/asset` run directly on servers and in tests.
 

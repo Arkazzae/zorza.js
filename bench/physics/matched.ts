@@ -2,11 +2,11 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { qualifyConfiguration } from './qualification.ts';
 import { lateralLoss } from './retention.ts';
-import type { RunResult, SettleResult, Settings } from './runner.ts';
+import type { RunResult, SettleResult, Settings, StepDiagnostics } from './runner.ts';
 
 export const MATCH_SCENES = ['pile1000', 'rest2000', 'cylinders200', 'rays1000', 'chain20', 'pour', 'bin'];
 export const JOLT_MATCH: Settings = { collision: 4, velocity: 20, slop: 0.001 };
-export const MATCH_SCAN_VERSION = 2;
+export const MATCH_SCAN_VERSION = 3;
 const ENGINE_SWEEP: readonly Settings[] = [
   {},
   { substeps: 1 }, { substeps: 2 }, { substeps: 3 }, { substeps: 8 },
@@ -37,7 +37,7 @@ export function withinAccuracy(candidate: Quality, reference: Quality): boolean 
 }
 
 type Quality = Omit<SettleResult, 'allAsleep' | 'awake' | 'maxLinear' | 'maxAngular' | 'maxDv'>;
-type Row = { quality: Quality; matches: boolean; workPerActiveStep: number };
+type Row = { quality: Quality; matches: boolean; activeWorkPerSceneStep: number };
 type Case = { scene: string; selected: Settings | null; reference: Quality; joltDefault: Quality; trials: Row[] };
 export interface MatchScan {
   version: number;
@@ -48,6 +48,11 @@ export interface MatchScan {
 type Failure = { error: string };
 export type MatchRunResult = RunResult | SettleResult | Failure;
 export type MatchRun = (engine: string, scene: string, settings: Settings, args: string[]) => Promise<MatchRunResult>;
+
+/** Rate the observed work over the full fixed-step horizon, including the benefit of settling. */
+export function activeWorkPerSceneStep(work: Pick<StepDiagnostics, 'narrow' | 'visits' | 'passes'>, sceneSteps: number): number {
+  return (work.narrow + work.visits + work.passes) / sceneSteps;
+}
 
 function qualityOf(result: SettleResult): Quality {
   const { allAsleep, awake, maxLinear, maxAngular, maxDv, ...quality } = result;
@@ -101,10 +106,10 @@ export async function scanMatch(rawDir: string, scenes: string[], jobs: number, 
     const scan = async (settings: Settings): Promise<Row> => {
       const quality = await analyze(run, 'engine', scene, settings);
       const work = quality.work!;
-      return { quality, matches: withinAccuracy(quality, reference), workPerActiveStep: (work.narrow + work.visits + work.passes) / Math.max(1, work.steps) };
+      return { quality, matches: withinAccuracy(quality, reference), activeWorkPerSceneStep: activeWorkPerSceneStep(work, quality.steps) };
     };
     const trials = await pool(jobs, scene === 'chain20' ? [...ENGINE_SWEEP, ...JOINT_SWEEP] : ENGINE_SWEEP, scan);
-    const rank = (): Row[] => trials.filter(t => t.matches).sort((a, b) => a.workPerActiveStep - b.workPerActiveStep);
+    const rank = (): Row[] => trials.filter(t => t.matches).sort((a, b) => a.activeWorkPerSceneStep - b.activeWorkPerSceneStep);
     const finalists = rank().filter(t => Object.keys(t.quality.settings).length === 1).slice(0, 3);
     if (finalists.length > 1) {
       const combined = Object.assign({}, ...finalists.map(t => t.quality.settings).reverse());

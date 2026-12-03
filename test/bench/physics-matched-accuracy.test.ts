@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stepStatistics, withinAccuracy } from '../../bench/physics/matched.ts';
+import { activeWorkPerSceneStep, stepStatistics, withinAccuracy } from '../../bench/physics/matched.ts';
 import { measureOverlaps } from '../../bench/physics/overlap.ts';
 import type { RunResult } from '../../bench/physics/runner.ts';
 
@@ -32,6 +32,13 @@ test('analysis and timing must use the same trajectory, and step one is reported
   assert.deepEqual([m.meanMs, m.firstMs, m.meanAfterFirstMs], [6, 12, 4]);
   assert.deepEqual([m.activeSteps, m.activeMedianMs, m.activeP95Ms, m.settledMedianMs], [2, 4, 6, 2]);
   assert.throws(() => stepStatistics(timing, { ...analysis, hash: 'different' }), /diverged/);
+});
+
+test('candidate work accounts for how long the bodies remain active', () => {
+  const settles = { steps: 120, narrow: 6_000, visits: 6_000, passes: 0 };
+  const staysAwake = { steps: 600, narrow: 12_000, visits: 12_000, passes: 0 };
+  assert.ok((settles.narrow + settles.visits) / settles.steps > (staysAwake.narrow + staysAwake.visits) / staysAwake.steps);
+  assert.ok(activeWorkPerSceneStep(settles, 600) < activeWorkPerSceneStep(staysAwake, 600));
 });
 
 test('equal lateral losses qualify even when the final escape categories differ', () => {

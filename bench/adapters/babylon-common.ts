@@ -23,7 +23,8 @@
 // not as a post-process), MSAA 4× (antialias: true), anisotropy 8, no
 // environment texture, no shadows.
 
-import { addBabylonSky } from '../shared/adapt-lighting.ts';
+import { createMatrixLabels } from '../shared/anchor-labels.ts';
+import { addBabylonHemisphere, addBabylonSky } from '../shared/adapt-lighting.ts';
 import { babylonFog, describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
@@ -35,6 +36,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let engine: any;
   let scene: any;
   let camera: any;
+  let drawLabels: (() => void) | undefined;
   let target: any;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; matrices: Float32Array }[] = [];
@@ -153,6 +155,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         await addBabylonSky(B, scene, s.ibl);
         notes.push('IBL: shared HDR panorama baked once during setup');
       }
+      if (s.ambient) addBabylonHemisphere(B, scene, s.ambient);
       const textures = s.textures.map(t => {
         const tex = new B.RawTexture(t.pixels, t.width, t.height, B.Constants.TEXTUREFORMAT_RGBA, scene, true, false,
           B.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, B.Constants.TEXTURETYPE_UNSIGNED_BYTE, undefined, t.srgb);
@@ -311,6 +314,9 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         notes.push(`particles: ${ps.count} GPUParticleSystem (${platformName}), capacity ${ps.capacity}, emitRateControl (slots = emitRate × maxLifeTime, each particle lives its own life, dead slots culled in the vertex shader); ConeParticleEmitter angle 2 × spread, radius 1, spawn point only, radiusRange 1 (directions uniform in tan θ, not in solid angle); emitPower = speed range; gravity; size and colour gradients over life (colour in gamma, ${stops + 1} stops); BLENDMODE_ADD; billboard ALL; useConstantAnimationDeltaTime + updateSpeed ${updateSpeed.toFixed(6)} = 1/60 s per frame; explicit Euler step per frame`);
       }
       setupCamera(s.fovY, s.near, s.far);
+      if (s.anchors) {
+        drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => scene.getTransformMatrix().m);
+      }
       await scene.whenReadyAsync();
       for (const m of materials) m.freeze();
       scene.blockMaterialDirtyMechanism = true;
@@ -355,6 +361,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       engine.beginFrame();
       scene.render();
       engine.endFrame();
+      drawLabels?.();
       // The counter accumulates until fetched; read per frame for info().
       drawCallsLast = engine._drawCalls ? engine._drawCalls.current - drawCallsTotal : 0;
       drawCallsTotal += drawCallsLast;
