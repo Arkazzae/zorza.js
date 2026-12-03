@@ -20,7 +20,7 @@ Bind-group layouts and WGSL declarations come from one table:
 | Group | Frequency | Contents |
 | --- | --- | --- |
 | 0 (frame) | Once per frame | Frame uniforms (camera, time, light-layer intensities, optional fog; `time.w` is 1 when the ambient cube holds light), light storage buffer, shadow `texture_depth_2d_array` and comparison sampler, env cube, lightmap array, reserved probe slot, cluster grid and light-index storage, and binding 10, the scene's ambient cube (`texture_cube`, 16², made by the ambient pass, never replaced) |
-| 1 (material) | Per unique texture set, sampler, and features | Material parameter storage array, 1 sampler (anisotropy set only when mag, min, and mip filters are all `'linear'`), baseColor, normal, ORM, emissive. `forward.material.specular` adds bindings 6 (weight A) and 7 (color RGB), both `rgba8unorm-srgb`; future glass adds 8–9. Depth passes use the plain layout (`MaterialSet.shadowBindGroups`) |
+| 1 (material) | Per unique texture set, sampler, and features | Material parameter storage array, 1 sampler (anisotropy set only when mag, min, and mip filters are all `'linear'`), baseColor, normal, ORM, emissive. `forward.material.specular` adds bindings 6 (weight A) and 7 (color RGB), both `rgba8unorm-srgb`; glass adds bindings 8 (transmission R) and 9 (thickness G), both linear. Depth passes use the plain layout (`MaterialSet.shadowBindGroups`) |
 | 2 (draw) | Per draw list | Instance records, transforms (plus optional trailing stretch region), joint matrices, draw order. `MORPH_DRAW_GROUP` adds bindings 4 (scene morph deltas) and 5 (per-instance morph blocks), using 7 vertex-stage storage buffers (≤ WebGPU default 8) |
 | 3 (targets) | Part B only | `opaqueColor` texture (all mip levels) and clamping sampler (`TARGETS_GROUP`); never bound inside static render bundles |
 
@@ -53,8 +53,9 @@ Every WGSL file (`shaders/*.wgsl.ts`) exports explicitly typed `: string` values
 | `7` | `UNLIT` | `KHR_materials_unlit` (`forward.extended`) |
 | `8` | `VERTEX_COLOR` | Geometry flag |
 | `9–11` | `SPECULAR_*` | 5 states: none, factors, weight tex, color tex, both (`forward.specular`) |
-| `12` | `FEATURE_GLASS` | Engine glass: opaque/mask items take sort class 3, code 15; statics spawn into the dynamic set (§20 piece G1). No material sets it before G3 |
-| `13–23` | Reserved | 13–16 glass textures, volume, dispersion; 17–23 second UV set |
+| `12` | `FEATURE_GLASS` | Engine glass: opaque/mask items take sort class 3, code 15; statics spawn into the dynamic set (§20 piece G1). |
+| `13–15` | Glass options | Transmission map, thickness map, blended stand-in |
+| `16–23` | Reserved | Further glass features and second UV set |
 | `24` | `FEATURE_BASE_UV` | Animated base-color placement: `FORWARD_BASE_UV_EDITS` (one edit of the base-color sampling line, `MODULE_BASE_UV`, `.baseuv` in module and pipeline names); part of the bind-group key only when set |
 | `25` | `FEATURE_MORPH` | `vs_static_morph` / `vs_skinned_morph`, `shadow.depth.morph` |
 | `26` | `FEATURE_FOG` | `FORWARD_FOG_EDITS` (scene fog minus opt-outs) |
@@ -65,4 +66,4 @@ Every WGSL file (`shaders/*.wgsl.ts`) exports explicitly typed `: string` values
 
 Low 12 bits map directly to identity indices `0–2,559` (30,720 variants). Any higher feature word gets a stable index `2,560–5,439` in the engine-life table `ForwardPipelines.features` (up to `2,880` words; the 2,881st throws `EngineError`). Computing `variant = featureIndex * 12 + baseVariant` gives engine variants `0–65,279` and reserves `65,280–65,535` for custom pipelines. Forward and shadow depth tables both pre-size to `65,536`, and spawn lookup uses an allocation-free 8,192-slot open-addressed typed-array hash.
 
-Material parameter storage (`material-layout.ts`) slices into regions indexed as `region * N + materialSlot` (`N = frame.counts.w`): `0` base PBR params, `1–2` per-slot UV placements, `3` specular params, `4–5` reserved for glass, and `6` the animated base-color placement (`REGION_BASE_PLACEMENT`; a scene with one allocates 7 regions). `MaterialSet.data` is the scene's CPU copy: `setTextureTransform` writes into it and widens a dirty block range, and `renderFrame` uploads that range as one `writeBuffer` (`uploadMaterialParams`, beside the joints). Shadow depth pipelines cover `{static, skinned} × {opaque, mask}` plus tile clear, morph, stretch, and morph+stretch variants; casters render both faces regardless of cull mode, opaque depth is vertex-only, and mask depth ignores vertex colors.
+Material parameter storage (`material-layout.ts`) slices into regions indexed as `region * N + materialSlot` (`N = frame.counts.w`): `0` base PBR params, `1–2` per-slot UV placements, `3` specular params, `4–5` glass factors and texture placements, and `6` the animated base-color placement (`REGION_BASE_PLACEMENT`; a scene with one allocates 7 regions). `MaterialSet.data` is the scene's CPU copy: `setTextureTransform` writes into it and widens a dirty block range, and `renderFrame` uploads that range as one `writeBuffer` (`uploadMaterialParams`, beside the joints). Shadow depth pipelines cover `{static, skinned} × {opaque, mask}` plus tile clear, morph, stretch, and morph+stretch variants; casters render both faces regardless of cull mode, opaque depth is vertex-only, and mask depth ignores vertex colors.

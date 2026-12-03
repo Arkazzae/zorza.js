@@ -23,7 +23,7 @@ Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/arc
 | 17 | Specular anti-aliasing (§7) | Direct lights convolve GGX with closed-form paraboloid kernel; roughness un-widened; env keeps widening; no knob. | Built |
 | 18 | Disputed tiles in quality suite | 32×32 tiles where refs differ `> local limit` group by 8-connectivity and judge against the nearer capable ref (`†`). | Built |
 | 19 | Unsteady reference pictures | SHA-256 diff across runs; unsteady ref runs 3× and all choices resolve conservatively against Zorza. | Built |
-| 20 | Engine glass (§20) | Opaque/mask glass = class 3, code 15, drawn first in Part B (writes depth); rough glass builds mip chain only when visible; casts no shadows. | Pieces G2 and G1 built |
+| 20 | Engine glass (§20) | Opaque/mask glass = class 3, code 15, drawn first in Part B (writes depth); rough glass builds mip chain only when visible; casts no shadows. | Pieces G1–G3 built |
 | 21 | Material feature word (§6) | 32-bit word + engine-life table (0–2,559 identity, 2,560–5,439 table, 65,280–65,535 custom); 16-bit item variant preserved. | Built (piece W) |
 | 22 | Second UV set (`TEXCOORD_1`, §8) | Pack into `uv.zw` (`TocMesh.uv1`) on meshes without vertex colors or lightmaps; dequantize via `instance.lightmap` words. | Planned |
 | 23 | Material animation (`KHR_animation_pointer`, §8) | Pack texture-transform tracks into `sampled-f32` clips; drive via `sampleMaterialTracks` → `scene.setTextureTransform`. | Built 2026-12-01, with deviations ([assets-and-packs](assets-and-packs.md#material-animation-khr_animation_pointer-decision-23)) |

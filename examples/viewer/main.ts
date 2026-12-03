@@ -38,6 +38,7 @@
 //                    instance, one swapping in and out of it), a scrolling alpha-tested grille, an unlit falling sheet;
 //                    track=still|const draws the build-time placements (never set, or set every frame), static=1 the same
 //                    materials unanimated at the transforms of time at=s (default the hold time), tile=0 without tiling
+//   scene=glass      thin, solid, masked and blended refraction over a patterned backdrop; track=still pauses the maps
 //   scene=daylight   the city of scene=sun on a bright day: its sun and a hemisphere ambient light (Scene.ambient,
 //                    ARCHITECTURE §23), no fill lights, no environment
 //   env=x       Scene.envIntensity after the scene's own setup (env=0: the environment off, as the bench runs)
@@ -106,6 +107,7 @@ import { buildPlacementScene } from '../shared/scene-placement.ts';
 import { buildUnlitScene } from '../shared/scene-unlit.ts';
 import { buildMorphScene } from '../shared/scene-morph.ts';
 import { buildSpecularScene } from '../shared/scene-specular.ts';
+import { buildGlassScene } from '../shared/scene-glass.ts';
 import { buildFogScene } from '../shared/scene-fog.ts';
 import { buildStretchScene } from '../shared/scene-stretch.ts';
 import { buildAdditiveScene } from '../shared/scene-additive.ts';
@@ -244,6 +246,7 @@ async function main(): Promise<void> {
       at: params.has('at') ? Number(params.get('at')) : hold / 60,
     })],
     ['daylight', buildDaylightScene],
+    ['glass', () => buildGlassScene(params.get('track') === 'still')],
   ]);
   const build = builders.get(sceneName);
   // A typeof test, not a truthiness test, and every call of `build` below in this function, not in a closure:
