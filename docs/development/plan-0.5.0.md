@@ -293,6 +293,8 @@ Eleven scenes are ready right after B5 (`S1 shadows`, `S2 animblend`, `S3 materi
 
 A scene whose feature has not landed by R1 is not gated in 0.5.0.
 
+S7 is available as `static10k:fog=1`. On the release Mac, frames 60, 180 and 420 at 1080p passed the image tolerances against both reference engines in Chrome 158. [Zorza.js comparisons](../../bench/results/release-050-s7-look-parity.md) · [PlayCanvas comparisons](../../bench/results/release-050-s7-playcanvas-look-parity.md)
+
 ### R: clean baselines
 
 - `R1` calibrates and validates the A/A noise margins on the release Mac at both gated resolutions (5 reps, `--strict`).
