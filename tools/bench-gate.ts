@@ -73,7 +73,7 @@ function cleanLaunches(runs: readonly GateRun[], phase: GatePhase): Map<number, 
 }
 
 export function collectPairedRatios(
-  group: GateGroup, comparison: string, phase: GatePhase, read: ReadMeasurement, repetitions: GateRepetitions,
+  group: GateGroup, comparison: string, phase: GatePhase, read: ReadMeasurement, repetitions: GateRepetitions | 1,
 ): number[] {
   const zorza = cleanLaunches(group.rows.get('zorza') ?? [], phase);
   const other = cleanLaunches(group.rows.get(comparison) ?? [], phase);
@@ -81,7 +81,9 @@ export function collectPairedRatios(
   for (let rep = 0; rep < repetitions; rep++) {
     const first = zorza.get(rep), second = other.get(rep);
     if (!first || !second) continue;
-    const ratio = pairedRatio(read(first), read(second));
+    const base = read(first), candidate = read(second);
+    if (phase === 'bundle' && (!(base > 0) || !(candidate > 0))) continue;
+    const ratio = pairedRatio(base, candidate);
     if (ratio !== null) ratios.push(ratio);
   }
   return ratios;
@@ -211,7 +213,19 @@ export function releaseCoverage(runs: readonly GateRun[], platform: 'linux' | 'd
       .map(group => [group.width, group.height].join('×')));
     for (const size of required) if (!webgl.has(size)) missing.push(`WebGL at ${size}`);
   }
-  if (!groups.some(group => group.scene === 'load')) missing.push('cold load');
+  for (const scene of ['load', 'load:ktx2']) {
+    const cold = groups.filter(group => group.scene === scene);
+    if (platform === 'linux') {
+      if (!cold.some(group => group.width === 1920 && group.height === 1080)) missing.push(scene === 'load' ? 'cold load' : 'cold load (KTX2)');
+      continue;
+    }
+    for (const size of required) {
+      if (!cold.some(group => `${group.width}×${group.height}` === size)) missing.push(`${scene} at ${size}`);
+      else if (!cold.some(group => `${group.width}×${group.height}` === size && [...group.rows.keys()].some(engine => engine.includes('webgl')))) {
+        missing.push(`WebGL ${scene} at ${size}`);
+      }
+    }
+  }
   if (!groups.some(group => group.scene === 'bundle')) missing.push('bundle sizes');
   return missing;
 }
@@ -222,8 +236,9 @@ function judgeCell(
   group: GateGroup, engine: string, metric: GateMetric, margin: number | null, repetitions: GateRepetitions, floor = false,
 ): GateCell {
   const { scene, width, height, source } = group;
-  const ratios = collectPairedRatios(group, engine, metric.phase, metric.read, repetitions);
-  const judgment = judgePairedRatios(ratios, margin, repetitions);
+  const isBundle = metric.phase === 'bundle';
+  const ratios = collectPairedRatios(group, engine, metric.phase, metric.read, isBundle ? 1 : repetitions);
+  const judgment = isBundle ? judgeBundle(ratios, margin) : judgePairedRatios(ratios, margin, repetitions);
   return {
     scene, width, height, source, engine, metric: metric.id, title: metric.title, margin, ...judgment, floor,
     passed: judgment.verdict === 'win' || (judgment.verdict === 'tie' && floor),
@@ -235,35 +250,40 @@ export function calibrateGateMargins(runs: readonly GateRun[], calibrationRun: s
 } {
   const groups = groupGateRuns(runs);
   const required = new Map<string, { scene: string; metric: string; ratios: number[] }>();
+  const fixed = new Map<string, GateMargins['margins'][number]>();
   const controls: { group: GateGroup; metric: GateMetric }[] = [];
   let incomplete = false;
   for (const group of groups) {
     for (const metric of selectMetrics(group, 'zorza-aa2')) {
       controls.push({ group, metric });
+      const key = marginKey(group.scene, metric.id);
+      if (metric.phase === 'bundle') {
+        const [ratio] = collectPairedRatios(group, 'zorza-aa1', 'bundle', metric.read, 1);
+        if (ratio === 1) fixed.set(key, { scene: group.scene, metric: metric.id, margin: MIN_MARGIN });
+        else incomplete = true;
+        continue;
+      }
       const ratios = collectPairedRatios(group, 'zorza-aa1', metric.phase, metric.read, 5);
       if (ratios.length !== 5) { incomplete = true; continue; }
-      const key = marginKey(group.scene, metric.id);
       const previous = required.get(key);
       if (previous) previous.ratios.push(...ratios);
       else required.set(key, { scene: group.scene, metric: metric.id, ratios });
     }
   }
-  const margins: GateMargins = { version: 1, calibrationRun, validated: false, margins: [] };
-  const byKey = new Map<string, number>();
   for (const [key, { scene, metric, ratios }] of required) {
     const margin = noiseMargin(ratios);
     if (margin === null) { incomplete = true; continue; }
-    margins.margins.push({ scene, metric, margin });
-    byKey.set(key, margin);
+    fixed.set(key, { scene, metric, margin });
   }
   const cells = controls.map(({ group, metric }) => {
-    const cell = judgeCell(group, 'zorza-aa2', metric, byKey.get(marginKey(group.scene, metric.id)) ?? null, 5);
-    return { ...cell, passed: cell.verdict === 'tie' };
+    const cell = judgeCell(group, 'zorza-aa2', metric, fixed.get(marginKey(group.scene, metric.id))?.margin ?? null, 5);
+    return { ...cell, passed: metric.phase === 'bundle' ? cell.medianRatio === 1 : cell.verdict === 'tie' };
   });
   const total = cells.length, ties = cells.filter(cell => cell.passed).length;
   const validation = { ties, total, tieRate: total === 0 ? 0 : ties / total };
   incomplete ||= total === 0 || cells.some(cell => cell.verdict === 'incomplete');
-  margins.validated = !incomplete && validation.tieRate >= 0.95;
+  const validated = !incomplete && validation.tieRate >= 0.95 && cells.every(cell => cell.scene !== 'bundle' || cell.passed);
+  const margins: GateMargins = { version: 1, calibrationRun, validated, margins: [...fixed.values()] };
   return { margins, report: { mode: 'calibrate', status: incomplete ? 'incomplete' : margins.validated ? 'pass' : 'fail', cells, validation } };
 }
 
@@ -317,7 +337,7 @@ export function evaluatePerformanceGate(
       for (const metric of selectMetrics(group, engine)) {
         const margin = byKey.get(marginKey(group.scene, metric.id)) ?? null;
         const first = judgeCell(group, engine, metric, margin, repetitions, floor);
-        const cause = !first.passed && repeat && causeForRerun(group, engine, metric, first);
+        const cause = metric.phase !== 'bundle' && !first.passed && repeat && causeForRerun(group, engine, metric, first);
         if (cause && repeat && sameConfiguration(group, repeat, engine, metric.phase)) {
           const second = judgeCell(repeat, engine, metric, margin, 9, repeatFloor === true);
           if (second.verdict !== 'incomplete') {
@@ -380,6 +400,20 @@ export function judgePairedRatios(ratios: readonly number[], margin: number | nu
   return {
     verdict, pairs, higher, lower, medianRatio: Number.isFinite(middle) ? middle : 'Infinity',
     winP: signProbability(higher, repetitions), lossP: signProbability(lower, repetitions),
+  };
+}
+
+/** A build artifact has one exact size per compressor and no sampling noise. */
+function judgeBundle(ratios: readonly number[], margin: number | null): PairedVerdict {
+  const [ratio] = ratios;
+  const valid = Number.isFinite(ratio) && ratio > 0 && margin === MIN_MARGIN;
+  let verdict: GateVerdict = 'incomplete';
+  if (valid) {
+    verdict = ratio >= 1 + margin ? 'win' : ratio <= 1 / (1 + margin) ? 'loss' : 'tie';
+  }
+  return {
+    verdict, pairs: ratios.length, higher: Number(ratio > 1), lower: Number(ratio < 1),
+    medianRatio: valid ? ratio : null, winP: null, lossP: null,
   };
 }
 

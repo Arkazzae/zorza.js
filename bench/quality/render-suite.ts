@@ -91,7 +91,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
 
   try {
     for (const scene of options.scenes) {
-      const frames: readonly Frame[] = scene === 'load' ? ['first'] : LOOK_PARITY_FRAMES;
+      const frames: readonly Frame[] = scene === 'load' || scene === 'load:ktx2' ? ['first'] : LOOK_PARITY_FRAMES;
       const [tested, three, babylon] = await captureAll(scene, frames);
       for (const frame of frames) {
         const a = tested.frames.get(frame), b = three.frames.get(frame), c = babylon.frames.get(frame);
