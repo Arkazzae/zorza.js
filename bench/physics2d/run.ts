@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build } from '../../tools/build.ts';
 import type { comparePhysics2D } from './compare.ts';
+import { judgePileGate } from './gate.ts';
 
 type Report = Awaited<ReturnType<typeof comparePhysics2D>>;
 type BrowserReport = { chrome: { version: string }; stats: Report };
@@ -27,7 +28,9 @@ function positive(value: string | undefined): number | undefined {
 
 const { values } = parseArgs({
   options: {
-    reps: { type: 'string', default: '5' },
+    reps: { type: 'string' },
+    scene: { type: 'string' },
+    'pile-gate': { type: 'boolean', default: false },
     'rapier-iterations': { type: 'string' },
     'rapier-stack-frequency': { type: 'string' },
     'zorza-iterations': { type: 'string' },
@@ -38,7 +41,12 @@ const { values } = parseArgs({
     out: { type: 'string' },
   },
 });
-const reps = setting(values.reps, 31)!, zorza = setting(values['zorza-iterations'], 128);
+const pileGate = values['pile-gate']!;
+const reps = setting(values.reps ?? (pileGate ? '9' : '5'), 31)!, zorza = setting(values['zorza-iterations'], 128);
+if (pileGate && (reps !== 9 || values['no-browser'] || (values.scene !== undefined && values.scene !== 'pile'))) {
+  throw new Error('The pile gate requires the pile scene, nine repetitions, and Chrome.');
+}
+const scene = pileGate ? 'pile' : values.scene;
 const rapier = {
   iterations: setting(values['rapier-iterations'], 128),
   stackFrequency: positive(values['rapier-stack-frequency']),
@@ -61,10 +69,12 @@ try {
 
   const moduleUrl = pathToFileURL(join(stage, 'bench/physics2d/compare.js')).href;
   const compare = await import(moduleUrl) as { comparePhysics2D: typeof comparePhysics2D };
-  const node = await compare.comparePhysics2D(reps, rapier, zorza);
+  const node = await compare.comparePhysics2D(reps, rapier, zorza, { scene, pileGate });
   let browser: BrowserReport | null = null;
   if (!values['no-browser']) {
     const params = new URLSearchParams({ reps: String(reps) });
+    if (scene !== undefined) params.set('scene', scene);
+    if (pileGate) params.set('pileGate', '1');
     if (rapier.iterations !== undefined) params.set('rapier', String(rapier.iterations));
     if (rapier.stackFrequency !== undefined) params.set('stackFrequency', String(rapier.stackFrequency));
     if (zorza !== undefined) params.set('zorza', String(zorza));
@@ -78,14 +88,18 @@ try {
   }
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
   const dirty = Boolean(spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).stdout?.trim());
+  const gate = pileGate ? { node: judgePileGate(node.scenes[0]), chrome: judgePileGate(browser!.stats.scenes[0]) } : undefined;
   const report = {
     revision, dirty, platform: platform(), architecture: arch(), cpu: cpus()[0]?.model,
-    nodeVersion: process.version, chromeVersion: browser?.chrome.version, node, chrome: browser?.stats,
+    nodeVersion: process.version, chromeVersion: browser?.chrome.version, node, chrome: browser?.stats, gate,
   };
   const json = JSON.stringify(report, null, 2) + '\n';
   if (values.out) await writeFile(resolve(values.out), json);
   process.stdout.write(json);
-  if ([node, browser?.stats].some(result => result?.scenes.some(scene => scene.rows.some(row => !row.quality.ok)))) process.exitCode = 1;
+  if ([node, browser?.stats].some(result => result?.scenes.some(scene => scene.rows.some(row => !row.quality.ok || row.timedQuality?.ok === false)))) {
+    process.exitCode = 1;
+  }
+  if (gate && (gate.node.verdict !== 'win' || gate.chrome.verdict !== 'win')) process.exitCode = 1;
 } finally {
   await rm(stage, { recursive: true, force: true });
 }

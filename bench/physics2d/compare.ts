@@ -3,6 +3,9 @@ import { rapier2D, zorza2D, type BenchEngine2D, type BenchWorld2D, type RapierOp
 
 const WARM_TICKS = 180, SAMPLES = 48, TICKS_PER_SAMPLE = 8;
 const MAX_OVERLAP = 0.005;
+const CONTROL_PAIRS = 5;
+
+interface ComparisonOptions2D { scene?: string; pileGate?: boolean }
 
 interface Quality2D {
   ok: boolean;
@@ -32,8 +35,8 @@ function depth(a: Float64Array, b: Float64Array): number {
   return Math.max(0, radius - separation);
 }
 
-function quality(scene: WorkScene2D, engine: BenchEngine2D): Quality2D {
-  const world = engine.create(scene, true);
+function quality(scene: WorkScene2D, engine: BenchEngine2D, timed = false): Quality2D {
+  const world = engine.create(scene, !timed);
   try {
     if (scene.name === 'sparse' || scene.name === 'shared-x') {
       const count = scene.bodies.length, width = scene.name === 'shared-x' ? 1 : 16;
@@ -63,16 +66,17 @@ function quality(scene: WorkScene2D, engine: BenchEngine2D): Quality2D {
     const poses = scene.bodies.map(() => new Float64Array(3));
     const stack = scene.name === 'stack';
     let peakOverlap = 0, escapeCount = 0, sleepFailures = 0;
-    for (let tick = 0; tick < 420; tick++) {
+    const ticks = timed ? WARM_TICKS + SAMPLES * TICKS_PER_SAMPLE : 420;
+    for (let tick = 0; tick < ticks; tick++) {
       advance(scene, world, tick);
       // The stack starts almost settled. The piled boxes land first, then
       // their residual overlap is measured over the same settled window.
-      if (!stack && tick < 299) continue;
       for (let i = 1; i < poses.length; i++) {
         const p = poses[i];
         world.pose(i, p);
         if (tick >= 299 && stack && !world.sleeping(i)) sleepFailures++;
         if (Math.abs(p[0]) > 10 || p[1] < -0.5 || !Number.isFinite(p[0] + p[1] + p[2])) escapeCount++;
+        if (!stack && tick < 299) continue;
         peakOverlap = Math.max(peakOverlap, 0.25 * (Math.abs(Math.cos(p[2])) + Math.abs(Math.sin(p[2]))) - p[1]);
         for (let j = 1; j < i; j++) peakOverlap = Math.max(peakOverlap, depth(p, poses[j]));
       }
@@ -104,16 +108,32 @@ function timing(scene: WorkScene2D, engine: BenchEngine2D): Timing2D {
   } finally { world.dispose(); }
 }
 
-export async function comparePhysics2D(reps: number, rapierOptions?: RapierOptions2D, zorzaIterations?: number) {
+export async function comparePhysics2D(
+  reps: number, rapierOptions?: RapierOptions2D, zorzaIterations?: number, options: ComparisonOptions2D = {},
+) {
   const engines = [zorza2D(zorzaIterations), await rapier2D(rapierOptions)];
+  const scenes = physicsScenes2D().filter(scene => options.scene === undefined || scene.name === options.scene);
+  if (!scenes.length) throw new Error(`Unknown 2D physics scene: ${options.scene}`);
   return {
     reps, warmTicks: WARM_TICKS, samples: SAMPLES, ticksPerSample: TICKS_PER_SAMPLE,
-    scenes: physicsScenes2D().map((scene, index) => {
+    scenes: scenes.map((scene, index) => {
+      const needsControl = options.pileGate && scene.name === 'pile';
       const rows = engines.map(engine => ({
         engine: engine.id, version: engine.version, ...engine.settings(scene),
-        quality: quality(scene, engine), timing: [] as Timing2D[],
+        quality: quality(scene, engine), timedQuality: scene.name === 'pile' ? quality(scene, engine, true) : undefined,
+        timing: [] as Timing2D[],
       }));
-      if (rows.every(row => row.quality.ok)) {
+      let control: { calibration: number[]; validation: number[] } | undefined;
+      if (rows.every(row => row.quality.ok && (row.timedQuality?.ok ?? true))) {
+        if (needsControl) {
+          // Prime both implementations on the timed path before collecting A/A and A/B.
+          for (const engine of engines) timing(scene, engine);
+          const sampleControl = (): number[] => Array.from({ length: CONTROL_PAIRS }, () => {
+            const first = timing(scene, engines[0]), second = timing(scene, engines[0]);
+            return second.meanMs / first.meanMs;
+          });
+          control = { calibration: sampleControl(), validation: sampleControl() };
+        }
         for (let rep = 0; rep < reps; rep++) {
           for (let e = 0; e < engines.length; e++) {
             const offset = (index + rep + e) % engines.length;
@@ -121,7 +141,7 @@ export async function comparePhysics2D(reps: number, rapierOptions?: RapierOptio
           }
         }
       }
-      return { name: scene.name, rows };
+      return { name: scene.name, rows, control };
     }),
   };
 }

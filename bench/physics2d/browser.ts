@@ -10,7 +10,7 @@ const numberParam = (key: string) => params.has(key) ? Number(params.get(key)) :
 void comparePhysics2D(reps, {
   iterations: numberParam('rapier'), stackFrequency: numberParam('stackFrequency'),
   lengthUnit: numberParam('length'), ccdLengthUnit: numberParam('ccdLength'),
-}, numberParam('zorza')).then(result => {
+}, numberParam('zorza'), { scene: params.get('scene') ?? undefined, pileGate: params.has('pileGate') }).then(result => {
   harness.stats = result;
   harness.ready = true;
   function frame() {
