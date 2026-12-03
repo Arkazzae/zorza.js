@@ -23,6 +23,7 @@
 // Colour: NeutralToneMapping (Khronos PBR Neutral), sRGB output, MSAA 4×
 // (antialias: true), anisotropy 8, no environment, no shadows.
 
+import { bindThreeGlLights } from './three-gl-lights.ts';
 import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addThreeHemisphere, addThreeSky } from '../shared/adapt-lighting.ts';
@@ -132,6 +133,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let chars = 0, J = 0;
   let lights: any[] = [];
   let lightsMove = false;
+  let updateLightTiles: ((positions: Float32Array) => void) | undefined;
   let particles: CpuParticles | null = null;
   const notes: string[] = [];
   let merge = true;
@@ -342,17 +344,24 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       // Lights.
       lights = [];
       lightsMove = s.lightsMove;
-      for (let i = 0; i < s.lights.length; i++) {
-        const l = s.lights[i];
-        const pl = new THREE.PointLight(new THREE.Color().setRGB(l.color[0], l.color[1], l.color[2], THREE.LinearSRGBColorSpace), l.intensity, l.range, 2);
-        pl.position.set(s.lightPositions[i * 3], s.lightPositions[i * 3 + 1], s.lightPositions[i * 3 + 2]);
-        scene3.add(pl);
-        lights.push(pl);
+      setupCamera(s.fovY, s.near, s.far);
+      if (backend === 'webgl2' && s.name === 'lights500') {
+        updateLightTiles = bindThreeGlLights(THREE, scene3, camera, materials, s.lights);
+        updateLightTiles(s.lightPositions);
+        notes.push('500 point lights in float textures, binned by XZ tile; standard WebGLRenderer physical lighting');
+      } else {
+        for (let i = 0; i < s.lights.length; i++) {
+          const l = s.lights[i];
+          const pl = new THREE.PointLight(new THREE.Color().setRGB(l.color[0], l.color[1], l.color[2], THREE.LinearSRGBColorSpace), l.intensity, l.range, 2);
+          pl.position.set(s.lightPositions[i * 3], s.lightPositions[i * 3 + 1], s.lightPositions[i * 3 + 2]);
+          scene3.add(pl);
+          lights.push(pl);
+        }
       }
       if (s.lights.length > 16 && backend === 'webgpu' && extras.ClusteredLighting) {
         renderer.lighting = new extras.ClusteredLighting(1024, 32, 24, 128);
         notes.push('ClusteredLighting addon (Forward+ clustered, 32 px tiles × 24 depth slices, up to 128 lights per cluster)');
-      } else if (s.lights.length > 16) {
+      } else if (s.lights.length > 16 && !updateLightTiles) {
         notes.push('no many-light path in WebGLRenderer: every light is a uniform in every shader (forward, unrolled)');
       }
       // Particles: CPU simulation into two instanced attributes, one instanced Sprite (WebGPURenderer only).
@@ -404,7 +413,6 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
           return mesh;
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
-      setupCamera(s.fovY, s.near, s.far);
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
@@ -428,6 +436,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       }
       if (lightsMove) {
         const p = arrays.lightPositions;
+        updateLightTiles?.(p);
         for (let i = 0; i < lights.length; i++) lights[i].position.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       }
       // One frame of particle time per call (an own clock, not the frame index: renderAt repeats a frame late).
@@ -449,7 +458,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       return {
         drawCalls: r.drawCalls ?? r.calls, triangles: r.triangles,
         msaa: 4, hdrTarget: backend === 'webgpu', toneMapping: 'NeutralToneMapping (PBR Neutral)',
-        lightPath: extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
+        lightPath: updateLightTiles ? 'WebGL2 world-space tiles (all 500 lights)' : extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
         geometries: renderer?.info?.memory?.geometries, textures: renderer?.info?.memory?.textures,
         ...(particles ? { particles: { alive: particles.alive, time: particles.time, uploadBytes: particles.alive * 32 } } : {}),
         notes,

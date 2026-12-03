@@ -6,7 +6,7 @@ Compares Zorza.js against three.js, Babylon.js, and PlayCanvas on identical scen
 
 The default run includes 9 rows: `null` (empty-loop floor), `zorza`, `three-webgpu`, `three-webgl`, `babylon-webgpu`, `babylon-webgpu:snapshot=fast`, `babylon-webgl`, `playcanvas-webgpu`, and `playcanvas-webgl`.
 
-The cold-load scenes use the engine rows without a parameter suffix. `three-webgl` fails `lights500` (fragment uniforms exceed `MAX_FRAGMENT_UNIFORM_VECTORS`) and throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
+The cold-load scenes use the engine rows without a parameter suffix. `three-webgl` uses a world-space light grid and float data textures for all 500 moving point lights in `lights500`. It throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
 
 ## Scenes
 
