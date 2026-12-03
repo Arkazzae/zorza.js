@@ -159,9 +159,9 @@ Missing telemetry appears as `null` values or a probe error in the raw record. P
 A calibration run adds `zorza-aa1` and `zorza-aa2`, both using the same build and parameters as `zorza`. The first control fixes the margin at the greater of 5% or the p90 absolute paired deviation for each scene and metric. The second control must tie in at least 95% of its cells before the margin file can qualify a later run.
 
 ```sh
-node tools/bench.ts --merge baseline-0.5.0-render --gate calibrate --gate-platform darwin --out r1
+node tools/bench.ts --merge baseline-0.5.0-render --strict --gate calibrate --gate-platform darwin --out r1
 node tools/bench.ts --merge candidate --gate dev --gate-columns engine-cpu,gpu-busy --gate-margins bench/results/r1-gate-margins.json
-node tools/bench.ts --merge final-render --gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json --gate-rerun final-recheck
+node tools/bench.ts --merge final-render --strict --gate release --gate-platform darwin --gate-margins bench/results/r1-gate-margins.json --gate-rerun final-recheck
 ```
 
 The first command reads five repetitions from the baseline. The development gate uses five pairs, and the release gate uses nine. Measurements must share a source, scene, resolution, phase and repetition. Each win needs the fixed margin and the planned sign count of 5/5 or 8/9. A tied frame cell passes at the floor only when both rows stay within 1.25 times the median uncapped `null` frame, each capped p99 stays within the 60 Hz frame budget plus 0.1 ms with zero dropped frames, and allocation and GC stay at or below the largest matching `null` samples.

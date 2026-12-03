@@ -77,7 +77,7 @@ const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
 let engineTrees = new Map<string, BenchTree>();
 const treeOf = (engine: string): BenchTree | undefined => engineTrees.get(engine.split(':')[0]);
 const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) || engineTrees.has(engine) ? 'zorza' : engine;
-type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: string[]; platform: 'linux' | 'darwin'; rerun?: string };
+type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: string[]; platform: 'linux' | 'darwin'; rerun?: string; strict: boolean };
 
 /**
  * Engine and scene names may carry URL parameters after a colon, e.g.
@@ -1357,9 +1357,12 @@ function markdown(meta: Record<string, any>, agg: Record<string, any>, runs: Run
   }
   if (meta.cleanliness?.launches) {
     const c = meta.cleanliness;
+    const calibration = runs.some(r => r.source && r.strictReference)
+      ? 'Each strict launch uses the quiet CPU and GPU calibration recorded in its source.'
+      : `CPU reference ${meta.calibrationBest.cpuMs} ms and GPU reference ${meta.calibrationBest.gpuMs} ms.`;
     L.push(
       `${c.dirty} of ${c.launches} launches were dirty${c.dirty ? ` (${c.reasons.map(([k, v]: [string, number]) => `${v} × ${k}`).join(', ')})` : ''}. A later measurement replaced ${c.superseded}.`,
-      `CPU reference ${meta.calibrationBest.cpuMs} ms and GPU reference ${meta.calibrationBest.gpuMs} ms. Tables use clean launches where possible and mark cells **DIRTY** when only dirty measurements are available. See [Clean and dirty launches](../render.md#clean-and-dirty-launches) for the thresholds.`, '',
+      `${calibration} Tables use clean launches where possible and mark cells **DIRTY** when only dirty measurements are available. See [Clean and dirty launches](../render.md#clean-and-dirty-launches) for the thresholds.`, '',
     );
   }
   const bundles = runs.filter(r => r.scene === 'bundle');
@@ -1485,7 +1488,7 @@ async function main(): Promise<void> {
     if (platform !== 'linux' && platform !== 'darwin') throw new Error('--gate-platform expects linux or darwin');
     const rerun = values['gate-rerun'];
     if (rerun && gateMode !== 'release') throw new Error('--gate-rerun requires --gate release');
-    gate = { mode: gateMode, marginsFile, columns, platform, rerun };
+    gate = { mode: gateMode, marginsFile, columns, platform, rerun, strict: values.strict };
   }
   launchOptions.when = values['launch-when'];
   launchOptions.cpuList = values.cpus;
@@ -1562,7 +1565,7 @@ async function main(): Promise<void> {
       }
     }
     const runs = [...[...chosen.values()].flat(), ...replaced];
-    await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
+    await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate, strictMerge: values.strict });
     return;
   }
   const suite = values.suite ?? (hasGlass || hasPost || gate || values['look-parity'] || engineTrees.size || doBundles ? 'render' : 'all');
@@ -1772,6 +1775,7 @@ async function main(): Promise<void> {
     const note = (m: string): void => console.log(`bench:   ${label}: ${m}`);
     for (let tries = 0; ; tries++) {
       const r = await launch(note);
+      if (values.strict) r.strictReference = { cpu: best.cpu, gpu: Number.isFinite(best.gpu) ? best.gpu : null };
       if (r.ok) updateBest(best, r, !values.strict);
       r.dirty = r.ok ? dirtyReasons(r, best) : [];
       runs.push(r);
@@ -1793,10 +1797,10 @@ async function main(): Promise<void> {
       note(`DIRTY: ${dirty.join('; ')}`);
       if (values.strict) {
         // Strict: never keep a dirty figure. Wait for quiet, then measure the cell again.
-        r.superseded = true;
-        total++;
         if (tries >= requeueBudget + 1) throw new StopRun(`--strict: ${label} stayed dirty in ${tries + 1} launches: ${dirty.join('; ')}`);
         await waitForQuiet(quietWait, 5, note);
+        r.superseded = true;
+        total++;
         continue;
       }
       if (requeueDirty && requeueBudget > 0) { requeueDirty(r); total++; }
@@ -1868,15 +1872,30 @@ async function main(): Promise<void> {
   if (suite === 'all') await physics();
 }
 
-async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[]; quietCalibration?: Pick<Best, 'cpu' | 'gpu'>; gate?: GateOptions }): Promise<void> {
-  // Keep the quiet calibration in strict mode. Otherwise judge against the best calibration of the whole run.
-  const best: Best = { ...newBest(), ...extra.quietCalibration };
-  for (const r of runs) if (r.ok && !isLoadScene(r.scene)) updateBest(best, r, !extra.quietCalibration);
-  for (const r of runs) if (r.ok && (r.calibrationStart || r.machine)) r.dirty = dirtyReasons(r, best);
+function assessLaunches(runs: Run[], quietCalibration?: Pick<Best, 'cpu' | 'gpu'>, requireStrict = false): Best {
+  const best: Best = { ...newBest(), ...quietCalibration };
+  for (const r of runs) if (r.ok && !isLoadScene(r.scene)) updateBest(best, r, !quietCalibration);
+  for (const r of runs) {
+    if (r.scene === 'bundle') continue;
+    const ref = r.strictReference;
+    if (requireStrict && !(ref && Number.isFinite(ref.cpu) && ref.cpu > 0
+      && (ref.gpu === null || (Number.isFinite(ref.gpu) && ref.gpu > 0)))) {
+      throw new StopRun(`--strict: missing quiet calibration in ${r.source} for ${r.engine} ${r.scene}`);
+    }
+    if (r.ok && (r.calibrationStart || r.machine)) {
+      r.dirty = dirtyReasons(r, ref ? { cpu: ref.cpu, gpu: ref.gpu ?? Infinity, update: best.update } : best);
+    }
+  }
+  return best;
+}
+
+async function writeReport(name: string, runs: Run[], extra: { quick: boolean; reps: number; sources: string[]; quietCalibration?: Pick<Best, 'cpu' | 'gpu'>; strictMerge?: boolean; gate?: GateOptions }): Promise<void> {
+  const best = assessLaunches(runs, extra.quietCalibration, extra.strictMerge);
   const resultsDir = join(BENCH, 'results');
   await mkdir(resultsDir, { recursive: true });
   const referenceEngine = runs.some(run => run.engine === 'zorza') ? 'zorza' : runs.find(run => run.engineTree)?.engine ?? 'zorza';
-  const performanceGate = extra.gate ? await performanceReport(extra.gate, name, resultsDir, runs as GateRun[], referenceEngine) : undefined;
+  const invalid = extra.quietCalibration || extra.strictMerge ? runs.filter(r => !r.superseded && (!r.ok || isDirty(r))) : [];
+  const performanceGate = extra.gate ? await performanceReport(extra.gate, name, resultsDir, runs as GateRun[], referenceEngine, invalid.length > 0) : undefined;
   const aggregated = aggregate(runs);
   // Visual similarity to the reference tree's screenshot of the same scene and resolution.
   for (const [k, a] of Object.entries(aggregated)) {
@@ -1929,17 +1948,14 @@ async function writeReport(name: string, runs: Run[], extra: { quick: boolean; r
   await writeFile(join(resultsDir, `${name}.json`), JSON.stringify({ meta, aggregated, runs: slim }, null, 1));
   await writeFile(join(resultsDir, `${name}.md`), markdown(meta, aggregated, runs));
   console.log(`bench: wrote ${relative(process.cwd(), join(resultsDir, `${name}.json`))} and .md`);
-  if (performanceGate && performanceGate.status !== 'pass') throw new StopRun(`--gate ${performanceGate.mode}: ${performanceGate.status}`);
-  if (extra.quietCalibration) {
-    const invalid = runs.filter(r => !r.superseded && (!r.ok || isDirty(r)));
-    if (invalid.length) {
-      const first = invalid[0];
-      throw new StopRun(`--strict: ${invalid.length} failed or dirty launches in final report; first: ${first.engine} ${first.scene} rep ${first.rep}`);
-    }
+  if (invalid.length) {
+    const first = invalid[0];
+    throw new StopRun(`--strict: ${invalid.length} failed or dirty launches in final report; first: ${first.engine} ${first.scene} rep ${first.rep}`);
   }
+  if (performanceGate && performanceGate.status !== 'pass') throw new StopRun(`--gate ${performanceGate.mode}: ${performanceGate.status}`);
 }
 
-async function performanceReport(options: GateOptions, name: string, resultsDir: string, runs: GateRun[], referenceEngine: string): Promise<GateReport> {
+async function performanceReport(options: GateOptions, name: string, resultsDir: string, runs: GateRun[], referenceEngine: string, invalidLaunches: boolean): Promise<GateReport> {
   const fullProfile = options.mode === 'release' || (options.mode === 'calibrate' && !options.columns);
   const profile = fullProfile ? releaseMetrics(options.platform, options.mode === 'release' ? 9 : 5) : metricsFor;
   const selectMetrics: typeof metricsFor = (group, engine) => profile(group, engine)
@@ -1947,6 +1963,10 @@ async function performanceReport(options: GateOptions, name: string, resultsDir:
   const marginsFile = options.marginsFile ?? join(resultsDir, `${name}-gate-margins.json`);
   if (options.mode === 'calibrate') {
     const { report, margins } = calibrateGateMargins(runs, name, selectMetrics);
+    if (invalidLaunches) {
+      report.status = 'incomplete';
+      margins.validated = false;
+    }
     await writeFile(marginsFile, JSON.stringify(margins, null, 2) + '\n');
     console.log(`bench: wrote ${relative(process.cwd(), marginsFile)} (${report.status})`);
     return report;
@@ -1966,11 +1986,16 @@ async function performanceReport(options: GateOptions, name: string, resultsDir:
     ? (JSON.parse(await readFile(join(BENCH, 'results', 'raw', options.rerun, 'runs.json'), 'utf8')) as GateRun[])
       .map(run => ({ ...run, source: options.rerun }))
     : [];
+  if (options.strict && reruns.length) {
+    assessLaunches(reruns, undefined, true);
+    invalidLaunches ||= reruns.some(r => !r.superseded && (!r.ok || isDirty(r)));
+  }
   const report = evaluatePerformanceGate(sourceRuns, margins, options.mode === 'release' ? 9 : 5, options.mode, selectMetrics, reruns);
   if (options.mode === 'release') {
     report.missing = releaseCoverage(sourceRuns, options.platform);
     if (report.missing.length) report.status = 'incomplete';
   }
+  if (invalidLaunches) report.status = 'incomplete';
   return report;
 }
 

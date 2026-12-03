@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+test('merging benchmarks preserves the fixed calibration of each strict source', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'zorza-strict-merge-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await cp(new URL('../../tools', import.meta.url), join(cwd, 'tools'), { recursive: true });
+  for (const name of ['three', '@babylonjs/core', '@babylonjs/loaders', 'playcanvas', 'esbuild']) {
+    const dir = join(cwd, 'bench/.vendor/node_modules', name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ version: 'test' }));
+  }
+  const results = join(cwd, 'bench/results');
+  const save = async (name: string, rows: object[]) => {
+    const dir = join(results, 'raw', name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'runs.json'), JSON.stringify(rows));
+  };
+  const row = (scene: string, reference: number, measured: number) => ({
+    engine: 'zorza', scene, mode: 'capped', width: 1920, height: 1080, ok: true, rep: 0,
+    strictReference: { cpu: reference, gpu: reference },
+    calibrationStart: { cpuMs: [measured], gpuMs: [measured] }, calibrationEnd: { cpuMs: [measured], gpuMs: [measured] },
+    cpu: { engine: { mean: 1 } }, machine: {}, background: { loadavg: [1] },
+  });
+  const merge = (sources: string, ...args: string[]) =>
+    spawnSync(process.execPath, ['tools/bench.ts', '--merge', sources, '--out', 'merged', ...args], { cwd, encoding: 'utf8' });
+
+  await save('a', [row('static10k', 2, 2.1)]);
+  await save('b', [row('lights500', 1, 1.05)]);
+  const clean = merge('a,b', '--strict');
+  assert.equal(clean.status, 0, clean.stderr);
+  const report = JSON.parse(await readFile(join(results, 'merged.json'), 'utf8'));
+  assert.deepEqual(report.runs.map((r: { dirty: string[] }) => r.dirty), [[], []]);
+
+  const controls = Array.from({ length: 5 }, (_, rep) => ['zorza', 'zorza-aa1', 'zorza-aa2']
+    .map(engine => ({ ...row('static10k', 1, 1), engine, rep }))).flat();
+  await save('drift', [...controls, { ...row('static10k', 1, 1.2), engine: 'null' }]);
+  const dirty = merge('drift', '--strict', '--gate', 'calibrate', '--gate-columns', 'engine-cpu');
+  assert.equal(dirty.status, 2, dirty.stderr);
+  assert.match(dirty.stderr, /1 failed or dirty launches/);
+  const margins = JSON.parse(await readFile(join(results, 'merged-gate-margins.json'), 'utf8'));
+  assert.equal(margins.validated, false);
+
+  const { strictReference: _reference, ...oldRow } = row('static10k', 1, 1);
+  await save('legacy', [oldRow]);
+  const legacy = merge('legacy', '--strict');
+  assert.equal(legacy.status, 2);
+  assert.match(legacy.stderr, /missing quiet calibration/);
+  assert.equal(merge('legacy').status, 0);
+});
