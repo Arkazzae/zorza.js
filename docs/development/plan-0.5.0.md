@@ -294,7 +294,11 @@ The numbers that rank the optimizations below come from a run in which the old r
 
 ### S: new benchmark scenes (S1–S15)
 
-Eleven scenes are ready right after B5 (`S1 shadows`, `S2 animblend`, `S3 materials`, `S4 blend`, `S6 post`, `S7 static10k:fog=1`, `S8 churn`, `S9 720p/low`, `S10 stream`, `S11 physics-render`, `S12 anchors`), plus four gated on features (`S5 particles`, `S13 glass`, `S14 aurora`, `S15 ambient`). Full specs are in [plan-0.5.0-baseline.md](plan-0.5.0-baseline.md#new-scenes-s1s15).
+Eleven scene specifications are ready after B5 (`S1 shadows`, `S2 animblend`, `S3 materials`, `S4 blend`, `S6 post`, `S7 static10k:fog=1`, `S8 churn`, `S9 720p/low`, `S10 stream`, `S11 physics-render`, `S12 anchors`). Four follow their feature work (`S5 particles`, `S13 glass`, `S14 aurora`, `S15 ambient`). Full specs are in [plan-0.5.0-baseline.md](plan-0.5.0-baseline.md#new-scenes-s1s15).
+
+The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S13, and `ambient`, `ambient:hemi=0` and `ambient:ibl=0` for S15. The S9 information row uses `--engines zorza --scenes static10k:tier=low --res 1280x720`. The current `particles100k` workload has four emitters. S5 still needs the shared twenty-emitter workload and its soft-alpha control.
+
+The remaining shared render fixtures are S1 shadows, S2 animation blending, S3 material changes, S4 blending and masking, S6 post effects, S8 churn, S10 streaming, S11 physics rendered live, and S12 anchors. The lifecycle and anchor examples exercise their engine paths separately, and the physics benchmark covers the simulation part of S11. S14 follows the analytic-sky decision.
 
 A scene whose feature has not landed by R1 is not gated in 0.5.0.
 

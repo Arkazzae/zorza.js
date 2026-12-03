@@ -29,7 +29,7 @@ import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.t
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
-import { playCanvasIntensity, useSharedPunctualLighting } from './playcanvas-light.ts';
+import { playCanvasIntensity, useSharedHemisphere, useSharedPunctualLighting } from './playcanvas-light.ts';
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
@@ -153,6 +153,10 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         app.scene.fog.density = s.fog.density;
         app.scene.fog.color = srgbColor(s.fog.color);
         notes.push(describeFog(s.fog));
+      }
+      if (s.ambient) {
+        useSharedHemisphere(pc, device, s.ambient);
+        notes.push('shared sky and ground add a diffuse term to the ambient chunk');
       }
       const textures = s.textures.map(t => new pc.Texture(device, {
         width: t.width, height: t.height, format: t.srgb ? pc.PIXELFORMAT_SRGBA8 : pc.PIXELFORMAT_RGBA8, mipmaps: true,

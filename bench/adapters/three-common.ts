@@ -23,7 +23,7 @@
 // Colour: NeutralToneMapping (Khronos PBR Neutral), sRGB output, MSAA 4×
 // (antialias: true), anisotropy 8, no environment, no shadows.
 
-import { addThreeSky } from '../shared/adapt-lighting.ts';
+import { addThreeHemisphere, addThreeSky } from '../shared/adapt-lighting.ts';
 import { describeFog, webglHorizonColor } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../shared/types.ts';
@@ -234,6 +234,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         await addThreeSky(THREE, scene3, s.ibl);
         notes.push('IBL: shared HDR panorama baked once during setup');
       }
+      if (s.ambient) addThreeHemisphere(THREE, scene3, s.ambient);
       const textures = s.textures.map(t => {
         const tex = new THREE.DataTexture(t.pixels, t.width, t.height, THREE.RGBAFormat, THREE.UnsignedByteType);
         tex.colorSpace = t.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;

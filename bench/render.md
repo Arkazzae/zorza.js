@@ -23,6 +23,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
+| `ambient` *(opt-in)* | The static flight with a diffuse sky/ground hemisphere and a shared HDR panorama | The same flight with both lighting sources. `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 

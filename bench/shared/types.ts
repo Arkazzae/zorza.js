@@ -6,7 +6,7 @@
 // forward, counter-clockwise front faces, quaternions [x, y, z, w], colours
 // linear, UV origin top-left (texture row 0 is v = 0 in every engine).
 
-import type { ImageBasedLight } from './lighting.ts';
+import type { HemisphereLight, ImageBasedLight } from './lighting.ts';
 import type { FogSpec } from '../quality/fit.ts';
 
 export interface MeshData {
@@ -161,6 +161,8 @@ export interface Scene {
   readonly ibl?: ImageBasedLight;
   /** Shared exp² fog over the entire procedural scene. */
   readonly fog?: Pick<FogSpec, 'color' | 'density'>;
+  /** Optional diffuse sky and ground contribution. */
+  readonly ambient?: HemisphereLight;
   /** Particle fountains (scene particles100k only). */
   readonly particles?: ParticleSet;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */
