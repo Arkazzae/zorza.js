@@ -1,0 +1,2424 @@
+{
+  "runtime": "node/v26.13.0",
+  "reps": 9,
+  "qualification": [
+    {
+      "engine": "engine",
+      "result": {
+        "settings": {},
+        "eligible": true,
+        "trials": [
+          {
+            "scene": "cylinderstack20",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 0.03,
+                "maxSagMm": 0,
+                "maxTiltDeg": 0.003,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.00001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "079e9581"
+            }
+          },
+          {
+            "scene": "boxstack10",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 0.001,
+                "maxSagMm": 0,
+                "maxTiltDeg": 0,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.00001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "dbcaf869"
+            }
+          },
+          {
+            "scene": "disc-ccd",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "tunnelled": false,
+                "discX": 0.987,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.00001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "f088c1ba"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "engine": "jolt",
+      "result": {
+        "settings": {
+          "collision": 4,
+          "velocity": 20,
+          "slop": 0.001
+        },
+        "eligible": true,
+        "trials": [
+          {
+            "scene": "cylinderstack20",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 2.473,
+                "maxSagMm": 2.485,
+                "maxTiltDeg": 2.948,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 20,
+                "positionSteps": 2,
+                "collisionSteps": 4,
+                "penetrationSlop": 0.0010000000474974513
+              },
+              "hash": "1099b559"
+            }
+          },
+          {
+            "scene": "boxstack10",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 1.368,
+                "maxSagMm": 0.368,
+                "maxTiltDeg": 0.025,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 20,
+                "positionSteps": 2,
+                "collisionSteps": 4,
+                "penetrationSlop": 0.0010000000474974513
+              },
+              "hash": "1f6bacdd"
+            }
+          },
+          {
+            "scene": "disc-ccd",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "tunnelled": false,
+                "discX": 0.9197,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 20,
+                "positionSteps": 2,
+                "collisionSteps": 4,
+                "penetrationSlop": 0.0010000000474974513
+              },
+              "hash": "50ccdcfa"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "engine": "jolt",
+      "result": {
+        "settings": {},
+        "eligible": false,
+        "trials": [
+          {
+            "scene": "cylinderstack20",
+            "outcome": {
+              "status": "fail",
+              "version": "1.1.2",
+              "checks": {
+                "stands": false,
+                "topDriftMm": 1.831,
+                "maxSagMm": 45.932,
+                "maxTiltDeg": 5.746,
+                "asleep": true,
+                "pass": false
+              },
+              "effective": {
+                "velocitySteps": 10,
+                "positionSteps": 2,
+                "collisionSteps": 1,
+                "penetrationSlop": 0.019999999552965164
+              },
+              "hash": "bdf99142"
+            }
+          },
+          {
+            "scene": "boxstack10",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 66.563,
+                "maxSagMm": 19.924,
+                "maxTiltDeg": 0.984,
+                "asleep": false,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 10,
+                "positionSteps": 2,
+                "collisionSteps": 1,
+                "penetrationSlop": 0.019999999552965164
+              },
+              "hash": "b9628c6f"
+            }
+          },
+          {
+            "scene": "disc-ccd",
+            "outcome": {
+              "status": "pass",
+              "version": "1.1.2",
+              "checks": {
+                "tunnelled": false,
+                "discX": 0.9197,
+                "pass": true
+              },
+              "effective": {
+                "velocitySteps": 10,
+                "positionSteps": 2,
+                "collisionSteps": 1,
+                "penetrationSlop": 0.019999999552965164
+              },
+              "hash": "4b9786b3"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "engine": "engine",
+      "result": {
+        "settings": {
+          "contactSlop": 0.001
+        },
+        "eligible": true,
+        "trials": [
+          {
+            "scene": "cylinderstack20",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 0.03,
+                "maxSagMm": 0,
+                "maxTiltDeg": 0.003,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "079e9581"
+            }
+          },
+          {
+            "scene": "boxstack10",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "stands": true,
+                "topDriftMm": 0.001,
+                "maxSagMm": 0,
+                "maxTiltDeg": 0,
+                "asleep": true,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "dbcaf869"
+            }
+          },
+          {
+            "scene": "disc-ccd",
+            "outcome": {
+              "status": "pass",
+              "version": "working tree",
+              "checks": {
+                "tunnelled": false,
+                "discX": 0.987,
+                "pass": true
+              },
+              "effective": {
+                "substeps": 4,
+                "iterations": 1,
+                "contactSlop": 0.001,
+                "blockSweeps": 4,
+                "maxRelaxIterations": 16,
+                "relaxBudget": 4096,
+                "collisionSubsteps": 2,
+                "jointPasses": 4,
+                "jointSubstepProjection": 2,
+                "timeToSleep": 0.5,
+                "sleepThreshold": 0.05,
+                "relaxIterations": 1,
+                "contactMode": "rigid",
+                "supportPass": true,
+                "sleep": true
+              },
+              "hash": "f088c1ba"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "records": [
+    {
+      "scene": "bin",
+      "selected": {
+        "contactSlop": 0.001
+      },
+      "rows": [
+        {
+          "engine": "engine",
+          "label": "default",
+          "settings": {},
+          "qualified": true,
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {},
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.00001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 59,
+            "asleepFrom": 110,
+            "restFrom": 79,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.326e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.000022713372707094948,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.000022713372707094948,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 481,
+                "b": 581,
+                "depthMm": 0.0227,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "57973f31",
+            "work": {
+              "steps": 87,
+              "narrow": 175871,
+              "constraints": 124913,
+              "visits": 1223647,
+              "passes": 5745,
+              "manifolds": 84790,
+              "phasesMs": {
+                "broad phase": 10.332911999999425,
+                "narrow phase": 138.60108900000066,
+                "solver": 280.25153999999986,
+                "positions": 15.405498999999708,
+                "events": 12.120003000000139,
+                "islands": 2.3137499999998568,
+                "sleeping": 5.818084000000283
+              }
+            }
+          },
+          "matches": true,
+          "samples": [
+            {
+              "rep": 0,
+              "background": {
+                "loadavg": [
+                  8.25,
+                  5.88,
+                  4.99
+                ],
+                "top": [
+                  {
+                    "cpu": 17.4,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 8.9,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 7.9,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 1.9,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 1.8,
+                    "command": "AppleCentauriAlpha"
+                  },
+                  {
+                    "cpu": 1.3,
+                    "command": "Codex (Aperitif)"
+                  }
+                ]
+              },
+              "meanMs": 0.5013965408333324,
+              "firstMs": 7.921707999999995,
+              "meanAfterFirstMs": 0.49520779065888143,
+              "activeSteps": 87,
+              "activeMedianMs": 7.198208999999906,
+              "activeP95Ms": 13.110040999999967,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.006375000000048203,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 1,
+              "background": {
+                "loadavg": [
+                  6.8,
+                  5.69,
+                  4.95
+                ],
+                "top": [
+                  {
+                    "cpu": 32.8,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 23.7,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 5.4,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 4.8,
+                    "command": "Codex (Aperitif)"
+                  },
+                  {
+                    "cpu": 4.1,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.1,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 0.4915592575000001,
+              "firstMs": 9.29454100000001,
+              "meanAfterFirstMs": 0.4842173211009176,
+              "activeSteps": 87,
+              "activeMedianMs": 6.651916999999997,
+              "activeP95Ms": 12.305167000000012,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.006375000000048203,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 2,
+              "background": {
+                "loadavg": [
+                  6.8,
+                  5.69,
+                  4.95
+                ],
+                "top": [
+                  {
+                    "cpu": 34,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 21.2,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 20.9,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 17.3,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 11.4,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 9.3,
+                    "command": "Brave Browser"
+                  }
+                ]
+              },
+              "meanMs": 0.495355525833333,
+              "firstMs": 8.394541000000004,
+              "meanAfterFirstMs": 0.4887673811509588,
+              "activeSteps": 87,
+              "activeMedianMs": 6.595458000000008,
+              "activeP95Ms": 12.708416,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.006334000000038031,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 3,
+              "background": {
+                "loadavg": [
+                  6.05,
+                  5.6,
+                  4.93
+                ],
+                "top": [
+                  {
+                    "cpu": 138.4,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 34.4,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 30.8,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 7.4,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 6.7,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 4.4,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 0.5209123883333334,
+              "firstMs": 8.662791999999996,
+              "meanAfterFirstMs": 0.5141218298582152,
+              "activeSteps": 87,
+              "activeMedianMs": 7.309624999999983,
+              "activeP95Ms": 14.078290999999979,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.006708000000003267,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 4,
+              "background": {
+                "loadavg": [
+                  6.05,
+                  5.6,
+                  4.93
+                ],
+                "top": [
+                  {
+                    "cpu": 66.4,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 34.7,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 32.8,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 16.1,
+                    "command": "mdworker_shared"
+                  },
+                  {
+                    "cpu": 14.8,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 10.1,
+                    "command": "Brave Browser"
+                  }
+                ]
+              },
+              "meanMs": 0.5091874825000007,
+              "firstMs": 8.461416999999997,
+              "meanAfterFirstMs": 0.5025550975813184,
+              "activeSteps": 87,
+              "activeMedianMs": 6.981999999999971,
+              "activeP95Ms": 12.690042000000005,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.006458000000066022,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 5,
+              "background": {
+                "loadavg": [
+                  5.14,
+                  5.42,
+                  4.88
+                ],
+                "top": [
+                  {
+                    "cpu": 34.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 12.9,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 9.4,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 8.4,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 6.4,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 6,
+                    "command": "IntelligencePlatformComputeService"
+                  }
+                ]
+              },
+              "meanMs": 0.4523704499999983,
+              "firstMs": 8.384749999999997,
+              "meanAfterFirstMs": 0.44575462051709586,
+              "activeSteps": 87,
+              "activeMedianMs": 6.082207999999923,
+              "activeP95Ms": 11.630625000000009,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.005792000000042208,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 6,
+              "background": {
+                "loadavg": [
+                  5.14,
+                  5.42,
+                  4.88
+                ],
+                "top": [
+                  {
+                    "cpu": 20.1,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 4.9,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 4,
+                    "command": "locationd"
+                  },
+                  {
+                    "cpu": 2,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 2,
+                    "command": "AppleCentauriAlpha"
+                  },
+                  {
+                    "cpu": 1.7,
+                    "command": "ControlCenter"
+                  }
+                ]
+              },
+              "meanMs": 0.45678492916666563,
+              "firstMs": 8.306875000000005,
+              "meanAfterFirstMs": 0.45023773144286805,
+              "activeSteps": 87,
+              "activeMedianMs": 5.995249999999942,
+              "activeP95Ms": 11.63983300000001,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.0061249999999972715,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 7,
+              "background": {
+                "loadavg": [
+                  4.46,
+                  5.25,
+                  4.83
+                ],
+                "top": [
+                  {
+                    "cpu": 25.5,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 10.3,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 6.5,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 5.8,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 2.2,
+                    "command": "codex"
+                  },
+                  {
+                    "cpu": 1.9,
+                    "command": "Codex (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 0.44484688916666576,
+              "firstMs": 8.036749999999998,
+              "meanAfterFirstMs": 0.4385150266889065,
+              "activeSteps": 87,
+              "activeMedianMs": 5.877291999999898,
+              "activeP95Ms": 11.411749999999984,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.005875000000060027,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 8,
+              "background": {
+                "loadavg": [
+                  4.46,
+                  5.25,
+                  4.83
+                ],
+                "top": [
+                  {
+                    "cpu": 25.4,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 11.3,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 6.5,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 4.9,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 1.4,
+                    "command": "loginwindow"
+                  },
+                  {
+                    "cpu": 1.4,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 0.4479616574999997,
+              "firstMs": 7.993832999999995,
+              "meanAfterFirstMs": 0.4416681868223517,
+              "activeSteps": 87,
+              "activeMedianMs": 5.876041999999984,
+              "activeP95Ms": 11.099458000000027,
+              "settledSteps": 1090,
+              "settledMedianMs": 0.005958999999961634,
+              "rayMeanMs": null,
+              "rayHits": 0
+            }
+          ]
+        },
+        {
+          "engine": "jolt",
+          "label": "qualified",
+          "settings": {
+            "collision": 4,
+            "velocity": 20,
+            "slop": 0.001
+          },
+          "qualified": true,
+          "quality": {
+            "engine": "jolt",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "collision": 4,
+              "velocity": 20,
+              "slop": 0.001
+            },
+            "effective": {
+              "velocitySteps": 20,
+              "positionSteps": 2,
+              "collisionSteps": 4,
+              "penetrationSlop": 0.0010000000474974513
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 57,
+            "asleepFrom": 250,
+            "restFrom": 251,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.318e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5742,
+              "maxDepth": 0.0009958296633683084,
+              "over": {
+                "0.1mm": 403,
+                "0.5mm": 22,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.0009958296633683084,
+              "flatOver": {
+                "0.1mm": 403,
+                "0.5mm": 22,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 765,
+                "b": 865,
+                "depthMm": 0.9958,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "235beb79"
+          },
+          "matches": true,
+          "samples": [
+            {
+              "rep": 0,
+              "background": {
+                "loadavg": [
+                  8.25,
+                  5.88,
+                  4.99
+                ],
+                "top": [
+                  {
+                    "cpu": 88.2,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 30.2,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 8.3,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 6.7,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 5,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 4.2,
+                    "command": "Codex (Aperitif)"
+                  }
+                ]
+              },
+              "meanMs": 0.9640836791666654,
+              "firstMs": 11.094333000000006,
+              "meanAfterFirstMs": 0.9556347639699737,
+              "activeSteps": 227,
+              "activeMedianMs": 7.6475829999999405,
+              "activeP95Ms": 8.337292000000048,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00016700000014679972,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 1,
+              "background": {
+                "loadavg": [
+                  6.87,
+                  5.69,
+                  4.94
+                ],
+                "top": [
+                  {
+                    "cpu": 46.3,
+                    "command": "cfkit-integration-external-ah2QG2"
+                  },
+                  {
+                    "cpu": 34.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 22.3,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 20.6,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 14.8,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.2,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 0.9936119900000016,
+              "firstMs": 10.875042000000008,
+              "meanAfterFirstMs": 0.9853705971643052,
+              "activeSteps": 227,
+              "activeMedianMs": 7.890999999999849,
+              "activeP95Ms": 8.573083000000054,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00016700000014679972,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 2,
+              "background": {
+                "loadavg": [
+                  6.8,
+                  5.69,
+                  4.95
+                ],
+                "top": [
+                  {
+                    "cpu": 33.2,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 25.7,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 11.5,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 11.3,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 10.7,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 2.6,
+                    "command": "Codex (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 1.0343872600000013,
+              "firstMs": 11.064290999999997,
+              "meanAfterFirstMs": 1.0260220358632206,
+              "activeSteps": 227,
+              "activeMedianMs": 8.045708999999988,
+              "activeP95Ms": 9.211208,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00016700000014679972,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 3,
+              "background": {
+                "loadavg": [
+                  6.32,
+                  5.64,
+                  4.94
+                ],
+                "top": [
+                  {
+                    "cpu": 68.6,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 34.7,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 15.4,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 15.1,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 10.6,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 10.4,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  }
+                ]
+              },
+              "meanMs": 1.03659696166667,
+              "firstMs": 11.195459,
+              "meanAfterFirstMs": 1.0281241826522134,
+              "activeSteps": 227,
+              "activeMedianMs": 8.103665999999976,
+              "activeP95Ms": 9.138750000000073,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00020799999992959783,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 4,
+              "background": {
+                "loadavg": [
+                  6.05,
+                  5.6,
+                  4.93
+                ],
+                "top": [
+                  {
+                    "cpu": 39.5,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 35.1,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 34.8,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 12.7,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 9.4,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 8.1,
+                    "command": "workerd"
+                  }
+                ]
+              },
+              "meanMs": 1.0423308041666648,
+              "firstMs": 11.609667000000002,
+              "meanAfterFirstMs": 1.0335173461217664,
+              "activeSteps": 227,
+              "activeMedianMs": 8.167834000000084,
+              "activeP95Ms": 9.145332999999994,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00020799999992959783,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 5,
+              "background": {
+                "loadavg": [
+                  5.14,
+                  5.42,
+                  4.88
+                ],
+                "top": [
+                  {
+                    "cpu": 30.2,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 11.6,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 6.1,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 3.7,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 2,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 1.7,
+                    "command": "locationd"
+                  }
+                ]
+              },
+              "meanMs": 0.9507635349999972,
+              "firstMs": 10.139542000000006,
+              "meanAfterFirstMs": 0.9430998331943259,
+              "activeSteps": 227,
+              "activeMedianMs": 7.631375000000048,
+              "activeP95Ms": 8.14108299999998,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00016699999991942605,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 6,
+              "background": {
+                "loadavg": [
+                  4.97,
+                  5.38,
+                  4.87
+                ],
+                "top": [
+                  {
+                    "cpu": 36.5,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 29.7,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 12.1,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 9.2,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 5.7,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.2,
+                    "command": "Codex (Aperitif)"
+                  }
+                ]
+              },
+              "meanMs": 0.9532974600000039,
+              "firstMs": 10.542041999999995,
+              "meanAfterFirstMs": 0.9453001751459589,
+              "activeSteps": 227,
+              "activeMedianMs": 7.62133300000005,
+              "activeP95Ms": 8.115499999999997,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00016700000014679972,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 7,
+              "background": {
+                "loadavg": [
+                  4.59,
+                  5.28,
+                  4.84
+                ],
+                "top": [
+                  {
+                    "cpu": 38.9,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 13.1,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 11,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 9.1,
+                    "command": "dasd"
+                  },
+                  {
+                    "cpu": 7.1,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 2.4,
+                    "command": "Codex (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 0.9509373949999971,
+              "firstMs": 10.196624999999997,
+              "meanAfterFirstMs": 0.9432262293577952,
+              "activeSteps": 227,
+              "activeMedianMs": 7.622833000000014,
+              "activeP95Ms": 8.087083000000007,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00016700000014679972,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 8,
+              "background": {
+                "loadavg": [
+                  4.46,
+                  5.25,
+                  4.83
+                ],
+                "top": [
+                  {
+                    "cpu": 29.5,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 17.9,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 12.9,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 5.2,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 2.2,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 1.8,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 0.94739881,
+              "firstMs": 10.111707999999993,
+              "meanAfterFirstMs": 0.9397555162635531,
+              "activeSteps": 227,
+              "activeMedianMs": 7.618875000000003,
+              "activeP95Ms": 8.036249999999995,
+              "settledSteps": 950,
+              "settledMedianMs": 0.00016700000014679972,
+              "rayMeanMs": null,
+              "rayHits": 0
+            }
+          ]
+        },
+        {
+          "engine": "jolt",
+          "label": "default",
+          "settings": {},
+          "qualified": false,
+          "quality": {
+            "engine": "jolt",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {},
+            "effective": {
+              "velocitySteps": 10,
+              "positionSteps": 2,
+              "collisionSteps": 1,
+              "penetrationSlop": 0.019999999552965164
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 56,
+            "asleepFrom": -1,
+            "restFrom": -1,
+            "awakeAtEnd": 730,
+            "finalMaxLinear": 0.136,
+            "finalMaxAngular": 0.05295,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 6539,
+              "maxDepth": 0.02725949568436503,
+              "over": {
+                "0.1mm": 1076,
+                "0.5mm": 1052,
+                "1mm": 1039
+              },
+              "flatMaxDepth": 0.02725949568436503,
+              "flatOver": {
+                "0.1mm": 1005,
+                "0.5mm": 1005,
+                "1mm": 1004
+              },
+              "deepest": {
+                "a": 114,
+                "b": 214,
+                "depthMm": 27.2595,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "79d59dbc"
+          },
+          "matches": false,
+          "samples": [
+            {
+              "rep": 0,
+              "background": {
+                "loadavg": [
+                  7.67,
+                  5.8,
+                  4.97
+                ],
+                "top": [
+                  {
+                    "cpu": 39.5,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 26,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 7.1,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 4.6,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 3.4,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 1.5,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 4.961615836666676,
+              "firstMs": 5.288542000000007,
+              "meanAfterFirstMs": 4.961343170975822,
+              "activeSteps": 1177,
+              "activeMedianMs": 4.829374999999345,
+              "activeP95Ms": 7.208750000000009,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 1,
+              "background": {
+                "loadavg": [
+                  7.3,
+                  5.75,
+                  4.96
+                ],
+                "top": [
+                  {
+                    "cpu": 34.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 14.9,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 12.7,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 6,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.1,
+                    "command": "Codex (Aperitif)"
+                  },
+                  {
+                    "cpu": 1.9,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 5.046752034999992,
+              "firstMs": 5.365499999999997,
+              "meanAfterFirstMs": 5.046486190158458,
+              "activeSteps": 1177,
+              "activeMedianMs": 4.925916999999799,
+              "activeP95Ms": 7.11058300000002,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 2,
+              "background": {
+                "loadavg": [
+                  6.8,
+                  5.69,
+                  4.95
+                ],
+                "top": [
+                  {
+                    "cpu": 32.9,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 27.8,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 15.7,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 8.8,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 8.6,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 7.1,
+                    "command": "Codex (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 5.454318340833322,
+              "firstMs": 5.721333000000001,
+              "meanAfterFirstMs": 5.454095643035852,
+              "activeSteps": 1177,
+              "activeMedianMs": 5.275333000000046,
+              "activeP95Ms": 7.75304200000005,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 3,
+              "background": {
+                "loadavg": [
+                  6.43,
+                  5.65,
+                  4.94
+                ],
+                "top": [
+                  {
+                    "cpu": 26.8,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 12.2,
+                    "command": "chrome-headless-shell"
+                  },
+                  {
+                    "cpu": 10.2,
+                    "command": "chrome-headless-shell"
+                  },
+                  {
+                    "cpu": 9.1,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 5.5,
+                    "command": "chrome-headless-shell"
+                  },
+                  {
+                    "cpu": 4.6,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  }
+                ]
+              },
+              "meanMs": 5.228702035000002,
+              "firstMs": 5.482416999999998,
+              "meanAfterFirstMs": 5.228490429524606,
+              "activeSteps": 1177,
+              "activeMedianMs": 5.167957999999999,
+              "activeP95Ms": 7.339584000000059,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 4,
+              "background": {
+                "loadavg": [
+                  6.05,
+                  5.6,
+                  4.93
+                ],
+                "top": [
+                  {
+                    "cpu": 53.6,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 33.3,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 24.2,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 13.4,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 11.2,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 8.3,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  }
+                ]
+              },
+              "meanMs": 5.136492591666666,
+              "firstMs": 5.872665999999995,
+              "meanAfterFirstMs": 5.135878602168473,
+              "activeSteps": 1177,
+              "activeMedianMs": 4.934541000000081,
+              "activeP95Ms": 7.785708,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 5,
+              "background": {
+                "loadavg": [
+                  5.5,
+                  5.49,
+                  4.9
+                ],
+                "top": [
+                  {
+                    "cpu": 18.1,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 8.3,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 2,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 1.7,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 1.4,
+                    "command": "codex"
+                  },
+                  {
+                    "cpu": 1.3,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 4.88132785416666,
+              "firstMs": 5.464042000000006,
+              "meanAfterFirstMs": 4.880841854045031,
+              "activeSteps": 1177,
+              "activeMedianMs": 4.776999999999589,
+              "activeP95Ms": 7.019499999999994,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 6,
+              "background": {
+                "loadavg": [
+                  4.97,
+                  5.38,
+                  4.87
+                ],
+                "top": [
+                  {
+                    "cpu": 34.5,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 16.7,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 11.7,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 7.6,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 3,
+                    "command": "codex"
+                  },
+                  {
+                    "cpu": 2.7,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 4.949342684166665,
+              "firstMs": 5.250500000000002,
+              "meanAfterFirstMs": 4.949091510425354,
+              "activeSteps": 1177,
+              "activeMedianMs": 4.8495419999999285,
+              "activeP95Ms": 7.088916999999924,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 7,
+              "background": {
+                "loadavg": [
+                  4.81,
+                  5.34,
+                  4.86
+                ],
+                "top": [
+                  {
+                    "cpu": 30.1,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 13.7,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 9.1,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.4,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.2,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 1.9,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 4.878010588333333,
+              "firstMs": 5.334709000000004,
+              "meanAfterFirstMs": 4.877629688907422,
+              "activeSteps": 1177,
+              "activeMedianMs": 4.785375000000386,
+              "activeP95Ms": 6.995875000000012,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 8,
+              "background": {
+                "loadavg": [
+                  4.46,
+                  5.25,
+                  4.83
+                ],
+                "top": [
+                  {
+                    "cpu": 36.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 14.5,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 10.9,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 10.2,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 1.9,
+                    "command": "Codex (Aperitif)"
+                  },
+                  {
+                    "cpu": 1.8,
+                    "command": "Codex (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 4.959053638333338,
+              "firstMs": 5.219667000000001,
+              "meanAfterFirstMs": 4.958836279399504,
+              "activeSteps": 1177,
+              "activeMedianMs": 4.833750000000009,
+              "activeP95Ms": 7.027500000000032,
+              "settledSteps": 0,
+              "settledMedianMs": null,
+              "rayMeanMs": null,
+              "rayHits": 0
+            }
+          ]
+        },
+        {
+          "engine": "engine",
+          "label": "loosened",
+          "settings": {
+            "contactSlop": 0.001
+          },
+          "qualified": true,
+          "quality": {
+            "engine": "engine",
+            "scene": "bin",
+            "seed": 1,
+            "settings": {
+              "contactSlop": 0.001
+            },
+            "effective": {
+              "substeps": 4,
+              "iterations": 1,
+              "contactSlop": 0.001,
+              "blockSweeps": 4,
+              "maxRelaxIterations": 16,
+              "relaxBudget": 4096,
+              "collisionSubsteps": 2,
+              "jointPasses": 4,
+              "jointSubstepProjection": 2,
+              "timeToSleep": 0.5,
+              "sleepThreshold": 0.05,
+              "relaxIterations": 1,
+              "contactMode": "rigid",
+              "supportPass": true,
+              "sleep": true
+            },
+            "supported": true,
+            "steps": 1200,
+            "dynamicBodies": 1000,
+            "lastSpawnStep": 0,
+            "firstImpact": 23,
+            "lastImpact": 60,
+            "asleepFrom": 91,
+            "restFrom": 74,
+            "awakeAtEnd": 0,
+            "finalMaxLinear": 0,
+            "finalMaxAngular": 3.321e-15,
+            "lost": {
+              "throughFloor": 0,
+              "sunkIntoFloor": 0,
+              "throughWall": 0,
+              "overWall": 0,
+              "fellOff": 0
+            },
+            "overlapsAtEnd": {
+              "pairsExamined": 5740,
+              "maxDepth": 0.00023164767596367541,
+              "over": {
+                "0.1mm": 3,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0.00023164767596367541,
+              "flatOver": {
+                "0.1mm": 3,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": {
+                "a": 44,
+                "b": 144,
+                "depthMm": 0.2316,
+                "flat": true
+              }
+            },
+            "overlapsAtStart": {
+              "pairsExamined": 5020,
+              "maxDepth": 0,
+              "over": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "flatMaxDepth": 0,
+              "flatOver": {
+                "0.1mm": 0,
+                "0.5mm": 0,
+                "1mm": 0
+              },
+              "deepest": null
+            },
+            "checks": {
+              "lostThroughFloor": 0
+            },
+            "peakJointGapMm": null,
+            "hash": "f62b1570",
+            "work": {
+              "steps": 68,
+              "narrow": 173820,
+              "constraints": 122928,
+              "visits": 1149154,
+              "passes": 4304,
+              "manifolds": 65736,
+              "phasesMs": {
+                "broad phase": 9.662047000000285,
+                "narrow phase": 141.5465860000004,
+                "solver": 266.7474529999995,
+                "positions": 15.23533600000033,
+                "events": 12.168246999999553,
+                "islands": 2.3227070000004346,
+                "sleeping": 5.645084999999597
+              }
+            }
+          },
+          "matches": true,
+          "samples": [
+            {
+              "rep": 0,
+              "background": {
+                "loadavg": [
+                  7.3,
+                  5.75,
+                  4.96
+                ],
+                "top": [
+                  {
+                    "cpu": 23,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 17.6,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 5.2,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 4.6,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 4.2,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 2,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 0.4485088416666664,
+              "firstMs": 7.889957999999993,
+              "meanAfterFirstMs": 0.4423024620517095,
+              "activeSteps": 68,
+              "activeMedianMs": 7.041708,
+              "activeP95Ms": 11.164540999999986,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.0061249999999972715,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 1,
+              "background": {
+                "loadavg": [
+                  7.3,
+                  5.75,
+                  4.96
+                ],
+                "top": [
+                  {
+                    "cpu": 32.2,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 24.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 11.5,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 8.7,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 4.9,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 4.6,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 0.4263612374999996,
+              "firstMs": 7.931000000000012,
+              "meanAfterFirstMs": 0.42010215596330236,
+              "activeSteps": 68,
+              "activeMedianMs": 6.441500000000019,
+              "activeP95Ms": 11.45999999999998,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.006541999999967629,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 2,
+              "background": {
+                "loadavg": [
+                  6.43,
+                  5.65,
+                  4.94
+                ],
+                "top": [
+                  {
+                    "cpu": 54.9,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 32.5,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 11.2,
+                    "command": "workerd"
+                  },
+                  {
+                    "cpu": 10.9,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 6.1,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 5,
+                    "command": "Brave Browser"
+                  }
+                ]
+              },
+              "meanMs": 0.495756779166668,
+              "firstMs": 10.033040999999997,
+              "meanAfterFirstMs": 0.48780241367806626,
+              "activeSteps": 68,
+              "activeMedianMs": 7.060207999999989,
+              "activeP95Ms": 14.176957999999956,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.006209000000012566,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 3,
+              "background": {
+                "loadavg": [
+                  6.43,
+                  5.65,
+                  4.94
+                ],
+                "top": [
+                  {
+                    "cpu": 32.3,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 13.6,
+                    "command": "chrome-headless-shell"
+                  },
+                  {
+                    "cpu": 12.1,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 11.4,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 9.2,
+                    "command": "chrome-headless-shell"
+                  },
+                  {
+                    "cpu": 8.5,
+                    "command": "workerd"
+                  }
+                ]
+              },
+              "meanMs": 0.4850442783333353,
+              "firstMs": 8.811499999999995,
+              "meanAfterFirstMs": 0.4780997781484591,
+              "activeSteps": 68,
+              "activeMedianMs": 7.210041999999987,
+              "activeP95Ms": 12.491833000000014,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.006250000000022737,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 4,
+              "background": {
+                "loadavg": [
+                  5.81,
+                  5.55,
+                  4.92
+                ],
+                "top": [
+                  {
+                    "cpu": 17.1,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 14.6,
+                    "command": "Codex (Aperitif)"
+                  },
+                  {
+                    "cpu": 7,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.8,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 1.4,
+                    "command": "Codex (Aperitif)"
+                  },
+                  {
+                    "cpu": 1,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 0.43127467750000015,
+              "firstMs": 8.902292000000003,
+              "meanAfterFirstMs": 0.4242096088407007,
+              "activeSteps": 68,
+              "activeMedianMs": 6.558375000000012,
+              "activeP95Ms": 11.38512499999996,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.0061249999999972715,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 5,
+              "background": {
+                "loadavg": [
+                  5.5,
+                  5.49,
+                  4.9
+                ],
+                "top": [
+                  {
+                    "cpu": 16.3,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 7,
+                    "command": "Antigravity IDE Helper (Renderer)"
+                  },
+                  {
+                    "cpu": 4,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 1.6,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 1.4,
+                    "command": "agy"
+                  },
+                  {
+                    "cpu": 1.1,
+                    "command": "AppleCentauriAlpha"
+                  }
+                ]
+              },
+              "meanMs": 0.4394861600000006,
+              "firstMs": 8.780332999999999,
+              "meanAfterFirstMs": 0.432529657214346,
+              "activeSteps": 68,
+              "activeMedianMs": 6.684750000000008,
+              "activeP95Ms": 11.737750000000005,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.0060839999999871,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 6,
+              "background": {
+                "loadavg": [
+                  4.81,
+                  5.34,
+                  4.86
+                ],
+                "top": [
+                  {
+                    "cpu": 32.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 12.2,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 7.6,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 7.3,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 4.2,
+                    "command": "codex"
+                  },
+                  {
+                    "cpu": 3.2,
+                    "command": "Codex (Aperitif Renderer)"
+                  }
+                ]
+              },
+              "meanMs": 0.4358914866666662,
+              "firstMs": 8.061834000000005,
+              "meanAfterFirstMs": 0.4295312343619679,
+              "activeSteps": 68,
+              "activeMedianMs": 6.682917000000003,
+              "activeP95Ms": 11.765416999999957,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.005709000000024389,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 7,
+              "background": {
+                "loadavg": [
+                  4.81,
+                  5.34,
+                  4.86
+                ],
+                "top": [
+                  {
+                    "cpu": 27.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 8.5,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 6.1,
+                    "command": "fseventsd"
+                  },
+                  {
+                    "cpu": 5.2,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 5,
+                    "command": "Codex (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 3.7,
+                    "command": "Brave Browser"
+                  }
+                ]
+              },
+              "meanMs": 0.433666919166666,
+              "firstMs": 8.046167000000011,
+              "meanAfterFirstMs": 0.42731787823185924,
+              "activeSteps": 68,
+              "activeMedianMs": 6.460874999999987,
+              "activeP95Ms": 11.496833999999978,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.006166000000007443,
+              "rayMeanMs": null,
+              "rayHits": 0
+            },
+            {
+              "rep": 8,
+              "background": {
+                "loadavg": [
+                  4.24,
+                  5.17,
+                  4.81
+                ],
+                "top": [
+                  {
+                    "cpu": 33.6,
+                    "command": "WindowServer"
+                  },
+                  {
+                    "cpu": 19.9,
+                    "command": "node"
+                  },
+                  {
+                    "cpu": 18.3,
+                    "command": "Brave Browser Helper (Aperitif)"
+                  },
+                  {
+                    "cpu": 11.7,
+                    "command": "Brave Browser Helper (Aperitif Renderer)"
+                  },
+                  {
+                    "cpu": 9.5,
+                    "command": "Brave Browser"
+                  },
+                  {
+                    "cpu": 6,
+                    "command": "node"
+                  }
+                ]
+              },
+              "meanMs": 0.46717966500000035,
+              "firstMs": 8.842500000000001,
+              "meanAfterFirstMs": 0.4601944103419519,
+              "activeSteps": 68,
+              "activeMedianMs": 7.053125000000023,
+              "activeP95Ms": 12.609540999999979,
+              "settledSteps": 1109,
+              "settledMedianMs": 0.0061249999999972715,
+              "rayMeanMs": null,
+              "rayHits": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -29,7 +29,7 @@ The scan admitted 15 of 21 Zorza candidates to the common scene limits and selec
 | Chrome 158.0.8127.36 | Jolt qualified | 0.975 | 10.695 | 227 | — | — |
 | Chrome 158.0.8127.36 | Jolt default, outside limits | 5.017 | 5.485 | 1,177 | — | — |
 
-Both qualified engines retained all 1,000 boxes. Peak final overlap was 0.023 mm at Zorza defaults, 0.232 mm with Zorza's selected setting, and 0.996 mm for qualified Jolt. Default Zorza slept at step 110, selected Zorza at 91, qualified Jolt at 250. All matched runs used the canonical seed, on an Apple M5 on AC power. The slowest paired advantage across either qualified Zorza configuration was 1.84×. Both configurations exceed the minimum 5% margin and the 8/9 sign threshold. This targeted run has no physics A/A calibration.
+Both qualified engines retained all 1,000 boxes. Peak final overlap was 0.023 mm at Zorza defaults, 0.232 mm with Zorza's selected setting, and 0.996 mm for qualified Jolt. Default Zorza slept at step 110, selected Zorza at 91, qualified Jolt at 250. All matched runs used the canonical seed, on an Apple M5 on AC power. The slowest paired advantage across either qualified Zorza configuration was 1.84×. Both configurations exceed the minimum 5% margin and the 8/9 sign threshold. This targeted run has no physics A/A calibration. [Candidate scan](raw/050-bin-release-physics/match-scan.json) · [Node measurements](raw/050-bin-release-physics/match-time-node.json) · [Chrome measurements](raw/050-bin-release-physics/match-time-Chrome.json)
 
 ```sh
 node tools/bench.ts --suite physics --physics-phases match-scan --physics-scenes bin --physics-jobs 2 --skip-build --out 050-bin-release
