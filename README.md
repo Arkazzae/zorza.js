@@ -41,6 +41,8 @@ engine.start(scene, camera, (_dt, time) => {
 });
 ```
 
+![Materials viewer showing metallic and rough surfaces, texture maps, cutouts and transparency](docs/assets/viewer-materials.png)
+
 The package ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no runtime dependencies and no install scripts. It works in any bundler or plain Node; if you use TypeScript, you need **TypeScript 5.7.2+** and `@webgpu/types` for browser projects on TypeScript 5.x. See [Installing](docs/start/installing.md) for subpath imports and git installs.
 
 ## What sets Zorza apart
@@ -96,11 +98,11 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 25 built-in scenes (listed in [Quick start](docs/start/quick-start.md#2-run-the-viewer-from-a-clone)), alongside standalone pages for animation, audio, input, and lifecycle under `examples/`.
+Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 26 built-in scenes (listed in [Quick start](docs/start/quick-start.md#2-run-the-viewer-from-a-clone)), alongside standalone pages for animation, audio, input, and lifecycle under `examples/`.
 
 ## Benchmarks and visual quality
 
-This repository includes three cross-engine suites driven by `node tools/bench.ts`: render timing against three.js, Babylon.js, and PlayCanvas (`--suite render`), 11 physics scenes against Rapier, Havok, Jolt, and cannon-es in Node and Chrome (`--suite physics`), and 45 Khronos glTF cases compared pixel by pixel against three.js and Babylon.js (`--suite quality`).
+This repository includes three cross-engine suites driven by `node tools/bench.ts`: render timing against three.js, Babylon.js, and PlayCanvas (`--suite render`), 11 physics scenes against Rapier, Havok, Jolt, and cannon-es in Node and Chrome (`--suite physics`), and image comparisons of Khronos glTF assets and lighting fixtures against three.js and Babylon.js (`--suite quality`).
 
 Setup and commands live in [bench/README.md](bench/README.md).
 
@@ -109,6 +111,7 @@ Setup and commands live in [bench/README.md](bench/README.md).
 Start at the [documentation index](docs/README.md), or jump straight to:
 
 - [Installing](docs/start/installing.md) for npm, subpaths, TypeScript, and git installs
+- [Upgrading from 0.4 to 0.5](docs/start/upgrading-from-0.4.md) for breaking changes
 - [Quick start](docs/start/quick-start.md) to run the viewer and build a scene
 - [Your first game](docs/start/first-game.md) for a walkthrough combining rendering, input, and physics
 - [Conventions](docs/start/conventions.md) for axes, units, colors, and frame order
