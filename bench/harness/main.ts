@@ -5,6 +5,7 @@
 //   count=1 or glass=0 select single-sphere or opaque variants of the glass scene
 //   ibl=1  enable the same fixed HDR environment in each rendering adapter
 //   fog=1  add exp² fog to the static10k flight
+//   scene=ambient  hemisphere and HDR lighting, with hemi=0 / ibl=0 control cases
 //
 // The harness owns the frame loop for every engine (one render per
 // requestAnimationFrame), drives all simulation from the frame index, and
@@ -294,16 +295,15 @@ async function main(): Promise<void> {
       t3 = performance.now();
       await adapter.load!(file, loadTimings, GLASS_SCENE);
     } else {
-      const base = buildScene(sceneName);
-      if (params.get('ibl') === '1') {
+      let s = buildScene(sceneName);
+      if (s.ambient && params.get('hemi') === '0') s = { ...s, ambient: undefined };
+      const ibl = params.get('ibl');
+      if (ibl === '1' || (sceneName === 'ambient' && ibl !== '0')) {
         const { makeEnvironmentSky } = await import('../gen/environment-sky.ts');
         skyUrl = URL.createObjectURL(new Blob([new Uint8Array(makeEnvironmentSky())], { type: 'application/octet-stream' }));
+        s = { ...s, ibl: { ...BENCH_IBL, url: skyUrl } };
       }
-      const s: Scene = {
-        ...base,
-        ...(skyUrl === null ? {} : { ibl: { ...BENCH_IBL, url: skyUrl } }),
-        ...(withFog ? { fog: { color: [0.25, 0.3, 0.38], density: 0.008 } } : {}),
-      };
+      if (withFog) s = { ...s, fog: { color: [0.25, 0.3, 0.38], density: 0.008 } };
       t3 = performance.now();
       arrays = frameArrays(s);
       await adapter.build(s, arrays);

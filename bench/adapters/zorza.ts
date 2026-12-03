@@ -149,6 +149,7 @@ export function createAdapter(): Adapter {
         maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
+        ...(s.ambient ? { ambient: s.ambient } : {}),
         ...(ps ? {
           particles: [{
             name: 'fountain', capacity: ps.capacity, maxEmitters: ps.count, rate: ps.rate, life: ps.life, speed: ps.speed, spread: ps.spread,
@@ -163,6 +164,7 @@ export function createAdapter(): Adapter {
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
       }
       es.envIntensity = s.ibl?.intensity ?? 0;
+      if (s.ambient) notes.push('SceneOptions.ambient supplies the shared sky and ground');
       if (parity) es.clearColor.fill(0);
       es.exposure = 1;
       device = es.internal.dynamic.device;

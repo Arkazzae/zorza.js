@@ -6,9 +6,10 @@
 import { createRng, srgb } from './rng.ts';
 import { box, builder, capsule, cylinder, finish, plane, sphere, torus, triangleCount } from './geometry.ts';
 import { checker, planks, softDot, uvGrid } from './textures.ts';
+import { BENCH_HEMISPHERE } from './lighting.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -425,6 +426,7 @@ export function buildScene(name: string): Scene {
   switch (name) {
     case 'particles100k': return buildParticles100k();
     case 'static10k': return buildStatic10k();
+    case 'ambient': return { ...buildStatic10k(), name: 'ambient', ambient: BENCH_HEMISPHERE };
     case 'instances100k': return buildInstances100k();
     case 'skinned200': return buildSkinned200();
     case 'lights500': return buildLights500();

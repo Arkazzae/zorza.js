@@ -1,5 +1,7 @@
 // PlayCanvas chunks for the shared punctual light convention. Both backends
 // keep the stock material, cluster traversal, Fresnel and tone mapping.
+import type { HemisphereLight } from '../shared/lighting.ts';
+
 const glslFalloff = `
 float getFalloffWindow(float radius, vec3 lightDir) {
     float scaledDistance2 = dot(lightDir, lightDir) / (radius * radius);
@@ -73,6 +75,31 @@ export function useSharedPunctualLighting(pc: any, device: any): void {
   wgsl.set('falloffInvSquaredPS', wgslFalloff);
   wgsl.set('lightDiffuseLambertPS', wgslLambert);
   wgsl.set('lightSpecularGGXPS', wgslSpecular);
+}
+
+/** Add the hemisphere to the stock ambient path, including any diffuse IBL. */
+export function useSharedHemisphere(pc: any, device: any, spec: HemisphereLight): void {
+  const [x, y, z] = spec.direction;
+  const norm = Math.hypot(x, y, z);
+  const direction = [x / norm, y / norm, z / norm];
+  const irradiance = spec.intensity / Math.PI;
+  const ground = spec.ground.map(channel => channel * irradiance);
+  const sky = spec.sky.map(channel => channel * irradiance);
+  for (const [language, vector, signature] of [
+    [pc.SHADERLANGUAGE_GLSL, 'vec3', 'void addAmbient(vec3 worldNormal)'],
+    [pc.SHADERLANGUAGE_WGSL, 'vec3f', 'fn addAmbient(worldNormal: vec3f)'],
+  ] as const) {
+    const chunks = pc.ShaderChunks.get(device, language);
+    const stock: string | undefined = chunks.get('ambientPS');
+    if (!stock?.includes(signature)) throw new Error('PlayCanvas ambient chunk has an unexpected signature');
+    const vec = (values: number[]): string => `${vector}(${values.map(value => value.toFixed(8)).join(', ')})`;
+    chunks.set('ambientPS', `${stock.replace(signature, signature.replace('addAmbient', 'addStockAmbient'))}
+${signature} {
+    addStockAmbient(worldNormal);
+    dDiffuseLight += mix(${vec(ground)}, ${vec(sky)}, clamp(dot(worldNormal, ${vec(direction)}) * 0.5 + 0.5, 0.0, 1.0));
+}
+`);
+  }
 }
 
 /** Undo PlayCanvas's intensity curve below one, where it applies gamma to the scalar. */
