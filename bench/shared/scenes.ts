@@ -12,8 +12,9 @@ import { createAnimBlendUpdate } from './animblend.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
 import { buildPostScene, postEffects } from './post-scene.ts';
+import { buildChurn } from './churn-scene.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post', 'churn'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -554,6 +555,7 @@ export async function buildScene(name: string, params = new URLSearchParams()): 
       lights: [], lightPositions: new Float32Array(0),
     };
     case 'instances100k': return buildInstances100k();
+    case 'churn': return buildChurn();
     case 'skinned200': return buildSkinned200();
     case 'animblend': return buildAnimBlend();
     case 'lights500': return buildLights500();

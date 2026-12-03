@@ -7,6 +7,7 @@
 
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
+import type { ChurnStats } from '../shared/churn.ts';
 
 export interface AdapterOptions {
   width: number;
@@ -49,6 +50,7 @@ export interface Adapter {
 }
 
 export interface AdapterInfo {
+  churn?: ChurnStats;
   drawCalls?: number;
   triangles?: number;
   gpuBufferBytes?: number;

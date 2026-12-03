@@ -308,7 +308,7 @@ Eleven scene specifications are ready after B5 (`S1 shadows`, `S2 animblend`, `S
 
 The render driver runs `static10k:fog=1` for S7, `glass` and its controls for S13, and `ambient`, `ambient:hemi=0` and `ambient:ibl=0` for S15. The S9 information row uses `--engines zorza --scenes static10k:tier=low --res 1280x720`. The current `particles100k` workload has four emitters. S5 still needs the shared twenty-emitter workload and its soft-alpha control.
 
-`animblend` runs S2 with 300 characters, 60 joints and three sampled clips. The render driver also includes `physics-render` for S11 and `anchors` for S12. The harness also has S1 shadows, S3 material changes, S4 blending and masking, and S6 post effects, pending their hardware comparisons. S8 churn and S10 streaming are in development. S14 follows the analytic-sky decision.
+`animblend` runs S2 with 300 characters, 60 joints and three sampled clips. The render driver also includes `physics-render` for S11 and `anchors` for S12. S3 material changes, S4 blending and masking, and S8 instance replacement passed all 54 look comparisons on the release Mac. [Frames and capture records](../../bench/results/050-macos-render-parity.md#materials-and-instance-replacement). Hardware qualification continues for S1 shadows and S6 post effects. S10 streaming is in development. S14 follows the analytic-sky decision.
 
 S15 and S2 passed all 24 look comparisons in Chrome 158 at 1080p. [Ambient and animation blend results](../../bench/results/050-s15-s2-look-parity.md)
 

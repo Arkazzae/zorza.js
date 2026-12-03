@@ -32,6 +32,7 @@ import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harne
 import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
+import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { createRng } from '../shared/rng.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
@@ -133,6 +134,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let renderPost: (() => void) | null = null;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
+  let churn: ReturnType<typeof bindChurn> | undefined;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; array: Float32Array }[] = [];
   let bones: any[] = [];
@@ -281,7 +283,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       } else {
         renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
         renderer.debug.checkShaderErrors = false;
-        notes.push('WebGLRenderer: tone mapping and sRGB conversion inline in the material shaders, no HDR target; MSAA from the default framebuffer (antialias: true)');
+        notes.push('WebGLRenderer with antialiasing enabled');
       }
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
@@ -356,6 +358,17 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       }
       // Instances: one InstancedMesh per mesh, contiguous ranges of the neutral arrays.
       instanced = [];
+      if (s.churn) {
+        const mesh = new THREE.InstancedMesh(meshGeometry(s.meshes[s.churn.mesh]), materials[s.churn.material], CHURN_COUNT);
+        mesh.frustumCulled = false;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        scene3.add(mesh);
+        churn = bindChurn(s.churn, packedChurn(mesh.instanceMatrix.array, () => mesh.count, count => { mesh.count = count; }, (first, count) => {
+          mesh.instanceMatrix.addUpdateRange(first * 16, count * 16);
+          mesh.instanceMatrix.needsUpdate = true;
+        }));
+        notes.push('churn: handle-indexed live rows, compacted InstancedMesh draw count and updated matrix range');
+      }
       if (s.instances) {
         const inst = s.instances;
         let i = 0;
@@ -478,9 +491,11 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
-      if (s.post?.bloom || s.post?.dof) {
-        renderPost = extras.makePost(renderer, scene3, camera, width, height, s.post);
-        notes.push(`post: ${backend === 'webgpu' ? 'RenderPipeline' : 'EffectComposer'}, bloom ${s.post.bloom}, depth of field ${s.post.dof}`);
+      const linearBlend = backend === 'webgl2' && s.materials.some(m => m.alpha?.mode === 'blend');
+      if (s.post?.bloom || s.post?.dof || linearBlend) {
+        const effects = s.post ?? { bloom: false, dof: false };
+        renderPost = extras.makePost(renderer, scene3, camera, width, height, effects);
+        notes.push(`HDR ${backend === 'webgpu' ? 'RenderPipeline' : 'EffectComposer'} with final Neutral output, bloom ${effects.bloom}, depth of field ${effects.dof}`);
       }
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
@@ -489,6 +504,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     },
     sync(frame: number, pose: CameraPose) {
       swapMaterials?.(frame);
+      churn?.sync(frame);
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       updateShadowCamera?.();
@@ -531,6 +547,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         msaa: 4, hdrTarget: backend === 'webgpu' || renderPost !== null, toneMapping: 'NeutralToneMapping (PBR Neutral)',
         lightPath: updateLightTiles ? 'WebGL2 world-space tiles (all 500 lights)' : extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
         geometries: renderer?.info?.memory?.geometries, textures: renderer?.info?.memory?.textures,
+        ...(churn ? { churn: churn.stats() } : {}),
         ...(particles ? { particles: { alive: particles.alive, time: particles.time, uploadBytes: particles.alive * 32 } } : {}),
         notes,
       };
