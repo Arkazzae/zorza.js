@@ -65,11 +65,11 @@ Failed launches retry up to `--retries` (default 2) after cleaning up stray proc
 
 Every engine runs at `1920×1080` and `2560×1664` (DPR 1), 4× MSAA, Khronos PBR Neutral tone mapping, sRGB output, trilinear filtering with anisotropy 8, shadows and bloom off, environment and ambient off by default (`envIntensity: 0`), glTF point-light falloff `I / d² · (1 - (d/r)⁴)²`, and Lambert diffuse.
 
-Four differences can't be equalised without fighting an engine's design, so we document them openly:
+The adapters differ in these details:
 
 - Zorza (`rg11b10ufloat`) and `three-webgpu` (half-float) render into an HDR MSAA target and tone-map in a separate output pass, while `three-webgl`, Babylon, and PlayCanvas tone-map inline into the canvas.
-- PlayCanvas uses `16 / (d² + 1)` falloff without `1/π` on Lambert, so its adapter divides intensities by `16π`, compensates `< 1` intensity gamma, and passes sRGB light colors.
-- Zorza clears to its default `(0.012, 0.010, 0.009)` with ±1 LSB dither; the others clear to black without dither.
+- PlayCanvas uses the common inverse-square range window, normalized Lambert and correlated GGX visibility through the device's GLSL and WGSL chunks. The `:punctual=stock` variant preserves the old adapter for diagnosis. [PlayCanvas ShaderChunks API](https://api.playcanvas.com/engine/classes/ShaderChunks.html)
+- In timed runs, Zorza clears to `(0.012, 0.010, 0.009)` with ±1 LSB dither. Look parity sets the clear color to black in all rows.
 - On `particles100k`, each engine uses its normal path: Zorza's closed-form shader (120k ring slots, ~27 KB/frame upload), three.js's CPU-simulated instanced `Sprite` (~3.2 MB/frame upload), and Babylon's `GPUParticleSystem` compute path (120k slots, per-particle 8-bit tone-mapped add).
 
 ## How each adapter is set up
@@ -82,6 +82,10 @@ We use competent production practices in every engine (no strawmen):
 | three.js (`adapters/three-common.ts`) | Merged static chunks (`matrixAutoUpdate = false`), frustum culling on; `InstancedMesh` with `DynamicDrawUsage` and inline matrix compose (`frustumCulled = false`); `SkinnedMesh` + `Skeleton`; WebGPU `ClusteredLighting` (32 px tiles × 24 slices); WebGPU instanced `SpriteNodeMaterial` for particles |
 | Babylon.js (`adapters/babylon-common.ts`) | Right-handed CCW, `skipPointerMovePicking`, `blockMaterialDirtyMechanism`, frozen materials; frozen merged statics; thin instances (`thinInstanceBufferUpdated('matrix')`); `ClusteredLightContainer`; `:snapshot=fast` uses `SnapshotRenderingHelper` FAST mode; `GPUParticleSystem` for particles |
 | PlayCanvas (`adapters/playcanvas-common.ts`) | Engine-only `AppBase` driven by harness; merged 16 m static chunks; hardware instancing grouped by mesh and color (24 draws); `SkinInstance` over shared `Mesh`/`Skin`; clustered lighting (`lighting.maxLights = 501`, 24×4×24 cells) |
+
+The release runner includes both Babylon.js WebGPU rows. The FAST row records all eligible meshes at the initial camera pose, so moving the camera can reveal geometry after recording.
+
+`three-webgpu:batch=1` uses one `BatchedMesh` per material. With merged statics it batches the same 16 m chunks. With `merge=0` it batches each static placement with shared geometry where possible. Record this as its own timing row to measure the cost and benefit. [three.js BatchedMesh documentation](https://threejs.org/docs/pages/BatchedMesh.html)
 
 ## Clean and dirty launches
 
@@ -119,3 +123,5 @@ node tools/bench.ts --look-parity --scenes static10k,instances100k,load --out pa
 The comparison captures frames 60, 180 and 420 at 1080p, with an opaque black clear color. The load scene contributes its first completed frame. The report uses the glTF quality suite's display RGB measures with fixed limits of 6.17 mean and 18.46 local. Both references must agree before the Zorza.js frame can pass. A missing picture and a reference disagreement each leave the comparison unqualified.
 
 Results are stored in `bench/results/<name>-look-parity.{json,md}` with PNGs under `bench/.shots/<name>-look-parity/`. A custom `--res` supplies a diagnostic frame size.
+
+Use `--look-engine` to audit another adapter against the same reference frames. Examples include `three-webgpu:batch=1`, `babylon-webgpu:snapshot=fast`, and `playcanvas-webgpu`.
