@@ -26,6 +26,7 @@ cat > "$vendor/package.json" <<'JSON'
     "playcanvas": "2.24.3",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@dimforge/rapier3d-simd-compat": "0.21.0",
+    "@dimforge/rapier2d-compat": "0.21.0",
     "@babylonjs/havok": "1.3.14",
     "cannon-es": "0.20.0",
     "jolt-physics": "1.1.2",
@@ -40,7 +41,7 @@ npm install --no-audit --no-fund --ignore-scripts --loglevel=error
 node -e '
 const fs = require("fs");
 const out = {};
-for (const p of ["three", "@babylonjs/core", "@babylonjs/loaders", "playcanvas", "@dimforge/rapier3d-compat", "@dimforge/rapier3d-simd-compat", "@babylonjs/havok", "cannon-es", "jolt-physics", "esbuild"]) {
+for (const p of ["three", "@babylonjs/core", "@babylonjs/loaders", "playcanvas", "@dimforge/rapier3d-compat", "@dimforge/rapier3d-simd-compat", "@dimforge/rapier2d-compat", "@babylonjs/havok", "cannon-es", "jolt-physics", "esbuild"]) {
   out[p] = JSON.parse(fs.readFileSync(`node_modules/${p}/package.json`, "utf8")).version;
 }
 fs.writeFileSync("versions.json", JSON.stringify(out, null, 2) + "\n");
