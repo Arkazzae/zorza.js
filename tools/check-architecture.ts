@@ -107,6 +107,13 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   'src/physics': [
     { to: 'src/core', why: '§12: the module depends on src/core/ only' },
   ],
+  'src/physics2d': [
+    { to: 'src/core', why: '§12: the standalone XY solver uses only core' },
+  ],
+  'src/2d': [
+    { to: 'src/core', why: '§3: 2D handles and math' },
+    { to: 'src/gpu', why: '§3: the 2D renderer uses the shared GPU layer' },
+  ],
   'src/audio': [
     { to: 'src/core', why: '§3: audio depends on core only' },
     { to: 'src/gpu', why: '§3: plus gpu for uploads' },
@@ -176,6 +183,8 @@ export const PACKAGES_ALLOWED: readonly string[] = ['bench/'];
  */
 export const DETERMINISTIC: readonly { path: string; why: string }[] = [
   { path: 'src/physics/', why: '§12: the step path uses only + − × ÷ and Math.sqrt' },
+  { path: 'src/physics2d/', why: '§12: the XY step and snapshot replay are deterministic' },
+  { path: 'src/core/math/deterministic-angle.ts', why: '§12: both solvers use the same deterministic angle reduction' },
   { path: 'src/asset/pack-format.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
 ];
 

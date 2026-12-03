@@ -110,7 +110,7 @@ export const CONSUMER_CONFIGS: Readonly<Record<string, { options: Record<string,
   },
   'nodenext, no DOM': {
     options: { module: 'nodenext', moduleResolution: 'nodenext', lib: ['ES2023'] },
-    file: 'consumer-node.ts', what: 'core and physics, no lib.dom', browser: false,
+    file: 'consumer-node.ts', what: 'core and both physics entries, no lib.dom', browser: false,
   },
 };
 
@@ -121,6 +121,7 @@ const CONSUMER_TS = `import {
   type Camera, type Engine, type LightDesc, type MeshDesc, type PackContent, type Scene, type SceneContent,
 } from 'zorzajs';
 import { createAnimWorld, type AnimWorld } from 'zorzajs/anim';
+import { createEngine2D, type Engine2D } from 'zorzajs/2d';
 import { createAudio, dbToGain, type CreateAudioOptions } from 'zorzajs/audio';
 import { createActionMap, createInput, Key, type Input } from 'zorzajs/input';
 import { boxShape, sphereShape, World, type BodyDef } from 'zorzajs/physics';
@@ -129,6 +130,15 @@ import { mat4, quat, scalar, vec3, type Clock } from 'zorzajs/core';
 import { catmullRomCurve, cylinder, tube, type BuildOptions, type Geometry, type Model } from 'zorzajs/geometry';
 
 export interface Game { engine: Engine; scene: Scene; camera: Camera; input: Input; anim: AnimWorld; world: World }
+
+export async function start2D(canvas: HTMLCanvasElement): Promise<Engine2D> {
+  const engine = await createEngine2D(canvas);
+  const scene = engine.createScene();
+  const texture = engine.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
+  scene.addSprite({ texture });
+  engine.render(scene, engine.createCamera({ x: 0.5, y: 0.5 }));
+  return engine;
+}
 
 export async function start(canvas: HTMLCanvasElement, url: string): Promise<Game> {
   const engine: Engine = await createEngine(canvas);
@@ -193,6 +203,7 @@ export function model(): MeshDesc {
 
 const CONSUMER_NODE_TS = `import { quat, vec3 } from 'zorzajs/core';
 import { boxShape, RayHit, sphereShape, World } from 'zorzajs/physics';
+import { boxShape2D, circleShape2D, World2D, type BodyDef2D } from 'zorzajs/physics2d';
 
 export function run(): number {
   const world = new World();
@@ -204,12 +215,18 @@ export function run(): number {
   const hit = new RayHit();
   world.rayCast(0, 10, 0, 0, -1, 0, 20, hit);
   const q = quat.create();
-  return vec3.length(vec3.create(p[0], p[1], p[2])) + q[3]! + hit.distance;
+  const xy = new World2D();
+  xy.createCollider(xy.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(8, 1) });
+  const body: BodyDef2D = { position: [0, 2] };
+  xy.createCollider(xy.createBody(body), { shape: circleShape2D(0.5) });
+  xy.stepFixed();
+  return vec3.length(vec3.create(p[0], p[1], p[2])) + q[3]! + hit.distance + xy.stepCount;
 }
 `;
 
 // Plain Node: every entry at module load, then the math and a physics step.
 const NODE_CHECK = `import * as root from 'zorzajs';
+import { createEngine2D } from 'zorzajs/2d';
 import * as anim from 'zorzajs/anim';
 import * as audio from 'zorzajs/audio';
 import * as input from 'zorzajs/input';
@@ -217,6 +234,7 @@ import * as asset from 'zorzajs/asset';
 import * as geometry from 'zorzajs/geometry';
 import { vec3 } from 'zorzajs/core';
 import { World, boxShape, sphereShape } from 'zorzajs/physics';
+import { World2D, boxShape2D, circleShape2D } from 'zorzajs/physics2d';
 
 const cross = vec3.cross(vec3.create(), vec3.create(1, 0, 0), vec3.create(0, 1, 0));
 const world = new World();
@@ -226,15 +244,25 @@ for (let i = 0; i < 120; i++) world.step(1 / 60);
 const p = new Float64Array(3);
 world.getPosition(ball, p);
 const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
+const xy = new World2D();
+xy.createCollider(xy.createBody({ type: 'static', position: [0, -0.5] }), { shape: boxShape2D(8, 1) });
+const circle = xy.createBody({ position: [0, 2] });
+xy.createCollider(circle, { shape: circleShape2D(0.5) });
+for (let i = 0; i < 120; i++) xy.stepFixed();
+const y2d = xy.writePose(circle, new Float64Array(3))[1];
 process.stdout.write(JSON.stringify({
-  cross: Array.from(cross), y: p[1], steps: world.stepCount, vertices: mesh.vertexCount, submeshes: mesh.submeshes.length,
-  functions: [root.createEngine, root.createModel, root.geometry.box, anim.createAnimWorld, audio.createAudio, input.createInput, asset.openPack].map(f => typeof f),
+  cross: Array.from(cross), y: p[1], y2d, steps: world.stepCount, vertices: mesh.vertexCount, submeshes: mesh.submeshes.length,
+  functions: [root.createEngine, root.createModel, root.geometry.box, createEngine2D, anim.createAnimWorld, audio.createAudio, input.createInput, asset.openPack].map(f => typeof f),
 }));
 `;
 
 const page = (script: string): string =>
   `<!doctype html>\n<html><head><meta charset="utf-8"><title>check</title></head>\n<body><canvas></canvas><script type="module" src="./${script}"></script></body></html>\n`;
 const VITE_PAGES: Readonly<Record<string, { what: string; main: string }>> = {
+  '2d': {
+    what: 'createEngine2D only',
+    main: `import { createEngine2D } from 'zorzajs/2d';\nconst canvas = document.querySelector('canvas');\ncreateEngine2D(canvas).then(engine => console.log(engine.stats));\n`,
+  },
   engine: {
     what: 'createEngine only',
     main: `import { createEngine } from 'zorzajs';\nconst canvas = document.querySelector('canvas');\ncreateEngine(canvas).then(engine => console.log(engine.caps));\n`,
@@ -352,12 +380,12 @@ function checkNode(consumer: string): Outcome {
   writeFileSync(join(consumer, 'node-check.js'), NODE_CHECK);
   const r = run(process.execPath, ['node-check.js'], consumer);
   if (r.status !== 0) return { name: 'Node', ok: false, detail: `node-check.js failed:\n${r.stderr || r.stdout}` };
-  const out = JSON.parse(r.stdout) as { cross: number[]; y: number; steps: number; vertices: number; submeshes: number; functions: string[] };
+  const out = JSON.parse(r.stdout) as { cross: number[]; y: number; y2d: number; steps: number; vertices: number; submeshes: number; functions: string[] };
   const ok = out.cross.join() === '0,0,1' && out.steps === 120 && out.y > 0.45 && out.y < 0.55 && out.functions.every(f => f === 'function') &&
-    out.vertices === 24 + 9 * 5 && out.submeshes === 2;
+    Math.abs(out.y2d - 0.5) < 0.005 && out.vertices === 24 + 9 * 5 && out.submeshes === 2;
   return {
     name: 'Node', ok,
-    detail: `Node ${process.versions.node}: 8 entries imported; vec3.cross(x, y) = [${out.cross.join(', ')}]; a ball dropped from y = 2 rests at y = ${out.y.toFixed(3)} after ${out.steps} steps; ` +
+    detail: `Node ${process.versions.node}: 10 entries imported. Cross [${out.cross.join(', ')}], resting heights after ${out.steps} steps: 3D ${out.y.toFixed(3)}, 2D ${out.y2d.toFixed(3)}. ` +
       `a model of a box and a sphere built into ${out.vertices} vertices in ${out.submeshes} submeshes`,
   };
 }

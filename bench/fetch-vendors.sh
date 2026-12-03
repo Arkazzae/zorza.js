@@ -28,6 +28,7 @@ cat > "$vendor/package.json" <<'JSON'
     "playcanvas": "2.24.3",
     "@dimforge/rapier3d-compat": "0.21.0",
     "@dimforge/rapier3d-simd-compat": "0.21.0",
+    "@dimforge/rapier2d-compat": "0.21.0",
     "@babylonjs/havok": "1.3.14",
     "cannon-es": "0.20.0",
     "jolt-physics": "1.1.2",

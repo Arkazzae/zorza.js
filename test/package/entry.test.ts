@@ -25,10 +25,12 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
 /** Subpath → the source file it serves. */
 const ENTRIES: Readonly<Record<string, string>> = {
   '.': 'src/index.ts',
+  './2d': 'src/2d/index.ts',
   './anim': 'src/anim/index.ts',
   './audio': 'src/audio/index.ts',
   './input': 'src/input/index.ts',
   './physics': 'src/physics/index.ts',
+  './physics2d': 'src/physics2d/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './geometry': 'src/asset/geometry.ts',
   './core': 'src/core/index.ts',
@@ -61,6 +63,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
     ],
   },
+  './2d': {
+    values: ['createEngine2D', 'Camera2D'],
+    types: ['Engine2D', 'EngineOptions2D', 'Stats2D', 'Scene2D', 'SpriteOptions2D', 'LineOptions2D', 'Texture2D', 'Point2D'],
+  },
   './anim': {
     values: ['createSkeleton', 'createClip', 'clipMask', 'compileGraph', 'createAnimWorld', 'createTwoBoneIK', 'createLookAt', 'createSpringChain', 'createMask', 'pushAnimEvent'],
     types: ['AnimWorld', 'AnimInstance', 'JointSink', 'Skeleton', 'Pose'],
@@ -81,6 +87,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'EVENT_WATER_ENTER', 'EVENT_WATER_EXIT',
     ],
     types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats', 'WaterDef', 'GerstnerWave'],
+  },
+  './physics2d': {
+    values: ['World2D', 'RayHit2D', 'circleShape2D', 'boxShape2D', 'convexShape2D', 'CONTACT_BEGIN_2D', 'CONTACT_END_2D', 'SENSOR_ENTER_2D', 'SENSOR_EXIT_2D'],
+    types: ['BodyDef2D', 'ColliderDef2D', 'WorldOptions2D', 'Shape2D', 'WorldStats2D', 'QueryFilter2D', 'Events2D'],
   },
   './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError'], types: ['PackContent'] },
   './geometry': {
@@ -277,7 +287,7 @@ test('physics shape factories use full dimensions and replace the old exports', 
 });
 
 test('the entries this package adds only re-export, so a bundler drops what a game does not import', () => {
-  for (const file of ['src/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts']) {
+  for (const file of ['src/index.ts', 'src/2d/index.ts', 'src/core/index.ts', 'src/asset/geometry.ts']) {
     const t = lex(readFileSync(join(ROOT, file), 'utf8'));
     for (let i = 0; i < t.length;) {
       assert.ok(isId(t[i], 'export'), `${file}:${t[i].line}: only \`export … from\` statements belong in an entry`);
@@ -300,6 +310,15 @@ test('every file an entry reaches is in "files", so a git install has it', () =>
       assert.ok(pkg.files.some(dir => path.startsWith(`${dir}/`)), `${file} reaches ${path}, which "files" leaves out`);
     }
   }
+});
+
+test('the 2D and 3D package entry graphs stay independent', () => {
+  const two = [...reach(join(ROOT, ENTRIES['./2d']))].map(rel);
+  const three = [...reach(join(ROOT, ENTRIES['.']))].map(rel);
+  assert.ok(two.every(file => !file.startsWith('src/render/') && file !== 'src/engine.ts'));
+  assert.ok(three.every(file => !file.startsWith('src/2d/')));
+  const solver = [...reach(join(ROOT, ENTRIES['./physics2d']))].map(rel);
+  assert.ok(solver.every(file => file.startsWith('src/physics2d/') || file.startsWith('src/core/')));
 });
 
 test('the WebGPU flag globals the sources use are declared, on every path that uses them', () => {

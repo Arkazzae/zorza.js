@@ -16,7 +16,7 @@ Goal 1 was the whole of 0.5.0 until an outside review of `dev` found that the fi
 - **The engine's invariants stand.** Zero steady-state allocations, no pipeline compiled after `createScene`, no dependencies, no WebAssembly. A piece that touches a frame path proves them again with the existing tests.
 - **One piece is one change that can be verified and reverted alone.** Each piece below names its acceptance and how it is verified.
 - **Timings run one at a time on a quiet machine.** Pieces that only edit documentation or tools may overlap; anything that measures does not.
-- **Nothing new is started.** 0.5.0 finishes what was stopped when 0.4.0 shipped (track C) and the design pieces that a gated scene depends on (see [Unfinished designs](#unfinished-designs)). Everything else that is designed and not built waits. Where each piece goes is a proposal, see Q16.
+- **Feature scope.** 0.5.0 finishes what was stopped when 0.4.0 shipped (track C), the design pieces that a gated scene depends on, and the native 2D renderer (track D). [Unfinished designs](#unfinished-designs) records the remaining proposals.
 
 ## Preconditions
 
@@ -35,6 +35,7 @@ Goal 1 was the whole of 0.5.0 until an outside review of `dev` found that the fi
 | `T` | The packer inside the npm package, a tested TypeScript range, checks on `dev` | `T1`–`T7` | No |
 | `V` | A README with code in it, docs that describe what installs, a glTF support table | `V1`–`V6` | No |
 | `G` | Glass finished and a quality suite with no unexplained difference | Glass steps of [design 20](../design/20-custom-shaders.md), second UV set | No |
+| `D` | Native WebGPU 2D entry, standalone rigid-body solver and Pyre pilot | [Native 2D plan](plan-2d.md) | No |
 | `B` | Bench fixes and measurement tools | `B1`–`B9` | No |
 | `S` | New benchmark scenes | `S1`–`S15` | No |
 | `R` | Clean baselines | `R1`–`R2` | No |
@@ -233,6 +234,10 @@ The comparison table carries only numbers printed by the macOS release run F2. T
 
 **Quality gate.** Each Khronos case in the quality registry either agrees or is listed in V3 as unsupported, with the reason.
 
+## D. Native WebGPU 2D and rigid-body physics
+
+The `zorzajs/2d` entry covers an orthographic camera, atlas sprites, lines and texture uploads during play. The Pyre pilot compares the packaged module with the activity's Canvas2D path on the same simulated state. The standalone `zorzajs/physics2d` entry supplies XY rigid bodies, contacts, sensors, queries, circle CCD and deterministic replay. Both entries and their reproducible fixtures land before R1. The [2D plan](plan-2d.md) defines the API and release checks.
+
 ## Unfinished designs
 
 Every design in [docs/design](../design/README.md) has parts that are not built. This table places each of them. "After the gate" means after the release run: once R1 has run, only optimizations and fixes change the engine.
@@ -247,7 +252,7 @@ Every design in [docs/design](../design/README.md) has parts that are not built.
 | [18: particles](../design/18-particles.md) | GPU billboard particles | Volume emitters, mesh particles, ribbons, compute simulation | After the gate |
 | [19: vertex deformation](../design/19-vertex-deformation.md) | – | Becomes the `vertex` hook of design 20 | With the ladder |
 | [16: text and UI](../design/16-text-and-ui.md) | HTML anchors | Engine-drawn text and a UI tree | After the gate |
-| WebGL 2 tier and transparent canvas (`ARCHITECTURE.md` §1) | – | Unscheduled | Not in 0.5.0 |
+| WebGL 2 tier and transparent canvas (`ARCHITECTURE.md` §1) | – | [Proposed for 0.6.0](plan-0.6.0.md) | Not in 0.5.0 |
 
 The owner can pull any "after the gate" row into 0.5.0. A pulled piece lands before R1 and brings a bench scene with it, or it waits.
 
@@ -434,7 +439,7 @@ Run the [terrain comparison](../../bench/quality/README.md#terrain-comparison-fo
 
 ### Physics gate
 
-Physics is gated on equal correctness: configurations that pass the `CANDIDATES` stacks and `disc-ccd` are compared on mean step time in Node and Chrome, with the default-settings table published alongside.
+3D physics configurations that pass the `CANDIDATES` stacks and `disc-ccd` are compared on mean step time in Node and Chrome, with the default-settings table published alongside. The new XY solver must pass its stack, platform, sensor and thin-wall fixtures and match the Node and Chrome replay digest, including continuation from snapshots. [2D physics fixtures](plan-2d.md#initial-physics-fixtures)
 
 ### First-use gate
 
@@ -467,7 +472,7 @@ The order follows from four constraints.
 | ---: | --- | --- |
 | 0 | T5; C1–C3 | Checks run on `dev`; the stopped work is pushed; 0.4.0 has had its full check, and 0.4.1 is out if the check confirmed a defect |
 | 1 | C4 and C5 (physics); C6, then C7 (render); T1, T4, T6, T7; V2, V3; B1–B5, which touch only the bench harness; O9.2 and O9.3, which change no engine code | The stopped work is on `dev`; the bench tells a clean launch from a dirty one; the physics candidates are ranked |
-| 2 | A3's test first (it lists the collisions), then A1 → A2 → A5, with A4's list going to the owner in parallel; V1 (needs A1); accepted A4 fixes; B6–B9; S scenes that are ready; environments A4 and the later glass steps | The first-use gate passes; the API is final for 0.5.0; every ready scene runs in all four engines with look parity |
+| 2 | A3's test first (it lists the collisions), then A1 → A2 → A5, with A4's list going to the owner in parallel; V1 (needs A1); accepted A4 fixes; B6–B9; S scenes that are ready; environments A4 and the later glass steps; D renderer and benchmark | The first-use gate passes, the 0.5.0 API is final, and the 3D scenes selected for the gate have look parity. Track D has its own visual and package checks. |
 | 3 | R1, then R2 | Noise margins are fixed; every loss is a number from a clean run |
 | 4 | O1–O10+ with O9.4 and O9.5, one at a time, each A/B'd against the tree before it; T2, T3, V4, V5 | Every gated cell wins or is at floor |
 | 5 | F2, F3, V6, F4 | 0.5.0 is on npm `latest` and the default branch shows it |

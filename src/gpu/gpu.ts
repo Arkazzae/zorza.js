@@ -38,7 +38,12 @@ export interface Gpu {
   readonly onError: ((message: string) => void) | null;
 }
 
-export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}): Promise<Gpu> {
+/** Canvas configurations use the unorm format and can opt into this compatible view. */
+export function srgbCanvasView(format: GPUTextureFormat): GPUTextureFormat {
+  return format === 'bgra8unorm' ? 'bgra8unorm-srgb' : 'rgba8unorm-srgb';
+}
+
+export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false): Promise<Gpu> {
   // The request checkSupport makes; no adapter throws an EngineError naming the reason (a fallback adapter starts).
   const result = await requestAdapter(options.powerPreference ?? 'high-performance');
   const adapter = result.adapter;
@@ -52,10 +57,19 @@ export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, opt
     requiredLimits[name] = adapter.limits[name];
   }
   const device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits, label: 'zorza' });
-  const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
-  if (!context) throw new EngineError('Could not create a WebGPU canvas context.');
-  const format = navigator.gpu.getPreferredCanvasFormat();
-  context.configure({ device, format, alphaMode: 'opaque' });
+  let context: GPUCanvasContext, format: GPUTextureFormat;
+  try {
+    const target = canvas.getContext('webgpu') as GPUCanvasContext | null;
+    if (!target) throw new EngineError('Could not create a WebGPU canvas context.');
+    context = target;
+    format = navigator.gpu.getPreferredCanvasFormat();
+    const config: GPUCanvasConfiguration = { device, format, alphaMode: 'opaque' };
+    if (srgbView) config.viewFormats = [srgbCanvasView(format)];
+    context.configure(config);
+  } catch (error) {
+    device.destroy();
+    throw error;
+  }
 
   const report = (message: string): void => {
     gpu.errorCount++;

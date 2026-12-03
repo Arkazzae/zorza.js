@@ -1,0 +1,91 @@
+import { spawnSync } from 'node:child_process';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { arch, cpus, platform, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { build } from '../../tools/build.ts';
+import type { comparePhysics2D } from './compare.ts';
+
+type Report = Awaited<ReturnType<typeof comparePhysics2D>>;
+type BrowserReport = { chrome: { version: string }; stats: Report };
+const root = fileURLToPath(new URL('../..', import.meta.url));
+
+function setting(value: string | undefined, max: number): number | undefined {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`expected an integer in [1, ${max}], received ${value}`);
+  return n;
+}
+
+function positive(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (!(n > 0) || !Number.isFinite(n)) throw new Error(`expected a positive finite number, received ${value}`);
+  return n;
+}
+
+const { values } = parseArgs({
+  options: {
+    reps: { type: 'string', default: '5' },
+    'rapier-iterations': { type: 'string' },
+    'rapier-stack-frequency': { type: 'string' },
+    'zorza-iterations': { type: 'string' },
+    'rapier-length-unit': { type: 'string' },
+    'rapier-ccd-length-unit': { type: 'string' },
+    'rapier-dir': { type: 'string', default: join(root, 'bench/.vendor/node_modules/@dimforge/rapier2d-compat') },
+    'no-browser': { type: 'boolean', default: false },
+    out: { type: 'string' },
+  },
+});
+const reps = setting(values.reps, 31)!, zorza = setting(values['zorza-iterations'], 128);
+const rapier = {
+  iterations: setting(values['rapier-iterations'], 128),
+  stackFrequency: positive(values['rapier-stack-frequency']),
+  lengthUnit: positive(values['rapier-length-unit']),
+  ccdLengthUnit: positive(values['rapier-ccd-length-unit']),
+};
+const vendor = resolve(values['rapier-dir']);
+const manifest = JSON.parse(await readFile(join(vendor, 'package.json'), 'utf8').catch(() => {
+  throw new Error('Rapier 2D is missing. Run sh bench/fetch-vendors.sh or pass --rapier-dir <package>.');
+})) as { name?: string; version?: string };
+if (manifest.name !== '@dimforge/rapier2d-compat' || manifest.version !== '0.21.0') {
+  throw new Error('The benchmark requires @dimforge/rapier2d-compat 0.21.0.');
+}
+
+const stage = await mkdtemp(join(tmpdir(), 'zorza-physics2d-'));
+try {
+  await build({ root, outDir: stage, dirs: ['src', 'shaders', 'bench/physics2d', 'examples/physics2d'] });
+  await writeFile(join(stage, 'package.json'), '{ "type": "module" }\n');
+  await copyFile(join(vendor, 'dist/rapier.mjs'), join(stage, 'bench/physics2d/rapier2d.js'));
+
+  const moduleUrl = pathToFileURL(join(stage, 'bench/physics2d/compare.js')).href;
+  const compare = await import(moduleUrl) as { comparePhysics2D: typeof comparePhysics2D };
+  const node = await compare.comparePhysics2D(reps, rapier, zorza);
+  let browser: BrowserReport | null = null;
+  if (!values['no-browser']) {
+    const params = new URLSearchParams({ reps: String(reps) });
+    if (rapier.iterations !== undefined) params.set('rapier', String(rapier.iterations));
+    if (rapier.stackFrequency !== undefined) params.set('stackFrequency', String(rapier.stackFrequency));
+    if (zorza !== undefined) params.set('zorza', String(zorza));
+    if (rapier.lengthUnit !== undefined) params.set('length', String(rapier.lengthUnit));
+    if (rapier.ccdLengthUnit !== undefined) params.set('ccdLength', String(rapier.ccdLengthUnit));
+    const result = spawnSync(process.execPath, [join(root, 'tools/shot.ts'), '--root', stage,
+      '--page', 'bench/physics2d/index.html', '--mode', 'plain', '--url-params', params.toString(),
+      '--size', '480x240', '--frames', '2', '--out', join(stage, 'run.png')], { encoding: 'utf8', timeout: 120_000 });
+    if (result.status !== 0) throw new Error(result.stderr || result.stdout || result.error?.message || 'Chrome benchmark failed.');
+    browser = JSON.parse(result.stdout) as BrowserReport;
+  }
+  const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
+  const dirty = Boolean(spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).stdout?.trim());
+  const report = {
+    revision, dirty, platform: platform(), architecture: arch(), cpu: cpus()[0]?.model,
+    nodeVersion: process.version, chromeVersion: browser?.chrome.version, node, chrome: browser?.stats,
+  };
+  const json = JSON.stringify(report, null, 2) + '\n';
+  if (values.out) await writeFile(resolve(values.out), json);
+  process.stdout.write(json);
+  if ([node, browser?.stats].some(result => result?.scenes.some(scene => scene.rows.some(row => !row.quality.ok)))) process.exitCode = 1;
+} finally {
+  await rm(stage, { recursive: true, force: true });
+}

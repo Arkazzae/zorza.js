@@ -8,6 +8,8 @@ Every engine runs the same scenes, built from one engine-neutral description, ti
 | --- | --- | --- |
 | Render (`--suite render`) | [bench/render.md](render.md) | Frame CPU split, GPU time, uncapped FPS, heap allocations, and cold load across 7 scenes |
 | Physics (`--suite physics`) | [bench/physics/README.md](physics/README.md) | Step time, settling accuracy, overlap, determinism, bundle size, and heap growth across 11 scenes |
+| 2D physics | [Rapier comparison](physics2d/README.md) | Matched-quality rigid-body workloads in Node and Chrome |
+| 2D renderer | [Canvas2D comparison](render2d/README.md) | Pixel parity, CPU paint, frame intervals, uploads and WebGPU pass time |
 | Quality (`--suite quality`) | [bench/quality/README.md](quality/README.md) | Visual agreement against three.js and Babylon.js across 51 cases based on Khronos glTF assets (not timed) |
 
 ### HDR lighting in the frame benchmark
