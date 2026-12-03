@@ -75,7 +75,7 @@ The report reads linear floating-point RGB before tone mapping for the first fou
 
 Pass `--terrain-textures /path/to/textures` to supply `grass.webp` and `soil.webp`. The fixture derives a 256² height image from albedo luminance and matches the normal scale at the camera's focus plane. Pass `--panorama /path/to/capture.json` to supply a shared equirectangular image. The metadata contains `width`, `height` and `sha256`. The adjacent `capture.rgbf` contains top-down interleaved little-endian float32 linear RGB. Run with `--source constant` for the uniform HDR control.
 
-Run with `--terrain --fog-space srgb` to compare Zorza's display-space fog with Three.js WebGL. The fog stages read the shared sRGB fog colour directly, and the earlier stages still sample the linear scene targets. This run writes to `bench/.shots/terrain-srgb/` by default.
+Run with `--terrain --fog-space srgb` to compare Zorza's display-space fog with Three.js WebGL. The fog stages read the shared sRGB fog colour directly, and the earlier stages still sample the linear scene targets. This run writes to `bench/.shots/terrain-srgb/` by default. The release Mac records are in the [terrain RGB report](../results/050-terrain-rgb.md).
 
 ## What's in the 51 cases
 
