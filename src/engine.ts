@@ -35,7 +35,7 @@ import { fail } from './core/assert.ts';
 import { createCamera, type Camera } from './scene/camera.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
-  renderFrame, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
+  renderFrame, type RenderOutputOverride, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
 } from './render/renderer.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
@@ -611,6 +611,8 @@ function destroyedEngine(what: string): never {
 }
 
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
+  const outputSymbol = Symbol.for('zorzajs.bench.renderOutput');
+  const output = (options as EngineOptions & { [outputSymbol]?: RenderOutputOverride })[outputSymbol];
   const knobs = knobsFor(options.tier);
   const gpu = await createGpu(canvas, { ...options.gpu, onError: options.onError });
   let renderer: Renderer;
@@ -675,7 +677,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     rs.exposure = scene.exposure;
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
-    renderFrame(r, rs, camera, time);
+    renderFrame(r, rs, camera, time, output);
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;

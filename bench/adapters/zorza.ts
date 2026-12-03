@@ -18,7 +18,9 @@ import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene, TextureData } from '../shared/types.ts';
-import { POST_APERTURE, POST_BLOOM, POST_BLOOM_RADIUS, POST_FOCUS, POST_MAX_BLUR } from '../shared/post-scene.ts';
+import { POST_APERTURE, POST_BLOOM, POST_BLOOM_RADIUS, POST_FOCUS, POST_MAX_BLUR, postEffects } from '../shared/post-scene.ts';
+import { createOpticalPresentation } from '../shared/optical-present.ts';
+import type { RenderOutputOverride } from '../../src/render/renderer.ts';
 import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import type { LoadedScene } from '../shared/load-scene.ts';
@@ -58,12 +60,21 @@ function material(m: MaterialData): MaterialDesc {
 const pointLight = (p: ArrayLike<number>, color: readonly number[], intensity: number, range: number): LightDesc =>
   ({ kind: 'point', position: [p[0], p[1], p[2]], color: [color[0], color[1], color[2]], intensity, range, layer: 0 });
 
-function createBenchmarkEngine(canvas: HTMLCanvasElement, options: EngineOptions & { tier: Tier }, opaqueColor: QualityKnobs['opaqueColor'] | null): Promise<Engine> {
-  if (opaqueColor === null) return createEngine(canvas, options);
+const renderOutput = Symbol.for('zorzajs.bench.renderOutput');
+
+function createBenchmarkEngine(
+  canvas: HTMLCanvasElement, options: EngineOptions & { tier: Tier; [renderOutput]?: RenderOutputOverride },
+  opaqueColor: QualityKnobs['opaqueColor'] | null,
+): Promise<Engine> {
+  const shared = options[renderOutput];
+  if (opaqueColor === null && !shared) return createEngine(canvas, options);
   const tiers = TIERS as Record<Tier, QualityKnobs>;
   const original = tiers[options.tier];
   // createEngine captures the tier record synchronously, before requesting a device.
-  tiers[options.tier] = { ...original, opaqueColor };
+  tiers[options.tier] = {
+    ...original, ...(opaqueColor !== null ? { opaqueColor } : {}),
+    ...(shared ? { msaa: 1, depthOfField: shared.depth } : {}),
+  };
   try {
     return createEngine(canvas, options);
   } finally {
@@ -93,6 +104,8 @@ export function createAdapter(): Adapter {
   const notes: string[] = [];
   let mergeStatics = true;
   let parity = false, streaming = false;
+  let presentOptics: RenderOutputOverride['encode'] | undefined, presentedOptics = false;
+  let sharedWidth = 0, sharedHeight = 0;
   let prefetched: Promise<Awaited<ReturnType<Awaited<ReturnType<typeof fetchPackStream>>['content']>>[]> | null = null;
 
   const adapter: Adapter = {
@@ -108,9 +121,20 @@ export function createAdapter(): Adapter {
       if (opaqueColor !== null && opaqueColor !== 'exact' && opaqueColor !== 'previous') {
         throw new Error('opaqueColor expects exact or previous');
       }
+      const optics = o.params.get('scene') === 'post' ? postEffects(o.params) : null;
+      const output: RenderOutputOverride | undefined = optics?.shared ? {
+        depth: optics.dof,
+        encode(encoder, surface, color, depth) {
+          if (!presentOptics) throw new Error('Zorza shared optics is not ready');
+          presentOptics(encoder, surface, color, depth);
+          presentedOptics = true;
+        },
+      } : undefined;
+      if (output) { sharedWidth = o.width; sharedHeight = o.height; }
       engine = await createBenchmarkEngine(canvas, {
         tier: tier as Tier, fixedDt: 1 / 60, timestamps: false,
         onError: (m: string) => console.error(`zorza: ${m}`),
+        [renderOutput]: output,
       }, opaqueColor);
       engine.resize(o.width, o.height, 1);
       // Everything the competitors do not do is off: no bloom, depth of field, grading, vignette,
@@ -200,6 +224,11 @@ export function createAdapter(): Adapter {
       if (parity) es.clearColor.fill(0);
       es.exposure = 1;
       device = es.internal.dynamic.device;
+      if (s.post?.shared) {
+        presentOptics = await createOpticalPresentation(device, navigator.gpu.getPreferredCanvasFormat(), sharedWidth, sharedHeight, s.post,
+          { mode: 'infinite-reverse-z', near: s.near, far: s.far });
+        notes.push('shared optics, single-sample HDR');
+      }
       const churnSpec = s.churn;
       if (churnSpec) {
         churn = bindChurn(churnSpec, {
@@ -267,7 +296,7 @@ export function createAdapter(): Adapter {
           return handle;
         }, (handle, index) => es.setMaterial(handle, index));
       }
-      if (s.post) {
+      if (s.post && !s.post.shared) {
         if (s.post.dof && !TIERS[engine.stats.tier as Tier].depthOfField) throw new Error('Zorza post depth of field needs the high or ultra tier');
         Object.assign(engine.post, {
           bloom: s.post.bloom ? POST_BLOOM : 0, bloomRadius: POST_BLOOM_RADIUS, dither: 0,
@@ -316,6 +345,7 @@ export function createAdapter(): Adapter {
     },
     render(_frame: number, now: number) {
       engine.frame(es, camera, now);
+      if (presentOptics && !presentedOptics) throw new Error('Zorza engine build does not support S6 shared optics');
       drawLabels?.();
     },
     flush() { return device.queue.onSubmittedWorkDone(); },

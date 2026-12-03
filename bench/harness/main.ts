@@ -102,6 +102,11 @@ const bench = {
   },
   /** Reference CPU and GPU workloads (bench/harness/calibrate.ts); call with the loop paused. */
   calibrate: (): ReturnType<typeof calibrate> => { pause(); return calibrate(); },
+  async checkOpticalReference() {
+    pause();
+    const { checkOpticalWebGpu } = await import('../quality/check-optical-webgpu.ts');
+    return checkOpticalWebGpu();
+  },
   streaming() {
     return flight ? {
       ...flight.report(),

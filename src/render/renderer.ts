@@ -665,8 +665,14 @@ export interface FrameTime {
 
 const displayClearColor = new Float64Array(3);
 
+/** Internal alternate output for benchmark runs with single-sample HDR targets. */
+export interface RenderOutputOverride {
+  readonly depth: boolean;
+  encode(encoder: GPUCommandEncoder, canvas: GPUTextureView, color: GPUTextureView, depth?: GPUTextureView): void;
+}
+
 /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
-export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime): void {
+export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void {
   const device = r.device, stats = r.stats;
   const c0 = performance.now();
   // A bad write to Scene.ambient is reported once (r.reportError) and the cube keeps its last valid light.
@@ -733,7 +739,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     r.post.outputDirty = false;
   }
   // The main pass keeps its depth only on frames something reads the scene depth.
-  r.fpass.depth.depthStoreOp = r.post.needsDepth ? 'store' : 'discard';
+  r.fpass.depth.depthStoreOp = r.post.needsDepth || output?.depth ? 'store' : 'discard';
+  if (output?.depth && r.fpass.split) r.fpass.depthB.depthStoreOp = 'store';
   scene.dynamicResources.drawBindGroup = dyn.bindGroup; // replaced when the dynamic set grows
   scene.dynamicResources.morphDrawBindGroup = dyn.morphBindGroup;
   const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
@@ -761,10 +768,14 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);
   const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
-  executePost(r.post, encoder, targets);
-  executeOutputPass(r.output, encoder, canvasView(r));
+  if (output) {
+    output.encode(encoder, canvasView(r), targets.sceneView!, output.depth ? targets.depthView! : undefined);
+  } else {
+    executePost(r.post, encoder, targets);
+    executeOutputPass(r.output, encoder, canvasView(r));
+  }
   // Timer slots written this frame; a pass that did not run must not feed the span.
-  r.timer.frameMask = (1 << PASS_MAIN) | (1 << PASS_OUTPUT) | r.post.passMask | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask
+  r.timer.frameMask = (1 << PASS_MAIN) | (output ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask
     | (ambientMade ? 1 << PASS_AMBIENT : 0);
   resolveTimer(r.timer, encoder);
   r.submitList[0] = encoder.finish();

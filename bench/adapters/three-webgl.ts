@@ -12,6 +12,7 @@ import type { Adapter } from '../harness/adapter.ts';
 import { POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, POST_MAX_BLUR, THREE_POST_BLOOM_RADIUS, postBlurPixels, type PostEffects } from '../shared/post-scene.ts';
 
 function makePost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, effects: PostEffects): () => void {
+  if (effects.shared) throw new Error('S6 shared optics currently requires WebGPU');
   const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));

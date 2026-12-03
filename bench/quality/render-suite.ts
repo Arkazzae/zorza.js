@@ -82,10 +82,12 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
         const page = await h.openPage(browser, h.pageUrl(engine, scene, server.port), width, height);
         await h.waitReady(page, 300000);
         const images = new Map<Frame, CapturedFrame>();
-        const isChurn = scene.split(':')[0] === 'churn';
-        const [baseScene, variants] = scene.split(':');
-        const isS5 = baseScene === 'particles';
-        const soft = new URLSearchParams(variants).get('soft') !== '0';
+        const [sceneName, query] = scene.split(':');
+        const isChurn = sceneName === 'churn';
+        const sceneParams = new URLSearchParams(query);
+        const isS5 = sceneName === 'particles';
+        const soft = sceneParams.get('soft') !== '0';
+        const opticalDiagnostic = sceneName === 'post' && (sceneParams.get('point') === '1' || sceneParams.get('optics') === 'shared');
         const take = async (frame: Frame, restored = false): Promise<CapturedFrame> => {
           const result = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, clip: { x: 0, y: 0, width, height, scale: 1 } });
           const health = await h.checkHealth(page, `after parity frame ${frame}`);
@@ -103,7 +105,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           return { path: relative(options.root, path), picture, churn, particle };
         };
         for (const frame of frames) {
-          if (frame !== 'first') await page.evaluate(`__bench.runTo(${frame})`);
+          if (frame !== 'first') await page.evaluate(`__bench.${opticalDiagnostic ? 'renderAt' : 'runTo'}(${frame})`);
           images.set(frame, await take(frame));
         }
         if ((isChurn || isS5) && typeof frames[0] === 'number') {

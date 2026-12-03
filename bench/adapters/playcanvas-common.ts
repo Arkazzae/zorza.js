@@ -28,6 +28,7 @@ import { CameraFrame } from 'playcanvas/build/playcanvas/src/extras/render-passe
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import { POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, postBlurPixels } from '../shared/post-scene.ts';
+import { createOpticalPresentation } from '../shared/optical-present.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
@@ -60,6 +61,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let width = 0, height = 0;
   let prefetched: Promise<ArrayBuffer> | null = null;
   let postFrame: CameraFrame | null = null;
+  let presentOptics: (() => void) | null = null;
   let drawCallsLast = 0;
 
   const srgbColor = (c: readonly number[]): any => new pc.Color(toSrgb(c[0]), toSrgb(c[1]), toSrgb(c[2]));
@@ -376,7 +378,26 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         notes.push('particles: 20 hardware instance plume draws and one soft control, closed-form vertex motion, linear HDR composition');
       }
       const linearBlend = s.closedFormParticles || s.materials.some(m => m.alpha?.mode === 'blend');
-      if (s.post?.bloom || s.post?.dof || linearBlend) {
+      if (s.post?.shared) {
+        if (backend !== 'webgpu') throw new Error('S6 shared optics currently requires WebGPU');
+        const colorTexture = new pc.Texture(device, { width, height, format: pc.PIXELFORMAT_RGBA16F, mipmaps: false });
+        const depthTexture = s.post.dof ? new pc.Texture(device, { width, height, format: pc.PIXELFORMAT_DEPTH, mipmaps: false }) : null;
+        const target = new pc.RenderTarget({ colorBuffer: colorTexture, depthBuffer: depthTexture, depth: true, samples: 1 });
+        camera.camera.renderTarget = target;
+        camera.camera.toneMapping = pc.TONEMAP_NONE;
+        camera.camera.gammaCorrection = pc.GAMMA_NONE;
+        const color: GPUTextureView = colorTexture.impl.gpuTexture.createView();
+        const depth: GPUTextureView | undefined = depthTexture?.impl.gpuTexture.createView({ aspect: 'depth-only' });
+        const gpu: GPUDevice = device.wgpu, context: GPUCanvasContext = device.gpuContext;
+        const present = await createOpticalPresentation(gpu, device.canvasConfig.format, width, height, s.post,
+          { mode: 'forward-z', near: s.near, far: s.far });
+        presentOptics = () => {
+          const encoder = gpu.createCommandEncoder();
+          present(encoder, context.getCurrentTexture().createView(), color, depth);
+          gpu.queue.submit([encoder.finish()]);
+        };
+        notes.push('shared optics, single-sample HDR');
+      } else if (s.post?.bloom || s.post?.dof || linearBlend) {
         postFrame = new CameraFrame(app, camera.camera);
         postFrame.rendering.samples = device.samples;
         postFrame.rendering.toneMapping = pc.TONEMAP_NEUTRAL;
@@ -434,6 +455,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     render() {
       app.update(1 / 60);
       app.render();
+      presentOptics?.();
       drawLabels?.();
       // AppBase.tick (bypassed: the harness owns the loop) would move this counter into app.stats.
       drawCallsLast = device._drawCallsPerFrame;
@@ -449,7 +471,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     info(): AdapterInfo {
       return {
         drawCalls: drawCallsLast, triangles: app?.stats?.frame?.triangles,
-        msaa: device?.samples, hdrTarget: postFrame !== null, toneMapping: postFrame ? 'TONEMAP_NEUTRAL (CameraFrame)' : 'TONEMAP_NEUTRAL (in shader)',
+        msaa: presentOptics ? 1 : device?.samples, hdrTarget: postFrame !== null || presentOptics !== null,
+        toneMapping: presentOptics ? 'shared Neutral output' : postFrame ? 'TONEMAP_NEUTRAL (CameraFrame)' : 'TONEMAP_NEUTRAL (in shader)',
         lightPath: 'clustered (world-space cell grid)',
         gpuBufferBytes: app?.stats?.vram?.vb !== undefined ? app.stats.vram.vb + app.stats.vram.ib : undefined,
         gpuTextureBytes: app?.stats?.vram?.tex,

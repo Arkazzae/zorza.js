@@ -14,7 +14,7 @@ export interface PostFrameJudgement extends RenderFrameJudgement {
   post?: PostMeasurements;
 }
 
-const RINGS = [14, 22, 32, 44, 58];
+export const POST_BLOOM_RINGS = [14, 22, 32, 44, 58] as const;
 const BLOOM_TOTAL_LIMIT = 5, BLOOM_RING_LIMIT = 10, EDGE_LIMIT = 1;
 const yAt = (rgb: Uint8Array, i: number): number =>
   0.2126 * rgb[i] + 0.7152 * rgb[i + 1] + 0.0722 * rgb[i + 2];
@@ -40,22 +40,24 @@ export function postControlScenes(scene: string): { off: string; bloom: string |
 }
 
 /** Positive display-luma gain over the effect-off image, at the whole frame and on each probe's annuli. */
-export function measureBloom(on: Picture, off: Picture, probes: readonly Point[]): BloomProfile {
+export function measureBloom(
+  on: Picture, off: Picture, probes: readonly Point[], radii: readonly number[] = POST_BLOOM_RINGS,
+): BloomProfile {
   const width = on.width, height = on.height, scale = height / 1080;
   const gain = (pixel: number): number => Math.max(0, yAt(on.rgb, pixel * 3) - yAt(off.rgb, pixel * 3));
   let total = 0;
   for (let i = 0; i < width * height; i++) total += gain(i);
-  const limit = RINGS.at(-1)! * scale;
+  const limit = radii.at(-1)! * scale;
   const rings = probes.map(p => {
-    const sums = [0, 0, 0, 0], counts = [0, 0, 0, 0];
+    const sums = new Float64Array(radii.length - 1), counts = new Uint32Array(sums.length);
     for (let y = Math.max(0, Math.floor(p.y - limit)); y < Math.min(height, Math.ceil(p.y + limit)); y++) {
       for (let x = Math.max(0, Math.floor(p.x - limit)); x < Math.min(width, Math.ceil(p.x + limit)); x++) {
         const radius = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) / scale;
-        const bin = RINGS.findIndex(edge => radius < edge) - 1;
+        const bin = radii.findIndex(edge => radius < edge) - 1;
         if (bin >= 0) { sums[bin] += gain(y * width + x); counts[bin]++; }
       }
     }
-    return sums.map((sum, i) => counts[i] ? sum / counts[i] : 0);
+    return Array.from(sums, (sum, i) => counts[i] ? sum / counts[i] : 0);
   });
   return { total, rings };
 }

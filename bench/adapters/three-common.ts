@@ -44,7 +44,7 @@ export interface ThreeExtras {
   CSM?: any;
   CSMShadowNode?: any;
   GLTFLoader: any;
-  makePost(renderer: any, scene: any, camera: any, width: number, height: number, effects: PostEffects): () => void;
+  makePost(renderer: any, scene: any, camera: any, width: number, height: number, effects: PostEffects): (() => void) | Promise<() => void>;
 }
 
 /** Seconds of particle time per rendered frame (the harness's 60 frames per simulated second). */
@@ -133,6 +133,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let scene3: any;
   let camera: any;
   let renderPost: (() => void) | null = null;
+  let sharedOptics = false;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
@@ -501,10 +502,12 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         notes.push('particles: 20 instanced plume draws and one soft control, closed-form vertex motion, linear HDR composition');
       }
       const linearBlend = s.closedFormParticles || (backend === 'webgl2' && s.materials.some(m => m.alpha?.mode === 'blend'));
-      if (s.post?.bloom || s.post?.dof || linearBlend) {
+      if (s.post?.shared || s.post?.bloom || s.post?.dof || linearBlend) {
         const effects = s.post ?? { bloom: false, dof: false };
-        renderPost = extras.makePost(renderer, scene3, camera, width, height, effects);
-        notes.push(`HDR ${backend === 'webgpu' ? 'RenderPipeline' : 'EffectComposer'} with final Neutral output, bloom ${effects.bloom}, depth of field ${effects.dof}`);
+        sharedOptics = effects.shared === true;
+        renderPost = await extras.makePost(renderer, scene3, camera, width, height, effects);
+        const path = effects.shared ? 'shared optics, single-sample HDR' : backend === 'webgpu' ? 'HDR RenderPipeline' : 'HDR EffectComposer';
+        notes.push(`${path} with final Neutral output, bloom ${effects.bloom}, depth of field ${effects.dof}`);
       }
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
@@ -554,7 +557,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       const r = renderer?.info?.render ?? {};
       return {
         drawCalls: r.drawCalls ?? r.calls, triangles: r.triangles,
-        msaa: 4, hdrTarget: backend === 'webgpu' || renderPost !== null, toneMapping: 'NeutralToneMapping (PBR Neutral)',
+        msaa: sharedOptics ? 1 : 4, hdrTarget: backend === 'webgpu' || renderPost !== null, toneMapping: 'NeutralToneMapping (PBR Neutral)',
         lightPath: updateLightTiles ? 'WebGL2 world-space tiles (all 500 lights)' : extras.ClusteredLighting && renderer?.lighting instanceof extras.ClusteredLighting ? 'ClusteredLighting (Forward+ clusters)' : 'forward, all lights per shader',
         geometries: renderer?.info?.memory?.geometries, textures: renderer?.info?.memory?.textures,
         ...(churn ? { churn: churn.stats() } : {}),

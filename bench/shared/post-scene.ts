@@ -4,6 +4,8 @@ import type { CameraPose, MaterialData, Scene } from './types.ts';
 export interface PostEffects {
   readonly bloom: boolean;
   readonly dof: boolean;
+  readonly point?: boolean;
+  readonly shared?: boolean;
 }
 
 export const POST_BLOOM = 0.075;
@@ -46,12 +48,18 @@ export function postCamera(frame: number, out: CameraPose): void {
 }
 
 export function postEffects(params: URLSearchParams): PostEffects {
-  const flag = (name: string): boolean => {
-    const value = params.get(name) ?? '1';
+  const flag = (name: string, fallback = '1'): boolean => {
+    const value = params.get(name) ?? fallback;
     if (value !== '0' && value !== '1') throw new Error(`post ${name} expects 0 or 1`);
     return value === '1';
   };
-  return { bloom: flag('bloom'), dof: flag('dof') };
+  const optics = params.get('optics') ?? 'native';
+  if (optics !== 'native' && optics !== 'shared') throw new Error('post optics expects native or shared');
+  return {
+    bloom: flag('bloom'), dof: flag('dof'),
+    ...(flag('point', '0') ? { point: true } : {}),
+    ...(optics === 'shared' ? { shared: true } : {}),
+  };
 }
 
 /** Project the same world-space marks the mesh builder draws. Distances are along the view axis. */
@@ -88,10 +96,14 @@ export function buildPostScene(base: Scene, post: PostEffects): Scene {
   };
 
   const black = addMaterial('black background', undefined);
-  const emitter = addMaterial('bloom emitter', [5, 4, 3]);
+  const sourceRadius = 0.017;
+  const markRadius = post.point ? 2 / 1080 : sourceRadius;
+  // Keep the emitted area × radiance constant for the 2 px impulse variant.
+  const markPower = (sourceRadius / markRadius) ** 2;
+  const emitter = addMaterial('bloom emitter', [5 * markPower, 4 * markPower, 3 * markPower]);
   // The backing extends past all four rings, including after the camera moves.
   panel('bloom backing', black, 0, EMITTER_Y, POST_FOCUS + 0.04, 1.35, 0.20);
-  for (const [i, x] of EMITTERS.entries()) panel(`emitter ${i + 1}`, emitter, x, EMITTER_Y, POST_FOCUS, 0.017, 0.017);
+  for (const [i, x] of EMITTERS.entries()) panel(`emitter ${i + 1}`, emitter, x, EMITTER_Y, POST_FOCUS, markRadius, markRadius);
 
   const dark = addMaterial('dark step', [0.025, 0.025, 0.025]);
   const light = addMaterial('light step', [0.42, 0.42, 0.42]);

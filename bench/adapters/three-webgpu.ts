@@ -9,9 +9,36 @@ import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createThreeAdapter } from './three-common.ts';
 import type { Adapter } from '../harness/adapter.ts';
+import { createOpticalPresentation } from '../shared/optical-present.ts';
 import { POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, POST_MAX_BLUR, THREE_POST_BLOOM_RADIUS, postBlurPixels, type PostEffects } from '../shared/post-scene.ts';
 
-function makePost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, _width: number, height: number, effects: PostEffects): () => void {
+async function makeSharedPost(
+  renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera,
+  width: number, height: number, effects: PostEffects,
+): Promise<() => void> {
+  const backend = renderer.backend;
+  const device: GPUDevice = backend.device, context: GPUCanvasContext = backend.getContext();
+  const depthTex = effects.dof ? new THREE.DepthTexture(width, height, THREE.UnsignedIntType) : null;
+  const target = new THREE.RenderTarget(width, height, { type: THREE.HalfFloatType, depthTexture: depthTex });
+  renderer.initRenderTarget(target);
+  const color: GPUTextureView = backend.get(target.texture).texture.createView();
+  const depth: GPUTextureView | undefined = depthTex ? backend.get(depthTex).texture.createView({ aspect: 'depth-only' }) : undefined;
+  const present = await createOpticalPresentation(device, navigator.gpu.getPreferredCanvasFormat(), width, height, effects,
+    { mode: 'forward-z', near: camera.near, far: camera.far });
+  return () => {
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    const encoder = device.createCommandEncoder();
+    present(encoder, context.getCurrentTexture().createView(), color, depth);
+    device.queue.submit([encoder.finish()]);
+  };
+}
+
+function makePost(
+  renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, width: number, height: number, effects: PostEffects,
+): (() => void) | Promise<() => void> {
+  if (effects.shared) return makeSharedPost(renderer, scene, camera, width, height, effects);
   const scenePass = pass(scene, camera);
   const color = scenePass.getTextureNode('output');
   let focused = color;

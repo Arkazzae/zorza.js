@@ -36,12 +36,14 @@ import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import { POST_APERTURE, POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS } from '../shared/post-scene.ts';
 import { bindBabylonS5 } from './babylon-s5.ts';
+import { createOpticalPresentation } from '../shared/optical-present.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
   let engine: any;
   let scene: any;
   let camera: any;
   let postPipeline: any;
+  let presentOptics: (() => void) | null = null;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
@@ -452,7 +454,26 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       }
       // Alpha compositing must finish in linear light before the display transform.
       const linearBlend = s.closedFormParticles || s.materials.some(m => m.alpha?.mode === 'blend');
-      if (s.post?.bloom || s.post?.dof || linearBlend) {
+      if (s.post?.shared) {
+        if (backend !== 'webgpu') throw new Error('S6 shared optics currently requires WebGPU');
+        const target = new B.RenderTargetTexture('S6 linear HDR', { width, height }, scene,
+          { type: B.Constants.TEXTURETYPE_HALF_FLOAT, generateDepthBuffer: true, samples: 1 });
+        if (s.post.dof) target.createDepthStencilTexture(0, false, false, 1, B.Constants.TEXTUREFORMAT_DEPTH32_FLOAT);
+        camera.outputRenderTarget = target;
+        scene.imageProcessingConfiguration.applyByPostProcess = true;
+        const gpu: GPUDevice = engine._device, context: GPUCanvasContext = engine._context;
+        const color: GPUTextureView = target.getInternalTexture()._hardwareTexture.underlyingResource.createView();
+        const depth: GPUTextureView | undefined = target.depthStencilTexture?._hardwareTexture.underlyingResource.createView({ aspect: 'depth-only' });
+        // Babylon WebGPU stores camera render targets with the opposite Y orientation.
+        const present = await createOpticalPresentation(gpu, engine._options.swapChainFormat, width, height, s.post,
+          { mode: 'forward-z', near: s.near, far: s.far }, true);
+        presentOptics = () => {
+          const encoder = gpu.createCommandEncoder();
+          present(encoder, context.getCurrentTexture().createView(), color, depth);
+          gpu.queue.submit([encoder.finish()]);
+        };
+        notes.push('shared optics, single-sample HDR');
+      } else if (s.post?.bloom || s.post?.dof || linearBlend) {
         postPipeline = new B.DefaultRenderingPipeline('post', true, scene, [camera], false);
         postPipeline.samples = 4;
         if (s.post?.bloom) {
@@ -521,6 +542,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       engine.beginFrame();
       scene.render();
       engine.endFrame();
+      presentOptics?.();
       if (recordStreamSnapshot && stagedLoads === 0) {
         recordStreamSnapshot = false;
         prepareSnapshot();
@@ -545,7 +567,8 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         ...(streamSnapshot ? { streamSnapshotActive: engine.snapshotRendering === true } : {}),
         ...(churn ? { churn: churn.stats() } : {}),
         ...(closedParticles ? { closedFormParticles: closedParticles.work() } : {}),
-        msaa: postPipeline?.samples ?? 4, hdrTarget: !!postPipeline, toneMapping: postPipeline ? 'KHR PBR Neutral (image processing)' : 'KHR PBR Neutral (in material)',
+        msaa: presentOptics ? 1 : (postPipeline?.samples ?? 4), hdrTarget: !!postPipeline || presentOptics !== null,
+        toneMapping: presentOptics ? 'shared Neutral output' : postPipeline ? 'KHR PBR Neutral (image processing)' : 'KHR PBR Neutral (in material)',
         lightPath: lights.length > 8 ? 'ClusteredLightContainer' : 'forward, lights per material (maxSimultaneousLights 8)',
         ...(particleSystems.length ? {
           particles: {
