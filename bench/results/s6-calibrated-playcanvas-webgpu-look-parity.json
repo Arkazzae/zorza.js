@@ -1,0 +1,278 @@
+{
+  "engineHash": "e21971cfc216b61f",
+  "candidate": "playcanvas-webgpu",
+  "width": 1920,
+  "height": 1080,
+  "browser": [
+    "Chrome/158.0.8127.36"
+  ],
+  "versions": {
+    "three": "0.187.0",
+    "@babylonjs/core": "9.38.0",
+    "@babylonjs/loaders": "9.38.0",
+    "playcanvas": "2.24.3",
+    "esbuild": "0.28.2"
+  },
+  "qualifyingResolution": true,
+  "passed": false,
+  "tolerance": {
+    "mean": 6.17,
+    "local": 18.46,
+    "sample": [],
+    "source": "0.5.0 release plan"
+  },
+  "cells": [
+    {
+      "scene": "post",
+      "frame": 60,
+      "verdict": "reference disagreement",
+      "note": "bloom reference differences were 72.31% overall and 484.29% in the worst ring. depth-of-field reference blur widths differ by more than 1 px or an edge stayed sharp",
+      "distances": {
+        "three": {
+          "mean": 3.216671133047143,
+          "local": 15.0107421875
+        },
+        "babylon": {
+          "mean": 3.405986423602487,
+          "local": 8
+        },
+        "references": {
+          "mean": 3.448790127815156,
+          "local": 12.1748046875
+        }
+      },
+      "post": {
+        "bloom": {
+          "overallPercent": 54.32229139540875,
+          "worstRingPercent": 81.72365452271647,
+          "references": {
+            "overallPercent": 72.30700533915824,
+            "worstRingPercent": 484.29454296353265
+          }
+        },
+        "dof": {
+          "nearPx": [
+            17.85941393725395,
+            15.570833333333331,
+            18.575000000000006
+          ],
+          "farPx": [
+            7.3513833333333345,
+            9.777840909090912,
+            8.280952380952382
+          ],
+          "focus": {
+            "three": {
+              "mean": 0.5,
+              "local": 1
+            },
+            "babylon": {
+              "mean": 4.5,
+              "local": 7.5625
+            },
+            "references": {
+              "mean": 5,
+              "local": 7.625
+            }
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post/playcanvas-webgpu-60.png",
+        "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post/three-webgpu-60.png",
+        "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post/babylon-webgpu-60.png"
+      },
+      "controls": {
+        "off": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/playcanvas-webgpu-60.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/babylon-webgpu-60.png"
+        },
+        "bloom": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/playcanvas-webgpu-60.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/babylon-webgpu-60.png"
+        },
+        "dof": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/playcanvas-webgpu-60.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/three-webgpu-60.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/babylon-webgpu-60.png"
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "post",
+      "frame": 180,
+      "verdict": "reference disagreement",
+      "note": "bloom reference differences were 73.09% overall and 484.16% in the worst ring. depth-of-field reference blur widths differ by more than 1 px or an edge stayed sharp",
+      "distances": {
+        "three": {
+          "mean": 3.2350428184137145,
+          "local": 15.197591145833334
+        },
+        "babylon": {
+          "mean": 3.4046502987263714,
+          "local": 8
+        },
+        "references": {
+          "mean": 3.463501909213005,
+          "local": 12.101888020833334
+        }
+      },
+      "post": {
+        "bloom": {
+          "overallPercent": 54.20520547470343,
+          "worstRingPercent": 81.67229784292203,
+          "references": {
+            "overallPercent": 73.08780329238465,
+            "worstRingPercent": 484.15780933011195
+          }
+        },
+        "dof": {
+          "nearPx": [
+            17.636100000000024,
+            15.779166666666663,
+            18.800000000000008
+          ],
+          "farPx": [
+            7.586264548659816,
+            9.777840909090912,
+            8.3
+          ],
+          "focus": {
+            "three": {
+              "mean": 0.5,
+              "local": 1
+            },
+            "babylon": {
+              "mean": 4.5,
+              "local": 7.5625
+            },
+            "references": {
+              "mean": 5,
+              "local": 7.625
+            }
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post/playcanvas-webgpu-180.png",
+        "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post/three-webgpu-180.png",
+        "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post/babylon-webgpu-180.png"
+      },
+      "controls": {
+        "off": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/playcanvas-webgpu-180.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/babylon-webgpu-180.png"
+        },
+        "bloom": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/playcanvas-webgpu-180.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/babylon-webgpu-180.png"
+        },
+        "dof": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/playcanvas-webgpu-180.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/three-webgpu-180.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/babylon-webgpu-180.png"
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    },
+    {
+      "scene": "post",
+      "frame": 420,
+      "verdict": "reference disagreement",
+      "note": "bloom reference differences were 72.38% overall and 485.75% in the worst ring. depth-of-field reference blur widths differ by more than 1 px or an edge stayed sharp",
+      "distances": {
+        "three": {
+          "mean": 3.243728389914489,
+          "local": 13.8779296875
+        },
+        "babylon": {
+          "mean": 3.408430941234073,
+          "local": 8
+        },
+        "references": {
+          "mean": 3.4539733630022234,
+          "local": 13.170247395833334
+        }
+      },
+      "post": {
+        "bloom": {
+          "overallPercent": 54.19257471983503,
+          "worstRingPercent": 81.64378997452845,
+          "references": {
+            "overallPercent": 72.38071592873307,
+            "worstRingPercent": 485.7522573069628
+          }
+        },
+        "dof": {
+          "nearPx": [
+            18.16666666666667,
+            15.887499999999998,
+            18.466666666666672
+          ],
+          "farPx": [
+            7.216744117647057,
+            9.61904761904762,
+            8.23333333333333
+          ],
+          "focus": {
+            "three": {
+              "mean": 0.4888888888888889,
+              "local": 1
+            },
+            "babylon": {
+              "mean": 4.488888888888889,
+              "local": 7.541666666666667
+            },
+            "references": {
+              "mean": 4.966666666666667,
+              "local": 7.5625
+            }
+          }
+        }
+      },
+      "images": {
+        "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post/playcanvas-webgpu-420.png",
+        "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post/three-webgpu-420.png",
+        "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post/babylon-webgpu-420.png"
+      },
+      "controls": {
+        "off": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/playcanvas-webgpu-420.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_0/babylon-webgpu-420.png"
+        },
+        "bloom": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/playcanvas-webgpu-420.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_1_dof_0/babylon-webgpu-420.png"
+        },
+        "dof": {
+          "playcanvas-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/playcanvas-webgpu-420.png",
+          "three-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/three-webgpu-420.png",
+          "babylon-webgpu": "bench/.shots/s6-calibrated-look-parity/post_bloom_0_dof_1/babylon-webgpu-420.png"
+        }
+      },
+      "captureErrors": {},
+      "attempts": {
+        "playcanvas-webgpu": 1,
+        "three-webgpu": 1,
+        "babylon-webgpu": 1
+      }
+    }
+  ]
+}

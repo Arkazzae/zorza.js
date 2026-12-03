@@ -134,7 +134,18 @@ The JSON report keeps every variant's frame paths and individual effect measurem
 
 The first run on Apple M5 captured all 48 WebGPU images at 1920×1080 in Chrome 158.0.8127.36. Zorza's effects-off control agreed with both references at frames 60, 180 and 420. The reference bloom gains were within 0.48% over the full frame. Some outer rings had visible gain in three.js and zero in Babylon.js. The report marks these relative differences as unbounded (`null` in JSON). The reference near-step widths were 15.57–15.89 px in three.js and 8.59–8.78 px in Babylon.js. The far-step widths were 15.77–15.87 px and 4.87–4.93 px, respectively. PlayCanvas agreed on sampled emitter and step colors. The effects-off control reached a tile error of 57.16 near the bottom of the field, against an 18.46 limit.
 
-The calibration sets the same HDR scene weight in the four adapters during bloom. It narrows the three.js and PlayCanvas mip contribution and widens the Babylon.js Gaussian. The three.js samples follow a signed reciprocal-depth circle of confusion. The Babylon.js effect uses a wider aperture, while PlayCanvas places the 12 m probe inside its native focus interval. All PlayCanvas variants also use a unit Schlick grazing reflectance for S6. The calibrated 1080p run determines whether the original image limits are met.
+The calibration sets the same HDR scene weight in the four adapters during bloom. It narrows the three.js and PlayCanvas mip contribution and widens the Babylon.js Gaussian. The three.js samples follow a signed reciprocal-depth circle of confusion. The Babylon.js effect uses a wider aperture, while PlayCanvas places the 12 m probe inside its native focus interval. All PlayCanvas variants also use a unit Schlick grazing reflectance for S6.
+
+The calibrated run at 1920×1080 captured all 48 images in the same Chrome version. Both effects-off controls passed all three frames. The worst PlayCanvas tile fell from 57.16 to 15.20. The native effects still disagree beyond the 1 px depth tolerance and 5% overall / 10% per-ring bloom limits. The table shows frame 180. The bloom columns use positive display-luma gain, averaged over the frame or over the eight probes for each ring.
+
+| WebGPU adapter | Near / far width before (px) | Near / far width after (px) | Frame bloom gain after | Ring gains after |
+|---|---:|---:|---:|---:|
+| Zorza | 15.25 / 8.30 | 15.25 / 8.30 | 0.858 | 12.08 / 3.79 / 1.62 / 1.04 |
+| three.js | 15.78 / 15.87 | 15.78 / 9.78 | 1.259 | 13.21 / 5.53 / 2.59 / 1.44 |
+| Babylon.js | 8.75 / 4.87 | 18.80 / 8.30 | 2.179 | 32.99 / 24.23 / 14.66 / 6.79 |
+| PlayCanvas | 12.88 / 35.67 | 17.64 / 7.59 | 0.998 | 13.73 / 5.85 / 2.77 / 1.43 |
+
+S6 remains opt-in for timing. The calibrated records preserve all three verdicts and the control image paths for each candidate. [Zorza.js report](results/s6-calibrated-zorza-look-parity.json) · [PlayCanvas report](results/s6-calibrated-playcanvas-webgpu-look-parity.json)
 
 ### Glass benchmark (S13)
 
