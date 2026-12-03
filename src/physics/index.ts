@@ -6,7 +6,7 @@ export {
 } from './world.ts';
 export { COUNT_NARROW, COUNT_CONSTRAINTS, COUNT_VISITS, COUNT_PASSES, COUNT_SIZE } from './solver.ts';
 export { type WorldOptions, type WorldConfig } from './config.ts';
-export { type PlaneWaterDef, type WaterDef, type WaterProperties } from './water.ts';
+export { type BoxWaterDef, type PlaneWaterDef, type WaterDef, type WaterProperties } from './water.ts';
 export {
   Shape, sphere, box, capsule, cylinder, convexHull, hullFromData, plane, compound,
   SHAPE_SPHERE, SHAPE_CAPSULE, SHAPE_BOX, SHAPE_CYLINDER, SHAPE_HULL, SHAPE_PLANE, SHAPE_MESH, SHAPE_HEIGHTFIELD, SHAPE_COMPOUND,

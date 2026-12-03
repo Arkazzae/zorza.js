@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, LOCK_TZ, World, type WorldOptions } from '../../src/physics/index.ts';
+import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, LOCK_RX, LOCK_RY, LOCK_RZ, LOCK_TZ, World, type WorldOptions } from '../../src/physics/index.ts';
 import { box, compound, sphere } from '../../src/physics/shapes.ts';
 
 function world(options: WorldOptions = {}): World {
@@ -159,4 +159,44 @@ test('worlds without water keep the same checksums with water capacity enabled o
     a.fixedStep(); b.fixedStep();
     assert.equal(a.hash(), b.hash(), `step ${i}`);
   }
+});
+
+test('a water box clips a shallow body at both the side and the surface', () => {
+  const w = world();
+  const water = w.createWater({ kind: 'box', min: [-1, -1, -1], max: [0, 0, 1] });
+  const shape = box(0.5, 0.5, 0.5);
+  const body = w.createBody({ shape, mass: shape.volume * 250, locks: LOCK_RX | LOCK_RY | LOCK_RZ });
+  for (let i = 0; i < 60; i++) w.fixedStep();
+  const pos = new Float64Array(3);
+  w.getPosition(body, pos);
+  close(pos[1], 0);
+  assert.deepEqual(events(w), [[EVENT_WATER_ENTER, body, water]]);
+});
+
+test('a submerged sphere spanning a water-box side displaces only the wet half', () => {
+  const w = world();
+  w.createWater({ kind: 'box', min: [-2, -2, -2], max: [0, 2, 2] });
+  const shape = sphere(0.2);
+  const body = w.createBody({ shape, mass: 500 * shape.volume, locks: LOCK_RX | LOCK_RY | LOCK_RZ });
+  for (let i = 0; i < 60; i++) w.fixedStep();
+  const velocity = new Float64Array(3);
+  w.getLinearVelocity(body, velocity);
+  close(velocity[1], 0);
+});
+
+test('finite water boxes ignore bodies beyond their side walls and below their floor', () => {
+  const w = world({ gravity: [0, 0, 0] });
+  const min = [-2, -2, -2], max = [2, 0, 2];
+  assert.throws(() => w.createWater({ kind: 'box', min, max: [2, -2, 2] }), /must exceed/);
+  const water = w.createWater({ kind: 'box', min, max });
+  // The world owns a copy of the bounds.
+  max[0] = 15;
+  const shape = sphere(0.2);
+  const side = w.createBody({ shape, position: [2.4, -0.5, 0] });
+  w.createBody({ shape, position: [0, -2.4, 0] });
+  w.step(1 / 60);
+  assert.deepEqual(events(w), []);
+  w.setTransform(side, [1.9, -0.5, 0]);
+  w.step(1 / 60);
+  assert.deepEqual(events(w), [[EVENT_WATER_ENTER, side, water]]);
 });

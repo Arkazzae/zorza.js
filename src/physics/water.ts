@@ -3,6 +3,7 @@
 
 import { assertFiniteArray, fail } from '../core/assert.ts';
 import { handleSplit, nextGeneration } from '../core/handle.ts';
+import { BoundedSubmersion } from './bounded-submersion.ts';
 import { EVENT_WATER_ENTER, EVENT_WATER_EXIT, type EventQueue } from './events.ts';
 import { quatMul, quatRotate, quatRotateInv } from './math.ts';
 import { SHAPE_CAPSULE, SHAPE_CYLINDER, SHAPE_SPHERE, type Shape } from './shapes.ts';
@@ -28,11 +29,20 @@ export interface PlaneWaterDef extends WaterProperties {
   offset?: number;
 }
 
-export type WaterDef = PlaneWaterDef;
+export interface BoxWaterDef extends WaterProperties {
+  kind: 'box';
+  /** Axis-aligned world bounds. The upper Y face is the water surface. */
+  min: ArrayLike<number>;
+  max: ArrayLike<number>;
+}
 
-const W_STRIDE = 10;
+export type WaterDef = PlaneWaterDef | BoxWaterDef;
+
+const W_STRIDE = 17;
 const W_NX = 0, W_NY = 1, W_NZ = 2, W_D = 3, W_DENSITY = 4;
 const W_LINEAR = 5, W_ANGULAR = 6, W_FLOW = 7;
+const W_KIND = 10, W_BOUNDS = 11;
+const WATER_PLANE = 1, WATER_BOX = 2;
 
 export const MAX_WATERS = 32;
 
@@ -75,6 +85,8 @@ export class WaterStore {
   private readonly generationLimit: number;
 
   private readonly pose = new Float64Array(7);
+  private readonly origin = new Float64Array(3);
+  private readonly bounded = new BoundedSubmersion();
   private readonly plane = new Float64Array(4);
   private readonly sample = new Float64Array(SUBMERGED_SIZE);
   private readonly chosen = new Float64Array(SUBMERGED_SIZE);
@@ -101,13 +113,18 @@ export class WaterStore {
   get count(): number { return this.meta[0]; }
 
   create(def: WaterDef): number {
-    if (def.kind !== 'plane') fail('physics water: unknown volume kind');
-    const normal = def.normal ?? [0, 1, 0];
+    if (def.kind !== 'plane' && def.kind !== 'box') fail('physics water: unknown volume kind');
+    const normal = (def.kind === 'plane' ? def.normal : undefined) ?? [0, 1, 0];
     assertFiniteArray(normal, 3, 'physics water normal');
     const nx = normal[0], ny = normal[1], nz = normal[2];
     const length = Math.sqrt(nx * nx + ny * ny + nz * nz);
     if (!(length > 0) || !Number.isFinite(length)) fail('physics water: invalid plane normal');
-    const offset = def.offset ?? 0;
+    if (def.kind === 'box') {
+      assertFiniteArray(def.min, 3, 'physics water box min');
+      assertFiniteArray(def.max, 3, 'physics water box max');
+      for (let k = 0; k < 3; k++) if (!(def.max[k] > def.min[k])) fail('physics water: box max must exceed min on all axes');
+    }
+    const offset = def.kind === 'box' ? def.max[1] : def.offset ?? 0;
     if (!Number.isFinite(offset)) fail('physics water: offset must be finite');
     const density = nonnegative(def.density ?? 1000, 'density');
     const linear = nonnegative(def.linearDrag ?? 1, 'linearDrag');
@@ -123,6 +140,13 @@ export class WaterStore {
     state[base + W_DENSITY] = density;
     state[base + W_LINEAR] = linear; state[base + W_ANGULAR] = angular;
     state[base + W_FLOW] = flow[0]; state[base + W_FLOW + 1] = flow[1]; state[base + W_FLOW + 2] = flow[2];
+    state[base + W_KIND] = def.kind === 'plane' ? WATER_PLANE : WATER_BOX;
+    if (def.kind === 'box') {
+      for (let k = 0; k < 3; k++) {
+        state[base + W_BOUNDS + k] = def.min[k];
+        state[base + W_BOUNDS + 3 + k] = def.max[k];
+      }
+    }
     const handle = (this.generation[slot] << this.slotBits) | slot;
     this.live[slot] = handle;
     this.meta[0]++;
@@ -226,6 +250,7 @@ export class WaterStore {
       quatRotate(pose, 0, bodies.rot, bo, offset[co], offset[co + 1], offset[co + 2]);
       quatMul(pose, 3, bodies.rot, bo, colliders.localRot, 4 * c);
       const px = bx + pose[0], py = by + pose[1], pz = bz + pose[2];
+      let bounded = false;
       let selected = -1;
       chosen[SUB_VOLUME] = 0;
       for (let w = 0; w < high; w++) {
@@ -234,9 +259,18 @@ export class WaterStore {
         const nx = state[o + W_NX], ny = state[o + W_NY], nz = state[o + W_NZ];
         const d = state[o + W_D] - (nx * px + ny * py + nz * pz);
         if (d <= -shape.boundingRadius) continue;
-        quatRotateInv(plane, 0, pose, 3, nx, ny, nz);
-        plane[3] = d;
-        submergedPlane(shape, plane, sample);
+        if (state[o + W_KIND] === WATER_BOX) {
+          if (!bounded) {
+            this.origin[0] = px; this.origin[1] = py; this.origin[2] = pz;
+            this.bounded.prepare(shape, pose);
+            bounded = true;
+          }
+          this.bounded.box(shape, this.origin, state, o + W_BOUNDS, sample);
+        } else {
+          quatRotateInv(plane, 0, pose, 3, nx, ny, nz);
+          plane[3] = d;
+          submergedPlane(shape, plane, sample);
+        }
         if (sample[SUB_VOLUME] <= 0) continue;
         mask |= 1 << w;
         // A shape displaces fluid once in overlapping waters. The wider

@@ -104,6 +104,24 @@ function passes(w: World, c: number, f: QueryFilter): boolean {
 
 // ---- ray casts -------------------------------------------------------------------
 
+/** First distance along a local unit ray through the solid used for displacement. */
+export function rayDisplacedShape(s: Shape, ray: Float64Array, distance: Float64Array): boolean {
+  T.set(ray);
+  T[6] = Infinity;
+  const r = s.radius;
+  let hit: boolean;
+  switch (s.type) {
+    case SHAPE_SPHERE: hit = raySphere(r); break;
+    case SHAPE_CAPSULE: hit = rayCapsule(s.hy, r); break;
+    case SHAPE_BOX: hit = rayBox(s.hx + r, s.hy + r, s.hz + r); break;
+    case SHAPE_CYLINDER: hit = rayCylinder(s.hx + r, s.hy + r); break;
+    case SHAPE_HULL: hit = rayHull(s); break;
+    default: return false;
+  }
+  if (hit) distance[0] = rayOut[0];
+  return hit;
+}
+
 /**
  * Exact ray against one collider in world space (origin o, unit direction d,
  * up to maxT). Writes t, normal and triangle into rayOut; returns true on hit.

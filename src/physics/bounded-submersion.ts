@@ -1,0 +1,103 @@
+// Finite-volume clipping. A cut by one face uses the analytic plane path.
+// At an intersection of several faces, integrate vertical chords through the
+// shape over the clipped footprint. No broad-phase proxies are changed.
+
+import { quatToMat3 } from './math.ts';
+import { rayDisplacedShape } from './queries.ts';
+import type { Shape } from './shapes.ts';
+import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from './submerged.ts';
+
+const nodes = new Float64Array([
+  -0.9602898564975363, -0.7966664774136267, -0.5255324099163290, -0.1834346424956498,
+  0.1834346424956498, 0.5255324099163290, 0.7966664774136267, 0.9602898564975363,
+]);
+const weights = new Float64Array([
+  0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.3626837833783620,
+  0.3626837833783620, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763,
+]);
+
+export class BoundedSubmersion {
+  private readonly basis = new Float64Array(9);
+  private readonly shapeBounds = new Float64Array(6);
+  private readonly clipped = new Float64Array(6);
+  private readonly plane = new Float64Array(4);
+  private readonly ray = new Float64Array(6);
+  private readonly distance = new Float64Array(1);
+
+  /** Bounds in world axes relative to the shape origin. */
+  prepare(shape: Shape, pose: Float64Array): void {
+    const m = this.basis, a = shape.localAabb, box = this.shapeBounds;
+    quatToMat3(pose, 3, m, 0);
+    for (let axis = 0; axis < 3; axis++) {
+      let low = 0, high = 0;
+      for (let k = 0; k < 3; k++) {
+        const x = m[3 * axis + k] * a[k], y = m[3 * axis + k] * a[k + 3];
+        low += Math.min(x, y); high += Math.max(x, y);
+      }
+      box[axis] = low; box[axis + 3] = high;
+    }
+  }
+
+  box(shape: Shape, origin: Float64Array, volumes: Float64Array, o: number, out: Float64Array): void {
+    out.fill(0, 0, SUBMERGED_SIZE);
+    const shapeBounds = this.shapeBounds, clipped = this.clipped, m = this.basis;
+    let cut = -1, count = 0;
+    for (let k = 0; k < 3; k++) {
+      const lo = volumes[o + k] - origin[k], hi = volumes[o + k + 3] - origin[k];
+      const min = shapeBounds[k], max = shapeBounds[k + 3];
+      if (lo >= max || hi <= min) return;
+      if (lo > min) { count++; cut = k; }
+      if (hi < max) { count++; cut = k + 3; }
+      clipped[k] = Math.max(lo, min);
+      clipped[k + 3] = Math.min(hi, max);
+    }
+    if (count < 2) {
+      // With no clipping faces, the upper Y plane covers the whole shape.
+      const face = cut < 0 ? 4 : cut, k = 3 * (face % 3), sign = face >= 3 ? 1 : -1;
+      const plane = this.plane;
+      plane[0] = sign * m[k]; plane[1] = sign * m[k + 1]; plane[2] = sign * m[k + 2];
+      plane[3] = sign * (volumes[o + face] - origin[face % 3]);
+      submergedPlane(shape, plane, out);
+      if (face !== 4) out[SUB_AREA] = 0;
+      return;
+    }
+    this.integrateBox(shape, out);
+  }
+
+  private integrateBox(shape: Shape, out: Float64Array): void {
+    const m = this.basis, b = this.clipped, ray = this.ray, distance = this.distance;
+    const bottom = this.shapeBounds[1], top = this.shapeBounds[4];
+    const hx = (b[3] - b[0]) * 0.5, hz = (b[5] - b[2]) * 0.5;
+    const cx = b[0] + hx, cz = b[2] + hz;
+    let volume = 0, area = 0, mx = 0, my = 0, mz = 0;
+    for (let iz = 0; iz < nodes.length; iz++) {
+      const z = cz + hz * nodes[iz], wz = hz * weights[iz];
+      for (let ix = 0; ix < nodes.length; ix++) {
+        const x = cx + hx * nodes[ix];
+        const nx = m[0] * x + m[6] * z, ny = m[1] * x + m[7] * z, nz = m[2] * x + m[8] * z;
+        const ax = m[3], ay = m[4], az = m[5];
+        ray[0] = nx + ax * bottom; ray[1] = ny + ay * bottom; ray[2] = nz + az * bottom;
+        ray[3] = ax; ray[4] = ay; ray[5] = az;
+        if (!rayDisplacedShape(shape, ray, distance)) continue;
+        const lower = bottom + distance[0];
+        ray[0] = nx + ax * top; ray[1] = ny + ay * top; ray[2] = nz + az * top;
+        ray[3] = -ax; ray[4] = -ay; ray[5] = -az;
+        if (!rayDisplacedShape(shape, ray, distance)) continue;
+        const upper = top - distance[0];
+        const lo = Math.max(b[1], lower), hi = Math.min(b[4], upper);
+        if (hi <= lo) continue;
+        const weight = hx * weights[ix] * wz, wet = (hi - lo) * weight;
+        volume += wet;
+        mx += wet * x; my += wet * (lo + hi) * 0.5; mz += wet * z;
+        if (b[4] < upper) area += weight;
+      }
+    }
+    if (volume === 0) return;
+    const inv = 1 / volume;
+    out[SUB_VOLUME] = Math.min(volume, shape.volume);
+    out[SUB_X] = (m[0] * mx + m[3] * my + m[6] * mz) * inv;
+    out[SUB_Y] = (m[1] * mx + m[4] * my + m[7] * mz) * inv;
+    out[SUB_Z] = (m[2] * mx + m[5] * my + m[8] * mz) * inv;
+    out[SUB_AREA] = area;
+  }
+}
