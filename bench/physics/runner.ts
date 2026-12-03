@@ -5,9 +5,21 @@
 
 import { buildPhysicsScene, type PScene } from './scenes.ts';
 import { measureOverlaps, solidOf, type OverlapSummary } from './overlap.ts';
+import type { PairMotion } from './pair-motion.ts';
+import { rayAccuracyProbe, type RayAccuracy } from './ray-accuracy.ts';
 
 /** Solver settings; each adapter reads the keys it understands (empty = the engine's documented defaults). */
 export type Settings = Record<string, number>;
+
+export interface StepDiagnostics {
+  narrow: number;
+  constraints: number;
+  visits: number;
+  passes: number;
+  manifolds: number;
+  phasesMs: Record<string, number>;
+  pairMotion?: PairMotion;
+}
 
 export interface PhysicsAdapter {
   readonly id: string;
@@ -26,6 +38,8 @@ export interface PhysicsAdapter {
   /** Position xyz and rotation xyzw of scene body i. */
   pose(i: number, out: Float64Array): void;
   awake(i: number): boolean;
+  /** Enables diagnostics for a separate, untimed simulation. Take one sample after each step. */
+  instrument?(pairs: boolean): () => StepDiagnostics;
   /** Settings actually in force, for the report. */
   describe(settings: Settings): Record<string, unknown>;
   dispose(): void;
@@ -236,7 +250,20 @@ export interface SettleResult {
   lost: { throughFloor: number; sunkIntoFloor: number; throughWall: number; overWall: number; fellOff: number };
   overlapsAtEnd: OverlapSummary;
   overlapsAtStart: OverlapSummary;
+  checks: Record<string, unknown>;
+  /** Largest separation at any of the chain's ball joints after any fixed step. */
+  peakJointGapMm: number | null;
+  rayAccuracy?: RayAccuracy;
+  work?: StepDiagnostics & { steps: number };
   hash: string;
+}
+
+/** Rotate a joint anchor offset by a body's orientation or its inverse. */
+function rotateOffset(v: readonly number[], q: ArrayLike<number>, inverse = false): number[] {
+  const [x, y, z] = v, sign = inverse ? -1 : 1;
+  const qx = q[0] * sign, qy = q[1] * sign, qz = q[2] * sign, qw = q[3];
+  const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+  return [x + qw * tx + qy * tz - qz * ty, y + qw * ty + qz * tx - qx * tz, z + qw * tz + qx * ty - qy * tx];
 }
 
 /** Overlaps of the scene as defined: each group of bodies that join together, at their initial poses, with the static bodies. */
@@ -268,7 +295,7 @@ function rotationAngle(a: Float64Array, o: number, b: Float64Array): number {
   return 2 * Math.atan2(Math.hypot(x, y, z), Math.abs(w));
 }
 
-export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1): SettleResult {
+export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Settings, seed = 1, diagnostics?: 'phases' | 'pairs'): SettleResult {
   const scene = buildPhysicsScene(sceneName, seed);
   const n = scene.bodies.length, steps = scene.steps;
   const dyn = scene.bodies.map(b => b.dynamic);
@@ -278,12 +305,19 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
     engine: a.id, scene: sceneName, seed, settings, effective: {}, supported: true, steps, dynamicBodies, lastSpawnStep,
     allAsleep: [], awake: [], maxLinear: [], maxAngular: [], maxDv: [], firstImpact: -1, lastImpact: -1, asleepFrom: -1, restFrom: -1,
     awakeAtEnd: 0, finalMaxLinear: 0, finalMaxAngular: 0, lost: { throughFloor: 0, sunkIntoFloor: 0, throughWall: 0, overWall: 0, fellOff: 0 },
-    overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: initialOverlaps(scene), hash: '',
+    overlapsAtEnd: measureOverlaps([], []), overlapsAtStart: initialOverlaps(scene), checks: {}, peakJointGapMm: null, hash: '',
   };
   const why = unsupportedReason(a, scene);
   if (why) return { ...res, supported: false, note: why };
   a.build(scene, settings);
   res.effective = a.describe(settings);
+  const sample = diagnostics ? a.instrument?.(diagnostics === 'pairs') : undefined;
+  const work: StepDiagnostics[] = [];
+  const anchors = scene.joints.map(j => [j.a, j.b].map(i => {
+    const b = scene.bodies[i];
+    return rotateOffset(j.anchor.map((v, k) => v - b.p[k]), b.q, true);
+  }));
+  let peakGap = 0;
   const spawns = spawnSchedule(scene);
   const alive = scene.bodies.map(b => !b.spawnStep);
   const seen = new Int32Array(n);
@@ -293,9 +327,11 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
   // Height at which each body first left the walled area (NaN: never), to tell "through" from "over".
   const c = scene.container;
   const crossY = new Float64Array(n).fill(NaN);
+  const rayProbe = scene.rays ? rayAccuracyProbe(scene, a.castRays.bind(a)) : undefined;
   for (let s = 0; s < steps; s++) {
     for (const i of spawns.get(s) ?? []) { a.spawn!(i); alive[i] = true; }
     a.step();
+    if (sample) work.push(sample());
     let awake = 0, maxLin = 0, maxAng = 0, maxDv = 0;
     for (let i = 0; i < n; i++) {
       if (!dyn[i] || !alive[i]) continue;
@@ -313,6 +349,15 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
       Q[4 * i] = pose[3]; Q[4 * i + 1] = pose[4]; Q[4 * i + 2] = pose[5]; Q[4 * i + 3] = pose[6];
       seen[i]++;
     }
+    for (const [j, joint] of scene.joints.entries()) {
+      const gap = [joint.a, joint.b].map((i, k) => {
+        const q = dyn[i] ? Q.subarray(4 * i, 4 * i + 4) : scene.bodies[i].q;
+        const p = dyn[i] ? P.subarray(3 * i, 3 * i + 3) : scene.bodies[i].p;
+        return rotateOffset(anchors[j][k], q).map((v, axis) => v + p[axis]);
+      });
+      peakGap = Math.max(peakGap, Math.hypot(gap[0][0] - gap[1][0], gap[0][1] - gap[1][1], gap[0][2] - gap[1][2]));
+    }
+    rayProbe?.observe(s, P);
     res.allAsleep.push(s >= lastSpawnStep && awake === 0 ? 1 : 0);
     res.awake.push(awake);
     res.maxLinear.push(+maxLin.toPrecision(4));
@@ -343,6 +388,26 @@ export function analyzeScene(a: PhysicsAdapter, sceneName: string, settings: Set
     }
   }
   res.overlapsAtEnd = measureOverlaps(solids, dyn);
+  res.checks = evaluate(a, scene);
+  res.peakJointGapMm = anchors.length ? peakGap * 1000 : null;
+  res.rayAccuracy = rayProbe?.accuracy;
+  if (work.length) {
+    const total: StepDiagnostics & { steps: number } = { steps: 0, narrow: 0, constraints: 0, visits: 0, passes: 0, manifolds: 0, phasesMs: {} };
+    for (let s = Math.max(0, res.firstImpact); s < work.length; s++) {
+      if (res.allAsleep[s]) continue;
+      total.steps++;
+      for (const key of ['narrow', 'constraints', 'visits', 'passes', 'manifolds'] as const) total[key] += work[s][key];
+      for (const [phase, ms] of Object.entries(work[s].phasesMs)) total.phasesMs[phase] = (total.phasesMs[phase] ?? 0) + ms;
+      const pairs = work[s].pairMotion;
+      if (pairs) {
+        const sum = total.pairMotion ??= { narrowCalls: 0, repeated: 0, below: pairs.below.map(() => 0) };
+        sum.narrowCalls += pairs.narrowCalls;
+        sum.repeated += pairs.repeated;
+        for (let i = 0; i < pairs.below.length; i++) sum.below[i] += pairs.below[i];
+      }
+    }
+    res.work = total;
+  }
   res.hash = poseHash(a, scene);
   a.dispose();
   return res;

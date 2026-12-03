@@ -25,6 +25,7 @@ import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { IMPACT_DV, REST_ANGULAR, REST_LINEAR } from './runner.ts';
 import { qualifyConfiguration, qualificationSettings } from './qualification.ts';
+import { MATCH_SCENES, scanMatch, timeMatch, type MatchScan, type MatchRunResult } from './matched.ts';
 
 export const PHYSICS_ENGINES = ['engine', 'rapier', 'rapier-simd', 'havok', 'jolt', 'cannon'];
 export const PHYSICS_SCENE_LIST = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'];
@@ -48,7 +49,7 @@ export interface SuiteHelpers {
   startServer(): Promise<{ port: number; close(): Promise<void> }>;
   launchChrome(w: number, h: number, uncapped: boolean): Promise<any>;
   closeChrome(b: any): Promise<void>;
-  openPage(b: any, url: string, w: number, h: number): Promise<{ evaluate<T = any>(expr: string, timeoutMs?: number): Promise<T>; errors: string[] }>;
+  openPage(b: any, url: string, w: number, h: number): Promise<{ evaluate<T = any>(expr: string, timeoutMs?: number): Promise<T>; errors: string[]; close(): Promise<void> }>;
   backgroundLoad(): { loadavg: number[]; top: { cpu: number; command: string }[] };
 }
 
@@ -132,6 +133,52 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   const rawDir = join(o.benchDir, 'results', 'raw', `${o.name}-physics`);
   await mkdir(rawDir, { recursive: true });
   const save = (): Promise<void> => writeFile(join(rawDir, 'runs.json'), JSON.stringify(runs, null, 1));
+
+  if (o.phases?.includes('match-scan')) {
+    const scenes = MATCH_SCENES.filter(s => o.scenes.includes(s));
+    if (!scenes.length) throw new Error('Physics match scan needs at least one O9.2 scene');
+    await scanMatch(rawDir, scenes, Math.max(1, Math.floor(o.jobs || 1)),
+      (e, s, config, args) => nodeRunAsync(o, e, s, config, args) as Promise<MatchRunResult>, log);
+    if (o.phases.length === 1) return;
+  }
+
+  if (o.phases?.includes('match-time')) {
+    if (!Number.isInteger(o.reps) || o.reps < 1) throw new Error('Physics match timing requires at least one repetition');
+    const scan = JSON.parse(await readFile(join(rawDir, 'match-scan.json'), 'utf8')) as MatchScan;
+    const scenes = MATCH_SCENES.filter(s => o.scenes.includes(s));
+    const missing = scenes.filter(scene => !scan.cases.some(c => c.scene === scene));
+    if (!scenes.length || missing.length) throw new Error(`Physics match timing needs a completed scan for every requested O9.2 scene${missing.length ? `: ${missing.join(', ')}` : ''}`);
+    scan.cases = scan.cases.filter(c => scenes.includes(c.scene));
+    await timeMatch(rawDir, scan, `node/${process.version}`, o.reps,
+      async (e, s, config, args) => nodeRun(o, e, s, config, [], args) as MatchRunResult, o.helpers.backgroundLoad, log);
+    if (o.browser) {
+      const server = await o.helpers.startServer();
+      try {
+        const browser = await o.helpers.launchChrome(800, 600, false);
+        try {
+          await timeMatch(rawDir, scan, browser.version as string, o.reps, async (engine, scene, settings, args) => {
+            const query = new URLSearchParams({ engine, scene, settings: JSON.stringify(settings) });
+            if (args.includes('--analyze')) query.set('analyze', '1');
+            const p = await o.helpers.openPage(browser, `http://127.0.0.1:${server.port}/bench/pages/physics.html?${query}`, 800, 600);
+            try {
+              const timeout = Date.now() + 120000;
+              while (Date.now() < timeout) {
+                const state = await p.evaluate<{ done: boolean; error: string | null } | null>('globalThis.__physics ? { done: __physics.done, error: __physics.error } : null', 5000).catch(() => null);
+                if (state?.error) return { error: state.error };
+                if (state?.done) {
+                  if (p.errors.length) return { error: p.errors.join(' | ') };
+                  return await p.evaluate<MatchRunResult>('__physics.result');
+                }
+                await new Promise(ok => setTimeout(ok, 100));
+              }
+              return { error: 'timed out waiting for the physics page' };
+            } finally { await p.close(); }
+          }, o.helpers.backgroundLoad, log);
+        } finally { await o.helpers.closeChrome(browser); }
+      } finally { await server.close(); }
+    }
+    if (o.phases.every(p => p === 'match-scan' || p === 'match-time')) return;
+  }
 
   if (o.phases?.includes('qualify')) {
     log(`qualify on Node: ${o.engines.join(', ')}`);

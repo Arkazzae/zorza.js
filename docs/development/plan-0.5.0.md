@@ -330,7 +330,7 @@ Where it stands (Node, 3 reps, default settings): `pile1000` takes 2.23 ms a ste
 | `O9.4` | The top candidates as Node prototypes on the gate scenes (`pile1000`, `rest2000`, `chain20`, `cylinders200`, `rays1000`, `pour`, `bin`) | A number per candidate; each is kept or dropped, with the record |
 | `O9.5` | Build the winners | The physics gate passes; determinism hashes are recorded again where the algorithm changed |
 
-O9.3 is done: see [the physics reading pass](physics-reading-pass.md). O9.2 has not run; what it has to record is listed in section 4 of the reading pass.
+O9.3 is recorded in [the physics reading pass](physics-reading-pass.md). [O9.2's Apple M5 run](../../bench/results/050-o92-physics.md) compared Zorza and qualified Jolt in Node and Chrome. Six scenes met the common accuracy limits. The `bin` sweep missed Jolt's body-retention limit, and the Linux hardware-counter probe remains open.
 
 Each candidate in O9.3 is scored on expected gain, on cost, and on which rule of the engine it touches:
 
