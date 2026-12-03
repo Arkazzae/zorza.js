@@ -60,7 +60,7 @@ Most web 3D engines grew out of WebGL scene graphs and added WebGPU later. Zorza
 | | Zorza.js | three.js (WebGPU) | Babylon.js (WebGPU) | PlayCanvas (WebGPU) |
 | --- | --- | --- | --- | --- |
 | Graphics backend | WebGPU only (forward HDR PBR, reverse-Z) | WebGL 2 + WebGPU | WebGL 2 + WebGPU | WebGL 2 + WebGPU |
-| WebGPU benchmark adapter, gzip / Brotli (KiB)* | 164 / 137 | 362 / 292 | 1,941 / 1,415 | 739 / 575 |
+| WebGPU benchmark adapter, gzip / Brotli (KiB)* | 169 / 141 | 367 / 296 | 1,947 / 1,420 | 744 / 579 |
 | External deps / WASM | None | None for renderer; extra packages/WASM for physics, audio, etc. | External WASM (Havok/Ammo) for physics | None for renderer; Ammo WASM for physics |
 | Scene model & shader compile | Flat typed arrays + integer handles; all pipelines compiled at load | Scene-graph objects; shaders compile lazily on first draw unless pre-warmed | Scene-graph objects; lazy compile unless pre-warmed | Entity-component scene graph; lazy compile |
 | Asset pipeline | Code builders + build-time streaming `.bin` packs (no browser glTF parser) | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders + editor pipeline |

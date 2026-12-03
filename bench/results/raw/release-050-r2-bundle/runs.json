@@ -7,12 +7,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 463476,
-   "gzip": 168235,
-   "brotli": 140361
+   "minified": 475152,
+   "gzip": 172613,
+   "brotli": 144125
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "three-webgpu",
@@ -22,12 +22,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 1292177,
-   "gzip": 370655,
-   "brotli": 298972
+   "minified": 1306251,
+   "gzip": 376025,
+   "brotli": 303399
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "three-webgl",
@@ -37,12 +37,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 934514,
-   "gzip": 252276,
-   "brotli": 205415
+   "minified": 936412,
+   "gzip": 252978,
+   "brotli": 206054
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "babylon-webgpu",
@@ -52,12 +52,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 8839310,
-   "gzip": 1987742,
-   "brotli": 1448908
+   "minified": 8854518,
+   "gzip": 1993608,
+   "brotli": 1454239
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "babylon-webgpu:snapshot=fast",
@@ -67,12 +67,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 8839310,
-   "gzip": 1987742,
-   "brotli": 1448908
+   "minified": 8854518,
+   "gzip": 1993608,
+   "brotli": 1454239
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "babylon-webgl",
@@ -82,12 +82,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 8839310,
-   "gzip": 1987744,
-   "brotli": 1448891
+   "minified": 8854518,
+   "gzip": 1993610,
+   "brotli": 1454184
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "playcanvas-webgpu",
@@ -97,12 +97,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 2888364,
-   "gzip": 756384,
-   "brotli": 589058
+   "minified": 2902545,
+   "gzip": 761767,
+   "brotli": 593188
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "playcanvas-webgl",
@@ -112,11 +112,11 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 2888364,
-   "gzip": 756386,
-   "brotli": 589022
+   "minified": 2902545,
+   "gzip": 761769,
+   "brotli": 593495
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  }
 ]

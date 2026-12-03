@@ -34,12 +34,12 @@ Bundle sizes (`esbuild 0.28.2`, minified ESM / `gzip -9` / `brotli 11`):
 
 ## Installed package entry sizes
 
-The package built from `a04807c` was packed with npm and installed in an empty project on the release Mac. Each row is a separate browser ESM bundle built from the installed JavaScript with esbuild 0.28.2, minification, target `es2022` and legal comments disabled. The entry re-exports all names from the indicated subpath, except for the single named export in the second row. Sizes are bytes.
+The package built from `38c0ee0` was packed with npm and installed in an empty project on the release Mac. Each row is a separate browser ESM bundle built from the installed JavaScript with esbuild 0.28.2, minification, target `es2022` and legal comments disabled. The entry re-exports all names from the indicated subpath, except for the single named export in the second row. Sizes are bytes.
 
 | Entry or export | Minified | gzip level 9 | Brotli quality 11 |
 | --- | ---: | ---: | ---: |
-| `zorzajs` | 458,773 | 164,151 | 137,763 |
-| `createEngine` from `zorzajs` | 359,835 | 128,001 | 107,527 |
+| `zorzajs` | 458,983 | 164,260 | 137,845 |
+| `createEngine` from `zorzajs` | 360,054 | 128,094 | 107,752 |
 | `zorzajs/physics` | 211,572 | 80,088 | 66,284 |
 | `zorzajs/physics2d` | 35,745 | 13,569 | 12,094 |
 | `zorzajs/2d` | 22,606 | 9,014 | 8,071 |

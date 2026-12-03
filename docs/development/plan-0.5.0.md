@@ -326,7 +326,7 @@ Each render comparison uses hardware Chrome on the release Mac. The 1080p look c
 
 R1, R2 and F2 use the same [render scene manifest and capture commands](../../bench/render.md#collecting-the-macos-release-data).
 
-The deterministic bundle columns were measured on `e200af2`. Both A/A controls matched Zorza byte for byte in all three formats. Across seven competitor configurations, Zorza had the smaller build in all 21 comparisons. Browser timings require their own calibration. [Bundle A/A](../../bench/results/release-050-r1-bundle.md) · [Raw sizes and comparisons](../../bench/results/release-050-r2-bundle.md)
+The deterministic bundle columns were measured on `38c0ee0`. Both A/A controls matched Zorza byte for byte in all three formats. Across seven competitor configurations, Zorza had the smaller build in all 21 comparisons. Browser timings require their own calibration. [Bundle A/A](../../bench/results/release-050-r1-bundle.md) · [Raw sizes and comparisons](../../bench/results/release-050-r2-bundle.md)
 
 ### O: optimizations
 
