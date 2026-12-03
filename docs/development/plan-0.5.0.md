@@ -47,21 +47,17 @@ The order and the reasons for it are in [Order of work](#order-of-work).
 
 0.4.0 shipped with work still in progress, and the owner moved that work into 0.5.0. It comes first, because tracks A and R both build on top of it.
 
-| Step | Work | State when it stopped | Left to do |
+| Step | Work | State at 0.4.0 | Verification and remaining work |
 | --- | --- | --- | --- |
-| `C1` | Keep the stopped work safe | It sits on local branches, and much of it is not committed | Commit each piece to a branch of its own and push it, before anything else touches it |
-| `C2` | Version on `dev` | `0.4.0` | Done on `dev` at `0.5.0-dev` |
-| `C3` | Full release check of 0.4.0 | Cut short: 0.4.0 was tagged without it and without a release candidate on `next`. What did run: every viewer scene on two Chrome versions and two tiers passed (79 runs). The example-page runs were cut off part-way; of the 25 that had run, 23 passed | Finish the example-page runs, and re-run the two failures on a quiet machine: the lifecycle churn page (engine CPU 0.2% over its bound on Chrome 158) and the audio page (reverb RT60 outside 10% on Chrome 148). Run what never ran: the quality suite and the physics comparison in Chrome. A confirmed defect ships as 0.4.1 |
-| `C4` | Box–cylinder contact takes the box's far face (physics bug) | Diagnosed, not fixed. The contact comes out 43 mm deep with its normal flipped, and the solver pushes a disc 6 mm into the table in one substep. Seen in the `pour` pile scene | The smallest correct fix, with a test; `test/physics/pile-gate.ts` is the gate |
-| `C5` | Water volumes and buoyancy ([design 21](../design/21-liquids.md), piece B1) | Seven commits. A last fix with its tests and doc corrections is uncommitted; the allocation gate and the scene hashes were still running | Finish the last fix, rebase, verify (tests, determinism hashes, allocation gate), land |
-| `C6` | Glass shading ([design 20](../design/20-custom-shaders.md), step G3) | Four commits: shading; packing of transmission, volume and IOR; a glass viewer scene; animated glass texture placement. Docs uncommitted. The GPU check and the quality suite had not run | Rebase, show that scenes without glass are pixel-identical, run the five glass cases of the quality suite, land |
-| `C7` | Environments ([design 23](../design/23-environments.md), pieces A2 and A3) | A2 and A3 are on `dev` (`8c93a02`, `5513e12)). `97f5b96` adds shared-source GPU comparisons | Rechecked on the C6 tree. The A4 lighting cases and the `ibl=1` frame variant are ready to land |
+| `C1` | Preserve carry-in work | Work sat on local branches and uncommitted trees | C4–C7 have independent commits on `dev`, with tests and verification recorded alongside each change |
+| `C2` | Version on `dev` | `0.4.0` | `dev` uses `0.5.0-dev` |
+| `C3` | Full release check of 0.4.0 | 79 viewer runs passed. The example audit had 23 passes in its first 25 runs | Completed the example and quality audits on macOS and ran 90 browser physics launches with zero browser errors. The audio correction at `66e8be0` measured 1.605 s RT60 for a 1.600 s request in Chrome 148 and 158. The Chrome 158 lifecycle churn rerun reached 1.038× its bound. The quiet rerun and maintenance-release decision remain open |
+| `C4` | Box–cylinder contact | The `pour` pile could use the far face with a flipped normal and a 43 mm contact | Fixed at `23f943e`. The pile gate covered 432 launches across both builds, and the post-fix `pour` traces had zero flipped normals. Settling across the `pour` seeds remains part of O9.1 |
+| `C5` | Water volumes and buoyancy ([design 21](../design/21-liquids.md), piece B1) | Allocation and determinism checks were in progress | Landed through `9cc316c`. Node and Chrome produced identical hashes and water events over 900 steps in six scenes, and both replayed the snapshot for another 600 steps. The allocation gate passed. With all 200 bodies crossing the surface and side of a finite volume, the measured median was 1.854 ms per step, above the 0.5 ms budget |
+| `C6` | Glass shading ([design 20](../design/20-custom-shaders.md), step G3) | Refractive shading, packing, animated maps and a viewer scene awaited GPU verification | Landed through `5450a08`. All 25 existing viewer scenes matched the pre-G3 build pixel for pixel in Chrome 158. The five Khronos cases gave repeatable frames. The G track records remaining comparison differences and later glass features |
+| `C7` | Environments ([design 23](../design/23-environments.md), pieces A2 and A3) | A2 and A3 had landed at `8c93a02` and `5513e12` | Shared-source rechecks, the five A4 quality cases and the opt-in `ibl=1` benchmark variant landed through `f8046c4`. R1 still needs clean HDR benchmark timings |
 
-Order inside the track:
-
-- C4 and C5 are physics only and independent of the render pieces, so they can run beside them.
-- C6 and C7 both edit `src/render/renderer.ts` and the same documentation pages, and C7 also edits the forward shader and the shader hash test. They land one after the other, C6 first: it is closer to done, and A1 waits for it.
-- All four land before track A and before R1.
+C4 and C5 landed independently from the renderer. C6 landed before C7, and all four preceded the API merge.
 
 ## A: an API you can write by hand
 
