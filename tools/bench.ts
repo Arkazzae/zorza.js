@@ -1380,9 +1380,11 @@ async function main(): Promise<void> {
   const quick = values.quick;
   const frames = quick ? QUICK : FULL;
   const scenes = values.scenes ? values.scenes.split(',') : [...ALL_SCENES, 'load'];
+  const hasGlass = scenes.some(s => s.split(':')[0] === 'glass');
   engineTrees = parseBenchTrees(values['zorza-tree'] ?? [], OUT, [...ALL_ENGINES, ...AA_ENGINES]);
   const requestedEngines = values.engines ? values.engines.split(',')
-    : engineTrees.size ? ['null', 'zorza', ...engineTrees.keys()] : ALL_ENGINES;
+    : hasGlass ? ['zorza', 'three-webgpu', 'babylon-webgpu', ...engineTrees.keys()]
+      : engineTrees.size ? ['null', 'zorza', ...engineTrees.keys()] : ALL_ENGINES;
   const requiredEngines = gate?.mode === 'calibrate' ? ['zorza', ...AA_ENGINES]
     : gate?.mode === 'release' ? ['zorza', 'zorza-aa2', 'babylon-webgpu', BABYLON_SNAPSHOT] : [];
   const engines = [...new Set([...requestedEngines, ...requiredEngines])];
@@ -1427,7 +1429,7 @@ async function main(): Promise<void> {
     await writeReport(values.out ?? `merged-${sources.join('+')}`, runs, { quick: values.quick, reps: Math.max(...runs.map(r => r.rep + 1)), sources, gate });
     return;
   }
-  const suite = values.suite ?? (gate || values['look-parity'] || engineTrees.size ? 'render' : 'all');
+  const suite = values.suite ?? (hasGlass || gate || values['look-parity'] || engineTrees.size ? 'render' : 'all');
   if (suite !== 'render' && suite !== 'physics' && suite !== 'quality' && suite !== 'all') throw new Error('--suite must be render, physics, quality or all');
   if (engineTrees.size && suite !== 'render' && suite !== 'all') throw new Error('--zorza-tree requires the render suite');
   if (gate && suite !== 'render' && suite !== 'all') throw new Error('--gate requires the render suite');
@@ -1452,6 +1454,10 @@ async function main(): Promise<void> {
   currentBuild.builtAt = builtAt;
   await buildEngineTrees(!!values['skip-build']);
   if (values['build-only']) return;
+  if ((suite === 'render' || suite === 'all') && (hasGlass || values.probe?.split(',')[1]?.split(':')[0] === 'glass')) {
+    const { prepareGlassData } = await import(pathToFileURL(join(BENCH, 'gen', 'glass-glb.ts')).href);
+    await prepareGlassData(join(OUT, 'glass-assets'), join(ENGINE_ROOT, 'tools', 'pack.ts'), encodePng);
+  }
   if (values['look-parity']) {
     const { runRenderParity } = await import(pathToFileURL(join(BENCH, 'quality', 'render-suite.ts')).href);
     const { width, height } = values.res ? resolutions[0] : { width: 1920, height: 1080 };

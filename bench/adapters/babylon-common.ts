@@ -28,7 +28,7 @@ import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harne
 import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
-import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
+import type { LoadedScene } from '../shared/load-scene.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
   let engine: any;
@@ -362,21 +362,21 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
     prefetch(url: string, timings: LoadTimings) {
       prefetched = fetch(url).then(r => r.arrayBuffer()).then(b => { timings.fetched = performance.now(); return b; });
     },
-    async load(url: string, timings: LoadTimings) {
+    async load(url: string, timings: LoadTimings, content: LoadedScene) {
       // The loader's default DOM loading screen would cover the canvas in the first-frame screenshot.
       B.SceneLoader.ShowLoadingScreen = false;
       setupScene();
       const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
       await loadGltf!(new Uint8Array(buffer), scene);
       timings.parsed = performance.now();
-      for (const l of LOAD_LIGHTS) {
+      for (const l of content.lights) {
         const pl = new B.PointLight('l', new B.Vector3(l.position[0], l.position[1], l.position[2]), scene);
         pl.diffuse = new B.Color3(...l.light.color); pl.specular = new B.Color3(...l.light.color);
         pl.intensity = l.light.intensity; pl.range = l.light.range; pl.radius = 0;
       }
       for (const m of scene.materials) { if (m.useGLTFLightFalloff !== undefined) { m.useGLTFLightFalloff = true; m.usePhysicalLightFalloff = false; } }
       for (const mesh of scene.meshes) { mesh.freezeWorldMatrix?.(); mesh.isPickable = false; }
-      setupCamera(LOAD_FOV, 0.1, 1500);
+      setupCamera(content.fovY, content.near, content.far);
       arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
       // Compile every effect and upload every texture before the first frame (Babylon's load-screen practice).
       await scene.whenReadyAsync();

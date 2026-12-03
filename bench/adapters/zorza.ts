@@ -8,14 +8,15 @@
 // engine work (sync): in the other engines the same work happens inside the
 // engine.
 
-import { createEngine, lookAt, type Engine, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
+import { createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
+import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/render/content-types.ts';
 import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MeshData, Scene, TextureData } from '../shared/types.ts';
 import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
-import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
+import type { LoadedScene } from '../shared/load-scene.ts';
 
 async function texture(t: TextureData): Promise<TextureDesc> {
   const image = await createImageBitmap(new ImageData(new Uint8ClampedArray(t.pixels.buffer, t.pixels.byteOffset, t.pixels.byteLength), t.width, t.height),
@@ -49,6 +50,19 @@ function material(name: string, color: readonly number[], roughness: number, met
 const pointLight = (p: ArrayLike<number>, color: readonly number[], intensity: number, range: number): LightDesc =>
   ({ kind: 'point', position: [p[0], p[1], p[2]], color: [color[0], color[1], color[2]], intensity, range, layer: 0 });
 
+function createBenchmarkEngine(canvas: HTMLCanvasElement, options: EngineOptions & { tier: Tier }, opaqueColor: QualityKnobs['opaqueColor'] | null): Promise<Engine> {
+  if (opaqueColor === null) return createEngine(canvas, options);
+  const tiers = TIERS as Record<Tier, QualityKnobs>;
+  const original = tiers[options.tier];
+  // createEngine captures the tier record synchronously, before requesting a device.
+  tiers[options.tier] = { ...original, opaqueColor };
+  try {
+    return createEngine(canvas, options);
+  } finally {
+    tiers[options.tier] = original;
+  }
+}
+
 export function createAdapter(): Adapter {
   let engine: Engine;
   let es: EngineScene;
@@ -72,10 +86,16 @@ export function createAdapter(): Adapter {
     async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
       mergeStatics = o.params.get('merge') !== '0';
       parity = o.params.get('parity') === '1';
-      engine = await createEngine(canvas, {
-        tier: 'high', fixedDt: 1 / 60, timestamps: false,
+      const tier = o.params.get('tier') ?? 'high';
+      if (!Object.hasOwn(TIERS, tier)) throw new Error(`unknown Zorza quality tier ${tier}`);
+      const opaqueColor = o.params.get('opaqueColor');
+      if (opaqueColor !== null && opaqueColor !== 'exact' && opaqueColor !== 'previous') {
+        throw new Error('opaqueColor expects exact or previous');
+      }
+      engine = await createBenchmarkEngine(canvas, {
+        tier: tier as Tier, fixedDt: 1 / 60, timestamps: false,
         onError: (m: string) => console.error(`zorza: ${m}`),
-      });
+      }, opaqueColor);
       engine.resize(o.width, o.height, 1);
       // Everything the competitors do not do is off: no bloom, depth of field, grading, vignette,
       // grain, auto exposure or resolution scaling (most are already off by default).
@@ -87,7 +107,8 @@ export function createAdapter(): Adapter {
         });
         notes.push('engine.post: neutral tone mapper; bloom, LUT, vignette, grain, auto exposure, depth of field and dynamic resolution off; dither 1 LSB (default, kept)');
       }
-      notes.push('tier high: MSAA 4×, anisotropy 8; HDR scene colour (' + engine.stats.colorFormat + ') + output pass with PBR Neutral, always on (not switchable through the public API)');
+      const quality = TIERS[tier as Tier];
+      notes.push(`tier ${tier}: MSAA ${quality.msaa}×, anisotropy ${quality.anisotropy}, opaqueColor ${opaqueColor ?? quality.opaqueColor}; HDR scene colour (${engine.stats.colorFormat}) + PBR Neutral output`);
 
       notes.push(mergeStatics ? 'statics merged per 16 m chunk × material into chunk render bundles, chunks culled on the CPU (engine default)' : 'merge=0: every static drawn on its own (mergeStatics: false)');
       notes.push('dynamic instances culled per instance by bounding sphere on the CPU');
@@ -184,6 +205,7 @@ export function createAdapter(): Adapter {
         dynamicInstances: st.dynamicInstances, uploadBytes: st.uploadBytes, particles: { ...st.particles },
         gpuBufferBytes: st.bufferBytes, gpuTextureBytes: st.textureBytes, gpuTargetBytes: st.targetBytes,
         msaa: st.msaa, hdrTarget: true, colorFormat: st.colorFormat, toneMapping: 'PBR Neutral (output pass)',
+        tier: st.tier, opaqueColor: st.opaqueColor, opaqueColorBytes: st.opaqueColorBytes,
         lightPath: es && (es as unknown as { lightCulling?: string }).lightCulling !== undefined
           ? `lightCulling ${(es as unknown as { lightCulling: string }).lightCulling} (${(es.internal as unknown as { clusters?: { mode: string } }).clusters?.mode ?? '?'})`
           : 'flat loop over every light per fragment',
@@ -202,7 +224,7 @@ export function createAdapter(): Adapter {
       prefetched = Promise.all(url.split(',').map(async u => (await fetchPackStream(u)).content()))
         .then(c => { timings.fetched = performance.now(); return c; });
     },
-    async load(url: string, timings: LoadTimings, pose: CameraPose) {
+    async load(url: string, timings: LoadTimings, loaded: LoadedScene) {
       const contents = await (prefetched ?? Promise.all(url.split(',').map(async u => (await fetchPackStream(u)).content())));
       timings.fetched ??= performance.now();
       const meshes: MeshDesc[] = [], textures: TextureDesc[] = [], materials: MaterialDesc[] = [];
@@ -212,12 +234,13 @@ export function createAdapter(): Adapter {
         textures.push(...pc.textures);
         for (const m of pc.materials) {
           const shift = (t: number | undefined): number | undefined => (t === undefined ? undefined : t + texBase);
-          materials.push({ ...m, baseColorTexture: shift(m.baseColorTexture), normalTexture: shift(m.normalTexture), ormTexture: shift(m.ormTexture), emissiveTexture: shift(m.emissiveTexture) });
+          materials.push({ ...m, baseColorTexture: shift(m.baseColorTexture), normalTexture: shift(m.normalTexture), ormTexture: shift(m.ormTexture), emissiveTexture: shift(m.emissiveTexture),
+            glass: m.glass && { ...m.glass, transmissionTexture: shift(m.glass.transmissionTexture), thicknessTexture: shift(m.glass.thicknessTexture) } });
         }
         for (const m of pc.meshes) meshes.push({ ...m, submeshes: m.submeshes.map(sm => ({ ...sm, material: sm.material + matBase })) });
         for (const name of pc.models.keys()) for (const st of placeModel(pc, name, [0, 0, 0])) statics.push({ ...st, mesh: st.mesh + meshBase });
       }
-      const lights = LOAD_LIGHTS.map(l => pointLight(l.position, l.light.color, l.light.intensity, l.light.range));
+      const lights = loaded.lights.map(l => pointLight(l.position, l.light.color, l.light.intensity, l.light.range));
       const content: SceneContent = { meshes, textures, materials, statics, lights };
       timings.parsed = performance.now();
       es = await engine.createScene(content, { dynamicCapacity: 1, maxLights: lights.length, mergeStatics });
@@ -226,9 +249,8 @@ export function createAdapter(): Adapter {
       notes.push('envIntensity 0: the environment cube is skipped');
       device = es.internal.dynamic.device;
       timings.uploaded = performance.now();
-      camera = engine.createCamera(LOAD_FOV, 0.1);
+      camera = engine.createCamera(loaded.fovY, loaded.near);
       lightCount = 0;
-      void pose;
     },
   };
 

@@ -50,18 +50,19 @@ function chunk(name: string, data: Uint8Array): Buffer {
   return out;
 }
 
-/** 8-bit RGB, every row with filter 0: the deflate pass does the compressing, and nothing here needs a smaller file. */
-export function encodePng(image: Rgb8): Buffer {
-  const { width, height, rgb } = image;
-  if (rgb.length !== width * height * 3) throw new Error(`png: ${rgb.length} bytes for ${width}x${height} RGB`);
-  const stride = width * 3;
+/** 8-bit RGB or RGBA, every row with filter 0. */
+export function encodePng(image: Rgb8 | { width: number; height: number; rgba: Uint8Array }): Buffer {
+  const { width, height } = image;
+  const pixels = 'rgba' in image ? image.rgba : image.rgb;
+  const stride = width * ('rgba' in image ? 4 : 3);
+  if (pixels.length !== stride * height) throw new Error(`png: ${pixels.length} bytes for ${width}x${height}`);
   const raw = new Uint8Array((stride + 1) * height);
-  for (let y = 0; y < height; y++) raw.set(rgb.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  for (let y = 0; y < height; y++) raw.set(pixels.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8; // bit depth
-  header[9] = 2; // colour type: RGB
+  header[9] = 'rgba' in image ? 6 : 2;
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array(0)),

@@ -29,7 +29,7 @@ import type { CameraPose, FrameArrays, MeshData, ParticleSet, Scene } from '../s
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { createRng } from '../shared/rng.ts';
-import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
+import type { LoadedScene } from '../shared/load-scene.ts';
 
 export interface ThreeExtras {
   ClusteredLighting?: any;
@@ -415,19 +415,19 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
     prefetch(url: string, timings: LoadTimings) {
       prefetched = fetch(url).then(r => r.arrayBuffer()).then(b => { timings.fetched = performance.now(); return b; });
     },
-    async load(url: string, timings: LoadTimings) {
+    async load(url: string, timings: LoadTimings, content: LoadedScene) {
       scene3 = new THREE.Scene();
       const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
       const gltf = await new extras.GLTFLoader().parseAsync(buffer, url.slice(0, url.lastIndexOf('/') + 1));
       timings.parsed = performance.now();
       scene3.add(gltf.scene);
       gltf.scene.traverse((o: any) => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
-      for (const l of LOAD_LIGHTS) {
+      for (const l of content.lights) {
         const pl = new THREE.PointLight(new THREE.Color().setRGB(l.light.color[0], l.light.color[1], l.light.color[2], THREE.LinearSRGBColorSpace), l.light.intensity, l.light.range, 2);
         pl.position.set(l.position[0], l.position[1], l.position[2]);
         scene3.add(pl);
       }
-      setupCamera(LOAD_FOV, 0.1, 1500);
+      setupCamera(content.fovY, content.near, content.far);
       arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
       // Compile every pipeline/program before the first frame, as three recommends for a load screen.
       await renderer.compileAsync(scene3, camera);

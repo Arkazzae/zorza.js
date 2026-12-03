@@ -406,10 +406,10 @@ export function buildScene(name: string): Scene {
 }
 
 /** Neutral per-frame arrays sized for a scene. */
-export function frameArrays(scene: Scene): FrameArrays {
+export function frameArrays(scene?: Scene): FrameArrays {
   return {
-    instanceTrs: new Float32Array((scene.instances?.count ?? 0) * 8),
-    jointRotations: new Float32Array((scene.skinned ? scene.skinned.count * scene.skinned.jointCount : 0) * 4),
-    lightPositions: Float32Array.from(scene.lightPositions),
+    instanceTrs: new Float32Array((scene?.instances?.count ?? 0) * 8),
+    jointRotations: new Float32Array((scene?.skinned ? scene.skinned.count * scene.skinned.jointCount : 0) * 4),
+    lightPositions: scene ? Float32Array.from(scene.lightPositions) : new Float32Array(0),
   };
 }

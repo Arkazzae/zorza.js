@@ -10,7 +10,7 @@ Variant rows with a `:` suffix don't run on `load`. `three-webgl` fails `lights5
 
 ## Scenes
 
-Every mesh, transform, color, and light comes from `bench/shared/scenes.ts` with fixed seeds. Motion is a pure function of the frame index (at 60 simulated frames per second), except in `particles100k`.
+The shared scene definitions and generated GLBs give each adapter the same geometry, transforms, colors, and lights. Motion is a pure function of the frame index (at 60 simulated frames per second), except in `particles100k`.
 
 | Scene | Content | Per-frame work |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ Every mesh, transform, color, and light comes from `bench/shared/scenes.ts` with
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
+| `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 
 ## How timing works
@@ -86,6 +87,29 @@ We use competent production practices in every engine (no strawmen):
 The release runner includes both Babylon.js WebGPU rows. The FAST row records all eligible meshes at the initial camera pose, so moving the camera can reveal geometry after recording.
 
 `three-webgpu:batch=1` uses one `BatchedMesh` per material. With merged statics it batches the same 16 m chunks. With `merge=0` it batches each static placement with shared geometry where possible. Record this as its own timing row to measure the cost and benefit. [three.js BatchedMesh documentation](https://threejs.org/docs/pages/BatchedMesh.html)
+
+### Glass benchmark (S13)
+
+`--scenes glass` runs Zorza.js, three.js WebGPU, and Babylon.js WebGPU by default. Both references load the generated GLB with their glTF loaders. Zorza loads a pack with the same room and object geometry in separate models, allowing the room to use its normal static bundles. The moving camera keeps 16 thin panes, 16 attenuating spheres, 16 rough spheres (roughness 0.3–0.8), and 16 masked panes in view.
+
+`glass:count=1` selects a smooth attenuating sphere. `glass:glass=0` uses the full grid of opaque objects at the same positions. Join scene parameters with `&`, as in `'glass:count=1&glass=0'`. The Zorza row accepts `tier=low|medium|high|ultra` and an optional `opaqueColor=exact|previous`. The latter selects the split capture or the blended stand-in for that run.
+
+```sh
+# Inspect the three rendered images before measuring.
+node tools/bench.ts --suite render --scenes glass,glass:glass=0 --look-parity --res 1920x1080 --out glass-looks
+
+# Compare the single-sphere split with the blended stand-in on each tier.
+for tier in low medium high ultra; do
+  node tools/bench.ts --suite render --scenes glass:count=1 --engines "zorza:tier=$tier&opaqueColor=exact,zorza:tier=$tier&opaqueColor=previous" \
+    --res 2560x1664 --strict --reps 5 --uncapped-only --out "glass-split-$tier"
+done
+
+# Compare the full scene in the three engines at both resolutions.
+node tools/bench.ts --suite render --scenes glass --res 1920x1080,2560x1664 \
+  --strict --reps 5 --uncapped-only --out glass-references
+```
+
+Engine order rotates every repetition. Use the median of the per-launch `gpu.span.mean` values from matched clean repetitions. For opaque controls at both resolutions, run `--scenes glass:glass=0` separately at each resolution. Use [the G6 decision thresholds](../docs/design/20-custom-shaders.md#g6-benchmark-and-tier-decision) to evaluate the raw reports.
 
 ## Clean and dirty launches
 

@@ -229,6 +229,8 @@ The comparison table carries only numbers printed by the release runs F1 and F2.
 
 **Work.** After glass shading (C6): the later glass steps of [design 20](../design/20-custom-shaders.md) in their order, the second UV set for `MultiUVTest`, and packing `PotOfCoalsAnimationPointer`. Glass changes the forward pass, so each step shows that scenes without glass are pixel-identical and no slower (B8).
 
+**G6/S13.** The glass benchmark supports 64 objects, a single sphere, and opaque controls. The 1080p opaque control passes look parity. The glass frames show a reference disagreement on rough spheres. [Benchmark and tier decision](../design/20-custom-shaders.md#g6-benchmark-and-tier-decision)
+
 **Quality gate.** Each Khronos case in the quality registry either agrees or is listed in V3 as unsupported, with the reason.
 
 ## Unfinished designs

@@ -27,7 +27,7 @@ import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harne
 import type { CameraPose, FrameArrays, MeshData, Scene } from '../shared/types.ts';
 import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
-import { LOAD_FOV, LOAD_LIGHTS } from '../shared/load-scene.ts';
+import type { LoadedScene } from '../shared/load-scene.ts';
 import { playCanvasIntensity, useSharedPunctualLighting } from './playcanvas-light.ts';
 
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
@@ -290,7 +290,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     prefetch(url: string, timings: LoadTimings) {
       prefetched = fetch(url).then(r => r.arrayBuffer()).then(b => { timings.fetched = performance.now(); return b; });
     },
-    async load(url: string, timings: LoadTimings) {
+    async load(url: string, timings: LoadTimings, content: LoadedScene) {
       // The prefetched bytes go in through a blob URL (PlayCanvas's documented way to load in-memory files).
       const buffer = await (prefetched ?? fetch(url).then(r => r.arrayBuffer()));
       const blobUrl = URL.createObjectURL(new Blob([buffer]));
@@ -308,8 +308,8 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
           material.update();
         }
       }
-      for (const l of LOAD_LIGHTS) addLight(l.position, l.light.color, l.light.intensity, l.light.range);
-      setupCamera(LOAD_FOV, 0.1, 1500);
+      for (const l of content.lights) addLight(l.position, l.light.color, l.light.intensity, l.light.range);
+      setupCamera(content.fovY, content.near, content.far);
       arrays = { instanceTrs: new Float32Array(0), jointRotations: new Float32Array(0), lightPositions: new Float32Array(0) };
       timings.uploaded = performance.now();
       notes.push('assets.loadFromUrl(container), instantiateRenderEntity; shaders compile on the first frame');

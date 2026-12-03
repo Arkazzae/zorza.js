@@ -1,7 +1,8 @@
 // Benchmark page. URL parameters:
 //   engine=zorza|three-webgpu|three-webgl|babylon-webgpu|babylon-webgl|playcanvas-webgpu|playcanvas-webgl|null
-//   scene=static10k|instances100k|skinned200|lights500|load   w=1920 h=1080
+//   scene=static10k|instances100k|skinned200|lights500|glass|load   w=1920 h=1080
 //   file=<url>  (scene=load) content to load; merge=0 (static10k) every static drawn on its own
+//   count=1 or glass=0 select single-sphere or opaque variants of the glass scene
 //   ibl=1  enable the same fixed HDR environment in each rendering adapter
 //
 // The harness owns the frame loop for every engine (one render per
@@ -24,7 +25,8 @@ import { installHealthWatch } from './health.ts';
 import { calibrate } from './calibrate.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
 import { BENCH_IBL } from '../shared/lighting.ts';
-import { LOAD_CAMERA, LOAD_FRAME } from '../shared/load-scene.ts';
+import { LOAD_CAMERA, LOAD_FRAME, LOAD_SCENE } from '../shared/load-scene.ts';
+import { GLASS_SCENE, glassAssetName, glassCamera } from '../shared/glass-scene.ts';
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
 import type { Adapter, LoadTimings } from './adapter.ts';
 
@@ -108,7 +110,7 @@ canvas.width = width;
 canvas.height = height;
 
 let adapter: Adapter;
-let scene: Scene | null = null;
+let scene: Pick<Scene, 'camera' | 'update'> | null = null;
 let arrays: FrameArrays;
 const pose: CameraPose = { eye: new Float64Array(3), target: new Float64Array(3) };
 
@@ -247,9 +249,13 @@ async function main(): Promise<void> {
   adapter = mod.createAdapter();
   const t1 = performance.now();
   const loadTimings: LoadTimings = {};
+  const isGlass = sceneName === 'glass';
+  const fromFile = sceneName === 'load' || isGlass;
   // Comma-separated list (zorza loads several packs); each resolved against the page.
-  const file = (params.get('file') ?? '/data/load.glb').split(',').map(f => new URL(f, location.href).href).join(',');
-  if (sceneName === 'load' && adapter.prefetch) adapter.prefetch(file, loadTimings);
+  const asset = isGlass ? `/glass-assets/${glassAssetName(params)}.${engineId === 'zorza' ? 'bin' : 'glb'}` : '/data/load.glb';
+  const file = fromFile ? (params.get('file') ?? asset).split(',').map(f => new URL(f, location.href).href).join(',') : '';
+  if (fromFile && !adapter.load) throw new Error(`${engineId} does not load ${sceneName} scenes`);
+  if (fromFile && adapter.prefetch) adapter.prefetch(file, loadTimings);
   await adapter.init(canvas, { width, height, params });
   const t2 = performance.now();
   bench.setup.moduleMs = t1 - t0;
@@ -259,7 +265,7 @@ async function main(): Promise<void> {
   if (sceneName === 'load') {
     const timings = loadTimings;
     LOAD_CAMERA(pose);
-    await adapter.load!(file, timings, pose);
+    await adapter.load!(file, timings, LOAD_SCENE);
     adapter.sync(LOAD_FRAME, pose);
     adapter.render(LOAD_FRAME, performance.now());
     timings.firstSubmit = performance.now();
@@ -272,27 +278,35 @@ async function main(): Promise<void> {
     return;
   }
 
-  const base = buildScene(sceneName);
   let skyUrl: string | null = null;
-  if (params.get('ibl') === '1') {
-    const { makeEnvironmentSky } = await import('../gen/environment-sky.ts');
-    skyUrl = URL.createObjectURL(new Blob([new Uint8Array(makeEnvironmentSky())], { type: 'application/octet-stream' }));
-  }
-  const s: Scene = skyUrl === null ? base : { ...base, ibl: { ...BENCH_IBL, url: skyUrl } };
-  const t3 = performance.now();
-  arrays = frameArrays(s);
+  let t3: number;
   try {
-    await adapter.build(s, arrays);
+    if (isGlass) {
+      arrays = frameArrays();
+      scene = { camera: glassCamera, update() {} };
+      t3 = performance.now();
+      await adapter.load!(file, loadTimings, GLASS_SCENE);
+    } else {
+      const base = buildScene(sceneName);
+      if (params.get('ibl') === '1') {
+        const { makeEnvironmentSky } = await import('../gen/environment-sky.ts');
+        skyUrl = URL.createObjectURL(new Blob([new Uint8Array(makeEnvironmentSky())], { type: 'application/octet-stream' }));
+      }
+      const s: Scene = skyUrl === null ? base : { ...base, ibl: { ...BENCH_IBL, url: skyUrl } };
+      t3 = performance.now();
+      arrays = frameArrays(s);
+      await adapter.build(s, arrays);
+      scene = s;
+    }
   } finally {
     if (skyUrl !== null) URL.revokeObjectURL(skyUrl);
   }
   const t4 = performance.now();
   bench.setup.sceneGenMs = t3 - t2;
   bench.setup.buildMs = t4 - t3;
-  scene = s;
   // Frame 0: initial state, rendered once so every engine has compiled what it needs.
-  s.camera(0, pose);
-  s.update(0, arrays);
+  scene.camera(0, pose);
+  scene.update(0, arrays);
   adapter.sync(0, pose);
   adapter.render(0, performance.now());
   await adapter.flush();

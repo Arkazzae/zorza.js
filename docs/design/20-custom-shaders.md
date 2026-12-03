@@ -1,6 +1,6 @@
 # RFC 20: Custom shaders and refractive glass (`src/render/`, `shaders/`)
 
-Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), **G4** (rough refraction), and **G5** (dispersion) are built. Piece **U** supports mixed material UV sets. Engine glass piece **G6** and custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
+Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), **G4** (rough refraction), and **G5** (dispersion) are built. Piece **U** supports mixed material UV sets. **G6** adds the S13 glass benchmark. The measurements and tier decision are tracked below. Custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
 
 ## 5-rung shader ladder (Decision 5)
 
@@ -95,10 +95,20 @@ G1 gave materials with `FEATURE_GLASS` (bit 12) their position in the draw lists
 - **Statics (`static-world.ts`, `renderer.ts`):** A static with a glass material on any submesh (`staticReadsTargets`, blended glass included) gets no chunk, is neither merged nor instanced (the others are planned exactly as without it), and is spawned into the dynamic set after the shadow views are bound (`spawnStatics`): a handle no game holds, the static's materials, tint, light mask, shadow flag, morph weights, place and scale, its lightmap written into the records (`setDynamicLightmap`). A per-axis or negative scale goes through `setDynamicScale`, so the build lists that mesh for the stretch region. They add to the set's initial capacity, count against `maxInstances` (kept as the game set it: raising it could take a generation bit from every handle) and in `instancesAlive`, not in `staticMeshesMerged`.
 - **Proof:** Node tests `test/render/glass-class.test.ts` and glass added to `set-material`, `shadow-casters` and `split` tests (`glass-check.ts` judges each draw by its items' materials, not keys); each of 15 injected faults (keys, both bounds on insert and rebuild, relisting, shadow marks, `glassStart`, caster loop bound, Part A/B order, static planning and spawning) fails at least one test. Desktop GPU: the 19 viewer scenes, plain and with `split=1` (and `low`, `split=depth` cases), pixel-identical to the build before with the same pipeline and draw counts, no GPU error or late compile. `examples/lifecycle` `mode=churn`, four launches each alternating: churn / bound 0.988–1.007 before, 0.963–1.002 after (medians 1.001, 0.998).
 
+## G6 benchmark and tier decision
+
+[The S13 runner](../../bench/render.md#glass-benchmark-s13) uses the same scene for Zorza, three.js and Babylon.js. Run the interleaved comparisons on the Apple M5 and RTX 4070 SUPER reference machines.
+
+- On a single attenuating sphere at 2560×1664, compare median GPU frame span with `opaqueColor=exact` and `opaqueColor=previous` on each tier. Switch a tier from `exact` to `previous` if the split adds more than 1.0 ms on either reference machine.
+- On the full 64-object scene, compare the high tier at 1920×1080 and 2560×1664. The median GPU frame span must be at or below the faster reference on both machines. Compare the opaque control with the pre-glass build to check it stays within run noise. If the full scene misses the bound, record the pass timings and try starting the capture chain at half size.
+
+The G4 mip-chain measurement shares this scene. Compare GPU time at 2560×1664 with the opaque control on every tier. The G4 follow-up threshold is 0.5 ms on either reference machine.
+
+In Chrome 158 on Apple M5, the opaque control agreed in all three 1080p look-parity frames. The full glass scene matched three.js (mean RGB error 0.99–1.00, worst tile 5.34–5.63). Reference disagreement was concentrated on the rough spheres. Babylon.js and three.js differed by up to 24.99 in a tile, above the 18.46 local limit. The single-sample probe with one sphere recorded an opaque capture in `exact` and zero capture bytes in `previous`. Both runs reported zero GPU errors and late compilations.
+
+All three opaque frames matched pre-glass Zorza (`9cc316c`) pixel for pixel. The high-tier timing smoke at 2560×1664 collected 150 GPU frames in each mode. Both launches were dirty due to concurrent CPU work. The clean tier comparison and the two-machine reference measurements remain open.
+
 ## Open measurements
 
 1. Measure late pipeline compilation hitch during play on desktop and laptop GPUs (Decision 13). If it exceeds one refresh period, either spread compilation to one module per frame or close registration at frame 1.
-2. Measure `glass count=1` at 2560×1664 across all four tiers on desktop and laptop GPUs comparing `'exact'` vs `'previous'` (Decision 14). Any tier with a median difference above `1.0 ms` moves to `'previous'`.
-3. Measure `backLit` shadow lookup cost on `lights500`.
-4. Measure glass mip chain cost at 2560×1664; above `0.5 ms`, switch to a bilinear mip generator.
-5. Benchmark `glass` against three.js and Babylon.js. Zorza must match or beat the faster reference; if needed, start the chain at half-size `opaqueColor`.
+2. Measure `backLit` shadow lookup cost on `lights500`.

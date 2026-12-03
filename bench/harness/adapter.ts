@@ -6,6 +6,7 @@
 // Engine CPU per frame = sync + render.
 
 import type { CameraPose, FrameArrays, Scene } from '../shared/types.ts';
+import type { LoadedScene } from '../shared/load-scene.ts';
 
 export interface AdapterOptions {
   width: number;
@@ -43,8 +44,8 @@ export interface Adapter {
    * compilation, as an application would do it. `url` may be a comma-separated list.
    */
   prefetch?(url: string, timings: LoadTimings): void;
-  /** Load scene: build the content at `url`; the harness then renders and flushes the first frame. */
-  load?(url: string, timings: LoadTimings, camera: CameraPose): Promise<void>;
+  /** Builds file-backed content before the harness renders and flushes the first frame. */
+  load?(url: string, timings: LoadTimings, scene: LoadedScene): Promise<void>;
 }
 
 export interface AdapterInfo {

@@ -5,6 +5,13 @@
 
 import type { CameraPose, LightData } from './types.ts';
 
+export interface LoadedScene {
+  readonly fovY: number;
+  readonly near: number;
+  readonly far: number;
+  readonly lights: readonly { light: LightData; position: readonly [number, number, number] }[];
+}
+
 /** Frame index used for the first frame (no animation in this scene). */
 export const LOAD_FRAME = 0;
 
@@ -17,12 +24,12 @@ export function LOAD_CAMERA(out: CameraPose): void {
   out.target[0] = 0; out.target[1] = 1; out.target[2] = 0;
 }
 
-export const LOAD_LIGHTS: readonly { light: LightData; position: readonly [number, number, number] }[] = [
-  { light: { color: [1, 0.9, 0.8], intensity: 400, range: 80 }, position: [8, 10, 8] },
-  { light: { color: [0.8, 0.88, 1], intensity: 400, range: 80 }, position: [-8, 10, 8] },
-  { light: { color: [1, 0.95, 0.9], intensity: 250, range: 80 }, position: [8, 8, -8] },
-  { light: { color: [0.85, 0.9, 1], intensity: 250, range: 80 }, position: [-8, 8, -8] },
-];
-
-export const LOAD_FOV = (50 * Math.PI) / 180;
-export const LOAD_CLEAR: [number, number, number] = [0.012, 0.010, 0.009];
+export const LOAD_SCENE: LoadedScene = {
+  fovY: (50 * Math.PI) / 180, near: 0.1, far: 1500,
+  lights: [
+    { light: { color: [1, 0.9, 0.8], intensity: 400, range: 80 }, position: [8, 10, 8] },
+    { light: { color: [0.8, 0.88, 1], intensity: 400, range: 80 }, position: [-8, 10, 8] },
+    { light: { color: [1, 0.95, 0.9], intensity: 250, range: 80 }, position: [8, 8, -8] },
+    { light: { color: [0.85, 0.9, 1], intensity: 250, range: 80 }, position: [-8, 8, -8] },
+  ],
+};
