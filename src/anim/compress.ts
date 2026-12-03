@@ -309,7 +309,8 @@ function measurePoints(skel: Skeleton, model: Float64Array, shell: number, out: 
 /**
  * Compresses one sampled clip for `skeleton` (the pack reader's SkeletonData,
  * or any SkeletonInput). Returns the 'reduced-q16' fields, the encoded section
- * and a report with sizes and the measured error.
+ * and a report with sizes and the measured error. A candidate that exceeds
+ * the requested tolerance is returned with `report.withinTolerance` set to false.
  */
 export function compressClip(skeleton: SkeletonInput | Skeleton, clip: ClipData, options: CompressOptions = {}): CompressedClip {
   const skel = 'restT' in skeleton ? skeleton : createSkeleton(skeleton);
