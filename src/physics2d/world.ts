@@ -141,7 +141,7 @@ export class World2D {
     const events = boundedInt(options.maxEvents ?? Math.min(524280, contacts * 2), 0, 524280);
     const store = this.#store = new Store2D(bodies, colliders);
     this.#movedBodies = new Uint8Array(bodies);
-    this.#contacts = new Contacts2D(bodies, colliders, contacts);
+    this.#contacts = new Contacts2D(bodies, colliders, contacts, this.#gx, this.#gy);
     this.events = new Events2D(events);
     const frame = this.#contacts.frame;
     this.#state = new State2D(new Float64Array([bodies, colliders, contacts, events, h, this.#gx, this.#gy, this.#maxSteps,
@@ -391,8 +391,9 @@ export class World2D {
 
   #tick(): void {
     const h = this.timestep, store = this.#store, b = store.bodies, contacts = this.#contacts;
+    const sleepEnabled = this.#sleepDelay > 0;
     contacts.detect(store, this.events);
-    if (this.#sleepDelay > 0) contacts.wakeIslands(store);
+    if (sleepEnabled) contacts.wakeIslands(store);
     for (let o = 0; o < b.length; o += BODY_STRIDE) {
       if (b[o + B.type] !== DYNAMIC || b[o + B.asleep]) continue;
       const mass = b[o + B.invMass], scale = b[o + B.gravityScale], damping = 1 + h * b[o + B.damping];
@@ -401,7 +402,7 @@ export class World2D {
       b[o + B.omega] = (b[o + B.omega] + h * b[o + B.torque] * b[o + B.invInertia]) / (1 + h * b[o + B.angularDamping]);
       b[o + B.fx] = 0; b[o + B.fy] = 0; b[o + B.torque] = 0;
     }
-    contacts.solve(store, h, this.#iterations);
+    contacts.solve(store, h, this.#iterations, sleepEnabled);
     const moved = this.#movedBodies;
     moved.fill(0);
     for (let o = 0; o < b.length; o += BODY_STRIDE) {
@@ -418,7 +419,7 @@ export class World2D {
       }
       if (!Object.is(b[o + B.x], x) || !Object.is(b[o + B.y], y) || !Object.is(b[o + B.angle], angle)) moved[body] = 1;
     }
-    if (this.#sleepDelay > 0) contacts.sleepIslands(store, h, this.#sleepDelay, this.#sleepSpeed);
+    if (sleepEnabled) contacts.sleepIslands(store, h, this.#sleepDelay, this.#sleepSpeed);
     store.updateColliders(moved);
     this.#clock[TICK]++;
     this.#clock[CONTACT_COUNT] = contacts.frame.count;
