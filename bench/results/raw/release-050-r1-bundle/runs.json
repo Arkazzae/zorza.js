@@ -7,12 +7,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 463476,
-   "gzip": 168235,
-   "brotli": 140361
+   "minified": 475152,
+   "gzip": 172613,
+   "brotli": 144125
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "zorza-aa1",
@@ -22,12 +22,12 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 463476,
-   "gzip": 168235,
-   "brotli": 140361
+   "minified": 475152,
+   "gzip": 172613,
+   "brotli": 144125
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  },
  {
   "engine": "zorza-aa2",
@@ -37,11 +37,11 @@
   "rep": 0,
   "ok": true,
   "bundle": {
-   "minified": 463476,
-   "gzip": 168235,
-   "brotli": 140361
+   "minified": 475152,
+   "gzip": 172613,
+   "brotli": 144125
   },
-  "engineHash": "97add9d25971828d",
-  "builtAt": "2026-12-03T19:12:47.818Z"
+  "engineHash": "6158c0351af6f2ae",
+  "builtAt": "2026-12-03T19:58:14.124Z"
  }
 ]

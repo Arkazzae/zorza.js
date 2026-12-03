@@ -1,9 +1,9 @@
 {
  "meta": {
-  "date": "2026-12-03T19-15-03",
+  "date": "2026-12-03T19-58-20",
   "name": "release-050-r1-bundle",
   "quick": false,
-  "reps": 1,
+  "reps": 5,
   "sources": [
    "release-050-r1-bundle"
   ],
@@ -20,7 +20,7 @@
      "scene": "bundle",
      "width": 0,
      "height": 0,
-     "source": "release-050-r1-bundle",
+     "source": "",
      "engine": "zorza-aa2",
      "metric": "bundle-minified",
      "title": "Minified bundle",
@@ -39,7 +39,7 @@
      "scene": "bundle",
      "width": 0,
      "height": 0,
-     "source": "release-050-r1-bundle",
+     "source": "",
      "engine": "zorza-aa2",
      "metric": "bundle-gzip",
      "title": "Bundle gzip",
@@ -58,7 +58,7 @@
      "scene": "bundle",
      "width": 0,
      "height": 0,
-     "source": "release-050-r1-bundle",
+     "source": "",
      "engine": "zorza-aa2",
      "metric": "bundle-brotli",
      "title": "Bundle brotli",
@@ -94,10 +94,10 @@
   "perEngine": {
    "zorza": {
     "engineHash": [
-     "97add9d25971828d"
+     "6158c0351af6f2ae"
     ],
     "builtAt": [
-     "2026-12-03T19:12:47.818Z"
+     "2026-12-03T19:58:14.124Z"
     ],
     "runs": 1,
     "failed": 0,
@@ -109,10 +109,10 @@
    },
    "zorza-aa1": {
     "engineHash": [
-     "97add9d25971828d"
+     "6158c0351af6f2ae"
     ],
     "builtAt": [
-     "2026-12-03T19:12:47.818Z"
+     "2026-12-03T19:58:14.124Z"
     ],
     "runs": 1,
     "failed": 0,
@@ -124,10 +124,10 @@
    },
    "zorza-aa2": {
     "engineHash": [
-     "97add9d25971828d"
+     "6158c0351af6f2ae"
     ],
     "builtAt": [
-     "2026-12-03T19:12:47.818Z"
+     "2026-12-03T19:58:14.124Z"
     ],
     "runs": 1,
     "failed": 0,
@@ -145,15 +145,15 @@
    "playcanvas": "2.24.3",
    "esbuild": "0.28.2"
   },
-  "engineHash": "97add9d25971828d",
+  "engineHash": "6158c0351af6f2ae",
   "bundleBytes": {
-   "zorza": 463476,
-   "three-webgpu": 1292177,
-   "three-webgl": 934514,
-   "babylon-webgpu": 8839310,
-   "babylon-webgl": 8839310,
-   "playcanvas-webgpu": 2888364,
-   "playcanvas-webgl": 2888364
+   "zorza": 475152,
+   "three-webgpu": 1306251,
+   "three-webgl": 936412,
+   "babylon-webgpu": 8854518,
+   "babylon-webgl": 8854518,
+   "playcanvas-webgpu": 2902545,
+   "playcanvas-webgl": 2902545
   },
   "chrome": "?",
   "machine": {
@@ -191,13 +191,12 @@
    "rep": 0,
    "ok": true,
    "bundle": {
-    "minified": 463476,
-    "gzip": 168235,
-    "brotli": 140361
+    "minified": 475152,
+    "gzip": 172613,
+    "brotli": 144125
    },
-   "engineHash": "97add9d25971828d",
-   "builtAt": "2026-12-03T19:12:47.818Z",
-   "source": "release-050-r1-bundle"
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T19:58:14.124Z"
   },
   {
    "engine": "zorza-aa1",
@@ -207,13 +206,12 @@
    "rep": 0,
    "ok": true,
    "bundle": {
-    "minified": 463476,
-    "gzip": 168235,
-    "brotli": 140361
+    "minified": 475152,
+    "gzip": 172613,
+    "brotli": 144125
    },
-   "engineHash": "97add9d25971828d",
-   "builtAt": "2026-12-03T19:12:47.818Z",
-   "source": "release-050-r1-bundle"
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T19:58:14.124Z"
   },
   {
    "engine": "zorza-aa2",
@@ -223,13 +221,12 @@
    "rep": 0,
    "ok": true,
    "bundle": {
-    "minified": 463476,
-    "gzip": 168235,
-    "brotli": 140361
+    "minified": 475152,
+    "gzip": 172613,
+    "brotli": 144125
    },
-   "engineHash": "97add9d25971828d",
-   "builtAt": "2026-12-03T19:12:47.818Z",
-   "source": "release-050-r1-bundle"
+   "engineHash": "6158c0351af6f2ae",
+   "builtAt": "2026-12-03T19:58:14.124Z"
   }
  ]
 }
