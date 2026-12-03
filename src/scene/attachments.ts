@@ -42,6 +42,7 @@
 // exactly one of its parent and its offset is.
 
 import { fail } from '../core/assert.ts';
+import { readTransformRotation, type InstanceTransform } from './instance-transform.ts';
 import { despawnDynamic, liveSlot, markDirty, setSlotRatios, type DynamicSet } from '../render/dynamic-draws.ts';
 import { STRETCH_FLOATS, TRANSFORM_FLOATS } from '../render/instance-layout.ts';
 
@@ -375,17 +376,38 @@ function unlinkRow(t: Attachments, dyn: DynamicSet, row: number): void {
 }
 
 export interface AttachOptions {
-  /**
-   * Offset in the parent's space: px, py, pz, scale, qx, qy, qz, qw (the transform layout), and optionally three more,
-   * per-axis factors of the offset's scale (negative mirrors), for a stretch-capable child. Default identity.
-   */
-  offset?: ArrayLike<number>;
+  /** Local transform relative to the parent or joint. Defaults to identity. Also accepts the packed 8- or 11-number layout. */
+  offset?: InstanceTransform | ArrayLike<number>;
   /** Compute the offset so the child stays where it is now (overrides `offset`). */
   keepWorld?: boolean;
   /** Follow this joint of the animated instance that drives the parent's skinning. */
   joint?: { source: JointSource; index: number };
   /** What happens to the child when the parent is removed (default 'remove'). */
   onParentRemoved?: 'remove' | 'detach';
+}
+
+// Consumed synchronously before another attachment call. Named offsets can be reused in frame loops.
+const packedOffset = new Float64Array(11);
+const offsetQuaternion = new Float64Array(4);
+
+function packOffset(offset: InstanceTransform | ArrayLike<number>): ArrayLike<number> {
+  if ('length' in offset) return offset;
+  const rotation = readTransformRotation(offset, offsetQuaternion);
+  const position = offset.position, scale = offset.scale;
+  const out = packedOffset;
+  out[0] = position?.[0] ?? 0; out[1] = position?.[1] ?? 0; out[2] = position?.[2] ?? 0;
+  out[4] = rotation?.[0] ?? 0; out[5] = rotation?.[1] ?? 0; out[6] = rotation?.[2] ?? 0; out[7] = rotation?.[3] ?? 1;
+  out[8] = 1; out[9] = 1; out[10] = 1;
+  if (scale === undefined || typeof scale === 'number') {
+    out[3] = scale ?? 1;
+  } else {
+    const magnitude = Math.max(Math.abs(scale[0]), Math.abs(scale[1]), Math.abs(scale[2]));
+    out[3] = magnitude;
+    if (magnitude > 0) {
+      out[8] = scale[0] / magnitude; out[9] = scale[1] / magnitude; out[10] = scale[2] / magnitude;
+    }
+  }
+  return out;
 }
 
 /**
@@ -409,15 +431,15 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
   if (st !== null && st.capable[p] !== 0 && childStretch === 0) {
     fail(`attach: the parent's mesh ${dyn.mesh[p]} is listed in SceneOptions.stretch, so the child's mesh ${dyn.mesh[c]} must be too`);
   }
-  const axes = opts?.keepWorld === true ? undefined : opts?.offset;
+  const axes = opts?.keepWorld === true || opts?.offset === undefined ? undefined : packOffset(opts.offset);
   if (axes !== undefined && axes.length >= 11 && childStretch === 0 && !(axes[8] === 1 && axes[9] === 1 && axes[10] === 1)) {
     fail(`attach: offset factors per axis (${axes[8]}, ${axes[9]}, ${axes[10]}) need the child's mesh ${dyn.mesh[c]} listed in SceneOptions.stretch`);
   }
-  const old = t.rowOf[c];
-  if (old >= 0) unlinkRow(t, dyn, old);
   const pr = t.rowOf[p];
   const d = pr >= 0 ? t.depth[pr] + 1 : 0;
   if (d + subtreeHeight(t, c) >= MAX_ATTACH_DEPTH) fail(`attach: chains are limited to ${MAX_ATTACH_DEPTH} levels`);
+  const old = t.rowOf[c];
+  if (old >= 0) unlinkRow(t, dyn, old);
   if (t.freeCount === 0 && t.rowsUsed >= t.capacity) growRows(t, t.capacity * 2);
   const row = t.freeCount > 0 ? t.freeRows[--t.freeCount] : t.rowsUsed++;
   t.child[row] = c; t.parent[row] = p;
@@ -470,7 +492,7 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
     f[b + 6] = qw * rz + qx * ry - qy * rx + qz * rw;
     f[b + 7] = qw * rw - qx * rx - qy * ry - qz * rz;
   } else {
-    const src = opts?.offset;
+    const src = axes;
     for (let k = 0; k < 8; k++) f[b + k] = src !== undefined ? src[k] : k === 3 || k === 7 ? 1 : 0;
     if (src !== undefined && src.length >= 11) { t.offsetAxes[a4] = src[8]; t.offsetAxes[a4 + 1] = src[9]; t.offsetAxes[a4 + 2] = src[10]; }
   }
@@ -483,9 +505,10 @@ export function attach(t: Attachments, dyn: DynamicSet, childHandle: number, par
  * Changes a child's offset (px, py, pz, scale, qx, qy, qz, qw, and optionally three per-axis factors for a
  * stretch-capable child; 8 numbers leave the factors at 1); no-op for a dead or unattached child.
  */
-export function setOffset(t: Attachments, dyn: DynamicSet, childHandle: number, offset: ArrayLike<number>): boolean {
+export function setOffset(t: Attachments, dyn: DynamicSet, childHandle: number, value: InstanceTransform | ArrayLike<number>): boolean {
   const c = liveSlot(dyn, childHandle);
   if (c < 0 || c >= t.slotCapacity || t.rowOf[c] < 0) return false;
+  const offset = packOffset(value);
   const row = t.rowOf[c], f = t.offset, b = row * 8;
   if (offset.length >= 11 && t.kind[row] === 0 && !(offset[8] === 1 && offset[9] === 1 && offset[10] === 1)) {
     fail(`setAttachmentOffset: offset factors per axis (${offset[8]}, ${offset[9]}, ${offset[10]}) need the child's mesh ${dyn.mesh[c]} listed in SceneOptions.stretch`);

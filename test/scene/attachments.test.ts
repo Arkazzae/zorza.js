@@ -96,6 +96,33 @@ function randomOffset(r: () => number, unitScale: boolean): number[] {
   return [(r() - 0.5) * 2, (r() - 0.5) * 2, (r() - 0.5) * 2, unitScale ? 1 : 0.5 + r(), q[0], q[1], q[2], q[3]];
 }
 
+test('named offsets replace the whole local pose and a rejected reattach preserves the original parent', () => {
+  const { dyn, att, spawn } = setup();
+  const parent = spawn(), child = spawn();
+  attach(att, dyn, child, parent, { offset: { position: [1, 2, 3], euler: [0, Math.PI / 2, 0], scale: [2, 2, 2] } });
+  resolveAttachments(att, dyn);
+  const slot = liveSlot(dyn, child);
+  const expected = trs(1, 2, 3, 0, Math.SQRT1_2, 0, Math.SQRT1_2, 2);
+  assert.ok(error(dyn, slot, expected).basis < 1e-6);
+  assert.equal(error(dyn, slot, expected).pos, 0);
+  assert.throws(() => setOffset(att, dyn, child, { scale: [2, 1, 1] }), /stretch/);
+  assert.throws(() => attach(att, dyn, child, spawn(), { offset: { euler: [0, 0, 0], quaternion: [0, 0, 0, 1] } }), /either/);
+  let deep = spawn();
+  for (let i = 0; i < MAX_ATTACH_DEPTH; i++) {
+    const next = spawn();
+    attach(att, dyn, next, deep, undefined);
+    deep = next;
+  }
+  assert.throws(() => attach(att, dyn, child, deep, {}), /levels/);
+  assert.equal(parentOf(att, dyn, child), parent);
+  resolveAttachments(att, dyn);
+  assert.ok(error(dyn, slot, expected).basis < 1e-6);
+  assert.ok(setOffset(att, dyn, child, { position: [0, 4, 0] }));
+  resolveAttachments(att, dyn);
+  assert.deepEqual(Array.from(dyn.transforms.subarray(slot * 8, slot * 8 + 8)), [0, 4, 0, 1, 0, 0, 0, 1]);
+  assert.ok(attach(att, dyn, child, parent, { keepWorld: true, offset: { scale: NaN } }));
+});
+
 test('a chain to the maximum depth follows a moving root and changing offsets exactly (unit and non-unit scale)', () => {
   for (const unitScale of [true, false]) {
     const { dyn, att, spawn } = setup();

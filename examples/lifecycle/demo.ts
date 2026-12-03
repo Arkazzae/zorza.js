@@ -140,9 +140,9 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
     cart = scene.spawn(cartMesh);
     const c1 = scene.spawn(crateMesh, tints[0]), c2 = scene.spawn(crateMesh, tints[1]), c3 = scene.spawn(crateMesh, tints[2]);
     const hoop = scene.spawn(hoopMesh);
-    scene.attach(c1, cart, { offset: [0.3, 0.42, 0, 1, 0, 0.17, 0, 0.985] });
-    scene.attach(c2, c1, { offset: [-0.08, 0.6, 0.05, 0.85, 0, -0.26, 0, 0.966] });
-    scene.attach(c3, c2, { offset: [0.05, 0.55, -0.04, 0.85, 0, 0.3, 0, 0.954] });
+    scene.attach(c1, cart, { offset: { position: [0.3, 0.42, 0], euler: [0, Math.PI / 9, 0] } });
+    scene.attach(c2, c1, { offset: { position: [-0.08, 0.6, 0.05], euler: [0, -Math.PI / 6, 0], scale: 0.85 } });
+    scene.attach(c3, c2, { offset: { position: [0.05, 0.55, -0.04], euler: [0, 0.61, 0], scale: 0.85 } });
     scene.attach(hoop, c3, { offset: hoopOffset });
     cartStack[0] = c1; cartStack[1] = c2; cartStack[2] = c3; cartStack[3] = hoop;
     cartBorn = t; cartPhase += Math.PI; carts++;
@@ -151,8 +151,8 @@ export async function runDemo(engine: Engine, canvas: HTMLCanvasElement, params:
   // ---- the walker and its lamp ----------------------------------------------
   let walker = 0, anim: AnimInstance | null = null, walkerBorn = 0, walkerGone = -1, walkers = 0;
   const lamp = scene.spawn(lampMesh, { castShadows: false });
-  scene.setTransform(lamp, 0, 1, 0, 0, 0, 0, 1, 1);
-  const lampOffset = [0.1, -0.04, 0, 1, 0, 0, 0, 1];
+  scene.setPosition(lamp, 0, 1, 0);
+  const lampOffset = { position: [0.1, -0.04, 0] };
   const newWalker = (t: number): void => {
     anim = world.add(skel, { graph: walk, sink: scene });
     walker = scene.spawn(figureMesh, { jointOffset: anim.jointOffset });

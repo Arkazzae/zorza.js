@@ -10,22 +10,23 @@ An attachment composes a child's local offset onto its parent's world transform:
 const cart = scene.spawn('cart');
 const crate = scene.spawn('crate');
 
-// offset layout: [px, py, pz, scale, qx, qy, qz, qw]
 scene.attach(crate, cart, {
-  offset: [0.3, 0.42, 0, 1, 0, 0.17, 0, 0.985],
+  offset: { position: [0.3, 0.42, 0], euler: [0, Math.PI / 9, 0] },
 });
 
 scene.setPosition(cart, 4, 0, 1); // the crate follows automatically
-scene.setAttachmentOffset(crate, [0.3, 0.6, 0, 1, 0, 0, 0, 1]);
+scene.setAttachmentOffset(crate, { position: [0.3, 0.6, 0] });
 scene.detach(crate); // stays at its current world pose
 ```
 
 | `AttachOptions` field | Default | Meaning |
 | --- | --- | --- |
-| `offset` | identity | `[px, py, pz, scale, qx, qy, qz, qw]` in parent space (add 3 per-axis factors `[sx, sy, sz]` for stretched meshes). |
+| `offset` | identity | Local `position`, `euler` (radians) or `quaternion`, and `scale` (a number or three axis scales). |
 | `keepWorld` | `false` | Calculates `offset` so the child stays where it is right now. Overrides `offset`. |
 | `joint` | none | `{ source, index }` to follow joint `index` of an `AnimInstance` skinning `parent`. |
 | `onParentRemoved` | `'remove'` | `'remove'` despawns children with the parent in the same flush; `'detach'` leaves them behind. |
+
+`setAttachmentOffset` replaces the whole local transform. In the example the crate moves higher and its local rotation returns to identity. Both methods also accept packed arrays in the order `[px, py, pz, scale, qx, qy, qz, qw]`, optionally followed by three scale factors for a stretch-capable child.
 
 `attach` returns `false` if either handle is dead, and throws `EngineError` on cycles or chains deeper than `MAX_ATTACH_DEPTH` (`8`). Re-attaching replaces the old parent, and `scene.parentOf(child)` returns the parent handle (or `0`).
 
@@ -41,7 +42,7 @@ const lamp = scene.spawn('lamp');
 
 scene.attach(lamp, characterInstance, {
   joint: { source: animInstance, index: hand },
-  offset: [0.1, -0.04, 0, 1, 0, 0, 0, 1],
+  offset: { position: [0.1, -0.04, 0] },
   onParentRemoved: 'detach',
 });
 ```

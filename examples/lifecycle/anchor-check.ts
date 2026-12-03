@@ -43,7 +43,7 @@ export async function runAnchorCheck(engine: Engine, canvas: HTMLCanvasElement):
       // An instance anchor on an invisible carrier; the marker is attached to the carrier at the same offset.
       const off = [0.4 * (random() - 0.5), 0.4 * (random() - 0.5), 0.4 * (random() - 0.5)];
       const carrier = scene.spawn(marker, { visible: false });
-      scene.attach(h, carrier, { offset: [off[0], off[1], off[2], 1, 0, 0, 0, 1] });
+      scene.attach(h, carrier, { offset: { position: off } });
       carriers.push(carrier);
       offsets.push([x, y, z]);
       anchors.push(scene.addInstanceAnchor(carrier, off[0], off[1], off[2]));

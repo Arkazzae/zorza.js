@@ -122,6 +122,19 @@ function setup(capacity = 64) {
   return { dyn, att, arena, spawn, slot, place, frame };
 }
 
+test('named offset scale takes signed axis lengths and composes like a packed offset', () => {
+  const { dyn, att, spawn, slot, frame } = setup();
+  const parent = spawn(), named = spawn(), packed = spawn();
+  attach(att, dyn, named, parent, { offset: { position: [1, 0, 2], scale: [2, -4, 1] } });
+  attach(att, dyn, packed, parent, { offset: [1, 0, 2, 4, 0, 0, 0, 1, 0.5, -1, 0.25] });
+  frame();
+  assert.deepEqual(slotMatrix(dyn, slot(named)), slotMatrix(dyn, slot(packed)));
+  assert.equal(dyn.st!.mirrored[slot(named)], 1);
+  setOffset(att, dyn, named, { scale: [0, 0, 0] });
+  frame();
+  assert.equal(dyn.transforms[slot(named) * 8 + 3], 0);
+});
+
 test('offsets by multiples of 90° under stretched and mirrored parents are exact (1e-9 against 4×4 matrices), and so is every offset under a mirror of equal axes', () => {
   const { dyn, att, spawn, slot, place, frame } = setup(256);
   let worst = 0, mirrorsChecked = 0;

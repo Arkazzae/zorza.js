@@ -31,8 +31,8 @@
 import { createGpu, destroyGpu, type Gpu, type GpuOptions } from './gpu/gpu.ts';
 import type { Caps } from './gpu/caps.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
-import { assertFiniteArray, fail } from './core/assert.ts';
-import { fromEuler, type EulerOrder } from './core/math/quat.ts';
+import { fail } from './core/assert.ts';
+import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
@@ -129,15 +129,7 @@ export interface EngineOptions {
   gpu?: Omit<GpuOptions, 'onError'>;
 }
 
-/** Named fields for a dynamic instance. Supply at most one rotation representation. */
-export interface InstanceTransform {
-  position?: ArrayLike<number>;
-  /** Euler angles in radians. Defaults to XYZ order. */
-  euler?: readonly [x: number, y: number, z: number, order?: EulerOrder];
-  /** Unit quaternion [x, y, z, w]. */
-  quaternion?: ArrayLike<number>;
-  scale?: number | ArrayLike<number>;
-}
+export type { InstanceTransform } from './scene/instance-transform.ts';
 
 /** Body pose reader implemented by zorzajs/physics World. Writes origin xyz followed by quaternion xyzw. */
 export interface BodyPoseSource {
@@ -307,8 +299,8 @@ export interface Scene {
   attach(child: number, parent: number, options?: AttachOptions): boolean;
   /** Detaches a child where it is (its world transform does not change). */
   detach(child: number): boolean;
-  /** New offset for an attached child: px, py, pz, scale, qx, qy, qz, qw. */
-  setAttachmentOffset(child: number, offset: ArrayLike<number>): boolean;
+  /** Replaces the child's local transform. Omitted components take their identity values. */
+  setAttachmentOffset(child: number, offset: InstanceTransform | ArrayLike<number>): boolean;
   /** Parent handle of an attached child, else 0. */
   parentOf(child: number): number;
   /** Anchors for HTML interfaces, projected every frame after rendering (src/ui/anchors.ts): read `anchors.out`. */
@@ -491,17 +483,10 @@ function wrapScene(
         if (dyn.st === null) t[o + 3] = scale;
         else writeUniformScale(dyn, slot, scale);
       } else {
-        const { position, quaternion, euler, scale } = transform;
-        if (position !== undefined) assertFiniteArray(position, 3, 'setTransform position');
-        let rotation = quaternion;
-        if (euler !== undefined) {
-          if (quaternion !== undefined) fail('setTransform: supply either euler or quaternion');
-          if (!Number.isFinite(euler[0]) || !Number.isFinite(euler[1]) || !Number.isFinite(euler[2])) fail('setTransform: expected three finite Euler angles');
-          rotation = fromEuler(st.poseScratch, euler[0], euler[1], euler[2], euler[3]);
-        } else if (rotation !== undefined) assertFiniteArray(rotation, 4, 'setTransform quaternion');
+        const { position, scale } = transform;
+        const rotation = readTransformRotation(transform, st.poseScratch);
         if (position === undefined && rotation === undefined && scale === undefined) return;
         if (typeof scale === 'number') {
-          if (!Number.isFinite(scale)) fail('setTransform: expected a finite scale');
           if (dyn.st === null) t[o + 3] = scale;
           else writeUniformScale(dyn, slot, scale);
         } else if (scale !== undefined) {
