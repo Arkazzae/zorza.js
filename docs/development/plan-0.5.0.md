@@ -279,9 +279,11 @@ B5 captures the same frames in Zorza, three.js, and Babylon.js against black. Al
 
 B6 verified six 1080p BatchedMesh frames with merged and unmerged statics. Babylon FAST now records the meshes needed for later camera poses. PlayCanvas originally differed in four of five frame scenes. The shared punctual light equations and GGX gave 16 agreeing WebGPU frames, including cold load, and six agreeing WebGL frames. The pinned versions were three.js 0.187.0, Babylon.js 9.38.0 and PlayCanvas 2.24.3. Qualification of BatchedMesh as a faster path awaits clean timings. [Adapter settings](../../bench/render.md#how-each-adapter-is-set-up)
 
-B7 records minified, gzip and Brotli sizes for the render adapters. Cold load defaults to nine launches with independent Chrome profiles, and `load:ktx2` compares the same scene with mipmapped KTX2 in the glTF rows. [Cold-load and bundle commands](../../bench/render.md#gpu-heap-and-load-measurements)
+B7 records minified, gzip and Brotli sizes for the render adapters. The bundle-only run measured two Zorza checkouts and passed all three A/A columns. Chrome 158 completed nine cold launches on Zorza and all 14 format checks at 1080p across the WebGPU and WebGL rows. The KTX2 GLB preserves the 40 geometry accessors and reduces the GLB from 53.23 to 50.39 MiB. Both references agreed in the KTX2 look-parity check. The smoke timings were dirty. [Cold-load and bundle commands](../../bench/render.md#gpu-heap-and-load-measurements)
 
 B8 serves each named checkout's engine modules alongside the shared benchmark harness. Chrome verified two distinct trees, alternating render rows, and cold loads through each tree's own packs. The local run verified build selection and execution. Clean A/B measurements remain part of the optimization and glass gates. [Interleaving checkouts](../../bench/render.md#comparing-zorzajs-checkouts)
+
+B9 gives both skinning paths the same 200-character pose stream. The default feeds local rotations into the animation world. `skinned200:fk=1` runs the original palette writer. The two paths produced identical 1080p captures at frames 60, 180 and 420 and both passed comparison with three.js and Babylon.js. [Render scenes](../../bench/render.md#scenes)
 
 The numbers that rank the optimizations below come from a run in which the old reference workload marked 28 of 32 launches dirty. They order the investigation. R1 supplies the clean baseline.
 
