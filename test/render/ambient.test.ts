@@ -7,14 +7,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkFrameAllocations } from '../support/frame-allocations.ts';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import ambientWgsl, { AMBIENT_TEXEL_WGSL, FACE_BASIS } from '../../shaders/ambient.wgsl.ts';
 import forwardWgsl from '../../shaders/forward.wgsl.ts';
 import {
   buildEnvironmentData, cubeDirection, irradianceData, studioRadiance, texelSolidAngle, IRRADIANCE_SIZE, type RadianceFn,
 } from '../../src/render/environment.ts';
 import {
-  AMBIENT_PASS_LABELS, AMBIENT_SIZE, AMBIENT_UNIFORM_FLOATS, createAmbient, createAmbientCube, encodeAmbient, prepareAmbient, type Ambient,
+  AMBIENT_PASS_LABELS, AMBIENT_SIZE, AMBIENT_UNIFORM_FLOATS, createAmbient, createAmbientCube, prepareAmbient, type Ambient,
   type AmbientCube, type AmbientPass,
 } from '../../src/render/ambient.ts';
 import { createMemory, toHalf } from '../../src/gpu/resources.ts';
@@ -626,34 +627,10 @@ test('teardown: the cube and its uniform are the scene\'s (12 288 + 48 B), relea
 });
 
 test('no allocation per frame: the check of an unchanged scene, a frame that makes the cube, a bad record already reported', () => {
-  const { cube, device } = standaloneCube();
-  const a = createAmbient({ intensity: 1 });
-  // An encoder and a pass that allocate nothing themselves, so only the engine's code is measured.
-  const pass = { setPipeline() {}, setBindGroup() {}, draw() {}, end() {} };
-  const encoder = { beginRenderPass: () => pass } as unknown as GPUCommandEncoder;
-  const engineSide = { pipeline: {}, layout: {}, sampler: {} } as unknown as AmbientPass;
-  const steady = (n: number): void => { for (let i = 0; i < n; i++) { prepareAmbient(device, cube, a, 0.5, 0, noReport); if (cube.dirty) encodeAmbient(engineSide, cube, encoder); } };
-  const changing = (n: number): void => {
-    for (let i = 0; i < n; i++) {
-      a.intensity = 1 + (i & 1);
-      prepareAmbient(device, cube, a, 0.5, 0, noReport);
-      if (cube.dirty) encodeAmbient(engineSide, cube, encoder);
-    }
-  };
-  // A record left bad (a NaN intensity): reported once, then checked every frame without allocating.
-  const bad = createAmbient({ intensity: 1 });
-  bad.intensity = NaN;
-  let reports = 0;
-  const count = (): void => { reports++; };
-  const held = (n: number): void => {
-    for (let i = 0; i < n; i++) {
-      prepareAmbient(device, cube, bad, 0.5, 0, count);
-      if (cube.dirty) encodeAmbient(engineSide, cube, encoder);
-    }
-  };
-  for (const [name, run] of [['steady', steady], ['remade every frame', changing], ['bad record held', held]] as const) {
-    checkFrameAllocations(name, run, 4);
-  }
-  assert.ok(cube.builds >= 800000);
-  assert.equal(reports, 1);
+  // Use synchronous V8 tiering so warmup does not race background compilation.
+  const script = fileURLToPath(new URL('./ambient-alloc-probe.ts', import.meta.url));
+  const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug'];
+  const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 60_000 });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr || run.signal || 'ambient allocation probe failed');
 });
