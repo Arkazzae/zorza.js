@@ -22,6 +22,7 @@
 // Colours are given in sRGB (PlayCanvas linearises material and light colours).
 // Camera: TONEMAP_NEUTRAL, GAMMA_SRGB; device antialias (MSAA 4×); anisotropy 8.
 
+import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
@@ -37,6 +38,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let app: any;
   let device: any;
   let camera: any;
+  let drawLabels: (() => void) | undefined;
   let arrays: FrameArrays;
   let groups: { vb: any; data: Float32Array; ids: Int32Array }[] = [];
   let boneNodes: any[] = [];
@@ -254,6 +256,10 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         notes.push(`clustered lighting: maxLights ${s.lights.length + 1} (default 255 would drop lights), grid 24×4×24 cells over the lights' bounds, up to 255 lights per cell`);
       }
       setupCamera(s.fovY, s.near, s.far);
+      if (s.anchors) {
+        const matrix = new pc.Mat4();
+        drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.mul2(camera.camera.projectionMatrix, camera.camera.viewMatrix).data);
+      }
     },
     sync(_frame: number, pose: CameraPose) {
       camera.setPosition(pose.eye[0], pose.eye[1], pose.eye[2]);
@@ -278,6 +284,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
     render() {
       app.update(1 / 60);
       app.render();
+      drawLabels?.();
       // AppBase.tick (bypassed: the harness owns the loop) would move this counter into app.stats.
       drawCallsLast = device._drawCallsPerFrame;
       device._drawCallsPerFrame = 0;

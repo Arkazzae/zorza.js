@@ -6,7 +6,8 @@
 // to the animation world during sync. The fk=1 control uses the previous
 // palette writer with the same input rotations.
 
-import { createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
+import { createLabelWriter } from '../shared/anchor-labels.ts';
+import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, StaticInstanceDesc, TextureDesc, LightDesc } from '../../src/render/content-types.ts';
@@ -67,6 +68,7 @@ export function createAdapter(): Adapter {
   let engine: Engine;
   let es: EngineScene;
   let camera: Camera;
+  let drawLabels: (() => void) | undefined;
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -209,6 +211,22 @@ export function createAdapter(): Adapter {
         }
       }
       camera = engine.createCamera(s.fovY, s.near);
+      if (s.anchors) {
+        const points = s.anchors;
+        const offsets = new Int32Array(points.length / 3);
+        const write = createLabelWriter(offsets.length);
+        for (let i = 0; i < offsets.length; i++) {
+          const handle = es.addAnchor(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+          offsets[i] = anchorOffset(es.anchors, handle);
+        }
+        drawLabels = () => {
+          const out = es.anchors.out;
+          for (let i = 0; i < offsets.length; i++) {
+            const o = offsets[i];
+            write(i, out[o + A_X], out[o + A_Y], out[o + A_VISIBLE] !== 0);
+          }
+        };
+      }
     },
     sync(_frame: number, pose: CameraPose) {
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
@@ -231,6 +249,7 @@ export function createAdapter(): Adapter {
     },
     render(_frame: number, now: number) {
       engine.frame(es, camera, now);
+      drawLabels?.();
     },
     flush() { return device.queue.onSubmittedWorkDone(); },
     info(): AdapterInfo {

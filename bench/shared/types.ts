@@ -159,6 +159,8 @@ export interface Scene {
   readonly skinned: SkinnedSet | null;
   /** Optional shared HDR source prepared before timing. */
   readonly ibl?: ImageBasedLight;
+  /** World-space xyz positions of live HTML labels. */
+  readonly anchors?: Float32Array;
   /** Shared exp² fog over the entire procedural scene. */
   readonly fog?: Pick<FogSpec, 'color' | 'density'>;
   /** Particle fountains (scene particles100k only). */

@@ -21,6 +21,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
 | `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
+| `anchors` | 500 boxes, each with a numbered HTML label above it | Orbit the grid, project the labels, and update their CSS positions and visibility |
 | `load` | 8 sculptures (~62k verts / 122k tris each), 4 PBR materials × 3 PNGs at 2048²: one 53 MiB GLB (competitors) vs. four 9–9.5 MiB `.bin` packs = 37.6 MiB (Zorza) | Cold navigation start to first completed GPU frame |
 | `load:ktx2` | Same geometry, materials and placement. Competitors load one GLB with mipmapped UASTC textures. Zorza uses the same four packs as in `load` | Cold navigation, including the competitors' Basis transcode |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
@@ -192,3 +193,7 @@ node tools/bench.ts --scenes static10k --res 1920x1080 --reps 5 --strict \
 Each named checkout supplies `src/` and `shaders/`. All rows share the current harness, scenes, adapter and Chrome configuration. The report stamps the checkout's source hash on each result. The ordinary `zorza` row serves as the comparison when present. For alternate-only runs the first named row in the engine order serves as the comparison.
 
 The timing driver rotates the engine order each repetition. Cold loads use the same generated GLBs and build each checkout's packs with its own packer. `--skip-build` requires an existing build of the specified checkout content. Select the same named row with `--look-engine` to check visual parity separately.
+
+### HTML anchors
+
+`--scenes anchors --look-parity` captures frames 60, 180 and 420. Before each capture the harness checks the text and visibility of all 500 DOM labels and each visible position against the scene camera within 0.12 CSS pixels. Zorza uses `scene.addAnchor`. The other adapters use their active view-projection matrices. Every adapter uses the same DOM writer and 0.1 px movement threshold. The `null` presentation control clears the canvas.

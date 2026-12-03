@@ -1,6 +1,6 @@
 // Benchmark page. URL parameters:
 //   engine=zorza|three-webgpu|three-webgl|babylon-webgpu|babylon-webgl|playcanvas-webgpu|playcanvas-webgl|null
-//   scene=static10k|instances100k|skinned200|lights500|glass|load   w=1920 h=1080
+//   scene=static10k|instances100k|skinned200|lights500|anchors|glass|load   w=1920 h=1080
 //   file=<url>  (scene=load) content to load; merge=0 (static10k) every static drawn on its own
 //   count=1 or glass=0 select single-sphere or opaque variants of the glass scene
 //   ibl=1  enable the same fixed HDR environment in each rendering adapter
@@ -24,6 +24,7 @@ import { installGpuTimer, type GpuTimer, type PassFrame } from './gpu-timer.ts';
 import { installGpuApiTimer } from './gpu-api-timer.ts';
 import { installHealthWatch } from './health.ts';
 import { calibrate } from './calibrate.ts';
+import { checkAnchorLabels } from './check-anchor-labels.ts';
 import { buildScene, frameArrays } from '../shared/scenes.ts';
 import { BENCH_IBL } from '../shared/lighting.ts';
 import { LOAD_CAMERA, LOAD_FRAME, LOAD_SCENE } from '../shared/load-scene.ts';
@@ -112,6 +113,7 @@ canvas.height = height;
 
 let adapter: Adapter;
 let scene: Pick<Scene, 'camera' | 'update'> | null = null;
+let checkLabels: (() => void) | undefined;
 let arrays: FrameArrays;
 const pose: CameraPose = { eye: new Float64Array(3), target: new Float64Array(3) };
 
@@ -217,6 +219,7 @@ async function runTo(frame: number): Promise<void> {
   await new Promise<void>(ok => { stopDone = ok; resume(); });
   stopDone = null; stopAt = -1;
   await adapter.flush();
+  checkLabels?.();
 }
 
 /**
@@ -239,6 +242,7 @@ async function renderAt(frame: number): Promise<void> {
     adapter.render(frame, performance.now());
   }
   await adapter.flush();
+  checkLabels?.();
 }
 
 // ---- setup ----
@@ -303,6 +307,7 @@ async function main(): Promise<void> {
       t3 = performance.now();
       arrays = frameArrays(s);
       await adapter.build(s, arrays);
+      if (s.anchors && engineId !== 'null') checkLabels = () => checkAnchorLabels(s, pose, width, height);
       scene = s;
     }
   } finally {
