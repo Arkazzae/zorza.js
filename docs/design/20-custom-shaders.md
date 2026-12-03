@@ -1,6 +1,6 @@
 # RFC 20: Custom shaders and refractive glass (`src/render/`, `shaders/`)
 
-Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), and **G4** (rough refraction) are built. Piece **U** supports mixed material UV sets. Engine glass pieces **G5–G6** and custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
+Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), **G4** (rough refraction), and **G5** (dispersion) are built. Piece **U** supports mixed material UV sets. Engine glass piece **G6** and custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
 
 ## 5-rung shader ladder (Decision 5)
 
@@ -44,7 +44,9 @@ G3 implements screen-space `KHR_materials_transmission`, `KHR_materials_volume`,
 
 Glass uses bindings 8–9 and material parameter regions 4–5. Alpha coverage and culling remain independent of transmission. Glass casts no shadow, and static instances with glass go through the dynamic draw list. The packer retains both linear data maps (transmission in R and thickness in G), preserves their independent UV placements, and gives differently scaled volume nodes separate material blocks. Clips animate both map transforms, including every scaled variant of the target material.
 
-G4 fills the smaller levels of `opaqueColor` with a 13-tap filter after Part A and before Part B. The frame builds them when a visible glass draw has a positive roughness factor and an IOR greater than one. The shader samples `log2(renderW) * roughness * clamp(2 * ior - 2, 0, 1)` with trilinear filtering. ORM supplies the per-pixel roughness when present. At reduced render scales the first downsample extends the capture edge across the untouched part of the allocation. The later dispersion pass adds three taps with channel IOR offsets.
+G4 fills the smaller levels of `opaqueColor` with a 13-tap filter after Part A and before Part B. The frame builds them when a visible glass draw has a positive roughness factor and an IOR greater than one. The shader samples `log2(renderW) * roughness * clamp(2 * ior - 2, 0, 1)` with trilinear filtering. ORM supplies the per-pixel roughness when present. At reduced render scales the first downsample extends the capture edge across the untouched part of the allocation.
+
+G5 implements `KHR_materials_dispersion`. Exact transmissive volumes can sample the opaque capture once per colour channel. Red and blue shift around the nominal IOR in opposite directions, and green uses the nominal IOR. The renderer evaluates the roughness LOD and Beer–Lambert attenuation for each ray. Supply `glass.dispersion` in code or repack a glTF asset to preserve its extension values. A value of zero, zero thickness, or an IOR of one uses the ordinary glass path. [Khronos dispersion specification](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_dispersion/README.md)
 
 ### Piece G3 verification
 
@@ -71,6 +73,12 @@ Chrome 158 on Apple M5 rendered all 25 viewer scenes without glass pixel for pix
 The frame tests cover MSAA resolve and single-sample copy, reuse across changes of render scale, resize, and omission of the mip passes when the rough pane is hidden, culled, or skipped. The visual runs were on battery power. A qualified B8 timing comparison remains open.
 
 At 1280×960 the 12 reference captures for the six Khronos glass cases matched the G3 reference captures. `TransmissionTest` went from `differs` to `agrees` with its existing warning. Its worst undisputed tile against three.js dropped from 14.61 to 12.57, below the 13.29 limit. `AttenuationTest` still agrees. `CompareTransmission`, `CompareVolume`, `CompareIor`, and `PotOfCoalsAnimationPointer` retain the reference-disagreement verdict.
+
+### Piece G5 verification
+
+Open the viewer with `?scene=glass&dispersion=8&track=still` and compare against `dispersion=0`. In Chrome 158 at 960×540 with post effects disabled, dispersion changed 9,693 red and 9,136 blue channel values. The green channel matched pixel for pixel. The single-sample, 53% render-scale, display-fog, and exaggerated-dispersion checks reported zero GPU errors and late compilations.
+
+The packer emitted no warnings for the Khronos `DispersionTest`. At 1280×960, the mean and worst tile against three.js were 3.59 and 12.23 in 8-bit RGB, within the 3.86 and 13.29 limits for this run. The two references differed by 7.25 mean and 45.31 worst tile, so the case retains the reference-disagreement verdict. Zorza's `TransmissionTest` and `AttenuationTest` captures matched G4 pixel for pixel.
 
 ### Piece U: independent material UVs
 

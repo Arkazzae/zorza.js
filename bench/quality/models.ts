@@ -19,7 +19,7 @@ export const ASSETS_COMMIT = 'e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea';
 
 export type Feature =
   | 'metallic-roughness' | 'normal maps' | 'texture coordinates and samplers' | 'alpha modes' | 'emissive strength'
-  | 'unlit' | 'texture transform' | 'vertex colours' | 'clearcoat' | 'transmission' | 'volume' | 'ior' | 'specular'
+  | 'unlit' | 'texture transform' | 'vertex colours' | 'clearcoat' | 'transmission' | 'volume' | 'ior' | 'specular' | 'dispersion'
   | 'scale and orientation' | 'node animation' | 'skinning' | 'morph targets' | 'multiple UV sets' | 'instancing'
   | 'required extensions' | 'fog' | 'ambient and IBL';
 
@@ -138,6 +138,7 @@ export const MODELS: readonly ModelSpec[] = [
   { name: 'AttenuationTest', feature: 'volume', view: FRONT, reason: 'attenuation colour and distance over a range of thicknesses' },
   // Was unsteady in Babylon.js until its adapter waited for the transmission helper's deferred sorting (bench/README.md).
   { name: 'CompareIor', feature: 'ior', reason: 'KHR_materials_ior: the same sphere at two indices of refraction' },
+  { name: 'DispersionTest', feature: 'dispersion', view: FRONT, reason: 'KHR_materials_dispersion in transmissive volumes from weak to exaggerated' },
   { name: 'CompareSpecular', feature: 'specular', reason: 'KHR_materials_specular, which Blender writes for every Principled material' },
 
   // Transforms.

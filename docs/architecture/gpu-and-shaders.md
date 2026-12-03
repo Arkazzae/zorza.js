@@ -55,7 +55,8 @@ Every WGSL file (`shaders/*.wgsl.ts`) exports explicitly typed `: string` values
 | `9–11` | `SPECULAR_*` | 5 states: none, factors, weight tex, color tex, both (`forward.specular`) |
 | `12` | `FEATURE_GLASS` | Engine glass: opaque/mask items take sort class 3, code 15; statics spawn into the dynamic set (§20 piece G1). |
 | `13–15` | Glass options | Transmission map, thickness map, blended stand-in |
-| `16–23` | Reserved | Further glass features |
+| `16` | `FEATURE_DISPERSION` | Exact volumetric glass uses one refraction tap per colour channel. |
+| `17–23` | Reserved | Further glass features |
 | `24` | `FEATURE_BASE_UV` | Animated base-color placement: `FORWARD_BASE_UV_EDITS` (one edit of the base-color sampling line, `MODULE_BASE_UV`, `.baseuv` in module and pipeline names); part of the bind-group key only when set |
 | `25` | `FEATURE_MORPH` | `vs_static_morph` / `vs_skinned_morph`, `shadow.depth.morph` |
 | `26` | `FEATURE_FOG` | `FORWARD_FOG_EDITS` (scene fog minus opt-outs) |

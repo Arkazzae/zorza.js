@@ -16,7 +16,7 @@ import { fitSize, isPixels, texelBytes, texelSize, textureSourceKind } from './t
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR,
-  MG_ATTENUATION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
+  MG_ATTENUATION, MG_DISPERSION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
   MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
 } from './material-layout.ts';
@@ -83,13 +83,14 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bit 8       vertex colours in uv.zw (MeshDesc.vertexColors)                  geometry
  *   bits 9–11   the specular state (SPECULAR_*, 0–4; materialSpecular)          material
  *   bits 12–15  glass, transmission map, thickness map, blended stand-in      material
- *   bits 16–23  reserved
+ *   bit 16      channel-dependent refraction for exact glass                   material
+ *   bits 17–23  reserved
  *   bit 24      an animated base-colour placement (FEATURE_BASE_UV)               material
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
  *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
  *   bit 27      additive blending (MaterialDesc.alphaMode 'additive')            material
  *   bit 28      forward pass writes display sRGB (SceneOptions.fog.space 'srgb') scene
- *   bit 29      reserved for morph targets
+ *   bit 29      independent secondary material UVs                             geometry
  *   bit 30      per-axis instance scale: the stretch twin rows (FEATURE_STRETCH)  geometry
  *   bit 31      a mirrored stretch, front faces clockwise (FEATURE_MIRROR)        geometry
  * Bits 0–11 are the fields the variant number was the product of before the word, so a word with nothing above
@@ -113,6 +114,7 @@ export const FEATURE_GLASS = 1 << 12;
 export const FEATURE_TRANSMISSION_MAP = 1 << 13;
 export const FEATURE_THICKNESS_MAP = 1 << 14;
 export const FEATURE_GLASS_FALLBACK = 1 << 15;
+export const FEATURE_DISPERSION = 1 << 16;
 
 function hasGlass(m: MaterialDesc): m is MaterialDesc & { glass: NonNullable<MaterialDesc['glass']> } {
   return m.unlit !== true && m.glass != null && m.glass.transmissionFactor > 0;
@@ -120,9 +122,11 @@ function hasGlass(m: MaterialDesc): m is MaterialDesc & { glass: NonNullable<Mat
 
 function glassFeatures(m: MaterialDesc, fallback: boolean): number {
   if (!hasGlass(m)) return 0;
-  const g = m.glass;
+  const g = m.glass, hasVolume = (g.thicknessFactor ?? 0) > 0;
+  const disperses = !fallback && hasVolume && Math.fround(g.dispersion ?? 0) > 0 && Math.fround(m.ior ?? 1.5) > 1;
   return FEATURE_GLASS | (has(g.transmissionTexture) ? FEATURE_TRANSMISSION_MAP : 0)
-    | ((g.thicknessFactor ?? 0) > 0 && has(g.thicknessTexture) ? FEATURE_THICKNESS_MAP : 0)
+    | (hasVolume && has(g.thicknessTexture) ? FEATURE_THICKNESS_MAP : 0)
+    | (disperses ? FEATURE_DISPERSION : 0)
     | (fallback ? FEATURE_GLASS_FALLBACK : 0);
 }
 
@@ -700,6 +704,9 @@ function validateMaterial(m: MaterialDesc, i: number, textureCount: number): voi
     if (g.thicknessFactor !== undefined && (!Number.isFinite(g.thicknessFactor) || g.thicknessFactor < 0)) {
       fail(`${where}: glass.thicknessFactor must be finite and non-negative`);
     }
+    if (g.dispersion !== undefined && (!Number.isFinite(g.dispersion) || g.dispersion < 0)) {
+      fail(`${where}: glass.dispersion must be finite and non-negative`);
+    }
     if (g.attenuationDistance !== undefined && !(g.attenuationDistance > 0)) fail(`${where}: glass.attenuationDistance must be positive`);
     numbers(g.attenuationColor, 3, 'glass.attenuationColor');
     if (g.attenuationColor !== undefined) {
@@ -820,6 +827,7 @@ function buildResolvedMaterialTables(
       data[block + MG_FACTORS + 2] = 1 / (g.attenuationDistance ?? Infinity);
       data[block + MG_FACTORS + 3] = m.ior ?? 1.5;
       if (glassFallback) data[block + MG_ATTENUATION + 3] = alphaClass(m);
+      if (featuresOf[i] & FEATURE_DISPERSION) data[block + MG_DISPERSION] = g.dispersion!;
       for (let k = 0; k < 3; k++) {
         data[block + MG_ATTENUATION + k] = g.attenuationColor?.[k] ?? 1;
         data[block + MG_SCALE + k] = g.thicknessScale?.[k] ?? 1;
@@ -1108,6 +1116,7 @@ export function createMaterialSet(
     const transmission = word & FEATURE_TRANSMISSION_MAP ? glass?.transmissionTexture : undefined;
     const thickness = word & FEATURE_THICKNESS_MAP ? glass?.thicknessTexture : undefined;
     // The glass sort code replaces the base variant, so its group also distinguishes sidedness and alpha.
+    const dispersionKey = word & FEATURE_DISPERSION ? '|dispersion' : '';
     const glassKey = glass === null ? '' : `|g${alphaOf[i]}:${doubleSidedOf[i]}|${transmission ?? -1}|${thickness ?? -1}`;
     // And the fog bit, which picks the fog module: in a scene with fog, a material that opts out on the same textures
     // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so a scene
@@ -1118,7 +1127,7 @@ export function createMaterialSet(
     const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
     // And the animated base placement bit (it picks the base placement text), likewise only when set.
     const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
-    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey;
+    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey;
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;

@@ -224,7 +224,7 @@ test('an animated model\'s section names the clip and the moment', () => {
 test('the model list keeps its own rules', () => {
   assert.match(ASSETS_COMMIT, /^[0-9a-f]{40}$/);
   const gltfCases = MODELS.filter(m => !m.lighting);
-  assert.ok(gltfCases.length >= 25 && gltfCases.length <= 45, `${gltfCases.length} glTF cases`);
+  assert.ok(gltfCases.length >= 25 && gltfCases.length <= 46, `${gltfCases.length} glTF cases`);
   assert.equal(new Set(MODELS.map((m) => m.name)).size, MODELS.length, 'names are unique');
   for (const m of MODELS) {
     // A name is a folder, a file and part of a URL and of shell words in bench/fetch-models.sh.

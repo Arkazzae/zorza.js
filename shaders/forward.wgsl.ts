@@ -52,7 +52,7 @@ import {
   M_SECONDARY_SLOTS, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, REGION_SECONDARY_UV, UV1_EMISSIVE, UV1_NORMAL, UV1_ORM,
   UV1_SPECULAR, UV1_SPECULAR_COLOR, UV1_THICKNESS, UV1_TRANSMISSION,
 } from '../src/render/material-layout.ts';
-import { MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, REGION_GLASS, REGION_GLASS_PLACEMENT } from '../src/render/material-layout.ts';
+import { MG_DISPERSION, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, REGION_GLASS, REGION_GLASS_PLACEMENT } from '../src/render/material-layout.ts';
 
 // The three pieces the placed module adds. Each starts with a line break and is spliced in at the
 // end of a line, so leaving them out gives back the default text byte for byte.
@@ -570,15 +570,9 @@ const GLASS_SAMPLE = /* wgsl */ `
     }
   }`;
 
-const GLASS_REFRACTION = /* wgsl */ `
-${bindingsWgsl(3, TARGETS_GROUP)}
-fn refractedColor(in: VsOut, s: Surface, V: vec3f, NoV: f32, display: bool) -> vec3f {
-  let weight = s.glass.x * (1.0 - s.metallic);
-  if (weight <= 0.0 || s.glass.w == 0.0) { return vec3f(0.0); }
-
-  // Refract from the front interface and approximate travel to the far side by the declared thickness.
+const glassRay = (ior: string): string => /* wgsl */ `  // Refract from the front interface and approximate travel to the far side by the declared thickness.
   // Three.js uses the model's axis lengths to turn that mesh-space distance into world units.
-  let direction = refract(-V, s.n, 1.0 / s.glass.w);
+  let direction = refract(-V, s.n, 1.0 / ${ior});
   let ray = direction * (s.glass.y * in.modelScale * s.thicknessScale);
   let exitClip = frame.viewProj * vec4f(in.world + ray, 1.0);
   var pixel = in.clip.xy;
@@ -587,18 +581,51 @@ fn refractedColor(in: VsOut, s: Surface, V: vec3f, NoV: f32, display: bool) -> v
   }
   // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
   let uv = clamp(pixel, vec2f(0.5), frame.viewport.xy - 0.5) / vec2f(textureDimensions(opaqueColor, 0));
-  let lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * s.glass.w - 2.0, 0.0, 1.0);
+  let lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * ${ior} - 2.0, 0.0, 1.0);
   var background = textureSampleLevel(opaqueColor, opaqueSampler, uv, lod).rgb;
-  if (display) { background = linearizeGlassColor(background); }
+  if (display) { background = linearizeGlassColor(background); }`;
 
-  var attenuation = vec3f(1.0);
+const GLASS_ATTENUATION = /* wgsl */ `  var attenuation = vec3f(1.0);
   let distance = length(ray);
   if (distance > 0.0 && s.glass.z > 0.0) {
     attenuation = pow(s.attenuation, vec3f(min(distance * s.glass.z, 1e20)));
-  }
+  }`;
+
+const DISPERSION_TAP = /* wgsl */ `
+fn transmissionTap(in: VsOut, s: Surface, V: vec3f, ior: f32, display: bool) -> vec3f {
+${glassRay('ior')}
+
+${GLASS_ATTENUATION}
+  return background * attenuation;
+}
+
+fn dispersedTransmission(in: VsOut, s: Surface, V: vec3f, display: bool) -> vec3f {
+  let ior = s.glass.w;
+  // A thickness map can reduce an otherwise dispersive material to a thin surface.
+  if (s.glass.y <= 0.0 || s.dispersion <= 0.0 || ior <= 1.0) { return transmissionTap(in, s, V, ior, display); }
+  let spread = s.dispersion * 0.025;
+  // Red clamps at one. Use the spread relative to (IOR - 1) to avoid subtracting two overflowing IORs.
+  let redIor = select(1.0, 1.0 + (ior - 1.0) * (1.0 - spread), spread < 1.0);
+  let red = transmissionTap(in, s, V, redIor, display).r;
+  let green = transmissionTap(in, s, V, ior, display).g;
+  let blue = transmissionTap(in, s, V, ior + (ior - 1.0) * spread, display).b;
+  return vec3f(red, green, blue);
+}
+`;
+
+function glassRefraction(dispersion: boolean): string {
+  return /* wgsl */ `
+${bindingsWgsl(3, TARGETS_GROUP)}${dispersion ? DISPERSION_TAP : ''}
+fn refractedColor(in: VsOut, s: Surface, V: vec3f, NoV: f32, display: bool) -> vec3f {
+  let weight = s.glass.x * (1.0 - s.metallic);
+  if (weight <= 0.0 || s.glass.w == 0.0) { return vec3f(0.0); }
+
+${dispersion ? '  let transmitted = dispersedTransmission(in, s, V, display);' : `${glassRay('s.glass.w')}
+
+${GLASS_ATTENUATION}`}
   // The integrated Fresnel share reflected by the dielectric is unavailable for transmission.
   let reflection = clamp(envBRDFApproxSpecular(s.specular.rgb, s.specular.a, s.roughness, NoV), vec3f(0.0), vec3f(1.0));
-  return background * attenuation * s.base * (vec3f(1.0) - reflection) * weight;
+  return ${dispersion ? 'transmitted' : 'background * attenuation'} * s.base * (vec3f(1.0) - reflection) * weight;
 }
 
 fn linearizeGlassColor(srgb: vec3f) -> vec3f {
@@ -606,6 +633,7 @@ fn linearizeGlassColor(srgb: vec3f) -> vec3f {
   return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
 }
 `;
+}
 
 const glassText = new Map<number, string>();
 
@@ -614,8 +642,9 @@ function forwardGlassWgsl(features: number): string {
   if (cached !== undefined) return cached;
   const fallback = (features & MODULE_GLASS_FALLBACK) !== 0;
   const display = (features & MODULE_GLASS_DISPLAY) !== 0;
-  const base = forwardModuleWgsl((features & ~(MODULE_GLASS | MODULE_GLASS_FALLBACK | MODULE_GLASS_DISPLAY)) | MODULE_SPECULAR);
-  const helpers = fallback ? '' : GLASS_REFRACTION;
+  const dispersion = (features & MODULE_DISPERSION) !== 0;
+  const base = forwardModuleWgsl((features & ~(MODULE_GLASS | MODULE_GLASS_FALLBACK | MODULE_GLASS_DISPLAY | MODULE_DISPERSION)) | MODULE_SPECULAR);
+  const helpers = fallback ? '' : glassRefraction(dispersion);
   const alpha = fallback ? /* wgsl */ `
   if (g.emissive.w == 0.0) { s.alpha = 1.0; }
   if (g.emissive.w == 1.0) { s.alpha = select(0.0, 1.0, s.alpha >= m.emissive.w); }
@@ -623,13 +652,15 @@ function forwardGlassWgsl(features: number): string {
   s.alpha *= 1.0 - through * max(s.attenuation.r, max(s.attenuation.g, s.attenuation.b));` : '';
   const diffuse = fallback ? '1.0' : '(1.0 - s.glass.x)';
   const transmitted = fallback || display ? '' : ' + refractedColor(in, s, V, NoV, false)';
+  const dispersionField = dispersion ? '\n  dispersion: f32,' : '';
+  const dispersionSample = dispersion ? `\n  s.dispersion = ${materialFloatsWgsl('g', MG_DISPERSION, 1)};` : '';
   const edits: (readonly [string, string, number])[] = [
     ['override MAP_EMISSIVE: bool = true;', `override MAP_EMISSIVE: bool = true;
 override MAP_TRANSMISSION: bool = false;
 override MAP_THICKNESS: bool = false;
 ${bindingsWgsl(1, GLASS_TEXTURES)}`, 1],
-    ['  emissive: vec3f,', '  emissive: vec3f,\n  glass: vec4f,\n  transmissionRoughness: f32,\n  attenuation: vec3f,\n  thicknessScale: vec3f,', 1],
-    [' * specularWeight, specularWeight);', ` * specularWeight, specularWeight);${GLASS_SAMPLE}${alpha}`, 1],
+    ['  emissive: vec3f,', `  emissive: vec3f,\n  glass: vec4f,\n  transmissionRoughness: f32,\n  attenuation: vec3f,\n  thicknessScale: vec3f,${dispersionField}`, 1],
+    [' * specularWeight, specularWeight);', ` * specularWeight, specularWeight);${GLASS_SAMPLE}${dispersionSample}${alpha}`, 1],
     ['let diffuseColor = s.base * (1.0 - s.metallic);', `let diffuseColor = s.base * (1.0 - s.metallic) * ${diffuse};`, 1],
     ['a, maxMip, indirectDiffuse, s.specular.rgb,', `a, maxMip, indirectDiffuse * ${diffuse}, s.specular.rgb,`, 1],
     ['  var direct = vec3f(0.0);', `  var direct = vec3f(0.0)${transmitted};`, 1],
@@ -699,13 +730,14 @@ export const MODULE_GLASS_FALLBACK = 1024;
 // Internal to the display module: compose refraction after tone mapping the reflected light.
 const MODULE_GLASS_DISPLAY = 2048;
 export const MODULE_SECONDARY_UV = 4096;
+export const MODULE_DISPERSION = 8192;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
   const stretch = (features & MODULE_STRETCH) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}${features & MODULE_GLASS ? '.glass' : ''}${features & MODULE_GLASS_FALLBACK ? '.fallback' : ''}${features & MODULE_SECONDARY_UV ? '.uv1' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}${features & MODULE_GLASS ? '.glass' : ''}${features & MODULE_GLASS_FALLBACK ? '.fallback' : ''}${features & MODULE_SECONDARY_UV ? '.uv1' : ''}${features & MODULE_DISPERSION ? '.dispersion' : ''}`;
 }
 
 // An animated base-colour placement (materials.ts FEATURE_BASE_UV; ARCHITECTURE §8, Material animation): the base colour

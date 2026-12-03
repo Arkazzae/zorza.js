@@ -229,7 +229,7 @@ The comparison table carries only numbers printed by the release runs F1 and F2.
 
 **Work.** After glass shading (C6): the later glass steps of [design 20](../design/20-custom-shaders.md) in their order, the second UV set for `MultiUVTest`, and packing `PotOfCoalsAnimationPointer`. Glass changes the forward pass, so each step shows that scenes without glass are pixel-identical and no slower (B8).
 
-**Quality gate.** Each of the 45 cases either agrees or is listed in V3 as unsupported, with the reason.
+**Quality gate.** Each Khronos case in the quality registry either agrees or is listed in V3 as unsupported, with the reason.
 
 ## Unfinished designs
 
@@ -445,7 +445,7 @@ Every line is a check that a machine runs, not a judgment.
 
 ### Quality gate
 
-Each of the 45 Khronos cases agrees with the references or is listed in the glTF support table as unsupported, with the reason (track G).
+Each Khronos case in the quality registry agrees with the references or is listed in the glTF support table as unsupported, with the reason (track G).
 
 ## Order of work
 

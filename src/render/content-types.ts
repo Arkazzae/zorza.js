@@ -196,6 +196,8 @@ export interface MaterialGlass {
   readonly transmissionFactor: number;
   /** Approximate distance across the volume in mesh units. Default 0, a thin surface. */
   readonly thicknessFactor?: number;
+  /** Strength of RGB separation through the volume (20 divided by the Abbe number). Default 0. */
+  readonly dispersion?: number;
   /** Distance in world units at which light takes on attenuationColor. Default Infinity. */
   readonly attenuationDistance?: number;
   /** Linear RGB transmittance after travelling attenuationDistance. Default [1, 1, 1]. */

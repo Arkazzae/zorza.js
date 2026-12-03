@@ -6,7 +6,7 @@ import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishCont
 import { builder, finish, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';
 
-export async function buildGlassScene(still = false): Promise<DemoScene> {
+export async function buildGlassScene(still = false, dispersion = 0): Promise<DemoScene> {
   const c = contentBuilder();
   const backdrop = addTexture(c, await bitmapTexture(
     'checkered backdrop', 'baseColor', 192, checker(12, 192, [230, 229, 200], [43, 62, 115]),
@@ -32,7 +32,7 @@ export async function buildGlassScene(still = false): Promise<DemoScene> {
   const volume = addMaterial(c, {
     name: 'tinted volume', roughnessFactor: 0.08, ior: 1.65,
     glass: {
-      transmissionFactor: 1, thicknessFactor: 1.4, attenuationColor: [0.42, 0.91, 0.72], attenuationDistance: 1.1,
+      transmissionFactor: 1, thicknessFactor: 1.4, dispersion, attenuationColor: [0.42, 0.91, 0.72], attenuationDistance: 1.1,
       transmissionTexture: moving, thicknessTexture: moving,
     },
     animatedUv: ['transmission', 'thickness'],

@@ -8,7 +8,7 @@ Every engine runs the same scenes, built from one engine-neutral description, ti
 | --- | --- | --- |
 | Render (`--suite render`) | [bench/render.md](render.md) | Frame CPU split, GPU time, uncapped FPS, heap allocations, and cold load across 7 scenes |
 | Physics (`--suite physics`) | [bench/physics/README.md](physics/README.md) | Step time, settling accuracy, overlap, determinism, bundle size, and heap growth across 11 scenes |
-| Quality (`--suite quality`) | [bench/quality/README.md](quality/README.md) | Visual agreement against three.js and Babylon.js across 50 cases based on Khronos glTF assets (not timed) |
+| Quality (`--suite quality`) | [bench/quality/README.md](quality/README.md) | Visual agreement against three.js and Babylon.js across 51 cases based on Khronos glTF assets (not timed) |
 
 ### HDR lighting in the frame benchmark
 
@@ -37,7 +37,7 @@ node tools/bench.ts --scenes instances100k,load --engines zorza,three-webgpu --r
 node tools/bench.ts                                              # render + physics (~4 h full)
 
 # Visual quality suite (not included in --suite all)
-node tools/bench.ts --suite quality                              # all 50 cases x 3 engines (~10 min)
+node tools/bench.ts --suite quality                              # all 51 cases x 3 engines (~10 min)
 node tools/bench.ts --suite quality --models UnlitTest,BoxAnimated --tolerance-from <run>
 ```
 
@@ -107,7 +107,7 @@ Summary ratios are always `competitor / zorza` for times and `zorza / competitor
 | `gen/load-glb.ts` | Generates the ~53 MiB `load.glb` and four part GLBs into `bench/.data/` |
 | `geometry/three-primitives.ts` | Compares `src/asset/primitives.ts` against three.js geometry classes in Node (`--write` refreshes test fingerprints) |
 | `physics/` | Physics suite scenes, adapters, Node and browser runners, overlap ruler |
-| `quality/` | Quality suite 45-case registry, camera/light fitter, adapters, pixel metrics, verdict engine |
+| `quality/` | Quality case registry, camera/light fitter, adapters, pixel metrics, verdict engine |
 | `fetch-vendors.sh`, `fetch-models.sh` | Reproducible download scripts for `.vendor/` and `.models/` |
 
 Nothing outside `bench/` imports a competing engine (the primitive tests only load `.vendor/` when it happens to be present). `tools/bench.ts` type-strips Zorza into `bench/.out/` (leaving `dist/` alone), bundles each competitor with vendored esbuild (minified ESM, `production` condition), and serves everything with COOP/COEP headers so `performance.now()` resolves to 5 µs instead of 100 µs.

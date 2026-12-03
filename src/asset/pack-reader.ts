@@ -889,6 +889,7 @@ function toMaterialDesc(
     ...(m.glass && lit ? { glass: {
       transmissionFactor: m.glass.transmissionFactor,
       thicknessFactor: m.glass.thicknessFactor,
+      ...(m.glass.dispersion !== undefined ? { dispersion: m.glass.dispersion } : {}),
       ...(m.glass.thicknessScale ? { thicknessScale: m.glass.thicknessScale } : {}),
       attenuationDistance: m.glass.attenuationDistance,
       attenuationColor: m.glass.attenuationColor,

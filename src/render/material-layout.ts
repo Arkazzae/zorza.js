@@ -86,10 +86,11 @@ export const MB_EMISSIVE_OFFSET = M_EMISSIVE;
 export const MB_NORMAL_FRAME = M_EMISSIVE + 2;
 export const MB_NORMAL_HANDED = M_PBR;
 
-/** Glass block: transmission, thickness, reciprocal attenuation distance and IOR (baseColor); attenuation RGB and original alpha class (emissive); baked scale (pbr.xyz). */
+/** Glass block: transmission, thickness, reciprocal attenuation distance and IOR (baseColor); attenuation RGB and original alpha class (emissive); baked scale and dispersion (pbr). */
 export const MG_FACTORS = M_BASE_COLOR;
 export const MG_ATTENUATION = M_EMISSIVE;
 export const MG_SCALE = M_PBR;
+export const MG_DISPERSION = M_PBR + 3;
 export const MG_TRANSMISSION_LINEAR = M_BASE_COLOR;
 export const MG_THICKNESS_LINEAR = M_EMISSIVE;
 export const MG_TRANSMISSION_OFFSET = M_PBR;

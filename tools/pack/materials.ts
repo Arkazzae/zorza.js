@@ -205,7 +205,7 @@ function finiteVec(v: unknown, n: number): v is number[] {
 
 const SUPPORTED_MATERIAL_EXTENSIONS = new Set([
   'KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_materials_specular',
-  'KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume',
+  'KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_dispersion',
 ]);
 
 interface MaterialContext {
@@ -378,7 +378,7 @@ export function buildMaterial(
   const unlit = m.extensions?.KHR_materials_unlit !== undefined;
 
   const extensions = m.extensions;
-  for (const key of ['KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume']) {
+  for (const key of ['KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_dispersion']) {
     const ext = extensions?.[key];
     if (ext === undefined) continue;
     if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail(`${key} is not an object`);
@@ -390,6 +390,11 @@ export function buildMaterial(
   const volume = unlit ? undefined : extensions?.KHR_materials_volume;
   const transmissionFactor = num(transmission?.transmissionFactor, 0, 'transmissionFactor');
   const thicknessFactor = num(volume?.thicknessFactor, 0, 'thicknessFactor');
+  const dispersion = unlit ? 0 : num(extensions?.KHR_materials_dispersion?.dispersion, 0, 'dispersion');
+  if (dispersion < 0) fail('dispersion must be non-negative');
+  if (dispersion > 0 && volume === undefined) {
+    warn(`${glb.file}: ${where} ignores KHR_materials_dispersion without KHR_materials_volume`);
+  }
   const attenuationColor = volume?.attenuationColor ?? [1, 1, 1];
   const attenuationDistance = volume?.attenuationDistance;
   if (transmissionFactor < 0 || transmissionFactor > 1) fail('transmissionFactor must be in [0, 1]');
@@ -398,6 +403,7 @@ export function buildMaterial(
   if (attenuationDistance !== undefined && num(attenuationDistance, 1, 'attenuationDistance') <= 0) fail('attenuationDistance must be positive');
   const glass: TocGlass | undefined = transmissionFactor > 0 ? {
     transmissionFactor, thicknessFactor, attenuationColor: [...attenuationColor] as Vec3,
+    ...(dispersion > 0 && volume !== undefined ? { dispersion } : {}),
     ...(attenuationDistance !== undefined ? { attenuationDistance } : {}),
     transmissionTexture: textureRef(ctx, transmission.transmissionTexture, 'transmission', `${where} transmissionTexture`),
     thicknessTexture: thicknessFactor > 0 ? textureRef(ctx, volume?.thicknessTexture, 'thickness', `${where} thicknessTexture`) : null,

@@ -8,15 +8,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { CLIP_PATH_TEXTURE_OFFSET, CLIP_PATH_TEXTURE_ROTATION, CLIP_PATH_TEXTURE_SCALE } from '../../src/asset/pack-format.ts';
+import { CLIP_PATH_TEXTURE_OFFSET, CLIP_PATH_TEXTURE_ROTATION, CLIP_PATH_TEXTURE_SCALE, validatePackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { createMaterialTracks, sampleMaterialTracks, type TextureTransformSink } from '../../src/anim/material-tracks.ts';
 import { createClip } from '../../src/anim/clip.ts';
 import { createSkeleton } from '../../src/anim/skeleton.ts';
 import type { TextureSlot } from '../../src/render/content-types.ts';
-import { buildMaterialTables, setTextureTransform, type MaterialSet } from '../../src/render/materials.ts';
-import { MATERIAL_FLOATS, MG_THICKNESS_LINEAR, MG_TRANSMISSION_OFFSET, MS_FACTOR, REGION_GLASS_PLACEMENT, REGION_SPECULAR } from '../../src/render/material-layout.ts';
+import { buildMaterialTables, FEATURE_DISPERSION, setTextureTransform, type MaterialSet } from '../../src/render/materials.ts';
+import { MATERIAL_FLOATS, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_TRANSMISSION_OFFSET, MS_FACTOR, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SPECULAR } from '../../src/render/material-layout.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { parseTexturePointer } from '../../tools/pack/pointer.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
@@ -256,6 +256,7 @@ test('glass: a shared image keeps linear data, and each scale variant gets both 
     pbrMetallicRoughness: { baseColorTexture: { index: texture } },
     extensions: {
       KHR_materials_ior: { ior: 2 },
+      KHR_materials_dispersion: { dispersion: 1.25 },
       KHR_materials_transmission: { transmissionFactor: 0.9, transmissionTexture: { index: texture } },
       KHR_materials_volume: { thicknessFactor: 0.3, thicknessTexture: { index: texture }, attenuationColor: [0.2, 0.7, 1] },
     },
@@ -277,18 +278,19 @@ test('glass: a shared image keeps linear data, and each scale variant gets both 
       { sampler: 1, target: ptr(material, 'extensions/KHR_materials_volume/thicknessTexture', 'rotation') },
     ],
   });
-  g.json.extensionsRequired = ['KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_ior', 'KHR_animation_pointer'];
+  g.json.extensionsRequired = ['KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_ior', 'KHR_materials_dispersion', 'KHR_animation_pointer'];
   const r = buildPack([{ file: 'glass.glb', bytes: g.glb() }]);
   assert.equal(r.warnings.length, 0, r.warnings.join('\n'));
   assert.equal(r.toc.materials.length, 2);
   assert.deepEqual(r.toc.materials.map(m => m.glass?.thicknessScale), [[2, 3, 4], undefined]);
   assert.equal(r.toc.materials[0].glass?.attenuationDistance, undefined);
+  assert.deepEqual(r.toc.materials.map(m => m.glass?.dispersion), [1.25, 1.25]);
   assert.equal(r.toc.textures[0].colorSpace, 'both');
 
   const pack = await openPack(r.bytes);
   const c = await pack.content(), entry = c.models.get('glass')!;
   assert.deepEqual(c.textures.map(t => t.colorSpace).sort(), ['linear', 'srgb']);
-  assert.ok(c.materials.every(m => m.ior === 2 && m.glass?.transmissionTexture === m.glass?.thicknessTexture
+  assert.ok(c.materials.every(m => m.ior === 2 && m.glass?.dispersion === 1.25 && m.glass?.transmissionTexture === m.glass?.thicknessTexture
     && m.baseColorTexture !== m.glass?.transmissionTexture));
   assert.deepEqual(c.materials.map(m => m.animatedUv), [['transmission', 'thickness'], ['transmission', 'thickness']]);
 
@@ -300,7 +302,32 @@ test('glass: a shared image keeps linear data, and each scale variant gets both 
     const at = (REGION_GLASS_PLACEMENT * count + i) * MATERIAL_FLOATS;
     near(set.data.subarray(at + MG_TRANSMISSION_OFFSET, at + MG_TRANSMISSION_OFFSET + 2), [0.25, 0.125], 1e-6, 'transmission offset');
     near(set.data.subarray(at + MG_THICKNESS_LINEAR, at + MG_THICKNESS_LINEAR + 4), [Math.SQRT1_2, Math.SQRT1_2, -Math.SQRT1_2, Math.SQRT1_2], 1e-6, 'thickness rotation');
+    assert.equal(t.featuresOf[i] & FEATURE_DISPERSION, FEATURE_DISPERSION);
+    assert.equal(t.data[(REGION_GLASS * count + i) * MATERIAL_FLOATS + MG_DISPERSION], 1.25);
     const spec = (REGION_SPECULAR * count + i) * MATERIAL_FLOATS + MS_FACTOR;
     near(set.data.subarray(spec, spec + 4), [1 / 9, 1 / 9, 1 / 9, 1], 1e-6, 'IOR 2 normal-incidence reflection');
   }
+});
+
+test('dispersion is optional, must be non-negative and applies to transmissive volume', () => {
+  function packed(dispersion?: number, volume = true) {
+    const g = new GltfBuilder();
+    const material = g.material({ extensions: {
+      KHR_materials_transmission: { transmissionFactor: 0.9 },
+      ...(volume ? { KHR_materials_volume: { thicknessFactor: 0.5 } } : {}),
+      ...(dispersion === undefined ? {} : { KHR_materials_dispersion: { dispersion } }),
+    } });
+    const attributes = { POSITION: g.accessor(POSITIONS, 'VEC3', { minMax: true }) };
+    const mesh = g.mesh({ primitives: [{ attributes, material, indices: g.accessor(INDICES, 'SCALAR', { componentType: 5123 }) }] });
+    g.scene([g.node({ mesh })]);
+    return buildPack([{ file: 'volume.glb', bytes: g.glb() }]);
+  }
+  assert.deepEqual(packed(0).bytes, packed().bytes, 'zero dispersion leaves ordinary packs unchanged');
+  assert.throws(() => packed(-1), /dispersion must be non-negative/);
+  const noVolume = packed(0.5, false);
+  assert.equal(noVolume.toc.materials[0].glass?.dispersion, undefined);
+  assert.match(noVolume.warnings[0], /ignores KHR_materials_dispersion without KHR_materials_volume/);
+  const malformed = packed(0.5).toc;
+  malformed.materials[0].glass!.dispersion = -1;
+  assert.throws(() => validatePackToc(malformed, malformed.sections[0].offset), /glass.dispersion/);
 });

@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent, type Tier } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import { FEATURE_DISPERSION, materialFeatures } from '../../src/render/materials.ts';
 import { createSplitRequest, initForwardPass, prepareSplit } from '../../src/render/forward-pass.ts';
 import { allocatedSize, createTargets } from '../../src/render/targets.ts';
 import { TIERS } from '../../src/render/quality.ts';
@@ -355,6 +356,35 @@ test('visible glass splits automatically, draws before blend bundles and binds t
     const skippedSplit = frame(r, scene);
     assert.deepEqual(draws(skippedSplit[0].calls), draws(a.calls));
     assert.deepEqual(draws(skippedSplit[1].calls), [], 'part B draws nothing');
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.engine.destroy();
+    r.fake.restore();
+  }
+});
+
+test('dispersive and ordinary glass sharing textures use different part B pipelines', async () => {
+  const r = await rig('high');
+  try {
+    const base = content(), glass = { transmissionFactor: 1, thicknessFactor: 0.5 };
+    const plain = material('plain', { glass, roughnessFactor: 0 });
+    const tinted = material('dispersion', { glass: { ...glass, dispersion: 0.5 }, roughnessFactor: 0 });
+    assert.equal(materialFeatures({ ...plain, glass: { ...glass, dispersion: 0 } }), materialFeatures(plain));
+    assert.equal(materialFeatures(tinted, null, true) & FEATURE_DISPERSION, 0, 'single-pass fallback');
+    assert.equal(materialFeatures({ ...tinted, ior: 1 }) & FEATURE_DISPERSION, 0);
+    assert.equal(materialFeatures({ ...tinted, ior: 1 + Number.EPSILON }) & FEATURE_DISPERSION, 0, 'IOR rounds to one on the GPU');
+    assert.equal(materialFeatures({ ...tinted, glass: { transmissionFactor: 1, dispersion: 1 } }) & FEATURE_DISPERSION, 0);
+    const scene = await r.engine.createScene({ ...base, materials: [...base.materials, plain, tinted] });
+    assert.notEqual(scene.internal.materials.bindGroupOf[4], scene.internal.materials.bindGroupOf[5]);
+    const old = scene.spawn('crate', { materials: [4] }), dispersed = scene.spawn('crate', { materials: [5] });
+    scene.setPosition(old, -1, 0.5, 2);
+    scene.setPosition(dispersed, 1, 0.5, 2);
+    const f = frame(r, scene);
+    assert.deepEqual(f.map(e => e.label), ['forward A', 'forward B']);
+    const pipelines = f[1].calls.filter(c => c.startsWith('setPipeline(') && c.includes('.glass0'));
+    assert.equal(pipelines.length, 2);
+    assert.equal(pipelines.filter(p => p.includes('.dispersion')).length, 1);
+    assert.equal(r.engine.stats.lateCompiles, 0);
     assert.deepEqual(r.fake.misuse, []);
   } finally {
     r.engine.destroy();

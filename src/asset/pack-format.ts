@@ -638,6 +638,8 @@ export interface TocSpecular {
 export interface TocGlass {
   transmissionFactor: number;
   thicknessFactor: number;
+  /** KHR_materials_dispersion; omitted at its default of zero. */
+  dispersion?: number;
   /** Axis lengths of the glTF node transform baked into the mesh. Identity when absent. */
   thicknessScale?: Vec3;
   attenuationDistance?: number;
@@ -1327,6 +1329,9 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       const transmission = fin(g.transmissionFactor, `${pGlass}.transmissionFactor`);
       if (transmission < 0 || transmission > 1) fail(`${pGlass}.transmissionFactor`, 'expected [0, 1]');
       if (fin(g.thicknessFactor, `${pGlass}.thicknessFactor`) < 0) fail(`${pGlass}.thicknessFactor`, 'expected zero or greater');
+      if (g.dispersion !== undefined && fin(g.dispersion, `${pGlass}.dispersion`) < 0) {
+        fail(`${pGlass}.dispersion`, 'expected zero or greater');
+      }
       if (g.attenuationDistance !== undefined && fin(g.attenuationDistance, `${pGlass}.attenuationDistance`) <= 0) {
         fail(`${pGlass}.attenuationDistance`, 'expected positive distance');
       }
