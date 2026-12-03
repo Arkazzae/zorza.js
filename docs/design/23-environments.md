@@ -1,6 +1,6 @@
 # RFC 23: Ambient light and reflection environments (`src/render/`, `shaders/`)
 
-Planned as six pieces (`A1–A6`), backed by a Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38. A1 is built and described in [Rendering pipeline internals](../architecture/rendering-pipeline.md#ambient-light-23-piece-a1). A2 (`parseRgbe`) and A3's static GPU path accept equirectangular images and cubemaps. The first A4 comparison is runnable in [the quality harness](../../bench/quality/README.md#shared-environment). A5's energy-compensated BRDF runs on the custom environment path. A6 covers dynamic environments.
+Planned as six pieces (`A1–A6`), backed by a Node CPU prototype verified against three.js 0.187 and Babylon.js 9.38. A1 is built and described in [Rendering pipeline internals](../architecture/rendering-pipeline.md#ambient-light-23-piece-a1). A2 (`parseRgbe`) and A3's static GPU path accept equirectangular images and cubemaps. A4 adds the five [ambient and HDR quality cases](../../bench/quality/README.md#ambient-and-hdr-lighting) and the opt-in frame benchmark. A5's energy-compensated BRDF runs on the custom environment path. A6 covers dynamic environments.
 
 ## Design decisions
 
@@ -20,7 +20,7 @@ Against exact cosine convolution in the prototype, the `16²` cube measured `0.0
 
 ### 3. Engine `Environment` objects (compute-free GPU render passes)
 
-The static API exposes `await engine.createEnvironment(source, { size?, rotation?, maxRadiance? })`, `engine.defaultEnvironment`, and `SceneOptions.environment`. Sources are top-down equirectangular images or six square cube faces in WebGPU order. Both accept linear RGB floats or sRGB RGBA bytes. `parseRgbe` decodes `.hdr` into the same linear image shape. The engine retains the GPU maps while a scene loads or uses them. `env.destroy()` releases them once those scenes are destroyed. The scene's existing `envIntensity` controls both contributions, and the static draw bundles bind the selected environment when the scene loads.
+The static API exposes `await engine.createEnvironment(source, { size?, rotation?, maxRadiance? })`, `engine.defaultEnvironment`, and `SceneOptions.environment`. Sources are top-down equirectangular images or six square cube faces in WebGPU order. Both accept linear RGB floats or sRGB RGBA bytes. `parseRgbe` decodes `.hdr` into the same linear image shape. The engine retains the GPU maps while a scene loads or uses them. Calls to `env.destroy()` throw while the maps are in use. Call it after destroying the scenes to release both cubes. The scene's existing `envIntensity` controls both contributions, and the static draw bundles bind the selected environment when the scene loads.
 
 The specular cube mip pyramid runs from `S` down to `8²` (`K = log2(S) - 3`, `r_k = 2^(k - K)`). For `r_k ≥ 0.2`, prefiltering integrates all texels of the `32²` source mip (`3,072` samples, `0.06–0.41%` error). For `r_k < 0.2`, it switches to 512-sample Hammersley filtered importance sampling (`0.85–1.5%` error). The `16²` irradiance cube reuses the same pass at `α = 1`, and the forward lookup evaluates `lod = K + 0.25 * log2(min(α² + k / κ, 1))` with `K` packed in `frame.exposure.z`.
 
@@ -48,8 +48,9 @@ Shared-source runs at 960×540 in Chrome 158 on Apple Metal measured mean absolu
 | --- | ---: | ---: | ---: |
 | HDR panorama | 0.49 | 0.58 | 1.41 |
 | Uniform HDR radiance `(2, 1, 0.5)` | 0.00 | 0.67 | 0.35 |
+| HDR panorama with 0.75 rad yaw | 0.52 | 0.56 | 0.86 |
 
-The A5 white furnace reads linear `rgba16float` scene colour. For unit radiance and a white metal, 24 combinations of roughness (0.045 through 1) and view cosine (0.05 through 1) read exactly 1 in every channel. At roughness 1 the earlier shader read 0.450. [Reproduction commands](../../bench/quality/README.md#shared-environment)
+The A5 white furnace reads linear `rgba16float` scene colour. For unit radiance and a white metal, 24 combinations of roughness (0.045 through 1) and view cosine (0.05 through 1) read exactly 1 in every channel. C7 reproduced this result and rendered a rotated cubemap on the low tier and refractive glass under the custom HDR panorama on the high tier. Both scenes reported zero GPU errors and late compilations. At roughness 1 the earlier shader read 0.450. [Reproduction commands](../../bench/quality/README.md#shared-environment)
 
 #### Terrain control
 
@@ -66,8 +67,18 @@ Display fog uses `rgba16float` for working colours. At mid-range sRGB values, th
 
 Both fog modes match the reference at the fully fogged endpoint `(205, 230, 245)`. [Fog API](../reference/api/engine-and-scene.md#fog)
 
-A1 was proven with `scene=daylight` (a hemisphere over the city of `scene=sun`, with no fill light and no environment) instead of the planned `scene=outdoor`, which needs the outdoor environment and moves to A3; the `HemisphereOnly` quality case belongs to A4.
+A1 was verified in `scene=daylight`, a hemisphere over the city of `scene=sun`. A4 extends the quality suite with the same sphere grid and a deterministic 1024×512 Radiance sky.
 
-Verification adds four quality-suite cases (`HemisphereOnly`, `EnvironmentDiffuse`, `EnvironmentSpecular`, `EnvironmentAndLights` plus an orientation check) driven by a deterministic Node-generated `1024×512` smooth sky `.hdr`, along with 8 fault-injection tests, an `ibl=1` benchmark variant, and an off-proof when disabled.
+| Case | Zorza vs three.js mean / worst tile | Zorza vs Babylon.js mean / worst tile | Suite verdict |
+| --- | ---: | ---: | --- |
+| `HemisphereOnly` | 0.41 / 0.52 | 1.40 / 2.30 | Agrees |
+| `EnvironmentDiffuse` | 0.46 / 0.69 | 5.37 / 9.04 | Reference disagreement |
+| `EnvironmentSpecular` | 1.52 / 4.13 | 8.58 / 19.49 | Reference disagreement |
+| `EnvironmentAndLights` | 1.43 / 4.40 | 6.04 / 20.48 | Reference disagreement |
+| `EnvironmentOrientation` | 1.69 / 3.95 | 8.36 / 20.50 | Reference disagreement |
+
+The 1280×960 run used Chrome 158 on Apple M5, three.js r187 WebGPU and Babylon.js 9.38 WebGPU. The calibrated limits were 3.86 mean and 13.29 worst tile in display RGB. Changing yaw by 90° changed mean covered RGB by 10.61, 10.36 and 9.56 for Zorza, three.js and Babylon.js. The six glass control cases retained identical RGB hashes across all three engines compared with the C6 run.
+
+The [`ibl=1` frame variant](../../bench/README.md#hdr-lighting-in-the-frame-benchmark) rendered `static10k` in Zorza, three.js, Babylon.js and PlayCanvas on WebGPU. The `ibl=0` Zorza frame at 960×540 matched C6 pixel for pixel. The machine was on battery during the smoke runs, and the timing harness flagged all runs as dirty. The A4 tests detected eight injected faults in case isolation, HDR orientation, intensity or background behaviour. Environment lifetime tests also verify retry after invalid input, validation failure in the map bake and validation failure in the shared BRDF bake.
 
 Open items include the roughness-to-LOD mapping on harsh HDR peaks, tuning the default studio, swapping the BRDF table for an analytic fit if measurements warrant it, compact texture formats, background blurriness, and pack-time prefiltering.

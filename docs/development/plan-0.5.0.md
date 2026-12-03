@@ -55,7 +55,7 @@ The order and the reasons for it are in [Order of work](#order-of-work).
 | `C4` | Box–cylinder contact takes the box's far face (physics bug) | Diagnosed, not fixed. The contact comes out 43 mm deep with its normal flipped, and the solver pushes a disc 6 mm into the table in one substep. Seen in the `pour` pile scene | The smallest correct fix, with a test; `test/physics/pile-gate.ts` is the gate |
 | `C5` | Water volumes and buoyancy ([design 21](../design/21-liquids.md), piece B1) | Seven commits. A last fix with its tests and doc corrections is uncommitted; the allocation gate and the scene hashes were still running | Finish the last fix, rebase, verify (tests, determinism hashes, allocation gate), land |
 | `C6` | Glass shading ([design 20](../design/20-custom-shaders.md), step G3) | Four commits: shading; packing of transmission, volume and IOR; a glass viewer scene; animated glass texture placement. Docs uncommitted. The GPU check and the quality suite had not run | Rebase, show that scenes without glass are pixel-identical, run the five glass cases of the quality suite, land |
-| `C7` | Environments ([design 23](../design/23-environments.md), pieces A2 and A3) | A2 (`parseRgbe`) is committed. A3 (environment objects and their GPU build) is written and uncommitted, with no GPU run yet | Finish, test, GPU shots, land |
+| `C7` | Environments ([design 23](../design/23-environments.md), pieces A2 and A3) | A2 and A3 are on `dev` (`8c93a02`, `5513e12)). `97f5b96` adds shared-source GPU comparisons | Rechecked on the C6 tree. The A4 lighting cases and the `ibl=1` frame variant are ready to land |
 
 Order inside the track:
 
@@ -240,7 +240,7 @@ Every design in [docs/design](../design/README.md) has parts that are not built.
 | Design | Built | Not built | Where it goes (proposal, Q16) |
 | --- | --- | --- | --- |
 | [20: custom shaders and glass](../design/20-custom-shaders.md) | Feature word, split pass, glass routing, material animation | Glass shading (C6) and the later glass steps; the five rungs of the shader ladder (`hook`, `material`, `pass`, `compute`, `raw`) | Glass in 0.5.0 (track G, scene `S13`); the ladder after the gate |
-| [23: environments](../design/23-environments.md) | A1 hemisphere and ambient cube, A2 HDR decode, A3 static custom environments, A5 BRDF for custom environments | Remaining A4 quality cases and bench variant, A6 dynamic environments | A4 before R1 (scene `S15`); Q21 covers the studio BRDF; A6 after the gate |
+| [23: environments](../design/23-environments.md) | A1 hemisphere and ambient cube, A2 HDR decode, A3 static environments, A4 lighting quality cases and frame variant, A5 BRDF for custom environments | A6 dynamic environments | S15 before R1. Q21 covers the studio BRDF. A6 follows the gate |
 | [21: liquids](../design/21-liquids.md) | – | B1 buoyancy (C5), then the other ten pieces: water surface, ripples, particle fluids, their renderer, baked meshes | B1 in 0.5.0; the rest after the gate |
 | [17: atmosphere](../design/17-atmosphere.md) | Exp² distance fog in HDR and sRGB | Analytic sky, height fog, moving sun | The sky before R1 only if `S14 aurora` is to be gated (Q20); otherwise after the gate |
 | [22: scene editing](../design/22-scene-editing.md) | – | All five pieces (`E0`–`E4`) | After the gate |

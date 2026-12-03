@@ -18,7 +18,7 @@ Run two variants of the same scene with and without the benchmark's HDR environm
 node tools/bench.ts --suite render --scenes static10k:ibl=0,static10k:ibl=1 --no-load
 ```
 
-With `ibl=1`, every adapter builds its environment once during setup from the same deterministic Radiance sky as the quality cases. GPU filtering runs before the timed frames. The render scene retains its point lights. Omitting `ibl` or passing `ibl=0` uses the ordinary benchmark configuration.
+With `ibl=1`, each rendering adapter builds its environment once during setup from the same deterministic Radiance sky as the quality cases. GPU filtering runs before the timed frames. The render scene retains its point lights. Omitting `ibl` or passing `ibl=0` uses the ordinary benchmark configuration.
 
 
 ## Quick start

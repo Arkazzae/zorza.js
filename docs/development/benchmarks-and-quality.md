@@ -5,7 +5,7 @@ Quick map for deciding which suite to run after a change. Full commands, flags, 
 - Overview, flags, and Linux setup: [bench/README.md](../../bench/README.md)
 - Render suite (CPU, GPU, heap, load): [bench/render.md](../../bench/render.md)
 - Physics suite, `bench-physics.ts`, and `pile-gate.ts`: [bench/physics/README.md](../../bench/physics/README.md)
-- Visual quality suite (45 glTF cases): [bench/quality/README.md](../../bench/quality/README.md)
+- Visual quality suite (50 cases, including ambient and HDR lighting): [bench/quality/README.md](../../bench/quality/README.md)
 - 0.5.0 performance release plan and gates: [Plan 0.5.0](plan-0.5.0.md)
 
 CI doesn't run any of these suites because the GPU runs need real hardware and take minutes to hours. On Linux, configure the gamescope wrapper in [GPU testing](gpu-testing.md) first.
