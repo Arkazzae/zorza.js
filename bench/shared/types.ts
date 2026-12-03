@@ -162,6 +162,8 @@ export interface Scene {
   readonly ibl?: ImageBasedLight;
   /** World-space xyz positions of live HTML labels. */
   readonly anchors?: Float32Array;
+  /** Individual dynamic drawables whose material changes every frame. */
+  readonly materialSwaps?: { mesh: number; positions: Float32Array };
   /** Shared exp² fog over the entire procedural scene. */
   readonly fog?: Pick<FogSpec, 'color' | 'density'>;
   /** Optional diffuse sky and ground contribution. */

@@ -22,6 +22,7 @@
 // Colours are given in sRGB (PlayCanvas linearises material and light colours).
 // Camera: TONEMAP_NEUTRAL, GAMMA_SRGB; device antialias (MSAA 4×); anisotropy 8.
 
+import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addPlayCanvasSky } from '../shared/adapt-lighting.ts';
 import { describeFog } from '../quality/fog.ts';
@@ -39,6 +40,7 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
   let device: any;
   let camera: any;
   let drawLabels: (() => void) | undefined;
+  let swapMaterials: ((frame: number) => void) | undefined;
   let arrays: FrameArrays;
   let groups: { vb: any; data: Float32Array; ids: Int32Array }[] = [];
   let boneNodes: any[] = [];
@@ -268,13 +270,23 @@ export function createPlayCanvasAdapter(pc: any, backend: 'webgpu' | 'webgl2'): 
         app.scene.lighting.cells = new pc.Vec3(24, 4, 24);
         notes.push(`clustered lighting: maxLights ${s.lights.length + 1} (default 255 would drop lights), grid 24×4×24 cells over the lights' bounds, up to 255 lights per cell`);
       }
+      const swaps = s.materialSwaps;
+      if (swaps) {
+        const geometry = fromData(s.meshes[swaps.mesh]);
+        swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
+          const mesh = new pc.MeshInstance(geometry, materials[i]);
+          addRender([mesh]).setLocalPosition(x, y, z);
+          return mesh;
+        }, (mesh, index) => { mesh.material = materials[index]; });
+      }
       setupCamera(s.fovY, s.near, s.far);
       if (s.anchors) {
         const matrix = new pc.Mat4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.mul2(camera.camera.projectionMatrix, camera.camera.viewMatrix).data);
       }
     },
-    sync(_frame: number, pose: CameraPose) {
+    sync(frame: number, pose: CameraPose) {
+      swapMaterials?.(frame);
       camera.setPosition(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       if (groups.length) {

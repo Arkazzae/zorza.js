@@ -21,6 +21,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
 | `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
 | `lights500` | 100 m ground, 400 boxes and spheres, 500 point lights (5–8 m range) | Every light orbits its own circle |
+| `materials` | 4,000 static boxes and 256 dynamic boxes, with a different 1024² texture on each of 256 materials | Every dynamic box switches to the next material on every frame |
 | `blend` | 5,000 amber and blue alpha-blended panes with 2,000 interleaved foliage cards cut out by a shared RGBA texture | The camera moves sideways across the overlapping layers |
 | `physics-render` | Live `pile1000`, with 1,000 half-metre crates, a floor and four walls | The shared solver steps at 60 Hz and writes transforms in `update`. Each renderer syncs and submits its own instances. |
 | `anchors` | 500 boxes, each with a numbered HTML label above it | Orbit the grid, project the labels, and update their CSS positions and visibility |

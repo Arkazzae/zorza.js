@@ -23,6 +23,7 @@
 // Colour: NeutralToneMapping (Khronos PBR Neutral), sRGB output, MSAA 4×
 // (antialias: true), anisotropy 8, no environment, no shadows.
 
+import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addThreeHemisphere, addThreeSky } from '../shared/adapt-lighting.ts';
 import { describeFog, webglHorizonColor } from '../quality/fog.ts';
@@ -124,6 +125,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let scene3: any;
   let camera: any;
   let drawLabels: (() => void) | undefined;
+  let swapMaterials: ((frame: number) => void) | undefined;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; array: Float32Array }[] = [];
   let bones: any[] = [];
@@ -380,13 +382,24 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         };
         notes.push('particles: CPU-simulated every frame in sync (spawn on the rate schedule into a ring per fountain, closed-form ballistic position, size and colour lerp, live particles written compacted), counted as engine CPU; two instanced vec4 attributes (position+size, RGBA) uploaded with addUpdateRange over the live part; one instanced Sprite (count = live) with SpriteNodeMaterial, additive, depthWrite off, the RGBA8 dot texture');
       }
+      const swaps = s.materialSwaps;
+      if (swaps) {
+        const geometry = meshGeometry(s.meshes[swaps.mesh]);
+        swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
+          const mesh = new THREE.Mesh(geometry, materials[i]);
+          mesh.position.set(x, y, z);
+          scene3.add(mesh);
+          return mesh;
+        }, (mesh, index) => { mesh.material = materials[index]; });
+      }
       setupCamera(s.fovY, s.near, s.far);
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements);
       }
     },
-    sync(_frame: number, pose: CameraPose) {
+    sync(frame: number, pose: CameraPose) {
+      swapMaterials?.(frame);
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       if (instanced.length) {

@@ -6,6 +6,7 @@
 // to the animation world during sync. The fk=1 control uses the previous
 // palette writer with the same input rotations.
 
+import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createLabelWriter } from '../shared/anchor-labels.ts';
 import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
@@ -71,6 +72,7 @@ export function createAdapter(): Adapter {
   let es: EngineScene;
   let camera: Camera;
   let drawLabels: (() => void) | undefined;
+  let swapMaterials: ((frame: number) => void) | undefined;
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -147,7 +149,7 @@ export function createAdapter(): Adapter {
       if (s.fog) notes.push(describeFog(s.fog));
       notes.push(s.ibl ? 'IBL: shared HDR panorama baked once during setup' : 'envIntensity 0: the environment cube is skipped');
       es = await engine.createScene(content, {
-        dynamicCapacity: Math.max(1, instanceCount + chars), jointCapacity: Math.max(1, chars * J),
+        dynamicCapacity: Math.max(1, instanceCount + chars + (s.materialSwaps?.positions.length ?? 0) / 3), jointCapacity: Math.max(1, chars * J),
         maxLights: Math.max(1, lightCount), mergeStatics, chunkSize: s.chunkSize,
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
@@ -215,6 +217,14 @@ export function createAdapter(): Adapter {
         }
       }
       camera = engine.createCamera(s.fovY, s.near);
+      const swaps = s.materialSwaps;
+      if (swaps) {
+        swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
+          const handle = es.spawn(swaps.mesh, { materials: [i] });
+          es.setTransform(handle, x, y, z, 0, 0, 0, 1, 1);
+          return handle;
+        }, (handle, index) => es.setMaterial(handle, index));
+      }
       if (s.anchors) {
         const points = s.anchors;
         const offsets = new Int32Array(points.length / 3);
@@ -232,7 +242,8 @@ export function createAdapter(): Adapter {
         };
       }
     },
-    sync(_frame: number, pose: CameraPose) {
+    sync(frame: number, pose: CameraPose) {
+      swapMaterials?.(frame);
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {

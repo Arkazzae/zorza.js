@@ -9,7 +9,7 @@ import { checker, planks, softDot, uvGrid } from './textures.ts';
 import { BENCH_HEMISPHERE } from './lighting.ts';
 import type { CameraPose, FrameArrays, LightData, MaterialData, MeshData, ParticleSet, Scene, SkinnedSet, StaticSet, TextureData } from './types.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -395,6 +395,44 @@ export function buildParticles100k(): Scene {
   };
 }
 
+function buildMaterials(): Scene {
+  const count = 256, size = 1024, stride = 17;
+  // Offset views give each upload a distinct 1024² pattern. Sharing source storage keeps the
+  // fixture's JS backing buffer at 4 MiB while every adapter creates all 256 GPU textures.
+  const backing = new Uint8Array((size * size + (count - 1) * stride) * 4);
+  for (let p = 0; p < backing.length / 4; p++) {
+    const x = p % size, y = Math.floor(p / size) % size;
+    const stripe = ((x >>> 5) ^ (y >>> 5)) & 1;
+    backing[p * 4] = 60 + (x * 3 + y) % 120 + 60 * stripe;
+    backing[p * 4 + 1] = 70 + (x + y * 2) % 132;
+    backing[p * 4 + 2] = 75 + (x + y) % 108 + 48 * (1 - stripe);
+    backing[p * 4 + 3] = 255;
+  }
+  const textures: TextureData[] = [], materials: MaterialData[] = [];
+  for (let i = 0; i < count; i++) {
+    const pixels = backing.subarray(i * stride * 4, (i * stride + size * size) * 4);
+    textures.push({ name: `map-${i}`, width: size, height: size, pixels, srgb: true });
+    materials.push({ name: `material-${i}`, color: [0.35 + (i % 5) * 0.15, 0.4 + (i % 7) * 0.1, 0.3 + (i % 3) * 0.25],
+      roughness: 0.35 + (i % 8) * 0.08, metallic: (i % 4) * 0.15, map: i });
+  }
+  const b = builder(); box(b, 0.7, 0.7, 0.7);
+  const tile = finish(b, 'tile');
+  const meshes = [tile, { ...tile, name: 'swatch' }];
+  const list = new StaticList();
+  for (let i = 0; i < 4000; i++) list.add(0, i % count, (i % 80 - 39.5) * 1.1, 0, (Math.floor(i / 80) - 24.5) * 1.1);
+  const statics = list.done();
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) positions.set([(i % 16 - 7.5) * 1.55, 1.5, (Math.floor(i / 16) - 7.5) * 1.55], i * 3);
+  return {
+    name: 'materials', meshes, materials, textures, statics, materialSwaps: { mesh: 1, positions },
+    lights: [{ color: [1, 1, 1], intensity: 6200, range: 160 }], lightPositions: new Float32Array([-8, 39, 12]), lightsMove: false,
+    instances: null, skinned: null, fovY: FOV, near: 0.1, far: 180, clear: CLEAR, chunkSize: 16,
+    triangles: staticTriangles(meshes, statics),
+    camera(frame, out) { const a = frame * 0.0015; setPose(out, 41 * Math.sin(a), 29, 41 * Math.cos(a), 0, 0, 0); },
+    update() {},
+  };
+}
+
 function buildBlend(): Scene {
   const b = builder();
   grid(b, 1, 1, (u, v, out) => { out.p = [u - 0.5, 0.5 - v, 0]; out.n = [0, 0, 1]; });
@@ -468,6 +506,7 @@ export async function buildScene(name: string): Promise<Scene> {
     case 'lights500': return buildLights500();
     case 'anchors': return buildAnchors();
     case 'blend': return buildBlend();
+    case 'materials': return buildMaterials();
     case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }

@@ -23,6 +23,7 @@
 // not as a post-process), MSAA 4× (antialias: true), anisotropy 8, no
 // environment texture, no shadows.
 
+import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createMatrixLabels } from '../shared/anchor-labels.ts';
 import { addBabylonHemisphere, addBabylonSky } from '../shared/adapt-lighting.ts';
 import { babylonFog, describeFog } from '../quality/fog.ts';
@@ -37,6 +38,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let scene: any;
   let camera: any;
   let drawLabels: (() => void) | undefined;
+  let swapMaterials: ((frame: number) => void) | undefined;
   let target: any;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; matrices: Float32Array }[] = [];
@@ -322,6 +324,16 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
           : B.WebGL2ParticleSystem && platform instanceof B.WebGL2ParticleSystem ? 'WebGL2ParticleSystem (transform feedback update)' : 'unknown platform';
         notes.push(`particles: ${ps.count} GPUParticleSystem (${platformName}), capacity ${ps.capacity}, emitRateControl (slots = emitRate × maxLifeTime, each particle lives its own life, dead slots culled in the vertex shader); ConeParticleEmitter angle 2 × spread, radius 1, spawn point only, radiusRange 1 (directions uniform in tan θ, not in solid angle); emitPower = speed range; gravity; size and colour gradients over life (colour in gamma, ${stops + 1} stops); BLENDMODE_ADD; billboard ALL; useConstantAnimationDeltaTime + updateSpeed ${updateSpeed.toFixed(6)} = 1/60 s per frame; explicit Euler step per frame`);
       }
+      const swaps = s.materialSwaps;
+      if (swaps) {
+        const source = fromData('swatch0', s.meshes[swaps.mesh]);
+        swapMaterials = bindMaterialSwaps(s, (i, x, y, z) => {
+          const mesh = i === 0 ? source : source.clone(`swatch${i}`);
+          mesh.position.set(x, y, z);
+          mesh.material = materials[i];
+          return mesh;
+        }, (mesh, index) => { mesh.material = materials[index]; });
+      }
       setupCamera(s.fovY, s.near, s.far);
       if (s.anchors) {
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => scene.getTransformMatrix().m);
@@ -342,7 +354,9 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         }
       }
     },
-    sync(_frame: number, pose: CameraPose) {
+    sync(frame: number, pose: CameraPose) {
+      swapMaterials?.(frame);
+      if (swapMaterials && snapshot && engine.snapshotRendering) engine.snapshotRenderingReset();
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       target.set(pose.target[0], pose.target[1], pose.target[2]);
       camera.setTarget(target);
