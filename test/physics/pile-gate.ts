@@ -467,7 +467,7 @@ export const SCENES: SceneDef[] = [
     },
   },
   {
-    name: 'bin', seedText: 'seed 0: the bench scene (no randomness). seed k > 0: rng(k) draws, per box in creation order: yaw uniform in [0, 2π), x offset and z offset uniform in ±5 cm (added to the bench grid position)',
+    name: 'bin', seedText: 'seed 0: the original offset-layer stress fixture (no randomness). seed k > 0: rng(k) draws, per box in creation order: yaw uniform in [0, 2π), x offset and z offset uniform in ±5 cm (added to the stress grid position)',
     run: (E, seed, opts) => {
       const w = new E.World({ maxBodies: 1100, ...opts });
       const S = E.S;

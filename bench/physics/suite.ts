@@ -25,7 +25,8 @@ import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { IMPACT_DV, REST_ANGULAR, REST_LINEAR } from './runner.ts';
 import { qualifyConfiguration, qualificationSettings } from './qualification.ts';
-import { MATCH_SCENES, scanMatch, timeMatch, type MatchScan, type MatchRunResult } from './matched.ts';
+import { lateralLoss } from './retention.ts';
+import { MATCH_SCENES, MATCH_SCAN_VERSION, scanMatch, timeMatch, type MatchScan, type MatchRunResult } from './matched.ts';
 
 export const PHYSICS_ENGINES = ['engine', 'rapier', 'rapier-simd', 'havok', 'jolt', 'cannon'];
 export const PHYSICS_SCENE_LIST = ['pile1000', 'rest2000', 'cylinders200', 'pour', 'bin', 'cylinderstack20', 'boxstack10', 'disc', 'disc-ccd', 'rays1000', 'chain20'];
@@ -145,6 +146,7 @@ export async function runPhysicsSuite(o: SuiteOptions): Promise<void> {
   if (o.phases?.includes('match-time')) {
     if (!Number.isInteger(o.reps) || o.reps < 1) throw new Error('Physics match timing requires at least one repetition');
     const scan = JSON.parse(await readFile(join(rawDir, 'match-scan.json'), 'utf8')) as MatchScan;
+    if (scan.version !== MATCH_SCAN_VERSION) throw new Error('Physics accuracy scan predates the current fixture or loss rules. Run --physics-phases match-scan again.');
     const scenes = MATCH_SCENES.filter(s => o.scenes.includes(s));
     const missing = scenes.filter(scene => !scan.cases.some(c => c.scene === scene));
     if (!scenes.length || missing.length) throw new Error(`Physics match timing needs a completed scan for every requested O9.2 scene${missing.length ? `: ${missing.join(', ')}` : ''}`);
@@ -474,7 +476,7 @@ function summarizeSeeds(engine: string, scene: string, c: { config: string; sett
   const stacks = tried ? { cylinderstack20: (tried.outcome as any).cylinderstack20?.pass ?? null, boxstack10: (tried.outcome as any).boxstack10?.pass ?? null } : null;
   const mm = (r: Run, f: string): number => r.overlapsAtEnd[f] * 1000;
   const sleepAfter = (r: Run, from: number): number | null => (from < 0 ? null : (from - Math.max(0, r.lastImpact)) / 60);
-  const lostOf = (r: Run): number => r.lost.throughFloor + r.lost.throughWall + r.lost.sunkIntoFloor + r.lost.fellOff;
+  const lostOf = (r: Run): number => r.lost.throughFloor + r.lost.sunkIntoFloor + lateralLoss(r.lost);
   const frac = (f: (r: Run) => boolean): string => `${ok.filter(f).length}/${ok.length}`;
   const active: number[] = [], settled: number[] = [];
   for (const t of timing) {
