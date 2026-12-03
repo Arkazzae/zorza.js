@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zorza 2D Physics</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { height: 100%; margin: 0; background: #101113; color: #eef4fa; font: 15px system-ui; }
+  canvas { display: block; width: 100%; height: 100%; }
+  aside { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; color: inherit; background: #1b2b35; border: 1px solid #688594; border-radius: 4px; padding: 6px 12px; }
+  output { margin-left: 4px; }
+  #error:empty { display: none; }
+  #error { position: absolute; top: 58px; left: 16px; }
+</style>
+<canvas aria-label="A crate stack, a moving platform, a sensor and a projectile test"></canvas>
+<aside aria-label="Physics controls">
+  <button id="launch" type="button">Launch</button>
+  <button id="reset" type="button">Reset</button>
+  <output id="events" aria-live="polite"></output>
+</aside>
+<pre id="error" role="alert"></pre>
+<script type="module" src="./main.js"></script>
+</html>

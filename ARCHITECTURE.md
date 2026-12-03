@@ -39,11 +39,13 @@ These rules apply across the repository and are enforced automatically wherever 
 src/
   core/     math, pools, handles, clock, asserts (no internal deps)
   gpu/      WebGPU device, caps, memory scopes, pipeline/BGL cache, mipmap upload
+  2d/       orthographic camera, atlas sprites, pixel surfaces, and line overlays
   render/   forward PBR, shadows, clustering, post-processing, dynamic draws, fog, stats
   scene/    camera, orbit, instance lifecycle flush, attachments
   anim/     skeletons, clips, layered state graphs, IK, look-at, springs, clip compression, material tracks
   asset/    ZRZ1 pack format and reader, vertex streams, mesh builder, primitives, curves, models
   physics/  deterministic 3D rigid bodies, joints, queries, character controller
+  physics2d/ deterministic XY rigid bodies, contacts, sensors, queries, and CCD
   audio/    Web Audio buses, voices, spatializer, music, dialogue, reverb
   input/    frame-snapshotted devices, action maps, look, touch, gestures, picking, replay
   fx/       GPU billboard particles
@@ -55,6 +57,8 @@ tools/      zero-dep Node CLI tools (`build`, `serve`, `shot`, `pack`, `bench`, 
 ```
 
 The core dependency spine runs one way: `core` ← `gpu` ← `render` ← `engine`. Standalone subsystems (`asset`, `anim`, `physics`, `audio`, `input`) depend only on `core` (plus `gpu` where uploads exist), and `physics`, `audio`, `input`, `asset`, `geometry`, and `core` all run without the renderer.
+
+The 2D entry uses `core` and `gpu` directly. It owns a canvas and submits one color pass, ordering visible quads by layer and creation order. Consecutive quads on the same texture share a draw. Its camera maps XY with +Y down into CSS pixels. [2D API](docs/reference/api/2d.md)
 
 `src/` never imports `node:` builtins, and `tools/` never touches browser-only globals. `src/asset/pack-format.ts` and `src/asset/vertex-streams.ts` are pure modules shared between runtime and Node packer so encoding matches bit for bit. `src/asset/` imports `src/render/content-types.ts` via `import type` only. `src/fx/` depends on `core`, `gpu`, `render`, and `shaders`, while `render` talks to `fx` only through structural hooks (`SceneEffects`, `LateDraws`) wired in `engine.ts`. `src/ui/anchors.ts` depends on `core` only.
 
@@ -162,7 +166,7 @@ Every CLI script runs directly on Node 24+ with zero dependencies (full referenc
 
 ## 10. Public API shape
 
-Games never touch `GPUDevice` directly; all per-frame mutations go through engine-owned typed arrays and handles. The npm package `zorzajs` (`sideEffects: false`) exposes 8 entries (`zorzajs`, `/anim`, `/audio`, `/input`, `/physics`, `/asset`, `/geometry`, `/core`) as type-stripped JS and `.d.ts` declarations.
+Games never touch `GPUDevice` directly; all per-frame mutations go through engine-owned typed arrays and handles. The npm package `zorzajs` (`sideEffects: false`) exposes the root entry and `/2d`, `/anim`, `/audio`, `/input`, `/physics`, `/physics2d`, `/asset`, `/geometry` and `/core` as type-stripped JS and `.d.ts` declarations.
 
 `scene.destroy()` releases the scene resource scope (returning byte counters to their pre-scene values), invalidates all scene handles, and cleanly aborts if called inside `update`. `engine.destroy()` stops the loop, destroys all live scenes, releases shared GPU resources, and destroys the `GPUDevice`. Both calls are idempotent. Full signatures: [API digest](docs/reference/api-digest.md) and [API reference](docs/reference/api-reference.md).
 

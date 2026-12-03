@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-A WebGPU 3D game engine written in TypeScript with zero dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
+A WebGPU game engine written in TypeScript with zero dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
 
 > [!NOTE]
 > Pre-1.0. The API is still moving. For an npm release, use the docs at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
@@ -74,6 +74,7 @@ When should you pick one of the established engines instead? If you need WebGL 2
 | Area | Import | Included |
 | --- | --- | --- |
 | Renderer | `zorzajs` | Forward HDR PBR (GGX with multiple scattering and specular AA), `KHR_materials_specular`, unlit, vertex colors, per-instance and animated texture transforms (`setTextureTransform`), morph targets, instancing with per-axis scale and mirrors, culled static chunks |
+| 2D renderer | `zorzajs/2d` (0.5.0 development) | [Orthographic camera, atlas sprites, live RGBA textures, and line overlays](docs/reference/api/2d.md) |
 | Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, hemisphere ambient light, exp² fog, bloom, DoF, auto exposure, 3D LUTs, dynamic resolution, GPU billboard particles |
 | Scene lifecycle | `zorzajs` | Generation-checked instance handles, in-place material swaps, parent and joint attachments, projected HTML anchors, single-call `destroy()` |
 | Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer (`npx zorzajs pack`), Three.js-compatible primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight` |
@@ -81,6 +82,7 @@ When should you pick one of the established engines instead? If you need WebGL 2
 | Audio | `zorzajs/audio` | Buses, ducking, snapshots, spatial audio, procedural reverb, music stems, dialogue queues |
 | Input | `zorzajs/input` | Action maps, layered contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay |
 | Physics | `zorzajs/physics` | 3D rigid bodies, 7 joint types, ray/shape/overlap queries, character controller, deterministic step, binary snapshots |
+| Physics 2D | `zorzajs/physics2d` | [Standalone XY rigid bodies, sensors, circle CCD, queries, deterministic ticks and snapshots](docs/reference/api/physics2d.md) |
 | Math & core | `zorzajs/core` | Allocation-free `vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar` and `EngineError` |
 
 Animation, audio, input, physics, asset loading, geometry builders, and math all run standalone without WebGPU or the renderer.

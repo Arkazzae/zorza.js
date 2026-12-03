@@ -127,7 +127,7 @@ Builds the publishable npm package into `package/` (or `--out`): type-stripped `
 node tools/check-package.ts [--package <dir>] [--out <dir>] [--typescript 6.0.3,7.0.2] [--vite 8.4.0] [--keep]
 ```
 
-Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all eight entries in Node, and runs the installed pack and audio commands. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core` and `physics` without `lib.dom`. `--out` keeps the verified tarball; `--keep` preserves the temp directory.
+Packs `--package` (`package/`) with `npm pack` and installs the tarball into a temporary directory. It verifies the tarball contents, imports all package entries in Node, and runs the installed pack and audio commands. It also checks Vite production bundling and strict `tsc --noEmit` under `bundler` and `nodenext`, including `core`, `physics` and `physics2d` without `lib.dom`. `--out` keeps the verified tarball and `--keep` preserves the temp directory.
 
 ## `chrome-gamescope.sh`
 
