@@ -316,6 +316,8 @@ A scene whose feature has not landed by R1 is not gated in 0.5.0.
 
 S7 is available as `static10k:fog=1`. On the release Mac, frames 60, 180 and 420 at 1080p passed the image tolerances against both reference engines in Chrome 158. [Zorza.js comparisons](../../bench/results/release-050-s7-look-parity.md) · [PlayCanvas comparisons](../../bench/results/release-050-s7-playcanvas-look-parity.md)
 
+S11 `physics-render` and S12 `anchors` pass the 1080p image checks on WebGPU and WebGL. Each scene passed all 15 comparisons, using the same two reference engines. [macOS render comparisons](../../bench/results/050-macos-render-parity.md)
+
 ### R: clean baselines
 
 - `R1` calibrates and validates the A/A noise margins on the release Mac at both gated resolutions (5 reps, `--strict`).
