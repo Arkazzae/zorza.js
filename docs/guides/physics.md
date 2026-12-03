@@ -14,19 +14,16 @@ import { World, axisAngle, boxShape, cylinderShape } from 'zorzajs/physics';
 const world = new World(); // 1/60 s fixed step, 4 substeps, gravity (0, -9.81, 0)
 world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] }); // top at y = 0
 
-const crateShape = boxShape(1, 1, 1)
-const bodies: number[] = [];
-const instances: number[] = [];
+const crateShape = boxShape(1, 1, 1);
+const crates: { body: number; instance: number }[] = [];
 for (let i = 0; i < 5; i++) {
-  bodies.push(
-    world.createBody({
-      shape: crateShape,
-      mass: 20,
-      position: [0, 0.5 + i * 1.01, 0],
-      rotation: axisAngle(0, 1, 0, 0.2 * i),
-    }),
-  );
-  instances.push(scene.spawn('crate'));
+  const body = world.createBody({
+    shape: crateShape,
+    mass: 20,
+    position: [0, 0.5 + i * 1.01, 0],
+    rotation: axisAngle(0, 1, 0, 0.2 * i),
+  });
+  crates.push({ body, instance: scene.spawn('crate') });
 }
 
 // Fast thin disc with continuous collision detection:
@@ -38,20 +35,9 @@ world.createBody({
   ccd: true,
 });
 
-const poses = new Float32Array(7 * 64); // 7 floats per body slot: px py pz qx qy qz qw
-
 engine.start(scene, camera, (dt) => {
   world.step(dt);
-  world.writeTransforms(poses, 7, 0, true); // interpolated by world.alpha
-  for (let i = 0; i < bodies.length; i++) {
-    const o = 7 * world.slotOf(bodies[i]);
-    scene.setTransform(
-      instances[i],
-      poses[o], poses[o + 1], poses[o + 2],
-      poses[o + 3], poses[o + 4], poses[o + 5], poses[o + 6],
-      1,
-    );
-  }
+  for (const { body, instance } of crates) scene.syncBody(instance, world, body);
 });
 ```
 

@@ -59,6 +59,17 @@ test('2D scene groups consecutive textures in painter order and keeps creation o
   assert.throws(() => scene.addSprite({ texture: a }), /destroyed/);
 });
 
+test('a sprite pose keeps its resized dimensions and rotates around its pivot', () => {
+  const { scene, a } = fixture();
+  const sprite = scene.addSprite({ texture: a, pivotX: 0.5, pivotY: 1 });
+  scene.setSpriteTransform(sprite, 0, 0, 10, 4);
+  scene.setSpritePose(sprite, 20, 30, Math.PI / 2);
+  scene.prepare(0, 0, 80, 80);
+  const [x, y, xx, xy, yx, yy] = scene.upload;
+  assert.deepEqual([x, y, xy, yx], [24, 25, 10, -4]);
+  assert.ok(Math.abs(xx) < 1e-6 && Math.abs(yy) < 1e-6);
+});
+
 test('2D scene packs 1,000 sprites from one atlas in one batch and validates atlas bounds', () => {
   const { scene, a } = fixture();
   for (let i = 0; i < 1000; i++) {

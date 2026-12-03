@@ -34,7 +34,9 @@ For textures, mark `baseColor`, `emissive`, and `specular` as `colorSpace: 'srgb
 
 Scene instances, anchors, particle emitters, audio voices, and physics bodies, colliders, and joints are all generation-checked integers (never `0`). The low bits hold a slot index and the high bits hold a generation counter.
 
-Destroying an object kills its handle immediately. Any read or write on a dead handle is a safe no-op (`isAlive` returns `false`, `slotOf` returns `-1`, setters do nothing). Only calls that create a dependent object on a dead parent (like `world.addCollider` on a destroyed body) throw an `EngineError`.
+In a 3D scene, removing an instance invalidates its handle immediately. `scene.isAlive(handle)` returns false, `slotOf` returns −1, and setters ignore the handle. In 3D physics, `world.isValid(body)` checks a body. Creating a dependent collider on a dead body throws an `EngineError`.
+
+The 2D APIs throw on stale handles when updating sprites or reading a body pose. Drop the sprite handle after `scene.remove(sprite)` and use `world.isBodyValid(body)` when a 2D body may have been destroyed.
 
 ## Frame execution order
 

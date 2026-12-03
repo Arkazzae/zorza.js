@@ -19,12 +19,23 @@ export interface Camera {
   readonly planes: Float32Array;
 }
 
-export function createCamera(fovY = (50 * Math.PI) / 180, near = 0.05): Camera {
+export interface CameraOptions {
+  position?: readonly [number, number, number];
+  target?: readonly [number, number, number];
+  /** Vertical field of view in radians. */
+  fovY?: number;
+  near?: number;
+}
+
+export function createCamera(optionsOrFov: CameraOptions | number = {}, near = 0.05): Camera {
+  const options = typeof optionsOrFov === 'number' ? undefined : optionsOrFov;
   const up = new Float32Array(3);
   up[1] = 1;
   return {
-    position: new Float32Array([0, 1.5, 4]), target: new Float32Array(3), up,
-    fovY, near, aspect: 1,
+    position: new Float32Array(options?.position ?? [0, 1.5, 4]),
+    target: new Float32Array(options?.target ?? [0, 0, 0]), up,
+    fovY: typeof optionsOrFov === 'number' ? optionsOrFov : optionsOrFov.fovY ?? (50 * Math.PI) / 180,
+    near: options?.near ?? near, aspect: 1,
     view: mat4.create(), proj: mat4.create(), viewProj: mat4.create(), invViewProj: mat4.create(),
     planes: new Float32Array(24),
   };

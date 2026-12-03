@@ -236,7 +236,7 @@ export interface Input {
   recording: boolean;
   /** Recorded frames consumed by the current replay. */
   replayFrame: number;
-  beginFrame(now: number): void;
+  beginFrame(now?: number): void;
   beginTick(): void;
   /** Reference-counted: the page's UI takes keyboard, pointer or gamepad input (CLAIM_* mask). */
   claim(mask: number): void;
@@ -872,10 +872,10 @@ export function createInput(options: InputOptions = {}): Input {
     if (cb) cb();
   }
 
-  function beginFrame(now: number): void {
+  function beginFrame(now?: number): void {
     // performance.now() called directly stays an unboxed double in optimised code; through a closure it may be boxed.
     const t0 = !timing ? 0 : injectedNow === null && hasPerformance ? performance.now() : perf();
-    let frameNow = now;
+    let frameNow = now ?? (timing ? t0 : perf());
     beginKeyboardFrame(kb);
     beginPointerFrame(ptr);
     if (input.replaying && startReplayBlock()) {

@@ -52,6 +52,8 @@ export interface SceneOptions2D {
 export interface Scene2D {
   readonly destroyed: boolean;
   addSprite(options: SpriteOptions2D): number;
+  /** Places the pivot and sets its clockwise angle in radians, preserving the sprite's current size. */
+  setSpritePose(handle: number, x: number, y: number, angle?: number): void;
   setSpriteTransform(handle: number, x: number, y: number, width: number, height: number, angle?: number): void;
   setSpriteRegion(handle: number, x: number, y: number, width: number, height: number): void;
   addLine(options: LineOptions2D): number;
@@ -128,7 +130,7 @@ export class DrawScene implements Scene2D {
   readonly #layers: Int32Array;
   readonly #creation: Float64Array;
   readonly #quads: Float32Array;
-  readonly #pivots: Float64Array;
+  readonly #spriteLayout: Float64Array; // pivotX, pivotY, width, height per slot
   readonly #textures: (TextureRecord | null)[];
   readonly #textureLookup: ReadonlyMap<Texture2D, TextureRecord>;
   readonly #white: TextureRecord;
@@ -160,7 +162,7 @@ export class DrawScene implements Scene2D {
     this.#layers = new Int32Array(capacity);
     this.#creation = new Float64Array(capacity);
     this.#quads = new Float32Array(capacity * QUAD_FLOATS);
-    this.#pivots = new Float64Array(capacity * 2);
+    this.#spriteLayout = new Float64Array(capacity * 4);
     this.#textures = Array<TextureRecord | null>(capacity).fill(null);
     this.#textureLookup = textureLookup;
     this.#white = white;
@@ -231,7 +233,8 @@ export class DrawScene implements Scene2D {
   }
 
   #writeSprite(slot: number, x: number, y: number, width: number, height: number, angle: number): void {
-    const px = this.#pivots[slot * 2], py = this.#pivots[slot * 2 + 1];
+    const layout = slot * 4, px = this.#spriteLayout[layout], py = this.#spriteLayout[layout + 1];
+    this.#spriteLayout[layout + 2] = width; this.#spriteLayout[layout + 3] = height;
     const c = Math.cos(angle), s = Math.sin(angle);
     const xx = c * width, xy = s * width, yx = -s * height, yy = c * height;
     this.#writeQuad(slot, x - px * xx - py * yx, y - px * xy - py * yy, xx, xy, yx, yy);
@@ -253,17 +256,25 @@ export class DrawScene implements Scene2D {
     if (!validColor(tint[0], tint[1], tint[2], tint[3])) fail('2D tint: expected RGBA components in [0, 1]');
     const slot = this.#allocate(texture, layer);
     this.#spriteCount++;
-    this.#pivots[slot * 2] = px; this.#pivots[slot * 2 + 1] = py;
+    this.#spriteLayout[slot * 4] = px; this.#spriteLayout[slot * 4 + 1] = py;
     this.#writeSprite(slot, x, y, width, height, angle);
     this.#writeRegion(slot, texture, rx, ry, rw, rh);
     this.#writeTint(slot, tint[0], tint[1], tint[2], tint[3]);
     return this.#handles[slot];
   }
 
+  setSpritePose(handle: number, x: number, y: number, angle = 0): void {
+    const slot = this.#slot(handle), layout = slot * 4;
+    if (this.#textures[slot] === this.#white) fail('2D scene: expected a sprite handle');
+    const width = this.#spriteLayout[layout + 2], height = this.#spriteLayout[layout + 3];
+    checkSprite(x, y, width, height, angle, this.#spriteLayout[layout], this.#spriteLayout[layout + 1]);
+    this.#writeSprite(slot, x, y, width, height, angle);
+  }
+
   setSpriteTransform(handle: number, x: number, y: number, width: number, height: number, angle = 0): void {
     const slot = this.#slot(handle);
     if (this.#textures[slot] === this.#white) fail('2D scene: expected a sprite handle');
-    checkSprite(x, y, width, height, angle, this.#pivots[slot * 2], this.#pivots[slot * 2 + 1]);
+    checkSprite(x, y, width, height, angle, this.#spriteLayout[slot * 4], this.#spriteLayout[slot * 4 + 1]);
     this.#writeSprite(slot, x, y, width, height, angle);
   }
 

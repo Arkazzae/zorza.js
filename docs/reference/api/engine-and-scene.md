@@ -31,7 +31,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `createEnvironment(source, options?)` | `Promise<Environment>` | Bake diffuse irradiance and specular reflections from [HDR or sRGB pixels](../../guides/lights-and-shadows.md#reflection-environments) |
 | `defaultEnvironment` | `Environment` | The engine-owned studio shared by scenes that use the default |
 | `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |
-| `createCamera(fovY?, near?)` | `Camera` | Default `fovY` = `50°` in radians, `near` = `0.05` m |
+| `createCamera({ position?, target?, fovY?, near? })`, `createCamera(fovY?, near?)` | `Camera` | Default `fovY` = `50°` in radians, `near` = `0.05` m |
 | `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
 | `frame(scene, camera, nowMs, update?)` | `void` | Advances clock and renders one frame (manual loop) |
 | `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
@@ -75,7 +75,10 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `despawn`, `isAlive`, `slotOf` | `(h) => boolean \| number` | Kill handle (flushed end of update); liveness check; transform slot (`-1` if dead) |
 | `handleEpoch`, `isAliveSince` | `(h) => number`, `(h, epoch) => boolean` | Wrap-safe handle liveness check |
 | `instancesAlive`, `maxInstances`, `generationLimit` | `number` | Live count, handle split cap, reuses before wrap |
+| `setTransform` | `(h, { position?, euler?, quaternion?, scale? }) => void` | Updates the supplied fields. Supply Euler angles in radians (optional fourth element for order, default XYZ) or a unit quaternion in xyzw order. A scalar scale preserves axis ratios. A three-component scale follows `setScale` rules. |
+| `syncBody` | `(instance, world, body, interpolate = true) => boolean` | Copies a 3D physics body's origin and orientation and preserves mesh scale. Returns false if either handle is dead. Pass false for the current fixed-step pose. |
 | `setTransform` | `(h, px, py, pz, qx, qy, qz, qw, scale) => void` | Pose + uniform scale (preserves proportions on stretched meshes) |
+| `setRotation` | `(h, axis, radians) => void` | Sets absolute orientation around the given axis (`'x'`, `'y'`, or `'z'`), preserving position and scale |
 | `setPosition`, `setScale`, `setTransformAxes` | `(h, ...)` | Position only; per-axis/mirror scale (requires `stretch`); full pose + per-axis scale |
 | `transforms`, `markMoved` | `Float32Array`, `(first, count) => void` | Bulk 8-float slots (`px, py, pz, s, qx, qy, qz, qw`); re-read after spawns |
 | `stretch`, `markStretched` | `Float32Array`, `(first, count) => void` | Bulk 4-float ratio slots (`rx, ry, rz, 0`); pair with `writeScale()` |

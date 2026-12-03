@@ -8,7 +8,7 @@ Guide: [Animation](../../guides/animation.md).
 
 | Area | Exports |
 | --- | --- |
-| Setup | `createSkeleton`, `createClip`, `clipMask`, `createMask`, `compileGraph`, `createAnimWorld` |
+| Setup | `loadModelAnimations(pack, modelName)` returns a promise for the model’s skeleton and clips ready for `compileGraph`. Also `createSkeleton`, `createClip`, `clipMask`, `createMask`, `compileGraph`, `createAnimWorld` |
 | World & instances | `world.add`, `world.remove`, `world.get`, `world.update`, `world.setParam`, `world.trigger`, `world.crossfade`, `world.setVisible`, `world.setWorldTransform`, `world.rootMotionWorld`, `world.bindMorph`, `world.events`, `world.stats` |
 | Low-level events | `AnimEventQueue`, `createEventQueue`, `clearEvents`, `pushAnimEvent` |
 | Procedural rigs | `addTwoBoneIK`, `addLookAt`, `addSpringChain`, `shortestArc`, `rotateJointModel`, `refreshJoint`, `chainPath`, `worldToModel`, `modelToWorld` |
@@ -33,7 +33,7 @@ Guide: [Input](../../guides/input.md).
 | Area | Exports |
 | --- | --- |
 | Core | `createInput`, `Key`, `CLAIM_ALL`, `CLAIM_KEYBOARD`, `CLAIM_POINTER`, `CLAIM_GAMEPAD`, `DEFAULT_UI_SELECTOR`, `isUiTarget` |
-| Actions | `createActionMap`, `parseBinding`, `parseControl`, `ACTION_BUTTON`, `ACTION_AXIS`, `ACTION_AXIS2`, `EDGE_PRESSED`, `EDGE_RELEASED`, `EDGE_TAP`, `EDGE_DOUBLE_TAP`, `EDGE_LONG_PRESS` |
+| Actions | `map.action(name, { kind?, context?, bindings? })` registers default bindings. `input.beginFrame(nowMs?)` snapshots devices using the input clock by default. Also `createActionMap`, `parseBinding`, `parseControl`, `ACTION_BUTTON`, `ACTION_AXIS`, `ACTION_AXIS2`, `EDGE_PRESSED`, `EDGE_RELEASED`, `EDGE_TAP`, `EDGE_DOUBLE_TAP`, `EDGE_LONG_PRESS` |
 | Camera, touch & gestures | `createLook`, `LOOK_DRAG`, `LOOK_MOUSE`, `LOOK_STICK`, `LOOK_TOUCH`, `createTouchControls`, `createTouchOverlay`, `readSafeArea`, `createGestures` |
 | Picking | `createPickList`, `addSphere`, `addBox`, `addObb`, `addPlane`, `setSphere`, `setBox`, `setObb`, `createHover`, `createDrag`, `createHit`, `resetHit`, `pick`, `rayFromCamera`, `rayFromCss`, `rayFromNdc`, `rayFromPointer`, `raycastSpheres`, `raycastBoxes`, `raycastObbs`, `raycastPlanes` |
 | Picking shape tags | `PICK_SHAPE_BOX`, `PICK_SHAPE_OBB`, `PICK_SHAPE_PLANE`, `PICK_SHAPE_SPHERE` |
@@ -42,9 +42,9 @@ Guide: [Input](../../guides/input.md).
 
 ## Core and math (`zorzajs/core`, `src/core/index.ts`)
 
-Pure allocation-free math (`fn(out, a, b?) -> out`; only `create()` allocates) that runs in browsers, Node, and workers.
+Math functions that take `out` reuse the supplied storage. Constructors such as `vec3.create()` and `color.rgbaFromHex()` return new values.
 
 | Area | Exports |
 | --- | --- |
-| Namespaces | `vec2`, `vec3`, `vec4`, `quat` (incl. `quat.fromEuler(out, x, y, z, order = 'XYZ')`), `mat4` (incl. `mat4.perspectiveReverseZ`), `mat34`, `aabb`, `ray`, `color` (incl. `color.fromHex(out, 0xRRGGBB)`, `color.srgbToLinear`, `color.linearToSrgb`), `scalar` |
+| Namespaces | `vec2`, `vec3`, `vec4`, `quat` (incl. `quat.fromEuler(out, x, y, z, order = 'XYZ')`), `mat4` (incl. `mat4.perspectiveReverseZ`), `mat34`, `aabb`, `ray`, `color` (incl. `color.rgbaFromHex(hex, alpha = 1)`, `color.fromHex(out, 0xRRGGBB)`, `color.srgbToLinear`, `color.linearToSrgb`), `scalar` |
 | Errors & clock | `EngineError`, `type Clock` |

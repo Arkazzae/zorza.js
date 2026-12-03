@@ -4,37 +4,21 @@ Let's put together a small playable scene: a floor, a controllable cube, and a s
 
 ## 1. Engine and materials
 
-Start with a full-viewport `<canvas id="view">`, create the engine, and define three simple materials. Colors in Zorza are linear floats, so `color.fromHex` converts sRGB hex codes for us:
+Start with a full-viewport `<canvas id="view">`, create the engine, and define three simple materials. Use `color.rgbaFromHex` to turn an sRGB hex color into a linear material color.
 
 ```ts
-import {
-  buildMesh,
-  createEngine,
-  geometry,
-  lookAt,
-  type MaterialDesc,
-  type SceneContent,
-} from 'zorzajs';
+import { buildMesh, createEngine, geometry, type SceneContent } from 'zorzajs';
 import { color } from 'zorzajs/core';
 import { createActionMap, createInput } from 'zorzajs/input';
 import { World, boxShape, EVENT_CONTACT_BEGIN } from 'zorzajs/physics';
-
-function makeMaterial(name: string, hex: number, roughness: number): MaterialDesc {
-  const c = color.fromHex(new Float32Array(3), hex);
-  return {
-    name,
-    baseColorFactor: [c[0], c[1], c[2], 1],
-    roughnessFactor: roughness,
-  };
-}
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const engine = await createEngine(canvas, { tier: 'high' });
 
 const materials = [
-  makeMaterial('floor', 0x5c6168, 0.9),
-  makeMaterial('player', 0x2d8cff, 0.35),
-  makeMaterial('crate', 0xd97336, 0.55),
+  { name: 'floor', baseColorFactor: color.rgbaFromHex(0x5c6168), roughnessFactor: 0.9 },
+  { name: 'player', baseColorFactor: color.rgbaFromHex(0x2d8cff), roughnessFactor: 0.35 },
+  { name: 'crate', baseColorFactor: color.rgbaFromHex(0xd97336), roughnessFactor: 0.55 },
 ];
 ```
 
@@ -64,8 +48,7 @@ const content: SceneContent = {
 };
 
 const scene = await engine.createScene(content);
-const camera = engine.createCamera();
-lookAt(camera, 0, 6, 11, 0, 1, 0);
+const camera = engine.createCamera({ position: [0, 6, 11], target: [0, 1, 0] });
 
 const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
 resize();
@@ -74,7 +57,7 @@ new ResizeObserver(resize).observe(canvas);
 
 ## 3. Physics bodies paired with scene instances
 
-Physics doesn't know about the renderer. Keep two parallel handle arrays and copy poses over each frame.
+Store each moving body with the scene instance that draws it. After each physics step, `scene.syncBody` copies its interpolated pose.
 
 The render mesh and collider use the same full dimensions. An `0.8 m` cube uses `boxShape(0.8, 0.8, 0.8)`.
 
@@ -82,28 +65,20 @@ The render mesh and collider use the same full dimensions. An `0.8 m` cube uses 
 const world = new World();
 world.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
 
-const bodyHandles: number[] = [];
-const instanceHandles: number[] = [];
-
 const playerBody = world.createBody({
   shape: boxShape(0.8, 0.8, 0.8),
   mass: 10,
   position: [0, 0.4, 3],
   linearDamping: 2,
 });
-bodyHandles.push(playerBody);
-instanceHandles.push(scene.spawn('player'));
+const movers = [{ body: playerBody, instance: scene.spawn('player') }];
 
 const crateShape = boxShape(0.8, 0.8, 0.8);
 for (let row = 0; row < 4; row++) {
-  bodyHandles.push(
-    world.createBody({ shape: crateShape, mass: 5, position: [0, 0.4 + row * 0.82, -1] }),
-  );
-  instanceHandles.push(scene.spawn('crate'));
+  const body = world.createBody({ shape: crateShape, mass: 5, position: [0, 0.4 + row * 0.82, -1] });
+  movers.push({ body, instance: scene.spawn('crate') });
 }
 
-// Allocate scratch buffers once up front (7 floats per body slot: px py pz qx qy qz qw).
-const poses = new Float32Array(7 * 32);
 const playerVel = new Float64Array(3);
 ```
 
@@ -114,15 +89,8 @@ Bind WASD and the left gamepad stick to a 2D movement axis, and Space / PadA to 
 ```ts
 const input = createInput({ element: canvas });
 const actions = createActionMap(input);
-const play = actions.context('play');
-
-const move = actions.action('move', { kind: 'axis2', context: play });
-const jump = actions.action('jump', { context: play });
-
-actions.bind(move, '2d(KeyW,KeyS,KeyA,KeyD)');
-actions.bind(move, 'PadLStick');
-actions.bind(jump, 'Space');
-actions.bind(jump, 'PadA');
+const move = actions.action('move', { kind: 'axis2', bindings: ['2d(KeyW,KeyS,KeyA,KeyD)', 'PadLStick'] });
+const jump = actions.action('jump', { bindings: ['Space', 'PadA'] });
 ```
 
 ## 5. The frame loop
@@ -134,7 +102,7 @@ const MOVE_FORCE = 180;
 const JUMP_IMPULSE = 65;
 
 engine.start(scene, camera, (dt) => {
-  input.beginFrame(performance.now());
+  input.beginFrame();
 
   const mx = actions.x(move);
   const my = actions.y(move);
@@ -151,17 +119,7 @@ engine.start(scene, camera, (dt) => {
   }
 
   world.step(dt);
-  world.writeTransforms(poses, 7, 0, true);
-
-  for (let i = 0; i < bodyHandles.length; i++) {
-    const o = 7 * world.slotOf(bodyHandles[i]);
-    scene.setTransform(
-      instanceHandles[i],
-      poses[o], poses[o + 1], poses[o + 2],
-      poses[o + 3], poses[o + 4], poses[o + 5], poses[o + 6],
-      1,
-    );
-  }
+  for (const { body, instance } of movers) scene.syncBody(instance, world, body);
 
   const ev = world.events;
   for (let k = 0; k < ev.count; k++) {

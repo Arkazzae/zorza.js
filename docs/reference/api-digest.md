@@ -13,7 +13,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 checkSupport(opts?: { powerPreference? }): Promise<{ supported, status, message }>;  isWebGPUAvailable(): Promise<boolean>
 createEngine(canvas, { tier?: 'low' | 'medium' | 'high' | 'ultra', fixedDt?, timestamps?, onError?, gpu? }): Promise<Engine>
 Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>
-Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
+Engine.createCamera({ position?, target?, fovY?, near? });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
 Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadius, lutStrength, vignette, grain, grainSeed,
@@ -43,7 +43,9 @@ LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
 // Scene instances, lights, particles, attachments & anchors
 Scene.spawn(mesh: number | string, { materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
 Scene.despawn(h);  isAlive(h);  handleEpoch(h);  isAliveSince(h, epoch);  slotOf(h);  meshIndex(name);  destroy()
+Scene.setTransform(h, { position?, euler? | quaternion?, scale? });  syncBody(h, world, body, interpolate = true)
 Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py, pz);  setVisible(h, v);  setTint(h, r, g, b, a)
+Scene.setRotation(h, axis: 'x' | 'y' | 'z', radians)
 Scene.setScale(h, sx, sy, sz);  setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz)  // mesh in SceneOptions.stretch
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale
 Scene.setUvTransform(h, su, sv, ou, ov);  spriteCell(out, cols, rows, frame);  setMaterial(h, matIdx, submesh?);  setMorphWeights(h, w, off?)
@@ -72,12 +74,17 @@ buildMeshes(input): MeshDesc[]  // splits > 65,535 vertices into uint16 chunks
 fetchPackStream(url, opts?) | openPack(buf, opts?) | openPackStream(stream, opts?) -> Promise<Pack>
 Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section(i), release(idx?), done, toc;  placeModel(content, name, pos, rot?, scale?)
 
+// 2D
+// zorzajs/2d:        createEngine2D(canvas); engine.createScene(), createTexture(), createCamera(), render(scene, camera);
+//                   scene.addSprite({ texture, x?, y?, width?, height?, angle?, ... }), setSpritePose(h, x, y, angle = 0)
+// zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out)
+
 // Standalone modules
-// zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex), scalar, EngineError
+// zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError
 // zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
 //                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
 //                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore
-// zorzajs/anim:    createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
-// zorzajs/input:   createInput (beginFrame, beginTick, claim, record, replay), createActionMap, createLook, createTouchControls, createGestures, createPickList, Key
+// zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips }; createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
+// zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim, record, replay), createActionMap (action(name, { bindings?, kind?, context? })), createLook, createTouchControls, createGestures, createPickList, Key
 // zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb, music, dialogue)
 ```

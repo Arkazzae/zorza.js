@@ -78,7 +78,7 @@ const scene = await engine.createScene({
 pack.release();
 ```
 
-`placeModel` creates static placements for every static-layout mesh in the model and skips skinned meshes. Spawn dynamic or skinned meshes by index (`content.models.get('hero')!.meshes[0]`) or name (`content.meshes.map(m => m.name)`). Skeletons and clips load separately via `pack.skeleton(i)` and `pack.clip(i)` / `pack.reducedClip(i)` ([Animation](animation.md)).
+`placeModel` creates static placements for every static-layout mesh in the model and skips skinned meshes. Spawn dynamic or skinned meshes by index (`content.models.get('hero')!.meshes[0]`) or name (`content.meshes.map(m => m.name)`). Use `loadModelAnimations(pack, name)` from `zorzajs/anim` for the model’s skeleton and clips. [Animation](animation.md)
 
 ### Merging multiple packs into one scene
 

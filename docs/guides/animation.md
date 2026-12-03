@@ -15,20 +15,10 @@
 ## From a pack to a walking character
 
 ```ts
-import { compileGraph, createAnimWorld, createClip, createSkeleton } from 'zorzajs/anim';
+import { compileGraph, createAnimWorld, loadModelAnimations } from 'zorzajs/anim';
 
 const model = content.models.get('hero')!;
-const skeleton = createSkeleton(await pack.skeleton(model.skeleton));
-const clips = await Promise.all(
-  model.clips.map(async (i) =>
-    createClip(
-      skeleton,
-      pack.toc.clips[i].encoding === 'reduced-q16'
-        ? await pack.reducedClip(i)
-        : await pack.clip(i),
-    ),
-  ),
-);
+const { skeleton, clips } = await loadModelAnimations(pack, 'hero');
 
 const graph = compileGraph(
   {

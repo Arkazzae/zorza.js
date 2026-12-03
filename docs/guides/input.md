@@ -4,7 +4,7 @@
 
 ## Frame snapshots and action maps
 
-DOM listeners append raw events into a queue. Calling `input.beginFrame(now)` at the top of your update applies them in order into one consistent snapshot, so `pressed` and `released` stay true for exactly one frame.
+DOM listeners append raw events into a queue. Calling `input.beginFrame()` at the top of your update applies them in order into one consistent snapshot, so `pressed` and `released` stay true for exactly one frame.
 
 ```ts
 import { createActionMap, createInput, createLook } from 'zorzajs/input';
@@ -15,20 +15,14 @@ const map = createActionMap(input);
 const play = map.context('gameplay');
 const menu = map.context('menu', { priority: 10, exclusive: true, enabled: false });
 
-const move = map.action('move', { kind: 'axis2', context: play });
-const jump = map.action('jump', { context: play });
-const pause = map.action('pause', { context: play });
-
-map.bind(move, '2d(KeyW,KeyS,KeyA,KeyD)');
-map.bind(move, 'PadLStick');
-map.bind(jump, 'Space');
-map.bind(jump, 'PadA');
-map.bind(pause, 'Escape');
+const move = map.action('move', { kind: 'axis2', context: play, bindings: ['2d(KeyW,KeyS,KeyA,KeyD)', 'PadLStick'] });
+const jump = map.action('jump', { context: play, bindings: ['Space', 'PadA'] });
+const pause = map.action('pause', { context: play, bindings: ['Escape'] });
 
 const look = createLook(input, { lockOnClick: true });
 
 engine.start(scene, camera, () => {
-  input.beginFrame(performance.now());
+  input.beginFrame();
   const mx = map.x(move), my = map.y(move); // -1..1, +y is up
   if (map.pressed(jump)) player.jump();
   if (map.pressed(pause)) map.enable(menu, true);

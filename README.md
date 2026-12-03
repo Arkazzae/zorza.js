@@ -21,7 +21,7 @@ Add a `<canvas id="view"></canvas>` to the page and run this TypeScript in a bro
 <!-- first-mesh -->
 
 ```ts
-import { buildMesh, createEngine, geometry, lookAt } from 'zorzajs';
+import { buildMesh, createEngine, geometry } from 'zorzajs';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const engine = await createEngine(canvas);
@@ -32,13 +32,9 @@ const scene = await engine.createScene({
 });
 
 const cube = scene.spawn('cube');
-const camera = engine.createCamera();
-lookAt(camera, 2.5, 2, 3.5, 0, 0, 0);
+const camera = engine.createCamera({ position: [2.5, 2, 3.5] });
 engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-engine.start(scene, camera, (_dt, time) => {
-  const half = time * 0.5;
-  scene.setTransform(cube, 0, 0, 0, 0, Math.sin(half), 0, Math.cos(half), 1);
-});
+engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 ```
 
 ![Materials viewer showing metallic and rough surfaces, texture maps, cutouts and transparency](docs/assets/viewer-materials.png)

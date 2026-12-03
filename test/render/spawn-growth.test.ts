@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import { World, boxShape } from '../../src/physics/index.ts';
 
 function mesh(name: string, layout: 'static' | 'skinned', materials: number[]): MeshDesc {
   const stride = layout === 'skinned' ? 32 : 24;
@@ -68,7 +69,71 @@ async function withScene(options: Parameters<Engine['createScene']>[1], body: (r
 let now = 0;
 const frame = (r: Rig, scene: Scene): void => r.engine.frame(scene, r.camera, (now += 16.7));
 
+test('setRotation replaces only the orientation, including after storage grows or a slot is reused', async () => {
+  await withScene({ dynamicCapacity: 1, stretch: ['crate'] }, (r, scene) => {
+    const crate = scene.spawn('crate');
+    scene.setPosition(crate, 2, 3, 4);
+    scene.setScale(crate, -1, 2, 4);
+    scene.spawn('glass');
+    const slot = scene.slotOf(crate);
+    const transform = scene.transforms.subarray(slot * 8, (slot + 1) * 8);
+    const ratios = scene.stretch.subarray(slot * 4, (slot + 1) * 4);
+    const quarterTurnComponent = Math.fround(Math.SQRT1_2);
+    for (const [component, axis] of (['x', 'y', 'z'] as const).entries()) {
+      frame(r, scene);
+      assert.equal(scene.internal.dynamic.dirty[slot], 0);
+      scene.setRotation(crate, axis, -Math.PI / 2);
+      const expected = [2, 3, 4, 4, 0, 0, 0, quarterTurnComponent];
+      expected[4 + component] = -quarterTurnComponent;
+      assert.deepEqual([...transform], expected);
+      assert.deepEqual([...ratios], [-0.25, 0.5, 1, 0]);
+      assert.equal(scene.internal.dynamic.dirty[slot], 1);
+    }
+
+    scene.despawn(crate);
+    frame(r, scene);
+    const next = scene.spawn('crate');
+    assert.equal(scene.slotOf(next), slot);
+    scene.setRotation(crate, 'y', Math.PI);
+    assert.deepEqual([...transform], [0, 0, 0, 1, 0, 0, 0, 1]);
+  });
+});
+
 const KINDS = ['crate', 'glass', 'pair', 'figure'] as const;
+
+test('named transforms and interpolated body poses preserve omitted fields and respect handle generations', async () => {
+  await withScene({ stretch: ['crate'] }, (r, scene) => {
+    const crate = scene.spawn('crate');
+    const slot = scene.slotOf(crate), o = slot * 8;
+    const xf = scene.transforms.subarray(o, o + 8);
+    scene.setTransform(crate, { position: [1, 2, 3], euler: [0, Math.PI / 2, 0], scale: [-2, 4, 1] });
+    const q = Math.fround(Math.SQRT1_2);
+    assert.deepEqual([...xf], [1, 2, 3, 4, 0, q, 0, q]);
+    scene.setTransform(crate, { quaternion: [1, 0, 0, 0] });
+    assert.deepEqual([...xf], [1, 2, 3, 4, 1, 0, 0, 0]);
+    assert.throws(() => scene.setTransform(crate, { position: [9, 8, 7], scale: [1, NaN, 1] }), /scale/);
+    assert.deepEqual([...xf], [1, 2, 3, 4, 1, 0, 0, 0]);
+
+    const world = new World({ gravity: [0, 0, 0] });
+    const body = world.createBody({ shape: boxShape(1, 1, 1), position: [7, 0, 0], centerOfMass: [1, 0, 0], linearVelocity: [3, 0, 0] });
+    world.step(1.5 * world.config.timestep);
+    frame(r, scene);
+    assert.equal(scene.syncBody(crate, world, body), true);
+    assert.equal(scene.internal.dynamic.dirty[slot], 1);
+    const blendedX = xf[0];
+    scene.syncBody(crate, world, body, false);
+    assert.ok(7 < blendedX && blendedX < xf[0]);
+    assert.deepEqual([...xf.subarray(1)], [0, 0, 4, 0, 0, 0, 1]);
+    assert.deepEqual([...scene.stretch.subarray(slot * 4, slot * 4 + 3)], [-0.5, 1, 0.25]);
+    world.destroyBody(body);
+    const replacement = world.createBody({ position: [99, 99, 99] });
+    const before = xf.slice();
+    assert.equal(scene.syncBody(crate, world, body), false);
+    assert.deepEqual(xf, before);
+    scene.despawn(crate);
+    assert.equal(scene.syncBody(crate, world, replacement), false);
+  });
+});
 
 /** What the test expects of one instance it spawned. */
 interface Expected { handle: number; mesh: number; tint: number; xf: number[] }

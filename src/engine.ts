@@ -31,8 +31,9 @@
 import { createGpu, destroyGpu, type Gpu, type GpuOptions } from './gpu/gpu.ts';
 import type { Caps } from './gpu/caps.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
-import { fail } from './core/assert.ts';
-import { createCamera, type Camera } from './scene/camera.ts';
+import { assertFiniteArray, fail } from './core/assert.ts';
+import { fromEuler, type EulerOrder } from './core/math/quat.ts';
+import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
   renderFrame, takeRenderOutput, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
@@ -78,7 +79,7 @@ export * as geometry from './asset/geometry.ts';
 export { createModel } from './asset/model.ts';
 export type { BuildOptions, GeometryInput, Model, PartOptions, Transform } from './asset/model.ts';
 export type { Geometry } from './asset/primitives.ts';
-export type { Camera } from './scene/camera.ts';
+export type { Camera, CameraOptions } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
 export type { EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';
@@ -128,6 +129,21 @@ export interface EngineOptions {
   gpu?: Omit<GpuOptions, 'onError'>;
 }
 
+/** Named fields for a dynamic instance. Supply at most one rotation representation. */
+export interface InstanceTransform {
+  position?: ArrayLike<number>;
+  /** Euler angles in radians. Defaults to XYZ order. */
+  euler?: readonly [x: number, y: number, z: number, order?: EulerOrder];
+  /** Unit quaternion [x, y, z, w]. */
+  quaternion?: ArrayLike<number>;
+  scale?: number | ArrayLike<number>;
+}
+
+/** Body pose reader implemented by zorzajs/physics World. Writes origin xyz followed by quaternion xyzw. */
+export interface BodyPoseSource {
+  writePose(body: number, out: Float64Array, interpolate: boolean): boolean;
+}
+
 export interface Scene {
   /**
    * Spawns a dynamic instance of a mesh (by index or name) and returns its handle (slot and
@@ -167,6 +183,8 @@ export interface Scene {
   slotOf(handle: number): number;
   /** Live instances. */
   readonly instancesAlive: number;
+  /** Updates only the supplied fields. Use a scalar scale to keep axis ratios or three components to set new ones. */
+  setTransform(handle: number, transform: InstanceTransform): void;
   /**
    * Position, rotation (unit quaternion) and uniform scale. On an instance of a mesh SceneOptions.stretch lists the scale
    * sets its largest axis and keeps its ratios (setScale), and a negative one reflects it through its origin, drawn as
@@ -174,6 +192,10 @@ export interface Scene {
    */
   setTransform(handle: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number, qw: number, scale: number): void;
   setPosition(handle: number, px: number, py: number, pz: number): void;
+  /** Replaces the orientation with a rotation about one axis, in radians. Preserves position and scale. */
+  setRotation(handle: number, axis: 'x' | 'y' | 'z', radians: number): void;
+  /** Copies the body's origin and orientation while preserving instance scale. Returns false for a dead body or instance. */
+  syncBody(handle: number, world: BodyPoseSource, body: number, interpolate?: boolean): boolean;
   /**
    * Per-axis scale (ARCHITECTURE §5): word 3 of the slot becomes the largest |component| and the ratios the components
    * divided by it. Negative components mirror the instance (an odd number of them reverses its winding, which it then
@@ -366,6 +388,7 @@ export interface Engine {
   /** Bakes a shared environment from linear HDR or sRGB pixels. Call during loading. */
   createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
   createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>;
+  createCamera(options?: CameraOptions): Camera;
   createCamera(fovY?: number, near?: number): Camera;
   /** Sets the canvas backing store from CSS size × devicePixelRatio (capped by the tier). */
   resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void;
@@ -397,6 +420,7 @@ interface SceneState {
   readonly dyn: DynamicSet;
   readonly att: Attachments;
   readonly anchors: Anchors;
+  readonly poseScratch: Float64Array;
 }
 
 /** The joints and transforms of a destroyed scene: writes land nowhere. */
@@ -414,7 +438,7 @@ function wrapScene(
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
-  let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors() };
+  let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors(), poseScratch: new Float64Array(7) };
   let lightCulling: LightCulling = internal.clusters.mode;
   const scene: Scene = {
     get destroyed() { return st === null; },
@@ -455,13 +479,41 @@ function wrapScene(
     slotOf(h) {
       return st !== null ? liveSlot(st.dyn, h) : -1;
     },
-    setTransform(h, px, py, pz, qx, qy, qz, qw, s) {
+    setTransform(h, transform: InstanceTransform | number, py: number = 0, pz: number = 0,
+      qx: number = 0, qy: number = 0, qz: number = 0, qw: number = 1, scale: number = 1) {
       if (st === null) return;
       const dyn = st.dyn, slot = liveSlot(dyn, h);
       if (slot < 0) return;
       const t = dyn.transforms, o = slot * 8;
-      t[o] = px; t[o + 1] = py; t[o + 2] = pz; t[o + 3] = s;
-      t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
+      if (typeof transform === 'number') {
+        t[o] = transform; t[o + 1] = py; t[o + 2] = pz;
+        t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
+        if (dyn.st === null) t[o + 3] = scale;
+        else writeUniformScale(dyn, slot, scale);
+      } else {
+        const { position, quaternion, euler, scale } = transform;
+        if (position !== undefined) assertFiniteArray(position, 3, 'setTransform position');
+        let rotation = quaternion;
+        if (euler !== undefined) {
+          if (quaternion !== undefined) fail('setTransform: supply either euler or quaternion');
+          if (!Number.isFinite(euler[0]) || !Number.isFinite(euler[1]) || !Number.isFinite(euler[2])) fail('setTransform: expected three finite Euler angles');
+          rotation = fromEuler(st.poseScratch, euler[0], euler[1], euler[2], euler[3]);
+        } else if (rotation !== undefined) assertFiniteArray(rotation, 4, 'setTransform quaternion');
+        if (position === undefined && rotation === undefined && scale === undefined) return;
+        if (typeof scale === 'number') {
+          if (!Number.isFinite(scale)) fail('setTransform: expected a finite scale');
+          if (dyn.st === null) t[o + 3] = scale;
+          else writeUniformScale(dyn, slot, scale);
+        } else if (scale !== undefined) {
+          setDynamicScale(dyn, slot, scale[0], scale[1], scale[2], st.internal.arena.names);
+        }
+        if (position !== undefined) {
+          t[o] = position[0]; t[o + 1] = position[1]; t[o + 2] = position[2];
+        }
+        if (rotation !== undefined) {
+          t[o + 4] = rotation[0]; t[o + 5] = rotation[1]; t[o + 6] = rotation[2]; t[o + 7] = rotation[3];
+        }
+      }
       markDirty(dyn, slot);
     },
     setPosition(h, px, py, pz) {
@@ -471,6 +523,30 @@ function wrapScene(
       const t = dyn.transforms, o = slot * 8;
       t[o] = px; t[o + 1] = py; t[o + 2] = pz;
       markDirty(dyn, slot);
+    },
+    setRotation(h, axis, radians) {
+      if (st === null) return;
+      const dyn = st.dyn, slot = liveSlot(dyn, h);
+      if (slot < 0) return;
+      if (axis !== 'x' && axis !== 'y' && axis !== 'z') fail('setRotation: axis must be x, y or z');
+      if (!Number.isFinite(radians)) fail('setRotation: radians must be finite');
+      const t = dyn.transforms, o = slot * 8;
+      const half = radians * 0.5, sin = Math.sin(half);
+      t[o + 4] = axis === 'x' ? sin : 0;
+      t[o + 5] = axis === 'y' ? sin : 0;
+      t[o + 6] = axis === 'z' ? sin : 0;
+      t[o + 7] = Math.cos(half);
+      markDirty(dyn, slot);
+    },
+    syncBody(h, world, body, interpolate = true) {
+      if (st === null) return false;
+      const dyn = st.dyn, slot = liveSlot(dyn, h), pose = st.poseScratch;
+      if (slot < 0 || !world.writePose(body, pose, interpolate)) return false;
+      const t = dyn.transforms, o = slot * 8;
+      t[o] = pose[0]; t[o + 1] = pose[1]; t[o + 2] = pose[2];
+      t[o + 4] = pose[3]; t[o + 5] = pose[4]; t[o + 6] = pose[5]; t[o + 7] = pose[6];
+      markDirty(dyn, slot);
+      return true;
     },
     markMoved(first, count) {
       if (st !== null) markDirtyRange(st.dyn, first, count);
@@ -582,20 +658,6 @@ function wrapScene(
       release(scene, s.internal);
     },
   };
-  // In a scene with SceneOptions.stretch, setTransform's scale goes through writeUniformScale (a negative one mirrors an
-  // instance of a listed mesh); every other scene keeps the method above, so its code is what it always was.
-  if (internal.dynamic.st !== null) {
-    scene.setTransform = (h, px, py, pz, qx, qy, qz, qw, s) => {
-      if (st === null) return;
-      const dyn = st.dyn, slot = liveSlot(dyn, h);
-      if (slot < 0) return;
-      const t = dyn.transforms, o = slot * 8;
-      t[o] = px; t[o + 1] = py; t[o + 2] = pz;
-      t[o + 4] = qx; t[o + 5] = qy; t[o + 6] = qz; t[o + 7] = qw;
-      writeUniformScale(dyn, slot, s);
-      markDirty(dyn, slot);
-    };
-  }
   return scene;
 }
 
@@ -770,9 +832,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       syncMemory(e.renderer);
       return scene;
     },
-    createCamera(fovY, near) {
-      return createCamera(fovY, near);
-    },
+    createCamera,
     resize(width, height, devicePixelRatio) {
       if (st === null) return;
       const c = st.canvas;

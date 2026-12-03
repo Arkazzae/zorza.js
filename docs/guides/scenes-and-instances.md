@@ -18,8 +18,8 @@ Put level geometry in `statics` and anything that moves, spawns, hides, or chang
 
 ```ts
 const crate = scene.spawn('crate', { tint: [1, 0.85, 0.85, 1], castShadows: true });
-scene.setTransform(crate, 2, 0.5, -1, 0, 0, 0, 1, 1); // px py pz, qx qy qz qw, uniform scale
-scene.setPosition(crate, 2, 1.0, -1);
+scene.setTransform(crate, { position: [2, 0.5, -1], scale: 1.5 });
+scene.setRotation(crate, 'y', Math.PI / 2); // face a quarter turn from the starting orientation
 scene.setTint(crate, 1, 1, 1, 1);
 scene.setVisible(crate, false);
 ```

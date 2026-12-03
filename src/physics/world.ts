@@ -2201,6 +2201,36 @@ export class World {
 
   // ---- output -----------------------------------------------------------------------
 
+  /** Writes one body's origin xyz and quaternion xyzw. A dead handle leaves out untouched. */
+  writePose(body: number, out: Float32Array | Float64Array, interpolate = false): boolean {
+    const slot = this.slotOf(body);
+    if (slot < 0) return false;
+    if (out.length < 7) fail('physics writePose: output needs seven numbers');
+    this.writeSlotPose(slot, out, 0, interpolate);
+    return true;
+  }
+
+  private writeSlotPose(b: number, out: Float32Array | Float64Array, o: number, interpolate: boolean): void {
+    const B = this.bodies, a = this.scalars[S_ALPHA];
+    let px = B.pos[3 * b], py = B.pos[3 * b + 1], pz = B.pos[3 * b + 2];
+    let qx = B.rot[4 * b], qy = B.rot[4 * b + 1], qz = B.rot[4 * b + 2], qw = B.rot[4 * b + 3];
+    if (interpolate && (B.flags[b] & BF_AWAKE)) {
+      const ppx = B.prevPos[3 * b], ppy = B.prevPos[3 * b + 1], ppz = B.prevPos[3 * b + 2];
+      px = ppx + (px - ppx) * a; py = ppy + (py - ppy) * a; pz = ppz + (pz - ppz) * a;
+      let rx = B.prevRot[4 * b], ry = B.prevRot[4 * b + 1], rz = B.prevRot[4 * b + 2], rw = B.prevRot[4 * b + 3];
+      if (rx * qx + ry * qy + rz * qz + rw * qw < 0) { rx = -rx; ry = -ry; rz = -rz; rw = -rw; }
+      qx = rx + (qx - rx) * a; qy = ry + (qy - ry) * a; qz = rz + (qz - rz) * a; qw = rw + (qw - rw) * a;
+      const l = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+      qx /= l; qy /= l; qz /= l; qw /= l;
+    }
+    const lx = B.localCom[3 * b], ly = B.localCom[3 * b + 1], lz = B.localCom[3 * b + 2];
+    const tx = 2 * (qy * lz - qz * ly), ty = 2 * (qz * lx - qx * lz), tz = 2 * (qx * ly - qy * lx);
+    out[o] = px - (lx + qw * tx + (qy * tz - qz * ty));
+    out[o + 1] = py - (ly + qw * ty + (qz * tx - qx * tz));
+    out[o + 2] = pz - (lz + qw * tz + (qx * ty - qy * tx));
+    out[o + 3] = qx; out[o + 4] = qy; out[o + 5] = qz; out[o + 6] = qw;
+  }
+
   /**
    * Writes body transforms for rendering, a bulk contract like Scene's
    * `transforms`: for each body slot s (slotOf(handle)) in [0, returned
@@ -2210,28 +2240,12 @@ export class World {
    * body slots (one past the highest slot ever used).
    */
   writeTransforms(out: Float32Array | Float64Array, stride = 7, offset = 0, interpolate = false): number {
-    const B = this.bodies, high = B.high, a = this.scalars[S_ALPHA];
+    const B = this.bodies, high = B.high;
     for (let b = 0; b < high; b++) {
       if (!B.live[b]) continue;
       const o = offset + b * stride;
       if (o + 7 > out.length) break;
-      let px = B.pos[3 * b], py = B.pos[3 * b + 1], pz = B.pos[3 * b + 2];
-      let qx = B.rot[4 * b], qy = B.rot[4 * b + 1], qz = B.rot[4 * b + 2], qw = B.rot[4 * b + 3];
-      if (interpolate && (B.flags[b] & BF_AWAKE)) {
-        const ppx = B.prevPos[3 * b], ppy = B.prevPos[3 * b + 1], ppz = B.prevPos[3 * b + 2];
-        px = ppx + (px - ppx) * a; py = ppy + (py - ppy) * a; pz = ppz + (pz - ppz) * a;
-        let rx = B.prevRot[4 * b], ry = B.prevRot[4 * b + 1], rz = B.prevRot[4 * b + 2], rw = B.prevRot[4 * b + 3];
-        if (rx * qx + ry * qy + rz * qz + rw * qw < 0) { rx = -rx; ry = -ry; rz = -rz; rw = -rw; }
-        qx = rx + (qx - rx) * a; qy = ry + (qy - ry) * a; qz = rz + (qz - rz) * a; qw = rw + (qw - rw) * a;
-        const l = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
-        qx /= l; qy /= l; qz /= l; qw /= l;
-      }
-      const lx = B.localCom[3 * b], ly = B.localCom[3 * b + 1], lz = B.localCom[3 * b + 2];
-      const tx = 2 * (qy * lz - qz * ly), ty = 2 * (qz * lx - qx * lz), tz = 2 * (qx * ly - qy * lx);
-      out[o] = px - (lx + qw * tx + (qy * tz - qz * ty));
-      out[o + 1] = py - (ly + qw * ty + (qz * tx - qx * tz));
-      out[o + 2] = pz - (lz + qw * tz + (qx * ty - qy * tx));
-      out[o + 3] = qx; out[o + 4] = qy; out[o + 5] = qz; out[o + 6] = qw;
+      this.writeSlotPose(b, out, o, interpolate);
     }
     return high;
   }

@@ -13,6 +13,19 @@ function setup(options = {}) {
   return { r, map, down: (code: string, extra = {}) => r.key('keydown', code, extra), up: (code: string, extra = {}) => r.key('keyup', code, extra) };
 }
 
+test('declared bindings are defaults and an invalid declaration can be retried', () => {
+  const { r, map, down } = setup({ now: () => 2048 });
+  assert.throws(() => map.action('jump', { bindings: ['Space', 'KeyNope'] }), /unknown control/);
+  assert.equal(map.actionCount, 0);
+  const jump = map.action('jump', { bindings: ['Space', { s: 'PadRT', pressPoint: 0.8 }] });
+  assert.deepEqual(map.save(), { v: 1, actions: {} });
+  assert.equal(map.bindingOptions(jump, 1).pressPoint, 0.8);
+  down('Space');
+  r.input.beginFrame();
+  assert.equal(r.input.time, 2048);
+  assert.equal(map.pressed(jump), true);
+});
+
 test('binding specs parse to canonical text and reject nonsense', () => {
   assert.equal(parseBinding('Ctrl+KeyS', null, null).spec, 'Control+KeyS');
   assert.equal(parseBinding('2d(KeyW, KeyS, KeyA, KeyD)', null, null).spec, '2d(KeyW,KeyS,KeyA,KeyD)');

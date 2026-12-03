@@ -66,6 +66,8 @@ export interface ContextOptions {
 export interface ActionOptions {
   kind?: ActionKind;
   context?: number;
+  /** Initial bindings, used as this action's defaults for saving and restoring user changes. */
+  bindings?: readonly BindingItem[];
   /** What `active` / `pressed` mean for this action (default 'press'). tapped(), doubleTapped() and longPressed() work for every action. */
   interaction?: Interaction;
   /** Seconds: longest press that counts as a tap (0.25), longest gap for a double tap (0.3), hold and long-press time (0.5). */
@@ -262,6 +264,15 @@ export function createActionMap(input: Input): ActionMap {
 
   function checkDims(a: ActionDef, p: ParsedBinding): void {
     if (a.kind === ACTION_AXIS2 && p.dims !== 2) throw new Error(`action '${a.name}' is 2D: bind a 2D source (2d(…), a stick, MouseDelta or a touch stick), not '${p.spec}'`);
+  }
+
+  function addDefaultBinding(action: ActionDef, spec: string, options?: BindingOptions): number {
+    const parsed = parse(spec);
+    checkDims(action, parsed);
+    const binding = { spec: parsed.spec, options: cleanOptions(options), parsed };
+    action.bindings.push(binding);
+    action.defaults.push({ ...binding });
+    return action.bindings.length - 1;
   }
 
   function growActions(): void {
@@ -687,18 +698,23 @@ export function createActionMap(input: Input): ActionMap {
 
     action(name, o = {}) {
       if (names.has(name)) throw new Error(`action '${name}' already exists`);
-      if (contexts.length === 0) map.context('default');
       const context = o.context ?? 0;
-      if (!contexts[context]) throw new Error(`action '${name}': no context ${context}`);
+      if (!contexts[context] && !(contexts.length === 0 && context === 0)) throw new Error(`action '${name}': no context ${context}`);
       const kind = o.kind === 'axis' ? ACTION_AXIS : o.kind === 'axis2' ? ACTION_AXIS2 : ACTION_BUTTON;
       const mode = MODES[o.interaction ?? 'press'];
       if (mode === undefined) throw new Error(`action '${name}': unknown interaction '${o.interaction}'`);
       const id = actions.length;
-      actions.push({
+      const action: ActionDef = {
         name, kind, context, mode,
         tapMs: (o.tapTime ?? 0.25) * 1000, doubleMs: (o.doubleTapTime ?? 0.3) * 1000, holdMs: (o.holdTime ?? 0.5) * 1000,
         actuation: o.actuation ?? 0.5, bindings: [], defaults: [],
-      });
+      };
+      for (const binding of o.bindings ?? []) {
+        if (typeof binding === 'string') addDefaultBinding(action, binding);
+        else addDefaultBinding(action, binding.s, binding);
+      }
+      if (contexts.length === 0) map.context('default');
+      actions.push(action);
       names.set(name, id);
       growActions();
       map.actionCount = actions.length;
@@ -707,14 +723,9 @@ export function createActionMap(input: Input): ActionMap {
     },
 
     bind(a, spec, options) {
-      const d = checkAction(a);
-      const parsed = parse(spec);
-      checkDims(d, parsed);
-      const def: BindingDef = { spec: parsed.spec, options: cleanOptions(options), parsed };
-      d.bindings.push(def);
-      d.defaults.push({ ...def });
+      const slot = addDefaultBinding(checkAction(a), spec, options);
       dirty = true;
-      return d.bindings.length - 1;
+      return slot;
     },
 
     enable(c, on = true) {

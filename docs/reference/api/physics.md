@@ -33,6 +33,7 @@ new World(options?: WorldOptions): World
 | `shapeCast(shape, pos, rot, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | Convex sweep (skips triangle meshes and heightfields) |
 | `overlapShape`, `overlapAabb` | `(... , out: Int32Array, filter?) => number` | Writes overlapping collider handles; returns count |
 | `closestPoint(x, y, z, maxDist, hit, filter?)` | `boolean` | Nearest surface point (skips triangle meshes and heightfields) |
+| `writePose(body, out, interpolate = false)` | `boolean` | Writes one body's origin xyz and quaternion xyzw to a seven-float buffer. A dead handle returns false and leaves the buffer intact. |
 | `writeTransforms(out, stride = 7, offset = 0, interpolate = false)` | `number` | Writes `px, py, pz, qx, qy, qz, qw` at `offset + slot * stride` |
 | `writeMatrices(bodies, count, out, offset = 0)` | `void` | Writes packed 3×4 row-major matrices (12 floats/body) |
 | `nextContactEdge(b, edge)` | `number` | Contact graph walk (start `-2`, ends at `-1`) |

@@ -12,14 +12,20 @@ export function linearToSrgb(c: number): number {
 }
 
 /** Writes linear RGB from sRGB components in 0–1. */
-export function fromSrgb(out: Float32Array, r: number, g: number, b: number): Float32Array {
+export function fromSrgb<T extends Float32Array | number[]>(out: T, r: number, g: number, b: number): T {
   out[0] = srgbToLinear(r); out[1] = srgbToLinear(g); out[2] = srgbToLinear(b);
   return out;
 }
 
 /** Writes linear RGB from a 0xRRGGBB sRGB integer. */
-export function fromHex(out: Float32Array, hex: number): Float32Array {
+export function fromHex<T extends Float32Array | number[]>(out: T, hex: number): T {
   return fromSrgb(out, ((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
+}
+
+/** Creates linear RGBA for a material from an sRGB 0xRRGGBB color and linear alpha. */
+export function rgbaFromHex(hex: number, alpha = 1): [number, number, number, number] {
+  const rgba: [number, number, number, number] = [0, 0, 0, alpha];
+  return fromHex(rgba, hex);
 }
 
 /** Rec. 709 relative luminance of linear RGB. */

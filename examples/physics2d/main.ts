@@ -31,7 +31,7 @@ async function main(): Promise<void> {
     }
   }
   const disc = engine.createTexture({ width: 32, height: 32, data: pixels });
-  const draws: { body: number; sprite: number; w: number; h: number }[] = [];
+  const draws: { body: number; sprite: number }[] = [];
   function box(
     x: number, y: number, w: number, h: number, tint: Color2D,
     type: 'static' | 'kinematic' | 'dynamic', sensor = false, angle = 0,
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
     const body = world.createBody({ type, position: [x, y], angle });
     world.createCollider(body, { shape: boxShape2D(w, h), sensor, friction: 0.9 });
     const sprite = scene.addSprite({ texture: white, width: w, height: h, pivotX: 0.5, pivotY: 0.5, tint, layer: sensor ? -1 : 0 });
-    draws.push({ body, sprite, w, h });
+    draws.push({ body, sprite });
     return body;
   }
   box(0, -0.25, 12, 0.5, [0.11, 0.22, 0.29, 1], 'static');
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   const ball = world.createBody({ position: [2.4, 2.35], ccd: true, gravityScale: 0 });
   world.createCollider(ball, { shape: circleShape2D(0.07), friction: 0.2 });
   const sprite = scene.addSprite({ texture: disc, width: 0.14, height: 0.14, tint: [0.93, 0.98, 0.33, 1], pivotX: 0.5, pivotY: 0.5 });
-  draws.push({ body: ball, sprite, w: 0.14, h: 0.14 });
+  draws.push({ body: ball, sprite });
 
   function launch(): void {
     world.setPose(ball, 2.2, 2.35, 0);
@@ -93,7 +93,7 @@ async function main(): Promise<void> {
       for (let i = 0; i < draws.length; i++) {
         const item = draws[i];
         world.writePose(item.body, pose);
-        scene.setSpriteTransform(item.sprite, pose[0], -pose[1], item.w, item.h, -pose[2]);
+        scene.setSpritePose(item.sprite, pose[0], -pose[1], -pose[2]);
       }
       engine.render(scene, camera);
       harness.frame = engine.stats.frame;

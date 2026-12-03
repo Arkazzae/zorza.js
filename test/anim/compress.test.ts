@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { compressClip } from '../../src/anim/compress.ts';
+import { loadModelAnimations } from '../../src/anim/index.ts';
 import { createClip, createCursors, sampleClip, type AnimClip } from '../../src/anim/clip.ts';
 import { createSkeleton, type Skeleton } from '../../src/anim/skeleton.ts';
 import { createPose } from '../../src/anim/pose.ts';
@@ -222,6 +223,10 @@ test('packer → pack → reader: compressed clips load as reduced and as sample
   const asReduced = createClip(skel, await pack.reducedClip(0));
   const asSampled = createClip(skel, await pack.clip(0));
   const original = createClip(skel, await pack.clip(1));
+  const rig = await loadModelAnimations(pack, 'rig');
+  assert.deepEqual(rig.skeleton.names, skel.names);
+  assert.deepEqual(rig.clips.map(clip => [clip.name, clip.encoding]), [[asReduced.name, asReduced.encoding], [original.name, original.encoding]]);
+  await assert.rejects(loadModelAnimations(pack, 'missing'), /no model 'missing'/);
   await assert.rejects(pack.reducedClip(1), /reducedClip\(\) reads/);
   const times = grid(c.duration, 30, 4);
   assert.ok(modelError(skel, asReduced, asSampled, times).max < 2e-5, 'clip() dequantises to the same motion');

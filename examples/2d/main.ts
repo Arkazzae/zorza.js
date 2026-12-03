@@ -81,7 +81,7 @@ async function main(): Promise<void> {
       for (let i = 0; i < sprites.length; i++) {
         const x = ((i % columns + 0.5) * width / columns) + Math.sin(frame / 55 + i * 0.4) * 2 - side / 2;
         const y = ((Math.floor(i / columns) + 0.5) * height / rows) + Math.cos(frame / 45 + i * 0.7) * 2 - side / 2;
-        scene.setSpriteTransform(sprites[i], x, y, side, side);
+        scene.setSpritePose(sprites[i], x, y);
         if (frame % 12 === 0) scene.setSpriteRegion(sprites[i], ((frame / 12 + i) % 2) * 16, 0, 16, 16);
       }
       if (interactive) {

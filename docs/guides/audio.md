@@ -14,6 +14,7 @@ const audio = createAudio({ language: 'en', fallbackLanguages: ['en'] });
 
 audio.define('door/open', {
   variants: ['sfx/door/open_01.mp3', 'sfx/door/open_02.mp3'],
+  whenLocked: 'queue', // keep the first click while the audio context resumes
   pitchJitter: 40, // +/- cents
   maxInstances: 4,
   cooldown: 0.05,
@@ -29,8 +30,11 @@ audio.define('lamp/hum', {
 
 await audio.load(['door/open', 'lamp/hum'], (p) => console.log(`${p.done}/${p.total}`));
 
-audio.play('door/open', { volume: 0.8 });
-const hum = audio.play('lamp/hum', { x: 2, y: 1, z: 0 });
+canvas.addEventListener('click', () => {
+  audio.unlock();
+  audio.play('door/open', { volume: 0.8 });
+});
+audio.play('lamp/hum', { x: 2, y: 1, z: 0 });
 
 // Per frame, after updating the camera:
 audio.setListenerFromView(camera.view);

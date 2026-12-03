@@ -7,7 +7,7 @@ Use a [WebGPU browser](requirements.md) and a development server on `localhost` 
 In a browser project after `npm install zorzajs`, add a `<canvas id="view">` and run the following code. See [Installing](installing.md) for TypeScript setup.
 
 ```ts
-import { buildMesh, createEngine, geometry, lookAt } from 'zorzajs';
+import { buildMesh, createEngine, geometry } from 'zorzajs';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const engine = await createEngine(canvas);
@@ -25,20 +25,17 @@ const scene = await engine.createScene({
 });
 
 const crate = scene.spawn('crate');
-const camera = engine.createCamera();
-lookAt(camera, 3, 2.5, 5, 0, 0.5, 0);
+scene.setPosition(crate, 0, 0.5, 0);
+const camera = engine.createCamera({ position: [3, 2.5, 5], target: [0, 0.5, 0] });
 
 const resize = () => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
 resize();
 new ResizeObserver(resize).observe(canvas);
 
-engine.start(scene, camera, (_dt, time) => {
-  const half = time * 0.4;
-  scene.setTransform(crate, 0, 0.5, 0, 0, Math.sin(half), 0, Math.cos(half), 1);
-});
+engine.start(scene, camera, (_dt, time) => scene.setRotation(crate, 'y', time * 0.8));
 ```
 
-The floor's static description supplies its mesh and position. The rotation and scale default to the identity. The crate gets a handle from `scene.spawn`, so the frame loop can update it with `setTransform`. See [Your first game](first-game.md) to add a controller and physics.
+The floor's static description supplies its mesh and position. The rotation and scale default to the identity. The crate sits half a meter above the origin and turns around the Y axis at 0.8 radians per second. See [Your first game](first-game.md) to add a controller and physics.
 
 ## 2. Run the viewer from a clone
 

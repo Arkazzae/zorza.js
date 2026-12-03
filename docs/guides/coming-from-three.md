@@ -40,7 +40,7 @@ If you already know three.js, this page maps your usual classes and patterns ont
 | `BufferGeometryUtils.mergeGeometries` / static `Group` | `createModel().add(...).group(...).build(name)` | Bakes transforms, inverse-transpose normals, mirrors, and per-group materials |
 | `flatShading: true` | `model.build(name, { flat: true })` or `{ flat: true }` on a part | Geometry-level face normals |
 | `mesh.position.set(x, y, z)` | `scene.setPosition(h, x, y, z)` | |
-| `mesh.rotation.set(x, y, z)` | `quat.fromEuler(q, x, y, z)` + `scene.setTransform(...)` | Same Euler orders (`'XYZ'` default); `Model.add` takes `[x, y, z, order]` directly |
+| `mesh.rotation.set(x, y, z)` | `scene.setTransform(h, { euler: [x, y, z] })` | Same Euler orders (`'XYZ'` default); `Model.add` takes `[x, y, z, order]` directly |
 | `mesh.scale.set(sx, sy, sz)` | `scene.setScale(h, sx, sy, sz)` (list mesh in `SceneOptions.stretch`) | Statics accept `scale: [sx, sy, sz]` without listing |
 | `mesh.material = otherMat` | `scene.setMaterial(h, materialIndex, submesh?)` | Dynamic instances; zero shader compile |
 | `mesh.visible = false` / `scene.remove(mesh)` | `scene.setVisible(h, false)` / `scene.despawn(h)` | |
@@ -96,10 +96,8 @@ const statics: StaticInstanceDesc[] = [
 ## Euler rotations and colors
 
 ```ts
-import { color, quat } from 'zorzajs/core';
+import { color } from 'zorzajs/core';
 
-const q = quat.create(); // allocate once at load
-quat.fromEuler(q, 0, yaw, 0, 'XYZ'); // matches THREE.Quaternion.setFromEuler
-
-const linear = color.fromHex(new Float32Array(3), 0xff8800); // sRGB hex to linear RGB
+scene.setTransform(h, { euler: [pitch, yaw, roll, 'YXZ'] });
+const material = { baseColorFactor: color.rgbaFromHex(0xff8800) };
 ```
