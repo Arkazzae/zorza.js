@@ -6,11 +6,22 @@ Every engine runs the same scenes, built from one engine-neutral description, ti
 
 | Suite | Doc | What it checks |
 | --- | --- | --- |
-| Render (`--suite render`) | [bench/render.md](render.md) | Frame CPU split, GPU time, uncapped FPS, heap allocations, and cold load across 7 scenes |
+| Render (`--suite render`) | [bench/render.md](render.md) | Frame CPU split, GPU time, uncapped frame rate, heap allocations, GPU memory and cold load |
 | Physics (`--suite physics`) | [bench/physics/README.md](physics/README.md) | Step time, settling accuracy, overlap, determinism, bundle size, and heap growth across 11 scenes |
 | 2D physics | [Rapier comparison](physics2d/README.md) | Matched-quality rigid-body workloads in Node and Chrome |
 | 2D renderer | [Canvas2D comparison](render2d/README.md) | Pixel parity, CPU paint, frame intervals, uploads and WebGPU pass time |
 | Quality (`--suite quality`) | [bench/quality/README.md](quality/README.md) | Visual agreement against three.js and Babylon.js across 51 cases based on Khronos glTF assets (not timed) |
+
+### 0.5.0 measurements on Apple M5
+
+| Workload | Result |
+| --- | --- |
+| [Render comparisons](results/050-macos-render-parity.md) | Fog, 500 projected HTML labels and a live 1,000-box pile agree across all 45 candidate frames. Three.js WebGL also passes the 500-light scene. |
+| [Ambient light and animation](results/050-s15-s2-look-parity.md) | 24 frames agree across the hemisphere, HDR lighting and layered animation fixtures. |
+| [glTF and lighting registry](results/g6-khronos-full-quality.json) | 47 of 51 cases agree. The reference renderers differ in three cases. Zorza omits the copper pot's clearcoat in one case. |
+| [3D physics](results/050-physics-release.md) | Zorza and Jolt retained all 1,000 boxes in the container. Zorza had the shorter mean step in all nine pairs in each runtime. |
+| [Native 2D and Pyre](results/050-native-2d.md) | Pixel comparisons, upload sizes, Node and Chrome replay, and Pyre host and guest state. |
+| [Dense 2D pile](results/050-2d-pile-gate.md) | Both solvers met the 5 mm limit. Rapier ran faster in every validated pair at both Zorza solver caps. |
 
 ### HDR lighting in the frame benchmark
 
