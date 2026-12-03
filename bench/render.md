@@ -15,7 +15,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | Scene | Content | Per-frame work |
 | --- | --- | --- |
 | `static10k` | 10,000 distinct meshes (~2.6 M triangles) on a 400 m field, 7 materials (3 textured), 4 point lights | Camera flies a fixed path 5–9 m above ground |
-| `static10k:merge=0` | Same as `static10k`, with spatial static merging off in every engine (1st resolution only) | Draw-call stress test on the same camera path |
+| `static10k:merge=0` | Same as `static10k`, with spatial static merging off in every engine | Draw-call stress test on the same camera path |
 | `instances100k` | 100,000 instances of 4 small meshes, 6 tints, ground plane, 4 point lights | Every instance position and rotation rewritten |
 | `skinned200` | 200 characters sharing one 5,056-triangle mesh (40-joint spine, 4 weights/vertex), ground, 4 lights | Every joint local rotation rewritten |
 | `skinned200:fk=1` *(opt-in)* | Same characters, poses and camera with Zorza's original forward-kinematics palette writer | Control for Zorza's animation-world overhead |
@@ -158,7 +158,7 @@ Use the same explicit `--scenes` list for R1, R2 and F2, including `load,load:kt
 
 Pass `--res 1920x1080,2560x1664` to each run. These modes include every requested scene variant at both resolutions, use capped and uncapped frame launches, and start nine cold profiles for each cold-load row. The three.js WebGL row currently exceeds the fragment uniform limit on `lights500`. A failed row stays visible in the report.
 
-The release report checks each standard scene and comparison backend at both sizes. It also checks both cold scenes, the WebGPU bundle rows, and both sizes for any added frame scenario and engine. Every comparison must have a Zorza.js row from the same raw run.
+The release report checks each standard scene and comparison backend at both sizes. It also checks both cold scenes, the WebGPU bundle rows, and both sizes for any added frame scenario and engine. Every comparison must have a Zorza.js row from the same raw run. When a run includes glass and other scenes, the default glass rows use the two WebGPU references and the other scenes use the full engine list.
 
 ### Measuring bundle sizes
 
