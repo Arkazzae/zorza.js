@@ -110,11 +110,36 @@ Shapes are immutable and can be shared across any number of bodies and worlds:
 
 Two colliders sharing a non-zero `group` always collide when `group > 0` and never collide when `group < 0` (handy for ragdoll limbs). Otherwise they collide when `(a.category & b.mask) !== 0 && (b.category & a.mask) !== 0`. Colliders on the same body, two static/kinematic bodies, and jointed bodies (unless `collideConnected: true`) never collide. A `sensor: true` collider emits `EVENT_SENSOR_ENTER` and `EVENT_SENSOR_EXIT` against non-sensor moving bodies without pushing them.
 
+## Buoyancy
+
+Create a water volume on the physics world. The defaults are 1000 kg/m³, linear and angular drag of 1 s⁻¹ at full immersion, and zero flow.
+
+```ts
+const water = world.createWater({
+  kind: 'box',
+  min: [-12, -3, -8],
+  max: [12, 0, 8],
+  velocity: [0.2, 0, 0],
+});
+```
+
+| Kind | Surface and bounds |
+| --- | --- |
+| `plane` | Fluid occupies `n · x ≤ offset` with unit normal `n`. The default surface is `y = 0`. |
+| `box` | Fluid occupies the axis-aligned `min`–`max` volume. The upper Y face is the surface. |
+| `waves` | Up to eight Gerstner waves at a mean `height`. Each wave takes an XZ `direction`, `amplitude` and `wavelength`, with optional `period`, `phase` and `steepness`. |
+| `heightfield` | Fluid below the heightfield triangles within the grid's footprint. Pass its `HeightfieldData` as `field`, with an optional world `origin` for the grid corner. |
+
+Water acts on dynamic bodies using the volume and centroid displaced by their solid colliders. A collider immersed in overlapping volumes uses the volume that covers the most of it. For wide shapes on curved surfaces, set `buoyancySlices` from 2 to 4 for finer integration across the footprint.
+
+Read `EVENT_WATER_ENTER` and `EVENT_WATER_EXIT` in the world's event queue. `events.bodyA[i]` holds the body handle and `events.water[i]` holds the water handle. Remove a volume with `world.destroyWater(water)`. Snapshots restore volume settings, handles and immersion state along with the bodies.
+
 ## `WorldOptions` and profiling
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `gravity`, `timestep` | `(0, -9.81, 0)`, `1/60` | World gravity and fixed step |
+| `maxWaters` | `16` | Number of live water volumes, from 0 to 32 |
 | `substeps`, `collisionSubsteps`, `iterations` | `4`, `2`, `1` | Total solver substeps, collision passes per step, velocity iterations |
 | `maxBodies`, `maxColliders`, `maxJoints`, `maxEvents` | `4096`, `2 × bodies`, `1024`, `4096` | Fixed world capacities (contacts and manifolds grow dynamically) |
 | `enableSleep`, `sleepThreshold`, `timeToSleep`, `sleepDamping` | `true`, `0.05`, `0.5`, `0.3` | Island sleeping parameters |

@@ -26,6 +26,7 @@ new World(options?: WorldOptions): World
 | `moveKinematic(b, pos, rot \| null, dt)` | `void` | Computes velocities to reach target pose in `dt` s |
 | `setGravityScale`, `setDamping`, `setLocks`, `setBullet`, `wakeBody`, `sleepBody` | body state | Runtime tuning and island sleep control |
 | `createJoint(def)`, `destroyJoint(j)`, `isJointValid(j)`, `isJointBroken(j)` | joint lifecycle | `createJoint` throws unless `bodyA` and `bodyB` are distinct live bodies |
+| `createWater(def)`, `destroyWater(w)`, `isWaterValid(w)` | water lifecycle | Registers a `WaterDef` and returns a generation-checked handle |
 | `setJointMotor`, `setJointLimits`, `setJointSpring` | joint control | Runtime motor/limit/spring adjustments |
 | `getJointValue`, `getJointAnchors(j, out)`, `getJointForce`, `getJointTorque` | joint queries | Current angle/distance, world anchors, reaction loads |
 | `rayCast(ox, oy, oz, dx, dy, dz, maxDist, hit, filter?)` | `boolean` | First ray hit across all shapes (unit direction) |
@@ -44,7 +45,8 @@ new World(options?: WorldOptions): World
 | --- | --- |
 | **Shapes** | `Shape`, `sphere`, `box(hx, hy, hz, r?)`, `capsule`, `cylinder`, `convexHull`, `buildHull`, `hullFromData`, `compound`, `plane`, `triangleMesh`, `heightfield`, `SHAPE_*` |
 | **Body & locks** | `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC`, `LOCK_TX/TY/TZ/RX/RY/RZ`, types `BodyDef`, `BodyType`, `ColliderDef`, `ColliderMaterial`, `CombineRule`, `WorldOptions`, `WorldConfig`, `JointDef`, `JointType` |
-| **Events** | `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK` |
+| **Water** | Types `WaterDef`, `PlaneWaterDef`, `BoxWaterDef`, `WavesWaterDef`, `HeightfieldWaterDef`, `WaterProperties`, `GerstnerWave` |
+| **Events** | `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT` |
 | **Queries** | `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit`, `rayCastCollider` |
 | **Character** | `CharacterController`, `CharacterOptions` (`move`, `setPosition`, `position`, `velocity`, `grounded`, `groundNormal`, `body`) |
 | **Builders & debug** | `stack`, `pyramid`, `chain`, `ragdoll`, `axisAngle`, `rotationFromTo`, `debugDraw`, `DEBUG_SHAPES/AABBS/CONTACTS/JOINTS/COLORS` |

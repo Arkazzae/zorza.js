@@ -74,8 +74,9 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     values: [
       'World', 'sphere', 'box', 'capsule', 'cylinder', 'convexHull', 'compound', 'plane', 'triangleMesh', 'heightfield', 'QueryFilter', 'RayHit',
       'ShapeHit', 'PointHit', 'CharacterController', 'axisAngle', 'debugDraw', 'EVENT_CONTACT_BEGIN', 'EVENT_CONTACT_END',
+      'EVENT_WATER_ENTER', 'EVENT_WATER_EXIT',
     ],
-    types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats'],
+    types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats', 'WaterDef', 'GerstnerWave'],
   },
   './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError'], types: ['PackContent'] },
   './geometry': {
