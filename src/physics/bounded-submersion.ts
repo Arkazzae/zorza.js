@@ -4,7 +4,7 @@
 
 import { quatToMat3 } from './math.ts';
 import { rayDisplacedShape } from './queries.ts';
-import type { Shape } from './shapes.ts';
+import { SHAPE_BOX, type Shape } from './shapes.ts';
 import { SUB_AREA, SUB_VOLUME, SUB_X, SUB_Y, SUB_Z, SUBMERGED_SIZE, submergedPlane } from './submerged.ts';
 import { SURFACE_Y, type SurfaceSampler } from './water-surface.ts';
 
@@ -60,6 +60,20 @@ export class BoundedSubmersion {
       plane[3] = sign * (volumes[o + face] - origin[face % 3]);
       submergedPlane(shape, plane, out);
       if (face !== 4) out[SUB_AREA] = 0;
+      return;
+    }
+    if (shape.type === SHAPE_BOX && (
+      (Math.abs(m[0]) === 1 || Math.abs(m[1]) === 1 || Math.abs(m[2]) === 1)
+      && (Math.abs(m[3]) === 1 || Math.abs(m[4]) === 1 || Math.abs(m[5]) === 1)
+      && (Math.abs(m[6]) === 1 || Math.abs(m[7]) === 1 || Math.abs(m[8]) === 1)
+    )) {
+      const area = (clipped[3] - clipped[0]) * (clipped[5] - clipped[2]);
+      const x = 0.5 * (clipped[0] + clipped[3]), y = 0.5 * (clipped[1] + clipped[4]), z = 0.5 * (clipped[2] + clipped[5]);
+      out[SUB_VOLUME] = area * (clipped[4] - clipped[1]);
+      out[SUB_X] = m[0] * x + m[3] * y + m[6] * z;
+      out[SUB_Y] = m[1] * x + m[4] * y + m[7] * z;
+      out[SUB_Z] = m[2] * x + m[5] * y + m[8] * z;
+      out[SUB_AREA] = clipped[4] < shapeBounds[4] ? area : 0;
       return;
     }
     this.integrate(shape, out, origin, null, 1);

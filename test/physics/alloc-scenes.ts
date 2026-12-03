@@ -31,19 +31,24 @@ export function scenes(): Scene[] {
     const pusher = w.createBody({ type: 'kinematic', shape: S.box(0.01, 0.02, 0.2), position: [-0.3, 0.02, 0] });
     out.push({ name: 'discs', world: w, tick: (ww, i) => { ww.setLinearVelocity(pusher, (i % 600) < 300 ? 0.05 : -0.05, 0, 0); } });
   }
-  {
+  for (const kind of ['plane', 'waves', 'box'] as const) {
     const w = new World({ maxBodies: 256, enableSleep: false });
-    w.createWater({ kind: 'plane' });
+    const bounded = kind === 'box';
+    const count = bounded ? 24 : 200;
+    if (kind === 'waves') w.createWater({ kind, waves: [{ direction: [1, 0], amplitude: 0.08, wavelength: 6, period: 2 }] });
+    else if (bounded) w.createWater({ kind, min: [-10, -20, -2], max: [0, 0, count + 1] });
+    else w.createWater({ kind });
     const floating = [S.sphere(0.18), S.box(0.16, 0.06, 0.18), S.cylinder(0.12, 0.14), S.capsule(0.1, 0.13)];
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < count; i++) {
       const shape = floating[i % floating.length];
       w.createBody({
-        shape, mass: shape.volume * 500, position: [i % 20, 0.1 - 0.03 * (i % 7), Math.floor(i / 20)],
+        shape, mass: shape.volume * 500,
+        position: [bounded ? -0.06 : i % 20, 0.1 - 0.03 * (i % 7), bounded ? i : Math.floor(i / 20)],
         rotation: axisAngle(1, 0, 0, 0.05 + 0.2 * (i % 5)),
         locks: i % 2 === 0 ? 0 : LOCK_RX | LOCK_RY | LOCK_RZ,
       });
     }
-    out.push({ name: 'floating bodies', world: w });
+    out.push({ name: `floating bodies (${kind})`, world: w });
   }
   return out;
 }

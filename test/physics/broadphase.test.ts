@@ -28,7 +28,7 @@ test('AABB tree keeps its invariants and answers queries exactly under random in
       const ids = [...live.keys()];
       const id = ids[Math.floor(r() * ids.length)];
       const b = randomBox(r);
-      tree.moveProxy(id, b[0], b[1], b[2], b[3], b[4], b[5]);
+      tree.moveProxy(id, b);
       live.set(id, b);
     } else {
       const ids = [...live.keys()];

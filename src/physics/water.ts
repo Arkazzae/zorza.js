@@ -162,7 +162,11 @@ export class WaterStore {
 
   private fieldId(data: HeightfieldData): number {
     const found = this.fieldIds.get(data);
-    if (found !== undefined) return found;
+    if (found !== undefined) {
+      const current = this.fields[found];
+      if (current.cols === data.cols && current.rows === data.rows && current.cellX === data.cellX && current.cellZ === data.cellZ
+        && current.heights.every((value, i) => Object.is(value, data.heights[i]))) return found;
+    }
     if (!Number.isInteger(data.cols) || !Number.isInteger(data.rows) || !Number.isFinite(data.cellX) || !Number.isFinite(data.cellZ)) {
       fail('physics water: invalid heightfield dimensions');
     }
@@ -208,6 +212,13 @@ export class WaterStore {
     else if (def.kind === 'waves') offset = (def.height ?? 0) + wave!.amplitude;
     else offset = origin[1] + this.fields[fieldId].maxHeight;
     if (!Number.isFinite(offset)) fail('physics water: surface elevation must be finite');
+    let fieldX = 0, fieldZ = 0;
+    if (fieldId >= 0) {
+      const field = this.fields[fieldId];
+      fieldX = origin[0] + (field.cols - 1) * field.cellX;
+      fieldZ = origin[2] + (field.rows - 1) * field.cellZ;
+      if (!Number.isFinite(fieldX) || !Number.isFinite(fieldZ)) fail('physics water: heightfield bounds must be finite');
+    }
     const base = slot * W_STRIDE, state = this.state;
     state[base + W_NX] = nx / length; state[base + W_NY] = ny / length; state[base + W_NZ] = nz / length;
     state[base + W_D] = offset;
@@ -221,12 +232,10 @@ export class WaterStore {
         state[base + W_BOUNDS + 3 + k] = def.max[k];
       }
     } else if (def.kind === 'heightfield') {
-      const field = this.fields[fieldId];
       state[base + W_SURFACE] = fieldId;
       state[base + W_ORIGIN] = origin[0]; state[base + W_ORIGIN + 1] = origin[1]; state[base + W_ORIGIN + 2] = origin[2];
       state[base + W_BOUNDS] = origin[0]; state[base + W_BOUNDS + 2] = origin[2];
-      state[base + W_BOUNDS + 3] = origin[0] + (field.cols - 1) * field.cellX;
-      state[base + W_BOUNDS + 5] = origin[2] + (field.rows - 1) * field.cellZ;
+      state[base + W_BOUNDS + 3] = fieldX; state[base + W_BOUNDS + 5] = fieldZ;
     } else if (def.kind === 'waves') {
       this.waveData.set(wave!.data, slot * MAX_WAVES * WAVE_STRIDE);
       state[base + W_SURFACE] = def.waves.length;
@@ -334,11 +343,22 @@ export class WaterStore {
     const K = this.angularStiffness, pose = this.pose;
     const nx = normal[0], ny = normal[1], nz = normal[2], pressure = normal[3];
     // Rotation moves an off-centre shape across the surface.
-    const x = pose[1] * nz - pose[2] * ny, y = pose[2] * nx - pose[0] * nz, z = pose[0] * ny - pose[1] * nx;
+    let px = pose[0], py = pose[1], pz = pose[2];
+    let radius2 = shape.boundingRadius * shape.boundingRadius;
+    const com = shape.com;
+    if (com[0] !== 0 || com[1] !== 0 || com[2] !== 0) {
+      quatRotate(this.arm, 0, pose, 3, com[0], com[1], com[2]);
+      px += this.arm[0]; py += this.arm[1]; pz += this.arm[2];
+      const b = shape.localAabb;
+      const dx = Math.max(com[0] - b[0], b[3] - com[0]);
+      const dy = Math.max(com[1] - b[1], b[4] - com[1]);
+      const dz = Math.max(com[2] - b[2], b[5] - com[2]);
+      radius2 = dx * dx + dy * dy + dz * dz;
+    }
+    const x = py * nz - pz * ny, y = pz * nx - px * nz, z = px * ny - py * nx;
     addOuter(K, x, y, z, pressure);
     if (shape.type === SHAPE_SPHERE) return;
-    const radius = shape.boundingRadius;
-    const scale = pressure * radius * radius;
+    const scale = pressure * radius2;
     if (shape.type === SHAPE_CYLINDER || shape.type === SHAPE_CAPSULE) {
       quatRotate(this.arm, 0, pose, 3, 0, 1, 0);
       const ax = this.arm[0], ay = this.arm[1], az = this.arm[2];

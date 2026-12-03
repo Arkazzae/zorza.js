@@ -84,10 +84,10 @@ export class AabbTree {
   }
 
   /** Replaces a leaf's box (call when the tight box left the fat one). */
-  moveProxy(n: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+  moveProxy(n: number, bounds: ArrayLike<number>): void {
     this.removeLeaf(n);
     const b = this.box, o = 6 * n;
-    b[o] = x0; b[o + 1] = y0; b[o + 2] = z0; b[o + 3] = x1; b[o + 4] = y1; b[o + 5] = z1;
+    for (let k = 0; k < 6; k++) b[o + k] = bounds[k];
     this.insertLeaf(n);
   }
 

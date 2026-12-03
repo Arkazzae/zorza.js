@@ -164,6 +164,7 @@ export class World {
   readonly events: EventQueue;
   private readonly waters: WaterStore;
   private readonly waterVelocity = new Float64Array(6);
+  private readonly proxyBounds = new Float64Array(6);
   readonly shapes: Shape[] = [];
   private readonly shapeIds = new Map<Shape, number>();
   private readonly scalars: Float64Array;
@@ -730,7 +731,13 @@ export class World {
       if (margin > this.config.aabbMargin) margin = this.config.aabbMargin;
     }
     if (p < 0) C.proxy[c] = tree.createProxy(x0 - margin, y0 - margin, z0 - margin, x1 + margin, y1 + margin, z1 + margin, c);
-    else tree.moveProxy(p, x0 - margin, y0 - margin, z0 - margin, x1 + margin, y1 + margin, z1 + margin);
+    else {
+      // Doubles passed to a non-inlined tree update are boxed by V8.
+      const bounds = this.proxyBounds;
+      bounds[0] = x0 - margin; bounds[1] = y0 - margin; bounds[2] = z0 - margin;
+      bounds[3] = x1 + margin; bounds[4] = y1 + margin; bounds[5] = z1 + margin;
+      tree.moveProxy(p, bounds);
+    }
     if (!C.moved[c]) {
       C.moved[c] = 1;
       this.moveBuf[this.moveMeta[0]++] = c;

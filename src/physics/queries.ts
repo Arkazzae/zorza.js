@@ -78,6 +78,7 @@ const proxy = new Convex();
 const probe = new Convex();
 const gr = new GjkResult();
 const T = new Float64Array(16);
+const rayDimensions = new Float64Array(4); // half X, half Y, half Z, radial rounding
 const rayOut = new Float64Array(8); // t, nx, ny, nz, triangle
 const seed = new Float64Array(3);
 
@@ -108,18 +109,23 @@ function passes(w: World, c: number, f: QueryFilter): boolean {
 export function rayDisplacedShape(s: Shape, ray: Float64Array, distance: Float64Array): boolean {
   T.set(ray);
   T[6] = Infinity;
-  const r = s.radius;
-  let hit: boolean;
-  switch (s.type) {
-    case SHAPE_SPHERE: hit = raySphere(r); break;
-    case SHAPE_CAPSULE: hit = rayCapsule(s.hy, r); break;
-    case SHAPE_BOX: hit = rayBox(s.hx + r, s.hy + r, s.hz + r); break;
-    case SHAPE_CYLINDER: hit = rayCylinder(s.hx + r, s.hy + r); break;
-    case SHAPE_HULL: hit = rayHull(s); break;
-    default: return false;
-  }
+  const hit = rayCore(s, s.type === SHAPE_BOX || s.type === SHAPE_CYLINDER);
   if (hit) distance[0] = rayOut[0];
   return hit;
+}
+
+/** Dimensions travel in scratch storage where the query runs in the solver. */
+function rayCore(s: Shape, useOuter: boolean): boolean {
+  const r = useOuter ? s.radius : 0;
+  rayDimensions[0] = s.hx + r; rayDimensions[1] = s.hy + r; rayDimensions[2] = s.hz + r; rayDimensions[3] = s.radius;
+  switch (s.type) {
+    case SHAPE_SPHERE: return raySphere();
+    case SHAPE_CAPSULE: return rayCapsule();
+    case SHAPE_BOX: return rayBox();
+    case SHAPE_CYLINDER: return rayCylinder();
+    case SHAPE_HULL: return rayHull(s);
+    default: return false;
+  }
 }
 
 /**
@@ -137,14 +143,13 @@ function rayCollider(w: World, c: number, o: Float64Array, d: Float64Array, maxT
   let ok = false;
   rayOut[4] = -1;
   switch (s.type) {
-    case SHAPE_SPHERE: ok = raySphere(s.radius); break;
-    case SHAPE_CAPSULE: ok = rayCapsule(s.hy, s.radius); break;
-    case SHAPE_BOX: ok = s.radius === 0 ? rayBox(s.hx, s.hy, s.hz) : rayRounded(w, c, o, d, maxT); break;
-    case SHAPE_CYLINDER: ok = s.radius === 0 ? rayCylinder(s.hx, s.hy) : rayRounded(w, c, o, d, maxT); break;
-    case SHAPE_HULL: ok = s.radius === 0 ? rayHull(s) : rayRounded(w, c, o, d, maxT); break;
+    case SHAPE_BOX:
+    case SHAPE_CYLINDER:
+    case SHAPE_HULL: ok = s.radius === 0 ? rayCore(s, false) : rayRounded(w, c, o, d, maxT); break;
     case SHAPE_PLANE: ok = rayPlane(s); break;
     case SHAPE_MESH: ok = rayMesh(s, T, rayOut); break;
     case SHAPE_HEIGHTFIELD: ok = rayHeightfield(s, T, rayOut); break;
+    default: ok = rayCore(s, false); break;
   }
   if (!ok) return false;
   if (s.type !== SHAPE_BOX && s.type !== SHAPE_CYLINDER && s.type !== SHAPE_HULL || s.radius === 0) {
@@ -163,7 +168,8 @@ function setHit(t: number, nx: number, ny: number, nz: number): boolean {
   return true;
 }
 
-function raySphere(r: number): boolean {
+function raySphere(): boolean {
+  const r = rayDimensions[3];
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   const b = ox * dx + oy * dy + oz * dz, c = ox * ox + oy * oy + oz * oz - r * r;
   if (c <= 0) { const l = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1; return setHit(0, -dx, -dy, -dz) && (l > 0); }
@@ -173,7 +179,8 @@ function raySphere(r: number): boolean {
   return setHit(t, (ox + dx * t) / r, (oy + dy * t) / r, (oz + dz * t) / r);
 }
 
-function rayBox(hx: number, hy: number, hz: number): boolean {
+function rayBox(): boolean {
+  const hx = rayDimensions[0], hy = rayDimensions[1], hz = rayDimensions[2];
   const o0 = T[0], o1 = T[1], o2 = T[2], d0 = T[3], d1 = T[4], d2 = T[5];
   if (o0 >= -hx && o0 <= hx && o1 >= -hy && o1 <= hy && o2 >= -hz && o2 <= hz) return setHit(0, -d0, -d1, -d2);
   let tmin = 0, tmax = T[6], axis = -1, sign = 0;
@@ -191,23 +198,24 @@ function rayBox(hx: number, hy: number, hz: number): boolean {
   return setHit(tmin, axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0);
 }
 
-/** Ray against the infinite cylinder x² + z² = r², returns entry t or −1 (Y axis). */
-function rayInfiniteCylinder(r: number): number {
+/** Writes the entry distance to T[7], or −1 for a miss against the infinite cylinder. */
+function rayInfiniteCylinder(radiusIndex: number): void {
+  const r = rayDimensions[radiusIndex];
   const ox = T[0], oz = T[2], dx = T[3], dz = T[5];
   const a = dx * dx + dz * dz;
-  if (a < 1e-20) return -1;
+  if (a < 1e-20) { T[7] = -1; return; }
   const b = ox * dx + oz * dz, c = ox * ox + oz * oz - r * r;
   const disc = b * b - a * c;
-  if (disc < 0) return -1;
-  const t = (-b - Math.sqrt(disc)) / a;
-  return t;
+  T[7] = disc < 0 ? -1 : (-b - Math.sqrt(disc)) / a;
 }
 
-function rayCylinder(r: number, h: number): boolean {
+function rayCylinder(): boolean {
+  const r = rayDimensions[0], h = rayDimensions[1];
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   if (oy >= -h && oy <= h && ox * ox + oz * oz <= r * r) return setHit(0, -dx, -dy, -dz);
   let best = Infinity, nx = 0, ny = 0, nz = 0;
-  const ts = rayInfiniteCylinder(r);
+  rayInfiniteCylinder(0);
+  const ts = T[7];
   if (ts >= 0) {
     const y = oy + dy * ts;
     if (y >= -h && y <= h) { best = ts; nx = (ox + dx * ts) / r; ny = 0; nz = (oz + dz * ts) / r; }
@@ -226,13 +234,15 @@ function rayCylinder(r: number, h: number): boolean {
   return setHit(best, nx, ny, nz);
 }
 
-function rayCapsule(h: number, r: number): boolean {
+function rayCapsule(): boolean {
+  const h = rayDimensions[1], r = rayDimensions[3];
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   // Inside?
   const cy = oy > h ? h : oy < -h ? -h : oy;
   if (ox * ox + (oy - cy) * (oy - cy) + oz * oz <= r * r) return setHit(0, -dx, -dy, -dz);
   let best = Infinity, nx = 0, ny = 0, nz = 0;
-  const ts = rayInfiniteCylinder(r);
+  rayInfiniteCylinder(3);
+  const ts = T[7];
   if (ts >= 0) {
     const y = oy + dy * ts;
     if (y >= -h && y <= h) { best = ts; nx = (ox + dx * ts) / r; ny = 0; nz = (oz + dz * ts) / r; }
