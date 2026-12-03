@@ -7,8 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
+import { checkFrameAllocations } from '../support/frame-allocations.ts';
 import ambientWgsl, { AMBIENT_TEXEL_WGSL, FACE_BASIS } from '../../shaders/ambient.wgsl.ts';
 import forwardWgsl from '../../shaders/forward.wgsl.ts';
 import {
@@ -27,9 +26,6 @@ import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
 import { countingDevice, installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 import { translateWgsl } from './wgsl-vector.ts';
 import { fibonacci, fromHalf, sampleCube, type CubeLevel } from './cube-sampler.ts';
-
-setFlagsFromString('--expose-gc');
-const gc = runInNewContext('gc') as () => void;
 
 const f32 = Math.fround;
 /** A reporter for unit tests that never expect a bad record. */
@@ -656,13 +652,8 @@ test('no allocation per frame: the check of an unchanged scene, a frame that mak
     }
   };
   for (const [name, run] of [['steady', steady], ['remade every frame', changing], ['bad record held', held]] as const) {
-    run(20000);
-    gc(); gc();
-    const before = process.memoryUsage().heapUsed, frames = 200000;
-    run(frames);
-    const perFrame = (process.memoryUsage().heapUsed - before) / frames;
-    assert.ok(perFrame < 4, `${name}: the heap grew ${perFrame.toFixed(2)} B per frame`);
+    checkFrameAllocations(name, run, 4);
   }
-  assert.ok(cube.builds >= 220000);
+  assert.ok(cube.builds >= 800000);
   assert.equal(reports, 1);
 });
