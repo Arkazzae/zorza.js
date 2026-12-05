@@ -29,8 +29,8 @@ Quick fixes for the most common setup, rendering, asset, and sandbox errors.
 | --- | --- |
 | Colors look washed out or too dark | All material factors, lights, tints, fog, and `clearColor` are **linear** RGB. Convert sRGB hex colors with `color.fromHex(out, 0xRRGGBB)`. |
 | Textures appear upside down | Zorza uses glTF top-left UV origin (`flipY` is never applied). Built-in `geometry.*` primitives handle this automatically; custom three.js UVs need `v = 1 - v`. |
-| `tools/pack.ts` refuses a `.glb` | Check the error: external/data URIs, Draco, meshopt, KTX2/Basis, or unsupported `extensionsRequired` are rejected. Re-export as a standard uncompressed GLB with embedded PNG/JPEG/WebP textures. |
-| `tools/pack.ts` succeeded, but ambient occlusion or glass is missing | Check stderr warnings and `PackContent.warnings`. Separate occlusion and metallic-roughness maps must be packed into one ORM image (R=O, G=R, B=M). |
+| `npx zorzajs pack` refuses a `.glb` | Check the error: external/data URIs, Draco, meshopt, KTX2/Basis, or unsupported `extensionsRequired` are rejected. Re-export as a standard uncompressed GLB with embedded PNG/JPEG/WebP textures. |
+| `npx zorzajs pack` succeeded, but ambient occlusion or a material extension is missing | Check stderr warnings and `PackContent.warnings`. Separate occlusion and metallic-roughness maps must be packed into one ORM image (R=O, G=R, B=M), and unsupported optional extensions such as clearcoat are skipped with a warning. |
 | 2D canvas procedural textures are black in Linux `tools/shot.ts` | Accelerated 2D canvases read back as transparent black under headless Vulkan/gamescope. Pass `{ willReadFrequently: true }` to `canvas.getContext('2d', ...)`. |
 
 ## Physics & determinism
@@ -46,5 +46,5 @@ Quick fixes for the most common setup, rendering, asset, and sandbox errors.
 | Error / symptom | Cause & fix |
 | --- | --- |
 | Asset `fetch()` fails in `tools/serve.ts --mode opaque` | Hard-coded `/assets/...` paths break under launch-keyed bases, and custom headers trigger rejected CORS preflights. Use `new URL('./file.bin', import.meta.url).href` with no custom headers. |
-| `TS` errors on WebGPU types or duplicate declarations | Use TypeScript 6.0+ with `"DOM"` in `lib` (do not add `@webgpu/types` unless `"skipLibCheck": true`). |
+| `TS` errors on WebGPU types or duplicate declarations | Use TypeScript 5.7.2+ with `"DOM"` in `compilerOptions.lib`. On TypeScript 5.x, install `@webgpu/types` and add `"@webgpu/types"` to `compilerOptions.types`; on TypeScript 6.0+, WebGPU types are built into `lib.dom`, so remove `@webgpu/types`. |
 | `node tools/build.ts` rejects TypeScript syntax | Only erasable TypeScript is allowed inside this repository (no `enum`, `namespace`, parameter properties, or decorators). |

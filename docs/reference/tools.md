@@ -5,6 +5,7 @@
 
 | Tool | Purpose |
 | --- | --- |
+| [`cli.ts`](#clits-npx-zorzajs) | Published npm CLI (`npx zorzajs pack`, `inspect`, `audio`) |
 | [`build.ts`](#buildts) | Type-strip `src/`, `shaders/`, and `examples/` into `dist/` |
 | [`serve.ts`](#servets) | Dev server simulating restrictive iframe sandboxes |
 | [`pack.ts`](#packts) | Pack GLB files into `.bin` packs; inspect/verify packs |
@@ -20,6 +21,16 @@
 | [`brdf-fit.ts`](#brdf-fitts) | Refit GGX multiple-scattering polynomial constants (`src/render/brdf.ts`) |
 
 Screenshots and benchmarks share the DevTools client in `tools/cdp.ts` and the browser settings in `tools/chrome.ts`. Benchmark screenshots and load textures use the PNG codec in `tools/bench/png.ts`.
+
+## `cli.ts` (`npx zorzajs`)
+
+```sh
+npx zorzajs pack <a.glb...> --out <file.bin> [--stats]
+npx zorzajs inspect <file.bin>
+npx zorzajs audio <sprite|manifest|envelopes|loudness> ...
+```
+
+Entry point for the `zorzajs` binary shipped in the npm package. Delegates to `pack.ts` and `tools/audio/`.
 
 ## `build.ts`
 
@@ -83,11 +94,12 @@ Exits `0` if `ok === true`, else `1` (failing on exceptions, console errors, GPU
 ## `bench.ts`
 
 ```sh
+npm run bench -- <render|physics|quality|render2d|physics2d|all> [options]
 node tools/bench.ts [--suite all|render|physics|quality] [--quick] [--scenes a,b] [--engines a,b]
                     [--res 1920x1080,2560x1664] [--reps N] [--out <name>] ...
 ```
 
-Full flag tables and methodology: [bench/README.md](../../bench/README.md), [bench/render.md](../../bench/render.md), [bench/physics/README.md](../../bench/physics/README.md), and [bench/quality/README.md](../../bench/quality/README.md).
+Full flag tables and methodology: [bench/README.md](../../bench/README.md), [bench/render.md](../../bench/render.md), [bench/physics/README.md](../../bench/physics/README.md), [bench/quality/README.md](../../bench/quality/README.md), [bench/render2d/README.md](../../bench/render2d/README.md), and [bench/physics2d/README.md](../../bench/physics2d/README.md).
 
 ## `bench-physics.ts`
 

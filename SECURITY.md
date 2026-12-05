@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Zorza.js is pre-1.0 (`0.4.0-dev`). Security fixes land on `main` and in the latest `zorzajs` release on npm.
+Zorza.js is pre-1.0 (`0.5.x`). Security fixes land on `main` and in the latest `zorzajs` release on npm.
 
 ## Reporting a vulnerability
 

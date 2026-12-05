@@ -13,6 +13,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 checkSupport(opts?: { powerPreference? }): Promise<{ supported, status, message }>;  isWebGPUAvailable(): Promise<boolean>
 createEngine(canvas, { tier?: 'low' | 'medium' | 'high' | 'ultra', fixedDt?, timestamps?, onError?, gpu? }): Promise<Engine>
 Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>
+Engine.createEnvironment(source: EnvironmentSource, options?: { size?, rotation?, maxRadiance? }): Promise<Environment>;  defaultEnvironment;  parseRgbe(buf)
 Engine.createCamera({ position?, target?, fovY?, near? });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)
 Engine.start(scene, cam, update?: (dt, time) => void, after?: () => void);  frame(scene, cam, nowMs, update?);  stop()
 Engine.resize(cssW, cssH, dpr);  setColorLut(lut | null);  destroy();  stats;  knobs;  caps;  clock;  post
@@ -25,13 +26,13 @@ focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
-  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? },
-  stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[] }
+  keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? }, ambient?: HemisphereLight,
+  environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[] }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
 MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]; roughnessFactor?; metallicFactor?;
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
   unlit?; fog?; specular?: MaterialSpecular; ior?; glass?: MaterialGlass; baseColorTexture?; normalTexture?; ormTexture?; emissiveTexture?;
-  wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv? }
+  wrap?: 'repeat' | 'clamp'; sampler?: MaterialSampler; uvScaleOffset?: [su, sv, ou, ov]; normalUv?; ormUv?; emissiveUv?; animatedUv?; baseColorUv? }
 TextureDesc { name?; usage: 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'transmission' | 'thickness'; colorSpace?: 'srgb' | 'linear'; mipmaps? = true }
   & ({ image: TextureImage } | { bytes: Uint8Array; mime: string })
 normalMapFromHeight(height, { strength, wrap?: 'repeat' | 'clamp', channel?: 'r'|'g'|'b'|'a', invertY? }): TexturePixels

@@ -58,7 +58,7 @@ Vite and other bundlers work with their default settings. On the release Mac, th
 
 ## Packing glTF assets
 
-This version of the npm package includes the `zorzajs` command. Run it in the project where you installed the engine so the packer and reader come from the same version.
+The npm package includes the `zorzajs` command. Run it in the project where you installed the engine so the packer and reader match.
 
 ```sh
 npx zorzajs pack level.glb --out public/level.bin

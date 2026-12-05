@@ -11,7 +11,6 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Quick start](start/quick-start.md) | Run the viewer locally, render a spinning crate, and load a `.bin` pack |
 | [Your first game](start/first-game.md) | Walkthrough combining rendering, input, physics, and contact events |
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
-| [Upgrading from 0.4 to 0.5](start/upgrading-from-0.4.md) | Collider dimensions, scene descriptions and renamed package exports |
 | [Conventions](start/conventions.md) | Coordinate system, units, colors, UVs, handles, and frame order |
 | [Requirements](start/requirements.md) | Browser WebGPU support, tested environments, and reference budgets |
 
@@ -47,6 +46,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Input](guides/input.md) | Frame snapshots, action maps, contexts, look helper, orbit camera, touch, gestures, picking, replay |
 | [Physics](guides/physics.md) | Worlds, fixed stepping, bodies, handles, shapes, filtering, sensors, solver options |
 | [Physics: joints, queries, and replays](guides/physics-joints-and-queries.md) | Joints, ray and shape queries, events, CCD, character controller, builders, determinism |
+| [2D rendering and physics](guides/2d.md) | `zorzajs/2d` sprites/lines paired with `zorzajs/physics2d` bodies, coordinate mapping, events, snapshots |
 | [Coming from three.js](guides/coming-from-three.md) | Class and workflow mapping from three.js |
 | [Restrictive embeds](guides/restrictive-embeds.md) | Opaque-origin iframes, strict CSP, range-free loading, sandbox testing |
 | [Performance rules](guides/performance.md) | Allocation-free update code, per-feature cost model, key stats |
@@ -58,6 +58,8 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | --- | --- |
 | [API digest](reference/api-digest.md) | The entire public API on one screen |
 | [API reference](reference/api-reference.md) | Per-module signature tables under [`reference/api/`](reference/api/engine-and-scene.md) |
+| [2D renderer API](reference/api/2d.md) | `zorzajs/2d` orthographic camera, atlas sprites, RGBA textures, and line overlays |
+| [Physics 2D API](reference/api/physics2d.md) | `zorzajs/physics2d` XY rigid bodies, sensors, queries, CCD, and snapshots |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
 | [glTF support](reference/gltf-support.md) | Core glTF features and extensions the packer keeps, skips, or rejects |
@@ -73,6 +75,6 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [Plan 0.5.0: performance and first use](development/plan-0.5.0.md) | Release gate, tracks and order of work, with the [baseline and findings](development/plan-0.5.0-baseline.md) and the [physics reading pass](development/physics-reading-pass.md) |
 | [Plan 0.6.0 — WebGPU and WebGL 2](development/plan-0.6.0.md) | Backend selection, the 3D and 2D compatibility scope, visual parity and performance checks |
-| [Native 2D plan](development/plan-2d.md) | 0.5.0 WebGPU renderer, Pyre pilot and standalone rigid-body solver |
+| [Native 2D plan](development/plan-2d.md) | 0.5.0 WebGPU 2D renderer and standalone rigid-body solver |
 | [Architecture internals](architecture/gpu-and-shaders.md) | Deep-dive technical contracts extracted from `ARCHITECTURE.md` |
 | [Design RFCs](design/README.md) | Upcoming module designs (§§16–23) and decision ledger |

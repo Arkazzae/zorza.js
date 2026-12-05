@@ -20,7 +20,7 @@ world.writePose(ball, pose); // x, y, angle
 | --- | --- |
 | `new World2D(options)` | Defaults to gravity [0, −9.81], a 1/60 s step, up to 8 ticks per host frame and 32 solver iterations per tick. Body, collider, contact and event capacities are fixed. |
 | `createBody`, `destroyBody`, `createCollider`, `destroyCollider` | Static, kinematic or dynamic bodies with generation-checked handles. A body can carry multiple colliders. Destroying a body removes its colliders. Handles are scoped to one world and one object kind. |
-| `boxShape2D`, `circleShape2D`, `convexShape2D` | Boxes take full sizes, circles take radius, and polygons take 3–8 ordered XY pairs. Either winding is accepted. Vertices must form a strictly convex boundary. |
+| `boxShape2D`, `circleShape2D`, `convexShape2D` | Boxes take full sizes, circles take radius, and polygons take `3`–`MAX_POLYGON_VERTICES_2D` (`8`) ordered XY pairs. Either winding is accepted. Vertices must form a strictly convex boundary. |
 | `setPose`, `writePose`, `setVelocity`, `writeVelocity` | Poses refer to the authored body origin. Linear velocity is at the center of mass. Reads write into caller-owned storage. |
 | `applyForce`, `applyImpulse` | Apply an XY vector at an optional world point. The center of mass is the default point. A force is consumed at the next fixed tick. |
 | `getMass`, `getInertia`, `isSleeping`, `isBodyValid`, `isColliderValid` | Read mass, scalar inertia about the center of mass, island sleeping and handle validity. Infinite mass or inertia represents an immovable degree of freedom. |
@@ -40,9 +40,9 @@ const nearby = world.queryAabb({ min: [-1, -1], max: [1, 1] });
 const underPointer = world.queryPoint({ point: [pointerX, pointerY] });
 ```
 
-A missed cast returns `null`. These calls return independent results. Supply `out` to reuse a `RayHit2D` or a `number[]`. The positional overloads still accept fixed buffers and return their original boolean or count.
+A missed cast returns `null`. These calls return independent results; supply `out` to reuse a `RayHit2D` or a `number[]`. Positional overloads also accept fixed buffers and return a boolean or count.
 
-Read `events` after a step. Each fixed tick appends ended pairs, followed by new pairs, in deterministic broad-phase order. Solid contacts include speculative pairs close enough for the solver to limit closing speed. Sensor events track geometric overlap. A removed collider can still appear in the next end event with its original handle. The queue reports dropped events when its capacity is exhausted.
+Read `world.events` (`Events2D`) after a step. It exposes `count`, `dropped`, and parallel typed arrays `type` (`CONTACT_BEGIN_2D`, `CONTACT_END_2D`, `SENSOR_ENTER_2D`, `SENSOR_EXIT_2D`), `colliderA`, `colliderB`, `bodyA`, and `bodyB`. Each fixed tick appends ended pairs, followed by new pairs, in deterministic broad-phase order. Solid contacts include speculative pairs close enough for the solver to limit closing speed. Sensor events track geometric overlap. A removed collider can still appear in the next end event with its original handle. The queue increments `dropped` when its capacity is exhausted.
 
 Enable `ccd: true` on a dynamic body with one centered solid circle to sweep it against static solids. This version resolves up to four impacts per tick. Sensors sample at fixed ticks, so a projectile can cross a sensor between samples.
 

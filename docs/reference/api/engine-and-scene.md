@@ -65,7 +65,7 @@ const scene = await engine.createScene(content, {
 
 In `'srgb'`, the renderer applies manual exposure, tone mapping and sRGB conversion to each fragment, then mixes the fog and blends transparent layers. `MaterialDesc.fog: false` exempts a material from fog. Bloom and automatic exposure operate on HDR scenes. Use `scene.clearColor` in scene-linear RGB in either mode.
 
-The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog.density` to update the next frame. Density is per metre along the camera's view axis and defaults to zero. The default HDR fog colour is the default clear colour. The default sRGB fog colour uses that clear colour with Neutral tone mapping and exposure 1.
+The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog.density` to update the next frame. Density is per meter along the camera's view axis and defaults to zero. The default HDR fog color is the default clear color. The default sRGB fog color uses that clear color with Neutral tone mapping and exposure 1.
 
 ## Scene
 

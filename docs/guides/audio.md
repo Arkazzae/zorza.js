@@ -61,7 +61,7 @@ Register sounds at load time with `audio.define(name, def)`. Sources accept URL 
 | `spatial`, `distance`, `cone` | `'none'`, inverse (`ref: 1, max: 10000, rolloff: 1`), none | Spatial mode (`'none' \| 'stereo' \| 'equalpower' \| 'hrtf'`), distance model (`'linear' \| 'inverse' \| 'exponential'`), directional cone |
 | `fadeOut`, `envelope`, `preload` | `0`, `false`, `false` | Default stop fade, loudness envelope, eager load |
 
-For packed audio sprites, call `audio.defineSprite(name, howlerJson, def?, src?)`. For folders of clips, pass `scanLibrary()` output to `audio.defineLibrary(entries, rules, options)` (the CLI scripts under [`tools/audio/`](../reference/tools.md#audio-tools) generate sprites, manifests, envelopes, and loudness reports). You can also register procedural `AudioBuffer`s with `audio.registerBuffer(name, buffer, def)`. Manage memory with `load(names, onProgress?)`, `loadAll()`, `isLoaded(name)`, and `unload(names)`.
+For packed audio sprites, call `audio.defineSprite(name, howlerJson, def?, src?)`. For folders of clips, pass `scanLibrary()` output to `audio.defineLibrary(entries, rules, options)` (run `npx zorzajs audio --help` or the scripts under [`tools/audio/`](../reference/tools.md#audio-tools) to generate sprites, manifests, envelopes, and loudness reports). You can also register procedural `AudioBuffer`s with `audio.registerBuffer(name, buffer, def)`. Manage memory with `load(names, onProgress?)`, `loadAll()`, `isLoaded(name)`, and `unload(names)`.
 
 ## Voices and events
 

@@ -56,7 +56,7 @@ shaders/    WGSL modules (explicitly typed as `string`)
 tools/      Node CLI tools (`build`, `serve`, `shot`, `pack`, `bench`, `check-architecture`, ...)
 ```
 
-The core dependency spine runs one way: `core` ← `gpu` ← `render` ← `engine`. Standalone subsystems (`asset`, `anim`, `physics`, `audio`, `input`) depend only on `core` (plus `gpu` where uploads exist), and `physics`, `audio`, `input`, `asset`, `geometry`, and `core` all run without the renderer.
+The core dependency spine runs one way: `core` ← `gpu` ← `render` ← `engine`. Standalone subsystems (`asset`, `anim`, `physics`, `physics2d`, `audio`, `input`) depend only on `core` (plus `gpu` where uploads exist), and `anim`, `physics`, `physics2d`, `audio`, `input`, `asset`, `geometry`, and `core` all run without the renderer.
 
 The 2D entry uses `core` and `gpu` directly. It owns a canvas and submits one color pass, ordering visible quads by layer and creation order. Consecutive quads on the same texture share a draw. Its camera maps XY with +Y down into CSS pixels. [2D API](docs/reference/api/2d.md)
 
@@ -139,7 +139,8 @@ Code always reads `engine.knobs`, never tier names:
 | `bloomMips` / `bloomDivisor` | 4 / 4 | 5 / 2 | 6 / 2 | 6 / 2 |
 | `depthOfField` / `dofSamples` | off / 0 | off / 0 | on / 32 | on / 64 |
 | `minRenderScale` – `maxRenderScale` | 0.60 – 0.85 | 0.70 – 1.00 | 0.75 – 1.00 | 0.85 – 1.00 |
-| `textureMaxSize` / `anisotropy` / `maxDpr` | 1024 / 1 / 1 | 2048 / 4 / 1.5 | 2048 / 8 / 2 | 4096 / 16 / 2 |
+| `textureMaxSize` / `environmentSize` / `anisotropy` / `maxDpr` | 1024 / 64 / 1 / 1 | 2048 / 128 / 4 / 1.5 | 2048 / 256 / 8 / 2 | 4096 / 256 / 16 / 2 |
+| `opaqueColor` (refraction read) | `'exact'` | `'exact'` | `'exact'` | `'exact'` |
 
 ### Stats and the test harness
 
@@ -210,7 +211,7 @@ Built for opaque-origin sandboxed iframes (strict CSP, no storage, no `SharedArr
 | §18 | GPU billboard particles and extensions | Billboards built / Ext RFC | [Fog and particles internals](docs/architecture/fog-and-particles.md), [RFC 18: Particles](docs/design/18-particles.md) |
 | §19 | Vertex deformation (`vertex` hook) | RFC | [RFC 19: Vertex deformation](docs/design/19-vertex-deformation.md) |
 | §20 | Custom shaders (5-rung ladder) and refractive glass | Feature word + split pass built / Rest RFC | [RFC 20: Custom shaders and glass](docs/design/20-custom-shaders.md) |
-| §21 | 7-layer liquids (buoyancy, water, ripples, PBF, SSR) | RFC | [RFC 21: Liquids](docs/design/21-liquids.md) |
+| §21 | 7-layer liquids (buoyancy, water, ripples, PBF, SSR) | Buoyancy & water volumes built in `physics` / Visual layers RFC | [RFC 21: Liquids](docs/design/21-liquids.md) |
 | §22 | Editing a built scene (`SceneOptions.editable`) | RFC | [RFC 22: Scene editing](docs/design/22-scene-editing.md) |
-| §23 | Ambient hemisphere light and reflection environments (IBL) | Hemisphere + ambient cube built (A1) / Environments RFC | [Rendering pipeline internals](docs/architecture/rendering-pipeline.md#ambient-light-23-piece-a1), [RFC 23: Environments](docs/design/23-environments.md) |
+| §23 | Ambient hemisphere light and reflection environments (IBL) | Built (`scene.ambient`, `createEnvironment`, `parseRgbe`) | [Rendering pipeline internals](docs/architecture/rendering-pipeline.md#ambient-light-23-piece-a1), [RFC 23: Environments](docs/design/23-environments.md) |
 | — | Owner Decisions 1–26 ledger | Ledger | [Decisions](docs/architecture/decisions.md) |

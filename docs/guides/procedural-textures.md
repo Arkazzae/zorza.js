@@ -38,7 +38,7 @@ textures.push({
 ```
 
 > [!WARNING]
-> Texture sources are read once during `createScene`, so painting onto a canvas later won't update the GPU texture. Because 2D canvases store premultiplied RGB internally, low-alpha pixels lose precision on readback — use `TexturePixels` when exact low-alpha colors matter. Under Linux gamescope/Vulkan, create 2D canvases with `getContext('2d', { willReadFrequently: true })` so readbacks don't return transparent black.
+> Texture sources are read once during `createScene`, so painting onto a canvas later won't update the GPU texture. Because 2D canvases store premultiplied RGB internally, low-alpha pixels lose precision on readback; use `TexturePixels` when exact low-alpha colors matter. Under Linux gamescope/Vulkan, create 2D canvases with `getContext('2d', { willReadFrequently: true })` so readbacks don't return transparent black.
 
 Invalid descriptions (wrong `colorSpace` for `usage`, zero dimensions, missing or double sources, bad `data.length`) throw an `EngineError` during `createScene`. Anything larger than `engine.knobs.textureMaxSize` downscales automatically.
 

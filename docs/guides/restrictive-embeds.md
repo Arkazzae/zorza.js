@@ -24,6 +24,7 @@ The engine keeps `GPUDevice`, texture copies, and command submission on the main
 
 > [!WARNING]
 > Sandboxed hosts send `Cache-Control: no-store` and reject custom fetch headers. Never fetch the same URL twice (cache in memory and keep `.bin` packs `≤ 16 MiB`), never attach custom HTTP headers, and always resolve asset URLs relative to `import.meta.url` instead of root-relative `/assets/...` paths.
+
 - Read `Blob`s with `blob.arrayBuffer()` or `createImageBitmap(blob)`, never `fetch(blob:)`.
 - If you spawn workers for non-GPU work (decoding, simulation), try `new Worker(fileUrl, { type: 'module' })` and fall back on `SecurityError` to a classic `blob:` worker calling `import(absoluteUrl)`. Ship audio worklets as static files.
 - Don't block the main thread for long stretches during load, and treat storage, pointer lock, clipboard, and wake lock as optional.

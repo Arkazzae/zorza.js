@@ -71,7 +71,7 @@ scene.setScale(twin, -1, 1, 1); // mirrored copy (automatically uses CW front-fa
 Negative axes mirror the mesh, and an odd count flips triangle winding automatically so culling, normals, normal maps, and shadows stay right. Calling `setScale` with unequal or negative axes on an unlisted mesh throws an `EngineError`.
 
 > [!TIP]
-> Only list meshes in `SceneOptions.stretch` if they actually need non-uniform scaling or mirroring — unlisted meshes pay zero extra GPU memory or shader work. Statics accept `[sx, sy, sz]` (including negatives) in `StaticInstanceDesc.scale` and `placeModel` without listing anything in `stretch`.
+> Only list meshes in `SceneOptions.stretch` if they actually need non-uniform scaling or mirroring; unlisted meshes pay zero extra GPU memory or shader work. Statics accept `[sx, sy, sz]` (including negatives) in `StaticInstanceDesc.scale` and `placeModel` without listing anything in `stretch`.
 
 For bulk updates on stretched meshes, split scales with `writeScale(scene.transforms, scene.stretch, slot, sx, sy, sz)` and call both `markMoved` and `markStretched`.
 
@@ -109,7 +109,9 @@ beltOffset = (beltOffset - 0.8 * dt) % 1;
 scene.setUvTransform(belt, 1, 1, beltOffset, 0);
 ```
 
-`spriteCell(out, columns, rows, frame)` numbers cells row by row from the top-left and wraps `frame` both ways (leave a thin transparent border around sprite cells so mips don't bleed into neighbors). Mask shadows follow the animated cutout, and secondary slots (`normalUv`, `ormUv`, `emissiveUv`) move in lockstep with base color. Per-instance transforms are scale and offset only (no rotation), and calling with unchanged values uploads nothing. To move every instance and static of one material at once, with rotation (water, a static belt), use `scene.setTextureTransform` on the material instead ([animating a material](materials-and-textures.md#animating-a-material)); on such a material the instance's transform applies before the material's placement.
+- `spriteCell(out, columns, rows, frame)` numbers cells row by row from the top-left and wraps `frame` in both directions. Leave a thin transparent border around cells so mipmaps don't bleed into neighbors.
+- Mask shadows follow the animated cutout, and secondary slots (`normalUv`, `ormUv`, `emissiveUv`) move in lockstep with `baseColor`.
+- Per-instance `setUvTransform` handles scale and offset only (no rotation) and skips uploads when values don't change. To animate rotation or move every static and dynamic instance of a material together, use `scene.setTextureTransform` instead ([animating a material](materials-and-textures.md#animating-a-material)).
 
 ## Swapping materials in place
 

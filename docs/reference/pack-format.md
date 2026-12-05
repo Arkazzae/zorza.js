@@ -27,7 +27,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | `sections` | `name`, `kind`, `offset`, `length`, `rawLength`, `codec`, `crc32` |
 | `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds |
 | `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors` and `morph` metadata |
-| `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit` and `specular` |
+| `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, and `animatedUv` |
 | `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`) |
 | `skeletons`, `clips` | Joint hierarchies, inverse bind matrices, `sampled-f32` or `reduced-q16` (48-bit rotations) tracks, plus morph weight channels (path 3) and texture-transform channels (paths 4–6: offset, rotation, scale; `joint` indexes `TocClip.targets`; `skeleton` −1 for a clip that moves only materials) |
 
@@ -38,6 +38,8 @@ For meshes that sample both material UV sets, `mesh.secondaryUv` points to a `ve
 ## Inspecting a pack
 
 ```sh
+npx zorzajs inspect level.bin
+# or from a source checkout:
 node tools/pack.ts --inspect level.bin
 ```
 

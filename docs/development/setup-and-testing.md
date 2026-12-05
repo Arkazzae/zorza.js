@@ -16,11 +16,11 @@ npm ci
 
 | Directory | Contents |
 | --- | --- |
-| `src/` | Engine modules: `core/`, `gpu/`, `render/`, `scene/`, `anim/`, `asset/`, `audio/`, `input/`, `physics/`, `fx/`, `ui/`, `engine.ts`, `index.ts` ([module map](../../ARCHITECTURE.md#3-module-map-and-ownership)) |
+| `src/` | Engine modules: `core/`, `gpu/`, `2d/`, `render/`, `scene/`, `anim/`, `asset/`, `audio/`, `input/`, `physics/`, `physics2d/`, `fx/`, `ui/`, `engine.ts`, `index.ts` ([module map](../../ARCHITECTURE.md#3-module-map-and-ownership)) |
 | `shaders/` | WGSL modules (`*.wgsl.ts`) exporting explicitly typed `string` constants |
 | `tools/` | Node CLI tools (`tools/pack/`, `tools/audio/`, etc.; see [Tools reference](../reference/tools.md)) |
 | `test/` | Unit tests (`test/<area>/<name>.test.ts`) run with `node --test`, plus `test/render/fakes.ts` (fake WebGPU census device) and `test/physics/pile-gate.ts` |
-| `examples/` | Interactive viewer and test pages (`viewer`, `anim`, `audio`, `input`, `lifecycle`, `shared`) |
+| `examples/` | Interactive viewer and test pages (`viewer`, `2d`, `physics2d`, `anim`, `audio`, `input`, `lifecycle`, `shared`) |
 | `bench/` | Cross-engine render, physics, and quality suites ([bench/README.md](../../bench/README.md)) |
 | `dist/`, `.shots/`, `package/` | Git-ignored build, screenshot, and npm package outputs |
 
@@ -32,7 +32,7 @@ npm ci
 - Erasable TypeScript only (no `enum`, `namespace`, constructor parameter properties, or decorators). Relative imports end in `.ts`, and filenames use `lower-kebab-case.ts`.
 - `src/` never imports `node:` modules, and `tools/` never touches browser-only globals.
 - Zero steady-state frame-loop allocations, zero post-load shader compiles, and strict load-time validation.
-- Deterministic arithmetic in `src/physics/` and `src/asset/pack-format.ts`.
+- Deterministic arithmetic in `src/physics/`, `src/physics2d/`, and `src/asset/pack-format.ts`.
 - English code and comments focused on constraints and invariants.
 
 ## Running local checks

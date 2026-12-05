@@ -39,8 +39,6 @@ engine.setColorLut(
 
 The output pass runs in this order: scene sample (with CAS sharpen when upscaled), DoF composite, bloom mix, vignette, exposure (`scene.exposure × auto`), tone mapping, sRGB conversion, 3D LUT, grain, and dither.
 
-Version 0.5.1 updates the ACES and AgX fits. Across a 2,744-colour linear RGB grid from black to 32, the largest changes from 0.5.0 were 1.38 and 1.67 sRGB levels respectively on a 0–255 scale.
-
 ## Color grading LUTs
 
 Because the LUT applies after sRGB conversion, you grade it just like a normal image:
@@ -50,7 +48,7 @@ Because the LUT applies after sRGB conversion, you grade it just like a normal i
 - `engine.setColorLut(null)` or `neutralLut(size = 32)` resets to identity.
 
 > [!WARNING]
-> Call `engine.setColorLut()` at load time or on scene changes, not every frame — it uploads a new 3D texture to the GPU.
+> Call `engine.setColorLut()` at load time or on scene changes, not every frame. Each call uploads a new 3D texture to the GPU.
 
 ## Dynamic resolution
 
@@ -72,7 +70,9 @@ Pass `tier` to `createEngine(canvas, { tier })` (`'low'`, `'medium'`, `'high'` d
 | `depthOfField` / `dofSamples` | no / 0 | no / 0 | yes / 32 | yes / 64 |
 | `minRenderScale` / `maxRenderScale` | 0.60 / 0.85 | 0.70 / 1.00 | 0.75 / 1.00 | 0.85 / 1.00 |
 | `textureMaxSize` (texels) | 1024 | 2048 | 2048 | 4096 |
+| `environmentSize` (texels) | 64 | 128 | 256 | 256 |
 | `anisotropy` | 1 | 4 | 8 | 16 |
 | `maxDpr` | 1 | 1.5 | 2 | 2 |
+| `opaqueColor` (refraction read) | `'exact'` | `'exact'` | `'exact'` | `'exact'` |
 
 Try tiers in the viewer with `?scene=post&tier=low` or `?scene=dynres`.

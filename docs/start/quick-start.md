@@ -64,7 +64,7 @@ In the game, load the pack and use its scene descriptions.
 ```ts
 import { fetchPackStream, placeModel } from 'zorzajs';
 
-const pack = await fetchPackStream('/level.bin');
+const pack = await fetchPackStream(new URL('./level.bin', import.meta.url).href);
 const content = await pack.content();
 const scene = await engine.createScene({
   meshes: content.meshes,

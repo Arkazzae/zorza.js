@@ -27,7 +27,7 @@ Beyond WebGPU, Zorza uses a handful of standard browser APIs:
 | Web Audio API | `zorzajs/audio` (optional, standalone) |
 | Pointer, keyboard, gamepad, pointer lock | `zorzajs/input` (optional, standalone) |
 
-`zorzajs/core`, `zorzajs/physics`, `zorzajs/geometry`, and `zorzajs/asset` don't touch the DOM and run under Node too.
+`zorzajs/core`, `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/geometry`, and `zorzajs/asset` don't touch the DOM and run under Node too.
 
 ### Optional WebGPU features
 
@@ -37,7 +37,7 @@ Device creation asks for the adapter's real buffer and texture size limits, whil
 
 ## Restrictive embeds
 
-Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers only, `Range` ignored outside media). See [Restrictive embeds](../guides/restrictive-embeds.md) and test with `node tools/serve.ts --mode opaque`.
+Zorza is built to run inside opaque-origin sandboxed iframes (no storage, strict CSP, `blob:` workers without WebGPU, `Range` ignored outside media) and spawns no workers of its own. See [Restrictive embeds](../guides/restrictive-embeds.md) and test with `node tools/serve.ts --mode opaque`.
 
 ## Developer machine
 

@@ -21,9 +21,9 @@ Omit `materials` to use one default material at index 0. Omit `textures`, `stati
 | --- | --- | --- |
 | `StaticInstanceDesc` | `mesh` | `position` = `[0, 0, 0]`, `rotation` = `[0, 0, 0, 1]`, `scale` = `1`. Omit `materials` for the mesh's materials, `tint` for white, `lightmap` for unbaked lighting, `lightMask` for all channels, `castShadows` for true, and `morphWeights` for the mesh's defaults. |
 | `MaterialDesc` | — | See material defaults below. |
-| `TextureDesc` | `usage` and either `image` or `bytes` with `mime` | `name` = `texture${index}`, `mipmaps` = true. `colorSpace` is sRGB for base colour, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit colour space must match the usage. |
+| `TextureDesc` | `usage` and either `image` or `bytes` with `mime` | `name` = `texture${index}`, `mipmaps` = true. `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
 | `LightDesc` | `kind` and the fields for that kind | Linear white, intensity `1`, layer `0`, all channels, shadows off. |
-| `MeshDesc` | Name, quantized vertex and index buffers, ranges and submeshes | Optional bounds, vertex colours, morph targets, secondary material UVs and verified indices. Use `buildMesh` to create the buffers from arrays. |
+| `MeshDesc` | Name, quantized vertex and index buffers, ranges and submeshes | Optional bounds, vertex colors, morph targets, secondary material UVs and verified indices. Use `buildMesh` to create the buffers from arrays. |
 
 A static's scale can be a number or three axis scales. Each scale component must be non-zero. A decoded texture's `image` can be an `ImageBitmap`, canvas, `ImageData` or `TexturePixels`.
 
@@ -42,16 +42,16 @@ A static's scale can be a number or three axis scales. Each scale component must
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
-| `animatedUv`, `baseColorUv` | No animated slots or starting base-colour transform. List the slots that `Scene.setTextureTransform` can change at run time. |
+| `animatedUv`, `baseColorUv` | No animated slots or starting base-color transform. List the slots that `Scene.setTextureTransform` can change at run time. |
 
-Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. Increase `roughnessFactor` to blur the transmitted image when `ior` is greater than 1. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colours in a transmissive volume. It defaults to zero.
+Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. Increase `roughnessFactor` to blur the transmitted image when `ior` is greater than 1. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
 
 ### Light kinds
 
 | Kind | Required fields in addition to `kind` |
 | --- | --- |
 | `'directional'` | `direction` in the direction the light travels |
-| `'point'` | `position` and `range` in metres |
+| `'point'` | `position` and `range` in meters |
 | `'spot'` | `position`, `range`, `direction`, `innerAngle` and `outerAngle`. The angles are cone half-angles in radians. |
 
 Set `castShadows: true` at scene build and optionally provide `shadow` settings for the light's kind. See [Lights and shadows](../../guides/lights-and-shadows.md#shadows).

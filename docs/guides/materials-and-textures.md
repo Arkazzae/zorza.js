@@ -6,7 +6,7 @@ If you're creating textures in code from canvases, `ImageData`, raw pixel buffer
 
 ## How shading combines factors and textures
 
-Shading runs in linear HDR. Texture usage sets the default colour space. `baseColor`, `emissive` and `specular` use sRGB. `normal` and `orm` use linear data. Normal maps are +Y (green up), UVs start at the top-left, and roughness clamps at `0.045`.
+Shading runs in linear HDR. Texture usage sets the default color space: `baseColor`, `emissive`, and `specular` use sRGB; `normal`, `orm`, `transmission`, and `thickness` use linear data. Normal maps are +Y (green up), UVs start at the top-left, and roughness clamps at `0.045`.
 
 | Property | Computed value |
 | --- | --- |
@@ -34,6 +34,8 @@ Shading runs in linear HDR. Texture usage sets the default colour space. `baseCo
 | `baseColorTexture`, `normalTexture`, `ormTexture`, `emissiveTexture` | — | Indices into `SceneContent.textures` |
 | `unlit` | — | Draws `baseColor × baseColorTexture × vertexColor × tint` with no lighting or shadows |
 | `specular` | — | `MaterialSpecular` (`KHR_materials_specular`) |
+| `ior` | `1.5` | Dielectric index of refraction for Fresnel reflectance and transmission (`KHR_materials_ior`) |
+| `glass` | — | `MaterialGlass` (`KHR_materials_transmission`, `volume`, and `dispersion`) |
 | `fog` | — | Set `false` to skip scene fog (for example, on a sky dome) |
 | `wrap` | — | `'repeat'` (default) or `'clamp'` for both axes |
 | `sampler` | — | Explicit `MaterialSampler` overrides |
@@ -70,27 +72,39 @@ Setting `unlit: true` (`KHR_materials_unlit`) skips lighting and shadows while k
 A material's texture placement can move while the scene runs, for every instance and static drawn with it: flowing water, a conveyor belt, a scrolling sign, or a turning dial. List the slots in `animatedUv`, then set their transform every frame:
 
 ```ts
-const water = addMaterial(c, {
-  name: 'water', baseColorTexture: tWater, normalTexture: tWaves,
-  uvScaleOffset: [3, 3, 0, 0],          // starting placement: tiled ×3
-  normalUv: [1.5, 0, 0, 1.5, 0, 0],     // waves tiled ×1.5 more
-  animatedUv: ['baseColor', 'normal'],  // compiled with the scene
+const WATER = 0; // index into content.materials
+const scene = await engine.createScene({
+  meshes,
+  textures: [tWater, tWaves],
+  materials: [
+    {
+      name: 'water',
+      baseColorTexture: 0,
+      normalTexture: 1,
+      uvScaleOffset: [3, 3, 0, 0],          // starting placement: tiled ×3
+      normalUv: [1.5, 0, 0, 1.5, 0, 0],     // waves tiled ×1.5 more
+      animatedUv: ['baseColor', 'normal'],  // compiled with the scene
+    },
+  ],
+  lights,
 });
-// every frame: the slot's whole transform from the mesh UVs (offsetU, offsetV, rotation, scaleU, scaleV)
-scene.setTextureTransform(water, 'baseColor', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
-scene.setTextureTransform(water, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
+
+// Every frame: pass the slot's full transform from mesh UVs (offsetU, offsetV, rotation, scaleU, scaleV).
+scene.setTextureTransform(WATER, 'baseColor', (0.06 * t) % 1, (0.025 * t) % 1, 0, 3, 3);
+scene.setTextureTransform(WATER, 'normal', (-0.04 * t) % 1, (0.05 * t) % 1, 0.05 * t, 4.5, 4.5);
 ```
 
-The numbers are `KHR_texture_transform`'s `T(offset) · R(rotation) · S(scale)` from the mesh UVs, with the rotation in radians about the UV origin (to turn about the center, use offset = (0.5, 0.5) − R·S·(0.5, 0.5)). Pass the whole transform rather than a change, which is why the water above starts at scale 3 for the base color and 4.5 for the waves, and keep offsets within a tile with `% 1`. The call works per material: every instance and static drawn with it moves, the frame uploads the changed parameter blocks as one range, an unchanged value writes nothing, and nothing is allocated.
+`setTextureTransform` uses `KHR_texture_transform`'s `T(offset) · R(rotation) · S(scale)` from the mesh UVs, with rotation in radians about the UV origin (to rotate about the center, use `offset = (0.5, 0.5) − R·S·(0.5, 0.5)`). Always pass the full transform rather than a delta, and wrap offsets with `% 1`. Every static and dynamic instance using that material moves together, unchanged slots write nothing, and the call allocates nothing.
 
 > [!IMPORTANT]
 > Only texture slots listed in `MaterialDesc.animatedUv` can be moved at runtime, because their pipelines compile during `createScene` (keeping `lateCompiles` at `0`). Passing an unlisted slot, an out-of-range material, or a non-finite number to `scene.setTextureTransform` throws an `EngineError`.
 
-An animated slot is placed per pixel. When it is the first textured slot (base color, then normal, ORM, emissive, specular), nothing is folded into the instance records and every textured slot is placed per pixel; materials without `animatedUv` draw unchanged.
+How animated slots interact with other features:
 
-On such a material, an instance's `setUvTransform` applies first and the material's placement after it (`T ∘ P`, where an unanimated material samples `P ∘ T`), so every instance's texture moves by the same amount whatever its own tiling. The two orders agree when either is the identity, or when both are offsets or both are scales. An alpha-tested material whose base color is animated tests its shadow at the mesh UVs (with the instance's transform) without the material's placement, so keep its starting placement at the identity if the shadow must match its holes. `setMaterial` into or out of an animated material recomposes the instance's UVs as a fresh spawn would have them.
-
-Coming from three.js, `texture.offset.set(x, y)` per frame on `map` becomes `setTextureTransform(material, 'baseColor', x, 1 - repeat.y - y, 0, repeat.x, repeat.y)` for a three.js texture with its default `flipY` (the `uvScaleOffset` mapping in [coming from three.js](coming-from-three.md)), or `x, y` for a glTF-loaded one (`flipY` false). `normalMap`, `roughnessMap`/`metalnessMap` (the ORM texture), and `emissiveMap` map to the `'normal'`, `'orm'`, and `'emissive'` slots. three.js moves a texture object (every material sharing it), whereas here the material moves (every instance drawn with it), and two materials on one image move separately. three.js scales after rotating (`S · R`, about `texture.center`) while glTF and Zorza rotate after scaling, so the two agree for a uniform `repeat`. To scroll one instance only, use `setUvTransform`.
+- **Per-pixel placement**: when the first textured slot (`baseColor`, then `normal`, `orm`, `emissive`, `specular`) is animated, nothing folds into instance records and every textured slot is placed per pixel. Materials without `animatedUv` are unaffected.
+- **Composition with `setUvTransform`**: on an animated material, the instance transform applies first and the material transform second (`T ∘ P`, versus `P ∘ T` on static materials), so every instance moves by the same amount regardless of its own tiling. Calling `setMaterial` into or out of an animated material recomposes instance UVs automatically.
+- **Alpha-tested shadows**: an alpha-tested material with an animated `baseColor` tests shadows at the mesh UVs (plus instance transform) without the material's animated placement, so keep its starting placement at identity if shadows must match cutouts.
+- **Porting from three.js**: `texture.offset.set(x, y)` on `map` becomes `setTextureTransform(material, 'baseColor', x, 1 - repeat.y - y, 0, repeat.x, repeat.y)` for default `flipY` textures, or `x, y` for glTF textures (`flipY` false). Unlike three.js (which moves a shared `Texture` object and rotates before scaling), Zorza moves the material and rotates after scaling (`R · S`). To scroll a single instance, use `scene.setUvTransform`.
 
 From glTF, `KHR_animation_pointer` tracks on the `offset`, `rotation`, or `scale` of a texture slot's `KHR_texture_transform` are packed with their animation's clip (other pointers are left out with a warning), and the reader lists the moved slots in `animatedUv`. Sample them at the time you play the clip:
 
@@ -106,7 +120,7 @@ sampleMaterialTracks(tracks, time % tracks.duration, scene);                    
 
 The viewer's `scene=water` shows water moving on static pools and spawned tiles (one tiled ×2 per instance, one swapping in and out of it), a scrolling alpha-tested grille, and an unlit falling sheet; `track=still|const`, `static=1`, and `tile=0` are its comparisons. For internals, see [assets and packs](../architecture/assets-and-packs.md#material-animation-khr_animation_pointer-decision-23).
 
-## glTF material handling in `tools/pack.ts`
+## glTF material handling in `npx zorzajs pack`
 
 See [glTF support](../reference/gltf-support.md) for all packer extension limits.
 
@@ -124,4 +138,4 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 | Unrecognized optional extensions | Ignored with a warning; supported material properties still apply |
 | Unrecognized `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, non-PNG/JPEG/WebP images | Fails packing, naming the file and feature |
 
-Always check stderr warnings from `tools/pack.ts` and `PackContent.warnings` so you notice any degraded material right away.
+Always check stderr warnings from `npx zorzajs pack` (or `tools/pack.ts` in a repo checkout) and `PackContent.warnings` so you notice any degraded material right away.

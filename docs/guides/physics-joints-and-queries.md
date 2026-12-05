@@ -115,7 +115,7 @@ To visualize colliders, contacts, or joints, call `debugDraw(world, outLines, ou
 
 `src/physics/` sticks strictly to exact IEEE-754 arithmetic, `Math.sqrt`, and its own double-precision trig (enforced by `tools/check-architecture.ts`). Given identical starting numbers and engine versions, a simulation replays bit-for-bit identically across machines, Node, and Chrome.
 
-Version 0.5.1 restores 0.5.0 snapshots for the same world configuration and shapes. Continuing a simulation uses the new contact ordering and spring solver arithmetic. Use the recording’s engine version to reproduce its hashes.
+Replay a recording on the same engine version if you need bit-identical hashes.
 
 > [!IMPORTANT]
 > Because native `Math.sin` and `Math.cos` can differ by 1 ULP across V8 builds, build starting quaternions with `axisAngle()` (which uses the module's deterministic trig) or ship precomputed numbers if you need cross-machine replays.

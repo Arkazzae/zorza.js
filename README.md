@@ -5,18 +5,20 @@
   </picture>
 </h1>
 
-A WebGPU game engine written in TypeScript with zero runtime dependencies. Rendering, animation, audio, input, and deterministic rigid-body physics ship in one tree-shakeable package with no WebAssembly.
+<p align="center">
+  <strong>WebGPU game engine in pure TypeScript.</strong><br>
+  Zero runtime dependencies · Zero WebAssembly · Zero frame-loop allocations · 160 KiB gzipped
+</p>
 
-> [!NOTE]
-> Pre-1.0. The API is still moving. For an npm release, use the docs at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
+Rendering, animation, audio, input, 2D sprites, and deterministic 3D + 2D rigid-body physics in one tree-shakeable package. Pre-1.0, so the API is still moving; for an npm release, read the docs at its [release tag](https://github.com/Arkazzae/zorza.js/tags).
 
-## Install
+## Spin a cube in 15 lines
 
 ```sh
 npm install zorzajs
 ```
 
-Add a `<canvas id="view"></canvas>` to the page and run this TypeScript in a browser with WebGPU.
+Add a `<canvas id="view"></canvas>` to the page and run this in any WebGPU browser:
 
 <!-- first-mesh -->
 
@@ -37,59 +39,36 @@ engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
 engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 ```
 
-![Materials viewer showing metallic and rough surfaces, texture maps, cutouts and transparency](docs/assets/viewer-materials.png)
+Ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no install scripts. TypeScript projects need **TypeScript 5.7.2+** (plus `@webgpu/types` on TS 5.x). See [Installing](docs/start/installing.md) for subpaths and git installs.
 
-The package ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no runtime dependencies and no install scripts. It works in any bundler or plain Node; if you use TypeScript, you need **TypeScript 5.7.2+** and `@webgpu/types` for browser projects on TypeScript 5.x. See [Installing](docs/start/installing.md) for subpath imports and git installs.
+## Why Zorza?
 
-## What sets Zorza apart
+- **Zero frame-loop allocations.** Transforms, bounds, joints, and particles sit in pre-sized typed arrays addressed by integer handles, keeping GC out of your frame loop.
+- **Zero mid-game shader hitches.** Every pipeline variant compiles during `createEngine` or `createScene` before frame one (`engine.stats.lateCompiles` tracks it at runtime).
+- **Small and self-contained.** Pure TypeScript with no external deps or WASM. Full entry is **160 KiB gzip** (`createEngine` alone is 125 KiB, `zorzajs/physics` 78 KiB, `zorzajs/2d` 9.2 KiB); in the WebGPU render benchmark adapter, Zorza measures **169 KiB gzip** vs. three.js 367 KiB, PlayCanvas 744 KiB, and Babylon.js 1,947 KiB ([bundle sizes](bench/results/release-050-r2-bundle.md), [benchmarks](bench/results/README.md)).
+- **Code builders or streaming `.bin` packs.** Create meshes directly with `geometry.*`, `createModel`, and `buildMesh`, or bake `.glb` files ahead of time with `npx zorzajs pack` so quantized buffers stream straight to the GPU without browser glTF parsing or HTTP `Range` requests.
+- **Built for restrictive iframes and deterministic replays.** Runs inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no engine-spawned workers). `zorzajs/physics` and `zorzajs/physics2d` replay bit-identically across Node and Chrome with binary snapshots.
 
-Most web 3D engines grew out of WebGL scene graphs and added WebGPU later. Zorza starts from WebGPU with a narrower, stricter set of rules:
+> [!TIP]
+> **When to pick something else:** if you need WebGL 2 fallback today, a visual scene editor, runtime loading of arbitrary user-uploaded `.glb` files, or a frozen API with a large plugin ecosystem, three.js, Babylon.js, or PlayCanvas will fit better right now.
 
-- Zero steady-state frame allocations. Live transforms, bounds, joints, and particles sit in pre-sized typed arrays addressed by integer handles, so garbage collection stays out of your frame loop.
-- No mid-game shader hitches. Every pipeline variant finishes compiling during `createEngine` or `createScene` before frame one (`engine.stats.lateCompiles` tracks this at runtime).
-- Zero runtime dependencies and no WebAssembly. Renderer, animation, audio, input, deterministic 3D physics, geometry builders, and math are all pure TypeScript. Every non-rendering subsystem imports standalone under `zorzajs/*` and runs in browsers or Node.
-- Build-time asset packs or meshes in code. Build geometry directly with `geometry.*`, `createModel`, and `buildMesh`, or bake glTF `.glb` files ahead of time with `npx zorzajs pack` into streaming `.bin` packs whose quantized buffers upload straight to the GPU without browser parsing or HTTP `Range` requests.
-- Built for restrictive iframes and deterministic simulation. Everything runs cleanly inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no `blob:` workers), and `zorzajs/physics` produces bit-identical results across Node and Chrome with FNV-1a hashing and binary snapshots.
+## Subpaths
 
-## How it compares to other web 3D engines
+Every non-rendering module runs standalone in browsers or Node:
 
-| | Zorza.js | three.js (WebGPU) | Babylon.js (WebGPU) | PlayCanvas (WebGPU) |
-| --- | --- | --- | --- | --- |
-| Graphics backend | WebGPU only (forward HDR PBR, reverse-Z) | WebGL 2 + WebGPU | WebGL 2 + WebGPU | WebGL 2 + WebGPU |
-| WebGPU benchmark adapter, gzip / Brotli (KiB)* | 169 / 141 | 367 / 296 | 1,947 / 1,420 | 744 / 579 |
-| External deps / WASM | None | None for renderer; extra packages/WASM for physics, audio, etc. | External WASM (Havok/Ammo) for physics | None for renderer; Ammo WASM for physics |
-| Scene model & shader compile | Flat typed arrays + integer handles; all pipelines compiled at load | Scene-graph objects; shaders compile lazily on first draw unless pre-warmed | Scene-graph objects; lazy compile unless pre-warmed | Entity-component scene graph; lazy compile |
-| Asset pipeline | Code builders + build-time streaming `.bin` packs (no browser glTF parser) | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders in the browser | Runtime glTF/GLB loaders + editor pipeline |
-| Included subsystems | Renderer, animation, audio, input, deterministic physics, geometry, math | Renderer + math | Full engine (renderer, anim, audio, input, GUI, physics bridge) | Full engine (renderer, anim, audio, input, UI, physics bridge) |
-| Visual editor & ecosystem | Code-first, no visual editor, pre-1.0 | Huge ecosystem, community editors (e.g. R3F) | Built-in Inspector, Playground, large ecosystem | Cloud/self-hosted visual editor, mature ecosystem |
-
-*\*Each adapter includes the engine code it imports. The harness uses minified ESM with esbuild 0.28.2, gzip level 9 and Brotli quality 11. [Exact benchmark sizes](bench/results/release-050-r2-bundle.md).*
-
-For applications using the npm package, the full Zorza.js entry measures 160 KiB with gzip and 135 KiB with Brotli. Importing only `createEngine` measures 125 KiB with gzip. The separate 3D physics entry measures 78 KiB with gzip. [Installed package entry sizes](docs/development/plan-0.5.0-baseline.md#installed-package-entry-sizes)
-
-When should you pick one of the established engines instead? If you need WebGL 2 fallback today, a visual scene editor, runtime loading of arbitrary user-uploaded `.glb` files without a packing step, a large library of community plugins, or a frozen API, three.js, Babylon.js, or PlayCanvas will serve you better right now. Zorza is for projects that want a small, self-contained WebGPU codebase with predictable frame times and zero external dependencies.
-
-## What's in the box
-
-| Area | Import | Included |
-| --- | --- | --- |
-| Renderer | `zorzajs` | Forward HDR PBR (GGX with multiple scattering and specular AA), `KHR_materials_specular`, unlit, vertex colors, per-instance and animated texture transforms (`setTextureTransform`), morph targets, instancing with per-axis scale and mirrors, culled static chunks |
-| 2D renderer | `zorzajs/2d` (0.5.0 development) | [Orthographic camera, atlas sprites, live RGBA textures, and line overlays](docs/reference/api/2d.md) |
-| Lighting & FX | `zorzajs` | Cascaded, spot, and point shadows with a static depth cache, clustered lighting, hemisphere ambient light, exp² fog, bloom, DoF, auto exposure, 3D LUTs, dynamic resolution, GPU billboard particles |
-| Scene lifecycle | `zorzajs` | Generation-checked instance handles, in-place material swaps, parent and joint attachments, projected HTML anchors, single-call `destroy()` |
-| Assets & geometry | `zorzajs`, `zorzajs/asset`, `zorzajs/geometry` | Streaming `.bin` pack reader, glTF packer (`npx zorzajs pack`), Three.js-compatible primitives and curves, `createModel`, `buildMesh`, `normalMapFromHeight` |
-| Animation | `zorzajs/anim` | Skeletons, clips, layered state graphs, morph weights, material UV tracks, two-bone IK, look-at, spring bones |
-| Audio | `zorzajs/audio` | Buses, ducking, snapshots, spatial audio, procedural reverb, music stems, dialogue queues |
-| Input | `zorzajs/input` | Action maps, layered contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay |
-| Physics | `zorzajs/physics` | 3D rigid bodies, 7 joint types, ray/shape/overlap queries, character controller, deterministic step, binary snapshots |
-| Physics 2D | `zorzajs/physics2d` | [Standalone XY rigid bodies, sensors, circle CCD, queries, deterministic ticks and snapshots](docs/reference/api/physics2d.md) |
-| Math & core | `zorzajs/core` | Allocation-free `vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar` and `EngineError` |
-
-Animation, audio, input, physics, asset loading, geometry builders, and math all run standalone without WebGPU or the renderer.
+- `zorzajs`: WebGPU forward HDR PBR renderer (shadows, clustered lights, HDR/IBL environments, refractive glass, fog, bloom, DoF, auto exposure, 3D LUTs, GPU billboard particles, HTML anchors)
+- `zorzajs/2d`: orthographic 2D WebGPU renderer (atlas sprites, live RGBA textures, line overlays)
+- `zorzajs/physics`: deterministic 3D rigid bodies, 7 joint types, water buoyancy, queries, character controller, snapshots
+- `zorzajs/physics2d`: deterministic XY rigid bodies, sensors, circle CCD, queries, snapshots
+- `zorzajs/anim`: skeletons, clips, layered state graphs, morph weights, material UV tracks, IK, look-at, spring bones
+- `zorzajs/audio`: Web Audio buses, ducking, snapshots, spatial sound, procedural reverb, music stems, dialogue queues
+- `zorzajs/input`: action maps, contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay
+- `zorzajs/geometry` & `zorzajs/asset`: Three.js-compatible primitives and curves, `createModel`, `buildMesh`, `.bin` pack reader
+- `zorzajs/core`: allocation-free math (`vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar`) and `EngineError`
 
 ## Try the examples locally
 
-The example viewer runs directly from a clone with Node.js 24 or newer. To work on the engine, run `npm ci` once for the development checks.
+Runs straight from a clone on Node.js 24+:
 
 ```sh
 git clone https://github.com/Arkazzae/zorza.js.git
@@ -98,31 +77,16 @@ node tools/build.ts
 node tools/serve.ts --mode plain
 ```
 
-Open `http://localhost:4180/examples/viewer/index.html?scene=materials` in a WebGPU browser. The viewer ships with 26 built-in scenes (listed in [Quick start](docs/start/quick-start.md#2-run-the-viewer-from-a-clone)). The [2D renderer](examples/2d/) and [2D physics playground](examples/physics2d/) also run from the local example server.
-
-## Benchmarks and visual quality
-
-Run `npm run bench` to list the five cross-engine suites. They cover 3D and 2D rendering, 3D and 2D physics, and visual comparisons of glTF assets and lighting fixtures. [Setup and commands](bench/README.md) · [Published results](bench/results/README.md)
+Open `http://localhost:4180/examples/viewer/index.html?scene=materials` and swap `?scene=` to try any of the 26 built-in scenes (such as `glass`, `water`, `particles`, `instances100k`, `lights500`, or `daylight`, with optional `&tier=low|medium|high|ultra`). The [2D renderer](examples/2d/) and [2D physics playground](examples/physics2d/) run on the same server.
 
 ## Docs
 
-Start at the [documentation index](docs/README.md), or jump straight to:
+Full [documentation index](docs/README.md):
 
-- [Installing](docs/start/installing.md) for npm, subpaths, TypeScript, and git installs
-- [Upgrading from 0.4 to 0.5](docs/start/upgrading-from-0.4.md) for breaking changes
-- [Quick start](docs/start/quick-start.md) to run the viewer and build a scene
-- [Your first game](docs/start/first-game.md) for a walkthrough combining rendering, input, and physics
-- [Conventions](docs/start/conventions.md) for axes, units, colors, and frame order
-- [Coming from three.js](docs/guides/coming-from-three.md) if you already know three.js
-- [API digest](docs/reference/api-digest.md) for the whole public API on one screen
-- [API reference](docs/reference/api-reference.md) for module-by-module tables
-- [Architecture](ARCHITECTURE.md) for system invariants and module boundaries
-- [Contributing](CONTRIBUTING.md) for tests, checks, and commit rules
+- [Installing](docs/start/installing.md) · [Quick start](docs/start/quick-start.md) · [Your first game](docs/start/first-game.md) · [Conventions](docs/start/conventions.md) · [Requirements](docs/start/requirements.md)
+- [2D and Physics 2D](docs/guides/2d.md) · [Coming from three.js](docs/guides/coming-from-three.md) · [Benchmarks](bench/README.md)
+- [API digest](docs/reference/api-digest.md) · [API reference](docs/reference/api-reference.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
 
-## Requirements
-
-Running in the browser requires WebGPU in a secure context (`https://` or `localhost`). Type-checking the npm package requires TypeScript 5.7.2 or newer, with `@webgpu/types` for browser projects on TypeScript 5.x. Running the tools from a source checkout requires Node.js 24+. [Installing](docs/start/installing.md) · [Requirements](docs/start/requirements.md)
-
-## Name and license
+## License
 
 *Zorza* is Polish for aurora. [MIT](LICENSE).

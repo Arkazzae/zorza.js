@@ -1,22 +1,22 @@
 # Assets and packs
 
-Zorza doesn't parse glTF files in the browser. Instead, you convert prepared `.glb` files into binary `.bin` packs at build time with `tools/pack.ts`, then stream them straight to the GPU without HTTP range requests.
+Zorza doesn't parse glTF files in the browser. Instead, you convert prepared `.glb` files into binary `.bin` packs at build time with `npx zorzajs pack` (or `node tools/pack.ts` in a source checkout), then stream them straight to the GPU without HTTP range requests.
 
 ```
-art tools ──▶ prepared .glb ──tools/pack.ts──▶ .bin pack (ZRZ1) ──src/asset──▶ GPU
+art tools ──▶ prepared .glb ──zorzajs pack──▶ .bin pack (ZRZ1) ──zorzajs/asset──▶ GPU
 ```
 
-Export standard glTF 2.0 `.glb` files at final triangle counts, real-world meters (`+Y` up), embedded PNG/JPEG/WebP textures, and MikkTSpace tangents if your normal maps require them. `tools/pack.ts` quantizes vertex streams, generates missing tangents, optimizes index cache order, compresses sections with `deflate-raw`, and stores images as raw encoded bytes for the browser to decode. Check the [glTF support table](../reference/gltf-support.md) before exporting assets that use extensions.
+Export standard glTF 2.0 `.glb` files at final triangle counts, real-world meters (`+Y` up), embedded PNG/JPEG/WebP textures, and MikkTSpace tangents if your normal maps require them. The packer quantizes vertex streams, generates missing tangents, optimizes index cache order, compresses sections with `deflate-raw`, and stores images as raw encoded bytes for the browser to decode. Check the [glTF support table](../reference/gltf-support.md) before exporting assets that use extensions.
 
-## Packing (`tools/pack.ts`)
+## Packing (`npx zorzajs pack`)
 
 Pack one or more GLBs into a single file, or split them into priority-ordered groups with `--group`:
 
 ```sh
-node tools/pack.ts level.glb props.glb --out public/level.bin --stats
-node tools/pack.ts --inspect public/level.bin
+npx zorzajs pack level.glb props.glb --out public/level.bin --stats
+npx zorzajs inspect public/level.bin
 
-node tools/pack.ts --out-dir public/packs \
+npx zorzajs pack --out-dir public/packs \
   --group room room.glb \
   --group characters hero.glb guide.glb \
   --group props crate.glb barrel.glb
@@ -35,7 +35,7 @@ Models are named from `asset.extras.name`, `extras.name`, default scene `extras.
 
 ### How special glTF features pack
 
-Groups over 65,535 vertices split into `<mesh>/0`, `<mesh>/1`, ... sharing one quantization box so seams stay exact with `uint16` indices. `EXT_mesh_gpu_instancing` expands into model-space geometry parts (`<node>[k]`) up to `2²⁶` vertices (skinned instanced nodes are rejected). Non-skinned animated nodes become a synthesized skeleton named `nodes` (up to 256 joints, joint 0 = `(root)`) so you can animate and attach objects to moving wheels or doors like any character. Morph targets pack as one mesh per morphed node (`<model>#morph:<node>`) with `snorm16` deltas, widened culling bounds, and `sampled-f32` clip weight tracks. For material rules, see [glTF material handling](materials-and-textures.md#gltf-material-handling-in-toolspackts).
+Groups over 65,535 vertices split into `<mesh>/0`, `<mesh>/1`, ... sharing one quantization box so seams stay exact with `uint16` indices. `EXT_mesh_gpu_instancing` expands into model-space geometry parts (`<node>[k]`) up to `2²⁶` vertices (skinned instanced nodes are rejected). Non-skinned animated nodes become a synthesized skeleton named `nodes` (up to 256 joints, joint 0 = `(root)`) so you can animate and attach objects to moving wheels or doors like any character. Morph targets pack as one mesh per morphed node (`<model>#morph:<node>`) with `snorm16` deltas, widened culling bounds, and `sampled-f32` clip weight tracks. For material rules, see [glTF material handling](materials-and-textures.md#gltf-material-handling-in-npx-zorzajs-pack).
 
 ## Loading in the browser
 
@@ -114,6 +114,13 @@ function appendPack(into: Combined, from: PackContent) {
           ...(m.specular.colorTexture !== undefined ? { colorTexture: m.specular.colorTexture + base.texture } : {}),
         },
       } : {}),
+      ...(m.glass !== undefined ? {
+        glass: {
+          ...m.glass,
+          ...(m.glass.transmissionTexture !== undefined ? { transmissionTexture: m.glass.transmissionTexture + base.texture } : {}),
+          ...(m.glass.thicknessTexture !== undefined ? { thicknessTexture: m.glass.thicknessTexture + base.texture } : {}),
+        },
+      } : {}),
     });
   }
   for (const mesh of from.meshes) {
@@ -131,7 +138,7 @@ function appendPack(into: Combined, from: PackContent) {
 The packer widens skinned bounds to hold every clip played alone. If IK, springs, or blended layers stretch limbs outside that box, pad `boundsMin`/`boundsMax` before `createScene`:
 
 ```ts
-const pad = (v: ArrayLike<number>, d: number): number[] => [v[0] + d, v[1] + d, v[2] + d];
+const pad = (v: readonly [number, number, number], d: number): [number, number, number] => [v[0] + d, v[1] + d, v[2] + d];
 const meshes = content.meshes.map((m) =>
   m.layout !== 'skinned'
     ? m
@@ -139,4 +146,4 @@ const meshes = content.meshes.map((m) =>
 );
 ```
 
-Before shipping, confirm every pack is `≤ 16 MiB`, passes `tools/pack.ts --inspect`, has no unexpected warnings, builds URLs relative to `import.meta.url`, and runs cleanly under `node tools/serve.ts --mode opaque`.
+Before shipping, confirm every pack is `≤ 16 MiB`, passes `npx zorzajs inspect`, has no unexpected warnings, builds URLs relative to `import.meta.url`, and runs cleanly under `node tools/serve.ts --mode opaque`.
