@@ -47,9 +47,6 @@ engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 - **Code builders or streaming `.bin` packs.** Create meshes directly with `geometry.*`, `createModel`, and `buildMesh`, or bake `.glb` files ahead of time with `npx zorzajs pack` so quantized buffers stream straight to the GPU without browser glTF parsing or HTTP `Range` requests.
 - **Built for restrictive iframes and deterministic replays.** Runs inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no engine-spawned workers). `zorzajs/physics` and `zorzajs/physics2d` replay bit-identically across Node and Chrome with binary snapshots.
 
-> [!TIP]
-> **When to pick something else:** if you need WebGL 2 fallback today, a visual scene editor, runtime loading of arbitrary user-uploaded `.glb` files, or a frozen API with a large plugin ecosystem, three.js, Babylon.js, or PlayCanvas will fit better right now.
-
 ## Subpaths
 
 Every non-rendering module runs standalone in browsers or Node:
