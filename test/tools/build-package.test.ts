@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rewriteSpecifiers } from '../../tools/build.ts';
 import {
   buildPackage, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
-  publishedManifest, reachedFiles, referenceDirectives, type PackageResult, type RepoManifest,
+  publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
 } from '../../tools/build-package.ts';
 import { allowedInTarball, tarballProblems } from '../../tools/check-package.ts';
 
@@ -216,6 +216,28 @@ describe('the published build of the entries', () => {
   test('a second build replaces the first', async () => {
     const again = await buildPackage({ root: ROOT, outDir: result.outDir });
     assert.deepEqual(again.files, result.files);
+  });
+
+  test('rewrites relative README images and links for npm without touching code fences', async () => {
+    const sample = [
+      '<source srcset="docs/assets/a.svg">',
+      '<img src="docs/assets/b.svg">',
+      '![shot](docs/assets/c.png)',
+      '[guide](docs/start/installing.md#npm) [dir](examples/2d/) [ext](https://example.com) [top](#top)',
+      '```md',
+      '[keep](docs/keep.md)',
+      '```',
+    ].join('\n');
+    const out = rewriteReadmeForNpm(sample, { name: 'zorzajs', version: '0.5.2', exports: {}, repository: { url: 'git+https://github.com/Arkazzae/zorza.js.git' } });
+    assert.ok(out.includes('srcset="https://raw.githubusercontent.com/Arkazzae/zorza.js/v0.5.2/docs/assets/a.svg"'));
+    assert.ok(out.includes('src="https://raw.githubusercontent.com/Arkazzae/zorza.js/v0.5.2/docs/assets/b.svg"'));
+    assert.ok(out.includes('![shot](https://raw.githubusercontent.com/Arkazzae/zorza.js/v0.5.2/docs/assets/c.png)'));
+    assert.ok(out.includes('[guide](https://github.com/Arkazzae/zorza.js/blob/v0.5.2/docs/start/installing.md#npm)'));
+    assert.ok(out.includes('[dir](https://github.com/Arkazzae/zorza.js/tree/v0.5.2/examples/2d/)'));
+    assert.ok(out.includes('[ext](https://example.com) [top](#top)'));
+    assert.ok(out.includes('[keep](docs/keep.md)'));
+    const builtReadme = await readFile(join(result.outDir, 'README.md'), 'utf8');
+    assert.ok(builtReadme.includes('https://raw.githubusercontent.com/Arkazzae/zorza.js/'));
   });
 });
 

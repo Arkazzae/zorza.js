@@ -33,8 +33,47 @@ export const PACKAGE_DIR = 'package';
 /** The directory inside the package that holds the built files, mirroring the repository (dist/src, dist/shaders). */
 export const DIST = 'dist';
 const CLI_ENTRY = 'tools/cli.ts';
-/** Files copied unchanged from the repository root into the package. */
+/** Files written from the repository root into the package (README.md has its relative links rewritten for npm). */
 export const ROOT_FILES: readonly string[] = ['README.md', 'LICENSE'];
+
+const GITHUB_REPO = /(?:git\+)?https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?$/;
+
+/**
+ * Rewrites repository-relative image and document links in README.md to absolute
+ * GitHub URLs so images and links resolve on npmjs.com. Fenced code blocks are untouched.
+ */
+export function rewriteReadmeForNpm(readme: string, repo: RepoManifest): string {
+  const rawUrl = typeof repo.repository === 'string'
+    ? repo.repository
+    : (typeof repo.repository === 'object' && repo.repository !== null && typeof (repo.repository as { url?: unknown }).url === 'string'
+      ? (repo.repository as { url: string }).url
+      : '');
+  const match = GITHUB_REPO.exec(rawUrl);
+  if (!match) return readme;
+  const slug = `${match[1]}/${match[2]}`;
+  const ref = repo.version.includes('-dev') ? 'main' : `v${repo.version}`;
+  const rawBase = `https://raw.githubusercontent.com/${slug}/${ref}/`;
+  const blobBase = `https://github.com/${slug}/blob/${ref}/`;
+  const treeBase = `https://github.com/${slug}/tree/${ref}/`;
+  const isRelative = (target: string): boolean =>
+    target.length > 0 && !/^(?:https?:|mailto:|#|data:|\/)/i.test(target);
+  const toRaw = (target: string): string => (isRelative(target) ? `${rawBase}${target.replace(/^\.\//, '')}` : target);
+  const toLink = (target: string): string => {
+    if (!isRelative(target)) return target;
+    const clean = target.replace(/^\.\//, '');
+    const pathOnly = clean.split('#')[0] ?? clean;
+    return `${pathOnly.endsWith('/') ? treeBase : blobBase}${clean}`;
+  };
+  let inFence = false;
+  return readme.split('\n').map(line => {
+    if (/^\s*```/.test(line)) { inFence = !inFence; return line; }
+    if (inFence) return line;
+    return line
+      .replace(/\b(srcset|src)="([^"]+)"/g, (_, attr: string, target: string) => `${attr}="${toRaw(target)}"`)
+      .replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (_, bang: string, label: string, target: string) =>
+        `${bang}[${label}](${bang ? toRaw(target) : toLink(target)})`);
+  }).join('\n');
+}
 
 /** The fields of the repository's package.json this script reads. */
 export interface RepoManifest {
@@ -281,7 +320,14 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
   // The rest of the package.
   const manifest = publishedManifest(repo);
   await writeFile(join(outDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  for (const file of ROOT_FILES) await copyFile(join(root, file), join(outDir, file));
+  for (const file of ROOT_FILES) {
+    if (file === 'README.md') {
+      const readme = await readFile(join(root, file), 'utf8');
+      await writeFile(join(outDir, file), rewriteReadmeForNpm(readme, repo));
+    } else {
+      await copyFile(join(root, file), join(outDir, file));
+    }
+  }
 
   // What was written must be exactly what the sources map to, and every relative specifier must
   // name a file of the package.
