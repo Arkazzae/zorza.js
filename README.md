@@ -47,19 +47,9 @@ engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 - **Code builders or streaming `.bin` packs.** Create meshes directly with `geometry.*`, `createModel`, and `buildMesh`, or bake `.glb` files ahead of time with `npx zorzajs pack` so quantized buffers stream straight to the GPU without browser glTF parsing or HTTP `Range` requests.
 - **Built for restrictive iframes and deterministic replays.** Runs inside opaque-origin sandboxed iframes (strict CSP, no `eval`, no `SharedArrayBuffer`, no engine-spawned workers). `zorzajs/physics` and `zorzajs/physics2d` replay bit-identically across Node and Chrome with binary snapshots.
 
-## Subpaths
+## Modules
 
-Every non-rendering module runs standalone in browsers or Node:
-
-- `zorzajs`: WebGPU forward HDR PBR renderer (shadows, clustered lights, HDR/IBL environments, refractive glass, fog, bloom, DoF, auto exposure, 3D LUTs, GPU billboard particles, HTML anchors)
-- `zorzajs/2d`: orthographic 2D WebGPU renderer (atlas sprites, live RGBA textures, line overlays)
-- `zorzajs/physics`: deterministic 3D rigid bodies, 7 joint types, water buoyancy, queries, character controller, snapshots
-- `zorzajs/physics2d`: deterministic XY rigid bodies, sensors, circle CCD, queries, snapshots
-- `zorzajs/anim`: skeletons, clips, layered state graphs, morph weights, material UV tracks, IK, look-at, spring bones
-- `zorzajs/audio`: Web Audio buses, ducking, snapshots, spatial sound, procedural reverb, music stems, dialogue queues
-- `zorzajs/input`: action maps, contexts, rebinding, pointer-lock look, touch controls, gestures, ray picking, replay
-- `zorzajs/geometry` & `zorzajs/asset`: Three.js-compatible primitives and curves, `createModel`, `buildMesh`, `.bin` pack reader
-- `zorzajs/core`: allocation-free math (`vec2`/`vec3`/`vec4`/`quat`/`mat4`/`mat34`/`aabb`/`ray`/`color`/`scalar`) and `EngineError`
+Import the 3D engine from `zorzajs`, or use any subsystem standalone in browsers or Node: `zorzajs/2d`, `zorzajs/physics`, `zorzajs/physics2d`, `zorzajs/anim`, `zorzajs/audio`, `zorzajs/input`, `zorzajs/geometry`, `zorzajs/asset`, and `zorzajs/core`. See [Package entries](docs/start/installing.md#package-entries) for what each one exports.
 
 ## Try the examples locally
 
