@@ -39,8 +39,6 @@ engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
 engine.start(scene, camera, (_dt, time) => scene.setRotation(cube, 'y', time));
 ```
 
-Ships compiled ES modules and `.d.ts` declarations (`"sideEffects": false`), with no install scripts. TypeScript projects need **TypeScript 5.7.2+** (plus `@webgpu/types` on TS 5.x). See [Installing](docs/start/installing.md) for subpaths and git installs.
-
 ## Why Zorza?
 
 - **Zero frame-loop allocations.** Transforms, bounds, joints, and particles sit in pre-sized typed arrays addressed by integer handles, keeping GC out of your frame loop.
