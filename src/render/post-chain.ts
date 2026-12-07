@@ -129,15 +129,15 @@ function lutDescriptor(size: number): GPUTextureDescriptor {
   };
 }
 
-/** Compiles every post pipeline the knobs allow. Load time. */
+/** Compiles every post pipeline the knobs allow. Load time. `transparent`: a transparent canvas's variants. */
 export async function initPostPipelines(
-  cache: PipelineCache, mem: GpuMemory, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number,
+  cache: PipelineCache, mem: GpuMemory, chain: PostChain, colorFormat: GPUTextureFormat, sampleCount: number, transparent = false,
 ): Promise<void> {
   const k = chain.knobs;
   const [bloom, exposure, dof, depth] = await Promise.all([
-    initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer),
+    initBloomPass(cache, colorFormat, k.bloomMips, k.bloomDivisor, chain.buffer, transparent),
     // Auto exposure meters the smallest bloom level, so it exists only with the bloom chain.
-    k.bloomMips > 0 ? initExposurePass(cache, mem) : Promise.resolve(null),
+    k.bloomMips > 0 ? initExposurePass(cache, mem, transparent) : Promise.resolve(null),
     k.depthOfField ? initDofPass(cache, chain.buffer) : Promise.resolve(null),
     k.depthOfField && sampleCount > 1 ? initDepthResolve(cache) : Promise.resolve(null),
   ]);

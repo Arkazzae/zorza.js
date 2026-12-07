@@ -61,8 +61,13 @@ export interface GpuStartFailure {
 
 export type GpuStart = { readonly gpu: Gpu; readonly failure: null } | { readonly gpu: null; readonly failure: GpuStartFailure };
 
-/** createGpu that reports a failure with its stage instead of throwing it. */
-export async function startGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false): Promise<GpuStart> {
+/**
+ * createGpu that reports a failure with its stage instead of throwing it. `alphaMode` 'premultiplied' lets the page
+ * show through where the canvas's alpha is below 1 (a transparent engine, EngineOptions.transparent).
+ */
+export async function startGpu(
+  canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false, alphaMode: GPUCanvasAlphaMode = 'opaque',
+): Promise<GpuStart> {
   const failed = (stage: GpuStartStage, error: unknown, message = error instanceof Error ? error.message : String(error)): GpuStart =>
     ({ gpu: null, failure: { stage, error, message, canvasBound: stage === 'configure' } });
   // The request checkSupport makes; no adapter fails with an EngineError naming the reason (a fallback adapter starts).
@@ -95,7 +100,7 @@ export async function startGpu(canvas: HTMLCanvasElement | OffscreenCanvas, opti
   let format: GPUTextureFormat;
   try {
     format = navigator.gpu.getPreferredCanvasFormat();
-    const config: GPUCanvasConfiguration = { device, format, alphaMode: 'opaque' };
+    const config: GPUCanvasConfiguration = { device, format, alphaMode };
     if (srgbView) config.viewFormats = [srgbCanvasView(format)];
     context.configure(config);
   } catch (error) {

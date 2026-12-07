@@ -128,6 +128,8 @@ export interface FakeWebGpu {
   readonly canvas: HTMLCanvasElement;
   /** True while the canvas context is configured with a device. */
   contextConfigured(): boolean;
+  /** The format and alpha mode of the last canvas configuration (null before the first; the device is not kept). */
+  canvasConfig(): { format: GPUTextureFormat; alphaMode: GPUCanvasAlphaMode | undefined } | null;
   /** Runs the animation-frame callbacks queued so far with timestamp `now`; returns how many ran. */
   stepFrame(now: number): number;
   /** Animation-frame callbacks waiting. */
@@ -328,12 +330,12 @@ export function installFakeWebGpu(options: {
     getPreferredCanvasFormat: () => 'bgra8unorm',
   };
 
-  let configured: object | null = null;
+  let configured: object | null = null, lastConfig: { format: GPUTextureFormat; alphaMode: GPUCanvasAlphaMode | undefined } | null = null;
   const canvasTextures: Refs[] = [0, 1, 2].map((i) => ({ kind: 'canvas texture', label: `canvas ${i}` }));
   for (const t of canvasTextures) (t as Refs & { createView(): Refs }).createView = () => view(t);
   let canvasFrame = 0;
   const context = {
-    configure(c: { device: object }): void { configured = c.device; },
+    configure(c: GPUCanvasConfiguration): void { configured = c.device; lastConfig = { format: c.format, alphaMode: c.alphaMode }; },
     unconfigure(): void { configured = null; },
     getCurrentTexture(): Refs {
       if (configured === null) misused('getCurrentTexture on an unconfigured canvas');
@@ -354,6 +356,7 @@ export function installFakeWebGpu(options: {
     get submits() { return submitCount; },
     canvas: canvas as unknown as HTMLCanvasElement,
     contextConfigured: () => configured !== null,
+    canvasConfig: () => lastConfig,
     stepFrame(now: number): number {
       const due = [...frames.values()];
       frames.clear();

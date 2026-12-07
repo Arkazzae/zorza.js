@@ -147,6 +147,8 @@ export class FakeCanvas extends EventTarget {
   width: number;
   height: number;
   readonly asked: string[] = [];
+  /** The context attributes of each getContext call, in order. */
+  readonly attributes: (object | undefined)[] = [];
   listeners = 0;
   #gl: WebGL2RenderingContext | null;
   #webgpu: unknown;
@@ -160,8 +162,9 @@ export class FakeCanvas extends EventTarget {
     this.height = height;
   }
 
-  getContext(type: string): unknown {
+  getContext(type: string, attributes?: object): unknown {
     this.asked.push(type);
+    this.attributes.push(attributes);
     if (type === 'webgl2') return this.#gl;
     if (type === 'webgpu') return this.#webgpu;
     return null;

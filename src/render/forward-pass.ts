@@ -110,8 +110,9 @@ export interface ForwardPass {
   late: LateDraws | null;
 }
 
-export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | undefined): ForwardPass {
-  const clearValue: GPUColorDict = { r: DEFAULT_CLEAR_COLOR[0], g: DEFAULT_CLEAR_COLOR[1], b: DEFAULT_CLEAR_COLOR[2], a: 1 };
+/** `clearAlpha`: 0 for a transparent canvas, whose scene starts uncovered. */
+export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | undefined, clearAlpha = 1): ForwardPass {
+  const clearValue: GPUColorDict = { r: DEFAULT_CLEAR_COLOR[0], g: DEFAULT_CLEAR_COLOR[1], b: DEFAULT_CLEAR_COLOR[2], a: clearAlpha };
   const color: GPURenderPassColorAttachment = {
     view: undefined as unknown as GPUTextureView,
     resolveTarget: undefined,

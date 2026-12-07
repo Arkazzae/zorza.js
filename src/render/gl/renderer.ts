@@ -12,7 +12,8 @@
 // resolution on the frame-time controller) into the bottom-left of targets allocated at the largest one. The output
 // pass reads the post uniform WebGPU's reads and draws its upscaling tap with sharpening, the bloom mix, auto exposure,
 // vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the bloom chain and metering
-// (gl/bloom.ts), which need float colour targets. Not drawn yet, and refused or reported instead of drawn wrongly:
+// (gl/bloom.ts), which need float colour targets. A transparent canvas (GlBackendOptions) clears the scene to alpha 0
+// and takes the output pass's premultiplied variant. Not drawn yet, and refused or reported instead of drawn wrongly:
 // custom environments, lightmaps, fog, particles, glass and depth of field, and bloom and auto exposure without
 // EXT_color_buffer_float, each post setting reported once when a game turns it on.
 
@@ -115,11 +116,20 @@ function checkLimits(gl: WebGL2RenderingContext): void {
   limit('MAX_UNIFORM_BLOCK_SIZE', FrameStruct.size);
 }
 
+export interface GlBackendOptions {
+  /**
+   * A transparent canvas (EngineOptions.transparent; the context was made with alpha): the scene clears to alpha 0
+   * and the output pass writes premultiplied colour and its coverage.
+   */
+  transparent?: boolean;
+}
+
 /**
  * The WebGL 2 renderer on `record`. A failure releases what it made; the caller lets go of the context
  * (destroyGl), as with the 2D renderer.
  */
-export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<GlBackend> {
+export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: GlBackendOptions = {}): Promise<GlBackend> {
+  const transparent = options.transparent ?? false;
   const gl = record.gl, caps = record.caps, mem = createMemory();
   // Half-float colour attachments need EXT_color_buffer_float enabled, not only offered (gl.ts capsFromGl). Without it
   // the scene colour is sRGB 8-bit, linear values encoded on write and decoded on read, and the forward programs keep
@@ -159,7 +169,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     const maxSamples = formatSamples?.[0] ?? 0;
     const samples = knobs.msaa > 1 && maxSamples >= knobs.msaa ? knobs.msaa : 1;
 
-    output = linkProgram(gl, 'output', OUTPUT_VERTEX_GLSL, outputFragmentGlsl(!floatColor));
+    output = linkProgram(gl, 'output', OUTPUT_VERTEX_GLSL, outputFragmentGlsl(!floatColor, transparent));
     gl.useProgram(output);
     gl.uniform1i(gl.getUniformLocation(output, 'sceneColor'), 0);
     gl.uniform1i(gl.getUniformLocation(output, 'lutTex'), UNIT_LUT);
@@ -216,7 +226,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     const dynres = createDynRes(maxScale);
     let scale = maxScale, dynresOn = false;
     // Bloom and auto exposure (post-chain.ts): programs linked now, the chain allocated the first frame either is on.
-    bloom = floatColor && knobs.bloomMips > 0 ? createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor) : null;
+    bloom = floatColor && knobs.bloomMips > 0 ? createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent) : null;
     const postFlags = GL_POST_FLAGS | (bloom !== null ? FLAG_BLOOM | FLAG_AUTO_EXPOSURE : 0);
     let exposureWasOn = false;
     const unusedPost: UnusedPost[] = [[p => p.depthOfField, `depth of field ${NOT_DRAWN}`]];
@@ -560,7 +570,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       const cc = scene.clearColor;
       // The 8-bit target holds the compressed range: so does its clear colour.
       const k = floatColor ? 1 : 1 / (1 + Math.max(cc[0], cc[1], cc[2]));
-      clear[0] = cc[0] * k; clear[1] = cc[1] * k; clear[2] = cc[2] * k; clear[3] = 1;
+      // A transparent canvas starts uncovered: premultiplied nothing.
+      if (transparent) clear.fill(0);
+      else { clear[0] = cc[0] * k; clear[1] = cc[1] * k; clear[2] = cc[2] * k; clear[3] = 1; }
       gl.clearBufferfv(gl.COLOR, 0, clear);
       gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
       const tables = dyn.stores.tables;

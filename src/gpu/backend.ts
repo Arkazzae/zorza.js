@@ -30,6 +30,8 @@ export interface OpenBackendOptions {
   onError?: (message: string) => void;
   /** WebGPU: let the canvas texture be viewed as sRGB (gpu.ts createGpu). */
   srgbView?: boolean;
+  /** WebGPU: how the page composites the canvas (default 'opaque'; gpu.ts startGpu). WebGL 2 takes glAttributes.alpha. */
+  alphaMode?: GPUCanvasAlphaMode;
   /** WebGPU: feature names to leave off even when offered (gpu.ts GpuOptions.disableFeatures). */
   disableFeatures?: readonly string[];
   /** WebGL 2: the context attributes (powerPreference is taken from the option above). */
@@ -55,7 +57,7 @@ export async function openBackend(canvas: HTMLCanvasElement | OffscreenCanvas, w
   const skipped: BackendFailure[] = [];
   if (preference !== 'webgl2') {
     const gpuOptions: GpuOptions = { powerPreference: options.powerPreference, disableFeatures: options.disableFeatures, onError: options.onError };
-    const start = await startGpu(canvas, gpuOptions, options.srgbView ?? false);
+    const start = await startGpu(canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
     if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, skipped };
     const failure = start.failure;
     if (preference === 'webgpu') throw failure.error;

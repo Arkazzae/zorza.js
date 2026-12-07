@@ -3,7 +3,7 @@
 // post input; it is rebuilt only when one of them is (re)allocated: resize,
 // an effect switched on for the first time, or a new LUT size.
 
-import outputWgsl from '../../shaders/output.wgsl.ts';
+import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { layoutEntries } from './bindings.ts';
 import { OUTPUT_GROUP } from './output-bindings.ts';
@@ -30,12 +30,13 @@ export interface OutputInputs {
 
 export async function initOutputPass(
   cache: PipelineCache, canvasFormat: GPUTextureFormat, frameBuffer: GPUBuffer,
-  timestampWrites: GPURenderPassTimestampWrites | undefined,
+  timestampWrites: GPURenderPassTimestampWrites | undefined, transparent = false,
 ): Promise<OutputPass> {
   const device = cache.device;
-  const module = shaderModule(cache, 'output', outputWgsl);
+  // A transparent canvas's variant writes premultiplied colour and the scene's coverage (OUTPUT_TRANSPARENT_WGSL).
+  const module = transparent ? shaderModule(cache, 'output.transparent', OUTPUT_TRANSPARENT_WGSL) : shaderModule(cache, 'output', outputWgsl);
   const layout = bindGroupLayout(cache, 'output.group0', layoutEntries(OUTPUT_GROUP));
-  const pipeline = await renderPipeline(cache, `output.${canvasFormat}`, {
+  const pipeline = await renderPipeline(cache, `output${transparent ? '.transparent' : ''}.${canvasFormat}`, {
     layout: pipelineLayout(cache, 'output', [layout]),
     vertex: { module, entryPoint: 'vs_fullscreen' },
     fragment: { module, entryPoint: 'fs_output', targets: [{ format: canvasFormat }] },

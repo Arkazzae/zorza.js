@@ -11,7 +11,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 
 // Engine & loop
 checkSupport(opts?: { powerPreference? }): Promise<{ supported, status, message }>;  isWebGPUAvailable(): Promise<boolean>
-createEngine(canvas, { backend?: 'webgpu' | 'webgl2' | 'auto', tier?: 'low' | 'medium' | 'high' | 'ultra', fixedDt?, timestamps?, onError?, gpu? }): Promise<Engine>
+createEngine(canvas, { backend?: 'webgpu' | 'webgl2' | 'auto', tier?: 'low' | 'medium' | 'high' | 'ultra', fixedDt?, timestamps?, transparent?, onError?, gpu? }): Promise<Engine>
 Engine.createScene(content: SceneContent, options?: SceneOptions): Promise<Scene>
 Engine.createEnvironment(source: EnvironmentSource, options?: { size?, rotation?, maxRadiance? }): Promise<Environment>;  defaultEnvironment;  parseRgbe(buf)
 Engine.createCamera({ position?, target?, projection? = 'perspective' | 'orthographic', fovY?, height? = 10, near?, far? = 1000 });  Engine.createCamera(fovY = 50° rad, near = 0.05): Camera;  lookAt(cam, ex, ey, ez, tx, ty, tz);  updateCamera(cam, aspect)

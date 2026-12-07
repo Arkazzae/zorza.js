@@ -11,7 +11,7 @@ Recorded design decisions (2026-11-30 to 2026-12-01) referenced across `docs/arc
 | 5 | Custom shaders (§20) | 5-rung ladder (`hook → material → pass → compute → raw`); hooks are templates over custom materials. | Decided |
 | 6 | Glass (§20) | Real refraction reading `opaqueColor`, not an alpha-blend stand-in. | Decided |
 | 7 | Networking / multiplayer | Out of engine scope. | Decided |
-| 8 | Transparent canvas (§1) | Planned alongside the WebGL 2 compatibility tier. The [0.6.0 plan](../development/plan-0.6.0.md) proposes the release target. Zero cost when opaque. | Decided |
+| 8 | Transparent canvas (§1) | `EngineOptions.transparent` on both backends ([0.6.0 plan](../development/plan-0.6.0.md) row 23): the scene clears to alpha 0, the output pass makes each tap straight and premultiplies its result by the coverage. Zero cost when opaque: the same passes and output text. TAA and SSR keep the coverage when they land. | Decided |
 | 9 | Engine positioning | Games first, web projects secondary; no visual editor. | Decided |
 | 10 | Custom pipeline cap (§20) | 256 forward + 256 depth per engine life across all tiers. | Delegated |
 | 11 | Per-material tone-mapping opt-out | No; display-referred drawing uses `overlay` slot; `toneMapper: 'none'` is global. | Delegated |

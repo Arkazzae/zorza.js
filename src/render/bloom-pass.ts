@@ -7,7 +7,7 @@
 // The texture is allocated the first time bloom (or auto exposure, which
 // meters the smallest level) is switched on, and kept afterwards.
 
-import bloomWgsl from '../../shaders/bloom.wgsl.ts';
+import bloomWgsl, { BLOOM_TRANSPARENT_WGSL } from '../../shaders/bloom.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import { bloomMipSizes } from './post-settings.ts';
@@ -55,18 +55,20 @@ export function bloomLayoutEntries(): GPUBindGroupLayoutEntry[] {
 
 /** Compiles the three bloom pipelines; null when the tier has no bloom levels. */
 export async function initBloomPass(
-  cache: PipelineCache, format: GPUTextureFormat, maxMips: number, divisor: number, postBuffer: GPUBuffer,
+  cache: PipelineCache, format: GPUTextureFormat, maxMips: number, divisor: number, postBuffer: GPUBuffer, transparent = false,
 ): Promise<BloomPass | null> {
   if (maxMips <= 0) return null;
   const device = cache.device;
-  const module = shaderModule(cache, 'bloom', bloomWgsl);
+  // A transparent canvas's downsamples also carry the coverage its auto exposure meter weights by (BLOOM_TRANSPARENT_WGSL).
+  const name = transparent ? 'bloom.transparent' : 'bloom';
+  const module = shaderModule(cache, name, transparent ? BLOOM_TRANSPARENT_WGSL : bloomWgsl);
   const layout = bindGroupLayout(cache, 'bloom.group0', bloomLayoutEntries());
   const plLayout = pipelineLayout(cache, 'bloom', [layout]);
   const blendUp: GPUBlendState = {
     color: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' },
     alpha: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' },
   };
-  const make = (entry: string, blend?: GPUBlendState): Promise<GPURenderPipeline> => renderPipeline(cache, `bloom.${entry}.${format}`, {
+  const make = (entry: string, blend?: GPUBlendState): Promise<GPURenderPipeline> => renderPipeline(cache, `${name}.${entry}.${format}`, {
     layout: plLayout,
     vertex: { module, entryPoint: 'vs_fullscreen' },
     fragment: { module, entryPoint: `fs_bloom_${entry}`, targets: [{ format, blend }] },

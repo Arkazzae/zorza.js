@@ -6,6 +6,7 @@
 // Every stage after the scene tap is switched by a flag in the post uniform (post-settings.ts);
 // with all flags off the arithmetic is exactly the pre-post-chain output pass.
 
+import { editText } from './edit-text.ts';
 import fullscreen from './fullscreen.wgsl.ts';
 import tonemap from './post-tonemap.wgsl.ts';
 import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
@@ -18,7 +19,7 @@ import {
 
 const hues = DEBUG_RAMP_HUES.map(h => `vec3f(${h.map(wgslFloat).join(', ')})`).join(', ');
 
-export default /* wgsl */ `
+const OUTPUT_WGSL: string = /* wgsl */ `
 ${FRAME_WGSL}
 ${POST_WGSL}
 ${fullscreen}
@@ -126,4 +127,28 @@ fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   }
   return vec4f(srgb, 1.0);
 }
-` as string;
+`;
+export default OUTPUT_WGSL;
+
+/**
+ * The output pass of a transparent canvas (EngineOptions.transparent): the scene was cleared to alpha 0 and holds
+ * premultiplied colour, and the canvas is composited premultiplied. Each scene tap is made straight (black where
+ * nothing was drawn), so every stage after it runs on the colour the opaque pass would see, and the pixel's own tap
+ * gives the coverage the result is multiplied by. Bloom and depth of field therefore stop at the coverage edge.
+ */
+export const OUTPUT_TRANSPARENT_WGSL: string = editText(OUTPUT_WGSL, [
+  [`fn sceneTap(uv: vec2f) -> vec3f {
+  return textureSampleLevel(sceneColor, linearSampler, min(uv, post.sceneUv.zw), 0.0).rgb;
+}`, `fn sceneTap(uv: vec2f) -> vec3f {
+  let c = textureSampleLevel(sceneColor, linearSampler, min(uv, post.sceneUv.zw), 0.0);
+  return select(vec3f(0.0), c.rgb / c.a, c.a > 0.0);
+}
+
+fn sceneAlpha(uv: vec2f) -> f32 {
+  return textureSampleLevel(sceneColor, linearSampler, min(uv, post.sceneUv.zw), 0.0).a;
+}`, 1],
+  ['  if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(uv, expo); } else { hdr = sceneTap(uv); }\n',
+    '  if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(uv, expo); } else { hdr = sceneTap(uv); }\n  var alpha = sceneAlpha(uv);\n', 1],
+  ['  if (debugRampOn) { hdr = debugRamp(v.uv); }', '  if (debugRampOn) { hdr = debugRamp(v.uv); alpha = 1.0; }', 1],
+  ['  return vec4f(srgb, 1.0);', '  return vec4f(clamp(srgb, vec3f(0.0), vec3f(1.0)) * alpha, alpha);', 1],
+], 'output.wgsl.ts transparent');

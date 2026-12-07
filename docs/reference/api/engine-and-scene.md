@@ -20,8 +20,15 @@ isWebGPUAvailable(): Promise<boolean>
 | `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
 | `fixedDt` | `number` | `0` | If `> 0`, advances clock by exact `fixedDt` seconds per frame |
 | `timestamps` | `boolean` | auto (`caps.timestampQuery`) | Set `false` to disable GPU timestamp queries |
+| `transparent` | `boolean` | `false` | Shows the page through the canvas where nothing is drawn. See [Transparent canvas](#transparent-canvas) |
 | `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss; bad values found in a live record during a frame (`scene.ambient`), once per bad value, without throwing |
 | `gpu` | `{ powerPreference?, disableFeatures? }` | `'high-performance'`, none | Optional device overrides. `disableFeatures` lists WebGPU features, or WebGL 2 extensions on that backend, to treat as absent |
+
+### Transparent canvas
+
+`createEngine(canvas, { transparent: true })` lets the page show through the canvas where nothing is drawn, on both backends. The scene is cleared to alpha 0, so `scene.clearColor` is not used. Opaque surfaces cover the page, blended surfaces cover it by their alpha and antialiased edges by their coverage. The canvas receives premultiplied colour (WebGPU `alphaMode: 'premultiplied'`; a WebGL 2 context with `alpha: true`).
+
+The output pass divides each scene sample by its coverage, applies exposure, tone mapping, the LUT, grain and dither to that colour, and multiplies the result by the coverage again. A covered pixel therefore looks as it does on an opaque engine, except where an effect reads neighbouring pixels across the edge of what was drawn. There it finds nothing instead of `scene.clearColor`: upscaling sharpening and depth of field near the edge, bloom (the uncovered area adds no glow) and rough glass, whose blurred view reaches further. Post effects do not spread coverage: bloom and depth of field stop at the edge of what was drawn. Automatic exposure weights the frame by coverage, so it meters only what was drawn, where an opaque engine also meters its background. Glass shows black where nothing was drawn behind it. Additive surfaces and additive particles cover nothing, and the engine never writes colour above alpha, so they add light only over what was drawn and do not show over the page. On WebGPU a transparent engine keeps the scene in `rgba16float`, even where `rg11b10ufloat` is renderable. An opaque engine keeps its passes and pixels.
 
 ### `Engine`
 
@@ -101,7 +108,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `attach`, `detach`, `setAttachmentOffset`, `parentOf` | hierarchy management | `offset` accepts `{ position?, euler?, quaternion?, scale? }` or a packed array. `setAttachmentOffset` replaces the local transform. Max depth `MAX_ATTACH_DEPTH` (`8`) |
 | `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor`, `anchors` | HTML anchor management | See [Anchors](#anchors) |
 | `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh in `SceneOptions.pick` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
-| `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`) |
+| `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
 

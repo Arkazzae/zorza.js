@@ -82,6 +82,8 @@ export const PASS_SHADOW = 2;
 
 export interface RendererOptions {
   timestamps?: boolean;
+  /** A transparent canvas (EngineOptions.transparent): alpha-carrying scene colour, cleared to 0, a premultiplied output. */
+  transparent?: boolean;
 }
 
 export interface Renderer {
@@ -91,6 +93,8 @@ export interface Renderer {
   readonly mem: GpuMemory;
   readonly knobs: QualityKnobs;
   readonly colorFormat: GPUTextureFormat;
+  /** The canvas is composited premultiplied: the scene clears to alpha 0 and keeps its coverage (RendererOptions). */
+  readonly transparent: boolean;
   readonly forward: ForwardPipelines;
   /** Depth-only shadow pipelines (null when the tier has no shadow maps). */
   readonly shadowPipelines: ShadowPipelines | null;
@@ -124,7 +128,9 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   const device = gpu.device;
   const cache = createPipelineCache(device);
   const mem = createMemory();
-  const colorFormat: GPUTextureFormat = gpu.caps.hdrCompact ? 'rg11b10ufloat' : 'rgba16float';
+  // rg11b10ufloat has no alpha channel: a transparent canvas keeps its coverage in rgba16float.
+  const transparent = opts.transparent ?? false;
+  const colorFormat: GPUTextureFormat = gpu.caps.hdrCompact && !transparent ? 'rg11b10ufloat' : 'rgba16float';
   const sampleCount = knobs.msaa;
   const timer = createGpuTimer(device, mem, gpu.caps.timestampQuery && opts.timestamps !== false, PASS_COUNT);
   const frame = createFrameUniforms(device, mem);
@@ -135,9 +141,9 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   const { forward, ready: forwardReady } = createForwardPipelines(cache, colorFormat, sampleCount);
   const compiled = Promise.all([
     forwardReady,
-    initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT]),
+    initOutputPass(cache, gpu.format, frame.buffer, timer.writes[PASS_OUTPUT], transparent),
     createMipGenerator(cache),
-    initPostPipelines(cache, mem, post, colorFormat, sampleCount),
+    initPostPipelines(cache, mem, post, colorFormat, sampleCount, transparent),
     knobs.shadowMapSize > 0 ? createShadowPipelines(cache, forward) : Promise.resolve(null),
     initAmbientPass(cache),
   ]);
@@ -153,7 +159,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   stats.timestampQuery = timer.enabled;
   const targets = createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField);
   return {
-    gpu, device, cache, mem, knobs, colorFormat, forward, shadowPipelines, output, post, ambient, mips, frame, res,
+    gpu, device, cache, mem, knobs, colorFormat, transparent, forward, shadowPipelines, output, post, ambient, mips, frame, res,
     environments: createEnvironmentStore(device, mem, res, mips, knobs.environmentSize, () => { stats.textureBytes = mem.textureBytes; }),
     reportError: (message: string): void => {
       if (gpu.onError !== null) gpu.onError(message);
@@ -161,7 +167,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
     },
     defaults: createMaterialDefaults(device, mem, knobs.anisotropy),
     targets, hdrTargets: targets, displayTargets: null,
-    fpass: initForwardPass(timer.writes[PASS_MAIN]),
+    fpass: initForwardPass(timer.writes[PASS_MAIN], transparent ? 0 : 1),
     timer, stats, history: createStatsHistory(),
     canvasTextures: [null, null, null], canvasViews: [null, null, null], canvasSlot: 0,
     submitList: [null as unknown as GPUCommandBuffer],
@@ -650,7 +656,9 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const encoder = device.createCommandEncoder();
   const clear = scene.clearColor;
   const targetClear = displayColor ? sceneToDisplay(displayClearColor, toneMapper, scene.exposure, clear[0], clear[1], clear[2]) : clear;
-  setClearColor(r.fpass, targetClear[0], targetClear[1], targetClear[2]);
+  // A transparent canvas clears to premultiplied nothing (alpha 0 is set once, initForwardPass).
+  if (r.transparent) setClearColor(r.fpass, 0, 0, 0);
+  else setClearColor(r.fpass, targetClear[0], targetClear[1], targetClear[2]);
   const shadowPasses = encodeShadows(scene.shadows, encoder);
   const ambientMade = ambientCube.dirty;
   if (ambientMade) encodeAmbient(r.ambient, ambientCube, encoder);

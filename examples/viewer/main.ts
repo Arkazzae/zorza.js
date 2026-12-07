@@ -53,7 +53,7 @@
 //   ambientpulse=1   test: nudge Scene.ambient.direction every frame, so every frame remakes the ambient cube (its GPU
 //                    time is stats.gpuMs.ambient and gpuPassMean.ambient; the picture does not change)
 //   fog=1|0     build any scene with fog (SceneOptions.fog; colour 0.35,0.38,0.42, density 0.03 unless the scene has its
-//               own), or scene=fog without it; fogdensity=d fogcolor=r,g,b (linear);
+//               own), or scene=fog without it; fogdensity=d fogcolor=r,g,b (linear); fogspace=hdr|srgb (FogDesc.space);
 //               with ab=fog the scene is built a second time without fog and the two are drawn in turn (ab= below);
 //               ab=fogaa builds the second one with the same fog (the A/A control of that measurement)
 //   stretch=1        list every mesh in SceneOptions.stretch (any scene): its instances draw through the stretch twins,
@@ -71,6 +71,8 @@
 //               show lets the output pass read opaqueColor instead of the scene colour (compare with blend=0)
 //   blend=0     test: draw only what part A draws, no glass and no blended item (the frame split=show shows, in one pass)
 //   clear=r,g,b background where nothing is drawn (Scene.clearColor, linear; default 0.012,0.010,0.009)
+//   transparent=black|white|checker   a transparent canvas (EngineOptions.transparent) over that page background
+//               (checker: 16-pixel squares of white and mid grey); clear= is then unused
 // Post chain (Engine.post; each overrides the scene's defaults):
 //   post=0            every effect off (tone mapping and dither stay)
 //   tonemap=neutral|aces|agx|none   bloom=0..1  bloomradius=0..1   vignette=0..1   grain=0..1   dither=LSB
@@ -152,6 +154,9 @@ const hold = Number(params.get('hold') ?? 300);
 const showHud = params.get('hud') !== '0' && !shot;
 const fixedCam = params.get('cam')?.split(',').map(Number) ?? null;
 const warmup = Math.max(3, Number(params.get('warmup') ?? 3));
+const pageBackgrounds = new Map([['black', '#000'], ['white', '#fff'], ['checker', 'repeating-conic-gradient(#fff 0 25%, #808080 0 50%) 0 0 / 32px 32px']]);
+const transparentPage = params.has('transparent') ? pageBackgrounds.get(params.get('transparent')!) : undefined;
+if (params.has('transparent') && transparentPage === undefined) throw new Error('transparent= takes black, white or checker');
 
 /** Applies the post URL switches over the scene's defaults. */
 async function applyPostParams(engine: Engine): Promise<void> {
@@ -219,7 +224,9 @@ function fail(message: string): void {
 
 async function main(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
+  if (transparentPage !== undefined) document.documentElement.style.background = document.body.style.background = transparentPage;
   const engine: Engine = await createEngine(canvas, {
+    transparent: transparentPage !== undefined,
     backend: (params.get('backend') ?? undefined) as EngineOptions['backend'],
     tier,
     fixedDt: shot ? 1 / 60 : 0,
@@ -291,6 +298,7 @@ async function main(): Promise<void> {
     ...(demo.options.fog ?? { color: [0.35, 0.38, 0.42], density: 0.03 }),
     ...(params.has('fogdensity') ? { density: Number(params.get('fogdensity')) } : {}),
     ...(fogColor && fogColor.length === 3 ? { color: fogColor } : {}),
+    ...(params.has('fogspace') ? { space: params.get('fogspace') as 'hdr' | 'srgb' } : {}),
   };
   const listAll = params.get('stretch') === '1' ? { stretch: true } : {};
   const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog, ...listAll });

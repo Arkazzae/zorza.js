@@ -9,7 +9,7 @@
 
 import { linkProgram } from '../../gpu/gl.ts';
 import { createGlTexture, release, type GlOwner, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
-import { bloomFragmentGlsl, EXPOSURE_FRAGMENT_GLSL } from '../../../shaders/gl/bloom.glsl.ts';
+import { bloomFragmentGlsl, EXPOSURE_FRAGMENT_GLSL, EXPOSURE_TRANSPARENT_GLSL } from '../../../shaders/gl/bloom.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { bloomMipSizes, PostStruct } from '../post-settings.ts';
 import { POST_BINDING } from './programs.ts';
@@ -37,7 +37,7 @@ export interface GlBloom {
 }
 
 /** Links the four programs (engine creation: no compile at the first frame that turns bloom on). */
-export function createGlBloom(gl: WebGL2RenderingContext, maxMips: number, divisor: number): GlBloom {
+export function createGlBloom(gl: WebGL2RenderingContext, maxMips: number, divisor: number, transparent = false): GlBloom {
   const link = (label: string, fragment: string, units: Readonly<Record<string, number>>): WebGLProgram => {
     const program = linkProgram(gl, label, OUTPUT_VERTEX_GLSL, fragment);
     gl.useProgram(program);
@@ -47,10 +47,12 @@ export function createGlBloom(gl: WebGL2RenderingContext, maxMips: number, divis
   };
   const programs: WebGLProgram[] = [];
   try {
-    programs.push(link('bloom first', bloomFragmentGlsl('first'), { src: 0 }));
-    programs.push(link('bloom down', bloomFragmentGlsl('down'), { src: 0 }));
+    // A transparent canvas's downsamples also carry the coverage its meter weights by.
+    programs.push(link('bloom first', bloomFragmentGlsl('first', transparent), { src: 0 }));
+    programs.push(link('bloom down', bloomFragmentGlsl('down', transparent), { src: 0 }));
     programs.push(link('bloom up', bloomFragmentGlsl('up'), { src: 0 }));
-    programs.push(link('auto exposure', EXPOSURE_FRAGMENT_GLSL, { src: 0, state: 1 }));
+    // A transparent canvas meters by coverage (EXPOSURE_TRANSPARENT_GLSL).
+    programs.push(link('auto exposure', transparent ? EXPOSURE_TRANSPARENT_GLSL : EXPOSURE_FRAGMENT_GLSL, { src: 0, state: 1 }));
   } catch (error) {
     for (const p of programs) gl.deleteProgram(p);
     throw error;

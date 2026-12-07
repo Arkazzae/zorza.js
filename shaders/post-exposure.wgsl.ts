@@ -5,10 +5,11 @@
 // output pass reads. State lives in a 4-float storage buffer:
 //   [0] adapted log2 luminance, [1] multiplier, [2] 1 once initialised, [3] metered log2 luminance.
 
+import { editText } from './edit-text.ts';
 import fullscreen from './fullscreen.wgsl.ts';
 import { POST_WGSL } from '../src/render/post-settings.ts';
 
-export default /* wgsl */ `
+const EXPOSURE_WGSL: string = /* wgsl */ `
 ${POST_WGSL}
 ${fullscreen}
 
@@ -46,4 +47,18 @@ fn fs_exposure(v: FullscreenOut) -> @location(0) vec4f {
   state[3] = metered;
   return vec4f(0.0);
 }
-` as string;
+`;
+export default EXPOSURE_WGSL;
+
+/**
+ * The meter of a transparent canvas (EngineOptions.transparent): the bloom chain holds premultiplied colour with the
+ * scene's coverage in alpha (bloom.wgsl.ts BLOOM_TRANSPARENT_WGSL), so each texel meters its straight luminance,
+ * weighted by its coverage: what nothing covered does not count. With nothing drawn, the adapted value holds.
+ */
+export const EXPOSURE_TRANSPARENT_WGSL: string = editText(EXPOSURE_WGSL, [
+  ['      let c = textureSampleLevel(src, srcSampler, uv, 0.0).rgb;\n',
+    '      let texel = textureSampleLevel(src, srcSampler, uv, 0.0);\n      let c = texel.rgb;\n', 1],
+  ['      sum += log2(clamp(l, 1e-5, 6e4)) * w;\n      wsum += w;\n',
+    '      if (texel.a > 0.0) {\n        sum += log2(clamp(l / texel.a, 1e-5, 6e4)) * w * texel.a;\n        wsum += w * texel.a;\n      }\n', 1],
+  ['  let metered = sum / wsum;', '  let metered = select(state[0], sum / wsum, wsum > 0.0);', 1],
+], 'post-exposure.wgsl.ts transparent');

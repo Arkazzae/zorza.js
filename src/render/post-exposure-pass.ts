@@ -4,7 +4,7 @@
 // readback, latency or garbage. The buffer exists even without the pass so
 // the output layout never changes.
 
-import exposureWgsl from '../../shaders/post-exposure.wgsl.ts';
+import exposureWgsl, { EXPOSURE_TRANSPARENT_WGSL } from '../../shaders/post-exposure.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, createTexture, type GpuMemory } from '../gpu/resources.ts';
 
@@ -25,16 +25,18 @@ export function createExposureState(device: GPUDevice, mem: GpuMemory): GPUBuffe
   return createBuffer(device, mem, 'exposure state', 16, GPUBufferUsage.STORAGE);
 }
 
-export async function initExposurePass(cache: PipelineCache, mem: GpuMemory): Promise<ExposurePass> {
+/** `transparent`: a transparent canvas's meter, which leaves out what nothing covered (EXPOSURE_TRANSPARENT_WGSL). */
+export async function initExposurePass(cache: PipelineCache, mem: GpuMemory, transparent = false): Promise<ExposurePass> {
   const device = cache.device;
-  const module = shaderModule(cache, 'post.exposure', exposureWgsl);
+  const name = transparent ? 'post.exposure.transparent' : 'post.exposure';
+  const module = shaderModule(cache, name, transparent ? EXPOSURE_TRANSPARENT_WGSL : exposureWgsl);
   const layout = bindGroupLayout(cache, 'post.exposure.group0', [
     { binding: 0, visibility: FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
     { binding: 1, visibility: FRAGMENT, sampler: { type: 'filtering' } },
     { binding: 2, visibility: FRAGMENT, buffer: { type: 'uniform' } },
     { binding: 3, visibility: FRAGMENT, buffer: { type: 'storage' } },
   ]);
-  const pipeline = await renderPipeline(cache, 'post.exposure', {
+  const pipeline = await renderPipeline(cache, name, {
     layout: pipelineLayout(cache, 'post.exposure', [layout]),
     vertex: { module, entryPoint: 'vs_fullscreen' },
     // The shader writes the storage buffer only; the 1×1 target exists because a render pass needs an attachment.

@@ -10,6 +10,7 @@
 import { PostStruct } from '../../src/render/post-settings.ts';
 import { glslBlock } from '../../src/render/struct-layout.ts';
 import { GLSL_HEADER } from './common.glsl.ts';
+import { editText } from '../edit-text.ts';
 
 export type BloomStage = 'first' | 'down' | 'up';
 
@@ -92,10 +93,43 @@ void main() {
 `,
 };
 
-/** The fragment stage of one bloom pass. */
-export function bloomFragmentGlsl(stage: BloomStage): string {
-  return `${PREFIX}${DOWN13_GLSL}${MAIN[stage]}`;
+/**
+ * The fragment stage of one bloom pass. `transparent`: a transparent canvas's downsamples also carry the scene's coverage
+ * in alpha (bloom.wgsl.ts BLOOM_TRANSPARENT_WGSL); its upsample is the opaque one.
+ */
+export function bloomFragmentGlsl(stage: BloomStage, transparent = false): string {
+  const text = `${PREFIX}${DOWN13_GLSL}${MAIN[stage]}`;
+  if (!transparent || stage === 'up') return text;
+  return editText(text, [...TRANSPARENT_BLOOM_EDITS[stage]], `bloom.glsl.ts transparent ${stage}`);
 }
+
+const ALPHA_GLSL = `
+// A transparent canvas: the scene's coverage with down13's box weights (bloom.wgsl.ts BLOOM_TRANSPARENT_WGSL).
+float tapA(vec2 uv, vec2 uvMax) { return textureLod(src, min(uv, uvMax), 0.0).a; }
+
+float down13Alpha(vec2 uv, vec2 o, vec2 uvMax) {
+  float centre = tapA(uv + vec2(-1.0, -1.0) * o, uvMax) + tapA(uv + vec2(1.0, -1.0) * o, uvMax)
+    + tapA(uv + vec2(-1.0, 1.0) * o, uvMax) + tapA(uv + vec2(1.0, 1.0) * o, uvMax);
+  float corners = tapA(uv + vec2(-2.0, -2.0) * o, uvMax) + tapA(uv + vec2(2.0, -2.0) * o, uvMax)
+    + tapA(uv + vec2(-2.0, 2.0) * o, uvMax) + tapA(uv + vec2(2.0, 2.0) * o, uvMax);
+  float edges = tapA(uv + vec2(0.0, -2.0) * o, uvMax) + tapA(uv + vec2(-2.0, 0.0) * o, uvMax)
+    + tapA(uv + vec2(2.0, 0.0) * o, uvMax) + tapA(uv + vec2(0.0, 2.0) * o, uvMax);
+  return centre * 0.125 + corners * (1.0 / 32.0) + edges * (2.0 / 32.0) + tapA(uv, uvMax) * (4.0 / 32.0);
+}
+`;
+
+const TRANSPARENT_BLOOM_EDITS: Record<'first' | 'down', readonly (readonly [string, string, number])[]> = {
+  first: [
+    ['\nvoid main() {', `${ALPHA_GLSL}\nvoid main() {`, 1],
+    ['  fragColor = vec4(finite(c.r, m.r), finite(c.g, m.g), finite(c.b, m.b), 1.0);',
+      '  fragColor = vec4(finite(c.r, m.r), finite(c.g, m.g), finite(c.b, m.b), down13Alpha(uv * post.sceneUv.xy, post.bloom.zw, post.sceneUv.zw));', 1],
+  ],
+  down: [
+    ['\nvoid main() {', `${ALPHA_GLSL}\nvoid main() {`, 1],
+    ['  fragColor = vec4(down13(vec2(v_uv.x, 1.0 - v_uv.y), o, vec2(1.0), false), 1.0);',
+      '  vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);\n  fragColor = vec4(down13(uv, o, vec2(1.0), false), down13Alpha(uv, o, vec2(1.0)));', 1],
+  ],
+};
 
 /**
  * Auto exposure: one fragment into a 1×1 RGBA32F state texture, reading the previous one (`state`, the WebGPU storage
@@ -130,3 +164,12 @@ void main() {
   fragColor = vec4(adapted, clamp(post.exposure.x / exp2(adapted), post.exposure.y, post.exposure.z), 1.0, metered);
 }
 `;
+
+/** The meter of a transparent canvas: post-exposure.wgsl.ts EXPOSURE_TRANSPARENT_WGSL. */
+export const EXPOSURE_TRANSPARENT_GLSL: string = editText(EXPOSURE_FRAGMENT_GLSL, [
+  ['      vec3 c = textureLod(src, uv, 0.0).rgb;\n', '      vec4 texel = textureLod(src, uv, 0.0);\n      vec3 c = texel.rgb;\n', 1],
+  ['      sum += log2(clamp(l, 1e-5, 6e4)) * w;\n      wsum += w;\n',
+    '      if (texel.a > 0.0) {\n        sum += log2(clamp(l / texel.a, 1e-5, 6e4)) * w * texel.a;\n        wsum += w * texel.a;\n      }\n', 1],
+  ['  float metered = sum / wsum;\n  vec4 s = texelFetch(state, ivec2(0), 0);\n',
+    '  vec4 s = texelFetch(state, ivec2(0), 0);\n  float metered = wsum > 0.0 ? sum / wsum : s.x;\n', 1],
+], 'bloom.glsl.ts transparent exposure');

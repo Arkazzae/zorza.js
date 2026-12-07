@@ -140,6 +140,16 @@ export interface EngineOptions {
   /** Disable timestamp queries even when available. */
   timestamps?: boolean;
   /**
+   * Let the page show through the canvas where nothing is drawn (default false). The scene is cleared to alpha 0
+   * (Scene.clearColor is not used) and the canvas receives premultiplied colour: opaque surfaces cover it, blended
+   * ones by their alpha, antialiased edges by their coverage. Post-processing keeps that coverage: bloom and depth of
+   * field are not drawn past it, auto exposure meters only what was drawn, and glass shows black where nothing was
+   * drawn behind it. Additive surfaces and additive particles cover nothing, and the engine never writes colour above
+   * alpha, so they add light only over what was drawn. On WebGPU it keeps the scene in rgba16float even where
+   * rg11b10ufloat is renderable.
+   */
+  transparent?: boolean;
+  /**
    * Uncaptured GPU errors and device loss (each counted in stats.gpuErrors), and problems found during a frame that
    * must not throw there, such as a bad value written to Scene.ambient (reported once per bad value). Default: the console.
    */
@@ -344,7 +354,8 @@ export interface Scene {
   envIntensity: number;
   /**
    * Background where nothing is drawn: linear scene-referred RGB (three numbers; write the
-   * components), exposed and tone-mapped like the scene. Default (0.012, 0.010, 0.009).
+   * components), exposed and tone-mapped like the scene. Default (0.012, 0.010, 0.009). Not used by a transparent
+   * engine (EngineOptions.transparent), whose background is the page.
    */
   readonly clearColor: Float64Array;
   /**
@@ -724,6 +735,8 @@ function destroyedEngine(what: string): never {
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
   const output = takeRenderOutput(options);
   const knobs = knobsFor(options.tier);
+  const transparent = options.transparent ?? false;
+  if (typeof transparent !== 'boolean') fail(`createEngine: transparent must be a boolean, not ${JSON.stringify(transparent)}`);
   // 'webgpu' unless asked: until the WebGL 2 renderer draws lit content, 'auto' would trade a clear start-up
   // failure for a load failure in every lit game (docs/development/plan-0.6.0.md makes 'auto' the default later).
   const preference = options.backend ?? 'webgpu';
@@ -737,14 +750,15 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     backend: preference, powerPreference: options.gpu?.powerPreference, onError: options.onError,
     // One list for both backends: WebGPU feature names and WebGL 2 extension names do not overlap.
     disableFeatures: options.gpu?.disableFeatures, disableExtensions: options.gpu?.disableFeatures,
+    alphaMode: transparent ? 'premultiplied' : 'opaque',
     // The WebGL 2 renderer draws into its own targets and writes the canvas once, in the output pass.
-    glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
+    glAttributes: { alpha: transparent, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
   });
   let backend: RenderBackend;
   try {
     backend = opened.gpu
-      ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps })
-      : await (await import('./render/gl/renderer.ts')).createGlBackend(opened.gl, knobs);
+      ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps, transparent })
+      : await (await import('./render/gl/renderer.ts')).createGlBackend(opened.gl, knobs, { transparent });
   } catch (e) {
     // A failed start-up keeps no device and lets go of the context.
     if (opened.gpu) destroyGpu(opened.gpu);

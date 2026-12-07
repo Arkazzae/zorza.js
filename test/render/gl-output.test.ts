@@ -238,6 +238,23 @@ test('webgl2 auto exposure: meters the smallest level into the other 1×1 state,
   assert.deepEqual(fake.named('blendFunc'), []);
   assert.equal(fake.named('viewport').filter(c => c[3] === 1 && c[4] === 1).length, 2, 'the 1 × 1 level and the state');
   assert.deepEqual(errors, []);
+  // Each frame reads the state the frame before wrote, and writes the other one.
+  const passes: { read: unknown; write: unknown }[] = [];
+  for (let frame = 0; frame < 3; frame++) {
+    fake.calls.length = 0;
+    engine.frame(scene, camera, 32 + frame * 16);
+    // The second 1 × 1 viewport: the first is the chain's smallest level.
+    const metering = fake.calls.findLastIndex(c => c[0] === 'viewport' && c[3] === 1 && c[4] === 1);
+    const draw = fake.calls.findIndex((c, i) => i > metering && c[0] === 'drawArrays');
+    const fbo = fake.calls.findLast((c, i) => i < draw && c[0] === 'bindFramebuffer')![2];
+    const unit1 = fake.calls.findLastIndex((c, i) => i < draw && c[0] === 'activeTexture' && c[1] === gl.TEXTURE1);
+    const read = fake.calls.find((c, i) => i > unit1 && c[0] === 'bindTexture')![2];
+    passes.push({ read, write: fbo });
+  }
+  assert.notEqual(passes[0].write, passes[1].write, 'the target alternates');
+  assert.equal(passes[0].write, passes[2].write);
+  assert.notEqual(passes[0].read, passes[1].read, 'and so does the state read');
+  assert.equal(passes[0].read, passes[2].read);
   engine.destroy();
 });
 

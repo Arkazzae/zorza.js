@@ -17,6 +17,7 @@ import {
   PostStruct,
 } from '../../src/render/post-settings.ts';
 import { glslBlock } from '../../src/render/struct-layout.ts';
+import { editText } from '../edit-text.ts';
 import { FRAME_GLSL, GLSL_HEADER } from './common.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';
 
@@ -35,9 +36,35 @@ void main() {
 
 /**
  * The output fragment stage. `rangeCompressed`: the scene target holds c / (1 + max(c)) (forward.glsl.ts
- * RANGE_COMPRESSED: an 8-bit target), which the pass inverts first.
+ * RANGE_COMPRESSED: an 8-bit target), which the pass inverts first. `transparent`: the transparent canvas's variant,
+ * output.wgsl.ts OUTPUT_TRANSPARENT_WGSL; a tap is made straight before it is decoded, since the compressed range
+ * was premultiplied after compression.
  */
-export function outputFragmentGlsl(rangeCompressed: boolean): string {
+export function outputFragmentGlsl(rangeCompressed: boolean, transparent = false): string {
+  const text = opaqueFragmentGlsl(rangeCompressed);
+  return transparent ? editText(text, TRANSPARENT_EDITS, 'output.glsl.ts transparent') : text;
+}
+
+const TRANSPARENT_EDITS: readonly (readonly [string, string, number])[] = [
+  [`vec3 sceneTap(vec2 tc) {
+  return decodeScene(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).rgb);
+}`, `// Premultiplied scene colour made straight; black where nothing was drawn.
+vec3 straight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
+
+vec3 sceneTap(vec2 tc) {
+  return decodeScene(straight(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0)));
+}`, 1],
+  ['  vec3 hdr;\n', '  vec3 hdr;\n  float alpha;\n', 1],
+  ['    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0).rgb);\n',
+    '    vec4 texel = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0);\n    hdr = decodeScene(straight(texel));\n    alpha = texel.a;\n', 1],
+  ['    if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }\n',
+    '    if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }\n' +
+    '    alpha = textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).a;\n', 1],
+  ['  if (debugRampOn) { hdr = debugRamp(v_uv); }', '  if (debugRampOn) { hdr = debugRamp(v_uv); alpha = 1.0; }', 1],
+  ['  fragColor = vec4(srgb, 1.0);', '  fragColor = vec4(clamp(srgb, 0.0, 1.0) * alpha, alpha);', 1],
+];
+
+function opaqueFragmentGlsl(rangeCompressed: boolean): string {
   return `${GLSL_HEADER}${rangeCompressed ? '#define RANGE_COMPRESSED\n' : ''}
 ${FRAME_GLSL}
 ${glslBlock(PostStruct, 'post')}
