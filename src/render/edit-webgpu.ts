@@ -20,15 +20,16 @@
 // free for the edits after it. An edit whose live materials need more slots than the set has grows it (edit-grow.ts).
 
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
-import { freeRange, type ArenaPool, type ArenaRange } from './arena-pages.ts';
-import { buildMeshArena, type GeometryTable, type MeshArena } from './meshes.ts';
+import { copyArenaFree, freeRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { buildMeshArena, type MeshArena } from './meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
 import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
 import { prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
-import { moveMeshRows, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
+import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
+import { forgetMesh } from './dynamic-draws.ts';
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
@@ -81,7 +82,10 @@ async function prepareMeshes(
   const vertexPools = edits === null ? [] : edits.vertexPools.map(clonePool), indexPools = edits === null ? [] : edits.indexPools.map(clonePool);
   const opened: { vertex: boolean; slot: number; buffer: GPUBuffer }[] = [], emptied: { vertex: boolean; slot: number }[] = [];
   const ranges: { vertex: ArenaRange; index: ArenaRange }[] = [];
-  if (edits === null) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, arena: scene.arena, vertexPages: [], indexPages: [] };
+  if (edits === null) {
+    return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, arena: scene.arena, vertexPages: [], indexPages: [], indices: [], free: { meshes: [], rows: [] } };
+  }
+  const free = copyArenaFree(edits.arenaFree);
   for (const index of plan.release.meshes) {
     const at = edits.meshRanges[index];
     // A mesh of the build keeps its bytes in page 0, which never shrinks.
@@ -90,7 +94,7 @@ async function prepareMeshes(
     if (freeRange(vertexPools[layout], at.vertex)) emptied.push({ vertex: true, slot: at.vertex.page * 2 + layout });
     if (freeRange(indexPools[format], at.index)) emptied.push({ vertex: false, slot: at.index.page * 2 + format });
   }
-  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, ...arenaAfter(scene, null, opened, emptied) };
+  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, free, ...arenaAfter(scene, null, opened, emptied, free) };
   descs.forEach((m, k) => {
     const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
       : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
@@ -124,55 +128,38 @@ async function prepareMeshes(
     endLoad(r.cache);
   }
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
-  const rowsAfter = scene.arena.geometry.count + tables.geometry.count;
-  if (rowsAfter > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rowsAfter} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
   const pages = { vertexPools, indexPools, opened, vertexPages: [...edits.vertexPages], indexPages: [...edits.indexPages] };
   descs.forEach((m, k) => {
     const at = placeMeshBytes(r, scene, pages, mem, m, tables.meshLayout[k], tables.geometry.indexFormat[tables.firstGeometry[k]]);
     ranges.push(at);
     moveMeshRows(tables, k, m, at);
   });
-  return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied, ...arenaAfter(scene, tables, opened, emptied) };
+  const after = arenaAfter(scene, tables, opened, emptied, free);
+  // The sort keys hold a row in KEY_GEOMETRY_BITS: rows released meshes gave back are taken first.
+  const rows = after.arena.geometry.count;
+  if (rows > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rows} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
+  return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied, free, ...after };
 }
 
-/** The scene's arena with `t` (the added meshes' tables, moved to their ranges) joined on, and its page arrays after. */
+/**
+ * The scene's arena with `t` (the added meshes' tables, moved to their ranges) placed in it, at entries `free` gives
+ * back first (placeInArena), and its page arrays after.
+ */
 function arenaAfter(
-  scene: RenderScene, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], emptied: PreparedMeshes['emptied'],
-): Pick<PreparedMeshes, 'arena' | 'vertexPages' | 'indexPages'> {
+  scene: RenderScene, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], emptied: PreparedMeshes['emptied'], free: ArenaFree,
+): Pick<PreparedMeshes, 'arena' | 'vertexPages' | 'indexPages' | 'indices'> {
   const edits = scene.edits!, vertexPages = [...edits.vertexPages], indexPages = [...edits.indexPages];
   for (const o of opened) (o.vertex ? vertexPages : indexPages)[o.slot] = o.buffer;
   for (const e of emptied) (e.vertex ? vertexPages : indexPages)[e.slot] = null;
-  const live = scene.arena;
-  if (t === null) return { arena: live, vertexPages, indexPages };
-  const g = live.geometry, rows = g.count, base = live.submeshCount.length, tg = t.geometry;
-  const geometry = { ...g } as Mutable<GeometryTable>;
-  const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
-  for (const key of ['layout', 'indexFormat', 'firstIndex', 'indexCount', 'baseVertex', 'material', 'features', 'morph', 'vertexSlot', 'indexSlot']) {
-    gr[key] = joined(gr[key].subarray(0, rows) as Typed, tr[key].subarray(0, tg.count) as Typed);
-  }
-  geometry.mesh = joined(g.mesh.subarray(0, rows), Uint32Array.from(tg.mesh.subarray(0, tg.count), (k) => base + k));
-  geometry.count = rows + tg.count;
-  const arena = { ...live, geometry } as Mutable<MeshArena<GPUBuffer>>;
-  arena.firstGeometry = joined(live.firstGeometry, t.firstGeometry.map((f) => f + rows));
-  arena.twinGeometry = joined(live.twinGeometry, t.twinGeometry);
-  const ar = arena as unknown as Record<string, Typed>, lr = live as unknown as Record<string, Typed>, at = t as unknown as Record<string, Typed>;
-  for (const key of ARENA_MESH_TABLES) ar[key] = joined(lr[key], at[key]);
-  return { arena, vertexPages, indexPages };
+  if (t === null) return { arena: scene.arena, vertexPages, indexPages, indices: [] };
+  return { ...placeInArena(scene.arena, t, free), vertexPages, indexPages };
 }
 
-/** The arena's per-mesh tables an edit joins on (besides firstGeometry and twinGeometry). */
+/** The arena's per-mesh tables an edit installs (besides firstGeometry and twinGeometry). */
 const ARENA_MESH_TABLES = ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout'] as const;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array;
-
-/** `a` and then `b`, in a new array of `a`'s kind. */
-function joined<T extends Typed>(a: T, b: T): T {
-  const out = new (a.constructor as new (n: number) => T)(a.length + b.length);
-  out.set(a);
-  out.set(b, a.length);
-  return out;
-}
 
 /** Appends the prepared meshes to the scene's arena, in place, and hands every DrawResources the page buffers. */
 function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
@@ -185,6 +172,8 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
   edits.vertexPages.splice(0, edits.vertexPages.length, ...m.vertexPages);
   edits.indexPages.splice(0, edits.indexPages.length, ...m.indexPages);
   const t = m.tables, a = scene.arena as Mutable<MeshArena<GPUBuffer>>, base = a.submeshCount.length;
+  edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
+  edits.arenaFree.rows.splice(0, edits.arenaFree.rows.length, ...m.free.rows);
   if (m.arena !== scene.arena) {
     // The prepared arena's arrays (added meshes, a statics edit's merged meshes and late uploads), installed in place:
     // everything that holds the arena or its geometry table reads them.
@@ -196,8 +185,10 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
   }
   if (t !== null) {
     m.descs.forEach((desc, k) => {
-      const content = m.first + k;
-      edits.meshArena[content] = base + k;
+      const content = m.first + k, at = m.indices[k];
+      edits.meshArena[content] = at;
+      // An index a released mesh had: no released instance slot keeps what it held of that mesh.
+      if (at < base) forgetMesh(scene.dynamic, at);
       edits.meshes[content] = desc;
       edits.meshRanges[content] = m.ranges[k];
       if (!edits.meshNames.has(desc.name)) edits.meshNames.set(desc.name, content);
@@ -470,11 +461,13 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
   }
   publishMeshes(scene, prepared.meshes);
   if (prepared.statics !== null) publishStatics(r, scene, prepared.statics);
-  // A released mesh is one nothing draws or spawns any more: its rows stay, its content index leaves the scene.
+  // A released mesh is one nothing draws or spawns any more: its content index leaves the scene, and the arena index and
+  // rows of one an edit added are free for the edits after this one (the build's stay).
   if (edits !== null) {
     for (const index of plan.release.meshes) {
       const a = edits.meshArena[index];
       if (a >= 0) scene.arena.uploaded[a] = 0;
+      if (a >= 0 && edits.meshRanges[index] !== undefined) freeArenaMesh(edits.arenaFree, scene.arena, a);
       edits.meshArena[index] = -1;
       delete edits.meshes[index];
       delete edits.meshRanges[index];

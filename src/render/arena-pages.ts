@@ -102,3 +102,16 @@ export function poolBytes(pool: ArenaPool): { held: number; used: number } {
   for (const p of pool.pages) if (p !== null) { held += p.size; used += p.used; }
   return { held, used };
 }
+
+/**
+ * Arena entries edits may take again (RFC 24, Indices): the arena mesh indices, and the runs of geometry rows, of
+ * meshes edits added and released and of merged meshes a chunk recorded again gave back. The build's entries are not
+ * taken again: their number is the build's, and their rows are the ones the hook streams cover.
+ */
+export interface ArenaFree {
+  readonly meshes: number[];
+  readonly rows: { first: number; count: number }[];
+}
+
+/** A copy of `free` for a prepare to take from. */
+export const copyArenaFree = (free: ArenaFree): ArenaFree => ({ meshes: [...free.meshes], rows: free.rows.map((r) => ({ ...r })) });

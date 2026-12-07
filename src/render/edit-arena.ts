@@ -3,9 +3,9 @@
 
 import { fail } from '../core/assert.ts';
 import { createBuffer, type GpuMemory } from '../gpu/resources.ts';
-import { allocateRange, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { allocateRange, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import type { MeshDesc } from './content-types.ts';
-import { INDEX_U32, type MeshArena } from './meshes.ts';
+import { INDEX_U32, type GeometryTable, type MeshArena } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { strideOf } from './vertex-layout.ts';
 
@@ -30,6 +30,10 @@ export interface PreparedMeshes {
   arena: MeshArena<GPUBuffer>;
   vertexPages: (GPUBuffer | null)[];
   indexPages: (GPUBuffer | null)[];
+  /** The arena index of each added mesh. */
+  readonly indices: readonly number[];
+  /** The arena entries free for the rest of the prepare to take (placeInArena), the scene's until the edit publishes. */
+  readonly free: ArenaFree;
 }
 
 /**
@@ -73,3 +77,88 @@ export function moveMeshRows(tables: MeshArena<never>, k: number, m: MeshDesc, a
   tables.firstVertex[k] = at.vertex.offset / stride;
 }
 
+
+/** Takes `count` rows from the smallest run of `runs` that holds them; null when none does. */
+function takeRows(runs: { first: number; count: number }[], count: number): number | null {
+  let best = -1;
+  for (let k = 0; k < runs.length; k++) if (runs[k].count >= count && (best < 0 || runs[k].count < runs[best].count)) best = k;
+  if (best < 0) return null;
+  const run = runs[best], first = run.first;
+  run.first += count;
+  run.count -= count;
+  if (run.count === 0) runs.splice(best, 1);
+  return first;
+}
+
+/** Gives arena mesh `mesh` of `arena` back to `free`: its index and its rows, joined with the runs they touch. */
+export function freeArenaMesh(free: ArenaFree, arena: MeshArena<unknown>, mesh: number): void {
+  free.meshes.push(mesh);
+  let first = arena.firstGeometry[mesh], count = arena.submeshCount[mesh];
+  for (let k = free.rows.length - 1; k >= 0; k--) {
+    const r = free.rows[k];
+    if (r.first + r.count === first || first + count === r.first) {
+      first = Math.min(first, r.first);
+      count += r.count;
+      free.rows.splice(k, 1);
+    }
+  }
+  free.rows.push({ first, count });
+}
+
+type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array;
+/** The geometry table's per-row arrays. */
+const ROW_TABLES = ['layout', 'indexFormat', 'firstIndex', 'indexCount', 'baseVertex', 'material', 'features', 'morph', 'vertexSlot', 'indexSlot', 'mesh'] as const;
+/** The arena's per-mesh arrays besides firstGeometry and twinGeometry. */
+const MESH_TABLES = ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout'] as const;
+
+/**
+ * `arena` with the meshes of `t` (an arena of their own, rows from 0, already moved to their ranges) placed in it, in
+ * new arrays: each at an arena index `free` gives back (else after the last) and its rows at the smallest free run that
+ * holds them (else after the last row), taken from `free`. Returns that arena and the arena index of each mesh of `t`.
+ */
+export function placeInArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>, free: ArenaFree): { arena: MeshArena<GPUBuffer>; indices: number[] } {
+  const n = t.submeshCount.length;
+  if (n === 0) return { arena, indices: [] };
+  const meshes = arena.submeshCount.length, rows = arena.geometry.count;
+  const indices: number[] = [], firsts: number[] = [];
+  let nextMesh = meshes, nextRow = rows;
+  free.meshes.sort((a, b) => b - a);
+  for (let k = 0; k < n; k++) {
+    const subs = t.submeshCount[k];
+    indices.push(free.meshes.pop() ?? nextMesh++);
+    const first = takeRows(free.rows, subs);
+    firsts.push(first ?? nextRow);
+    if (first === null) nextRow += subs;
+  }
+  // Copies of the scene's arrays, as long as what is appended needs.
+  const copy = <T extends Typed>(a: T, used: number, length: number): T => {
+    const out = new (a.constructor as new (n: number) => T)(length);
+    out.set(a.subarray(0, Math.min(used, length)) as unknown as ArrayLike<number>);
+    return out;
+  };
+  const tg = t.geometry, geometry = { ...arena.geometry, count: nextRow } as Mutable<GeometryTable>;
+  const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
+  for (const key of ROW_TABLES) gr[key] = copy(gr[key], rows, nextRow);
+  const out = { ...arena, geometry } as Mutable<MeshArena<GPUBuffer>>;
+  const or = out as unknown as Record<string, Typed>, tt = t as unknown as Record<string, Typed>;
+  const per: Record<string, number> = {};
+  for (const key of MESH_TABLES) {
+    per[key] = tt[key].length / n;
+    or[key] = copy(or[key], meshes * per[key], nextMesh * per[key]);
+  }
+  out.firstGeometry = copy(arena.firstGeometry, meshes, nextMesh);
+  out.twinGeometry = copy(arena.twinGeometry, meshes, nextMesh);
+  for (let k = 0; k < n; k++) {
+    const a = indices[k], f = firsts[k], from = t.firstGeometry[k];
+    for (const key of MESH_TABLES) or[key].set(tt[key].subarray(k * per[key], (k + 1) * per[key]), a * per[key]);
+    out.firstGeometry[a] = f;
+    out.twinGeometry[a] = t.twinGeometry[k];
+    for (let s = 0; s < t.submeshCount[k]; s++) {
+      for (const key of ROW_TABLES) if (key !== 'mesh') gr[key][f + s] = tr[key][from + s];
+      geometry.mesh[f + s] = a;
+    }
+  }
+  return { arena: out, indices };
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };

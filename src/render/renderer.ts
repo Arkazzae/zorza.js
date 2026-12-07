@@ -33,7 +33,7 @@ import {
   type MaterialHook,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
-import { createArenaPool, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { createArenaPool, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { strideOf } from './vertex-layout.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, type FrameResources } from './environment.ts';
@@ -425,6 +425,8 @@ export interface SceneEdits {
   readonly boundsPad: number;
   /** The build's planning of the statics (static-world.ts planStatics), which a scene edit runs again on the chunks it touches. */
   readonly statics: SceneStaticEdits;
+  /** The arena entries edits may take again (arena-pages.ts ArenaFree). */
+  readonly arenaFree: ArenaFree;
   /** Where each mesh an edit added lies in the pools, by content index. */
   readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange } | undefined)[];
 }
@@ -669,7 +671,7 @@ async function buildRenderScene(
     // Page 0 of each pool is the build's buffer, all of it in use.
     vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
     indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
-    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad,
+    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad, arenaFree: { meshes: [], rows: [] },
     materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [],
     ...groupState(materials, content.materials.length), groupPlainKeys: [], freeGroups: [],
     statics: {

@@ -211,6 +211,8 @@ export interface StaticWorldInput {
   plan: StaticPlan;
   /** Arena mesh index of merged mesh 0. */
   mergedMeshBase: number;
+  /** The arena index of each merged mesh, when they are not at mergedMeshBase + k (a scene edit places them at free entries). */
+  mergedMeshIndex?: readonly number[];
   /** The scene's morph target deltas and the morph variants' group 2 (null without morph targets). */
   morph: MorphMeshes | null;
   morphLayout: GPUBindGroupLayout | null;
@@ -302,7 +304,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   for (const m of plan.merged) {
     // uv1 of merged meshes already holds atlas coordinates: identity placement, atlas kept for the flag.
     const lightmap = m.atlas >= 0 ? { atlas: m.atlas, scale: ONE2, offset: ZERO2 } : null;
-    add(m.chunk, input.mergedMeshBase + m.mesh, 0, m.tint, null, lightmap, m.lightMask, [m.material], 0);
+    add(m.chunk, input.mergedMeshIndex?.[m.mesh] ?? input.mergedMeshBase + m.mesh, 0, m.tint, null, lightmap, m.lightMask, [m.material], 0);
   }
 
   // Chunk-major order; inside a chunk, solid by state then blend by state.

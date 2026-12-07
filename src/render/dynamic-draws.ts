@@ -977,6 +977,14 @@ export function forgetReleasedItems(set: DynamicSet): void {
   }
 }
 
+/**
+ * Forgets the bucket the set keeps for arena mesh `mesh` (meshBucket, which lets a spawn skip its checks): a scene edit
+ * gave the index of a released mesh to another, whose submeshes, materials and kind are its own.
+ */
+export function forgetMesh(set: DynamicSet, mesh: number): void {
+  if (mesh < set.meshBucket.length) set.meshBucket[mesh] = -1;
+}
+
 /** Takes the oldest free slot of bucket b (which must hold one). */
 function popFree(set: DynamicSet, b: number): number {
   const slot = set.sigHead[b], o = slot * SLOT_INFO, next = set.slotInfo[o + S_NEXT];

@@ -7,6 +7,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { MeshDesc } from '../../src/render/content-types.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
+import { liveSlot } from '../../src/render/dynamic-draws.ts';
+import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const quad = (name: string, x: number): MeshDesc =>
@@ -196,6 +198,126 @@ test('webgpu: an added mesh takes the bounds pad the build gave every mesh for i
     assert.deepEqual([a.cullRadius[i], ...a.bounds.subarray(i * 4, i * 4 + 4), ...a.aabbs.subarray(i * 6, i * 6 + 6)], [want.cullRadius[0], ...want.bounds.subarray(0, 4), ...want.aabbs.subarray(0, 6)]);
     assert.ok(a.cullRadius[i] > 2, 'padded by the hook\'s 2 m');
     fresh.destroy();
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+/** Two submeshes over the quad's two triangles, both with material 0. */
+const pair = (name: string): MeshDesc => {
+  const q = quad(name, 0);
+  return { ...q, submeshes: [{ ...q.submeshes[0], indexCount: 3 }, { ...q.submeshes[0], firstIndex: 3, indexCount: 3 }] };
+};
+
+test('webgpu: a released added mesh gives its arena index and rows to the next meshes added', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content(), { editable: true });
+    const gpu = scene.internal;
+    let t = 0;
+    const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void): Promise<void> => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      await done;
+    };
+    let a = -1;
+    await publish((e) => { a = e.addMeshes([pair('a')]); });
+    const at = gpu.meshArena![a], rows = gpu.arena.geometry.count, first = gpu.arena.firstGeometry[at];
+    assert.equal(gpu.arena.submeshCount[at], 2);
+    scene.despawn(scene.spawn(a));
+    await publish((e) => e.release({ meshes: [a] }));
+    // A mesh of one submesh takes the index and the first of the two rows; the next takes the other row and a new index.
+    let b = -1, c = -1;
+    await publish((e) => { b = e.addMeshes([tri('b'), tri('c')]); c = b + 1; });
+    assert.equal(gpu.meshArena![b], at);
+    assert.equal(gpu.arena.firstGeometry[at], first);
+    assert.equal(gpu.arena.firstGeometry[gpu.meshArena![c]], first + 1);
+    assert.equal(gpu.arena.geometry.count, rows, 'no row added');
+    assert.deepEqual([gpu.arena.geometry.mesh[first], gpu.arena.geometry.mesh[first + 1]], [at, gpu.meshArena![c]]);
+    assert.equal(gpu.arena.submeshCount[at], 1);
+    // Both draw, and a spawn of the mesh in the reused index takes its own items, not the released mesh's.
+    scene.spawn(b);
+    scene.spawn(c);
+    engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: a hundred levels loaded and released take no more arena entries or rows than the first', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content(), { editable: true });
+    const gpu = scene.internal;
+    let t = 0, peak: [number, number] | null = null;
+    const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void): Promise<void> => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      await done;
+    };
+    for (let k = 0; k < 100; k++) {
+      // A level: a mesh placed twice (instanced) and a mesh placed once (merged into its chunk).
+      await publish((e) => {
+        const m = e.addMeshes([quad(`q${k}`, 0), tri(`t${k}`)], { group: 1 });
+        e.addStatics([{ mesh: m, position: [k % 3, 0, 0], group: 1 }, { mesh: m, position: [5, 0, 0], group: 1 }, { mesh: m + 1, position: [9, 0, 0], group: 1 }]);
+      });
+      const now: [number, number] = [gpu.arena.submeshCount.length, gpu.arena.geometry.count];
+      peak ??= now;
+      assert.ok(now[0] <= peak[0] + 2 && now[1] <= peak[1] + 2, `level ${k}: ${now} against ${peak}`);
+      await publish((e) => e.releaseGroup(1));
+    }
+    engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: a spawn of a mesh in a released mesh\'s arena index writes its own records, not the released one\'s', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content(), { editable: true });
+    const gpu = scene.internal;
+    let t = 0;
+    const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void): Promise<void> => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      await done;
+    };
+    let a = -1, b = -1;
+    await publish((e) => { a = e.addMeshes([tri('a')]); });
+    scene.despawn(scene.spawn(a));
+    engine.frame(scene, camera, t += 16);
+    await publish((e) => e.release({ meshes: [a] }));
+    // Another mesh of one submesh and the same material, in the same index and row, positioned elsewhere.
+    await publish((e) => { b = e.addMeshes([quad('b', 40)]); });
+    const at = gpu.meshArena![b];
+    assert.equal(at, 2);
+    const h = scene.spawn(b), it = gpu.dynamic.firstItem[liveSlot(gpu.dynamic, h)];
+    const record = gpu.dynamic.records.subarray(it * INSTANCE_FLOATS + I_POS_SCALE, it * INSTANCE_FLOATS + I_POS_SCALE + 3);
+    assert.deepEqual([...record], [...gpu.arena.meshInfo.subarray(at * MESH_FLOATS, at * MESH_FLOATS + 3)]);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {

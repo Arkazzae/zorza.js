@@ -19,13 +19,13 @@ import type { MeshDesc } from './content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
 import { FEATURE_GLASS, type MaterialSet } from './materials.ts';
 import { hookMeshProblem } from './hook-streams.ts';
-import { buildMeshArena, type GeometryTable, type MeshArena } from './meshes.ts';
+import { buildMeshArena, type GeometryTable } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { createDrawList } from './draw-list.ts';
 import { editStaticChunks, planChunk, type StaticChunks } from './static-edits.ts';
 import { staticAxes } from './static-merge.ts';
 import { buildStaticWorld, recordShadowBundles, type StaticWorld } from './static-world.ts';
-import { moveMeshRows, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
+import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array | Float64Array;
@@ -39,30 +39,7 @@ export interface PreparedStatics {
   readonly recorded: readonly { readonly chunk: number; readonly world: StaticWorld | null; readonly objects: OwnedGpuObject[]; readonly merged: ChunkMerged[] }[];
 }
 
-const join = <T extends Typed>(a: T, b: T): T => {
-  const out = new (a.constructor as new (n: number) => T)(a.length + b.length);
-  out.set(a);
-  out.set(b, a.length);
-  return out;
-};
 
-/** `arena` with the arena of `t` (meshes of their own, rows already moved to their ranges) joined on, in new arrays. */
-function joinArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>): MeshArena<GPUBuffer> {
-  const g = arena.geometry, rows = g.count, base = arena.submeshCount.length, tg = t.geometry;
-  const geometry = { ...g } as Mutable<GeometryTable>;
-  const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
-  for (const key of ['layout', 'indexFormat', 'firstIndex', 'indexCount', 'baseVertex', 'material', 'features', 'morph', 'vertexSlot', 'indexSlot']) {
-    gr[key] = join(gr[key].subarray(0, rows) as Typed, tr[key].subarray(0, tg.count) as Typed);
-  }
-  geometry.mesh = join(g.mesh.subarray(0, rows), Uint32Array.from(tg.mesh.subarray(0, tg.count), (k) => base + k));
-  geometry.count = rows + tg.count;
-  const out = { ...arena, geometry } as Mutable<MeshArena<GPUBuffer>>;
-  out.firstGeometry = join(arena.firstGeometry, t.firstGeometry.map((f) => f + rows));
-  out.twinGeometry = join(arena.twinGeometry, t.twinGeometry);
-  const or = out as unknown as Record<string, Typed>, ar = arena as unknown as Record<string, Typed>, at = t as unknown as Record<string, Typed>;
-  for (const key of ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout']) or[key] = join(ar[key], at[key]);
-  return out;
-}
 
 /** A static as the build resolves it (content-defaults.ts). */
 const resolveStatic = (s: EditPlan['addStatics']['descs'][number]): ResolvedStatic =>
@@ -124,25 +101,27 @@ export function prepareStatics(
       if (meshes.arena.uploaded[a] !== 0) continue;
       uploadLate(r, scene, meshes, mem, content[statics[si].mesh], a);
     }
-    // The chunk's merged meshes, written into the pools and joined onto the arena after its last mesh.
+    // The chunk's merged meshes, written into the pools and placed in the arena, at entries earlier ones gave back first.
     const merged: ChunkMerged[] = [];
-    const mergedBase = meshes.arena.submeshCount.length;
+    let mergedIndex: readonly number[] = [];
     if (alone.mergedMeshes.length > 0) {
       const t = buildMeshArena(alone.mergedMeshes, materials.count).tables;
-      alone.mergedMeshes.forEach((m, k) => {
-        const layout = t.meshLayout[k], format = t.geometry.indexFormat[t.firstGeometry[k]];
-        const at = placeMeshBytes(r, scene, meshes, mem, m, layout, format);
-        moveMeshRows(t, k, m, at);
-        merged.push({ arena: mergedBase + k, layout, format, ...at });
+      const at = alone.mergedMeshes.map((m, k) => {
+        const range = placeMeshBytes(r, scene, meshes, mem, m, t.meshLayout[k], t.geometry.indexFormat[t.firstGeometry[k]]);
+        moveMeshRows(t, k, m, range);
+        return range;
       });
-      meshes.arena = joinArena(meshes.arena, t);
+      const placed = placeInArena(meshes.arena, t, meshes.free);
+      meshes.arena = placed.arena;
+      mergedIndex = placed.indices;
+      at.forEach((range, k) => merged.push({ arena: placed.indices[k], layout: t.meshLayout[k], format: t.geometry.indexFormat[t.firstGeometry[k]], ...range }));
     }
     // The chunk alone, recorded with the build's function: buffers, a bind group and bundles of its own.
     const before = new Set(mem.owned.keys());
     // The morph tables name the build's meshes; a mesh added since has no targets.
     const morph = st.world.morph === null ? null : { ...st.world.morph, targets: padTargets(st.world.morph.targets, meshes.arena.submeshCount.length) };
     const world = buildStaticWorld({
-      ...st.world, morph, mem, arena: meshes.arena, materials, plan: alone, mergedMeshBase: mergedBase,
+      ...st.world, morph, mem, arena: meshes.arena, materials, plan: alone, mergedMeshBase: 0, mergedMeshIndex: mergedIndex,
       statics: statics.map((s) => ({ ...s, mesh: arenaOf(s.mesh) })),
       pages: { vertexPages: meshes.vertexPages, indexPages: meshes.indexPages },
     });
@@ -188,6 +167,8 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
   let filler: GPURenderBundle | null = null;
   for (const { chunk: c, world, objects, merged } of p.recorded) {
     for (const o of st.chunkObjects[c] ?? []) release(scene.mem, o);
+    // The merged meshes it had from an earlier edit: their arena entries are free for the edits after this one.
+    for (const old of st.chunkMerged[c] ?? []) freeArenaMesh(scene.edits!.arenaFree, scene.arena, old.arena);
     st.chunkObjects[c] = objects;
     st.chunkMerged[c] = merged;
     st.chunkResources[c] = world?.resources;

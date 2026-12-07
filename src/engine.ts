@@ -859,8 +859,9 @@ function createEditor(backend: RenderBackend, internal: SceneCore, content: Scen
     prepare: (plan) => backend.prepareEdit(internal, plan),
     publish: (prepared, plan) => {
       backend.publishEdit(internal, prepared, plan);
-      // A released material's slot may go to another material: no released instance slot keeps items drawn with it.
-      if (plan.release.materials.length > 0) forgetReleasedItems(internal.dynamic);
+      // A released material's slot, or a released mesh's arena index and rows, may go to another: no released instance
+      // slot keeps items drawn with them.
+      if (plan.release.materials.length > 0 || plan.release.meshes.length > 0) forgetReleasedItems(internal.dynamic);
     },
     discard: (prepared) => backend.discardEdit(prepared),
     uploadBytes: (prepared) => prepared.uploadBytes,
