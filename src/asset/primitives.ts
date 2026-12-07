@@ -144,7 +144,7 @@ export interface PolyhedronOptions {
 
 const TAU = Math.PI * 2;
 
-function finite(fn: string, name: string, v: number): number {
+export function finite(fn: string, name: string, v: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) fail(`${fn}: ${name} is ${v}, not a finite number`);
   return v;
 }
@@ -189,7 +189,7 @@ const LATHE_QUAD = [0, 2, 1, 3, 1, 2];
 const TORUS_QUAD = [2, 0, 3, 0, 1, 3];
 const CAPSULE_QUAD = [0, 1, 2, 1, 3, 2];
 
-class Surface {
+export class Surface {
   readonly positions: number[] = [];
   readonly normals: number[] = [];
   readonly uvs: number[] = [];
@@ -556,7 +556,7 @@ export function torusKnot(radius: number | TorusKnotOptions = 1, tube = 0.4, tub
 // ---------------------------------------------------------------------------
 // Surfaces from a profile or a path
 
-function vec2Of(where: string, p: Vec2Like): [number, number] {
+export function vec2Of(where: string, p: Vec2Like): [number, number] {
   let x: number, y: number;
   if (p !== null && typeof p === 'object' && 'x' in p && !('length' in p)) {
     x = p.x; y = p.y;

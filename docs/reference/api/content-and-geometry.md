@@ -105,6 +105,19 @@ Positional parameters, order, and defaults match Three.js r187 (with `v = 1 - th
 | `catmullRomCurve` | `(points: Vec3Like[], closed = false, curveType = 'centripetal', tension = 0.5)` |
 | `quadraticBezierCurve`, `cubicBezierCurve` | `(v0, v1, v2)`, `(v0, v1, v2, v3)` |
 
+### Outlines (`outline`, `extrude`)
+
+These two builders have no Three.js counterpart with the same parameters. Both return `Geometry`.
+
+| Export | Signature | Result |
+| --- | --- | --- |
+| `outline` | `(outer: Vec2Like[], options?: { holes?: Vec2Like[][] })` | A flat mesh in the XY plane facing `+Z`. Vertex `k` is the `k`-th point given (outer ring, then each hole, closing points left out). It has `n + 2h - 2` counter-clockwise triangles for `n` points and `h` holes, every point is a corner, and there are no groups. |
+| `extrude` | `(outer: Vec2Like[], options?: { holes?: Vec2Like[][], depth = 1 })` | A closed solid from `z = 0` to `z = depth`. Vertices: the front cap (`z = depth`), the back cap in the same order, then four per wall edge. Group 0 holds the front then the back cap, and group 1 the walls. Walls face out of the solid and into each hole. |
+
+A ring has at least three points in either winding, with an optional closing point. Holes lie strictly inside the outer ring and outside each other. No edge may cross or touch another, and no ring may turn straight back on itself. `depth` must be positive. Invalid input throws `EngineError` with the ring and point index, such as `holes[1][3]`.
+
+Cap UVs are `(x, 1 - y)` in world units. Wall UVs are the distance along the ring from its first point and `1 - z`. `buildMesh` quantizes UVs to 16 bits over the mesh's UV range, which spans the outline's extent and, for walls, the longest ring's length. The outer ring is walked counter-clockwise and holes clockwise seen from `+Z`, so wall images are upright and unmirrored from outside. Validation and triangulation run in float64 under Node or the browser. Cost grows with the square of the point count.
+
 ## Models (`createModel`)
 
 - `createModel() => Model`

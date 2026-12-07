@@ -52,6 +52,26 @@ const spiral = geometry.tube(
 );
 ```
 
+## Outlines with holes
+
+`geometry.outline(points, { holes })` fills a 2D ring with a flat mesh in the XY plane facing `+Z`. `geometry.extrude(points, { holes, depth })` turns the same outline into a straight solid from `z = 0` to `z = depth` (default `1`). A ring is three or more `[x, y]` or `{ x, y }` points in either winding, with an optional closing point that repeats the first. Each hole must lie strictly inside the outer ring without touching it or another hole.
+
+```ts
+import { createModel, geometry } from 'zorzajs';
+
+const platform = geometry.extrude(
+  [[0, 0], [12, 0], [14, 6], [8, 6], [8, 3], [4, 3], [4, 6], [0, 6]],
+  { holes: [[[1, 0.5], [2, 1], [1, 1.5], [0.5, 1]], [[3.5, 3], [3, 2.5], [3, 3.5]]], depth: 0.5 },
+);
+
+// Lay it on the ground: the outline's y runs along -z and the solid rises along +y.
+const mesh = createModel().add(platform, { rotation: [-Math.PI / 2, 0, 0], material: [stone, trim] }).build('platform');
+```
+
+Group 0 holds both caps and group 1 holds the walls, so `model.add` takes one material for each. Walls face out of the solid on the outer ring and into each opening on a hole, with sharp edges between them. Cap UVs are the point in world units (`u = x`, `v = 1 - y`), so a texture repeats every unit. Wall UVs run `u` along the ring from its first point and use `v = 1 - z`. `buildMesh` stores UVs as 16-bit values over the mesh's own UV range, so the step is that range divided by 65,535. For a 1,000-unit outline that is about 0.015 of a repeat, and on an extrusion the walls' `u` reaches the length of the longest ring. To stretch one image across a whole map, scale the `uvs` array into `[0, 1]` yourself, which also keeps the step small.
+
+Vertex `k` of `outline` is the `k`-th point you passed, outer ring first and then each hole, with closing points left out, so per-point data such as colors lines up with your input. Rings that cannot form an outline throw an `EngineError` that names the ring and point. That includes fewer than three points, a repeated neighbour, no area, crossing or touching edges, and holes outside the outer ring or inside each other. For example: `outline: the edge from holes[0][2] to holes[0][3] touches the edge from outer[5] to outer[6]`. Triangulation cost grows with the square of the point count, so build large outlines while loading or during an explicit edit.
+
 ## Multi-part models (`createModel`)
 
 `createModel()` is Zorza's answer to a static Three.js `Group`. You place parts and nested groups with positions, rotations, and scales, and `.build(name)` bakes the whole tree into one `MeshDesc` with one submesh per material:

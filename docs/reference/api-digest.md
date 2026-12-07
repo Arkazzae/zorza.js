@@ -67,6 +67,7 @@ geometry.cone(r=1, h=1, rs=32, hs=1, open=false, ...);  capsule(r=1, h=1, cap=4,
 geometry.circle(r=1, seg=32, ...);  ring(ir=0.5, or=1, ts=32, ps=1, ...);  torus(r=1, tube=0.4, rs=12, ts=48, ...);  torusKnot(r=1, tube=0.4, ...)
 geometry.lathe(pts, seg=12, ...);  tube(curve, ts=64, r=1, rs=8, closed=false);  tetrahedron|octahedron|icosahedron|dodecahedron(r=1, detail=0)
 geometry.polyhedron(verts, idx, r=1, detail=0);  catmullRomCurve(pts, closed?, type?, tension?);  quadraticBezierCurve;  cubicBezierCurve
+geometry.outline(outer, { holes? });  extrude(outer, { holes?, depth=1 })  // [x, y] rings, either winding; extrude groups: 0 caps, 1 walls
 createModel(): Model  // .add(geom|model, { position?, rotation?, quaternion?, scale?, material?, color?, flat? }), .group(xform), .build(name, opts?), .toMeshInput(name, opts?)
 buildMesh({ name, positions, indices, normals?, uvs?, colors?, tangents?, lightmapUvs?, material?|submeshes?, joints?, weights?, wideIndices? }): MeshDesc
 buildMeshes(input): MeshDesc[]  // splits > 65,535 vertices into uint16 chunks

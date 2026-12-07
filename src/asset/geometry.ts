@@ -1,6 +1,7 @@
 // Package entry `zorzajs/geometry` (ARCHITECTURE §10): meshes built in code without the renderer. The primitive
-// generators with three.js's names, parameters and defaults (primitives.ts), the curves a tube follows
-// (curves.ts), models built from placed parts (model.ts) and the mesh builder they end in (mesh-builder.ts).
+// generators with three.js's names, parameters and defaults (primitives.ts), flat and extruded meshes from 2D
+// outlines with holes (outline.ts), the curves a tube follows (curves.ts), models built from placed parts
+// (model.ts) and the mesh builder they end in (mesh-builder.ts).
 // `zorzajs` exports the same as the namespace `geometry` (src/engine.ts), so `geometry.box(1, 1, 1)` there;
 // here the names are bare, and `zorzajs/physics` has a `box`, `sphere`, `capsule`, `cylinder` and `plane` of its
 // own (collision shapes, half extents): import one module as a namespace when a file needs both.
@@ -14,6 +15,7 @@ export {
   type PlaneOptions, type PolyhedronOptions, type RingOptions, type SphereOptions, type TorusKnotOptions, type TorusOptions, type TubeOptions,
   type Geometry, type GeometryGroup, type Vec2Like,
 } from './primitives.ts';
+export { extrude, outline, type ExtrudeOptions, type OutlineOptions } from './outline.ts';
 export { catmullRomCurve, cubicBezierCurve, quadraticBezierCurve, type CatmullRomCurve, type Curve, type CurveType, type Vec3Like } from './curves.ts';
 export {
   createModel,
