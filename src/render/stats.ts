@@ -39,6 +39,8 @@ export interface CpuSplit {
 }
 
 const SPLIT_COUNT = 13;
+/** GPU passes with a ring of their own (StatsHistory.pass). */
+const PASS_RINGS = 8;
 
 /** Particles of the frame's scene (ARCHITECTURE §18); all 0 in a scene without SceneOptions.particles. */
 export interface ParticleStats {
@@ -197,6 +199,8 @@ export interface StatsHistory {
   /** RING samples per GPU pass (main, output, shadow, bloom, dof, depth, glass, ambient). */
   readonly pass: Float64Array;
   readonly scratch: Float64Array;
+  /** The ring means as recordFrame computes them: CPU splits, GPU passes, then the GPU total. */
+  readonly means: Float64Array;
   index: number;
   filled: number;
 }
@@ -231,24 +235,31 @@ export function createStats(): Stats {
 export function createStatsHistory(): StatsHistory {
   return {
     frame: new Float64Array(RING), gpu: new Float64Array(RING), split: new Float64Array(RING * SPLIT_COUNT),
-    pass: new Float64Array(RING * 8),
-    scratch: new Float64Array(RING), index: 0, filled: 0,
+    pass: new Float64Array(RING * PASS_RINGS),
+    scratch: new Float64Array(RING), means: new Float64Array(SPLIT_COUNT + PASS_RINGS + 1), index: 0, filled: 0,
   };
 }
 
-function percentile(h: StatsHistory, ring: Float64Array, offset: number, p: number): number {
-  const n = h.filled;
-  if (n === 0) return 0;
-  const s = h.scratch;
+/** Sorts the `filled` samples of one ring into scratch, Infinity after them. */
+function sortRing(h: StatsHistory, ring: Float64Array, offset: number): void {
+  const n = h.filled, s = h.scratch;
   for (let i = 0; i < RING; i++) s[i] = i < n ? ring[offset + i] : Infinity;
   s.sort();
-  return s[Math.min(n - 1, Math.floor(p * n))];
 }
 
-function mean(h: StatsHistory, ring: Float64Array, offset: number): number {
-  let sum = 0;
-  for (let i = 0; i < h.filled; i++) sum += ring[offset + i];
-  return h.filled > 0 ? sum / h.filled : 0;
+/** Where the p-quantile of `n` sorted samples is (n ≥ 1). */
+function rank(n: number, p: number): number {
+  return Math.min(n - 1, Math.floor(p * n));
+}
+
+/** The means of `count` consecutive rings of `ring` into h.means from `first`. */
+function ringMeans(h: StatsHistory, ring: Float64Array, count: number, first: number): void {
+  const n = h.filled;
+  for (let k = 0; k < count; k++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += ring[k * RING + i];
+    h.means[first + k] = n > 0 ? sum / n : 0;
+  }
 }
 
 /** Pushes the frame's samples and refreshes means and percentiles periodically. */
@@ -281,35 +292,46 @@ export function recordFrame(stats: Stats, h: StatsHistory): void {
   h.index = (i + 1) % RING;
   if (h.filled < RING) h.filled++;
   if (stats.frame % PERCENTILE_EVERY !== 0) return;
-  stats.frameMsP50 = percentile(h, h.frame, 0, 0.5);
-  stats.frameMsP95 = percentile(h, h.frame, 0, 0.95);
-  stats.frameMsP99 = percentile(h, h.frame, 0, 0.99);
+  // Each value goes from a typed array straight into its field. A helper that returns a double hands it back boxed
+  // (16 B) wherever V8 does not inline the call, and the 30 values here did so every PERCENTILE_EVERY frames. One
+  // sort serves each ring's percentiles. h.filled is at least 1 here.
+  const n = h.filled, s = h.scratch, mu = h.means;
+  sortRing(h, h.frame, 0);
+  stats.frameMsP50 = s[rank(n, 0.5)];
+  stats.frameMsP95 = s[rank(n, 0.95)];
+  stats.frameMsP99 = s[rank(n, 0.99)];
+  ringMeans(h, h.split, SPLIT_COUNT, 0);
+  ringMeans(h, h.pass, PASS_RINGS, SPLIT_COUNT);
+  ringMeans(h, h.gpu, 1, SPLIT_COUNT + PASS_RINGS);
   const m = stats.cpuMean;
-  m.update = mean(h, h.split, 0 * RING);
-  m.frame = mean(h, h.split, 1 * RING);
-  m.transforms = mean(h, h.split, 2 * RING);
-  m.cull = mean(h, h.split, 3 * RING);
-  m.sort = mean(h, h.split, 4 * RING);
-  m.drawList = mean(h, h.split, 5 * RING);
-  m.encode = mean(h, h.split, 6 * RING);
-  m.render = mean(h, h.split, 7 * RING);
-  m.total = mean(h, h.split, 8 * RING);
-  m.shadow = mean(h, h.split, 9 * RING);
-  m.cluster = mean(h, h.split, 10 * RING);
-  m.lifecycle = mean(h, h.split, 11 * RING);
-  m.particles = mean(h, h.split, 12 * RING);
-  stats.gpuPassMean.main = mean(h, h.pass, 0);
-  stats.gpuPassMean.output = mean(h, h.pass, RING);
-  stats.gpuPassMean.shadow = mean(h, h.pass, 2 * RING);
-  stats.gpuPassMean.bloom = mean(h, h.pass, 3 * RING);
-  stats.gpuPassMean.dof = mean(h, h.pass, 4 * RING);
-  stats.gpuPassMean.depth = mean(h, h.pass, 5 * RING);
-  stats.gpuPassMean.glass = mean(h, h.pass, 6 * RING);
-  stats.gpuPassMean.ambient = mean(h, h.pass, 7 * RING);
-  stats.cpuMsP50 = percentile(h, h.split, 8 * RING, 0.5);
-  stats.cpuMsP95 = percentile(h, h.split, 8 * RING, 0.95);
-  stats.cpuMsMax = percentile(h, h.split, 8 * RING, 1);
-  stats.gpuMsMean = mean(h, h.gpu, 0);
-  stats.gpuMsP50 = percentile(h, h.gpu, 0, 0.5);
-  stats.gpuMsP95 = percentile(h, h.gpu, 0, 0.95);
+  m.update = mu[0];
+  m.frame = mu[1];
+  m.transforms = mu[2];
+  m.cull = mu[3];
+  m.sort = mu[4];
+  m.drawList = mu[5];
+  m.encode = mu[6];
+  m.render = mu[7];
+  m.total = mu[8];
+  m.shadow = mu[9];
+  m.cluster = mu[10];
+  m.lifecycle = mu[11];
+  m.particles = mu[12];
+  const g = stats.gpuPassMean;
+  g.main = mu[SPLIT_COUNT];
+  g.output = mu[SPLIT_COUNT + 1];
+  g.shadow = mu[SPLIT_COUNT + 2];
+  g.bloom = mu[SPLIT_COUNT + 3];
+  g.dof = mu[SPLIT_COUNT + 4];
+  g.depth = mu[SPLIT_COUNT + 5];
+  g.glass = mu[SPLIT_COUNT + 6];
+  g.ambient = mu[SPLIT_COUNT + 7];
+  stats.gpuMsMean = mu[SPLIT_COUNT + PASS_RINGS];
+  sortRing(h, h.split, 8 * RING);
+  stats.cpuMsP50 = s[rank(n, 0.5)];
+  stats.cpuMsP95 = s[rank(n, 0.95)];
+  stats.cpuMsMax = s[rank(n, 1)];
+  sortRing(h, h.gpu, 0);
+  stats.gpuMsP50 = s[rank(n, 0.5)];
+  stats.gpuMsP95 = s[rank(n, 0.95)];
 }
