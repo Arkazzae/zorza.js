@@ -79,13 +79,13 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
 | `addTextures`, `release.textures` | applied | applied |
 | `addMaterials`, `release.materials` | applied; past the room, which counts live materials, the set grows | applied; past its count the set grows |
 | `addMeshes`, `release.meshes` | applied: no morph targets, secondary UV set or vertex attributes of its own | applied, as on WebGPU; a full buffer grows |
-| `updateMeshes` | applied: the changed runs, written at the publish point | refused |
-| `replaceMeshes` | applied: no morph targets, secondary UV set, vertex attributes or stretch twins | refused |
+| `updateMeshes` | applied: the changed runs, written at the publish point | applied, as on WebGPU; no attribute runs yet |
+| `replaceMeshes` | applied: no morph targets, secondary UV set, vertex attributes or stretch twins | applied, as on WebGPU |
 | `addStatics`, `removeStatics` | applied: no per-axis scale or glass; a glass static of the build is not removed | applied as dynamic instances: no per-axis scale |
-| `writeTextures` | applied: at the publish point, mips refreshed | refused |
-| `replaceTextures` | applied: the groups and chunks recorded again | refused |
+| `writeTextures` | applied: at the publish point, mips refreshed | applied: the chain made again (generateMipmap) |
+| `replaceTextures` | applied: the groups and chunks recorded again | applied: the texture sets made again |
 
-On WebGL 2 the applier is `src/render/gl/edit-gl.ts`, on the CPU modules WebGPU's shares; what an editable scene keeps of its build lives there, by scene, and `initGlEdits` exposes `SceneCore.materialSlot`, `meshArena` and `meshNames` on it. Materials take slots and texture sets as on WebGPU; the set starts at the build's count and grows, its parameter table grown at the publish point (there are no bundles to record again). Meshes go into the one vertex and index buffer of their layout and format, into a free range or past the last, in a larger buffer the edit fills with `copyBufferSubData` when the old one is full; publish frees the old one and drops the vertex arrays, which the next draw makes again. Statics are the dynamic set's instances, as the build's are: spawned and despawned at the publish point. `examples/edit-check` with `backend=webgl2` runs the room and growth cases against fresh builds.
+On WebGL 2 the applier is `src/render/gl/edit-gl.ts`, on the CPU modules WebGPU's shares; what an editable scene keeps of its build lives there, by scene, and `initGlEdits` exposes `SceneCore.materialSlot`, `meshArena` and `meshNames` on it. Materials take slots and texture sets as on WebGPU; the set starts at the build's count and grows, its parameter table grown at the publish point (there are no bundles to record again). Meshes go into the one vertex and index buffer of their layout and format, into a free range or past the last, in a larger buffer the edit fills with `copyBufferSubData` when the old one is full; publish frees the old one and drops the vertex arrays, which the next draw makes again. Statics are the dynamic set's instances, as the build's are: spawned and despawned at the publish point. A vertex update writes its changed runs with `bufferSubData` at the publish point, into the buffer the arena has then. A rectangle goes up with `texSubImage2D`, and the texture's whole chain is made again (`generateMipmap`: WebGL 2 has no region of a chain to draw). A replaced texture has every live texture set made again on it, and a replaced mesh has the records of its instances written again, statics included, since they are dynamic instances here. `examples/edit-check` with `backend=webgl2` runs every case against fresh builds.
 
 ## Open items
 

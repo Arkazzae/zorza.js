@@ -39,14 +39,7 @@ test('an editable scene opens edits that reach the backend; a scene built withou
   const frames = async (until: () => boolean): Promise<void> => {
     for (let k = 0; k < 20 && !until(); k++) { await new Promise((r) => setImmediate(r)); engine.frame(scene, camera, t += 16); }
   };
-  // A field WebGL 2 does not apply yet is refused by name; the failed edit keeps its indices for a retry.
-  const refused = scene.edit();
-  refused.replaceMesh(0, panel);
-  const rejected = assert.rejects(refused.commit(), /scene edit: WebGL 2 does not apply replaceMeshes yet/);
-  await frames(() => refused.state === 'failed');
-  await rejected;
-  refused.abort();
-  // One it applies publishes between frames: a static, drawn as a dynamic instance on WebGL 2.
+  // An edit publishes between frames: a static, drawn as a dynamic instance on WebGL 2.
   const edit = scene.edit();
   edit.addStatics([{ mesh: 0, position: [2, 0, 0] }]);
   const done = edit.commit();

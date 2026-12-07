@@ -8,6 +8,11 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MeshDesc, TextureDesc } from '../../src/render/content-types.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
+import { GL_EDIT_FIELDS } from '../../src/render/gl/edit-gl.ts';
+import { WEBGPU_EDIT_FIELDS } from '../../src/render/edit-webgpu.ts';
+import { liveSlot } from '../../src/render/dynamic-draws.ts';
+import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
+import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const quad = (name: string, x: number, material = 0): MeshDesc => buildMesh({
@@ -113,15 +118,52 @@ test('webgl2: meshes past a full vertex buffer go into a larger one at the publi
   engine.destroy();
 });
 
-test('webgl2: a field the backend does not apply yet is refused by name', async () => {
-  const { engine } = await start();
-  const scene = await engine.createScene(content(), { editable: true });
-  const edit = scene.edit();
-  edit.addTextures([pixels('t', 2)]);
-  edit.replaceMesh(0, quad('floor', 0));
-  const rejected = assert.rejects(edit.commit(), /scene edit: WebGL 2 does not apply replaceMeshes yet/);
-  for (let k = 0; k < 10 && edit.state !== 'failed'; k++) { await new Promise((r) => setImmediate(r)); engine.frame(scene, engine.createCamera(), k * 16); }
-  await rejected;
-  edit.abort();
+test('webgl2: the backend applies every field of RFC 22\'s plans', () => {
+  assert.deepEqual([...GL_EDIT_FIELDS].sort(), [...WEBGPU_EDIT_FIELDS].sort());
+});
+
+/** A 64-texel editable canvas. */
+const canvas = (name: string): TextureDesc => ({ ...pixels(name, 64), editable: true } as unknown as TextureDesc);
+
+test('webgl2: a vertex update, a rectangle and the replacements go in at the publish point', async () => {
+  const { fake, engine } = await start();
+  const flat = buildMesh({ name: 'flat', positions: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], indices: [0, 2, 1, 0, 3, 2], uvs: [0, 0, 1, 0, 1, 1, 0, 1], mutable: true, ranges: { aabbMin: [0, -1, 0], aabbMax: [1, 1, 1], uvMin: [0, 0], uvMax: [1, 1] } });
+  const raised = buildMesh({ name: 'flat', positions: [0, 0, 0, 1, 0.5, 0, 1, 0, 1, 0, 0, 1], indices: [0, 2, 1, 0, 3, 2], uvs: [0, 0, 1, 0, 1, 1, 0, 1], mutable: true, ranges: flat });
+  const scene = await engine.createScene({ ...content(), meshes: [quad('floor', 0), flat], textures: [canvas('base')] }, { editable: true });
+  const gl = scene.internal as unknown as GlRenderScene, clock = { t: 0 };
+  const h = scene.spawn(1);
+  engine.frame(scene, engine.createCamera(), 0);
+  // A vertex update: one changed vertex's bytes, written into the arena's buffer at the publish point.
+  let calls = fake.named('bufferSubData').length;
+  const report = await publish(engine, scene, (e) => e.updateMesh(1, raised), clock);
+  // The vertices whose bytes differ: the raised one and those whose normals it turned.
+  const stride = flat.vertices.byteLength / flat.vertexCount;
+  let changed = 0;
+  for (let v = 0; v < flat.vertexCount; v++) if (flat.vertices.subarray(v * stride, (v + 1) * stride).some((x, k) => x !== raised.vertices[v * stride + k])) changed++;
+  assert.ok(changed > 0 && changed < flat.vertexCount);
+  assert.equal(report.uploadBytes, changed * stride);
+  assert.ok(fake.named('bufferSubData').length > calls);
+  // A rectangle: texSubImage2D at the publish point, the chain made again.
+  const patches = (): number => fake.named('texSubImage2D').filter((c) => c[3] === 32 && c[4] === 32 && c[5] === 32 && c[6] === 32).length;
+  calls = patches();
+  const mips = fake.named('generateMipmap').length;
+  await publish(engine, scene, (e) => e.writeTextureRegion(0, { x: 32, y: 32, width: 32, height: 32 }, new Uint8Array(4096).fill(200)), clock);
+  assert.equal(patches() - calls, 1);
+  assert.equal(fake.named('generateMipmap').length - mips, 1);
+  // A texture replaced: a new one at its index, the texture set made again on it, the old one freed.
+  const old = gl.textures[0], group = gl.materials.bindGroups[gl.materials.bindGroupOf[0]];
+  await publish(engine, scene, (e) => e.replaceTexture(0, pixels('repainted', 8)), clock);
+  assert.notEqual(gl.textures[0], old);
+  assert.notEqual(gl.materials.bindGroups[gl.materials.bindGroupOf[0]], group);
+  assert.equal(gl.materials.bindGroups[gl.materials.bindGroupOf[0]].base, gl.textures[0]);
+  // A mesh replaced: the same index and rows, and the instance's records written again from the new mesh info.
+  const at = gl.meshArena![1], first = gl.arena.firstGeometry[at];
+  const big = buildMesh({ name: 'flat', positions: [0, 0, 0, 30, 0, 0, 30, 0, 30, 0, 0, 30, 15, 5, 15], indices: [0, 2, 1, 0, 3, 2, 0, 4, 1], uvs: [0, 0, 1, 0, 1, 1, 0, 1, 0.5, 0.5] });
+  await publish(engine, scene, (e) => e.replaceMesh(1, big), clock);
+  assert.deepEqual([gl.meshArena![1], gl.arena.firstGeometry[at]], [at, first]);
+  const it = gl.dynamic.firstItem[liveSlot(gl.dynamic, h)];
+  assert.equal(gl.dynamic.records[it * INSTANCE_FLOATS + I_POS_SCALE], gl.arena.meshInfo[at * MESH_FLOATS], 'the record\'s dequantisation is the new mesh\'s');
+  engine.frame(scene, engine.createCamera(), clock.t += 16);
+  assert.deepEqual(fake.misuse, []);
   engine.destroy();
 });

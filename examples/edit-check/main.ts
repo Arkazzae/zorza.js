@@ -18,8 +18,8 @@
 //   reshape  a mesh placed twice as statics and spawned once replaced by another shape (other vertex and index
 //            counts and box): the statics' chunks recorded again, the dynamic instance's records written again;
 //            against a fresh build with the new shape.
-// Every edited scene also checks that nothing compiled inside a frame. backend=webgl2 runs the room and growth cases,
-// the fields WebGL 2 applies so far (src/render/gl/edit-gl.ts). Run with
+// Every edited scene also checks that nothing compiled inside a frame. backend=webgl2 runs them on WebGL 2
+// (src/render/gl/edit-gl.ts), where the growth check asks only that the set grew past its count. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -30,7 +30,7 @@ import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 200, FIXED_DT = 1 / 60, FRAMES = 3;
-/** backend=webgl2 runs the cases whose fields WebGL 2 applies (src/render/gl/edit-gl.ts GL_EDIT_FIELDS). */
+/** backend=webgl2 runs every case on WebGL 2 (src/render/gl/edit-gl.ts). */
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 type Engine = Awaited<ReturnType<typeof createEngine>>;
 type Tier = 'low' | 'medium';
@@ -348,15 +348,6 @@ async function main(): Promise<void> {
     const rooms = diffImages(a.final, b.final, W);
     check(`${tier}: room: the rooms differ`, rooms.pixels > 1000, { pixels: rooms.pixels });
 
-    // The cases below need fields WebGL 2 does not apply yet (updateMeshes, writeTextures and the replacements); growth runs on both.
-    if (BACKEND === 'webgl2') {
-      const g = await renderGrowth(tier, 'edited'), gf = await renderGrowth(tier, 'fresh');
-      const growthDiff = diffImages(g.final, gf.final, W);
-      check(`${tier}: growth: the grown set as a fresh build draws it`, growthDiff.pixels === 0, { pixels: growthDiff.pixels, maxDiff: growthDiff.maxDiff, at: growthDiff.at });
-      check(`${tier}: growth: the set grew past its count`, g.slots > 64, { slots: g.slots });
-      check(`${tier}: growth: nothing compiled inside a frame`, g.late === 0, { lateCompiles: g.late });
-      continue;
-    }
     const t = await renderTerrain(tier, 'edited'), tf = await renderTerrain(tier, 'fresh');
     const terrainDiff = diffImages(t.final, tf.final, W);
     check(`${tier}: terrain: the raised patch as a fresh build draws it, shadow included`, terrainDiff.pixels === 0, { pixels: terrainDiff.pixels, maxDiff: terrainDiff.maxDiff, at: terrainDiff.at });
@@ -371,7 +362,7 @@ async function main(): Promise<void> {
     const g = await renderGrowth(tier, 'edited'), gf = await renderGrowth(tier, 'fresh');
     const growthDiff = diffImages(g.final, gf.final, W);
     check(`${tier}: growth: the grown set as a fresh build draws it`, growthDiff.pixels === 0, { pixels: growthDiff.pixels, maxDiff: growthDiff.maxDiff, at: growthDiff.at });
-    check(`${tier}: growth: the set grew past the room`, g.slots === 128, { slots: g.slots });
+    check(`${tier}: growth: the set grew past the room`, BACKEND === 'webgl2' ? g.slots > 64 : g.slots === 128, { slots: g.slots });
     check(`${tier}: growth: nothing compiled inside a frame`, g.late === 0, { lateCompiles: g.late });
 
     const w = await renderWrite(tier, 'edited'), wf = await renderWrite(tier, 'fresh');
