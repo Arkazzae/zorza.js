@@ -30,7 +30,11 @@ async function main(): Promise<void> {
     requestAnimationFrame(animate);
     return;
   }
-  const engine = await createEngine(canvas, { tier: (params.get('tier') ?? 'high') as Tier, fixedDt: 1 / 60, onError: showError });
+  const backend = params.get('backend');
+  const engine = await createEngine(canvas, {
+    tier: (params.get('tier') ?? 'high') as Tier, fixedDt: 1 / 60, onError: showError,
+    backend: backend === 'webgl2' || backend === 'auto' ? backend : 'webgpu',
+  });
   const resize = (): void => engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
   resize();
   window.addEventListener('resize', resize);

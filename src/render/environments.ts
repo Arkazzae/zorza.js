@@ -4,6 +4,7 @@ import type { MipGenerator } from '../gpu/mipmaps.ts';
 import { releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { BakedEnvironment } from './environment-bake.ts';
 import { ENV_MIPS, ENV_SIZE, type FrameResources } from './environment.ts';
+import { checkEnvironmentOptions } from './environment-source.ts';
 
 export interface EnvironmentImage {
   readonly width: number;
@@ -87,14 +88,7 @@ export function createEnvironmentStore(
   return {
     studio,
     async create(source, options = {}) {
-      const { size = defaultSize, rotation = 0, maxRadiance = 65504 } = options;
-      if (!Number.isInteger(size) || size < 16 || size > 256 || (size & (size - 1)) !== 0) {
-        fail('createEnvironment: size must be a power of two from 16 to 256');
-      }
-      if (!Number.isFinite(rotation)) fail('createEnvironment: rotation must be finite');
-      if (!Number.isFinite(maxRadiance) || maxRadiance <= 0 || maxRadiance > 65504) {
-        fail('createEnvironment: maxRadiance must be greater than 0 and at most 65504');
-      }
+      const { size, rotation, maxRadiance } = checkEnvironmentOptions(options, defaultSize);
       const baker = await import('./environment-bake.ts');
       if (mem.released) fail('createEnvironment: the engine was destroyed');
       pipelines ??= baker.initEnvironmentBake(device);

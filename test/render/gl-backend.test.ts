@@ -208,7 +208,8 @@ test('webgl2: content the renderer cannot draw fails at load, naming it and the 
     /SceneOptions\.fog\.space 'srgb' is display-space fog, which the WebGL 2 renderer does not draw yet/);
   await assert.rejects(engine.createScene(content(), { particles: [] }), /SceneOptions\.particles is particles/);
   assert.deepEqual([engine.stats.bufferBytes, engine.stats.textureBytes], before);
-  await assert.rejects(engine.createEnvironment({ width: 1, height: 1, data: new Float32Array(4) } as never), /custom environments are lighting/);
+  // A custom environment is checked as on WebGPU (gl-environment.test.ts bakes one).
+  await assert.rejects(engine.createEnvironment({ width: 1, height: 1, data: new Float32Array(4) } as never), /createEnvironment: pixel data length does not match the image dimensions/);
   engine.destroy();
 });
 

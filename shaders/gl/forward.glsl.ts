@@ -13,6 +13,7 @@
 // the draw order to the record and its transform slot. One program per key (forwardKey): a WGSL pipeline's
 // overridable constants are #defines here.
 
+import { ENVIRONMENT_BRDF_SIZE, MIN_ROUGHNESS } from '../../src/render/brdf.ts';
 import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } from '../../src/render/instance-layout.ts';
 import { LightStruct } from '../../src/render/lights.ts';
 import {
@@ -58,6 +59,11 @@ export interface ForwardGlslOptions {
   readonly secondaryUv: boolean;
   /** An animated base colour placement (FEATURE_BASE_UV): the base colour sampled at the material's region-6 block. */
   readonly baseUv: boolean;
+  /**
+   * A custom environment (the scene's SceneOptions.environment, RFC 23): the energy-compensated split sum with its BRDF
+   * table, where forward.wgsl.ts branches on frame.post.w. A program of its own, so the studio's text stays as it was.
+   */
+  readonly customEnvironment: boolean;
   /** Fog (FEATURE_FOG, a scene's 'hdr' fog): fog.wgsl.ts applyFog on the colour, unlit ones included. */
   readonly fog: boolean;
   /** KHR_materials_specular (a lit material with the extension: materials.ts materialSpecular not 0). */
@@ -92,8 +98,10 @@ export const UNIT_MORPH_BLOCKS = 15;
 /** KHR_materials_specular's weight (A) and colour (RGB) textures; one image that holds both is bound to both. */
 export const UNIT_SPECULAR = 16;
 export const UNIT_SPECULAR_COLOR = 17;
+/** A custom environment's split-sum BRDF table (environment-bake.ts), sampled when frame.post.w says one is bound. */
+export const UNIT_ENV_BRDF = 18;
 /** Units the forward programs use. */
-export const FORWARD_UNITS = 18;
+export const FORWARD_UNITS = 19;
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */
 export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
@@ -101,7 +109,7 @@ export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['materials', UNIT_MATERIALS], ['baseColorTex', UNIT_BASE], ['normalTex', UNIT_NORMAL], ['ormTex', UNIT_ORM],
   ['emissiveTex', UNIT_EMISSIVE], ['lights', UNIT_LIGHTS], ['envCube', UNIT_ENVIRONMENT], ['ambientCube', UNIT_AMBIENT],
   ['shadowAtlas', UNIT_SHADOW], ['lightmaps', UNIT_LIGHTMAPS], ['morphDeltas', UNIT_MORPH_DELTAS], ['morphBlocks', UNIT_MORPH_BLOCKS],
-  ['specularTex', UNIT_SPECULAR], ['specularColorTex', UNIT_SPECULAR_COLOR],
+  ['specularTex', UNIT_SPECULAR], ['specularColorTex', UNIT_SPECULAR_COLOR], ['envBrdf', UNIT_ENV_BRDF],
 ];
 
 function defines(o: ForwardGlslOptions): string {
@@ -122,6 +130,7 @@ function defines(o: ForwardGlslOptions): string {
   if (o.baseUv) d.push('#define BASE_UV');
   if (o.secondaryUv) d.push('#define SECONDARY_UV');
   if (o.fog) d.push('#define FOG');
+  if (o.customEnvironment) d.push('#define CUSTOM_ENV');
   if (o.specular) d.push('#define SPECULAR');
   if (o.mapSpecular) d.push('#define MAP_SPECULAR');
   if (o.mapSpecularColor) d.push('#define MAP_SPECULAR_COLOR');
@@ -263,6 +272,7 @@ void main() {
 }
 
 const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgsl(v, at, count);
+const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
 /**
  * The fragment stage: forward.wgsl.ts sampleSurface (with the placed text's coordinates and normal frame) and
@@ -306,6 +316,9 @@ uniform highp usampler2D lights;
 uniform samplerCube envCube;
 uniform samplerCube ambientCube;
 uniform highp sampler2DArray lightmaps;
+#ifdef CUSTOM_ENV
+uniform sampler2D envBrdf;
+#endif
 ${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
 ${PBR_GLSL}
 #ifdef SPECULAR
@@ -487,6 +500,49 @@ Surface sampleSurface(bool front) {
 }
 
 #ifndef UNLIT
+#ifdef CUSTOM_ENV
+// forward.wgsl.ts environmentScatter and customEnvironment (frame.post.w 1: a custom environment, RFC 23): the
+// energy-compensated split sum (Fdez-Agüera 2019), the table giving E and the grazing Fresnel share B.
+struct EnvironmentScatter {
+  vec3 single;
+  vec3 multiple;
+};
+
+EnvironmentScatter environmentScatter(vec3 f0, float f90, float e, float b) {
+  vec3 single = f0 * (e - b) + f90 * b;
+  vec3 fAvg = f0 + (vec3(f90) - f0) * (1.0 / 21.0);
+  vec3 bounce = (1.0 - e) * fAvg;
+  return EnvironmentScatter(single, single * bounce / max(vec3(1.0) - bounce, vec3(1e-4)));
+}
+
+vec3 customEnvironment(Surface s, vec3 N, vec3 V, float NoV, float alpha, float maxMip, vec3 indirectDiffuse, vec3 d0, float d90) {
+  vec2 coords = vec2(sqrt(NoV), (s.roughness - ${f(MIN_ROUGHNESS)}) / (1.0 - ${f(MIN_ROUGHNESS)}));
+  vec2 tuv = (coords * ${f(ENVIRONMENT_BRDF_SIZE - 1)} + vec2(0.5)) / ${f(ENVIRONMENT_BRDF_SIZE)};
+  vec2 dfg = textureLod(envBrdf, tuv, 0.0).rg;
+  float e = clamp(dfg.x, 0.0, 1.0);
+  float b = clamp(dfg.y, 0.0, e);
+  EnvironmentScatter dielectric = environmentScatter(d0, d90, e, b);
+  vec3 reflected = dielectric.single + dielectric.multiple;
+  float diffuseWeight = max(0.0, 1.0 - max(reflected.x, max(reflected.y, reflected.z)));
+  vec3 indirect = s.base * (1.0 - s.metallic) * diffuseWeight * indirectDiffuse;
+  if (frame.exposure.y > 0.0) {
+    EnvironmentScatter metal = environmentScatter(clamp(s.base, vec3(0.0), vec3(1.0)), 1.0, e, b);
+    float roughness = footprintRoughness(alpha, s.footprint);
+    float lod = max(0.0, maxMip + log2(roughness));
+    // At high roughness the visible reflection lobe leans towards the normal.
+    vec3 reflection = mix(reflect(-V, N), N, alpha * alpha);
+    vec3 direction = normalize(dot(reflection, reflection) > 1e-8 ? reflection : N);
+    vec3 sharp = textureLod(envCube, direction, lod).rgb;
+    // At roughness 1 the GGX prefilter is the environment's cosine-weighted irradiance / π.
+    vec3 broad = textureLod(envCube, N, maxMip).rgb;
+    vec3 single = sharp * mix(dielectric.single, metal.single, s.metallic);
+    vec3 multiple = broad * mix(dielectric.multiple, metal.multiple, s.metallic);
+    indirect += (single + multiple) * frame.exposure.y;
+  }
+  return indirect;
+}
+#endif
+
 // forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without clusters: the flat walk of the
 // local lights, which visits every light in index order as the clustered walk does, with their shadows.
 vec3 shadeSurface(Surface s) {
@@ -562,6 +618,16 @@ vec3 shadeSurface(Surface s) {
   } else {
     indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;
   }
+#ifdef CUSTOM_ENV
+  {
+#ifdef SPECULAR
+    vec3 indirect = customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, s.specular.rgb, s.specular.a);
+#else
+    vec3 indirect = customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, vec3(DIELECTRIC_F0), 1.0);
+#endif
+    return direct + indirect * s.occlusion + s.emissive;
+  }
+#endif
   vec3 prefiltered = vec3(0.0);
   if (frame.exposure.y > 0.0) {
     vec3 R = reflect(-V, N);

@@ -65,12 +65,20 @@ function halfValue(h: number): number {
   return s * (1 + m / 1024) * 2 ** (e - 15);
 }
 
-/** Per texel: its unit direction and the studio's E/π there as the GPU reads it (the half floats), computed once per page. */
+/** The studio's basis, computed once per page. */
 let basis: Float32Array | null = null;
 
 function ambientBasis(): Float32Array {
-  if (basis !== null) return basis;
-  const irradiance = studioIrradianceTexels(), out = new Float32Array(TEXELS * 6), d = new Float64Array(3);
+  return basis ??= ambientBasisOf(studioIrradianceTexels());
+}
+
+/**
+ * Per texel: its unit direction and an environment's E/π there as the GPU reads it (`irradiance`: its 16² irradiance
+ * cube's half floats, faces in cube order): what the ambient cube is filled from. The studio's, or a custom
+ * environment's read back from its bake (gl/environment-bake.ts).
+ */
+export function ambientBasisOf(irradiance: Uint16Array): Float32Array {
+  const out = new Float32Array(TEXELS * 6), d = new Float64Array(3);
   for (let face = 0, t = 0; face < 6; face++) {
     for (let y = 0; y < SIZE; y++) {
       for (let x = 0; x < SIZE; x++, t++) {
@@ -81,7 +89,7 @@ function ambientBasis(): Float32Array {
       }
     }
   }
-  return basis = out;
+  return out;
 }
 
 /** A scene's cube (12 288 B), in the scene's scope; made by the scene's first lit frame. */
@@ -99,14 +107,16 @@ const texel = new Float32Array(3);
 
 /**
  * The frame's check (ambient-pass.ts prepareAmbient): ambient.ts updateAmbient, and on a frame it marks, the cube
- * filled and uploaded. Allocation-free but for updateAmbient's one report. The studio never changes: version 0.
+ * filled and uploaded from the scene's environment's basis (the studio's by default; an environment never changes,
+ * so its version is 0). Allocation-free but for updateAmbient's one report.
  */
 export function prepareGlAmbient(
   gl: WebGL2RenderingContext, cube: GlAmbientCube, a: Ambient, envIntensity: number, report: (message: string) => void,
+  environmentBasis: Float32Array | null = null,
 ): void {
   updateAmbient(cube, a, envIntensity, 0, report);
   if (!cube.dirty) return;
-  const b = ambientBasis(), out = cube.texels, data = cube.data, one = toHalf(1);
+  const b = environmentBasis ?? ambientBasis(), out = cube.texels, data = cube.data, one = toHalf(1);
   for (let t = 0; t < TEXELS; t++) {
     const o = t * 6;
     ambientTexel(texel, 0, data, b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5]);

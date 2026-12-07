@@ -46,6 +46,7 @@ import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts
 import {
   dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
+import type { GlEnvironmentBinding } from './environments.ts';
 import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
@@ -127,8 +128,12 @@ export interface GlRenderScene {
    * words a texel, and the dynamic set's blocks (morph.ts), both read by the morph programs' vertex stages.
    */
   readonly morph: { readonly deltas: GlTable; readonly blocks: GlTable } | null;
+  /** The environment it was built with (SceneOptions.environment, default the studio), counted while it lives. */
+  readonly environment: GlEnvironmentBinding;
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
+  /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
+  readonly variants: readonly GlVariant[];
   /** The variants by number, as the WebGPU scene's pipelines (Scene.setMaterial checks a variant exists). */
   readonly dynamicResources: { readonly pipelines: readonly (GlVariant | undefined)[] };
   readonly meshCount: number;
@@ -293,7 +298,9 @@ export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layout
   return k;
 }
 
-export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions & { particles?: unknown }): Promise<GlRenderScene> {
+export async function buildGlScene(
+  host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions & { particles?: unknown }, environment: GlEnvironmentBinding,
+): Promise<GlRenderScene> {
   const t0 = performance.now();
   const content = resolveContent(source);
   checkContent(content, opts);
@@ -311,10 +318,10 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, false)];
-  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content');
+  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx);
   try {
     if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -330,13 +337,14 @@ interface GlScenePlan {
   readonly stretched: boolean;
   readonly t0: number;
   readonly fog: Fog | null;
+  readonly environment: GlEnvironmentBinding;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -446,7 +454,7 @@ async function fillGlScene(
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
   await finishVariants(host.programs, batch);
-  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content');
+  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx);
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
   const lines = opts.lines === true ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, fog !== null, batch.others) : null;
@@ -457,8 +465,9 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines, morph,
-    dynamicResources: { pipelines: host.programs.variants },
+    ambientCube, effects: null, lines, morph, environment,
+    variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
+    dynamicResources: { pipelines: environment.ggx ? host.programs.customVariants : host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     buildMs: performance.now() - t0,

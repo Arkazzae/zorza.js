@@ -3,10 +3,11 @@ import environmentWgsl, { ENV_GRID_SIZE as GRID_SIZE } from '../../shaders/envir
 import { fail } from '../core/assert.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import { bindGroupLayout, createPipelineCache, pipelineLayout, renderPipeline, shaderChecks, shaderModule } from '../gpu/pipeline-cache.ts';
-import { createBufferWithData, createMemory, createTexture, mipCount, releaseTexture, releaseScope, toHalf, type GpuMemory } from '../gpu/resources.ts';
-import { cubeDirection, IRRADIANCE_SIZE, texelSolidAngle } from './environment.ts';
+import { createBufferWithData, createMemory, createTexture, mipCount, releaseTexture, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { checkEnvironmentSource, gridDirections, halfPixels } from './environment-source.ts';
+import { IRRADIANCE_SIZE } from './environment.ts';
 import { ENVIRONMENT_BRDF_SIZE } from './brdf.ts';
-import type { EnvironmentImage, EnvironmentSource } from './environments.ts';
+import type { EnvironmentSource } from './environments.ts';
 
 const FORMAT = 'rgba16float';
 
@@ -66,51 +67,11 @@ export async function initEnvironmentBake(device: GPUDevice): Promise<Environmen
   return { panorama, cubemap, prefilter, brdf, sampler: cubeSampler, panoramaSampler };
 }
 
-function pixelFormat(image: EnvironmentImage): GPUTextureFormat {
-  if (image.data instanceof Float32Array) return FORMAT;
-  if (image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray) return 'rgba8unorm-srgb';
-  return fail('createEnvironment: expected Float32 RGB or Uint8 sRGB RGBA pixels');
-}
-
-function validateImage(image: EnvironmentImage, width: number, height: number, format: GPUTextureFormat): void {
-  if (image.width !== width || image.height !== height) fail('createEnvironment: cubemap faces must have the same size');
-  if (pixelFormat(image) !== format) fail('createEnvironment: cubemap faces must have the same pixel format');
-  const channels = format === FORMAT ? 3 : 4;
-  if (image.data.length !== width * height * channels) fail('createEnvironment: pixel data length does not match the image dimensions');
-}
-
-function halfPixels(source: Float32Array, maxRadiance: number): Uint16Array {
-  const result = new Uint16Array(source.length / 3 * 4);
-  for (let src = 0, dst = 0; src < source.length; src += 3, dst += 4) {
-    for (let c = 0; c < 3; c++) {
-      const value = source[src + c];
-      if (!Number.isFinite(value) || value < 0) fail(`createEnvironment: invalid linear radiance at channel ${src + c}`);
-      result[dst + c] = toHalf(Math.min(value, maxRadiance));
-    }
-    result[dst + 3] = 0x3c00; // 1 in binary16
-  }
-  return result;
-}
-
 function sourceTexture(
   device: GPUDevice, scratch: GpuMemory, source: EnvironmentSource, workSize: number, maxRadiance: number,
 ): { texture: GPUTexture; lod: number; isCube: boolean } {
-  if (source === null || typeof source !== 'object') fail('createEnvironment: expected an image or six cube faces');
-  const isCube = 'faces' in source;
-  const images: readonly EnvironmentImage[] = isCube ? source.faces : [source];
-  if (!Array.isArray(images) || images.length !== (isCube ? 6 : 1)) {
-    fail('createEnvironment: expected six cube faces in +X, -X, +Y, -Y, +Z, -Z order');
-  }
-  for (const image of images) if (image === null || typeof image !== 'object') fail('createEnvironment: missing source image');
-  const { width, height } = images[0];
-  const limit = device.limits.maxTextureDimension2D;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > limit || height > limit) {
-    fail(`createEnvironment: source dimensions must be integers from 1 to ${limit}`);
-  }
-  if (isCube && width !== height) fail('createEnvironment: cubemap faces must be square');
-  const format = pixelFormat(images[0]);
-  for (const image of images) validateImage(image, width, height, format);
-  const texelsPerFace = isCube ? width : Math.max(width / 4, height / 2);
+  const { images, width, height, isCube, float, texelsPerFace } = checkEnvironmentSource(source, device.limits.maxTextureDimension2D);
+  const format: GPUTextureFormat = float ? FORMAT : 'rgba8unorm-srgb';
   const lod = Math.max(0, Math.log2(texelsPerFace / workSize));
   const texture = createTexture(device, scratch, {
     label: 'environment source pixels', size: [width, height, images.length], format, mipLevelCount: Math.ceil(lod) + 1,
@@ -124,23 +85,6 @@ function sourceTexture(
   return { texture, lod, isCube };
 }
 
-let directions: Float32Array | undefined;
-
-function gridDirections(): Float32Array {
-  if (directions !== undefined) return directions;
-  const data = new Float32Array(6 * GRID_SIZE * GRID_SIZE * 4);
-  const dir = new Float64Array(3);
-  for (let face = 0, i = 0; face < 6; face++) {
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++, i += 4) {
-        cubeDirection(dir, face, (x + 0.5) * 2 / GRID_SIZE - 1, (y + 0.5) * 2 / GRID_SIZE - 1);
-        data.set(dir, i);
-        data[i + 3] = texelSolidAngle(GRID_SIZE, x, y);
-      }
-    }
-  }
-  return directions = data;
-}
 
 function renderFaces(encoder: GPUCommandEncoder, kernel: FacePipeline, group: GPUBindGroup, texture: GPUTexture, level: number): void {
   for (let face = 0; face < 6; face++) {
@@ -178,7 +122,7 @@ function encodeBake(
 
   const grid = work.createView({ dimension: '2d-array', baseMipLevel: Math.log2(workSize / GRID_SIZE), mipLevelCount: 1 });
   const radiance = work.createView({ dimension: 'cube' });
-  const samples = createBufferWithData(device, scratch, 'environment integration grid', gridDirections(), GPUBufferUsage.STORAGE);
+  const samples = createBufferWithData(device, scratch, 'environment integration grid', gridDirections(GRID_SIZE), GPUBufferUsage.STORAGE);
   const texelArea = (4 * Math.PI) / (6 * workSize * workSize);
   const filter = (texture: GPUTexture, level: number, roughness: number): void => {
     const group = device.createBindGroup({ layout: pipes.prefilter.layout, entries: [

@@ -95,21 +95,23 @@ export interface GlPrograms {
   readonly forward: Map<number, GlForwardProgram>;
   /** Shadow depth programs by depthKey. */
   readonly depth: Map<number, GlDepthProgram>;
-  /** Indexed by variant number (sparse): what the dynamic set's draw lists name. */
+  /** Indexed by variant number (sparse): what the dynamic set's draw lists name, in a scene with the studio. */
   readonly variants: GlVariant[];
+  /** The same for scenes with a custom environment, whose lit programs differ (ForwardGlslOptions.customEnvironment). */
+  readonly customVariants: GlVariant[];
   /** Programs linked so far (stats.pipelines). */
   linked: number;
 }
 
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false): GlPrograms {
   return {
-    gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [],
+    gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
     linked: 0,
   };
 }
 
 /** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
-export function optionsOf(word: number, layout: number, alpha: number): ForwardGlslOptions {
+export function optionsOf(word: number, layout: number, alpha: number, customEnvironment = false): ForwardGlslOptions {
   const unlit = (word & UNLIT) !== 0, lit = !unlit, specular = (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT;
   return {
     skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, alpha, unlit,
@@ -118,7 +120,7 @@ export function optionsOf(word: number, layout: number, alpha: number): ForwardG
     uvxNormal: lit && (word & TEX_NORMAL) !== 0 && (word & UVX_NORMAL) !== 0, uvxOrm: lit && (word & TEX_ORM) !== 0 && (word & UVX_ORM) !== 0,
     uvxEmissive: lit && (word & TEX_EMISSIVE) !== 0 && (word & UVX_EMISSIVE) !== 0,
     vertexColor: (word & FEATURE_COLORS) !== 0, morph: (word & FEATURE_MORPH) !== 0, additive: (word & FEATURE_ADDITIVE) !== 0,
-    fog: (word & FEATURE_FOG) !== 0, baseUv: (word & FEATURE_BASE_UV) !== 0 && (word & TEX_BASE) !== 0,
+    customEnvironment: lit && customEnvironment, fog: (word & FEATURE_FOG) !== 0, baseUv: (word & FEATURE_BASE_UV) !== 0 && (word & TEX_BASE) !== 0,
     secondaryUv: (word & FEATURE_SECONDARY_UV) !== 0,
     // KHR_materials_specular changes lit shading only (materials.ts materialSpecular excludes unlit materials).
     specular: lit && specular !== 0,
@@ -133,7 +135,8 @@ export function forwardKey(o: ForwardGlslOptions): number {
     | (o.mapOrm ? 128 : 0) | (o.mapEmissive ? 256 : 0) | (o.uvxNormal ? 512 : 0) | (o.uvxOrm ? 1024 : 0) | (o.uvxEmissive ? 2048 : 0)
     | (o.vertexColor ? 4096 : 0) | (o.morph ? 8192 : 0) | (o.additive ? 16384 : 0)
     | (o.specular ? 32768 : 0) | (o.mapSpecular ? 65536 : 0) | (o.mapSpecularColor ? 131072 : 0) | (o.fog ? 262144 : 0)
-    | (o.baseUv ? 524288 : 0) | (o.secondaryUv ? 1048576 : 0);
+    | (o.baseUv ? 524288 : 0) | (o.secondaryUv ? 1048576 : 0)
+    | (o.customEnvironment ? 2097152 : 0);
 }
 
 /** The depth program's number: skinned, per-axis scale, mask, morph targets. */
@@ -194,7 +197,7 @@ interface VariantPlan {
   readonly depth: ShadowDepthGlslOptions | null;
 }
 
-function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string): VariantPlan {
+function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom: boolean): VariantPlan {
   const word = variantWord(features, variant), base = variant % BASE_VARIANTS;
   const problem = unsupportedFeatures(word);
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
@@ -202,7 +205,7 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   // Mirrored casters share the depth program: no depth program culls a face.
   const depth = p.shadows && alpha !== ALPHA_BLEND
     ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
-  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha), depth };
+  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom), depth };
 }
 
 /**
@@ -210,10 +213,11 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
  * same keys needed them before. Load time: fails, naming `where`, for a word the renderer cannot draw. A scene's
  * load links its variants as a batch first (startVariants), so this finds their programs made.
  */
-export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string): GlVariant {
-  const known = p.variants[variant];
+export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom = false): GlVariant {
+  const table = custom ? p.customVariants : p.variants;
+  const known = table[variant];
   if (known !== undefined) return known;
-  const plan = planVariant(p, features, variant, where);
+  const plan = planVariant(p, features, variant, where, custom);
   const key = forwardKey(plan.forward);
   let program = p.forward.get(key);
   if (program === undefined) {
@@ -232,7 +236,7 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   const v: GlVariant = {
     program, layout: plan.layout, cull: plan.doubleSided === 0, mirror: (plan.word & FEATURE_MIRROR) !== 0, blend: plan.alpha === ALPHA_BLEND, depth,
   };
-  p.variants[variant] = v;
+  table[variant] = v;
   return v;
 }
 
@@ -254,8 +258,9 @@ export interface GlProgramBatch {
  * load goes on. Fails, naming `where`, before starting anything when a variant's word cannot be drawn. Follow with
  * finishVariants, or dropVariants when the load fails first.
  */
-export function startVariants(p: GlPrograms, features: FeatureTable, variants: readonly number[], where: string): GlProgramBatch {
-  const plans = variants.filter(v => p.variants[v] === undefined).map(v => planVariant(p, features, v, where));
+export function startVariants(p: GlPrograms, features: FeatureTable, variants: readonly number[], where: string, custom = false): GlProgramBatch {
+  const table = custom ? p.customVariants : p.variants;
+  const plans = variants.filter(v => table[v] === undefined).map(v => planVariant(p, features, v, where, custom));
   const batch: GlProgramBatch = { forward: [], depth: [], others: [], variantsDone: false, othersDone: false };
   const forwardKeys = new Set<number>(), depthKeys = new Set<number>();
   try {
@@ -323,4 +328,5 @@ export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
   p.forward.clear();
   p.depth.clear();
   p.variants.length = 0;
+  p.customVariants.length = 0;
 }

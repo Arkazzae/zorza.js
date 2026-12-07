@@ -14,7 +14,7 @@
 // mix, auto exposure, vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the depth
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
-// Not drawn yet, and refused or reported instead of drawn wrongly: custom environments, display-space fog, particles
+// Not drawn yet, and refused or reported instead of drawn wrongly: display-space fog, particles
 // and glass, and depth of field, bloom and auto exposure without EXT_color_buffer_float, each post setting reported once
 // when a game turns it on.
 
@@ -29,7 +29,7 @@ import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
-  UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
+  UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
@@ -57,6 +57,7 @@ import type { SceneOptions } from '../renderer.ts';
 import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
+import { createGlEnvironmentStore, type GlEnvironmentStore } from './environments.ts';
 import { createGlBloom, deleteGlBloom, drawGlBloom, fitGlBloom, type GlBloom } from './bloom.ts';
 import { createGlDof, deleteGlDof, drawGlDof, fitGlDof, type GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
@@ -70,7 +71,6 @@ export interface GlBackend extends RenderBackend<GlRenderScene> {
   readonly gl: Gl;
 }
 
-const REFUSED = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
 
 /** A post setting the renderer cannot apply, how to tell it is on, and the report naming it (once). */
 type UnusedPost = readonly [test: (p: PostSettings) => boolean, report: string];
@@ -145,7 +145,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
-  let dof: GlDof | null = null;
+  let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -160,6 +160,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.deleteSampler(sceneSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
+    environments?.close(record.lost);
+    environments = null;
     deleteGlPrograms(programs, record.lost);
     if (bloom !== null) deleteGlBloom(bloom, record.lost);
     if (dof !== null) deleteGlDof(dof, record.lost);
@@ -264,10 +266,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       record, programs, features, mem, textureMaxSize: Math.min(knobs.textureMaxSize, caps.maxTextureSize), maxTableRows: caps.maxTextureSize,
       anisotropy: knobs.anisotropy, samplers, knobs: { ...knobs, shadowMapSize: Math.min(knobs.shadowMapSize, caps.maxTextureSize) },
     };
-    const studioHandle: Environment = {
-      size: 0, destroyed: false,
-      destroy() { fail('the default studio environment belongs to the engine and cannot be destroyed'); },
-    };
+    // The studio and the custom environments (gl/environments.ts); baking one needs float colour targets.
+    environments = createGlEnvironmentStore(record, mem, studio, knobs.environmentSize, floatColor);
+    const studioHandle: Environment = environments.studio;
     const gpuCaps: Caps = {
       // BC7 and BC5, the block formats packs carry (gpu/resources.ts BlockFormat), need both extensions.
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
@@ -349,7 +350,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     /** Draws [begin, end) of the scene's dynamic draw list; returns the triangle count. Allocation-free. */
     function drawList(scene: GlRenderScene, begin: number, end: number): number {
-      const dyn = scene.dynamic, d = dyn.list.data, g = scene.arena.geometry, variants = programs.variants, layouts = programs.layouts;
+      const dyn = scene.dynamic, d = dyn.list.data, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
       const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2;
       let pipeline = -1, group = -1, vaoKey = -1, cull = -1, mirror = -1, blend = -1, first = -1, triangles = 0, programBase = -1;
       let program: GlForwardProgram | null = null;
@@ -415,7 +416,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const sh = scene.shadows;
       sh.passes = 0;
       if (sh.updateCount === 0) return 0;
-      const dyn = scene.dynamic, g = scene.arena.geometry, variants = programs.variants, layouts = programs.layouts;
+      const dyn = scene.dynamic, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
       const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2, tables = dyn.stores.tables;
       // The atlas is not left on the unit the forward programs sample it from while the pass draws into it.
       gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
@@ -515,7 +516,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       updateCamera(camera, canvas.width / canvas.height);
       reportPost(ps);
       // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
-      prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report);
+      prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report, scene.environment.basis);
 
       const f = frame, u = frameU32;
       f.set(camera.viewProj, F_VIEW_PROJ);
@@ -527,9 +528,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
-      f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = studio.maxMip; f[F_EXPOSURE + 3] = scale;
+      f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = scene.environment.maxMip; f[F_EXPOSURE + 3] = scale;
       const toneMapper = toneMapperId(ps.toneMapper);
-      f[F_POST] = 0; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper; f[F_POST + 3] = 0;
+      f[F_POST] = 0; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper; f[F_POST + 3] = scene.environment.ggx ? 1 : 0;
       const sl = scene.lights;
       u[F_COUNTS] = sl.count; u[F_COUNTS + 1] = scene.lightmapLayers; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
       // Directional lights by index (renderer.ts): only those within the list's count.
@@ -622,8 +623,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bindUnit(UNIT_LIGHTS, sl.buffer.texture.handle);
       bindMorph(scene);
       gl.activeTexture(gl.TEXTURE0 + UNIT_ENVIRONMENT);
-      gl.bindTexture(gl.TEXTURE_CUBE_MAP, studio.cube.handle);
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, scene.environment.cube.handle);
       gl.bindSampler(UNIT_ENVIRONMENT, studio.sampler);
+      // A custom environment's BRDF table; a white texel otherwise, never sampled (frame.post.w 0).
+      gl.activeTexture(gl.TEXTURE0 + UNIT_ENV_BRDF);
+      gl.bindTexture(gl.TEXTURE_2D, (scene.environment.brdf ?? white).handle);
+      gl.bindSampler(UNIT_ENV_BRDF, studio.sampler);
       gl.activeTexture(gl.TEXTURE0 + UNIT_AMBIENT);
       gl.bindTexture(gl.TEXTURE_CUBE_MAP, scene.ambientCube.texture.handle);
       gl.bindSampler(UNIT_AMBIENT, studio.sampler);
@@ -738,8 +743,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
-      async createEnvironment() {
-        return fail(`createEnvironment: custom environments are lighting, ${REFUSED}`);
+      async createEnvironment(source, options) {
+        return environments!.create(source, options);
       },
       setColorLut(next) {
         // As post-chain.ts setColorLut: null goes back to the neutral LUT at the current size; a new size reallocates.
@@ -757,13 +762,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         lutNeutral = next === null;
       },
       async createScene(content, options: SceneOptions = {}) {
-        if (options.environment !== undefined && options.environment !== studioHandle) {
-          fail(`createScene: SceneOptions.environment is lighting, ${REFUSED}`);
-        }
+        const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
         try {
-          return await buildGlScene(host, sceneMem, content, options);
+          return await buildGlScene(host, sceneMem, content, options, environment);
         } catch (error) {
+          environment.users--;
           releaseScope(sceneMem);
           throw error;
         }
@@ -795,6 +799,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         scene.vaos.fill(null);
         deleteGlShadows(scene.shadows, record.lost);
         if (scene.lines !== null) destroyGlLineRenderer(scene.lines);
+        scene.environment.users--;
         releaseScope(scene.mem);
       },
       release() {
