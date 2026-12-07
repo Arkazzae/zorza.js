@@ -147,3 +147,29 @@ test('a scene makes the hook\'s group 1 layout, forward and depth, for a vertex 
     fake.restore();
   }
 });
+
+test('a hook\'s textures and the engine\'s stay within the fragment stage\'s 16: 7 on a plain material, 5 on a specular one', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
+  try {
+    const flag = buildMesh({ name: 'flag', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], uvs: [0, 0, 1, 0, 0, 1], indices: [0, 1, 2], material: 1 });
+    const image = { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) };
+    const names = ['grimeA', 'grimeB', 'grimeC', 'grimeD', 'grimeE', 'grimeF', 'grimeG', 'grimeH'];
+    const sampling = (n: number): HookDesc => ({
+      name: `sampling${n}`, textures: names.slice(0, n),
+      wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * (${names.slice(0, n).map((t) => `textureSample(${t}, hookSampler, s.uv).r`).join(' + ')}); return o; }`,
+    });
+    const scene = (n: number, specular: boolean) => engine.createScene({
+      textures: [{ name: 'w', usage: 'baseColor', image, mipmaps: false }],
+      meshes: [flag], materials: [{ name: 'ground' }, { name: 'flag', hook: `sampling${n}`, ...(specular ? { specular: { texture: 0 } } : {}) }],
+      statics: [{ mesh: 0, position: [0, 0, 0] }], lights: [],
+    } as unknown as SceneContent, { hooks: [sampling(n)] });
+    (await scene(7, false)).destroy();
+    await assert.rejects(scene(8, false), /material 1 \(flag\): hook 'sampling8' samples 8 textures where the engine's shaders already sample 9 in the fragment stage, of the 16 this device allows/);
+    (await scene(5, true)).destroy();
+    await assert.rejects(scene(6, true), /hook 'sampling6' samples 6 textures where the engine's shaders already sample 11/);
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});

@@ -27,7 +27,8 @@
 //               twin taking them from the uv, vertex colours and the factor;
 //   skinned attributes  the attributes case with the dynamic flag skinned, not first in the skinned layout;
 //   texture lift  a vertex hook sampling a texture of the material's (textureSampleLevel) for its lift;
-//   texture colour  a surface hook sampling one for the colour, against it as the base colour texture.
+//   texture colour  a surface hook sampling one for the colour, against it as the base colour texture;
+//   texture cap  five hook textures on a specular material, the fragment stage's 16 with the engine's 11.
 // And the instance fields scene (renderFields): fields wider than three floats set at placement, by setField, through
 // the bulk view and back to their defaults on a reused slot, across the set's growth, against placements and tints.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
@@ -341,6 +342,22 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
       castShadows: true, textures: ['tint'],
     },
     hooked: { hookTextures: { tint: 2 } },
+  },
+  {
+    // Five hook textures on a specular material: 11 of the engine's and 5 of the hook's, the 16 a fragment stage may
+    // sample by default. The hook's result is its input (a factor of 1 for any finite sum).
+    name: 'texture cap', plain: { specular: { texture: 2 } }, y: () => 0,
+    hook: {
+      name: 'texCap', castShadows: true, textures: ['capA', 'capB', 'capC', 'capD', 'capE'],
+      wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  let sum = textureSample(capA, hookSampler, s.uv).r + textureSample(capB, hookSampler, s.uv).g + textureSample(capC, hookSampler, s.uv).b
+    + textureSample(capD, hookSampler, s.uv).a + textureSample(capE, hookSampler, s.uv).r;
+  var o = s;
+  o.base = s.base * select(1.0, 2.0, sum > 1e30);
+  return o;
+}`,
+    },
+    hooked: { specular: { texture: 2 }, hookTextures: { capA: 0, capB: 1, capC: 2, capD: 0, capE: 1 } },
   },
   {
     // A surface hook scaling the base colour by the overlay attribute, interpolated, against the overlay as vertex colours.

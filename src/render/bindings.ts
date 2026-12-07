@@ -56,6 +56,13 @@ export const MATERIAL_GROUP: readonly BindingDef[] = [
  */
 export const MATERIAL_GROUP_HOOK: readonly BindingDef[] = MATERIAL_GROUP.map(b => b.binding === 0 ? { ...b, visibility: VERTEX | FRAGMENT } : b);
 
+/** The sampled textures of `defs` the fragment stage sees (a hook's count against maxSampledTexturesPerShaderStage). */
+export function fragmentTextures(defs: readonly BindingDef[]): number {
+  let n = 0;
+  for (const b of defs) if (b.entry.texture !== undefined && (b.visibility & FRAGMENT) !== 0) n++;
+  return n;
+}
+
 /**
  * Group 1's bindings for a hook's `n` textures (hooks.ts HOOK_TEXTURE_BINDING: 10…) and the sampler they share (18),
  * visible to both stages: a vertex hook samples them with textureSampleLevel. The hook's environment declares them.
