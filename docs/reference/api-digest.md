@@ -67,6 +67,7 @@ Scene.addAnchor(x, y, z);  addInstanceAnchor(h, x, y, z);  setAnchorPosition(a, 
 Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // SceneOptions.pick: { meshes }; hit: handle | staticIndex, mesh, submesh, triangle, t, point, normal, uv
 Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; indices?; first?; count?; colors?; color? = [1, 1, 1, 1]; size? = 1 px; round? = true; joins? = true },
   { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), destroy() }   // SceneOptions.lines
+Scene.pickLines(camera, viewport { x, y, width, height }, cx, cy, hit = createPrimitiveHit(), slop? = 0 px) -> boolean   // pickable sets; output px; hit: handle, kind 'point' | 'segment', ordinal, point, depth, distance
 createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
 sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage
 

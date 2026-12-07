@@ -110,6 +110,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor`, `anchors` | HTML anchor management | See [Anchors](#anchors) |
 | `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh in `SceneOptions.pick` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
 | `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
+| `pickLines` | `(camera, viewport, cx, cy, hit: PrimitiveHit, slop?) => boolean` | The point or segment of a pickable set under a cursor in output pixels. See [Points and lines](#points-and-lines) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
@@ -173,6 +174,20 @@ marks.visible = false;
 - A pack's `lines(model)` gives each set of a glTF model's points and lines in the same description (see [Packs](packs.md)).
 - Both backends draw the same marks. WebGL 2 has no fog yet, so `fog` changes nothing there. On its 8-bit profile the colours are written in the target's compressed range, as surfaces are.
 - A bad description throws an `EngineError` that names the set and what is wrong, and an update that throws leaves the set as it was. `createLines` throws in a scene created without `SceneOptions.lines`.
+
+A set created with `pickable: true` can be picked under a cursor:
+
+```ts
+const hit = createPrimitiveHit();
+const view = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+const x = (event.offsetX * canvas.width) / canvas.clientWidth, y = (event.offsetY * canvas.height) / canvas.clientHeight;
+if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.handle, hit.kind, hit.ordinal);
+```
+
+- The cursor and the viewport are in output pixels from the top left of what the camera draws into; convert pointer positions with the drawing buffer's size over the element's, so a DPR change keeps picks right. The camera must have been updated with the viewport's aspect.
+- A point is hit within half its `size` of its centre (a square for `round: false`), a segment or strip within half its width of its centre line, plus `slop` output pixels. The render scale changes nothing. Of several within reach, the nearest to the camera wins.
+- Only visible sets created pickable take part, as they are drawn now: an `update` or `setWorld` is picked at once, a destroyed set never. The hit gives the set's `handle`, `kind` (`'point'` or `'segment'`), the `ordinal` of the point or segment in the draw range, the world `point` and its `depth` and pixel `distance`. Picking allocates nothing while no set changes.
+- `pickLines` throws in a scene created without `SceneOptions.lines` and returns false once the scene is destroyed.
 
 ## Camera and Orbit camera
 

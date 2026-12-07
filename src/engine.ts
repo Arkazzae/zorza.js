@@ -50,6 +50,8 @@ import {
 } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
 import { createMeshPicker, pickMeshes, type MeshHit, type MeshPicker, type PickInstances, type PickOptions } from './scene/mesh-picking.ts';
+import { createLinePicker, pickLineSets, type LinePicker } from './scene/line-picking.ts';
+import { resetPrimitiveHit, type PickViewport, type PrimitiveHit } from './scene/primitive-picking.ts';
 import {
   addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors, removeAnchor, setAnchorPosition, type Anchors,
 } from './ui/anchors.ts';
@@ -363,6 +365,16 @@ export interface Scene {
    * without SceneOptions.lines. Load-time work: it makes buffers.
    */
   createLines(desc: LinesDesc, options?: LineSetOptions): LineSet;
+  /**
+   * The nearest point or segment of the visible sets created pickable (LineSetOptions.pickable) under the cursor
+   * (`cx`, `cy`: output pixels from the top left of what the camera draws into) in `viewport` (output pixels, the
+   * rectangle the camera draws), seen by `camera` as last updated with the viewport's aspect. A point is hit within
+   * half its size of its centre and a segment within half its width of its centre line, plus `slop` output pixels;
+   * the render scale changes nothing. Writes the hit to `hit` (createPrimitiveHit: hit.handle is the LineSet's handle,
+   * hit.ordinal the point or segment in its draw range) and returns whether there was one; allocation-free while no
+   * set changes. Throws in a scene created without SceneOptions.lines; false once the scene is destroyed.
+   */
+  pickLines(camera: Camera, viewport: PickViewport, cx: number, cy: number, hit: PrimitiveHit, slop?: number): boolean;
   exposure: number;
   envIntensity: number;
   /**
@@ -517,6 +529,7 @@ function wrapScene(
   ensureSlots(att, internal.dynamic.capacity);
   let st: SceneState | null = { renderer, internal, dyn: internal.dynamic, att, anchors: createAnchors(), poseScratch: new Float64Array(7) };
   let lightCulling: LightCulling = internal.clusters.mode;
+  let linePicker: LinePicker | null = null;
   const scene: Scene = {
     get destroyed() { return st === null; },
     // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
@@ -722,6 +735,12 @@ function wrapScene(
       const s = st ?? destroyedScene('createLines');
       if (s.internal.lines === null) fail('createLines: the scene was created without SceneOptions.lines');
       return s.renderer.createLines(s.internal, desc, options);
+    },
+    pickLines(camera, viewport, cx, cy, hit, slop = 0) {
+      if (st === null) { resetPrimitiveHit(hit); return false; }
+      const lines = st.internal.lines;
+      if (lines === null) fail('pickLines: the scene was created without SceneOptions.lines');
+      return pickLineSets(linePicker ??= createLinePicker(), lines, camera, viewport, cx, cy, hit, slop);
     },
     meshIndex(name) {
       const i = (st ?? destroyedScene('meshIndex')).internal.arena.names.get(name);
