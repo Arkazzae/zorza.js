@@ -53,8 +53,8 @@ import { LAYOUT_SKINNED } from './meshes.ts';
 import {
   BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, VARIANT_SLOTS, variantHook, variantWord, type FeatureTable,
 } from './forward-variants.ts';
-import { createHookRegistry, hookForwardWgsl, hookStreamLayout, type HookRegistry } from './hooks.ts';
-import { isShaderDef, shaderForwardWgsl } from './material-shaders.ts';
+import { createHookRegistry, hookStreamLayout, isShaderDef, type HookRegistry } from './hook-core.ts';
+import { hookTools } from './hook-tools.ts';
 
 // Variant numbers and the feature table moved to forward-variants.ts (shared with the WebGL 2 renderer); WebGPU code
 // keeps importing them from here.
@@ -208,7 +208,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const frameName = frameSetName(frame);
   const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${frameName}`;
   const module = hook !== null
-    ? shaderModule(fp.cache, moduleName, frameSpecializedWgsl(shader !== null ? shaderForwardWgsl(forwardModuleWgsl(features), shader) : hookForwardWgsl(forwardModuleWgsl(features), hook), frame, moduleName))
+    ? shaderModule(fp.cache, moduleName, frameSpecializedWgsl(shader !== null ? hookTools().shaders.shaderForwardWgsl(forwardModuleWgsl(features), shader) : hookTools().hooks.hookForwardWgsl(forwardModuleWgsl(features), hook), frame, moduleName))
     : features === 0 && frame === FRAME_TYPICAL ? fp.module : shaderModule(fp.cache, moduleName, frameSpecializedWgsl(forwardModuleWgsl(features), frame, moduleName));
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {

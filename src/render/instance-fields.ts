@@ -16,7 +16,7 @@
 // the hook), and both pack alike, so the offsets agree.
 
 import { fail } from '../core/assert.ts';
-import { INSTANCE_FIELD_FLOATS, packNamedFloats, type HookDef, type HookParam, type HookParamType } from './hooks.ts';
+import { INSTANCE_FIELD_FLOATS, packNamedFloats, type HookDef, type HookParam, type HookParamType } from './hook-core.ts';
 
 /** One field of SceneOptions.instanceFields: its type, and its value for an instance that is given none (default 0). */
 export interface InstanceFieldDesc {

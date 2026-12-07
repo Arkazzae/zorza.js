@@ -72,8 +72,8 @@ import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
 import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
 import { setHookParam, setTextureTransform } from './render/materials.ts';
-import { namesShader } from './render/material-shaders.ts';
-import { setScreenParam } from './render/screen-hooks.ts';
+import { namesShader } from './render/hook-core.ts';
+import { hookTools } from './render/hook-tools.ts';
 import type { Stats } from './render/stats.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { PostSettings } from './render/post-settings.ts';
@@ -801,7 +801,8 @@ function wrapScene(
       if (st === null) return;
       const screen = st.internal.screen ?? null;
       if (screen === null) fail('setScreenParam: the scene has no screen hook (SceneOptions.screen)');
-      setScreenParam(screen.values, name, x, y, z, w);
+      // A scene with a screen hook loaded the hook modules while it loaded (hook-tools.ts).
+      hookTools().screen.setScreenParam(screen.values, name, x, y, z, w);
     },
     setMaterial(h, material, submesh) {
       if (st === null) return;

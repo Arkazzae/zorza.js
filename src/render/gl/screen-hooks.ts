@@ -20,10 +20,10 @@ import { SCREEN_ENGINE_NAMES, type ScreenHookDef, type ScreenParamValues } from 
 import { glslIdentifiers } from './hooks.ts';
 import { hookGlslNames } from './wgsl-glsl.ts';
 
-/** The uniform buffer binding of a screen hook's parameter block (frame 0, post 1, line sets 2). */
-export const SCREEN_PARAMS_BINDING = 3;
-/** Its block's name in the GLSL. */
-export const SCREEN_PARAMS_BLOCK = 'ScreenParams';
+// The uniform buffer binding of a screen hook's parameter block (frame 0, post 1, line sets 2) and its block's name in
+// the GLSL: hook-core.ts, which the output program link reads without this module.
+import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
+export { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK };
 
 /** The names a screen hook's own may not take: the WGSL output shader's, so both backends accept the same hooks. */
 export const GL_SCREEN_ENGINE_NAMES: ReadonlySet<string> = new Set(SCREEN_ENGINE_NAMES);

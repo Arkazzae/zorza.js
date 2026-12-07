@@ -14,11 +14,10 @@ import { dropProgram, finishPrograms, startProgram, type StartedProgram } from '
 import { createGlBuffer, release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import { linesGlsl, type GlLineShape } from '../../../shaders/gl/lines.glsl.ts';
 import { LineSetStruct } from '../bindings.ts';
-import type { HookDef } from '../hooks.ts';
-import { LINE_HOOK_FLOATS, lineHookBlock, setLineHookParam, setLineHookUser } from '../line-hooks.ts';
+import { LINE_HOOK_FLOATS, type HookDef } from '../hook-core.ts';
+import { glHookTools } from '../hook-tools.ts';
 import type { LineSet, LineSetHook, LineSetOptions } from '../line-pass.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from '../lines.ts';
-import { GL_LINE_HOOK_BLOCK, hookLineGlsl } from './hooks.ts';
 import { FRAME_BINDING } from './programs.ts';
 
 /** The uniform buffer binding of a set's block (the frame block is at FRAME_BINDING, the post block at 1). */
@@ -77,7 +76,7 @@ export function startGlLinePrograms(
         for (const shape of SHAPES) {
           const { vertex, fragment } = linesGlsl(shape, rangeCompressed, fogged, display);
           const name = `lines ${hook === null ? '' : `hook ${hook.name} `}${shape}${fogged ? ' fog' : ''}`;
-          started.push(startProgram(gl, name, hook === null ? vertex : hookLineGlsl(vertex, hook, shape), fragment));
+          started.push(startProgram(gl, name, hook === null ? vertex : glHookTools().gl.hookLineGlsl(vertex, hook, shape), fragment));
         }
       }
     }
@@ -108,7 +107,7 @@ export function createGlLineRenderer(
   for (const [i, program] of done.entries()) {
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, LineSetStruct.name), LINE_SET_BINDING);
-    if (i >= per) gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, GL_LINE_HOOK_BLOCK), GL_LINE_HOOK_BINDING);
+    if (i >= per) gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, glHookTools().gl.GL_LINE_HOOK_BLOCK), GL_LINE_HOOK_BINDING);
   }
   // Text t's programs start at t × per: its shapes, then (with fog) its fogged shapes.
   const shapes = (from: number) => ({ segment: done[from], round: done[from + 1], square: done[from + 2] });
@@ -127,7 +126,7 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
     if (options.pickable === true) fail(`${label}: a hooked set is not pickable: picking reads the description's positions, which the hook moves on the GPU`);
     hooked = lr.hooked.get(options.hook) ?? null;
     if (hooked === null) fail(`${label}: hook '${String(options.hook)}' is not one of the scene's line hooks (SceneOptions.lineHooks: ${[...lr.hooked.keys()].join(', ') || 'none'})`);
-    hookBlock = lineHookBlock(hooked.def, options.user, options.hookParams, label);
+    hookBlock = glHookTools().lines.lineHookBlock(hooked.def, options.user, options.hookParams, label);
   } else if (options.hookParams !== undefined || options.user !== undefined) {
     fail(`${label}: hookParams and user need a hook (LineSetOptions.hook)`);
   }
@@ -193,14 +192,14 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
     name: hooked.def.name,
     setParam(name, x, y, z, w) {
       if (!alive) fail(`${label}.hook.setParam: the set was destroyed`);
-      if (setLineHookParam(hooked!.def, hookBlock!, name, x, y, z, w, `${label}.hook.setParam`)) {
+      if (glHookTools().lines.setLineHookParam(hooked!.def, hookBlock!, name, x, y, z, w, `${label}.hook.setParam`)) {
         gl.bindBuffer(gl.UNIFORM_BUFFER, hookUniform!.handle);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, hookBlock!);
       }
     },
     setUser(a, b, c) {
       if (!alive) fail(`${label}.hook.setUser: the set was destroyed`);
-      if (setLineHookUser(hookBlock!, a, b, c, `${label}.hook.setUser`)) {
+      if (glHookTools().lines.setLineHookUser(hookBlock!, a, b, c, `${label}.hook.setUser`)) {
         gl.bindBuffer(gl.UNIFORM_BUFFER, hookUniform!.handle);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, hookBlock!, 0, 4);
       }

@@ -7,7 +7,9 @@ import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.t
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { layoutEntries } from './bindings.ts';
 import { OUTPUT_GROUP } from './output-bindings.ts';
-import { composeScreenHook, SCREEN_PARAMS_GROUP, type ScreenHookDef } from './screen-hooks.ts';
+import { SCREEN_PARAMS_GROUP } from './hook-core.ts';
+import { hookTools } from './hook-tools.ts';
+import type { ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
 export interface OutputPass {
@@ -86,7 +88,7 @@ export interface ScreenOutput {
  */
 export async function screenOutputPipeline(cache: PipelineCache, pass: OutputPass, def: ScreenHookDef): Promise<{ pipeline: GPURenderPipeline; paramsLayout: GPUBindGroupLayout | null }> {
   const variant = pass.transparent ? '.transparent' : '';
-  const module = shaderModule(cache, `output.screen.${def.name}${variant}`, composeScreenHook(pass.transparent ? OUTPUT_TRANSPARENT_WGSL : outputWgsl, def));
+  const module = shaderModule(cache, `output.screen.${def.name}${variant}`, hookTools().screen.composeScreenHook(pass.transparent ? OUTPUT_TRANSPARENT_WGSL : outputWgsl, def));
   const paramsLayout = def.blocks === 0 ? null : bindGroupLayout(cache, 'output.screen.params', [
     { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
   ]);

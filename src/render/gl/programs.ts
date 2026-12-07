@@ -30,8 +30,8 @@ import {
   UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
 import { BASE_VARIANTS, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
-import { createHookRegistry, type HookDef, type HookRegistry } from '../hooks.ts';
-import { hookDepthGlsl, hookForwardGlsl } from './hooks.ts';
+import { createHookRegistry, type HookDef, type HookRegistry } from '../hook-core.ts';
+import { glHookTools } from '../hook-tools.ts';
 import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 
 /** Uniform block binding of the frame uniform. */
@@ -198,7 +198,7 @@ function depthProgramKey(o: ShadowDepthGlslOptions, hook: HookDef | null): numbe
 
 function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = shadowDepthFragmentGlsl(o);
-  const texts = hook !== null ? hookDepthGlsl(vertex, fragment, hook) : { vertex, fragment };
+  const texts = hook !== null ? glHookTools().gl.hookDepthGlsl(vertex, fragment, hook) : { vertex, fragment };
   return startProgram(p.gl, `shadow depth ${depthKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
 }
 
@@ -209,7 +209,7 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
   const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = forwardFragmentGlsl(o, p.rangeCompressed);
-  const texts = hook !== null ? hookForwardGlsl(vertex, fragment, hook) : { vertex, fragment };
+  const texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook) : { vertex, fragment };
   return startProgram(p.gl, `forward ${forwardKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
 }
 

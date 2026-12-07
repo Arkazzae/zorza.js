@@ -11,7 +11,7 @@ import { blockFormatFor, formatFor, validateMaterial } from './materials.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
 import { textureSourceKind } from './texture-sources.ts';
-import { namesShader } from './material-shaders.ts';
+import { namesShader } from './hook-core.ts';
 
 /** Fails unless `a` holds `n` finite numbers. */
 function finite(a: ArrayLike<number>, n: number, where: string): void {

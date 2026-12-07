@@ -1,0 +1,63 @@
+// The portable hooks' checking, composition and translation load on demand (src/render/hook-tools.ts): a page that
+// starts either backend fetches none of it until a scene uses hooks. Read from esbuild's metafile of a split build of
+// the engine (as the bundle census builds it, tools/bench/bundles.ts splitFetches), and on the fake WebGPU engine.
+
+import { strict as assert } from 'node:assert';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { splitFetches, type SplitMeta } from '../../tools/bench/bundles.ts';
+import { usesHooks } from '../../src/render/hook-tools.ts';
+
+/** The modules that load only for a scene that uses hooks. */
+const LAZY = [
+  'src/render/hooks.ts', 'src/render/wgsl-subset.ts', 'src/render/screen-hooks.ts', 'src/render/line-hooks.ts', 'src/render/material-shaders.ts',
+  'src/render/gl/hooks.ts', 'src/render/gl/screen-hooks.ts', 'src/render/gl/wgsl-glsl.ts',
+];
+
+// The bench's vendored esbuild (sh bench/fetch-vendors.sh), as the bundle census uses it.
+const ESBUILD = join('bench', '.vendor', 'node_modules', 'esbuild', 'lib', 'main.js');
+
+test('a page that starts either backend fetches none of the hook modules; they sit in chunks of their own', { skip: !existsSync(ESBUILD) && 'bench/.vendor has no esbuild (sh bench/fetch-vendors.sh)' }, async () => {
+  const { build } = await import(pathToFileURL(ESBUILD).href) as {
+    build(options: Record<string, unknown>): Promise<{ metafile: unknown }>;
+  };
+  const out = await mkdtemp(join(tmpdir(), 'zorza-lazy-'));
+  try {
+    const r = await build({
+      entryPoints: ['src/engine.ts'], bundle: true, splitting: true, format: 'esm', platform: 'browser', write: false, metafile: true,
+      outdir: out, logLevel: 'silent',
+    });
+    const meta = r.metafile as unknown as SplitMeta;
+    const inputsOf = (files: readonly string[]): Set<string> => {
+      const set = new Set<string>();
+      for (const f of files) for (const i of Object.keys(meta.outputs[f].inputs ?? {})) set.add(i);
+      return set;
+    };
+    for (const [start, dynamic] of [['the entry', []], ['a WebGPU start', ['src/render/webgpu-backend.ts']], ['a WebGL 2 start', ['src/render/gl/renderer.ts']]] as const) {
+      const fetched = inputsOf(splitFetches(meta, 'src/engine.ts', dynamic));
+      assert.ok(fetched.has('src/engine.ts') && fetched.size > 20, `${start}: the census reads the build`);
+      for (const m of LAZY) assert.ok(!fetched.has(m), `${start} fetches ${m}`);
+      // The light part stays: types, constants and the helpers drawing code without hooks reaches.
+      assert.ok(fetched.has('src/render/hook-core.ts') || start === 'the entry', `${start}: hook-core.ts`);
+    }
+    // Every lazy module is in the build, behind a dynamic import.
+    const all = inputsOf(Object.keys(meta.outputs));
+    for (const m of LAZY) assert.ok(all.has(m), `${m} is built`);
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test('a scene loads the hook modules when its options or materials use hooks, and only then', () => {
+  assert.equal(usesHooks({}, [{ name: 'm' }]), false);
+  assert.equal(usesHooks({}, undefined), false);
+  for (const o of [{ hooks: [] }, { screen: {} }, { screenParams: {} }, { lineHooks: [] }, { shaders: [] }, { hooks: 'not an array' }]) {
+    assert.equal(usesHooks(o, []), true, JSON.stringify(o));
+  }
+  assert.equal(usesHooks({}, [{ name: 'm', hook: 'sway' } as never]), true);
+  assert.equal(usesHooks({}, [null as never, { name: 'm', shader: 'toon' } as never]), true);
+});

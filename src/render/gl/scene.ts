@@ -55,11 +55,10 @@ import {
 import type { GlEnvironmentBinding } from './environments.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { buildHookStreams, hookMeshProblem } from '../hook-streams.ts';
-import { checkHookDesc, registerHooks, type HookDef } from '../hooks.ts';
+import type { HookDef } from '../hook-core.ts';
+import { loadGlHookTools, usesHooks } from '../hook-tools.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
-import { glHookProblem } from './hooks.ts';
 import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
-import { lineHooksOf } from '../line-hooks.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
@@ -539,14 +538,19 @@ export async function buildGlScene(
   // hook WebGPU takes is one WebGL 2 takes; what WebGL 2 does not draw of a hook yet fails before any is registered.
   const hookDescs = opts.hooks ?? [];
   if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
-  const engineNames = new Set(HOOK_ENGINE_NAMES);
-  for (const d of hookDescs) {
-    const def = checkHookDesc(d, engineNames), problem = glHookProblem(def);
-    if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
+  // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
+  const tools = usesHooks(opts, content.materials) ? await loadGlHookTools() : null;
+  let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
+  if (tools !== null) {
+    const engineNames = new Set(HOOK_ENGINE_NAMES);
+    for (const d of hookDescs) {
+      const def = tools.hooks.checkHookDesc(d, engineNames), problem = tools.gl.glHookProblem(def);
+      if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
+    }
+    hookMap = new Map(tools.hooks.registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
+    // The hooks the scene's line sets may name (SceneOptions.lineHooks), checked as on WebGPU (line-hooks.ts).
+    lineHooks = tools.lines.lineHooksOf(opts, hookMap);
   }
-  const hookMap = new Map(registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
-  // The hooks the scene's line sets may name (SceneOptions.lineHooks), checked as on WebGPU (line-hooks.ts).
-  const lineHooks = lineHooksOf(opts, hookMap);
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
   // as on WebGPU (renderer.ts).
   const fieldLayout = packInstanceFields(opts.instanceFields);

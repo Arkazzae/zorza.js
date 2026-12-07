@@ -30,8 +30,8 @@ import {
   type ForwardPipelines,
 } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
-import { hookDepthWgsl, hookStreamLayout, type HookDef } from './hooks.ts';
-import { isShaderDef, shaderDepthWgsl } from './material-shaders.ts';
+import { hookStreamLayout, isShaderDef, type HookDef } from './hook-core.ts';
+import { hookTools } from './hook-tools.ts';
 
 const VERTEX = 1;
 
@@ -164,8 +164,8 @@ export function ensureShadowHook(sp: ShadowPipelines, def: HookDef): Promise<voi
       // text is compiled again with that layout.
       // A rung-2 definition's casters: the depth text with its vertex program and entry points appended (material-shaders.ts).
       const shader = isShaderDef(def) ? def : null;
-      const module = shader !== null ? shaderModule(sp.cache, `shadow.depth.shader${def.id}`, shaderDepthWgsl(shadowDepthWgsl, shader))
-        : def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookDepthWgsl(shadowDepthWgsl, def)) : shaderModule(sp.cache, 'shadow.depth', shadowDepthWgsl);
+      const module = shader !== null ? shaderModule(sp.cache, `shadow.depth.shader${def.id}`, hookTools().shaders.shaderDepthWgsl(shadowDepthWgsl, shader))
+        : def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookTools().hooks.hookDepthWgsl(shadowDepthWgsl, def)) : shaderModule(sp.cache, 'shadow.depth', shadowDepthWgsl);
       const layout = pipelineLayout(sp.cache, group === 0 ? 'shadow.depth' : `shadow.depth.hook${group === 4 ? '' : `.g${group}`}`, [
         sp.viewLayout, group === 0 ? sp.forward.materialLayout : materialLayoutFor(sp.forward, group), sp.forward.drawLayout,
       ]);

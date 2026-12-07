@@ -51,7 +51,6 @@ import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import type { LineRenderer } from './line-pass.ts';
-import { lineHooksOf } from './line-hooks.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene/views.ts';
 import { checkViewContent, noteViewTargets } from './view-targets.ts';
@@ -67,16 +66,15 @@ import {
 } from './forward-pass.ts';
 import { checkImpostorContent } from './impostor-checks.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
-import {
-  checkScreenHookCompiles, checkScreenParamsHook, sceneScreenHook, screenParamValues, type ScreenHookDef, type ScreenHookDesc, type ScreenParamValues,
-} from './screen-hooks.ts';
+import type { ScreenHookDef, ScreenHookDesc, ScreenParamValues } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
-import { checkHookCompiles, checkHookDesc, engineModuleNames, registerHooks, type HookDef, type HookDesc } from './hooks.ts';
-import { registerShaders, withShaderMaterials, type ShaderDesc } from './material-shaders.ts';
+import { engineModuleNames, type HookDef, type HookDesc } from './hook-core.ts';
+import { loadHookTools, usesHooks } from './hook-tools.ts';
+import type { ShaderDesc } from './material-shaders.ts';
 import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
@@ -539,26 +537,32 @@ async function buildRenderScene(
   // name, so its corrected source can take that name later.
   const hookDescs = opts.hooks ?? [];
   if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
-  const checkedHooks = hookDescs.map(d => checkHookDesc(d, hookEngineNames()));
-  await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => checkHookCompiles(device, d)));
-  const sceneHooks = registerHooks(r.forward.hooks, hookDescs, hookEngineNames());
-  // Rung-2 definitions (material-shaders.ts): ids in the same registry, after the scene's hooks (a compat names one);
-  // a material naming one becomes a hooked material of it, with its blend and cull.
-  const sceneShaders = await registerShaders(r.forward.hooks, device, opts.shaders, shaderEngineNames());
-  sceneHooks.push(...sceneShaders);
-  content = withShaderMaterials(content, sceneShaders, fogSpace);
+  // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
+  const tools = usesHooks(opts, content.materials) ? await loadHookTools() : null;
+  const sceneHooks: HookDef[] = [];
+  let lineHooks: HookDef[] = [];
+  if (tools !== null) {
+    const checkedHooks = hookDescs.map(d => tools.hooks.checkHookDesc(d, hookEngineNames()));
+    await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => tools.hooks.checkHookCompiles(device, d)));
+    sceneHooks.push(...tools.hooks.registerHooks(r.forward.hooks, hookDescs, hookEngineNames()));
+    // Rung-2 definitions (material-shaders.ts): ids in the same registry, after the scene's hooks (a compat names one);
+    // a material naming one becomes a hooked material of it, with its blend and cull.
+    const sceneShaders = await tools.shaders.registerShaders(r.forward.hooks, device, opts.shaders, shaderEngineNames());
+    sceneHooks.push(...sceneShaders);
+    content = tools.shaders.withShaderMaterials(content, sceneShaders, fogSpace);
+    lineHooks = tools.lines.lineHooksOf(opts, new Map(sceneHooks.map(h => [h.name, h])));
+  }
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
-  const lineHooks = lineHooksOf(opts, hookMap);
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
   const fieldLayout = packInstanceFields(opts.instanceFields);
   for (const h of sceneHooks) if (hookOf.includes(h.id)) checkHookFields(h, fieldLayout);
   const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
   // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.
-  checkScreenParamsHook(opts);
-  const screenDef = opts.screen === undefined ? null
-    : await sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => checkScreenHookCompiles(device, d));
-  const screenValues = screenDef === null ? null : screenParamValues(screenDef, opts.screenParams);
+  if (tools !== null) tools.screen.checkScreenParamsHook(opts);
+  const screenDef = tools === null || opts.screen === undefined ? null
+    : await tools.screen.sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => tools.screen.checkScreenHookCompiles(device, d));
+  const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, opts.screenParams);
   checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
   // Baked impostors (MaterialDesc.impostor) draw on impostor quads only, and not yet in an editable scene.
   checkImpostorContent(content.meshes, content.statics, content.materials, opts.editable === true);

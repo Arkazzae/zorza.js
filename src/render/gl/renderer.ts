@@ -67,10 +67,10 @@ import {
 import { sceneToDisplay } from '../post-tonemap.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
-import { checkScreenParamsHook, sceneScreenHook, screenParamValues, type ScreenHookDef } from '../screen-hooks.ts';
-import {
-  bindGlScreen, composeGlScreenHook, createGlScreen, GL_SCREEN_ENGINE_NAMES, SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK, type GlScreen,
-} from './screen-hooks.ts';
+import type { ScreenHookDef } from '../screen-hooks.ts';
+import { SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK } from '../hook-core.ts';
+import { glHookTools, loadGlHookTools } from '../hook-tools.ts';
+import type { GlScreen } from './screen-hooks.ts';
 import { SHADOW_CONSTANT_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
@@ -1059,7 +1059,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const screen = (scene as { readonly screen?: GlScreen | null }).screen ?? null;
         gl.useProgram(screen === null ? output : screen.program);
         if (view !== null) viewOutputOrigin(screen === null ? output! : screen.program, view, h);
-        if (screen !== null) uploadBytes += bindGlScreen(gl, screen);
+        if (screen !== null) uploadBytes += glHookTools().glScreen.bindGlScreen(gl, screen);
         gl.activeTexture(gl.TEXTURE0);
         // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
         gl.bindTexture(gl.TEXTURE_2D, (shown ?? targets.color!).handle);
@@ -1172,16 +1172,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       async createScene(content, options: SceneOptions = {}) {
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
         // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
-        checkScreenParamsHook(options);
+        // The hook modules load only for a scene with a screen hook or its parameters (hook-tools.ts).
+        const tools = options.screen !== undefined || options.screenParams !== undefined ? await loadGlHookTools() : null;
+        if (tools !== null) tools.screen.checkScreenParamsHook(options);
         let screenProgram: WebGLProgram | null = null, screenDef: ScreenHookDef | null = null;
-        if (options.screen !== undefined) {
-          screenDef = await sceneScreenHook(screenHooks, options.screen, options.fog?.space ?? null, GL_SCREEN_ENGINE_NAMES, async (def) => {
-            screenPrograms.set(def.name, linkOutput(`output.screen.${def.name}`, composeGlScreenHook(outputFragment, def)));
+        if (tools !== null && options.screen !== undefined) {
+          screenDef = await tools.screen.sceneScreenHook(screenHooks, options.screen, options.fog?.space ?? null, tools.glScreen.GL_SCREEN_ENGINE_NAMES, async (def) => {
+            screenPrograms.set(def.name, linkOutput(`output.screen.${def.name}`, tools.glScreen.composeGlScreenHook(outputFragment, def)));
             programs.linked++;
           });
           screenProgram = screenPrograms.get(screenDef.name)!;
         }
-        const screenValues = screenDef === null ? null : screenParamValues(screenDef, options.screenParams);
+        const screenValues = screenDef === null ? null : tools!.screen.screenParamValues(screenDef, options.screenParams);
         const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
         try {
@@ -1189,7 +1191,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
           if (options.editable === true) initGlEdits(scene, host, resolveContent(content), host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
-          (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : createGlScreen(record, sceneMem, screenProgram, screenValues!);
+          (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : glHookTools().glScreen.createGlScreen(record, sceneMem, screenProgram, screenValues!);
           return scene;
         } catch (error) {
           environment.users--;

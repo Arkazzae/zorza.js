@@ -16,6 +16,7 @@ import { createGlLineRenderer, createGlLineSet, destroyGlLineRenderer, encodeGlL
 import { FRAME_BINDING, POST_BINDING } from '../../src/render/gl/programs.ts';
 import { SCREEN_PARAMS_BINDING } from '../../src/render/gl/screen-hooks.ts';
 import { checkHookDesc, engineModuleNames, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
+import { loadGlHookTools } from '../../src/render/hook-tools.ts';
 import { createFakeGl } from '../gpu/fake-gl.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
@@ -68,7 +69,9 @@ function vertexTexts(fake: ReturnType<typeof createFakeGl>): Map<unknown, string
   return out;
 }
 
-test('webgl2 line hooks: each hook\'s programs beside the line programs; a hooked and a plain set draw with their own in one frame', () => {
+test('webgl2 line hooks: each hook\'s programs beside the line programs; a hooked and a plain set draw with their own in one frame', async () => {
+  // A scene that uses hooks loads their modules while it loads (hook-tools.ts); this test starts the renderer directly.
+  await loadGlHookTools();
   for (const fog of [false, true]) {
     const fake = createFakeGl();
     const owner = { gl: fake.gl, lost: false };

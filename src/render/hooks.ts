@@ -20,7 +20,15 @@ import { fail } from '../core/assert.ts';
 import { glslReserves } from './glsl-reserved.ts';
 import { REGION_HOOK } from './material-layout.ts';
 import { WGSL_RESERVED } from './struct-layout.ts';
-import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from './wgsl-subset.ts';
+import { checkHook, sameType, typeName, type FnDecl, type WType } from './wgsl-subset.ts';
+import {
+  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS, packNamedFloats, PARAM_NAME, PARAM_WIDTH,
+  type HookParamType, type HookParam, type HookAttribute, type HookDesc, type HookDef, type HookRegistry,
+} from './hook-core.ts';
+export {
+  HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, HOOK_STREAM_SLOT, MAX_HOOKS, createHookRegistry, packNamedFloats, engineModuleNames, hookStreamLayout,
+} from './hook-core.ts';
+export type { HookParamType, HookParam, HookAttribute, HookDesc, HookDef, HookRegistry } from './hook-core.ts';
 
 /** The structs a hook's functions take and return, for a hook that declares no parameters. */
 export const HOOK_ENVIRONMENT: string = environmentText('');
@@ -51,59 +59,6 @@ function declaresLight(source: string): boolean {
   return /\bfn\s+light\b/.test(source);
 }
 
-/** A hook parameter's type: one to four floats. */
-export type HookParamType = 'f32' | 'vec2f' | 'vec3f' | 'vec4f';
-
-/** A declared parameter and where it lies in the material's hook block (12 floats, material-layout.ts REGION_HOOK). */
-export interface HookParam {
-  readonly name: string;
-  readonly type: HookParamType;
-  /** 1–4. */
-  readonly width: number;
-  /** Float index in the block; a parameter never crosses a 4-float boundary. */
-  readonly offset: number;
-}
-
-/**
- * A mesh vertex attribute a hook reads (MeshDesc.attributes, by name and size): where it lies in the hook's vertex
- * stream (hook-streams.ts: the declared attributes of each vertex, packed in declaration order) and the vertex input
- * location the hooked entry points read it at.
- */
-export interface HookAttribute {
-  readonly name: string;
-  readonly type: HookParamType;
-  /** 1–4: the mesh attribute's size. */
-  readonly width: number;
-  /** Float index in a vertex's part of the stream. */
-  readonly offset: number;
-  /** HOOK_ATTRIBUTE_LOCATION + its index. */
-  readonly location: number;
-}
-
-/** The floats of a material's hook block: three vec4f. */
-export const HOOK_PARAM_FLOATS = 12;
-/** At most this many attributes a hook (as a mesh has at most 4, src/asset/pack-format.ts MAX_VERTEX_ATTRIBUTES). */
-export const MAX_HOOK_ATTRIBUTES = 4;
-/** The vertex input locations of a hook's attributes, from here (0–4 are the engine's, 5 the secondary UV set). */
-export const HOOK_ATTRIBUTE_LOCATION = 6;
-/** The varyings that carry them to a surface hook, from here (the engine's take 0–7, the user values 8). */
-export const HOOK_ATTRIBUTE_VARYING = 9;
-/**
- * The varyings a surface hook's attributes and instance fields may take together, from HOOK_ATTRIBUTE_VARYING: up to
- * location 14, as WebGL 2 promises 15 varying vectors (GLSL ES 3.00 MAX_VARYING_VECTORS) and WebGPU 16.
- */
-export const MAX_HOOK_VARYINGS = 6;
-/** The floats of an instance's fields (SceneOptions.instanceFields; instance-fields.ts): four vec4f. */
-export const INSTANCE_FIELD_FLOATS = 16;
-/** At most this many textures a hook (RFC 20: rung 1 keeps within WebGL 2's 16 units, with the engine's own). */
-export const MAX_HOOK_TEXTURES = 8;
-/** Group 1 bindings of a hook's textures, from here (the engine's take 0–9), and of the sampler they share. */
-export const HOOK_TEXTURE_BINDING = 10;
-export const HOOK_SAMPLER_BINDING = 18;
-/** The vertex buffer slot of a hook's stream (slot 1 is the secondary UV set's, which a hooked mesh cannot have). */
-export const HOOK_STREAM_SLOT = 1;
-const PARAM_WIDTH: Readonly<Record<HookParamType, number>> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 };
-const PARAM_NAME = /^[a-z][A-Za-z0-9]{0,31}$/;
 /** A mesh attribute's name as the pack format has it (src/asset/pack-format.ts vertexAttributeNameProblem). */
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
@@ -137,87 +92,6 @@ export function hookEnvironment(
   return `${structs}${environmentText(fields)}${bound}`;
 }
 
-export interface HookDesc {
-  /** Unique in the engine: materials name it (MaterialDesc.hook). */
-  readonly name: string;
-  /** WGSL declaring any of `fn vertex`, `fn surface` and `fn light`, and their helpers. */
-  readonly wgsl: string;
-  /**
-   * How far the vertex hook moves a vertex from where the mesh puts it, in the mesh's units at scale 1: the engine
-   * pads culling bounds by it, so it must bound the move for every time, user, parameter, attribute and instance field
-   * value the scene gives the hook (nothing checks that). Required with a vertex hook.
-   */
-  readonly maxDisplacement?: number;
-  /** Whether hooked meshes cast shadows, deformed as drawn (default false, RFC 19). */
-  readonly castShadows?: boolean;
-  /**
-   * Parameters each material that names the hook sets (MaterialDesc.hookParams, Scene.setHookParam), by name and
-   * type, at most 12 floats in all: the hook reads them as `v.params.<name>` and `s.params.<name>`. Declaration order
-   * packs them, each within one vec4f.
-   */
-  readonly params?: Readonly<Record<string, HookParamType>>;
-  /**
-   * The mesh vertex attributes the hook reads (MeshDesc.attributes), by name and type: `'f32'` for an attribute of
-   * size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and
-   * `s.attributes.<name>` (interpolated across the triangle). Every mesh drawn with a material naming the hook must
-   * have them, with those sizes.
-   */
-  readonly attributes?: Readonly<Record<string, HookParamType>>;
-  /**
-   * The instance fields the hook reads (SceneOptions.instanceFields), by name and type: the first fields of the scene's
-   * layout, in its order, so the hook finds them where every scene that registers it puts them. The hook reads them
-   * as `v.instance.<name>` and `s.instance.<name>`.
-   */
-  readonly instance?: Readonly<Record<string, HookParamType>>;
-  /**
-   * Names of the textures the hook samples, at most 8: each a `texture_2d<f32>` of that name, which each material that
-   * names the hook gives (MaterialDesc.hookTextures; white where it gives none), sampled with `hookSampler`, the
-   * material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook.
-   */
-  readonly textures?: readonly string[];
-}
-
-/** A registered hook. */
-export interface HookDef {
-  /** 1, 2, …: the id custom variants carry (0: no hook). */
-  readonly id: number;
-  readonly name: string;
-  readonly wgsl: string;
-  readonly vertex: boolean;
-  readonly surface: boolean;
-  /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
-  readonly light: boolean;
-  readonly maxDisplacement: number;
-  readonly castShadows: boolean;
-  /** The declared parameters, packed (empty: the hook has none, and its materials no hook block). */
-  readonly params: readonly HookParam[];
-  /** The vertex attributes it reads, packed (empty: none, and no stream). */
-  readonly attributes: readonly HookAttribute[];
-  /** Bytes of a vertex in the hook's stream (0 without attributes). */
-  readonly attributeStride: number;
-  /** The instance fields it reads, packed as the scene's layout packs them (empty: none). */
-  readonly instance: readonly HookParam[];
-  /** The vec4f of an instance's block those fields span (0 without). */
-  readonly instanceBlocks: number;
-  /** The textures it samples, in binding order (empty: none). */
-  readonly textures: readonly string[];
-  /** The checked module, for the WebGL 2 translation. */
-  readonly module: HookModule;
-}
-
-/** The engine's hooks, for its life (custom pipelines are numbered by hook id). */
-export interface HookRegistry {
-  readonly byName: Map<string, HookDef>;
-  /** By id; [0] is null. */
-  readonly list: (HookDef | null)[];
-}
-
-/** At most this many hooks in an engine's life: the id fits the custom variant key. */
-export const MAX_HOOKS = 255;
-
-export function createHookRegistry(): HookRegistry {
-  return { byName: new Map(), list: [null] };
-}
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'LightHookIn', 'HookParams', 'HookAttributes', 'HookInstance'];
@@ -235,30 +109,6 @@ export function packHookParams(hook: string, params: unknown): HookParam[] {
   return packNamedFloats(`hook ${hook}`, 'parameter', params as Record<string, unknown>, HOOK_PARAM_FLOATS);
 }
 
-const VEC4_WORDS = ['no', 'one', 'two', 'three', 'four'];
-
-/**
- * Named floats (hook parameters, instance fields) packed in declaration order: each at the next float that keeps it
- * within one vec4f, `max` floats at most. Names are a lower-case letter and up to 31 letters or digits, and neither
- * WGSL nor GLSL may reserve them, as the engine declares them as spelled.
- */
-export function packNamedFloats(where: string, noun: string, decl: Readonly<Record<string, unknown>>, max: number): HookParam[] {
-  const out: HookParam[] = [];
-  let at = 0;
-  for (const [name, type] of Object.entries(decl)) {
-    if (!PARAM_NAME.test(name)) fail(`${where}: ${noun} name ${name} is not a lower-case letter followed by up to 31 letters or digits`);
-    // The engine declares the name in its WGSL and its GLSL glue as spelled: neither language may keep it.
-    if (WGSL_RESERVED.has(name)) fail(`${where}: ${noun} name ${name} is a word WGSL reserves`);
-    if (glslReserves(name)) fail(`${where}: ${noun} name ${name} is a word GLSL reserves, so the hook could not run on WebGL 2`);
-    if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`${where}: ${noun} ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
-    const width = PARAM_WIDTH[type as HookParamType];
-    if ((at & 3) + width > 4) at = (at + 3) & ~3;
-    if (at + width > max) fail(`${where}: ${noun}s take at most ${max} floats (${VEC4_WORDS[max / 4]} vec4f, each ${noun} within one); ${name} does not fit`);
-    out.push({ name, type: type as HookParamType, width, offset: at });
-    at += width;
-  }
-  return out;
-}
 
 /** The vertex attributes a hook reads, packed tight in declaration order, each at a vertex input location of its own. */
 export function packHookAttributes(hook: string, attributes: unknown): HookAttribute[] {
@@ -410,15 +260,6 @@ export async function checkHookCompiles(
   }
 }
 
-/** The names an engine module declares at module scope (functions, structs, constants, overrides, variables). */
-export function engineModuleNames(...texts: string[]): Set<string> {
-  const out = new Set<string>();
-  for (const t of texts) {
-    // Attributes may come first: the bindings (@group(g) @binding(b) var …) are module-scope names too.
-    for (const m of t.matchAll(/^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:fn|struct|const|override|alias|var(?:<[^>]*>)?)\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
-  }
-  return out;
-}
 
 // ---------------------------------------------------------------------------
 // Composition into the engine's WGSL
@@ -439,14 +280,6 @@ export const FORWARD_SKINNED_ENTRY: string = 'fn vs_skinned(v: SkinnedIn, @built
 export const DEPTH_STATIC_ENTRY: string = 'fn vs_depth_static(v: StaticIn, @builtin(instance_index) ii: u32) -> DepthOut {';
 export const DEPTH_SKINNED_ENTRY: string = 'fn vs_depth_skinned(v: SkinnedIn, @builtin(instance_index) ii: u32) -> DepthOut {';
 
-/** The vertex buffer layout of a hook's stream (hook-streams.ts), at its attributes' locations. */
-export function hookStreamLayout(def: Pick<HookDef, 'attributes' | 'attributeStride'>): GPUVertexBufferLayout {
-  return {
-    arrayStride: def.attributeStride, stepMode: 'vertex',
-    attributes: def.attributes.map((a) => ({ shaderLocation: a.location, offset: a.offset * 4, format: STREAM_FORMATS[a.width - 1] })),
-  };
-}
-const STREAM_FORMATS: readonly GPUVertexFormat[] = ['float32', 'float32x2', 'float32x3', 'float32x4'];
 
 /** Adds the hook's vertex inputs to an entry point's signature. */
 function withAttributeInputs(text: string, entry: string, what: string): string {

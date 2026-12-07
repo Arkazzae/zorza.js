@@ -193,10 +193,11 @@ export interface LazyModule {
  * reported once nothing loads it statically any more, so the move and the list change together.
  */
 export const LAZY: readonly LazyModule[] = [
-  { path: 'src/render/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check', pending: 'zorza-js-76' },
-  { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)', pending: 'zorza-js-76' },
-  { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)', pending: 'zorza-js-76' },
-  { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)', pending: 'zorza-js-76' },
+  { path: 'src/render/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check' },
+  { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)' },
+  { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)' },
+  { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)' },
+  { path: 'src/render/material-shaders.ts', why: 'custom material definitions (RFC 20 rung 2)' },
   { path: 'src/scene/edits.ts', why: 'scene edits (RFC 22)', pending: 'zorza-js-25' },
   { path: 'src/scene/edit-ledger.ts', why: 'scene edits (RFC 22): what an editable scene owns', pending: 'zorza-js-25' },
   { path: 'src/render/edit-webgpu.ts', why: 'scene edits (RFC 22) on WebGPU', pending: 'zorza-js-25' },

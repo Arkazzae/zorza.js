@@ -19,7 +19,8 @@ import { createBuffer, release, replaceBuffer, type GpuMemory } from '../gpu/res
 import { layoutEntries, LINE_SET_GROUP, LineSetStruct, type BindingDef } from './bindings.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { HookDef } from './hooks.ts';
-import { composeLineHook, LINE_HOOK_BINDING, LINE_HOOK_FLOATS, lineHookBlock, setLineHookParam, setLineHookUser } from './line-hooks.ts';
+import { LINE_HOOK_BINDING, LINE_HOOK_FLOATS } from './hook-core.ts';
+import { hookTools } from './hook-tools.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from './lines.ts';
 
 /** What a scene gives its line sets. */
@@ -170,7 +171,7 @@ export async function createLineRenderer(t: LineTarget): Promise<LineRenderer> {
     // The line hooks: a module each, a group 1 layout with the hook block, and their pipelines.
     const hookLayout = (t.hooks ?? []).length === 0 ? null : bindGroupLayout(cache, 'lines.set.hook', layoutEntries(LINE_HOOK_GROUP));
     const hookJobs = (t.hooks ?? []).map((def) => {
-      const hooked = shaderModule(cache, `lines.hook.${def.name}`, composeLineHook(linesWgsl, def));
+      const hooked = shaderModule(cache, `lines.hook.${def.name}`, hookTools().lines.composeLineHook(linesWgsl, def));
       const jobs = pipelinesOf(hooked, pipelineLayout(cache, 'lines.hook', [t.frameLayout, hookLayout!]), def.name);
       return Promise.all(jobs).then((p): [string, HookedLines] => [def.name, { def, setLayout: hookLayout!, pipelines: new Map(p) }]);
     });
@@ -219,7 +220,7 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
     if (options.pickable === true) fail(`${label}: a hooked set is not pickable: picking reads the description's positions, which the hook moves on the GPU`);
     hooked = lr.hooked.get(options.hook) ?? null;
     if (hooked === null) fail(`${label}: hook '${String(options.hook)}' is not one of the scene's line hooks (SceneOptions.lineHooks: ${[...lr.hooked.keys()].join(', ') || 'none'})`);
-    hookBlock = lineHookBlock(hooked.def, options.user, options.hookParams, label);
+    hookBlock = hookTools().lines.lineHookBlock(hooked.def, options.user, options.hookParams, label);
   } else if (options.hookParams !== undefined || options.user !== undefined) {
     fail(`${label}: hookParams and user need a hook (LineSetOptions.hook)`);
   }
@@ -263,11 +264,11 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
     name: hooked.def.name,
     setParam(name, x, y, z, w) {
       if (!alive) fail(`${label}.hook.setParam: the set was destroyed`);
-      if (setLineHookParam(hooked!.def, hookBlock!, name, x, y, z, w, `${label}.hook.setParam`)) device.queue.writeBuffer(hookUniform!, 0, hookBlock!);
+      if (hookTools().lines.setLineHookParam(hooked!.def, hookBlock!, name, x, y, z, w, `${label}.hook.setParam`)) device.queue.writeBuffer(hookUniform!, 0, hookBlock!);
     },
     setUser(a, b, c) {
       if (!alive) fail(`${label}.hook.setUser: the set was destroyed`);
-      if (setLineHookUser(hookBlock!, a, b, c, `${label}.hook.setUser`)) device.queue.writeBuffer(hookUniform!, 0, hookBlock!, 0, 4);
+      if (hookTools().lines.setLineHookUser(hookBlock!, a, b, c, `${label}.hook.setUser`)) device.queue.writeBuffer(hookUniform!, 0, hookBlock!, 0, 4);
     },
   };
 

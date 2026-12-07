@@ -15,16 +15,13 @@
 import { fail } from '../core/assert.ts';
 import { LINE_HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
 import { hookEnvironment, type HookDef, type HookParam } from './hooks.ts';
+import { LINE_HOOK_BINDING, LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
 
-/** Floats of a hooked set's hook block: user (xyz, w unused), then the 12 parameter floats (hooks.ts HOOK_PARAM_FLOATS). */
-export const LINE_HOOK_FLOATS = 16;
-/** Where a hook block's parameters start, in floats. */
-export const LINE_HOOK_PARAMS_AT = 4;
+// The hook block's size, where its parameters start, and its group 1 binding in a hooked line pipeline (binding 0 is
+// the set's block): hook-core.ts, which line-pass.ts reads without this module.
+export { LINE_HOOK_BINDING, LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from './hook-core.ts';
 const PARAMS_AT = LINE_HOOK_PARAMS_AT;
-
-/** The group 1 binding of the hook block in a hooked line pipeline (binding 0 is the set's block, LINE_SET_GROUP). */
-export const LINE_HOOK_BINDING = 1;
 
 /** Names the composition adds to the line module; a line hook may not declare them. */
 const COMPOSED = ['LineHook', 'lineHook', 'lineHookMove'];

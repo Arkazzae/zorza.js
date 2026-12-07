@@ -27,13 +27,13 @@
 
 import { fail } from '../core/assert.ts';
 import { DEFAULT_MATERIALS, type ResolvedContent, type ResolvedMaterial } from './content-defaults.ts';
-import type { MaterialDesc } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import { glslReserves } from './glsl-reserved.ts';
 import {
   BLOCK_FIELDS, checkTextureNames, DEPTH_VIEW_ANCHOR, hookEnvironment, MAX_HOOKS, packHookParams, type HookDef, type HookParam, type HookParamType,
   type HookRegistry,
 } from './hooks.ts';
+import { isShaderDef } from './hook-core.ts';
 import { REGION_HOOK } from './material-layout.ts';
 import { materialFeatures } from './materials.ts';
 import { WGSL_RESERVED } from './struct-layout.ts';
@@ -91,9 +91,8 @@ export interface ShaderDef extends HookDef {
 }
 
 /** Whether a registered hook is a rung-2 definition. */
-export function isShaderDef(def: HookDef): def is ShaderDef {
-  return (def as Partial<ShaderDef>).shader !== undefined;
-}
+
+export { isShaderDef, namesShader } from './hook-core.ts';
 
 export const MAX_SHADER_VARYINGS = 8;
 /**
@@ -307,10 +306,7 @@ export function withShaderMaterials(content: ResolvedContent, defs: readonly Sha
   return { ...content, materials: out };
 }
 
-/** Whether a material description names a definition (scene edits and WebGL 2 refuse them in slice 2.1). */
-export function namesShader(m: MaterialDesc | null | undefined): boolean {
-  return m !== null && typeof m === 'object' && (m as { shader?: unknown }).shader !== undefined;
-}
+// namesShader (hook-core.ts) says whether a material names a definition: scene edits and WebGL 2 refuse them in slice 2.1.
 
 // ---------------------------------------------------------------------------
 // Composition

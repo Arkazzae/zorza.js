@@ -21,7 +21,7 @@
 
 import { fail } from '../core/assert.ts';
 import { glslReserves } from './glsl-reserved.ts';
-import { packNamedFloats, type HookParam, type HookParamType } from './hooks.ts';
+import { packNamedFloats, SCREEN_PARAMS_GROUP, type HookParam, type HookParamType } from './hook-core.ts';
 import { writeFieldValue } from './instance-fields.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from './wgsl-subset.ts';
 
@@ -208,7 +208,7 @@ export const OUTPUT_DISPLAY_ANCHOR: string = '  let p = v.position.xy;\n';
 export const OUTPUT_ENTRY_ANCHOR: string = '@fragment\nfn fs_output(';
 
 /** The group and binding of a screen hook's parameter block (group 0 stays the engine's output group). */
-export const SCREEN_PARAMS_GROUP = 1;
+export { SCREEN_PARAMS_GROUP } from './hook-core.ts';
 
 /**
  * The output pass's module (`base`: shaders/output.wgsl.ts, either canvas variant) with `def` composed in. Every
