@@ -345,7 +345,7 @@ async function fillGlScene(
   const dynamic = createDynamicSetOn(
     (records, transforms, order) => createGlDynamicStores(host.record, mem, host.maxTableRows, records, transforms, order),
     capacity + spawned, capacity + spawnedItems, opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), host.features,
-    listed.some(l => l !== 0) ? { arena, listed } : null,
+    listed.some(l => l !== 0) ? { arena, listed } : null, spawned,
   );
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, content.statics.map((_, i) => i));
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).

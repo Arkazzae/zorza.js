@@ -543,8 +543,9 @@ function wrapScene(
     fog: internal.fog,
     ambient: internal.ambient,
     particles: fx !== null ? fx.api : null,
-    get instancesAlive() { return st !== null ? st.dyn.alive : 0; },
-    maxInstances: internal.dynamic.maxSlots - 1,
+    get instancesAlive() { return st !== null ? st.dyn.alive - st.dyn.reserved : 0; },
+    // The statics a renderer spawned are not the game's instances (DynamicSet.reserved).
+    maxInstances: internal.dynamic.maxSlots - 1 - internal.dynamic.reserved,
     generationLimit: internal.dynamic.genLimit,
     exposure: 1,
     envIntensity: 1,

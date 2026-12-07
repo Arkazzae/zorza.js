@@ -272,8 +272,13 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   readonly slotBits: number;
   readonly slotMask: number;
   readonly genLimit: number;
-  /** Slots this set may ever have (maxInstances + 1: the null slot included). */
+  /** Slots this set may ever have (maxInstances + 1: the null slot included, plus `reserved`). */
   readonly maxSlots: number;
+  /**
+   * Slots for the statics the renderer spawned into the set at build (spawnStatics), on top of the game's maxInstances
+   * as far as the handle split allows, so they do not take the game's: alive for the scene's life, no handle held.
+   */
+  readonly reserved: number;
   /** Times a slot's handle generation wrapped (from genLimit back to 1) since creation. */
   wraps: number;
   /** SLOT_INFO ints per slot: S_GEN, S_NEXT, S_SIG, S_STATE. */
@@ -540,15 +545,16 @@ function createDynamicStretch(buffer: ArrayBuffer, n: number, source: StretchSou
  * `maxInstances` can ever be alive (default: the larger of DEFAULT_MAX_INSTANCES and `capacity`);
  * it fixes the handle split, so a smaller maximum leaves more generation bits (see src/core/handle.ts).
  * `features` is the engine's feature word table (DynamicSet.features). `stretch` gives the set a stretch region
- * (a scene with stretch-capable meshes: their twin rows and the meshes SceneOptions.stretch lists).
+ * (a scene with stretch-capable meshes: their twin rows and the meshes SceneOptions.stretch lists). `reserved`: the
+ * statics the renderer will spawn into the set (DynamicSet.reserved).
  */
 export function createDynamicSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, capacity: number, itemCapacity: number,
-  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null,
+  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null, reserved = 0,
 ): DynamicSet<WebGpuDynamicStores> {
   return createDynamicSetOn(
     (records, transforms, order) => createWebGpuDynamicStores(device, mem, layout, jointBuffer, records, transforms, order),
-    capacity, itemCapacity, maxInstances, features, stretch,
+    capacity, itemCapacity, maxInstances, features, stretch, reserved,
   );
 }
 
@@ -558,11 +564,12 @@ export function createDynamicSet(
  */
 export function createDynamicSetOn<S extends DynamicStores>(
   makeStores: (recordBytes: number, transformBytes: number, orderBytes: number) => S, capacity: number, itemCapacity: number,
-  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null,
+  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null, reserved = 0,
 ): DynamicSet<S> {
   const most = maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity);
+  // The split is the game's maximum alone: the reserved slots never take a generation bit from its handles.
   const split = handleSplit(most);
-  const maxSlots = Math.min(2 ** split.slotBits, most + 1);
+  const maxSlots = Math.min(2 ** split.slotBits, most + 1 + reserved);
   const n = Math.min(maxSlots, Math.max(1, capacity) + 1), ic = Math.max(1, itemCapacity);
   const records = new Float32Array(ic * INSTANCE_FLOATS);
   // With a stretch region the transforms are the start of an ArrayBuffer laid out as the GPU buffer: slots, then ratios.
@@ -575,7 +582,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     visible: new Uint8Array(n), mesh: new Int32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
-    handles: new Int32Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, wraps: 0,
+    handles: new Int32Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, wraps: 0,
     slotInfo: emptySlotInfo(n), freeCount: 0, scanBucket: 0,
     sigIds: new Map<number, number>(), sigHead: new Int32Array(sigs).fill(-1), sigTail: new Int32Array(sigs).fill(-1), sigCount: 0,
     meshBucket: new Int32Array(0), overrides: false,
@@ -609,7 +616,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
 /** Reallocates instance storage (only when no slot is free). Contents are kept; GPU buffers are re-uploaded. */
 function growInstances(set: DynamicSet, capacity: number): void {
   const old = set.capacity;
-  if (old >= set.maxSlots) fail(`spawn: more than ${set.maxSlots - 1} dynamic instances (raise SceneOptions.maxInstances)`);
+  if (old >= set.maxSlots) fail(`spawn: more than ${set.maxSlots - 1 - set.reserved} dynamic instances (raise SceneOptions.maxInstances)`);
   capacity = Math.min(set.maxSlots, capacity);
   set.capacity = capacity;
   if (set.st === null) set.transforms = grownF32(set.transforms, capacity * TRANSFORM_FLOATS);

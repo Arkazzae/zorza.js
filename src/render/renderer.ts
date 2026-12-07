@@ -475,8 +475,8 @@ async function buildRenderScene(
     chunkCenter[c * 3 + k] = (world.chunkAabb[c * 6 + k] + world.chunkAabb[c * 6 + 3 + k]) * 0.5;
   }
 
-  // The statics spawned into the dynamic set come on top of the initial capacity, and count against the maximum, which
-  // stays the game's (raising it could cross a power of two and take a generation bit from every handle, core/handle.ts).
+  // The statics spawned into the dynamic set come on top of the initial capacity and of the game's maximum, in slots
+  // the handle split already has (DynamicSet.reserved): the split stays the game's, so no handle loses a generation bit.
   const spawned = plan.spawned.length;
   let spawnedItems = 0;
   for (const si of plan.spawned) spawnedItems += content.meshes[content.statics[si].mesh].submeshes.length;
@@ -484,7 +484,7 @@ async function buildRenderScene(
   const dynamic = createDynamicSet(
     device, mem, r.forward.drawLayout, jointBuffer, capacity + spawned, capacity + spawnedItems,
     opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), r.forward.features,
-    listed.some(l => l !== 0) ? { arena, listed } : null,
+    listed.some(l => l !== 0) ? { arena, listed } : null, spawned,
   );
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
