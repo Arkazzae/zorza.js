@@ -83,8 +83,8 @@ buildMeshes(input): MeshDesc[]  // splits > 65,535 vertices into uint16 chunks
 
 // Packs (zorzajs or zorzajs/asset)
 fetchPackStream(url, opts?) | openPack(buf, opts?) | openPackStream(stream, opts?) -> Promise<Pack>
-Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section(i), release(idx?), done, toc;  placeModel(content, name, pos, rot?, scale?)
-packLevel(pack, [{ model, position, rotation?, scale? }]): Promise<{ textures, materials, meshes, statics, textureKeys }>;  PackContent.textureSources: TOC texture per texture
+Pack: content(models?, { compression?: engine.caps, editable?: [texture] }), mesh(ref), skeleton(i), clip(i), reducedClip(i), section(i), release(idx?), done, toc;  placeModel(content, name, pos, rot?, scale?)
+packLevel(pack, [{ model, position, rotation?, scale? }], contentOptions?): Promise<{ textures, materials, meshes, statics, textureKeys }>;  PackContent.textureSources: TOC texture per texture
 
 // 2D
 // zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()

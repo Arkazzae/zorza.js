@@ -251,7 +251,7 @@ async function main(): Promise<void> {
     ['normals', buildNormalsScene],
     ['static10k', buildStatic10kScene],
     ['instances100k', buildInstances100kScene],
-    ['pack', () => { const file = params.get('file'); return buildPackScene(file === null ? null : new URL(file, location.href).href, packInfo); }],
+    ['pack', () => { const file = params.get('file'); return buildPackScene(file === null ? null : new URL(file, location.href).href, packInfo, engine.caps); }],
     ['post', buildPostScene],
     ['dynres', () => buildDynresScene(Number(params.get('layers') ?? 24), params.get('pulse') !== '0')],
     ['shadows', buildShadowsScene],

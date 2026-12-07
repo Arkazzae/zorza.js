@@ -74,7 +74,7 @@ interface Character {
   max: number[];
 }
 
-async function loadCharacter(c: ContentBuilder): Promise<Character> {
+async function loadCharacter(c: ContentBuilder, engine: Engine): Promise<Character> {
   if (!file) {
     const pc = proceduralCharacter();
     const mats = {
@@ -93,7 +93,7 @@ async function loadCharacter(c: ContentBuilder): Promise<Character> {
   const wanted = params.get('model');
   const model = wanted ? pack.toc.models[pack.modelIndex(wanted)] : pack.toc.models.find((m) => m.skeleton >= 0 && m.clips.length > 0) ?? pack.toc.models.find((m) => m.skeleton >= 0);
   if (!model || model.skeleton < 0) throw new Error(`${file}: no model with a skeleton`);
-  const content = await pack.content([model.name]);
+  const content = await pack.content([model.name], { compression: engine.caps });
   const base = c.meshes.length, mbase = c.materials.length, tbase = c.textures.length;
   c.textures.push(...content.textures);
   c.materials.push(...content.materials.map((m) => ({
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
 
   // ---- character and clips -------------------------------------------------
   const c = contentBuilder();
-  const ch = await loadCharacter(c);
+  const ch = await loadCharacter(c, engine);
   const skel: Skeleton = createSkeleton(ch.skeletonData);
   const clips: AnimClip[] = [];
   const compression: {

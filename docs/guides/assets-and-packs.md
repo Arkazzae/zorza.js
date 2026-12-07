@@ -30,9 +30,26 @@ npx zorzajs pack --out-dir public/packs \
 | `--order priority\|input` | `priority` (default) puts geometry and skeletons first, then small images and clips, then large images |
 | `--no-node-animation` | Bake node-animated models at rest pose as static scenery |
 | `--node <name>` or `--node '#<index>'` | After a `.glb`, keep that node addressable per placement, such as a door hinge or an empty camera mount ([selected model nodes](attachments-and-anchors.md#selected-model-nodes)) |
+| `--compress bc` | Store BC7/BC5 copies of PNG textures with their mip chains ([block-compressed textures](#block-compressed-textures)) |
+| `--texture-variant <image>=<file.ktx2>` | After a `.glb`, use a pre-encoded KTX2 file (BC7 or BC5) as one image's variant |
+| `--no-image-fallback` | Leave out images whose variants cover every use: smaller, but only for devices with those formats |
 | `--inspect <file.bin>` | Print the TOC and verify every section's length and CRC-32 |
 
-Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, or non-PNG/JPEG/WebP images fail with exit code `1`.
+Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis images inside the glTF, or non-PNG/JPEG/WebP images fail with exit code `1`.
+
+### Block-compressed textures
+
+A decoded image takes 4 bytes per texel in GPU memory, plus a third more for its mips. With `--compress bc` the packer stores a block-compressed copy of each PNG texture beside its image: BC7 for colour and data (1 byte per texel) and BC5 for normal maps (1 byte per texel, half of the RG8 a normal map otherwise takes). Every mip level is included, filtered as the engine would generate it. A device that samples BC formats uploads these copies as they are, and they stay compressed on the GPU. Other devices load the image.
+
+```sh
+npx zorzajs pack level.glb --out public/level.bin --compress bc --stats
+```
+
+Encoding takes about a second per 1024 × 1024 texture. Variants add to the pack: the `NormalTangentTest` sample is 1.6 MiB plain and 3.1 MiB with variants. `--no-image-fallback` then leaves out the images the variants replace (1.5 MiB). Use it only when every target device samples BC formats, such as desktop browsers. JPEG sources and images whose sides are not multiples of 4 keep their image only. To give them, or any image, a variant from your own encoder, pass a KTX2 file with `--texture-variant`:
+
+```sh
+npx zorzajs pack hero.glb --texture-variant hero_albedo=hero_albedo.bc7.ktx2 --out public/hero.bin
+```
 
 ### How special glTF features pack
 

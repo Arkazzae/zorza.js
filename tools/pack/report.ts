@@ -234,16 +234,15 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
     );
   }
   out.push('');
+  // Built as a device that samples every family loads it, when some textures are stored only as variants.
   const imageless = toc.textures.filter((t) => t.section < 0).length;
-  if (imageless > 0) {
-    out.push(`renderer content: not built here: ${imageless} textures are stored only as block-compressed variants, which a device loads`);
-  } else {
-    const content = await pack.content();
-    out.push(
-      `renderer content: ${content.meshes.length} meshes, ${content.materials.length} materials, ${content.textures.length} textures, ${triangles} triangles`,
-    );
-    for (const w of content.warnings) out.push(`  note: ${w}`);
-  }
+  const content = await pack.content(undefined, imageless > 0 ? { compression: { bc: true, astc: true, etc2: true } } : {});
+  const compressed = content.textures.filter((d) => d.compressed !== undefined).length;
+  out.push(
+    `renderer content: ${content.meshes.length} meshes, ${content.materials.length} materials, ${content.textures.length} textures, ${triangles} triangles` +
+      (imageless > 0 ? ` (as a device with block compression loads it: ${compressed} textures from their variants)` : ''),
+  );
+  for (const w of content.warnings) out.push(`  note: ${w}`);
   // Points and lines: their sections read and their indices checked.
   let lineSets = 0;
   for (const m of toc.models) lineSets += (await pack.lines(m.name)).length;

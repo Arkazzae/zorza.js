@@ -1,10 +1,11 @@
 // `scene=pack&file=<url>`: loads a pack through the streaming reader and
 // draws every model in it on a ground plane: static meshes as statics,
 // skinned meshes as dynamic instances in bind pose (identity joints). Proves
-// the file path end to end: pack → SceneContent → renderer. Without file=
-// there is nothing to load and the scene is the lit ground alone.
+// the file path end to end: pack → SceneContent → renderer. Textures with a
+// block-compressed variant the device samples (engine.caps) load it. Without
+// file= there is nothing to load and the scene is the lit ground alone.
 
-import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
+import { fetchPackStream, placeModel, type TextureCompression } from '../../src/asset/pack-reader.ts';
 import { lookAt, type Camera } from '../../src/scene/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { builder, finish, plane } from './mesh-gen.ts';
@@ -17,9 +18,9 @@ export interface PackSceneInfo {
   warnings: string[];
 }
 
-export async function buildPackScene(url: string | null, info: PackSceneInfo): Promise<DemoScene> {
+export async function buildPackScene(url: string | null, info: PackSceneInfo, compression: TextureCompression): Promise<DemoScene> {
   const pack = url === null ? null : await fetchPackStream(url);
-  const pc = pack === null ? null : await pack.content();
+  const pc = pack === null ? null : await pack.content(undefined, { compression });
   const c = contentBuilder();
   if (pc) {
     c.meshes.push(...pc.meshes);

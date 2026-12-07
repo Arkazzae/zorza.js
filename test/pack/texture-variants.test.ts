@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PackError, validatePackToc } from '../../src/asset/pack-format.ts';
 import type { PackToc, TocTexture } from '../../src/asset/pack-format.ts';
-import { chooseTextureVariant, openPack } from '../../src/asset/pack-reader.ts';
+import { chooseTextureVariant, openPack, packLevel } from '../../src/asset/pack-reader.ts';
+import { checkCompressedLevels } from '../../src/gpu/texture-levels.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import type { BuildOptions, PackInput, PackResult } from '../../tools/pack/build.ts';
 import { mipChain } from '../../tools/pack/mips.ts';
@@ -64,10 +65,10 @@ const TANGENTS = [1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1];
  * metallic-roughness. 'decal' samples a 6 × 6 PNG as base colour, a JPEG as emissive, and a PNG it cannot read as
  * its normal map.
  */
-function glb(): Uint8Array {
+function glb(salt = 0): Uint8Array {
   const g = new GltfBuilder();
   const tex = (bytes: Uint8Array, mime: string, name: string): { index: number } => ({ index: g.texture(g.image(bytes, mime, name)) });
-  const leaf = tex(rgbaPng(32, 32, LEAF), 'image/png', 'leaf');
+  const leaf = tex(rgbaPng(32, 32, salt === 0 ? LEAF : LEAF.map((v, i) => (i % 4 === 0 ? v ^ salt : v))), 'image/png', 'leaf');
   const normal = tex(encodeTestPng({ width: 32, height: 32, type: 2, depth: 8, pixel: (x, y) => [...NORMAL.subarray((y * 32 + x) * 4, (y * 32 + x) * 4 + 3)] }), 'image/png', 'normal');
   const orm = tex(encodeTestPng({ width: 16, height: 8, type: 2, depth: 8, interlace: true, pixel: (x, y) => [...ORM.subarray((y * 16 + x) * 4, (y * 16 + x) * 4 + 3)] }), 'image/png', 'orm');
   const odd = tex(rgbaPng(6, 6, new Uint8Array(6 * 6 * 4).fill(200)), 'image/png', 'odd');
@@ -180,22 +181,84 @@ test('without the image fallback a texture with every variant it needs keeps non
   ]);
 
   const pack = await openPack(r.bytes);
-  // The variants load as in a pack with images; the renderer content cannot be built without them.
   const leaf = texture(pack.toc, 'leaf');
-  const levels = await pack.textureLevels(leaf.variants![0]);
-  assert.deepEqual(levels.map((l) => l.length), [1024, 256, 64, 16, 16, 16]);
-  await assert.rejects(pack.content(), (e: Error) => e instanceof PackError && /^pack: texture 'leaf' was packed without its image, only as bc7-rgba-unorm-srgb, which this reader does not load$/.test(e.message));
-  // A pack with its images builds the content from them.
-  const content = await (await openPack(WITH.bytes)).content();
-  assert.equal(content.textures.length, 6);
-  assert.ok(content.textures.every((t) => t.bytes !== undefined && t.bytes.length > 0));
+  assert.deepEqual((await pack.textureLevels(leaf.variants![0])).map((l) => l.length), [1024, 256, 64, 16, 16, 16]);
+  // On a device that samples BC the content loads from the variants; on one that does not, it cannot.
+  const content = await pack.content(undefined, { compression: { bc: true } });
+  assert.deepEqual(content.textures.map((d) => [d.name, d.compressed?.format ?? d.mime]), [
+    ['leaf', 'bc7-rgba-unorm-srgb'], ['normal', 'bc5-rg-unorm'], ['orm', 'bc7-rgba-unorm'], ['odd', 'image/png'], ['broken', 'image/png'], ['photo', 'image/jpeg'],
+  ]);
+  const message = /^pack: texture 'leaf' was packed without its image, only as bc7-rgba-unorm-srgb, which a device samples with texture compression 'bc'; this one does not \(load it where engine\.caps offers it, or repack it without --no-image-fallback\)$/;
+  for (const compression of [undefined, {}, { bc: false, astc: true, etc2: true }]) {
+    await assert.rejects(pack.content(undefined, compression && { compression }), (e: Error) => e instanceof PackError && message.test(e.message), JSON.stringify(compression));
+  }
 
   const report = await inspectPack(r.bytes, 'variants.bin');
   assert.match(report, /texture \d+ 'leaf': image\/png 32×32, srgb, used as baseColor, no image\n  variant bc7-rgba-unorm-srgb 32×32, 6 levels, 1\.4 KiB \(section \d+\)/);
   assert.match(report, /variant bc7-rgba-unorm 16×8, 5 levels, 208 B/);
-  assert.match(report, /renderer content: not built here: 3 textures are stored only as block-compressed variants, which a device loads/);
-  assert.match(await inspectPack(WITH.bytes, 'variants.bin'), /renderer content: 1 meshes, 2 materials, 6 textures/);
+  assert.match(report, /renderer content: 1 meshes, 2 materials, 6 textures, 4 triangles \(as a device with block compression loads it: 3 textures from their variants\)\n/);
+  assert.match(await inspectPack(WITH.bytes, 'variants.bin'), /renderer content: 1 meshes, 2 materials, 6 textures, 4 triangles\n/);
   assert.match(formatStats(r.stats), /texture variants \(block-compressed, with their mip levels\):\n  'variants\/leaf'  bc7-rgba-unorm-srgb 1\.4 KiB  \(image left out\)\n/);
+});
+
+test('content loads the variant a device samples for each texture, its levels as packed, and the image elsewhere', async () => {
+  const pack = await openPack(WITH.bytes);
+  const plain = await pack.content();
+  assert.ok(plain.textures.every((d) => d.compressed === undefined && d.bytes !== undefined && d.bytes.length > 0));
+  const content = await pack.content(undefined, { compression: { bc: true } });
+  // The same textures in the same places, with the same usage, colour space and mipmapping; only the source differs.
+  assert.deepEqual(content.textures.map(({ name, usage, colorSpace, mipmaps }) => ({ name, usage, colorSpace, mipmaps })),
+    plain.textures.map(({ name, usage, colorSpace, mipmaps }) => ({ name, usage, colorSpace, mipmaps })));
+  assert.deepEqual(content.materials, plain.materials);
+  for (const d of content.textures) {
+    const variants = texture(pack.toc, d.name!).variants;
+    if (variants === undefined) { assert.equal(d.compressed, undefined, d.name); continue; }
+    const v = chooseTextureVariant(texture(pack.toc, d.name!), d.usage === 'normal' ? 'normal' : d.colorSpace!, { bc: true })!;
+    assert.deepEqual(d.compressed, { format: v.format, width: v.width, height: v.height, levels: await pack.textureLevels(v) }, d.name);
+    // What the engine requires of compressed levels.
+    assert.doesNotThrow(() => checkCompressedLevels(d.name!, d.compressed!));
+  }
+  // The ORM image loads as linear BC7 for its one slot.
+  assert.deepEqual(content.textures.filter((d) => d.name === 'orm').map((d) => [d.usage, d.colorSpace, d.compressed?.format]), [['orm', 'linear', 'bc7-rgba-unorm']]);
+});
+
+test('a streamed level loads variants as content does, and keys a variant apart from the image it was made from', async () => {
+  const pack = await openPack(WITH.bytes);
+  const placements = [{ model: 'variants', position: [0, 0, 0] }];
+  const plain = await packLevel(pack, placements), compressed = await packLevel(pack, placements, { compression: { bc: true } });
+  const leaf = (l: typeof plain): number => l.textures.findIndex((d) => d.name === 'leaf');
+  assert.equal(compressed.textures[leaf(compressed)].compressed?.format, 'bc7-rgba-unorm-srgb');
+  assert.notEqual(compressed.textureKeys[leaf(compressed)], plain.textureKeys[leaf(plain)]);
+  // Marked editable, the leaf loads its image again: the same texture as without compression, the same key.
+  const editable = await packLevel(pack, placements, { compression: { bc: true }, editable: ['leaf'] });
+  assert.equal(editable.textureKeys[leaf(editable)], plain.textureKeys[leaf(plain)]);
+});
+
+test('a texture marked editable loads its image whatever the device samples; one that cannot is refused at load', async () => {
+  const pack = await openPack(WITH.bytes);
+  const plainLeaf = (await pack.content()).textures.find((d) => d.name === 'leaf')!;
+  for (const editable of [['leaf'], [pack.toc.textures.findIndex((t) => t.name === 'leaf')]]) {
+    const content = await pack.content(undefined, { compression: { bc: true }, editable });
+    const leaf = content.textures.find((d) => d.name === 'leaf')!;
+    // As without compression: the image's bytes, mipmapped as its material asks, so the engine makes the chain.
+    assert.deepEqual(leaf, plainLeaf);
+    // The others still load their variants.
+    assert.equal(content.textures.find((d) => d.name === 'normal')!.compressed?.format, 'bc5-rg-unorm');
+  }
+  const refused = async (p: Awaited<ReturnType<typeof openPack>>, editable: (string | number)[], message: RegExp): Promise<void> =>
+    assert.rejects(p.content(undefined, { compression: { bc: true }, editable }), (e: Error) => e instanceof PackError && message.test(e.message), message.source);
+  await refused(pack, ['bark'], /^pack: no texture 'bark' to load editable \(have leaf, normal, orm, odd, broken, photo\)$/);
+  await refused(pack, [6], /^pack: no texture #6 to load editable \(the pack has 6\)$/);
+  await refused(pack, ['normal'], /^pack: texture 'normal' is marked editable but is used only as a normal map$/);
+  await refused(await openPack(WITHOUT_IMAGES.bytes), ['leaf'],
+    /^pack: texture 'leaf' is marked editable but was packed without its image \(only as bc7-rgba-unorm-srgb\); repack it without --no-image-fallback$/);
+  // Two models whose images share a name: the name is refused, an index is taken.
+  const twins = buildPack([{ file: 'a.glb', bytes: INPUTS[0].bytes }, { file: 'b.glb', bytes: glb(1) }]);
+  const twinPack = await openPack(twins.bytes);
+  const leaves = twinPack.toc.textures.flatMap((t, i) => (t.name === 'leaf' ? [i] : []));
+  assert.equal(leaves.length, 2);
+  await refused(twinPack, ['leaf'], new RegExp(`^pack: texture name 'leaf' is shared by textures ${leaves[0]} and ${leaves[1]}; mark one editable by its index$`));
+  assert.ok((await twinPack.content(undefined, { editable: [leaves[1]] })).textures.some((d) => d.name === 'leaf'));
 });
 
 test('an image the packer cannot make a variant of keeps its image, and the packer says which and why', () => {

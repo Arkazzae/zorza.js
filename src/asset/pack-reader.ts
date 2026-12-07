@@ -452,6 +452,23 @@ export function reducedToSampled(r: ReducedClipData): ClipData {
   };
 }
 
+/** How Pack.content loads textures. */
+export interface PackContentOptions {
+  /**
+   * The block-compressed families the device samples, as engine.caps reports them. A texture with a variant in one
+   * loads its levels (TextureDesc.compressed), kept compressed in GPU memory; one without loads its image. Default
+   * none: every texture loads its image.
+   */
+  readonly compression?: TextureCompression;
+  /**
+   * Textures the game writes to after load (texture writes in a scene edit), by TOC name or index (an index settles a
+   * name two textures share). Each loads its image whatever `compression` offers, as RGBA8 whose mip chain the engine
+   * generates, as it does for the levels a write redraws. Loading fails when one was packed without its image or is
+   * used only as a normal map.
+   */
+  readonly editable?: readonly (string | number)[];
+}
+
 /** A set of models turned into the renderer's content records (indices are local to this object). */
 export interface PackContent {
   readonly meshes: MeshDesc[];
@@ -504,6 +521,47 @@ export function chooseTextureVariant(texture: TocTexture, use: TextureUse, compr
 /** The formats `texture` has variants in, for a message about a texture no device format serves. */
 function variantFormats(texture: TocTexture): string {
   return (texture.variants ?? []).map((v) => v.format).join(', ');
+}
+
+/** The families a device must sample for `texture`'s variants, quoted, for the same message. */
+function variantFamilies(texture: TocTexture): string {
+  const families = new Set<string>();
+  for (const v of texture.variants ?? []) {
+    for (const use of ['srgb', 'linear', 'normal'] as const) {
+      for (const f of VARIANTS_FOR[use]) if (f.format === v.format) families.add(`'${f.family}'`);
+    }
+  }
+  return [...families].join(' or ');
+}
+
+/** The TOC textures `editable` names (PackContentOptions.editable), by index. */
+function editableTextures(toc: PackToc, editable: readonly (string | number)[]): Set<number> {
+  const out = new Set<number>();
+  for (const ref of editable) {
+    let index: number;
+    if (typeof ref === 'number') {
+      if (!Number.isInteger(ref) || ref < 0 || ref >= toc.textures.length) {
+        throw new PackError(`pack: no texture #${ref} to load editable (the pack has ${toc.textures.length})`);
+      }
+      index = ref;
+    } else {
+      const named = toc.textures.flatMap((t, i) => (t.name === ref ? [i] : []));
+      if (named.length === 0) {
+        throw new PackError(`pack: no texture '${ref}' to load editable (have ${toc.textures.map((t) => t.name).join(', ') || 'none'})`);
+      }
+      if (named.length > 1) {
+        throw new PackError(`pack: texture name '${ref}' is shared by textures ${named.join(' and ')}; mark one editable by its index`);
+      }
+      index = named[0];
+    }
+    const t = toc.textures[index];
+    if (t.section < 0) {
+      throw new PackError(`pack: texture '${t.name}' is marked editable but was packed without its image (only as ${variantFormats(t)}); repack it without --no-image-fallback`);
+    }
+    if (t.usages.every((u) => u === 'normal')) throw new PackError(`pack: texture '${t.name}' is marked editable but is used only as a normal map`);
+    out.add(index);
+  }
+  return out;
 }
 
 /** A model's points or lines (Pack.lines): the description to draw or pick them with. */
@@ -839,11 +897,14 @@ export class Pack {
   /**
    * Builds the renderer's content records for the given models (all by
    * default). Mesh submesh materials and material texture slots are remapped
-   * to indices into the returned arrays.
+   * to indices into the returned arrays. A texture loads the variant the device
+   * samples (options.compression), else its image (PackContentOptions).
    */
-  async content(modelNames?: readonly string[]): Promise<PackContent> {
+  async content(modelNames?: readonly string[], options: PackContentOptions = {}): Promise<PackContent> {
     const t = this.toc;
     const models = (modelNames ?? t.models.map((m) => m.name)).map((n) => this.modelIndex(n));
+    const compression = options.compression ?? {};
+    const editable = editableTextures(t, options.editable ?? []);
     const warnings: string[] = [];
     const materialOf = new Map<number, number>();
     const textureOf = new Map<string, number>();
@@ -912,8 +973,23 @@ export class Pack {
     const textures = await Promise.all(
       textureJobs.map(async (job): Promise<TextureDesc> => {
         const tex = t.textures[job.pack];
+        // An editable texture loads its image, in every use.
+        const variant = editable.has(job.pack) ? null : chooseTextureVariant(tex, job.usage === 'normal' ? 'normal' : job.colorSpace, compression);
+        if (variant !== null) {
+          const levels = await this.textureLevels(variant);
+          return {
+            name: tex.name,
+            usage: job.usage,
+            colorSpace: job.colorSpace,
+            compressed: { format: variant.format, width: variant.width, height: variant.height, levels },
+            mipmaps: job.mipmaps,
+          };
+        }
         if (tex.section < 0) {
-          throw new PackError(`pack: texture '${tex.name}' was packed without its image, only as ${variantFormats(tex)}, which this reader does not load`);
+          throw new PackError(
+            `pack: texture '${tex.name}' was packed without its image, only as ${variantFormats(tex)}, which a device samples with ` +
+              `texture compression ${variantFamilies(tex)}; this one does not (load it where engine.caps offers it, or repack it without --no-image-fallback)`,
+          );
         }
         return {
           name: tex.name,
@@ -1088,7 +1164,8 @@ export interface PackLevel {
   readonly statics: StaticInstanceDesc[];
   /**
    * Per texture, the key it is shared by: every texture made the same way from the same image (its content hash, the
-   * use, the colour space and the mipmapping) has the same key, in any pack and any region.
+   * use, the colour space, the mipmapping, and the block format of the variant loaded or the image's type) has the same
+   * key, in any pack and any region.
    */
   readonly textureKeys: string[];
 }
@@ -1096,16 +1173,17 @@ export interface PackLevel {
 /**
  * The models of `placements` from `pack` as one level of a streamed region (src/scene/streaming.ts): their content,
  * their static meshes placed (placeModel), and a sharing key per texture so that regions and levels drawing the same
- * image keep one texture between them. Skinned meshes are not placed: a game spawns them itself.
+ * image keep one texture between them. `options` load the content as content() does (compressed variants, editable
+ * textures). Skinned meshes are not placed: a game spawns them itself.
  */
-export async function packLevel(pack: Pack, placements: readonly PackPlacement[]): Promise<PackLevel> {
+export async function packLevel(pack: Pack, placements: readonly PackPlacement[], options: PackContentOptions = {}): Promise<PackLevel> {
   if (!Array.isArray(placements)) throw new PackError('pack: packLevel needs an array of placements');
   const models = [...new Set(placements.map((p) => p.model))];
-  const content = await pack.content(models);
+  const content = await pack.content(models, options);
   const statics = placements.flatMap((p) => placeModel(content, p.model, p.position, p.rotation, p.scale));
   const textureKeys = content.textures.map((d, i) => {
     const t = pack.toc.textures[content.textureSources[i]];
-    return `${t.hash}/${d.usage}/${d.colorSpace ?? ''}/${d.mipmaps === false ? 'base' : 'mips'}`;
+    return `${t.hash}/${d.usage}/${d.colorSpace ?? ''}/${d.mipmaps === false ? 'base' : 'mips'}/${d.compressed?.format ?? d.mime ?? ''}`;
   });
   return { textures: content.textures, materials: content.materials, meshes: content.meshes, statics, textureKeys };
 }
