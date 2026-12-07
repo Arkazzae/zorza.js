@@ -3,8 +3,8 @@
 //
 // Both formats store 4 × 4 texel blocks of 16 bytes, rows of blocks top to bottom, so a level of w × h texels takes
 // ceil(w/4) · ceil(h/4) · 16 bytes. A level smaller than a block (the 2 × 2 and 1 × 1 ends of a mip chain), or the
-// right and bottom edge of one whose size is not a multiple of 4, fills the missing texels with the nearest edge
-// texel; the device reads only the texels inside the level.
+// right and bottom edge of one whose size is not a multiple of 4, fills the missing texels by repeating the texels
+// the block does hold, so that each counts alike in the fit; the device reads only the texels inside the level.
 //
 // BC7 (BPTC). Each block is encoded in three of its eight modes, and the one with the smallest error is kept:
 //   - mode 6: one RGBA line, 7-bit endpoints plus one shared low bit per endpoint, a 4-bit index per texel. The
@@ -13,6 +13,11 @@
 //     each. Colour and alpha vary independently, which a cut-out edge needs: in mode 6 one index places both.
 //   - mode 4: the same split with 5-bit colour and 6-bit alpha endpoints, and a 3-bit index for one of the two:
 //     for alpha, a soft rim beside flat colour; for colour, a gradient beside flat alpha.
+//   Modes 5 and 4 may also rotate: swap alpha with R, G or B, so that one colour channel gets indices of its own. A
+//   block whose channels vary apart (red across it, green down it, as in metallic-roughness data and small mips)
+//   loses one of them on a single line; rotated, the line carries two and the scalar the third. Tried for opaque and
+//   empty blocks, whose alpha (255 or 0) the colour line then keeps exactly. Blocks of three or more unrelated
+//   colours need the partitioned modes (0 to 3 and 7), which this encoder does not use.
 // The endpoints start at the ends of the block's principal axis (power iteration on its covariance) and are refit by
 // least squares to the indices they produced, twice; every candidate is scored with the exact decoded texels. The
 // error is the squared difference of the stored bytes, so an sRGB texture is matched in its own encoding, as the
@@ -75,6 +80,8 @@ const cCode = new Int32Array(6), aCode = new Int32Array(2), cIdx = new Uint8Arra
 const sCode = new Int32Array(6), sAlpha = new Int32Array(2), sCIdx = new Uint8Array(16), sAIdx = new Uint8Array(16);
 const bCode = new Int32Array(6), bAlpha = new Int32Array(2), bCIdx = new Uint8Array(16), bAIdx = new Uint8Array(16);
 let bSplit: Split = SPLITS[0];
+/** The best split's rotation: 0, or 1 to 3 for alpha swapped with R, G or B. */
+let bRotation = 0;
 
 /** BC7 blocks of an RGBA8 image (4 bytes per texel, rows top to bottom). */
 export function encodeBc7(rgba: Uint8Array, width: number, height: number): Uint8Array {
@@ -91,11 +98,26 @@ export function encodeBc7(rgba: Uint8Array, width: number, height: number): Uint
       principal(3);
       pcaLo.set(lo.subarray(0, 3)); pcaHi.set(hi.subarray(0, 3));
       for (const split of SPLITS) {
-        const e = encodeSplit(split);
+        const e = encodeSplit(split, false);
         if (e < eSplit) {
-          eSplit = e; bSplit = split;
+          eSplit = e; bSplit = split; bRotation = 0;
           bCode.set(sCode); bAlpha.set(sAlpha); bCIdx.set(sCIdx); bAIdx.set(sAIdx);
         }
+      }
+      // An error under one unit per texel is left as it is.
+      const off = eSplit > 16 && (flatAlpha === 0 || flatAlpha === 255) ? rotationChannel() : -1;
+      if (off >= 0) {
+        swapAlpha(off);
+        principal(3);
+        pcaLo.set(lo.subarray(0, 3)); pcaHi.set(hi.subarray(0, 3));
+        for (const split of SPLITS) {
+          const e = encodeSplit(split, true);
+          if (e < eSplit) {
+            eSplit = e; bSplit = split; bRotation = off + 1;
+            bCode.set(sCode); bAlpha.set(sAlpha); bCIdx.set(sCIdx); bAIdx.set(sAIdx);
+          }
+        }
+        // px keeps the swapped block: nothing reads it again before the next block is gathered.
       }
       if (eSplit < e6) writeSplit(out, o); else writeMode6(out, o);
     }
@@ -128,17 +150,39 @@ function checkImage(rgba: Uint8Array, width: number, height: number, name: strin
   }
 }
 
-/** The 16 texels of block (bx, by) into px, edge texels repeated past the image; flatAlpha. */
+/** The 16 texels of block (bx, by) into px, the block's own texels repeated past the image's edge; flatAlpha. */
 function gather(rgba: Uint8Array, width: number, height: number, bx: number, by: number): void {
+  const w = Math.min(4, width - bx * 4), h = Math.min(4, height - by * 4);
   for (let y = 0; y < 4; y++) {
-    const sy = Math.min(by * 4 + y, height - 1);
+    const sy = by * 4 + (y % h);
     for (let x = 0; x < 4; x++) {
-      const s = (sy * width + Math.min(bx * 4 + x, width - 1)) * 4, d = (y * 4 + x) * 4;
+      const s = (sy * width + bx * 4 + (x % w)) * 4, d = (y * 4 + x) * 4;
       px[d] = rgba[s]; px[d + 1] = rgba[s + 1]; px[d + 2] = rgba[s + 2]; px[d + 3] = rgba[s + 3];
     }
   }
   flatAlpha = px[3];
   for (let i = 1; i < 16; i++) if (px[i * 4 + 3] !== flatAlpha) { flatAlpha = -1; break; }
+}
+
+/**
+ * After principal(3), from its covariance: the colour channel to give indices of its own, the one that leaves the
+ * other two nearest a line (the smaller eigenvalue of their covariance, the squared distance a line through them
+ * leaves, least).
+ */
+function rotationChannel(): number {
+  let best = 0, bestLeft = Infinity;
+  for (let c = 0; c < 3; c++) {
+    const a = c === 0 ? 1 : 0, b = c === 2 ? 1 : 2;
+    const aa = cov[a * 5], bb = cov[b * 5], ab = cov[a * 4 + b];
+    const left = (aa + bb) / 2 - Math.sqrt(((aa - bb) / 2) ** 2 + ab * ab);
+    if (left < bestLeft) { bestLeft = left; best = c; }
+  }
+  return best;
+}
+
+/** Swaps alpha with channel c (0 to 2) in every texel of the block: rotation c + 1 of modes 4 and 5. */
+function swapAlpha(c: number): void {
+  for (let i = 0; i < 16; i++) { const t = px[i * 4 + c]; px[i * 4 + c] = px[i * 4 + 3]; px[i * 4 + 3] = t; }
 }
 
 /**
@@ -300,7 +344,7 @@ function writeMode6(out: Uint8Array, o: number): void {
 }
 
 // ---------------------------------------------------------------------------
-// Modes 5 and 4 (rotation 0: colour in RGB, alpha on its own)
+// Modes 5 and 4 (rotation 0: colour in RGB, alpha on its own; rotated: px with alpha swapped into one of RGB)
 
 /** A `bits`-bit endpoint code expanded to 8 bits by repeating its top bits. */
 function expand(q: number, bits: number): number {
@@ -382,8 +426,12 @@ function flatColour(bits: number, indexBits: number): number {
   return bestErr;
 }
 
-/** One split mode for the block: codes and indices into sCode, sAlpha, sCIdx, sAIdx; returns the weighted error. */
-function encodeSplit(s: Split): number {
+/**
+ * One split mode for the block: codes and indices into sCode, sAlpha, sCIdx, sAIdx; returns the weighted error. Rotated,
+ * the scalar channel holds a colour channel, which counts as colour, and the alpha in the line is 255 or 0 throughout,
+ * which its endpoints store exactly.
+ */
+function encodeSplit(s: Split, rotated: boolean): number {
   // Colour: from the RGB principal axis, then two least-squares refits; for one colour, the nearest it can store.
   lo.set(pcaLo); hi.set(pcaHi);
   let colourErr = Infinity;
@@ -407,6 +455,7 @@ function encodeSplit(s: Split): number {
     if (e < alphaErr) { alphaErr = e; sAlpha.set(aCode); sAIdx.set(aIdx); }
     if (alphaErr === 0 || !refit(sAIdx, WEIGHTS[s.alphaIndexBits], 1, 3)) break;
   }
+  if (rotated) return colourErr + alphaErr;
   if (flatAlpha >= 0 && alphaErr > 0) return Infinity;
   return colourErr + ALPHA_WEIGHT * alphaErr;
 }
@@ -424,7 +473,7 @@ function writeSplit(out: Uint8Array, o: number): void {
   }
   const w = beginBlock(out, o);
   w.put(1 << s.mode, s.mode + 1);
-  w.put(0, 2);
+  w.put(bRotation, 2);
   if (s.mode === 4) w.put(s.indexMode, 1);
   for (let c = 0; c < 3; c++) { w.put(bCode[c], s.colourBits); w.put(bCode[3 + c], s.colourBits); }
   w.put(bAlpha[0], s.alphaBits); w.put(bAlpha[1], s.alphaBits);

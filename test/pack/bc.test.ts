@@ -1,7 +1,8 @@
 // Block compression and mip chains for the compressed texture variants of a pack (tools/pack/bc.ts, mips.ts).
 // The blocks are read back with test/pack/bc-decode.ts, written from the format specification; the bit layout was
-// also checked against a GPU's own decoding (Apple M5, Chrome 158: every BC7 texel equal, BC5 within the device's
-// 6-bit interpolation weights, at most 1.7 / 255 from the exact value).
+// also checked against a GPU's own decoding (Apple M5, Chrome 158: every BC7 texel equal, modes 4 and 5 in each
+// rotation and index mode included; BC5 within the device's 6-bit interpolation weights, at most 1.7 / 255 from the
+// exact value).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -47,14 +48,15 @@ function psnr(a: ArrayLike<number>, aStride: number, b: ArrayLike<number>, bStri
 test('BC7 keeps a cut-out colour texture and every level of its mip chain close to the source', () => {
   const levels = mipChain(leafSheet(128), 128, 128, true);
   assert.equal(levels.length, 8);
-  // Measured: 41.6 / 44.1 dB at 128 (42.2 / 42.4 when alpha counts no more than colour), 39.2 / 37.7 at 32. Below 32 texels a level of this sheet is mostly edges and
-  // noise, more distinct colours per block than one line places (26.1 / 28.2 dB at 4 × 4).
+  // Measured: 42.5 / 44.2 dB at 128 (41.6 / 44.1 without rotated blocks; 42.2 / 42.4 when alpha counts no more than
+  // colour), 39.6 / 37.7 at 32. Below 32 texels a level of this sheet is mostly edges and noise, more distinct colours
+  // per block than one line places (26.1 / 28.2 dB at 4 × 4).
   for (const { width, height, rgba } of levels) {
     const blocks = encodeBc7(rgba, width, height);
     assert.equal(blocks.length, Math.ceil(width / 4) * Math.ceil(height / 4) * 16);
     const back = decodeBc7(blocks, width, height), n = width * height;
     const colour = psnr(rgba, 4, back, 4, [0, 1, 2], n), alpha = psnr(rgba, 4, back, 4, [3], n);
-    const [minColour, minAlpha] = width === 128 ? [41, 43.5] : width >= 32 ? [38, 36] : [24, 26];
+    const [minColour, minAlpha] = width === 128 ? [42, 43.5] : width >= 32 ? [38, 36] : [24, 26];
     assert.ok(colour >= minColour, `${width} × ${height}: colour ${colour.toFixed(1)} dB`);
     assert.ok(alpha >= minAlpha, `${width} × ${height}: alpha ${alpha.toFixed(1)} dB`);
     // The cut-out: a texel lands on the other side of 0.5 from the source only where the source is near the cut, and
@@ -90,6 +92,50 @@ test('BC7 keeps a block whose texels share one alpha at exactly that alpha: opaq
   ]);
   const rampBack = decodeBc7(encodeBc7(ramp, 4, 4), 4, 4);
   for (let i = 0; i < 16; i++) assert.equal(rampBack[i * 4 + 3], 230, `ramp texel ${i}`);
+});
+
+/** Mode and rotation of a BC7 block from its first byte: [4 or 5, 0 to 3], or [mode, 0] for the others. */
+function modeOf(block: Uint8Array): [number, number] {
+  const b = block[0];
+  let mode = 0;
+  while (mode < 8 && !((b >> mode) & 1)) mode++;
+  return [mode, mode === 4 ? (b >> 5) & 3 : mode === 5 ? (b >> 6) & 3 : 0];
+}
+
+test('BC7 gives a colour channel that varies apart from the other two indices of its own, alpha kept exactly', () => {
+  // The 4 × 4 level of a sheet whose red runs across and green down: one line through RGB kept red and flattened
+  // green to its mean, 167 for 131 to 203 (19.5 dB). Rotated, green is mode 5's scalar.
+  const sheet = new Uint8Array([
+    59, 131, 40, 255, 99, 131, 45, 255, 138, 131, 44, 255, 178, 131, 48, 255, 59, 155, 45, 255, 99, 155, 45, 255, 138, 155, 47, 255, 178, 155, 46, 255,
+    59, 179, 44, 255, 99, 179, 47, 255, 138, 179, 44, 255, 178, 179, 46, 255, 59, 203, 48, 255, 99, 203, 46, 255, 138, 203, 46, 255, 178, 203, 43, 255,
+  ]);
+  const blocks = encodeBc7(sheet, 4, 4), back = decodeBc7(blocks, 4, 4);
+  // Red within 1 and green exact; blue, noise from 40 to 48 that follows neither, within 4.
+  for (let i = 0; i < 64; i++) assert.ok(Math.abs(back[i] - sheet[i]) <= [1, 0, 4, 0][i % 4], `byte ${i}: ${sheet[i]} → ${back[i]}`);
+  assert.deepEqual(modeOf(blocks), [5, 2]);
+
+  // In each channel in turn, four or eight steps that the other two do not follow; opaque, empty and at alpha 230.
+  for (const alpha of [255, 0, 230]) {
+    for (let stray = 0; stray < 3; stray++) {
+      for (const steps of [4, 8]) {
+        const img = new Uint8Array(64);
+        for (let i = 0; i < 16; i++) {
+          const x = i & 3, y = i >> 2, line = 40 + x * 50, own = steps === 4 ? 30 + y * 60 : 20 + ((x & 1) * 4 + y) * 30;
+          const c = [line, 255 - line, (line >> 1) + 60];
+          c[stray] = own;
+          img.set([...c, alpha], i * 4);
+        }
+        const block = encodeBc7(img, 4, 4), out = decodeBc7(block, 4, 4), label = `alpha ${alpha}, channel ${stray}, ${steps} steps`;
+        for (let i = 0; i < 16; i++) assert.equal(out[i * 4 + 3], alpha, `${label}: texel ${i} alpha`);
+        if (alpha === 230) continue;
+        // Rotated to the stray channel, which then decodes within a step of 8-bit rounding, as the line does.
+        assert.equal(modeOf(block)[1], stray + 1, label);
+        let worst = 0;
+        for (let i = 0; i < 64; i++) if (i % 4 !== 3) worst = Math.max(worst, Math.abs(out[i] - img[i]));
+        assert.ok(worst <= (steps === 4 ? 2 : 5), `${label}: off by ${worst}`);
+      }
+    }
+  }
 });
 
 test('BC5 keeps the X and Y of a normal map at every level, so the reconstructed normal stays within 1.5°', () => {
@@ -156,7 +202,7 @@ test('BC7 and BC5 store a block of one colour exactly, and keep two-tone blocks 
   for (let i = 1; i < 15; i++) assert.ok(Math.abs(rg[i * 2] - (120 + i)) <= 2, `texel ${i}: ${120 + i} → ${rg[i * 2]}`);
 });
 
-test('a level that does not fill its blocks repeats its edge texels into them, and decodes back at its own size', () => {
+test('a level that does not fill its blocks repeats its own texels into them, and decodes back at its own size', () => {
   const w = 6, h = 5, img = new Uint8Array(w * h * 4), rnd = random(11);
   for (let i = 0; i < img.length; i++) img[i] = rnd() * 256;
   const blocks = encodeBc7(img, w, h);
@@ -169,6 +215,18 @@ test('a level that does not fill its blocks repeats its edge texels into them, a
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) flat.set(x >= 4 && y >= 4 ? [200, 100, 50, 255] : [0, 0, 0, 255], (y * w + x) * 4);
   const back = decodeBc7(encodeBc7(flat, w, h), w, h);
   for (const x of [4, 5]) assert.deepEqual([...back.subarray((4 * w + x) * 4, (4 * w + x) * 4 + 4)], [200, 100, 50, 255]);
+  // A 2 × 2 level fills its block with four copies of each texel, so each counts alike: with the edge repeated, the
+  // bottom-right texel counted nine times and the green of both rows came back as 179 (for 144 and 191).
+  const small = new Uint8Array([82, 144, 44, 255, 160, 144, 46, 255, 82, 191, 46, 255, 160, 191, 45, 255]);
+  const smallBack = decodeBc7(encodeBc7(small, 2, 2), 2, 2);
+  for (let i = 0; i < 16; i++) assert.ok(Math.abs(smallBack[i] - small[i]) <= 2, `2 × 2 byte ${i}: ${small[i]} → ${smallBack[i]}`);
+  // Four unrelated colours, which no mode stores well. Counted alike, their squared error is 21,266; repeating the
+  // right column, the bottom row or both, 30,773, 34,946 and 32,601 (the widest gap of 20,000 random 2 × 2 levels).
+  const four = new Uint8Array([206, 19, 17, 255, 170, 179, 226, 255, 4, 13, 153, 255, 22, 159, 8, 255]);
+  const fourBack = decodeBc7(encodeBc7(four, 2, 2), 2, 2);
+  let squared = 0;
+  for (let i = 0; i < 16; i++) squared += (fourBack[i] - four[i]) ** 2;
+  assert.ok(squared <= 25000, `four colours: squared error ${squared}`);
 });
 
 test('the mip chain filters as the GPU generator samples: 2 × 2 averages, odd sizes between texels, sRGB in linear light', () => {
