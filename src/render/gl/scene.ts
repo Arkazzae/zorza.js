@@ -38,6 +38,7 @@ import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
 import { forwardVariantsFor, type FeatureTable } from '../forward-variants.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
+import { createSplitRequest, type SplitRequest } from '../split-request.ts';
 import { staticAxes } from '../static-merge.ts';
 import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
 import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
@@ -132,6 +133,8 @@ export interface GlRenderScene {
   readonly environment: GlEnvironmentBinding;
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
+  /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
+  readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
   readonly variants: readonly GlVariant[];
   /** The variants by number, as the WebGPU scene's pipelines (Scene.setMaterial checks a variant exists). */
@@ -467,7 +470,7 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines, morph, environment,
+    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment,
     variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
     dynamicResources: { pipelines: environment.ggx ? host.programs.customVariants : host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,

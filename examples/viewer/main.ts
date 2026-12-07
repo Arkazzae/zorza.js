@@ -306,21 +306,19 @@ async function main(): Promise<void> {
   };
   const listAll = params.get('stretch') === '1' ? { stretch: true } : {};
   const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog, ...listAll });
-  // Shadow and split switches reach the WebGPU renderer's own records.
+  // Shadow switches reach the WebGPU renderer's own records; split switches either renderer's (SceneCore.split).
   const gpuScene = scene.internal.backend === 'webgpu';
   if (gpuScene && params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
   if (gpuScene && params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
   if (gpuScene && params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
   if (params.get('shadows') === '0') demo.content.lights?.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
-  const split = params.get('split'), splitRequest = gpuScene ? scene.internal.split : null;
-  if (splitRequest !== null) {
-    if (split !== null && split !== '0') {
-      splitRequest.force = true;
-      splitRequest.depth = split === 'depth';
-      splitRequest.show = split === 'show';
-    }
-    splitRequest.skipBlended = params.get('blend') === '0';
+  const split = params.get('split'), splitRequest = scene.internal.split;
+  if (split !== null && split !== '0') {
+    splitRequest.force = true;
+    splitRequest.depth = split === 'depth';
+    splitRequest.show = split === 'show';
   }
+  splitRequest.skipBlended = params.get('blend') === '0';
   demo.setup(scene);
   if (params.has('env')) scene.envIntensity = Number(params.get('env'));
   if (params.has('ambient')) scene.ambient.intensity = Number(params.get('ambient'));

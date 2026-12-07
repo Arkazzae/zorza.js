@@ -2,7 +2,9 @@
 // interface. A frame does on GL what renderer.ts renderFrame does on WebGPU for the content gl/scene.ts accepts:
 // the same camera update and frame uniform, the same dynamic set prepare (cull, sort, draw list, uploads through
 // the set's GL stores), then one pass over the draw list into a scene-linear target, with the scene's points and
-// lines (gl/lines.ts) between its opaque and blended items, and the output pass to the canvas. Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
+// lines (gl/lines.ts) between its opaque and blended items, and the output pass to the canvas. On request
+// (SceneCore.split) that pass splits around a blit of its colour into opaqueColor, as forward-pass.ts splits on WebGPU.
+// Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
 // Lit surfaces take the scene's lights (the flat walk), baked lightmaps where an instance has them (UNIT_LIGHTMAPS),
@@ -103,6 +105,11 @@ interface Targets {
   /** Multisampled colour (null without MSAA). */
   colorMs: GlRenderbuffer | null;
   depth: GlRenderbuffer | null;
+  /**
+   * opaqueColor (ARCHITECTURE §20, Frame slots): part A's colour on a frame that splits the main pass, resolved under
+   * MSAA. Made by the first frame that splits, at the targets' size; a resize drops it and the next split remakes it.
+   */
+  opaque: GlTexture | null;
 }
 
 /**
@@ -144,6 +151,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0, caps.parallelCompile);
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
+  let opaqueFbo: WebGLFramebuffer | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
@@ -153,6 +161,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (!record.lost) {
       gl.deleteFramebuffer(drawFbo);
       gl.deleteFramebuffer(resolveFbo);
+      gl.deleteFramebuffer(opaqueFbo);
       gl.deleteVertexArray(emptyVao);
       gl.deleteProgram(output);
       gl.deleteSampler(studioSampler);
@@ -167,7 +176,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (bloom !== null) deleteGlBloom(bloom, record.lost);
     if (dof !== null) deleteGlDof(dof, record.lost);
     samplers.clear();
-    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; bloom = null;
+    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; bloom = null;
     dof = null;
   }
 
@@ -193,8 +202,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     drawFbo = gl.createFramebuffer();
     resolveFbo = gl.createFramebuffer();
+    opaqueFbo = gl.createFramebuffer();
     emptyVao = gl.createVertexArray();
-    if (drawFbo === null || resolveFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
+    if (drawFbo === null || resolveFbo === null || opaqueFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
 
     // The frame uniform: std140 places FrameStruct's fields where WGSL does (struct-layout.ts glslBlock).
     // Sized for the fog programs' block (FrameFogStruct); the fog field is uploaded only for a scene with fog.
@@ -275,15 +285,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
     };
-    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null };
+    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null };
     const clear = new Float32Array(4), clearDepth = new Float32Array(1), displayClear = new Float64Array(3);
     let postReported = 0;
 
     /** The scene target at the drawing buffer's size: on the first frame and after a resize, never in between. */
     function fitTargets(width: number, height: number): void {
       if (targets.width === width && targets.height === height && targets.color !== null) return;
-      release(mem, targets.color); release(mem, targets.colorMs); release(mem, targets.depth);
-      targets.color = null; targets.colorMs = null; targets.depth = null;
+      release(mem, targets.color); release(mem, targets.colorMs); release(mem, targets.depth); release(mem, targets.opaque);
+      targets.color = null; targets.colorMs = null; targets.depth = null; targets.opaque = null;
       const color = createGlTexture(record, mem, { label: 'scene colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
       targets.color = color;
       const colorMs = samples > 1 ? createGlRenderbuffer(record, mem, 'scene colour msaa', colorFormat, width, height, samples, colorBytes) : null;
@@ -303,6 +313,19 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindRenderbuffer(gl.RENDERBUFFER, null);
       targets.width = width; targets.height = height;
+    }
+
+    /** opaqueColor at the targets' size, attached to its framebuffer: on the first frame that splits and after a resize. */
+    function fitOpaque(): GlTexture {
+      if (targets.opaque !== null) return targets.opaque;
+      const { width, height } = targets;
+      const opaque = createGlTexture(record, mem, { label: 'opaque colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
+      targets.opaque = opaque;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, opaqueFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, opaque.handle, 0);
+      checkTarget('opaque colour target', width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return opaque;
     }
 
     function checkTarget(what: string, width: number, height: number): void {
@@ -604,6 +627,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
       const shadowTriangles = drawShadows(scene);
 
+      // Whether the main pass splits around an opaque colour capture (forward-pass.ts prepareSplit): only on request
+      // here, the glass not being drawn on WebGL 2. Never under knobs.opaqueColor 'previous'. A depth request splits
+      // too; part A's depth stays in the scene target's samples, there being no part-B reader on WebGL 2.
+      const req = scene.split;
+      const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show);
+      const opaque = split ? fitOpaque() : null, shown = req.show ? opaque : null;
+
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
       gl.viewport(0, 0, rw, rh);
@@ -649,13 +679,26 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, (scene.lightmaps ?? emptyLightmaps).handle);
       gl.bindSampler(UNIT_LIGHTMAPS, studio.sampler);
       // Opaque and masked surfaces, the scene's points and lines (opaque sets, then translucent ones), blended surfaces.
-      let triangles = drawList(scene, 0, dyn.opaqueEnd);
+      // A frame that skips the blended items (SplitRequest.skipBlended) skips the glass and the translucent sets too.
+      const skip = req.skipBlended, lines = scene.lines;
+      let triangles = drawList(scene, 0, split || skip ? dyn.glassStart : dyn.opaqueEnd);
       let lineDraws = 0;
-      if (scene.lines !== null) {
-        gl.disable(gl.CULL_FACE); // the quads face the screen: neither side is culled
-        lineDraws = encodeGlLines(scene.lines);
+      gl.disable(gl.CULL_FACE); // the line quads face the screen: neither side is culled
+      if (lines !== null) lineDraws = encodeGlLines(lines, split || skip ? 'opaque' : 'all');
+      if (split) {
+        // Part A ends where the glass begins, with the opaque sets (the glass shows them): its colour over the rendered
+        // rectangle into opaqueColor, resolved under MSAA. Part B goes on in the same framebuffer, its samples kept.
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
+        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
+        if (!skip) {
+          triangles += drawList(scene, dyn.glassStart, dyn.opaqueEnd);
+          gl.disable(gl.CULL_FACE);
+          if (lines !== null) lineDraws += encodeGlLines(lines, 'translucent');
+        }
       }
-      triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
+      if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
@@ -679,7 +722,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.viewport(0, 0, w, h);
       gl.useProgram(output);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, targets.color!.handle);
+      // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
+      gl.bindTexture(gl.TEXTURE_2D, (shown ?? targets.color!).handle);
       gl.bindSampler(0, sceneSampler);
       gl.activeTexture(gl.TEXTURE0 + UNIT_LUT);
       gl.bindTexture(gl.TEXTURE_3D, lut.handle);
@@ -743,6 +787,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.textureBytes = mem.textureBytes;
       stats.targetBytes = mem.targetBytes;
       stats.bufferBytes = mem.bufferBytes;
+      stats.opaqueColor = split ? 1 : 0;
+      stats.opaqueColorBytes = targets.opaque !== null ? targets.width * targets.height * colorBytes : 0;
       stats.pipelines = programs.linked;
       stats.renderScale = scale;
       stats.renderWidth = rw; stats.renderHeight = rh;

@@ -25,6 +25,7 @@ import type { MeshArena } from './meshes.ts';
 import type { ColorLut } from './post-lut.ts';
 import type { PostSettings } from './post-settings.ts';
 import type { SceneOptions } from './renderer.ts';
+import type { SplitRequest } from './split-request.ts';
 import type { Stats } from './stats.ts';
 
 /** The part of a scene both renderers build alike: what the engine and its scene methods reach. */
@@ -44,6 +45,8 @@ export interface SceneCore extends JointState {
   readonly ambient: Ambient;
   /** Its points and lines (SceneOptions.lines): the live sets, in creation order, as picking walks them; else null. */
   readonly lines: { readonly sets: readonly LineSet[] } | null;
+  /** What asks its frames to split the main pass around an opaque colour capture (split-request.ts; test switches for now). */
+  readonly split: SplitRequest;
   /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
   readonly dynamicResources: { readonly pipelines: ArrayLike<unknown> };
   exposure: number;

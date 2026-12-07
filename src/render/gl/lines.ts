@@ -196,18 +196,21 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
   return set;
 }
 
+/** Which sets a call draws: every one, or the opaque or the translucent ones alone (a split main pass, line-pass.ts). */
+export type GlLinePhase = 'all' | 'opaque' | 'translucent';
+
 /**
- * Draws every visible set: opaque ones (depth written), then translucent ones (depth tested only), premultiplied over
- * what is there. Expects the frame block bound at FRAME_BINDING and the scene's depth test (GEQUAL) on; leaves blending
- * off, depth writes on and no vertex array bound. Allocation-free.
+ * Draws the visible sets of `phase`: opaque ones (depth written), then translucent ones (depth tested only), premultiplied
+ * over what is there. Expects the frame block bound at FRAME_BINDING and the scene's depth test (GEQUAL) on; leaves
+ * blending off, depth writes on and no vertex array bound. Allocation-free.
  */
-export function encodeGlLines(lr: GlLineRenderer): number {
+export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all'): number {
   if (lr.sets.length === 0) return 0;
   const gl = lr.owner.gl;
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   let draws = 0;
-  for (let k = 0; k < 2; k++) {
+  for (let k = phase === 'translucent' ? 1 : 0, end = phase === 'opaque' ? 1 : 2; k < end; k++) {
     gl.depthMask(k === 0);
     for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as GlLineSet).draw(k === 0);
   }

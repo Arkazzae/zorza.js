@@ -34,31 +34,9 @@ import type { QualityKnobs } from './quality.ts';
 import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
 import { encodeLines, type LineRenderer } from './line-pass.ts';
 
-/**
- * What asks a scene's frames to split the main pass. Test switches for now (viewer `split=1|depth|show`,
- * `blend=0`); the engine's glass will add the flag its cull sets. Read every frame, written at any time.
- */
-export interface SplitRequest {
-  /** Split on every frame, as a frame with glass in view will (ARCHITECTURE §20, piece G2's proof). */
-  force: boolean;
-  /**
-   * Split, and make part A's depth single-sampled between the parts for a part-B reader (none exists yet:
-   * the glass reads none). Only where the tier has scene depth (knobs.depthOfField) and MSAA: the
-   * nearest-sample resolve of §7 into the shared scene depth.
-   */
-  depth: boolean;
-  /** Split, and let the output pass read opaqueColor in place of the scene colour. */
-  show: boolean;
-  /**
-   * Draw only what part A draws: no glass and no blended item (static blend bundles, dynamic blended items and the late
-   * draws): the picture `show` should give.
-   */
-  skipBlended: boolean;
-}
-
-export function createSplitRequest(): SplitRequest {
-  return { force: false, depth: false, show: false, skipBlended: false };
-}
+// The request is the renderers' shared record (split-request.ts, which WebGL 2 code may import).
+export { createSplitRequest, type SplitRequest } from './split-request.ts';
+import type { SplitRequest } from './split-request.ts';
 
 /**
  * What the main pass draws after the blended items, in the one pass or at the end of part B (ARCHITECTURE §18:
