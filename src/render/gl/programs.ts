@@ -26,6 +26,8 @@ import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 
 /** Uniform block binding of the frame uniform. */
 export const FRAME_BINDING = 0;
+/** The post uniform block's binding point (post-settings.ts PostStruct: the output and bloom passes). */
+export const POST_BINDING = 1;
 
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR;

@@ -1,8 +1,8 @@
 // Output pass of the WebGL 2 renderer: shaders/output.wgsl.ts fs_output, read from the same post uniform block
 // (post-settings.ts PostStruct, written by writePostUniforms) and the frame block's exposure. The renderer sets the
-// effect flags it draws: the upscaling tap with its sharpening, vignette, the colour LUT, grain, dither and the debug
-// ramp, in WebGPU's order. Bloom, depth of field and auto exposure are not drawn on WebGL 2 yet: their flags stay clear,
-// and the renderer reports their settings as unused.
+// effect flags it draws: the upscaling tap with its sharpening, auto exposure, the bloom mix, vignette, the colour LUT,
+// grain, dither and the debug ramp, in WebGPU's order. Depth of field is not drawn on WebGL 2 yet: its flag stays
+// clear, and the renderer reports the setting as unused.
 //
 // Everything follows WebGPU's top-left convention: the full-screen triangle is fullscreen.wgsl.ts's, whose uv is (0, 0)
 // at the top-left of the canvas (GL clip y +1 is its top row as well), and the pixel position the grain and dither hash
@@ -55,6 +55,10 @@ const uint FLAG_DISPLAY_COLOR = ${FLAG_DISPLAY_COLOR}u;
 uniform highp sampler2D sceneColor;
 // Colour grading LUT, display-encoded in and out (post-lut.ts), filtered linearly and clamped on every axis.
 uniform highp sampler3D lutTex;
+// Bloom level 0 (canvas space, gl/bloom.ts), filtered linearly.
+uniform highp sampler2D bloomTex;
+// Auto exposure state (gl/bloom.ts): one texel, y the exposure multiplier.
+uniform highp sampler2D exposureState;
 ${TONEMAP_GLSL}
 in vec2 v_uv;
 layout(location = 0) out vec4 fragColor;
@@ -121,12 +125,16 @@ void main() {
   bool debugRampOn = (flags & FLAG_DEBUG_RAMP) != 0u;
   bool displayColor = (flags & FLAG_DISPLAY_COLOR) != 0u && !debugRampOn;
   float expo = displayColor ? 1.0 : frame.exposure.x;
+  if ((flags & FLAG_AUTO_EXPOSURE) != 0u) { expo *= texelFetch(exposureState, ivec2(0), 0).y; }
   vec3 hdr;
   if (all(equal(post.sceneSize.zw, post.sceneSize.xy)) && all(equal(post.sceneSize.zw, frame.output_.xy))) {
     hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0).rgb);
   } else {
     vec2 tc = vec2(v_uv.x, 1.0 - v_uv.y) * post.sceneUv.xy;
     if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }
+  }
+  if ((flags & FLAG_BLOOM) != 0u) {
+    hdr = mix(hdr, textureLod(bloomTex, vec2(v_uv.x, 1.0 - v_uv.y), 0.0).rgb, post.bloom.x);
   }
   if (debugRampOn) { hdr = debugRamp(v_uv); }
   if ((flags & FLAG_VIGNETTE) != 0u) {

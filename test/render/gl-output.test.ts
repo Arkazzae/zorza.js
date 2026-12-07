@@ -7,7 +7,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, generateLut, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import {
-  FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE, POST_FLOATS, PostStruct,
+  FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE, POST_FLOATS, PostStruct,
 } from '../../src/render/post-settings.ts';
 import { TONEMAP_AGX } from '../../src/render/post-tonemap.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
@@ -16,15 +16,16 @@ import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const P_MODE = f32Index(PostStruct, 'mode'), P_GRADE = f32Index(PostStruct, 'grade'), P_MISC = f32Index(PostStruct, 'misc');
 const P_SCENE_UV = f32Index(PostStruct, 'sceneUv'), P_SCENE_SIZE = f32Index(PostStruct, 'sceneSize');
+const P_BLOOM = f32Index(PostStruct, 'bloom'), P_EXPOSURE = f32Index(PostStruct, 'exposure');
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
 
-async function start(tier: 'low' | 'high' = 'high') {
+async function start(tier: 'low' | 'high' = 'high', disable: string[] = []) {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   const errors: string[] = [];
-  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier, fixedDt: 1 / 60, onError: (m) => errors.push(m) });
+  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier, fixedDt: 1 / 60, onError: (m) => errors.push(m), gpu: { disableFeatures: disable } });
   const scene = await engine.createScene(content());
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
@@ -86,15 +87,11 @@ test('webgl2 output: the post block holds the effects WebGL 2 draws; the others 
   engine.frame(scene, camera, 32);
   ({ f, u } = postBlock(fake));
   // renderScale 0.5 upscales, so the default sharpening (0.5) applies.
-  assert.equal(u[P_MODE + 1], FLAG_SHARPEN | FLAG_VIGNETTE | FLAG_GRAIN | FLAG_DITHER | FLAG_DEBUG_RAMP);
+  assert.equal(u[P_MODE + 1], FLAG_BLOOM | FLAG_SHARPEN | FLAG_VIGNETTE | FLAG_GRAIN | FLAG_DITHER | FLAG_AUTO_EXPOSURE | FLAG_DEBUG_RAMP);
   assert.equal(u[P_MODE], TONEMAP_AGX);
   assert.equal(u[P_MODE + 2], 7, 'the grain seed');
   assert.deepEqual([...f.subarray(P_GRADE + 1, P_GRADE + 3)].map(v => Math.round(v * 100) / 100), [0.4, 0.05]);
-  assert.deepEqual(errors, [
-    'engine.post: bloom is not drawn by the WebGL 2 renderer yet; the setting has no effect',
-    'engine.post: auto exposure is not drawn by the WebGL 2 renderer yet; the setting has no effect',
-    'engine.post: depth of field is not drawn by the WebGL 2 renderer yet; the setting has no effect',
-  ]);
+  assert.deepEqual(errors, ['engine.post: depth of field is not drawn by the WebGL 2 renderer yet; the setting has no effect']);
   // A seed of −1 follows the frame.
   post.grainSeed = -1;
   engine.frame(scene, camera, 48);
@@ -184,5 +181,78 @@ test('webgl2 output: with MSAA the resolve copies the rendered sub-rectangle onl
   fake.calls.length = 0;
   engine.frame(scene, camera, 0);
   assert.deepEqual(fake.named('blitFramebuffer').map(c => c.slice(1, 9)), [[0, 0, 48, 36, 0, 0, 48, 36]]);
+  engine.destroy();
+});
+
+test('webgl2 bloom: the chain has WebGPU\'s level sizes, draws down then blends up with the radius, and the output mixes it', async () => {
+  const { fake, canvas, engine, scene, camera } = await start();
+  const gl = fake.gl;
+  engine.frame(scene, camera, 0);
+  const bytesBefore = engine.stats.targetBytes;
+  engine.post.bloom = 0.2; engine.post.bloomRadius = 0.6;
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 8);
+  // High: divisor 2, up to 6 levels: 64 × 48 → 32 × 24 … 1 × 1 (bloomMipSizes).
+  const sizes = [[32, 24], [16, 12], [8, 6], [4, 3], [2, 1], [1, 1]];
+  const levels = fake.named('texStorage2D').filter(c => c[3] === gl.RGBA16F && c[4] !== 64);
+  assert.deepEqual(levels.map(c => c.slice(4)), sizes);
+  const viewports = fake.named('viewport').map(c => c.slice(3));
+  const first = viewports.findIndex(v => v[0] === 32 && v[1] === 24);
+  assert.deepEqual(viewports.slice(first, first + 11), [...sizes, ...sizes.slice(0, 5).reverse()], 'down 0…5, then up 4…0');
+  assert.deepEqual(fake.named('blendFunc').map(c => c.slice(1)), [[gl.CONSTANT_COLOR, gl.ONE_MINUS_CONSTANT_COLOR], [gl.ONE, gl.ONE_MINUS_SRC_ALPHA]]);
+  assert.deepEqual(fake.named('blendColor').map(c => c.slice(1)), [[0.6, 0.6, 0.6, 0.6]]);
+  assert.equal(fake.named('drawArrays').length, 6 + 5 + 1);
+  const { f, u } = postBlock(fake);
+  assert.equal(u[P_MODE + 1] & FLAG_BLOOM, FLAG_BLOOM);
+  assert.deepEqual([...f.subarray(P_BLOOM, P_BLOOM + 2)].map(v => Math.round(v * 100) / 100), [0.2, 0.6]);
+  // Level texels and the two 16-byte exposure states, counted as targets.
+  const chain = sizes.reduce((n, [w, h]) => n + w * h * 8, 0);
+  assert.equal(engine.stats.targetBytes, bytesBefore + chain + 32);
+  // A resize resizes the chain on the next frame; a frame without bloom draws no bloom pass and keeps it.
+  canvas.width = 32; canvas.height = 24;
+  engine.post.bloom = 0;
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  assert.equal(fake.named('drawArrays').length, 1);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+  assert.deepEqual([...fake.live].map(o => o.kind), []);
+});
+
+test('webgl2 auto exposure: meters the smallest level into the other 1×1 state, snapping the first frame it runs', async () => {
+  const { fake, engine, scene, camera, errors } = await start();
+  const gl = fake.gl;
+  engine.post.autoExposure = true;
+  engine.frame(scene, camera, 0);
+  assert.equal(postBlock(fake).f[P_EXPOSURE + 3], 1, 'snap');
+  const states = fake.named('texStorage2D').filter(c => c[3] === gl.RGBA32F && c[4] === 1);
+  assert.deepEqual(states.map(c => c.slice(4)), [[1, 1], [1, 1]]);
+  // 32-bit float is not filterable: NEAREST, or the state would be incomplete and read as zero.
+  const nearest = fake.named('texParameteri').filter(c => c[2] === gl.TEXTURE_MAG_FILTER && c[3] === gl.NEAREST);
+  assert.ok(nearest.length >= 2);
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  assert.equal(postBlock(fake).f[P_EXPOSURE + 3], 0, 'adapts');
+  // Auto exposure alone: the downsample chain and the metering, no upsample.
+  assert.equal(fake.named('drawArrays').length, 6 + 1 + 1);
+  assert.deepEqual(fake.named('blendFunc'), []);
+  assert.equal(fake.named('viewport').filter(c => c[3] === 1 && c[4] === 1).length, 2, 'the 1 × 1 level and the state');
+  assert.deepEqual(errors, []);
+  engine.destroy();
+});
+
+test('webgl2 bloom without EXT_color_buffer_float: reported once, nothing linked or drawn for it', async () => {
+  const { fake, engine, scene, camera, errors } = await start('high', ['EXT_color_buffer_float']);
+  assert.equal(fake.named('shaderSource').filter(c => (c[2] as string).includes('down13(')).length, 0);
+  engine.post.bloom = 0.2; engine.post.autoExposure = true;
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 0);
+  engine.frame(scene, camera, 16);
+  assert.equal(postBlock(fake).u[P_MODE + 1] & (FLAG_BLOOM | FLAG_AUTO_EXPOSURE), 0);
+  assert.equal(fake.named('drawArrays').length, 2, 'the output pass of each frame');
+  assert.deepEqual(errors, [
+    'engine.post: bloom needs float colour targets (EXT_color_buffer_float), which this WebGL 2 context does not offer; the setting has no effect',
+    'engine.post: auto exposure needs float colour targets (EXT_color_buffer_float), which this WebGL 2 context does not offer; the setting has no effect',
+  ]);
   engine.destroy();
 });
