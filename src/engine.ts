@@ -44,7 +44,7 @@ import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
   checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
-  setDynamicMaterial, setDynamicTint, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
+  setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -258,6 +258,12 @@ export interface Scene {
   /** Uploads the ratios of slots [firstSlot, firstSlot + count) and counts them as moved; a slot whose mirror changed is re-sorted. */
   markStretched(firstSlot: number, count: number): void;
   setTint(handle: number, r: number, g: number, b: number, a: number): void;
+  /**
+   * The instance's three user values, which portable hooks read as `user` (VertexHookIn.user, SurfaceHookIn.user;
+   * SpawnOptions.user sets them at spawn, StaticInstanceDesc.user on statics). A change redraws the shadows the
+   * instance casts, as a move does. Allocation-free; a stale handle does nothing.
+   */
+  setUser(handle: number, a: number, b: number, c: number): void;
   /**
    * Per-instance UV transform of a dynamic instance: uv = uv0 × (scaleU, scaleV) + (offsetU, offsetV), applied after
    * the material's own placement (uvScaleOffset, a texture transform), on every submesh, so it moves the material's
@@ -663,6 +669,11 @@ function wrapScene(
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
       if (slot >= 0) setDynamicTint(st.dyn, slot, r, g, b, a);
+    },
+    setUser(h, a, b, c) {
+      if (st === null) return;
+      const slot = liveSlot(st.dyn, h);
+      if (slot >= 0) setDynamicUser(st.dyn, slot, a, b, c);
     },
     setUvTransform(h, su, sv, ou, ov) {
       if (st === null) return;

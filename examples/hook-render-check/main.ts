@@ -8,7 +8,10 @@
 //               follow every frame (the views redraw without the static cache);
 //   surface     a surface hook halving the base colour, against the material's factor halved;
 //   no shadow   a hook that casts no shadow, against the same meshes placed with castShadows: false;
-//   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines.
+//   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines;
+//   user        a vertex hook moving vertices by user.y, the static's from StaticInstanceDesc.user and the dynamic's set
+//               each frame by Scene.setUser to time × 0.5, against placements (the shadow follows each setUser);
+//   user colour a surface hook scaling the base colour by user.x = 0.5, against the factor halved.
 // Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
 // Statics are not merged in either scene, so the unhooked one draws the same way. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-render-check/index.html --frames 3
@@ -32,7 +35,7 @@ function grid(name: string, n: number, size: number): ReturnType<typeof buildMes
 const ground = buildMesh({ name: 'ground', positions: [-6, 0, -6, 6, 0, -6, 6, 0, 6, -6, 0, 6], indices: [0, 2, 1, 0, 3, 2] });
 const flag = grid('flag', 8, 1.5);
 
-interface Placement { readonly y: number; readonly castShadows?: boolean }
+interface Placement { readonly y: number; readonly castShadows?: boolean; readonly user?: readonly number[] }
 
 /** The scene: the ground, the flag as a static at x −1 and as a dynamic instance at x 1, a sun casting shadows. */
 /** 8 × 8 RGBA, alternate columns opaque and clear: what a masked flag cuts out of itself and of its shadow. */
@@ -43,7 +46,7 @@ function content(flagMaterial: Record<string, unknown>, at: Placement): SceneCon
     textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
     meshes: [ground, flag],
     materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], ...flagMaterial }],
-    statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, at.y, 0], ...(at.castShadows === false ? { castShadows: false } : {}) }],
+    statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, at.y, 0], ...(at.castShadows === false ? { castShadows: false } : {}), ...(at.user ? { user: at.user } : {}) }],
     lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
   } as unknown as SceneContent;
 }
@@ -55,7 +58,10 @@ function content(flagMaterial: Record<string, unknown>, at: Placement): SceneCon
 /** Pipelines the last render compiled inside a frame. */
 let late = 0;
 
-async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOptions, dynamicY: (time: number) => number, at: Placement): Promise<Uint8ClampedArray> {
+async function render(
+  tier: 'low' | 'medium', c: SceneContent, options: SceneOptions, dynamicY: (time: number) => number, at: Placement,
+  dynamicUser?: (time: number) => readonly number[],
+): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
@@ -69,6 +75,7 @@ async function render(tier: 'low' | 'medium', c: SceneContent, options: SceneOpt
     for (let f = 0; f < FRAMES; f++) {
       // The time the frame draws with: the clock steps before drawing (src/core/clock.ts tick).
       scene.setPosition(h, 1, dynamicY((f + 1) * FIXED_DT), 0);
+      if (dynamicUser !== undefined) { const u = dynamicUser((f + 1) * FIXED_DT); scene.setUser(h, u[0], u[1], u[2]); }
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
     }
@@ -95,6 +102,9 @@ interface Case {
   readonly plain: Record<string, unknown>;
   /** Where the scene without the hook puts the flag, at a frame's time. */
   readonly y: (time: number) => number;
+  /** The hooked scene's user values: the static's, and the dynamic instance's at a frame's time. */
+  readonly user?: readonly number[];
+  readonly dynamicUser?: (time: number) => readonly number[];
   readonly castShadows?: boolean;
 }
 
@@ -111,6 +121,14 @@ const CASES: Case[] = [
   },
   { name: 'no shadow', plain: {}, y: () => 0, castShadows: false, hook: { name: 'quiet', wgsl: vertex('v.position'), maxDisplacement: 0 } },
   {
+    name: 'user', plain: {}, y: (t) => t * 0.5, user: [0, FRAMES * FIXED_DT * 0.5, 0], dynamicUser: (t) => [0, t * 0.5, 0],
+    hook: { name: 'user', wgsl: vertex('v.position + vec3f(0.0, v.user.y, 0.0)'), maxDisplacement: 1, castShadows: true },
+  },
+  {
+    name: 'user colour', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0, user: [0.5, 0, 0], dynamicUser: () => [0.5, 0, 0],
+    hook: { name: 'tinted', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.user.x; return o; }', castShadows: true },
+  },
+  {
     name: 'masked', plain: MASKED, flag: MASKED, y: () => 0.5,
     hook: { name: 'masked', wgsl: vertex('v.position + vec3f(0.0, 0.5, 0.0)'), maxDisplacement: 0.5, castShadows: true },
   },
@@ -120,7 +138,7 @@ async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     for (const c of CASES) {
       const at = (y: number): Placement => ({ y, ...(c.castShadows === false ? { castShadows: false } : {}) });
-      const hooked = await render(tier, content({ ...c.flag, hook: c.hook.name }, { y: 0 }), { hooks: [c.hook] }, () => 0, { y: 0 });
+      const hooked = await render(tier, content({ ...c.flag, hook: c.hook.name }, { y: 0, ...(c.user ? { user: c.user } : {}) }), { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser);
       check(`${tier}: ${c.name}: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
       const plain = await render(tier, content(c.plain, at(c.y(FRAMES * FIXED_DT))), {}, c.y, at(0));
       const d = diffImages(hooked, plain, W);

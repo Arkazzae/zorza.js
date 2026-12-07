@@ -19,9 +19,9 @@ import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType
 
 /** The structs a hook's functions take and return. */
 export const HOOK_ENVIRONMENT: string = /* wgsl */ `
-struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32 }
+struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f }
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
-struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32 }
+struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32, user: vec3f }
 `;
 
 export interface HookDesc {
@@ -69,7 +69,7 @@ export function createHookRegistry(): HookRegistry {
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn'];
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
-const COMPOSED_NAMES = ['hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', ...ENV_STRUCTS];
+const COMPOSED_NAMES = ['hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', ...ENV_STRUCTS];
 
 /**
  * Checks a hook's description and source and returns its definition, not yet registered. `engineNames`: the names
@@ -169,6 +169,9 @@ export const FORWARD_SURFACE_ANCHOR: string = 'let s = sampleSurface(in, front);
 export const DEPTH_STATIC_ANCHOR: string = 'return depthVertex(f, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, v.uv);';
 export const DEPTH_SKINNED_ANCHOR: string = 'return depthVertex(f, vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), v.uv);';
 export const DEPTH_VIEW_ANCHOR: string = 'struct ShadowView {\n  viewProj: mat4x4f,\n}';
+/** The forward varyings' last field and finishVertex's line that fills it: a surface hook's user values follow. */
+export const FORWARD_VARYING_ANCHOR: string = '  @location(5) @interpolate(flat) ids: vec4u, // x material slot, y flags, z light mask';
+export const FORWARD_IDS_ANCHOR: string = '  o.ids = vec4u(inst.material, inst.flags, inst.lightMask, 0u);';
 
 function replaceAll(text: string, anchor: string, by: string, expected: number, what: string): string {
   const n = text.split(anchor).length - 1;
@@ -178,11 +181,16 @@ function replaceAll(text: string, anchor: string, by: string, expected: number, 
 
 /** The hook's source with its environment, and the functions that call it from the engine's code. */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
-  let text = `\n// ---- hook ${def.name}\n${HOOK_ENVIRONMENT}${def.wgsl}\n`;
+  let text = `\n// ---- hook ${def.name}\n${HOOK_ENVIRONMENT}${def.wgsl}\n
+// The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
+fn hookUserOf(inst: Instance) -> vec3f {
+  return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));
+}
+`;
   if (def.vertex) {
     text += `
-fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> VertexHookOut {
-  return vertex(VertexHookIn(local, n, t, uv.xy, ${time}));
+fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f) -> VertexHookOut {
+  return vertex(VertexHookIn(local, n, t, uv.xy, ${time}, user));
 }
 `;
   }
@@ -190,7 +198,7 @@ fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f) -> VertexHookOut
     // The hook's results replace the surface's; roughness and metallic are kept in range as sampleSurface keeps them.
     text += `
 fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
-  let h = surface(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}));
+  let h = surface(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}, in.hookUser));
   var s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -214,10 +222,15 @@ fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
 export function hookForwardWgsl(module: string, def: HookDef): string {
   let text = module;
   if (def.vertex) {
-    text = replaceAll(text, FORWARD_VERTEX_ANCHOR, `let hooked = hookVertexApply(local, n, t, v.uv);
+    text = replaceAll(text, FORWARD_VERTEX_ANCHOR, `let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst));
   return finishVertex(f, hooked.position, hooked.normal, hooked.tangent, select(-1.0, 1.0, v.position.w > 0.5), v.uv);`, 2, 'the forward vertex entry points');
   }
-  if (def.surface) text = replaceAll(text, FORWARD_SURFACE_ANCHOR, 'let s = hookSurfaceApply(in, sampleSurface(in, front));', 3, 'the forward fragment entry points');
+  if (def.surface) {
+    // The user values reach the fragment stage as a flat varying of their own (location 8: the engine's take 0–7).
+    text = replaceAll(text, FORWARD_VARYING_ANCHOR, `${FORWARD_VARYING_ANCHOR}\n  @location(8) @interpolate(flat) hookUser: vec3f,`, 1, 'the forward varyings');
+    text = replaceAll(text, FORWARD_IDS_ANCHOR, `${FORWARD_IDS_ANCHOR}\n  o.hookUser = hookUserOf(inst);`, 1, 'finishVertex');
+    text = replaceAll(text, FORWARD_SURFACE_ANCHOR, 'let s = hookSurfaceApply(in, sampleSurface(in, front));', 3, 'the forward fragment entry points');
+  }
   return text + hookText(def, 'frame.time.x', true);
 }
 
@@ -231,10 +244,10 @@ export function hookDepthWgsl(module: string, def: HookDef): string {
   if (!def.vertex) return module;
   let text = replaceAll(module, DEPTH_VIEW_ANCHOR, 'struct ShadowView {\n  viewProj: mat4x4f,\n  time: vec4f,\n}', 1, 'the shadow view');
   text = replaceAll(text, DEPTH_STATIC_ANCHOR, `let local = f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz;
-  let hooked = hookVertexApply(local, hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv);
+  let hooked = hookVertexApply(local, hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst));
   return depthVertex(f, hooked.position, v.uv);`, 1, 'vs_depth_static');
   text = replaceAll(text, DEPTH_SKINNED_ANCHOR, `let s3 = mat3x3f(s.r0.xyz, s.r1.xyz, s.r2.xyz);
-  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv);
+  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, hookUserOf(f.inst));
   return depthVertex(f, hooked.position, v.uv);`, 1, 'vs_depth_skinned');
   // The forward shader's octDecode (shaders/common.wgsl.ts), which the depth module does not include.
   text += `

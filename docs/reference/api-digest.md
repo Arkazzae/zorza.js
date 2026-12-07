@@ -48,10 +48,10 @@ LightDesc { color?; intensity?; layer?; channels?; castShadows?; shadow? } & (
 )
 
 // Scene instances, lights, particles, attachments & anchors
-Scene.spawn(mesh: number | string, { materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
+Scene.spawn(mesh: number | string, { materials?, tint?, user?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }?): handle
 Scene.despawn(h);  isAlive(h);  handleEpoch(h);  isAliveSince(h, epoch);  slotOf(h);  meshIndex(name);  destroy()
 Scene.setTransform(h, { position?, euler? | quaternion?, scale? });  syncBody(h, world, body, interpolate = true)
-Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py, pz);  setVisible(h, v);  setTint(h, r, g, b, a)
+Scene.setTransform(h, px, py, pz, qx, qy, qz, qw, scale);  setPosition(h, px, py, pz);  setVisible(h, v);  setTint(h, r, g, b, a);  setUser(h, a, b, c)   // user: what hooks read
 Scene.setRotation(h, axis: 'x' | 'y' | 'z', radians)
 Scene.setScale(h, sx, sy, sz);  setTransformAxes(h, px, py, pz, qx, qy, qz, qw, sx, sy, sz)  // mesh in SceneOptions.stretch
 Scene.transforms (8 f32/slot: px, py, pz, s, qx, qy, qz, qw) + markMoved(first, count);  stretch (4 f32/slot) + markStretched + writeScale

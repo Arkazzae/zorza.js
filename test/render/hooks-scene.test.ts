@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
+import { I_USER, INSTANCE_FLOATS } from '../../src/render/instance-layout.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { NO_CAST_KEY } from '../../src/render/sort.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -133,5 +134,36 @@ test('a hook WebGPU refuses keeps no name: its corrected source registers under 
   } finally {
     engine.destroy();
     fake.restore();
+  }
+});
+
+test('user values: a spawn\'s and a static\'s reach their records, setUser rewrites them, a stale handle does nothing', async () => {
+  const { engine, restore } = await start();
+  try {
+    const scene = await engine.createScene(
+      content({ hook: 'quiet' }, { statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 0, 0], user: [1, 2, 3] }] } as Partial<SceneContent>),
+      { hooks: [QUIET] },
+    );
+    const internal = scene.internal as unknown as {
+      dynamic: { firstItem: Uint32Array; records: Float32Array };
+      world: { mergedStatics: number };
+    };
+    // The static with user values is instanced (merged geometry has no record to hold them); without them it merges.
+    // (examples/hook-render-check reads its record on a GPU: the `user` case.)
+    assert.equal(internal.world.mergedStatics, 1, 'the ground merges, the flag with user values does not');
+    const plain = await engine.createScene(content({ hook: 'quiet' }), { hooks: [QUIET] });
+    assert.equal((plain.internal as unknown as { world: { mergedStatics: number } }).world.mergedStatics, 2);
+    plain.destroy();
+    const h = scene.spawn(1, { user: [4, 5, 6] });
+    engine.frame(scene, engine.createCamera(), 0);
+    const set = internal.dynamic, at = (): number[] => [...set.records.subarray(set.firstItem[h & 0xffff] * INSTANCE_FLOATS + I_USER, set.firstItem[h & 0xffff] * INSTANCE_FLOATS + I_USER + 3)];
+    assert.deepEqual(at(), [4, 5, 6]);
+    scene.setUser(h, 7, 8, 9);
+    assert.deepEqual(at(), [7, 8, 9]);
+    scene.despawn(h);
+    assert.doesNotThrow(() => scene.setUser(h, 1, 1, 1), 'a stale handle does nothing');
+    scene.destroy();
+  } finally {
+    restore();
   }
 });

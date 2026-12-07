@@ -94,7 +94,7 @@ import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDr
 import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
-  I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
+  I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_USER, I_UV0,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_LOW, FEATURE_MIRROR, checkMaterialOverride, overrideFits, type MaterialSet } from './materials.ts';
@@ -258,6 +258,8 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
    */
   transforms: Float32Array;
   tint: Float32Array;
+  /** Three user values per slot (SpawnOptions.user, setDynamicUser), copied into each of its records (I_USER). */
+  user: Float32Array;
   /** 0 or 1 and no other value: the cull loops add it to their counts instead of branching on it. */
   visible: Uint8Array;
   mesh: Int32Array;
@@ -591,7 +593,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
   const sigs = 16;
   const set = {
     stores: makeStores(ic * INSTANCE_BYTES, n * (stretch === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES), ic * 4), capacity: n, count: 1, alive: 0,
-    transforms, tint: new Float32Array(n * 4).fill(1),
+    transforms, tint: new Float32Array(n * 4).fill(1), user: new Float32Array(n * 3),
     visible: new Uint8Array(n), mesh: new Int32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
@@ -636,6 +638,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   else growStretch(set, set.st, old, capacity);
   identityTransforms(set.transforms, old, capacity);
   set.tint = grownF32(set.tint, capacity * 4); set.tint.fill(1, old * 4);
+  set.user = grownF32(set.user, capacity * 3);
   set.visible = grownU8(set.visible, capacity);
   const m = new Int32Array(capacity); m.set(set.mesh); set.mesh = m;
   set.firstItem = grownU32(set.firstItem, capacity);
@@ -733,6 +736,8 @@ export interface SpawnOptions {
   /** Per-submesh material overrides (scene material indices); default: the mesh's. */
   materials?: readonly number[];
   tint?: ArrayLike<number>;
+  /** Three values portable hooks read as `user` (default 0, 0, 0; Scene.setUser). */
+  user?: ArrayLike<number>;
   /** Light channels the instance receives (bit i = channel i); default all. */
   lightMask?: number;
   /** First joint of this instance in the scene joint buffer (skinned meshes). */
@@ -889,6 +894,8 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   set.castShadow[slot] = opts.castShadows === false ? 0 : 1;
   const tint = set.tint, ti = slot * 4, src = opts.tint;
   for (let k = 0; k < 4; k++) tint[ti + k] = src !== undefined && k < src.length ? src[k] : 1;
+  const user = set.user, ui = slot * 3, us = opts.user;
+  for (let k = 0; k < 3; k++) user[ui + k] = us !== undefined && k < us.length ? us[k] : 0;
   const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
   tr[to] = 0; tr[to + 1] = 0; tr[to + 2] = 0; tr[to + 3] = 1; tr[to + 4] = 0; tr[to + 5] = 0; tr[to + 6] = 0; tr[to + 7] = 1;
   // Never equal to a transform, so shadow views see the new caster as moved.
@@ -959,6 +966,8 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // geometry, so the base variant (code 15 for glass), the bind group and the geometry order the full variant.
   set.itemKey[it] = itemKeyOf(materials, material, alpha, baseVariant(variant), materials.bindGroupOf[material], geometry, (word & FEATURE_GLASS) !== 0);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
+  const ui = slot * 3;
+  set.records[o + I_USER] = set.user[ui]; set.records[o + I_USER + 1] = set.user[ui + 1]; set.records[o + I_USER + 2] = set.user[ui + 2];
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
   if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
   // Then the instance's UV transform, when it has one (setDynamicUvTransform; rewriteUv0 composes the same way). Every
@@ -1397,6 +1406,23 @@ export function setDynamicTint(set: DynamicSet, h: number, r: number, g: number,
     markCold(set, it);
     if (alpha && keyClass(set.itemKey[it]) === ALPHA_MASK) { markChanged(set, h); alpha = false; }
   }
+}
+
+/**
+ * Instance h's user values (Scene.setUser): every record of it, which portable hooks read as `user`. A vertex hook may
+ * move a caster by them, so a change is a change to the shadow views, as a moved caster's (Allocation-free).
+ */
+export function setDynamicUser(set: DynamicSet, h: number, a: number, b: number, c: number): void {
+  const u = set.user, o = h * 3;
+  if (u[o] === a && u[o + 1] === b && u[o + 2] === c) return;
+  u[o] = a; u[o + 1] = b; u[o + 2] = c;
+  let it = set.firstItem[h];
+  for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) {
+    const r = it * INSTANCE_FLOATS + I_USER;
+    set.records[r] = a; set.records[r + 1] = b; set.records[r + 2] = c;
+    markCold(set, it);
+  }
+  if (set.trackMoves && set.castShadow[h] !== 0 && set.visible[h] !== 0) markChanged(set, h);
 }
 
 /**
@@ -2147,7 +2173,7 @@ export function spawnStatics(
   for (const si of indices) {
     const s = statics[si];
     const slot = spawnDynamic(set, arena, materials, s.mesh, {
-      materials: s.materials, tint: s.tint, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
+      materials: s.materials, tint: s.tint, user: s.user, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
     });
     set.staticSlot[slot] = 1;
     const axes = staticAxes(s.scale), p = s.position, q = s.rotation;

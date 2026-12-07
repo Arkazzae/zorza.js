@@ -42,6 +42,9 @@ export const InstanceStruct = defineStruct('Instance', [
   ['flags', 'u32'],
   // light channels this instance receives; a light affects it when (light.channels & lightMask) != 0
   ['lightMask', 'u32'],
+  // The instance's user values (Scene.setUser, SpawnOptions.user), each an f32's bits, which portable hooks read as
+  // VertexHookIn.user and SurfaceHookIn.user (src/render/hooks.ts hookUserOf). The names stay pad0–pad2, so the
+  // engine's own shader texts (and their hashes) are what they were.
   ['pad0', 'u32'],
   ['pad1', 'u32'],
   ['pad2', 'u32'],
@@ -58,6 +61,8 @@ export const I_TINT = f32Index(InstanceStruct, 'tint');
 export const I_TRANSFORM = f32Index(InstanceStruct, 'transform');
 export const I_JOINT_OFFSET = f32Index(InstanceStruct, 'jointOffset');
 export const I_MATERIAL = f32Index(InstanceStruct, 'material');
+/** The three user values, written as floats through the record's Float32Array view. */
+export const I_USER = f32Index(InstanceStruct, 'pad0');
 export const I_FLAGS = f32Index(InstanceStruct, 'flags');
 export const I_LIGHT_MASK = f32Index(InstanceStruct, 'lightMask');
 

@@ -107,8 +107,9 @@ export function staysInstanced(
   const s = statics[si], m = meshes[s.mesh];
   const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
   // Keep the vertex order of meshes with morph deltas, an independent material UV stream or vertex attributes of their own.
+  // A placement with user values keeps a record of its own (merged geometry has none to hold them).
   return !(uses[s.mesh] === 1 && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined && m.secondaryUv === undefined
-    && !m.attributes?.length && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
+    && !m.attributes?.length && s.user === undefined && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
 }
 
 export function mergeStatics(input: MergeInput): MergeResult {

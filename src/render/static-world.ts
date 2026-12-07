@@ -36,7 +36,7 @@ import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPip
 import { wordIndexOf } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
-  I_POS_SCALE, I_TRANSFORM, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
+  I_POS_SCALE, I_TRANSFORM, I_USER, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, FEATURE_FOG, FEATURE_LOW, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
@@ -155,6 +155,8 @@ interface Item {
   transform: number;
   mesh: number;
   tint: Float32Array;
+  /** The placement's user values (StaticInstanceDesc.user), or null for 0, 0, 0. */
+  user: ArrayLike<number> | null;
   lightmap: { atlas: number; scale: ArrayLike<number>; offset: ArrayLike<number> } | null;
   lightMask: number;
   /** Header vec4 of the instance's morph block (morph.ts), 0 for a mesh without targets. */
@@ -216,7 +218,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   writeTransform(transforms, 0, 0, 0, 0, 0, 0, 0, 1, 1);
   let nextSlot = 1;
   // twin: −1 the mesh's own rows, 0 its stretch twin rows, 1 its mirror rows.
-  const add = (chunk: number, mesh: number, transform: number, tint: ArrayLike<number> | undefined,
+  const add = (chunk: number, mesh: number, transform: number, tint: ArrayLike<number> | undefined, user: ArrayLike<number> | null,
     lightmap: Item['lightmap'], lightMask: number, overrides: readonly number[] | undefined, morph: number, twin = -1): void => {
     if (twin >= 0 && arena.twinGeometry[mesh] < 0) fail(`static mesh ${mesh}: placed with a per-axis scale but the scene gave it no stretch rows`);
     const first = twin < 0 ? arena.firstGeometry[mesh] : arena.twinGeometry[mesh] + twin * arena.submeshCount[mesh];
@@ -236,7 +238,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
         chunk, geometry, material, transform, mesh, lightmap, lightMask: lightMask >>> 0, morph, stretched: twin >= 0 ? 1 : 0,
         variant, order: drawOrder(forward, variant),
         bindGroup: materials.bindGroupOf[material], blend: alpha === ALPHA_BLEND,
-        tint: Float32Array.from(tint ?? [1, 1, 1, 1]),
+        tint: Float32Array.from(tint ?? [1, 1, 1, 1]), user,
       });
     }
   };
@@ -265,12 +267,12 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     // A per-axis scale: word 3 the largest |scale|, the ratios behind the slots; a mirror draws with the mirror rows.
     const twin = axes === null ? -1 : writeScale(transforms, ratios!, slot, axes[0], axes[1], axes[2]);
     const morph = morphOf[si] >= 0 ? morphBlocks!.header[morphOf[si]] : 0;
-    add(plan.chunkOfStatic[si], s.mesh, slot, s.tint, s.lightmap ?? null, s.lightMask ?? ALL_CHANNELS, s.materials, morph, twin);
+    add(plan.chunkOfStatic[si], s.mesh, slot, s.tint, s.user ?? null, s.lightmap ?? null, s.lightMask ?? ALL_CHANNELS, s.materials, morph, twin);
   }
   for (const m of plan.merged) {
     // uv1 of merged meshes already holds atlas coordinates: identity placement, atlas kept for the flag.
     const lightmap = m.atlas >= 0 ? { atlas: m.atlas, scale: ONE2, offset: ZERO2 } : null;
-    add(m.chunk, input.mergedMeshBase + m.mesh, 0, m.tint, lightmap, m.lightMask, [m.material], 0);
+    add(m.chunk, input.mergedMeshBase + m.mesh, 0, m.tint, null, lightmap, m.lightMask, [m.material], 0);
   }
 
   // Chunk-major order; inside a chunk, solid by state then blend by state.
@@ -300,6 +302,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
     if (materials.uvFold[it.material] !== 0) foldUv(f, o, materials.uv, it.material * 4);
     u[o + I_TRANSFORM] = it.transform;
+    if (it.user !== null) for (let c = 0; c < 3; c++) f[o + I_USER + c] = c < it.user.length ? it.user[c] : 0;
     u[o + I_JOINT_OFFSET] = 0;
     u[o + I_MATERIAL] = it.material;
     u[o + I_FLAGS] = lm ? INSTANCE_FLAG_LIGHTMAP | (lm.atlas << INSTANCE_FLAG_ATLAS_SHIFT) : 0;

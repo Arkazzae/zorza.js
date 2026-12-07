@@ -19,7 +19,7 @@ Omit `materials` to use one default material at index 0. Omit `textures`, `stati
 
 | Descriptor | Required | Defaults |
 | --- | --- | --- |
-| `StaticInstanceDesc` | `mesh` | `position` = `[0, 0, 0]`, `rotation` = `[0, 0, 0, 1]`, `scale` = `1`. Omit `materials` for the mesh's materials, `tint` for white, `lightmap` for unbaked lighting, `lightMask` for all channels, `castShadows` for true, and `morphWeights` for the mesh's defaults. |
+| `StaticInstanceDesc` | `mesh` | `position` = `[0, 0, 0]`, `rotation` = `[0, 0, 0, 1]`, `scale` = `1`. Omit `materials` for the mesh's materials, `tint` for white, `user` for 0, 0, 0 (the values [hooks](engine-and-scene.md#portable-shader-hooks) read; a placement with them is never merged), `lightmap` for unbaked lighting, `lightMask` for all channels, `castShadows` for true, and `morphWeights` for the mesh's defaults. |
 | `MaterialDesc` | — | See material defaults below. |
 | `TextureDesc` | `usage` and one of `image`, `bytes` with `mime`, or `compressed` | `name` = `texture${index}`, `mipmaps` = true. `colorSpace` is sRGB for base color, emissive and specular, or linear for normal, ORM, transmission and thickness. An explicit color space must match the usage. |
 | `LightDesc` | `kind` and the fields for that kind | Linear white, intensity `1`, layer `0`, all channels, shadows off. |

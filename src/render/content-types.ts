@@ -369,6 +369,8 @@ export interface StaticInstanceDesc {
   readonly materials?: readonly number[];
   /** Linear RGBA, default white. */
   readonly tint?: ArrayLike<number>;
+  /** Three values portable hooks read as `user` (default 0, 0, 0). A placement with them is drawn instanced, never merged. */
+  readonly user?: ArrayLike<number>;
   readonly lightmap?: LightmapPlacement;
   /** Light channels this instance receives (bit i = channel i). Default: all. */
   readonly lightMask?: number;
