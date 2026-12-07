@@ -51,12 +51,17 @@ test('an editable scene opens edits that reach the backend; a scene built withou
 test('destroying a scene fails its queued edits; a destroyed scene opens none', async () => {
   const engine = await start();
   const scene = await engine.createScene(content(), { editable: true });
-  // The first edit holds the head of the queue (its prepare rejects in a microtask); the second waits behind it.
+  // Two edits committed in one turn: neither has reached the backend when the scene goes, so both fail for that
+  // reason, not with the backend's refusal.
   const first = scene.edit();
   first.addStatics([{ mesh: 0, position: [1, 0, 0] }]);
   const firstDone = first.commit();
+  const second = scene.edit();
+  second.addStatics([{ mesh: 0, position: [2, 0, 0] }]);
+  const secondDone = second.commit();
   scene.destroy();
-  await assert.rejects(firstDone, /destroyed|not applied/);
+  await assert.rejects(firstDone, /destroyed/);
+  await assert.rejects(secondDone, /destroyed/);
   assert.throws(() => scene.edit(), /edit: the scene was destroyed/);
   engine.destroy();
 });

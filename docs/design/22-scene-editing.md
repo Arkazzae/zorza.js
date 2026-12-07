@@ -71,10 +71,17 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
   - An editable texture keeps its size on every quality tier: the tier's `textureMaxSize` does not shrink it, so written texel coordinates are the image's own.
   - `prepareEdit` only stages the texels (for example in a staging buffer). The live texture changes in `publishEdit`: the rectangle is uploaded and only the mip texels it reaches are redrawn (`src/gpu/mip-regions.ts`, `refreshMipRegion`). That work is queued ahead of the next frame's draws, so no frame sees half of it, and a failed, discarded or aborted edit leaves the previous image untouched.
 - **Backend seam.** The backend's side is `prepareEdit(scene, plan)` (the load phase, in a child scope of the scene), `publishEdit` (synchronous, between frames) and `discardEdit` (safe after the scene was released). The engine calls `publishEdits(queue)` once per frame before flushing removals. Plans name statics by content index, never by draw position.
-  - The engine side is in place (`src/engine.ts`, `RenderBackend` in `src/render/backend.ts`). A scene created with `SceneOptions.editable` gets an editor on the engine's one queue, and `Scene.edit()` opens its edits. The game's references come from `countDynamicReferences` over the scene's dynamic set, leaving out the slots `spawnStatics` filled (`DynamicSet.staticSlot`). `RenderBackend.textureSize(scene, index)` gives a texture's uploaded size for region writes. `prepareEdit` resolves a `PreparedEdit` whose `uploadBytes` the engine reports as `EditReport.uploadBytes`.
+  - The engine side is wired (`src/engine.ts`, `RenderBackend` in `src/render/backend.ts`). A scene created with `SceneOptions.editable` gets an editor on the engine's one queue, and `Scene.edit()` opens its edits. The game's references come from `countDynamicReferences` over the scene's dynamic set, leaving out the slots `spawnStatics` filled (`DynamicSet.staticSlot`). `RenderBackend.textureSize(scene, index)` gives a texture's uploaded size for region writes. `prepareEdit` resolves a `PreparedEdit` whose `uploadBytes` the engine reports as `EditReport.uploadBytes`.
   - Neither renderer applies edits yet: both reject in `prepareEdit`, so a commit fails naming the backend. `Scene.edit()` stays out of the API reference until they do.
 
 ## Open items
+
+- The appliers (`prepareEdit`, `publishEdit`, `discardEdit` on both renderers). While both reject, no test reaches the engine's publish path, so their tests also check the engine's side of it:
+  - an edit publishes on the next `engine.frame` after its prepare resolves, and not before;
+  - `scene.destroy()` with a prepared edit calls `discardEdit` with it;
+  - the report's `uploadBytes` equals the prepared edit's.
+- Validate descriptions while staging, as `createScene` does (`SceneEditorOptions.checks`), so that a bad one throws at the call rather than at the backend's prepare.
+- Export `SceneEdit`, `EditReport` and the commit options from the package entry, with the API reference, once an applier publishes.
 
 - Calibrate the default `budgetMs` (`2 / 4 / 8 ms`) under 60 Hz Chrome (`E4`) on both desktop and laptop hardware.
 - Measure full chunk re-recording cost on Shape B in Chrome; if it exceeds `4 ms`, switch to power-of-2 initial material capacity.
