@@ -1,9 +1,10 @@
 // Run with --expose-gc (test/fx/alloc.test.ts does): the particle frame (spawning from a stream and bursts with
 // every spawn shape, a sorted kind placed and sorted on the CPU, a bouncing kind, an emitter following a moving
-// instance, the uploads and the draws' encoding) in steady state, measured on the JS heap. Node's performance.now
-// allocates per call, so it is replaced by a function that does not; prints one JSON line.
+// instance, the uploads and the draws' encoding) in steady state, measured on the JS heap once V8 has settled on it.
+// Node's performance.now allocates per call, so it is replaced by a function that does not; prints one JSON line.
 
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { measureFrameAllocations } from '../support/frame-allocations.ts';
 import { createEngine, lookAt, type ParticleKindDesc } from '../../src/engine.ts';
 import type { ParticleSystem } from '../../src/fx/particles.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
@@ -65,18 +66,26 @@ const step = (f: number): void => {
   fx.encode(nullPass, targets, false);
   sink[0] += fx.draws + fx.uploadBytes;
 };
-for (let f = 0; f < 3000; f++) step(f);
+// Windows of frames until V8 has settled on the frame (test/support/frame-allocations.ts): under load an optimizing
+// compile can land late, and a window before it allocates what the settled frame does not. The warm-up is this
+// probe's own, so retainedBytes counts from the steady state, and four windows long: after 3000 frames the sorted
+// kind still allocated 20-30 B a frame, after 8000 under 8.
+const frames = 2000;
+let frame = 0, spawned = 0;
+const run = (n: number): void => {
+  spawned = 0;
+  for (const end = frame + n; frame < end; frame++) { step(frame); spawned += engine.stats.particles.spawned; }
+};
+run(4 * frames);
 gc(); gc();
 const before = process.memoryUsage().heapUsed;
-const frames = 6000;
-let spawned = 0;
-for (let f = 3000; f < 3000 + frames; f++) { step(f); spawned += engine.stats.particles.spawned; }
-const after = process.memoryUsage().heapUsed;
+const settled = measureFrameAllocations(run, 32, { frames, warmups: 0, settleMs: 30_000 });
 gc(); gc();
 const retained = process.memoryUsage().heapUsed - before;
 performance.now = realNow;
 console.log(JSON.stringify({
-  bytesPerFrame: (after - before) / frames, retainedBytes: retained, frames, spawnedPerFrame: spawned / frames,
+  bytesPerFrame: settled.perFrame, settled: settled.settled, window: settled.window, windows: settled.windows,
+  retainedBytes: retained, frames, spawnedPerFrame: spawned / frames,
   live: engine.stats.particles.live, sorted: engine.stats.particles.sorted, draws: fx.draws, sink: sink[0] > 0,
 }));
 engine.destroy();
