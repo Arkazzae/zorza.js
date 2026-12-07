@@ -1,0 +1,121 @@
+// GLSL text of shaders/lines.wgsl.ts for the WebGL 2 renderer (src/render/gl/lines.ts): the same quads, sizes in
+// output pixels, coverage at the edges and near-plane clipping, computed in WebGPU's clip space and turned into GL's
+// at the end (CLIP_GLSL glClip); frame.output is frame.output_ in GLSL, where output is a reserved word. GLSL ES 3.00 has no screen-linear varyings: the offset from the mark's centre
+// travels multiplied by w, with w beside it, so their perspective-correct quotient is linear on screen. No fog yet
+// (the GL renderer has none).
+
+import { glslBlock } from '../../src/render/struct-layout.ts';
+import { LineSetStruct } from '../../src/render/bindings.ts';
+import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER } from './common.glsl.ts';
+
+export type GlLineShape = 'segment' | 'round' | 'square';
+
+const SHARED = `
+${FRAME_GLSL}
+${glslBlock(LineSetStruct, 'lineSet')}
+`;
+
+const VERTEX_COMMON = `${GLSL_HEADER}${SHARED}${CLIP_GLSL}
+layout(location = 0) in vec4 a0;
+layout(location = 1) in vec4 a1;
+layout(location = 2) in vec4 a2;
+layout(location = 3) in vec4 a3;
+out vec4 v_color;
+// The offset from the mark's centre in internal pixels, times w, and w (see above).
+out vec3 v_offsetW;
+flat out float v_half;
+
+vec2 quadCorner(int k) {
+  return vec2((k & 1) != 0 ? 1.0 : -1.0, (k & 2) != 0 ? 1.0 : -1.0);
+}
+float halfSize() { return lineSet.size.x * frame.exposure.w * 0.5; }
+vec2 pixelsToClip() { return 2.0 * frame.output_.zw / frame.exposure.w; }
+const vec4 NOWHERE = vec4(0.0, 0.0, -1.0, 1.0);
+`;
+
+const POINT_VERTEX = `${VERTEX_COMMON}
+void main() {
+  vec2 c = quadCorner(gl_VertexID);
+  vec4 clip = frame.viewProj * (lineSet.world * vec4(a0.xyz, 1.0));
+  bool inside = clip.w > 0.0 && clip.z <= clip.w && clip.z >= 0.0;
+  float h = halfSize();
+  float reach = h + 0.5;
+  clip.xy += c * reach * pixelsToClip() * clip.w;
+  vec4 p = inside ? clip : NOWHERE;
+  gl_Position = glClip(p);
+  v_color = a1;
+  v_offsetW = vec3(c * reach * p.w, p.w);
+  v_half = h;
+}
+`;
+
+const SEGMENT_VERTEX = `${VERTEX_COMMON}
+void main() {
+  vec4 p0 = frame.viewProj * (lineSet.world * vec4(a0.xyz, 1.0));
+  vec4 p1 = frame.viewProj * (lineSet.world * vec4(a1.xyz, 1.0));
+  vec4 c0 = a2;
+  vec4 c1 = a3;
+  bool visible = true;
+  for (int plane = 0; plane < 2; plane++) {
+    float d0 = plane == 0 ? p0.w - p0.z : p0.z;
+    float d1 = plane == 0 ? p1.w - p1.z : p1.z;
+    if (d0 < 0.0 && d1 < 0.0) {
+      visible = false;
+    } else if (d0 < 0.0) {
+      float t = d0 / (d0 - d1);
+      p0 = mix(p0, p1, t);
+      c0 = mix(c0, c1, t);
+    } else if (d1 < 0.0) {
+      float t = d1 / (d1 - d0);
+      p1 = mix(p1, p0, t);
+      c1 = mix(c1, c0, t);
+    }
+  }
+  vec2 s0 = p0.xy / p0.w * frame.output_.xy;
+  vec2 s1 = p1.xy / p1.w * frame.output_.xy;
+  vec2 along = s1 - s0;
+  float len = length(along);
+  vec2 dir = len > 1e-6 ? along / len : vec2(1.0, 0.0);
+  vec2 c = quadCorner(gl_VertexID);
+  bool end = c.y > 0.0;
+  float h = halfSize();
+  float reach = h + 0.5;
+  vec4 p = end ? p1 : p0;
+  p.xy += vec2(-dir.y, dir.x) * c.x * reach * pixelsToClip() * p.w;
+  p = visible ? p : NOWHERE;
+  gl_Position = glClip(p);
+  v_color = end ? c1 : c0;
+  v_offsetW = vec3(c.x * reach * p.w, 0.0, p.w);
+  v_half = h;
+}
+`;
+
+function fragment(round: boolean): string {
+  return `${GLSL_HEADER}
+in vec4 v_color;
+in vec3 v_offsetW;
+flat in float v_half;
+layout(location = 0) out vec4 fragColor;
+
+float band(float x, float half_) {
+  float d = abs(x);
+  return clamp(min(d + 0.5, half_) - max(d - 0.5, -half_), 0.0, 1.0);
+}
+
+void main() {
+  vec2 offset = v_offsetW.xy / v_offsetW.z;
+  float cover;
+  ${round
+    ? 'cover = clamp(v_half + 0.5 - length(offset), 0.0, 1.0) * min(2.0 * v_half, 1.0);'
+    : 'cover = band(offset.x, v_half) * (offset.y == 0.0 ? 1.0 : band(offset.y, v_half));'}
+  if (cover <= 0.0) { discard; }
+  float a = max(v_color.a, 0.0) * cover;
+  fragColor = vec4(v_color.rgb * a, a);
+}
+`;
+}
+
+/** The vertex and fragment text of a shape's program. */
+export function linesGlsl(shape: GlLineShape): { vertex: string; fragment: string } {
+  return { vertex: shape === 'segment' ? SEGMENT_VERTEX : POINT_VERTEX, fragment: fragment(shape === 'round') };
+}
