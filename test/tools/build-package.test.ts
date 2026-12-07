@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rewriteSpecifiers } from '../../tools/build.ts';
+import { CODE_PATTERN, errorTable, productionModule } from '../../tools/error-codes.ts';
 import {
   buildPackage, declarationPathOf, DIST, entriesOf, jsPathOf, leftoverTsSpecifiers, multilineLiteralTypes,
   publishedManifest, reachedFiles, referenceDirectives, rewriteReadmeForNpm, type PackageResult, type RepoManifest,
@@ -177,12 +178,15 @@ describe('the published build of the entries', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(result.manifest)), publishedManifest(repo));
   });
 
-  test('every .js keeps the line and column of its source, and no relative .ts specifier is left', async () => {
+  test('every .js keeps the line and column of its source (its error messages coded), and no relative .ts specifier is left', async () => {
     for (const source of result.sources.filter(s => !s.endsWith('.d.ts'))) {
-      const ts = await readFile(join(ROOT, source), 'utf8');
+      const original = await readFile(join(ROOT, source), 'utf8');
+      const library = source.startsWith('src/') || source.startsWith('shaders/');
+      const ts = library ? productionModule(original, source) : original;
       const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
       assert.equal(js.length, ts.length, source);
       assert.deepEqual(js.split('\n').map(l => l.length), ts.split('\n').map(l => l.length), source);
+      assert.equal(js.split('\n').length, original.split('\n').length, `${source}: the coded messages keep the line count`);
       assert.deepEqual(leftoverTsSpecifiers(js), [], source);
     }
   });
@@ -211,6 +215,41 @@ describe('the published build of the entries', () => {
     const mesh = geometry.createModel().add(geometry.box(1, 2, 1), { material: 1 }).add(geometry.sphere(0.5, 8, 4), { position: [0, 1.5, 0] }).build('m');
     assert.equal(mesh.vertexCount, 24 + 9 * 5);
     assert.equal(mesh.submeshes.length, 2);
+  });
+
+  test('the library throws coded EngineErrors with their values and a link; no long message text ships; every code resolves', async () => {
+    const manifest = JSON.parse(await readFile(join(result.outDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string } | string> };
+    const load = async (subpath: string): Promise<Record<string, unknown>> => {
+      const target = manifest.exports[subpath] as { default: string };
+      return await import(pathToFileURL(join(result.outDir, target.default)).href) as Record<string, unknown>;
+    };
+    const main = await load('.') as { EngineError: new (m: string) => Error };
+    type Model = { add(g: unknown): Model; build(name: string): unknown };
+    const geometry = await load('./geometry') as { sphere(...a: number[]): unknown; box(...a: number[]): unknown; createModel(): Model };
+    const table = errorTable(ROOT);
+    const caught = (f: () => unknown): Error => { try { f(); } catch (e) { return e as Error; } throw new Error('expected a throw'); };
+    // A message with values: its code, the values in order, the link; the class and instanceof are the package's own.
+    const e = caught(() => geometry.sphere(Number.NaN));
+    assert.ok(e instanceof main.EngineError, 'an EngineError of the package');
+    assert.equal(e.name, 'EngineError');
+    const m = /^(ZE[0-9A-Z]{5}) sphere radius NaN \(https:\/\/github\.com\/[^ ]+\/errors\.md#(ze[0-9a-z]{5})\)$/.exec(e.message);
+    assert.ok(m, e.message);
+    assert.equal(m![2], m![1].toLowerCase());
+    assert.match(table.get(m![1])![0].template, /^\{0\}: \{1\} is \{2\}, not a finite number$/);
+    // A message without values: the code and the link alone.
+    const e2 = caught(() => geometry.createModel().add(geometry.box(1, 1, 1)).build(''));
+    assert.match(e2.message, /^ZE[0-9A-Z]{5} \(https:\/\/github\.com\/[^ ]+\/errors\.md#ze[0-9a-z]{5}\)$/);
+    assert.equal(table.get(e2.message.slice(0, 7))![0].template, 'model.build: the mesh needs a name (a non-empty string)');
+    // Every code in the package's JavaScript is in the table, and none of the table's longer texts ships.
+    const codes = new Set<string>();
+    const texts = [...table.values()].map((sites) => sites[0].template.split(/\{\d+\}/).sort((a, b) => b.length - a.length)[0]).filter((t) => t.length >= 32);
+    for (const source of result.sources.filter((s) => (s.startsWith('src/') || s.startsWith('shaders/')) && !s.endsWith('.d.ts'))) {
+      const js = await readFile(join(result.outDir, jsPathOf(source)), 'utf8');
+      for (const c of js.matchAll(CODE_PATTERN)) codes.add(c[0]);
+      for (const t of texts) assert.ok(!js.includes(t), `${source} still has "${t}"`);
+    }
+    assert.ok(codes.size > 1000, `${codes.size} codes`);
+    for (const c of codes) assert.ok(table.has(c), `${c} is not in the table`);
   });
 
   test('a second build replaces the first', async () => {

@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
 import { connectToChrome } from './cdp.ts';
 import { countStart, sizeTable, type SizeRow } from './bench/size.ts';
+import { errorCodesPlugin } from './error-codes.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = join(ROOT, 'bench', '.vendor');
@@ -61,7 +62,9 @@ async function build(out: string, ids: readonly string[]): Promise<void> {
     const res = await esbuild.build({
       entryPoints: { app: join(APPS, app.entry) }, outdir: dir, entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]', absWorkingDir: ROOT,
       bundle: true, splitting: true, format: 'esm', minify: true, treeShaking: true, target: 'es2022', platform: 'browser', legalComments: 'none',
-      conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent', plugins: [vendor], metafile: true,
+      conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent', metafile: true,
+      // Zorza's modules as the package ships them: error messages coded (tools/error-codes.ts).
+      plugins: [vendor, errorCodesPlugin([ROOT])],
     }) as { warnings: { text: string }[]; metafile: unknown };
     for (const w of res.warnings) console.warn(`size: ${app.id}: ${w.text}`);
     await writeFile(join(dir, 'index.html'), PAGE);

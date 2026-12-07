@@ -11,7 +11,9 @@
 //
 // JavaScript: the type stripping of tools/build.ts (Node's stripTypeScriptTypes
 // in strip mode), so line and column in each .js equal the .ts source and no
-// source maps are needed; relative `.ts` specifiers become `.js`, which has
+// source maps are needed, after the library's error messages become codes
+// (tools/error-codes.ts: same lines, and same columns where the code fits on the
+// message's first line); relative `.ts` specifiers become `.js`, which has
 // the same length. Declarations: `tsc --declaration --emitDeclarationOnly`
 // with the browser options from tsconfig.json, then the
 // same specifier rewrite (tsc keeps `.ts` in declaration output) and the
@@ -24,6 +26,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { BuildError, BuildFailure, checkModuleSyntax, rewriteSpecifiers, stripFile } from './build.ts';
+import { productionModule } from './error-codes.ts';
 import { findImports, parseSource } from './typescript-source.ts';
 
 const ENGINE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -288,7 +291,10 @@ export async function buildPackage(options: PackageOptions): Promise<PackageResu
     if (source.endsWith('.d.ts')) continue; // declarations only; copied with the others below
     try {
       const isBin = source === CLI_ENTRY;
-      const js = rewriteSpecifiers(stripFile(await readFile(join(root, source), 'utf8'), source));
+      // The library ships error codes in place of its messages (tools/error-codes.ts; docs/reference/errors.md).
+      const text = await readFile(join(root, source), 'utf8');
+      const library = source.startsWith('src/') || source.startsWith('shaders/');
+      const js = rewriteSpecifiers(stripFile(library ? productionModule(text, source) : text, source));
       const target = join(outDir, jsPathOf(source));
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, js, { mode: isBin ? 0o755 : 0o644 });

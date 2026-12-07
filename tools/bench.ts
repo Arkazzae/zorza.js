@@ -431,6 +431,9 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
   const esbuild = await import(pathToFileURL(join(VENDOR, 'node_modules/esbuild/lib/main.js')).href) as {
     build(o: Record<string, unknown>): Promise<{ warnings: { text: string }[] }>;
   };
+  // Zorza's bundles hold its modules as the package ships them: error messages coded (tools/error-codes.ts). Loaded
+  // only to build them: the TypeScript compiler it needs is no dependency of merging or reporting.
+  const errorCodes = jobs.some(j => j.id === 'zorza') ? (await import('./error-codes.ts')).errorCodesPlugin : null;
   const bundleBytes: Record<string, number> = {};
   for (const { id, entry, outfile, tree } of jobs) {
     // Resolve the engines from bench/.vendor only. For three's WebGPU build, bare 'three'
@@ -450,6 +453,7 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
       },
     };
     if (!(await stat(entry).catch(() => null))) { warnings.push(`${id}: no adapter entry ${relative(ENGINE_ROOT, entry)}`); continue; }
+    const plugins = id === 'zorza' && errorCodes ? [vendorResolve, errorCodes([tree?.output ?? OUT])] : [vendorResolve];
     let res;
     try {
       res = await esbuild.build({
@@ -457,7 +461,7 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
         bundle: true, format: 'esm', minify: true, target: 'es2022', platform: 'browser', legalComments: 'none',
         // Emscripten builds import node: modules on a Node-only branch.
         external: ['node:*'],
-        logLevel: 'silent', plugins: [vendorResolve], conditions: ['production'],
+        logLevel: 'silent', plugins, conditions: ['production'],
       });
     } catch (e) { warnings.push(`${id}: bundle failed: ${(e as Error).message.split('\n').slice(0, 3).join(' ')}`); continue; }
     for (const w of res.warnings) warnings.push(`${id}: ${w.text}`);
@@ -472,7 +476,7 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
           entryPoints: [entry], outdir, absWorkingDir: ENGINE_ROOT, entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]',
           bundle: true, splitting: true, format: 'esm', minify: true, target: 'es2022', platform: 'browser', legalComments: 'none',
           external: ['node:*'], metafile: true,
-          logLevel: 'silent', plugins: [vendorResolve], conditions: ['production'],
+          logLevel: 'silent', plugins, conditions: ['production'],
         }) as { warnings: { text: string }[]; metafile: SplitMeta };
         for (const w of split.warnings) warnings.push(`${id} (split): ${w.text}`);
         await writeFile(join(outdir, 'meta.json'), JSON.stringify(split.metafile));

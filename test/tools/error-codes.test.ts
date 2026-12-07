@@ -1,0 +1,83 @@
+// tools/error-codes.ts: the production build's error codes. A message written in place becomes its code and values
+// with the file's lines (and, where the code fits, columns) kept; anything else stays; codes are stable and unique.
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { errorCode, errorSites, errorTable, errorsDoc, productionModule, transformAssert, transformErrors } from '../../tools/error-codes.ts';
+
+const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
+export function f(i: number, m: { name: string }, a: number, b: number, msg: string): void {
+  if (i < 0) fail(\`material \${i} (\${m.name}): needs a base colour\`);
+  if (i > 9) fail('too many materials');
+  assert(i !== 5, \`material \${i} is five\`);
+  if (i === 6) throw new EngineError(m.name + ': is six');
+  if (i === 7) fail('seven: ' + a + b);
+  if (i === 8) fail(a + b + ': eight');
+  if (i === 9) fail(msg);
+  if (i === 10) fail(i > 3 ? 'big' : 'small');
+  if (i === 11) fail(
+    \`a long message about material \${i}
+that spans two lines\`);
+}
+`;
+
+test('a message written in place becomes its code and its values, in order; the rest stays', () => {
+  const sites = errorSites(SOURCE, 'src/x.ts').map((s) => s.site);
+  assert.deepEqual(sites.map((s) => [s.template, s.values]), [
+    ['material {0} ({1}): needs a base colour', ['i', 'm.name']],
+    ['too many materials', []],
+    ['material {0} is five', ['i']],
+    ['{0}: is six', ['m.name']],
+    ['seven: {0}{1}', ['a', 'b']],
+    ['a long message about material {0}\nthat spans two lines', ['i']],
+  ]);
+  assert.ok(sites.every((s) => /^ZE[0-9A-Z]{5}$/.test(s.code) && s.code === errorCode('src/x.ts', s.template)));
+  const { code } = transformErrors(SOURCE, 'src/x.ts');
+  const c = (t: string): string => errorCode('src/x.ts', t);
+  assert.ok(code.includes(`fail(\`${c('material {0} ({1}): needs a base colour')} \${i} \${m.name}\``));
+  assert.ok(code.includes(`fail(\`${c('too many materials')}\``));
+  assert.ok(code.includes(`assert(i !== 5, \`${c('material {0} is five')} \${i}\``));
+  assert.ok(code.includes(`new EngineError(\`${c('{0}: is six')} \${m.name}\``));
+  // `a + b + ': eight'` adds a and b first, a variable is no text, a conditional is kept: all three stay.
+  assert.ok(code.includes("fail(a + b + ': eight')") && code.includes('fail(msg)') && code.includes("fail(i > 3 ? 'big' : 'small')"));
+  // Lines stay; on lines where the code fits, so does every column. `'seven: ' + a + b` is shorter than its code and
+  // values, and the two-line template ends a line early: their lines move.
+  assert.equal(code.split('\n').length, SOURCE.split('\n').length);
+  const before = SOURCE.split('\n'), after = code.split('\n');
+  const moved = (line: string): boolean => /seven|a long message|spans/.test(line);
+  for (let k = 0; k < before.length; k++) if (!moved(before[k])) assert.equal(after[k].length, before[k].length, `line ${k + 1}`);
+  assert.ok(before.some((l, k) => moved(l) && after[k].length !== l.length));
+});
+
+test('the coded message evaluates to the code and the values; braces in the text are kept apart from placeholders', () => {
+  const src = "import { fail } from './a.ts';\nexport function g(n: number): void { fail(`{x} is ${n}`); }\n";
+  const sites = errorSites(src, 'src/g.ts');
+  assert.equal(sites[0].site.template, '{{x}} is {0}');
+  const out = transformErrors(src, 'src/g.ts').code;
+  const message = out.match(/fail\((`[^`]*`)/)![1];
+  assert.equal(new Function('n', `return ${message};`)(3), `${sites[0].site.code} 3`);
+});
+
+test('a parenthesized `+` on the right is one value: the message prints the sum, as the source does', () => {
+  const src = "import { fail } from './a.ts';\nexport function h(i: number): void { fail('index ' + (i + 1) + ' of ' + i); }\n";
+  const [{ site }] = errorSites(src, 'src/h.ts');
+  assert.deepEqual([site.template, site.values], ['index {0} of {1}', ['(i + 1)', 'i']]);
+  const message = transformErrors(src, 'src/h.ts').code.match(/fail\((`[^`]*`)/)![1];
+  assert.equal(new Function('i', `return ${message};`)(3), `${site.code} 4 3`);
+});
+
+test('a transformed module is transformed again to itself; EngineError links a coded message to the table', () => {
+  const once = transformErrors(SOURCE, 'src/x.ts').code;
+  assert.equal(transformErrors(once, 'src/x.ts').code, once);
+  const assertTs = "export class EngineError extends Error {\n  constructor(message: string) {\n    super(message);\n    this.name = 'EngineError';\n  }\n}\n";
+  const linked = transformAssert(assertTs);
+  assert.match(linked, /super\(\/\^ZE\[0-9A-Z\]\{5\}\( \|\$\)\/\.test\(message\) \? `\$\{message\} \(https:\/\/github\.com\/.+\/errors\.md#\$\{message\.slice\(0, 7\)\.toLowerCase\(\)\}\)` : message\);/);
+  assert.throws(() => transformAssert('class EngineError { constructor(m) { super(m); } }'), /no longer reads/);
+  assert.equal(productionModule(assertTs, 'src/core/assert.ts'), linked);
+});
+
+test('every message of the sources has a code no other text shares, and the table documents them all', () => {
+  const table = errorTable();
+  assert.ok(table.size > 1000, `${table.size} codes`);
+  const doc = errorsDoc(table);
+  for (const code of table.keys()) assert.ok(doc.includes(`<a id="${code.toLowerCase()}"></a>\`${code}\``), code);
+});
