@@ -54,6 +54,7 @@ import { flushRemovals } from './scene/lifecycle.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';
 import { countDynamicReferences } from './scene/edit-references.ts';
 import { createEditQueue, createSceneEditor, publishEdits, type EditApplier, type EditQueue, type SceneEdit, type SceneEditor } from './scene/edits.ts';
+import { sceneEditors } from './scene/scene-editors.ts';
 import { createMeshPicker, pickMeshes, type MeshHit, type MeshPicker, type PickInstances, type PickOptions } from './scene/mesh-picking.ts';
 import { createLinePicker, pickLineSets, type LinePicker } from './scene/line-picking.ts';
 import { resetPrimitiveHit, type PickViewport, type PrimitiveHit } from './scene/primitive-picking.ts';
@@ -1076,6 +1077,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       stats.sceneBuildMs = internal.buildMs;
       const editor = sceneOptions?.editable === true ? createEditor(e.backend, internal, content, editQueue) : null;
       const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor);
+      if (editor !== null) sceneEditors.set(scene, editor);
       scenes.add(scene);
       syncMemory(e.backend);
       return scene;
