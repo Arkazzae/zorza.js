@@ -1492,7 +1492,8 @@ function hookRowFits(arena: MeshArena, materials: MaterialSet, material: number,
   const hook = materials.hookOf[material];
   if (hook === 0) return true;
   const own = rows[hook];
-  return own === undefined || own[g] !== 0;
+  // Fails closed: a row made after the scene was built (beyond the table) has no stream behind it.
+  return own === undefined || own[g] === 1;
 }
 
 function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, g: number, material: number, pipelines: ArrayLike<unknown> | null): number {

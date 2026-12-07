@@ -6,7 +6,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
+import {
+  forwardModuleWgsl, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_PLACED, MODULE_SPECULAR,
+} from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
@@ -77,6 +79,26 @@ test('the forward module takes the stream at the entry points; a surface hook ge
   assert.ok(!depth.includes(DEPTH_STATIC_ENTRY) && depth.includes('fn vs_depth_static(v: StaticIn, @builtin(instance_index) ii: u32, ha: HookAttrIn) -> DepthOut {'));
   assert.equal(depth.split('hookUserOf(f.inst), hookAttributesOf(ha));').length - 1, 2);
   assert.equal(hookDepthWgsl(shadowDepthWgsl, defOf(OVERLAY)), shadowDepthWgsl);
+});
+
+test('a hook with every input composes into every forward module a hooked material uses, and the depth module', () => {
+  const all = defOf({
+    name: 'all',
+    wgsl: `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.bend * v.params.k + v.user.y, 0.0), v.normal, v.tangent); }
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.overlay * s.params.tint; return o; }`,
+    maxDisplacement: 1, castShadows: true, params: { k: 'f32', tint: 'vec3f' }, attributes: { overlay: 'vec3f', bend: 'f32' },
+  });
+  for (const f of [0, MODULE_PLACED, MODULE_EXTENDED, MODULE_SPECULAR, MODULE_FOG, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_PLACED | MODULE_EXTENDED | MODULE_SPECULAR | MODULE_FOG]) {
+    const text = hookForwardWgsl(forwardModuleWgsl(f), all);
+    assert.equal(text.split('ha: HookAttrIn) -> VsOut {').length - 1, 2, `module ${f}: vs_static and vs_skinned take the stream`);
+    assert.equal(text.split('let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst), hookParamsOf(f.inst.material, frame.counts.w), hookAttributesOf(ha));\n  var o = finishVertex(f, hooked.position').length - 1, 2, `module ${f}`);
+    assert.equal(text.split('  o.hookAttr1 = ha.a1;\n  return o;').length - 1, 2, `module ${f}: the attributes reach the varyings`);
+    assert.ok(text.includes('@location(8) @interpolate(flat) hookUser: vec3f,\n  @location(9) hookAttr0: vec3f,\n  @location(10) hookAttr1: f32,'), `module ${f}`);
+    assert.equal(text.split('let s = hookSurfaceApply(in, sampleSurface(in, front));').length - 1, 3, `module ${f}`);
+    assert.ok(text.includes('in.hookUser, hookParamsOf(in.ids.x, frame.counts.w), HookAttributes(in.hookAttr0, in.hookAttr1)));'), `module ${f}`);
+  }
+  const depth = hookDepthWgsl(shadowDepthWgsl, all);
+  assert.equal(depth.split('hookUserOf(f.inst), hookParamsOf(f.inst.material, u32(shadowView.hook.y)), hookAttributesOf(ha));').length - 1, 2);
 });
 
 /** A 2-vertex-row strip with the given attributes (a vertex's values: its index × 10 + the component). */
