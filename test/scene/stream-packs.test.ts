@@ -94,6 +94,10 @@ test('the compressed-texture example pack streams in as a level: a masked leaf s
   await shown;
   const l = s.editor.published, p = target.placement(0)!;
   assert.deepEqual(p.textures.map((t) => [l.textures[t]!.desc.name, l.textures[t]!.desc.usage]), [['leaf_sheet', 'baseColor'], ['bark_normal', 'normal']]);
+  // Their images on the GPU: the leaf sheet as RGBA8, the normal map as R and G, each with its mip chain to 1 × 1.
+  let chain = 0;
+  for (let side = 512; side >= 1; side >>= 1) chain += side * side;
+  assert.deepEqual(level.textureBytes, [chain * 4, chain * 2]);
   assert.equal(l.statics.size, level.statics.length);
   assert.equal(l.materials[p.materials[0]]!.desc.alphaMode, 'mask');
 });

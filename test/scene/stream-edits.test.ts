@@ -512,19 +512,21 @@ test('uploadBytes: a level\'s meshes and textures, less the textures the scene a
       { name: 'base', usage: 'orm', mipmaps: false, image: rgba(8, 4) },
       { name: 'encoded', usage: 'emissive', bytes: new Uint8Array(50), mime: 'image/png' },
       { name: 'edge:0-1', usage: 'baseColor', image: rgba(1, 1) },
+      { name: 'normals', usage: 'normal', image: rgba(4, 4) },
     ],
-    textureKeys: [null, null, null, 'edge:0-1'],
+    textureKeys: [null, null, null, 'edge:0-1', null],
     materials: [], meshes: [m], statics: [],
   };
-  // Mesh 96 + 12 + 32; RGBA8 8 × 4 down to 1 × 1 (128 + 32 + 8 + 4); the base level alone; the encoded length; 1 × 1.
-  assert.equal(target.uploadBytes(content), 140 + 172 + 128 + 50 + 4);
+  // Mesh 96 + 12 + 32; RGBA8 8 × 4 down to 1 × 1 (128 + 32 + 8 + 4); the base level alone; the encoded length; 1 × 1;
+  // a normal map as R and G, 4 × 4 down to 1 × 1 (32 + 8 + 2).
+  assert.equal(target.uploadBytes(content), 140 + 172 + 128 + 50 + 4 + 42);
   // The bytes the level gives win (packLevel gives them).
-  assert.equal(target.uploadBytes({ ...content, textureBytes: [1, 2, 3, 4] }), 140 + 10);
+  assert.equal(target.uploadBytes({ ...content, textureBytes: [1, 2, 3, 4, 5] }), 140 + 15);
   assert.throws(() => target.uploadBytes({ ...content, textureBytes: [1] }), /uploadBytes: textureBytes must hold a byte count per texture/);
   // Once a level in the scene brought the edge, a level that shares it does not upload it again.
   const room0 = target.show(0, 0, levelContent(0, 0, ['edge:0-1']), -1, never);
   await flush();
   publishEdits(s.queue);
   await room0;
-  assert.equal(target.uploadBytes(content), 140 + 172 + 128 + 50);
+  assert.equal(target.uploadBytes(content), 140 + 172 + 128 + 50 + 42);
 });

@@ -87,10 +87,11 @@ function textureDescBytes(t: TextureDesc): number {
   const mipmaps = t.mipmaps !== false;
   if (t.compressed !== undefined) return mipmaps ? t.compressed.levels.reduce((n, l) => n + l.byteLength, 0) : t.compressed.levels[0].byteLength;
   if (t.bytes !== undefined) return t.bytes.byteLength;
-  // RGBA8 texels and, with mipmaps, the chain below them.
+  // Its texels (RGBA8, R and G only for a normal map) and, with mipmaps, the chain below them.
+  const texel = t.usage === 'normal' ? 2 : 4;
   let bytes = 0;
   for (let w = t.image.width, h = t.image.height; w > 0 && h > 0; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
-    bytes += w * h * 4;
+    bytes += w * h * texel;
     if (!mipmaps || (w === 1 && h === 1)) break;
   }
   return bytes;

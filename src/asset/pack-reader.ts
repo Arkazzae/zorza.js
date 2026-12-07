@@ -1169,18 +1169,18 @@ export interface PackLevel {
    */
   readonly textureKeys: string[];
   /**
-   * Per texture, the bytes it takes on the GPU at full size: the levels of the variant loaded, or the image's RGBA8
-   * texels with the mip chain the engine makes for it (0 when the pack has no size for the image). A streamed region's
-   * upload budget counts these (EditStreamTarget.uploadBytes).
+   * Per texture, the bytes it takes on the GPU at full size: the levels of the variant loaded, or the image's texels
+   * (RGBA8, R and G only for a normal map) with the mip chain the engine makes for it (0 when the pack has no size for
+   * the image). A streamed region's upload budget counts these (EditStreamTarget.uploadBytes).
    */
   readonly textureBytes: number[];
 }
 
-/** RGBA8 bytes of a `width` × `height` image, and of the mip chain below it when `mipmaps`. */
-function rgba8Bytes(width: number, height: number, mipmaps: boolean): number {
+/** Bytes of a `width` × `height` image of `texel` bytes a texel, and of the mip chain below it when `mipmaps`. */
+function imageBytes(width: number, height: number, texel: number, mipmaps: boolean): number {
   let bytes = 0;
   for (let w = width, h = height; w > 0 && h > 0; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
-    bytes += w * h * 4;
+    bytes += w * h * texel;
     if (!mipmaps || (w === 1 && h === 1)) break;
   }
   return bytes;
@@ -1205,7 +1205,8 @@ export async function packLevel(pack: Pack, placements: readonly PackPlacement[]
     const mipmaps = d.mipmaps !== false;
     if (d.compressed !== undefined) return mipmaps ? d.compressed.levels.reduce((n, l) => n + l.byteLength, 0) : d.compressed.levels[0].byteLength;
     const t = pack.toc.textures[content.textureSources[i]];
-    return rgba8Bytes(t.width, t.height, mipmaps);
+    // A normal map's image is uploaded as R and G (rg8unorm), any other as RGBA8.
+    return imageBytes(t.width, t.height, d.usage === 'normal' ? 2 : 4, mipmaps);
   });
   return { textures: content.textures, materials: content.materials, meshes: content.meshes, statics, textureKeys, textureBytes };
 }
