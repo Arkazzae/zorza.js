@@ -334,11 +334,23 @@ const UP = [0, 1, 0];
  * second; D at x −2.5, spawned in the third on the slot C left, with dir alone, so its amount and shade are the
  * defaults again. Returns the last frame, D's and C's slots, and the dynamic draws.
  */
-async function renderFields(tier: 'low' | 'medium', hooked: boolean): Promise<{ pixels: Uint8ClampedArray; reused: boolean; grew: boolean; dynamicDraws: number; late: number }> {
+type Engine = Awaited<ReturnType<typeof createEngine>>;
+
+/** A canvas and an engine on it, at `tier`. */
+async function engineOn(tier: 'low' | 'medium'): Promise<{ engine: Engine; canvas: HTMLCanvasElement }> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  return { engine: await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]), canvas };
+}
+
+/** The three fields FIELD_HOOK reads, alone: a stride of two vec4f where FIELDS has three. */
+const NARROW_FIELDS = { dir: 'vec3f', amount: 'f32', shade: { type: 'vec4f', default: [1, 1, 1, 1] } } as const;
+
+async function renderFields(
+  tier: 'low' | 'medium', hooked: boolean, shared?: { engine: Engine; canvas: HTMLCanvasElement }, fields: object = FIELDS,
+): Promise<{ pixels: Uint8ClampedArray; reused: boolean; grew: boolean; dynamicDraws: number; late: number }> {
+  const { engine, canvas } = shared ?? await engineOn(tier);
   try {
     const flagMaterial = hooked ? { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], hook: 'fields' } : { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
     const content = {
@@ -350,7 +362,7 @@ async function renderFields(tier: 'low' | 'medium', hooked: boolean): Promise<{ 
       ],
       lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
     } as unknown as SceneContent;
-    const scene = await engine.createScene(content, { mergeStatics: false, dynamicCapacity: 2, ...(hooked ? { hooks: [FIELD_HOOK], instanceFields: FIELDS } : {}) } as SceneOptions);
+    const scene = await engine.createScene(content, { mergeStatics: false, dynamicCapacity: 2, ...(hooked ? { hooks: [FIELD_HOOK], instanceFields: fields } : {}) } as SceneOptions);
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
     // B before A: the slots written later (A every frame, D) are uploaded in runs that must not cover B's.
@@ -379,6 +391,45 @@ async function renderFields(tier: 'low' | 'medium', hooked: boolean): Promise<{ 
     scene.destroy();
     return out;
   } finally {
+    if (shared === undefined) { engine.destroy(); canvas.remove(); }
+  }
+}
+
+/**
+ * A surface hook at the varying cap: three attributes and three field vec4f (locations 9–14), whose result is its input
+ * (the factor is 1 for any finite input, which no compiler can fold away), on the attributed flags with fields, against
+ * the same flags without the hook.
+ */
+const CAP_HOOK: HookDesc = {
+  name: 'cap', castShadows: true, attributes: { extra: 'vec2f', bend: 'f32', overlay: 'vec3f' }, instance: { dir: 'vec3f', amount: 'f32', shade: 'vec4f', spare: 'f32' },
+  wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+  let sum = s.attributes.extra.x + s.attributes.bend + s.attributes.overlay.y + s.instance.dir.y + s.instance.amount + s.instance.shade.x + s.instance.spare;
+  var o = s;
+  o.base = s.base * select(1.0, 2.0, sum > 1e30);
+  return o;
+}`,
+};
+
+async function renderCap(tier: 'low' | 'medium', hooked: boolean): Promise<Uint8ClampedArray> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const flagMaterial = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], ...(hooked ? { hook: 'cap' } : {}) };
+    const content = {
+      meshes: [ground, attributed],
+      materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, flagMaterial],
+      statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, 0, 0], ...(hooked ? { fields: { spare: 3, amount: 0.5 } } : {}) }],
+      lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
+    } as unknown as SceneContent;
+    const scene = await engine.createScene(content, { mergeStatics: false, ...(hooked ? { hooks: [CAP_HOOK], instanceFields: FIELDS } : {}) } as SceneOptions);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+    scene.spawn(1, hooked ? { position: [1, 0, 0], fields: { dir: UP, amount: 0.25 } } : { position: [1, 0, 0] });
+    for (let f = 0; f < FRAMES; f++) engine.frame(scene, camera, f * 1000 * FIXED_DT);
+    const pixels = readCanvas(canvas);
+    late = engine.stats.lateCompiles;
+    scene.destroy();
+    return pixels;
+  } finally {
     engine.destroy();
     canvas.remove();
   }
@@ -393,6 +444,21 @@ async function main(): Promise<void> {
     const d = diffImages(hooked.pixels, plain.pixels, W);
     check(`${tier}: instance fields`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
     check(`${tier}: instance fields: as many draws as without the hook`, hooked.dynamicDraws === plain.dynamicDraws, { hooked: hooked.dynamicDraws, plain: plain.dynamicDraws });
+    // One engine, two layouts: the hook's pipelines stay, the stride follows each scene.
+    const shared = await engineOn(tier);
+    try {
+      await renderFields(tier, true, shared);
+      const narrow = await renderFields(tier, true, shared, NARROW_FIELDS);
+      const dn = diffImages(narrow.pixels, plain.pixels, W);
+      check(`${tier}: instance fields: a second scene with a narrower layout, in the same engine`, dn.pixels === 0, { pixels: dn.pixels, maxDiff: dn.maxDiff, at: dn.at });
+    } finally {
+      shared.engine.destroy();
+      shared.canvas.remove();
+    }
+    const capped = await renderCap(tier, true);
+    check(`${tier}: varying cap: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
+    const dc = diffImages(capped, await renderCap(tier, false), W);
+    check(`${tier}: varying cap (attributes and fields at locations 9–14)`, dc.pixels === 0, { pixels: dc.pixels, maxDiff: dc.maxDiff, at: dc.at });
   }
   for (const tier of ['medium', 'low'] as const) {
     for (const c of CASES) {

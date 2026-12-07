@@ -168,7 +168,7 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 | --- | --- |
 | `name` | Unique in the engine for its life: a later scene may register it again only with the same description |
 | `wgsl` | `fn vertex(v: VertexHookIn) -> VertexHookOut` and/or `fn surface(s: SurfaceHookIn) -> SurfaceHookIn`, with any helper functions, structs and constants |
-| `maxDisplacement` | Required with a vertex hook: how far it moves a vertex, in the mesh's units at scale 1. Culling bounds grow by it, so it must hold for every `time`, `user` and parameter value the scene gives the hook: a mesh moved further can be culled while in view |
+| `maxDisplacement` | Required with a vertex hook: how far it moves a vertex, in the mesh's units at scale 1. Culling bounds grow by it, so it must hold for every `time`, `user`, parameter, attribute and instance field value the scene gives the hook: a mesh moved further can be culled while in view |
 | `castShadows` | Default `false`. `true` makes hooked meshes cast shadows that follow the deformation |
 | `params` | Default none. Parameters each material sets, by name and type (`'f32'`, `'vec2f'`, `'vec3f'` or `'vec4f'`), at most 12 floats with each parameter inside one `vec4f`. The hook reads them as `v.params.<name>` and `s.params.<name>` |
 | `attributes` | Default none. Mesh vertex attributes the hook reads (`MeshDesc.attributes`, from `buildMesh` or a pack), by name and type: `'f32'` for an attribute of size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and, interpolated across the triangle, `s.attributes.<name>` |

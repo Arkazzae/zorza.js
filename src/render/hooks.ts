@@ -113,8 +113,8 @@ export interface HookDesc {
   readonly wgsl: string;
   /**
    * How far the vertex hook moves a vertex from where the mesh puts it, in the mesh's units at scale 1: the engine
-   * pads culling bounds by it, so it must bound the move for every time, user value and parameter value the scene
-   * gives the hook (nothing checks that). Required with a vertex hook.
+   * pads culling bounds by it, so it must bound the move for every time, user, parameter, attribute and instance field
+   * value the scene gives the hook (nothing checks that). Required with a vertex hook.
    */
   readonly maxDisplacement?: number;
   /** Whether hooked meshes cast shadows, deformed as drawn (default false, RFC 19). */

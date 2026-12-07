@@ -5,14 +5,19 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { checkHookDesc, engineModuleNames, hookDepthWgsl, hookForwardWgsl, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
-import { checkHookFields, packInstanceFields } from '../../src/render/instance-fields.ts';
-import { installFakeWebGpu } from './fakes.ts';
+import { createMemory } from '../../src/gpu/resources.ts';
+import { createDynamicSet, prepareDynamic, setDynamicField, spawnDynamic } from '../../src/render/dynamic-draws.ts';
+import { checkHookFields, packInstanceFields, writeGivenFields } from '../../src/render/instance-fields.ts';
+import { countingDevice, fakeContent, frustum, installFakeWebGpu } from './fakes.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
 const FIELDS = { dir: 'vec3f', amount: 'f32', shade: { type: 'vec4f', default: [1, 0.5, 0.25, 1] }, spare: 'f32' } as const;
@@ -127,5 +132,107 @@ test('spawns, reused slots, setField, the bulk view and growth keep each slot\'s
   } finally {
     engine.destroy();
     fake.restore();
+  }
+});
+
+test('one setField uploads one block and an unchanged value none; a set without fields keeps its buffer; no allocation', () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const { device, counts } = countingDevice();
+  const { arena, materials } = fakeContent([1]);
+  const layout = packInstanceFields(FIELDS)!;
+  const N = 1000;
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, N, N, undefined, null, null, 0, layout);
+  const stock = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, N, N);
+  const size = (x: typeof set): number => (x.stores.transformBuffer as unknown as { size: number }).size;
+  assert.equal(size(stock), (N + 1) * 32, 'the transform buffer a set without fields always had');
+  assert.equal(size(set), (N + 1) * (32 + 48), 'slots, then a block of three vec4f each');
+  const slots = new Int32Array(N);
+  for (let i = 0; i < N; i++) slots[i] = spawnDynamic(set, arena, materials, 0);
+  const planes = frustum();
+  const now = performance.now;
+  (performance as unknown as { now: () => number }).now = () => 0;
+  try {
+    prepareDynamic(set, arena, planes, 0, 0, 10);
+    let before = counts.transformBytes;
+    setDynamicField(set, slots[5], 'amount', 0.5);
+    prepareDynamic(set, arena, planes, 0, 0, 10);
+    assert.equal(counts.transformBytes - before, 48, 'one block');
+    before = counts.transformBytes;
+    setDynamicField(set, slots[5], 'amount', 0.5);
+    prepareDynamic(set, arena, planes, 0, 0, 10);
+    assert.equal(counts.transformBytes - before, 0, 'an unchanged value uploads nothing');
+    // An f32 and a vec4f on every instance each frame, their upload, and the fields a spawn gives, written in place.
+    const values: number[] = [{} as unknown as number];
+    values.length = 0;
+    for (let k = 0; k < 64; k++) values.push(0.001 + k / 64);
+    const given = { dir: [0, 1, 0], amount: 0.25 }, scratch = new Float32Array(layout.floats);
+    const frame = (f: number): void => {
+      for (let i = 0; i < N; i++) {
+        const v = values[(f + i) & 63];
+        setDynamicField(set, slots[i], 'amount', v);
+        setDynamicField(set, slots[i], 'shade', v, 0.5, v, 1);
+      }
+      writeGivenFields(layout, scratch, 0, given, 'spawn');
+      prepareDynamic(set, arena, planes, 0, 0, 10);
+    };
+    for (let f = 0; f < 600; f++) frame(f);
+    let best = Infinity;
+    for (let round = 0; round < 3 && best >= 64 * 1024; round++) {
+      gc();
+      const heap = process.memoryUsage().heapUsed;
+      for (let f = 0; f < 300; f++) frame(f);
+      best = Math.min(best, process.memoryUsage().heapUsed - heap);
+    }
+    assert.ok(best < 64 * 1024, `the heap grew ${best} B over 300 frames of 2 000 setField calls (the best of three rounds)`);
+  } finally {
+    (performance as unknown as { now: () => number }).now = now;
+  }
+});
+
+test('a hook keeps its pipelines across scenes whose layouts differ past its fields; WebGL 2 refuses fields', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
+  try {
+    const labels: string[] = [], sizes = new Map<string, number[]>();
+    const dev = fake.device() as unknown as Record<string, (d: { label?: string; size?: number }) => unknown>;
+    for (const k of ['createRenderPipeline', 'createRenderPipelineAsync', 'createBuffer']) {
+      const f = dev[k]?.bind(dev);
+      if (f === undefined) continue;
+      dev[k] = (d) => {
+        labels.push(String(d.label));
+        if (k === 'createBuffer') sizes.set(String(d.label), [...(sizes.get(String(d.label)) ?? []), d.size ?? 0]);
+        return f(d);
+      };
+    }
+    // V = 3, then V = 2 (the hook's fields alone): the stride is the scene's, the hook's offsets its own.
+    const wide = await engine.createScene(content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions);
+    assert.equal(wide.fieldStride, 12);
+    wide.destroy();
+    const before = labels.filter((l) => l.includes('hook-fields')).length;
+    assert.ok(before > 0);
+    sizes.clear();
+    const narrow = await engine.createScene(content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]),
+      { hooks: [HOOK], instanceFields: { dir: 'vec3f', amount: 'f32', shade: 'vec4f' }, dynamicCapacity: 8 } as SceneOptions);
+    assert.equal(narrow.fieldStride, 8);
+    assert.equal(labels.filter((l) => l.includes('hook-fields')).length, before, 'no hook pipeline is made again');
+    assert.deepEqual(sizes.get('dynamic transforms'), [9 * (32 + 32)], 'slots, then a block of two vec4f each');
+    assert.deepEqual(sizes.get('static transforms'), [2 * (32 + 32)], 'the null slot and the static\'s, then their blocks');
+    narrow.destroy();
+    sizes.clear();
+    (await engine.createScene({ ...content([{ mesh: 1, position: [0, 0, 0] }]), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent, { dynamicCapacity: 8, mergeStatics: false })).destroy();
+    assert.deepEqual(sizes.get('dynamic transforms'), [9 * 32], 'a scene without fields: the buffer it always had');
+    assert.deepEqual(sizes.get('static transforms'), [3 * 32], 'the null slot, the ground and the flag (nothing merged), no blocks');
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    await assert.rejects(glEngine.createScene({ ...content(), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent, { instanceFields: FIELDS } as SceneOptions),
+      /instanceFields: drawn on WebGPU only so far/);
+  } finally {
+    glEngine.destroy();
   }
 });

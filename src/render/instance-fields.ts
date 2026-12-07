@@ -62,27 +62,40 @@ export function packInstanceFields(desc: unknown): InstanceFieldLayout | null {
   return { fields, vec4s, floats: vec4s * 4, defaults };
 }
 
-/** Writes `value` (a number for an f32, `width` numbers otherwise) into the block at `block`; refuses a misfit. */
+/**
+ * Writes `value` (a number for an f32, `width` numbers otherwise) into the block at `block`; refuses a misfit.
+ * Allocation-free (a spawn that gives fields calls it).
+ */
 export function writeFieldValue(out: Float32Array, block: number, f: HookParam, value: unknown, where: string): void {
-  const list = typeof value === 'number' ? [value] : value;
-  if (list === null || typeof list !== 'object' || (list as ArrayLike<number>).length !== f.width) {
+  if (typeof value === 'number' && f.width === 1) {
+    if (!Number.isFinite(value)) fail(`${where}: ${f.name} has ${String(value)}, not a finite number`);
+    out[block + f.offset] = value;
+    return;
+  }
+  if (value === null || typeof value !== 'object' || (value as ArrayLike<number>).length !== f.width) {
     fail(`${where}: ${f.name} is a ${f.type}, which takes ${f.width === 1 ? 'a number' : `${f.width} numbers`}`);
   }
   for (let k = 0; k < f.width; k++) {
-    const x = (list as ArrayLike<number>)[k];
+    const x = (value as ArrayLike<number>)[k];
     if (typeof x !== 'number' || !Number.isFinite(x)) fail(`${where}: ${f.name} has ${String(x)}, not a finite number`);
     out[block + f.offset + k] = x;
   }
 }
 
-/** Writes an instance's given fields (SpawnOptions.fields, StaticInstanceDesc.fields) over its block; refuses an unknown name. */
+/**
+ * Writes an instance's given fields (SpawnOptions.fields, StaticInstanceDesc.fields) over its block; refuses an unknown
+ * name. Allocation-free for valid fields: the names are walked in place, not copied into an array.
+ */
 export function writeGivenFields(layout: InstanceFieldLayout, out: Float32Array, block: number, given: unknown, where: string): void {
   if (given === undefined) return;
   if (given === null || typeof given !== 'object' || Array.isArray(given)) fail(`${where}: fields must be an object of values by field name`);
-  for (const [name, v] of Object.entries(given)) {
-    const f = layout.fields.find((x) => x.name === name);
-    if (f === undefined) fail(`${where}: '${name}' is not one of the scene's instance fields (${layout.fields.map((x) => x.name).join(', ')})`);
-    writeFieldValue(out, block, f, v, where);
+  const fields = layout.fields, values = given as Readonly<Record<string, unknown>>;
+  for (const name in values) {
+    if (!Object.hasOwn(values, name)) continue;
+    let f: HookParam | undefined;
+    for (let k = 0; k < fields.length; k++) if (fields[k].name === name) { f = fields[k]; break; }
+    if (f === undefined) fail(`${where}: '${name}' is not one of the scene's instance fields (${fields.map((x) => x.name).join(', ')})`);
+    writeFieldValue(out, block, f, values[name], where);
   }
 }
 
