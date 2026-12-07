@@ -86,7 +86,9 @@ test('webgl2 lightmaps: the lit text reads them per light layer for flagged inst
   assert.ok(lit.includes(`bool lightmapped = (v_ids.y & ${INSTANCE_FLAG_LIGHTMAP}u) != 0u;`));
   assert.ok(lit.includes(`uint base = ((v_ids.y >> ${INSTANCE_FLAG_ATLAS_SHIFT}u) & 0xffu) * layers;`));
   assert.ok(lit.includes('lm += textureLod(lightmaps, vec3(v_uv.zw, float(base + l)), 0.0).rgb * layerIntensity(l);'));
-  assert.ok(lit.includes('if (!lightmapped && frame.time.w == 0.0) { return direct + s.emissive; }'));
+  assert.ok(lit.includes('if (!lightmapped && frame.time.w == 0.0) { return COAT_LAYER(direct + s.emissive, coatDirect); }'));
+  // Without a coat, COAT_LAYER is what lies under it (forward.glsl.ts).
+  assert.ok(lit.includes('#define COAT_LAYER(under, coat) (under)'));
 });
 
 test('webgl2 lightmaps: a set past the context\'s limits or not adding up, and a lightmap on vertex colours, fail at load naming the problem', async () => {

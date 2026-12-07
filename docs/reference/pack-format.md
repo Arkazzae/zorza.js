@@ -75,7 +75,7 @@ A material with `KHR_materials_clearcoat` carries `clearcoat`. The packer writes
 | `normalTexture` | The coat's own normal map, or null. Without it the coat is not normal-mapped, whatever the base is |
 | `normalScale` | `clearcoatNormalTexture.scale` (1 when absent) |
 
-Its images carry the usages `clearcoat`, `clearcoatRoughness`, and `clearcoatNormal`, all linear. The engine's reader gives the coat to the material (`MaterialDesc.clearcoat`), its strength and roughness images as linear textures and its normal map as a normal map; WebGPU draws it, and WebGL 2 refuses a coated material for now. Readers from before the coat ignore the `clearcoat` field, but they reject a pack whose textures carry any of the three usages. A coat with only factors loads in them, and one with textures does not.
+Its images carry the usages `clearcoat`, `clearcoatRoughness`, and `clearcoatNormal`, all linear. The engine's reader gives the coat to the material (`MaterialDesc.clearcoat`), its strength and roughness images as linear textures and its normal map as a normal map; both backends draw it. Readers from before the coat ignore the `clearcoat` field, but they reject a pack whose textures carry any of the three usages. A coat with only factors loads in them, and one with textures does not.
 
 ## Impostors
 

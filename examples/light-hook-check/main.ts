@@ -111,7 +111,7 @@ const CASES: readonly Case[] = [
   { name: 'NoL gate', hook: light('nolGate', `${ENGINE_TERM} * select(0.0, 1.0, l.NoL > 0.0)`) },
   { name: 'specular', hook: light('specTerm', ENGINE_TERM), flag: { specular: { factor: 0.7, colorFactor: [1, 0.6, 0.4] } }, plain: { specular: { factor: 0.7, colorFactor: [1, 0.6, 0.4] } } },
   // The coat's lobe reads the radiance after the light term: it must carry the shadow there, hooked or not.
-  { name: 'coated', hook: light('coatTerm', ENGINE_TERM), flag: { clearcoat: { factor: 1, roughnessFactor: 0.6 } }, plain: { clearcoat: { factor: 1, roughnessFactor: 0.6 } }, glSkip: 'clear coat is not drawn on WebGL 2 yet' },
+  { name: 'coated', hook: light('coatTerm', ENGINE_TERM), flag: { clearcoat: { factor: 1, roughnessFactor: 0.6 } }, plain: { clearcoat: { factor: 1, roughnessFactor: 0.6 } } },
   { name: 'zero', hook: light('zero', 'vec3f(0.0)'), dark: true },
   { name: 'inputs one', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 1 } } },
   { name: 'inputs zero', hook: light('inputs', `${ENGINE_TERM} * s.params.k * s.user.x`, { params: { k: 'f32' } }), flag: { hookParams: { k: 0 } }, dark: true },

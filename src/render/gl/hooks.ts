@@ -235,14 +235,16 @@ const SHADE_SURFACE = '\nvec3 shadeSurface(Surface s) {\n';
 /**
  * The fragment text with `glue` before shadeSurface and both light loops calling the light hook (hooks.ts
  * withLightHook): the surface it sees built before the loops, and in each the shadow apart from the radiance and the
- * engine's BRDF term handed to it. Count-checked as the anchors are.
+ * engine's BRDF term handed to it. After the call the radiance takes its shadow, as the engine's line leaves it, for
+ * what follows in the loop (a coat's highlight). Count-checked as the anchors are.
  */
 function withLightHook(text: string, glue: string): string {
   const n = text.match(GL_LIGHT_TERM)?.length ?? 0;
   if (n !== 2) fail(`hooks: the light loops: the engine's GLSL has the light term ${n} times, not 2; gl/hooks.ts and forward.glsl.ts disagree`);
   let t = text.replace(GL_LIGHT_TERM, `    float hookShadow = 1.0;
     if (light.info.z != 0u) { hookShadow = $1; }
-    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));`);
+    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));
+    radiance *= hookShadow;`);
   t = replaceOnce(t, GL_LIGHTS_ANCHOR, `  SurfaceHookIn hookSurf = hookLightSurface(s);\n${GL_LIGHTS_ANCHOR}`, 'shadeSurface');
   return replaceOnce(t, SHADE_SURFACE, `${glue}${SHADE_SURFACE}`, 'shadeSurface');
 }

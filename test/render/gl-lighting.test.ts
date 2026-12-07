@@ -11,7 +11,7 @@ import { ambientTexel, createAmbientState, updateAmbient, type Ambient } from '.
 import { AMBIENT_TEXEL_WGSL, FACE_BASIS } from '../../shaders/ambient.wgsl.ts';
 import { ENV_MIPS, IRRADIANCE_SIZE, studioIrradianceTexels } from '../../src/render/environment.ts';
 import { F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_TIME, FrameStruct } from '../../src/render/frame-uniforms.ts';
-import { FORWARD_SAMPLERS } from '../../shaders/gl/forward.glsl.ts';
+import { FORWARD_SAMPLERS, UNIT_CLEARCOAT, UNIT_CLEARCOAT_ROUGHNESS, UNIT_THICKNESS, UNIT_TRANSMISSION } from '../../shaders/gl/forward.glsl.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import { FEATURE_COLORS, FEATURE_STRETCH, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM } from '../../src/render/materials.ts';
 import { toHalf } from '../../src/gpu/resources.ts';
@@ -177,7 +177,12 @@ test('webgl2: a lit program samples its normal and ORM textures through units of
   const units = new Map<string, number>();
   for (const c of fake.named('uniform1i')) units.set((c[1] as { uniform: string }).uniform, c[2] as number);
   for (const [name, unit] of FORWARD_SAMPLERS) assert.equal(units.get(name), unit, name);
-  assert.equal(new Set(FORWARD_SAMPLERS.map(([, unit]) => unit)).size, FORWARD_SAMPLERS.length, 'no two samplers share a unit');
+  // No two samplers share a unit, but a coat's strength and roughness maps, which take the glass maps' (a coat is never
+  // glass, and each material group binds its own maps again).
+  const own = FORWARD_SAMPLERS.filter(([name]) => name !== 'clearcoatTex' && name !== 'clearcoatRoughnessTex');
+  assert.equal(new Set(own.map(([, unit]) => unit)).size, own.length, 'no two samplers share a unit');
+  assert.equal(UNIT_CLEARCOAT, UNIT_TRANSMISSION);
+  assert.equal(UNIT_CLEARCOAT_ROUGHNESS, UNIT_THICKNESS);
   fake.calls.length = 0;
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);

@@ -31,7 +31,8 @@ import { checkMorphWeights, morphTables } from '../morph.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
-  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
+  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP,
+  FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, geometryFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, sampledFormat, samplerKey, type MaterialHook, type MaterialSet,
   type MaterialTables, type SamplerState,
 } from '../materials.ts';
@@ -79,6 +80,13 @@ export interface GlMaterialGroup {
   /** Glass's transmission (R) and thickness (G) maps, or null (FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP). */
   readonly transmission: GlTexture | null;
   readonly thickness: GlTexture | null;
+  /**
+   * KHR_materials_clearcoat's strength (R) and roughness (G) maps, linear, and its normal map, or null (the coat's
+   * FEATURE_CLEARCOAT_* bits; materials.ts makeMaterialGroup binds them at 19–21 on WebGPU).
+   */
+  readonly clearcoat: GlTexture | null;
+  readonly clearcoatRoughness: GlTexture | null;
+  readonly clearcoatNormal: GlTexture | null;
   /** Its hook's textures in binding order (MaterialDesc.hookTextures; materials.ts materialHookTextures), null for white. */
   readonly hookTextures: readonly (GlTexture | null)[];
   readonly sampler: WebGLSampler;
@@ -414,6 +422,10 @@ export function makeGlMaterialGroup(
     // Glass maps are linear, as on WebGPU (materials.ts makeMaterialGroup: whiteLinear's format).
     transmission: word & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
     thickness: word & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
+    // A coat's maps, in the formats WebGPU's group takes them (materials.ts makeMaterialGroup: whiteLinear, flatNormal).
+    clearcoat: word & FEATURE_CLEARCOAT_MAP ? pick(m.clearcoat?.texture, 'clearcoat', 'rgba8unorm') : null,
+    clearcoatRoughness: word & FEATURE_CLEARCOAT_ROUGHNESS_MAP ? pick(m.clearcoat?.roughnessTexture, 'clearcoat roughness', 'rgba8unorm') : null,
+    clearcoatNormal: word & FEATURE_CLEARCOAT_NORMAL_MAP ? pick(m.clearcoat?.normalTexture, 'clearcoat normal', 'rg8unorm') : null,
     // Its hook's textures (MaterialDesc.hookTextures): any texture of the scene, as on WebGPU (materials.ts
     // makeMaterialGroup), sampled with the material's sampler; null for white.
     hookTextures: materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),

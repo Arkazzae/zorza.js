@@ -280,7 +280,9 @@ test('webgl2 light hook: both light loops call it with the engine\'s term and th
       const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), lit);
       assert.equal(count(fragment, 'direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, LIGHT_BRDF(L, NoL)));'), 2, where);
       assert.equal(count(fragment, 'direct += LIGHT_BRDF(L, NoL) * radiance;'), 0, where);
-      assert.equal(count(fragment, 'radiance *='), 0, `${where}: the shadow stays apart from the radiance`);
+      // The shadow stays apart from the radiance the hook gets, which takes it after the call, for a coat's line.
+      assert.equal(count(fragment, 'radiance *='), 2, where);
+      assert.ok(fragment.includes('LIGHT_BRDF(L, NoL)));\n    radiance *= hookShadow;'), where);
       assert.equal(count(fragment, '  SurfaceHookIn hookSurf = hookLightSurface(s);'), 1, where);
       assert.ok(fragment.indexOf('vec3 hookLightApply(SurfaceHookIn s, LightHookIn l)') < fragment.indexOf('vec3 shadeSurface(Surface s)'), where);
       // The engine's text has a local named light: the translation renames the hook's function.

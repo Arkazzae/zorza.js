@@ -176,7 +176,7 @@ function quad(name: string, material: number): MeshDesc {
   };
 }
 
-test('a scene with coated materials draws, shadows included, with no late compile; one without makes no coat module; WebGL 2 refuses a coat', async () => {
+test('a scene with coated materials draws, shadows included, with no late compile; one without makes no coat module; WebGL 2 draws a coat too', async () => {
   const fake = installFakeWebGpu();
   const modules: string[] = [];
   const nav = navigator as unknown as { gpu: { requestAdapter: () => Promise<{ requestDevice: (d?: unknown) => Promise<Record<string, unknown>> }> } };
@@ -224,14 +224,19 @@ test('a scene with coated materials draws, shadows included, with no late compil
   } finally {
     fake.restore();
   }
-  // WebGL 2 does not draw a coat yet: it refuses the material rather than drawing it without one.
+  // WebGL 2 draws the coat with programs of its own (test/render/gl-clearcoat.test.ts follows them).
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
-    await assert.rejects(glEngine.createScene(content([MATERIAL, COATED])), /material 1 \(coated\) needs feature bits 0x20000/);
-    const plain = await glEngine.createScene(content([MATERIAL, { ...MATERIAL, name: 'b' }]));
-    plain.destroy();
+    const camera = glEngine.createCamera();
+    lookAt(camera, 0, 2, 5, 0, 0, 0);
+    const scene = await glEngine.createScene(content([MATERIAL, { ...COATED, clearcoat: { factor: 1, texture: 0, roughnessTexture: 0, normalTexture: 1 } }]));
+    assert.ok(gl.named('shaderSource').some((c) => (c[2] as string).includes('#define CLEARCOAT')));
+    glEngine.frame(scene, camera, 16);
+    assert.equal(glEngine.stats.lateCompiles, 0);
+    scene.destroy();
   } finally {
     glEngine.destroy();
   }
+  assert.deepEqual(gl.misuse, []);
 });

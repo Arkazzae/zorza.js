@@ -23,6 +23,7 @@ import {
   REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
   UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR,
 } from '../../src/render/material-layout.ts';
+import { MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
@@ -93,6 +94,15 @@ export interface ForwardGlslOptions {
    * blended surface whose alpha is the light it does not let through (forward.wgsl.ts forwardGlassWgsl's fallback).
    */
   readonly glassFallback: boolean;
+  /**
+   * KHR_materials_clearcoat (FEATURE_CLEARCOAT, never with glass): a clear dielectric layer over the surface, as
+   * forward.wgsl.ts's coat text draws it; with its strength (R), roughness (G) and normal maps (FEATURE_CLEARCOAT_MAP,
+   * _ROUGHNESS_MAP, _NORMAL_MAP).
+   */
+  readonly clearcoat?: boolean;
+  readonly mapClearcoat?: boolean;
+  readonly mapClearcoatRoughness?: boolean;
+  readonly mapClearcoatNormal?: boolean;
 }
 
 /**
@@ -146,8 +156,15 @@ export const UNIT_ENV_BRDF = 18;
 export const UNIT_TRANSMISSION = 19;
 export const UNIT_THICKNESS = 20;
 export const UNIT_OPAQUE_COLOR = 21;
+/**
+ * KHR_materials_clearcoat's strength (R), roughness (G) and normal (XY) maps. A coat is never glass (materials.ts
+ * checkClearcoat), so the first two take the glass maps' units, which each material group binds again for itself.
+ */
+export const UNIT_CLEARCOAT = UNIT_TRANSMISSION;
+export const UNIT_CLEARCOAT_ROUGHNESS = UNIT_THICKNESS;
+export const UNIT_CLEARCOAT_NORMAL = 22;
 /** Units the forward programs use. */
-export const FORWARD_UNITS = 22;
+export const FORWARD_UNITS = 23;
 /**
  * The most samplers one forward fragment stage declares: a lit glass program with every map, a custom environment,
  * lightmaps and shadows. WebGL 2 promises 16 (MAX_TEXTURE_IMAGE_UNITS); gl-glass.test.ts counts them.
@@ -168,6 +185,7 @@ export function forwardFragmentSamplers(o: ForwardGlslOptions): number {
   const lit = !o.unlit;
   return 1 + (o.mapBase ? 1 : 0) + (o.mapNormal ? 1 : 0) + (o.mapOrm ? 1 : 0) + (o.mapEmissive ? 1 : 0)
     + (o.mapSpecular ? 1 : 0) + (o.mapSpecularColor ? 1 : 0) + (o.mapTransmission ? 1 : 0) + (o.mapThickness ? 1 : 0)
+    + (o.mapClearcoat ? 1 : 0) + (o.mapClearcoatRoughness ? 1 : 0) + (o.mapClearcoatNormal ? 1 : 0)
     // lights, the environment and ambient cubes, the lightmaps and the shadow atlas; a custom environment's BRDF table.
     + (lit ? 5 + (o.customEnvironment ? 1 : 0) : 0)
     + (o.glass && !o.glassFallback ? 1 : 0);
@@ -181,6 +199,7 @@ export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['shadowAtlas', UNIT_SHADOW], ['lightmaps', UNIT_LIGHTMAPS], ['morphDeltas', UNIT_MORPH_DELTAS], ['morphBlocks', UNIT_MORPH_BLOCKS],
   ['specularTex', UNIT_SPECULAR], ['specularColorTex', UNIT_SPECULAR_COLOR], ['envBrdf', UNIT_ENV_BRDF],
   ['transmissionTex', UNIT_TRANSMISSION], ['thicknessTex', UNIT_THICKNESS], ['opaqueColor', UNIT_OPAQUE_COLOR],
+  ['clearcoatTex', UNIT_CLEARCOAT], ['clearcoatRoughnessTex', UNIT_CLEARCOAT_ROUGHNESS], ['clearcoatNormalTex', UNIT_CLEARCOAT_NORMAL],
 ];
 
 function defines(o: ForwardGlslOptions): string {
@@ -211,6 +230,10 @@ function defines(o: ForwardGlslOptions): string {
   if (o.mapThickness) d.push('#define MAP_THICKNESS');
   if (o.dispersion) d.push('#define DISPERSION');
   if (o.glassFallback) d.push('#define GLASS_FALLBACK');
+  if (o.clearcoat) d.push('#define CLEARCOAT');
+  if (o.mapClearcoat) d.push('#define MAP_CLEARCOAT');
+  if (o.mapClearcoatRoughness) d.push('#define MAP_CLEARCOAT_ROUGHNESS');
+  if (o.mapClearcoatNormal) d.push('#define MAP_CLEARCOAT_NORMAL');
   // Glass that refracts the frame's opaqueColor: every glass but the fallback.
   if (o.glass && !o.glassFallback) d.push('#define GLASS_EXACT');
   d.push(`#define ALPHA ${o.alpha}`);
@@ -397,6 +420,15 @@ uniform sampler2D transmissionTex;
 #ifdef MAP_THICKNESS
 uniform sampler2D thicknessTex;
 #endif
+#ifdef MAP_CLEARCOAT
+uniform sampler2D clearcoatTex;
+#endif
+#ifdef MAP_CLEARCOAT_ROUGHNESS
+uniform sampler2D clearcoatRoughnessTex;
+#endif
+#ifdef MAP_CLEARCOAT_NORMAL
+uniform sampler2D clearcoatNormalTex;
+#endif
 ${TABLE_GLSL}
 ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}
 #if !defined(UNLIT) || defined(FOG)
@@ -453,6 +485,11 @@ struct Surface {
 #ifdef DISPERSION
   float dispersion;
 #endif
+#endif
+#ifdef CLEARCOAT
+  // KHR_materials_clearcoat: x strength, y roughness; the coat's normal
+  vec2 coat;
+  vec3 coatN;
 #endif
 };
 
@@ -577,6 +614,41 @@ Surface sampleSurface(bool front) {
   s.metallic = clamp(mp.pbr.y * orm.b, 0.0, 1.0);
   s.occlusion = 1.0 + mp.pbr.w * (orm.r - 1.0);
   s.emissive = mp.emissive.rgb * emissiveTexel;
+#ifdef CLEARCOAT
+  {
+    // forward.wgsl.ts COAT_SAMPLE: the factors and the coat textures' one placement are the material's coat block,
+    // region ${REGION_CLEARCOAT}: ${REGION_CLEARCOAT}·N + slot.
+    MaterialParams cc = readMaterial(${REGION_CLEARCOAT}u * blocks + v_ids.x);
+    vec4 coatLinear = ${m('cc', MC_UV_LINEAR, 4)};
+    vec2 coatUv = vec2(dot(coatLinear.xy, uv), dot(coatLinear.zw, uv)) + ${m('cc', MC_UV_OFFSET, 2)};
+    float coatStrength = ${m('cc', MC_FACTORS, 1)};
+    float coatRoughness = ${m('cc', MC_FACTORS + 1, 1)};
+#ifdef MAP_CLEARCOAT
+    coatStrength *= texture(clearcoatTex, coatUv).r;
+#endif
+#ifdef MAP_CLEARCOAT_ROUGHNESS
+    coatRoughness *= texture(clearcoatRoughnessTex, coatUv).g;
+#endif
+    s.coat = vec2(clamp(coatStrength, 0.0, 1.0), clamp(coatRoughness, ${f(MIN_ROUGHNESS)}, 1.0));
+    // Without a normal map of its own the coat follows the geometry, not the material's normal map (the extension's rule).
+    s.coatN = s.ng;
+#ifdef MAP_CLEARCOAT_NORMAL
+    {
+      vec2 coatTexel = texture(clearcoatNormalTex, coatUv).xy;
+      // The frame the material's normal map takes (the vertex tangents), turned with the face as it is.
+      float side = front ? 1.0 : -1.0;
+      vec3 n0 = s.ng * side;
+      vec3 t0 = normalize(v_tangent.xyz - n0 * dot(n0, v_tangent.xyz));
+      vec3 ct = t0 * side;
+      vec3 cb = v_tangent.w * cross(n0, t0) * side;
+      vec2 cn = coatTexel * 2.0 - 1.0;
+      float cz = sqrt(clamp(1.0 - dot(cn, cn), 0.0, 1.0));
+      cn *= ${m('cc', MC_FACTORS + 2, 1)};
+      s.coatN = normalize(ct * cn.x + cb * cn.y + s.ng * cz);
+    }
+#endif
+  }
+#endif
 #ifdef SPECULAR
   {
     // forward.wgsl.ts SPECULAR_SAMPLE: the factors and the textures' placement are the material's specular block,
@@ -769,6 +841,46 @@ vec3 composeDisplayGlass(Surface s, vec3 surface) {
 #endif
 #endif
 
+#ifdef CLEARCOAT
+// forward.wgsl.ts COAT_DECLARATIONS: the coat's GGX highlight for one light, f · N·L, with the Fresnel term of the
+// coat's IOR 1.5 (f0 = DIELECTRIC_F0).
+float coatSpecular(vec3 N, vec3 V, vec3 L, float NoV, float a, float k) {
+  float NoL = dot(N, L);
+  if (NoL <= 0.0) { return 0.0; }
+  vec3 H = normalize(L + V);
+  float F = DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * schlickWeight(clamp(dot(V, H), 0.0, 1.0));
+  return F * D_GGXFiltered(clamp(dot(N, H), 0.0, 1.0), a, k) * V_SmithGGXCorrelated(NoV, NoL, a) * NoL;
+}
+
+// The coat's reflection of the environment: the prefiltered cube at the coat's roughness along its normal's reflection,
+// read as the material's own is (a custom environment's GGX levels, customEnvironment), weighted by the split-sum
+// response of f0 = DIELECTRIC_F0. Nothing when the environment is off.
+vec3 coatEnvironment(Surface s, vec3 V, float NoV, float a, float maxMip) {
+  if (frame.exposure.y <= 0.0) { return vec3(0.0); }
+  vec3 N = s.coatN;
+  float roughness = footprintRoughness(a, s.footprint);
+#ifdef CUSTOM_ENV
+  float lod = max(0.0, maxMip + log2(roughness));
+  vec3 leaned = mix(reflect(-V, N), N, a * a);
+  vec3 direction = normalize(dot(leaned, leaned) > 1e-8 ? leaned : N);
+#else
+  float lod = roughness * maxMip;
+  vec3 direction = reflect(-V, N);
+#endif
+  vec3 prefiltered = textureLod(envCube, direction, lod).rgb * frame.exposure.y;
+  return prefiltered * envBRDFApprox(vec3(DIELECTRIC_F0), s.coat.y, NoV).x;
+}
+
+// What lies under the coat, dimmed by the coat's Fresnel at the view, and the coat's own light, each by its strength.
+vec3 coatLayer(Surface s, float NoV, vec3 under, vec3 coat) {
+  float fc = s.coat.x * (DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * schlickWeight(NoV));
+  return under * (1.0 - fc) + coat * s.coat.x;
+}
+#define COAT_LAYER(under, coat) coatLayer(s, coatNoV, under, coat)
+#else
+#define COAT_LAYER(under, coat) (under)
+#endif
+
 // forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without clusters: the flat walk of the
 // local lights, which visits every light in index order as the clustered walk does, with their shadows.
 vec3 shadeSurface(Surface s) {
@@ -803,6 +915,12 @@ vec3 shadeSurface(Surface s) {
   // Under display-space fog the transmitted light joins in display RGB instead (composeDisplayGlass).
   vec3 direct = vec3(0.0);
 #endif
+#ifdef CLEARCOAT
+  // forward.wgsl.ts COAT_SHADE: the coat's light, gathered beside the material's in the light loops (coatSpecular).
+  float coatA = s.coat.y * s.coat.y;
+  float coatNoV = max(dot(s.coatN, V), 1e-4);
+  vec3 coatDirect = vec3(0.0);
+#endif
   uint count = frame.counts.x;
   for (uint li = 0u; li < count; li++) {
     vec4 posRange = uintBitsToFloat(texelFetch(lights, tableCoord(li * 4u), 0));
@@ -824,6 +942,9 @@ vec3 shadeSurface(Surface s) {
     vec3 radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
     if (light.info.z != 0u) { radiance *= localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }
     direct += LIGHT_BRDF(L, NoL) * radiance;
+#ifdef CLEARCOAT
+    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;
+#endif
   }
 
   uint directionalCount = frame.directional.x;
@@ -837,12 +958,15 @@ vec3 shadeSurface(Surface s) {
     // The first directional light with shadows uses cascades.
     if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(gl_FragCoord.z)); }
     direct += LIGHT_BRDF(L, NoL) * radiance;
+#ifdef CLEARCOAT
+    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;
+#endif
   }
 
   // Indirect: baked per-layer lightmaps when the instance has them (its flags), else the scene's ambient cube
   // (frame.time.w 1 when it holds light), and the studio's prefiltered cube.
   bool lightmapped = (v_ids.y & ${INSTANCE_FLAG_LIGHTMAP}u) != 0u;
-  if (!lightmapped && frame.time.w == 0.0) { return direct + s.emissive; }
+  if (!lightmapped && frame.time.w == 0.0) { return COAT_LAYER(direct + s.emissive, coatDirect); }
   float maxMip = frame.exposure.z;
   vec3 indirectDiffuse;
   if (lightmapped) {
@@ -862,7 +986,7 @@ vec3 shadeSurface(Surface s) {
 #else
     vec3 indirect = customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, vec3(DIELECTRIC_F0), 1.0);
 #endif
-    return direct + indirect * s.occlusion + s.emissive;
+    return COAT_LAYER(direct + indirect * s.occlusion + s.emissive, coatDirect + coatEnvironment(s, V, coatNoV, coatA, maxMip) * s.occlusion);
   }
 #endif
   vec3 prefiltered = vec3(0.0);
@@ -875,7 +999,7 @@ vec3 shadeSurface(Surface s) {
 #else
   vec3 indirect = (diffuseColor * indirectDiffuse + prefiltered * envBRDFApprox(f0, s.roughness, NoV)) * s.occlusion;
 #endif
-  return direct + indirect + s.emissive;
+  return COAT_LAYER(direct + indirect + s.emissive, coatDirect + coatEnvironment(s, V, coatNoV, coatA, maxMip) * s.occlusion);
 }
 #endif
 

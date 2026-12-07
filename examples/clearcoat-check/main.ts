@@ -8,7 +8,8 @@
 //   white         a coat of factor 0.5 with a white strength texture, against the same coat with no texture: to the bit;
 //   coated        a coat of factor 1 against none: it must change the frame (a highlight and the Fresnel dimming);
 //   rough coat    roughness 0 against 1: the coat's highlight must change with it.
-// Every coated frame also checks that nothing compiled late. Run with
+// Every coated frame also checks that nothing compiled late. ?backend=webgl2 runs every case on WebGL 2
+// (shaders/gl/forward.glsl.ts CLEARCOAT). Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/clearcoat-check/index.html --frames 3
 
 import { box, sphere } from '../../src/asset/primitives.ts';
@@ -18,6 +19,7 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240;
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 type Tier = 'low' | 'medium';
 
 const solid = (r: number, g: number, b: number): { width: number; height: number; data: Uint8Array } =>
@@ -57,7 +59,7 @@ async function shot(tier: Tier, coat: MaterialDesc['clearcoat'] | undefined): Pr
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: 0.25, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: 0.25, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
   try {
     engine.post.dither = 0;
     const scene = await engine.createScene(content(coat), { mergeStatics: false });
