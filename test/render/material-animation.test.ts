@@ -8,8 +8,7 @@
 // and the one shader edit, its module names and pipeline names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
+import { getHeapStatistics } from 'node:v8';
 import * as uvAffine from '../../src/core/math/uv-affine.ts';
 import { affineOfTransform } from '../../src/asset/texture-transform.ts';
 import { EngineError } from '../../src/core/assert.ts';
@@ -218,8 +217,6 @@ test('the dirty range: one range over the blocks that changed; uploadMaterialPar
 });
 
 test('no allocation: four slots of 64 materials moved every frame', () => {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc') as () => void;
   const descs: MaterialDesc[] = [];
   for (let i = 0; i < 64; i++) descs.push(i % 2 === 0 ? WATER : TILED_NORMAL);
   const s = setOf(descs);
@@ -235,12 +232,24 @@ test('no allocation: four slots of 64 materials moved every frame', () => {
     }
     uploadMaterialParams(device, s);
   };
-  for (let f = 0; f < 2000; f++) frame(f);
-  gc();
-  const heap = process.memoryUsage().heapUsed;
-  for (let f = 0; f < 2000; f++) frame(f);
-  const grown = process.memoryUsage().heapUsed - heap;
-  assert.ok(grown < 32 * 1024, `the heap grew ${grown} B over 2 000 frames of 96 calls`);
+  // Every byte allocated in 2 000 frames, garbage included. Until V8's optimizing compile of the path is in, the
+  // tier before it boxes the doubles passed to calls it does not inline, and when that compile lands (and whether a
+  // deopt sends it back once) depends on the machine's load. So the path must settle: three clean rounds in a row
+  // within ten seconds. A path that allocates once optimized never gets them and fails.
+  const LIMIT = 32 * 1024;
+  const round = (): number => {
+    const before = getHeapStatistics().total_allocated_bytes;
+    for (let f = 0; f < 2000; f++) frame(f);
+    return getHeapStatistics().total_allocated_bytes - before;
+  };
+  const deadline = performance.now() + 10_000;
+  let clean = 0, rounds = 0, last = 0;
+  while (clean < 3 && performance.now() < deadline) {
+    last = round();
+    rounds++;
+    clean = last < LIMIT ? clean + 1 : 0;
+  }
+  assert.equal(clean, 3, `still ${last} B allocated over 2 000 frames of 96 calls after ${rounds} rounds`);
 });
 
 // ---- dynamic instances: the record's uv0 words under the per-instance UV transform and setMaterial ----
