@@ -8,9 +8,10 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import {
-  FEATURE_ADDITIVE, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_WEIGHT_MAP, TEX_BASE, UNLIT,
+  FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_WEIGHT_MAP, TEX_BASE, UNLIT,
 } from '../../src/render/materials.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
+import { REGION_BASE_PLACEMENT } from '../../src/render/material-layout.ts';
 import { forwardFragmentGlsl, UNIT_SPECULAR, UNIT_SPECULAR_COLOR } from '../../shaders/gl/forward.glsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
@@ -79,4 +80,16 @@ test('webgl2 specular and additive materials load and draw; the specular texture
   scene.destroy();
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 animated base colour placement: the base colour at the material\'s region-6 block; a program of its own', () => {
+  const placed = optionsOf(FEATURE_BASE_UV | TEX_BASE, 0, 0), plain = optionsOf(TEX_BASE, 0, 0);
+  assert.equal(placed.baseUv, true);
+  assert.notEqual(forwardKey(placed), forwardKey(plain));
+  // Without a base colour texture there is nothing to place: the bit changes nothing.
+  assert.equal(forwardKey(optionsOf(FEATURE_BASE_UV, 0, 0)), forwardKey(optionsOf(0, 0, 0)));
+  const text = forwardFragmentGlsl(placed);
+  assert.ok(text.includes(`MaterialParams bp = readMaterial(${REGION_BASE_PLACEMENT}u * blocks + v_ids.x);`));
+  assert.ok(text.includes('baseTex = texture(baseColorTex, vec2(dot(bl.xy, uv), dot(bl.zw, uv)) + '));
+  assert.ok(!forwardFragmentGlsl(plain).includes('#define BASE_UV'));
 });

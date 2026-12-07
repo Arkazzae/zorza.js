@@ -17,7 +17,8 @@ import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } fro
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_SPECULAR,
+  MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl,
+  REGION_BASE_PLACEMENT, REGION_SPECULAR,
 } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
@@ -49,6 +50,8 @@ export interface ForwardGlslOptions {
   readonly morph: boolean;
   /** Additive blending (FEATURE_ADDITIVE, a blended material): forward.wgsl.ts fs_additive's (rgb · alpha, 0). */
   readonly additive: boolean;
+  /** An animated base colour placement (FEATURE_BASE_UV): the base colour sampled at the material's region-6 block. */
+  readonly baseUv: boolean;
   /** Fog (FEATURE_FOG, a scene's 'hdr' fog): fog.wgsl.ts applyFog on the colour, unlit ones included. */
   readonly fog: boolean;
   /** KHR_materials_specular (a lit material with the extension: materials.ts materialSpecular not 0). */
@@ -107,6 +110,7 @@ function defines(o: ForwardGlslOptions): string {
   if (o.vertexColor) d.push('#define VERTEX_COLOR');
   if (o.morph) d.push('#define MORPH');
   if (o.additive) d.push('#define ADDITIVE');
+  if (o.baseUv) d.push('#define BASE_UV');
   if (o.fog) d.push('#define FOG');
   if (o.specular) d.push('#define SPECULAR');
   if (o.mapSpecular) d.push('#define MAP_SPECULAR');
@@ -335,7 +339,17 @@ Surface sampleSurface(bool front) {
 #endif
   vec4 baseTex = vec4(1.0);
 #ifdef MAP_BASE
+#ifdef BASE_UV
+  {
+    // forward.wgsl.ts FORWARD_BASE_UV_EDITS: the base colour at the material's animated placement, region
+    // ${REGION_BASE_PLACEMENT}·N + slot, which Scene.setTextureTransform writes.
+    MaterialParams bp = readMaterial(${REGION_BASE_PLACEMENT}u * blocks + v_ids.x);
+    vec4 bl = ${m('bp', MP_BASE_LINEAR, 4)};
+    baseTex = texture(baseColorTex, vec2(dot(bl.xy, uv), dot(bl.zw, uv)) + ${m('bp', MP_BASE_OFFSET, 2)});
+  }
+#else
   baseTex = texture(baseColorTex, uv);
+#endif
 #endif
   vec3 orm = vec3(1.0);
 #ifdef MAP_ORM
