@@ -13,10 +13,11 @@
 // are: SceneCore.materialSlot maps one to the other, and every material index the renderer holds is a slot, so a plan's
 // meshes and statics are translated once, here). Prepare builds the tables of the scene's materials with it (CPU),
 // refuses one that would change how the scene's other materials draw, makes a bind group only for a full key the set
-// lacks (on the set's parameter buffer, with this edit's textures), and compiles the forward variants it can draw with
-// inside the load mark. Publish writes its slot's blocks and entries (writeMaterialSlots) and appends the new groups;
-// no block of another material moves and no bundle is recorded again. A released material's slot is free for the
-// edits after it. Growing the set past its room, for more live materials than it holds, is not applied yet.
+// lacks (on the set's parameter buffer, with this edit's textures; at the index of a group no live material uses, else
+// after the last), and compiles the forward variants it can draw with inside the load mark. Publish writes its slot's
+// blocks and entries (writeMaterialSlots) and puts the new groups at their indices; no block of another material moves
+// and no bundle is recorded again. A released material's slot, and its group once no live material draws with it, are
+// free for the edits after it. Growing the set past its room, for more live materials than it holds, is not applied yet.
 
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { freeRange, type ArenaPool, type ArenaRange } from './arena-pages.ts';
@@ -192,17 +193,18 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
 }
 
 export interface PreparedMaterials {
-  /** Per added material, its slot, and the slots free after the edit took them. */
+  /** Per added material, its slot, and the slots and groups free after the edit took them. */
   readonly indices: readonly number[];
   readonly free: readonly number[];
+  readonly freeGroups: readonly number[];
   readonly descs: readonly ResolvedMaterial[];
   /** The tables of every material slot up to the last one added, this edit's included, and their count. */
   readonly tables: MaterialTables;
   readonly n: number;
   /** Per added material, its full key. */
   readonly fullKeys: readonly string[];
-  /** Groups made for full keys the set lacked, in the order they take their indices. */
-  readonly groups: readonly { readonly fullKey: string; readonly key: string; readonly group: GPUBindGroup; readonly plain: GPUBindGroup }[];
+  /** Groups made for full keys the set lacked, and the indices they take. */
+  readonly groups: readonly { readonly fullKey: string; readonly key: string; readonly index: number; readonly group: GPUBindGroup; readonly plain: GPUBindGroup }[];
 }
 
 /**
@@ -213,17 +215,20 @@ export interface PreparedMaterials {
 export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: PreparedMaterials | null): MaterialSet<GPUBuffer, GPUBindGroup> {
   if (m === null) return set;
   const separate = set.shadowBindGroups !== set.bindGroups;
-  const bindGroups = [...set.bindGroups, ...m.groups.map((g) => g.group)];
+  const bindGroups = [...set.bindGroups], shadowBindGroups = separate ? [...set.shadowBindGroups] : bindGroups;
+  for (const g of m.groups) {
+    bindGroups[g.index] = g.group;
+    if (separate) shadowBindGroups[g.index] = g.plain;
+  }
   const view: MaterialSet<GPUBuffer, GPUBindGroup> = {
     ...set, data: set.data.slice(), featuresOf: set.featuresOf.slice(), bindGroupOf: set.bindGroupOf.slice(), alphaOf: set.alphaOf.slice(),
     doubleSidedOf: set.doubleSidedOf.slice(), uvFold: set.uvFold.slice(), uv: set.uv.slice(), uvBakeOf: set.uvBakeOf.slice(), names: [...set.names],
     animatedOf: set.animatedOf.slice(), unseen: set.unseen.slice(), unseenIdentity: set.unseenIdentity.slice(),
     ...(set.hookOf !== undefined ? { hookOf: set.hookOf.slice() } : {}), ...(set.noCastOf !== undefined ? { noCastOf: set.noCastOf.slice() } : {}),
     ...(set.secondaryOf !== undefined ? { secondaryOf: set.secondaryOf.slice() } : {}),
-    bindGroups, shadowBindGroups: separate ? [...set.shadowBindGroups, ...m.groups.map((g) => g.plain)] : bindGroups,
-    keys: new Map(set.keys), dirtyFirst: 0, dirtyEnd: 0,
+    bindGroups, shadowBindGroups, keys: new Map(set.keys), dirtyFirst: 0, dirtyEnd: 0,
   };
-  m.groups.forEach((g, k) => view.keys!.set(g.fullKey, set.bindGroups.length + k));
+  for (const g of m.groups) view.keys!.set(g.fullKey, g.index);
   writeMaterialSlots(view, m.tables, m.n, m.indices);
   m.indices.forEach((i, k) => { view.bindGroupOf[i] = view.keys!.get(m.fullKeys[k])!; });
   return view;
@@ -286,7 +291,10 @@ async function prepareMaterials(
   };
   const keys = set.keys ?? fail('scene edit: the material set keeps no keys');
   const plain = new Map(set.plainGroups ?? []);
-  const fresh = new Set<string>(), fullKeys: string[] = [], groups: { fullKey: string; key: string; group: GPUBindGroup; plain: GPUBindGroup }[] = [];
+  const fresh = new Set<string>(), fullKeys: string[] = [], groups: { fullKey: string; key: string; index: number; group: GPUBindGroup; plain: GPUBindGroup }[] = [];
+  // Their indices: the lowest group no live material uses, then past the last.
+  const freeGroups = [...edits.freeGroups].sort((a, b) => b - a);
+  let nextGroup = set.bindGroups.length;
   for (const [k, m] of resolved.entries()) {
     const i = slots[k];
     const hookGroup = materialHookGroup(m, edits.hooks);
@@ -294,14 +302,13 @@ async function prepareMaterials(
     fullKeys.push(fullKey);
     if (keys.has(fullKey) || fresh.has(fullKey)) continue;
     fresh.add(fullKey);
-    const made = makeMaterialGroup(ctx, m, i, tables.featuresOf[i], key, plain, set.bindGroups.length + groups.length, hookGroup);
-    groups.push({ fullKey, key, group: made.group, plain: made.plain });
+    const index = freeGroups.pop() ?? nextGroup++;
+    const made = makeMaterialGroup(ctx, m, i, tables.featuresOf[i], key, plain, index, hookGroup);
+    groups.push({ fullKey, key, index, group: made.group, plain: made.plain });
   }
   // The sort keys hold a group's index in KEY_BIND_GROUP_BITS.
-  if (set.bindGroups.length + groups.length > 1 << KEY_BIND_GROUP_BITS) {
-    fail(`scene edit: the materials would need ${set.bindGroups.length + groups.length} texture sets, past the ${1 << KEY_BIND_GROUP_BITS} a scene draws`);
-  }
-  return { indices: slots, free, descs: resolved, tables, n, fullKeys, groups };
+  if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
+  return { indices: slots, free, freeGroups, descs: resolved, tables, n, fullKeys, groups };
 }
 
 /**
@@ -373,31 +380,52 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
   const m = prepared.materials;
   if (m !== null) {
     const set = scene.materials, keys = set.keys!, separateShadow = set.shadowBindGroups !== set.bindGroups;
+    // The groups at their indices, in the arrays every DrawResources of the scene binds from.
     for (const g of m.groups) {
-      keys.set(g.fullKey, set.bindGroups.length);
-      set.bindGroups.push(g.group);
-      if (separateShadow) set.shadowBindGroups.push(g.plain);
+      keys.set(g.fullKey, g.index);
+      set.bindGroups[g.index] = g.group;
+      if (separateShadow) set.shadowBindGroups[g.index] = g.plain;
       set.plainGroups?.set(g.key, g.plain);
+      if (edits !== null) {
+        edits.groupUsers[g.index] = 0;
+        edits.groupKeys[g.index] = g.fullKey;
+        edits.groupPlainKeys[g.index] = g.key;
+      }
     }
     writeMaterialSlots(set, m.tables, m.n, m.indices);
     m.indices.forEach((i, k) => {
-      set.bindGroupOf[i] = keys.get(m.fullKeys[k])!;
+      const g = keys.get(m.fullKeys[k])!;
+      set.bindGroupOf[i] = g;
       if (edits !== null) {
         edits.materials[i] = m.descs[k];
         edits.materialSlot[plan.addMaterials.first + k] = i;
+        edits.groupUsers[g]++;
       }
     });
-    if (edits !== null) edits.freeMaterialSlots.splice(0, edits.freeMaterialSlots.length, ...m.free);
+    if (edits !== null) {
+      edits.freeMaterialSlots.splice(0, edits.freeMaterialSlots.length, ...m.free);
+      edits.freeGroups.splice(0, edits.freeGroups.length, ...m.freeGroups);
+    }
   }
   // A released material is one nothing draws with any more: its content index leaves the scene and its slot is free for
-  // the edits after this one (its blocks stay until one writes it).
+  // the edits after this one (its blocks stay until one writes it), and so is its group once no live material draws
+  // with it (the group stays at its index, unbound, until an edit puts another there).
   if (edits !== null) {
+    const set = scene.materials;
     for (const index of plan.release.materials) {
       const slot = edits.materialSlot[index] ?? -1;
       if (slot < 0) continue;
       edits.materialSlot[index] = -1;
       delete edits.materials[slot];
       edits.freeMaterialSlots.push(slot);
+      const g = set.bindGroupOf[slot];
+      if (--edits.groupUsers[g] > 0) continue;
+      const fullKey = edits.groupKeys[g], key = edits.groupPlainKeys[g];
+      if (fullKey !== undefined) set.keys?.delete(fullKey);
+      if (key !== undefined) set.plainGroups?.delete(key);
+      edits.groupKeys[g] = undefined;
+      edits.groupPlainKeys[g] = undefined;
+      edits.freeGroups.push(g);
     }
   }
   publishMeshes(scene, prepared.meshes);

@@ -407,12 +407,29 @@ export interface SceneEdits {
   /** Content material index → slot (SceneCore.materialSlot), and the slots released materials gave back, for edits to take. */
   readonly materialSlot: number[];
   readonly freeMaterialSlots: number[];
+  /**
+   * Per bind group of the material set: how many live materials draw with it, its full key (MaterialSet.keys) and, for
+   * one an edit made, its plain key (MaterialSet.plainGroups); and the groups no live material uses, for edits to take
+   * (the sort keys hold a group's index in KEY_BIND_GROUP_BITS).
+   */
+  readonly groupUsers: number[];
+  readonly groupKeys: (string | undefined)[];
+  readonly groupPlainKeys: (string | undefined)[];
+  readonly freeGroups: number[];
   /** What the build padded every mesh's culling bounds by, for its vertex hooks (padMeshBounds): an added mesh takes it too. */
   readonly boundsPad: number;
   /** The build's planning of the statics (static-world.ts planStatics), which a scene edit runs again on the chunks it touches. */
   readonly statics: SceneStaticEdits;
   /** Where each mesh an edit added lies in the pools, by content index. */
   readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange } | undefined)[];
+}
+
+/** SceneEdits.groupUsers and groupKeys of a material set built for `n` materials. */
+function groupState(set: MaterialSet, n: number): Pick<SceneEdits, 'groupUsers' | 'groupKeys'> {
+  const groupUsers = new Array<number>(set.bindGroups.length).fill(0), groupKeys: string[] = [];
+  for (let i = 0; i < n; i++) groupUsers[set.bindGroupOf[i]]++;
+  for (const [key, g] of set.keys ?? []) groupKeys[g] = key;
+  return { groupUsers, groupKeys };
 }
 
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
@@ -649,6 +666,7 @@ async function buildRenderScene(
     indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
     vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad,
     materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [],
+    ...groupState(materials, content.materials.length), groupPlainKeys: [], freeGroups: [],
     statics: {
       chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), chunkSize, merge: opts.mergeStatics !== false,
       mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),

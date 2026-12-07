@@ -110,7 +110,8 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
     // A material that places its texture in the fragment stage: the scene has the parameter region one needs.
     const spin: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['baseColor'] };
     const scene = await engine.createScene(content([pixels('base', 2)], [BASE, spin]), { editable: true, keepMergedSources: true });
-    const gpu = scene.internal, params = gpu.materials.params;
+    const gpu = scene.internal, params = gpu.materials.params, made = new Set<unknown>();
+    assert.equal(gpu.materials.bindGroups.length, 2);
     let t = 0;
     const publish = async (edit: SceneEdit): Promise<void> => {
       const done = edit.commit();
@@ -129,6 +130,9 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
       assert.equal(material, k + 2, 'content indices are never reused');
       assert.equal(gpu.materialSlot![material], 2, 'the slot the last level gave back');
       assert.equal(gpu.materials.names[2], `m${k}`);
+      // Its texture is new, so its group is too, at the index the last level's gave back.
+      assert.equal(gpu.materials.bindGroupOf[2], 2);
+      made.add(gpu.materials.bindGroups[2]);
       // Its mesh's rows name the slot.
       assert.equal(gpu.arena.geometry.material[gpu.arena.firstGeometry[gpu.meshArena![mesh]]], 2);
       // An instance names it by its content index, past the room from k = 62 on; setMaterial does too.
@@ -148,6 +152,10 @@ test('webgpu: a released material gives its slot back, so a hundred loads and re
     }
     assert.equal(gpu.materials.params, params, 'the parameter buffer was never made again');
     assert.deepEqual(gpu.edits!.freeMaterialSlots, [2]);
+    assert.equal(made.size, 100);
+    assert.equal(gpu.materials.bindGroups.length, 3, 'a released level\'s group index is taken again');
+    assert.deepEqual(gpu.edits!.freeGroups, [2]);
+    assert.equal(gpu.materials.keys!.size, 2);
     assert.equal(gpu.edits!.materials.filter((m) => m !== undefined).length, 2);
     const h = scene.spawn(0);
     assert.throws(() => scene.setMaterial(h, 50), /setMaterial: material 50 is not in the scene/);
@@ -182,6 +190,8 @@ test('webgpu: the room counts live materials, and an edit that fails keeps the s
     engine.frame(scene, camera, 32);
     await done;
     assert.deepEqual([...gpu.edits!.freeMaterialSlots].sort((a, b) => a - b), [5, 10]);
+    // The added materials share one group, which the rest of them still draw with.
+    assert.deepEqual([gpu.materials.bindGroups.length, gpu.edits!.groupUsers[1], gpu.edits!.freeGroups.length], [2, EDITABLE_MATERIALS - 3, 0]);
     // Fails after its materials took their slots: a static the edit does not place yet.
     const failing = scene.edit();
     const two = failing.addMaterials(many(100, 2));
@@ -202,6 +212,14 @@ test('webgpu: the room counts live materials, and an edit that fails keeps the s
     over.addMaterials(many(300, 1));
     await assert.rejects(over.commit(), /the scene's materials are full \(64 live\)/);
     over.abort();
+    // Every added material released: their group is free, its key gone.
+    const all = scene.edit();
+    all.release({ materials: gpu.materialSlot!.flatMap((slot, c) => (slot > 0 ? [c] : [])) });
+    done = all.commit();
+    await settle();
+    engine.frame(scene, camera, 64);
+    await done;
+    assert.deepEqual([gpu.edits!.freeGroups, gpu.edits!.groupUsers.slice(0, 2), gpu.materials.keys!.size], [[1], [1, 0], 1]);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {
