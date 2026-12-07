@@ -14,7 +14,10 @@
 //            panel near the camera and one far off (so a mip level draws it): 4096 bytes each, the mip texels they
 //            changed refreshed; against a fresh build whose image holds the patches;
 //   replace  the canvas replaced by another image of another size: the groups that bind it made again and every
-//            chunk recorded again; against a fresh build with the new image.
+//            chunk recorded again; against a fresh build with the new image;
+//   reshape  a mesh placed twice as statics and spawned once replaced by another shape (other vertex and index
+//            counts and box): the statics' chunks recorded again, the dynamic instance's records written again;
+//            against a fresh build with the new shape.
 // Every edited scene also checks that nothing compiled inside a frame. WebGPU only for now: WebGL 2 does not apply
 // scene edits yet. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
@@ -300,6 +303,34 @@ async function renderReplace(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fin
   }
 }
 
+/** A crate placed twice and spawned once, replaced by a slab ('edited'), or built as the slab ('fresh'). */
+async function renderReshape(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final: Uint8ClampedArray; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 4, 7, 0, 0.5, 0);
+    const clock = { f: 0 };
+    const crate = box('shape', 0.6, 0.6, 0.6), slab = box('shape', 1.2, 0.2, 0.5);
+    const content = (shape: MeshDesc): SceneContent => ({
+      meshes: [ground, { ...shape, submeshes: shape.submeshes.map((sm) => ({ ...sm, material: 1 })) }],
+      materials: [{ name: 'ground', baseColorFactor: [0.55, 0.55, 0.5, 1] }, { name: 'shape', baseColorFactor: [0.8, 0.5, 0.2, 1], roughnessFactor: 0.6 }],
+      statics: [{ mesh: 0 }, { mesh: 1, position: [-2, 0.05, 0] }, { mesh: 1, position: [2, 0.05, -1] }], lights: [LIGHT],
+    });
+    const scene = await engine.createScene(content(how === 'fresh' ? slab : crate), { editable: true, mergeStatics: false, keepMergedSources: true });
+    scene.spawn(1, { position: [0, 0.05, 1.5] });
+    if (how === 'edited') {
+      settle(engine, scene, camera, canvas, clock);
+      const edit = scene.edit();
+      edit.replaceMesh(1, { ...slab, submeshes: slab.submeshes.map((sm) => ({ ...sm, material: 1 })) });
+      await publish(engine, scene, camera, edit, clock);
+    }
+    return { final: settle(engine, scene, camera, canvas, clock), late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     const edited = await renderRooms(tier, 'edited'), a = await renderRooms(tier, 'a'), b = await renderRooms(tier, 'b');
@@ -337,6 +368,11 @@ async function main(): Promise<void> {
     const replaceDiff = diffImages(rp.final, rpf.final, W);
     check(`${tier}: replace: the new image as a fresh build draws it`, replaceDiff.pixels === 0, { pixels: replaceDiff.pixels, maxDiff: replaceDiff.maxDiff, at: replaceDiff.at });
     check(`${tier}: replace: nothing compiled inside a frame`, rp.late === 0, { lateCompiles: rp.late });
+
+    const rs = await renderReshape(tier, 'edited'), rsf = await renderReshape(tier, 'fresh');
+    const reshapeDiff = diffImages(rs.final, rsf.final, W);
+    check(`${tier}: reshape: the new shape as a fresh build draws it, statics and the dynamic instance`, reshapeDiff.pixels === 0, { pixels: reshapeDiff.pixels, maxDiff: reshapeDiff.maxDiff, at: reshapeDiff.at });
+    check(`${tier}: reshape: nothing compiled inside a frame`, rs.late === 0, { lateCompiles: rs.late });
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

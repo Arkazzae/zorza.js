@@ -874,9 +874,9 @@ function createEditor(backend: RenderBackend, internal: SceneCore, content: Scen
     prepare: (plan) => backend.prepareEdit(internal, plan),
     publish: (prepared, plan) => {
       backend.publishEdit(internal, prepared, plan);
-      // A released material's slot, or a released mesh's arena index and rows, may go to another: no released instance
-      // slot keeps items drawn with them.
-      if (plan.release.materials.length > 0 || plan.release.meshes.length > 0) forgetReleasedItems(internal.dynamic);
+      // A released material's slot, or a released mesh's arena index and rows, may go to another, and a replaced mesh's
+      // rows draw other vertices: no released instance slot keeps items drawn with them.
+      if (plan.release.materials.length > 0 || plan.release.meshes.length > 0 || plan.replaceMeshes.length > 0) forgetReleasedItems(internal.dynamic);
     },
     discard: (prepared) => backend.discardEdit(prepared),
     uploadBytes: (prepared) => prepared.uploadBytes,
@@ -1134,7 +1134,9 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       stats.sceneBuildMs = internal.buildMs;
       const editor = sceneOptions?.editable === true ? createEditor(e.backend, internal, content, editQueue) : null;
       // Picking's copy of a mesh follows its vertex updates.
-      if (editor !== null && picker !== null) editor.onPublished((plan) => { for (const u of plan.updateMeshes) updatePickMesh(picker, u.index, u.desc); });
+      if (editor !== null && picker !== null) {
+        editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) updatePickMesh(picker, u.index, u.desc); });
+      }
       const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor);
       if (editor !== null) sceneEditors.set(scene, editor);
       scenes.add(scene);

@@ -8,7 +8,8 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { MeshDesc } from '../../src/render/content-types.ts';
 import { MESH_FLOATS } from '../../src/render/meshes.ts';
 import { liveSlot } from '../../src/render/dynamic-draws.ts';
-import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
+import { INSTANCE_FLOATS, I_POS_SCALE, I_TINT } from '../../src/render/instance-layout.ts';
+import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const quad = (name: string, x: number): MeshDesc =>
@@ -318,6 +319,53 @@ test('webgpu: a spawn of a mesh in a released mesh\'s arena index writes its own
     const h = scene.spawn(b), it = gpu.dynamic.firstItem[liveSlot(gpu.dynamic, h)];
     const record = gpu.dynamic.records.subarray(it * INSTANCE_FLOATS + I_POS_SCALE, it * INSTANCE_FLOATS + I_POS_SCALE + 3);
     assert.deepEqual([...record], [...gpu.arena.meshInfo.subarray(at * MESH_FLOATS, at * MESH_FLOATS + 3)]);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: a replaced mesh keeps its index and rows; live instances take its new mesh info and keep their tint', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content(), { editable: true, pick: { meshes: ['floor'] } });
+    const gpu = scene.internal;
+    let t = 0;
+    const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void) => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      return done;
+    };
+    let a = -1;
+    await publish((e) => { a = e.addMeshes([tri('a')]); });
+    const at = gpu.meshArena![a], first = gpu.arena.firstGeometry[at], rows = gpu.arena.geometry.count, ranges = gpu.edits!.meshRanges[a];
+    const h = scene.spawn(a, { tint: [0.5, 0.25, 1, 1] });
+    // A bigger triangle far off: other vertices, another box, and so other dequantisation in the records.
+    const big = buildMesh({ name: 'a', positions: [10, 0, 0, 30, 0, 0, 10, 20, 5], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 0, 1] });
+    const report = await publish((e) => e.replaceMesh(a, big));
+    assert.equal(report.uploadBytes, big.vertices.byteLength + big.indices.byteLength);
+    assert.deepEqual([gpu.meshArena![a], gpu.arena.firstGeometry[at], gpu.arena.geometry.count], [at, first, rows], 'the same index and rows');
+    assert.notEqual(gpu.edits!.meshRanges[a], ranges, 'ranges of its own, the old ones given back');
+    const it = gpu.dynamic.firstItem[liveSlot(gpu.dynamic, h)], o = it * INSTANCE_FLOATS;
+    assert.deepEqual([...gpu.dynamic.records.subarray(o + I_POS_SCALE, o + I_POS_SCALE + 3)], [...gpu.arena.meshInfo.subarray(at * MESH_FLOATS, at * MESH_FLOATS + 3)]);
+    assert.deepEqual([...gpu.dynamic.records.subarray(o + I_TINT, o + I_TINT + 4)], [0.5, 0.25, 1, 1], 'the tint kept');
+    engine.frame(scene, camera, t += 16);
+    // A build mesh placed once (merged) and picked: its chunk is recorded again, and a pick finds the new floor.
+    const bundles = [...gpu.world.opaqueBundles];
+    const raised = buildMesh({ name: 'floor', positions: [-1, -1, 2, 1, -1, 2, 1, 1, 2, -1, 1, 2], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0] });
+    await publish((e) => e.replaceMesh(0, raised));
+    assert.ok(gpu.world.opaqueBundles.some((b, c) => b !== null && b !== bundles[c]), 'the floor\'s chunk recorded again');
+    const hit = createMeshHit();
+    assert.ok(scene.pick([0, 0, 10, 0, 0, -1], hit));
+    assert.ok(Math.abs(hit.point[2] - 2) < 1e-3, `the floor at z ${hit.point[2]}`);
+    engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.gpuErrors, 0);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {

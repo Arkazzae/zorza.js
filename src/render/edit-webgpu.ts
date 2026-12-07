@@ -26,12 +26,13 @@ import { copyArenaFree, freeRange, type ArenaFree, type ArenaPool, type ArenaRan
 import { buildMeshArena, type MeshArena } from './meshes.ts';
 import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
+import type { MeshDesc } from './content-types.ts';
 import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
 import { prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
-import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
-import { forgetMesh } from './dynamic-draws.ts';
+import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, replaceInArena, type PreparedMeshes } from './edit-arena.ts';
+import { forgetMesh, refreshMeshRecords } from './dynamic-draws.ts';
 import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
 import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
@@ -51,7 +52,7 @@ import { hookMeshProblem } from './hook-streams.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
-  'addTextures', 'replaceTextures', 'release.textures', 'writeTextures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'updateMeshes',
+  'addTextures', 'replaceTextures', 'release.textures', 'writeTextures', 'addMaterials', 'release.materials', 'addMeshes', 'replaceMeshes', 'release.meshes', 'updateMeshes',
   'addStatics', 'removeStatics',
 ];
 
@@ -92,7 +93,10 @@ async function prepareMeshes(
   const opened: { vertex: boolean; slot: number; buffer: GPUBuffer }[] = [], emptied: { vertex: boolean; slot: number }[] = [];
   const ranges: { vertex: ArenaRange; index: ArenaRange }[] = [];
   if (edits === null) {
-    return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, arena: scene.arena, vertexPages: [], indexPages: [], indices: [], free: { meshes: [], rows: [] } };
+    return {
+      first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, arena: scene.arena, vertexPages: [], indexPages: [], indices: [],
+      free: { meshes: [], rows: [] }, replaced: [],
+    };
   }
   const free = copyArenaFree(edits.arenaFree);
   for (const index of plan.release.meshes) {
@@ -103,7 +107,38 @@ async function prepareMeshes(
     if (freeRange(vertexPools[layout], at.vertex)) emptied.push({ vertex: true, slot: at.vertex.page * 2 + layout });
     if (freeRange(indexPools[format], at.index)) emptied.push({ vertex: false, slot: at.index.page * 2 + format });
   }
-  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, free, ...arenaAfter(scene, null, opened, emptied, free) };
+  const pages = { vertexPools, indexPools, opened, vertexPages: [...edits.vertexPages], indexPages: [...edits.indexPages] };
+  // Replacements: the new bytes in ranges of their own, and the same arena index and rows rewritten (a replacement
+  // keeps the submesh count); the ranges of a mesh an edit placed are given back, a build mesh's stay in page 0.
+  let base = scene.arena;
+  const replaced: { index: number; arena: number; desc: MeshDesc; ranges: { vertex: ArenaRange; index: ArenaRange } }[] = [];
+  const count = materials?.grown?.count ?? scene.materials.count;
+  for (const { index, desc } of plan.replaceMeshes) {
+    const a = edits.meshArena[index] ?? -1, where = `scene edit: replaceMesh: mesh ${index} (${desc.name})`;
+    if (a < 0) fail(`${where} is not in the scene`);
+    const why = desc.morph !== undefined || edits.meshes[index]?.morph !== undefined ? 'has morph targets'
+      : desc.secondaryUv !== undefined ? 'has a secondary UV set' : (desc.attributes?.length ?? 0) > 0 ? 'has vertex attributes'
+        : base.twinGeometry[a] >= 0 ? 'has stretch twins (SceneOptions.stretch)' : null;
+    if (why !== null) fail(`${where} ${why}, which an edit does not replace yet; give the scene the mesh at createScene`);
+    for (const sm of desc.submeshes) {
+      const tables = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
+      const hook = tables.hookOf?.[sm.material] ?? 0, problem = hook === 0 ? null : hookMeshProblem(desc, r.forward.hooks.list[hook]!);
+      if (problem !== null) fail(`${where}: material ${contentOf(sm.material)} (${tables.names[sm.material]}): ${problem}`);
+    }
+    const old = edits.meshRanges[index];
+    if (old !== undefined) {
+      const layout = base.meshLayout[a], format = base.geometry.indexFormat[base.firstGeometry[a]];
+      if (freeRange(vertexPools[layout], old.vertex)) emptied.push({ vertex: true, slot: old.vertex.page * 2 + layout });
+      if (freeRange(indexPools[format], old.index)) emptied.push({ vertex: false, slot: old.index.page * 2 + format });
+    }
+    const t = buildMeshArena([desc], count).tables;
+    padMeshBounds(t, edits.boundsPad);
+    const at = placeMeshBytes(r, scene, pages, mem, desc, t.meshLayout[0], t.geometry.indexFormat[t.firstGeometry[0]]);
+    moveMeshRows(t, 0, desc, at);
+    base = replaceInArena(base, t, a);
+    replaced.push({ index, arena: a, desc, ranges: at });
+  }
+  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, free, replaced, ...arenaAfter(scene, base, null, opened, emptied, free) };
   descs.forEach((m, k) => {
     const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
       : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
@@ -117,7 +152,7 @@ async function prepareMeshes(
     }
   });
   // Their submeshes name slots of the set as the edit leaves it, grown or not.
-  const tables = buildMeshArena(descs, materials?.grown?.count ?? scene.materials.count).tables;
+  const tables = buildMeshArena(descs, count).tables;
   // The bounds the build padded every mesh by, for a vertex hook a spawn may put on it.
   padMeshBounds(tables, edits.boundsPad);
   // The forward variants the scene's materials, and this edit's, draw these meshes with: a mesh of a kind the scene
@@ -137,32 +172,32 @@ async function prepareMeshes(
     endLoad(r.cache);
   }
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
-  const pages = { vertexPools, indexPools, opened, vertexPages: [...edits.vertexPages], indexPages: [...edits.indexPages] };
   descs.forEach((m, k) => {
     const at = placeMeshBytes(r, scene, pages, mem, m, tables.meshLayout[k], tables.geometry.indexFormat[tables.firstGeometry[k]]);
     ranges.push(at);
     moveMeshRows(tables, k, m, at);
   });
-  const after = arenaAfter(scene, tables, opened, emptied, free);
+  const after = arenaAfter(scene, base, tables, opened, emptied, free);
   // The sort keys hold a row in KEY_GEOMETRY_BITS: rows released meshes gave back are taken first.
   const rows = after.arena.geometry.count;
   if (rows > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rows} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
-  return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied, free, ...after };
+  return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied, free, replaced, ...after };
 }
 
 /**
- * The scene's arena with `t` (the added meshes' tables, moved to their ranges) placed in it, at entries `free` gives
- * back first (placeInArena), and its page arrays after.
+ * `base` (the scene's arena with this edit's replacements) with `t` (the added meshes' tables, moved to their ranges)
+ * placed in it, at entries `free` gives back first (placeInArena), and the page arrays after.
  */
 function arenaAfter(
-  scene: RenderScene, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], emptied: PreparedMeshes['emptied'], free: ArenaFree,
+  scene: RenderScene, base: MeshArena<GPUBuffer>, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], emptied: PreparedMeshes['emptied'],
+  free: ArenaFree,
 ): Pick<PreparedMeshes, 'arena' | 'vertexPages' | 'indexPages' | 'indices'> {
   const edits = scene.edits!, vertexPages = [...edits.vertexPages], indexPages = [...edits.indexPages];
   // Emptied first: a page this edit empties and then opens again at the same slot holds the new buffer.
   for (const e of emptied) (e.vertex ? vertexPages : indexPages)[e.slot] = null;
   for (const o of opened) (o.vertex ? vertexPages : indexPages)[o.slot] = o.buffer;
-  if (t === null) return { arena: scene.arena, vertexPages, indexPages, indices: [] };
-  return { ...placeInArena(scene.arena, t, free), vertexPages, indexPages };
+  if (t === null) return { arena: base, vertexPages, indexPages, indices: [] };
+  return { ...placeInArena(base, t, free), vertexPages, indexPages };
 }
 
 /** The arena's per-mesh tables an edit installs (besides firstGeometry and twinGeometry). */
@@ -204,6 +239,14 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
       if (!edits.meshNames.has(desc.name)) edits.meshNames.set(desc.name, content);
     });
   }
+  // A replaced mesh: its description and ranges as the edit leaves them, and what every live instance of it holds of
+  // the mesh written again.
+  for (const p of m.replaced) {
+    edits.meshes[p.index] = p.desc;
+    edits.meshRanges[p.index] = p.ranges;
+    refreshMeshRecords(scene.dynamic, a, scene.materials, p.arena);
+  }
+  if (m.replaced.length > 0) scene.shadows.staticValid.fill(0);
   // Every DrawResources of the scene draws from the same page arrays.
   const holders = [scene.dynamicResources, scene.world.resources, ...scene.shadows.resources] as { vertexPages?: unknown; indexPages?: unknown }[];
   for (const h of holders) { h.vertexPages = edits.vertexPages; h.indexPages = edits.indexPages; }
@@ -355,9 +398,12 @@ function inSlots(plan: EditPlan, edits: SceneEdits, m: PreparedMaterials | null)
     const at = d.submeshes.map((sm) => slot(sm.material, `mesh ${plan.addMeshes.first + k}`));
     return at.every((i, j) => i === d.submeshes[j].material) ? d : { ...d, submeshes: d.submeshes.map((sm, j) => ({ ...sm, material: at[j] })) };
   });
+  const replaceMeshes = plan.replaceMeshes.map((u) => ({
+    index: u.index, desc: { ...u.desc, submeshes: u.desc.submeshes.map((sm) => ({ ...sm, material: slot(sm.material, `mesh ${u.index}`) })) },
+  }));
   const statics = plan.addStatics.descs.map((d, k) => (d.materials === undefined ? d
     : { ...d, materials: d.materials.map((c) => slot(c, `static ${plan.addStatics.first + k}`)) }));
-  return { ...plan, addMeshes: { ...plan.addMeshes, descs: meshes }, addStatics: { ...plan.addStatics, descs: statics } };
+  return { ...plan, addMeshes: { ...plan.addMeshes, descs: meshes }, replaceMeshes, addStatics: { ...plan.addStatics, descs: statics } };
 }
 
 /** The content index of the material at slot `slot` as `plan` leaves the scene, for messages. */
@@ -397,7 +443,7 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     const slotted = scene.edits === null ? plan : inSlots(plan, scene.edits, materials);
     const contentOf = contentMaterial(scene, plan, materials);
     const meshes = await prepareMeshes(r, scene, slotted, mem, materials, contentOf);
-    for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
+    for (const m of [...meshes.descs, ...meshes.replaced.map((p) => p.desc)]) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);
     const statics = prepareStatics(r, scene, slotted, mem, meshes, view, contentOf);

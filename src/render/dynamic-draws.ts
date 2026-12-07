@@ -978,6 +978,29 @@ export function forgetReleasedItems(set: DynamicSet): void {
 }
 
 /**
+ * Writes again what every live instance of arena mesh `mesh` holds of the mesh (its dequantisation and uv0 range from
+ * MeshArena.meshInfo, which writeItem folds the material's placement and the instance's UV transform into), after a
+ * scene edit replaced the mesh's vertices and ranges in its rows. Everything else the instances hold stays: rows,
+ * keys, material, tint, user values, UV transform. Queues their records for upload. One pass over the slots.
+ */
+export function refreshMeshRecords(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number): void {
+  const f = set.records, u32 = set.recordsU32, uvx = set.uvx;
+  for (let slot = 1; slot < set.count; slot++) {
+    if (set.mesh[slot] !== mesh || set.handles[slot] === 0) continue;
+    let it = set.firstItem[slot];
+    for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
+      const o = it * INSTANCE_FLOATS, material = u32[o + I_MATERIAL], w = u32[o + I_POS_SCALE + 3];
+      writeInstanceFloats(f, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
+      u32[o + I_POS_SCALE + 3] = w;
+      if (materials.uvFold[material] !== 0) foldUv(f, o, materials.uv, material * 4);
+      if (uvx !== null && uvx.on[slot] !== 0) foldUv(f, o, uvx.values, slot * UV_FLOATS);
+      markCold(set, it);
+    }
+    markDirty(set, slot);
+  }
+}
+
+/**
  * Forgets the bucket the set keeps for arena mesh `mesh` (meshBucket, which lets a spawn skip its checks): a scene edit
  * gave the index of a released mesh to another, whose submeshes, materials and kind are its own.
  */

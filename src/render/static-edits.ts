@@ -59,11 +59,12 @@ export interface StaticEditResult {
 
 /**
  * The chunks after adding `added` (at content indices from `first`) and removing `removed`, and the chunks that
- * changes: those statics' chunks, and those of every placement of a mesh whose count of placements crossed 1.
+ * changes: those statics' chunks, and those of every placement of a mesh whose count of placements crossed 1 or that
+ * the edit replaces (`replaced`: a merged placement bakes the mesh, an instanced one copies its mesh info).
  */
 export function editStaticChunks(
   before: StaticChunks, meshes: readonly MeshDesc[], first: number, added: readonly ResolvedStatic[], removed: readonly number[],
-  chunkSize: number, noCastMaterial: ((material: number) => boolean) | null,
+  chunkSize: number, noCastMaterial: ((material: number) => boolean) | null, replaced: ReadonlySet<number> = new Set(),
 ): StaticEditResult {
   const chunks: StaticChunks = {
     statics: [...before.statics], chunkOf: [...before.chunkOf], cells: [...before.cells], chunkOfCell: new Map(before.chunkOfCell),
@@ -96,7 +97,7 @@ export function editStaticChunks(
     chunks.chunkOf[first + k] = c;
   });
   // A mesh placed once is merged, one placed more often instanced: a count that crosses 1 changes every placement.
-  const crossed = new Set<number>();
+  const crossed = new Set<number>(replaced);
   for (const m of changed) {
     const was = before.uses[m] ?? 0, is = chunks.uses[m];
     if ((was === 1) !== (is === 1)) crossed.add(m);

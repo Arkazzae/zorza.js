@@ -55,12 +55,17 @@ export function prepareStatics(
   contentOf: (slot: number) => number = (slot) => slot,
 ): PreparedStatics | null {
   const { first, descs } = plan.addStatics;
-  if (descs.length === 0 && plan.removeStatics.length === 0) return null;
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const st = edits.statics;
+  // A replaced mesh's placements: merged ones bake its vertices, instanced ones copy its mesh info into their records.
+  const replaced = new Set(plan.replaceMeshes.map((u) => u.index));
+  const placesReplaced = replaced.size > 0 && st.chunks.statics.some((s) => s !== undefined && replaced.has(s.mesh));
+  if (descs.length === 0 && plan.removeStatics.length === 0 && !placesReplaced) return null;
   // The content meshes as the edit leaves them, by content index.
   const content: MeshDesc[] = Array.from({ length: Math.max(edits.meshes.length, meshes.first + meshes.descs.length) },
     (_, i) => edits.meshes[i] ?? (i >= meshes.first && i < meshes.first + meshes.descs.length ? meshes.descs[i - meshes.first] : undefined)!);
+  // A mesh this plan replaces is planned as the replacement (materials as slots).
+  for (const u of plan.replaceMeshes) content[u.index] = u.desc;
   // A mesh this plan updates is merged as the update leaves it (EditPlan.addStatics), with the submeshes it keeps.
   for (const u of plan.updateMeshes) if (content[u.index] !== undefined) content[u.index] = { ...u.desc, submeshes: content[u.index].submeshes };
   const arenaOf = (c: number): number => (c >= meshes.first && c < meshes.first + meshes.descs.length
@@ -85,7 +90,7 @@ export function prepareStatics(
   }
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
   const noCast = st.noCast === null ? null : (m: number): boolean => st.noCast!(materials, m);
-  const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast);
+  const { chunks, touched } = editStaticChunks(st.chunks, content, first, added, plan.removeStatics, st.chunkSize, noCast, replaced);
   const mergeable = (m: number): boolean => st.mergeable(materials, m);
   const recorded: PreparedStatics['recorded'][number][] = [];
   for (const c of touched) {

@@ -32,6 +32,8 @@ export interface PreparedMeshes {
   indexPages: (GPUBuffer | null)[];
   /** The arena index of each added mesh. */
   readonly indices: readonly number[];
+  /** The meshes replaced: their content and arena indices, descriptions (materials as slots) and new ranges. */
+  readonly replaced: readonly { readonly index: number; readonly arena: number; readonly desc: MeshDesc; readonly ranges: { readonly vertex: ArenaRange; readonly index: ArenaRange } }[];
   /** The arena entries free for the rest of the prepare to take (placeInArena), the scene's until the edit publishes. */
   readonly free: ArenaFree;
 }
@@ -162,3 +164,29 @@ export function placeInArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>, f
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/**
+ * `arena` with arena mesh `a` replaced by mesh 0 of `t` (an arena of one mesh, rows already moved to its ranges), in
+ * new arrays: the same index and the same rows (a replacement keeps the submesh count), its per-mesh entries and rows'
+ * words those of the new mesh.
+ */
+export function replaceInArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>, a: number): MeshArena<GPUBuffer> {
+  const first = arena.firstGeometry[a], subs = arena.submeshCount[a];
+  if (t.submeshCount[0] !== subs) throw new Error(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
+  const tg = t.geometry, geometry = { ...arena.geometry } as Mutable<GeometryTable>;
+  const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
+  for (const key of ROW_TABLES) {
+    if (key === 'mesh') continue;
+    const copy = gr[key].slice() as Typed;
+    for (let s = 0; s < subs; s++) copy[first + s] = tr[key][t.firstGeometry[0] + s];
+    gr[key] = copy;
+  }
+  const out = { ...arena, geometry } as Mutable<MeshArena<GPUBuffer>>;
+  const or = out as unknown as Record<string, Typed>, tt = t as unknown as Record<string, Typed>;
+  for (const key of MESH_TABLES) {
+    const per = tt[key].length, copy = or[key].slice() as Typed;
+    copy.set(tt[key].subarray(0, per), a * per);
+    or[key] = copy;
+  }
+  return out;
+}

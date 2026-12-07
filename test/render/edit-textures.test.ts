@@ -10,6 +10,16 @@ import { createEngine, type Engine, type Scene, type SceneContent } from '../../
 import { blockBytes } from '../../src/gpu/texture-levels.ts';
 import type { SceneCore } from '../../src/render/backend.ts';
 import type { TextureDesc } from '../../src/render/content-types.ts';
+import { checkApplied } from '../../src/render/edit-apply.ts';
+import { WEBGPU_EDIT_FIELDS } from '../../src/render/edit-webgpu.ts';
+import type { EditPlan } from '../../src/scene/edit-plan.ts';
+
+/** A plan with nothing in it. */
+const emptyPlan = (): EditPlan => ({
+  revision: 1, budgetMs: 4, addMeshes: { first: 0, descs: [] }, replaceMeshes: [], updateMeshes: [], addTextures: { first: 0, descs: [] },
+  replaceTextures: [], addMaterials: { first: 0, descs: [] }, writeTextures: [], addStatics: { first: 0, descs: [] }, removeStatics: [],
+  release: { meshes: [], textures: [], materials: [] },
+});
 import type { RenderScene } from '../../src/render/renderer.ts';
 import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
 
@@ -133,22 +143,11 @@ test('webgpu: destroying the scene with a prepared edit discards what it made', 
   }
 });
 
-test('webgpu: a plan with a field the backend does not apply yet is refused by name before any GPU work', async () => {
-  const { fake, engine, scene, gpu } = await rig();
-  try {
-    const textures = fake.created.texture ?? 0;
-    const edit = scene.edit();
-    edit.addTextures([pixels('added', 4)]);
-    edit.replaceMesh(0, panel);
-    await assert.rejects(edit.commit(), /scene edit: WebGPU does not apply replaceMeshes yet/);
-    assert.equal((fake.created.texture ?? 0) - textures, 0);
-    assert.equal(gpu.textures.length, 1);
-    edit.abort();
-    engine.destroy();
-    assert.deepEqual(fake.misuse, []);
-  } finally {
-    fake.restore();
-  }
+test('webgpu: the backend applies every field of RFC 22\'s plans; a backend that does not refuses one by name', () => {
+  const fields = ['addTextures', 'replaceTextures', 'release.textures', 'writeTextures', 'addMaterials', 'release.materials', 'addMeshes',
+    'replaceMeshes', 'release.meshes', 'updateMeshes', 'addStatics', 'removeStatics'];
+  assert.deepEqual([...WEBGPU_EDIT_FIELDS].sort(), fields.sort());
+  assert.throws(() => checkApplied({ ...emptyPlan(), replaceMeshes: [{ index: 0, desc: panel }] }, ['addTextures'], 'Test'), /scene edit: Test does not apply replaceMeshes yet/);
 });
 
 test('webgpu: a replaced texture is a new one at its index: the groups that bind it made again, every chunk recorded again', async () => {
