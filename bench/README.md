@@ -51,7 +51,7 @@ In the 3D render summary a time ratio is competitor time divided by Zorza time. 
 
 You need Node.js 24+ and Google Chrome (override the path with `CHROME=/path/to/chrome`).
 
-On macOS, headless Chrome uses the hardware Metal adapter directly. On Linux, headless Chrome only offers software WebGPU, so run it through the headless gamescope wrapper described in [GPU testing](../docs/development/gpu-testing.md):
+On macOS, headless Chrome uses the hardware Metal adapter directly. On Linux, headless Chrome only offers software WebGPU, so run it through the headless gamescope wrapper described in [GPU testing](../docs/development/gpu-testing.md), or `tools/chrome-xvfb.sh` where gamescope isn't packaged:
 
 ```sh
 export CHROME=tools/chrome-gamescope.sh CHROME_HEADLESS=0

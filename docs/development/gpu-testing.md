@@ -23,6 +23,8 @@ node tools/shot.ts --page examples/viewer/index.html
 
 The wrapper also honors `CHROME_BIN=/path/to/chrome` (default `google-chrome-stable`) and `GAMESCOPE_SIZE=WxH` (default `2560x1664`). Always check that `adapter.fallback === false` in the JSON output; `tools/bench.ts` refuses software adapters outright.
 
+Where gamescope isn't packaged (Ubuntu 24.04), `tools/chrome-xvfb.sh` does the same on a private Xvfb display, with the same `CHROME_HEADLESS` and `CHROME_FLAGS` and `CHROME=tools/chrome-xvfb.sh`. It needs the `xvfb` and `xauth` packages and the GPU's Mesa Vulkan driver (`mesa-vulkan-drivers`). Xvfb has no DRI3, which Mesa's Vulkan drivers need to present, so the wrapper sets `MESA_VK_WSI_DEBUG=sw` and Mesa presents by copying on the CPU; screenshots carry the picture. Each launch starts its own display, which exits with Chrome. Its authority file lives in Chrome's profile, so `tools/bench.ts` counts the display server's CPU, including that copy, as the launch's own rather than as another process's. `XVFB_SIZE=WxH` (default `2560x1664`) sets the screen. Measured on two AMD Radeon AI PRO R9700 (RADV, Mesa 25.2.8) with Chrome 158: the real adapter (`fallback: false`) and the composited picture.
+
 ## Running `tools/shot.ts`
 
 ```sh

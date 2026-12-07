@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -31,6 +31,19 @@ export function parseNvidiaReading(line: string): GpuReading | null {
   const smMHz = /^\d+$/.test(clock) ? Number(clock) : 0;
   const busyPercent = /^\d+$/.test(utilization) ? Number(utilization) : NaN;
   return { index: Number(index), smMHz: smMHz > 0 ? smMHz : null, busyPercent: busyPercent <= 100 ? busyPercent : null };
+}
+
+/** A card's load as amdgpu reports it (/sys/class/drm/cardN/device/gpu_busy_percent): 0–100, or null. */
+export function parseDrmBusy(text: string): number | null {
+  const t = text.trim();
+  if (!/^\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n <= 100 ? n : null;
+}
+
+/** The GPUs among /sys/class/drm's entries (card0, card1, …, not their connectors such as card0-DP-1), by index. */
+export function drmCards(entries: readonly string[]): number[] {
+  return entries.map(entry => /^card(\d+)$/.exec(entry)).filter((m): m is RegExpExecArray => m !== null).map(m => Number(m[1])).sort((a, b) => a - b);
 }
 
 export function parseCpuPressure(text: string): number | null {
@@ -129,19 +142,9 @@ export function startLinuxProbe(): LinuxProbe {
   const before = readPressure();
   let phase: ProbePhase = 'idle', ending = false;
   const samples: GpuSample[] = [];
-  let gpuError: string | null = null, stderr = '';
-  const smi = spawn('nvidia-smi', ['--query-gpu=index,clocks.current.sm,utilization.gpu', '--format=csv,noheader,nounits', `--loop-ms=${GPU_SAMPLE_MS}`], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const output = createInterface({ input: smi.stdout });
-  output.on('line', line => {
-    const parsed = parseNvidiaReading(line);
-    if (parsed && !ending) samples.push({ atMs: atMs(), phase, ...parsed });
-  });
-  smi.stderr.setEncoding('utf8').on('data', (data: string) => { stderr = (stderr + data).slice(-600); });
-  smi.on('error', error => { gpuError = error.message; });
-  const exited = new Promise<void>(resolve => smi.once('close', (code, signal) => {
-    if (!ending && !gpuError) gpuError = stderr.trim() || `nvidia-smi stopped (${code ?? signal})`;
-    resolve();
-  }));
+  // NVIDIA: nvidia-smi gives SM clocks and load. Elsewhere (amdgpu) the kernel gives each card's load in sysfs, and
+  // no clocks, so the working-clock check (linuxDirtyReasons) has nothing to compare there.
+  const gpu = existsSync('/proc/driver/nvidia/version') ? sampleNvidia(samples, () => phase, atMs, () => ending) : sampleDrm(samples, () => phase, atMs);
 
   const pids = new Set<number>();
   let gamescopeError: string | null = null;
@@ -166,6 +169,39 @@ export function startLinuxProbe(): LinuxProbe {
       clearInterval(timer);
       const pressure = pressureBetween(before, readPressure());
       ending = true;
+      const gpuError = await gpu.stop();
+      await snapshotGamescope();
+      return {
+        gpu: { intervalMs: GPU_SAMPLE_MS, samples, error: gpuError },
+        cpuPressure: pressure,
+        gamescope: { foreignPids: [...pids].sort((a, b) => a - b), error: gamescopeError },
+      };
+    },
+  };
+}
+
+interface GpuSampler {
+  /** Stops sampling; the reason the samples are missing or incomplete, or null. */
+  stop(): Promise<string | null>;
+}
+
+/** nvidia-smi every GPU_SAMPLE_MS: SM clock and load per GPU. */
+function sampleNvidia(samples: GpuSample[], phase: () => ProbePhase, atMs: () => number, ending: () => boolean): GpuSampler {
+  let gpuError: string | null = null, stderr = '';
+  const smi = spawn('nvidia-smi', ['--query-gpu=index,clocks.current.sm,utilization.gpu', '--format=csv,noheader,nounits', `--loop-ms=${GPU_SAMPLE_MS}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const output = createInterface({ input: smi.stdout });
+  output.on('line', line => {
+    const parsed = parseNvidiaReading(line);
+    if (parsed && !ending()) samples.push({ atMs: atMs(), phase: phase(), ...parsed });
+  });
+  smi.stderr.setEncoding('utf8').on('data', (data: string) => { stderr = (stderr + data).slice(-600); });
+  smi.on('error', error => { gpuError = error.message; });
+  const exited = new Promise<void>(resolve => smi.once('close', (code, signal) => {
+    if (!ending() && !gpuError) gpuError = stderr.trim() || `nvidia-smi stopped (${code ?? signal})`;
+    resolve();
+  }));
+  return {
+    async stop() {
       smi.kill();
       const stopped = await Promise.race([exited.then(() => true), sleep(1000, false, { ref: false })]);
       if (!stopped) {
@@ -176,13 +212,36 @@ export function startLinuxProbe(): LinuxProbe {
       output.close();
       smi.stdout.destroy();
       smi.stderr.destroy();
-      await snapshotGamescope();
       const noClocks = !samples.some(sample => sample.smMHz !== null);
-      return {
-        gpu: { intervalMs: GPU_SAMPLE_MS, samples, error: gpuError ?? (noClocks ? stderr.trim() || 'no nvidia-smi SM clocks' : null) },
-        cpuPressure: pressure,
-        gamescope: { foreignPids: [...pids].sort((a, b) => a - b), error: gamescopeError },
-      };
+      return gpuError ?? (noClocks ? stderr.trim() || 'no nvidia-smi SM clocks' : null);
+    },
+  };
+}
+
+/** Each DRM card's gpu_busy_percent (amdgpu) every GPU_SAMPLE_MS; no clocks. */
+function sampleDrm(samples: GpuSample[], phase: () => ProbePhase, atMs: () => number): GpuSampler {
+  const root = '/sys/class/drm';
+  let cards: { index: number; path: string }[] = [];
+  try {
+    cards = drmCards(readdirSync(root)).map(index => ({ index, path: `${root}/card${index}/device/gpu_busy_percent` })).filter(c => existsSync(c.path));
+  } catch { /* no DRM */ }
+  if (cards.length === 0) return { stop: async () => 'no GPU load source: neither nvidia-smi nor an amdgpu gpu_busy_percent' };
+  let error: string | null = null;
+  const read = (): void => {
+    const at = atMs(), now = phase();
+    for (const card of cards) {
+      try {
+        const busyPercent = parseDrmBusy(readFileSync(card.path, 'utf8'));
+        if (busyPercent !== null) samples.push({ atMs: at, phase: now, index: card.index, smMHz: null, busyPercent });
+      } catch (e) { error ??= (e as Error).message; }
+    }
+  };
+  read();
+  const timer = setInterval(read, GPU_SAMPLE_MS).unref();
+  return {
+    async stop() {
+      clearInterval(timer);
+      return error ?? (samples.length ? null : 'no gpu_busy_percent readings');
     },
   };
 }

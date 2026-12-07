@@ -12,7 +12,9 @@
 // timings say nothing about the machine. Adding --use-vulkan=native --disable-vulkan-surface gives
 // the real adapter, but the canvas is never composited: screenshots show a transparent rectangle.
 // Chrome with a window inside a headless gamescope session gets the real adapter and the real
-// picture, and puts nothing on the desktop: tools/chrome-gamescope.sh (CONTRIBUTING.md).
+// picture, and puts nothing on the desktop: tools/chrome-gamescope.sh (CONTRIBUTING.md). Where gamescope
+// isn't packaged, tools/chrome-xvfb.sh gives the same on a private Xvfb display (Mesa presents by a CPU
+// copy there; docs/development/gpu-testing.md).
 import { existsSync } from 'node:fs';
 
 const USUAL: Record<string, readonly string[]> = {

@@ -7,7 +7,13 @@
 //        take the performance cores, or when the clocks drop.
 //   GPU: the same compute dispatch on a device of its own, timed with
 //        timestamp queries. It slows down when another process uses the GPU
-//        or when the GPU clocks drop.
+//        or when the GPU clocks drop. Each timed burst follows an untimed
+//        lead-in burst twice its size in the same submission, so it starts on
+//        a GPU already at its working clock: a fast GPU that idles between
+//        readbacks (AMD RDNA 4 drops its clocks within a few ms) would
+//        otherwise spend a fixed ramp-up of ~2 ms inside every short sample,
+//        and the per-dispatch time would depend on the burst size, not on the
+//        GPU's speed.
 //
 // The driver compares both with the best values of the session (or the quiet
 // reference taken by --strict) and marks the launch dirty when they drift.
@@ -21,13 +27,16 @@ const GPU_MAX_BURST = 768;
 const GPU_MIN_BURST_MS = 2;
 const GPU_WARMUP_MS = 500;
 const GPU_WARMUP_BURST_MS = 25;
+/** Untimed dispatches before each timed burst, as a multiple of the burst (see the header). */
+export const GPU_LEAD_IN = 2;
 
 export interface Calibration {
   /** CPU loop, ms per repetition, after a 60 ms warm-up. */
   cpuMs: number[];
   /** GPU dispatch, ms per dispatch (from a burst of back-to-back dispatches) per repetition, from timestamp queries; null without WebGPU timestamps. */
   gpuMs: number[] | null;
-  gpuReference: { burst: number; warmupMs: number; samplesMs: number[] } | null;
+  /** `burst` dispatches per timed sample, each after `leadIn` × burst untimed ones (GPU_LEAD_IN). */
+  gpuReference: { burst: number; leadIn: number; warmupMs: number; samplesMs: number[] } | null;
 }
 
 let sink = 0;
@@ -43,7 +52,7 @@ function cpuLoop(): number {
   return performance.now() - t0;
 }
 
-interface GpuRig { device: GPUDevice; pipeline: GPUComputePipeline; bind: GPUBindGroup; query: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer }
+export interface GpuRig { device: GPUDevice; pipeline: GPUComputePipeline; bind: GPUBindGroup; query: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer }
 let rig: Promise<GpuRig | null> | null = null;
 
 async function makeRig(): Promise<GpuRig | null> {
@@ -68,9 +77,17 @@ async function makeRig(): Promise<GpuRig | null> {
   return { device, pipeline, bind, query, resolve, read };
 }
 
-/** One timed pass of back-to-back dispatches, in ms for the whole burst. */
-async function gpuDispatch(r: GpuRig, burst: number): Promise<number> {
+/**
+ * One timed pass of back-to-back dispatches, in ms for the whole burst, after an untimed lead-in pass of
+ * GPU_LEAD_IN × burst dispatches in the same command buffer (no idle gap, so the timed pass runs at working clock).
+ */
+export async function gpuDispatch(r: GpuRig, burst: number): Promise<number> {
   const enc = r.device.createCommandEncoder();
+  const lead = enc.beginComputePass();
+  lead.setPipeline(r.pipeline);
+  lead.setBindGroup(0, r.bind);
+  for (let i = 0; i < burst * GPU_LEAD_IN; i++) lead.dispatchWorkgroups(GPU_GROUPS);
+  lead.end();
   const pass = enc.beginComputePass({ timestampWrites: { querySet: r.query, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } });
   pass.setPipeline(r.pipeline);
   pass.setBindGroup(0, r.bind);
@@ -120,7 +137,7 @@ export async function measureGpuReference(
     }
     samplesMs.push(elapsed);
   }
-  return { burst, warmupMs, samplesMs };
+  return { burst, leadIn: GPU_LEAD_IN, warmupMs, samplesMs };
 }
 
 export async function calibrate(reps = 5): Promise<Calibration> {

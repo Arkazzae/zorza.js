@@ -167,7 +167,10 @@ function processName(command: string): string {
   return name.slice(0, 60);
 }
 
-/** Our own processes: this driver and the Chrome instance of this launch (its profile path is in every helper's command line). */
+/**
+ * Our own processes: this driver and the Chrome instance of this launch (its profile path is in every helper's command
+ * line), with the display server a wrapper starts for it (tools/chrome-xvfb.sh keeps its authority file in the profile).
+ */
 const isOurs = (pid: number, command: string, profile: string): boolean => pid === process.pid || command.includes(profile);
 
 /** Average CPU cores other processes used between two snapshots, with the busiest of them. */

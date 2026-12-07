@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { foreignGamescope, linuxDirtyReasons, linuxIdleGpu, parseCpuPressure, parseNvidiaReading, pressureBetween, workingSmClocks, type GpuSample, type LinuxTelemetry } from '../../tools/bench/machine.ts';
+import {
+  drmCards, foreignGamescope, linuxDirtyReasons, linuxIdleGpu, parseCpuPressure, parseDrmBusy, parseNvidiaReading, pressureBetween, workingSmClocks,
+  type GpuSample, type LinuxTelemetry,
+} from '../../tools/bench/machine.ts';
 
 test('NVIDIA clock readings preserve per-device zero utilization and unavailable data', () => {
   assert.deepEqual(parseNvidiaReading('0, 2490, 0'), { index: 0, smMHz: 2490, busyPercent: 0 });
@@ -66,4 +69,27 @@ test('a quiet clock reference detects throttling across a full run with no loade
   assert.deepEqual(linuxDirtyReasons({ ...telemetry, referenceSmMHz: { 0: 2400 } }), [
     'GPU 0 SM clock 75.00 % of working clock during load (1800 MHz vs 2400 MHz)',
   ]);
+});
+
+test('amdgpu load comes from each card\'s gpu_busy_percent, not from connectors or other entries', () => {
+  assert.equal(parseDrmBusy('3\n'), 3);
+  assert.equal(parseDrmBusy('100'), 100);
+  assert.equal(parseDrmBusy('101'), null);
+  assert.equal(parseDrmBusy(''), null);
+  assert.equal(parseDrmBusy('N/A'), null);
+  assert.deepEqual(drmCards(['card1', 'card0-DP-1', 'renderD128', 'card0', 'card1-HDMI-A-1', 'version', 'card10']), [0, 1, 10]);
+});
+
+test('load without clocks (amdgpu) gives the idle GPU, the busiest card, and no clock reasons', () => {
+  const samples: GpuSample[] = [];
+  const sample = (phase: GpuSample['phase'], busyPercent: number, index: number): void => {
+    samples.push({ phase, smMHz: null, busyPercent, index, atMs: samples.length * 100 });
+  };
+  sample('idle', 3, 0); sample('idle', 3, 1); sample('idle', 4, 0); sample('idle', 18, 1); sample('idle', 20, 1);
+  sample('reference', 99, 0); sample('gpu', 97, 0); sample('gpu', 40, 0); sample('load', 70, 0);
+  const telemetry: LinuxTelemetry = { cpuPressure: null, gpu: { intervalMs: 100, samples, error: null }, gamescope: { foreignPids: [], error: null } };
+  // Another process on the second card counts: a launch is clean only when every GPU was idle.
+  assert.equal(linuxIdleGpu(samples), 18);
+  assert.deepEqual(workingSmClocks(samples), {});
+  assert.deepEqual(linuxDirtyReasons(telemetry), []);
 });
