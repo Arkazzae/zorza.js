@@ -11,7 +11,8 @@
 // cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
 // (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
 // fails here, at load, naming what and where (programs.ts unsupportedFeatures): particles, display-space fog on the
-// 8-bit profile, and the material features unsupportedFeatures lists.
+// 8-bit profile, glass that is rough, under display-space fog or on the 8-bit profile, and the material features
+// unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -30,8 +31,8 @@ import { checkMorphWeights, morphTables } from '../morph.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
-  buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, geometryFeatures, materialFeatures, materialGroupKeys,
-  materialSamplerState, sampledFormat, samplerKey, type MaterialSet, type SamplerState,
+  ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, materialFeatures, materialGroupKeys, materialSamplerState, sampledFormat, samplerKey, type MaterialSet, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
@@ -65,6 +66,9 @@ export interface GlMaterialGroup {
   /** KHR_materials_specular's weight and colour textures (one texture for both when one image holds them), or null. */
   readonly specular: GlTexture | null;
   readonly specularColor: GlTexture | null;
+  /** Glass's transmission (R) and thickness (G) maps, or null (FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP). */
+  readonly transmission: GlTexture | null;
+  readonly thickness: GlTexture | null;
   readonly sampler: WebGLSampler;
 }
 
@@ -133,6 +137,8 @@ export interface GlRenderScene {
   readonly environment: GlEnvironmentBinding;
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
+  /** A blended material is glass: its items in view split the frame too (dynamic-draws.ts blendedGlassVisible). */
+  readonly hasBlendedGlass: boolean;
   /** What asks its frames to split the main pass (gl/renderer.ts renderFrame; test switches for now). */
   readonly split: SplitRequest;
   /** Its variant table (GlPrograms.variants, or customVariants with a custom environment), what its draws name. */
@@ -148,15 +154,24 @@ export interface GlRenderScene {
 const GL_REFUSES = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
 
 /** Content and options the renderer cannot draw yet: fails naming the first one found. */
-function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }, rangeCompressed: boolean): void {
+function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }, rangeCompressed: boolean, knobs: QualityKnobs): void {
   // Display-space fog writes display RGB into the scene target, which only the float one holds as such.
   if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb' && rangeCompressed) {
     fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
   }
   if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
+  const displayFog = opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb';
   for (const [i, m] of content.materials.entries()) {
-    const problem = unsupportedFeatures(materialFeatures(m));
-    if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
+    const word = materialFeatures(m), what = `createScene: material ${i} (${m.name})`;
+    const problem = unsupportedFeatures(word);
+    if (problem !== null) fail(`${what} needs ${problem}, ${GL_REFUSES}`);
+    if ((word & FEATURE_GLASS) === 0) continue;
+    // Glass refracts the frame's opaque capture (ARCHITECTURE §20), drawn so far for smooth glass in a float target.
+    if (rangeCompressed) fail(`${what} is glass, which needs float colour targets on WebGL 2 (EXT_color_buffer_float), not offered here`);
+    if (knobs.opaqueColor !== 'exact') fail(`${what} is glass under knobs.opaqueColor 'previous' (its fallback), ${GL_REFUSES}`);
+    if (displayFog) fail(`${what} is glass under display-space fog (SceneOptions.fog.space 'srgb'), ${GL_REFUSES}`);
+    // forward-pass.ts's rough glass reads opaqueColor's mip chain (glass-mip-pass.ts).
+    if (m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1) fail(`${what} is rough glass (roughnessFactor ${m.roughnessFactor}), ${GL_REFUSES}`);
   }
 }
 
@@ -307,7 +322,7 @@ export async function buildGlScene(
 ): Promise<GlRenderScene> {
   const t0 = performance.now();
   const content = resolveContent(source);
-  checkContent(content, opts, host.programs.rangeCompressed);
+  checkContent(content, opts, host.programs.rangeCompressed, host.knobs);
   checkStatics(content);
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
@@ -389,6 +404,9 @@ async function fillGlScene(
         // An unlit material samples no specular texture (its program declares none).
         specular: m.unlit ? null : pick(m.specular?.texture, 'specular', 'rgba8unorm-srgb'),
         specularColor: m.unlit ? null : pick(m.specular?.colorTexture, 'specular', 'rgba8unorm-srgb'),
+        // Glass maps are linear, as on WebGPU (materials.ts makeMaterialGroup: whiteLinear's format).
+        transmission: tables.featuresOf[i] & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
+        thickness: tables.featuresOf[i] & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
         sampler: samplerFor(host, sampler),
       });
     }
@@ -471,6 +489,7 @@ async function fillGlScene(
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
     ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment,
+    hasBlendedGlass: materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
     variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
     dynamicResources: { pipelines: environment.ggx ? host.programs.customVariants : host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,

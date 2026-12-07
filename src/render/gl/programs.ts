@@ -18,8 +18,8 @@ import { FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, type ForwardG
 import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
 import { FrameStruct } from '../frame-uniforms.ts';
 import {
-  ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_MIRROR, FEATURE_MORPH,
-  FEATURE_SECONDARY_UV, FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP,
+  ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPERSION, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
+  FEATURE_GLASS_FALLBACK, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP,
   SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
   UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
@@ -33,10 +33,11 @@ export const POST_BINDING = 1;
 
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR
-  | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV | FEATURE_DISPLAY_COLOR;
+  | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV | FEATURE_DISPLAY_COLOR | FEATURE_GLASS | FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP;
 
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [
-  [FEATURE_GLASS, 'transmission (glass)'],
+  [FEATURE_DISPERSION, 'dispersion (glass)'],
+  [FEATURE_GLASS_FALLBACK, 'the glass fallback'],
 ];
 
 /**
@@ -112,6 +113,8 @@ export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: bo
 /** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
 export function optionsOf(word: number, layout: number, alpha: number, customEnvironment = false): ForwardGlslOptions {
   const unlit = (word & UNLIT) !== 0, lit = !unlit, specular = (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT;
+  // An unlit material is never glass (materials.ts hasGlass).
+  const glass = lit && (word & FEATURE_GLASS) !== 0;
   return {
     skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, alpha, unlit,
     mapBase: (word & TEX_BASE) !== 0, mapNormal: lit && (word & TEX_NORMAL) !== 0, mapOrm: lit && (word & TEX_ORM) !== 0,
@@ -121,10 +124,12 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     vertexColor: (word & FEATURE_COLORS) !== 0, morph: (word & FEATURE_MORPH) !== 0, additive: (word & FEATURE_ADDITIVE) !== 0,
     customEnvironment: lit && customEnvironment, fog: (word & FEATURE_FOG) !== 0, displayColor: (word & FEATURE_DISPLAY_COLOR) !== 0, baseUv: (word & FEATURE_BASE_UV) !== 0 && (word & TEX_BASE) !== 0,
     secondaryUv: (word & FEATURE_SECONDARY_UV) !== 0,
-    // KHR_materials_specular changes lit shading only (materials.ts materialSpecular excludes unlit materials).
-    specular: lit && specular !== 0,
+    // KHR_materials_specular changes lit shading only (materials.ts materialSpecular excludes unlit materials). Glass
+    // takes the specular text, as forward.wgsl.ts forwardGlassWgsl does: its transmission reads the dielectric's f0.
+    specular: lit && (specular !== 0 || glass),
     mapSpecular: lit && (specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS),
     mapSpecularColor: lit && (specular === SPECULAR_COLOR_MAP || specular === SPECULAR_BOTH_MAPS),
+    glass, mapTransmission: glass && (word & FEATURE_TRANSMISSION_MAP) !== 0, mapThickness: glass && (word & FEATURE_THICKNESS_MAP) !== 0,
   };
 }
 
@@ -135,7 +140,8 @@ export function forwardKey(o: ForwardGlslOptions): number {
     | (o.vertexColor ? 4096 : 0) | (o.morph ? 8192 : 0) | (o.additive ? 16384 : 0)
     | (o.specular ? 32768 : 0) | (o.mapSpecular ? 65536 : 0) | (o.mapSpecularColor ? 131072 : 0) | (o.fog ? 262144 : 0)
     | (o.baseUv ? 524288 : 0) | (o.secondaryUv ? 1048576 : 0)
-    | (o.customEnvironment ? 2097152 : 0) | (o.displayColor ? 4194304 : 0);
+    | (o.customEnvironment ? 2097152 : 0) | (o.displayColor ? 4194304 : 0)
+    | (o.glass ? 8388608 : 0) | (o.mapTransmission ? 16777216 : 0) | (o.mapThickness ? 33554432 : 0);
 }
 
 /** The depth program's number: skinned, per-axis scale, mask, morph targets. */

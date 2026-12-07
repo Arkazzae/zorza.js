@@ -5,7 +5,7 @@
 // (shaders/stretch.wgsl.ts), opaque, alpha-masked and blended. Lit surfaces take every light of the scene through
 // the flat light walk, point, spot and directional, with their shadow maps (shadow-sample.glsl.ts), and the default
 // studio environment: its prefiltered cube for specular and the scene's ambient cube (the environment's irradiance
-// and the hemisphere) for diffuse.
+// and the hemisphere) for diffuse. Smooth glass (GLASS) refracts the frame's opaqueColor as the WGSL glass text does.
 // Each function below names the WGSL function whose arithmetic it repeats.
 //
 // Per-draw data comes as on WebGPU from the instance records, read from tables (src/render/gl/tables.ts): the
@@ -18,8 +18,9 @@ import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } fro
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
-  MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_SECONDARY_UV, REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
+  MB_NORMAL_HANDED, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
+  MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SECONDARY_UV,
+  REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
   UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR,
 } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
@@ -77,6 +78,14 @@ export interface ForwardGlslOptions {
   /** Which specular textures it samples: the weight (A) and the colour (RGB); one image may be both. */
   readonly mapSpecular: boolean;
   readonly mapSpecularColor: boolean;
+  /**
+   * The engine's glass (FEATURE_GLASS, ARCHITECTURE §20): KHR_materials_transmission and _volume refracting the frame's
+   * opaqueColor, as forward.wgsl.ts forwardGlassWgsl's exact text does (specular on); with its transmission and
+   * thickness maps (FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP).
+   */
+  readonly glass: boolean;
+  readonly mapTransmission: boolean;
+  readonly mapThickness: boolean;
 }
 
 /** The vertex input location of the secondary UV stream (after the layout tables' five; vertex.ts points it). */
@@ -106,8 +115,17 @@ export const UNIT_SPECULAR = 16;
 export const UNIT_SPECULAR_COLOR = 17;
 /** A custom environment's split-sum BRDF table (environment-bake.ts), sampled when frame.post.w says one is bound. */
 export const UNIT_ENV_BRDF = 18;
+/** Glass: its transmission (R) and thickness (G) maps, and the frame's opaqueColor, which its transmission refracts. */
+export const UNIT_TRANSMISSION = 19;
+export const UNIT_THICKNESS = 20;
+export const UNIT_OPAQUE_COLOR = 21;
 /** Units the forward programs use. */
-export const FORWARD_UNITS = 19;
+export const FORWARD_UNITS = 22;
+/**
+ * The most samplers one forward fragment stage declares: a lit glass program with every map, a custom environment,
+ * lightmaps and shadows. WebGL 2 promises 16 (MAX_TEXTURE_IMAGE_UNITS); gl-glass.test.ts counts them.
+ */
+export const FRAGMENT_SAMPLERS = 16;
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */
 export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
@@ -116,6 +134,7 @@ export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['emissiveTex', UNIT_EMISSIVE], ['lights', UNIT_LIGHTS], ['envCube', UNIT_ENVIRONMENT], ['ambientCube', UNIT_AMBIENT],
   ['shadowAtlas', UNIT_SHADOW], ['lightmaps', UNIT_LIGHTMAPS], ['morphDeltas', UNIT_MORPH_DELTAS], ['morphBlocks', UNIT_MORPH_BLOCKS],
   ['specularTex', UNIT_SPECULAR], ['specularColorTex', UNIT_SPECULAR_COLOR], ['envBrdf', UNIT_ENV_BRDF],
+  ['transmissionTex', UNIT_TRANSMISSION], ['thicknessTex', UNIT_THICKNESS], ['opaqueColor', UNIT_OPAQUE_COLOR],
 ];
 
 function defines(o: ForwardGlslOptions): string {
@@ -141,6 +160,9 @@ function defines(o: ForwardGlslOptions): string {
   if (o.specular) d.push('#define SPECULAR');
   if (o.mapSpecular) d.push('#define MAP_SPECULAR');
   if (o.mapSpecularColor) d.push('#define MAP_SPECULAR_COLOR');
+  if (o.glass) d.push('#define GLASS');
+  if (o.mapTransmission) d.push('#define MAP_TRANSMISSION');
+  if (o.mapThickness) d.push('#define MAP_THICKNESS');
   d.push(`#define ALPHA ${o.alpha}`);
   return d.join('\n');
 }
@@ -207,6 +229,9 @@ flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask
 #ifdef SECONDARY_UV
 ${q} vec2 v_secondaryUv;
 #endif
+#ifdef GLASS
+flat ${q} vec3 v_modelScale;  // the instance's scale on each axis: the volume's thickness in world units
+#endif
 `;
 
 /**
@@ -248,9 +273,16 @@ void main() {
   n = n * s3;
   t = t * s3;
 #endif
+#ifdef GLASS
+  // forward.wgsl.ts forwardGlassWgsl: three.js's model axis lengths, the uniform scale and any per-axis ratios.
+  v_modelScale = vec3(abs(f.ps.w));
+#endif
 #ifdef STRETCH
   // stretch.wgsl.ts stretchFrame: position r ⊙ p, normal n ⊙ cofactor(r) · m, tangent r ⊙ t, sign × m.
   vec3 r = texelFetch(transforms, tableCoord(stretchBase + f.inst.transform), 0).xyz;
+#ifdef GLASS
+  v_modelScale *= abs(r);
+#endif
   float m = ((r.x < 0.0) != (r.y < 0.0)) != (r.z < 0.0) ? -1.0 : 1.0;
   local = local * r;
   n = n * vec3(r.y * r.z, r.x * r.z, r.x * r.y) * m;
@@ -309,6 +341,12 @@ uniform sampler2D specularTex;
 #ifdef MAP_SPECULAR_COLOR
 uniform sampler2D specularColorTex;
 #endif
+#ifdef MAP_TRANSMISSION
+uniform sampler2D transmissionTex;
+#endif
+#ifdef MAP_THICKNESS
+uniform sampler2D thicknessTex;
+#endif
 ${TABLE_GLSL}
 ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}
 #if !defined(UNLIT) || defined(FOG)
@@ -356,6 +394,12 @@ struct Surface {
 #ifdef SPECULAR
   // KHR_materials_specular: the dielectric's f0 (rgb) and f90, its specular weight (a)
   vec4 specular;
+#endif
+#ifdef GLASS
+  vec4 glass;  // transmission, thickness, 1 / attenuation distance, ior
+  float transmissionRoughness;
+  vec3 attenuation;
+  vec3 thicknessScale;
 #endif
 };
 
@@ -510,6 +554,32 @@ Surface sampleSurface(bool front) {
     s.specular = vec4(min(factor.rgb * specularColor, vec3(1.0)) * specularWeight, specularWeight);
   }
 #endif
+#ifdef GLASS
+  {
+    // forward.wgsl.ts GLASS_SAMPLE: the material's glass block, region ${REGION_GLASS}·N + slot, and its maps' placements,
+    // region ${REGION_GLASS_PLACEMENT}·N + slot, sampled before the mask test.
+    MaterialParams g = readMaterial(${REGION_GLASS}u * blocks + v_ids.x);
+    s.glass = g.baseColor;
+    s.transmissionRoughness = clamp(mp.pbr.x * orm.g, 0.0, 1.0);
+    s.attenuation = g.emissive.rgb;
+    s.thicknessScale = g.pbr.xyz;
+#if defined(MAP_TRANSMISSION) || defined(MAP_THICKNESS)
+    MaterialParams gp = readMaterial(${REGION_GLASS_PLACEMENT}u * blocks + v_ids.x);
+#endif
+#ifdef MAP_TRANSMISSION
+    {
+      vec4 l = ${m('gp', MG_TRANSMISSION_LINEAR, 4)};
+      s.glass.x *= texture(transmissionTex, vec2(dot(l.xy, uv), dot(l.zw, uv)) + ${m('gp', MG_TRANSMISSION_OFFSET, 2)}).r;
+    }
+#endif
+#ifdef MAP_THICKNESS
+    {
+      vec4 l = ${m('gp', MG_THICKNESS_LINEAR, 4)};
+      s.glass.y *= texture(thicknessTex, vec2(dot(l.xy, uv), dot(l.zw, uv)) + ${m('gp', MG_THICKNESS_OFFSET, 2)}).g;
+    }
+#endif
+  }
+#endif
   return s;
 }
 
@@ -557,6 +627,37 @@ vec3 customEnvironment(Surface s, vec3 N, vec3 V, float NoV, float alpha, float 
 }
 #endif
 
+#ifdef GLASS
+uniform sampler2D opaqueColor;
+
+// forward.wgsl.ts glassRefraction refractedColor: refract at the front interface, travel the declared thickness to the
+// far side and read opaqueColor where that point lands. GL's window rows count up from the bottom, as do opaqueColor's
+// (a blit of the scene target) and gl_FragCoord's, so the exit pixel is NDC · ½ + ½ without WebGPU's turned-over y.
+vec3 refractedColor(Surface s, vec3 V, float NoV) {
+  float weight = s.glass.x * (1.0 - s.metallic);
+  if (weight <= 0.0 || s.glass.w == 0.0) { return vec3(0.0); }
+  vec3 direction = refract(-V, s.n, 1.0 / s.glass.w);
+  vec3 ray = direction * (s.glass.y * v_modelScale * s.thicknessScale);
+  vec4 exitClip = frame.viewProj * vec4(v_world + ray, 1.0);
+  vec2 pixel = gl_FragCoord.xy;
+  if (s.glass.y > 0.0 && exitClip.w > 0.0) {
+    pixel = (exitClip.xy / exitClip.w * 0.5 + 0.5) * frame.viewport.xy;
+  }
+  // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
+  vec2 uv = clamp(pixel, vec2(0.5), frame.viewport.xy - 0.5) / vec2(textureSize(opaqueColor, 0));
+  float lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * s.glass.w - 2.0, 0.0, 1.0);
+  vec3 background = textureLod(opaqueColor, uv, lod).rgb;
+  vec3 attenuation = vec3(1.0);
+  float distance = length(ray);
+  if (distance > 0.0 && s.glass.z > 0.0) {
+    attenuation = pow(s.attenuation, vec3(min(distance * s.glass.z, 1e20)));
+  }
+  // The integrated Fresnel share reflected by the dielectric is unavailable for transmission.
+  vec3 reflection = clamp(envBRDFApproxSpecular(s.specular.rgb, s.specular.a, s.roughness, NoV), vec3(0.0), vec3(1.0));
+  return background * attenuation * s.base * (vec3(1.0) - reflection) * weight;
+}
+#endif
+
 // forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without clusters: the flat walk of the
 // local lights, which visits every light in index order as the clustered walk does, with their shadows.
 vec3 shadeSurface(Surface s) {
@@ -576,10 +677,20 @@ vec3 shadeSurface(Surface s) {
   vec3 f0 = mix(vec3(DIELECTRIC_F0), s.base, s.metallic);
 #define LIGHT_BRDF(L, NoL) brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)
 #endif
-  vec3 diffuseColor = s.base * (1.0 - s.metallic);
+#ifdef GLASS
+  // Transmitted light is not diffused: the glass's diffuse share is what it does not transmit.
+  float diffuseShare = 1.0 - s.glass.x;
+#else
+  float diffuseShare = 1.0;
+#endif
+  vec3 diffuseColor = s.base * (1.0 - s.metallic) * diffuseShare;
   vec3 ms = energyCompensation(f0, specularAlbedo(NoV, s.roughness));
 
+#ifdef GLASS
+  vec3 direct = refractedColor(s, V, NoV);
+#else
   vec3 direct = vec3(0.0);
+#endif
   uint count = frame.counts.x;
   for (uint li = 0u; li < count; li++) {
     vec4 posRange = uintBitsToFloat(texelFetch(lights, tableCoord(li * 4u), 0));
@@ -635,7 +746,7 @@ vec3 shadeSurface(Surface s) {
 #ifdef CUSTOM_ENV
   {
 #ifdef SPECULAR
-    vec3 indirect = customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, s.specular.rgb, s.specular.a);
+    vec3 indirect = customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse * diffuseShare, s.specular.rgb, s.specular.a);
 #else
     vec3 indirect = customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, vec3(DIELECTRIC_F0), 1.0);
 #endif

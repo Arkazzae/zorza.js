@@ -275,7 +275,7 @@ async function main(): Promise<void> {
       at: params.has('at') ? Number(params.get('at')) : hold / 60,
     })],
     ['daylight', buildDaylightScene],
-    ['glass', () => buildGlassScene(params.get('track') === 'still', Number(params.get('dispersion') ?? 0))],
+    ['glass', () => buildGlassScene(params.get('track') === 'still', Number(params.get('dispersion') ?? 0), params.get('glasssmooth') === '1')],
   ]);
   const build = builders.get(sceneName);
   // A typeof test, not a truthiness test, and every call of `build` below in this function, not in a closure:

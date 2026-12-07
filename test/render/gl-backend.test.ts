@@ -202,8 +202,17 @@ test('webgl2: spawning past the capacity grows the tables; every instance still 
 test('webgl2: content the renderer cannot draw fails at load, naming it and the backend; nothing of the scene stays', async () => {
   const { engine } = await start();
   const before = [engine.stats.bufferBytes, engine.stats.textureBytes];
-  await assert.rejects(engine.createScene(content({ name: 'pane', glass: { transmissionFactor: 1 } })),
-    /createScene: material 0 \(pane\) needs transmission \(glass\), which the WebGL 2 renderer does not draw yet; use the WebGPU backend/);
+  // Glass is drawn smooth, in a float target, without dispersion or display-space fog so far (gl-glass.test.ts).
+  const smooth = { name: 'pane', roughnessFactor: 0, glass: { transmissionFactor: 1, thicknessFactor: 1 } };
+  await assert.rejects(engine.createScene(content({ ...smooth, glass: { ...smooth.glass, dispersion: 1 } })),
+    /createScene: material 0 \(pane\) needs dispersion \(glass\), which the WebGL 2 renderer does not draw yet; use the WebGPU backend/);
+  await assert.rejects(engine.createScene(content({ ...smooth, roughnessFactor: 0.2 })),
+    /createScene: material 0 \(pane\) is rough glass \(roughnessFactor 0\.2\), which the WebGL 2 renderer does not draw yet/);
+  await assert.rejects(engine.createScene(content(smooth), { fog: { color: [1, 1, 1], density: 0.1, space: 'srgb' } }),
+    /createScene: material 0 \(pane\) is glass under display-space fog/);
+  const eightBit = await start(['EXT_color_buffer_float']);
+  await assert.rejects(eightBit.engine.createScene(content(smooth)), /material 0 \(pane\) is glass, which needs float colour targets on WebGL 2/);
+  eightBit.engine.destroy();
   await assert.rejects(engine.createScene(content(), { particles: [] }), /SceneOptions\.particles is particles/);
   assert.deepEqual([engine.stats.bufferBytes, engine.stats.textureBytes], before);
   // A custom environment is checked as on WebGPU (gl-environment.test.ts bakes one).

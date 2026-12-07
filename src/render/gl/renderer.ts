@@ -2,8 +2,9 @@
 // interface. A frame does on GL what renderer.ts renderFrame does on WebGPU for the content gl/scene.ts accepts:
 // the same camera update and frame uniform, the same dynamic set prepare (cull, sort, draw list, uploads through
 // the set's GL stores), then one pass over the draw list into a scene-linear target, with the scene's points and
-// lines (gl/lines.ts) between its opaque and blended items, and the output pass to the canvas. On request
-// (SceneCore.split) that pass splits around a blit of its colour into opaqueColor, as forward-pass.ts splits on WebGPU.
+// lines (gl/lines.ts) between its opaque and blended items, and the output pass to the canvas. With glass in view, and
+// on request (SceneCore.split), that pass splits around a blit of its colour into opaqueColor, which the glass refracts,
+// as forward-pass.ts splits on WebGPU.
 // Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
@@ -16,8 +17,8 @@
 // mix, auto exposure, vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the depth
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
-// Not drawn yet, and refused or reported instead of drawn wrongly: glass, particles, hooked materials and scene edits;
-// without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
+// Not drawn yet, and refused or reported instead of drawn wrongly: rough glass, dispersion, particles, hooked materials and scene edits;
+// without EXT_color_buffer_float also glass, custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
 import { EngineError, fail } from '../../core/assert.ts';
@@ -30,8 +31,9 @@ import {
 import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
-  FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
+  FORWARD_UNITS, FRAGMENT_SAMPLERS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
   UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
+  UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
@@ -124,7 +126,7 @@ function checkLimits(gl: WebGL2RenderingContext): void {
   };
   // The vertex stage's tables (instances, transforms, draw order, joints) and the morph tables.
   limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS + 2);
-  limit('MAX_TEXTURE_IMAGE_UNITS', FORWARD_UNITS - UNIT_MATERIALS);
+  limit('MAX_TEXTURE_IMAGE_UNITS', FRAGMENT_SAMPLERS);
   limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', UNIT_DOF + 1);
   limit('MAX_UNIFORM_BLOCK_SIZE', FrameFogStruct.size);
 }
@@ -154,6 +156,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let opaqueFbo: WebGLFramebuffer | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
+  let opaqueSampler: WebGLSampler | null = null;
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
 
   function deleteObjects(): void {
@@ -168,6 +171,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.deleteSampler(shadowSampler);
       gl.deleteSampler(lutSampler);
       gl.deleteSampler(sceneSampler);
+      gl.deleteSampler(opaqueSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
     environments?.close(record.lost);
@@ -176,7 +180,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (bloom !== null) deleteGlBloom(bloom, record.lost);
     if (dof !== null) deleteGlDof(dof, record.lost);
     samplers.clear();
-    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; bloom = null;
+    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; bloom = null;
     dof = null;
   }
 
@@ -247,6 +251,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     gl.samplerParameteri(sceneSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.samplerParameteri(sceneSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.samplerParameteri(sceneSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // Glass reads opaqueColor through it (forward-pass.ts's 'opaque colour' sampler): clamped, trilinear.
+    opaqueSampler = gl.createSampler() ?? fail('WebGL could not create the opaque colour sampler (context lost?)');
+    gl.samplerParameteri(opaqueSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.samplerParameteri(opaqueSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(opaqueSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(opaqueSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     // Render scale (post-chain.ts): the targets hold the tier's largest scale; dynamic resolution moves between its
     // bounds on the frame-time controller (no timestamp queries on WebGL 2), else PostSettings.renderScale applies.
     const maxScale = Math.min(1, Math.max(0.1, knobs.maxRenderScale));
@@ -412,6 +422,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (mg.emissive !== null) bindMaterialTexture(UNIT_EMISSIVE, mg.emissive.handle, mg.sampler);
           if (mg.specular !== null) bindMaterialTexture(UNIT_SPECULAR, mg.specular.handle, mg.sampler);
           if (mg.specularColor !== null) bindMaterialTexture(UNIT_SPECULAR_COLOR, mg.specularColor.handle, mg.sampler);
+          if (mg.transmission !== null) bindMaterialTexture(UNIT_TRANSMISSION, mg.transmission.handle, mg.sampler);
+          if (mg.thickness !== null) bindMaterialTexture(UNIT_THICKNESS, mg.thickness.handle, mg.sampler);
         }
         const l = g.layout[geo], f = g.indexFormat[geo], k = l * 2 + f;
         if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f); }
@@ -566,7 +578,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
       const v = camera.view, ortho = camera.proj[15] !== 0;
       prepareDynamic(
-        dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], false,
+        dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
         ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
       );
       const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
@@ -627,11 +639,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
       const shadowTriangles = drawShadows(scene);
 
-      // Whether the main pass splits around an opaque colour capture (forward-pass.ts prepareSplit): only on request
-      // here, the glass not being drawn on WebGL 2. Never under knobs.opaqueColor 'previous'. A depth request splits
-      // too; part A's depth stays in the scene target's samples, there being no part-B reader on WebGL 2.
+      // Whether the main pass splits around an opaque colour capture (forward-pass.ts prepareSplit): on a frame with glass
+      // in view that draws it, and on request. Never under knobs.opaqueColor 'previous'. A depth request splits too;
+      // part A's depth stays in the scene target's samples, there being no part-B reader on WebGL 2.
       const req = scene.split;
-      const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show);
+      const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
+      const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show || (glassInView && !req.skipBlended));
       const opaque = split ? fitOpaque() : null, shown = req.show ? opaque : null;
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
@@ -692,6 +705,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
+        // What the glass refracts (forward.glsl.ts refractedColor), bound before part B.
+        gl.activeTexture(gl.TEXTURE0 + UNIT_OPAQUE_COLOR);
+        gl.bindTexture(gl.TEXTURE_2D, opaque!.handle);
+        gl.bindSampler(UNIT_OPAQUE_COLOR, opaqueSampler);
         if (!skip) {
           triangles += drawList(scene, dyn.glassStart, dyn.opaqueEnd);
           gl.disable(gl.CULL_FACE);

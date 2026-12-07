@@ -6,7 +6,9 @@ import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishCont
 import { builder, finish, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';
 
-export async function buildGlassScene(still = false, dispersion = 0): Promise<DemoScene> {
+/** `smooth`: every pane at roughness 0, which reads opaqueColor's level 0 alone (no mip chain). */
+export async function buildGlassScene(still = false, dispersion = 0, smooth = false): Promise<DemoScene> {
+  const rough = (r: number): number => (smooth ? 0 : r);
   const c = contentBuilder();
   const backdrop = addTexture(c, await bitmapTexture(
     'checkered backdrop', 'baseColor', 192, checker(12, 192, [230, 229, 200], [43, 62, 115]),
@@ -26,11 +28,11 @@ export async function buildGlassScene(still = false, dispersion = 0): Promise<De
   const wall = addMaterial(c, { name: 'backdrop', baseColorTexture: backdrop, unlit: true });
   const marker = addMaterial(c, { name: 'vertical markers', baseColorFactor: srgb(236, 132, 81), unlit: true });
   const thin = addMaterial(c, {
-    name: 'frosted sheet', baseColorFactor: [0.76, 0.94, 1, 1], roughnessFactor: 0.58, doubleSided: true,
+    name: 'frosted sheet', baseColorFactor: [0.76, 0.94, 1, 1], roughnessFactor: rough(0.58), doubleSided: true,
     glass: { transmissionFactor: 0.96 },
   });
   const volume = addMaterial(c, {
-    name: 'tinted volume', roughnessFactor: 0.08, ior: 1.65,
+    name: 'tinted volume', roughnessFactor: rough(0.08), ior: 1.65,
     glass: {
       transmissionFactor: 1, thicknessFactor: 1.4, dispersion, attenuationColor: [0.42, 0.91, 0.72], attenuationDistance: 1.1,
       transmissionTexture: moving, thicknessTexture: moving,
@@ -39,11 +41,11 @@ export async function buildGlassScene(still = false, dispersion = 0): Promise<De
   });
   const cutout = addMaterial(c, {
     name: 'masked pane', alphaMode: 'mask', baseColorTexture: mask, baseColorFactor: [0.89, 0.83, 1, 1],
-    roughnessFactor: 0.1, doubleSided: true, ior: 1.44, glass: { transmissionFactor: 1, thicknessFactor: 0.5 },
+    roughnessFactor: rough(0.1), doubleSided: true, ior: 1.44, glass: { transmissionFactor: 1, thicknessFactor: 0.5 },
   });
   const blended = addMaterial(c, {
     name: 'blended volume', alphaMode: 'blend', baseColorFactor: [1, 0.67, 0.47, 0.65],
-    roughnessFactor: 0.13, glass: { transmissionFactor: 0.84, thicknessFactor: 1 },
+    roughnessFactor: rough(0.13), glass: { transmissionFactor: 0.84, thicknessFactor: 1 },
   });
 
   const panel = (name: string, w: number, h: number, material: number): number => {
