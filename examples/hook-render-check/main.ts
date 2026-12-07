@@ -18,6 +18,7 @@
 //   params masked  the same on the alpha-masked flag: the hooked mask depth pipelines read the values too;
 //   params colour  a surface hook scaling the base colour by params.tint (0.5 on one material, (1, 0.5, 0.25) on
 //               the other), against the factors scaled.
+// And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
 // Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
 // Statics are not merged in either scene, so the unhooked one draws the same way. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-render-check/index.html --frames 3
@@ -65,13 +66,15 @@ function content(flagMaterial: Record<string, unknown>, at: Placement, secondMat
  * One frame of a scene: a fresh engine at `tier`, FRAMES frames of FIXED_DT, the dynamic flag at y `dynamicY(frame)`
  * before each, and the canvas read right after the last.
  */
-/** Pipelines the last render compiled inside a frame, and the draw calls of its last frame. */
-let late = 0, draws = 0;
+/** Pipelines the last render compiled inside a frame, and the draw calls (all, and the dynamic list's) of its last frame. */
+let late = 0, draws = 0, dynamicDraws = 0;
 
 /** What a render does besides placing the dynamic flag: its material (an index), and a call before each frame. */
 interface Extra {
   readonly material?: number;
   readonly frame?: (scene: Scene, time: number) => void;
+  /** A second dynamic flag, at x 2, with this material. */
+  readonly also?: number;
 }
 
 async function render(
@@ -87,6 +90,7 @@ async function render(
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
     const h = scene.spawn(1, { ...(at.castShadows === false ? { castShadows: false } : {}), ...(extra.material !== undefined ? { materials: [extra.material] } : {}) });
+    if (extra.also !== undefined) scene.spawn(1, { position: [2, 0, 0], materials: [extra.also] });
     let pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
       // The time the frame draws with: the clock steps before drawing (src/core/clock.ts tick).
@@ -98,6 +102,7 @@ async function render(
     }
     late = engine.stats.lateCompiles;
     draws = engine.stats.drawCalls;
+    dynamicDraws = engine.stats.dynamicDraws;
     scene.destroy();
     return pixels!;
   } finally {
@@ -199,6 +204,14 @@ async function main(): Promise<void> {
       if (c.second) check(`${tier}: ${c.name}: as many draws as without the hook`, hookedDraws === draws, { hooked: hookedDraws, plain: draws });
     }
   }
+  // Materials that differ only in their hook values batch: two dynamic flags, one on each, are one draw of the dynamic
+  // list, as two flags of one material without a hook are.
+  const pair = { lift: [0, 1, 0] };
+  await render('medium', content({ hook: 'lift', hookParams: { ...pair, k: 0 } }, { y: 0 }, { hook: 'lift', hookParams: { ...pair, k: 0.25 } }),
+    { hooks: [lift('lift')] }, () => 0, { y: 0 }, undefined, { material: 1, also: 2 });
+  const hookedPair = dynamicDraws;
+  await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 }, undefined, { material: 1, also: 1 });
+  check('two materials that differ only in hook values draw as one', hookedPair === dynamicDraws, { hooked: hookedPair, plain: dynamicDraws });
   // The checks would pass on frames that never show a hooked flag: the flag, its colour and its shadow must be in view.
   const none = await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 });
   const moved = await render('medium', content({}, { y: 0.5 }), {}, () => 0.5, { y: 0 });

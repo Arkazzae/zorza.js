@@ -19,34 +19,14 @@
 
 import { fail } from '../../core/assert.ts';
 import { scalarOf, sameType, type Expr, type FnDecl, type GlobalDecl, type HookModule, type ScalarKind, type Stmt, type StructDecl, type WType } from '../wgsl-subset.ts';
+import { GLSL_RESERVED, glslReserves } from '../glsl-reserved.ts';
 
 export interface HookGlslOptions {
   /** Emit the environment's structs, constants, uniform blocks and samplers too. */
   readonly environment?: boolean;
 }
 
-// GLSL ES 3.00 keywords, reserved words and built-in functions a WGSL name may be.
-const RESERVED = new Set((
-  'attribute const uniform varying layout centroid flat smooth break continue do for while switch case default if else in out inout ' +
-  'float int void bool true false invariant discard return mat2 mat3 mat4 mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 ' +
-  'vec2 vec3 vec4 ivec2 ivec3 ivec4 bvec2 bvec3 bvec4 uint uvec2 uvec3 uvec4 lowp mediump highp precision sampler2D sampler3D samplerCube ' +
-  'sampler2DShadow samplerCubeShadow sampler2DArray sampler2DArrayShadow isampler2D isampler3D isamplerCube isampler2DArray usampler2D ' +
-  'usampler3D usamplerCube usampler2DArray struct attribute common partition active asm class union enum typedef template this goto inline ' +
-  'noinline volatile public static extern external interface long short double half fixed unsigned superp input output hvec2 hvec3 hvec4 ' +
-  'dvec2 dvec3 dvec4 fvec2 fvec3 fvec4 sampler3DRect filter image1D image2D image3D imageCube iimage1D iimage2D iimage3D iimageCube uimage1D ' +
-  'uimage2D uimage3D uimageCube image1DArray image2DArray iimage1DArray iimage2DArray uimage1DArray uimage2DArray imageBuffer iimageBuffer ' +
-  'uimageBuffer sampler1D sampler1DShadow sampler1DArray sampler1DArrayShadow isampler1D isampler1DArray usampler1D usampler1DArray ' +
-  'sampler2DRect sampler2DRectShadow isampler2DRect usampler2DRect samplerBuffer isamplerBuffer usamplerBuffer sampler2DMS isampler2DMS ' +
-  'usampler2DMS sampler2DMSArray isampler2DMSArray usampler2DMSArray sizeof cast namespace using resource patch sample subroutine coherent ' +
-  'restrict readonly writeonly atomic_uint noperspective precise ' +
-  'radians degrees sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh pow exp log exp2 log2 sqrt inversesqrt abs sign floor trunc ' +
-  'round roundEven ceil fract mod min max clamp mix step smoothstep isnan isinf floatBitsToInt floatBitsToUint intBitsToFloat uintBitsToFloat ' +
-  'packSnorm2x16 unpackSnorm2x16 packUnorm2x16 unpackUnorm2x16 packHalf2x16 unpackHalf2x16 length distance dot cross normalize faceforward ' +
-  'reflect refract matrixCompMult outerProduct transpose determinant inverse lessThan lessThanEqual greaterThan greaterThanEqual equal ' +
-  'notEqual any all not textureSize texture textureProj textureLod textureOffset texelFetch texelFetchOffset textureProjOffset ' +
-  'textureLodOffset textureProjLod textureProjLodOffset textureGrad textureGradOffset textureProjGrad textureProjGradOffset dFdx dFdy fwidth ' +
-  'main modf'
-).split(/\s+/));
+
 
 const MIN_I32 = '(-2147483647 - 1)';
 
@@ -65,14 +45,14 @@ class Emitter {
   /** The GLSL name of a hook name (an environment name is the engine's and stays). */
   name(n: string, env = false): string {
     if (env) {
-      if (RESERVED.has(n) || n.startsWith('gl_') || n.includes('__')) fail(`hook environment: '${n}' is a name GLSL reserves`);
+      if (glslReserves(n)) fail(`hook environment: '${n}' is a name GLSL reserves`);
       return n;
     }
     let out = this.names.get(n);
     if (out !== undefined) return out;
     out = n.replace(/__+/g, (m) => `_${'u'.repeat(m.length - 1)}_`);
     if (out.startsWith('gl_') || out.startsWith('wgsl_')) out = `w${out}`;
-    while (RESERVED.has(out) || (out !== n && this.used.has(out))) out = `${out}_`;
+    while (GLSL_RESERVED.has(out) || (out !== n && this.used.has(out))) out = `${out}_`;
     this.names.set(n, out);
     this.used.add(out);
     return out;

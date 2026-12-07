@@ -15,7 +15,9 @@
 // so a change to the forward or depth shader cannot drop a hook silently).
 
 import { fail } from '../core/assert.ts';
+import { glslReserves } from './glsl-reserved.ts';
 import { REGION_HOOK } from './material-layout.ts';
+import { WGSL_RESERVED } from './struct-layout.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from './wgsl-subset.ts';
 
 /** The structs a hook's functions take and return, for a hook that declares no parameters. */
@@ -64,7 +66,8 @@ export interface HookDesc {
   readonly wgsl: string;
   /**
    * How far the vertex hook moves a vertex from where the mesh puts it, in the mesh's units at scale 1: the engine
-   * pads culling bounds by it. Required with a vertex hook.
+   * pads culling bounds by it, so it must bound the move for every time, user value and parameter value the scene
+   * gives the hook (nothing checks that). Required with a vertex hook.
    */
   readonly maxDisplacement?: number;
   /** Whether hooked meshes cast shadows, deformed as drawn (default false, RFC 19). */
@@ -120,6 +123,9 @@ export function packHookParams(hook: string, params: unknown): HookParam[] {
   let at = 0;
   for (const [name, type] of Object.entries(params)) {
     if (!PARAM_NAME.test(name)) fail(`hook ${hook}: parameter name ${name} is not a lower-case letter followed by up to 31 letters or digits`);
+    // The engine declares the name in its WGSL and its GLSL glue as spelled: neither language may keep it.
+    if (WGSL_RESERVED.has(name)) fail(`hook ${hook}: parameter name ${name} is a word WGSL reserves`);
+    if (glslReserves(name)) fail(`hook ${hook}: parameter name ${name} is a word GLSL reserves, so the hook could not run on WebGL 2`);
     if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`hook ${hook}: parameter ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
     const width = PARAM_WIDTH[type as HookParamType];
     if ((at & 3) + width > 4) at = (at + 3) & ~3;

@@ -5,6 +5,8 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
@@ -20,7 +22,7 @@ import {
 import { MATERIAL_FLOATS, REGION_HOOK, materialRegions } from '../../src/render/material-layout.ts';
 import './fakes.ts'; // the WebGPU usage constants
 import {
-  createMaterialDefaults, createMaterialSet, GROUP_HOOK, materialHookGroup, setHookParam, type MaterialHook,
+  createMaterialDefaults, createMaterialSet, GROUP_HOOK, materialHookGroup, setHookParam, uploadMaterialParams, type MaterialHook,
 } from '../../src/render/materials.ts';
 
 const NAMES = engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
@@ -48,6 +50,12 @@ test('parameters pack in declaration order, each within one vec4f, 12 floats at 
   assert.throws(() => packHookParams('h', { Wind: 'f32' }), /parameter name Wind is not a lower-case letter/);
   assert.throws(() => packHookParams('h', { 'a-b': 'f32' }), /parameter name a-b/);
   assert.throws(() => packHookParams('h', ['f32']), /params must be an object/);
+  // The engine declares a parameter's name in WGSL and in its GLSL glue as spelled: neither may reserve it.
+  for (const n of ['loop', 'if', 'filter']) assert.throws(() => packHookParams('h', { [n]: 'f32' }), new RegExp(`parameter name ${n} is a word WGSL reserves`));
+  for (const n of ['input', 'sample', 'float', 'texture', 'mix', 'main']) {
+    assert.throws(() => packHookParams('h', { [n]: 'f32' }), new RegExp(`parameter name ${n} is a word GLSL reserves, so the hook could not run on WebGL 2`));
+  }
+  assert.equal(packHookParams('h', { position: 'f32', time: 'f32' }).length, 2, 'names of other fields are fine: a struct has its own');
 });
 
 test('a hook with parameters reads them as v.params and s.params; one without has no params field', () => {
@@ -168,4 +176,38 @@ test('values are checked against the hook: names, widths, numbers; hookParams ne
   // A hook without parameters, or none set: one region, as before.
   assert.equal(make({ hook: 'plain' }).data.length, MATERIAL_FLOATS * materialRegions(false, false));
   assert.equal(make({ hook: 'lift' }).data.length, MATERIAL_FLOATS * (REGION_HOOK + 1));
+});
+
+test('no allocation: an f32 and a vec4f of 64 materials set every frame, and their upload', () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const { device } = recordingDevice();
+  const defaults = createMaterialDefaults(device, createMemory(), 8);
+  const wind: HookDesc = { ...LIFT, name: 'wind', params: { k: 'f32', dir: 'vec4f' }, wgsl: LIFT.wgsl.replace('v.params.lift', 'v.params.dir.xyz') };
+  const hooks = new Map<string, MaterialHook>([['wind', defOf(wind)]]);
+  const descs = Array.from({ length: 64 }, (_, i) => resolveMaterial({ ...BASE, name: `m${i}`, hook: 'wind' }, i));
+  const set = createMaterialSet(device, createMemory(), {} as GPUBindGroupLayout, defaults, descs, [], [], () => ({}) as GPUBindGroupLayout, null, false, false, hooks);
+  const values: number[] = [{} as unknown as number];
+  values.length = 0;
+  for (let k = 0; k < 64; k++) values.push(0.001 + k / 64);
+  const frame = (f: number): void => {
+    for (let i = 0; i < 64; i++) {
+      const v = values[(f + i) & 63];
+      setHookParam(set, i, 'k', v);
+      setHookParam(set, i, 'dir', v, 0.5, v, 1);
+    }
+    uploadMaterialParams(device, set);
+  };
+  // Under a loaded machine (the whole suite in parallel) the optimised code can arrive after a short warm-up, and the
+  // code before it boxes the numbers: the best of three rounds after a longer one is held to the bound. A setter that
+  // allocates on every call grows the heap by hundreds of KiB in each round.
+  for (let f = 0; f < 6000; f++) frame(f);
+  let best = Infinity;
+  for (let round = 0; round < 3 && best >= 32 * 1024; round++) {
+    gc();
+    const heap = process.memoryUsage().heapUsed;
+    for (let f = 0; f < 2000; f++) frame(f);
+    best = Math.min(best, process.memoryUsage().heapUsed - heap);
+  }
+  assert.ok(best < 32 * 1024, `the heap grew ${best} B over 2 000 frames of 128 calls (the best of three rounds)`);
 });
