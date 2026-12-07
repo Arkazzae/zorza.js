@@ -152,8 +152,8 @@ test('WebGL 2 draws a casting vertex hook; what it does not draw yet fails at lo
   try {
     // test/render/gl-hooks.test.ts follows the composition; here only the build.
     (await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] })).destroy();
-    const grain: HookDesc = { name: 'grain', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = textureSample(grain, hookSampler, s.uv).rgb; return o; }', textures: ['grain'] };
-    await assert.rejects(engine.createScene(content({ hook: 'grain' }), { hooks: [grain] }), /createScene: hook 'grain' has textures, which the WebGL 2 renderer does not draw yet/);
+    const worn: HookDesc = { name: 'worn', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.instance.wear; return o; }', instance: { wear: 'f32' } };
+    await assert.rejects(engine.createScene(content({ hook: 'worn' }), { hooks: [worn] }), /createScene: hook 'worn' has instance fields, which the WebGL 2 renderer does not draw yet/);
   } finally {
     engine.destroy();
   }

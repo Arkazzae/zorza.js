@@ -20,7 +20,7 @@
 // Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
 // frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects)
 // draw after the blended items; a soft one in view splits the frame for part A's depth (fitOpaqueDepth). Not drawn
-// yet, and refused or reported instead of drawn wrongly: hooks that read textures or instance fields (gl/hooks.ts) and scene edits;
+// yet, and refused or reported instead of drawn wrongly: hooks that read instance fields and light hooks (gl/hooks.ts);
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
@@ -36,7 +36,7 @@ import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/outp
 import {
   FORWARD_UNITS, FRAGMENT_SAMPLERS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
   UNIT_ENV_BRDF, UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
-  UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
+  UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { PARTICLE_UNITS } from '../../../shaders/gl/particles.glsl.ts';
@@ -557,6 +557,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (mg.specularColor !== null) bindMaterialTexture(UNIT_SPECULAR_COLOR, mg.specularColor.handle, mg.sampler);
           if (mg.transmission !== null) bindMaterialTexture(UNIT_TRANSMISSION, mg.transmission.handle, mg.sampler);
           if (mg.thickness !== null) bindMaterialTexture(UNIT_THICKNESS, mg.thickness.handle, mg.sampler);
+          // A hook's textures, with the material's sampler, white where it gives none (UNIT_HOOK_TEXTURES onward).
+          for (let t = 0; t < mg.hookTextures.length; t++) bindMaterialTexture(UNIT_HOOK_TEXTURES + t, (mg.hookTextures[t] ?? white).handle, mg.sampler);
         }
         const l = g.layout[geo], f = g.indexFormat[geo], k = (stream * 2 + l) * 2 + f;
         if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f, stream); }
@@ -642,6 +644,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             gl.activeTexture(gl.TEXTURE0 + UNIT_BASE);
             gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
             gl.bindSampler(UNIT_BASE, mg.sampler);
+            // A casting vertex hook samples its textures in the depth pass too (textureSampleLevel).
+            for (let t = 0; t < mg.hookTextures.length; t++) bindMaterialTexture(UNIT_HOOK_TEXTURES + t, (mg.hookTextures[t] ?? white).handle, mg.sampler);
           }
           const l = g.layout[geo], f = g.indexFormat[geo], key = (stream * 2 + l) * 2 + f;
           if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f, stream); }

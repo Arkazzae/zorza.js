@@ -24,7 +24,7 @@ import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
-import { createFog, type Fog } from '../fog.ts';
+import { createFog, type Fog, type FogSpace } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { checkMorphWeights, morphTables } from '../morph.ts';
@@ -32,7 +32,8 @@ import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, geometryFeatures, materialFeatures, materialGroupKeys, materialHookIds, materialSamplerState, sampledFormat, samplerKey, type MaterialSet, type SamplerState,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, materialFeatures, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialSamplerState, sampledFormat, samplerKey, type MaterialHook, type MaterialSet,
+  type MaterialTables, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
@@ -47,7 +48,7 @@ import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+  dropVariants, ensureVariant, finishVariants, optionsOf, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
@@ -58,7 +59,7 @@ import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from '
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
-import { SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
+import { forwardFragmentSamplers, SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
 import { SECONDARY_UV_STRIDE } from '../vertex-layout.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
@@ -74,6 +75,8 @@ export interface GlMaterialGroup {
   /** Glass's transmission (R) and thickness (G) maps, or null (FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP). */
   readonly transmission: GlTexture | null;
   readonly thickness: GlTexture | null;
+  /** Its hook's textures in binding order (MaterialDesc.hookTextures; materials.ts materialHookTextures), null for white. */
+  readonly hookTextures: readonly (GlTexture | null)[];
   readonly sampler: WebGLSampler;
 }
 
@@ -236,6 +239,26 @@ function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins
   for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
 }
 
+/**
+ * Refuses a hooked material whose hook's textures and the engine's would sample more textures in the fragment stage
+ * than the context allows (MAX_TEXTURE_IMAGE_UNITS): renderer.ts checkHookTextureBudget's test and words, with the
+ * engine's count that of the material's GL program (forward.glsl.ts forwardFragmentSamplers).
+ */
+function checkHookTextureBudget(
+  gl: WebGL2RenderingContext, content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], fog: FogSpace | null,
+  glassFallback: boolean, customEnvironment: boolean,
+): void {
+  const limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number;
+  for (const [i, m] of content.materials.entries()) {
+    const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
+    if (def === null || def.textures.length === 0) continue;
+    const engine = forwardFragmentSamplers(optionsOf(materialFeatures(m, fog, glassFallback), 0, 0, customEnvironment));
+    if (engine + def.textures.length > limit) {
+      fail(`material ${i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
+    }
+  }
+}
+
 /** Grows every mesh's culling bounds by `pad`: sphere, radius about the origin and box (renderer.ts padMeshBounds). */
 function padMeshBounds(arena: Pick<MeshArena, 'bounds' | 'cullRadius' | 'aabbs'>, pad: number): void {
   if (!(pad > 0)) return;
@@ -353,6 +376,7 @@ export async function uploadGlTextureList(
 export function makeGlMaterialGroup(
   host: GlSceneHost, m: ResolvedMaterial, word: number, textures: readonly (GlTexture | undefined)[],
   formats: readonly (GPUTextureFormat | undefined)[], descs: readonly (Pick<ResolvedTexture, 'name' | 'usage'> | undefined)[],
+  hooks: ReadonlyMap<string, MaterialHook> | null = null,
 ): GlMaterialGroup {
   const pick = (index: number | undefined | null, usage: string, want: string): GlTexture | null => {
     if (index === undefined || index === null) return null;
@@ -370,8 +394,21 @@ export function makeGlMaterialGroup(
     // Glass maps are linear, as on WebGPU (materials.ts makeMaterialGroup: whiteLinear's format).
     transmission: word & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
     thickness: word & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
+    // Its hook's textures (MaterialDesc.hookTextures): any texture of the scene, as on WebGPU (materials.ts
+    // makeMaterialGroup), sampled with the material's sampler; null for white.
+    hookTextures: materialHookTextures(m, hooks).map(t => (t === null ? null : textures[t] ?? fail(`material ${m.name}: texture ${t} is not in the scene`))),
     sampler: samplerFor(host, materialSamplerState(m)),
   };
+}
+
+/**
+ * Material i's group keys as WebGPU keys them (materials.ts materialGroupKeys), with its hook's group and textures: the
+ * sort keys take the group's number, so both backends must number the groups alike.
+ */
+export function glGroupKeys(
+  m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'alphaOf' | 'doubleSidedOf'>, hooks: ReadonlyMap<string, MaterialHook> | null,
+): [string, string] {
+  return materialGroupKeys(m, i, tables, materialSamplerState(m), materialHookGroup(m, hooks), materialHookTextures(m, hooks));
 }
 
 const WRAP = { 'repeat': 'REPEAT', 'clamp-to-edge': 'CLAMP_TO_EDGE', 'mirror-repeat': 'MIRRORED_REPEAT' } as const;
@@ -475,6 +512,7 @@ export async function buildGlScene(
   const hookMap = new Map(registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
   const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
   checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list);
+  checkHookTextureBudget(host.record.gl, content, hookOf, host.programs.hooks.list, fog?.space ?? null, glassFallback, environment.ggx);
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
@@ -527,12 +565,12 @@ async function fillGlScene(
   const bindGroupOf = new Uint16Array(n), keys = new Map<string, number>(), groups: GlMaterialGroup[] = [];
   for (let i = 0; i < n; i++) {
     const m = content.materials[i];
-    const [, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m));
+    const [, fullKey] = glGroupKeys(m, i, tables, hookMap);
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = groups.length;
       keys.set(fullKey, g);
-      groups.push(makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, content.textures));
+      groups.push(makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, content.textures, hookMap));
     }
     bindGroupOf[i] = g;
   }

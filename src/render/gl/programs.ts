@@ -14,7 +14,9 @@
 
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
-import { FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_OPAQUE_COLOR, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
+import {
+  FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
+} from '../../../shaders/gl/forward.glsl.ts';
 import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/bloom.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
@@ -205,11 +207,21 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
 }
 
 /** Checks a started depth program and reads what its draws set. */
-function finishDepth(p: GlPrograms, s: StartedProgram): GlDepthProgram {
+/** Points a hooked program's texture samplers (HookDesc.textures, by their names) at UNIT_HOOK_TEXTURES onward. */
+function bindHookTextures(gl: WebGL2RenderingContext, program: WebGLProgram, hook: HookDef | null): void {
+  if (hook === null) return;
+  for (let k = 0; k < hook.textures.length; k++) {
+    const at = gl.getUniformLocation(program, hook.textures[k]);
+    if (at !== null) gl.uniform1i(at, UNIT_HOOK_TEXTURES + k);
+  }
+}
+
+function finishDepth(p: GlPrograms, s: StartedProgram, hook: HookDef | null = null): GlDepthProgram {
   const gl = p.gl, program = finishProgram(gl, s), label = s.label;
   p.linked++;
   gl.useProgram(program);
   bindSamplers(gl, program);
+  bindHookTextures(gl, program, hook);
   return {
     program,
     firstInstance: gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`),
@@ -221,13 +233,14 @@ function finishDepth(p: GlPrograms, s: StartedProgram): GlDepthProgram {
 }
 
 /** Checks a started forward program, binds its frame block and samplers, and reads what its draws set. */
-function finishForward(p: GlPrograms, s: StartedProgram): GlForwardProgram {
+function finishForward(p: GlPrograms, s: StartedProgram, hook: HookDef | null = null): GlForwardProgram {
   const gl = p.gl, program = finishProgram(gl, s), label = s.label;
   p.linked++;
   gl.useProgram(program);
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
   bindSamplers(gl, program);
+  bindHookTextures(gl, program, hook);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase'), baseVertex: gl.getUniformLocation(program, 'baseVertex') };
 }
@@ -287,7 +300,7 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   const key = programKey(plan.forward, plan.hook);
   let program = p.forward.get(key);
   if (program === undefined) {
-    program = finishForward(p, startForward(p, plan.forward, plan.hook));
+    program = finishForward(p, startForward(p, plan.forward, plan.hook), plan.hook);
     p.forward.set(key, program);
   }
   let depth: GlDepthProgram | null = null;
@@ -295,7 +308,7 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
     const dk = depthProgramKey(plan.depth, plan.depthHook);
     depth = p.depth.get(dk) ?? null;
     if (depth === null) {
-      depth = finishDepth(p, startDepth(p, plan.depth, plan.depthHook));
+      depth = finishDepth(p, startDepth(p, plan.depth, plan.depthHook), plan.depthHook);
       p.depth.set(dk, depth);
     }
   }
@@ -309,8 +322,8 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
 
 /** The programs a load handed to the driver (startVariants) and has not finished: forward and depth ones by key. */
 export interface GlProgramBatch {
-  readonly forward: { readonly key: number; readonly started: StartedProgram }[];
-  readonly depth: { readonly key: number; readonly started: StartedProgram }[];
+  readonly forward: { readonly key: number; readonly started: StartedProgram; readonly hook: HookDef | null }[];
+  readonly depth: { readonly key: number; readonly started: StartedProgram; readonly hook: HookDef | null }[];
   /** Further programs of the same load (a scene's line programs): waited for with the rest, finished by their owner. */
   readonly others: StartedProgram[];
   /** The glass mip program, when this load has rough glass and the renderer has none yet. */
@@ -340,13 +353,13 @@ export function startVariants(
       const key = programKey(plan.forward, plan.hook);
       if (!p.forward.has(key) && !forwardKeys.has(key)) {
         forwardKeys.add(key);
-        batch.forward.push({ key, started: startForward(p, plan.forward, plan.hook) });
+        batch.forward.push({ key, started: startForward(p, plan.forward, plan.hook), hook: plan.hook });
       }
       if (plan.depth === null) continue;
       const dk = depthProgramKey(plan.depth, plan.depthHook);
       if (!p.depth.has(dk) && !depthKeys.has(dk)) {
         depthKeys.add(dk);
-        batch.depth.push({ key: dk, started: startDepth(p, plan.depth, plan.depthHook) });
+        batch.depth.push({ key: dk, started: startDepth(p, plan.depth, plan.depthHook), hook: plan.depthHook });
       }
     }
     if (glassMip && p.glassMip === null) batch.glassMip = startProgram(p.gl, 'glass mip', OUTPUT_VERTEX_GLSL, GLASS_MIP_FRAGMENT_GLSL);
@@ -371,12 +384,12 @@ export async function finishVariants(p: GlPrograms, batch: GlProgramBatch): Prom
     for (; at < batch.forward.length; at++) {
       const f = batch.forward[at];
       if (p.forward.has(f.key)) dropProgram(p.gl, f.started);
-      else p.forward.set(f.key, finishForward(p, f.started));
+      else p.forward.set(f.key, finishForward(p, f.started, f.hook));
     }
     for (; at < batch.forward.length + batch.depth.length; at++) {
       const d = batch.depth[at - batch.forward.length];
       if (p.depth.has(d.key)) dropProgram(p.gl, d.started);
-      else p.depth.set(d.key, finishDepth(p, d.started));
+      else p.depth.set(d.key, finishDepth(p, d.started, d.hook));
     }
     if (batch.glassMip !== null) {
       if (p.glassMip !== null) dropProgram(p.gl, batch.glassMip);

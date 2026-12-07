@@ -34,7 +34,7 @@ import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../ed
 import { forwardVariantsFor } from '../forward-variants.ts';
 import type { FogSpace } from '../fog.ts';
 import {
-  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, materialFeatures, materialGroupKeys, materialSamplerState, withCapacity, writeMaterialSlots,
+  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, materialFeatures, withCapacity, writeMaterialSlots,
   type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { MATERIAL_FLOATS } from '../material-layout.ts';
@@ -43,7 +43,7 @@ import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
 import { staticAxes } from '../static-merge.ts';
 import { strideOf } from '../vertex-layout.ts';
 import { dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures } from './programs.ts';
-import { makeGlMaterialGroup, uploadGlTextureList, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { glGroupKeys, makeGlMaterialGroup, uploadGlTextureList, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { growGlTable, type GlTable } from './tables.ts';
 
 /** The plan fields the WebGL 2 backend applies (RFC 22's table). */
@@ -94,7 +94,7 @@ export function initGlEdits(scene: GlRenderScene, host: GlSceneHost, content: Re
   const set = scene.materials, arena = scene.arena, groupUsers = new Array<number>(set.bindGroups.length).fill(0), groupKeys: string[] = [];
   for (let i = 0; i < content.materials.length; i++) {
     groupUsers[set.bindGroupOf[i]]++;
-    groupKeys[set.bindGroupOf[i]] ??= materialGroupKeys(content.materials[i], i, set as unknown as MaterialTables, materialSamplerState(content.materials[i]))[1];
+    groupKeys[set.bindGroupOf[i]] ??= glGroupKeys(content.materials[i], i, set as unknown as MaterialTables, host.programs.hooks.byName)[1];
   }
   // The statics went into the dynamic set first, one slot each, in their order (gl/scene.ts spawnStatics).
   const staticHandles = new Map<number, number>();
@@ -267,7 +267,7 @@ export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promi
         const g = set.bindGroupOf[slot];
         if (m === undefined || done.has(g)) return;
         done.add(g);
-        regroups.push({ index: g, group: makeGlMaterialGroup(host, m, set.featuresOf[slot], all, formats, descs) });
+        regroups.push({ index: g, group: makeGlMaterialGroup(host, m, set.featuresOf[slot], all, formats, descs, host.programs.hooks.byName) });
       });
     }
     if (materials !== null) {
@@ -342,11 +342,11 @@ async function prepareGlMaterials(
   let nextGroup = set.bindGroups.length;
   const fresh = new Set<string>(), fullKeys: string[] = [], groups: { fullKey: string; index: number; group: GlMaterialGroup }[] = [];
   for (const [k, m] of resolved.entries()) {
-    const i = slots[k], [, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m));
+    const i = slots[k], [, fullKey] = glGroupKeys(m, i, tables, host.programs.hooks.byName);
     fullKeys.push(fullKey);
     if (keys.has(fullKey) || fresh.has(fullKey)) continue;
     fresh.add(fullKey);
-    groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs) });
+    groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs, host.programs.hooks.byName) });
   }
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
   return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, fullKeys, groups };

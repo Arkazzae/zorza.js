@@ -146,6 +146,25 @@ export const FORWARD_UNITS = 22;
  */
 export const FRAGMENT_SAMPLERS = 16;
 
+/**
+ * A hook's textures (HookDesc.textures, at most 8): the output pass's units and the particle programs' after it, which
+ * their owners bind again at every use, so a hooked draw may leave its textures there. No forward program declares them.
+ */
+export const UNIT_HOOK_TEXTURES = FORWARD_UNITS;
+
+/**
+ * The samplers the fragment stage of a program with options `o` declares (the text's #ifdef'd uniforms; gl-hooks.test.ts
+ * counts them in the text): what a hook's textures add to, within the stage's limit.
+ */
+export function forwardFragmentSamplers(o: ForwardGlslOptions): number {
+  const lit = !o.unlit;
+  return 1 + (o.mapBase ? 1 : 0) + (o.mapNormal ? 1 : 0) + (o.mapOrm ? 1 : 0) + (o.mapEmissive ? 1 : 0)
+    + (o.mapSpecular ? 1 : 0) + (o.mapSpecularColor ? 1 : 0) + (o.mapTransmission ? 1 : 0) + (o.mapThickness ? 1 : 0)
+    // lights, the environment and ambient cubes, the lightmaps and the shadow atlas; a custom environment's BRDF table.
+    + (lit ? 5 + (o.customEnvironment ? 1 : 0) : 0)
+    + (o.glass && !o.glassFallback ? 1 : 0);
+}
+
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */
 export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['instances', UNIT_INSTANCES], ['transforms', UNIT_TRANSFORMS], ['drawOrder', UNIT_ORDER], ['joints', UNIT_JOINTS],

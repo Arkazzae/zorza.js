@@ -6,7 +6,8 @@
 // So far a hook's vertex and surface functions, with the frame's time, the instance's user values, the material's
 // parameters, read from its hook block (region REGION_HOOK, as hooks.ts hookParamsOf reads it), and the mesh's vertex
 // attributes, from the hook's stream at locations HOOK_ATTRIBUTE_LOCATION onward (gl/scene.ts bindVao points them),
-// which reach a surface hook as interpolated varyings. The vertex hook moves
+// which reach a surface hook as interpolated varyings, and its textures (HookDesc.textures, the material's, sampled
+// with the material's sampler), at UNIT_HOOK_TEXTURES onward under their own names (the translation keeps them). The vertex hook moves
 // the position and turns the frame between skinning and finishVertex, and in the depth programs of a hook that casts
 // shadows (hookDepthGlsl), whose time and material stride come in the shadowHook uniform (shadow-views.ts `animated`).
 // The user values reach the fragment stage as a flat varying, and the surface is replaced right after sampleSurface
@@ -27,7 +28,6 @@ import { hookGlslNames } from './wgsl-glsl.ts';
 /** What WebGL 2 draws of a hook so far, as words for a refusal, or null when it draws all of it. */
 export function glHookProblem(def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance' | 'light'>): string | null {
   if (def.light) return 'a light function';
-  if (def.textures.length > 0) return 'textures';
   if (def.instance.length > 0) return 'instance fields';
   return null;
 }
@@ -40,6 +40,15 @@ export function glslIdentifiers(text: string): Set<string> {
   const out = new Set<string>();
   for (const m of text.replace(/\/\/[^\n]*/g, '').matchAll(/(?<![.\w])[A-Za-z_]\w*/g)) out.add(m[0]);
   return out;
+}
+
+/**
+ * Refuses a hook texture named like something the engine's GLSL uses: the environment's names keep theirs in the
+ * translation, so such a name would clash where WebGPU's names do not (hook-engine-names.ts). Returns `names`.
+ */
+function checkTextureNames(def: HookDef, names: Set<string>): Set<string> {
+  for (const t of def.textures) if (names.has(t)) fail(`hook '${def.name}': its texture ${t} is a name the WebGL 2 renderer's shaders use; rename it`);
+  return names;
 }
 
 function replaceOnce(text: string, anchor: string, by: string, what: string): string {
@@ -91,7 +100,7 @@ ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}`;
  */
 function withVertexHook(text: string, def: HookDef, main: string, anchor: string, apply: (vertex: string, params: string) => string, time: string, stride: string, what: string): string {
   const head = `${def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : ''}${attributeInputs(def)}`;
-  const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(text + head) });
+  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, glslIdentifiers(text + head)) });
   const params = def.params.length > 0 ? `, hookParamsOf(f.inst.material, ${stride})` : '';
   let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${main}`, `${what} entry`);
   v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy, ${time}, ${USER}${params}${attributesOf(def, 'a_hook')})`)}${anchor}`, what);
@@ -122,7 +131,7 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   v = replaceOnce(v, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\n${varyings('out')}`, 'the vertex varyings');
   v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}`, 'the vertex stage');
   let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\n${varyings('in')}`, 'the fragment varyings');
-  const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(fr) });
+  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, glslIdentifiers(fr)) });
   const surface = hook.name('surface');
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
   const glue = `

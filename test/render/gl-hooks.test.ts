@@ -13,6 +13,10 @@ import { HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { optionsOf } from '../../src/render/gl/programs.ts';
+import { forwardFragmentGlsl, forwardFragmentSamplers, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
+import { FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
+import { preprocess, samplersOf } from './glsl-text.ts';
 
 test('the engine names a hook may not take are written out as the WGSL declares them', () => {
   // On a mismatch, write [...engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl)].sort() into hook-engine-names.ts.
@@ -63,9 +67,9 @@ test('webgl2 surface hook: composed after sampleSurface, user values as a flat v
 test('webgl2 hooks: what WebGL 2 does not draw of a hook yet fails at load, naming the hook', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
-  const textured = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = textureSample(grain, hookSampler, s.uv).rgb; return o; }';
-  await assert.rejects(engine.createScene(content('grain'), { hooks: [{ name: 'grain', wgsl: textured, textures: ['grain'] }] }),
-    /createScene: hook 'grain' has textures, which the WebGL 2 renderer does not draw yet/);
+  const fields = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.instance.wear; return o; }';
+  await assert.rejects(engine.createScene(content('worn'), { hooks: [{ name: 'worn', wgsl: fields, instance: { wear: 'f32' } }] }),
+    /createScene: hook 'worn' has instance fields, which the WebGL 2 renderer does not draw yet/);
   // The same names as on WebGPU: a hook may not declare the engine's.
   await assert.rejects(engine.createScene(content('clash'), { hooks: [{ name: 'clash', wgsl: `fn finishVertex() {}\n${halve}` }] }), /finishVertex/);
   engine.destroy();
@@ -166,4 +170,51 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * (1.
   assert.equal(engine.stats.drawCalls, 2);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 hook textures: the material\'s, at the hook units with its sampler; past the stage\'s samplers the material fails at load', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const pixels = new Uint8Array(4 * 4 * 4).fill(128);
+  const grain = { name: 'grain', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(grain, hookSampler, s.uv).rgb; return o; }', textures: ['grain'] };
+  const c = content('grain');
+  const scene = await engine.createScene({
+    ...c, textures: [{ name: 'g', usage: 'baseColor', image: { width: 4, height: 4, data: pixels } }],
+    materials: [c.materials![0], { name: 'hooked', hook: 'grain', hookTextures: { grain: 0 } }],
+  }, { hooks: [grain] });
+  const fragment = fake.named('shaderSource').map(x => x[2] as string).find(t => t.includes('Surface hookSurfaceApply(Surface s0)'))!;
+  assert.ok(fragment.includes('uniform highp sampler2D grain;') && fragment.includes('texture(grain, '));
+  // Its sampler uniform points at the first hook unit, and the material's group binds the texture there.
+  assert.ok(fake.named('uniform1i').some(x => x[2] === UNIT_HOOK_TEXTURES));
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  let unit = -1;
+  const bound: number[] = [];
+  for (const call of fake.calls) {
+    if (call[0] === 'activeTexture') unit = (call[1] as number) - fake.gl.TEXTURE0;
+    if (call[0] === 'bindTexture' && unit === UNIT_HOOK_TEXTURES) bound.push(unit);
+  }
+  assert.ok(bound.length >= 1, 'the hook texture bound at its unit');
+  scene.destroy();
+  // A fully mapped lit material in a custom-environment-free scene declares 12 fragment samplers: 5 more do not fit 16.
+  const many = { name: 'many', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }', textures: ['t0', 't1', 't2', 't3', 't4'] };
+  const full = { name: 'full', hook: 'many', baseColorTexture: 0, normalTexture: 1, ormTexture: 2, emissiveTexture: 0, specular: { texture: 0, colorTexture: 3 } };
+  const tex = (name: string, usage: string) => ({ name, usage, image: { width: 4, height: 4, data: pixels } });
+  await assert.rejects(engine.createScene({
+    ...c, textures: [tex('b', 'baseColor'), tex('n', 'normal'), tex('o', 'orm'), tex('s', 'specular')] as SceneContent['textures'],
+    materials: [c.materials![0], full as never],
+  }, { hooks: [many] }), /material 1 \(full\): hook 'many' samples 5 textures where the engine's shaders already sample 12 in the fragment stage, of the 16 this device allows/);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('the fragment sampler count matches what each program\'s text declares', () => {
+  for (const word of [0, TEX_ALL, TEX_ALL | FEATURE_GLASS, UNLIT | TEX_BASE, TEX_ALL | (SPECULAR_BOTH_MAPS << FEATURE_SPECULAR_SHIFT)]) {
+    for (const custom of [false, true]) {
+      const o = optionsOf(word, 0, 0, custom);
+      assert.equal(forwardFragmentSamplers(o), samplersOf(preprocess(forwardFragmentGlsl(o))).length, `word ${word}, custom ${custom}`);
+    }
+  }
 });
