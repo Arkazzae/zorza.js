@@ -13,6 +13,11 @@ import type { MeshDesc } from '../../src/render/content-types.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import type { PackResult } from '../../tools/pack/build.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
+import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
+import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
+import { buildHookStreams } from '../../src/render/hook-streams.ts';
+import { checkHookDesc, engineModuleNames } from '../../src/render/hooks.ts';
+import { buildMeshArena } from '../../src/render/meshes.ts';
 
 /** A quad whose second triangle (0, 2, 3) is mirrored in UV against the first: with a normal map, a seam to split. */
 const QUAD = { positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 0, 1, 0, 1, 1, 2, 1] };
@@ -221,4 +226,34 @@ test('attributes survive the skinned, rigidly animated, morphed and flat-shaded 
   await check('flat', make((g, prim) => {
     g.scene([g.node({ name: 'flat', mesh: g.mesh({ primitives: [prim({}, { normals: false })] }) })]);
   }), ['attrs']);
+});
+
+test('a packed mesh and the same mesh built in code give a hook the same stream, mirrored seam copies included', async () => {
+  // The hook reads `here` (each vertex's own position) and `bend`, in the order it declares, which is not the mesh's.
+  const hook = { id: 1, ...checkHookDesc({
+    name: 'h', wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + v.attributes.here * v.attributes.bend, v.normal, v.tangent); }',
+    maxDisplacement: 10, attributes: { here: 'vec3f', bend: 'f32' },
+  }, engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl)) };
+  const bend = [0.5, -2, 7.25, 1e-3];
+  const r = pack(glb([[{ ...QUAD, normalMapped: true, extra: { _bend: { values: bend, type: 'SCALAR' }, _here: { values: QUAD.positions, type: 'VEC3' } } }]]), ['bend', 'here']);
+  const packed = (await (await openPack(r.bytes)).content()).meshes[0];
+  const built = buildMeshInCode({
+    name: 'quad', ...QUAD, normals: Array(12).fill(0).map((_, k) => (k % 3 === 2 ? 1 : 0)),
+    attributes: [{ name: 'bend', size: 1, values: bend }, { name: 'here', size: 3, values: QUAD.positions }],
+  });
+  assert.equal(packed.vertexCount, 6, 'the mirrored seam split two vertices');
+  /** Each vertex's position and its part of the hook's stream (here xyz, bend), as strings, sorted. */
+  const streamed = (m: MeshDesc): string[] => {
+    const arena = buildMeshArena([m], 1).tables;
+    const f = new Float32Array(buildHookStreams([m], arena, [hook]).data.get(1)![0]!.buffer);
+    const stride = vertexStrideOf(m.layout), view = new DataView(m.vertices.buffer, m.vertices.byteOffset, m.vertices.byteLength), out: string[] = [];
+    for (let v = 0; v < m.vertexCount; v++) {
+      const p = [0, 1, 2].map((c) => dequantizeUnorm16(view.getUint16(v * stride + VERTEX_OFFSET_POSITION + c * 2, true), m.aabbMin[c], m.aabbMax[c] - m.aabbMin[c]).toFixed(4));
+      const s = [...f.subarray(v * 4, v * 4 + 4)].map((x) => x.toFixed(4));
+      assert.deepEqual(s.slice(0, 3), p, `vertex ${v} of ${m.name}: its own position in the stream, a seam copy too`);
+      out.push(`${p.join(',')}|${s.join(',')}`);
+    }
+    return out.sort();
+  };
+  assert.deepEqual(streamed(packed), streamed(built));
 });
