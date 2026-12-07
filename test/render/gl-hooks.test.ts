@@ -66,10 +66,34 @@ test('webgl2 hooks: what WebGL 2 does not draw of a hook yet fails at load, nami
   const vertex = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }';
   await assert.rejects(engine.createScene(content('lift'), { hooks: [{ name: 'lift', wgsl: vertex, maxDisplacement: 0 }] }),
     /createScene: hook 'lift' has a vertex function, which the WebGL 2 renderer does not draw yet/);
-  const params = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.params.k; return o; }';
-  await assert.rejects(engine.createScene(content('tint'), { hooks: [{ name: 'tint', wgsl: params, params: { k: 'f32' } }] }),
-    /createScene: hook 'tint' has parameters, which the WebGL 2 renderer does not draw yet/);
+  const attributes = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.w; return o; }';
+  await assert.rejects(engine.createScene(content('wear'), { hooks: [{ name: 'wear', wgsl: attributes, attributes: { w: 'f32' } }] }),
+    /createScene: hook 'wear' has vertex attributes, which the WebGL 2 renderer does not draw yet/);
   // The same names as on WebGPU: a hook may not declare the engine's.
   await assert.rejects(engine.createScene(content('clash'), { hooks: [{ name: 'clash', wgsl: `fn finishVertex() {}\n${halve}` }] }), /finishVertex/);
   engine.destroy();
+});
+
+test('webgl2 hook parameters: a surface hook reads its material\'s block of region 8, which Scene.setHookParam writes', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const tint = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.params.tint * s.params.k; return o; }';
+  const c = content('tint');
+  const scene = await engine.createScene({ ...c, materials: [c.materials![0], { name: 'hooked', hook: 'tint', hookParams: { tint: [1, 0.5, 0.25], k: 0.5 } }] },
+    { hooks: [{ name: 'tint', wgsl: tint, params: { tint: 'vec3f', k: 'f32' } }] });
+  const fragment = fake.named('shaderSource').map(x => x[2] as string).find(t => t.includes('Surface hookSurfaceApply(Surface s0)'))!;
+  assert.ok(fragment.includes('HookParams hookParamsOf(uint material, uint stride)'));
+  assert.ok(fragment.includes('MaterialParams b = readMaterial(8u * stride + material);'));
+  assert.ok(fragment.includes('return HookParams(b.baseColor.xyz, b.baseColor.w);'), 'tint in xyz, k in w of the first vec4');
+  assert.ok(fragment.includes(', v_hookUser, hookParamsOf(v_ids.x, frame.counts.w)));'));
+  engine.frame(scene, camera, 16);
+  // A new value is written into the material table's dirty range on the next frame.
+  scene.setHookParam(1, 'k', 0.25);
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 32);
+  assert.ok(fake.named('texSubImage2D').length >= 1, 'the material table updated');
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
 });

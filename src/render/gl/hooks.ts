@@ -3,21 +3,22 @@
 // composed in at fixed anchors, as hooks.ts hookForwardWgsl composes the WGSL. Each anchor must occur as often as
 // expected, or composing throws, so a change to the forward text cannot drop a hook silently.
 //
-// So far a hook's surface function, with the frame's time and the instance's user values: the user values reach the
-// fragment stage as a flat varying, and the surface is replaced right after sampleSurface (before a mask's alpha test
-// or a blend's premultiply), roughness and metallic kept in range as sampleSurface keeps them. The hook's names that
+// So far a hook's surface function, with the frame's time, the instance's user values and the material's parameters:
+// the user values reach the fragment stage as a flat varying, the parameters are read from the material's hook block
+// (region REGION_HOOK, as hooks.ts hookParamsOf reads it), and the surface is replaced right after sampleSurface (before
+// a mask's alpha test or a blend's premultiply), roughness and metallic kept in range as sampleSurface keeps them. The hook's names that
 // the engine's text declares too take a suffix in the translation (hookGlslNames `reserved`).
 
 import { fail } from '../../core/assert.ts';
 import { MIN_ROUGHNESS } from '../brdf.ts';
 import type { HookDef } from '../hooks.ts';
+import { REGION_HOOK } from '../material-layout.ts';
 import { GL_IDS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR } from '../../../shaders/gl/forward.glsl.ts';
 import { hookGlslNames } from './wgsl-glsl.ts';
 
 /** What WebGL 2 draws of a hook so far, as words for a refusal, or null when it draws all of it. */
 export function glHookProblem(def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance'>): string | null {
   if (def.vertex) return 'a vertex function';
-  if (def.params.length > 0) return 'parameters';
   if (def.attributes.length > 0) return 'vertex attributes';
   if (def.textures.length > 0) return 'textures';
   if (def.instance.length > 0) return 'instance fields';
@@ -42,6 +43,21 @@ function replaceOnce(text: string, anchor: string, by: string, what: string): st
 
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
+/** The MaterialParams field (material-layout.ts MaterialStruct) holding floats 4k…4k+3 of a hook block (hooks.ts). */
+const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
+
+/** hooks.ts hookText's hookParamsOf: the material's hook parameters, from its block of region REGION_HOOK. */
+function paramsGlsl(def: HookDef): string {
+  if (def.params.length === 0) return '';
+  const fields = def.params.map((p) => `b.${BLOCK_FIELDS[p.offset >> 2]}.${'xyzw'.slice(p.offset & 3, (p.offset & 3) + p.width)}`);
+  return `
+HookParams hookParamsOf(uint material, uint stride) {
+  MaterialParams b = readMaterial(${REGION_HOOK}u * stride + material);
+  return HookParams(${fields.join(', ')});
+}
+`;
+}
+
 /** A forward program's vertex and fragment texts with the hook composed in (forward.glsl.ts's, without it). */
 export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef): { vertex: string; fragment: string } {
   const problem = glHookProblem(def);
@@ -56,9 +72,9 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
   const glue = `
 // ---- hook ${def.name}
-${hook.text}
+${hook.text}${paramsGlsl(def)}
 Surface hookSurfaceApply(Surface s0) {
-  SurfaceHookIn h = ${surface}(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser));
+  SurfaceHookIn h = ${surface}(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}));
   Surface s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
