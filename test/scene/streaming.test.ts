@@ -407,12 +407,12 @@ test('bad regions, options, policy answers and update arguments are refused, nam
 
 test('updates allocate nothing while the regions stay as they are', () => {
   const script = fileURLToPath(new URL('./streaming-alloc-probe.ts', import.meta.url));
-  const flags = ['--expose-gc', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug', '--trace-turbo-inlining'];
+  const flags = ['--expose-gc', '--allow-natives-syntax', '--no-concurrent-recompilation', '--no-concurrent-osr', '--no-concurrent-sparkplug', '--trace-turbo-inlining'];
   const run = spawnSync(process.execPath, [...flags, script], { encoding: 'utf8', timeout: 240_000, maxBuffer: 256 * 1024 * 1024 });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stderr || run.signal || 'streaming allocation probe failed');
-  // What the actions make must stay out of update's optimised code (streaming.ts, act): the probe's measurement after a
-  // collection depends on how soon V8 compiles update again; what V8 inlines does not.
+  // What the actions make must stay out of update's optimised code (streaming.ts, act): the probe checks that the code
+  // survives a collection, and this checks why.
   const inlined = run.stdout.split('\n').filter((l) => /^Inlining .* into .*<SharedFunctionInfo update>/.test(l));
   assert.ok(inlined.length > 0, 'V8 traced no inlining into update: has its trace format changed?');
   assert.deepEqual(inlined.filter((l) => /<SharedFunctionInfo (act|AbortController|Promise|resolve)>/.test(l)), []);
