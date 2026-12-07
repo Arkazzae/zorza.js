@@ -24,7 +24,7 @@ test('webgl2 additive: fs_additive\'s (rgb · alpha, 0) under the blend state; a
   assert.notEqual(forwardKey(additive), forwardKey(blended));
   const text = forwardFragmentGlsl(additive);
   assert.match(text, /#define ADDITIVE/);
-  assert.ok(text.includes('#if ALPHA == 2 && defined(ADDITIVE)\n  // forward.wgsl.ts fs_additive'));
+  assert.ok(text.includes('#elif ALPHA == 2 && defined(ADDITIVE)\n  // forward.wgsl.ts fs_additive'));
   assert.ok(text.includes('fragColor = vec4(color * s.alpha, 0.0);'));
   assert.ok(!forwardFragmentGlsl(blended).includes('#define ADDITIVE'));
 });
@@ -126,4 +126,14 @@ test('webgl2 secondary UVs: the stream at its own attribute, re-pointed with the
   scene.destroy();
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 additive on the 8-bit profile: alpha applied before the range is compressed, so one layer restores exactly', () => {
+  const text = forwardFragmentGlsl(optionsOf(FEATURE_ADDITIVE, 0, 2), true);
+  const weight = text.indexOf('  color *= s.alpha;'), compress = text.indexOf('color /= 1.0 + max(color.r');
+  assert.ok(weight > 0 && weight < compress);
+  assert.ok(text.includes('#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COMPRESSED)\n  fragColor = vec4(color, 0.0);'));
+  // The C(c · a) a layer writes over black restores to c · a: (c·a / (1 + m)) / (1 − m / (1 + m)) with m = max(c·a).
+  const ca = [2, 1, 0.5], m = Math.max(...ca), stored = ca.map(v => v / (1 + m)), back = stored.map(v => v / (1 - Math.max(...stored)));
+  assert.deepEqual(back.map(v => Math.round(v * 1e9) / 1e9), ca);
 });

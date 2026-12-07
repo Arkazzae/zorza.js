@@ -683,12 +683,19 @@ void main() {
   color = mix(color, frame.fog.rgb, fogF);
 #endif
 #endif
+#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COMPRESSED)
+  // The light the surface adds, alpha applied before the range is compressed, so one layer over a dark background
+  // restores to exactly that light (weighting the compressed colour instead dims its faint edges).
+  color *= s.alpha;
+#endif
 #ifdef RANGE_COMPRESSED
   // An 8-bit scene target (no EXT_color_buffer_float) holds c / (1 + max(c)) (Karis's reversible tone map), which
   // keeps values above 1 for the output pass to restore; blending and the MSAA resolve then act on that range.
   color /= 1.0 + max(color.r, max(color.g, color.b));
 #endif
-#if ALPHA == 2 && defined(ADDITIVE)
+#if ALPHA == 2 && defined(ADDITIVE) && defined(RANGE_COMPRESSED)
+  fragColor = vec4(color, 0.0);
+#elif ALPHA == 2 && defined(ADDITIVE)
   // forward.wgsl.ts fs_additive: the light added under the same blend state, alpha 0, so nothing behind is hidden
   // and the coverage stays as it was.
   fragColor = vec4(color * s.alpha, 0.0);
