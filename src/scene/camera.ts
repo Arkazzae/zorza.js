@@ -1,6 +1,7 @@
 // Camera with a reverse-Z projection: perspective with an infinite far plane (the default) or orthographic
 // between near and far. All matrices are preallocated; updateCamera rewrites them in place.
 
+import { EngineError } from '../core/assert.ts';
 import * as mat4 from '../core/math/mat4.ts';
 
 /** How updateCamera projects the view: perspective (fovY, near) or orthographic (height, near, far). */
@@ -80,11 +81,11 @@ export function updateCamera(cam: Camera, aspect: number): void {
   mat4.frustumPlanes(cam.planes, cam.viewProj);
 }
 
-/** Throws for an unknown projection or orthographic values that give no view volume. */
+/** Throws EngineError for an unknown projection or orthographic values that give no view volume. */
 function checkProjection(cam: Camera): void {
   if (cam.projection === 'perspective') return;
-  if (cam.projection !== 'orthographic') throw new Error(`camera.projection must be 'perspective' or 'orthographic', not ${String(cam.projection)}`);
-  if (!(cam.height > 0 && cam.height < Infinity)) throw new Error(`orthographic camera.height must be positive and finite, not ${cam.height}`);
-  if (!(cam.near > 0)) throw new Error(`orthographic camera.near must be positive, not ${cam.near}`);
-  if (!(cam.far > cam.near && cam.far < Infinity)) throw new Error(`orthographic camera.far must be finite and beyond near (${cam.near}), not ${cam.far}`);
+  if (cam.projection !== 'orthographic') throw new EngineError(`camera.projection must be 'perspective' or 'orthographic', not ${String(cam.projection)}`);
+  if (!(cam.height > 0 && cam.height < Infinity)) throw new EngineError(`orthographic camera.height must be positive and finite, not ${cam.height}`);
+  if (!(cam.near > 0)) throw new EngineError(`orthographic camera.near must be positive, not ${cam.near}`);
+  if (!(cam.far > cam.near && cam.far < Infinity)) throw new EngineError(`orthographic camera.far must be finite and beyond near (${cam.near}), not ${cam.far}`);
 }

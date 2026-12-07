@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCamera, lookAt, updateCamera, type Camera, type CameraProjection } from '../../src/scene/camera.ts';
+import { EngineError } from '../../src/core/assert.ts';
 import * as ray from '../../src/core/math/ray.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { spawnSync } from 'node:child_process';
@@ -164,6 +165,11 @@ test('option checks: an unknown projection or an empty orthographic volume throw
   assert.throws(() => o({ near: 5, far: 5 }), /orthographic camera\.far must be finite and beyond near \(5\), not 5/);
   assert.throws(() => o({ far: Infinity }), /far/);
   assert.throws(() => o({ far: NaN }), /far/);
+  // An EngineError, as the scene's other option checks throw.
+  assert.throws(() => o({ height: -1 }), EngineError);
+  const later = createCamera({ projection: 'orthographic' });
+  later.near = -1;
+  assert.throws(() => updateCamera(later, 1), EngineError);
   // Perspective ignores height and far.
   updateCamera(createCamera({ height: -1, far: -1 }), 1);
   const cam = createCamera({ projection: 'orthographic' });
