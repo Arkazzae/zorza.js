@@ -20,7 +20,7 @@
 // Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
 // frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects)
 // draw after the blended items; a soft one in view splits the frame for part A's depth (fitOpaqueDepth). Not drawn
-// yet, and refused or reported instead of drawn wrongly: hooks that read instance fields and light hooks (gl/hooks.ts);
+// yet, and refused or reported instead of drawn wrongly: light hooks (gl/hooks.ts);
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
@@ -48,7 +48,7 @@ import { mipCount } from '../../gpu/texture-levels.ts';
 import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
 import {
-  F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
+  F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
   F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
 } from '../frame-uniforms.ts';
 import { writeFogUniforms } from '../fog.ts';
@@ -649,7 +649,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
               gl.uniformMatrix4fv(depth.viewProj, false, viewProj);
               if (depth.stretchBase !== null) gl.uniform1ui(depth.stretchBase, stretchBase);
               // A casting vertex hook's time and material stride (gl/hooks.ts hookDepthGlsl; WebGPU's view uniform).
-              if (depth.hook !== null) gl.uniform4f(depth.hook, frame[F_TIME], scene.materials.count, 0, 0);
+              if (depth.hook !== null) gl.uniform4f(depth.hook, frame[F_TIME], scene.materials.count, scene.fieldLayout?.vec4s ?? 0, 0);
               first = -1;
               programBase = -1;
             }
@@ -717,6 +717,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       f.set(camera.invViewProj, F_INV_VIEW_PROJ);
       f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
       f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = scene.ambientCube.lit ? 1 : 0;
+      // Instance fields' stride V for the hooks that read them (instance-fields.ts; a word no other text reads).
+      if (scene.fieldLayout !== null) f[F_SHADOW_ATLAS + 2] = scene.fieldLayout.vec4s;
       f[F_VIEWPORT] = rw; f[F_VIEWPORT + 1] = rh; f[F_VIEWPORT + 2] = 1 / rw; f[F_VIEWPORT + 3] = 1 / rh;
       f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
       for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];

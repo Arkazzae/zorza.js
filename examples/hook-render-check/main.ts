@@ -44,8 +44,8 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FIXED_DT = 0.25, FRAMES = 4;
-// ?backend=webgl2 runs every case on WebGL 2; the cases it cannot draw yet (gl/hooks.ts glHookProblem) are skipped,
-// listed in the harness's `skipped`, as are the edits and instance fields, which it refuses.
+// ?backend=webgl2 runs every case on WebGL 2; any it cannot draw yet (gl/hooks.ts glHookProblem) is skipped, listed in
+// the harness's `skipped`.
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const GL = BACKEND === 'webgl2';
 const skipped: string[] = [], ran: string[] = [];
@@ -557,9 +557,7 @@ async function renderEdited(tier: 'low' | 'medium', how: 'build' | 'edit' | 'non
 }
 
 async function main(): Promise<void> {
-  // Instance fields, scene edits and the varying cap (attributes and fields) wait for WebGL 2 to draw them.
-  if (GL) skipped.push('instance fields', 'edited static', 'varying cap');
-  for (const tier of GL ? [] : ['medium', 'low'] as const) {
+  for (const tier of ['medium', 'low'] as const) {
     const hooked = await renderFields(tier, true), plain = await renderFields(tier, false);
     check(`${tier}: instance fields: nothing compiled inside a frame`, hooked.late === 0, { lateCompiles: hooked.late });
     check(`${tier}: instance fields: D took C's slot`, hooked.reused && plain.reused, { hooked: hooked.reused, plain: plain.reused });

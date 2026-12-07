@@ -28,7 +28,6 @@ import { hookGlslNames } from './wgsl-glsl.ts';
 /** What WebGL 2 draws of a hook so far, as words for a refusal, or null when it draws all of it. */
 export function glHookProblem(def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance' | 'light'>): string | null {
   if (def.light) return 'a light function';
-  if (def.instance.length > 0) return 'instance fields';
   return null;
 }
 
@@ -43,11 +42,29 @@ export function glslIdentifiers(text: string): Set<string> {
 }
 
 /**
- * Refuses a hook texture named like something the engine's GLSL uses: the environment's names keep theirs in the
- * translation, so such a name would clash where WebGPU's names do not (hook-engine-names.ts). Returns `names`.
+ * The names a GLSL text declares at file scope: what an unindented line declares (functions, structs, uniforms, the
+ * varyings and inputs, constants), uniform block instances and #defines. Struct members and locals are indented.
  */
-function checkTextureNames(def: HookDef, names: Set<string>): Set<string> {
-  for (const t of def.textures) if (names.has(t)) fail(`hook '${def.name}': its texture ${t} is a name the WebGL 2 renderer's shaders use; rename it`);
+export function glslGlobalNames(text: string): Set<string> {
+  const out = new Set<string>();
+  const code = text.replace(/\/\/[^\n]*/g, '');
+  for (const m of code.matchAll(/^(?![\s#}])[^\n]*?\b([A-Za-z_]\w*)\s*(?:\(|;|=|\[|\{)/gm)) out.add(m[1]);
+  for (const m of code.matchAll(/^struct\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
+  for (const m of code.matchAll(/^}\s*([A-Za-z_]\w*)\s*;/gm)) out.add(m[1]);
+  for (const m of code.matchAll(/^#define\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
+  return out;
+}
+
+/**
+ * Refuses a hook texture named like something the engine's GLSL declares at file scope: the environment's names keep
+ * theirs in the translation, so such a name would clash where WebGPU's names do not (hook-engine-names.ts). Returns
+ * `names`, the text's identifiers, which the hook's own names avoid.
+ */
+function checkTextureNames(def: HookDef, text: string, names: Set<string>): Set<string> {
+  if (def.textures.length > 0) {
+    const globals = glslGlobalNames(text);
+    for (const t of def.textures) if (globals.has(t)) fail(`hook '${def.name}': its texture ${t} is a name the WebGL 2 renderer's shaders use; rename it`);
+  }
   return names;
 }
 
@@ -89,6 +106,32 @@ function attributesOf(def: HookDef, name: string): string {
   return def.attributes.length > 0 ? `, HookAttributes(${def.attributes.map((_, k) => `${name}${k}`).join(', ')})` : '';
 }
 
+/**
+ * hooks.ts hookText's hookInstanceBlock: vec4 k of the instance's field block, in the region behind the transform slots
+ * (instance-fields.ts: 2·N texels of slots, then N blocks of `stride`), whose start is the stretch region's, which a set
+ * with fields does not have (the stretchBase uniform: 2·N).
+ */
+const INSTANCE_BLOCK = `
+vec4 hookInstanceBlock(uint slot, uint stride, uint k) {
+  return texelFetch(transforms, tableCoord(stretchBase + slot * stride + k), 0);
+}
+`;
+
+/** hooks.ts hookInstanceOf and hookInstanceAt: the hook's HookInstance from the blocks it spans. */
+function instanceGlsl(def: HookDef, at: boolean): string {
+  if (def.instance.length === 0) return '';
+  const blocks = Array.from({ length: def.instanceBlocks }, (_, k) => k);
+  const fields = def.instance.map((p) => `b${p.offset >> 2}.${'xyzw'.slice(p.offset & 3, (p.offset & 3) + p.width)}`);
+  return `
+HookInstance hookInstanceOf(${blocks.map((k) => `vec4 b${k}`).join(', ')}) {
+  return HookInstance(${fields.join(', ')});
+}
+${at ? `HookInstance hookInstanceAt(uint slot, uint stride) {
+  return hookInstanceOf(${blocks.map((k) => `hookInstanceBlock(slot, stride, ${k}u)`).join(', ')});
+}
+` : ''}`;
+}
+
 /** A vertex stage's reads of the material table, for a vertex hook with parameters (the fragment stage has them). */
 const VERTEX_MATERIALS = `${glslStruct(MaterialStruct)}
 uniform highp sampler2D materials;
@@ -98,12 +141,16 @@ ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}`;
  * A vertex stage with the vertex hook's text before its entry, `apply` (the call) at `anchor`, and the material table's
  * reads for its parameters. `time` and `stride` are the expressions of the frame's time and the material stride.
  */
-function withVertexHook(text: string, def: HookDef, main: string, anchor: string, apply: (vertex: string, params: string) => string, time: string, stride: string, what: string): string {
-  const head = `${def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : ''}${attributeInputs(def)}`;
-  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, glslIdentifiers(text + head)) });
+function withVertexHook(
+  text: string, def: HookDef, main: string, anchor: string, apply: (vertex: string, params: string) => string, time: string, stride: string,
+  fieldStride: string, what: string,
+): string {
+  const head = `${def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : ''}${attributeInputs(def)}${def.instance.length > 0 ? INSTANCE_BLOCK : ''}`;
+  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, text + head, glslIdentifiers(text + head)) });
   const params = def.params.length > 0 ? `, hookParamsOf(f.inst.material, ${stride})` : '';
-  let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${main}`, `${what} entry`);
-  v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy, ${time}, ${USER}${params}${attributesOf(def, 'a_hook')})`)}${anchor}`, what);
+  const instance = def.instance.length > 0 ? `, hookInstanceAt(f.inst.transform, ${fieldStride})` : '';
+  let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${instanceGlsl(def, true)}${main}`, `${what} entry`);
+  v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy, ${time}, ${USER}${params}${attributesOf(def, 'a_hook')}${instance})`)}${anchor}`, what);
   return v;
 }
 
@@ -121,24 +168,28 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
     n = hooked.normal;
     t = hooked.tangent;
   }
-`, 'frame.time.x', 'frame.counts.w', 'the forward vertex stage');
+`, 'frame.time.x', 'frame.counts.w', 'uint(frame.shadowAtlas.z)', 'the forward vertex stage');
   }
   if (!def.surface) return { vertex: v, fragment };
-  // A surface hook's attributes need the inputs even without a vertex function.
-  if (!def.vertex && def.attributes.length > 0) v = replaceOnce(v, GL_VERTEX_MAIN_ANCHOR, `\n${attributeInputs(def)}${GL_VERTEX_MAIN_ANCHOR}`, 'the forward vertex stage entry');
-  // The user values as a flat varying of their own, the attributes as interpolated ones.
-  const varyings = (q: 'in' | 'out'): string => `${q === 'in' ? 'flat in' : 'flat out'} vec3 v_hookUser;${def.attributes.map((a, k) => `\n${q} ${GLSL_TYPES[a.type]} v_hookAttr${k};`).join('')}`;
+  // A surface hook's attributes and fields need the inputs and the block reads even without a vertex function.
+  if (!def.vertex && (def.attributes.length > 0 || def.instance.length > 0)) {
+    v = replaceOnce(v, GL_VERTEX_MAIN_ANCHOR, `\n${attributeInputs(def)}${def.instance.length > 0 ? INSTANCE_BLOCK : ''}${GL_VERTEX_MAIN_ANCHOR}`, 'the forward vertex stage entry');
+  }
+  // The user values and the field blocks as flat varyings of their own, the attributes as interpolated ones.
+  const blocks = Array.from({ length: def.instance.length > 0 ? def.instanceBlocks : 0 }, (_, k) => k);
+  const flat = (q: 'in' | 'out'): string => (q === 'in' ? 'flat in' : 'flat out');
+  const varyings = (q: 'in' | 'out'): string => `${flat(q)} vec3 v_hookUser;${def.attributes.map((a, k) => `\n${q} ${GLSL_TYPES[a.type]} v_hookAttr${k};`).join('')}${blocks.map((k) => `\n${flat(q)} vec4 v_hookInst${k};`).join('')}`;
   v = replaceOnce(v, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\n${varyings('out')}`, 'the vertex varyings');
-  v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}`, 'the vertex stage');
+  v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}${blocks.map((k) => `\n  v_hookInst${k} = hookInstanceBlock(f.inst.transform, uint(frame.shadowAtlas.z), ${k}u);`).join('')}`, 'the vertex stage');
   let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\n${varyings('in')}`, 'the fragment varyings');
-  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, glslIdentifiers(fr)) });
+  const hook = hookGlslNames(def.module, { environment: true, reserved: checkTextureNames(def, fr, glslIdentifiers(fr)) });
   const surface = hook.name('surface');
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
   const glue = `
 // ---- hook ${def.name}
-${hook.text}${paramsGlsl(def)}
+${hook.text}${paramsGlsl(def)}${instanceGlsl(def, false)}
 Surface hookSurfaceApply(Surface s0) {
-  SurfaceHookIn h = ${surface}(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}));
+  SurfaceHookIn h = ${surface}(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}${def.instance.length > 0 ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `v_hookInst${k}`).join(', ')})` : ''}));
   Surface s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -170,7 +221,7 @@ export function hookDepthGlsl(vertex: string, fragment: string, def: HookDef): {
 #endif
     local = ${fn}(${input}).position;
   }
-`, 'shadowHook.x', 'uint(shadowHook.y)', 'the depth vertex stage');
-  // x the frame's time, y the material stride (shadow-views.ts writes them into WebGPU's view uniform).
+`, 'shadowHook.x', 'uint(shadowHook.y)', 'uint(shadowHook.z)', 'the depth vertex stage');
+  // x the frame's time, y the material stride, z the instance fields' stride (shadow-views.ts writes them into WebGPU's view uniform).
   return { vertex: v.replace('uniform mat4 shadowViewProj;', 'uniform mat4 shadowViewProj;\nuniform vec4 shadowHook;'), fragment };
 }

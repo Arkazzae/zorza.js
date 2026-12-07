@@ -190,7 +190,7 @@ test('one setField uploads one block and an unchanged value none; a set without 
   }
 });
 
-test('a hook keeps its pipelines across scenes whose layouts differ past its fields; WebGL 2 refuses fields', async () => {
+test('a hook keeps its pipelines across scenes whose layouts differ past its fields; WebGL 2 draws them too, without stretch', async () => {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
   try {
@@ -230,8 +230,16 @@ test('a hook keeps its pipelines across scenes whose layouts differ past its fie
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
-    await assert.rejects(glEngine.createScene({ ...content(), materials: [{ name: 'ground' }, { name: 'flag' }] } as SceneContent, { instanceFields: FIELDS } as SceneOptions),
-      /instanceFields: drawn on WebGPU only so far/);
+    // WebGL 2 keeps the blocks behind its transform table's slots, at the same stride (test/render/gl-hooks.test.ts).
+    const scene = await glEngine.createScene(content([{ mesh: 1, position: [0, 0, 0], fields: { amount: 1 } }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions);
+    assert.equal(scene.fieldStride, 12);
+    scene.setField(scene.spawn(1), 'amount', 0.5);
+    glEngine.frame(scene, glEngine.createCamera(), 16);
+    scene.destroy();
+    await assert.rejects(glEngine.createScene(content([{ mesh: 1, position: [0, 0, 0], scale: [1, 2, 1] }]), { hooks: [HOOK], instanceFields: FIELDS } as SceneOptions),
+      /instanceFields: not yet in a scene with per-axis instance scale \(a static placed with one\)/);
+    await assert.rejects(glEngine.createScene(content(), { hooks: [HOOK], instanceFields: FIELDS, stretch: true } as SceneOptions),
+      /instanceFields: not yet in a scene with per-axis instance scale \(SceneOptions.stretch\)/);
   } finally {
     glEngine.destroy();
   }

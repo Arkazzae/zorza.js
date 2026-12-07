@@ -54,6 +54,7 @@ import type { GlEnvironmentBinding } from './environments.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { buildHookStreams, hookMeshProblem } from '../hook-streams.ts';
 import { checkHookDesc, registerHooks, type HookDef } from '../hooks.ts';
+import { checkHookFields, packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
 import { glHookProblem } from './hooks.ts';
 import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
@@ -189,6 +190,8 @@ export interface GlRenderScene {
   readonly environment: GlEnvironmentBinding;
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
+  /** The scene's instance fields (SceneOptions.instanceFields; instance-fields.ts), or null: hooks read them. */
+  readonly fieldLayout: InstanceFieldLayout | null;
   /** What the build padded every mesh's culling bounds by for its vertex hooks; a mesh an edit adds takes it too. */
   readonly boundsPad: number;
   /** A blended material is glass: its items in view split the frame too (dynamic-draws.ts blendedGlassVisible). */
@@ -510,6 +513,15 @@ export async function buildGlScene(
     if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
   }
   const hookMap = new Map(registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
+  // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
+  // as on WebGPU (renderer.ts).
+  const fieldLayout = packInstanceFields(opts.instanceFields);
+  const hookUsedIds = new Set(materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback));
+  for (const h of hookMap.values()) if (hookUsedIds.has(h.id)) checkHookFields(h, fieldLayout);
+  if (fieldLayout !== null && stretched) {
+    const byStatic = content.statics.some(s => staticAxes(s.scale) !== null);
+    fail(`instanceFields: not yet in a scene with per-axis instance scale (${byStatic ? 'a static placed with one' : 'SceneOptions.stretch'})`);
+  }
   const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
   checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list);
   checkHookTextureBudget(host.record.gl, content, hookOf, host.programs.hooks.list, fog?.space ?? null, glassFallback, environment.ggx);
@@ -518,7 +530,7 @@ export async function buildGlScene(
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
   try {
     if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb'));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -539,13 +551,15 @@ interface GlScenePlan {
   readonly glassFallback: boolean;
   /** The scene's hooks by name (SceneOptions.hooks), for the material tables. */
   readonly hookMap: ReadonlyMap<string, HookDef>;
+  /** Its instance fields (SceneOptions.instanceFields), or null. */
+  readonly fieldLayout: InstanceFieldLayout | null;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -657,7 +671,7 @@ async function fillGlScene(
   const dynamic = createDynamicSetOn(
     (records, transforms, order) => createGlDynamicStores(host.record, mem, host.maxTableRows, records, transforms, order),
     capacity + spawned, capacity + spawnedItems, opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), host.features,
-    listed.some(l => l !== 0) ? { arena, listed } : null, spawned,
+    listed.some(l => l !== 0) ? { arena, listed } : null, spawned, fieldLayout,
   );
   // Morph targets: the deltas in a table, the blocks in another that grows with them (before the statics spawn, so
   // theirs are written with their weights).
@@ -687,7 +701,7 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad,
+    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout,
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
     roughGlass,
     variants: environment.ggx ? host.programs.customVariants : host.programs.variants,

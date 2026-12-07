@@ -1,6 +1,7 @@
 // Portable hooks on WebGL 2 (src/render/gl/hooks.ts): the same names refused as on WebGPU, a surface hook composed into
 // the forward programs with its user values and time, a hook name the engine's GLSL also declares renamed in the
-// translation, and what WebGL 2 does not draw of a hook yet refused at load, naming the hook. On a GPU (Apple M5,
+// translation, its parameters, attributes, instance fields and textures, and what WebGL 2 does not draw of a hook yet
+// (a light function) refused at load, naming the hook. On a GPU (Apple M5,
 // Chrome) examples/hook-render-check?backend=webgl2 holds each hooked frame to its hook-free twin.
 
 import { test } from 'node:test';
@@ -14,6 +15,7 @@ import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
+import { F_SHADOW_ATLAS } from '../../src/render/frame-uniforms.ts';
 import { forwardFragmentGlsl, forwardFragmentSamplers, UNIT_HOOK_TEXTURES } from '../../shaders/gl/forward.glsl.ts';
 import { FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, TEX_ALL, TEX_BASE, UNLIT } from '../../src/render/materials.ts';
 import { preprocess, samplersOf } from './glsl-text.ts';
@@ -67,9 +69,9 @@ test('webgl2 surface hook: composed after sampleSurface, user values as a flat v
 test('webgl2 hooks: what WebGL 2 does not draw of a hook yet fails at load, naming the hook', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
-  const fields = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.instance.wear; return o; }';
-  await assert.rejects(engine.createScene(content('worn'), { hooks: [{ name: 'worn', wgsl: fields, instance: { wear: 'f32' } }] }),
-    /createScene: hook 'worn' has instance fields, which the WebGL 2 renderer does not draw yet/);
+  const light = 'fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f { return l.brdf * (l.color * l.shadow); }';
+  await assert.rejects(engine.createScene(content('lit'), { hooks: [{ name: 'lit', wgsl: light }] }),
+    /createScene: hook 'lit' has a light function, which the WebGL 2 renderer does not draw yet/);
   // The same names as on WebGPU: a hook may not declare the engine's.
   await assert.rejects(engine.createScene(content('clash'), { hooks: [{ name: 'clash', wgsl: `fn finishVertex() {}\n${halve}` }] }), /finishVertex/);
   engine.destroy();
@@ -186,6 +188,46 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * (1.
   assert.ok(pointers.length >= 1 && pointers.every(c => c[5] === 4), 'the stream at location 6, stride 4');
   assert.ok(fake.named('enableVertexAttribArray').some(c => c[1] === 6));
   assert.equal(engine.stats.drawCalls, 2);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 instance fields: read from the blocks behind the transform slots, at the stride the frame and the depth uniform carry', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 2, 5, 0, 0, 0);
+  const wgsl = `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.instance.lift, 0.0), v.normal, v.tangent); }
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.instance.wear; return o; }`;
+  const c = content('worn');
+  // Six floats: two vec4 blocks, wear in the first and lift in the second (each field inside one vec4).
+  const instanceFields = { tint: 'vec3f', wear: 'f32', lift: { type: 'f32', default: 0.5 } } as const;
+  const scene = await engine.createScene({ ...c, lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1, castShadows: true }] }, {
+    instanceFields, hooks: [{ name: 'worn', wgsl, maxDisplacement: 1, castShadows: true, instance: { tint: 'vec3f', wear: 'f32', lift: 'f32' } }],
+  });
+  const sources = fake.named('shaderSource').map(x => x[2] as string);
+  const forward = sources.find(t => t.includes('VertexHookOut hooked = vertex(') && !t.includes('uniform vec4 shadowHook;'))!;
+  assert.ok(forward.includes('return texelFetch(transforms, tableCoord(stretchBase + slot * stride + k), 0);'), 'the block read');
+  assert.ok(forward.includes('return HookInstance(b0.xyz, b0.w, b1.x);'), 'tint, wear and lift from their blocks');
+  assert.ok(forward.includes(', hookInstanceAt(f.inst.transform, uint(frame.shadowAtlas.z))));'), 'the vertex hook reads them');
+  assert.ok(forward.includes('v_hookInst1 = hookInstanceBlock(f.inst.transform, uint(frame.shadowAtlas.z), 1u);'), 'and hands them on');
+  assert.ok(sources.some(t => t.includes('flat in vec4 v_hookInst1;') && t.includes(', hookInstanceOf(v_hookInst0, v_hookInst1)));')), 'the fragment stage');
+  const depth = sources.find(t => t.includes('uniform vec4 shadowHook;'))!;
+  assert.ok(depth.includes(', hookInstanceAt(f.inst.transform, uint(shadowHook.z)))).position;'), 'the depth stage, its stride in the uniform');
+  const h = scene.spawn(0, { materials: [1], fields: { wear: 0.25 } });
+  scene.setField(h, 'lift', 1);
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  // The stride, two vec4s, in the frame's shadowAtlas.z and the hooked depth program's shadowHook.z.
+  const frame = fake.named('bufferSubData').map(x => x[3] as Float32Array).find(d => d instanceof Float32Array && d.length >= F_SHADOW_ATLAS + 4)!;
+  assert.equal(frame[F_SHADOW_ATLAS + 2], 2);
+  assert.ok(fake.named('uniform4f').some(x => x[4] === 2), 'the depth uniform');
+  assert.equal(engine.stats.drawCalls, 2, 'the hooked static with the spawned instance, and the plain static');
+  scene.destroy();
+  // Per-axis instance scale moves the transform region the blocks sit behind: refused for now, as on WebGPU.
+  await assert.rejects(engine.createScene({ ...c, statics: [{ mesh: 0, position: [0, 0, 0], scale: [1, 2, 1], materials: [1] }] }, {
+    instanceFields, hooks: [{ name: 'worn', wgsl, maxDisplacement: 1, castShadows: true, instance: { tint: 'vec3f', wear: 'f32', lift: 'f32' } }],
+  }), /instanceFields: not yet in a scene with per-axis instance scale/);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });
