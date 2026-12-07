@@ -65,6 +65,14 @@ interface PreparedMeshes {
   readonly opened: readonly { readonly vertex: boolean; readonly slot: number; readonly buffer: GPUBuffer }[];
   /** Pages the released meshes left empty, by slot. */
   readonly emptied: readonly { readonly vertex: boolean; readonly slot: number }[];
+  /**
+   * The arena as this edit leaves it: the scene's tables with the added meshes' joined on, and the page arrays with this
+   * edit's pages opened and emptied ones gone. What the rest of the prepare reads (a static of an added mesh), and what
+   * publish installs in the scene's arena and DrawResources.
+   */
+  readonly arena: MeshArena<GPUBuffer>;
+  readonly vertexPages: readonly (GPUBuffer | null)[];
+  readonly indexPages: readonly (GPUBuffer | null)[];
 }
 
 const clonePool = (p: ArenaPool): ArenaPool => ({
@@ -84,7 +92,7 @@ async function prepareMeshes(
   const vertexPools = edits === null ? [] : edits.vertexPools.map(clonePool), indexPools = edits === null ? [] : edits.indexPools.map(clonePool);
   const opened: { vertex: boolean; slot: number; buffer: GPUBuffer }[] = [], emptied: { vertex: boolean; slot: number }[] = [];
   const ranges: { vertex: ArenaRange; index: ArenaRange }[] = [];
-  if (edits === null) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied };
+  if (edits === null) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, arena: scene.arena, vertexPages: [], indexPages: [] };
   for (const index of plan.release.meshes) {
     const at = edits.meshRanges[index];
     // A mesh of the build keeps its bytes in page 0, which never shrinks.
@@ -93,7 +101,7 @@ async function prepareMeshes(
     if (freeRange(vertexPools[layout], at.vertex)) emptied.push({ vertex: true, slot: at.vertex.page * 2 + layout });
     if (freeRange(indexPools[format], at.index)) emptied.push({ vertex: false, slot: at.index.page * 2 + format });
   }
-  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied };
+  if (descs.length === 0) return { first, descs, tables: null, ranges, vertexPools, indexPools, opened, emptied, ...arenaAfter(scene, null, opened, emptied) };
   descs.forEach((m, k) => {
     const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
       : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
@@ -150,8 +158,36 @@ async function prepareMeshes(
     }
     tables.firstVertex[k] = vertex.offset / stride;
   });
-  return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied };
+  return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied, ...arenaAfter(scene, tables, opened, emptied) };
 }
+
+/** The scene's arena with `t` (the added meshes' tables, moved to their ranges) joined on, and its page arrays after. */
+function arenaAfter(
+  scene: RenderScene, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], emptied: PreparedMeshes['emptied'],
+): Pick<PreparedMeshes, 'arena' | 'vertexPages' | 'indexPages'> {
+  const edits = scene.edits!, vertexPages = [...edits.vertexPages], indexPages = [...edits.indexPages];
+  for (const o of opened) (o.vertex ? vertexPages : indexPages)[o.slot] = o.buffer;
+  for (const e of emptied) (e.vertex ? vertexPages : indexPages)[e.slot] = null;
+  const live = scene.arena;
+  if (t === null) return { arena: live, vertexPages, indexPages };
+  const g = live.geometry, rows = g.count, base = live.submeshCount.length, tg = t.geometry;
+  const geometry = { ...g } as Mutable<GeometryTable>;
+  const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
+  for (const key of ['layout', 'indexFormat', 'firstIndex', 'indexCount', 'baseVertex', 'material', 'features', 'morph', 'vertexSlot', 'indexSlot']) {
+    gr[key] = joined(gr[key].subarray(0, rows) as Typed, tr[key].subarray(0, tg.count) as Typed);
+  }
+  geometry.mesh = joined(g.mesh.subarray(0, rows), Uint32Array.from(tg.mesh.subarray(0, tg.count), (k) => base + k));
+  geometry.count = rows + tg.count;
+  const arena = { ...live, geometry } as Mutable<MeshArena<GPUBuffer>>;
+  arena.firstGeometry = joined(live.firstGeometry, t.firstGeometry.map((f) => f + rows));
+  arena.twinGeometry = joined(live.twinGeometry, t.twinGeometry);
+  const ar = arena as unknown as Record<string, Typed>, lr = live as unknown as Record<string, Typed>, at = t as unknown as Record<string, Typed>;
+  for (const key of ARENA_MESH_TABLES) ar[key] = joined(lr[key], at[key]);
+  return { arena, vertexPages, indexPages };
+}
+
+/** The arena's per-mesh tables an edit joins on (besides firstGeometry and twinGeometry). */
+const ARENA_MESH_TABLES = ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout'] as const;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Typed = Uint8Array | Uint16Array | Uint32Array | Int32Array | Float32Array;
@@ -170,28 +206,19 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
   if (edits === null) return;
   edits.vertexPools.splice(0, edits.vertexPools.length, ...m.vertexPools);
   edits.indexPools.splice(0, edits.indexPools.length, ...m.indexPools);
-  for (const o of m.opened) (o.vertex ? edits.vertexPages : edits.indexPages)[o.slot] = o.buffer;
-  for (const e of m.emptied) {
-    const pages = e.vertex ? edits.vertexPages : edits.indexPages;
-    release(scene.mem, pages[e.slot] ?? null);
-    pages[e.slot] = null;
-  }
+  for (const e of m.emptied) release(scene.mem, (e.vertex ? edits.vertexPages : edits.indexPages)[e.slot] ?? null);
+  // The page arrays as the prepare left them, in the arrays every DrawResources holds.
+  edits.vertexPages.splice(0, edits.vertexPages.length, ...m.vertexPages);
+  edits.indexPages.splice(0, edits.indexPages.length, ...m.indexPages);
   const t = m.tables;
   if (t !== null) {
-    // Grown in place: everything that holds the arena or its geometry table reads the new arrays.
-    const a = scene.arena as Mutable<MeshArena<GPUBuffer>>, g = a.geometry as Mutable<GeometryTable>;
-    const rows = g.count, base = a.submeshCount.length, tg = t.geometry;
-    const mesh = Uint32Array.from(tg.mesh.subarray(0, tg.count), (k) => base + k);
-    const gr = g as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
-    for (const key of ['layout', 'indexFormat', 'firstIndex', 'indexCount', 'baseVertex', 'material', 'features', 'morph', 'vertexSlot', 'indexSlot']) {
-      gr[key] = joined(gr[key].subarray(0, rows) as Typed, tr[key].subarray(0, tg.count) as Typed);
-    }
-    g.mesh = joined(g.mesh.subarray(0, rows), mesh);
-    g.count = rows + tg.count;
-    a.firstGeometry = joined(a.firstGeometry, t.firstGeometry.map((f) => f + rows));
-    a.twinGeometry = joined(a.twinGeometry, t.twinGeometry);
-    const ar = a as unknown as Record<string, Typed>, at = t as unknown as Record<string, Typed>;
-    for (const key of ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex', 'uploaded', 'cullRadius', 'meshLayout']) ar[key] = joined(ar[key], at[key]);
+    // The prepared arena's arrays, installed in place: everything that holds the arena or its geometry table reads them.
+    const a = scene.arena as Mutable<MeshArena<GPUBuffer>>, base = a.submeshCount.length;
+    Object.assign(a.geometry, m.arena.geometry);
+    a.firstGeometry = m.arena.firstGeometry;
+    a.twinGeometry = m.arena.twinGeometry;
+    const ar = a as unknown as Record<string, Typed>, vr = m.arena as unknown as Record<string, Typed>;
+    for (const key of ARENA_MESH_TABLES) ar[key] = vr[key];
     m.descs.forEach((desc, k) => {
       const content = m.first + k;
       edits.meshArena[content] = base + k;
