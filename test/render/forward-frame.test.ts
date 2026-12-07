@@ -6,7 +6,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import forwardWgsl, {
   forwardModuleWgsl, MODULE_ADDITIVE, MODULE_CLEARCOAT, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_GLASS, MODULE_IMPOSTOR,
-  MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR, MODULE_STRETCH,
+  MODULE_MORPH, MODULE_PLACED, MODULE_SPECULAR, MODULE_STRETCH, loadImpostorText,
 } from '../../shaders/forward.wgsl.ts';
 import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
@@ -24,7 +24,8 @@ const KINDS = [
 ];
 const count = (t: string, s: string): number => t.split(s).length - 1;
 
-test('set 0 is the text as written; each set makes its conditions constant, in every module kind', () => {
+test('set 0 is the text as written; each set makes its conditions constant, in every module kind', async () => {
+  await loadImpostorText(); // MODULE_IMPOSTOR's text loads on demand
   assert.equal(frameSpecializedWgsl(forwardWgsl, 0, 'forward'), forwardWgsl);
   for (const f of KINDS) {
     const text = forwardModuleWgsl(f);

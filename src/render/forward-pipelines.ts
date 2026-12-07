@@ -32,7 +32,7 @@
 
 import { FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
-  forwardModuleName, forwardModuleWgsl, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
+  forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
@@ -269,9 +269,11 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
 /** Compiles the variants in `variants` that frame set `frame` does not have yet (load time). */
 export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iterable<number>, frame = 0): Promise<void> {
   const pipelines = pipelinesFor(fp, frame);
-  const jobs: Promise<GPURenderPipeline>[] = [];
-  for (const v of variants) if (pipelines[v] === undefined) jobs.push(compileVariant(fp, v, frame));
-  await Promise.all(jobs);
+  const todo: number[] = [];
+  for (const v of variants) if (pipelines[v] === undefined) todo.push(v);
+  // An impostor's text loads only for a scene that draws one (shaders/forward.wgsl.ts loadImpostorText).
+  if (todo.some((v) => (variantWord(fp.features, v) & FEATURE_IMPOSTOR) !== 0)) await loadImpostorText();
+  await Promise.all(todo.map((v) => compileVariant(fp, v, frame)));
 }
 
 /**

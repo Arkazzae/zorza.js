@@ -4,7 +4,7 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_IMPOSTOR, MODULE_DISPLAY_COLOR } from '../../shaders/forward.wgsl.ts';
+import { forwardModuleName, forwardModuleWgsl, loadImpostorText, MODULE_EXTENDED, MODULE_FOG, MODULE_IMPOSTOR, MODULE_DISPLAY_COLOR } from '../../shaders/forward.wgsl.ts';
 import { IMPOSTOR_VERTEX_ANCHOR, impostorForwardWgsl } from '../../shaders/impostor-draw.wgsl.ts';
 import { impostorQuad } from '../../src/asset/impostor-mesh.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -69,7 +69,9 @@ test('its word: the impostor bit with the base and ORM slots, lit or unlit; its 
   assert.equal(overrideFits(tables, 0, 0), true);
 });
 
-test('the impostor text is its module with three entry points, vs_static and VsOut edited; other modules have none of it', () => {
+test('the impostor text is its module with three entry points, vs_static and VsOut edited; other modules have none of it', async () => {
+  // The text loads on demand (forward-pipelines.ts ensureForwardVariants loads it for a scene that draws impostors).
+  await loadImpostorText();
   for (const base of [MODULE_EXTENDED, 0, MODULE_FOG, MODULE_FOG | MODULE_EXTENDED, MODULE_DISPLAY_COLOR]) {
     const text = forwardModuleWgsl(base | MODULE_IMPOSTOR), plain = forwardModuleWgsl(base);
     assert.equal(text, impostorForwardWgsl(plain));

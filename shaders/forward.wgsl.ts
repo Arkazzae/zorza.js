@@ -48,7 +48,6 @@ import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/brdf.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 import { forwardStretchPiece } from './stretch.wgsl.ts';
-import { impostorForwardWgsl } from './impostor-draw.wgsl.ts';
 import {
   M_SECONDARY_SLOTS, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, REGION_SECONDARY_UV, UV1_EMISSIVE, UV1_NORMAL, UV1_ORM,
   UV1_SPECULAR, UV1_SPECULAR_COLOR, UV1_THICKNESS, UV1_TRANSMISSION,
@@ -1011,6 +1010,16 @@ function forwardSecondaryUvWgsl(features: number): string {
 }
 
 const impostorText = new Map<number, string>();
+/**
+ * The impostor composer (shaders/impostor-draw.wgsl.ts impostorForwardWgsl), loaded by loadImpostorText: a page whose
+ * scenes draw no impostor never fetches its text.
+ */
+let impostorCompose: ((text: string) => string) | null = null;
+
+/** Loads the impostor text (a dynamic import), which forwardModuleWgsl needs for MODULE_IMPOSTOR. Idempotent. */
+export async function loadImpostorText(): Promise<void> {
+  impostorCompose ??= (await import('./impostor-draw.wgsl.ts')).impostorForwardWgsl;
+}
 
 /** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
 export function forwardModuleWgsl(features: number): string {
@@ -1018,7 +1027,10 @@ export function forwardModuleWgsl(features: number): string {
   if (features & MODULE_IMPOSTOR) {
     const base = features & ~MODULE_IMPOSTOR;
     let text = impostorText.get(base);
-    if (text === undefined) impostorText.set(base, text = impostorForwardWgsl(forwardModuleWgsl(base)));
+    if (text === undefined) {
+      if (impostorCompose === null) throw new Error('forward.wgsl.ts: the impostor text is not loaded (await loadImpostorText first)');
+      impostorText.set(base, text = impostorCompose(forwardModuleWgsl(base)));
+    }
     return text;
   }
   if (features & MODULE_SECONDARY_UV) return forwardSecondaryUvWgsl(features);
