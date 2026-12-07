@@ -14,7 +14,7 @@
 import type { ResolvedContent } from '../content-defaults.ts';
 import type { MeshDesc } from '../content-types.ts';
 import type { HookDef } from '../hooks.ts';
-import { ALPHA_BLEND, type MaterialTables } from '../materials.ts';
+import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR, type MaterialTables } from '../materials.ts';
 import { planStatics, type StaticPlan } from '../static-plan.ts';
 
 /** How a WebGL 2 scene places its statics. */
@@ -41,13 +41,16 @@ function centred(m: MeshDesc, at: Float64Array, k: number): MeshDesc {
 
 /** WebGL 2's statics, planned (merged per chunk and material when `merge`). */
 export function planGlStatics(
-  content: ResolvedContent, tables: Pick<MaterialTables, 'alphaOf' | 'hookOf' | 'noCastOf'>, hooks: readonly (HookDef | null)[],
+  content: ResolvedContent, tables: Pick<MaterialTables, 'alphaOf' | 'featuresOf' | 'hookOf' | 'noCastOf'>, hooks: readonly (HookDef | null)[],
   chunkSize: number, merge: boolean, keepMergedSources: boolean, twins: Uint8Array,
 ): GlStaticPlan {
   if (!merge || content.statics.length === 0) return { plan: null, meshes: content.meshes, skip: undefined, twins, mergedAt: new Float64Array(0) };
   // A vertex hook works in the mesh's own space, so its statics are instanced, never merged; a blended material is
-  // drawn far to near per instance. As renderer.ts plans them.
-  const mergeable = (m: number): boolean => tables.alphaOf[m] !== ALPHA_BLEND && !(tables.hookOf[m] !== 0 && hooks[tables.hookOf[m]]?.vertex === true);
+  // drawn far to near per instance. As renderer.ts plans them. Glass is never merged either: drawn as glass it reads the
+  // frame's targets, and WebGPU spawns such statics into the dynamic set (staticReadsTargets), their meshes uploaded
+  // for a later spawn; drawn as the fallback it is blended. An impostor's quad turns to the camera about its instance.
+  const mergeable = (m: number): boolean => tables.alphaOf[m] !== ALPHA_BLEND && (tables.featuresOf[m] & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
+    && !(tables.hookOf[m] !== 0 && hooks[tables.hookOf[m]]?.vertex === true);
   const noCast = tables.noCastOf.includes(1) ? (m: number): boolean => tables.noCastOf[m] !== 0 : null;
   const plan = planStatics(content.meshes, content.statics, chunkSize, true, mergeable, null, noCast);
   const mergedAt = new Float64Array(plan.mergedMeshes.length * 3);

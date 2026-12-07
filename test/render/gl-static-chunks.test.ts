@@ -99,6 +99,24 @@ test('webgl2: statics placed once with a per-axis or negative scale, a lightmap 
   engine.destroy();
 });
 
+test('webgl2: a glass static placed once stays an instance, its mesh uploaded for a later spawn, as on WebGPU', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const scene = await engine.createScene({
+    meshes: [box('plain', 0), box('pane', 1)],
+    materials: [{ name: 'a' }, { name: 'pane', roughnessFactor: 0, glass: { transmissionFactor: 1 } }],
+    statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [2, 0, 0] }],
+  } as unknown as SceneContent, {});
+  const gl = scene.internal as unknown as GlRenderScene;
+  assert.equal(gl.arena.uploaded[0], 0, 'the plain static is merged');
+  assert.equal(gl.arena.uploaded[1], 1, 'the glass static is not');
+  assert.equal(instances(gl), 2);
+  scene.spawn('pane');
+  engine.frame(scene, engine.createCamera(), 0);
+  assert.deepEqual(fake.misuse, []);
+  engine.destroy();
+});
+
 test('webgl2: keepMergedSources uploads the merged meshes\' sources; merging off or an editable scene keeps a static an instance', async () => {
   let r = await build({ keepMergedSources: true });
   assert.equal(r.gl.arena.uploaded[0], 1);
