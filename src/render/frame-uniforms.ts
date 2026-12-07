@@ -56,7 +56,8 @@ const FRAME_FIELDS: readonly FieldDef[] = [
   ['shadowParams', 'vec4f', MAX_SHADOW_VIEWS],
   // far view depth of each cascade of the cascaded directional light
   ['cascadeSplits', 'vec4f'],
-  // x cascade count, y fraction of each cascade cross-faded into the next, zw unused
+  // x cascade count, y fraction of each cascade cross-faded into the next, z view depth where the
+  // first cascade starts (0 under perspective), w unused
   ['cascadeInfo', 'vec4f'],
   // x directional light count, yzw their light indices
   ['directional', 'vec4u'],

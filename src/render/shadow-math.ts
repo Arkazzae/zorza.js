@@ -1,7 +1,8 @@
 // Pure shadow maths, tested in Node: the reverse-Z orthographic projection,
 // spot and point-face view-projections, the atlas transform baked into the
-// sampling matrices, practical cascade splits, stable cascade fitting with
-// coarse texel-aligned snapping, and the shadow atlas allocator.
+// sampling matrices, practical cascade splits, the depths of a box in an
+// orthographic view, stable cascade fitting with coarse texel-aligned
+// snapping, and the shadow atlas allocator.
 //
 // Conventions (ARCHITECTURE §2): reverse-Z, so the light-side end of every
 // shadow projection maps to depth 1 and the far end to 0; a receiver is lit
@@ -152,6 +153,37 @@ export function cascadeSplits(out: Float32Array, near: number, far: number, coun
   }
   out[count - 1] = far;
   return out;
+}
+
+/**
+ * View depths at which an orthographic view meets an axis-aligned box `b` (min xyz, max xyz): where the view axis
+ * (from p along unit forward f) enters and leaves the box widened on each world axis by the view's half extents
+ * there (halfW along unit right r, halfH along unit up u). A point of the box at view depth d inside the view lies
+ * within those extents of the axis point at d, so every such d is in the range; the range can be wider. Writes
+ * [enter, leave] to out; enter > leave when the axis misses the widened box.
+ */
+export function orthoBoxDepths(
+  out: Float64Array, b: ArrayLike<number>, px: number, py: number, pz: number, fx: number, fy: number, fz: number,
+  rx: number, ry: number, rz: number, ux: number, uy: number, uz: number, halfW: number, halfH: number,
+): Float64Array {
+  out[0] = -Infinity; out[1] = Infinity;
+  slab(out, b[0], b[3], halfW * Math.abs(rx) + halfH * Math.abs(ux), px, fx);
+  slab(out, b[1], b[4], halfW * Math.abs(ry) + halfH * Math.abs(uy), py, fy);
+  slab(out, b[2], b[5], halfW * Math.abs(rz) + halfH * Math.abs(uz), pz, fz);
+  return out;
+}
+
+/** Narrows out to the depths where p + t·d lies in [lo − e, hi + e] on one axis. */
+function slab(out: Float64Array, lo: number, hi: number, e: number, p: number, d: number): void {
+  lo -= e; hi += e;
+  if (d === 0) {
+    if (p < lo || p > hi) { out[0] = Infinity; out[1] = -Infinity; }
+    return;
+  }
+  let t0 = (lo - p) / d, t1 = (hi - p) / d;
+  if (t0 > t1) { const t = t0; t0 = t1; t1 = t; }
+  if (t0 > out[0]) out[0] = t0;
+  if (t1 < out[1]) out[1] = t1;
 }
 
 /** Result of fitCascade (preallocate one per cascade). */

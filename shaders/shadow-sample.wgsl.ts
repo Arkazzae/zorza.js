@@ -64,7 +64,8 @@ fn localShadow(info: vec4u, P: vec3f, ng: vec3f, L: vec3f, toLight: vec3f, dist:
 }
 
 // Cascaded directional light: cascade by view depth, the last part of each
-// cascade cross-faded into the next, the last cascade fading out to lit.
+// cascade cross-faded into the next, the last cascade fading out to lit. The
+// first cascade starts at cascadeInfo.z (0 under perspective).
 fn cascadeShadow(first: u32, P: vec3f, ng: vec3f, L: vec3f, viewDepth: f32) -> f32 {
   let count = u32(frame.cascadeInfo.x);
   var i = 0u;
@@ -74,7 +75,7 @@ fn cascadeShadow(first: u32, P: vec3f, ng: vec3f, L: vec3f, viewDepth: f32) -> f
     i++;
   }
   var s = offsetLookup(first + i, P, ng, L, frame.shadowParams[first + i].y);
-  var start = 0.0;
+  var start = frame.cascadeInfo.z;
   if (i > 0u) { start = frame.cascadeSplits[i - 1u]; }
   let end = frame.cascadeSplits[i];
   let band = max((end - start) * frame.cascadeInfo.y, 1e-4);

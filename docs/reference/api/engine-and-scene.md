@@ -115,7 +115,7 @@ Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `up
 - `applyOrbit` turns the orbit's `distance` into the zoom. It sets `height = 2 · distance · tan(fovY / 2)`, the height a perspective view shows at the target. It places the camera `(near + far) / 2` from the target, so zoom moves no geometry across a clipping plane. Pan and zoom to the cursor keep the grabbed point under the cursor.
 - Lighting reads the view direction as the reversed view axis, and transparent draws, static blend chunks and particles sort along that axis.
 - Fog depth is measured from the camera position. An orbit puts that position `(near + far) / 2` from the target, so lower the fog density or tighten `near` and `far` for a map view.
-- Directional shadow cascades cover the camera's `[near, far]`, narrowed to the static scene's bounds. The light's `shadow.distance` applies only to perspective, so a tight `far` gives sharper shadows.
+- Directional shadow cascades cover the camera's `[near, far]`, narrowed to the depths where static geometry can be in view, and do not fade out inside that range. They also reach receivers up to `height / 2` nearer than that geometry, such as things above it. The light's `shadow.distance` applies only to perspective.
 - Depth of field is skipped, because it models a lens.
 
 ### Orbit camera

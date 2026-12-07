@@ -51,7 +51,9 @@ import {
 import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_POINT, L_COLOR, L_DIR, L_INFO, L_POS, writeShadowWord, type LightList } from './lights.ts';
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
-import { allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, fitCascade, pointFaceMatrix, spotShadowMatrix, type CascadeFit } from './shadow-math.ts';
+import {
+  allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, fitCascade, orthoBoxDepths, pointFaceMatrix, spotShadowMatrix, type CascadeFit,
+} from './shadow-math.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { cullChunks, type StaticWorld } from './static-world.ts';
@@ -459,10 +461,15 @@ function updateLocalPose(sys: ShadowSystem, e: LightEntry, lf: Float32Array): vo
 
 /**
  * Cascades of the directional light: splits, fits, and re-fits only where a snapped key changed. Under perspective
- * they cover [near, cascadeDistance]. Under the orthographic projection every slice has the same cross-section and
- * the distance from the camera position says nothing about what is in view, so they cover the camera's own
- * [near, far], narrowed to the depths where the static bounds lie.
+ * they cover [near, cascadeDistance] and the last one fades out at its end. Under the orthographic projection every
+ * slice has the same cross-section and the distance from the camera position says nothing about what is in view, so
+ * they cover the camera's own [near, far], narrowed to the depths where the static bounds can be in view
+ * (orthoBoxDepths). There the last split moves out until its fade starts where that range ends, cascadeInfo.z
+ * holds where the first cascade starts (0 under perspective: its fade as before), and each fit reaches back over
+ * what the shader reads from it: the previous cascade's fade, and for the first, receivers up to half the view
+ * height nearer than the range (things above the static bounds).
  */
+const boxDepths = new Float64Array(2);
 function updateCascades(sys: ShadowSystem, e: LightEntry, lf: Float32Array, camera: Camera, f: Float32Array): void {
   const o = e.light * LIGHT_FLOATS;
   const lx = lf[o + L_DIR], ly = lf[o + L_DIR + 1], lz = lf[o + L_DIR + 2];
@@ -472,33 +479,41 @@ function updateCascades(sys: ShadowSystem, e: LightEntry, lf: Float32Array, came
   const fx = -view[2], fy = -view[6], fz = -view[10];
   const cp = camera.position;
   const ortho = camera.proj[15] !== 0;
+  const halfHeight = ortho ? camera.height * 0.5 : 0;
   let start = camera.near, end = sys.cascadeDistance;
   if (ortho) {
     end = camera.far;
     if (w[0] <= w[3]) {
-      // Depth range of the static bounds along the view axis: centre ± the half extents on |forward|.
-      const mid = ((w[0] + w[3]) * 0.5 - cp[0]) * fx + ((w[1] + w[4]) * 0.5 - cp[1]) * fy + ((w[2] + w[5]) * 0.5 - cp[2]) * fz;
-      const half = (w[3] - w[0]) * 0.5 * Math.abs(fx) + (w[4] - w[1]) * 0.5 * Math.abs(fy) + (w[5] - w[2]) * 0.5 * Math.abs(fz);
-      const a = Math.max(start, mid - half), b = Math.min(end, mid + half);
+      orthoBoxDepths(boxDepths, w, cp[0], cp[1], cp[2], fx, fy, fz, view[0], view[4], view[8], view[1], view[5], view[9], halfHeight * camera.aspect, halfHeight);
+      const a = Math.max(start, boxDepths[0]), b = Math.min(end, boxDepths[1]);
       if (b > a) { start = a; end = b; }
     }
   }
-  cascadeSplits(sys.splits, start, end, n, sys.cascadeLambda);
-  for (let c = 0; c < n; c++) f[F_CASCADE_SPLITS + c] = sys.splits[c];
-  f[F_CASCADE_INFO] = n; f[F_CASCADE_INFO + 1] = sys.cascadeBlend;
+  const splits = sys.splits;
+  cascadeSplits(splits, start, end, n, sys.cascadeLambda);
+  // The shader (shadow-sample.wgsl.ts cascadeShadow) cross-fades the last `blend` of each cascade's depth into the
+  // next one, the last one out to lit.
+  const fade = Math.min(Math.max(sys.cascadeBlend, 0), 1);
+  if (ortho) {
+    // At least past the shader's smallest band (1e-4) and the f32 rounding of depths near the end.
+    const prev = n > 1 ? splits[n - 2] : start;
+    splits[n - 1] = Math.max(prev + (end - prev) / (1 - Math.min(fade, 0.9)), end * (1 + 1e-6) + 1e-4);
+  }
+  for (let c = 0; c < n; c++) f[F_CASCADE_SPLITS + c] = splits[c];
+  f[F_CASCADE_INFO] = n; f[F_CASCADE_INFO + 1] = sys.cascadeBlend; f[F_CASCADE_INFO + 2] = ortho ? start : 0;
   // Nearest point of the static bounds along the light (casters between the light and the slice).
   let sceneNear = Infinity;
   if (w[0] <= w[3]) {
     sceneNear = (lx >= 0 ? w[0] : w[3]) * lx + (ly >= 0 ? w[1] : w[4]) * ly + (lz >= 0 ? w[2] : w[5]) * lz - CASCADE_BACK_MARGIN;
   }
   const tanHalf = ortho ? 0 : Math.tan(camera.fovY * 0.5);
-  const halfHeight = ortho ? camera.height * 0.5 : 0;
-  let d0 = start;
+  let d0 = start, from = ortho ? Math.max(camera.near, start - halfHeight) : start;
   for (let c = 0; c < n; c++) {
     const v = e.first + c, fit = sys.fits[c];
-    const d1 = sys.splits[c];
+    const d1 = splits[c];
     const fo = sys.fitOffset;
-    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, d0, d1, lx, ly, lz, sys.size[v], sceneNear, sys.snapCascades, halfHeight);
+    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, from, d1, lx, ly, lz, sys.size[v], sceneNear, sys.snapCascades, halfHeight);
+    from = ortho ? d1 - (d1 - d0) * fade : d1;
     d0 = d1;
     const p = sys.pose, b = v * POSE, k = fit.key;
     if (p[b + 9] === 1 && k[0] === p[b] && k[1] === p[b + 1] && k[2] === p[b + 2] && k[3] === p[b + 3] && k[4] === p[b + 4]

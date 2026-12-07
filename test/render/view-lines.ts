@@ -1,6 +1,7 @@
 // What the orthographic projection (2026-12-07, src/scene/camera.ts) changed in the forward module texts, as
 // [now, before]: the view block (shaders/view.wgsl.ts: eyeDepth and viewDirection) after group 0's bindings,
-// and the lines that read view depth as near / z or the view direction from the camera position. Undoing them
+// the lines that read view depth as near / z or the view direction from the camera position, and the start of
+// the first shadow cascade read from cascadeInfo.z (0 under perspective, as the line had it). Undoing them
 // gives each text of before byte for byte, which test/render/shader-hashes.test.ts and additive.test.ts check
 // against their fixtures; nothing else in any text changed. Under perspective the two functions compute what
 // the lines did (test/render/fog.test.ts and test/scene/camera.test.ts).
@@ -18,6 +19,9 @@ const REQUIRED: readonly (readonly [string, string])[] = [
   ['  let depth = eyeDepth(clip.z);', '  let depth = frame.camera.w / clip.z;'],
   ['  let V = viewDirection(P);', '  let V = normalize(frame.camera.xyz - P);'],
   ['cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(in.clip.z))', 'cascadeShadow(light.info.z - 1u, P, s.ng, L, frame.camera.w / in.clip.z)'],
+  ['// cascade cross-faded into the next, the last cascade fading out to lit. The\n// first cascade starts at cascadeInfo.z (0 under perspective).\n',
+    '// cascade cross-faded into the next, the last cascade fading out to lit.\n'],
+  ['  var start = frame.cascadeInfo.z;\n', '  var start = 0.0;\n'],
 ];
 
 /** Lines only in the texts that carry them: display-referred glass and fog. */

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { createRng } from '../../src/core/math/scalar.ts';
 import {
-  allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, cubeFace, fitCascade, lightRotation, MIN_TILE, orthoReverseZ,
+  allocateAtlas, atlasTransform, cascadeSplits, createCascadeFit, cubeFace, fitCascade, lightRotation, MIN_TILE, orthoBoxDepths, orthoReverseZ,
   pointFaceMatrix, SHADOW_KERNEL_MARGIN, SNAP_CELLS, spotShadowMatrix, tileSide,
 } from '../../src/render/shadow-math.ts';
 
@@ -160,6 +160,45 @@ test('cascade fit, orthographic: the slice box (the same cross-section at every 
   fitCascade(a, 1, 2, 3, 0, 0, -1, 0.4, aspect, 0.1, 12, lx, ly, lz, res, -100);
   fitCascade(b, 1, 2, 3, 0, 0, -1, 0.4, aspect, 0.1, 12, lx, ly, lz, res, -100, true, 0);
   assert.deepEqual([...b.viewProj], [...a.viewProj]);
+});
+
+test('orthoBoxDepths: every view depth at which a point of the box is in the view is inside the range', () => {
+  const out = new Float64Array(2);
+  const rng = createRng(31);
+  let inView = 0;
+  for (let k = 0; k < 200; k++) {
+    const b0 = [rng() * 40 - 20, rng() * 20 - 10, rng() * 40 - 20];
+    // Every fifth box is flat (a ground plane).
+    const size = [rng() * 30, k % 5 === 0 ? 0 : rng() * 15, rng() * 30];
+    const b = [b0[0], b0[1], b0[2], b0[0] + size[0], b0[1] + size[1], b0[2] + size[2]];
+    const cam = [rng() * 100 - 50, rng() * 60 - 10, rng() * 100 - 50];
+    const f = camBasis(rng() * 6.28, rng() * 2.8 - 1.4);
+    let rx = -f[2], ry = 0, rz = f[0];
+    const rl = Math.hypot(rx, ry, rz); rx /= rl; ry /= rl; rz /= rl;
+    const ux = ry * f[2] - rz * f[1], uy = rz * f[0] - rx * f[2], uz = rx * f[1] - ry * f[0];
+    const hh = 1 + rng() * 20, hw = hh * (0.5 + rng());
+    orthoBoxDepths(out, b, cam[0], cam[1], cam[2], f[0], f[1], f[2], rx, ry, rz, ux, uy, uz, hw, hh);
+    for (let i = 0; i < 300; i++) {
+      const q = [b[0] + rng() * size[0] - cam[0], b[1] + rng() * size[1] - cam[1], b[2] + rng() * size[2] - cam[2]];
+      if (Math.abs(q[0] * rx + q[1] * ry + q[2] * rz) > hw || Math.abs(q[0] * ux + q[1] * uy + q[2] * uz) > hh) continue;
+      const d = q[0] * f[0] + q[1] * f[1] + q[2] * f[2];
+      assert.ok(d >= out[0] - 1e-9 && d <= out[1] + 1e-9, `box ${k}: depth ${d} outside [${out[0]}, ${out[1]}]`);
+      inView++;
+    }
+  }
+  assert.ok(inView > 2000, `only ${inView} points in view`);
+  // A 2 km ground slab under a 45° view: exactly the depths where the slab is in the view's height (none from its width).
+  const s = Math.SQRT1_2, hh = 10;
+  orthoBoxDepths(out, [-1000, -1, -1000, 1000, 0, 1000], 3, 30, 4, 0, -s, -s, 1, 0, 0, 0, s, -s, 17.8, hh);
+  near(out[0], (30 - hh * s) / s, 1e-12);
+  near(out[1], (30 + 1 + hh * s) / s, 1e-12);
+  // Looking straight down: the axes across the view constrain only through the view's own extents there.
+  orthoBoxDepths(out, [-10, 0, -10, 10, 2, 10], 0, 50, 0, 0, -1, 0, 1, 0, 0, 0, 0, -1, 5, 5);
+  assert.deepEqual([...out], [48, 50]);
+  orthoBoxDepths(out, [-10, 0, -10, 10, 2, 10], 30, 50, 0, 0, -1, 0, 1, 0, 0, 0, 0, -1, 5, 5);
+  assert.ok(out[0] > out[1], 'a box beside the view is not met');
+  orthoBoxDepths(out, [-10, 0, -10, 10, 2, 10], 30, 50, 0, 0, -1, 0, 1, 0, 0, 0, 0, -1, 25, 5);
+  assert.deepEqual([...out], [48, 50]);
 });
 
 test('cascade fit is stable: texel-aligned box, same width under rotation, identical matrix for small moves', () => {
