@@ -13,6 +13,7 @@ import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, UVX_SHIFT, buildMaterialTables, createMaterialDefaults, createMaterialSet, materialSamplerState,
   materialTextures, samplerDescriptor, samplerKey, type SamplerState,
 } from '../../src/render/materials.ts';
+import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { createEngine, lookAt } from '../../src/engine.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -248,4 +249,35 @@ test('the shadow pass alpha-tests a mask material through the bind group, and so
   } finally {
     fake.restore();
   }
+});
+
+test('a material set with room for more: the same blocks at the capacity\'s stride, empty slots past the materials', () => {
+  const { device } = recordingDevice();
+  const defaults = createMaterialDefaults(device, createMemory(), 8);
+  const descs = [
+    { ...BASE, name: 'a', baseColorTexture: 0, baseColorFactor: [0.2, 0.4, 0.6, 1] },
+    { ...BASE, name: 'b', baseColorTexture: 1, uvScaleOffset: [2, 2, 0.5, 0.25] },
+    { ...BASE, name: 'c', alphaMode: 'blend' as const },
+  ].map(resolveMaterial);
+  const exact = createMaterialSet(device, createMemory(), {} as GPUBindGroupLayout, defaults, descs, TEXTURE_DESCS, textures(device));
+  const roomy = createMaterialSet(device, createMemory(), {} as GPUBindGroupLayout, defaults, descs, TEXTURE_DESCS, textures(device), undefined, null, false, false, null, 8);
+  assert.deepEqual([exact.count, roomy.count], [3, 8]);
+  // Block k of material i: k · 3 + i in the exact set, k · 8 + i with room for 8; the blocks of the empty slots are zero.
+  const regions = exact.data.length / (MATERIAL_FLOATS * 3);
+  assert.ok(Number.isInteger(regions) && regions >= 1);
+  assert.equal(roomy.data.length, MATERIAL_FLOATS * regions * 8);
+  for (let k = 0; k < regions; k++) {
+    for (let i = 0; i < 8; i++) {
+      const got = [...roomy.data.subarray((k * 8 + i) * MATERIAL_FLOATS, (k * 8 + i + 1) * MATERIAL_FLOATS)];
+      const want = i < 3 ? [...exact.data.subarray((k * 3 + i) * MATERIAL_FLOATS, (k * 3 + i + 1) * MATERIAL_FLOATS)] : new Array<number>(MATERIAL_FLOATS).fill(0);
+      assert.deepEqual(got, want, `region ${k}, material ${i}`);
+    }
+  }
+  assert.deepEqual([...roomy.featuresOf.subarray(0, 3)], [...exact.featuresOf]);
+  assert.deepEqual([...roomy.alphaOf], [...exact.alphaOf, 0, 0, 0, 0, 0]);
+  assert.deepEqual([...roomy.bindGroupOf.subarray(0, 3)], [...exact.bindGroupOf]);
+  assert.deepEqual([...roomy.uv.subarray(0, 12)], [...exact.uv]);
+  assert.equal(roomy.uv.length, 32);
+  assert.deepEqual(roomy.names, ['a', 'b', 'c', '', '', '', '', '']);
+  assert.equal(roomy.bindGroups.length, exact.bindGroups.length);
 });

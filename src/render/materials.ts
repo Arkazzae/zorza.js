@@ -1194,16 +1194,50 @@ export function materialGroupKeys(
   return [key, fullKey];
 }
 
+/**
+ * `tables` (of `n` materials) with room for `capacity`: every per-material array that long, its slots past `n` zero
+ * (no hook, casting, opaque) or empty names, and the parameter regions at stride `capacity` instead of `n` (block k of
+ * material i at k · capacity + i). With `capacity` equal to `n`, `tables` itself.
+ */
+function withCapacity(tables: MaterialTables, n: number, capacity: number): MaterialTables {
+  if (capacity === n) return tables;
+  if (!(Number.isInteger(capacity) && capacity > n)) fail(`material set: capacity ${capacity} is below the ${n} materials`);
+  const grown = <T extends Uint8Array | Uint16Array | Uint32Array | Float32Array | Float64Array>(a: T, per: number): T => {
+    const b = new (a.constructor as new (length: number) => T)(capacity * per);
+    b.set(a);
+    return b;
+  };
+  const regions = n === 0 ? 1 : tables.data.length / (MATERIAL_FLOATS * n);
+  const data = new Float32Array(MATERIAL_FLOATS * regions * capacity);
+  for (let k = 0; k < regions; k++) {
+    data.set(tables.data.subarray(k * n * MATERIAL_FLOATS, (k + 1) * n * MATERIAL_FLOATS), k * capacity * MATERIAL_FLOATS);
+  }
+  return {
+    ...tables, data,
+    featuresOf: grown(tables.featuresOf, 1), alphaOf: grown(tables.alphaOf, 1), doubleSidedOf: grown(tables.doubleSidedOf, 1),
+    uvFold: grown(tables.uvFold, 1), uv: grown(tables.uv, 4), uvBakeOf: grown(tables.uvBakeOf, 1),
+    names: [...tables.names, ...new Array<string>(capacity - n).fill('')], animatedOf: grown(tables.animatedOf, 1),
+    ...(tables.secondaryOf ? { secondaryOf: grown(tables.secondaryOf, 1) } : {}),
+    hookOf: grown(tables.hookOf, 1), noCastOf: grown(tables.noCastOf, 1), unseen: grown(tables.unseen, 6),
+    unseenIdentity: grown(tables.unseenIdentity, 1),
+  };
+}
+
+/**
+ * The GPU half of the materials: the parameter buffer and the bind groups. `capacity` (default the number of
+ * materials) sizes the per-material tables and the parameter regions, so that a scene edit can add materials up to it
+ * without moving a block (RFC 22); MaterialSet.count is the capacity, which the frame uniform carries as the stride.
+ */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage'>[], textures: readonly GPUTexture[],
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, needsSecondary = false,
-  hooks: ReadonlyMap<string, MaterialHook> | null = null,
+  hooks: ReadonlyMap<string, MaterialHook> | null = null, capacity = descs.length,
 ): MaterialSet<GPUBuffer, GPUBindGroup> {
-  const tables = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary, hooks);
-  const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const n = descs.length;
-  const bindGroupOf = new Uint16Array(n);
+  const tables = withCapacity(buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary, hooks), n, capacity);
+  const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
+  const bindGroupOf = new Uint16Array(capacity);
   const keys = new Map<string, number>();
   const bindGroups: GPUBindGroup[] = [];
   // Plain-layout groups by their key, for the shadow pass of specular materials (MaterialSet.shadowBindGroups).
@@ -1268,7 +1302,7 @@ export function createMaterialSet(
   }
   device.queue.writeBuffer(params, 0, data);
   return {
-    params, count: n, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
+    params, count: capacity, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
     data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
