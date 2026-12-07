@@ -1,0 +1,72 @@
+// Portable hooks and scene edits (RFC 20 rung 1 with RFC 22): an editable scene's material set has room past its
+// materials, so a hooked material's parameter block sits at the room's stride, which setHookParam writes; an edit
+// that places a static with a hooked material draws it with the hook's pipelines, nothing compiled in a frame; a
+// spawn with it takes the hook's variant.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
+import type { HookDesc } from '../../src/render/hooks.ts';
+import { MATERIAL_FLOATS, REGION_HOOK } from '../../src/render/material-layout.ts';
+import { installFakeWebGpu } from './fakes.ts';
+
+const BEND: HookDesc = {
+  name: 'bend', maxDisplacement: 1, castShadows: true, params: { k: 'f32' }, attributes: { bend: 'f32' },
+  wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.bend * v.params.k, 0.0), v.normal, v.tangent); }',
+};
+const quad = (name: string, attributes: boolean, material: number) => buildMesh({
+  name, positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 1, 2, 0, 2, 3], material,
+  ...(attributes ? { attributes: [{ name: 'bend', size: 1, values: [0, 0, 1, 1] }] } : {}),
+});
+const ground = buildMesh({ name: 'ground', positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });
+
+async function settle(): Promise<void> {
+  for (let k = 0; k < 4; k++) await new Promise((r) => setImmediate(r));
+}
+async function publish(engine: Engine, scene: Scene, stage: (e: ReturnType<Scene['edit']>) => void, t: number): Promise<unknown> {
+  const edit = scene.edit();
+  stage(edit);
+  const done = edit.commit();
+  await settle();
+  engine.frame(scene, engine.createCamera(), t);
+  return done;
+}
+
+test('webgpu: hooked materials in an editable scene: the room\'s stride, an edited static, a spawn', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'medium' });
+    const content = {
+      meshes: [ground, quad('flag', true, 1), quad('bare', false, 0)],
+      materials: [{ name: 'ground' }, { name: 'flag', hook: 'bend', hookParams: { k: 0.5 } }],
+      statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 0, 0] }],
+      lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
+    } as unknown as SceneContent;
+    const scene = await engine.createScene(content, { hooks: [BEND], editable: true } as SceneOptions);
+    const gpu = scene.internal;
+    const n = gpu.materials.count;
+    assert.ok(n > 2, `the set has room past its materials (${n})`);
+    // The parameter block of material 1 at the room's stride, which frame.counts.w carries.
+    const block = (REGION_HOOK * n + 1) * MATERIAL_FLOATS;
+    assert.equal(gpu.materials.data[block], 0.5);
+    scene.setHookParam(1, 'k', 0.75);
+    assert.equal(gpu.materials.data[block], 0.75);
+    engine.frame(scene, engine.createCamera(), 16);
+    // An edit placing the hooked flag again: drawn, with the hook's pipelines.
+    await publish(engine, scene, (e) => e.addStatics([{ mesh: 1, position: [3, 0, 0], group: 1 }]), 32);
+    assert.equal(engine.stats.lateCompiles, 0);
+    // A spawn with it takes the hook's variant.
+    const h = scene.spawn(1, { materials: [1] });
+    const items = (gpu as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
+    assert.ok(items.itemVariant[items.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST, 'the spawn draws with the hook');
+    scene.despawn(h);
+    engine.frame(scene, engine.createCamera(), 48);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
