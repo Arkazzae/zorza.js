@@ -72,9 +72,12 @@ export interface ShadowPipelines {
   filledCustom: number;
 }
 
+// No slope bias on WebGPU casters: the receivers' offset towards the light scales with their slope instead
+// (shaders/shadow-sample.wgsl.ts), which a caster nearly edge-on to the light cannot push out of reach.
+// SHADOW_SLOPE_BIAS stays the WebGL 2 depth pass's until its receivers take the same offset.
 const DEPTH_STATE: GPUDepthStencilState = {
   format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'greater-equal',
-  depthBias: SHADOW_CONSTANT_BIAS, depthBiasSlopeScale: SHADOW_SLOPE_BIAS, depthBiasClamp: 0,
+  depthBias: SHADOW_CONSTANT_BIAS, depthBiasSlopeScale: 0, depthBiasClamp: 0,
 };
 
 /**

@@ -43,10 +43,12 @@ export const SHADOW_DEFAULTS = {
 } as const;
 
 /**
- * Caster-side bias. Slope scale in units of the primitive's depth slope per
- * texel; with a 5×5 PCF kernel the receiver also compares against texels up
- * to 2.5 texels away, which the receiver offsets (shadowParams) cover.
- * Negative: reverse-Z pushes occluder depth away from the light downwards.
+ * Caster-side bias of the WebGL 2 depth pass (WebGPU's casters take none: its
+ * receivers' offset towards the light scales with their slope, shadow-sample.wgsl.ts).
+ * Slope scale in units of the primitive's depth slope per texel; with a 5×5 PCF
+ * kernel the receiver also compares against texels up to 2.5 texels away, which
+ * the receiver offsets (shadowParams) cover. Negative: reverse-Z pushes occluder
+ * depth away from the light downwards.
  */
 export const SHADOW_SLOPE_BIAS = -1.5;
 export const SHADOW_CONSTANT_BIAS = 0;

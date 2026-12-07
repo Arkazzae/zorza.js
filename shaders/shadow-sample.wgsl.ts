@@ -5,25 +5,31 @@
 //
 // Receivers are offset before the lookup, in world units scaled by the
 // texel size at the receiver: along the geometric normal (normal offset) and
-// towards the light (constant bias). Casters add a slope-scaled bias in the
-// depth pipeline (shadow-pipelines.ts). textureSampleCompareLevel because the
-// light loops are non-uniform control flow.
+// towards the light, by depthBias texels times the surface's depth slope
+// towards the light, from 1 to 4 (offsetLookup). Casters take no bias
+// (shadow-pipelines.ts): a slope bias on the caster grows without bound on a
+// caster seen nearly edge-on from the light, such as a foliage card under a
+// high sun, and pushed it so far that it shadowed nothing near it, while
+// one on the receiver is in texels of its own view and bounded.
+// textureSampleCompareLevel because the light loops are non-uniform control
+// flow.
 
 export default /* wgsl */ `
 fn shadowTap(uv: vec2f, rect: vec4f, page: i32, depth: f32) -> f32 {
   return textureSampleCompareLevel(shadowAtlas, shadowSampler, clamp(uv, rect.xy, rect.zw), page, depth);
 }
 
-// A separable five-texel footprint with weights [1, 3, 4, 3, 1].
-// Subtexel translation splits each coefficient over neighbouring texels.
-// Pack two adjacent weights into the position and weight of a linear tap.
+// A separable three-texel tent [1, 2, 1], as wide as the other engines' filters: a wider kernel spreads a
+// thin caster's shadow (a foliage card's on its neighbour) under half its darkness. Subtexel translation splits
+// each coefficient over neighbouring texels; two adjacent weights pack into the position and weight of one
+// linear tap, so the kernel is 2 × 2 compare taps.
 fn shadowPair(pair: u32, fraction: vec2f) -> vec4f {
-  let kernel = array<f32, 7>(0.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0);
+  let kernel = array<f32, 5>(0.0, 1.0, 2.0, 1.0, 0.0);
   let i = pair * 2u;
   let left = mix(vec2f(kernel[i + 1u]), vec2f(kernel[i]), fraction);
   let right = mix(vec2f(kernel[i + 2u]), vec2f(kernel[i + 1u]), fraction);
   let weight = left + right;
-  return vec4f(vec2f(f32(i) - 2.0) + right / weight, weight);
+  return vec4f(vec2f(f32(i) - 1.0) + right / weight, weight);
 }
 
 fn shadowPcf(view: u32, P: vec3f) -> f32 {
@@ -32,15 +38,15 @@ fn shadowPcf(view: u32, P: vec3f) -> f32 {
   let grid = coord.xy * frame.shadowAtlas.x + 0.5;
   let origin = floor(grid) - 0.5;
   let phase = fract(grid);
-  let taps = array<vec4f, 3>(shadowPair(0u, phase), shadowPair(1u, phase), shadowPair(2u, phase));
+  let taps = array<vec4f, 2>(shadowPair(0u, phase), shadowPair(1u, phase));
   var result = 0.0;
-  for (var y = 0u; y < 3u; y++) {
-    for (var x = 0u; x < 3u; x++) {
+  for (var y = 0u; y < 2u; y++) {
+    for (var x = 0u; x < 2u; x++) {
       let uv = (origin + vec2f(taps[x].x, taps[y].y)) * frame.shadowAtlas.y;
       result += taps[x].z * taps[y].w * shadowTap(uv, frame.shadowRects[view], i32(frame.shadowParams[view].x), coord.z);
     }
   }
-  return result / 144.0;
+  return result / 16.0;
 }
 
 // Cube face of a direction from a point light: +X −X +Y −Y +Z −Z (shadow-math.ts cubeFace).
@@ -53,7 +59,9 @@ fn cubeFaceOf(d: vec3f) -> u32 {
 
 fn offsetLookup(view: u32, P: vec3f, ng: vec3f, L: vec3f, texel: f32) -> f32 {
   let par = frame.shadowParams[view];
-  return shadowPcf(view, P + ng * (par.z * texel) + L * (par.w * texel));
+  let nol = clamp(dot(ng, L), 0.05, 1.0);
+  let slope = clamp(sqrt(1.0 - nol * nol) / nol, 1.0, 4.0);
+  return shadowPcf(view, P + ng * (par.z * texel) + L * (par.w * texel * slope));
 }
 
 // Spot and point lights: texel size grows with the distance from the light.
