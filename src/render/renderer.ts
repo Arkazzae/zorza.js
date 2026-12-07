@@ -377,6 +377,8 @@ export interface SceneEdits {
   /** Content mesh index → arena mesh index (SceneCore.meshArena); the names of the meshes edits added. */
   readonly meshArena: number[];
   readonly meshNames: Map<string, number>;
+  /** What the build padded every mesh's culling bounds by, for its vertex hooks (padMeshBounds): an added mesh takes it too. */
+  readonly boundsPad: number;
   /** Where each mesh an edit added lies in the pools, by content index. */
   readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange } | undefined)[];
 }
@@ -512,7 +514,8 @@ async function buildRenderScene(
   const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip, stretched ? allTwins : undefined, opts.editable === true);
   // A vertex hook moves vertices up to its maxDisplacement: every mesh's culling bounds grow by the largest the scene's
   // materials use (a spawn may put a hooked material on any mesh).
-  padMeshBounds(arena, Math.max(0, ...hookUsed(h => h.vertex).map(h => h.maxDisplacement)));
+  const boundsPad = Math.max(0, ...hookUsed(h => h.vertex).map(h => h.maxDisplacement));
+  padMeshBounds(arena, boundsPad);
   // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material with
   // such a hook may draw (hook-streams.ts); a scene without them makes neither.
   const streamed = hookUsed(h => h.attributes.length > 0);
@@ -610,7 +613,7 @@ async function buildRenderScene(
     // Page 0 of each pool is the build's buffer, all of it in use.
     vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
     indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
-    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [],
+    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad,
   } : null;
   return {
     backend: 'webgpu',
@@ -982,8 +985,11 @@ function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins
   for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
 }
 
-/** Grows every mesh's culling bounds by `pad` (a vertex hook's maxDisplacement): sphere, radius about the origin and box. */
-function padMeshBounds(arena: MeshArena, pad: number): void {
+/**
+ * Grows every mesh's culling bounds by `pad` (a vertex hook's maxDisplacement): sphere, radius about the origin and box.
+ * A scene edit pads the meshes it adds by the build's pad (SceneEdits.boundsPad).
+ */
+export function padMeshBounds(arena: Pick<MeshArena, 'bounds' | 'cullRadius' | 'aabbs'>, pad: number): void {
   if (!(pad > 0)) return;
   for (let i = 0; i < arena.cullRadius.length; i++) {
     arena.bounds[i * 4 + 3] += pad;

@@ -146,3 +146,52 @@ test('webgpu: a mesh added by a later edit lands after the first in its page, it
     fake.restore();
   }
 });
+
+test('webgpu: an added mesh of a kind the scene had none of draws, its variants compiled as load work', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content(), { editable: true });
+    const painted = buildMesh({ name: 'painted', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], uvs: [0, 0, 1, 0, 0, 1], colors: [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1] });
+    const edit = scene.edit();
+    edit.addMeshes([painted]);
+    const done = edit.commit();
+    await settle();
+    engine.frame(scene, camera, 16);
+    await done;
+    scene.spawn(1);
+    engine.frame(scene, camera, 32);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: an added mesh takes the bounds pad the build gave every mesh for its vertex hooks', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const sway = { name: 'sway', wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, 0.1 * v.time, 0.0), v.normal, v.tangent); }', maxDisplacement: 2, castShadows: true };
+    const swaying = { meshes: [quad('floor', 0)], materials: [{ name: 'm', hook: 'sway' }], statics: [{ mesh: 0 }] } as SceneContent;
+    const scene = await engine.createScene(swaying, { editable: true, hooks: [sway] });
+    const added = tri('spike');
+    const edit = scene.edit();
+    edit.addMeshes([added]);
+    const done = edit.commit();
+    await settle();
+    engine.frame(scene, engine.createCamera(), 16);
+    await done;
+    const fresh = await engine.createScene({ meshes: [added], materials: [{ name: 'm', hook: 'sway' }] } as SceneContent, { hooks: [sway] });
+    const a = scene.internal.arena, i = scene.internal.meshArena![1], want = fresh.internal.arena;
+    assert.deepEqual([a.cullRadius[i], ...a.bounds.subarray(i * 4, i * 4 + 4), ...a.aabbs.subarray(i * 6, i * 6 + 6)], [want.cullRadius[0], ...want.bounds.subarray(0, 4), ...want.aabbs.subarray(0, 6)]);
+    assert.ok(a.cullRadius[i] > 2, 'padded by the hook\'s 2 m');
+    fresh.destroy();
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});

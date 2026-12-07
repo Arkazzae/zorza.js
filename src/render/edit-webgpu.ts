@@ -35,7 +35,7 @@ import {
   type MaterialGroupContext, type MaterialTables,
 } from './materials.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
-import type { Renderer, RenderScene } from './renderer.ts';
+import { padMeshBounds, type Renderer, type RenderScene } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
@@ -76,7 +76,9 @@ const clonePool = (p: ArenaPool): ArenaPool => ({
  * and the ranges of the added meshes it releases given back. Writes go to ranges no frame draws from; a page a
  * range needs is made in `mem`.
  */
-function prepareMeshes(r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory): PreparedMeshes {
+async function prepareMeshes(
+  r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, materials: PreparedMaterials | null,
+): Promise<PreparedMeshes> {
   const edits = scene.edits;
   const { first, descs } = plan.addMeshes;
   const vertexPools = edits === null ? [] : edits.vertexPools.map(clonePool), indexPools = edits === null ? [] : edits.indexPools.map(clonePool);
@@ -98,6 +100,22 @@ function prepareMeshes(r: Renderer, scene: RenderScene, plan: EditPlan, mem: Gpu
     if (why !== null) fail(`scene edit: mesh ${first + k} (${m.name}) ${why}, which an edit does not add yet; add it at createScene`);
   });
   const tables = buildMeshArena(descs, scene.materials.count).tables;
+  // The bounds the build padded every mesh by, for a vertex hook a spawn may put on it.
+  padMeshBounds(tables, edits.boundsPad);
+  // The forward variants the scene's materials, and this edit's, draw these meshes with: a mesh of a kind the scene
+  // had none of (vertex colours, a skinned layout) needs ones the build did not compile. Load work, inside the mark.
+  const all = Array.from({ length: Math.max(edits.materials.length, plan.addMaterials.first + plan.addMaterials.descs.length) },
+    (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
+  materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
+  const hookOf = scene.materials.hookOf?.subarray(0, all.length);
+  const variants = forwardVariantsFor({ meshes: descs, materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf);
+  beginLoad(r.cache);
+  try {
+    await ensureForwardVariants(r.forward, variants);
+  } finally {
+    endLoad(r.cache);
+  }
+  if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
   const rowsAfter = scene.arena.geometry.count + tables.geometry.count;
   if (rowsAfter > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rowsAfter} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
   const g = tables.geometry;
@@ -278,7 +296,7 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     const materials = await prepareMaterials(r, scene, plan, textures);
     // The added materials' blocks, which the next frame's upload writes (uploadMaterialParams).
     if (materials !== null) uploadBytes += materials.indices.length * (materials.tables.data.length / materials.n) * 4;
-    const meshes = prepareMeshes(r, scene, plan, mem);
+    const meshes = await prepareMeshes(r, scene, plan, mem, materials);
     for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     return { uploadBytes, mem, textures, materials, meshes };
   } catch (e) {
