@@ -38,6 +38,7 @@ import { createShadowPipelines, fillShadowDepth } from '../../src/render/shadow-
 import { installFakeWebGpu } from './fakes.ts';
 import { undoAmbient, undoCustomEnvironment } from './ambient-lines.ts';
 import { undoShadowKernel } from './shadow-kernel-lines.ts';
+import { undoLocalLightWalk } from './light-walk-lines.ts';
 import { undoOrthographic } from './view-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 
@@ -170,7 +171,7 @@ test('module texts: each additive text is its text with fs_additive appended, th
   assert.equal(forwardModuleWgsl(0), forwardWgsl);
   assert.deepEqual([...texts.keys()].sort(), Object.keys(ADDITIVE_FIXTURE).sort());
   for (const [name, text] of texts) {
-    const before = undoShadowKernel(undoOrthographic(undoCustomEnvironment(text, name), name), name);
+    const before = undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(text, name), name), name), name);
     assert.equal(sha(before), ADDITIVE_FIXTURE[name][0], name);
     assert.equal(sha(undoAmbient(before, name)), ADDITIVE_FIXTURE[name][1], name);
   }

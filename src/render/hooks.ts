@@ -565,10 +565,10 @@ export const FORWARD_LIGHTS_ANCHOR: string = '  var direct = vec3f(0.0);\n';
  */
 export const FORWARD_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ radiance \*= (.+?); \}\n    direct \+= (brdf(?:Specular)?\(.+?\)) \* radiance;/g;
 
-/** The forward text with both light loops calling the light hook (count-checked as the anchors are). */
+/** The forward text with every light loop (local lights flat and clustered, then directional) calling the light hook. */
 function withLightHook(text: string): string {
   const n = text.match(FORWARD_LIGHT_TERM)?.length ?? 0;
-  if (n !== 2) fail(`hooks: the light loops: the engine's shader has the light term ${n} times, not 2; hooks.ts and the shader disagree`);
+  if (n !== 3) fail(`hooks: the light loops: the engine's shader has the light term ${n} times, not 3 (flat, clustered, directional); hooks.ts and the shader disagree`);
   text = text.replace(FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
     if (light.info.z != 0u) { hookShadow = $1; }
     direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, $2));`);

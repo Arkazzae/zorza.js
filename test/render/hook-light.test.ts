@@ -48,11 +48,11 @@ test('the light hook takes the BRDF term of both loops in every module a hooked 
   const light = def(TOON);
   for (const f of [0, MODULE_PLACED, MODULE_EXTENDED, MODULE_SPECULAR, MODULE_FOG, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_PLACED | MODULE_EXTENDED | MODULE_SPECULAR | MODULE_FOG]) {
     const base = forwardModuleWgsl(f);
-    assert.equal(base.match(FORWARD_LIGHT_TERM)?.length, 2, `module ${f}: two light loops`);
+    assert.equal(base.match(FORWARD_LIGHT_TERM)?.length, 3, `module ${f}: the flat and clustered walks of local lights, and the directional loop`);
     const text = hookForwardWgsl(base, light);
     const term = (f & MODULE_SPECULAR) !== 0 ? 'brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)' : 'brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)';
-    assert.equal(count(text, `direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, ${term}));`), 2, `module ${f}`);
-    assert.equal(count(text, '{ hookShadow = localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }'), 1);
+    assert.equal(count(text, `direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, ${term}));`), 3, `module ${f}`);
+    assert.equal(count(text, '{ hookShadow = localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }'), 2, 'flat and clustered walks');
     assert.equal(count(text, '{ hookShadow = cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(in.clip.z)); }'), 1);
     assert.equal(count(text, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`), 1);
     assert.equal(text.match(FORWARD_LIGHT_TERM), null, 'no loop keeps the engine term');
@@ -63,11 +63,11 @@ test('the light hook takes the BRDF term of both loops in every module a hooked 
   // With a surface hook too, the light hook sees the surface the surface hook made (shadeSurface's s).
   const both = hookForwardWgsl(forwardModuleWgsl(0), def(`${TINT}\n${TOON}`));
   assert.equal(count(both, 'let s = hookSurfaceApply(in, sampleSurface(in, front));'), 3);
-  assert.equal(count(both, 'direct += hookLightApply('), 2);
+  assert.equal(count(both, 'direct += hookLightApply('), 3, 'the flat and clustered walks of local lights, and the directional loop');
   // A hook without light leaves the loops and declares nothing of it.
   for (const other of [def(TINT), def('fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }', { maxDisplacement: 0 })]) {
     const text = hookForwardWgsl(forwardModuleWgsl(MODULE_SPECULAR), other);
-    assert.equal(text.match(FORWARD_LIGHT_TERM)?.length, 2);
+    assert.equal(text.match(FORWARD_LIGHT_TERM)?.length, 3);
     assert.ok(!text.includes('LightHookIn') && !text.includes('hookLight'));
   }
   // The depth module of a light hook that also moves vertices declares LightHookIn, as its source names it.

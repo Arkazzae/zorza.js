@@ -79,7 +79,8 @@ test('the WGSL BRDF computes what the TypeScript mirror computes', () => {
   }
   // The forward pass compensates both light loops with one factor per fragment.
   assert.match(forwardWgsl, /let ms = energyCompensation\(f0, specularAlbedo\(NoV, s\.roughness\)\);/);
-  assert.equal(forwardWgsl.match(/brdf\(N, V, L, NoV, NoL, a, s\.footprint, f0, diffuseColor, ms\)/g)?.length, 2);
+  // Three calls: the flat and clustered walks of local lights, and the directional loop.
+  assert.equal(forwardWgsl.match(/brdf\(N, V, L, NoV, NoL, a, s\.footprint, f0, diffuseColor, ms\)/g)?.length, 3);
   // The roughness the energy terms use is the material's; the pixel's kernel travels beside it and reaches
   // the distribution of both light loops and the environment lookup's level, nothing else.
   assert.match(forwardWgsl, /s\.footprint = specularFootprint\(ng\);/);
@@ -355,7 +356,7 @@ test('the WGSL BRDF with KHR_materials_specular computes what the mirror compute
     const text = forwardSpecularWgsl(placed, extended);
     assert.match(text, /let f0 = mix\(s\.specular\.rgb, s\.base, s\.metallic\);\n {2}let f90 = mix\(s\.specular\.a, 1\.0, s\.metallic\);/);
     assert.match(text, /let d0Max = max\(s\.specular\.r, max\(s\.specular\.g, s\.specular\.b\)\);/);
-    assert.equal(text.match(/brdfSpecular\(N, V, L, NoV, NoL, a, s\.footprint, f0, f90, d0Max, s\.specular\.a, diffuseColor, ms\)/g)?.length, 2);
+    assert.equal(text.match(/brdfSpecular\(N, V, L, NoV, NoL, a, s\.footprint, f0, f90, d0Max, s\.specular\.a, diffuseColor, ms\)/g)?.length, 3);
     assert.match(text, /let ms = energyCompensation\(f0, specularAlbedo\(NoV, s\.roughness\)\);/);
     assert.match(text, /envBRDFApproxSpecular\(f0, f90, s\.roughness, NoV\)/);
     assert.doesNotMatch(text, /brdf\(N, V|envBRDFApprox\(f0, s\.roughness|DIELECTRIC_F0\), s\.base/);

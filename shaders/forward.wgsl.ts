@@ -58,6 +58,30 @@ import { MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT } from '../src
 
 // The three pieces the placed module adds. Each starts with a line break and is spliced in at the
 // end of a line, so leaving them out gives back the default text byte for byte.
+/** One local light's term, added to `direct` for light `li` (shadeSurface's flat and clustered walks). */
+const LOCAL_LIGHT = /* wgsl */ `    // Range test first, from one vec4: most lights of a flat list are out of range
+    // (directional lights have range 0 and are always skipped here).
+    let posRange = lights[li].posRange;
+    let toLight = posRange.xyz - P;
+    let d2 = max(dot(toLight, toLight), 1e-4);
+    let r2 = posRange.w * posRange.w;
+    if (d2 >= r2) { continue; }
+    let light = lights[li];
+    if ((light.info.w & in.ids.z) == 0u) { continue; }
+    let invDist = inverseSqrt(d2);
+    let L = toLight * invDist;
+    let NoL = dot(N, L);
+    if (NoL <= 0.0) { continue; }
+    let x = d2 / r2;
+    let window = clamp(1.0 - x * x, 0.0, 1.0);
+    var spot = clamp(dot(-L, light.dir.xyz) * light.dir.w + light.color.w, 0.0, 1.0);
+    if (spot <= 0.0) { continue; }
+    spot *= spot;
+    var radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
+    if (light.info.z != 0u) { radiance *= localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }
+    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
+`;
+
 const PLACED_DECLARATIONS = /* wgsl */ `
 
 // Which textures are sampled at a placement of their own (materials.ts UVX_*). The placements are two
@@ -315,30 +339,17 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
   let ms = energyCompensation(f0, specularAlbedo(NoV, s.roughness));
 
   var direct = vec3f(0.0);
+  // The local lights: in the flat walk every invocation takes the same index, uniform across the wave, so the GPU
+  // loads each light's record once per wave instead of once per invocation; the clustered walk takes this fragment's
+  // froxel's. Both visit lights in ascending index order, so they sum identically (LOCAL_LIGHT is the one body).
+  if (frame.clusterDims.w == 0u) {
+  for (var li = 0u; li < frame.counts.x; li++) {
+${LOCAL_LIGHT}  }
+  } else {
   let range = lightRange(in.clip);
   for (var k = 0u; k < range.y; k++) {
     let li = lightIndex(range.x, k);
-    // Range test first, from one vec4: most lights of a flat list are out of range
-    // (directional lights have range 0 and are always skipped here).
-    let posRange = lights[li].posRange;
-    let toLight = posRange.xyz - P;
-    let d2 = max(dot(toLight, toLight), 1e-4);
-    let r2 = posRange.w * posRange.w;
-    if (d2 >= r2) { continue; }
-    let light = lights[li];
-    if ((light.info.w & in.ids.z) == 0u) { continue; }
-    let invDist = inverseSqrt(d2);
-    let L = toLight * invDist;
-    let NoL = dot(N, L);
-    if (NoL <= 0.0) { continue; }
-    let x = d2 / r2;
-    let window = clamp(1.0 - x * x, 0.0, 1.0);
-    var spot = clamp(dot(-L, light.dir.xyz) * light.dir.w + light.color.w, 0.0, 1.0);
-    if (spot <= 0.0) { continue; }
-    spot *= spot;
-    var radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
-    if (light.info.z != 0u) { radiance *= localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }
-    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
+${LOCAL_LIGHT}  }
   }
 
   // Directional lights: no range or attenuation; the first one with shadows uses cascades.
@@ -517,7 +528,7 @@ export const FORWARD_SPECULAR_EDITS: readonly (readonly [string, string, number]
   ['  let f0 = mix(vec3f(DIELECTRIC_F0), s.base, s.metallic);\n', SPECULAR_F0, 1],
   [
     'brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)',
-    'brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)', 2,
+    'brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)', 3,
   ],
   ['customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, vec3f(DIELECTRIC_F0), 1.0)',
     'customEnvironment(s, N, V, NoV, a, maxMip, indirectDiffuse, s.specular.rgb, s.specular.a)', 1],
@@ -796,7 +807,7 @@ function forwardClearcoatWgsl(features: number): string {
   if (cached !== undefined) return cached;
   let text = editText(forwardModuleWgsl(features & ~MODULE_CLEARCOAT), FORWARD_CLEARCOAT_EDITS, 'clear coat');
   const lines = text.match(DIRECT_LINE)?.length ?? 0;
-  if (lines !== 2) throw new Error(`forward.wgsl.ts: the clear coat edit expects 2 light loop lines adding to direct, the text has ${lines}`);
+  if (lines !== 3) throw new Error(`forward.wgsl.ts: the clear coat edit expects 3 light loop lines adding to direct (flat, clustered, directional), the text has ${lines}`);
   text = text.replace(DIRECT_LINE, '$1\n    coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;');
   clearcoatText.set(features, text);
   return text;

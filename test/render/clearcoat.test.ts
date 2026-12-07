@@ -40,7 +40,7 @@ test('shader texts: each coat text is its module\'s text with the coat edits, wh
     const base = forwardModuleWgsl(features), coated = forwardModuleWgsl(features | MODULE_CLEARCOAT);
     assert.ok(!base.includes('coat'), `module ${features} without the coat knows nothing of it`);
     assert.deepEqual(coated.match(DIRECT_LINES), base.match(DIRECT_LINES), `module ${features}: the material's light lines are untouched`);
-    assert.equal(coated.split(COAT_LINE).length - 1, 2, `module ${features}: a coat line after each light loop's`);
+    assert.equal(coated.split(COAT_LINE).length - 1, 3, `module ${features}: a coat line after each light loop's (flat, clustered, directional)`);
     // Undoing the edits gives the text back.
     let undone = coated.split(COAT_LINE).join('');
     for (const [anchor, replacement] of [...FORWARD_CLEARCOAT_EDITS].reverse()) undone = undone.split(replacement).join(anchor);
