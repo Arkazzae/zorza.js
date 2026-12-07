@@ -4,25 +4,48 @@
 // uniform buffer bound at LINE_SET_BINDING, and the same handle as the WebGPU side (line-pass.ts LineSet). The draws come in the main pass
 // after the opaque and masked surfaces and before the blended ones: opaque sets first, writing depth, then translucent
 // ones, which test depth only. The frame block is the renderer's, bound at FRAME_BINDING.
+//
+// A set may name one of the scene's line hooks (SceneOptions.lineHooks; line-hooks.ts): it then draws with that hook's
+// programs (gl/hooks.ts hookLineGlsl), linked with the others while the scene loads, and binds its hook block at
+// GL_LINE_HOOK_BINDING besides its own. Sets without a hook draw with the line programs as they did.
 
 import { fail } from '../../core/assert.ts';
 import { dropProgram, finishPrograms, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import { createGlBuffer, release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import { linesGlsl, type GlLineShape } from '../../../shaders/gl/lines.glsl.ts';
 import { LineSetStruct } from '../bindings.ts';
-import type { LineSet, LineSetOptions } from '../line-pass.ts';
+import type { HookDef } from '../hooks.ts';
+import { LINE_HOOK_FLOATS, lineHookBlock, setLineHookParam, setLineHookUser } from '../line-hooks.ts';
+import type { LineSet, LineSetHook, LineSetOptions } from '../line-pass.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from '../lines.ts';
+import { GL_LINE_HOOK_BLOCK, hookLineGlsl } from './hooks.ts';
 import { FRAME_BINDING } from './programs.ts';
 
 /** The uniform buffer binding of a set's block (the frame block is at FRAME_BINDING, the post block at 1). */
 export const LINE_SET_BINDING = 2;
+/**
+ * The uniform buffer binding of a hooked set's hook block: past the screen hook's parameters (3) and the particles'
+ * blocks (3 and 4), so no other block of the context shares it.
+ */
+export const GL_LINE_HOOK_BINDING = 5;
 
-export interface GlLineRenderer {
-  readonly owner: GlOwner;
-  readonly mem: GpuMemory;
+/** The programs of one text: each shape, and each taking the scene's fog (a scene with fog), else null. */
+interface GlLinePrograms {
   readonly programs: Readonly<Record<GlLineShape, WebGLProgram>>;
   /** The same shapes taking the scene's fog (a scene with fog), else null: sets with LineSetOptions.fog draw with them. */
   readonly fogged: Readonly<Record<GlLineShape, WebGLProgram>> | null;
+}
+
+/** A line hook's programs (gl/hooks.ts hookLineGlsl). */
+interface GlLineHook extends GlLinePrograms {
+  readonly def: HookDef;
+}
+
+export interface GlLineRenderer extends GlLinePrograms {
+  readonly owner: GlOwner;
+  readonly mem: GpuMemory;
+  /** The scene's line hooks by name (SceneOptions.lineHooks). */
+  readonly hooked: ReadonlyMap<string, GlLineHook>;
   readonly sets: GlLineSet[];
   /** The handle the next set gets. */
   nextHandle: number;
@@ -34,19 +57,28 @@ interface GlLineSet extends LineSet {
 
 const SHAPES: readonly GlLineShape[] = ['segment', 'round', 'square'];
 
+/** Programs a text: each shape, twice in a scene with fog (without it, then with it). */
+const perText = (fog: boolean): number => SHAPES.length * (fog ? 2 : 1);
+
 /**
- * Hands the three line programs (six in a scene with fog: each shape without and with it) to the driver without
- * waiting for them (gpu/gl.ts startProgram), so they compile with the rest of a scene's programs;
- * createGlLineRenderer finishes them. `rangeCompressed`: the scene target is 8-bit (programs.ts
- * GlPrograms.rangeCompressed), and the colours are written in its range.
+ * Hands the line programs to the driver without waiting for them (gpu/gl.ts startProgram), so they compile with the
+ * rest of a scene's programs; createGlLineRenderer finishes them. In order: the line text's three (six in a scene with
+ * fog: each shape without and with it), then as many for each of `hooks` (SceneOptions.lineHooks; gl/hooks.ts
+ * hookLineGlsl). `rangeCompressed`: the scene target is 8-bit (programs.ts GlPrograms.rangeCompressed), and the colours
+ * are written in its range.
  */
-export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed = false, fog = false, display = false): StartedProgram[] {
+export function startGlLinePrograms(
+  gl: WebGL2RenderingContext, rangeCompressed = false, fog = false, display = false, hooks: readonly HookDef[] = [],
+): StartedProgram[] {
   const started: StartedProgram[] = [];
   try {
-    for (const fogged of fog ? [false, true] : [false]) {
-      for (const shape of SHAPES) {
-        const { vertex, fragment } = linesGlsl(shape, rangeCompressed, fogged, display);
-        started.push(startProgram(gl, `lines ${shape}${fogged ? ' fog' : ''}`, vertex, fragment));
+    for (const hook of [null, ...hooks]) {
+      for (const fogged of fog ? [false, true] : [false]) {
+        for (const shape of SHAPES) {
+          const { vertex, fragment } = linesGlsl(shape, rangeCompressed, fogged, display);
+          const name = `lines ${hook === null ? '' : `hook ${hook.name} `}${shape}${fogged ? ' fog' : ''}`;
+          started.push(startProgram(gl, name, hook === null ? vertex : hookLineGlsl(vertex, hook, shape), fragment));
+        }
       }
     }
   } catch (error) {
@@ -58,28 +90,49 @@ export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed 
 
 /**
  * The line programs of a scene with SceneOptions.lines, made while it loads so no frame compiles them: the ones
- * startGlLinePrograms started (three, or six with `fog`; finished here, and on a failure the rest are deleted), else
- * linked now.
+ * startGlLinePrograms started with the same `fog` and `hooks` (finished here, and on a failure the rest are deleted),
+ * else linked now.
  */
 export function createGlLineRenderer(
-  owner: GlOwner, mem: GpuMemory, rangeCompressed = false, fog = false, display = false,
-  started: readonly StartedProgram[] = startGlLinePrograms(owner.gl, rangeCompressed, fog, display),
+  owner: GlOwner, mem: GpuMemory, rangeCompressed = false, fog = false, display = false, given?: readonly StartedProgram[],
+  hooks: readonly HookDef[] = [],
 ): GlLineRenderer {
   const gl = owner.gl;
+  const started = given ?? startGlLinePrograms(gl, rangeCompressed, fog, display, hooks);
+  const per = perText(fog);
+  if (started.length !== per * (1 + hooks.length)) {
+    for (const s of started) dropProgram(gl, s);
+    fail(`lines: ${started.length} line programs were started where ${per * (1 + hooks.length)} were expected`);
+  }
   const done = finishPrograms(gl, started);
-  for (const program of done) {
+  for (const [i, program] of done.entries()) {
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, LineSetStruct.name), LINE_SET_BINDING);
+    if (i >= per) gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, GL_LINE_HOOK_BLOCK), GL_LINE_HOOK_BINDING);
   }
+  // Text t's programs start at t × per: its shapes, then (with fog) its fogged shapes.
   const shapes = (from: number) => ({ segment: done[from], round: done[from + 1], square: done[from + 2] });
-  return { owner, mem, programs: shapes(0), fogged: done.length > SHAPES.length ? shapes(SHAPES.length) : null, sets: [], nextHandle: 1 };
+  const text = (t: number): GlLinePrograms => ({ programs: shapes(t * per), fogged: fog ? shapes(t * per + SHAPES.length) : null });
+  const hooked = new Map(hooks.map((def, k): [string, GlLineHook] => [def.name, { def, ...text(1 + k) }]));
+  return { owner, mem, ...text(0), hooked, sets: [], nextHandle: 1 };
 }
 
 /** A set of points or lines; in a scene with fog it takes the fog unless LineSetOptions.fog is false. */
 export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: LineSetOptions = {}): LineSet {
   const gl = lr.owner.gl, label = options.label ?? `lines${lr.sets.length}`;
   const packed: PackedLines = packLines(desc, createPackedLines(), label);
-  const fogged = options.fog === false ? null : lr.fogged;
+  // A hooked set: its hook's programs, and a hook block of its own bound beside its block (line-pass.ts createLineSet).
+  let hooked: GlLineHook | null = null, hookBlock: Float32Array | null = null;
+  if (options.hook !== undefined) {
+    if (options.pickable === true) fail(`${label}: a hooked set is not pickable: picking reads the description's positions, which the hook moves on the GPU`);
+    hooked = lr.hooked.get(options.hook) ?? null;
+    if (hooked === null) fail(`${label}: hook '${String(options.hook)}' is not one of the scene's line hooks (SceneOptions.lineHooks: ${[...lr.hooked.keys()].join(', ') || 'none'})`);
+    hookBlock = lineHookBlock(hooked.def, options.user, options.hookParams, label);
+  } else if (options.hookParams !== undefined || options.user !== undefined) {
+    fail(`${label}: hookParams and user need a hook (LineSetOptions.hook)`);
+  }
+  const texts: GlLinePrograms = hooked ?? lr;
+  const fogged = options.fog === false ? null : texts.fogged;
   const block = new Float32Array(LineSetStruct.size / 4);
   block.set(IDENTITY, 0);
   if (options.world !== undefined) setMatrix(block, options.world, label);
@@ -87,6 +140,12 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
   const uniform = createGlBuffer(lr.owner, lr.mem, `${label}.set`, LineSetStruct.size, gl.UNIFORM_BUFFER);
   gl.bindBuffer(gl.UNIFORM_BUFFER, uniform.handle);
   gl.bufferSubData(gl.UNIFORM_BUFFER, 0, block);
+  let hookUniform: GlBuffer | null = null;
+  if (hookBlock !== null) {
+    hookUniform = createGlBuffer(lr.owner, lr.mem, `${label}.hook`, LINE_HOOK_FLOATS * 4, gl.UNIFORM_BUFFER);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, hookUniform.handle);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, hookBlock);
+  }
   const pointVao = gl.createVertexArray() ?? fail(`${label}: WebGL could not create a vertex array (context lost?)`);
   const segmentVao = gl.createVertexArray() ?? fail(`${label}: WebGL could not create a vertex array (context lost?)`);
   let points: GlBuffer | null = null, segments: GlBuffer | null = null;
@@ -130,6 +189,23 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
   };
   shade(desc);
   upload();
+  const hookControls: LineSetHook | null = hooked === null ? null : {
+    name: hooked.def.name,
+    setParam(name, x, y, z, w) {
+      if (!alive) fail(`${label}.hook.setParam: the set was destroyed`);
+      if (setLineHookParam(hooked!.def, hookBlock!, name, x, y, z, w, `${label}.hook.setParam`)) {
+        gl.bindBuffer(gl.UNIFORM_BUFFER, hookUniform!.handle);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, hookBlock!);
+      }
+    },
+    setUser(a, b, c) {
+      if (!alive) fail(`${label}.hook.setUser: the set was destroyed`);
+      if (setLineHookUser(hookBlock!, a, b, c, `${label}.hook.setUser`)) {
+        gl.bindBuffer(gl.UNIFORM_BUFFER, hookUniform!.handle);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, hookBlock!, 0, 4);
+      }
+    },
+  };
 
   const set: GlLineSet = {
     label,
@@ -138,6 +214,7 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
     world,
     get version() { return version; },
     pickable: options.pickable === true,
+    hook: hookControls,
     get pointCount() { return packed.pointCount; },
     get segmentCount() { return packed.segmentCount; },
     visible: true,
@@ -165,6 +242,7 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
       release(lr.mem, points);
       release(lr.mem, segments);
       release(lr.mem, uniform);
+      release(lr.mem, hookUniform);
       if (!lr.owner.lost) {
         gl.deleteVertexArray(pointVao);
         gl.deleteVertexArray(segmentVao);
@@ -176,7 +254,8 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
       if (!set.visible || opaque !== opaquePass) return 0;
       let draws = 0;
       gl.bindBufferBase(gl.UNIFORM_BUFFER, LINE_SET_BINDING, uniform.handle);
-      const programs = fogged ?? lr.programs;
+      if (hookUniform !== null) gl.bindBufferBase(gl.UNIFORM_BUFFER, GL_LINE_HOOK_BINDING, hookUniform.handle);
+      const programs = fogged ?? texts.programs;
       if (packed.segmentCount > 0) {
         gl.useProgram(programs.segment);
         gl.bindVertexArray(segmentVao);
@@ -224,9 +303,11 @@ export function encodeGlLines(lr: GlLineRenderer, phase: GlLinePhase = 'all'): n
 export function destroyGlLineRenderer(lr: GlLineRenderer): void {
   while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].destroy();
   if (lr.owner.lost) return;
-  for (const shape of SHAPES) {
-    lr.owner.gl.deleteProgram(lr.programs[shape]);
-    if (lr.fogged !== null) lr.owner.gl.deleteProgram(lr.fogged[shape]);
+  for (const t of [lr, ...lr.hooked.values()]) {
+    for (const shape of SHAPES) {
+      lr.owner.gl.deleteProgram(t.programs[shape]);
+      if (t.fogged !== null) lr.owner.gl.deleteProgram(t.fogged[shape]);
+    }
   }
 }
 

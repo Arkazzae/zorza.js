@@ -14,6 +14,7 @@ import {
   setLineHookParam, setLineHookUser,
 } from '../../src/render/line-hooks.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
+import { LINE_HOOK_ENGINE_NAMES } from '../../src/render/hook-engine-names.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -28,6 +29,11 @@ const WAVE: HookDesc = {
 }`,
 };
 const def = (d: HookDesc): HookDef => ({ id: 1, ...checkHookDesc(d, NAMES) });
+
+test('the names a line hook may not take are written out as the WGSL line module declares them', () => {
+  // On a mismatch, write [...engineModuleNames(linesWgsl)].sort() into hook-engine-names.ts LINE_HOOK_ENGINE_NAMES.
+  assert.deepEqual([...LINE_HOOK_ENGINE_NAMES], [...LINE_NAMES].sort());
+});
 
 test('line sets take vertex hooks without a surface, attributes, instance fields or textures, nor a line shader name', () => {
   checkLineHook(def(WAVE), LINE_NAMES);
@@ -140,15 +146,35 @@ test('webgpu: line hooks compile with the scene, hooked sets draw with them, and
   } finally {
     fake.restore();
   }
-  // WebGL 2 refuses line hooks while the scene loads, and a hook named by createLines.
+});
+
+test('webgl2: line hooks link with the scene and hooked sets draw with them; the same names and refusals as on WebGPU', async () => {
+  // test/render/gl-line-hooks.test.ts follows the programs and the draws; here the scene's side.
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
-  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
-    await assert.rejects(glEngine.createScene(content(), { lines: true, hooks: [WAVE], lineHooks: ['wave'] }), /lineHooks: drawn on WebGPU only so far/);
-    const s = await glEngine.createScene(content(), { lines: true });
-    assert.throws(() => s.createLines(strip, { hook: 'wave' }), /createLines: hook: drawn on WebGPU only so far/);
-    s.destroy();
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const plain = await engine.createScene(content(), { lines: true, hooks: [WAVE] });
+    assert.throws(() => plain.createLines(strip, { hook: 'wave' }), /hook 'wave' is not one of the scene's line hooks \(SceneOptions\.lineHooks: none\)/);
+    plain.destroy();
+    const sources = gl.calls.length;
+    const scene = await engine.createScene(content(), { lines: true, hooks: [WAVE], lineHooks: ['wave'] });
+    const hooked = gl.calls.slice(sources).filter((c) => c[0] === 'shaderSource' && (c[2] as string).includes('lineHookMove'));
+    assert.equal(hooked.length, 3, 'the hook\'s segment, round and square vertex texts');
+    const set = scene.createLines(strip, { label: 'wave', hook: 'wave', user: [0, 1, 0], hookParams: { lift: 0.5 } });
+    assert.equal(set.hook!.name, 'wave');
+    engine.frame(scene, camera, 16);
+    set.hook!.setParam('lift', 1);
+    engine.frame(scene, camera, 32);
+    assert.equal(engine.stats.lateCompiles, 0);
+    scene.destroy();
+    await assert.rejects(engine.createScene(content(), { hooks: [WAVE], lineHooks: ['wave'] }), /lineHooks: the scene draws no points or lines/);
+    await assert.rejects(engine.createScene(content(), { lines: true, lineHooks: ['wave'] }), /lineHooks: 'wave' is not one of the scene's hooks/);
+    const surface: HookDesc = { name: 'tint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }' };
+    await assert.rejects(engine.createScene(content(), { lines: true, hooks: [surface], lineHooks: ['tint'] }), /lineHooks: hook 'tint' declares no fn vertex/);
   } finally {
-    glEngine.destroy();
+    engine.destroy();
   }
+  assert.deepEqual(gl.misuse, []);
 });

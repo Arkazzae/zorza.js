@@ -51,8 +51,7 @@ import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
-import { checkLineHook } from './line-hooks.ts';
-import linesWgsl from '../../shaders/lines.wgsl.ts';
+import { lineHooksOf } from './line-hooks.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
 import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
 import {
@@ -290,7 +289,7 @@ export interface SceneOptions {
   /**
    * Hooks of `hooks` the scene's line sets may name (LineSetOptions.hook; line-hooks.ts): each a vertex hook without a
    * surface function, attributes, instance fields or textures. Their line pipelines are made while the scene loads,
-   * beside the others. Needs `lines`. WebGPU only so far.
+   * beside the others. Needs `lines`.
    */
   lineHooks?: readonly string[];
 }
@@ -1234,25 +1233,6 @@ export function releaseRenderer(r: Renderer): void {
 // Portable hooks
 
 let hookNames: Set<string> | null = null;
-let lineNames: Set<string> | null = null;
-
-/** SceneOptions.lineHooks: the scene's hooks its line sets may name, each one points and lines can run. */
-function lineHooksOf(opts: SceneOptions, hooks: ReadonlyMap<string, HookDef>): HookDef[] {
-  const names = opts.lineHooks;
-  if (names === undefined) return [];
-  if (!Array.isArray(names)) fail('lineHooks: expected an array of hook names');
-  if (opts.lines !== true) fail('lineHooks: the scene draws no points or lines (SceneOptions.lines)');
-  lineNames ??= engineModuleNames(linesWgsl);
-  const out: HookDef[] = [];
-  for (const name of names) {
-    const def = hooks.get(name);
-    if (def === undefined) fail(`lineHooks: '${String(name)}' is not one of the scene's hooks (SceneOptions.hooks)`);
-    if (out.includes(def)) fail(`lineHooks: '${name}' is given twice`);
-    checkLineHook(def, lineNames);
-    out.push(def);
-  }
-  return out;
-}
 
 let shaderNames: Set<string> | null = null;
 

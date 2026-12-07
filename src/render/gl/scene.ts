@@ -57,6 +57,7 @@ import { checkHookDesc, registerHooks, type HookDef } from '../hooks.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout } from '../instance-fields.ts';
 import { glHookProblem } from './hooks.ts';
 import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
+import { lineHooksOf } from '../line-hooks.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
@@ -513,6 +514,8 @@ export async function buildGlScene(
     if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
   }
   const hookMap = new Map(registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
+  // The hooks the scene's line sets may name (SceneOptions.lineHooks), checked as on WebGPU (line-hooks.ts).
+  const lineHooks = lineHooksOf(opts, hookMap);
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
   // as on WebGPU (renderer.ts).
   const fieldLayout = packInstanceFields(opts.instanceFields);
@@ -529,8 +532,8 @@ export async function buildGlScene(
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
   try {
-    if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb'));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout });
+    if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', lineHooks));
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout, lineHooks });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -553,13 +556,15 @@ interface GlScenePlan {
   readonly hookMap: ReadonlyMap<string, HookDef>;
   /** Its instance fields (SceneOptions.instanceFields), or null. */
   readonly fieldLayout: InstanceFieldLayout | null;
+  /** The hooks its line sets may name (SceneOptions.lineHooks), whose line programs the batch's others hold. */
+  readonly lineHooks: readonly HookDef[];
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap, fieldLayout, lineHooks } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
@@ -692,7 +697,7 @@ async function fillGlScene(
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
   const lines = opts.lines === true
-    ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', batch.others) : null;
+    ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', batch.others, lineHooks) : null;
 
   return {
     backend: 'webgl2', mem, arena, vaos: new Array<WebGLVertexArrayObject | null>(4 * (1 + hookStreams.length)).fill(null),

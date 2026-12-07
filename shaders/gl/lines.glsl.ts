@@ -12,6 +12,15 @@ import TONEMAP_GLSL from './tonemap.glsl.ts';
 
 export type GlLineShape = 'segment' | 'round' | 'square';
 
+/**
+ * The vertex texts' position lines a line hook rewrites (src/render/gl/hooks.ts hookLineGlsl; line-hooks.ts's WGSL
+ * anchors): a point's centre, a segment's two ends, and the entry, before which the hook's text goes.
+ */
+export const GL_LINE_POINT_ANCHOR: string = 'vec4 clip = frame.viewProj * (lineSet.world * vec4(a0.xyz, 1.0));';
+export const GL_LINE_SEGMENT_A_ANCHOR: string = 'vec4 p0 = frame.viewProj * (lineSet.world * vec4(a0.xyz, 1.0));';
+export const GL_LINE_SEGMENT_B_ANCHOR: string = 'vec4 p1 = frame.viewProj * (lineSet.world * vec4(a1.xyz, 1.0));';
+export const GL_LINE_ENTRY_ANCHOR: string = '\nvoid main() {';
+
 const SHARED = `
 ${FRAME_GLSL}
 ${glslBlock(LineSetStruct, 'lineSet')}

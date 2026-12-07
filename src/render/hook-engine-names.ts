@@ -21,3 +21,15 @@ export const HOOK_ENGINE_NAMES: readonly string[] = [
   'specularFootprint', 'spot', 'start', 't', 'tn', 'transforms', 'view', 'viewDirection', 'vs_depth_skinned',
   'vs_depth_static', 'vs_skinned', 'vs_static',
 ];
+
+/**
+ * The names a line hook may not declare at module scope (line-hooks.ts checkLineHook): those the WGSL line module
+ * (shaders/lines.wgsl.ts) declares, engineModuleNames of it, written out for the same reason; test/render/line-hooks.test.ts
+ * holds the list equal to it.
+ */
+export const LINE_HOOK_ENGINE_NAMES: readonly string[] = [
+  'DISPLAY_COLOR', 'FOG', 'Frame', 'LineSet', 'NOWHERE', 'ROUND', 'TM_ACES', 'TM_AGX', 'TM_LINEAR', 'VsOut', 'acesFitted',
+  'agx', 'applyFog', 'band', 'c', 'c0', 'c1', 'clip', 'cover', 'displaySurface', 'eyeDepth', 'fogFactor', 'frame',
+  'fs_line', 'halfSize', 'lineSet', 'linearToSrgb', 'out', 'p', 'p0', 'p1', 'pbrNeutral', 'pixelsToClip', 'quadCorner',
+  'rgb', 'sceneToDisplay', 'toneMap', 'viewDirection', 'visible', 'vs_point', 'vs_segment',
+];

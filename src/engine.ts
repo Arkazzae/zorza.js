@@ -176,7 +176,7 @@ export interface EngineOptions {
   /**
    * The backend to start: 'webgpu', 'webgl2', or 'auto', which tries WebGPU first, its software adapter included,
    * and falls back to WebGL 2 while the canvas is still unbound. A forced one starts or names why it did not.
-   * Default 'webgpu' while the WebGL 2 renderer is incomplete (no light hooks or line hooks yet): a scene it
+   * Default 'webgpu' while the WebGL 2 renderer is incomplete (no light hooks yet): a scene it
    * cannot draw fails at load, naming what it needs.
    */
   backend?: BackendPreference;
@@ -446,7 +446,7 @@ export interface Scene {
    * destroy() frees it (destroying the scene frees every set). Throws on a bad description, and in a scene created
    * without SceneOptions.lines. Load-time work: it makes buffers. A set may name one of the scene's line hooks
    * (LineSetOptions.hook, SceneOptions.lineHooks), whose vertex function moves its vertices (LineSet.hook sets its
-   * values); WebGPU only so far.
+   * values).
    */
   createLines(desc: LinesDesc, options?: LineSetOptions): LineSet;
   /**
@@ -877,7 +877,6 @@ function wrapScene(
     createLines(desc, options) {
       const s = st ?? destroyedScene('createLines');
       if (s.internal.lines === null) fail('createLines: the scene was created without SceneOptions.lines');
-      if (options?.hook !== undefined && s.internal.backend !== 'webgpu') fail('createLines: hook: drawn on WebGPU only so far');
       return s.renderer.createLines(s.internal, desc, options);
     },
     pickLines(camera, viewport, cx, cy, hit, slop = 0) {
@@ -1205,8 +1204,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       try {
         // View targets (TextureDesc.target) are drawn into by WebGPU's camera views only so far (views-webgpu.ts).
         if (e.backend.backend !== 'webgpu' && content.textures?.some((t) => t?.target !== undefined) === true) fail('textures: view targets (TextureDesc.target) are drawn on WebGPU only so far');
-        // Hooks on points and lines run in WebGPU's line pipelines only so far (line-hooks.ts).
-        if (sceneOptions?.lineHooks !== undefined && e.backend.backend !== 'webgpu') fail('lineHooks: drawn on WebGPU only so far');
         // Rung-2 definitions draw on WebGPU; their compat stand-in on WebGL 2 is rung 2 slice 2.3 (material-shaders.ts).
         if (e.backend.backend !== 'webgpu' && (sceneOptions?.shaders !== undefined || content.materials?.some(namesShader) === true)) {
           fail('shaders: custom material definitions are drawn on WebGPU only so far (their compat stand-in on WebGL 2 comes with rung 2 slice 2.3)');

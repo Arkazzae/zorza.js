@@ -23,6 +23,10 @@ import {
   GL_IDS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_HOOK_ANCHOR, GL_VERTEX_MAIN_ANCHOR,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { GL_DEPTH_HOOK_ANCHOR, GL_DEPTH_MAIN_ANCHOR } from '../../../shaders/gl/shadow.glsl.ts';
+import {
+  GL_LINE_ENTRY_ANCHOR, GL_LINE_POINT_ANCHOR, GL_LINE_SEGMENT_A_ANCHOR, GL_LINE_SEGMENT_B_ANCHOR, type GlLineShape,
+} from '../../../shaders/gl/lines.glsl.ts';
+import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
 import { hookGlslNames } from './wgsl-glsl.ts';
 
 /** What WebGL 2 draws of a hook so far, as words for a refusal, or null when it draws all of it. */
@@ -224,4 +228,40 @@ export function hookDepthGlsl(vertex: string, fragment: string, def: HookDef): {
 `, 'shadowHook.x', 'uint(shadowHook.y)', 'uint(shadowHook.z)', 'the depth vertex stage');
   // x the frame's time, y the material stride, z the instance fields' stride (shadow-views.ts writes them into WebGPU's view uniform).
   return { vertex: v.replace('uniform mat4 shadowViewProj;', 'uniform mat4 shadowViewProj;\nuniform vec4 shadowHook;'), fragment };
+}
+
+/** The uniform block of a hooked line program's hook values (line-hooks.ts LINE_HOOK_FLOATS): user, then parameters. */
+export const GL_LINE_HOOK_BLOCK = 'LineHook';
+
+/**
+ * A line program's vertex text (shaders/gl/lines.glsl.ts) with a line hook composed in, as line-hooks.ts
+ * composeLineHook composes the WGSL: the hook's translation and the set's hook block (GL_LINE_HOOK_BLOCK, bound at
+ * gl/lines.ts GL_LINE_HOOK_BINDING) before the entry, and the point's centre or the segment's two ends moved through the
+ * hook in model space, before the world matrix. Names of the hook that the text also uses are renamed in the
+ * translation; the names line hooks may not take at all are WGSL's (line-hooks.ts checkLineHook), as on WebGPU.
+ */
+export function hookLineGlsl(vertex: string, def: HookDef, shape: GlLineShape): string {
+  const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(vertex) });
+  const params = def.params.map((p) => `lineHook.v[${(LINE_HOOK_PARAMS_AT + p.offset) >> 2}].${'xyzw'.slice(p.offset & 3, (p.offset & 3) + p.width)}`);
+  const glue = `
+// ---- line hook ${def.name}
+${hook.text}
+// The set's hook values: user (v[0].xyz), then its parameters (v[1] to v[3]).
+layout(std140) uniform ${GL_LINE_HOOK_BLOCK} { vec4 v[${LINE_HOOK_FLOATS / 4}]; } lineHook;
+
+// A vertex of the set moved by the hook, in model space: no normal, tangent or uv.
+vec3 lineHookMove(vec3 p) {
+  return ${hook.name('vertex')}(VertexHookIn(p, vec3(0.0), vec3(0.0), vec2(0.0), frame.time.x, lineHook.v[0].xyz${params.length > 0 ? `, HookParams(${params.join(', ')})` : ''})).position;
+}
+`;
+  const what = `line hook ${def.name}`;
+  let v = replaceOnce(vertex, GL_LINE_ENTRY_ANCHOR, `${glue}${GL_LINE_ENTRY_ANCHOR}`, `${what}: the line entry`);
+  const moved = (anchor: string, input: string): string => anchor.replace(`vec4(${input}, 1.0)`, `vec4(lineHookMove(${input}), 1.0)`);
+  if (shape === 'segment') {
+    v = replaceOnce(v, GL_LINE_SEGMENT_A_ANCHOR, moved(GL_LINE_SEGMENT_A_ANCHOR, 'a0.xyz'), `${what}: a segment's first end`);
+    v = replaceOnce(v, GL_LINE_SEGMENT_B_ANCHOR, moved(GL_LINE_SEGMENT_B_ANCHOR, 'a1.xyz'), `${what}: a segment's second end`);
+  } else {
+    v = replaceOnce(v, GL_LINE_POINT_ANCHOR, moved(GL_LINE_POINT_ANCHOR, 'a0.xyz'), `${what}: a point's centre`);
+  }
+  return v;
 }

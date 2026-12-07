@@ -13,12 +13,15 @@
 // pipelines only: a scene or set without a hook keeps the line module, its pipelines and its group 1 layout.
 
 import { fail } from '../core/assert.ts';
+import { LINE_HOOK_ENGINE_NAMES } from './hook-engine-names.ts';
 import { hookEnvironment, type HookDef, type HookParam } from './hooks.ts';
 import { writeFieldValue } from './instance-fields.ts';
 
 /** Floats of a hooked set's hook block: user (xyz, w unused), then the 12 parameter floats (hooks.ts HOOK_PARAM_FLOATS). */
 export const LINE_HOOK_FLOATS = 16;
-const PARAMS_AT = 4;
+/** Where a hook block's parameters start, in floats. */
+export const LINE_HOOK_PARAMS_AT = 4;
+const PARAMS_AT = LINE_HOOK_PARAMS_AT;
 
 /** The group 1 binding of the hook block in a hooked line pipeline (binding 0 is the set's block, LINE_SET_GROUP). */
 export const LINE_HOOK_BINDING = 1;
@@ -32,6 +35,30 @@ export const LINE_SEGMENT_A_ANCHOR: string = 'var p0 = frame.viewProj * (lineSet
 export const LINE_SEGMENT_B_ANCHOR: string = 'var p1 = frame.viewProj * (lineSet.world * vec4f(b.xyz, 1.0));';
 /** The point entry, before which the hook's text goes. */
 export const LINE_ENTRY_ANCHOR: string = '@vertex\nfn vs_point(';
+
+let lineNames: Set<string> | null = null;
+
+/**
+ * SceneOptions.lineHooks: the scene's hooks its line sets may name, each one points and lines can run, on either
+ * backend: the names a hook may not take are the WGSL line module's on both (hook-engine-names.ts, so the WebGL 2
+ * renderer loads no WGSL), and the WebGL 2 translation renames a hook's name its GLSL also uses.
+ */
+export function lineHooksOf(opts: { readonly lineHooks?: readonly string[]; readonly lines?: boolean }, hooks: ReadonlyMap<string, HookDef>): HookDef[] {
+  const names = opts.lineHooks;
+  if (names === undefined) return [];
+  if (!Array.isArray(names)) fail('lineHooks: expected an array of hook names');
+  if (opts.lines !== true) fail('lineHooks: the scene draws no points or lines (SceneOptions.lines)');
+  lineNames ??= new Set(LINE_HOOK_ENGINE_NAMES);
+  const out: HookDef[] = [];
+  for (const name of names) {
+    const def = hooks.get(name);
+    if (def === undefined) fail(`lineHooks: '${String(name)}' is not one of the scene's hooks (SceneOptions.hooks)`);
+    if (out.includes(def)) fail(`lineHooks: '${name}' is given twice`);
+    checkLineHook(def, lineNames);
+    out.push(def);
+  }
+  return out;
+}
 
 /**
  * Refuses a hook line sets cannot run (see the header), or one whose own names the line module takes. `lineNames`:

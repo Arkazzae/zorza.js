@@ -9,7 +9,8 @@
 //   values      a hook moving vertices by params.lift × user.y, the values given at creation and changed before the
 //               last frame by LineSet.hook.setParam and setUser (0.375 × 2), against the sets placed 0.75 higher;
 //   fog         the offset case in a scene with fog (the fog pipelines).
-// Every hooked frame also checks that nothing compiled late, and each plain frame that it shows the sets. Run with
+// Every hooked frame also checks that nothing compiled late, and each plain frame that it shows the sets.
+// ?backend=webgl2 runs every case on WebGL 2 (src/render/gl/lines.ts, gl/hooks.ts hookLineGlsl). Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/line-hook-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -19,6 +20,7 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FIXED_DT = 0.25, FRAMES = 4;
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 
 const panel = buildMesh({ name: 'panel', positions: [-3, -1, -1, 3, -1, -1, 3, 3, -1, -3, 3, -1], indices: [0, 1, 2, 0, 2, 3] });
 const CONTENT = {
@@ -79,7 +81,7 @@ async function render(mode: Mode, c: Case, hooked: boolean): Promise<Uint8Clampe
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: mode.tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: mode.tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
   try {
     Object.assign(engine.post, { dither: 0, ...(mode.scale !== undefined ? { renderScale: mode.scale } : {}) });
     const scene: Scene = await engine.createScene(CONTENT, {
