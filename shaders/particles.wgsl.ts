@@ -19,49 +19,21 @@
 import { FrameFogStruct } from '../src/render/frame-uniforms.ts';
 import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { FRAME_GROUP, bindingsWgsl, type BindingDef } from '../src/render/bindings.ts';
-import { defineStruct } from '../src/render/struct-layout.ts';
+import { CURVE_SAMPLES, GROUND_BOUNCE, GROUND_KILL, GROUND_NONE, ParticleFrameStruct, ParticleKindStruct } from '../src/render/particle-layout.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
 import { VIEW_WGSL } from './view.wgsl.ts';
 import { DISPLAY_SURFACE_WGSL } from './post-tonemap.wgsl.ts';
+
+// The layout lives where WebGL 2 code may import it (src/render/particle-layout.ts).
+export {
+  CURVE_SAMPLES, GROUND_BOUNCE, GROUND_KILL, GROUND_NONE, PARTICLE_RECORD_FLOATS, ParticleFrameStruct, ParticleKindStruct,
+} from '../src/render/particle-layout.ts';
 
 // GPUShaderStage values (literals so this module loads in Node).
 const VERTEX = 1;
 const FRAGMENT = 2;
 
-/** Floats per particle record: (start position, spawn time), (start velocity, seed bits). */
-export const PARTICLE_RECORD_FLOATS = 8;
-/** Samples of the colour and size curves over a particle's life (linear between samples). */
-export const CURVE_SAMPLES = 32;
 
-/** A kind's parameter block (group 1, binding 1), written once when the scene is built. */
-export const ParticleKindStruct = defineStruct('ParticleKind', [
-  // xyz acceleration (m/s²), w linear drag (1/s)
-  ['gravity', 'vec4f'],
-  // x shortest lifetime, y longest − shortest (s), z additive share (1: adds light only, 0: premultiplied), w soft fade distance (m)
-  ['life', 'vec4f'],
-  // x smallest size, y largest − smallest (m), z stretch along the velocity (s), w unused
-  ['size', 'vec4f'],
-  // x first rotation, y its range (rad), z spin, w its range (rad/s)
-  ['spin', 'vec4f'],
-  // x ground height (m), y restitution, z friction (share of the horizontal speed kept per bounce), w unused
-  ['ground', 'vec4f'],
-  // x columns, y rows, z frames, w frames per second (0: the frames once over the life)
-  ['sheet', 'vec4f'],
-  // x turbulence amplitude (m), y its angular frequency (rad/s), zw unused
-  ['turbulence', 'vec4f'],
-  // x capacity per emitter, y 2 · capacity, z 1 when the first sprite frame is random, w unused
-  ['ring', 'vec4u'],
-  // colour over life (linear RGB, may exceed 1; straight alpha), CURVE_SAMPLES samples
-  ['colors', 'vec4f', CURVE_SAMPLES],
-  // size factor over life, CURVE_SAMPLES samples, four per vec4
-  ['sizes', 'vec4f', CURVE_SAMPLES / 4],
-]);
-
-/** The scene's particle clock (group 1, binding 2), written every frame. */
-export const ParticleFrameStruct = defineStruct('ParticleFrame', [
-  // x the clock modulo the period (s), y the period, zw unused
-  ['now', 'vec4f'],
-]);
 
 /** Group 1 of every particle pipeline: one bind group per kind. */
 export const PARTICLE_GROUP: readonly BindingDef[] = [
@@ -79,10 +51,7 @@ export const PARTICLE_DEPTH_GROUP: readonly BindingDef[] = [
   { binding: 0, wgsl: 'var sceneDepth: texture_depth_2d', visibility: FRAGMENT, entry: { texture: { sampleType: 'depth', viewDimension: '2d' } } },
 ];
 
-/** Values of the GROUND constant. */
-export const GROUND_NONE = 0;
-export const GROUND_KILL = 1;
-export const GROUND_BOUNCE = 2;
+
 
 /** The overridable constants of each stage (a stage is given only those it reads). */
 export const PARTICLE_VERTEX_CONSTANTS = ['SORTED', 'VELOCITY', 'SHEET', 'GROUND', 'DRAG', 'TURBULENCE', 'LIT'] as const;

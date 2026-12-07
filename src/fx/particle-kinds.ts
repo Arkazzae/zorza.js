@@ -5,7 +5,7 @@
 // kinds mirror, the shader's parameter block and the pipeline features.
 
 import { fail } from '../core/assert.ts';
-import { CURVE_SAMPLES, ParticleKindStruct } from '../../shaders/particles.wgsl.ts';
+import { CURVE_SAMPLES, ParticleKindStruct } from '../render/particle-layout.ts';
 import { f32Index } from '../render/struct-layout.ts';
 import { GROUND_BOUNCE, GROUND_KILL, GROUND_NONE, type MotionParams } from './particle-motion.ts';
 
