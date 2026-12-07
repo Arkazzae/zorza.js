@@ -1,0 +1,260 @@
+// GPU check of scene edits (RFC 22, plan row "Editable scenes and geometry updates"): each case draws an editable
+// scene changed by edits and a fresh build of the content the edits leave, and the two frames must agree to the bit,
+// shadows included. Each frame comes from a fresh engine on its own canvas, at tier medium (MSAA, shadow maps) and
+// tier low (no MSAA). The cases:
+//   room     a puzzle room placed by an edit; the next room opened by a second edit while the first stays visible
+//            (a frame drawn after its commit, before its publish point, is the first room's fresh build), and the
+//            first released as a group by a third; against a fresh build of the ground and the second room;
+//   terrain  a mutable terrain placed with merge: false and updated by an edit that raises a patch: only the changed
+//            vertices go up (EditReport.uploadBytes), the shadow follows, a pick finds the patch at its new height;
+//            against a fresh build of the raised terrain;
+//   growth   seventy materials and a box of each added by one edit, past the editable room of 64: the material set
+//            grows and every chunk is recorded again; against a fresh build with them.
+// Every edited scene also checks that nothing compiled inside a frame. WebGPU only for now: WebGL 2 does not apply
+// scene edits yet. Run with
+//   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
+
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from '../../src/render/content-types.ts';
+import { lookAt } from '../../src/scene/camera.ts';
+import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
+
+const W = 320, H = 200, FIXED_DT = 1 / 60, FRAMES = 3;
+type Engine = Awaited<ReturnType<typeof createEngine>>;
+type Tier = 'low' | 'medium';
+
+/** A box of half extents (x, y, z) centred on the origin, lifted to stand on y = 0. */
+function box(name: string, x: number, y: number, z: number, material = 0): MeshDesc {
+  const p: number[] = [], uv: number[] = [], idx: number[] = [];
+  const faces: [number[], number[], number[]][] = [
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+    [[0, -1, 0], [0, 0, -1], [1, 0, 0]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]],
+  ];
+  for (const [n, u, v] of faces) {
+    const base = p.length / 3;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      p.push((n[0] + a * u[0] + b * v[0]) * x, (n[1] + a * u[1] + b * v[1]) * y + y, (n[2] + a * u[2] + b * v[2]) * z);
+      uv.push((a + 1) / 2, (b + 1) / 2);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return buildMesh({ name, positions: p, uvs: uv, indices: idx, material });
+}
+
+const ground = box('ground', 12, 0.05, 12);
+/** An image of 8 × 8 texels in two colours, a checker of `cell`. */
+function checker(name: string, a: number[], b: number[], cell = 2): TextureDesc {
+  const data = new Uint8Array(8 * 8 * 4);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) data.set(((x / cell + y / cell) | 0) % 2 === 0 ? a : b, (y * 8 + x) * 4);
+  return { name, usage: 'baseColor', image: { width: 8, height: 8, data }, mipmaps: false };
+}
+
+const LIGHT = { kind: 'directional', direction: [-0.5, -1, -0.35], color: [1, 0.95, 0.9], intensity: 3, castShadows: true } as const;
+
+/** A canvas and an engine on it, at `tier`. */
+async function engineOn(tier: Tier): Promise<{ engine: Engine; canvas: HTMLCanvasElement }> {
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  document.body.append(canvas);
+  return { engine: await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]), canvas };
+}
+
+/** Commits `edit` and draws frames until it publishes. */
+async function publish(engine: Engine, scene: Scene, camera: ReturnType<Engine['createCamera']>, edit: ReturnType<Scene['edit']>, clock: { f: number }) {
+  const done = edit.commit();
+  let published = false;
+  void done.then(() => { published = true; }, () => { published = true; });
+  for (let k = 0; k < 240 && !published; k++) {
+    engine.frame(scene, camera, clock.f++ * 1000 * FIXED_DT);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  return done;
+}
+
+/** Draws FRAMES frames and reads the last. */
+function settle(engine: Engine, scene: Scene, camera: ReturnType<Engine['createCamera']>, canvas: HTMLCanvasElement, clock: { f: number }): Uint8ClampedArray {
+  for (let k = 0; k < FRAMES; k++) engine.frame(scene, camera, clock.f++ * 1000 * FIXED_DT);
+  return readCanvas(canvas);
+}
+
+// ---- room
+
+const ROOM_A = { texture: checker('room-a', [200, 60, 40, 255], [240, 200, 160, 255]), meshes: [box('crate', 0.6, 0.6, 0.6), box('pillar', 0.3, 1.5, 0.3)] };
+const ROOM_B = { texture: checker('room-b', [40, 90, 200, 255], [180, 220, 240, 255], 4), meshes: [box('slab', 1.4, 0.25, 0.8), box('post', 0.2, 1.1, 0.2)] };
+const roomStatics = (first: number, x: number): { mesh: number; position: [number, number, number] }[] => [
+  { mesh: first, position: [x - 1.5, 0.05, -1] }, { mesh: first, position: [x + 1, 0.05, 1] }, { mesh: first + 1, position: [x, 0.05, 0] },
+];
+
+/** A fresh build of the ground and the rooms listed. */
+function roomsContent(rooms: (typeof ROOM_A)[]): SceneContent {
+  const textures: TextureDesc[] = [], materials: MaterialDesc[] = [{ name: 'ground', baseColorFactor: [0.55, 0.55, 0.5, 1] }];
+  const meshes: MeshDesc[] = [ground], statics: StaticInstanceDesc[] = [{ mesh: 0 }];
+  for (const room of rooms) {
+    const t = textures.length, m = materials.length, first = meshes.length;
+    textures.push(room.texture);
+    materials.push({ name: room.texture.name, baseColorTexture: t, roughnessFactor: 0.7 });
+    meshes.push(...room.meshes.map((x) => ({ ...x, submeshes: x.submeshes.map((s) => ({ ...s, material: m })) })));
+    statics.push(...roomStatics(first, room === ROOM_A ? -2 : 2));
+  }
+  return { textures, materials, meshes, statics, lights: [LIGHT] };
+}
+
+/** The rooms as edits leave them ('edited', with the frame drawn while the second room prepares), or as fresh builds. */
+async function renderRooms(tier: Tier, how: 'edited' | 'a' | 'b'): Promise<{ final: Uint8ClampedArray; during: Uint8ClampedArray | null; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 5, 9, 0, 0.5, 0);
+    const clock = { f: 0 };
+    if (how !== 'edited') {
+      const scene = await engine.createScene(roomsContent(how === 'a' ? [ROOM_A] : [ROOM_B]), { mergeStatics: false });
+      return { final: settle(engine, scene, camera, canvas, clock), during: null, late: 0 };
+    }
+    const scene = await engine.createScene(roomsContent([]), { editable: true, mergeStatics: false });
+    const open = (edit: ReturnType<Scene['edit']>, room: typeof ROOM_A, group: number): void => {
+      const t = edit.addTextures([room.texture], { group });
+      const m = edit.addMaterials([{ name: room.texture.name, baseColorTexture: t, roughnessFactor: 0.7 }], { group });
+      const first = edit.addMeshes(room.meshes.map((x) => ({ ...x, submeshes: x.submeshes.map((s) => ({ ...s, material: m })) })), { group });
+      edit.addStatics(roomStatics(first, room === ROOM_A ? -2 : 2).map((s) => ({ ...s, group })));
+    };
+    let edit = scene.edit();
+    open(edit, ROOM_A, 1);
+    await publish(engine, scene, camera, edit, clock);
+    // The second room, committed: the frames until its publish point still draw the first.
+    edit = scene.edit();
+    open(edit, ROOM_B, 2);
+    const done = edit.commit();
+    const during = settle(engine, scene, camera, canvas, clock);
+    let published = false;
+    void done.then(() => { published = true; });
+    for (let k = 0; k < 240 && !published; k++) { engine.frame(scene, camera, clock.f++ * 1000 * FIXED_DT); await new Promise((r) => setTimeout(r, 0)); }
+    await done;
+    edit = scene.edit();
+    edit.releaseGroup(1);
+    await publish(engine, scene, camera, edit, clock);
+    const final = settle(engine, scene, camera, canvas, clock);
+    return { final, during, late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
+// ---- terrain
+
+const N = 17, SIZE = 8;
+const RANGES = { aabbMin: [-SIZE / 2, -1, -SIZE / 2], aabbMax: [SIZE / 2, 2, SIZE / 2], uvMin: [0, 0], uvMax: [1, 1] };
+/** A terrain grid of N × N vertices, raised by `lift` within 1.2 m of (0.5, 0.5), quantised over RANGES. */
+function terrain(lift: number): MeshDesc {
+  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = (i / (N - 1) - 0.5) * SIZE, z = (j / (N - 1) - 0.5) * SIZE;
+    positions.push(x, Math.hypot(x - 0.5, z - 0.5) <= 1.2 ? lift : 0, z);
+    uvs.push(i / (N - 1), j / (N - 1));
+  }
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+    const a = j * N + i;
+    indices.push(a, a + N, a + 1, a + 1, a + N, a + N + 1);
+  }
+  return buildMesh({ name: 'terrain', positions, uvs, indices, mutable: true, ranges: RANGES });
+}
+
+/** The terrain flat and raised by an edit ('edited'), or built raised ('fresh'); the pick at the patch and the bytes. */
+async function renderTerrain(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final: Uint8ClampedArray; height: number; bytes: number; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 3, 5, 7, 0, 0, 0);
+    const clock = { f: 0 };
+    const content = (lift: number): SceneContent => ({
+      textures: [checker('turf', [70, 140, 60, 255], [110, 170, 80, 255])],
+      materials: [{ name: 'turf', baseColorTexture: 0, roughnessFactor: 0.9 }],
+      // merge: false: the placement stays instanced, so the ledger lets an edit update the mesh's vertices.
+      meshes: [terrain(lift)], statics: [{ mesh: 0, merge: false } as never], lights: [LIGHT],
+    });
+    const options = { editable: true, pick: { meshes: ['terrain'] } } as SceneOptions;
+    const scene = await engine.createScene(content(how === 'fresh' ? 1.5 : 0), options);
+    let bytes = 0;
+    if (how === 'edited') {
+      settle(engine, scene, camera, canvas, clock);
+      const edit = scene.edit();
+      edit.updateMesh(0, terrain(1.5));
+      bytes = (await publish(engine, scene, camera, edit, clock)).uploadBytes;
+    }
+    const final = settle(engine, scene, camera, canvas, clock);
+    const hit = createMeshHit();
+    scene.pick([0.5, 10, 0.5, 0, -1, 0], hit);
+    return { final, height: hit.point[1], bytes, late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
+// ---- growth
+
+const TINTS = Array.from({ length: 70 }, (_, k) => ({ name: `tint${k}`, baseColorFactor: [0.2 + (k % 7) / 9, 0.2 + ((k >> 1) % 5) / 6, 0.9 - (k % 9) / 12, 1], roughnessFactor: 0.6 }));
+const cube = box('cube', 0.18, 0.18, 0.18);
+const cubeStatics = (material0: number) => TINTS.map((_, k) => ({ mesh: 1, position: [(k % 10) - 4.5, 0.05, Math.floor(k / 10) - 3] as [number, number, number], materials: [material0 + k] }));
+
+/** Seventy tinted cubes added by one edit past the room ('edited'), or built with the scene ('fresh'). */
+async function renderGrowth(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final: Uint8ClampedArray; slots: number; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 7, 7, 0, 0, -0.5);
+    const clock = { f: 0 };
+    const base: SceneContent = { meshes: [ground, cube], materials: [{ name: 'ground', baseColorFactor: [0.55, 0.55, 0.5, 1] }], statics: [{ mesh: 0 }], lights: [LIGHT] };
+    if (how === 'fresh') {
+      const scene = await engine.createScene({ ...base, materials: [...base.materials!, ...TINTS], statics: [...base.statics!, ...cubeStatics(1)] }, { mergeStatics: false });
+      return { final: settle(engine, scene, camera, canvas, clock), slots: scene.internal.materials.count, late: 0 };
+    }
+    const scene = await engine.createScene(base, { editable: true, mergeStatics: false, keepMergedSources: true });
+    settle(engine, scene, camera, canvas, clock);
+    const edit = scene.edit();
+    const first = edit.addMaterials(TINTS);
+    edit.addStatics(cubeStatics(first));
+    await publish(engine, scene, camera, edit, clock);
+    return { final: settle(engine, scene, camera, canvas, clock), slots: scene.internal.materials.count, late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
+async function main(): Promise<void> {
+  for (const tier of ['medium', 'low'] as const) {
+    const edited = await renderRooms(tier, 'edited'), a = await renderRooms(tier, 'a'), b = await renderRooms(tier, 'b');
+    const during = diffImages(edited.during!, a.final, W), room = diffImages(edited.final, b.final, W);
+    check(`${tier}: room: the first room stays drawn while the second prepares`, during.pixels === 0, { pixels: during.pixels, maxDiff: during.maxDiff, at: during.at });
+    check(`${tier}: room: the second room as a fresh build draws it`, room.pixels === 0, { pixels: room.pixels, maxDiff: room.maxDiff, at: room.at });
+    check(`${tier}: room: nothing compiled inside a frame`, edited.late === 0, { lateCompiles: edited.late });
+    const rooms = diffImages(a.final, b.final, W);
+    check(`${tier}: room: the rooms differ`, rooms.pixels > 1000, { pixels: rooms.pixels });
+
+    const t = await renderTerrain(tier, 'edited'), tf = await renderTerrain(tier, 'fresh');
+    const terrainDiff = diffImages(t.final, tf.final, W);
+    check(`${tier}: terrain: the raised patch as a fresh build draws it, shadow included`, terrainDiff.pixels === 0, { pixels: terrainDiff.pixels, maxDiff: terrainDiff.maxDiff, at: terrainDiff.at });
+    // The vertices whose bytes differ: the raised ones and their neighbours, whose normals changed; 24 bytes each.
+    const flat = terrain(0).vertices, up = terrain(1.5).vertices;
+    let changed = 0;
+    for (let v = 0; v < N * N; v++) if (flat.subarray(v * 24, v * 24 + 24).some((x, k) => x !== up[v * 24 + k])) changed++;
+    check(`${tier}: terrain: only the changed vertices went up`, t.bytes === changed * 24 && changed < N * N / 4, { bytes: t.bytes, expected: changed * 24, of: N * N * 24 });
+    check(`${tier}: terrain: a pick finds the patch at its new height`, Math.abs(t.height - 1.5) < 1e-3 && Math.abs(tf.height - 1.5) < 1e-3, { edited: t.height, fresh: tf.height });
+    check(`${tier}: terrain: nothing compiled inside a frame`, t.late === 0, { lateCompiles: t.late });
+
+    const g = await renderGrowth(tier, 'edited'), gf = await renderGrowth(tier, 'fresh');
+    const growthDiff = diffImages(g.final, gf.final, W);
+    check(`${tier}: growth: the grown set as a fresh build draws it`, growthDiff.pixels === 0, { pixels: growthDiff.pixels, maxDiff: growthDiff.maxDiff, at: growthDiff.at });
+    check(`${tier}: growth: the set grew past the room`, g.slots === 128, { slots: g.slots });
+    check(`${tier}: growth: nothing compiled inside a frame`, g.late === 0, { lateCompiles: g.late });
+  }
+  finishChecks();
+  const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
+  const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+main().catch((e: unknown) => { const h = (globalThis as unknown as { __zorza: { error: string | null } }).__zorza; h.error = e instanceof Error ? `${e.message}\n${e.stack}` : String(e); });
