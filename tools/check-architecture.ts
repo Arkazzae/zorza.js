@@ -65,7 +65,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'shaders', why: '§6: the renderer compiles the shaders' },
     { to: 'src/scene/camera.ts', why: 'the renderer reads the camera record and updates it for the canvas aspect; §3 puts scene above render, camera.ts depends on core only', exception: true, back: true },
     {
-      to: 'src/scene/views.ts', from: ['src/render/backend.ts', 'src/render/dynamic-draws.ts', 'src/render/renderer.ts', 'src/render/static-world.ts', 'src/render/views-webgpu.ts'],
+      to: 'src/scene/views.ts', from: [
+        'src/render/backend.ts', 'src/render/dynamic-draws.ts', 'src/render/renderer.ts', 'src/render/static-world.ts', 'src/render/views-webgpu.ts',
+        'src/render/view-targets.ts', 'src/render/gl/renderer.ts', 'src/render/gl/views-gl.ts',
+      ],
       why: 'the renderer draws the camera views views.ts plans and filters draws by their visibility bits; §3 puts scene above render, views.ts depends on core only', exception: true, back: true,
     },
     {

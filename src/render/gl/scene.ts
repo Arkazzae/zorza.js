@@ -60,6 +60,8 @@ import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from '
 import { lineHooksOf } from '../line-hooks.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
+import { checkViewContent, noteViewTargets, viewTargetIndices } from '../view-targets.ts';
+import { createGlViewTarget } from './views-gl.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
 import { forwardFragmentSamplers, SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
 import { SECONDARY_UV_STRIDE } from '../vertex-layout.ts';
@@ -191,6 +193,10 @@ export interface GlRenderScene {
   readonly environment: GlEnvironmentBinding;
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
+  /** Its view targets (TextureDesc.target) in content order, which camera views draw into (gl/views-gl.ts); else empty. */
+  readonly viewTargets: readonly { readonly index: number; readonly texture: GlTexture; readonly width: number; readonly height: number }[];
+  /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it (view-targets.ts). */
+  readonly viewStaticBits: Uint32Array;
   /** The scene's instance fields (SceneOptions.instanceFields; instance-fields.ts), or null: hooks read them. */
   readonly fieldLayout: InstanceFieldLayout | null;
   /** What the build padded every mesh's culling bounds by for its vertex hooks; a mesh an edit adds takes it too. */
@@ -341,15 +347,23 @@ export async function uploadGlTextureList(
   host: GlSceneHost, mem: GpuMemory, descs: readonly ResolvedTexture[],
 ): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
   const caps = host.record.caps;
-  const { sources, formats } = await decodeTextures(descs, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
+  // View targets (TextureDesc.target) have no pixels: a float texture camera views copy their colour into (gl/views-gl.ts).
+  const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
+  const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
+  const decoded = await decodeTextures(plain, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
     ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
+  let next = 0;
+  const sources = descs.map((t) => (isTarget(t) ? null : decoded.sources[next++]));
+  next = 0;
+  const formats = descs.map((t): GPUTextureFormat => (isTarget(t) ? 'rgba16float' : decoded.formats[next++]));
   const gl = host.record.gl;
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   const textures = descs.map((t, i) => {
-    const source = sources[i], format = formats[i];
+    if (isTarget(t)) return createGlViewTarget(host.record, mem, t, !host.programs.rangeCompressed);
+    const source = sources[i]!, format = formats[i];
     // Block-compressed levels arrive with their mips: written as they are (createGlCompressedTexture binds it).
     if (isCompressed(source)) return createGlCompressedTexture(host.record, mem, t.name, source);
     const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
@@ -366,7 +380,7 @@ export async function uploadGlTextureList(
   });
   for (let i = 0; i < descs.length; i++) {
     const source = sources[i];
-    if (source !== descs[i].image && !isPixels(source) && !isCompressed(source)) source.close();
+    if (source !== null && source !== descs[i].image && !isPixels(source) && !isCompressed(source)) source.close();
   }
   return { textures, formats };
 }
@@ -379,14 +393,16 @@ export async function uploadGlTextureList(
  */
 export function makeGlMaterialGroup(
   host: GlSceneHost, m: ResolvedMaterial, word: number, textures: readonly (GlTexture | undefined)[],
-  formats: readonly (GPUTextureFormat | undefined)[], descs: readonly (Pick<ResolvedTexture, 'name' | 'usage'> | undefined)[],
+  formats: readonly (GPUTextureFormat | undefined)[], descs: readonly (Pick<ResolvedTexture, 'name' | 'usage' | 'target'> | undefined)[],
   hooks: ReadonlyMap<string, MaterialHook> | null = null,
 ): GlMaterialGroup {
   const pick = (index: number | undefined | null, usage: string, want: string): GlTexture | null => {
     if (index === undefined || index === null) return null;
     const texture = textures[index], format = formats[index];
     if (texture === undefined || format === undefined) fail(`material ${m.name}: texture ${index} is not in the scene`);
-    if (sampledFormat(format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
+    // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
+    const target = descs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
+    if (!target && sampledFormat(format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
     return texture;
   };
   return {
@@ -492,6 +508,8 @@ export async function buildGlScene(
   const glassFallback = host.glassFallback();
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
+  // Visibility bits and view targets (camera views, view-targets.ts): checked, and not yet in editable scenes.
+  checkViewContent(content, opts.editable === true);
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
   for (const [i, s] of content.statics.entries()) {
@@ -682,6 +700,8 @@ async function fillGlScene(
   // theirs are written with their weights).
   const morph = createGlMorph(host, mem, content, arena, dynamic);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, content.statics.map((_, i) => i));
+  const targetIndices = viewTargetIndices(content);
+  const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
   const shadows = createGlShadows(host.record, mem, host.knobs, lights);
   bindGlShadows(host.record, mem, shadows, dynamic, arena, spawned, host.maxTableRows);
@@ -706,7 +726,8 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout,
+    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad, fieldLayout, viewStaticBits,
+    viewTargets: targetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height })),
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
     roughGlass,
     variants: environment.ggx ? host.programs.customVariants : host.programs.variants,

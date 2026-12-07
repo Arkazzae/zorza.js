@@ -29,8 +29,10 @@ import type { Caps } from '../../gpu/caps.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
   createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlRenderbuffer,
-  type GlTexture,
+  type GlTexture, type GpuMemory,
 } from '../../gpu/resources.ts';
+import { ALL_VISIBILITY } from '../../scene/views.ts';
+import { createGlViews, type GlViewDestination } from './views-gl.ts';
 import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
@@ -149,6 +151,24 @@ interface Targets {
   opaqueBytes: number;
   /** Part A's depth, single-sampled, for a part-B reader (a soft particle): made by the first frame one is in view. */
   opaqueDepth: GlTexture | null;
+}
+
+/**
+ * What a camera view draws with of its own (gl/views-gl.ts): the frame's targets, framebuffers, post textures and
+ * exposure state, and the scope they are allocated in; renderView swaps them with the engine's for the view's frame.
+ */
+interface GlViewState {
+  mem: GpuMemory;
+  targets: Targets;
+  drawFbo: WebGLFramebuffer;
+  resolveFbo: WebGLFramebuffer;
+  opaqueFbo: WebGLFramebuffer;
+  opaqueDepthFbo: WebGLFramebuffer;
+  /** The framebuffer on the view target a view into a texture copies its colour to (made by gl/views-gl.ts). */
+  targetFbo: WebGLFramebuffer | null;
+  bloom: GlBloom | null;
+  dof: GlDof | null;
+  exposureWasOn: boolean;
 }
 
 /**
@@ -370,7 +390,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
     };
-    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
+    let targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
+    // Where the frame's targets and post textures are allocated: the engine's scope, or a camera view's while it draws.
+    let frameMem: GpuMemory = mem;
     let mipsProbed = false;
     const clear = new Float32Array(4), clearDepth = new Float32Array(1), displayClear = new Float64Array(3);
     let postReported = 0;
@@ -378,17 +400,17 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     /** The scene target at the drawing buffer's size: on the first frame and after a resize, never in between. */
     function fitTargets(width: number, height: number): void {
       if (targets.width === width && targets.height === height && targets.color !== null) return;
-      release(mem, targets.color); release(mem, targets.colorMs); release(mem, targets.depth); release(mem, targets.opaque);
-      release(mem, targets.opaqueDepth);
+      release(frameMem, targets.color); release(frameMem, targets.colorMs); release(frameMem, targets.depth); release(frameMem, targets.opaque);
+      release(frameMem, targets.opaqueDepth);
       targets.color = null; targets.colorMs = null; targets.depth = null; targets.opaque = null; targets.opaqueBytes = 0;
       targets.opaqueDepth = null;
       for (const f of targets.opaqueLevels) gl.deleteFramebuffer(f);
       targets.opaqueLevels.length = 0;
-      const color = createGlTexture(record, mem, { label: 'scene colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
+      const color = createGlTexture(record, frameMem, { label: 'scene colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
       targets.color = color;
-      const colorMs = samples > 1 ? createGlRenderbuffer(record, mem, 'scene colour msaa', colorFormat, width, height, samples, colorBytes) : null;
+      const colorMs = samples > 1 ? createGlRenderbuffer(record, frameMem, 'scene colour msaa', colorFormat, width, height, samples, colorBytes) : null;
       targets.colorMs = colorMs;
-      const depth = createGlRenderbuffer(record, mem, 'scene depth', gl.DEPTH_COMPONENT32F, width, height, samples, 4);
+      const depth = createGlRenderbuffer(record, frameMem, 'scene depth', gl.DEPTH_COMPONENT32F, width, height, samples, 4);
       targets.depth = depth;
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
       if (colorMs !== null) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, colorMs.handle);
@@ -412,7 +434,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function fitOpaque(): GlTexture {
       if (targets.opaque !== null) return targets.opaque;
       const { width, height } = targets, levels = mipCount(width, height);
-      const opaque = createGlTexture(record, mem, { label: 'opaque colour', width, height, levels, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
+      const opaque = createGlTexture(record, frameMem, { label: 'opaque colour', width, height, levels, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
       targets.opaque = opaque;
       gl.bindFramebuffer(gl.FRAMEBUFFER, opaqueFbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, opaque.handle, 0);
@@ -436,7 +458,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function fitOpaqueDepth(): GlTexture {
       if (targets.opaqueDepth !== null) return targets.opaqueDepth;
       const { width, height } = targets;
-      const depth = createGlTexture(record, mem, { label: 'opaque depth', width, height, internalFormat: gl.DEPTH_COMPONENT32F, bytesPerTexel: 4 }, 'target');
+      const depth = createGlTexture(record, frameMem, { label: 'opaque depth', width, height, internalFormat: gl.DEPTH_COMPONENT32F, bytesPerTexel: 4 }, 'target');
       // DEPTH_COMPONENT32F does not filter: with the default mipmapped minification the texture would be incomplete,
       // and texelFetch would read 0 (the far plane), so nothing would fade.
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -685,17 +707,123 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       return triangles;
     }
 
+    // Camera views (gl/views-gl.ts): the view a frame draws as, null for a single-camera frame. Each view draws with
+    // targets, framebuffers and post state of its own (GlViewState), swapped in for its frame, and into its destination:
+    // a rectangle of the canvas (the frame's first canvas view clears the canvas) or of a view target.
+    let view: GlViewDestination | null = null;
+    const outputOrigins = new Map<WebGLProgram, { origin: WebGLUniformLocation | null; top: WebGLUniformLocation | null }>();
+
+    /** A view's own targets, framebuffers and post state; the programs are the engine's. */
+    function createViewState(viewMem: GpuMemory): GlViewState {
+      const fbo = (): WebGLFramebuffer => gl.createFramebuffer() ?? fail('WebGL could not create a view framebuffer (context lost?)');
+      return {
+        mem: viewMem, drawFbo: fbo(), resolveFbo: fbo(), opaqueFbo: fbo(), opaqueDepthFbo: fbo(), targetFbo: null, exposureWasOn: false,
+        targets: { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels: [], opaqueBytes: 0, opaqueDepth: null },
+        bloom: bloom === null ? null : { ...bloom, levels: [], framebuffers: [], width: 0, height: 0, canvasWidth: 0, canvasHeight: 0, state: [], stateFramebuffers: [], current: 0 },
+        dof: dof === null ? null : { ...dof, textures: [], framebuffers: [], canvasWidth: 0, canvasHeight: 0, depth: null, depthFramebuffer: null },
+      };
+    }
+
+    /** Exchanges the frame's targets and post state with `v`'s (a view's going in, the engine's coming back). */
+    function swapViewState(v: GlViewState): void {
+      [targets, v.targets] = [v.targets, targets];
+      [frameMem, v.mem] = [v.mem, frameMem];
+      [drawFbo, v.drawFbo] = [v.drawFbo, drawFbo!];
+      [resolveFbo, v.resolveFbo] = [v.resolveFbo, resolveFbo!];
+      [opaqueFbo, v.opaqueFbo] = [v.opaqueFbo, opaqueFbo!];
+      [opaqueDepthFbo, v.opaqueDepthFbo] = [v.opaqueDepthFbo, opaqueDepthFbo!];
+      [bloom, v.bloom] = [v.bloom, bloom];
+      [dof, v.dof] = [v.dof, dof];
+      [exposureWasOn, v.exposureWasOn] = [v.exposureWasOn, exposureWasOn];
+    }
+
+    /** One view's frame: renderFrame with the view's state and destination. */
+    function renderView(scene: GlRenderScene, camera: Camera, t: FrameTime, dest: GlViewDestination, state: GlViewState): void {
+      // A view into a texture copies through a framebuffer on its target, made the first time it draws.
+      if (dest.texture !== null && state.targetFbo === null) {
+        state.targetFbo = gl.createFramebuffer() ?? fail('WebGL could not create a view target framebuffer (context lost?)');
+        gl.bindFramebuffer(gl.FRAMEBUFFER, state.targetFbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dest.texture.handle, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      dest.targetFbo = state.targetFbo;
+      swapViewState(state);
+      view = dest;
+      try {
+        renderFrame(scene, camera, t);
+      } finally {
+        view = null;
+        swapViewState(state);
+      }
+    }
+
+    /** Deletes a view's framebuffers; its textures and renderbuffers go with its memory scope (gl/views-gl.ts). */
+    function deleteViewState(v: GlViewState): void {
+      if (record.lost) return;
+      for (const f of [v.drawFbo, v.resolveFbo, v.opaqueFbo, v.opaqueDepthFbo, v.targetFbo, ...v.targets.opaqueLevels]) gl.deleteFramebuffer(f);
+      if (v.bloom !== null) for (const f of [...v.bloom.framebuffers, ...v.bloom.stateFramebuffers]) gl.deleteFramebuffer(f);
+      if (v.dof !== null) for (const f of [...v.dof.framebuffers, v.dof.depthFramebuffer]) gl.deleteFramebuffer(f);
+      v.targets.opaqueLevels.length = 0;
+    }
+
+    /** A view into a texture: the resolved scene colour into its rectangle, the rows turned over. */
+    function copyViewColor(dest: GlViewDestination, w: number, h: number): void {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, samples > 1 ? resolveFbo : drawFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dest.targetFbo);
+      gl.blitFramebuffer(0, 0, w, h, dest.x, dest.y + h, dest.x + w, dest.y, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    /** A canvas view's output rectangle (GL counts rows from the bottom); the frame's first canvas view clears the canvas. */
+    function viewOutputRect(dest: GlViewDestination): void {
+      const y = gl.drawingBufferHeight - dest.y - dest.height;
+      if (dest.clear) {
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      gl.viewport(dest.x, y, dest.width, dest.height);
+      gl.scissor(dest.x, y, dest.width, dest.height);
+      gl.enable(gl.SCISSOR_TEST);
+    }
+
+    /**
+     * The output program's view uniforms (output.glsl.ts): where the rectangle starts in the window, so a full-size view
+     * reads its own texel, and the canvas height its pixel positions count from (as WebGPU's position is the canvas's).
+     */
+    function viewOutputOrigin(program: WebGLProgram, dest: GlViewDestination, h: number): void {
+      let u = outputOrigins.get(program);
+      if (u === undefined) {
+        u = { origin: gl.getUniformLocation(program, 'outputOrigin'), top: gl.getUniformLocation(program, 'outputTop') };
+        outputOrigins.set(program, u);
+      }
+      gl.uniform2i(u.origin, dest.x, gl.drawingBufferHeight - dest.y - h);
+      gl.uniform1f(u.top, gl.drawingBufferHeight);
+    }
+
+    /** After a canvas view's output: the uniforms and the scissor as a single-camera frame expects them. */
+    function endViewOutput(program: WebGLProgram): void {
+      const u = outputOrigins.get(program)!;
+      gl.uniform2i(u.origin, 0, 0);
+      gl.uniform1f(u.top, 0);
+      gl.disable(gl.SCISSOR_TEST);
+    }
+
     function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
       const c0 = performance.now();
       stats.gpuErrors = record.errorCount;
       // After a loss nothing reaches the context: the game destroys the engine and starts a new one once it is restored.
       if (record.lost) return;
-      // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for.
-      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
-      fitTargets(allocatedSize(w, maxScale), allocatedSize(h, maxScale));
+      // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for. A camera view
+      // (gl/views-gl.ts) draws at its rectangle's size; one into a texture at full scale, its colour copied out as it is.
+      const w = view === null ? gl.drawingBufferWidth : view.width, h = view === null ? gl.drawingBufferHeight : view.height;
+      const intoTexture = view !== null && view.texture !== null;
+      fitTargets(intoTexture ? w : allocatedSize(w, maxScale), intoTexture ? h : allocatedSize(h, maxScale));
       const ps = post;
       dynresConfig.targetMs = ps.targetGpuMs > 0 ? ps.targetGpuMs : 14;
-      if (ps.dynamicResolution) {
+      // Views draw at the fixed render scale: the frame-time controller is the single-camera frame's.
+      if (view !== null) scale = intoTexture ? 1 : fixedRenderScale(ps.renderScale, maxScale);
+      else if (ps.dynamicResolution) {
         if (!dynresOn) { dynresOn = true; dynres.scale = scale; clampDynRes(dynres, dynresConfig); }
         dynResFrame(dynres, dynresConfig, stats.frameMs);
         scale = dynres.scale;
@@ -706,7 +834,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (scale < dynres.minSeen) dynres.minSeen = scale;
       const rw = Math.min(targets.width, Math.max(1, renderedSize(w, scale))), rh = Math.min(targets.height, Math.max(1, renderedSize(h, scale)));
       const canvas = record.canvas;
-      updateCamera(camera, canvas.width / canvas.height);
+      updateCamera(camera, view === null ? canvas.width / canvas.height : w / h);
       reportPost(ps);
       // The ambient cube, on the frames its light changed (before the frame word that says whether it holds any).
       prepareGlAmbient(gl, scene.ambientCube, scene.ambient, scene.envIntensity, record.report, scene.environment.basis);
@@ -738,7 +866,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const v = camera.view, ortho = camera.proj[15] !== 0;
       prepareDynamic(
         dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
-        ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
+        ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0, view === null ? ALL_VISIBILITY : view.mask,
       );
       // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
@@ -784,8 +912,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const display = scene.fog !== null && scene.fog.space === 'srgb';
       if (display) flags = (flags & ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) | FLAG_DISPLAY_COLOR;
       const bloomOn = (flags & FLAG_BLOOM) !== 0, exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0, dofOn = (flags & FLAG_DOF) !== 0;
-      if (bloomOn || exposureOn) fitGlBloom(record, mem, bloom!, w, h, colorFormat, colorBytes);
-      if (dofOn) fitGlDof(record, mem, dof!, w, h, targets.width, targets.height);
+      // A view into a texture copies its scene colour out with no post chain (as on WebGPU): nothing to fit.
+      if ((bloomOn || exposureOn) && !intoTexture) fitGlBloom(record, frameMem, bloom!, w, h, colorFormat, colorBytes);
+      if (dofOn && !intoTexture) fitGlDof(record, frameMem, dof!, w, h, targets.width, targets.height);
       const pf = postFrame;
       pf.bloomWidth = bloom !== null ? bloom.width : 0; pf.bloomHeight = bloom !== null ? bloom.height : 0;
       pf.exposureReset = exposureOn && !exposureWasOn;
@@ -907,40 +1036,49 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       }
       gl.bindVertexArray(emptyVao);
       const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
-      if (dofOn) drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
-      if (bloomOn || exposureOn) {
+      if (dofOn && !intoTexture) drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
+      if ((bloomOn || exposureOn) && !intoTexture) {
         drawGlBloom(bloom!, targets.color!.handle, sceneSampler!, bloomOn, exposureOn, Math.min(1, Math.max(0, ps.bloomRadius)), reps);
       }
 
       // The output pass: the scene (upscaled and sharpened below full scale), depth of field, the bloom mix, vignette, exposure (with
       // the automatic multiplier), tone mapping, sRGB encoding, the LUT, grain and dither into the canvas.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, w, h);
-      // A scene's screen hook draws the pass with its own program (gl/screen-hooks.ts), its parameters bound.
-      const screen = (scene as { readonly screen?: GlScreen | null }).screen ?? null;
-      gl.useProgram(screen === null ? output : screen.program);
-      if (screen !== null) uploadBytes += bindGlScreen(gl, screen);
-      gl.activeTexture(gl.TEXTURE0);
-      // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
-      gl.bindTexture(gl.TEXTURE_2D, (shown ?? targets.color!).handle);
-      gl.bindSampler(0, sceneSampler);
-      gl.activeTexture(gl.TEXTURE0 + UNIT_LUT);
-      gl.bindTexture(gl.TEXTURE_3D, lut.handle);
-      gl.bindSampler(UNIT_LUT, lutSampler);
-      if (bloom !== null && bloom.levels.length > 0) {
-        gl.activeTexture(gl.TEXTURE0 + UNIT_BLOOM);
-        gl.bindTexture(gl.TEXTURE_2D, bloom.levels[0].handle);
-        gl.bindSampler(UNIT_BLOOM, sceneSampler);
-        gl.activeTexture(gl.TEXTURE0 + UNIT_EXPOSURE);
-        gl.bindTexture(gl.TEXTURE_2D, bloom.state[bloom.current].handle);
-        gl.bindSampler(UNIT_EXPOSURE, null);
+      if (intoTexture) {
+        // A view into a texture: its resolved scene colour, scene-linear, into its rectangle of the target, turned over
+        // (the target's first row is its top, as a material samples it; the scene's first row is its bottom).
+        copyViewColor(view!, w, h);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (view === null) gl.viewport(0, 0, w, h);
+        else viewOutputRect(view);
+        // A scene's screen hook draws the pass with its own program (gl/screen-hooks.ts), its parameters bound.
+        const screen = (scene as { readonly screen?: GlScreen | null }).screen ?? null;
+        gl.useProgram(screen === null ? output : screen.program);
+        if (view !== null) viewOutputOrigin(screen === null ? output! : screen.program, view, h);
+        if (screen !== null) uploadBytes += bindGlScreen(gl, screen);
+        gl.activeTexture(gl.TEXTURE0);
+        // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
+        gl.bindTexture(gl.TEXTURE_2D, (shown ?? targets.color!).handle);
+        gl.bindSampler(0, sceneSampler);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_LUT);
+        gl.bindTexture(gl.TEXTURE_3D, lut.handle);
+        gl.bindSampler(UNIT_LUT, lutSampler);
+        if (bloom !== null && bloom.levels.length > 0) {
+          gl.activeTexture(gl.TEXTURE0 + UNIT_BLOOM);
+          gl.bindTexture(gl.TEXTURE_2D, bloom.levels[0].handle);
+          gl.bindSampler(UNIT_BLOOM, sceneSampler);
+          gl.activeTexture(gl.TEXTURE0 + UNIT_EXPOSURE);
+          gl.bindTexture(gl.TEXTURE_2D, bloom.state[bloom.current].handle);
+          gl.bindSampler(UNIT_EXPOSURE, null);
+        }
+        if (dof !== null && dof.textures.length > 0) {
+          gl.activeTexture(gl.TEXTURE0 + UNIT_DOF);
+          gl.bindTexture(gl.TEXTURE_2D, dof.textures[2].handle);
+          gl.bindSampler(UNIT_DOF, sceneSampler);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (view !== null) endViewOutput(screen === null ? output! : screen.program);
       }
-      if (dof !== null && dof.textures.length > 0) {
-        gl.activeTexture(gl.TEXTURE0 + UNIT_DOF);
-        gl.bindTexture(gl.TEXTURE_2D, dof.textures[2].handle);
-        gl.bindSampler(UNIT_DOF, sceneSampler);
-      }
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
       const c2 = performance.now();
 
@@ -1063,6 +1201,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       },
       createLines: (scene, desc, options) => createGlLineSet(scene.lines!, desc, options),
       renderFrame,
+      views: createGlViews({
+        record, stats, mem, floatColor,
+        createViewState: (viewMem) => createViewState(viewMem),
+        renderView: (scene, camera, t, dest, state) => renderView(scene, camera, t, dest, state as GlViewState),
+        deleteViewState: (state) => deleteViewState(state as GlViewState),
+      }),
       finishFrameStats(clock) {
         stats.frame = clock.frame;
         stats.frameMs = clock.frameMs;

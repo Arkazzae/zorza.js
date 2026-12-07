@@ -174,16 +174,41 @@ test('a pick through a mask skips the placements it does not admit', async () =>
   }
 });
 
-test('WebGL 2 refuses camera views and view targets', async () => {
+test('WebGL 2 draws camera views and view targets with float colour targets, and refuses a target without them', async () => {
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
-    await assert.rejects(glEngine.createScene(content([], true)), /view targets \(TextureDesc\.target\) are drawn on WebGPU only so far/);
-    const scene = await glEngine.createScene(content());
-    await assert.rejects(glEngine.prepareViews(scene, [{ camera: glEngine.createCamera() }]), /camera views are drawn on WebGPU only so far/);
+    const camera = glEngine.createCamera(), map = glEngine.createCamera();
+    lookAt(camera, 0.5, 0.5, 3, 0.5, 0.5, 0);
+    lookAt(map, 0.5, 3, 0.5, 0.5, 0, 0.5);
+    // The screen sampling the map target has bits 2, which the map's own camera leaves out.
+    const scene = await glEngine.createScene(content([{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0.2, 0, 0], visibility: 2 }], true));
+    scene.spawn('q', { position: [0.1, 0.1, 0], visibility: 4 });
+    glEngine.frame(scene, camera, 0);
+    const before = glEngine.stats.targetBytes;
+    const views = await glEngine.prepareViews(scene, [
+      { camera: map, destination: 0, mask: 1 },
+      { camera, rect: { x: 0, y: 0, width: 32, height: 48 }, mask: 1 | 2 },
+      { camera, rect: { x: 32, y: 0, width: 32, height: 48 }, mask: 4 },
+    ]);
+    glEngine.frameViews(scene, views, 16);
+    glEngine.frameViews(scene, views, 32);
+    // Each view drew what its mask admits: the map the plain static, the left view both statics, the right the instance.
+    assert.equal(glEngine.stats.dynamicDraws, 1 + 2 + 1);
+    assert.equal(views.framesSince(1), 2);
+    assert.ok(glEngine.stats.targetBytes > before, 'the views made targets of their own');
+    views.release();
+    assert.equal(glEngine.stats.targetBytes, before, 'their release gives the bytes back');
     scene.destroy();
   } finally {
     glEngine.destroy();
+  }
+  const plain = createFakeGl({ extensions: [] });
+  const plainEngine = await createEngine(new FakeCanvas(plain.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    await assert.rejects(plainEngine.createScene(content([], true)), /a view target needs float colour targets \(EXT_color_buffer_float\)/);
+  } finally {
+    plainEngine.destroy();
   }
 });
 

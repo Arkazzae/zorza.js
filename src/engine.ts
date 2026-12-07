@@ -556,7 +556,7 @@ export interface Engine {
    * a view target (TextureDesc.target), inside a rectangle of output pixels, the placements its mask admits. Checks the
    * list (a view sampling its own target, a target sampled before it is drawn, a cycle: an EngineError naming the
    * view) and makes each view's targets and passes. Call at load, or when the list or a mask changes; a list that fails
-   * leaves the last one drawing. WebGPU only so far.
+   * leaves the last one drawing. On WebGL 2 a view target needs float colour targets (EXT_color_buffer_float).
    */
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
   /**
@@ -1102,7 +1102,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     const e = st ?? destroyedEngine('prepareViews');
     if (scene.destroyed) destroyedScene('prepareViews');
     const vb = e.backend.views;
-    if (vb === undefined) fail('prepareViews: camera views are drawn on WebGPU only so far');
+    if (vb === undefined) fail('prepareViews: this backend draws no camera views');
     if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
     const specs = views.map((v) => ({ camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: v?.mask ?? ALL_VISIBILITY }));
     const core = await vb.prepare(scene.internal, specs as Parameters<typeof vb.prepare>[1]);
@@ -1202,8 +1202,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       const picker = sceneOptions?.pick !== undefined ? createMeshPicker(content, sceneOptions.pick) : null;
       let internal: SceneCore;
       try {
-        // View targets (TextureDesc.target) are drawn into by WebGPU's camera views only so far (views-webgpu.ts).
-        if (e.backend.backend !== 'webgpu' && content.textures?.some((t) => t?.target !== undefined) === true) fail('textures: view targets (TextureDesc.target) are drawn on WebGPU only so far');
         // Rung-2 definitions draw on WebGPU; their compat stand-in on WebGL 2 is rung 2 slice 2.3 (material-shaders.ts).
         if (e.backend.backend !== 'webgpu' && (sceneOptions?.shaders !== undefined || content.materials?.some(namesShader) === true)) {
           fail('shaders: custom material definitions are drawn on WebGPU only so far (their compat stand-in on WebGL 2 comes with rung 2 slice 2.3)');

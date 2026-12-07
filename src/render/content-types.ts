@@ -159,7 +159,8 @@ export type TextureDesc = TextureOptions & (
 /**
  * A view target's size in output pixels (TextureDesc.target): a texture a camera view draws into (Engine.frameViews)
  * and materials sample in their base colour or emissive slot, holding the view's scene-linear colour (the display
- * conversion is applied where it is presented). WebGPU only so far; its size is fixed when the scene is built.
+ * conversion is applied where it is presented). On WebGL 2 it needs float colour targets; its size is fixed when the
+ * scene is built.
  */
 export interface ViewTargetSize {
   readonly width: number;

@@ -71,8 +71,8 @@ vec3 sceneTap(vec2 tc) {
   return decodeScene(straight(textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0)));
 }`, 1],
   ['  vec3 hdr;\n', '  vec3 hdr;\n  float alpha;\n', 1],
-  ['    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0).rgb);\n',
-    '    vec4 texel = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0);\n    hdr = decodeScene(straight(texel));\n    alpha = texel.a;\n', 1],
+  ['    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy) - outputOrigin, 0).rgb);\n',
+    '    vec4 texel = texelFetch(sceneColor, ivec2(gl_FragCoord.xy) - outputOrigin, 0);\n    hdr = decodeScene(straight(texel));\n    alpha = texel.a;\n', 1],
   ['    if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }\n',
     '    if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }\n' +
     '    alpha = textureLod(sceneColor, min(tc, post.sceneUv.zw), 0.0).a;\n', 1],
@@ -106,6 +106,10 @@ uniform highp sampler2D exposureState;
 uniform highp sampler2D dofTex;
 ${TONEMAP_GLSL}
 in vec2 v_uv;
+// A camera view (gl/views-gl.ts) draws in a rectangle of the canvas: where it starts in the window, which a full-size
+// view's texel reads subtract, and the canvas height its pixel positions count from. 0 for a single-camera frame.
+uniform ivec2 outputOrigin;
+uniform float outputTop;
 layout(location = 0) out vec4 fragColor;
 
 // The scene colour as written, scene-linear.
@@ -173,7 +177,7 @@ void main() {
   if ((flags & FLAG_AUTO_EXPOSURE) != 0u) { expo *= texelFetch(exposureState, ivec2(0), 0).y; }
   vec3 hdr;
   if (all(equal(post.sceneSize.zw, post.sceneSize.xy)) && all(equal(post.sceneSize.zw, frame.output_.xy))) {
-    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0).rgb);
+    hdr = decodeScene(texelFetch(sceneColor, ivec2(gl_FragCoord.xy) - outputOrigin, 0).rgb);
   } else {
     vec2 tc = vec2(v_uv.x, 1.0 - v_uv.y) * post.sceneUv.xy;
     if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }
@@ -205,7 +209,7 @@ void main() {
     srgb = mix(srgb, graded, post.grade.x);
   }
   // The pixel's centre counted from the top row, as WebGPU's position is.
-  vec2 p = vec2(gl_FragCoord.x, frame.output_.y - gl_FragCoord.y);
+  vec2 p = vec2(gl_FragCoord.x, (outputTop > 0.0 ? outputTop : frame.output_.y) - gl_FragCoord.y);
   if ((flags & FLAG_GRAIN) != 0u) {
     // Monochrome, triangular-distributed grain, strongest in the midtones like film.
     uvec2 q = uvec2(p);

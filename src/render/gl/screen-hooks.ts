@@ -50,7 +50,7 @@ ${p ? `layout(std140) uniform ${SCREEN_PARAMS_BLOCK} { vec4 screenParams[${def.b
 vec3 sceneColorAt(vec2 uv) { return sceneTap(vec2(uv.x, 1.0 - uv.y) * post.sceneUv.xy); }
 
 ScreenHookIn screenHookIn() {
-  return ScreenHookIn(v_uv, vec2(gl_FragCoord.x, frame.output_.y - gl_FragCoord.y), frame.output_.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
+  return ScreenHookIn(v_uv, vec2(gl_FragCoord.x, (outputTop > 0.0 ? outputTop : frame.output_.y) - gl_FragCoord.y), frame.output_.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
 }
 `;
   // The hook's own names keep clear of everything the joined text declares (a clash takes another spelling).

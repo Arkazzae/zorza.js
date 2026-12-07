@@ -9,11 +9,14 @@
 //                   player whose mask admits a monitor sampling the target, not the markers: the player's view has
 //                   no marker colour off the monitor, the monitor shows the red marker above and left of the green
 //                   one (orientation), in their colours, and a marker that moves each frame where this frame put it;
+//   side by side upscaled  the same at tier low, below full render scale: each view upscales through uv over its
+//                   own rectangle;
 //   cut             a cut in one view restarts its history only;
 //   pick            after a DPR change, a pointer over the right view picks through that view's rectangle and mask;
 //   resources       the views' targets follow a canvas resize and go back to the baseline when the list is released.
-// Every frame checks that nothing compiled late and no GPU error came. Run with
-//   node tools/build.ts && node tools/shot.ts --page examples/views-check/index.html --frames 3
+// Every frame checks that nothing compiled late and no GPU error came. ?backend=webgl2 runs every case on WebGL 2
+// (gl/views-gl.ts). Run with
+//   node tools/build.ts && node tools/shot.ts --page examples/views-check/index.html --frames 3 [--url-params backend=webgl2]
 
 import { box } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -23,6 +26,7 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 const W = 320, H = 240, HALF = W / 2;
 const WORLD = 1, MARKERS = 2, MONITOR = 4;
 const TARGET = 128;
@@ -77,11 +81,11 @@ function cameras(engine: Engine): { a: Camera; b: Camera; map: Camera } {
   return { a, b, map };
 }
 
-async function engineAt(width: number, height: number): Promise<{ engine: Engine; canvas: HTMLCanvasElement }> {
+async function engineAt(width: number, height: number, tier: 'low' | 'medium' = 'medium'): Promise<{ engine: Engine; canvas: HTMLCanvasElement }> {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 2 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: 1 / 60, maxDpr: 2, backend: BACKEND } as Parameters<typeof createEngine>[1]);
   engine.post.dither = 0;
   return { engine, canvas };
 }
@@ -93,8 +97,8 @@ function sub(p: Uint8ClampedArray, width: number, x0: number, y0: number, w: num
 }
 
 /** One frame of a single-camera engine `width` × `height` drawing `c` from `pose(camera)`. */
-async function reference(c: SceneContent, width: number, height: number, pose: (cams: ReturnType<typeof cameras>) => Camera): Promise<Uint8ClampedArray> {
-  const { engine, canvas } = await engineAt(width, height);
+async function reference(c: SceneContent, width: number, height: number, pose: (cams: ReturnType<typeof cameras>) => Camera, tier: 'low' | 'medium' = 'medium'): Promise<Uint8ClampedArray> {
+  const { engine, canvas } = await engineAt(width, height, tier);
   try {
     const scene = await engine.createScene(c, { mergeStatics: false });
     const cam = pose(cameras(engine));
@@ -147,6 +151,8 @@ async function main(): Promise<void> {
     engine.frame(scene, a, 0);
     engine.frame(scene, a, 16);
     const framed = readCanvas(canvas), pipelines = engine.stats.pipelines;
+    // The backend the page asked for, so a WebGL 2 run cannot pass on WebGPU.
+    check('backend', engine.backend === BACKEND, { backend: engine.backend, asked: BACKEND });
     const views = await engine.prepareViews(scene, [{ camera: a }]);
     engine.frameViews(scene, views, 32);
     const viewed = readCanvas(canvas);
@@ -175,6 +181,25 @@ async function main(): Promise<void> {
     views.cut(0);
     engine.frameViews(scene, views, 32);
     check('cut', views.framesSince(0) === 1 && views.framesSince(1) === 3, { a: views.framesSince(0), b: views.framesSince(1) });
+    views.release(); scene.destroy(); engine.destroy(); canvas.remove();
+  }
+  // side by side upscaled: the same at tier low, which renders below full scale and upscales in the output pass (with
+  // sharpening), so each view's output reads its scene through uv over its own rectangle.
+  {
+    const refA = await reference(content(false, false), HALF, H, (c) => c.a, 'low');
+    const refB = await reference(content(false, false), HALF, H, (c) => c.b, 'low');
+    const { engine, canvas } = await engineAt(W, H, 'low');
+    const scene = await engine.createScene(content(true, false), { mergeStatics: false });
+    const { a, b } = cameras(engine);
+    const views = await engine.prepareViews(scene, [
+      { camera: a, rect: { x: 0, y: 0, width: HALF, height: H }, mask: WORLD },
+      { camera: b, rect: { x: HALF, y: 0, width: HALF, height: H }, mask: WORLD },
+    ]);
+    engine.frameViews(scene, views, 0);
+    engine.frameViews(scene, views, 16);
+    const p = readCanvas(canvas);
+    const da = diffImages(sub(p, W, 0, 0, HALF, H), refA, HALF), db = diffImages(sub(p, W, HALF, 0, HALF, H), refB, HALF);
+    check('side by side upscaled', da.pixels === 0 && db.pixels === 0 && errors(engine).late === 0 && errors(engine).gpu === 0, { a: da.pixels, b: db.pixels, maxA: da.maxDiff, maxB: db.maxDiff, ...errors(engine) });
     views.release(); scene.destroy(); engine.destroy(); canvas.remove();
   }
   // map: an orthographic map into a view target; a player sees it on a monitor, and not the markers.

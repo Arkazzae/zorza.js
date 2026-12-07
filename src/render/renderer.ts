@@ -53,7 +53,8 @@ import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts
 import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
 import { lineHooksOf } from './line-hooks.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
-import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene/views.ts';
+import { checkViewContent, noteViewTargets } from './view-targets.ts';
 import {
   createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
   type PostChain,
@@ -510,16 +511,7 @@ async function buildRenderScene(
   checkStatics(content);
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
   // Visibility bits (camera views, src/scene/views.ts) and view targets (TextureDesc.target): not yet in editable scenes.
-  const viewTargetIndices = content.textures.flatMap((t, i) => (t.target !== undefined ? [i] : []));
-  for (const [i, s] of content.statics.entries()) {
-    if (s.visibility === undefined) continue;
-    checkVisibilityBits(s.visibility, `static ${i}`);
-    if (opts.editable === true) fail(`static ${i}: visibility bits are not yet in editable scenes (SceneOptions.editable)`);
-  }
-  if (viewTargetIndices.length > 0) {
-    if (opts.editable === true) fail(`texture ${content.textures[viewTargetIndices[0]].name}: view targets are not yet in editable scenes (SceneOptions.editable)`);
-    if (viewTargetIndices.length > 32) fail(`textures: a scene takes at most 32 view targets, not ${viewTargetIndices.length}`);
-  }
+  const viewTargetIndices = checkViewContent(content, opts.editable === true);
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const fogSpace = fog?.space ?? null;
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;
@@ -740,21 +732,7 @@ async function buildRenderScene(
   // View targets: which materials sample each (bit t of a material's word in content order), and the visibility bits of
   // the statics that draw with them, which camera views are planned against (views-webgpu.ts).
   const viewTargets = viewTargetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height }));
-  let viewStaticBits: Uint32Array = new Uint32Array(viewTargets.length);
-  if (viewTargets.length > 0) {
-    const ordinal = new Map(viewTargetIndices.map((index, t) => [index, t]));
-    const targetMaterials = Uint32Array.from(content.materials, (m) => {
-      let bits = 0;
-      for (const index of [m.baseColorTexture, m.emissiveTexture]) {
-        const t = index === undefined ? undefined : ordinal.get(index);
-        if (t !== undefined) bits |= 1 << t;
-      }
-      return bits >>> 0;
-    });
-    dynamic.targetMaterials = targetMaterials;
-    dynamic.targetBits = new Uint32Array(viewTargets.length);
-    viewStaticBits = staticTargetBits(content, targetMaterials, viewTargets.length);
-  }
+  const viewStaticBits = noteViewTargets(content, viewTargetIndices, dynamic);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
@@ -911,19 +889,6 @@ function sortChunksNearFirst(scene: RenderScene, ex: number, ey: number, ez: num
     order[j] = c; key[j] = d;
   }
   scene.chunkSortShifts += shifts;
-}
-
-/** Per view target: the union of the visibility bits of the statics with a submesh drawn by a material sampling it. */
-function staticTargetBits(content: ResolvedContent, targetMaterials: Uint32Array, targets: number): Uint32Array {
-  const out = new Uint32Array(targets);
-  for (const s of content.statics) {
-    const subs = content.meshes[s.mesh].submeshes;
-    let sampled = 0;
-    for (let k = 0; k < subs.length; k++) sampled |= targetMaterials[s.materials?.[k] ?? subs[k].material] ?? 0;
-    const bits = s.visibility === undefined ? DEFAULT_VISIBILITY : s.visibility >>> 0;
-    for (let t = 0; t < targets; t++) if ((sampled & (1 << t)) !== 0) out[t] = (out[t] | bits) >>> 0;
-  }
-  return out;
 }
 
 const displayClearColor = new Float64Array(3);
