@@ -36,6 +36,11 @@ export interface StreamLevelContent {
   readonly statics: readonly StaticInstanceDesc[];
   /** Per texture, the key it is shared by across regions and levels, or null for one of this level's own. */
   readonly textureKeys?: readonly (string | null)[];
+  /**
+   * Per texture, the bytes it takes on the GPU (packLevel gives them). Without them, uploadBytes counts compressed
+   * levels and decoded images by their size, and an encoded image by its encoded length.
+   */
+  readonly textureBytes?: readonly number[];
 }
 
 /** Where a published level's records are in the scene. */
@@ -70,6 +75,32 @@ export interface EditStreamTarget extends StreamTarget<StreamLevelContent> {
   placement(region: number): StreamPlacement | null;
   /** Frees the retained assets nothing refers to any more, in one edit; resolves with how many it freed. */
   releaseRetained(): Promise<number>;
+  /**
+   * The bytes `content` uploads if it is shown now, for the streamer's budget (StreamSource.uploadBytes): its meshes'
+   * vertex, index, attribute and morph data and its textures, less those whose key a level in the scene already brought.
+   */
+  uploadBytes(content: StreamLevelContent): number;
+}
+
+/** GPU bytes of a texture from its description alone (StreamLevelContent.textureBytes). */
+function textureDescBytes(t: TextureDesc): number {
+  const mipmaps = t.mipmaps !== false;
+  if (t.compressed !== undefined) return mipmaps ? t.compressed.levels.reduce((n, l) => n + l.byteLength, 0) : t.compressed.levels[0].byteLength;
+  if (t.bytes !== undefined) return t.bytes.byteLength;
+  // RGBA8 texels and, with mipmaps, the chain below them.
+  let bytes = 0;
+  for (let w = t.image.width, h = t.image.height; w > 0 && h > 0; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
+    bytes += w * h * 4;
+    if (!mipmaps || (w === 1 && h === 1)) break;
+  }
+  return bytes;
+}
+
+/** GPU bytes of a mesh's buffers. */
+function meshBytes(m: MeshDesc): number {
+  let bytes = m.vertices.byteLength + m.indices.byteLength + (m.secondaryUv?.byteLength ?? 0) + (m.morph?.deltas.byteLength ?? 0);
+  for (const a of m.attributes ?? []) bytes += a.data.byteLength;
+  return bytes;
 }
 
 export function createEditStreamTarget(editor: SceneEditor, options: EditStreamTargetOptions = {}): EditStreamTarget {
@@ -260,9 +291,23 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
     },
     placement: (region) => placements.get(region) ?? null,
 
+    uploadBytes(content) {
+      checkContent(content, 'stream: uploadBytes');
+      let bytes = 0;
+      for (const m of content.meshes) bytes += meshBytes(m);
+      const keys = content.textureKeys ?? [], counted = new Set<string>();
+      content.textures.forEach((t, k) => {
+        const key = keys[k] ?? null;
+        if (key !== null && (shared.has(key) || counted.has(key))) return;
+        if (key !== null) counted.add(key);
+        bytes += content.textureBytes?.[k] ?? textureDescBytes(t);
+      });
+      return bytes;
+    },
+
     show(region, level, content, previous, signal) {
       if (signal.aborted) return Promise.reject(new Error(`stream: the swap of region ${region} was given up`));
-      checkContent(content, region, level);
+      checkContent(content, `stream: region ${region} level ${level}`);
       if (placements.has(region) !== previous >= 0) fail(`stream: region ${region} draws ${placements.has(region) ? 'a level' : 'nothing'} here, not level ${previous}`);
       return enqueue(newStep('show', region, level, previous, signal, content));
     },
@@ -341,12 +386,14 @@ function abandoned(s: Step): Error {
   return new Error(`stream: the ${s.kind === 'show' ? 'swap' : 'release'} of region ${s.region} was given up`);
 }
 
-function checkContent(c: StreamLevelContent, region: number, level: number): void {
-  const where = `stream: region ${region} level ${level}`;
+function checkContent(c: StreamLevelContent, where: string): void {
   if (c === null || typeof c !== 'object') fail(`${where}: expected the level's content`);
   for (const k of ['textures', 'materials', 'meshes', 'statics'] as const) if (!Array.isArray(c[k])) fail(`${where}: ${k} must be an array`);
   if (c.textureKeys !== undefined && (!Array.isArray(c.textureKeys) || c.textureKeys.length !== c.textures.length)) {
     fail(`${where}: textureKeys must hold one key (or null) per texture`);
+  }
+  if (c.textureBytes !== undefined && (!Array.isArray(c.textureBytes) || c.textureBytes.length !== c.textures.length || !c.textureBytes.every((b) => b >= 0 && b < Infinity))) {
+    fail(`${where}: textureBytes must hold a byte count per texture`);
   }
 }
 

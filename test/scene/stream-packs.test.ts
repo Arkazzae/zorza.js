@@ -97,3 +97,42 @@ test('the compressed-texture example pack streams in as a level: a masked leaf s
   assert.equal(l.statics.size, level.statics.length);
   assert.equal(l.materials[p.materials[0]]!.desc.alphaMode, 'mask');
 });
+
+test('levels loaded as block-compressed variants stream in as them, shared by key and format, counted at their bytes', async () => {
+  const packs = await Promise.all([0, 1].map((k) => openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }], { compress: ['bc'] }).bytes)));
+  const [a, b] = await Promise.all(packs.map((p, k) => packLevel(p, [{ model: `tile${k}`, position: [k * 10, 0, 0] }], { compression: { bc: true } })));
+  // Tile 1 again, where the device samples no BC: its images.
+  const plain = await packLevel(packs[1], [{ model: 'tile1', position: [0, 0, 10] }]);
+  const named = (l: typeof a): string[] => l.textures.map((t) => `${t.name}:${t.usage}:${t.compressed?.format ?? t.mime}`);
+  assert.deepEqual(named(a).sort(), ['border:baseColor:bc7-rgba-unorm-srgb', 'border:orm:bc7-rgba-unorm', 'own0:emissive:bc7-rgba-unorm-srgb']);
+  assert.deepEqual(named(plain).sort(), ['border:baseColor:image/png', 'border:orm:image/png', 'own1:emissive:image/png']);
+  // A variant at its levels' bytes; an 8 × 8 image at its RGBA8 chain down to 1 × 1 (256 + 64 + 16 + 4).
+  assert.deepEqual(a.textureBytes, a.textures.map((t) => t.compressed!.levels.reduce((n, l) => n + l.byteLength, 0)));
+  assert.ok(a.textureBytes.every((n) => n > 0 && n < 340));
+  assert.deepEqual(plain.textureBytes, [340, 340, 340]);
+
+  const s = scene(), target = createEditStreamTarget(s.editor);
+  const sum = (ns: readonly number[]): number => ns.reduce((n, x) => n + x, 0);
+  const meshBytes = (l: typeof a): number => sum(l.meshes.map((m) => m.vertices.byteLength + m.indices.byteLength));
+  assert.equal(target.uploadBytes(a), meshBytes(a) + sum(a.textureBytes));
+  const first = target.show(0, 0, a, -1, never);
+  await s.settle();
+  await first;
+  // Tile 1 claims the border variants tile 0 brought: its own image and its mesh upload. Its images do not match them.
+  const own1 = b.textures.findIndex((t) => t.name === 'own1');
+  assert.equal(target.uploadBytes(b), meshBytes(b) + b.textureBytes[own1]);
+  assert.equal(target.uploadBytes(plain), meshBytes(plain) + 3 * 340);
+  const rest = [target.show(1, 0, b, -1, never), target.show(2, 0, plain, -1, never)];
+  await s.settle();
+  await Promise.all(rest);
+  const live = (): string[] => s.editor.published.textures.flatMap((t) => (t ? [`${t.desc.name}:${t.desc.usage}:${t.desc.compressed?.format ?? t.desc.mime}`] : [])).sort();
+  assert.deepEqual(live(), [...named(a), 'own1:emissive:bc7-rgba-unorm-srgb', ...named(plain)].sort());
+  // Tile 0 goes: the border variants stay for tile 1. Then tile 1: they go, and the images stay for the third region.
+  for (const [region, left] of [[0, 6], [1, 3], [2, 0]] as const) {
+    const gone = target.hide(region, 0, never);
+    await s.settle();
+    await gone;
+    assert.equal(live().length, left, `after region ${region} goes`);
+  }
+  assert.deepEqual(live(), []);
+});

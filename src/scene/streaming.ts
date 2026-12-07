@@ -118,8 +118,8 @@ export interface StreamStats {
   /** The most bytes handed to the target in one update. */
   worstUpdateBytes: number;
   /**
-   * Bytes of the levels drawn now, and the most at any time, as the source's uploadBytes counts them (a texture two
-   * regions share counts in each).
+   * Bytes of the levels drawn now, and the most at any time, as the source's uploadBytes counted them when each level
+   * was handed over (EditStreamTarget.uploadBytes counts a shared texture in the level that brought it only).
    */
   drawnBytes: number;
   peakDrawnBytes: number;

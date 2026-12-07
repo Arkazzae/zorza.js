@@ -60,7 +60,9 @@ Claims come before releases, so a room released in the same edit as its neighbou
 
 RFC 22 could instead pipeline the queue, preparing the next edit while the previous one waits to publish. That would be considered only if batch restaging shows up as a measured problem.
 
-**Shared textures.** A level gives each texture a key (`textureKeys`). The first level to add a key owns that texture; later levels claim it. The texture stays while any level using it is drawn and goes with the last. A key added earlier in the same batch is claimed within that edit. `packLevel` makes the keys from the image's content hash, its use, colour space and mipmapping, so equal keys mean the same texture in any pack. Once `content()` loads block-compressed variants (row 46), the key also names the loaded representation, a variant's block format or the image's MIME type. An editable texture, which loads its image, then never shares with the variant made from that image. Meshes and materials belong to their level.
+**Shared textures.** A level gives each texture a key (`textureKeys`). The first level to add a key owns that texture; later levels claim it. The texture stays while any level using it is drawn and goes with the last. A key added earlier in the same batch is claimed within that edit. `packLevel` makes the keys from the image's content hash, its use, colour space and mipmapping, so equal keys mean the same texture in any pack. Since `content()` loads block-compressed variants (row 46), the key also names the loaded representation, a variant's block format or the image's MIME type. A region loaded where the device samples a variant therefore never shares with one loaded as the image, and an editable texture, which loads its image, never shares with the variant made from that image. Meshes and materials belong to their level.
+
+**Upload bytes.** `target.uploadBytes(content)` is what a source hands the streamer as `uploadBytes`: the level's mesh data (vertices, indices, attributes, morph deltas) and its textures, less those whose key a level in the scene already brought. A texture counts at `textureBytes`, which `packLevel` gives per texture: a variant's levels, or an image's RGBA8 texels with the mip chain the engine generates. Without them, compressed levels and decoded images count by their size and an encoded image by its encoded length.
 
 **The game's instances.** Dynamic instances spawned from a level's meshes or materials hold them. `beforeRelease(region, level)` runs once per step, when its release is first staged, so the game can despawn them first. `onKept` reports a release whose step then failed or was given up. Assets retained anyway become scene-owned (RFC 22). The target then:
 - lists them in `retained`;
@@ -76,7 +78,7 @@ RFC 22 could instead pipeline the queue, preparing the next edit while the previ
 ## Open items
 
 - **Public surface.** Export the streamer, its target and their types once RFC 22 edits are public, and the engine exposes a scene's editor (RFC 22 backend wiring).
-- **Upload bytes.** Report the bytes each edit's prepare actually wrote (`EditReport.uploadBytes`, promised by the backend) next to the streamer's estimate. Budget on the measured figure when it is available.
+- **Upload bytes.** Report the bytes each edit's prepare actually wrote (`EditReport.uploadBytes`, promised by the backend) next to the target's estimate (`uploadBytes`). Budget on the measured figure when it is available.
 - **Fixtures on hardware.** Run the plan's rooms and outdoor-grid traversals on both backends:
   - record peak memory, worst upload, p99 frame time and resident counts on return;
   - check coverage every frame;

@@ -499,3 +499,32 @@ test('an outdoor grid walked through: each tile at its projected level, borders 
     assert.ok(users.length > 0, `${key} is used by a drawn tile`);
   }
 });
+
+test('uploadBytes: a level\'s meshes and textures, less the textures the scene already shares by key', async () => {
+  const s = scene();
+  const target = createEditStreamTarget(s.editor);
+  const never = new AbortController().signal;
+  const m: MeshDesc = { ...mesh('m', [0]), vertices: new Uint8Array(96), indices: new Uint8Array(12), attributes: [{ name: 'w', size: 1, data: new Uint8Array(32) }] };
+  const rgba = (width: number, height: number) => ({ width, height, data: new Uint8Array(width * height * 4) });
+  const content: StreamLevelContent = {
+    textures: [
+      { name: 'chain', usage: 'baseColor', image: rgba(8, 4) },
+      { name: 'base', usage: 'orm', mipmaps: false, image: rgba(8, 4) },
+      { name: 'encoded', usage: 'emissive', bytes: new Uint8Array(50), mime: 'image/png' },
+      { name: 'edge:0-1', usage: 'baseColor', image: rgba(1, 1) },
+    ],
+    textureKeys: [null, null, null, 'edge:0-1'],
+    materials: [], meshes: [m], statics: [],
+  };
+  // Mesh 96 + 12 + 32; RGBA8 8 × 4 down to 1 × 1 (128 + 32 + 8 + 4); the base level alone; the encoded length; 1 × 1.
+  assert.equal(target.uploadBytes(content), 140 + 172 + 128 + 50 + 4);
+  // The bytes the level gives win (packLevel gives them).
+  assert.equal(target.uploadBytes({ ...content, textureBytes: [1, 2, 3, 4] }), 140 + 10);
+  assert.throws(() => target.uploadBytes({ ...content, textureBytes: [1] }), /uploadBytes: textureBytes must hold a byte count per texture/);
+  // Once a level in the scene brought the edge, a level that shares it does not upload it again.
+  const room0 = target.show(0, 0, levelContent(0, 0, ['edge:0-1']), -1, never);
+  await flush();
+  publishEdits(s.queue);
+  await room0;
+  assert.equal(target.uploadBytes(content), 140 + 172 + 128 + 50);
+});
