@@ -324,3 +324,31 @@ test('webgpu: a spawn of a mesh in a released mesh\'s arena index writes its own
     fake.restore();
   }
 });
+
+test('webgpu: an edit that empties a page and opens one again at its slot draws from the new page', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content(), { editable: true });
+    let t = 0;
+    const publish = async (stage: (e: ReturnType<typeof scene.edit>) => void) => {
+      const edit = scene.edit();
+      stage(edit);
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      return done;
+    };
+    let a = -1, b = -1;
+    await publish((e) => { a = e.addMeshes([tri('a')]); });
+    // The only mesh on page 1 released and another added in one edit: page 1 goes and a new page 1 comes.
+    await publish((e) => { e.release({ meshes: [a] }); b = e.addMeshes([tri('b')]); });
+    scene.spawn(b);
+    engine.frame(scene, camera, t += 16);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});

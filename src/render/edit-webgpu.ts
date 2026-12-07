@@ -158,8 +158,9 @@ function arenaAfter(
   scene: RenderScene, t: MeshArena<never> | null, opened: PreparedMeshes['opened'], emptied: PreparedMeshes['emptied'], free: ArenaFree,
 ): Pick<PreparedMeshes, 'arena' | 'vertexPages' | 'indexPages' | 'indices'> {
   const edits = scene.edits!, vertexPages = [...edits.vertexPages], indexPages = [...edits.indexPages];
-  for (const o of opened) (o.vertex ? vertexPages : indexPages)[o.slot] = o.buffer;
+  // Emptied first: a page this edit empties and then opens again at the same slot holds the new buffer.
   for (const e of emptied) (e.vertex ? vertexPages : indexPages)[e.slot] = null;
+  for (const o of opened) (o.vertex ? vertexPages : indexPages)[o.slot] = o.buffer;
   if (t === null) return { arena: scene.arena, vertexPages, indexPages, indices: [] };
   return { ...placeInArena(scene.arena, t, free), vertexPages, indexPages };
 }
