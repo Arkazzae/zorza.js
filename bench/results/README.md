@@ -1,5 +1,11 @@
 # Published benchmark results
 
+## 0.6.0 on Apple M5, in progress
+
+| Workload | Result |
+| --- | --- |
+| [Pack loading with compressed textures](060-pack-loading.md) | The example pack loads its BC7 and BC5 variants, or its images on a device without BC, on WebGPU and WebGL 2. The variants keep the two textures at a third of their resident bytes. Every level matches the reference decoder, and scene builds take no longer. |
+
 ## 0.5.0 on Apple M5
 
 | Workload | Result |
