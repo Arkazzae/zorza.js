@@ -37,12 +37,15 @@ function summary(plan: StaticPlan, chunk: number, content: (i: number) => number
   return JSON.stringify({ instanced, merged });
 }
 
+/** Material 1 reads the scene's targets (glass): a static with it is drawn through the dynamic set, in no chunk. */
+const glass = (m: number): boolean => m === 1;
+
 /** Per cell, what a plan of the whole live content gives it. */
-function freshByCell(chunks: StaticChunks): Map<string, string> {
+function freshByCell(chunks: StaticChunks, readsTargets: ((m: number) => boolean) | null = null): Map<string, string> {
   const live = chunks.statics.flatMap((s, i) => (s === undefined ? [] : [{ s, i }]));
-  const plan = planStatics(MESHES, live.map((l) => l.s), CHUNK, true, mergeable);
+  const plan = planStatics(MESHES, live.map((l) => l.s), CHUNK, true, mergeable, readsTargets);
   const cellOfChunk = new Map<number, string>();
-  live.forEach((l, j) => cellOfChunk.set(plan.chunkOfStatic[j], staticCell(MESHES, l.s, CHUNK, null)));
+  live.forEach((l, j) => { if (plan.chunkOfStatic[j] >= 0) cellOfChunk.set(plan.chunkOfStatic[j], staticCell(MESHES, l.s, CHUNK, null)); });
   const out = new Map<string, string>();
   for (const [c, cell] of cellOfChunk) out.set(cell, summary(plan, c, (j) => live[j].i));
   return out;
@@ -74,4 +77,28 @@ test('a touched chunk planned alone is what a plan of the whole live content giv
       chunks = after;
     }
   }
+});
+
+test('statics the build drew through the dynamic set are in no chunk and count in no merging; removing one is refused', () => {
+  const random = rng(7);
+  // Every fourth static of the build is glass (material 1 on its submesh).
+  const built = Array.from({ length: 24 }, (_, i) => (i % 4 === 0 ? { ...place(random), materials: [1] } : place(random)));
+  const plan = planStatics(MESHES, built, CHUNK, true, mergeable, glass);
+  let chunks = staticChunksOfBuild(MESHES, built, plan, CHUNK, null);
+  assert.deepEqual([...chunks.spawned], [0, 4, 8, 12, 16, 20]);
+  assert.ok([...chunks.spawned].every((i) => chunks.chunkOf[i] === -1));
+  for (let step = 0; step < 30; step++) {
+    const removable = chunks.statics.flatMap((s, i) => (s === undefined || chunks.spawned.has(i) ? [] : [i]));
+    const removed = removable.filter(() => random() < 0.1);
+    const added = Array.from({ length: Math.floor(random() * 3) }, () => place(random));
+    const { chunks: after, touched } = editStaticChunks(chunks, MESHES, chunks.statics.length, added, removed, CHUNK, null);
+    const fresh = freshByCell(after, glass);
+    for (const c of touched) {
+      const { indices, plan: alone } = planChunk(after, c, MESHES, CHUNK, true, mergeable, null);
+      const got = indices.length === 0 ? JSON.stringify({ instanced: [], merged: [] }) : summary(alone, 0, (j) => indices[j]);
+      assert.equal(got, fresh.get(after.cells[c]) ?? JSON.stringify({ instanced: [], merged: [] }), `step ${step}, chunk ${c}`);
+    }
+    chunks = after;
+  }
+  assert.throws(() => editStaticChunks(chunks, MESHES, chunks.statics.length, [], [4], CHUNK, null), /static 4 is drawn through the dynamic set/);
 });
