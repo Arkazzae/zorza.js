@@ -20,7 +20,7 @@ import type { SceneContent } from './content-types.ts';
 import { DEFAULT_MATERIALS, resolveContent, type ResolvedContent } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, featureIndex, materialLayoutFor,
-  variantOf, type ForwardPipelines,
+  variantOf, type FeatureTable, type ForwardPipelines,
 } from './forward-pipelines.ts';
 import {
   createFrameUniforms, uploadFrameUniforms, F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ,
@@ -37,7 +37,7 @@ import { createEnvironmentStore, type Environment, type EnvironmentBinding, type
 import { buildStaticWorld, cullChunks, planStatics, spawnStatics, staticReadsTargets, type StaticWorld } from './static-world.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
-import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, type DynamicSet } from './dynamic-draws.ts';
+import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
@@ -57,6 +57,10 @@ import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHis
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
+import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
+import type { FrameTime, RenderOutputOverride } from './backend.ts';
+// The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
+export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
 import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
 import { recordShadowBundles } from './static-world.ts';
@@ -66,9 +70,6 @@ import {
   type AmbientPass,
 } from './ambient.ts';
 
-/** Joints 0..255 stay identity: unrigged skinned instances use them (uint8 joint indices). */
-export const IDENTITY_JOINTS = 256;
-export const JOINT_FLOATS = 12;
 /** Default static chunk edge in metres. */
 export const DEFAULT_CHUNK_SIZE = 16;
 
@@ -237,22 +238,23 @@ export interface SceneEffects extends LateDraws {
 }
 
 export interface RenderScene {
+  readonly backend: 'webgpu';
   /** Colour attachment format shared by the scene's pipelines and bundles. */
   readonly colorFormat: GPUTextureFormat;
   /** The scene's GPU memory scope (a child of the renderer's): everything the scene created, released by releaseRenderScene. */
   readonly mem: GpuMemory;
-  readonly arena: MeshArena;
-  readonly materials: MaterialSet;
+  readonly arena: MeshArena<GPUBuffer>;
+  readonly materials: MaterialSet<GPUBuffer, GPUBindGroup>;
   readonly textures: GPUTexture[];
   readonly world: StaticWorld;
   readonly vis: ChunkVisibility;
   /** Per chunk: centre, for ordering blend chunks. */
   readonly chunkCenter: Float32Array;
   readonly blendDistance: Float32Array;
-  readonly dynamic: DynamicSet;
+  readonly dynamic: DynamicSet<WebGpuDynamicStores>;
   readonly hasBlendedGlass: boolean;
   readonly roughGlass: { materials: Uint8Array; mipPipeline: GlassMipPipeline } | null;
-  readonly lights: LightList;
+  readonly lights: LightList<GPUBuffer>;
   /** Shadow views, atlases and their per-frame state. */
   readonly shadows: ShadowSystem;
   /** Light clusters (group 0 bindings 8 and 9). */
@@ -470,6 +472,7 @@ async function buildRenderScene(
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   return {
+    backend: 'webgpu',
     mem, colorFormat, arena, materials, textures, world, chunkCenter,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
@@ -478,7 +481,7 @@ async function buildRenderScene(
     roughGlass,
     dynamicResources: {
       pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
-      drawBindGroup: dynamic.bindGroup, morphDrawBindGroup: dynamic.morphBindGroup,
+      drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
       geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
@@ -501,7 +504,7 @@ async function buildRenderScene(
  * `fp`.
  */
 export function forwardVariantsFor(
-  content: SceneContent, fp: ForwardPipelines | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
+  content: SceneContent, fp: { readonly features: FeatureTable } | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -536,88 +539,11 @@ export function forwardVariantsFor(
  * unless the buffer grows.
  */
 export function allocateJoints(r: Renderer, scene: RenderScene, count: number): number {
-  if (!(count > 0 && Number.isInteger(count))) fail(`allocateJoints: count must be a positive integer, got ${count}`);
-  const ff = scene.jointFreeFirst, fc = scene.jointFreeCount;
-  for (let i = 0; i < scene.jointFreeRanges; i++) {
-    if (fc[i] < count) continue;
-    const first = ff[i];
-    if (fc[i] === count) {
-      for (let k = i + 1; k < scene.jointFreeRanges; k++) { ff[k - 1] = ff[k]; fc[k - 1] = fc[k]; }
-      scene.jointFreeRanges--;
-    } else { ff[i] += count; fc[i] -= count; }
-    resetJoints(scene, first, count);
-    return first;
-  }
-  const first = scene.jointHigh;
-  // Joints given back at the top and handed out again still hold their last owner's matrices.
-  if (first < scene.jointPeak) resetJoints(scene, first, Math.min(count, scene.jointPeak - first));
-  const capacity = scene.joints.length / JOINT_FLOATS;
-  if (first + count > capacity) {
-    const next = Math.max(capacity * 2, first + count);
-    const joints = new Float32Array(next * JOINT_FLOATS);
-    joints.set(scene.joints);
-    for (let j = capacity; j < next; j++) joints[j * 12] = joints[j * 12 + 5] = joints[j * 12 + 10] = 1;
-    scene.joints = joints;
+  return allocateJointRange(scene, count, (joints) => {
     scene.jointBuffer = replaceBuffer(r.device, scene.mem, scene.jointBuffer, 'joints', joints.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
     r.device.queue.writeBuffer(scene.jointBuffer, 0, joints);
     setDynamicJointBuffer(scene.dynamic, scene.jointBuffer);
-  }
-  scene.jointHigh += count;
-  if (scene.jointHigh > scene.jointPeak) scene.jointPeak = scene.jointHigh;
-  return first;
-}
-
-function resetJoints(scene: RenderScene, first: number, count: number): void {
-  const j = scene.joints;
-  for (let k = first * JOINT_FLOATS, end = (first + count) * JOINT_FLOATS; k < end; k++) j[k] = 0;
-  for (let k = first; k < first + count; k++) j[k * 12] = j[k * 12 + 5] = j[k * 12 + 10] = 1;
-  markJoints(scene, first, count);
-}
-
-/**
- * Returns joints [first, first + count) to the allocator (merged with free
- * neighbours; a range that ends at the top lowers it). A range outside the
- * allocated joints or overlapping a free one is ignored, so freeing twice is
- * harmless. Instances still drawing with these joints keep reading whatever
- * the next owner writes. Allocation-free unless the free list grows.
- */
-export function freeJoints(scene: RenderScene, first: number, count: number): void {
-  if (!(count > 0) || !(first >= IDENTITY_JOINTS) || first + count > scene.jointHigh || !Number.isInteger(first) || !Number.isInteger(count)) return;
-  const end = first + count;
-  let ff = scene.jointFreeFirst, fc = scene.jointFreeCount, n = scene.jointFreeRanges;
-  // Insertion point: the first free range starting after `first`.
-  let i = 0;
-  while (i < n && ff[i] < first) i++;
-  if (i > 0 && ff[i - 1] + fc[i - 1] > first) return; // overlaps the range before
-  if (i < n && ff[i] < end) return; // overlaps the range after
-  const joinPrev = i > 0 && ff[i - 1] + fc[i - 1] === first;
-  const joinNext = i < n && ff[i] === end;
-  if (joinPrev && joinNext) {
-    fc[i - 1] += count + fc[i];
-    for (let k = i + 1; k < n; k++) { ff[k - 1] = ff[k]; fc[k - 1] = fc[k]; }
-    n--;
-  } else if (joinPrev) fc[i - 1] += count;
-  else if (joinNext) { ff[i] = first; fc[i] += count; }
-  else {
-    if (n >= ff.length) {
-      const nf = new Int32Array(ff.length * 2), nc = new Int32Array(ff.length * 2);
-      nf.set(ff); nc.set(fc);
-      scene.jointFreeFirst = ff = nf; scene.jointFreeCount = fc = nc;
-    }
-    for (let k = n; k > i; k--) { ff[k] = ff[k - 1]; fc[k] = fc[k - 1]; }
-    ff[i] = first; fc[i] = count;
-    n++;
-  }
-  // A free range that reaches the top is given back to it.
-  if (n > 0 && ff[n - 1] + fc[n - 1] === scene.jointHigh) { scene.jointHigh = ff[n - 1]; n--; }
-  scene.jointFreeRanges = n;
-}
-
-/** Marks joints [first, first + count) for upload this frame. */
-export function markJoints(scene: RenderScene, first: number, count: number): void {
-  if (scene.jointDirtyEnd <= scene.jointDirtyFirst) { scene.jointDirtyFirst = first; scene.jointDirtyEnd = first + count; return; }
-  if (first < scene.jointDirtyFirst) scene.jointDirtyFirst = first;
-  if (first + count > scene.jointDirtyEnd) scene.jointDirtyEnd = first + count;
+  });
 }
 
 /** Canvas texture views are cached per swap-chain texture object. */
@@ -659,32 +585,7 @@ function cullStatic(scene: RenderScene, camera: Camera): void {
   }
 }
 
-export interface FrameTime {
-  time: number;
-  dt: number;
-  frame: number;
-}
-
 const displayClearColor = new Float64Array(3);
-
-/** Internal alternate output for benchmark runs with single-sample HDR targets. */
-export interface RenderOutputOverride {
-  readonly depth: boolean;
-  encode(encoder: GPUCommandEncoder, canvas: GPUTextureView, color: GPUTextureView, depth?: GPUTextureView): void;
-}
-
-// Engine creation consumes this internal handoff before the first await.
-const outputOverrides = new WeakMap<object, RenderOutputOverride>();
-
-export function attachRenderOutput(options: object, output: RenderOutputOverride): void {
-  outputOverrides.set(options, output);
-}
-
-export function takeRenderOutput(options: object): RenderOutputOverride | undefined {
-  const output = outputOverrides.get(options);
-  if (output) outputOverrides.delete(options);
-  return output;
-}
 
 /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
 export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void {
@@ -744,7 +645,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
   const v = camera.view, ortho = camera.proj[15] !== 0;
   prepareDynamic(
-    device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
+    dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
     ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
   );
   // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
@@ -761,8 +662,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // The main pass keeps its depth only on frames something reads the scene depth.
   r.fpass.depth.depthStoreOp = r.post.needsDepth || output?.depth ? 'store' : 'discard';
   if (output?.depth && r.fpass.split) r.fpass.depthB.depthStoreOp = 'store';
-  scene.dynamicResources.drawBindGroup = dyn.bindGroup; // replaced when the dynamic set grows
-  scene.dynamicResources.morphDrawBindGroup = dyn.morphBindGroup;
+  scene.dynamicResources.drawBindGroup = dyn.stores.bindGroup; // replaced when the dynamic set grows
+  scene.dynamicResources.morphDrawBindGroup = dyn.stores.morphBindGroup;
   const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
   let uploadBytes = dyn.uploadBytes;
   if (scene.jointDirtyEnd > scene.jointDirtyFirst) {

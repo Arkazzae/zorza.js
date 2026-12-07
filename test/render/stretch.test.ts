@@ -30,7 +30,7 @@ import { createMeshArena, LAYOUT_SKINNED, LAYOUT_STATIC, type MeshArena } from '
 import type { MeshDesc, SceneContent } from '../../src/render/content-types.ts';
 import type { ResolvedStatic } from '../../src/render/content-defaults.ts';
 import {
-  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet,
+  createDynamicSet, despawnDynamic, markDirty, markDirtyRange, markStretchedRange, prepareDynamic, setDynamicScale, spawnDynamic, writeUniformScale, type DynamicSet, type WebGpuDynamicStores,
 } from '../../src/render/dynamic-draws.ts';
 import { STRETCH_SLOT_BYTES, TRANSFORM_BYTES, writeScale } from '../../src/render/instance-layout.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
@@ -367,15 +367,15 @@ function imageDevice(): { device: GPUDevice; writes: { count: number; bytes: num
   return { device: device as unknown as GPUDevice, writes };
 }
 
-function plainMaterials(count: number): MaterialSet {
+function plainMaterials(count: number): MaterialSet<GPUBuffer, GPUBindGroup> {
   return {
     alphaOf: new Uint8Array(count), doubleSidedOf: new Uint8Array(count), featuresOf: new Uint32Array(count), bindGroupOf: new Uint16Array(count), bindGroups: [{}],
     uvFold: new Uint8Array(count), uv: new Float32Array(count * 4).map((_, i) => (i % 4 < 2 ? 1 : 0)), uvBakeOf: new Uint16Array(count),
     names: Array.from({ length: count }, (_, i) => `m${i}`),
-  } as unknown as MaterialSet;
+  } as unknown as MaterialSet<GPUBuffer, GPUBindGroup>;
 }
 
-interface Stretchy { device: GPUDevice; writes: { count: number; bytes: number }; set: DynamicSet; arena: MeshArena; materials: MaterialSet; table: FeatureTable; meshes: MeshDesc[] }
+interface Stretchy { device: GPUDevice; writes: { count: number; bytes: number }; set: DynamicSet<WebGpuDynamicStores>; arena: MeshArena<GPUBuffer>; materials: MaterialSet<GPUBuffer, GPUBindGroup>; table: FeatureTable; meshes: MeshDesc[] }
 
 /** A dynamic set with a stretch region over `meshes` (`listed`: all by default), the feature table holding their twin words. */
 function stretchy(meshes: MeshDesc[], capacity = 64, listed: number[] = meshes.map(() => 1)): Stretchy {
@@ -439,7 +439,7 @@ test('culling: no stretched or mirrored instance with a corner in view is culled
     mat4.lookAt(view, eye, [rng() * 20 - 10, 0, rng() * 20 - 10], [0, 1, 0]);
     mat4.perspectiveReverseZ(proj, (30 + rng() * 60) * Math.PI / 180, 0.5 + rng() * 2, 0.05);
     mat4.frustumPlanes(planes, mat4.mul(vp, proj, view));
-    prepareDynamic(fx.device, set, arena, planes, eye[0], eye[1], eye[2]);
+    prepareDynamic(set, arena, planes, eye[0], eye[1], eye[2]);
     const kept = new Set<number>();
     for (let k = 0; k < set.visibleItems; k++) kept.add(set.itemInstance[set.drawOrder[k]]);
     for (const h of slots) {
@@ -465,7 +465,7 @@ test('culling: no stretched or mirrored instance with a corner in view is culled
   lookAt(camera, 0, 30, 40, 0, 0, 0);
   updateCamera(camera, 16 / 9);
   const layers = new Float32Array(8).fill(1), fu = new Float32Array(FRAME_FLOATS);
-  prepareDynamic(fx.device, set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
+  prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
   prepareShadows(sys, lights, camera, layers, false, fu);
   let casters = 0, droppedCasters = 0;
   for (let v = 0; v < sys.viewCount; v++) {
@@ -487,7 +487,7 @@ test('culling: no stretched or mirrored instance with a corner in view is culled
 
 /** The GPU image of the set's transform buffer equals the CPU arrays: every used slot, then every slot's ratios at 32 · capacity. */
 function assertImage(fx: Stretchy, label: string): void {
-  const set = fx.set, image = (set.transformBuffer as unknown as { image: Uint8Array; size: number });
+  const set = fx.set, image = (set.stores.transformBuffer as unknown as { image: Uint8Array; size: number });
   assert.equal(image.size, set.capacity * STRETCH_SLOT_BYTES, `${label}: N × 48 B`);
   const gpu = new Float32Array(image.image.buffer);
   for (let h = 1; h < set.count; h++) {
@@ -508,9 +508,9 @@ test('the stretch region: ratios go up behind the slots, through growth, bulk wr
     if (i % 5 !== 0) place(set, h, [i, 0, 0], [0, 0, 0, 1], [1 + i * 0.1, i % 3 === 0 ? -2 : 2, 0.5]);
     else { set.transforms.set([i, 0, 0, 1.5], h * 8); markDirty(set, h); }
     handles.push(set.handles[h]);
-    if (i % 7 === 0) prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+    if (i % 7 === 0) prepareDynamic(set, arena, planes, 0, 0, 0);
   }
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
   assert.ok(set.capacity > 5, 'storage grew');
   assertImage(fx, 'after growth');
   // Bulk: ratios written for a range and marked; one slot gains a mirror, one loses it.
@@ -518,7 +518,7 @@ test('the stretch region: ratios go up behind the slots, through growth, bulk wr
   for (let h = 2; h < 12; h++) if (st.capable[h]) writeScale(set.transforms, st.ratios, h, -1, 0.5, 0.25 * h);
   markStretchedRange(set, 2, 10);
   markDirtyRange(set, 2, 10); // word 3 changed too: the transforms' bulk contract
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
   assertImage(fx, 'after bulk');
   for (let h = 2; h < 12; h++) if (st.capable[h]) assert.equal(st.mirrored[h], 1, `slot ${h} mirrored by the bulk ratios`);
   // Despawn and respawn: a reused slot starts at ratios (1, 1, 1), unmirrored, on the stretch rows.
@@ -530,7 +530,7 @@ test('the stretch region: ratios go up behind the slots, through growth, bulk wr
     assert.equal(st.mirrored[h], 0);
     assert.equal(set.itemGeometry[set.firstItem[h]], arena.twinGeometry[0]);
   }
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
   assertImage(fx, 'after reuse');
 });
 
@@ -570,7 +570,7 @@ test('mirrors: a sign change moves the items to the mirror rows and their clockw
   assert.throws(() => setDynamicScale(set, h, NaN, 1, 1), /not finite/);
   // The draw list draws the mirrored item with its mirror variant and row.
   setDynamicScale(set, h, 1, 1, -1);
-  prepareDynamic(fx.device, set, arena, new Float32Array(24), 0, 0, 0);
+  prepareDynamic(set, arena, new Float32Array(24), 0, 0, 0);
   const draws = Array.from(set.list.data.subarray(0, set.list.count * 5));
   assert.ok(draws.some((_, i) => i % 5 === 2 && draws[i] === arena.twinGeometry[0] + 1 && (variantWord(table, draws[i - 2]) & FEATURE_MIRROR) !== 0));
 });
@@ -581,18 +581,18 @@ test('shadows: a ratio-only change refreshes the views that hold the caster; the
   const h = spawnDynamic(set, arena, materials, 0);
   place(set, h, [0, 0, 0], [0, 0, 0, 1], [2, 1, 1]);
   const planes = new Float32Array(24);
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
   assert.equal(set.moved[h], 0);
   // Same largest axis, other ratios: the slot's eight floats do not change, the shadow does.
   setDynamicScale(set, h, 2, 1.5, 1);
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
   assert.equal(set.moved[h], 1, 'counted as moved');
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
   assert.equal(set.moved[h], 0);
   writeScale(set.transforms, set.st!.ratios, h, 2, 1, 0.5);
   markStretchedRange(set, h, 1);
-  prepareDynamic(fx.device, set, arena, planes, 0, 0, 0);
+  prepareDynamic(set, arena, planes, 0, 0, 0);
   assert.ok(h >= set.movedRangeFirst && h < set.movedRangeEnd, 'the bulk ratio range joins the moved range');
 });
 
@@ -603,7 +603,7 @@ test('a set without a stretch region allocates, uploads and draws exactly what i
   assert.equal(arena.geometry.count, 1);
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 8, 8);
   assert.equal(set.st, null);
-  assert.equal((set.transformBuffer as unknown as { size: number }).size, set.capacity * TRANSFORM_BYTES);
+  assert.equal((set.stores.transformBuffer as unknown as { size: number }).size, set.capacity * TRANSFORM_BYTES);
   assert.equal(set.transforms.buffer.byteLength, set.capacity * TRANSFORM_BYTES);
   assert.equal(writes.count, 0);
   const h = spawnDynamic(set, arena, plainMaterials(1), 0);

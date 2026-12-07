@@ -47,13 +47,13 @@ function mat(name: string, over: Partial<MaterialDesc> = {}): MaterialDesc {
 }
 
 /** A MaterialSet over the tables, as createMaterialSet makes it, without a GPU. */
-function setOf(descs: MaterialDesc[], textures = 6): MaterialSet {
+function setOf(descs: MaterialDesc[], textures = 6): MaterialSet<GPUBuffer, GPUBindGroup> {
   const t = buildMaterialTables(descs, textures);
   const n = descs.length;
   return {
     ...t, count: n, params: { label: 'material params' } as unknown as GPUBuffer, bindGroups: [{} as GPUBindGroup],
     shadowBindGroups: [{} as GPUBindGroup], bindGroupOf: new Uint16Array(n), dirtyFirst: 0, dirtyEnd: 0,
-  } as MaterialSet;
+  } as MaterialSet<GPUBuffer, GPUBindGroup>;
 }
 
 /** `count` floats of material i's block in `region`, from float `at` of the block. */
@@ -269,7 +269,7 @@ test('the per-instance UV transform on an animated material: the records carry P
   setDynamicUvTransform(set, arena, materials, slot, 2, 0.5, 0.1, 0.3);
   const P = [2, 0, 0, 0.5, 0.1, 0.3];
   setTextureTransform(materials, 0, 'baseColor', 0.2, 0.4, 0.25, 3, 3);
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   const b0 = counts.recordBytes;
   for (const [qu, qv] of [[0, 0], [1, 0], [0, 1], [0.3, 0.8]]) {
     const want = apply(compose(T(0.2, 0.4, 0.25, 3, 3), compose(P, RANGE)), qu, qv);
@@ -278,7 +278,7 @@ test('the per-instance UV transform on an animated material: the records carry P
   const words = uv0Of(set, it);
   setTextureTransform(materials, 0, 'baseColor', 0.7, 0.1, 0, 3, 3);
   setTextureTransform(materials, 0, 'normal', 0.7, 0.1, 1, 4, 4);
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   assert.deepEqual(uv0Of(set, it), words);
   assert.equal(counts.recordBytes, b0, 'no record uploaded');
 });

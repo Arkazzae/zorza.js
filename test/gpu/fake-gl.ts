@@ -75,11 +75,17 @@ export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
   const base: Record<string, unknown> = {
     createBuffer: make('Buffer'), createTexture: make('Texture'), createFramebuffer: make('Framebuffer'),
     createVertexArray: make('VertexArray'), createSampler: make('Sampler'), createShader: make('Shader'), createProgram: make('Program'),
+    createRenderbuffer: make('Renderbuffer'),
     deleteBuffer: remove('Buffer'), deleteTexture: remove('Texture'), deleteFramebuffer: remove('Framebuffer'),
     deleteVertexArray: remove('VertexArray'), deleteSampler: remove('Sampler'), deleteShader: remove('Shader'), deleteProgram: remove('Program'),
+    deleteRenderbuffer: remove('Renderbuffer'),
     bindBuffer: use('bindBuffer', 1), bindTexture: use('bindTexture', 1), bindFramebuffer: use('bindFramebuffer', 1),
     bindVertexArray: use('bindVertexArray', 0), bindSampler: use('bindSampler', 1), useProgram: use('useProgram', 0),
-    framebufferTexture2D: use('framebufferTexture2D', 3),
+    bindRenderbuffer: use('bindRenderbuffer', 1), bindBufferBase: use('bindBufferBase', 2),
+    framebufferTexture2D: use('framebufferTexture2D', 3), framebufferRenderbuffer: use('framebufferRenderbuffer', 3),
+    // Every format renders with up to 4 samples; uniform blocks are found at index 0.
+    getInternalformatParameter: () => new Int32Array([4, 2]),
+    getUniformBlockIndex: () => 0,
     getParameter: (pname: number): unknown => {
       if (pname === debug.UNMASKED_RENDERER_WEBGL) return options.renderer ?? 'Fake GPU';
       if (pname === debug.UNMASKED_VENDOR_WEBGL) return 'Fake vendor';

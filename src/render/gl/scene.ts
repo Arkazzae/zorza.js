@@ -1,0 +1,302 @@
+// A scene on the WebGL 2 renderer. Everything that is not GPU work is the WebGPU scene's own code: content
+// resolution and checks, the arena's tables (meshes.ts buildMeshArena), the material tables and texture-set keys
+// (materials.ts), the feature words and variant numbers (forward-pipelines.ts), the dynamic set (dynamic-draws.ts)
+// with its spawn, cull, sort and draw lists, the lights and the joint allocator (renderer.ts allocateJointRange).
+// What differs is where the bytes go: GL buffers for the arena, tables (tables.ts) for the records, transforms,
+// draw order, joints and material parameters, GL textures and sampler objects for the material texture sets.
+//
+// Statics are spawned into the dynamic set, every one of them (the WebGPU scene does this for statics whose
+// material reads the scene colour): the GL renderer has no static chunks yet, so they cull and draw per instance.
+// Content this renderer cannot draw yet fails here, at load, naming what and where (programs.ts
+// unsupportedFeatures): a material that needs lighting, morph targets, fog, secondary UVs, particles.
+
+import { fail } from '../../core/assert.ts';
+import type { Gl } from '../../gpu/gl.ts';
+import {
+  createGlBuffer, createGlTexture, mipCount, type GlBuffer, type GlTexture, type GpuMemory,
+} from '../../gpu/resources.ts';
+import { createAmbient, type Ambient } from '../ambient.ts';
+import type { LightCulling } from '../cluster-lights.ts';
+import { resolveContent, type ResolvedContent } from '../content-defaults.ts';
+import type { SceneContent } from '../content-types.ts';
+import { createDynamicSetOn, type DynamicSet } from '../dynamic-draws.ts';
+import { DEFAULT_CLEAR_COLOR } from '../forward-pass.ts';
+import { LIGHT_LAYERS } from '../frame-uniforms.ts';
+import { createLightRecords, writeLight, type LightList } from '../lights.ts';
+import {
+  buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, geometryFeatures, materialFeatures, materialGroupKeys,
+  materialSamplerState, samplerKey, type MaterialSet, type SamplerState,
+} from '../materials.ts';
+import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
+import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
+import { forwardVariantsFor, type SceneOptions } from '../renderer.ts';
+import { staticAxes } from '../static-merge.ts';
+import { spawnStatics } from '../static-world.ts';
+import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
+import { isPixels, texelBytes } from '../texture-sources.ts';
+import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
+import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
+import { ensureVariant, unsupportedFeatures, type GlPrograms, type GlVariant } from './programs.ts';
+import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
+import type { FeatureTable } from '../forward-pipelines.ts';
+import { enableAttributes, pointAttributes } from './vertex.ts';
+
+/** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
+export interface GlMaterialGroup {
+  /** The base colour texture, or null for the renderer's white texel. */
+  readonly base: GlTexture | null;
+  readonly sampler: WebGLSampler;
+}
+
+/** What a scene needs from the renderer that builds it. */
+export interface GlSceneHost {
+  readonly record: Gl;
+  readonly programs: GlPrograms;
+  readonly features: FeatureTable;
+  /** The renderer's memory scope (the scene's is a child of it). */
+  readonly mem: GpuMemory;
+  /** Largest texture side (tier, and the context's limit). */
+  readonly textureMaxSize: number;
+  /** MAX_TEXTURE_SIZE of the context: the most rows a table can have. */
+  readonly maxTableRows: number;
+  /** Anisotropy of the tier, applied when EXT_texture_filter_anisotropic is offered. */
+  readonly anisotropy: number;
+  /** Sampler objects by samplerKey, shared by the renderer's scenes. */
+  readonly samplers: Map<string, WebGLSampler>;
+}
+
+export interface GlRenderScene {
+  readonly backend: 'webgl2';
+  /** The scene's memory scope: everything the scene created, released with it. */
+  readonly mem: GpuMemory;
+  readonly arena: MeshArena<GlBuffer>;
+  /** Vertex arrays by layout × 2 + index format (null until a draw needs one), and the base vertex each points at. */
+  readonly vaos: (WebGLVertexArrayObject | null)[];
+  readonly vaoBase: Int32Array;
+  readonly materials: MaterialSet<GlTable, GlMaterialGroup>;
+  readonly textures: GlTexture[];
+  readonly dynamic: DynamicSet<GlDynamicStores>;
+  readonly lights: LightList<null>;
+  /** The light culling mode Scene.lightCulling reads and writes (no lights are drawn yet). */
+  readonly clusters: { mode: LightCulling };
+  readonly layers: Float32Array;
+  joints: Float32Array;
+  readonly jointTable: GlTable;
+  jointHigh: number;
+  jointFreeFirst: Int32Array;
+  jointFreeCount: Int32Array;
+  jointFreeRanges: number;
+  jointPeak: number;
+  jointDirtyFirst: number;
+  jointDirtyEnd: number;
+  exposure: number;
+  envIntensity: number;
+  readonly clearColor: Float64Array;
+  readonly fog: null;
+  readonly ambient: Ambient;
+  effects: null;
+  /** The variants by number, as the WebGPU scene's pipelines (Scene.setMaterial checks a variant exists). */
+  readonly dynamicResources: { readonly pipelines: readonly (GlVariant | undefined)[] };
+  readonly meshCount: number;
+  readonly staticInstanceCount: number;
+  readonly lightmapLayers: number;
+  readonly buildMs: number;
+}
+
+const GL_REFUSES = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
+
+/** Content and options the renderer cannot draw yet: fails naming the first one found. */
+function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }): void {
+  if (opts.fog !== undefined) fail(`createScene: SceneOptions.fog is fog, ${GL_REFUSES}`);
+  if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
+  for (const [i, m] of content.meshes.entries()) {
+    if (m.morph !== undefined) fail(`createScene: mesh ${i} (${m.name}) has morph targets, ${GL_REFUSES}`);
+    if (m.secondaryUv !== undefined) fail(`createScene: mesh ${i} (${m.name}) has a secondary UV stream, ${GL_REFUSES}`);
+  }
+  for (const [i, m] of content.materials.entries()) {
+    const problem = unsupportedFeatures(materialFeatures(m));
+    if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
+  }
+  if (content.lightmaps) fail(`createScene: the content has lightmaps, ${GL_REFUSES}`);
+}
+
+const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | 'RG8' | 'RGBA8', format: 'RGBA' | 'RG', bytes: number]>> = {
+  'rgba8unorm-srgb': ['SRGB8_ALPHA8', 'RGBA', 4],
+  'rg8unorm': ['RG8', 'RG', 2],
+  'rgba8unorm': ['RGBA8', 'RGBA', 4],
+};
+
+/** Decodes and uploads the content's textures (materials.ts decodeTextures: the same checks, decode and downsizing). */
+async function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: ResolvedContent): Promise<GlTexture[]> {
+  const descs = content.textures;
+  const { sources, formats } = await decodeTextures(descs, host.textureMaxSize);
+  const gl = host.record.gl;
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  const textures = descs.map((t, i) => {
+    const source = sources[i], format = formats[i];
+    const [internal, upload, bytes] = GL_FORMATS[format] ?? fail(`texture ${t.name}: format ${format} has no WebGL 2 upload`);
+    const { width, height } = source;
+    const levels = t.mipmaps === false ? 1 : mipCount(width, height);
+    const texture = createGlTexture(host.record, mem, { label: t.name, width, height, internalFormat: gl[internal], bytesPerTexel: bytes, levels });
+    if (isPixels(source)) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl[upload], gl.UNSIGNED_BYTE, texelBytes(source, format));
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl[upload], gl.UNSIGNED_BYTE, source);
+    }
+    if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
+    return texture;
+  });
+  for (let i = 0; i < descs.length; i++) {
+    const source = sources[i];
+    if (source !== descs[i].image && !isPixels(source)) source.close();
+  }
+  return textures;
+}
+
+const WRAP = { 'repeat': 'REPEAT', 'clamp-to-edge': 'CLAMP_TO_EDGE', 'mirror-repeat': 'MIRRORED_REPEAT' } as const;
+
+/** The sampler object of a sampler state (materials.ts samplerDescriptor's choices, in GL terms). */
+function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
+  const key = samplerKey(s);
+  const known = host.samplers.get(key);
+  if (known !== undefined) return known;
+  const gl = host.record.gl;
+  const sampler = gl.createSampler() ?? fail('createScene: WebGL could not create a sampler (context lost?)');
+  const linear = s.magFilter === 'linear' && s.minFilter === 'linear';
+  const mip = s.mipmapFilter === 'none' ? (linear ? 'linear' : 'nearest') : s.mipmapFilter;
+  const min = s.minFilter === 'linear'
+    ? (mip === 'linear' ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR_MIPMAP_NEAREST)
+    : (mip === 'linear' ? gl.NEAREST_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST);
+  gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl[WRAP[s.addressModeU]]);
+  gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl[WRAP[s.addressModeV]]);
+  gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, s.magFilter === 'linear' ? gl.LINEAR : gl.NEAREST);
+  gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, min);
+  if (s.mipmapFilter === 'none') gl.samplerParameterf(sampler, gl.TEXTURE_MAX_LOD, linear ? 0 : 0.25);
+  const aniso = linear && mip === 'linear' ? Math.max(1, Math.min(16, host.anisotropy | 0)) : 1;
+  const ext = aniso > 1 ? gl.getExtension('EXT_texture_filter_anisotropic') : null;
+  if (ext !== null) gl.samplerParameterf(sampler, ext.TEXTURE_MAX_ANISOTROPY_EXT, aniso);
+  host.samplers.set(key, sampler);
+  return sampler;
+}
+
+/** The vertex array of layout × index format, made on first use; leaves it bound. */
+export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, format: number): number {
+  const k = layout * 2 + format;
+  let vao = scene.vaos[k];
+  if (vao === null) {
+    vao = gl.createVertexArray() ?? fail('WebGL could not create a vertex array (context lost?)');
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
+    enableAttributes(gl, layouts[layout]);
+    pointAttributes(gl, layouts[layout], 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, scene.arena.indexBuffers[format]!.handle);
+    scene.vaos[k] = vao;
+    scene.vaoBase[k] = 0;
+  } else gl.bindVertexArray(vao);
+  return k;
+}
+
+export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: SceneContent, opts: SceneOptions & { particles?: unknown }): Promise<GlRenderScene> {
+  const t0 = performance.now();
+  const content = resolveContent(source);
+  checkContent(content, opts);
+  for (const [i, s] of content.statics.entries()) {
+    if (!(s.mesh >= 0 && s.mesh < content.meshes.length)) fail(`static ${i}: mesh ${s.mesh} out of range`);
+    checkStaticScale(s.scale, i);
+  }
+  // Every static is spawned (above): one placed with a per-axis or negative scale lists its mesh for stretching.
+  const { listed, twins } = stretchMeshes(content, opts.stretch, false);
+  for (const s of content.statics) if (staticAxes(s.scale) !== null) { listed[s.mesh] = 1; twins[s.mesh] = 1; }
+  const stretched = twins.some(t => t !== 0);
+  // Every variant the content can draw with gets its program now (the engine's feature table numbers the words).
+  for (const v of forwardVariantsFor(content, host, null, twins, false)) ensureVariant(host.programs, host.features, v, 'createScene: the content');
+
+  const gl = host.record.gl;
+  const textures = await uploadGlTextures(host, mem, content);
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, null, false, false);
+  for (const [i, s] of content.statics.entries()) {
+    if (!s.materials) continue;
+    const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;
+    for (let k = 0; k < subs.length; k++) {
+      const m = s.materials[k], own = subs[k].material;
+      if (m >= 0 && m < count && own >= 0 && own < count) checkMaterialOverride(tables, own, m, `static ${i}: submesh ${k}`, geometryFeatures(content.meshes[s.mesh]));
+    }
+  }
+  // Texture sets keyed exactly as the WebGPU bind groups are, so bindGroupOf and the sort keys agree.
+  const n = content.materials.length;
+  const bindGroupOf = new Uint16Array(n), keys = new Map<string, number>(), groups: GlMaterialGroup[] = [];
+  for (let i = 0; i < n; i++) {
+    const m = content.materials[i];
+    const sampler = materialSamplerState(m);
+    const [, fullKey] = materialGroupKeys(m, i, tables, sampler);
+    let g = keys.get(fullKey);
+    if (g === undefined) {
+      g = groups.length;
+      keys.set(fullKey, g);
+      const b = m.baseColorTexture;
+      if (b !== undefined && b !== null && content.textures[b].usage !== 'baseColor' && content.textures[b].usage !== 'emissive') {
+        fail(`texture ${content.textures[b].name} (${content.textures[b].usage}) cannot be used as baseColor`);
+      }
+      groups.push({ base: b === undefined || b === null ? null : textures[b], sampler: samplerFor(host, sampler) });
+    }
+    bindGroupOf[i] = g;
+  }
+  const params = createGlTable(host.record, mem, 'material params', 'float', tables.data.length / 4, host.maxTableRows);
+  writeGlTable(gl, params, 0, tables.data.buffer, tables.data.byteOffset, tables.data.byteLength);
+  const materials: MaterialSet<GlTable, GlMaterialGroup> = {
+    params, count: n, bindGroups: groups, shadowBindGroups: groups, featuresOf: tables.featuresOf, bindGroupOf, alphaOf: tables.alphaOf,
+    doubleSidedOf: tables.doubleSidedOf, uvFold: tables.uvFold, uv: tables.uv, uvBakeOf: tables.uvBakeOf, names: tables.names,
+    data: tables.data, dirtyFirst: 0, dirtyEnd: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
+  };
+
+  const data = buildMeshArena(content.meshes, n, undefined, stretched ? twins : undefined);
+  const vertexBuffers = data.vertices.map((d, k) => {
+    if (d.byteLength === 0) return null;
+    const b = createGlBuffer(host.record, mem, k === LAYOUT_SKINNED ? 'vertices.skinned' : 'vertices.static', d.byteLength, gl.ARRAY_BUFFER);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
+    return b;
+  });
+  const indexBuffers = data.indices.map((d, k) => {
+    if (d.byteLength === 0) return null;
+    // Bound to ELEMENT_ARRAY_BUFFER outside any vertex array: unbind the current one so its state is untouched.
+    gl.bindVertexArray(null);
+    const b = createGlBuffer(host.record, mem, k === INDEX_U32 ? 'indices.u32' : 'indices.u16', d.byteLength, gl.ELEMENT_ARRAY_BUFFER);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, d);
+    return b;
+  });
+  const arena: MeshArena<GlBuffer> = { ...data.tables, vertexBuffers, indexBuffers };
+
+  const lights = createLightRecords(Math.max(opts.maxLights ?? 64, content.lights.length), null);
+  content.lights.forEach((l, i) => writeLight(lights, i, l));
+
+  const jointCount = IDENTITY_JOINTS + (opts.jointCapacity ?? 1024);
+  const joints = new Float32Array(jointCount * JOINT_FLOATS);
+  for (let j = 0; j < jointCount; j++) joints[j * 12] = joints[j * 12 + 5] = joints[j * 12 + 10] = 1;
+  const jointTable = createGlTable(host.record, mem, 'joints', 'float', jointCount * 3, host.maxTableRows);
+  writeGlTable(gl, jointTable, 0, joints.buffer, 0, joints.byteLength);
+
+  const spawned = content.statics.length;
+  let spawnedItems = 0;
+  for (const s of content.statics) spawnedItems += content.meshes[s.mesh].submeshes.length;
+  const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
+  const dynamic = createDynamicSetOn(
+    (records, transforms, order) => createGlDynamicStores(host.record, mem, host.maxTableRows, records, transforms, order),
+    capacity + spawned, capacity + spawnedItems, opts.maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity), host.features,
+    listed.some(l => l !== 0) ? { arena, listed } : null,
+  );
+  if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, content.statics.map((_, i) => i));
+
+  return {
+    backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights,
+    clusters: { mode: opts.lightCulling ?? 'auto' }, layers: new Float32Array(LIGHT_LAYERS).fill(1),
+    joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
+    jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
+    exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog: null, ambient: createAmbient(opts.ambient), effects: null,
+    dynamicResources: { pipelines: host.programs.variants },
+    meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmapLayers: 0,
+    buildMs: performance.now() - t0,
+  };
+}

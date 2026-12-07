@@ -169,7 +169,7 @@ export async function createWebGL2Renderer2D(record: Gl, _options: RendererOptio
       if (target !== null && target.width === width && target.height === height) return;
       release(mem, target);
       target = null;
-      const next = createGlTexture(record, mem, { label: '2d target', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 }, true);
+      const next = createGlTexture(record, mem, { label: '2d target', width, height, internalFormat: gl.SRGB8_ALPHA8, bytesPerTexel: 4 }, 'target');
       target = next;
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, next.handle, 0);

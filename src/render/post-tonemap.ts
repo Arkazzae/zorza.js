@@ -64,8 +64,8 @@ function mulColumns(out: Float64Array, m: readonly number[], x: number, y: numbe
   out[2] = m[2] * x + m[5] * y + m[8] * z;
 }
 
-const ACES_INPUT_COLUMNS = rowsToColumns(ACES_INPUT_ROWS);
-const ACES_OUTPUT_COLUMNS = rowsToColumns(ACES_OUTPUT_ROWS);
+export const ACES_INPUT_COLUMNS = rowsToColumns(ACES_INPUT_ROWS);
+export const ACES_OUTPUT_COLUMNS = rowsToColumns(ACES_OUTPUT_ROWS);
 const t3 = new Float64Array(3);
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);

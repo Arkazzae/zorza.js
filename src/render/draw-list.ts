@@ -42,8 +42,8 @@ export interface DrawResources {
   /** Group 2 of the morph variants (feature word bit materials.ts FEATURE_MORPH): the same buffers and the morph ones; null without morph targets. */
   morphDrawBindGroup: GPUBindGroup | null;
   geometry: GeometryTable;
-  vertexBuffers: (GPUBuffer | null)[];
-  indexBuffers: (GPUBuffer | null)[];
+  vertexBuffers: readonly (GPUBuffer | null)[];
+  indexBuffers: readonly (GPUBuffer | null)[];
   /** Shadow pipelines use the primary vertex buffer alone. */
   secondaryUv?: boolean;
 }

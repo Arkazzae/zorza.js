@@ -28,16 +28,18 @@
 // it held: every method reaches the state through one variable that destroy
 // sets to null.
 
-import { createGpu, destroyGpu, type Gpu, type GpuOptions } from './gpu/gpu.ts';
+import { destroyGpu, type GpuOptions } from './gpu/gpu.ts';
+import { openBackend, type Backend, type BackendFailure, type BackendPreference } from './gpu/backend.ts';
+import { destroyGl } from './gpu/gl.ts';
 import type { Caps } from './gpu/caps.ts';
 import { createClock, tick, type Clock } from './core/clock.ts';
 import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
-import {
-  allocateJoints, createRenderScene, createRenderer, finishFrameStats, freeJoints, markJoints, releaseRenderScene, releaseRenderer,
-  renderFrame, takeRenderOutput, type RenderScene, type Renderer, type SceneOptions as RenderSceneOptions,
-} from './render/renderer.ts';
+import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
+import { takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
+import type { WebGpuBackend } from './render/webgpu-backend.ts';
+import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
 import {
   checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markStretchedRange, setDynamicMorphWeights, setDynamicScale,
@@ -59,7 +61,6 @@ import { setTextureTransform } from './render/materials.ts';
 import type { Stats } from './render/stats.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { PostSettings } from './render/post-settings.ts';
-import { setColorLut } from './render/post-chain.ts';
 import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
 import type { Ambient } from './render/ambient.ts';
@@ -125,6 +126,13 @@ export { generateLut, lutFromImage, lutFromStrip, neutralLut, neutralStrip } fro
 export { checkSupport, isWebGPUAvailable, type WebGPUStatus, type WebGPUSupport } from './gpu/support.ts';
 
 export interface EngineOptions {
+  /**
+   * The backend to start: 'webgpu', 'webgl2', or 'auto', which tries WebGPU first, its software adapter included,
+   * and falls back to WebGL 2 while the canvas is still unbound. A forced one starts or names why it did not.
+   * Default 'webgpu' while the WebGL 2 renderer draws only unlit materials: a scene it cannot draw fails at load,
+   * naming what it needs.
+   */
+  backend?: BackendPreference;
   tier?: Tier;
   /** Every simulation step advances exactly this many seconds (deterministic runs). */
   fixedDt?: number;
@@ -135,6 +143,10 @@ export interface EngineOptions {
    * must not throw there, such as a bad value written to Scene.ambient (reported once per bad value). Default: the console.
    */
   onError?: (message: string) => void;
+  /**
+   * Device overrides. disableFeatures names optional capabilities to treat as absent, for testing fallbacks: WebGPU
+   * feature names, or WebGL 2 extension names on that backend (the two sets do not overlap).
+   */
   gpu?: Omit<GpuOptions, 'onError'>;
 }
 
@@ -353,7 +365,11 @@ export interface Scene {
   /** The particles of a scene built with SceneOptions.particles (ARCHITECTURE §18), else null. */
   readonly particles: Particles | null;
   meshIndex(name: string): number;
-  /** Renderer-internal state (for tools and tests). Throws once the scene is destroyed. */
+  /**
+   * Renderer-internal state (for tools and tests). Throws once the scene is destroyed. On the WebGL 2 backend it is
+   * that renderer's scene record (src/render/gl/scene.ts GlRenderScene): check `internal.backend` before reading
+   * WebGPU objects.
+   */
   readonly internal: RenderScene;
   /** The attachment table (for tools and tests). Throws once the scene is destroyed. */
   readonly attachments: Attachments;
@@ -379,6 +395,10 @@ export interface Scene {
 }
 
 export interface Engine {
+  /** The backend this engine started. */
+  readonly backend: Backend;
+  /** The backends 'auto' passed over, with the stage that failed; empty when the first choice started. */
+  readonly skippedBackends: readonly BackendFailure[];
   readonly stats: Stats;
   readonly knobs: QualityKnobs;
   readonly caps: Caps;
@@ -423,8 +443,8 @@ export interface Engine {
 
 /** What a live scene's methods reach; destroy() sets it to null, so a destroyed Scene object holds none of it. */
 interface SceneState {
-  readonly renderer: Renderer;
-  readonly internal: RenderScene;
+  readonly renderer: RenderBackend;
+  readonly internal: SceneCore;
   readonly dyn: DynamicSet;
   readonly att: Attachments;
   readonly anchors: Anchors;
@@ -465,7 +485,7 @@ function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTr
 
 /** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
 function wrapScene(
-  renderer: Renderer, internal: RenderScene, release: (scene: Scene, internal: RenderScene) => void, fx: ParticleSystem | null = null,
+  renderer: RenderBackend, internal: SceneCore, release: (scene: Scene, internal: SceneCore) => void, fx: ParticleSystem | null = null,
   picker: MeshPicker | null = null,
 ): Scene {
   const att = createAttachments();
@@ -474,7 +494,8 @@ function wrapScene(
   let lightCulling: LightCulling = internal.clusters.mode;
   const scene: Scene = {
     get destroyed() { return st === null; },
-    get internal() { return (st ?? destroyedScene('internal')).internal; },
+    // The WebGPU record, or the WebGL 2 one in its place (the getter's documentation says to check `backend`).
+    get internal() { return (st ?? destroyedScene('internal')).internal as RenderScene; },
     get attachments() { return (st ?? destroyedScene('attachments')).att; },
     get anchors() { return st !== null ? st.anchors : (noAnchors ??= createAnchors(0)); },
     get joints() { return st !== null ? st.internal.joints : NO_FLOATS; },
@@ -631,7 +652,7 @@ function wrapScene(
     set lightCulling(mode: LightCulling) { if (st !== null) st.internal.clusters.mode = mode; },
     allocateJoints(count) {
       const s = st ?? destroyedScene('allocateJoints');
-      return allocateJoints(s.renderer, s.internal, count);
+      return s.renderer.allocateJoints(s.internal, count);
     },
     freeJoints(first, count) {
       if (st !== null) freeJoints(st.internal, first, count);
@@ -691,8 +712,7 @@ function wrapScene(
 
 /** What a live engine's methods reach; destroy() sets it to null. */
 interface EngineState {
-  readonly gpu: Gpu;
-  readonly renderer: Renderer;
+  readonly backend: RenderBackend;
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
 }
 
@@ -703,19 +723,36 @@ function destroyedEngine(what: string): never {
 export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, options: EngineOptions = {}): Promise<Engine> {
   const output = takeRenderOutput(options);
   const knobs = knobsFor(options.tier);
-  const gpu = await createGpu(canvas, { ...options.gpu, onError: options.onError });
-  let renderer: Renderer;
+  // 'webgpu' unless asked: until the WebGL 2 renderer draws lit content, 'auto' would trade a clear start-up
+  // failure for a load failure in every lit game (docs/development/plan-0.6.0.md makes 'auto' the default later).
+  const preference = options.backend ?? 'webgpu';
+  // WebGPU's renderer downloads while the adapter is requested; WebGL 2's only once it has started.
+  const gpuModule = preference !== 'webgl2' ? import('./render/webgpu-backend.ts') : null;
+  gpuModule?.catch(() => {}); // a WebGL 2 start never awaits it
+  const opened = await openBackend(canvas, 'createEngine', {
+    backend: preference, powerPreference: options.gpu?.powerPreference, onError: options.onError,
+    // One list for both backends: WebGPU feature names and WebGL 2 extension names do not overlap.
+    disableFeatures: options.gpu?.disableFeatures, disableExtensions: options.gpu?.disableFeatures,
+    // The WebGL 2 renderer draws into its own targets and writes the canvas once, in the output pass.
+    glAttributes: { alpha: false, depth: false, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false },
+  });
+  let backend: RenderBackend;
   try {
-    renderer = await createRenderer(gpu, knobs, { timestamps: options.timestamps });
+    // Only the selected renderer is loaded.
+    backend = opened.gpu
+      ? await (await (gpuModule ?? import('./render/webgpu-backend.ts'))).createWebGpuBackend(opened.gpu, knobs, { timestamps: options.timestamps })
+      : await (await import('./render/gl/renderer.ts')).createGlBackend(opened.gl, knobs);
   } catch (e) {
-    destroyGpu(gpu); // a failed start-up keeps no device
+    // A failed start-up keeps no device and lets go of the context.
+    if (opened.gpu) destroyGpu(opened.gpu);
+    else destroyGl(opened.gl);
     throw e;
   }
-  const stats = renderer.stats;
+  const stats = backend.stats;
   stats.tier = options.tier ?? 'high';
   const clock = createClock(options.fixedDt ?? 0);
   const time = { time: 0, dt: 0, frame: 0 };
-  let st: EngineState | null = { gpu, renderer, canvas };
+  let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
   const scenes = new Set<Scene>();
   let running = false, raf = 0;
@@ -726,25 +763,25 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let cssWidth = canvas.width, cssHeight = canvas.height;
 
   /** The byte counters in stats are otherwise written by frames: a scene made or released between them shows at once. */
-  const syncMemory = (r: Renderer): void => {
+  const syncMemory = (r: RenderBackend): void => {
     stats.textureBytes = r.mem.textureBytes;
     stats.targetBytes = r.mem.targetBytes;
     stats.bufferBytes = r.mem.bufferBytes;
   };
 
-  syncMemory(renderer);
+  syncMemory(backend);
 
-  const releaseScene = (scene: Scene, internal: RenderScene): void => {
+  const releaseScene = (scene: Scene, internal: SceneCore): void => {
     scenes.delete(scene);
     if (st === null) return;
-    releaseRenderScene(st.renderer, internal);
-    syncMemory(st.renderer);
+    st.backend.releaseScene(internal);
+    syncMemory(st.backend);
   };
 
   const frame = (scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void => {
     if (st === null) destroyedEngine('frame');
     if (scene.destroyed) destroyedScene('frame');
-    const r = st.renderer;
+    const r = st.backend;
     tick(clock, now);
     const t0 = performance.now();
     if (update) {
@@ -766,7 +803,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     rs.exposure = scene.exposure;
     rs.envIntensity = scene.envIntensity;
     time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
-    renderFrame(r, rs, camera, time, output);
+    r.renderFrame(rs, camera, time, output);
     const t3 = performance.now();
     // The camera is final now (renderFrame updated it for the canvas aspect).
     const anchors = scene.anchors;
@@ -784,7 +821,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     stats.attachmentsSheared = att.sheared;
     stats.anchors = anchors.alive;
     stats.anchorsVisible = anchors.visible;
-    finishFrameStats(r, clock);
+    r.finishFrameStats(clock);
   };
 
   const stopLoop = (): void => {
@@ -807,59 +844,63 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   };
 
   const engine: Engine = {
-    stats, knobs, caps: gpu.caps, clock,
-    post: renderer.post.settings,
-    defaultEnvironment: renderer.environments.studio,
+    backend: backend.backend,
+    skippedBackends: Object.freeze(opened.skipped.slice()),
+    stats, knobs, caps: backend.caps, clock,
+    post: backend.post,
+    defaultEnvironment: backend.defaultEnvironment,
     get destroyed() { return st === null; },
     setColorLut(lut) {
-      if (st !== null) setColorLut(st.renderer.device, st.renderer.mem, st.renderer.post, lut);
+      if (st !== null) st.backend.setColorLut(lut);
     },
     async createEnvironment(source, environmentOptions) {
       const e = st ?? destroyedEngine('createEnvironment');
-      return e.renderer.environments.create(source, environmentOptions);
+      return e.backend.createEnvironment(source, environmentOptions);
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
       // Picking's copy, before any GPU work: its option errors throw with nothing to release.
       const picker = sceneOptions?.pick !== undefined ? createMeshPicker(content, sceneOptions.pick) : null;
-      let internal: RenderScene;
+      let internal: SceneCore;
       try {
-        internal = await createRenderScene(e.renderer, content, sceneOptions);
+        internal = await e.backend.createScene(content, sceneOptions);
       } catch (err) {
         // The build released its own objects; the counters engine.destroy() synced may have included them.
-        if (st === null) { syncMemory(e.renderer); fail('createScene: the engine was destroyed while the scene was loading'); }
+        if (st === null) { syncMemory(e.backend); fail('createScene: the engine was destroyed while the scene was loading'); }
         throw err;
       }
       if (st === null) {
         // Destroyed while this scene loaded (a destroyed device turns the rest of the build into no-ops): nothing of it may stay.
-        releaseRenderScene(e.renderer, internal);
-        syncMemory(e.renderer);
+        e.backend.releaseScene(internal);
+        syncMemory(e.backend);
         fail('createScene: the engine was destroyed while the scene was loading');
       }
-      // Particles (ARCHITECTURE §18): their pipelines and buffers, as load work of this scene.
+      // Particles (ARCHITECTURE §18): their pipelines and buffers, as load work of this scene. WebGPU only: the
+      // WebGL 2 scene refuses SceneOptions.particles at load.
       let fx: ParticleSystem | null = null;
-      if (sceneOptions?.particles !== undefined) {
+      if (sceneOptions?.particles !== undefined && e.backend.backend === 'webgpu') {
+        const gpuBackend = e.backend as WebGpuBackend, gpuScene = internal as RenderScene;
         try {
           // Loaded with the first scene that has particles: a game without them does not download the module.
           const { createParticles } = await import('./fx/particles.ts');
-          fx = await createParticles(e.renderer, internal, sceneOptions.particles);
+          fx = await createParticles(gpuBackend.renderer, gpuScene, sceneOptions.particles);
         } catch (err) {
-          releaseRenderScene(e.renderer, internal);
-          syncMemory(e.renderer);
+          e.backend.releaseScene(internal);
+          syncMemory(e.backend);
           if (st === null) fail('createScene: the engine was destroyed while the scene was loading');
           throw err;
         }
         if (st === null) {
-          releaseRenderScene(e.renderer, internal);
-          syncMemory(e.renderer);
+          e.backend.releaseScene(internal);
+          syncMemory(e.backend);
           fail('createScene: the engine was destroyed while the scene was loading');
         }
-        internal.effects = fx;
+        gpuScene.effects = fx;
       }
       stats.sceneBuildMs = internal.buildMs;
-      const scene = wrapScene(e.renderer, internal, releaseScene, fx, picker);
+      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker);
       scenes.add(scene);
-      syncMemory(e.renderer);
+      syncMemory(e.backend);
       return scene;
     },
     createCamera,
@@ -893,9 +934,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       // Scenes first: their release needs the renderer.
       for (const scene of [...scenes]) scene.destroy();
       st = null;
-      releaseRenderer(e.renderer);
-      destroyGpu(e.gpu);
-      syncMemory(e.renderer);
+      e.backend.release();
+      syncMemory(e.backend);
     },
   };
   return engine;

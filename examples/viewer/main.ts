@@ -8,12 +8,15 @@
 //   merge=0     disable static merging (draw every static instance group separately)
 //   warmup=N    declare __zorza.ready only after N frames, so measurements start in steady state
 //               (after V8 has optimised the frame path; default 3)
-//   disable=a,b debug: leave these optional GPU features off (e.g. rg11b10ufloat-renderable,timestamp-query)
+//   disable=a,b debug: leave these optional WebGPU features or WebGL 2 extensions off (e.g. rg11b10ufloat-renderable,
+//               timestamp-query, EXT_color_buffer_float)
+//   backend=auto|webgpu|webgl2   the backend to start (default auto); __zorza.backend reports the one that started
 //   lights=N    debug: use only the first N lights
 //   scene=shadows|sun|lights500   shadow maps (spot, point), cascaded sun, 500 moving lights
 //   scene=placement placed=0 layers=N   texture placement per material; placed=0 leaves the per-texture placements out,
 //               layers=N draws N blended full-view copies of the most placed material (to measure its cost)
 //   scene=unlit   unlit materials and vertex colours in every pipeline state they use, under a shadowed spot
+//   scene=compat  the WebGPU / WebGL 2 comparison fixture: unlit only; corners, mirrors, culling, depth, mask, blend
 //   scene=morph   morph targets: static instances with fixed weights, spawned ones with animated weights, a skinned
 //                 and morphed capsule, under a shadowed spot
 //   scene=specular   KHR_materials_specular in every pipeline state it uses, under a shadowed spot
@@ -89,7 +92,9 @@
 // Exposes globalThis.__zorza = { ready, error, frame, stats } (ARCHITECTURE §7); with dynamic
 // resolution on, stats.renderScaleTrace holds the scale every 15 frames.
 
-import { createEngine, generateLut, lutFromImage, lutFromStrip, neutralStrip, type Engine, type PostSettings, type Scene, type ToneMapper } from '../../src/engine.ts';
+import {
+  createEngine, generateLut, lutFromImage, lutFromStrip, neutralStrip, type Engine, type EngineOptions, type PostSettings, type Scene, type ToneMapper,
+} from '../../src/engine.ts';
 import type { Tier } from '../../src/render/quality.ts';
 import { applyOrbit, attachOrbit, createOrbit, updateOrbit } from '../../src/scene/orbit.ts';
 import { buildMaterialsScene } from '../shared/scene-materials.ts';
@@ -118,6 +123,7 @@ import { buildProceduralScene } from '../shared/scene-procedural.ts';
 import { buildPrimitivesScene } from '../shared/scene-primitives.ts';
 import { buildWaterScene } from '../shared/scene-water.ts';
 import { buildDaylightScene } from '../shared/scene-daylight.ts';
+import { buildCompatScene } from '../shared/scene-compat.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -126,6 +132,8 @@ interface ZorzaHarness {
   error: string | null;
   frame: number;
   stats: object;
+  /** The backend that started and the ones 'auto' passed over (tools/shot.ts records it). */
+  backend?: { selected: string; skipped: readonly object[] };
 }
 
 const harness: ZorzaHarness = { ready: false, error: null, frame: 0, stats: {} };
@@ -207,6 +215,7 @@ function fail(message: string): void {
 async function main(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const engine: Engine = await createEngine(canvas, {
+    backend: (params.get('backend') ?? undefined) as EngineOptions['backend'],
     tier,
     fixedDt: shot ? 1 / 60 : 0,
     timestamps: params.get('timestamps') !== '0',
@@ -214,12 +223,14 @@ async function main(): Promise<void> {
     gpu: { disableFeatures: params.get('disable')?.split(',') ?? [] },
   });
   harness.stats = engine.stats;
+  harness.backend = { selected: engine.backend, skipped: engine.skippedBackends };
   const packInfo: PackSceneInfo = { models: 0, meshes: 0, warnings: [] };
   // A Map, not an object: the name comes from the URL, and an object would also answer to
   // inherited names (scene=constructor would call Object).
   const builders = new Map<string, () => Promise<DemoScene>>([
     ['materials', buildMaterialsScene],
     ['stress', buildStressScene],
+    ['compat', buildCompatScene],
     ['normals', buildNormalsScene],
     ['static10k', buildStatic10kScene],
     ['instances100k', buildInstances100kScene],
@@ -276,17 +287,21 @@ async function main(): Promise<void> {
   };
   const listAll = params.get('stretch') === '1' ? { stretch: true } : {};
   const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog, ...listAll });
-  if (params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
-  if (params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
-  if (params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
+  // Shadow and split switches reach the WebGPU renderer's own records.
+  const gpuScene = scene.internal.backend === 'webgpu';
+  if (gpuScene && params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;
+  if (gpuScene && params.get('cascadesnap') === '0') scene.internal.shadows.snapCascades = false;
+  if (gpuScene && params.has('fitoffset')) scene.internal.shadows.fitOffset[0] = Number(params.get('fitoffset'));
   if (params.get('shadows') === '0') demo.content.lights?.forEach((l, i) => scene.setLight(i, { ...l, castShadows: false }));
-  const split = params.get('split'), splitRequest = scene.internal.split;
-  if (split !== null && split !== '0') {
-    splitRequest.force = true;
-    splitRequest.depth = split === 'depth';
-    splitRequest.show = split === 'show';
+  const split = params.get('split'), splitRequest = gpuScene ? scene.internal.split : null;
+  if (splitRequest !== null) {
+    if (split !== null && split !== '0') {
+      splitRequest.force = true;
+      splitRequest.depth = split === 'depth';
+      splitRequest.show = split === 'show';
+    }
+    splitRequest.skipBlended = params.get('blend') === '0';
   }
-  splitRequest.skipBlended = params.get('blend') === '0';
   demo.setup(scene);
   if (params.has('env')) scene.envIntensity = Number(params.get('env'));
   if (params.has('ambient')) scene.ambient.intensity = Number(params.get('ambient'));
@@ -310,7 +325,7 @@ async function main(): Promise<void> {
   if (fog !== undefined && (abAA || abList.includes('fog'))) {
     const d = await build();
     const p = await engine.createScene(d.content, { ...d.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog: abAA ? fog : undefined, ...listAll });
-    Object.assign(p.internal.split, splitRequest);
+    if (splitRequest !== null) Object.assign(p.internal.split, splitRequest);
     d.setup(p);
     plain = { demo: d, scene: p };
   }
@@ -374,7 +389,7 @@ async function main(): Promise<void> {
       if (abAmbient) pulse = on;
       if (f % 120 === 0) {
         for (let i = 0; i < abFields.length; i++) post[abFields[i]] = on ? abOn[i] : typeof abOn[i] === 'boolean' ? false : 0;
-        if (abSplit) splitRequest.force = on;
+        if (abSplit && splitRequest !== null) splitRequest.force = on;
         if (plain) {
           curDemo = on ? demo : plain.demo; curScene = on ? scene : plain.scene;
           engine.start(curScene, camera, update, after);

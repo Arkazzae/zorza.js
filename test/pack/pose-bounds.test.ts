@@ -47,12 +47,12 @@ function fakeDevice(): GPUDevice {
 }
 
 /** Opaque, single-sided materials: all the cull paths need to know. */
-function plainMaterials(count: number): MaterialSet {
+function plainMaterials(count: number): MaterialSet<GPUBuffer, GPUBindGroup> {
   return {
     alphaOf: new Uint8Array(count), doubleSidedOf: new Uint8Array(count), featuresOf: new Uint32Array(count), bindGroupOf: new Uint16Array(count), bindGroups: [{}],
     uvFold: new Uint8Array(count), uv: new Float32Array(count * 4).map((_, i) => (i % 4 < 2 ? 1 : 0)), uvBakeOf: new Uint16Array(count),
     names: Array.from({ length: count }, (_, i) => `m${i}`),
-  } as unknown as MaterialSet;
+  } as unknown as MaterialSet<GPUBuffer, GPUBindGroup>;
 }
 
 /**
@@ -136,8 +136,8 @@ function bentStrip(clip: 'bend' | 'turn' | 'slide' | null = 'bend'): Uint8Array 
 interface Loaded {
   result: PackResult;
   meshes: MeshDesc[];
-  arena: MeshArena;
-  materials: MaterialSet;
+  arena: MeshArena<GPUBuffer>;
+  materials: MaterialSet<GPUBuffer, GPUBindGroup>;
 }
 
 async function load(bytes: Uint8Array, options?: BuildOptions): Promise<Loaded> {
@@ -296,7 +296,7 @@ test('an instance stays in the camera cull and in a shadow view while only its s
   const lights = createLightList(device, createMemory(), 2);
   writeLight(lights, 0, { kind: 'spot', position: [19, 12, 0], direction: [0, -1, 0], color: [1, 1, 1], intensity: 50, range: 16, layer: 0, innerAngle: 0.4 * 0.8, outerAngle: 0.4, castShadows: true });
 
-  const drawn = (arena: MeshArena): { camera: number; shadow: number } => {
+  const drawn = (arena: MeshArena<GPUBuffer>): { camera: number; shadow: number } => {
     const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 4, 8);
     const slot = spawnDynamic(set, arena, l.materials, 0);
     set.transforms.set([0, 0, 0, 1, 0, 0, 0, 1], slot * 8);
@@ -304,7 +304,7 @@ test('an instance stays in the camera cull and in a shadow view while only its s
     const sys = createShadowSystem(device, createMemory(), { viewLayout: {}, depth: [], clear: {} } as unknown as ShadowPipelines, TIERS.high, lights, {} as GPUTextureView, undefined);
     const world = { chunkCount: 0, chunkAabb: new Float32Array(0), bounds: new Float32Array([-30, -5, -30, 30, 15, 30]), shadowBundles: [], shadowDraws: new Uint32Array(0) } as unknown as StaticWorld;
     bindShadowScene(sys, world, set, arena, l.materials.bindGroups, {} as GPUBindGroupLayout);
-    prepareDynamic(device, set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
+    prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
     prepareShadows(sys, lights, camera, new Float32Array(8).fill(1), true, new Float32Array(FRAME_FLOATS));
     assert.equal(sys.viewCount, 1);
     const instances = (list: { data: Uint32Array; count: number }): number => (list.count === 0 ? 0 : list.data[D_INSTANCE_COUNT]);

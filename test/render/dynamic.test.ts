@@ -59,7 +59,7 @@ test('dynamic set: sparse dirty transforms are uploaded one by one, bulk moves a
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 300, 300);
   for (let i = 0; i < 300; i++) spawnDynamic(set, arena, materials, 0);
   const planes = frustum();
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   // first frame: everything spawned is dirty → one transform range + one record range + draw order
   const t0 = writes.filter(w => w.buffer.label === 'dynamic transforms');
   assert.equal(t0.length, 1);
@@ -67,14 +67,14 @@ test('dynamic set: sparse dirty transforms are uploaded one by one, bulk moves a
   assert.equal(writes.filter(w => w.buffer.label === 'dynamic records')[0].size, 300 * INSTANCE_BYTES);
   writes.length = 0;
   // nothing changed: no transform or record upload, only the draw order
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   assert.deepEqual(writes.map(w => w.buffer.label), ['dynamic draw order']);
   assert.equal(set.transformsUploaded, 0);
   writes.length = 0;
   // three moved: three 32-byte writes at their slots
   for (const h of [5, 150, 7]) { set.transforms[h * 8] = 0.5; markDirty(set, h); }
   markDirty(set, 5); // duplicate marks are ignored
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   const t1 = writes.filter(w => w.buffer.label === 'dynamic transforms');
   assert.deepEqual(t1.map(w => [w.offset / TRANSFORM_BYTES, w.size]), [[5, 32], [150, 32], [7, 32]]);
   assert.equal(set.transformsUploaded, 3);
@@ -82,7 +82,7 @@ test('dynamic set: sparse dirty transforms are uploaded one by one, bulk moves a
   // bulk: one range for [10, 210)
   markDirtyRange(set, 10, 200);
   markDirty(set, 250);
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   const t2 = writes.filter(w => w.buffer.label === 'dynamic transforms');
   assert.equal(t2.length, 1);
   assert.equal(t2[0].offset, 10 * TRANSFORM_BYTES);
@@ -104,7 +104,7 @@ test('dynamic set: culling, state sort, run merging into instanced draws, draw o
   set.visible[hidden] = 0;
   for (const h of [a, b, c, hidden, behind]) markDirty(set, h);
   assert.ok(set.capacity >= 5 && set.itemCapacity >= 7, 'grew on spawn');
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   assert.equal(set.culled, 1);
   // visible items: a(2), b(1), c(2) = 5; opaque geometry 0 (b), opaque geometry 1 (a, c) merged,
   // blend geometry 2 (c far first, then a): adjacent equal state, so one instanced draw in back-to-front order
@@ -139,11 +139,11 @@ test('dynamic set: under an orthographic camera blended items sort far to near a
   // Both opaque submeshes merge into one draw of two instances (order 0–1); the blended ones follow (2–3).
   const blended = (): number[] => [set.drawOrder[2], set.drawOrder[3]];
   const recordOf = (h: number): number => set.firstItem[h] + 1;
-  prepareDynamic(device, set, arena, planes, 0, 0, 10, false, 0, 0, -1);
+  prepareDynamic(set, arena, planes, 0, 0, 10, false, 0, 0, -1);
   assert.equal(set.visibleItems, 4);
   assert.deepEqual(blended(), [recordOf(b), recordOf(a)], 'B is deeper: drawn first');
   // By distance from the eye (perspective) A is the farther one.
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   assert.deepEqual(blended(), [recordOf(a), recordOf(b)]);
 });
 
@@ -153,10 +153,10 @@ test('dynamic set: tint updates every record of the instance and uploads only th
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 8, 8);
   spawnDynamic(set, arena, materials, 0);
   const h = spawnDynamic(set, arena, materials, 1);
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   writes.length = 0;
   setDynamicTint(set, h, 0.25, 0.5, 0.75, 1);
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   const r = writes.filter(w => w.buffer.label === 'dynamic records');
   assert.deepEqual(r.map(w => [w.offset / INSTANCE_BYTES, w.size / INSTANCE_BYTES]), [[1, 2]]);
   for (let s = 0; s < 2; s++) assert.deepEqual(Array.from(set.records.subarray((1 + s) * INSTANCE_FLOATS + I_TINT, (1 + s) * INSTANCE_FLOATS + I_TINT + 4)), [0.25, 0.5, 0.75, 1]);
@@ -208,7 +208,7 @@ test('dynamic set: the cull keeps exactly the scattered instances whose spheres 
     for (let p = 0; p < 5; p++) if (planes[p * 4] * x + planes[p * 4 + 1] * y + planes[p * 4 + 2] * z + planes[p * 4 + 3] < r) inside = false;
     if (inside) expected.push(set.firstItem[h]); else culled++;
   }
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   assert.ok(expected.length > N / 20 && culled > N / 20, `a mixed set: ${expected.length} in view, ${culled} culled`);
   assert.equal(set.visibleItems, expected.length);
   assert.equal(set.culled, culled);

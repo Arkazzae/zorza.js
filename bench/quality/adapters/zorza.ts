@@ -116,7 +116,7 @@ export function createAdapter(): QualityAdapter {
       notes.push(spec.ibl ? `Custom RGBE environment at intensity ${es.envIntensity}, yaw ${spec.ibl.rotation} radians; clear black`
         : 'envIntensity 0: the procedural environment cube is not sampled; Scene.clearColor black');
       if (spec.ambient) notes.push('SceneOptions.ambient supplies the shared sky/ground hemisphere');
-      device = es.internal.dynamic.device;
+      device = es.internal.dynamic.stores.device;
 
       // One animated instance per skeleton; every mesh skinned to it shares its joint range.
       const names = spec.animation?.names ?? [];

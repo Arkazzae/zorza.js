@@ -195,13 +195,13 @@ function field(seed: number) {
       place(f, slot, t.at);
       if (t.uv !== null) setDynamicUvTransform(f, arena, materials, slot, ...t.uv);
     }
-    prepareDynamic(device, f, arena, planes, 0, 0, 30);
+    prepareDynamic(f, arena, planes, 0, 0, 30);
     return f;
   };
   /** Flush, prepare, and the set against a fresh one: draws, every instance's record bits, the lists' consistency. */
   const frame = (label: string): void => {
     flushRemovals(set, arena, att);
-    prepareDynamic(device, set, arena, planes, 0, 0, 30);
+    prepareDynamic(set, arena, planes, 0, 0, 30);
     const f = fresh();
     assert.deepEqual(drawsOf(set), drawsOf(f), `${label}: the draws`);
     things.forEach((t, i) => assert.deepEqual(recordsOf(set, liveSlot(set, t.handle)), recordsOf(f, i + 1), `${label}: the records of instance ${i}`));
@@ -351,12 +351,12 @@ test('shadow marks: a visible caster whose depth changes, and only then; leaving
   const caster = spawnDynamic(set, arena, materials, 0);
   const hidden = spawnDynamic(set, arena, materials, 0, { visible: false });
   const quiet = spawnDynamic(set, arena, materials, 0, { castShadows: false });
-  prepareDynamic(device, set, arena, planes, 0, 0, 30);
+  prepareDynamic(set, arena, planes, 0, 0, 30);
   const step = (h: number, material: number): { changed: boolean; removed: boolean; epoch: boolean } => {
     const epoch = set.epoch;
     setDynamicMaterial(set, arena, materials, h, material, undefined, null);
     const r = { changed: set.changedCount > 0 && set.changedList[0] === h, removed: set.removedCount > 0, epoch: set.epoch !== epoch };
-    prepareDynamic(device, set, arena, planes, 0, 0, 30);
+    prepareDynamic(set, arena, planes, 0, 0, 30);
     set.removedCount = 0; set.removedOverflow = false; // what the shadow views do with them
     return r;
   };
@@ -388,7 +388,7 @@ test('shadow marks: a visible caster whose depth changes, and only then; leaving
   assert.deepEqual(step(quiet, MASK), { changed: false, removed: false, epoch: true });
   setDynamicVisible(set, arena, hidden, true);
   assert.deepEqual(Array.from(set.changedList.subarray(0, set.changedCount)), [hidden], 'shown later: marked then, as any shown caster');
-  prepareDynamic(device, set, arena, planes, 0, 0, 30);
+  prepareDynamic(set, arena, planes, 0, 0, 30);
   set.trackMoves = false;
   assert.deepEqual(step(caster, OPAQUE), { changed: false, removed: false, epoch: true }, 'no shadow views: nothing to mark');
 });
@@ -436,7 +436,7 @@ test('no allocation, and what a call costs: 10 000 instances swapped every frame
     for (let i = 0; i < N; i++) slots[i] = spawnDynamic(set, arena, materials, 0);
     for (let i = 0; i < N; i += 3) setDynamicUvTransform(set, arena, materials, slots[i], 0.5, 0.5, 0.25, 0);
     const planes = frustum();
-    prepareDynamic(device, set, arena, planes, 0, 0, 10);
+    prepareDynamic(set, arena, planes, 0, 0, 10);
     // Opaque, opaque placed, mask, blended, mask placed, blended placed, and glass of each mode: every class change and every list.
     const cycle = [OPAQUE, PLACED, MASK, BLEND, MASK_PLACED, BLEND_OWN, SAME_KEY, PANE, PANE_MASK, PANE_BLEND];
     const frame = (f: number): void => { for (let i = 0; i < N; i++) setDynamicMaterial(set, arena, materials, slots[i], cycle[(f + i) % cycle.length], undefined, null); };
@@ -444,10 +444,10 @@ test('no allocation, and what a call costs: 10 000 instances swapped every frame
     (performance as unknown as { now: () => number }).now = () => 0;
     let grown = 0;
     try {
-      for (let f = 0; f < 200; f++) { frame(f); prepareDynamic(device, set, arena, planes, 0, 0, 10); }
+      for (let f = 0; f < 200; f++) { frame(f); prepareDynamic(set, arena, planes, 0, 0, 10); }
       gc();
       const heap = process.memoryUsage().heapUsed;
-      for (let f = 0; f < 200; f++) { frame(f); prepareDynamic(device, set, arena, planes, 0, 0, 10); }
+      for (let f = 0; f < 200; f++) { frame(f); prepareDynamic(set, arena, planes, 0, 0, 10); }
       grown = process.memoryUsage().heapUsed - heap;
       assert.ok(grown < 64 * 1024, `the heap grew ${grown} B over 200 frames of 10 000 swaps`);
     } finally {
@@ -467,7 +467,7 @@ test('no allocation, and what a call costs: 10 000 instances swapped every frame
           const a = performance.now();
           fn(f);
           c += performance.now() - a;
-          prepareDynamic(device, set, arena, planes, 0, 0, 10);
+          prepareDynamic(set, arena, planes, 0, 0, 10);
         }
         best = Math.min(best, c / 20);
       }

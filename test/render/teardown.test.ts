@@ -516,7 +516,7 @@ test('scenes created and destroyed in a loop: no pipeline, counter, live object 
     // In a function of its own, so no temporary of this async function's frame holds what it reads.
     const track = (scene: Scene): void => {
       const rs = scene.internal;
-      refs.push(new WeakRef(rs), new WeakRef(rs.frameBindGroup), new WeakRef(rs.world.opaqueBundles.find((b) => b !== null)![0]), new WeakRef(rs.dynamic.recordBuffer));
+      refs.push(new WeakRef(rs), new WeakRef(rs.frameBindGroup), new WeakRef(rs.world.opaqueBundles.find((b) => b !== null)![0]), new WeakRef(rs.dynamic.stores.recordBuffer));
     };
     for (let i = 0; i < 20; i++) {
       const scene = await cycle();

@@ -238,7 +238,7 @@ export function createAdapter(): Adapter {
       if (s.ambient) notes.push('SceneOptions.ambient supplies the shared sky and ground');
       if (parity) es.clearColor.fill(0);
       es.exposure = 1;
-      device = es.internal.dynamic.device;
+      device = es.internal.dynamic.stores.device;
       if (s.post?.shared) {
         presentOptics = await createOpticalPresentation(device, navigator.gpu.getPreferredCanvasFormat(), sharedWidth, sharedHeight, s.post,
           { mode: 'infinite-reverse-z', near: s.near, far: s.far });
@@ -430,7 +430,7 @@ export function createAdapter(): Adapter {
       timings.uploaded = performance.now();
       return () => {
         es = next;
-        device = es.internal.dynamic.device;
+        device = es.internal.dynamic.stores.device;
         camera = nextCamera;
         lightCount = 0;
       };

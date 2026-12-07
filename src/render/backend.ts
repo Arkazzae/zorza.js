@@ -1,0 +1,96 @@
+// The engine's view of a 3D renderer (docs/development/plan-0.6.0.md, milestone 2): what src/engine.ts calls on
+// WebGPU (webgpu-backend.ts) or WebGL 2 (gl/renderer.ts). The engine opens one backend at creation, loads only that
+// renderer's module and drives it through RenderBackend. What a frame shares between backends (the dynamic set
+// with its culling and sorting, attachments, lifecycles, the joint allocator) works on SceneCore, the part of a
+// scene both renderers build alike. Type imports only, besides the benchmark's output handoff, so the engine can
+// import this module without loading either renderer.
+
+import type { Backend } from '../gpu/backend.ts';
+import type { Caps } from '../gpu/caps.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import type { Camera } from '../scene/camera.ts';
+import type { Ambient } from './ambient.ts';
+import type { LightCulling } from './cluster-lights.ts';
+import type { SceneContent } from './content-types.ts';
+import type { DynamicSet } from './dynamic-draws.ts';
+import type { Environment, EnvironmentOptions, EnvironmentSource } from './environments.ts';
+import type { Fog } from './fog.ts';
+import type { JointState } from './joints.ts';
+import type { LightList } from './lights.ts';
+import type { MaterialSet } from './materials.ts';
+import type { MeshArena } from './meshes.ts';
+import type { ColorLut } from './post-lut.ts';
+import type { PostSettings } from './post-settings.ts';
+import type { SceneOptions } from './renderer.ts';
+import type { Stats } from './stats.ts';
+
+/** The part of a scene both renderers build alike: what the engine and its scene methods reach. */
+export interface SceneCore extends JointState {
+  readonly backend: Backend;
+  /** The scene's memory scope: everything the scene created, released with it. */
+  readonly mem: GpuMemory;
+  readonly arena: MeshArena;
+  readonly materials: MaterialSet;
+  readonly dynamic: DynamicSet;
+  readonly lights: LightList;
+  /** The light culling mode Scene.lightCulling reads and writes. */
+  readonly clusters: { mode: LightCulling };
+  readonly layers: Float32Array;
+  readonly clearColor: Float64Array;
+  readonly fog: Fog | null;
+  readonly ambient: Ambient;
+  /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
+  readonly dynamicResources: { readonly pipelines: ArrayLike<unknown> };
+  exposure: number;
+  envIntensity: number;
+  readonly buildMs: number;
+}
+
+export interface FrameTime {
+  time: number;
+  dt: number;
+  frame: number;
+}
+
+/** A 3D renderer as the engine drives it. Every method but the frame ones is load-time work. */
+export interface RenderBackend<S extends SceneCore = SceneCore> {
+  readonly backend: Backend;
+  readonly stats: Stats;
+  /** The renderer's memory scope (its scenes' scopes are children of it). */
+  readonly mem: GpuMemory;
+  readonly caps: Caps;
+  readonly post: PostSettings;
+  readonly defaultEnvironment: Environment;
+  createEnvironment(source: EnvironmentSource, options?: EnvironmentOptions): Promise<Environment>;
+  setColorLut(lut: ColorLut | null): void;
+  createScene(content: SceneContent, options?: SceneOptions): Promise<S>;
+  /** Scene.allocateJoints: hands out `count` joints, growing the scene's palette on the GPU when needed. */
+  allocateJoints(scene: S, count: number): number;
+  /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
+  renderFrame(scene: S, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void;
+  /** Closes the frame's stats after the engine has filled its CPU times. */
+  finishFrameStats(clock: { frame: number; frameMs: number }): void;
+  /** Releases what the scene owns; shared objects stay with the renderer. */
+  releaseScene(scene: S): void;
+  /** Releases the renderer, then the device or context it started on. Release its scenes first. */
+  release(): void;
+}
+
+/** Internal alternate output for benchmark runs with single-sample HDR targets (WebGPU only). */
+export interface RenderOutputOverride {
+  readonly depth: boolean;
+  encode(encoder: GPUCommandEncoder, canvas: GPUTextureView, color: GPUTextureView, depth?: GPUTextureView): void;
+}
+
+// Engine creation consumes this internal handoff before the first await.
+const outputOverrides = new WeakMap<object, RenderOutputOverride>();
+
+export function attachRenderOutput(options: object, output: RenderOutputOverride): void {
+  outputOverrides.set(options, output);
+}
+
+export function takeRenderOutput(options: object): RenderOutputOverride | undefined {
+  const output = outputOverrides.get(options);
+  if (output) outputOverrides.delete(options);
+  return output;
+}

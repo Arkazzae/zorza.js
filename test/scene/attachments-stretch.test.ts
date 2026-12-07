@@ -118,7 +118,7 @@ function setup(capacity = 64) {
     dyn.transforms.set(q, k * 8 + 4);
     setDynamicScale(dyn, k, s[0], s[1], s[2]);
   };
-  const frame = (): void => { resolveAttachments(att, dyn); prepareDynamic(device, dyn, arena, new Float32Array(24), 0, 0, 0); };
+  const frame = (): void => { resolveAttachments(att, dyn); prepareDynamic(dyn, arena, new Float32Array(24), 0, 0, 0); };
   return { dyn, att, arena, spawn, slot, place, frame };
 }
 

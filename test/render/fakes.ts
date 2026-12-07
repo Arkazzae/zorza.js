@@ -56,7 +56,7 @@ export function countingDevice(): CountingDevice {
  * Submeshes listed in `blend` (geometry indices) use material 1 (blended),
  * the rest material 0 (opaque). Unit bounding spheres at the origin.
  */
-export function fakeContent(submeshes: number[], blend: number[] = []): { arena: MeshArena; materials: MaterialSet } {
+export function fakeContent(submeshes: number[], blend: number[] = []): { arena: MeshArena<GPUBuffer>; materials: MaterialSet<GPUBuffer, GPUBindGroup> } {
   const meshes = submeshes.length;
   const geometries = submeshes.reduce((a, b) => a + b, 0);
   const firstGeometry = new Uint32Array(meshes);
@@ -74,11 +74,11 @@ export function fakeContent(submeshes: number[], blend: number[] = []): { arena:
     cullRadius: new Float32Array(meshes).fill(1),
     uploaded: new Uint8Array(meshes).fill(1),
     meshLayout: new Uint8Array(meshes),
-  } as unknown as MeshArena;
+  } as unknown as MeshArena<GPUBuffer>;
   const materials = {
     alphaOf: new Uint8Array([0, 2]), doubleSidedOf: new Uint8Array(2), featuresOf: new Uint32Array(2), bindGroupOf: new Uint16Array([0, 1]), bindGroups: [{}, {}],
     uvFold: new Uint8Array(2), uv: new Float32Array([1, 1, 0, 0, 1, 1, 0, 0]), uvBakeOf: new Uint16Array(2), names: ['a', 'b'],
-  } as unknown as MaterialSet;
+  } as unknown as MaterialSet<GPUBuffer, GPUBindGroup>;
   return { arena, materials };
 }
 

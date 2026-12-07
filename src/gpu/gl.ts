@@ -99,6 +99,8 @@ export const CONTEXT_LOST = 'The WebGL 2 context is lost; destroy the engine and
  * canvas is then unchanged, unless it already held a webgl2 context, which is returned as is).
  */
 export function acquireGl(canvas: HTMLCanvasElement | OffscreenCanvas, attributes: WebGLContextAttributes): WebGL2RenderingContext | null {
+  // Something that is not a canvas (no getContext) gives no context, as a browser without WebGL 2 does.
+  if (typeof (canvas as { getContext?: unknown }).getContext !== 'function') return null;
   return canvas.getContext('webgl2', attributes) as WebGL2RenderingContext | null;
 }
 

@@ -90,7 +90,7 @@ function frame(churn: number): void {
   flushRemovals(set, arena, att);
   resolveAttachments(att, set);
   const t2 = timings ? realNow() : 0;
-  prepareDynamic(device, set, arena, planes, 0, 0, 60);
+  prepareDynamic(set, arena, planes, 0, 0, 60);
   if (!timings) projectAnchors(anchors, camera, set, 1920, 1080);
   if (timings) {
     const t3 = realNow();
@@ -126,7 +126,7 @@ function timedFrame(variant: number): void {
   flushRemovals(set, arena, att);
   resolveAttachments(att, set);
   const t2 = realNow();
-  prepareDynamic(device, set, arena, planes, 0, 0, 60);
+  prepareDynamic(set, arena, planes, 0, 0, 60);
   const t3 = realNow(), b = variant * 8;
   variantMs[b] += t1 - t0; variantMs[b + 1] += t2 - t1; variantMs[b + 2] += t3 - t2; variantMs[b + 3] += t3 - t0;
   variantMs[b + 4] += set.msTransforms; variantMs[b + 5] += set.msCull; variantMs[b + 6] += set.msSort; variantMs[b + 7] += set.msWrite;
@@ -172,7 +172,7 @@ function others(): void {
     else { detach(att, set, children[i]); attach(att, set, children[i], parents[i], ATTACH); }
   }
 }
-prepareDynamic(device, set, arena, planes, 0, 0, 60);
+prepareDynamic(set, arena, planes, 0, 0, 60);
 function run(n: number, churn: number): void {
   for (let f = 0; f < n; f++) frame(churn);
 }
@@ -238,7 +238,7 @@ for (let i = 0; i < PAIRS; i++) for (const [h, kind] of [[parents[i], 0], [child
   fresh.transforms.set(set.transforms.subarray(slot * 8, slot * 8 + 8), fs * 8);
   markDirty(fresh, fs);
 }
-prepareDynamic(device, fresh, arena, planes, 0, 0, 60);
+prepareDynamic(fresh, arena, planes, 0, 0, 60);
 const a = drawn(set), b = drawn(fresh);
 let mismatches = Math.abs(a.length - b.length);
 for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) mismatches++;

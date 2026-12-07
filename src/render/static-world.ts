@@ -182,8 +182,8 @@ export interface StaticWorldInput {
   mem: GpuMemory;
   forward: ForwardPipelines;
   colorFormat: GPUTextureFormat;
-  arena: MeshArena;
-  materials: MaterialSet;
+  arena: MeshArena<GPUBuffer>;
+  materials: MaterialSet<GPUBuffer, GPUBindGroup>;
   frameBindGroup: GPUBindGroup;
   /** Identity joints for static skinned meshes (never reallocated, so bundles stay valid). */
   jointBuffer: GPUBuffer;

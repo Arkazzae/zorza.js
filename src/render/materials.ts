@@ -485,24 +485,18 @@ function formatFor(t: ResolvedTexture): GPUTextureFormat {
   }
 }
 
+/** A texture's pixels as uploadTextures receives them from decodeTextures, and the WebGPU format of its usage. */
+export interface DecodedTextures {
+  readonly sources: (ImageBitmap | TexturePixels)[];
+  readonly formats: GPUTextureFormat[];
+}
+
 /**
- * Decodes (when needed), downsizes to `maxSize`, uploads and mips every
- * texture. Data textures are decoded without premultiplication or colour
- * conversion so normal and ORM values arrive untouched. Every description is
- * checked (texture-sources.ts, formatFor) before anything is decoded or
- * created, so a bad one fails at once, naming its texture.
- *
- * Pixels in memory (ImageData, TexturePixels) are written byte for byte with
- * writeTexture, R and G only for a normal map; larger than `maxSize`, they
- * become the bitmap createImageBitmap makes of them with the decode options
- * below and are shrunk as every bitmap is, so a picture uploads the same
- * texels whatever form it came in. A canvas is read through createImageBitmap with
- * the decode options below, exactly as a caller converting it would: a 2D
- * canvas stores premultiplied pixels, and that read un-premultiplies them.
+ * The backend-neutral half of uploadTextures (both renderers upload the result): checks every description, then
+ * decodes and downsizes as uploadTextures describes. The bitmaps it makes are the caller's to close once uploaded
+ * (those that are not the description's own image).
  */
-export async function uploadTextures(
-  device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
-): Promise<GPUTexture[]> {
+export async function decodeTextures(descs: readonly ResolvedTexture[], maxSize: number): Promise<DecodedTextures> {
   const kinds = descs.map(textureSourceKind);
   const formats = descs.map(formatFor);
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
@@ -532,6 +526,28 @@ export async function uploadTextures(
     }
     return bmp;
   }));
+  return { sources, formats };
+}
+
+/**
+ * Decodes (when needed), downsizes to `maxSize`, uploads and mips every
+ * texture. Data textures are decoded without premultiplication or colour
+ * conversion so normal and ORM values arrive untouched. Every description is
+ * checked (texture-sources.ts, formatFor) before anything is decoded or
+ * created, so a bad one fails at once, naming its texture.
+ *
+ * Pixels in memory (ImageData, TexturePixels) are written byte for byte with
+ * writeTexture, R and G only for a normal map; larger than `maxSize`, they
+ * become the bitmap createImageBitmap makes of them with the decode options
+ * below and are shrunk as every bitmap is, so a picture uploads the same
+ * texels whatever form it came in. A canvas is read through createImageBitmap with
+ * the decode options below, exactly as a caller converting it would: a 2D
+ * canvas stores premultiplied pixels, and that read un-premultiplies them.
+ */
+export async function uploadTextures(
+  device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
+): Promise<GPUTexture[]> {
+  const { sources, formats } = await decodeTextures(descs, maxSize);
   const encoder = device.createCommandEncoder({ label: 'texture mips' });
   const textures = descs.map((t, i) => {
     const source = sources[i], format = formats[i];
@@ -558,18 +574,23 @@ export async function uploadTextures(
   return textures;
 }
 
-export interface MaterialSet {
+/**
+ * The scene's materials: the tables (backend-neutral) with P, the backend's copy of the parameter blocks (a storage
+ * buffer on WebGPU, a table on WebGL 2), and G, a texture set (a bind group on WebGPU). Code that reads only the
+ * tables takes MaterialSet.
+ */
+export interface MaterialSet<P = unknown, G = unknown> {
   /** Parameter blocks: N per region (material-layout.ts), region 0 the materials' parameters (group 1, binding 0). */
-  readonly params: GPUBuffer;
+  readonly params: P;
   /** N, the number of materials: the stride of the parameter regions, which the frame uniform's counts.w carries. */
   readonly count: number;
-  readonly bindGroups: GPUBindGroup[];
+  readonly bindGroups: G[];
   /**
    * What the shadow pass binds as group 1 for each of bindGroups: the same group, except for the groups of
    * KHR_materials_specular materials, whose layout has the specular textures; for them a group of the plain
    * layout on the same parameters, sampler and textures. The same array as bindGroups when there are none.
    */
-  readonly shadowBindGroups: GPUBindGroup[];
+  readonly shadowBindGroups: G[];
   /**
    * Per material: the material's half of its feature words (materialFeatures): its texture set (TEX_* bits of the
    * slots that hold a texture, UVX_* bits of those placed on their own, UNLIT), its specular state, FEATURE_ADDITIVE for
@@ -736,7 +757,7 @@ export function buildMaterialTables(
   return buildResolvedMaterialTables(descs.map(resolveMaterial), textureCount, fog, glassFallback);
 }
 
-function buildResolvedMaterialTables(
+export function buildResolvedMaterialTables(
   descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, needsSecondary = false,
 ): MaterialTables {
   const n = descs.length;
@@ -1037,7 +1058,7 @@ function markParams(set: MaterialSet, block: number): void {
  * The frame's upload point for material parameters: writes the dirty range of the scene's copy (setTextureTransform)
  * to `params` as one range and empties it; returns the bytes written (0 when nothing changed). Allocation-free.
  */
-export function uploadMaterialParams(device: GPUDevice, set: MaterialSet): number {
+export function uploadMaterialParams(device: GPUDevice, set: MaterialSet<GPUBuffer>): number {
   if (set.dirtyEnd <= set.dirtyFirst) return 0;
   const first = set.dirtyFirst * 4, bytes = (set.dirtyEnd - set.dirtyFirst) * 4;
   device.queue.writeBuffer(set.params, first, set.data.buffer, set.data.byteOffset + first, bytes);
@@ -1079,11 +1100,44 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' |
  * only for the sets the scene's materials have, so other scenes never create those layouts. `fog`: the scene was built
  * with fog (buildMaterialTables).
  */
+/**
+ * The keys of material i's texture set (MaterialSet.bindGroupOf numbers the distinct full keys in material order, on
+ * either backend): [the plain key, which the shadow pass's group shares, and the full key].
+ */
+export function materialGroupKeys(
+  m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'alphaOf' | 'doubleSidedOf'>, sampler: SamplerState,
+): [string, string] {
+  const { featuresOf, alphaOf, doubleSidedOf } = tables;
+  // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
+  // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
+  const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}`;
+  // So is the specular state, which also decides the pipeline, and with it the specular textures: the key holds
+  // the material's half of the feature word, the texture bits through the textures themselves.
+  const word = featuresOf[i], spec = featureSpecular(word), sp = m.specular ?? {};
+  const glass = word & FEATURE_GLASS ? m.glass! : null;
+  const transmission = word & FEATURE_TRANSMISSION_MAP ? glass?.transmissionTexture : undefined;
+  const thickness = word & FEATURE_THICKNESS_MAP ? glass?.thicknessTexture : undefined;
+  // The glass sort code replaces the base variant, so its group also distinguishes sidedness and alpha.
+  const dispersionKey = word & FEATURE_DISPERSION ? '|dispersion' : '';
+  const glassKey = glass === null ? '' : `|g${alphaOf[i]}:${doubleSidedOf[i]}|${transmission ?? -1}|${thickness ?? -1}`;
+  // And the fog bit, which picks the fog module: in a scene with fog, a material that opts out on the same textures
+  // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so a scene
+  // without fog keys its groups as before. The shadow pass ignores fog: the plain group is shared through `key`.
+  const fogKey = featuresOf[i] & FEATURE_FOG ? '|fog' : '';
+  // The additive bit likewise (it picks the additive module and entry point): an additive and a blended material on
+  // the same textures draw with groups of their own, and content without additive materials keys its groups as before.
+  const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
+  // And the animated base placement bit (it picks the base placement text), likewise only when set.
+  const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey;
+  return [key, fullKey];
+}
+
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage'>[], textures: readonly GPUTexture[],
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, needsSecondary = false,
-): MaterialSet {
+): MaterialSet<GPUBuffer, GPUBindGroup> {
   const tables = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const n = descs.length;
@@ -1106,28 +1160,11 @@ export function createMaterialSet(
   for (let i = 0; i < n; i++) {
     const m = descs[i];
     const sampler = materialSamplerState(m);
-    // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
-    // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
-    const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}`;
-    // So is the specular state, which also decides the pipeline, and with it the specular textures: the key holds
-    // the material's half of the feature word, the texture bits through the textures themselves.
+    const [key, fullKey] = materialGroupKeys(m, i, tables, sampler);
     const word = featuresOf[i], spec = featureSpecular(word), sp = m.specular ?? {};
     const glass = word & FEATURE_GLASS ? m.glass! : null;
     const transmission = word & FEATURE_TRANSMISSION_MAP ? glass?.transmissionTexture : undefined;
     const thickness = word & FEATURE_THICKNESS_MAP ? glass?.thicknessTexture : undefined;
-    // The glass sort code replaces the base variant, so its group also distinguishes sidedness and alpha.
-    const dispersionKey = word & FEATURE_DISPERSION ? '|dispersion' : '';
-    const glassKey = glass === null ? '' : `|g${alphaOf[i]}:${doubleSidedOf[i]}|${transmission ?? -1}|${thickness ?? -1}`;
-    // And the fog bit, which picks the fog module: in a scene with fog, a material that opts out on the same textures
-    // as one that does not draws with its own group and pipeline. Only a word with the bit adds to the key, so a scene
-    // without fog keys its groups as before. The shadow pass ignores fog: the plain group is shared through `key`.
-    const fogKey = featuresOf[i] & FEATURE_FOG ? '|fog' : '';
-    // The additive bit likewise (it picks the additive module and entry point): an additive and a blended material on
-    // the same textures draw with groups of their own, and content without additive materials keys its groups as before.
-    const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
-    // And the animated base placement bit (it picks the base placement text), likewise only when set.
-    const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
-    const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey;
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;

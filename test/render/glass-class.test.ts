@@ -124,11 +124,11 @@ function field(capacity: number) {
   /** Flush, prepare, the checks of glass-check.ts, and the draws and their bounds against a fresh set's. Returns the glass draws. */
   const frame = (label: string): number => {
     flushRemovals(set, arena, att);
-    prepareDynamic(device, set, arena, planes, 0, 0, 30);
+    prepareDynamic(set, arena, planes, 0, 0, 30);
     const glass = checkGlass(set, mats, label);
     const f = make(things.length + 1);
     for (const t of things) place(f, spawnDynamic(f, arena, mats, t.mesh, { materials: [t.material] }), t.at);
-    prepareDynamic(device, f, arena, planes, 0, 0, 30);
+    prepareDynamic(f, arena, planes, 0, 0, 30);
     assert.deepEqual(drawsOf(set), drawsOf(f), `${label}: the draws`);
     assert.deepEqual([set.glassStart, set.opaqueEnd, set.list.count], [f.glassStart, f.opaqueEnd, f.list.count], `${label}: glassStart, opaqueEnd, draws`);
     assert.deepEqual([set.casterSegs, set.glassSeg], [f.casterSegs, f.glassSeg].map((x, i) => x + (i === 0 ? emptyBelow(set, NO_CAST_KEY) : emptyBelow(set, GLASS_KEY))), `${label}: the bounds, empty segments counted`);
@@ -309,7 +309,7 @@ test('spawnStatics: a glass static becomes a dynamic instance with its materials
   assert.equal(set.recordsU32[rb + I_FLAGS], INSTANCE_FLAG_LIGHTMAP | (3 << INSTANCE_FLAG_ATLAS_SHIFT));
   // Both queued for upload, and drawn as glass.
   for (const it of [ia, ib]) assert.equal(set.coldMark[it], 1);
-  prepareDynamic(device, set, arena as MeshArena, frustum(30), 0, 0, 30);
+  prepareDynamic(set, arena as MeshArena, frustum(30), 0, 0, 30);
   checkGlass(set, mats, 'spawned statics');
   // A per-axis scale on a mesh the dynamic set does not list fails, naming the mesh (the scene build lists it).
   assert.throws(() => spawnStatics(set, arena as MeshArena, mats, [at(0, 0, 0, { materials: [PANE], scale: [1, 2, 1] })], [0]),

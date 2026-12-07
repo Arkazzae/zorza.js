@@ -35,7 +35,7 @@ function rig(shadow: { cascades: number; blend?: number } = { cascades: 3 }, bou
   const layers = new Float32Array(8).fill(1), f = new Float32Array(FRAME_FLOATS);
   return {
     render(camera) {
-      prepareDynamic(device, set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
+      prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
       prepareShadows(sys, lights, camera, layers, false, f);
       return f;
     },

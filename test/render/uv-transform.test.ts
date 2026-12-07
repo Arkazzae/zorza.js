@@ -273,10 +273,10 @@ test('uploads: a change marks the instance\'s records once and uploads exactly t
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 64, 128);
   const planes = frustum();
   const slots = Array.from({ length: 40 }, (_, i) => spawnDynamic(set, arena, materials, i & 1));
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   assert.equal(set.uvx, null, 'a set that never had a transform has no state');
   const two = slots[9], one = slots[20];
-  const frame = (): number => { const b = counts.recordBytes; prepareDynamic(device, set, arena, planes, 0, 0, 10); return counts.recordBytes - b; };
+  const frame = (): number => { const b = counts.recordBytes; prepareDynamic(set, arena, planes, 0, 0, 10); return counts.recordBytes - b; };
   // 1/3 is not a float32: the value is compared as stored, so setting it again is no change.
   for (let k = 0; k < 2; k++) {
     setDynamicUvTransform(set, arena, materials, two, 1 / 3, 1 / 3, 2 / 3, 1 / 3);
@@ -311,7 +311,7 @@ test('lifecycle: a spawn into a reused slot starts at the identity, kept items i
   const freshA = items(a).map(it => bitsOf(set, it)), freshB = items(b).map(it => bitsOf(set, it));
   setDynamicUvTransform(set, arena, materials, a, 0.5, 0.5, 0.5, 0);
   setDynamicUvTransform(set, arena, materials, b, 0.5, 0.5, 0, 0.5);
-  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  prepareDynamic(set, arena, planes, 0, 0, 10);
   // Despawned and spawned again with the same mesh: the slot and its items are kept, and the uv0 words written back.
   const keptItems = items(a);
   despawnDynamic(set, set.handles[a]);
@@ -357,11 +357,11 @@ test('shadow marking: only a visible, casting instance with a mask item is marke
   const opaque = spawnDynamic(set, arena, materials, 0);
   const hidden = spawnDynamic(set, arena, materials, 0, { materials: [3], visible: false });
   const quiet = spawnDynamic(set, arena, materials, 0, { materials: [3], castShadows: false });
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   const changed = (): number[] => Array.from(set.changedList.subarray(0, set.changedCount));
   for (const h of [mask, opaque, hidden, quiet]) setDynamicUvTransform(set, arena, materials, h, 0.5, 0.5, 0.25, 0);
   assert.deepEqual(changed(), [mask]);
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   assert.equal(set.moved[mask], 1, 'counted as moved in the next prepare');
   setDynamicUvTransform(set, arena, materials, mask, 0.5, 0.5, 0.25, 0);
   assert.deepEqual(changed(), [], 'the same value: no change');
@@ -381,7 +381,7 @@ test('no allocation: 10 000 instances given a new transform every frame (and wha
     const slots = new Int32Array(N);
     for (let i = 0; i < N; i++) slots[i] = spawnDynamic(set, arena, materials, 0);
     const planes = frustum();
-    prepareDynamic(device, set, arena, planes, 0, 0, 10);
+    prepareDynamic(set, arena, planes, 0, 0, 10);
     // Offsets as tagged numbers (made once, as a game's own state would be): a double passed to a call that is not
     // inlined would otherwise be boxed by the harness itself.
     const offsets: number[] = [{} as unknown as number];
@@ -395,10 +395,10 @@ test('no allocation: 10 000 instances given a new transform every frame (and wha
     const now = performance.now;
     (performance as unknown as { now: () => number }).now = () => 0;
     try {
-      for (let f = 0; f < 600; f++) { frame(f); prepareDynamic(device, set, arena, planes, 0, 0, 10); }
+      for (let f = 0; f < 600; f++) { frame(f); prepareDynamic(set, arena, planes, 0, 0, 10); }
       gc();
       const heap = process.memoryUsage().heapUsed;
-      for (let f = 0; f < 300; f++) { frame(f); prepareDynamic(device, set, arena, planes, 0, 0, 10); }
+      for (let f = 0; f < 300; f++) { frame(f); prepareDynamic(set, arena, planes, 0, 0, 10); }
       const grown = process.memoryUsage().heapUsed - heap;
       assert.ok(grown < 64 * 1024, `the heap grew ${grown} B over 300 frames of 10 000 transforms`);
     } finally {
@@ -413,7 +413,7 @@ test('no allocation: 10 000 instances given a new transform every frame (and wha
       const b = performance.now();
       set1 = Math.min(set1, (b - a) / 60);
       const c = performance.now();
-      prepareDynamic(device, set, arena, planes, 0, 0, 10);
+      prepareDynamic(set, arena, planes, 0, 0, 10);
       prep = Math.min(prep, performance.now() - c);
     }
     const bytes = (counts.recordBytes - b0) / 5, writes = (counts.writes - w0) / 5;

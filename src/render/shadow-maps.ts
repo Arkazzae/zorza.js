@@ -43,7 +43,7 @@ import { createBuffer, createTexture, replaceBuffer, textureBytes, type GpuMemor
 import type { Camera } from '../scene/camera.ts';
 import type { LightDesc } from './content-types.ts';
 import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
-import type { DynamicSet } from './dynamic-draws.ts';
+import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import {
   F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, MAX_CASCADES, MAX_SHADOW_VIEWS,
@@ -176,8 +176,8 @@ export interface ShadowSystem {
   epochSeen: number;
   // Scene bindings (bindShadowScene).
   world: StaticWorld | null;
-  dyn: DynamicSet | null;
-  arena: MeshArena | null;
+  dyn: DynamicSet<WebGpuDynamicStores> | null;
+  arena: MeshArena<GPUBuffer> | null;
   drawLayout: GPUBindGroupLayout | null;
   // Timestamps for the first and last shadow pass of a frame.
   tsBegin: GPURenderPassTimestampWrites | undefined;
@@ -355,7 +355,7 @@ export function createShadowSystem(
  * and sizes the per-view caster storage. Load time.
  */
 export function bindShadowScene(
-  sys: ShadowSystem, world: StaticWorld, dyn: DynamicSet, arena: MeshArena, materialBindGroups: GPUBindGroup[], drawLayout: GPUBindGroupLayout,
+  sys: ShadowSystem, world: StaticWorld, dyn: DynamicSet<WebGpuDynamicStores>, arena: MeshArena<GPUBuffer>, materialBindGroups: GPUBindGroup[], drawLayout: GPUBindGroupLayout,
 ): void {
   sys.world = world; sys.dyn = dyn; sys.arena = arena; sys.drawLayout = drawLayout;
   if (sys.viewCount === 0) return;
@@ -384,27 +384,27 @@ function ensureCasterCapacity(sys: ShadowSystem): void {
     for (let v = 0; v < V; v++) sys.liveValid[v] = 0;
   }
   const morph = dyn.morph !== null ? dyn.morph.buffer : null;
-  if (sys.dynGroup === null || dyn.recordBuffer !== sys.dynRecords || dyn.transformBuffer !== sys.dynTransforms || dyn.jointBuffer !== sys.dynJoints
+  if (sys.dynGroup === null || dyn.stores.recordBuffer !== sys.dynRecords || dyn.stores.transformBuffer !== sys.dynTransforms || dyn.stores.jointBuffer !== sys.dynJoints
     || morph !== sys.dynMorph) {
-    sys.dynRecords = dyn.recordBuffer; sys.dynTransforms = dyn.transformBuffer; sys.dynJoints = dyn.jointBuffer; sys.dynMorph = morph;
+    sys.dynRecords = dyn.stores.recordBuffer; sys.dynTransforms = dyn.stores.transformBuffer; sys.dynJoints = dyn.stores.jointBuffer; sys.dynMorph = morph;
     sys.dynGroup = sys.device.createBindGroup({
       label: 'draw.shadow', layout: sys.drawLayout!,
       entries: [
-        { binding: 0, resource: { buffer: dyn.recordBuffer } },
-        { binding: 1, resource: { buffer: dyn.transformBuffer } },
-        { binding: 2, resource: { buffer: dyn.jointBuffer } },
+        { binding: 0, resource: { buffer: dyn.stores.recordBuffer } },
+        { binding: 1, resource: { buffer: dyn.stores.transformBuffer } },
+        { binding: 2, resource: { buffer: dyn.stores.jointBuffer } },
         { binding: 3, resource: { buffer: sys.orderBuffer! } },
       ],
     });
     // Casters with morph targets: the same buffers and the morph ones, for the morph depth pipelines.
     const morphGroup = morph === null ? null : sys.device.createBindGroup({
-      label: 'draw.shadow.morph', layout: dyn.morphLayout!,
+      label: 'draw.shadow.morph', layout: dyn.stores.morphLayout!,
       entries: [
-        { binding: 0, resource: { buffer: dyn.recordBuffer } },
-        { binding: 1, resource: { buffer: dyn.transformBuffer } },
-        { binding: 2, resource: { buffer: dyn.jointBuffer } },
+        { binding: 0, resource: { buffer: dyn.stores.recordBuffer } },
+        { binding: 1, resource: { buffer: dyn.stores.transformBuffer } },
+        { binding: 2, resource: { buffer: dyn.stores.jointBuffer } },
         { binding: 3, resource: { buffer: sys.orderBuffer! } },
-        { binding: 4, resource: { buffer: dyn.morphDeltas! } },
+        { binding: 4, resource: { buffer: dyn.stores.morphDeltas! } },
         { binding: 5, resource: { buffer: morph } },
       ],
     });

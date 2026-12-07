@@ -201,11 +201,46 @@ export interface StretchSource {
   readonly listed: Uint8Array;
 }
 
-export interface DynamicSet {
-  device: GPUDevice;
-  mem: GpuMemory;
-  layout: GPUBindGroupLayout;
+/** The stores of a dynamic set (DynamicStores): its instance records, transform slots and draw order. */
+export const STORE_RECORDS = 0;
+export const STORE_TRANSFORMS = 1;
+export const STORE_ORDER = 2;
+
+/**
+ * The GPU half of a dynamic set: where its three stores (STORE_*) live and how byte ranges of their CPU copies
+ * (records, transforms with the stretch region behind the slots, drawOrder) reach them. The set decides every range
+ * and when it goes up, the same on both backends; the stores only move bytes: storage buffers on WebGPU
+ * (WebGpuDynamicStores), tables on WebGL 2 (gl/dynamic-tables.ts).
+ */
+export interface DynamicStores {
+  /** queue.writeBuffer's arguments: `bytes` bytes of `data` from byte `dataOffset` into store `store` at `byteOffset`. */
+  write(store: number, byteOffset: number, data: ArrayBufferLike, dataOffset: number, bytes: number): void;
+  /** Store `store` holds `bytes` bytes from now on, its contents undefined: the set writes back what it keeps. */
+  resize(store: number, bytes: number): void;
+  /** Called after resizes (and a new joint buffer): remake whatever refers to the stores. */
+  rebind(): void;
+}
+
+/** The WebGPU stores: storage buffers and the draw group (group 2) that binds them with the joints. */
+export interface WebGpuDynamicStores extends DynamicStores {
+  readonly device: GPUDevice;
+  readonly mem: GpuMemory;
+  readonly layout: GPUBindGroupLayout;
   jointBuffer: GPUBuffer;
+  recordBuffer: GPUBuffer;
+  transformBuffer: GPUBuffer;
+  orderBuffer: GPUBuffer;
+  bindGroup: GPUBindGroup;
+  /** The set's morph state (DynamicSet.morph), whose buffers the morph group binds; null without morph targets. */
+  morph: DynamicMorph | null;
+  morphLayout: GPUBindGroupLayout | null;
+  morphDeltas: GPUBuffer | null;
+  morphBindGroup: GPUBindGroup | null;
+}
+
+export interface DynamicSet<S extends DynamicStores = DynamicStores> {
+  /** The GPU half: WebGpuDynamicStores on WebGPU. */
+  readonly stores: S;
   capacity: number;
   /** Slots ever used (high-water mark, the null slot included). */
   count: number;
@@ -339,11 +374,6 @@ export interface DynamicSet {
   glassStart: number;
   blendedGlassVisible: boolean;
   opaqueEnd: number;
-  // GPU
-  recordBuffer: GPUBuffer;
-  transformBuffer: GPUBuffer;
-  orderBuffer: GPUBuffer;
-  bindGroup: GPUBindGroup;
   /**
    * Morph target blocks (morph.ts) and group 2 of the morph variants (the same buffers and the morph ones), in a
    * scene with morph targets (enableDynamicMorph); null otherwise.
@@ -354,9 +384,6 @@ export interface DynamicSet {
    * content can draw with: spawns look up the index of a word with a bit above 11 in it. Null in a set made without it.
    */
   readonly features: FeatureTable | null;
-  morphLayout: GPUBindGroupLayout | null;
-  morphDeltas: GPUBuffer | null;
-  morphBindGroup: GPUBindGroup | null;
   /** Per-axis scale (stretch region), in a scene with stretch-capable meshes; null otherwise. */
   st: DynamicStretch | null;
   /** Per-instance UV transforms, from the first setDynamicUvTransform on; null before. */
@@ -419,7 +446,7 @@ function identityTransforms(t: Float32Array, from: number, to: number): void {
   for (let h = from; h < to; h++) { t[h * TRANSFORM_FLOATS + 3] = 1; t[h * TRANSFORM_FLOATS + 7] = 1; }
 }
 
-function makeBindGroup(set: DynamicSet): GPUBindGroup {
+function makeBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
   if (set.morph !== null) set.morphBindGroup = makeMorphBindGroup(set);
   return set.device.createBindGroup({
     label: 'draw.dynamic', layout: set.layout,
@@ -432,7 +459,7 @@ function makeBindGroup(set: DynamicSet): GPUBindGroup {
   });
 }
 
-function makeMorphBindGroup(set: DynamicSet): GPUBindGroup {
+function makeMorphBindGroup(set: WebGpuDynamicStores): GPUBindGroup {
   set.morph!.replaced = false;
   return set.device.createBindGroup({
     label: 'draw.dynamic.morph', layout: set.morphLayout!,
@@ -451,11 +478,47 @@ function makeMorphBindGroup(set: DynamicSet): GPUBindGroup {
  * Gives the set morph target blocks (a scene with morph targets, at build): `layout` is the morph variants'
  * group 2 (forward-pipelines.ts ensureMorphLayouts) and `mm` the scene's deltas. Load time.
  */
-export function enableDynamicMorph(set: DynamicSet, mm: MorphMeshes, layout: GPUBindGroupLayout): void {
-  set.morph = createDynamicMorph(set.device, set.mem, mm, set.capacity, 16);
-  set.morphLayout = layout;
-  set.morphDeltas = mm.buffer;
-  set.morphBindGroup = makeMorphBindGroup(set);
+export function enableDynamicMorph(set: DynamicSet<WebGpuDynamicStores>, mm: MorphMeshes, layout: GPUBindGroupLayout): void {
+  const g = set.stores;
+  set.morph = g.morph = createDynamicMorph(g.device, g.mem, mm, set.capacity, 16);
+  g.morphLayout = layout;
+  g.morphDeltas = mm.buffer;
+  g.morphBindGroup = makeMorphBindGroup(g);
+}
+
+/** The WebGPU stores of a set that has morph targets (only WebGPU sets do: enableDynamicMorph). */
+function morphStores(set: DynamicSet): WebGpuDynamicStores {
+  return set.stores as unknown as WebGpuDynamicStores;
+}
+
+const STORE_LABELS: readonly string[] = ['dynamic records', 'dynamic transforms', 'dynamic draw order'];
+const STORE_USAGE = 0x80 | 0x8; // GPUBufferUsage.STORAGE | COPY_DST, as numbers: no WebGPU global at module load.
+
+/**
+ * The WebGPU stores of a new set: storage buffers of the first sizes, made in store order, and the draw group
+ * binding them with `jointBuffer`.
+ */
+export function createWebGpuDynamicStores(
+  device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, recordBytes: number, transformBytes: number, orderBytes: number,
+): WebGpuDynamicStores {
+  const buffers = [recordBytes, transformBytes, orderBytes].map((bytes, k) => createBuffer(device, mem, STORE_LABELS[k], bytes, STORE_USAGE));
+  const g: WebGpuDynamicStores = {
+    device, mem, layout, jointBuffer, recordBuffer: buffers[0], transformBuffer: buffers[1], orderBuffer: buffers[2],
+    bindGroup: null as unknown as GPUBindGroup, morph: null, morphLayout: null, morphDeltas: null, morphBindGroup: null,
+    write(store, byteOffset, data, dataOffset, bytes) {
+      g.device.queue.writeBuffer(store === STORE_RECORDS ? g.recordBuffer : store === STORE_TRANSFORMS ? g.transformBuffer : g.orderBuffer, byteOffset, data, dataOffset, bytes);
+    },
+    resize(store, bytes) {
+      if (store === STORE_RECORDS) g.recordBuffer = replaceBuffer(g.device, g.mem, g.recordBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
+      else if (store === STORE_TRANSFORMS) g.transformBuffer = replaceBuffer(g.device, g.mem, g.transformBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
+      else g.orderBuffer = replaceBuffer(g.device, g.mem, g.orderBuffer, STORE_LABELS[store], bytes, STORE_USAGE);
+    },
+    rebind() {
+      g.bindGroup = makeBindGroup(g);
+    },
+  };
+  g.bindGroup = makeBindGroup(g);
+  return g;
 }
 
 /** The stretch state of a set of `n` slots whose transforms are the first n × 32 B of `buffer` (n × 48 B). */
@@ -480,7 +543,21 @@ function createDynamicStretch(buffer: ArrayBuffer, n: number, source: StretchSou
 export function createDynamicSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, jointBuffer: GPUBuffer, capacity: number, itemCapacity: number,
   maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null,
-): DynamicSet {
+): DynamicSet<WebGpuDynamicStores> {
+  return createDynamicSetOn(
+    (records, transforms, order) => createWebGpuDynamicStores(device, mem, layout, jointBuffer, records, transforms, order),
+    capacity, itemCapacity, maxInstances, features, stretch,
+  );
+}
+
+/**
+ * createDynamicSet on any backend: `makeStores` makes the set's stores with their first sizes in bytes (records,
+ * transforms with the stretch region, draw order).
+ */
+export function createDynamicSetOn<S extends DynamicStores>(
+  makeStores: (recordBytes: number, transformBytes: number, orderBytes: number) => S, capacity: number, itemCapacity: number,
+  maxInstances?: number, features: FeatureTable | null = null, stretch: StretchSource | null = null,
+): DynamicSet<S> {
   const most = maxInstances ?? Math.max(DEFAULT_MAX_INSTANCES, capacity);
   const split = handleSplit(most);
   const maxSlots = Math.min(2 ** split.slotBits, most + 1);
@@ -491,7 +568,7 @@ export function createDynamicSet(
   identityTransforms(transforms, 0, n);
   const sigs = 16;
   const set = {
-    device, mem, layout, jointBuffer, capacity: n, count: 1, alive: 0,
+    stores: makeStores(ic * INSTANCE_BYTES, n * (stretch === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES), ic * 4), capacity: n, count: 1, alive: 0,
     transforms, tint: new Float32Array(n * 4).fill(1),
     visible: new Uint8Array(n), mesh: new Int32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
@@ -512,11 +589,7 @@ export function createDynamicSet(
     records, recordsU32: new Uint32Array(records.buffer), coldMark: new Uint8Array(ic), coldList: new Int32Array(ic), coldCount: 0,
     drawOrder: new Uint32Array(ic), sorter: createKeySorter(ic), uploadSorter: createKeySorter(Math.max(n, ic)),
     list: createDrawList(ic), glassStart: 0, blendedGlassVisible: false, opaqueEnd: 0,
-    recordBuffer: createBuffer(device, mem, 'dynamic records', ic * INSTANCE_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
-    transformBuffer: createBuffer(device, mem, 'dynamic transforms', n * (stretch === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES), GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
-    orderBuffer: createBuffer(device, mem, 'dynamic draw order', ic * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
-    bindGroup: null as unknown as GPUBindGroup,
-    morph: null, features, morphLayout: null, morphDeltas: null, morphBindGroup: null,
+    morph: null, features,
     st: stretch === null ? null : createDynamicStretch(transforms.buffer as ArrayBuffer, n, stretch), uvx: null,
     visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS),
@@ -525,10 +598,9 @@ export function createDynamicSet(
     // −0: a double field from the start; churn bumps it thousands of times a frame, past 2^31 within hours.
     removedSpheres: new Float32Array(REMOVED_SPHERES * 4), removedCount: 0, removedOverflow: false, epoch: -0,
     msTransforms: 0, msCull: 0, msSort: 0, msWrite: 0,
-  } satisfies DynamicSet;
-  set.bindGroup = makeBindGroup(set);
+  } satisfies DynamicSet<S>;
   // The ratios every slot starts with, (1, 1, 1, 0), on the GPU too: a spawn uploads them only when they differ.
-  if (set.st !== null) device.queue.writeBuffer(set.transformBuffer, n * TRANSFORM_BYTES, transforms.buffer, n * TRANSFORM_BYTES, n * STRETCH_BYTES);
+  if (set.st !== null) set.stores.write(STORE_TRANSFORMS, n * TRANSFORM_BYTES, transforms.buffer, n * TRANSFORM_BYTES, n * STRETCH_BYTES);
   return set;
 }
 
@@ -562,11 +634,11 @@ function growInstances(set: DynamicSet, capacity: number): void {
   if (set.morph !== null) growMorphSlots(set.morph, capacity);
   if (set.uvx !== null) growUv(set.uvx, old, capacity);
   const slotBytes = set.st === null ? TRANSFORM_BYTES : STRETCH_SLOT_BYTES;
-  set.transformBuffer = replaceBuffer(set.device, set.mem, set.transformBuffer, 'dynamic transforms', capacity * slotBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-  set.device.queue.writeBuffer(set.transformBuffer, 0, set.transforms.buffer, 0, set.count * TRANSFORM_BYTES);
+  set.stores.resize(STORE_TRANSFORMS, capacity * slotBytes);
+  set.stores.write(STORE_TRANSFORMS, 0, set.transforms.buffer, 0, set.count * TRANSFORM_BYTES);
   // The region moved to byte 32 · capacity; all of it goes up, as the shader finds it through arrayLength.
-  if (set.st !== null) set.device.queue.writeBuffer(set.transformBuffer, capacity * TRANSFORM_BYTES, set.transforms.buffer, capacity * TRANSFORM_BYTES, capacity * STRETCH_BYTES);
-  set.bindGroup = makeBindGroup(set);
+  if (set.st !== null) set.stores.write(STORE_TRANSFORMS, capacity * TRANSFORM_BYTES, set.transforms.buffer, capacity * TRANSFORM_BYTES, capacity * STRETCH_BYTES);
+  set.stores.rebind();
 }
 
 /** Reallocates the transforms and ratios of a set with a stretch region as one ArrayBuffer of the new capacity. */
@@ -622,16 +694,16 @@ function growItems(set: DynamicSet, capacity: number): void {
   set.sorter = createKeySorter(capacity);
   set.uploadSorter = createKeySorter(Math.max(set.capacity, capacity));
   set.list = createDrawList(capacity);
-  set.recordBuffer = replaceBuffer(set.device, set.mem, set.recordBuffer, 'dynamic records', capacity * INSTANCE_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-  set.orderBuffer = replaceBuffer(set.device, set.mem, set.orderBuffer, 'dynamic draw order', capacity * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-  set.device.queue.writeBuffer(set.recordBuffer, 0, set.records.buffer, 0, set.itemTotal * INSTANCE_BYTES);
-  set.bindGroup = makeBindGroup(set);
+  set.stores.resize(STORE_RECORDS, capacity * INSTANCE_BYTES);
+  set.stores.resize(STORE_ORDER, capacity * 4);
+  set.stores.write(STORE_RECORDS, 0, set.records.buffer, 0, set.itemTotal * INSTANCE_BYTES);
+  set.stores.rebind();
 }
 
 /** Rebinds a reallocated joint buffer (the static world keeps its own identity joints). */
-export function setDynamicJointBuffer(set: DynamicSet, buffer: GPUBuffer): void {
-  set.jointBuffer = buffer;
-  set.bindGroup = makeBindGroup(set);
+export function setDynamicJointBuffer(set: DynamicSet<WebGpuDynamicStores>, buffer: GPUBuffer): void {
+  set.stores.jointBuffer = buffer;
+  set.stores.rebind();
 }
 
 export interface SpawnOptions {
@@ -802,8 +874,9 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   if (set.morph !== null) {
     const w = opts.morphWeights;
     if (w !== undefined && w.length !== set.morph.meshes.targets[mesh]) fail(`spawn: ${w.length} morph weights for mesh ${mesh}, which has ${set.morph.meshes.targets[mesh]} targets`);
-    initMorph(set.device, set.mem, set.morph, slot, mesh, w);
-    if (set.morph.replaced) set.morphBindGroup = makeMorphBindGroup(set);
+    const g = morphStores(set);
+    initMorph(g.device, g.mem, set.morph, slot, mesh, w);
+    if (set.morph.replaced) g.morphBindGroup = makeMorphBindGroup(g);
   } else if (opts.morphWeights !== undefined) fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);
   if (set.st !== null) initStretch(set.st, slot, set.st.listed[mesh] === 1);
   // The identity UV transform (a set that never had one has nothing to reset).
@@ -1778,7 +1851,7 @@ function trackMove(set: DynamicSet, h: number): void {
  * set.uploadWrites. Allocation-free.
  */
 function uploadRuns(
-  set: DynamicSet, device: GPUDevice, buffer: GPUBuffer, data: ArrayBufferLike, stride: number,
+  set: DynamicSet, store: number, data: ArrayBufferLike, stride: number,
   list: Int32Array, count: number, rangeFirst: number, rangeEnd: number, gap: number,
 ): number {
   const hasRange = rangeEnd > rangeFirst;
@@ -1787,7 +1860,7 @@ function uploadRuns(
   if (hi < lo) return 0;
   const span = hi - lo + 1;
   if ((count + (rangeEnd - rangeFirst)) * DENSE >= span) {
-    device.queue.writeBuffer(buffer, lo * stride, data, lo * stride, span * stride);
+    set.stores.write(store, lo * stride, data, lo * stride, span * stride);
     set.uploadWrites++;
     return span * stride;
   }
@@ -1803,14 +1876,14 @@ function uploadRuns(
     else { a = keys[k]; b = a + 1; }
     if (start >= 0 && a <= end + gap) { if (b > end) end = b; continue; }
     if (start >= 0) {
-      device.queue.writeBuffer(buffer, start * stride, data, start * stride, (end - start) * stride);
+      set.stores.write(store, start * stride, data, start * stride, (end - start) * stride);
       set.uploadWrites++;
       bytes += (end - start) * stride;
     }
     start = a; end = b;
   }
   if (start >= 0) {
-    device.queue.writeBuffer(buffer, start * stride, data, start * stride, (end - start) * stride);
+    set.stores.write(store, start * stride, data, start * stride, (end - start) * stride);
     set.uploadWrites++;
     bytes += (end - start) * stride;
   }
@@ -1822,11 +1895,11 @@ function uploadRuns(
  * slot h is element 2 · capacity + h of the transform buffer and of the ArrayBuffer behind set.transforms. The bulk
  * range joins the frame's bulk-moved range, so the shadow views take its casters for moved. Allocation-free.
  */
-function uploadStretch(set: DynamicSet, device: GPUDevice, st: DynamicStretch, track: boolean): number {
+function uploadStretch(set: DynamicSet, st: DynamicStretch, track: boolean): number {
   const base = 2 * set.capacity, list = st.dirtyList, n = st.dirtyCount;
   for (let k = 0; k < n; k++) { const h = list[k]; st.dirty[h] = 0; list[k] = base + h; }
   const rf = st.rangeFirst, re = st.rangeEnd, hasRange = re > rf;
-  const bytes = uploadRuns(set, device, set.transformBuffer, set.transforms.buffer, STRETCH_BYTES, list, n, hasRange ? base + rf : 0, hasRange ? base + re : 0, TRANSFORM_GAP);
+  const bytes = uploadRuns(set, STORE_TRANSFORMS, set.transforms.buffer, STRETCH_BYTES, list, n, hasRange ? base + rf : 0, hasRange ? base + re : 0, TRANSFORM_GAP);
   if (track && hasRange) {
     if (set.movedRangeEnd <= set.movedRangeFirst) { set.movedRangeFirst = rf; set.movedRangeEnd = re; }
     else { if (rf < set.movedRangeFirst) set.movedRangeFirst = rf; if (re > set.movedRangeEnd) set.movedRangeEnd = re; }
@@ -1844,7 +1917,7 @@ function uploadStretch(set: DynamicSet, device: GPUDevice, st: DynamicStretch, t
  * camera, by depth along it. Allocation-free.
  */
 export function prepareDynamic(
-  device: GPUDevice, set: DynamicSet, arena: MeshArena, planes: Float32Array,
+  set: DynamicSet, arena: MeshArena, planes: Float32Array,
   eyeX: number, eyeY: number, eyeZ: number, checkBlendedGlass = false, axisX = 0, axisY = 0, axisZ = 0,
 ): void {
   const t0 = performance.now();
@@ -1872,7 +1945,7 @@ export function prepareDynamic(
       set.dirty[h] = 0;
       if (track) trackMove(set, h);
       moved++;
-      device.queue.writeBuffer(set.transformBuffer, h * TRANSFORM_BYTES, set.transforms.buffer, h * TRANSFORM_BYTES, TRANSFORM_BYTES);
+      set.stores.write(STORE_TRANSFORMS, h * TRANSFORM_BYTES, set.transforms.buffer, h * TRANSFORM_BYTES, TRANSFORM_BYTES);
       uploadBytes += TRANSFORM_BYTES;
       set.uploadWrites++;
     }
@@ -1887,22 +1960,22 @@ export function prepareDynamic(
       moved++;
       dl[n++] = h;
     }
-    uploadBytes += uploadRuns(set, device, set.transformBuffer, set.transforms.buffer, TRANSFORM_BYTES, dl, n, rf, re, TRANSFORM_GAP);
+    uploadBytes += uploadRuns(set, STORE_TRANSFORMS, set.transforms.buffer, TRANSFORM_BYTES, dl, n, rf, re, TRANSFORM_GAP);
   }
   set.dirtyCount = 0;
   set.rangeFirst = 0; set.rangeEnd = 0;
   // Ratios of stretched instances (only in a set with a stretch region).
-  if (set.st !== null && (set.st.dirtyCount > 0 || set.st.rangeEnd > set.st.rangeFirst)) uploadBytes += uploadStretch(set, device, set.st, track);
+  if (set.st !== null && (set.st.dirtyCount > 0 || set.st.rangeEnd > set.st.rangeFirst)) uploadBytes += uploadStretch(set, set.st, track);
   // 2. Dirty records, as sorted runs.
   if (set.coldCount > 0) {
-    uploadBytes += uploadRuns(set, device, set.recordBuffer, set.records.buffer, INSTANCE_BYTES, set.coldList, set.coldCount, 0, 0, RECORD_GAP);
+    uploadBytes += uploadRuns(set, STORE_RECORDS, set.records.buffer, INSTANCE_BYTES, set.coldList, set.coldCount, 0, 0, RECORD_GAP);
     for (let k = 0; k < set.coldCount; k++) set.coldMark[set.coldList[k]] = 0;
     set.coldCount = 0;
   }
   // Morph blocks whose weights changed (only in a scene with morph targets).
   if (set.morph !== null && set.morph.dirtyCount > 0) {
     set.uploadWrites += set.morph.dirtyCount;
-    uploadBytes += uploadMorph(device, set.morph);
+    uploadBytes += uploadMorph(morphStores(set).device, set.morph);
   }
   if (set.orderDirty) rebuildOrder(set);
   set.listOps = 0;
@@ -1995,7 +2068,7 @@ export function prepareDynamic(
     n++;
   }
   if (n > 0) {
-    device.queue.writeBuffer(set.orderBuffer, 0, order.buffer, 0, n * 4);
+    set.stores.write(STORE_ORDER, 0, order.buffer, 0, n * 4);
     uploadBytes += n * 4;
   }
   const t4 = performance.now();

@@ -16,16 +16,18 @@ isWebGPUAvailable(): Promise<boolean>
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `backend` | `'webgpu' \| 'webgl2' \| 'auto'` | `'webgpu'` | The renderer to start. See [Backends](#backends) |
 | `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
 | `fixedDt` | `number` | `0` | If `> 0`, advances clock by exact `fixedDt` seconds per frame |
 | `timestamps` | `boolean` | auto (`caps.timestampQuery`) | Set `false` to disable GPU timestamp queries |
 | `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss; bad values found in a live record during a frame (`scene.ambient`), once per bad value, without throwing |
-| `gpu` | `{ powerPreference?, disableFeatures? }` | `'high-performance'`, none | Optional WebGPU device overrides |
+| `gpu` | `{ powerPreference?, disableFeatures? }` | `'high-performance'`, none | Optional device overrides. `disableFeatures` lists WebGPU features, or WebGL 2 extensions on that backend, to treat as absent |
 
 ### `Engine`
 
 | Member | Type / Signature | Meaning |
 | --- | --- | --- |
+| `backend`, `skippedBackends` | readonly properties | The backend that started, and each backend `'auto'` skipped with the stage that failed and the reason |
 | `stats`, `knobs`, `caps`, `clock`, `post`, `destroyed` | readonly properties | Preallocated [stats](../stats.md), tier knobs, adapter caps, frame clock, mutable `PostSettings`, teardown state |
 | `setColorLut(lut)` | `(lut: ColorLut \| null) => void` | Upload 3D color LUT (`null` = neutral); load-time call |
 | `createEnvironment(source, options?)` | `Promise<Environment>` | Bake diffuse irradiance and specular reflections from [HDR or sRGB pixels](../../guides/lights-and-shadows.md#reflection-environments) |
@@ -36,6 +38,12 @@ isWebGPUAvailable(): Promise<boolean>
 | `frame(scene, camera, nowMs, update?)` | `void` | Advances clock and renders one frame (manual loop) |
 | `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
 | `stop()`, `destroy()` | `void` | Stops loop; `destroy()` frees all live scenes, engine resources, and `GPUDevice` (idempotent) |
+
+### Backends
+
+`createEngine(canvas, { backend })` starts WebGPU by default. `'webgl2'` starts the WebGL 2 renderer, and `'auto'` tries WebGPU first, including a software adapter, then falls back to WebGL 2 if WebGPU fails before it takes the canvas. A forced backend either starts or throws an error that gives the reason. A canvas keeps the first context type it is given, so to retry with a different backend, create a new canvas.
+
+The WebGL 2 renderer is incomplete. It draws unlit materials (opaque, alpha-tested and blended, textured, with vertex colours) on static and skinned meshes, including per-axis and mirrored instance scale, and applies exposure, tone mapping and dither. It renders at full resolution. `createScene` rejects content it cannot draw yet and names the material or option and the backend: lit materials, fog, particles, morph targets, secondary UVs, lightmaps and custom environments. `createEnvironment` and `setColorLut` with a LUT throw the same way. Post settings it does not apply (bloom, vignette, grain, auto exposure, depth of field, dynamic resolution) are reported once through `onError`.
 
 ### `SceneOptions`
 

@@ -1,0 +1,438 @@
+// The WebGL 2 renderer (docs/development/plan-0.6.0.md, milestones 3 and 4) behind the engine's RenderBackend
+// interface. A frame does on GL what renderer.ts renderFrame does on WebGPU for the content gl/scene.ts accepts:
+// the same camera update and frame uniform, the same dynamic set prepare (cull, sort, draw list, uploads through
+// the set's GL stores), then one pass over the draw list into a scene-linear target and the output pass to the
+// canvas. Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
+// WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
+//
+// Not drawn yet, and refused or reported instead of drawn wrongly: lighting, shadows, environments, fog,
+// particles, glass and every post effect but exposure, tone mapping and dither (bloom, vignette, grain, colour
+// grading, auto exposure, depth of field, dynamic resolution), reported once each when a game turns one on. The scene
+// is drawn at the drawing buffer's full size: the tier's render scale (low: 0.85) is not applied yet.
+
+import { fail } from '../../core/assert.ts';
+import type { Caps } from '../../gpu/caps.ts';
+import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
+import {
+  createGlBuffer, createGlRenderbuffer, createGlTexture, createMemory, release, releaseScope, type GlBuffer, type GlRenderbuffer,
+  type GlTexture,
+} from '../../gpu/resources.ts';
+import { updateCamera, type Camera } from '../../scene/camera.ts';
+import { OUTPUT_FRAGMENT_GLSL, OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
+import {
+  UNIT_BASE, UNIT_INSTANCES, UNIT_JOINTS, UNIT_MATERIALS, UNIT_ORDER, UNIT_TRANSFORMS,
+} from '../../../shaders/gl/forward.glsl.ts';
+import type { FrameTime, RenderBackend } from '../backend.ts';
+import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
+import { prepareDynamic, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
+import type { Environment } from '../environments.ts';
+import { createFeatureTable } from '../forward-pipelines.ts';
+import {
+  F_CAMERA, F_COUNTS, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ, F_VIEWPORT,
+  FRAME_FLOATS, FrameStruct, LIGHT_LAYERS,
+} from '../frame-uniforms.ts';
+import { allocateJointRange, JOINT_FLOATS } from '../joints.ts';
+import { createPostSettings, toneMapperId, type PostSettings } from '../post-settings.ts';
+import type { QualityKnobs } from '../quality.ts';
+import type { SceneOptions } from '../renderer.ts';
+import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
+import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, type GlForwardProgram, type GlPrograms } from './programs.ts';
+import { bindVao, buildGlScene, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { growGlTable, writeGlTable } from './tables.ts';
+import { pointAttributes } from './vertex.ts';
+
+export interface GlBackend extends RenderBackend<GlRenderScene> {
+  readonly backend: 'webgl2';
+  readonly gl: Gl;
+}
+
+const REFUSED = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
+
+/** Post settings the output pass does not apply yet, by bit, and how to name them in a report. */
+const UNUSED_POST: readonly (readonly [test: (p: PostSettings) => boolean, name: string])[] = [
+  [p => p.bloom > 0, 'bloom'],
+  [p => p.vignette > 0, 'vignette'],
+  [p => p.grain > 0, 'grain'],
+  [p => p.autoExposure, 'auto exposure'],
+  [p => p.depthOfField, 'depth of field'],
+  [p => p.dynamicResolution || p.renderScale !== 1, 'dynamic resolution and render scale'],
+  [p => p.debugRamp, 'the debug ramp'],
+];
+
+/** The scene target: colour and depth at the drawing buffer's size, multisampled through renderbuffers. */
+interface Targets {
+  width: number;
+  height: number;
+  /** Single-sample scene colour, read by the output pass (the resolve target with MSAA). */
+  color: GlTexture | null;
+  /** Multisampled colour (null without MSAA). */
+  colorMs: GlRenderbuffer | null;
+  depth: GlRenderbuffer | null;
+}
+
+/**
+ * The WebGL 2 renderer on `record`. A failure releases what it made; the caller lets go of the context
+ * (destroyGl), as with the 2D renderer.
+ */
+export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<GlBackend> {
+  const gl = record.gl, caps = record.caps, mem = createMemory();
+  const programs: GlPrograms = createGlPrograms(gl);
+  const samplers = new Map<string, WebGLSampler>();
+  let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
+  let output: WebGLProgram | null = null;
+
+  function deleteObjects(): void {
+    // After a loss these objects died with the context; a restored context may serve another engine by now.
+    if (!record.lost) {
+      gl.deleteFramebuffer(drawFbo);
+      gl.deleteFramebuffer(resolveFbo);
+      gl.deleteVertexArray(emptyVao);
+      gl.deleteProgram(output);
+      for (const s of samplers.values()) gl.deleteSampler(s);
+    }
+    deleteGlPrograms(programs, record.lost);
+    samplers.clear();
+    drawFbo = null; resolveFbo = null; emptyVao = null; output = null;
+  }
+
+  try {
+    // Half-float colour attachments need EXT_color_buffer_float enabled, not only offered (gl.ts capsFromGl). Without
+    // it the scene colour is sRGB 8-bit: linear values encoded on write and decoded on read, no range above 1.
+    const floatColor = caps.floatColor && gl.getExtension('EXT_color_buffer_float') !== null;
+    const colorFormat = floatColor ? gl.RGBA16F : gl.SRGB8_ALPHA8;
+    const colorBytes = floatColor ? 8 : 4;
+    // The samples the colour format allows, at most the tier's.
+    const formatSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, colorFormat, gl.SAMPLES) as Int32Array | null | undefined;
+    const maxSamples = formatSamples?.[0] ?? 0;
+    const samples = knobs.msaa > 1 && maxSamples >= knobs.msaa ? knobs.msaa : 1;
+
+    output = linkProgram(gl, 'output', OUTPUT_VERTEX_GLSL, OUTPUT_FRAGMENT_GLSL);
+    gl.useProgram(output);
+    gl.uniform1i(gl.getUniformLocation(output, 'sceneColor'), 0);
+    const outputParams = gl.getUniformLocation(output, 'outputParams') ?? fail('output: the program has no outputParams uniform');
+    const toneMapperAt = gl.getUniformLocation(output, 'toneMapper') ?? fail('output: the program has no toneMapper uniform');
+    gl.useProgram(null);
+
+    drawFbo = gl.createFramebuffer();
+    resolveFbo = gl.createFramebuffer();
+    emptyVao = gl.createVertexArray();
+    if (drawFbo === null || resolveFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
+
+    // The frame uniform: std140 places FrameStruct's fields where WGSL does (struct-layout.ts glslBlock).
+    const frameBuffer: GlBuffer = createGlBuffer(record, mem, 'frame uniforms', FrameStruct.size, gl.UNIFORM_BUFFER);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+    const frame = new Float32Array(FRAME_FLOATS), frameU32 = new Uint32Array(frame.buffer);
+    const frameFloats = FrameStruct.size >> 2;
+
+    // Materials without a base colour texture still bind one (their programs do not sample it).
+    const white = createGlTexture(record, mem, { label: 'white', width: 1, height: 1, internalFormat: gl.RGBA8, bytesPerTexel: 4 });
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
+    gl.cullFace(gl.BACK);
+    checkGlError(gl, 'WebGL 2 renderer setup');
+
+    const stats = createStats(), history = createStatsHistory();
+    stats.msaa = samples;
+    stats.colorFormat = floatColor ? 'rgba16float' : 'rgba8unorm-srgb';
+    const post = createPostSettings();
+    const features = createFeatureTable();
+    const host: GlSceneHost = {
+      record, programs, features, mem, textureMaxSize: Math.min(knobs.textureMaxSize, caps.maxTextureSize), maxTableRows: caps.maxTextureSize,
+      anisotropy: knobs.anisotropy, samplers,
+    };
+    const studio: Environment = {
+      size: 0, destroyed: false,
+      destroy() { fail('the default studio environment belongs to the engine and cannot be destroyed'); },
+    };
+    const gpuCaps: Caps = {
+      bc: false, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
+      vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
+    };
+    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null };
+    const clear = new Float32Array(4), clearDepth = new Float32Array(1);
+    let postReported = 0;
+
+    /** The scene target at the drawing buffer's size: on the first frame and after a resize, never in between. */
+    function fitTargets(width: number, height: number): void {
+      if (targets.width === width && targets.height === height && targets.color !== null) return;
+      release(mem, targets.color); release(mem, targets.colorMs); release(mem, targets.depth);
+      targets.color = null; targets.colorMs = null; targets.depth = null;
+      const color = createGlTexture(record, mem, { label: 'scene colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
+      targets.color = color;
+      const colorMs = samples > 1 ? createGlRenderbuffer(record, mem, 'scene colour msaa', colorFormat, width, height, samples, colorBytes) : null;
+      targets.colorMs = colorMs;
+      const depth = createGlRenderbuffer(record, mem, 'scene depth', gl.DEPTH_COMPONENT32F, width, height, samples, 4);
+      targets.depth = depth;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
+      if (colorMs !== null) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, colorMs.handle);
+      else gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color.handle, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth.handle);
+      checkTarget('scene target', width, height);
+      if (colorMs !== null) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color.handle, 0);
+        checkTarget('resolve target', width, height);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      targets.width = width; targets.height = height;
+    }
+
+    function checkTarget(what: string, width: number, height: number): void {
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
+        record.report(`WebGL 2 ${what} ${width}×${height} is incomplete (0x${status.toString(16)})`);
+      }
+    }
+
+    function reportPost(p: PostSettings): void {
+      for (let i = 0; i < UNUSED_POST.length; i++) {
+        if ((postReported & (1 << i)) !== 0 || !UNUSED_POST[i][0](p)) continue;
+        postReported |= 1 << i;
+        record.report(`engine.post: ${UNUSED_POST[i][1]} is not drawn by the WebGL 2 renderer yet; the setting has no effect`);
+      }
+    }
+
+    /** Binds a table texture to a unit, without a sampler object (one that filters would make it read zeros). */
+    function bindUnit(unit: number, texture: WebGLTexture): void {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.bindSampler(unit, null);
+    }
+
+    /** Draws [begin, end) of the scene's dynamic draw list; returns the triangle count. Allocation-free. */
+    function drawList(scene: GlRenderScene, begin: number, end: number): number {
+      const dyn = scene.dynamic, d = dyn.list.data, g = scene.arena.geometry, variants = programs.variants, layouts = programs.layouts;
+      const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2;
+      let pipeline = -1, group = -1, vaoKey = -1, cull = -1, mirror = -1, blend = -1, first = -1, triangles = 0;
+      let program: GlForwardProgram | null = null;
+      for (let i = begin; i < end; i++) {
+        const o = i * DRAW_FIELDS;
+        const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
+        if (p !== pipeline) {
+          pipeline = p;
+          const v = variants[p];
+          if (v.program !== program) {
+            program = v.program;
+            gl.useProgram(program.program);
+            first = -1;
+            if (program.stretchBase !== null) gl.uniform1ui(program.stretchBase, stretchBase);
+          }
+          const c = v.cull ? 1 : 0, m = v.mirror ? 1 : 0, bl = v.blend ? 1 : 0;
+          if (c !== cull) { cull = c; if (c === 1) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE); }
+          if (m !== mirror) { mirror = m; gl.frontFace(m === 1 ? gl.CW : gl.CCW); }
+          if (bl !== blend) {
+            blend = bl;
+            if (bl === 1) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
+            gl.depthMask(bl === 0);
+          }
+        }
+        if (b !== group) {
+          group = b;
+          const mg = groups[b];
+          gl.activeTexture(gl.TEXTURE0 + UNIT_BASE);
+          gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
+          gl.bindSampler(UNIT_BASE, mg.sampler);
+        }
+        const l = g.layout[geo], f = g.indexFormat[geo], k = l * 2 + f;
+        if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f); }
+        // WebGL 2 has no base vertex: the vertex array's attributes point at the geometry's first vertex instead.
+        const base = g.baseVertex[geo];
+        if (scene.vaoBase[k] !== base) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[l]!.handle);
+          pointAttributes(gl, layouts[l], base);
+          scene.vaoBase[k] = base;
+        }
+        const fi = d[o + D_FIRST_INSTANCE];
+        if (fi !== first) { first = fi; gl.uniform1ui(program!.firstInstance, fi); }
+        const n = d[o + D_INSTANCE_COUNT], count = g.indexCount[geo];
+        gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, g.firstIndex[geo] * (f === 0 ? 2 : 4), n);
+        triangles += (count / 3) * n;
+      }
+      return triangles;
+    }
+
+    function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
+      const c0 = performance.now();
+      stats.gpuErrors = record.errorCount;
+      // After a loss nothing reaches the context: the game destroys the engine and starts a new one once it is restored.
+      if (record.lost) return;
+      // The drawing buffer, not the canvas attributes: a browser may give a smaller buffer than asked for.
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      fitTargets(w, h);
+      const canvas = record.canvas;
+      updateCamera(camera, canvas.width / canvas.height);
+      const ps = post;
+      reportPost(ps);
+
+      const f = frame, u = frameU32;
+      f.set(camera.viewProj, F_VIEW_PROJ);
+      f.set(camera.view, F_VIEW);
+      f.set(camera.proj, F_PROJ);
+      f.set(camera.invViewProj, F_INV_VIEW_PROJ);
+      f[F_CAMERA] = camera.position[0]; f[F_CAMERA + 1] = camera.position[1]; f[F_CAMERA + 2] = camera.position[2]; f[F_CAMERA + 3] = camera.near;
+      f[F_TIME] = t.time; f[F_TIME + 1] = t.dt; f[F_TIME + 2] = t.frame % 4096; f[F_TIME + 3] = 0;
+      f[F_VIEWPORT] = w; f[F_VIEWPORT + 1] = h; f[F_VIEWPORT + 2] = 1 / w; f[F_VIEWPORT + 3] = 1 / h;
+      f[F_OUTPUT] = w; f[F_OUTPUT + 1] = h; f[F_OUTPUT + 2] = 1 / w; f[F_OUTPUT + 3] = 1 / h;
+      for (let i = 0; i < LIGHT_LAYERS; i++) f[F_LAYERS + i] = scene.layers[i];
+      f[F_EXPOSURE] = scene.exposure; f[F_EXPOSURE + 1] = scene.envIntensity; f[F_EXPOSURE + 2] = 0; f[F_EXPOSURE + 3] = 1;
+      const toneMapper = toneMapperId(ps.toneMapper);
+      f[F_POST] = 0; f[F_POST + 1] = ps.dither; f[F_POST + 2] = toneMapper; f[F_POST + 3] = 0;
+      u[F_COUNTS] = 0; u[F_COUNTS + 1] = 0; u[F_COUNTS + 2] = t.frame; u[F_COUNTS + 3] = scene.materials.count;
+
+      const dyn = scene.dynamic;
+      // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
+      const v = camera.view, ortho = camera.proj[15] !== 0;
+      prepareDynamic(
+        dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], false,
+        ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
+      );
+      let uploadBytes = dyn.uploadBytes;
+      if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
+        const first = scene.jointDirtyFirst * JOINT_FLOATS * 4, bytes = (scene.jointDirtyEnd - scene.jointDirtyFirst) * JOINT_FLOATS * 4;
+        writeGlTable(gl, scene.jointTable, first, scene.joints.buffer, first, bytes);
+        uploadBytes += bytes;
+        scene.jointDirtyFirst = 0; scene.jointDirtyEnd = 0;
+      }
+      // Material placements moved since the last frame (Scene.setTextureTransform): one range.
+      const ms = scene.materials;
+      if (ms.dirtyEnd > ms.dirtyFirst) {
+        const first = ms.dirtyFirst * 4, bytes = (ms.dirtyEnd - ms.dirtyFirst) * 4;
+        writeGlTable(gl, ms.params, first, ms.data.buffer, ms.data.byteOffset + first, bytes);
+        uploadBytes += bytes;
+        ms.dirtyFirst = 0; ms.dirtyEnd = 0;
+      }
+      gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, frameFloats);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, frameBuffer.handle);
+      const c1 = performance.now();
+
+      // The main pass: every dynamic draw, opaque then blended (the list's order).
+      gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
+      gl.viewport(0, 0, w, h);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.GEQUAL);
+      const cc = scene.clearColor;
+      clear[0] = cc[0]; clear[1] = cc[1]; clear[2] = cc[2]; clear[3] = 1;
+      gl.clearBufferfv(gl.COLOR, 0, clear);
+      gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
+      const tables = dyn.stores.tables;
+      bindUnit(UNIT_INSTANCES, tables[STORE_RECORDS].texture.handle);
+      bindUnit(UNIT_TRANSFORMS, tables[STORE_TRANSFORMS].texture.handle);
+      bindUnit(UNIT_ORDER, tables[STORE_ORDER].texture.handle);
+      bindUnit(UNIT_JOINTS, scene.jointTable.texture.handle);
+      bindUnit(UNIT_MATERIALS, ms.params.texture.handle);
+      const triangles = drawList(scene, 0, dyn.list.count);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.frontFace(gl.CCW);
+      if (samples > 1) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolveFbo);
+        gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      }
+
+      // The output pass: exposure, tone mapping, sRGB encoding and dither into the canvas.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, w, h);
+      gl.useProgram(output);
+      gl.bindVertexArray(emptyVao);
+      bindUnit(0, targets.color!.handle);
+      gl.uniform4f(outputParams, scene.exposure, ps.dither, h, 0);
+      gl.uniform1ui(toneMapperAt, toneMapper);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      const c2 = performance.now();
+
+      const cpu = stats.cpuMs;
+      cpu.frame = c1 - c0 - dyn.msTransforms - dyn.msCull - dyn.msSort - dyn.msWrite;
+      cpu.transforms = dyn.msTransforms;
+      cpu.cull = dyn.msCull;
+      cpu.sort = dyn.msSort;
+      cpu.drawList = dyn.msWrite;
+      cpu.encode = c2 - c1;
+      cpu.render = c2 - c0;
+      stats.uploadBytes = uploadBytes;
+      stats.width = w; stats.height = h;
+      stats.dynamicDraws = dyn.list.count;
+      stats.drawCalls = dyn.list.count;
+      stats.dynamicTriangles = triangles;
+      stats.triangles = triangles;
+      stats.dynamicInstances = dyn.alive;
+      stats.instancesAlive = dyn.alive;
+      stats.instanceSlots = dyn.count - 1;
+      stats.instanceSlotsFree = dyn.freeCount;
+      stats.instancesSpawned = dyn.spawned;
+      stats.instancesRemoved = dyn.removed;
+      stats.dynamicSortRebuilds = dyn.rebuilds;
+      stats.instanceGenerationWraps = dyn.wraps;
+      dyn.spawned = 0; dyn.removed = 0;
+      stats.dynamicVisible = dyn.visibleItems;
+      stats.dynamicMoved = dyn.transformsUploaded;
+      stats.culled = dyn.culled;
+      stats.instances = dyn.visibleItems;
+      stats.lights = scene.lights.count;
+      stats.textureBytes = mem.textureBytes;
+      stats.targetBytes = mem.targetBytes;
+      stats.bufferBytes = mem.bufferBytes;
+      stats.pipelines = programs.linked;
+      stats.renderScale = 1;
+      stats.renderWidth = w; stats.renderHeight = h;
+    }
+
+    return {
+      backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studio,
+      async createEnvironment() {
+        return fail(`createEnvironment: custom environments are lighting, ${REFUSED}`);
+      },
+      setColorLut(lut) {
+        if (lut !== null) fail(`setColorLut: colour grading is a post effect ${REFUSED}`);
+      },
+      async createScene(content, options: SceneOptions = {}) {
+        if (options.environment !== undefined && options.environment !== studio) {
+          fail(`createScene: SceneOptions.environment is lighting, ${REFUSED}`);
+        }
+        const sceneMem = createMemory(mem);
+        try {
+          return await buildGlScene(host, sceneMem, content, options);
+        } catch (error) {
+          releaseScope(sceneMem);
+          throw error;
+        }
+      },
+      allocateJoints(scene, count) {
+        return allocateJointRange(scene, count, (joints) => {
+          growGlTable(record, scene.mem, scene.jointTable, joints.length / 4, caps.maxTextureSize);
+          writeGlTable(gl, scene.jointTable, 0, joints.buffer, 0, joints.byteLength);
+        });
+      },
+      renderFrame,
+      finishFrameStats(clock) {
+        stats.frame = clock.frame;
+        stats.frameMs = clock.frameMs;
+        recordFrame(stats, history);
+      },
+      releaseScene(scene) {
+        if (scene.mem.released) return;
+        if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
+        scene.vaos.fill(null);
+        releaseScope(scene.mem);
+      },
+      release() {
+        releaseScope(mem);
+        deleteObjects();
+        destroyGl(record);
+      },
+    };
+  } catch (error) {
+    releaseScope(mem);
+    deleteObjects();
+    throw error;
+  }
+}

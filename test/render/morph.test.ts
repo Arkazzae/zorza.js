@@ -338,7 +338,7 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   const b = spawnDynamic(set, arena, materials, 1, { morphWeights: [0.25, 0] });
   const morphUploads = () => uploads.filter((u) => u.label === 'dynamic morph blocks').map((u) => u.bytes);
   const recordWord = (slot: number) => set.recordsU32[set.firstItem[slot] * INSTANCE_FLOATS + I_POS_SCALE + 3];
-  prepareDynamic(device, set, arena, planes, 0, 0, 30);
+  prepareDynamic(set, arena, planes, 0, 0, 30);
   // The plain mesh's record reads no block and draws with its usual variant; the morphed ones name theirs.
   assert.equal(recordWord(plain), 0);
   assert.ok(!isMorph(forward, set.itemVariant[set.firstItem[plain]]));
@@ -359,19 +359,19 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   uploads.length = 0;
   setDynamicMorphWeights(set, b, [0.25, 0], 0);
   setDynamicMorphWeights(set, a, Float32Array.of(9, 0, 0), 1);
-  prepareDynamic(device, set, arena, planes, 0, 0, 30);
+  prepareDynamic(set, arena, planes, 0, 0, 30);
   assert.deepEqual(morphUploads(), []);
   assert.equal(set.moved[a] + set.moved[b], 0);
   // One weight changes: that block alone goes up, and the caster counts as changed for the shadow views.
   setDynamicMorphWeights(set, a, [0.5, 0.75], 0);
-  prepareDynamic(device, set, arena, planes, 0, 0, 30);
+  prepareDynamic(set, arena, planes, 0, 0, 30);
   assert.deepEqual(morphUploads(), [48]);
   assert.equal(set.moved[a], 1);
   assert.equal(set.moved[b], 0);
   // A mesh without targets ignores weights.
   uploads.length = 0;
   setDynamicMorphWeights(set, plain, [1, 1], 0);
-  prepareDynamic(device, set, arena, planes, 0, 0, 30);
+  prepareDynamic(set, arena, planes, 0, 0, 30);
   assert.deepEqual(morphUploads(), []);
   // Despawned and spawned again: the slot keeps its block, nothing grows.
   const blockOfA = morph.blockOf[a], blocks = morph.blocks;
@@ -381,7 +381,7 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   assert.equal(again, a);
   assert.equal(morph.blockOf[again], blockOfA);
   assert.equal(morph.blocks, blocks);
-  prepareDynamic(device, set, arena, planes, 0, 0, 30);
+  prepareDynamic(set, arena, planes, 0, 0, 30);
   assert.equal(recordWord(again), blockOfA);
   // Back to the mesh's defaults (0, 0).
   assert.equal(gpu[blockOfA * 4], 0);

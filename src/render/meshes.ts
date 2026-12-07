@@ -49,9 +49,14 @@ export const MI_POS_OFFSET = 4;  // xyz
 export const MI_UV0 = 8;         // scale xy, offset zw
 // Local bounds live in separate tables: sphere (centre xyz, radius) and AABB.
 
-export interface MeshArena {
-  readonly vertexBuffers: (GPUBuffer | null)[];
-  readonly indexBuffers: (GPUBuffer | null)[];
+/**
+ * The arena: the tables (backend-neutral) and its buffers, B being the backend's buffer (GPUBuffer on WebGPU,
+ * GlBuffer on WebGL 2): vertexBuffers[layout] (then [2 + layout], the secondary UV streams, when a mesh has one)
+ * and indexBuffers[format]. Code that only reads the tables takes MeshArena, whose buffers are unknown.
+ */
+export interface MeshArena<B = unknown> {
+  readonly vertexBuffers: readonly (B | null)[];
+  readonly indexBuffers: readonly (B | null)[];
   readonly geometry: GeometryTable;
   /** First geometry row of each mesh; submesh s of mesh m is row firstGeometry[m] + s. */
   readonly firstGeometry: Uint32Array;
@@ -135,13 +140,38 @@ function validateMorph(m: MeshDesc, where: string): void {
   }
 }
 
+/** The bytes an arena's buffers are made from: buildMeshArena's result, uploaded by the backend. */
+export interface MeshArenaData {
+  /** The arena with empty buffer lists (the backend fills its own copy). */
+  readonly tables: MeshArena<never>;
+  /** Vertex bytes per layout (LAYOUT_*); empty when no mesh of the layout is uploaded. */
+  readonly vertices: readonly Uint8Array[];
+  /** Secondary UV bytes per layout, or null where no mesh of the layout has the stream; null when none has. */
+  readonly secondary: readonly (Uint8Array | null)[] | null;
+  /** Index bytes per format (INDEX_*); each mesh's block starts 4-byte aligned. */
+  readonly indices: readonly Uint8Array[];
+}
+
 /**
- * `skip[i] = 1` keeps mesh i out of the GPU buffers (its geometry rows still exist for bookkeeping). `twins[i] = 1`
- * gives mesh i stretch and mirror twin rows (MeshArena.twinGeometry).
+ * Uploads an arena on WebGPU. `skip[i] = 1` keeps mesh i out of the GPU buffers (its geometry rows still exist
+ * for bookkeeping). `twins[i] = 1` gives mesh i stretch and mirror twin rows (MeshArena.twinGeometry).
  */
 export function createMeshArena(
   device: GPUDevice, mem: GpuMemory, meshes: readonly MeshDesc[], materialCount: number, skip?: Uint8Array, twins?: ArrayLike<number>,
-): MeshArena {
+): MeshArena<GPUBuffer> {
+  const data = buildMeshArena(meshes, materialCount, skip, twins);
+  const vertexBuffers = data.vertices.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX) : null);
+  if (data.secondary !== null) {
+    for (const [layout, bytes] of data.secondary.entries()) {
+      vertexBuffers[2 + layout] = bytes ? createBufferWithData(device, mem, `vertices.secondaryUv.${layout}`, bytes, GPUBufferUsage.VERTEX) : null;
+    }
+  }
+  const indexBuffers = data.indices.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'indices.u32' : 'indices.u16', d, GPUBufferUsage.INDEX) : null);
+  return { ...data.tables, vertexBuffers, indexBuffers };
+}
+
+/** Validates the meshes and lays out the arena's tables and bytes, with no GPU work (createMeshArena's arguments). */
+export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: number, skip?: Uint8Array, twins?: ArrayLike<number>): MeshArenaData {
   const vertexBytes = [0, 0];
   const indexBytes = [0, 0];
   const secondaryLayouts = [false, false];
@@ -264,15 +294,9 @@ export function createMeshArena(
       }
     }
   }
-  const vertexBuffers = vdata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'vertices.skinned' : 'vertices.static', d, GPUBufferUsage.VERTEX) : null);
-  if (secondaryLayouts[0] || secondaryLayouts[1]) {
-    for (const [layout, data] of secondaryData.entries()) {
-      vertexBuffers[2 + layout] = data ? createBufferWithData(device, mem, `vertices.secondaryUv.${layout}`, data, GPUBufferUsage.VERTEX) : null;
-    }
-  }
-  const indexBuffers = idata.map((d, k) => d.byteLength ? createBufferWithData(device, mem, k ? 'indices.u32' : 'indices.u16', d, GPUBufferUsage.INDEX) : null);
-  return {
-    vertexBuffers, indexBuffers, geometry, firstGeometry, twinGeometry, firstVertex, submeshCount, meshInfo, bounds, aabbs, cullRadius, uploaded,
-    meshLayout, names,
+  const tables: MeshArena<never> = {
+    vertexBuffers: [], indexBuffers: [], geometry, firstGeometry, twinGeometry, firstVertex, submeshCount, meshInfo, bounds, aabbs, cullRadius,
+    uploaded, meshLayout, names,
   };
+  return { tables, vertices: vdata, secondary: secondaryLayouts[0] || secondaryLayouts[1] ? secondaryData : null, indices: idata };
 }

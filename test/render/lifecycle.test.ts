@@ -195,7 +195,7 @@ test('the sorted list stays consistent under mixed churn (kinds with several sub
     const m = rand(45) + (live.length < 200 ? 20 : 0);
     for (let k = 0; k < m; k++) spawnOne();
     flushRemovals(set, arena, att);
-    prepareDynamic(device, set, arena, planes, 0, 0, 30);
+    prepareDynamic(set, arena, planes, 0, 0, 30);
     check(set, live.length, planes);
   }
   assert.ok(set.rebuilds < 30, `${set.rebuilds} full rebuilds in 300 frames`);
@@ -318,12 +318,12 @@ test('a rewrite in place with other materials moves the items to their new keys:
   const fresh = (): DynamicSet => {
     const f = make();
     for (const t of things) place(f, spawnDynamic(f, arena, materials, t.kind, { materials: t.materials, tint: t.tint }), t.at);
-    prepareDynamic(device, f, arena, planes, 0, 0, 30);
+    prepareDynamic(f, arena, planes, 0, 0, 30);
     return f;
   };
   const frame = (label: string): void => {
     flushRemovals(set, arena, att);
-    prepareDynamic(device, set, arena, planes, 0, 0, 30);
+    prepareDynamic(set, arena, planes, 0, 0, 30);
     assert.deepEqual(drawsOf(set), drawsOf(fresh()), label);
     check(set, things.length, planes);
   };
@@ -464,14 +464,14 @@ for (const capacity of [16, 70000]) test(`blended items at one distance draw in 
     flushRemovals(f, arena, att);
     placeAll(f);
     assert.equal(f.blendOrderDirty, false, 'spawned in slot order, the blend list is in order already');
-    prepareDynamic(device, f, arena, planes, 0, 0, 10);
+    prepareDynamic(f, arena, planes, 0, 0, 10);
     return f;
   };
   const set = make(), att = createAttachments();
   const frame = (label: string): void => {
     placeAll(set);
     flushRemovals(set, arena, att);
-    prepareDynamic(device, set, arena, planes, 0, 0, 10);
+    prepareDynamic(set, arena, planes, 0, 0, 10);
     assert.equal(set.blendOrderDirty, false, `${label}: nothing left to sort`);
     assert.deepEqual(drawn(set), drawn(fresh(set)), label);
   };
@@ -564,7 +564,7 @@ test('a removed shadow caster leaves its bounding sphere for the shadow views; a
     set.transforms[slot * 8] = i; set.transforms[slot * 8 + 3] = 2;
     hs.push(set.handles[slot]);
   }
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   const epoch = set.epoch;
   despawnDynamic(set, hs[7]);
   flushRemovals(set, arena, att);
@@ -591,9 +591,9 @@ test('a removed shadow caster leaves its bounding sphere for the shadow views; a
   setDynamicVisible(set, arena, hidden, true);
   assert.equal(set.removedCount, 1, 'showing records nothing');
   // A spawn into a reused slot always counts as moved for the shadow views.
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   const slot = spawnDynamic(set, arena, materials, 0);
-  prepareDynamic(device, set, arena, frustum(), 0, 0, 10);
+  prepareDynamic(set, arena, frustum(), 0, 0, 10);
   assert.equal(set.moved[slot], 1);
 });
 

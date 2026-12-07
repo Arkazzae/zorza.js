@@ -112,7 +112,7 @@ function fixture(itemCapacity = 1024, features: FeatureTable | null = null): Fix
     // The renderer's order: the removal flush, the dynamic set, the shadow views.
     render(jointsDirty = false) {
       flushRemovals(set, arena, att);
-      prepareDynamic(device, set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
+      prepareDynamic(set, arena, camera.planes, camera.position[0], camera.position[1], camera.position[2]);
       prepareShadows(sys, lights, camera, layers, jointsDirty, f);
     },
   };

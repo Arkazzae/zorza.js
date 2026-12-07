@@ -13,9 +13,9 @@
 // their own (views, samplers, bind groups, bundles, pipelines) need no
 // destroy(): they are collected once nothing references them.
 //
-// WebGL 2 buffers and textures go through the same scopes (createGlBuffer, createGlTexture): their record
-// carries a destroy() that deletes the handle. Programs, vertex arrays, framebuffers and samplers hold no
-// counted memory and are deleted by the renderer that made them.
+// WebGL 2 buffers, textures and renderbuffers go through the same scopes (createGlBuffer, createGlTexture,
+// createGlRenderbuffer): their record carries a destroy() that deletes the handle. Programs, vertex arrays,
+// framebuffers and samplers hold no counted memory and are deleted by the renderer that made them.
 
 import { EngineError } from '../core/assert.ts';
 
@@ -48,6 +48,15 @@ export interface GlTexture extends GlObject {
   readonly handle: WebGLTexture;
   readonly width: number;
   readonly height: number;
+  /** Layers of a TEXTURE_2D_ARRAY (1 for TEXTURE_2D and TEXTURE_CUBE_MAP). */
+  readonly layers: number;
+}
+
+export interface GlRenderbuffer extends GlObject {
+  readonly handle: WebGLRenderbuffer;
+  readonly width: number;
+  readonly height: number;
+  readonly samples: number;
 }
 
 /** What can be destroyed: the objects a scope records. */
@@ -225,28 +234,58 @@ export interface GlTextureDesc {
   readonly bytesPerTexel: number;
   /** Mip levels; default 1. */
   readonly levels?: number;
+  /** gl.TEXTURE_2D (default), gl.TEXTURE_2D_ARRAY or gl.TEXTURE_CUBE_MAP. */
+  readonly target?: GLenum;
+  /** Layers of a TEXTURE_2D_ARRAY; default 1. */
+  readonly layers?: number;
 }
 
 /**
- * An immutable 2D texture (texStorage2D) left bound to TEXTURE_2D on the active unit; `target` counts it as a
- * render target (size-dependent) rather than an asset texture.
+ * Which counter a GL texture adds to: an asset texture, a render target (size-dependent), or a table standing in
+ * for a WebGPU storage buffer (the WebGL 2 renderer's data textures), which counts as buffer bytes.
  */
-export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureDesc, target = false): GlTexture {
+export type GlTextureCounter = 'texture' | 'target' | 'buffer';
+
+/**
+ * An immutable texture (texStorage2D, or texStorage3D for an array) left bound to its target on the active unit.
+ * `counter` names the byte counter it adds to (GlTextureCounter); a cube map counts six faces.
+ */
+export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureDesc, counter: GlTextureCounter = 'texture'): GlTexture {
   checkOpen(mem, desc.label);
   const gl = owner.gl, handle = gl.createTexture();
   if (handle === null) throw new EngineError(`${desc.label}: WebGL could not create a texture (context lost?)`);
-  const levels = desc.levels ?? 1;
-  gl.bindTexture(gl.TEXTURE_2D, handle);
-  gl.texStorage2D(gl.TEXTURE_2D, levels, desc.internalFormat, desc.width, desc.height);
+  const levels = desc.levels ?? 1, layers = desc.layers ?? 1, target = desc.target ?? gl.TEXTURE_2D;
+  gl.bindTexture(target, handle);
+  if (target === gl.TEXTURE_2D_ARRAY) gl.texStorage3D(target, levels, desc.internalFormat, desc.width, desc.height, layers);
+  else gl.texStorage2D(target, levels, desc.internalFormat, desc.width, desc.height);
+  const faces = target === gl.TEXTURE_CUBE_MAP ? 6 : layers;
   let w = desc.width, h = desc.height, bytes = 0;
   for (let l = 0; l < levels; l++) {
-    bytes += w * h * desc.bytesPerTexel;
+    bytes += w * h * desc.bytesPerTexel * faces;
     w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
   }
   const texture: GlTexture = {
-    label: desc.label, gl, handle, width: desc.width, height: desc.height, destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
+    label: desc.label, gl, handle, width: desc.width, height: desc.height, layers,
+    destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
   };
-  return record(mem, texture, target ? COUNT_TARGET : COUNT_TEXTURE, bytes);
+  return record(mem, texture, counter === 'target' ? COUNT_TARGET : counter === 'buffer' ? COUNT_BUFFER : COUNT_TEXTURE, bytes);
+}
+
+/**
+ * A renderbuffer (multisampled when `samples` > 1) left bound to RENDERBUFFER, counted as a render target:
+ * `bytesPerSample` × samples × width × height.
+ */
+export function createGlRenderbuffer(
+  owner: GlOwner, mem: GpuMemory, label: string, internalFormat: GLenum, width: number, height: number, samples: number, bytesPerSample: number,
+): GlRenderbuffer {
+  checkOpen(mem, label);
+  const gl = owner.gl, handle = gl.createRenderbuffer();
+  if (handle === null) throw new EngineError(`${label}: WebGL could not create a renderbuffer (context lost?)`);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, handle);
+  if (samples > 1) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, internalFormat, width, height);
+  else gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, width, height);
+  const rb: GlRenderbuffer = { label, gl, handle, width, height, samples, destroy: () => { if (!owner.lost) gl.deleteRenderbuffer(handle); } };
+  return record(mem, rb, COUNT_TARGET, width * height * Math.max(1, samples) * bytesPerSample);
 }
 
 /** IEEE 754 binary16 from a float (round to nearest even), for rgba16float uploads. */

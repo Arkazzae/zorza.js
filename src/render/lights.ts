@@ -51,11 +51,15 @@ const LIGHT_SPOT: u32 = ${LIGHT_SPOT}u;
 const LIGHT_DIRECTIONAL: u32 = ${LIGHT_DIRECTIONAL}u;
 `;
 
-export interface LightList {
+/**
+ * The scene's lights: the records (CPU copy) and B, the backend's copy (a storage buffer on WebGPU; WebGL 2 keeps
+ * none yet: its programs draw no lights). Code that only reads or writes the records takes LightList.
+ */
+export interface LightList<B = unknown> {
   readonly capacity: number;
   readonly f32: Float32Array;
   readonly u32: Uint32Array;
-  readonly buffer: GPUBuffer;
+  readonly buffer: B;
   count: number;
   /** Dirty light range [dirtyFirst, dirtyEnd) to upload. */
   dirtyFirst: number;
@@ -72,12 +76,18 @@ export interface LightList {
   readonly descs: (LightDesc | null)[];
 }
 
-export function createLightList(device: GPUDevice, mem: GpuMemory, capacity: number): LightList {
+export function createLightList(device: GPUDevice, mem: GpuMemory, capacity: number): LightList<GPUBuffer> {
+  const n = Math.max(1, capacity);
+  return createLightRecords(n, createBuffer(device, mem, 'lights', LIGHT_FLOATS * 4 * n, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST));
+}
+
+/** A light list of `capacity` records (at least 1) with `buffer` as the backend's copy. */
+export function createLightRecords<B>(capacity: number, buffer: B): LightList<B> {
   const n = Math.max(1, capacity);
   const f32 = new Float32Array(LIGHT_FLOATS * n);
   return {
     capacity: n, f32, u32: new Uint32Array(f32.buffer),
-    buffer: createBuffer(device, mem, 'lights', f32.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
+    buffer,
     count: 0, dirtyFirst: 0, dirtyEnd: 0,
     kind: new Uint8Array(n), wantsShadow: new Uint8Array(n), shadowView: new Int32Array(n).fill(-1),
     directional: new Int32Array(MAX_DIRECTIONAL), directionalCount: 0, descs: new Array<LightDesc | null>(n).fill(null),
@@ -179,7 +189,7 @@ export function setLightDirection(list: LightList, i: number, x: number, y: numb
 }
 
 /** Uploads the dirty light range only. */
-export function uploadLights(device: GPUDevice, list: LightList): void {
+export function uploadLights(device: GPUDevice, list: LightList<GPUBuffer>): void {
   if (list.dirtyEnd <= list.dirtyFirst) return;
   const bytes = LIGHT_FLOATS * 4;
   device.queue.writeBuffer(list.buffer, list.dirtyFirst * bytes, list.f32.buffer, list.dirtyFirst * bytes, (list.dirtyEnd - list.dirtyFirst) * bytes);
