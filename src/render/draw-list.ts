@@ -45,6 +45,13 @@ export interface DrawResources {
   geometry: GeometryTable;
   vertexBuffers: readonly (GPUBuffer | null)[];
   indexBuffers: readonly (GPUBuffer | null)[];
+  /**
+   * An editable scene's arena pages past page 0 (RFC 22), by GeometryTable.vertexSlot and indexSlot: page × 2 + layout
+   * or index format, so entries 0 and 1 are unused (page 0 is vertexBuffers and indexBuffers). Absent with one page.
+   */
+  vertexPages?: readonly (GPUBuffer | null)[];
+  secondaryPages?: readonly (GPUBuffer | null)[];
+  indexPages?: readonly (GPUBuffer | null)[];
   /** Shadow pipelines use the primary vertex buffer alone. */
   secondaryUv?: boolean;
   /** The streams of hooks that read mesh vertex attributes (hook-streams.ts); absent in a scene without such hooks. */
@@ -82,7 +89,8 @@ export function encodeDraws(
   enc.setBindGroup(0, r.frameBindGroup);
   enc.setBindGroup(2, r.drawBindGroup);
   const d = list.data, g = r.geometry;
-  let pipeline = -1, bindGroup = -1, layout = -1, indexFormat = -1, triangles = 0, morph = false, secondaryLayout = -1;
+  // The vertex and index slots bound (GeometryTable.vertexSlot, indexSlot): a row's layout and index format on page 0.
+  let pipeline = -1, bindGroup = -1, vertexSlot = -1, indexSlot = -1, triangles = 0, morph = false, secondarySlot = -1;
   for (let i = begin; i < end; i++) {
     const o = i * DRAW_FIELDS;
     const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
@@ -94,18 +102,18 @@ export function encodeDraws(
       const hs = r.hookStreams;
       if (hs !== undefined && p >= CUSTOM_VARIANT_FIRST) {
         const streams = hs.byHook[hs.customHook[((p - CUSTOM_VARIANT_FIRST) / BASE_VARIANTS) | 0]];
-        if (streams !== undefined) { enc.setVertexBuffer(1, streams[g.layout[geo]]!); secondaryLayout = -1; }
+        if (streams !== undefined) { enc.setVertexBuffer(1, streams[g.layout[geo]]!); secondarySlot = -1; }
       }
     }
     if (b !== bindGroup) { enc.setBindGroup(1, r.materialBindGroups[b]); bindGroup = b; }
-    const l = g.layout[geo];
-    if (l !== layout) { enc.setVertexBuffer(0, r.vertexBuffers[l]!); layout = l; }
-    if (r.secondaryUv === true && (g.features[geo] & FEATURE_SECONDARY_UV) !== 0 && secondaryLayout !== l) {
-      enc.setVertexBuffer(1, r.vertexBuffers[2 + l]!);
-      secondaryLayout = l;
+    const vs = g.vertexSlot[geo];
+    if (vs !== vertexSlot) { enc.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!); vertexSlot = vs; }
+    if (r.secondaryUv === true && (g.features[geo] & FEATURE_SECONDARY_UV) !== 0 && secondarySlot !== vs) {
+      enc.setVertexBuffer(1, (vs < 2 ? r.vertexBuffers[2 + vs] : r.secondaryPages![vs])!);
+      secondarySlot = vs;
     }
-    const f = g.indexFormat[geo];
-    if (f !== indexFormat) { enc.setIndexBuffer(r.indexBuffers[f]!, INDEX_FORMATS[f]); indexFormat = f; }
+    const is = g.indexSlot[geo];
+    if (is !== indexSlot) { enc.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, INDEX_FORMATS[is & 1]); indexSlot = is; }
     const n = d[o + D_INSTANCE_COUNT];
     enc.drawIndexed(g.indexCount[geo], n, g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
     triangles += (g.indexCount[geo] / 3) * n;

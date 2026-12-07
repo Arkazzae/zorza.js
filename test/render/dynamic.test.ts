@@ -34,7 +34,7 @@ function fakeContent(): { arena: MeshArena; materials: MaterialSet } {
   const arena = {
     submeshCount: new Uint16Array([1, 2]),
     firstGeometry: new Uint32Array([0, 1]),
-    geometry: { count: 3, material: new Uint32Array([0, 0, 1]), layout: new Uint8Array(3), indexCount: new Uint32Array([36, 60, 30]), features: new Uint32Array(3), morph: new Uint8Array(3) },
+    geometry: { count: 3, material: new Uint32Array([0, 0, 1]), layout: new Uint8Array(3), indexCount: new Uint32Array([36, 60, 30]), features: new Uint32Array(3), morph: new Uint8Array(3), vertexSlot: new Uint16Array(3), indexSlot: new Uint16Array(3) },
     meshInfo: new Float32Array(24).fill(1),
     bounds: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]),
     cullRadius: new Float32Array([1, 1]),

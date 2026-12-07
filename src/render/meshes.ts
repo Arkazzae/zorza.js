@@ -40,6 +40,13 @@ export interface GeometryTable {
   readonly features: Uint32Array;
   /** 1 when the mesh has morph targets (MeshDesc.morph): it draws with the morph variants and its records name a morph block. */
   readonly morph: Uint8Array;
+  /**
+   * The vertex buffer the row draws from: page × 2 + layout, an editable scene's arena being pages of buffers (RFC 22).
+   * The row's layout on page 0, which is the only page a scene built without SceneOptions.editable has.
+   */
+  readonly vertexSlot: Uint16Array;
+  /** The index buffer the row draws from: page × 2 + index format; the row's index format on page 0. */
+  readonly indexSlot: Uint16Array;
 }
 
 /** Per-mesh dequantisation, 12 floats per mesh. */
@@ -206,6 +213,7 @@ export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: numbe
     mesh: new Uint32Array(submeshTotal), layout: new Uint8Array(submeshTotal), indexFormat: new Uint8Array(submeshTotal),
     firstIndex: new Uint32Array(submeshTotal), indexCount: new Uint32Array(submeshTotal), baseVertex: new Int32Array(submeshTotal),
     material: new Uint32Array(submeshTotal), features: new Uint32Array(submeshTotal), morph: new Uint8Array(submeshTotal),
+    vertexSlot: new Uint16Array(submeshTotal), indexSlot: new Uint16Array(submeshTotal),
   };
   const firstGeometry = new Uint32Array(meshes.length);
   const twinGeometry = new Int32Array(meshes.length).fill(-1);
@@ -244,6 +252,8 @@ export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: numbe
       geometry.mesh[g] = i;
       geometry.layout[g] = layout;
       geometry.indexFormat[g] = fmt;
+      geometry.vertexSlot[g] = layout;
+      geometry.indexSlot[g] = fmt;
       geometry.firstIndex[g] = ibase + sm.firstIndex;
       geometry.indexCount[g] = sm.indexCount;
       geometry.baseVertex[g] = vbase + (sm.baseVertex ?? 0);
@@ -290,6 +300,8 @@ export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: numbe
         geometry.mesh[g] = i;
         geometry.layout[g] = geometry.layout[from];
         geometry.indexFormat[g] = geometry.indexFormat[from];
+        geometry.vertexSlot[g] = geometry.vertexSlot[from];
+        geometry.indexSlot[g] = geometry.indexSlot[from];
         geometry.firstIndex[g] = geometry.firstIndex[from];
         geometry.indexCount[g] = geometry.indexCount[from];
         geometry.baseVertex[g] = geometry.baseVertex[from];

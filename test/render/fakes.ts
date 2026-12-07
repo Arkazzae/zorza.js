@@ -68,7 +68,7 @@ export function fakeContent(submeshes: number[], blend: number[] = []): { arena:
   const arena = {
     submeshCount: Uint16Array.from(submeshes),
     firstGeometry,
-    geometry: { count: geometries, material, layout: new Uint8Array(geometries), indexCount, features: new Uint32Array(geometries), morph: new Uint8Array(geometries) },
+    geometry: { count: geometries, material, layout: new Uint8Array(geometries), indexCount, features: new Uint32Array(geometries), morph: new Uint8Array(geometries), vertexSlot: new Uint16Array(geometries), indexSlot: new Uint16Array(geometries) },
     meshInfo: new Float32Array(meshes * 12).fill(1),
     bounds: new Float32Array(meshes * 4).map((_, i) => (i % 4 === 3 ? 1 : 0)),
     cullRadius: new Float32Array(meshes).fill(1),
