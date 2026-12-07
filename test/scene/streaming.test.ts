@@ -433,6 +433,6 @@ test('the height policy: levels by projected pixels, a hysteresis band per trans
   assert.deepEqual([v(30, -1, -1, 2), v(230, -1, 1), v(Infinity, 2)], [1, 1, 0]);
   assert.equal(heightPolicy({ switchDown: [100], switchUp: [120] })({ region: 0, levels: 2, visible: false, distance: 1e6, height: 0, approach: 0, drawn: 1, pending: -1 }), 1, 'never released by default');
   assert.throws(() => heightPolicy({ switchDown: [100], switchUp: [90] }), /switchUp\[0\] is 90, not above switchDown\[0\] \(100\)/);
-  assert.throws(() => heightPolicy({ switchDown: [100, 120], switchUp: [130, 140] }), /transition 1 are not below/);
+  assert.throws(() => heightPolicy({ switchDown: [100, 120], switchUp: [130, 140] }), /switchDown\[1\] \(120\) is not below switchDown\[0\] \(100\)/);
   assert.throws(() => heightPolicy({ switchDown: [100], switchUp: [120], releaseBelow: 10, loadAbove: 5 }), /loadAbove \(5\) must be at or above releaseBelow \(10\)/);
 });

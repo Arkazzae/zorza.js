@@ -1,0 +1,99 @@
+// Packed tiles streamed into a scene: packLevel's records (encoded images, merged meshes, placed statics) through the
+// edit target and the scene editor. Tiles packed apart share their border image; the scene keeps one texture of it
+// per use while any tile drawing it stays, and none once they all go.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { openPack, packLevel, type Pack } from '../../src/asset/pack-reader.ts';
+import type { EditPlan } from '../../src/scene/edit-plan.ts';
+import { countReferences, ledgerFromContent } from '../../src/scene/edit-ledger.ts';
+import { createEditQueue, createSceneEditor, publishEdits, type EditApplier } from '../../src/scene/edits.ts';
+import { createEditStreamTarget, type StreamLevelContent } from '../../src/scene/stream-edits.ts';
+import { foliageGlb } from '../../bench/gen/compressed-pack.ts';
+import { buildPack } from '../../tools/pack/build.ts';
+import { GltfBuilder } from '../pack/fixtures.ts';
+import { rgbaPng } from '../pack/png-encode.ts';
+
+const pixels = (salt: number): Uint8Array => new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 13 + salt * 71) & 255));
+const BORDER = rgbaPng(8, 8, pixels(1));
+
+/** Tile k: a quad sampling the border as base colour and as ORM, and its own image as emissive. */
+function tile(k: number): Uint8Array {
+  const g = new GltfBuilder();
+  const border = g.texture(g.image(BORDER, 'image/png', 'border')), own = g.texture(g.image(rgbaPng(8, 8, pixels(10 + k)), 'image/png', `own${k}`));
+  const material = g.material({ name: `ground${k}`, pbrMetallicRoughness: { baseColorTexture: { index: border }, metallicRoughnessTexture: { index: border } }, emissiveTexture: { index: own }, emissiveFactor: [1, 1, 1] });
+  const quad = g.mesh({
+    name: `ground${k}`,
+    primitives: [{
+      attributes: {
+        POSITION: g.accessor([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], 'VEC3', { minMax: true }), NORMAL: g.accessor([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 'VEC3'),
+        TEXCOORD_0: g.accessor([0, 0, 1, 0, 1, 1, 0, 1], 'VEC2'),
+      },
+      indices: g.accessor([0, 2, 1, 0, 3, 2], 'SCALAR', { componentType: 5123 }), material,
+    }],
+  });
+  g.json.asset.extras = { name: `tile${k}` };
+  g.scene([g.node({ name: 'ground', mesh: quad })]);
+  return g.glb();
+}
+
+function scene() {
+  const queue = createEditQueue(), published: EditPlan[] = [];
+  const applier: EditApplier<EditPlan> = { prepare: (plan) => Promise.resolve(plan), publish: (p) => { published.push(p); }, discard: () => {} };
+  const editor = createSceneEditor(queue, ledgerFromContent({ textures: [], materials: [{ name: 'ground' }], meshes: [], statics: [] }), applier);
+  const settle = async (): Promise<void> => {
+    for (let k = 0; k < 4; k++) {
+      await new Promise((r) => setImmediate(r));
+      publishEdits(queue);
+    }
+  };
+  return { editor, published, settle };
+}
+
+const never = new AbortController().signal;
+
+test('tiles packed apart stream in through the editor, sharing their border image, and leave nothing behind', async () => {
+  const packs: Pack[] = await Promise.all([0, 1, 2, 3].map((k) => openPack(buildPack([{ file: `tile${k}.glb`, bytes: tile(k) }]).bytes)));
+  const levels: StreamLevelContent[] = await Promise.all(packs.map((p, k) => packLevel(p, [{ model: `tile${k}`, position: [(k % 2) * 10, 0, Math.floor(k / 2) * 10] }])));
+  // Encoded images, as a pack gives them.
+  assert.ok(levels[0].textures.every((t) => t.bytes !== undefined && t.mime === 'image/png'));
+  const s = scene(), target = createEditStreamTarget(s.editor);
+  // Tile 0 first, then the others together.
+  const first = target.show(0, 0, levels[0], -1, never);
+  await s.settle();
+  await first;
+  const rest = [1, 2, 3].map((k) => target.show(k, 0, levels[k], -1, never));
+  await s.settle();
+  await Promise.all(rest);
+  const added = s.published.flatMap((p) => p.addTextures.descs.map((t) => `${t.name}:${t.usage}`)).sort();
+  // The border once per use (colour, ORM) for all four tiles; each tile's own image once.
+  assert.deepEqual(added, ['border:baseColor', 'border:orm', 'own0:emissive', 'own1:emissive', 'own2:emissive', 'own3:emissive']);
+  const l = s.editor.published;
+  assert.equal(l.statics.size, 4);
+  const fresh = countReferences(l);
+  assert.deepEqual([l.meshRefs, l.materialRefs, l.textureRefs], [fresh.meshRefs, fresh.materialRefs, fresh.textureRefs]);
+  // Tile 0, which brought the border, goes: the border stays for the others.
+  const border = target.placement(1)!.textures;
+  const gone = target.hide(0, 0, never);
+  await s.settle();
+  await gone;
+  for (const t of border) assert.ok(s.editor.published.textures[t], `texture ${t} stays`);
+  // The rest go: nothing of the tiles is left.
+  const all = [1, 2, 3].map((k) => target.hide(k, 0, never));
+  await s.settle();
+  await Promise.all(all);
+  assert.deepEqual([s.editor.published.textures.filter(Boolean).length, s.editor.published.meshes.filter(Boolean).length, s.editor.published.statics.size], [0, 0, 0]);
+  assert.equal(target.shared.size, 0);
+});
+
+test('the compressed-texture example pack streams in as a level: a masked leaf sheet and a normal map', async () => {
+  const pack = await openPack(buildPack([{ file: 'foliage.glb', bytes: foliageGlb() }]).bytes);
+  const level = await packLevel(pack, [{ model: 'foliage', position: [0, 0, 0] }]);
+  const s = scene(), target = createEditStreamTarget(s.editor);
+  const shown = target.show(0, 0, level, -1, never);
+  await s.settle();
+  await shown;
+  const l = s.editor.published, p = target.placement(0)!;
+  assert.deepEqual(p.textures.map((t) => [l.textures[t]!.desc.name, l.textures[t]!.desc.usage]), [['leaf_sheet', 'baseColor'], ['bark_normal', 'normal']]);
+  assert.equal(l.statics.size, level.statics.length);
+  assert.equal(l.materials[p.materials[0]]!.desc.alphaMode, 'mask');
+});

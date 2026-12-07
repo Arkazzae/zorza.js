@@ -5,7 +5,7 @@ Plan row ["World streaming"](../development/plan-0.6.0.md) and milestone 9. A ga
 | Piece | Where | State |
 | --- | --- | --- |
 | Scheduler | `src/scene/streaming.ts` (`createWorldStreamer`, `distancePolicy`, `heightPolicy`) | Built; no public export until its scene side is |
-| Scene side | `src/scene/stream-edits.ts` (`createEditStreamTarget`) | Built and tested against RFC 22's editor; lands with it |
+| Scene side | `src/scene/stream-edits.ts` (`createEditStreamTarget`) | Built on RFC 22's editor (`src/scene/edits.ts`); no public export until the scene offers that editor |
 | Pack levels | `src/asset/pack-reader.ts` (`packLevel`, `PackContent.textureSources`) | Built, public in `zorzajs` and `zorzajs/asset` |
 
 ## Scheduler

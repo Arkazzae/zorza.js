@@ -25,6 +25,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { Camera } from './camera.ts';
+import { createLodPolicy, LOD_UNSET, selectLevel } from './lod.ts';
 
 export interface StreamRegionDesc {
   /** For messages. */
@@ -469,27 +470,14 @@ export interface HeightThresholds {
  * on it), and optionally none below `releaseBelow` pixels until it is back above `loadAbove`.
  */
 export function heightPolicy(t: HeightThresholds): StreamPolicy {
-  if (t === null || typeof t !== 'object' || !Array.isArray(t.switchDown) || !Array.isArray(t.switchUp)) fail('heightPolicy: expected { switchDown, switchUp }');
-  const n = t.switchDown.length;
-  if (t.switchUp.length !== n) fail(`heightPolicy: switchUp has ${t.switchUp.length} heights for ${n} transitions in switchDown`);
-  for (let k = 0; k < n; k++) {
-    const d = t.switchDown[k], u = t.switchUp[k];
-    if (!(d > 0 && d < Infinity)) fail(`heightPolicy: switchDown[${k}] is ${d}, not a positive number of pixels`);
-    if (!(u > d && u < Infinity)) fail(`heightPolicy: switchUp[${k}] is ${u}, not above switchDown[${k}] (${d})`);
-    if (k > 0 && !(d < t.switchDown[k - 1] && u < t.switchUp[k - 1])) fail(`heightPolicy: the thresholds of transition ${k} are not below those of transition ${k - 1}`);
-  }
+  if (t === null || typeof t !== 'object') fail('heightPolicy: expected { switchDown, switchUp }');
+  // The thresholds and their hysteresis are screen-space LOD's (lod.ts), with its checks and messages.
+  const lod = createLodPolicy(t);
   const releaseBelow = t.releaseBelow ?? 0, loadAbove = t.loadAbove ?? releaseBelow;
   if (!(releaseBelow >= 0 && loadAbove >= releaseBelow && loadAbove < Infinity)) fail(`heightPolicy: loadAbove (${loadAbove}) must be at or above releaseBelow (${releaseBelow})`);
-  const down = Float64Array.from(t.switchDown), up = Float64Array.from(t.switchUp);
   return (v) => {
-    const held = v.pending >= 0 ? v.pending : v.drawn, last = Math.min(n, v.levels - 1), h = v.height;
+    const held = v.pending >= 0 ? v.pending : v.drawn, last = Math.min(lod.levels, v.levels) - 1, h = v.height;
     if (held < 0 ? h <= loadAbove && loadAbove > 0 : h < releaseBelow) return -1;
-    let level = held < 0 ? 0 : Math.min(held, last);
-    if (level < last && h < down[level]) {
-      do level++; while (level < last && h < down[level]);
-    } else if (held >= 0) {
-      while (level > 0 && h > up[level - 1]) level--;
-    }
-    return level;
+    return Math.min(last, selectLevel(lod, held < 0 ? LOD_UNSET : Math.min(held, last), h));
   };
 }
