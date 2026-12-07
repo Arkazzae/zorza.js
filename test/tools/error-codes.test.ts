@@ -2,7 +2,8 @@
 // with the file's lines (and, where the code fits, columns) kept; anything else stays; codes are stable and unique.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { errorCode, errorSites, errorTable, errorsDoc, productionModule, transformAssert, transformErrors } from '../../tools/error-codes.ts';
+import { readFileSync } from 'node:fs';
+import { ERRORS_DOC, errorCode, errorSites, errorTable, errorsDoc, productionModule, transformAssert, transformErrors } from '../../tools/error-codes.ts';
 
 const SOURCE = `import { assert, EngineError, fail } from '../core/assert.ts';
 export function f(i: number, m: { name: string }, a: number, b: number, msg: string): void {
@@ -80,4 +81,7 @@ test('every message of the sources has a code no other text shares, and the tabl
   assert.ok(table.size > 1000, `${table.size} codes`);
   const doc = errorsDoc(table);
   for (const code of table.keys()) assert.ok(doc.includes(`<a id="${code.toLowerCase()}"></a>\`${code}\``), code);
+  // The committed table is the one a shipped EngineError links to: a moved or edited message must be in it.
+  const committed = readFileSync(new URL(`../../${ERRORS_DOC}`, import.meta.url), 'utf8');
+  assert.ok(committed === doc, `${ERRORS_DOC} is out of date: run node tools/error-codes.ts --docs`);
 });
