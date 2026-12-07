@@ -10,6 +10,7 @@ import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { EDITABLE_MATERIALS, type RenderScene } from '../../src/render/renderer.ts';
 import type { SceneEdit } from '../../src/scene/edits.ts';
 import { countDynamicReferences } from '../../src/scene/edit-references.ts';
+import { liveSlot } from '../../src/render/dynamic-draws.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const panel = buildMesh({
@@ -220,6 +221,55 @@ test('webgpu: the room counts live materials, and an edit that fails keeps the s
     engine.frame(scene, camera, 64);
     await done;
     assert.deepEqual([gpu.edits!.freeGroups, gpu.edits!.groupUsers.slice(0, 2), gpu.materials.keys!.size], [[1], [1, 0], 1]);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: a spawn into a released instance slot does not keep items drawn with a material whose slot another took', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content([pixels('base', 2)], [BASE]), { editable: true, keepMergedSources: true });
+    const gpu = scene.internal;
+    let t = 0;
+    const publish = async (edit: SceneEdit): Promise<void> => {
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      await done;
+    };
+    /** The sort key and blend flag of the first item of instance `h`. */
+    const item = (h: number): [number, number] => {
+      const it = gpu.dynamic.firstItem[liveSlot(gpu.dynamic, h)];
+      return [gpu.dynamic.itemKey[it], gpu.dynamic.itemBlend[it]];
+    };
+    // An opaque material in slot 1, drawn by an instance that goes, and then released.
+    const a = scene.edit();
+    const opaque = a.addMaterials([{ name: 'opaque', unlit: true, baseColorTexture: 0 }]);
+    await publish(a);
+    scene.despawn(scene.spawn(0, { materials: [opaque] }));
+    engine.frame(scene, camera, t += 16);
+    const r = scene.edit();
+    r.release({ materials: [opaque] });
+    await publish(r);
+    // A blended one takes slot 1; a spawn of the same mesh with it gets the released instance slot back.
+    const b = scene.edit();
+    const blend = b.addMaterials([{ name: 'glaze', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }]);
+    await publish(b);
+    assert.equal(gpu.materialSlot![blend], 1);
+    const h = scene.spawn(0, { materials: [blend] });
+    // What a fresh scene's spawn of it gives.
+    const fresh = await engine.createScene(content([pixels('base', 2)], [BASE, { name: 'glaze', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] }]), { keepMergedSources: true });
+    const want = fresh.spawn(0, { materials: [1] });
+    const it = fresh.internal.dynamic.firstItem[liveSlot(fresh.internal.dynamic, want)];
+    assert.deepEqual(item(h), [fresh.internal.dynamic.itemKey[it], fresh.internal.dynamic.itemBlend[it]]);
+    fresh.destroy();
+    engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.gpuErrors, 0);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {

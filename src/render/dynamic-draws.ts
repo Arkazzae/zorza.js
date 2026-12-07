@@ -963,6 +963,20 @@ function pushFree(set: DynamicSet, slot: number): void {
   set.freeCount++;
 }
 
+/**
+ * Lets no released slot keep its items for a later spawn (itemsMatch compares an item's geometry row and material
+ * word): a scene edit released materials, and a later one may give a released material's slot (SceneCore.materialSlot)
+ * to another, whose keys, variant and blend state the items would not hold. Each such slot's next spawn writes its
+ * items afresh, as one of another kind does. One pass over the free queues.
+ */
+export function forgetReleasedItems(set: DynamicSet): void {
+  const info = set.slotInfo;
+  for (let b = 0; b < set.sigCount; b++) {
+    // An epoch of −1, which no count of rebuilds equals; bit 0 is kept.
+    for (let slot = set.sigHead[b]; slot >= 0; slot = info[slot * SLOT_INFO + S_NEXT]) info[slot * SLOT_INFO + S_STATE] |= -2;
+  }
+}
+
 /** Takes the oldest free slot of bucket b (which must hold one). */
 function popFree(set: DynamicSet, b: number): number {
   const slot = set.sigHead[b], o = slot * SLOT_INFO, next = set.slotInfo[o + S_NEXT];

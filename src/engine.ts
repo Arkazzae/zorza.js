@@ -45,7 +45,7 @@ import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles
 import {
   checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markFieldsRange, markStretchedRange, setDynamicField,
   setDynamicMorphWeights, setDynamicScale,
-  setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
+  forgetReleasedItems, setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -854,7 +854,11 @@ function wrapScene(
 function createEditor(backend: RenderBackend, internal: SceneCore, content: SceneContent, queue: EditQueue): SceneEditor {
   const applier: EditApplier<PreparedEdit> = {
     prepare: (plan) => backend.prepareEdit(internal, plan),
-    publish: (prepared, plan) => backend.publishEdit(internal, prepared, plan),
+    publish: (prepared, plan) => {
+      backend.publishEdit(internal, prepared, plan);
+      // A released material's slot may go to another material: no released instance slot keeps items drawn with it.
+      if (plan.release.materials.length > 0) forgetReleasedItems(internal.dynamic);
+    },
     discard: (prepared) => backend.discardEdit(prepared),
     uploadBytes: (prepared) => prepared.uploadBytes,
   };
