@@ -187,7 +187,16 @@ Status (Apple M5, Chrome 158.0.8127.36, other GPU work running, so no timing is 
 
 The judge sees the distortion: each engine's distorted frame differs from its own control by a mean of 16.0–17.1 and a local 47.6–59.0, against limits of 6.17 and 18.46. Zorza's control fails against the distorted references. The same control distorted on the CPU passes against them (three.js 1.66–1.67 / 13.07–13.12, Babylon.js 3.12–3.13 / 8.00–8.17), so the three engines draw the same function. Mirrored in y, it fails (mean 11.6–19.5): an engine that read uv with its origin at the bottom would not pass.
 
-The resource census at frame 180 (`--census`) counts render passes per frame, control → distort: Zorza 2 → 2, three.js 2 → 2, Babylon.js 1 → 3. Zorza's hook runs in its output pass and three.js samples the scene pass in its own output pass, so neither adds a pass; Babylon.js's post process adds its input target's pass and its own. Zorza uploads 16 more bytes a frame, the hook's parameter block. Timing waits for a quiet machine.
+The resource census at frame 180 (`--census`) counts render passes per frame, control → distort: Zorza 2 → 2, three.js 2 → 2, Babylon.js 1 → 3. Zorza's hook runs in its output pass and three.js samples the scene pass in its own output pass, so neither adds a pass; Babylon.js's post process adds its input target's pass and its own. Zorza uploads 16 more bytes a frame, the hook's parameter block.
+
+Timing on the quiet Linux host above, at `f442aea` (`--strict`, 3 repetitions, all launches clean), 1920×1080 uncapped, median (range), ms:
+
+| Variant | Zorza GPU | three.js GPU | Babylon.js GPU | Zorza CPU | three.js CPU | Babylon.js CPU |
+|---|---|---|---|---|---|---|
+| control | 0.50 (0.47–0.50) | 0.41 (0.41–0.41) | 0.30 (0.30–0.30) | 0.078 | 2.681 | 5.952 |
+| distort | 0.56 (0.52–0.56) | 0.42 (0.41–0.42) | 0.40 (0.40–0.41) | 0.081 | 1.614 | 5.884 |
+
+The distortion costs Zorza 0.06 ms of GPU time inside its output pass, three.js 0.01 ms and Babylon.js 0.10 ms. Zorza's CPU time is 20–76× lower; its GPU time for the frame is the highest, which is under investigation on the same host.
 
 ### Glass benchmark (S13)
 
@@ -388,15 +397,15 @@ A change below 0.1% of the compared pixels is no motion and scores 0, so a shado
 node tools/bench.ts --scenes sway --look-parity --res 1920x1080 --out s16-gate2
 ```
 
-Status (Apple M5, Chrome 158.0.8127.36, other GPU work running, so no timing is published). At 1920×1080 the references qualify at all three frames, and Zorza passes the deformation gate at all three. At frame 420 Zorza's colour against Babylon.js fails:
+Status at `4727c6e` (Apple M5, Chrome 158.0.8127.36): look parity at 1920×1080 passes at frames 60, 180 and 420. Before that commit Zorza's thin cards cast less than half the card-on-card shadow the references do, and frame 420's colour against Babylon.js failed (local 21.07); `4727c6e` fixes the WebGPU shadow filter and bias, and the change masks moved to the references:
 
-| Frame | Change, Zorza ↔ three.js | Change, Zorza ↔ Babylon.js | Change, references | Colour local outside shadow edges: Zorza ↔ three.js / Babylon.js / references | Verdict |
-|---:|---:|---:|---:|---:|---|
-| 60 | 85.9% / 0.843 | 86.4% / 0.853 | 93.8% / 0.893 | 5.33 / 14.37 / 12.44 | agrees |
-| 180 | 90.4% / 0.914 | 85.8% / 0.860 | 92.3% / 0.888 | 6.67 / 16.36 / 14.25 | agrees |
-| 420 | 88.5% / 0.847 | 88.2% / 0.845 | 92.7% / 0.884 | 5.58 / 21.07 / 8.50 | differs |
+| Frame | Change, Zorza ↔ three.js | Change, Zorza ↔ Babylon.js | Change, references | Changed px (Zorza / three.js / Babylon.js) | Colour, Zorza ↔ three.js / Babylon.js (mean / local) | Verdict |
+|---:|---:|---:|---:|---:|---:|---|
+| 60 | 95.6% / 0.947 | 94.1% / 0.917 | 93.8% / 0.893 | 82,529 / 96,613 / 96,920 | 1.80 / 4.87, 4.54 / 11.51 | agrees |
+| 180 | 97.0% / 0.972 | 92.2% / 0.904 | 92.3% / 0.888 | 76,059 / 84,762 / 95,188 | 1.93 / 5.28, 4.40 / 12.32 | agrees |
+| 420 | 96.7% / 0.945 | 94.1% / 0.914 | 92.7% / 0.884 | 106,294 / 119,394 / 120,629 | 1.54 / 5.30, 4.49 / 10.04 | agrees |
 
-The failing tile at frame 420 (1536, 704) is mid-distance foliage. Babylon.js draws faint self-shadow stripes on the card faces there, three.js fewer, and Zorza none. Zorza's change mask is about 30% smaller than the references' (62–86 thousand pixels against 85–121 thousand). It shadows about 30% fewer pixels in the `hook=0` frames too, so its thin-card shadow is lighter and softer. Both readings depend on how each engine shadows thin cards, which is still under investigation.
+Zorza agrees with each reference on the change at least as well as the references agree with each other. Shadow-mask agreement, reported only: Zorza and three.js 97.2–98.7%, Zorza and Babylon.js 94.4–96.6%, the references 92.9–96.4%.
 
 Negative controls on the same captures:
 
@@ -406,16 +415,17 @@ Negative controls on the same captures:
 
 Before the corridor (`--out s16-gate`, 40,000 cards), frame 420 was a reference disagreement: three.js and Babylon.js differed by 21.72 local where a card 2.9 m from the camera filled the bottom-right tile with acne.
 
-Zorza's cost, by variant, measured on the earlier 40,000-card field: 1920×1080, GPU ms, median of 3 dirty launches.
+Timing on a quiet Linux host at `f442aea`, before the shadow fix (AMD Ryzen 9 9900X, Radeon R9700 on RADV, Chrome 158.0.8127.107, Xvfb per launch; `--strict`, 3 repetitions, all launches clean): 1920×1080 uncapped, median (range), ms.
 
-| Variant | GPU ms |
-| --- | --- |
-| hook, shadows | 5.08 (4.00–6.60) |
-| hook, no shadows | 2.08 |
-| no hook, shadows | 2.27 |
-| no hook, no shadows | 2.46 |
+| Variant | Zorza GPU | three.js GPU | Babylon.js GPU | Zorza CPU | three.js CPU | Babylon.js CPU |
+|---|---|---|---|---|---|---|
+| sway | 0.84 (0.81–0.84) | 0.59 (0.59–0.60) | 1.20 (1.20–1.20) | 0.446 | 0.627 | 2.046 |
+| sway:hook=0 | 0.55 (0.54–0.55) | 0.62 (0.62–0.62) | 0.73 (0.72–0.73) | 0.279 | 0.485 | 0.850 |
+| sway:shadows=0 | 0.46 (0.45–0.47) | 0.32 (0.31–0.34) | 0.26 (0.25–0.26) | 0.125 | 0.196 | 0.321 |
 
-The vertex hook's cost in the main pass is within the noise. A shadow-casting animated hook stops the static shadow cache, so every cascade is redrawn every frame, which costs about 3 ms for 40,000 alpha-masked cards.
+The deformation adds 0.29 ms of GPU time in Zorza, −0.03 ms in three.js and 0.47 ms in Babylon.js. Zorza's CPU time is the lowest in every variant; its GPU time is the highest without shadows, which is under investigation.
+
+A shadow-casting animated hook stops Zorza's static shadow cache, so every cascade is redrawn every frame.
 
 ### Shared closed-form particles
 
