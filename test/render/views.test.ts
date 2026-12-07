@@ -191,3 +191,45 @@ test('an edit cannot add or replace a view target texture', async () => {
   const { EDIT_DESC_CHECKS } = await import('../../src/render/edit-checks.ts');
   assert.throws(() => EDIT_DESC_CHECKS.texture({ name: 't', target: { width: 64, height: 64 } } as never, 3), /texture 3: .*cannot be a view target/);
 });
+
+test('each view keeps its own chunk order: two far-apart cameras in turn sort in linear time, the scene\'s order untouched', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine } = await engineOn(fake);
+    const n = 64;
+    const statics = Array.from({ length: n }, (_, i) => ({ mesh: 0, position: [i * 8, 0, 0] }));
+    const scene = await engine.createScene(content(statics as SceneContent['statics']), { mergeStatics: false, chunkSize: 4 });
+    const internal = (scene as unknown as { internal: { chunkSortShifts: number; chunkOrder: Int32Array; world: { chunkCount: number } } }).internal;
+    assert.equal(internal.world.chunkCount, n);
+    // A at the row's low end looking along it, B at its high end looking back: each one's order is the other's reversed.
+    const a = engine.createCamera(), b = engine.createCamera();
+    lookAt(a, -40, 2, 0, 600, 0, 0);
+    lookAt(b, n * 8 + 40, 2, 0, -600, 0, 0);
+    engine.frame(scene, a, 0);
+    const own = Int32Array.from(internal.chunkOrder);
+    const views = await engine.prepareViews(scene, [
+      { camera: a, rect: { x: 0, y: 0, width: 32, height: 48 } },
+      { camera: b, rect: { x: 32, y: 0, width: 32, height: 48 } },
+    ]);
+    // The first frame turns B's copy of A's order round (quadratic once); after it each view's order is its own.
+    engine.frameViews(scene, views, 16);
+    const perFrame: number[] = [];
+    for (let f = 0; f < 6; f++) {
+      const before = internal.chunkSortShifts;
+      engine.frameViews(scene, views, 32 + f * 16);
+      perFrame.push(internal.chunkSortShifts - before);
+    }
+    // A shared order re-sorted between the cameras moves about n² / 2 = 2048 entries per view; each its own, none.
+    assert.ok(perFrame.every((s) => s <= n), `moves per frame ${perFrame.join(', ')}`);
+    assert.deepEqual([...internal.chunkOrder], [...own], 'frame()\'s order is left as frame() left it');
+    const before = internal.chunkSortShifts;
+    engine.frame(scene, a, 200);
+    assert.equal(internal.chunkSortShifts - before, 0, 'and frame() finds it sorted for its camera');
+    assert.equal(engine.stats.lateCompiles, 0);
+    views.release();
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});

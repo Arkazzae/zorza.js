@@ -53,6 +53,12 @@ interface ViewSlot {
   readonly r: Renderer;
   readonly dest: { width: number; height: number; x: number; y: number; mask: number; texture: GPUTexture | null; clear: boolean };
   readonly history: ViewHistory;
+  /**
+   * The view's own order of the static chunks, nearest its camera first as of its last frame, and their distance keys
+   * (renderer.ts sortChunksNearFirst): each camera starts its sort from its own nearly sorted order, so it stays linear
+   * however far apart the cameras are. renderViews lends them to the scene while the view draws.
+   */
+  order: { chunkOrder: Int32Array; chunkKey: Float32Array };
 }
 
 export interface RenderViews {
@@ -135,6 +141,7 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, r
     r: view,
     dest: { width: rect.width, height: rect.height, x: rect.x, y: rect.y, mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, clear: false },
     history: { frames: 0 },
+    order: { chunkOrder: Int32Array.from(scene.chunkOrder), chunkKey: new Float32Array(scene.chunkKey.length) },
   };
 }
 
@@ -166,7 +173,16 @@ export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void
     d.clear = spec.destination === CANVAS && firstCanvas;
     if (spec.destination === CANVAS) firstCanvas = false;
     shareLut(r.post, slot.r.post);
-    renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
+    // The view's chunk order in place of the scene's (a single-camera frame's), then back: a sort that reallocates for a
+    // new chunk count leaves its arrays with the view.
+    const sceneOrder = scene.chunkOrder, sceneKey = scene.chunkKey, own = slot.order;
+    scene.chunkOrder = own.chunkOrder; scene.chunkKey = own.chunkKey;
+    try {
+      renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
+    } finally {
+      own.chunkOrder = scene.chunkOrder; own.chunkKey = scene.chunkKey;
+      scene.chunkOrder = sceneOrder; scene.chunkKey = sceneKey;
+    }
     slot.history.frames++;
     draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
   }

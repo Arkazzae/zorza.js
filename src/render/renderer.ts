@@ -333,6 +333,8 @@ export interface RenderScene {
    */
   chunkOrder: Int32Array;
   chunkKey: Float32Array;
+  /** Moves the chunk order's insertion sort made since the scene was built (sortChunksNearFirst): a test reads it. */
+  chunkSortShifts: number;
   readonly blendDistance: Float32Array;
   readonly dynamic: DynamicSet<WebGpuDynamicStores>;
   readonly hasBlendedGlass: boolean;
@@ -793,7 +795,7 @@ async function buildRenderScene(
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter,
-    chunkOrder: Int32Array.from({ length: world.chunkCount }, (_, i) => i), chunkKey: new Float32Array(world.chunkCount),
+    chunkOrder: Int32Array.from({ length: world.chunkCount }, (_, i) => i), chunkKey: new Float32Array(world.chunkCount), chunkSortShifts: 0,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
     dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
@@ -899,14 +901,17 @@ function sortChunksNearFirst(scene: RenderScene, ex: number, ey: number, ez: num
     scene.chunkKey = new Float32Array(count);
   }
   const order = scene.chunkOrder, key = scene.chunkKey, center = scene.chunkCenter;
+  let shifts = 0;
   for (let i = 0; i < count; i++) {
     const c = order[i];
     const dx = center[c * 3] - ex, dy = center[c * 3 + 1] - ey, dz = center[c * 3 + 2] - ez;
     const d = ortho ? dx * fx + dy * fy + dz * fz : dx * dx + dy * dy + dz * dz;
     let j = i;
     while (j > 0 && key[j - 1] > d) { order[j] = order[j - 1]; key[j] = key[j - 1]; j--; }
+    shifts += i - j;
     order[j] = c; key[j] = d;
   }
+  scene.chunkSortShifts += shifts;
 }
 
 /** Per view target: the union of the visibility bits of the statics with a submesh drawn by a material sampling it. */
