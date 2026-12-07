@@ -17,7 +17,7 @@ import { dropProgram, finishProgram, programsSettled, startProgram, type Started
 import {
   FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, type ForwardGlslOptions,
 } from '../../../shaders/gl/forward.glsl.ts';
-import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/bloom.glsl.ts';
+import { GLASS_MIP_FRAGMENT_GLSL } from '../../../shaders/gl/down13.glsl.ts';
 import { OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import { PostStruct } from '../post-settings.ts';
 import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
@@ -117,7 +117,7 @@ export interface GlPrograms {
   /** The same for scenes with a custom environment, whose lit programs differ (ForwardGlslOptions.customEnvironment). */
   readonly customVariants: GlVariant[];
   /**
-   * The glass mip pass (bloom.glsl.ts GLASS_MIP_FRAGMENT_GLSL), linked by the first scene with rough glass (startVariants
+   * The glass mip pass (down13.glsl.ts GLASS_MIP_FRAGMENT_GLSL), linked by the first scene with rough glass (startVariants
    * `glassMip`), its source at UNIT_OPAQUE_COLOR; null before.
    */
   glassMip: WebGLProgram | null;

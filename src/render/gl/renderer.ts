@@ -41,7 +41,7 @@ import {
   UNIT_CLEARCOAT, UNIT_CLEARCOAT_NORMAL, UNIT_CLEARCOAT_ROUGHNESS, UNIT_HOOK_TEXTURES, UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
-import { PARTICLE_UNITS } from '../../../shaders/gl/particles.glsl.ts';
+import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import type { ParticleStats } from '../stats.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -75,8 +75,9 @@ import { SHADOW_CONSTANT_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
 import { createGlEnvironmentStore, type GlEnvironmentStore } from './environments.ts';
-import { createGlBloom, deleteGlBloom, drawGlBloom, fitGlBloom, type GlBloom } from './bloom.ts';
-import { createGlDof, deleteGlDof, drawGlDof, fitGlDof, type GlDof } from './dof.ts';
+// Bloom with auto exposure and depth of field load with the first scene or frame that turns them on (loadPost).
+import type { GlBloom } from './bloom.ts';
+import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import { bindVao, buildGlScene, pointVao, type GlRenderScene, type GlSceneHost } from './scene.ts';
@@ -219,6 +220,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
   let opaqueSampler: WebGLSampler | null = null, mipSampler: WebGLSampler | null = null, particleSampler: WebGLSampler | null = null;
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
+  // Their modules (gl/bloom.ts, gl/dof.ts), once loaded: a start that never turns them on fetches neither.
+  let bloomModule: typeof import('./bloom.ts') | null = null, dofModule: typeof import('./dof.ts') | null = null;
+  let released = false;
   // Screen hooks (gl/screen-hooks.ts): the engine's by name, and the output program each was composed into.
   const screenHooks = new Map<string, ScreenHookDef>(), screenPrograms = new Map<string, WebGLProgram>();
 
@@ -245,8 +249,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     environments?.close(record.lost);
     environments = null;
     deleteGlPrograms(programs, record.lost);
-    if (bloom !== null) deleteGlBloom(bloom, record.lost);
-    if (dof !== null) deleteGlDof(dof, record.lost);
+    if (bloom !== null) bloomModule!.deleteGlBloom(bloom, record.lost);
+    if (dof !== null) dofModule!.deleteGlDof(dof, record.lost);
     samplers.clear();
     screenPrograms.clear();
     opaqueLevels.length = 0;
@@ -357,11 +361,32 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     const dynresConfig: DynResConfig = { minScale: Math.min(knobs.minRenderScale, maxScale), maxScale, targetMs: 14 };
     const dynres = createDynRes(maxScale);
     let scale = maxScale, dynresOn = false;
-    // Bloom and auto exposure (post-chain.ts): programs linked now, the chain allocated the first frame either is on.
-    bloom = floatColor && knobs.bloomMips > 0 ? createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent) : null;
-    // Depth of field (post-chain.ts): where the tier allows it, as on WebGPU, and with float colour targets.
-    dof = floatColor && knobs.depthOfField ? createGlDof(gl) : null;
-    const postFlags = GL_POST_FLAGS | (bloom !== null ? FLAG_BLOOM | FLAG_AUTO_EXPOSURE : 0) | (dof !== null ? FLAG_DOF : 0);
+    // Bloom and auto exposure (post-chain.ts) with float colour targets, and depth of field where the tier allows it, as
+    // on WebGPU. Their modules load and their programs link the first time a scene loads or a frame draws with one on
+    // (loadPost); the chain is allocated the first frame either is on.
+    const canBloom = floatColor && knobs.bloomMips > 0, canDof = floatColor && knobs.depthOfField;
+    const postFlags = GL_POST_FLAGS | (canBloom ? FLAG_BLOOM | FLAG_AUTO_EXPOSURE : 0) | (canDof ? FLAG_DOF : 0);
+    let postLoading: Promise<void> = Promise.resolve();
+    let postFailed = false;
+    /**
+     * Loads bloom (with auto exposure) and depth of field where asked for and drawable, and links their programs; one
+     * load at a time, each once. A failure is reported once and leaves the effect off.
+     */
+    function loadPost(wantBloom: boolean, wantDof: boolean): Promise<void> {
+      const needBloom = wantBloom && canBloom && bloom === null, needDof = wantDof && canDof && dof === null;
+      if ((!needBloom && !needDof) || postFailed) return postLoading;
+      postLoading = postLoading.then(async () => {
+        if (needBloom && bloomModule === null) bloomModule = await import('./bloom.ts');
+        if (needDof && dofModule === null) dofModule = await import('./dof.ts');
+        if (released || record.lost) return;
+        if (needBloom && bloom === null) bloom = bloomModule!.createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent);
+        if (needDof && dof === null) dof = dofModule!.createGlDof(gl);
+      }).catch((error: unknown) => {
+        postFailed = true;
+        record.report(`engine.post: bloom or depth of field could not load (${error instanceof Error ? error.message : String(error)})`);
+      });
+      return postLoading;
+    }
     let exposureWasOn = false;
     const unusedPost: UnusedPost[] = [];
     if (!floatColor) {
@@ -472,7 +497,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     }
 
     /**
-     * glass-mip-pass.ts executeGlassMipChain: each level of opaqueColor from the one above (bloom.glsl.ts
+     * glass-mip-pass.ts executeGlassMipChain: each level of opaqueColor from the one above (down13.glsl.ts
      * GLASS_MIP_FRAGMENT_GLSL). GL has no single-level views, so the source is chosen by the texture's base and largest
      * level, which leave out the level drawn (no feedback loop), and are restored for the glass. Leaves the scene
      * target bound at the render size with depth testing on, as part B starts.
@@ -717,14 +742,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     let view: GlViewDestination | null = null;
     const outputOrigins = new Map<WebGLProgram, { origin: WebGLUniformLocation | null; top: WebGLUniformLocation | null }>();
 
+    /** A view's bloom and depth of field: the engine's programs with a chain of the view's own, made at its first frame. */
+    const viewBloom = (b: GlBloom): GlBloom => ({ ...b, levels: [], framebuffers: [], width: 0, height: 0, canvasWidth: 0, canvasHeight: 0, state: [], stateFramebuffers: [], current: 0 });
+    const viewDof = (d: GlDof): GlDof => ({ ...d, textures: [], framebuffers: [], canvasWidth: 0, canvasHeight: 0, depth: null, depthFramebuffer: null });
+
     /** A view's own targets, framebuffers and post state; the programs are the engine's. */
     function createViewState(viewMem: GpuMemory): GlViewState {
       const fbo = (): WebGLFramebuffer => gl.createFramebuffer() ?? fail('WebGL could not create a view framebuffer (context lost?)');
       return {
         mem: viewMem, drawFbo: fbo(), resolveFbo: fbo(), opaqueFbo: fbo(), opaqueDepthFbo: fbo(), targetFbo: null, exposureWasOn: false,
         targets: { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels: [], opaqueBytes: 0, opaqueDepth: null },
-        bloom: bloom === null ? null : { ...bloom, levels: [], framebuffers: [], width: 0, height: 0, canvasWidth: 0, canvasHeight: 0, state: [], stateFramebuffers: [], current: 0 },
-        dof: dof === null ? null : { ...dof, textures: [], framebuffers: [], canvasWidth: 0, canvasHeight: 0, depth: null, depthFramebuffer: null },
+        bloom: bloom === null ? null : viewBloom(bloom),
+        dof: dof === null ? null : viewDof(dof),
       };
     }
 
@@ -751,6 +780,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
       dest.targetFbo = state.targetFbo;
+      // Bloom or depth of field loaded after the view was made (loadPost): the view takes them now.
+      if (state.bloom === null && bloom !== null) state.bloom = viewBloom(bloom);
+      if (state.dof === null && dof !== null) state.dof = viewDof(dof);
       swapViewState(state);
       view = dest;
       try {
@@ -915,10 +947,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // exposure, which need scene-linear colour, are off (post-chain.ts preparePost).
       const display = scene.fog !== null && scene.fog.space === 'srgb';
       if (display) flags = (flags & ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) | FLAG_DISPLAY_COLOR;
+      // An effect whose programs have not loaded yet is left out of this frame, and loaded for the next ones.
+      if ((flags & (FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) !== 0 && bloom === null) { void loadPost(true, false); flags &= ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE); }
+      if ((flags & FLAG_DOF) !== 0 && dof === null) { void loadPost(false, true); flags &= ~FLAG_DOF; }
       const bloomOn = (flags & FLAG_BLOOM) !== 0, exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0, dofOn = (flags & FLAG_DOF) !== 0;
       // A view into a texture copies its scene colour out with no post chain (as on WebGPU): nothing to fit.
-      if ((bloomOn || exposureOn) && !intoTexture) fitGlBloom(record, frameMem, bloom!, w, h, colorFormat, colorBytes);
-      if (dofOn && !intoTexture) fitGlDof(record, frameMem, dof!, w, h, targets.width, targets.height);
+      if ((bloomOn || exposureOn) && !intoTexture) bloomModule!.fitGlBloom(record, frameMem, bloom!, w, h, colorFormat, colorBytes);
+      if (dofOn && !intoTexture) dofModule!.fitGlDof(record, frameMem, dof!, w, h, targets.width, targets.height);
       const pf = postFrame;
       pf.bloomWidth = bloom !== null ? bloom.width : 0; pf.bloomHeight = bloom !== null ? bloom.height : 0;
       pf.exposureReset = exposureOn && !exposureWasOn;
@@ -1040,9 +1075,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       }
       gl.bindVertexArray(emptyVao);
       const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
-      if (dofOn && !intoTexture) drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
+      if (dofOn && !intoTexture) dofModule!.drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
       if ((bloomOn || exposureOn) && !intoTexture) {
-        drawGlBloom(bloom!, targets.color!.handle, sceneSampler!, bloomOn, exposureOn, Math.min(1, Math.max(0, ps.bloomRadius)), reps);
+        bloomModule!.drawGlBloom(bloom!, targets.color!.handle, sceneSampler!, bloomOn, exposureOn, Math.min(1, Math.max(0, ps.bloomRadius)), reps);
       }
 
       // The output pass: the scene (upscaled and sharpened below full scale), depth of field, the bloom mix, vignette, exposure (with
@@ -1170,6 +1205,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         lutNeutral = next === null;
       },
       async createScene(content, options: SceneOptions = {}) {
+        // Effects engine.post has on when the scene loads are ready for its first frame.
+        await loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField);
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
         // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
         // The hook modules load only for a scene with a screen hook or its parameters (hook-tools.ts).
@@ -1236,6 +1273,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         releaseScope(scene.mem);
       },
       release() {
+        released = true;
         releaseScope(mem);
         deleteObjects();
         destroyGl(record);

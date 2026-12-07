@@ -16,23 +16,13 @@ import { CURVE_SAMPLES, ParticleFrameStruct, ParticleKindStruct } from '../../sr
 import { LightStruct } from '../../src/render/lights.ts';
 import { glslBlock, glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VIEW_GLSL } from './common.glsl.ts';
-import { FORWARD_UNITS } from './forward.glsl.ts';
 import TONEMAP_GLSL from './tonemap.glsl.ts';
+import { UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE } from './particle-units.glsl.ts';
 
-/** Uniform block bindings of the particle programs (past the frame's, the post's and the line sets'). */
-export const PARTICLE_KIND_BINDING = 3;
-export const PARTICLE_CLOCK_BINDING = 4;
-
-/**
- * Texture units of the particle programs, past the forward programs' and the output pass's (renderer.ts UNIT_DOF).
- * Lit kinds read the scene's lights and ambient cube where the forward programs bound them (UNIT_LIGHTS, UNIT_AMBIENT).
- */
-export const UNIT_PARTICLE_RECORDS = FORWARD_UNITS + 4;
-export const UNIT_PARTICLE_ORDER = FORWARD_UNITS + 5;
-export const UNIT_PARTICLE_SPRITE = FORWARD_UNITS + 6;
-export const UNIT_PARTICLE_DEPTH = FORWARD_UNITS + 7;
-/** Units the particle programs reach (renderer.ts checkLimits). */
-export const PARTICLE_UNITS = FORWARD_UNITS + 8;
+// The bindings and units live apart (particle-units.glsl.ts), so the renderer reaches them without this text.
+export {
+  PARTICLE_CLOCK_BINDING, PARTICLE_KIND_BINDING, PARTICLE_UNITS, UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE,
+} from './particle-units.glsl.ts';
 
 /** The uniform name of each particle unit. */
 export const PARTICLE_SAMPLERS: readonly (readonly [string, number])[] = [

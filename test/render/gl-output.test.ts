@@ -14,6 +14,7 @@ import {
 import { TONEMAP_AGX } from '../../src/render/post-tonemap.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
 import { FORWARD_UNITS } from '../../shaders/gl/forward.glsl.ts';
+import { bloomFragmentGlsl } from '../../shaders/gl/bloom.glsl.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const P_MODE = f32Index(PostStruct, 'mode'), P_GRADE = f32Index(PostStruct, 'grade'), P_MISC = f32Index(PostStruct, 'misc');
@@ -23,12 +24,18 @@ const P_BLOOM = f32Index(PostStruct, 'bloom'), P_EXPOSURE = f32Index(PostStruct,
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
 
-async function start(tier: 'low' | 'high' = 'high', disable: string[] = []) {
+/**
+ * An engine and a scene. `effects`: bloom, auto exposure and depth of field loaded with the scene, as a scene created
+ * with them on loads them (gl/renderer.ts loadPost), and turned off again, so a test turns them on when it wants.
+ */
+async function start(tier: 'low' | 'high' = 'high', disable: string[] = [], effects = false) {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const canvas = new FakeCanvas(fake.gl, 64, 48);
   const errors: string[] = [];
   const engine = await createEngine(canvas.canvas, { backend: 'webgl2', tier, fixedDt: 1 / 60, onError: (m) => errors.push(m), gpu: { disableFeatures: disable } });
+  if (effects) Object.assign(engine.post, { bloom: 0.1, autoExposure: true, depthOfField: true });
   const scene = await engine.createScene(content());
+  if (effects) Object.assign(engine.post, { bloom: 0, autoExposure: false, depthOfField: false });
   const camera = engine.createCamera();
   lookAt(camera, 0, 0, 5, 0, 0, 0);
   return { fake, canvas, engine, scene, camera, errors };
@@ -76,7 +83,7 @@ test('webgl2 output: the program reads the frame and post blocks and the LUT on 
 });
 
 test('webgl2 output: the post block holds the effects WebGL 2 draws, with none reported on float targets', async () => {
-  const { fake, engine, scene, camera, errors } = await start();
+  const { fake, engine, scene, camera, errors } = await start('high', [], true);
   engine.frame(scene, camera, 0);
   let { f, u } = postBlock(fake);
   // Defaults: dither only (the LUT is neutral, so its flag is clear though its strength is 1).
@@ -187,8 +194,30 @@ test('webgl2 output: with MSAA the resolve copies the rendered sub-rectangle onl
   engine.destroy();
 });
 
+test('webgl2 bloom, auto exposure and depth of field load when first turned on: none at a stock start, then from the frames after', async () => {
+  const { fake, engine, scene, camera } = await start();
+  const sources = (): string[] => fake.named('shaderSource').map(c => c[2] as string);
+  const bloomLinked = (): boolean => sources().includes(bloomFragmentGlsl('first'));
+  assert.ok(!bloomLinked(), 'a stock start links no bloom program');
+  const programs = fake.named('createProgram').length;
+  // The frame that turns bloom on draws without it and starts its load; once loaded, the frames draw it.
+  engine.post.bloom = 0.2;
+  engine.frame(scene, camera, 0);
+  assert.equal(postBlock(fake).u[P_MODE + 1] & FLAG_BLOOM, 0);
+  for (let i = 0; i < 100 && !bloomLinked(); i++) await new Promise((r) => setTimeout(r, 1));
+  assert.ok(bloomLinked(), 'bloom linked after its load');
+  assert.equal(fake.named('createProgram').length, programs + 4, 'three bloom passes and the meter');
+  engine.frame(scene, camera, 16);
+  assert.equal(postBlock(fake).u[P_MODE + 1] & FLAG_BLOOM, FLAG_BLOOM);
+  // A second scene created with bloom on finds it loaded: nothing more to link.
+  (await engine.createScene(content())).destroy();
+  assert.equal(fake.named('createProgram').length, programs + 4);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
 test('webgl2 bloom: the chain has WebGPU\'s level sizes, draws down then blends up with the radius, and the output mixes it', async () => {
-  const { fake, canvas, engine, scene, camera } = await start();
+  const { fake, canvas, engine, scene, camera } = await start('high', [], true);
   const gl = fake.gl;
   engine.frame(scene, camera, 0);
   const bytesBefore = engine.stats.targetBytes;
@@ -223,7 +252,7 @@ test('webgl2 bloom: the chain has WebGPU\'s level sizes, draws down then blends 
 });
 
 test('webgl2 auto exposure: meters the smallest level into the other 1×1 state, snapping the first frame it runs', async () => {
-  const { fake, engine, scene, camera, errors } = await start();
+  const { fake, engine, scene, camera, errors } = await start('high', [], true);
   const gl = fake.gl;
   engine.post.autoExposure = true;
   engine.frame(scene, camera, 0);
@@ -262,7 +291,7 @@ test('webgl2 auto exposure: meters the smallest level into the other 1×1 state,
 });
 
 test('webgl2 depth of field: the scene depth blitted to a texture, three half-resolution passes, the output blends the result', async () => {
-  const { fake, canvas, engine, scene, camera, errors } = await start();
+  const { fake, canvas, engine, scene, camera, errors } = await start('high', [], true);
   const gl = fake.gl;
   const units = fake.named('uniform1i').map(c => [(c[1] as { uniform: string }).uniform, c[2]]);
   assert.deepEqual(units.filter(([name]) => name === 'dofTex' || name === 'sceneDepth' || name === 'tileTex'), [['dofTex', FORWARD_UNITS + 3], ['sceneDepth', 1], ['tileTex', 1]]);

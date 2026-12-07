@@ -104,6 +104,10 @@ for (const disabled of [false, true]) {
       const attributes = canvas.attributes[canvas.asked.indexOf('webgl2')] as WebGLContextAttributes;
       assert.equal(attributes.alpha, transparent);
       assert.equal(attributes.premultipliedAlpha, true);
+      // A scene created with auto exposure on loads the bloom chain and its meter (gl/renderer.ts loadPost).
+      engine.post.autoExposure = true;
+      const scene = await engine.createScene(content());
+      engine.post.autoExposure = false;
       const sources = fake.named('shaderSource').map(c => c[2] as string);
       const output = sources.filter(s => s.includes('uniform highp sampler3D lutTex;'));
       assert.deepEqual(output, [outputFragmentGlsl(disabled, transparent)]);
@@ -111,7 +115,6 @@ for (const disabled of [false, true]) {
       assert.equal(sources.includes(EXPOSURE_TRANSPARENT_GLSL), transparent && !disabled);
       assert.equal(sources.includes(EXPOSURE_FRAGMENT_GLSL), !transparent && !disabled);
       for (const stage of ['first', 'down', 'up'] as const) assert.equal(sources.includes(bloomFragmentGlsl(stage, transparent)), !disabled);
-      const scene = await engine.createScene(content());
       scene.clearColor.set([3, 1, 0.5]);
       const camera = engine.createCamera();
       lookAt(camera, 0, 0, 5, 0, 0, 0);
