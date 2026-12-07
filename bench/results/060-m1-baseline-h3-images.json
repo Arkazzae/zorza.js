@@ -1,0 +1,363 @@
+[
+ {
+  "scene": "instances100k",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "instances100k",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "instances100k",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "lights500",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "lights500",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "lights500",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "load",
+  "frame": "first",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_0_dof_0",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_0_dof_0",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_0_dof_0",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_0_dof_1",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_0_dof_1",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_0_dof_1",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_1_dof_0",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_1_dof_0",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "post_bloom_1_dof_0",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "shadows",
+  "frame": "180",
+  "mean": 0.92,
+  "local": 11.97,
+  "rgb": "within",
+  "control": {
+   "mean": 0,
+   "local": 0
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "note": "The shadow masks and colors agree",
+   "agreement": 0.996479046267521,
+   "pixels": 1343102,
+   "shadowed": [
+    33123,
+    28406
+   ],
+   "outsideEdges": {
+    "mean": 0.4301130126239358,
+    "local": 3.0572916666666665,
+    "at": [
+     768,
+     1056
+    ],
+    "covered": 899693
+   },
+   "edgeTiles": 452
+  }
+ },
+ {
+  "scene": "shadows",
+  "frame": "420",
+  "mean": 0.87,
+  "local": 7.73,
+  "rgb": "within",
+  "control": {
+   "mean": 0,
+   "local": 0
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "note": "The shadow masks and colors agree",
+   "agreement": 0.9963244673720807,
+   "pixels": 1156295,
+   "shadowed": [
+    47292,
+    43096
+   ],
+   "outsideEdges": {
+    "mean": 0.28660464626116067,
+    "local": 2.447265625,
+    "at": [
+     1152,
+     928
+    ],
+    "covered": 765447
+   },
+   "edgeTiles": 444
+  }
+ },
+ {
+  "scene": "shadows",
+  "frame": "60",
+  "mean": 1.16,
+  "local": 9.76,
+  "rgb": "within",
+  "control": {
+   "mean": 0,
+   "local": 0
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "note": "The shadow masks and colors agree",
+   "agreement": 0.9951888823057365,
+   "pixels": 1333370,
+   "shadowed": [
+    48997,
+    42662
+   ],
+   "outsideEdges": {
+    "mean": 0.48972683883117357,
+    "local": 3.8069661458333335,
+    "at": [
+     320,
+     672
+    ],
+    "covered": 811743
+   },
+   "edgeTiles": 570
+  }
+ },
+ {
+  "scene": "skinned200",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "skinned200",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "skinned200",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "static10k",
+  "frame": "180",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "static10k",
+  "frame": "420",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "static10k",
+  "frame": "60",
+  "mean": 0,
+  "local": 0,
+  "rgb": "within"
+ },
+ {
+  "scene": "sway_hook_0",
+  "frame": "180",
+  "mean": 2.05,
+  "local": 13.7,
+  "rgb": "within",
+  "control": {
+   "mean": 0,
+   "local": 0
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "note": "The shadow masks and colors agree",
+   "agreement": 0.9905136973997779,
+   "pixels": 1169054,
+   "shadowed": [
+    68200,
+    57406
+   ],
+   "outsideEdges": {
+    "mean": 1.0373108671894375,
+    "local": 12.232096354166666,
+    "at": [
+     160,
+     832
+    ],
+    "covered": 466361
+   },
+   "edgeTiles": 710
+  }
+ },
+ {
+  "scene": "sway_hook_0",
+  "frame": "420",
+  "mean": 3.01,
+  "local": 17.37,
+  "rgb": "within",
+  "control": {
+   "mean": 0,
+   "local": 0
+  },
+  "shadow": {
+   "verdict": "differs",
+   "note": "The candidate mask or colors exceed the shadow tolerance",
+   "agreement": 0.9758798031236287,
+   "pixels": 950241,
+   "shadowed": [
+    135134,
+    112608
+   ],
+   "outsideEdges": {
+    "mean": 1.070711064294852,
+    "local": 11.283528645833334,
+    "at": [
+     1312,
+     704
+    ],
+    "covered": 354103
+   },
+   "edgeTiles": 703
+  }
+ },
+ {
+  "scene": "sway_hook_0",
+  "frame": "60",
+  "mean": 2.32,
+  "local": 13.11,
+  "rgb": "within",
+  "control": {
+   "mean": 0,
+   "local": 0
+  },
+  "shadow": {
+   "verdict": "agrees",
+   "note": "The shadow masks and colors agree",
+   "agreement": 0.9846282309181311,
+   "pixels": 1106574,
+   "shadowed": [
+    78855,
+    62103
+   ],
+   "outsideEdges": {
+    "mean": 0.952984348783049,
+    "local": 10.615234375,
+    "at": [
+     192,
+     736
+    ],
+    "covered": 430105
+   },
+   "edgeTiles": 725
+  }
+ }
+]
