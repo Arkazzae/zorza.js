@@ -473,6 +473,30 @@ export interface TocModel {
    * Present only when nodes were selected; a model without keeps its static bake.
    */
   nodes?: TocModelNode[];
+  /** The model's points and lines (glTF primitive modes 0 to 3), each a set the game draws. Absent when it has none. */
+  lines?: TocLines[];
+}
+
+/**
+ * Points or lines of a model (tools/pack/lines.ts): a glTF primitive of mode 0 to 3, its positions baked into model
+ * space. Drawn and picked as one set (src/render/lines.ts LinesDesc): point k is entry k of the draw, segment k the
+ * entries 2k and 2k + 1, a strip's segment k the entries k and k + 1.
+ */
+export interface TocLines {
+  name: string;
+  /** POINTS: 'points'; LINES: 'segments'; LINE_STRIP: 'strip'; LINE_LOOP: 'strip' closed by its first vertex. */
+  kind: 'points' | 'segments' | 'strip';
+  vertexCount: number;
+  /** A 'vertices' section of float32 x, y, z per vertex, model space. */
+  positions: number;
+  /** A 'vertices' section of float32 linear r, g, b, a per vertex, or −1. */
+  colors: number;
+  /** An 'indices' section of uint32 indices, or −1 for the vertices in order. */
+  indices: number;
+  /** Entries of `indices` (0 without). */
+  indexCount: number;
+  boundsMin: Vec3;
+  boundsMax: Vec3;
 }
 
 /** A selected node of a model (TocModel.nodes). */
@@ -1482,6 +1506,38 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       int(e.joint, `${p}[${j}].joint`, 0, jointCount - 1);
       if (sources.has(source)) fail(`${p}[${j}].source`, `node ${source} is selected twice`);
       sources.add(source);
+    });
+  }
+
+  for (let i = 0; i < models.length; i++) {
+    const m = models[i] as Record<string, unknown>;
+    if (m.lines === undefined) continue;
+    const p = `models[${i}].lines`;
+    const list = arr(m.lines, p);
+    if (list.length === 0) fail(p, 'is empty; a model without points or lines leaves it out');
+    list.forEach((v, j) => {
+      const pl = `${p}[${j}]`, e = obj(v, pl);
+      str(e.name, `${pl}.name`);
+      const kind = oneOf(e.kind, `${pl}.kind`, ['points', 'segments', 'strip'] as const);
+      const vertexCount = int(e.vertexCount, `${pl}.vertexCount`, 1, PACK_MAX_SECTION_BYTES / 16);
+      const positions = sectionKind(e.positions, `${pl}.positions`, 'vertices');
+      if (positions.rawLength !== vertexCount * 12) fail(`${pl}.positions`, `holds ${positions.rawLength} bytes; ${vertexCount} vertices of x, y, z take ${vertexCount * 12}`);
+      if (e.colors !== -1) {
+        const colors = sectionKind(e.colors, `${pl}.colors`, 'vertices');
+        if (colors.rawLength !== vertexCount * 16) fail(`${pl}.colors`, `holds ${colors.rawLength} bytes; ${vertexCount} colours of r, g, b, a take ${vertexCount * 16}`);
+      }
+      const indexCount = int(e.indexCount, `${pl}.indexCount`, 0, PACK_MAX_SECTION_BYTES / 4);
+      if (e.indices === -1) {
+        if (indexCount !== 0) fail(`${pl}.indexCount`, 'is not 0 for a set without indices');
+      } else {
+        const indices = sectionKind(e.indices, `${pl}.indices`, 'indices');
+        if (indexCount === 0 || indices.rawLength !== indexCount * 4) fail(`${pl}.indices`, `holds ${indices.rawLength} bytes for ${indexCount} uint32 indices`);
+      }
+      const drawn = e.indices === -1 ? vertexCount : indexCount;
+      if (kind === 'segments' && drawn % 2 !== 0) fail(pl, `is a segment list of ${drawn} entries, not pairs`);
+      if (kind !== 'points' && drawn < 2) fail(pl, `is a ${kind === 'strip' ? 'strip' : 'segment list'} of ${drawn} entry`);
+      vec(e.boundsMin, `${pl}.boundsMin`, 3);
+      vec(e.boundsMax, `${pl}.boundsMax`, 3);
     });
   }
 

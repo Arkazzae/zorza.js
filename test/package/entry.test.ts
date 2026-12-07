@@ -59,7 +59,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'SpawnOptions', 'AttachOptions', 'Attachments', 'JointSource',
       'Camera', 'CameraProjection', 'Stats', 'CpuSplit', 'Tier', 'QualityKnobs', 'PostSettings', 'ToneMapper', 'ColorLut', 'LightDesc', 'LightKind',
       'ShadowDesc', 'LightCulling', 'Fog', 'FogDesc', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
-      'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'PackLevel', 'PackPlacement', 'OpenPackOptions',
+      'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'PackLevel', 'PackLines', 'PackPlacement', 'OpenPackOptions',
       'StreamPackOptions', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',
       'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions', 'MeshInput', 'SubmeshInput',
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
@@ -102,7 +102,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     values: ['World2D', 'RayHit2D', 'circleShape2D', 'boxShape2D', 'convexShape2D', 'CONTACT_BEGIN_2D', 'CONTACT_END_2D', 'SENSOR_ENTER_2D', 'SENSOR_EXIT_2D'],
     types: ['BodyDef2D', 'ColliderDef2D', 'WorldOptions2D', 'Shape2D', 'WorldStats2D', 'QueryFilter2D', 'Events2D'],
   },
-  './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError'], types: ['PackContent', 'PackLevel', 'PackPlacement'] },
+  './asset': { values: ['fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError'], types: ['PackContent', 'PackLevel', 'PackLines', 'PackPlacement'] },
   './geometry': {
     values: [
       'box', 'sphere', 'cylinder', 'cone', 'plane', 'circle', 'ring', 'torus', 'torusKnot', 'capsule', 'lathe', 'tube', 'polyhedron',

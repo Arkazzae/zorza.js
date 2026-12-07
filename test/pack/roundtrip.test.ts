@@ -437,7 +437,8 @@ test('topologies: strips and fans become front-facing lists; missing NORMAL give
   const mesh = g.mesh({ primitives: [strip, fan, flat, pts] });
   g.scene([g.node({ mesh, name: 'topo' })]);
   const r = buildPack([{ file: 'topo.glb', bytes: g.glb() }]);
-  assert.ok(r.warnings.some((w) => /non-triangle mode 0; skipped/.test(w)));
+  // The points are a set of their own (TocModel.lines), not part of the mesh.
+  assert.deepEqual(r.toc.models[0].lines?.map((l) => [l.name, l.kind, l.vertexCount]), [['topo#3', 'points', 1]]);
   const s = r.stats.assets[0].meshes[0];
   assert.equal(s.srcTriangles, 2 + 3 + 2);
   assert.equal(s.flatNormalParts, 1);

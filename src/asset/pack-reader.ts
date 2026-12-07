@@ -504,6 +504,27 @@ function variantFormats(texture: TocTexture): string {
   return (texture.variants ?? []).map((v) => v.format).join(', ');
 }
 
+/** A model's points or lines (Pack.lines): the description to draw or pick them with. */
+export interface PackLines {
+  readonly name: string;
+  readonly kind: 'points' | 'segments' | 'strip';
+  /** Model-space x, y, z per vertex. */
+  readonly positions: Float32Array;
+  /** Linear r, g, b, a per vertex, or null. */
+  readonly colors: Float32Array | null;
+  /** Vertex indices, or null for the vertices in order. */
+  readonly indices: Uint32Array | null;
+}
+
+/** The floats of a section: a view when it lies on a 4-byte boundary, else a copy. */
+function f32Of(bytes: Uint8Array): Float32Array {
+  return bytes.byteOffset % 4 === 0 ? new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2) : new Float32Array(bytes.slice().buffer);
+}
+
+function u32Of(bytes: Uint8Array): Uint32Array {
+  return bytes.byteOffset % 4 === 0 ? new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2) : new Uint32Array(bytes.slice().buffer);
+}
+
 function f32View(bytes: Uint8Array, byteOffset: number, count: number): Float32Array {
   return new Float32Array(bytes.buffer, bytes.byteOffset + byteOffset, count);
 }
@@ -579,6 +600,29 @@ export class Pack {
   async textureLevels(variant: TocTextureVariant): Promise<Uint8Array[]> {
     const bytes = await this.section(variant.section);
     return variant.levels.map((l) => bytes.subarray(l.offset, l.offset + l.length));
+  }
+
+  /**
+   * A model's points and lines (TocModel.lines), each as the description a scene draws (scene.createLines; the
+   * renderer's LinesDesc) and point and line picking takes: kind, model-space positions, linear colours or none,
+   * indices or none. Index ranges are checked when the pack verifies.
+   */
+  async lines(model: string | number): Promise<PackLines[]> {
+    const index = typeof model === 'string' ? this.modelIndex(model) : model;
+    const m = this.toc.models[index];
+    if (m === undefined) throw new PackError(`pack: no model ${model}`);
+    return Promise.all((m.lines ?? []).map(async (l): Promise<PackLines> => {
+      const [p, c, i] = await Promise.all([
+        this.section(l.positions), l.colors >= 0 ? this.section(l.colors) : null, l.indices >= 0 ? this.section(l.indices) : null,
+      ]);
+      const indices = i === null ? null : u32Of(i);
+      if (this.verify && indices !== null) {
+        for (let k = 0; k < indices.length; k++) {
+          if (indices[k] >= l.vertexCount) throw new PackError(`pack: lines '${l.name}' index ${k} = ${indices[k]} is out of range (${l.vertexCount} vertices)`);
+        }
+      }
+      return { name: l.name, kind: l.kind, positions: f32Of(p), colors: c === null ? null : f32Of(c), indices };
+    }));
   }
 
   // -- content ----------------------------------------------------------------

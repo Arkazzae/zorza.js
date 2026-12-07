@@ -413,8 +413,13 @@ test('an expansion over the vertex limit fails before the copies are made', () =
     () => claim((h) => ({ attributes: { POSITION: h.accessor(m.positions, 'VEC3'), NORMAL: h.accessor(m.normals, 'VEC3') } })),
     /ghost\.glb: EXT_mesh_gpu_instancing expands to over 67108864 vertices \(reached at node 'ghost' with 1000000000 instances\)/,
   );
+  // Points and lines are baked per instance as triangles are, under the same limit.
+  assert.throws(
+    () => claim((h) => ({ attributes: { POSITION: h.accessor(m.positions, 'VEC3') }, mode: 0 })),
+    /ghost\.glb: EXT_mesh_gpu_instancing expands to over 67108864 vertices \(reached at node 'ghost' with 1000000000 instances\)/,
+  );
   // A mesh with nothing to draw is not visited a thousand million times either.
-  const points = claim((h) => ({ attributes: { POSITION: h.accessor(m.positions, 'VEC3') }, mode: 0 }));
-  assert.equal(points.toc.meshes.length, 0);
-  assert.ok(points.warnings.some((w) => /non-triangle mode 0; skipped/.test(w)));
+  const empty = claim((h) => ({ attributes: { NORMAL: h.accessor(m.normals, 'VEC3') } }));
+  assert.equal(empty.toc.meshes.length, 0);
+  assert.ok(empty.warnings.some((w) => /has no POSITION; skipped/.test(w)));
 });

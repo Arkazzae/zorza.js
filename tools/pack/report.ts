@@ -171,6 +171,12 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
     if (m.nodes) {
       out.push(`  selected nodes: ${m.nodes.map((n, id) => `${id} '${n.name}' (node ${n.source}, joint ${n.joint})`).join(', ')}`);
     }
+    for (const l of m.lines ?? []) {
+      out.push(
+        `  lines '${l.name}': ${l.kind}, ${l.vertexCount} vertices${l.indices >= 0 ? `, ${l.indexCount} indices` : ''}${l.colors >= 0 ? ', colours' : ''}, ` +
+          `bounds [${f(l.boundsMin)}] – [${f(l.boundsMax)}]`,
+      );
+    }
   }
   let triangles = 0;
   for (let i = 0; i < toc.meshes.length; i++) {
@@ -238,6 +244,12 @@ export async function inspectPack(bytes: Uint8Array, file: string): Promise<stri
     );
     for (const w of content.warnings) out.push(`  note: ${w}`);
   }
-  out.push(`verified: ${toc.sections.length} sections (lengths, CRC-32, decoded sizes), ${toc.meshes.length} index buffers, ${toc.skeletons.length} skeletons, ${toc.clips.length} clips`);
+  // Points and lines: their sections read and their indices checked.
+  let lineSets = 0;
+  for (const m of toc.models) lineSets += (await pack.lines(m.name)).length;
+  out.push(
+    `verified: ${toc.sections.length} sections (lengths, CRC-32, decoded sizes), ${toc.meshes.length} index buffers, ${toc.skeletons.length} skeletons, ${toc.clips.length} clips` +
+      (lineSets > 0 ? `, ${lineSets} point and line sets` : ''),
+  );
   return out.join('\n');
 }

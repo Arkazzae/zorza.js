@@ -16,6 +16,7 @@ import type {
   TocClip,
   TocMaterial,
   TocMesh,
+  TocLines,
   TocModel,
   TocSkeleton,
   TocTextureVariant,
@@ -47,6 +48,7 @@ import { readKtx2, type Ktx2Texture } from './ktx2.ts';
 import { buildTextureVariants, neededFormats, type TextureCompressionName } from './texture-variants.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
+import { extractLines, LINE_MODES, type SourceLines } from './lines.ts';
 
 export const GENERATOR = 'Zorza.js tools/pack.ts v1';
 
@@ -438,6 +440,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
 
       // Materials, in order of first use.
       const imageIndex = new Map<number, number>();
+      /** The model's points and lines, in node order (TocModel.lines). */
+      const modelLines: SourceLines[] = [];
       type MaterialUse = { index: number; normalMapped: boolean };
       const materialMap = new Map<number, MaterialUse>();
       // Only volumes need separate parameter blocks when placements baked into geometry differ in scale.
@@ -531,10 +535,31 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const joint = rigid ? rigid.follows[i] : -1;
         for (let k = 0; k < placements; k++) {
           const world = instances ? instances.world(k) : skinned ? null : nodes.world[i];
-          let extracted = 0;
+          let extracted = 0, lined = 0;
           for (let p = 0; p < mesh.primitives.length; p++) {
             // Warnings name the node, not the instance: one line for a problem every instance shares.
             const primName = mesh.primitives.length > 1 ? `${baseName}#${p}` : baseName;
+            // Points and lines (modes 0 to 3) are sets of their own (lines.ts), baked at the node's rest placement.
+            if (LINE_MODES.includes(mesh.primitives[p]?.mode)) {
+              const lineName = instances ? (mesh.primitives.length > 1 ? `${baseName}[${k}]#${p}` : `${baseName}[${k}]`) : primName;
+              const set = extractLines(glb, n.mesh, p, lineName, world ?? (nodes.world[i] as Mat4), warn);
+              if (set !== null && instances && k === 0) {
+                // Instanced points and lines are baked once per instance, and held to the same limit as triangles.
+                expandedVertices += (set.positions.length / 3) * placements;
+                if (expandedVertices > MAX_EXPANDED_VERTICES) {
+                  throw new GlbError(
+                    `${input.file}: ${INSTANCING_EXTENSION} expands to over ${MAX_EXPANDED_VERTICES} vertices ` +
+                      `(reached at node '${n.name ?? i}' with ${placements} instances); the packer bakes every instance into the mesh`,
+                  );
+                }
+              }
+              if (set !== null) {
+                if (skinned || joint >= 0) warn(`${input.file}: points or lines '${lineName}' are drawn at rest; they do not follow ${skinned ? 'the skin' : 'the animated nodes'}`);
+                modelLines.push(set);
+                lined++;
+              }
+              continue;
+            }
             const prim = extractPrimitive(glb, n.mesh, p, primName, {
               world,
               jointRemap: skinned ? built[key].slotToJoint : null,
@@ -594,7 +619,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           }
           // Whether a primitive can be used does not depend on where it is placed: a mesh that gives
           // nothing for one instance gives nothing for the rest, however many the file claims.
-          if (extracted === 0) break;
+          if (extracted === 0 && lined === 0) break;
         }
       }
       if (customInstanceAttributes.length > 0) {
@@ -901,7 +926,33 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         });
       }
 
-      if (meshIndices.length === 0) warn(`${input.file}: no drawable geometry`);
+      // Points and lines: a section of positions, of colours if any, of indices if any, per set.
+      const lines: TocLines[] = modelLines.map((l) => {
+        const vertexCount = l.positions.length / 3, min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+        for (let v = 0; v < vertexCount; v++) {
+          for (let c = 0; c < 3; c++) {
+            min[c] = Math.min(min[c], l.positions[v * 3 + c]);
+            max[c] = Math.max(max[c], l.positions[v * 3 + c]);
+          }
+        }
+        const bytes = (a: Float32Array | Uint32Array): Uint8Array => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+        return {
+          name: l.name, kind: l.kind, vertexCount,
+          positions: addSection({ name: `lines/${name}/${l.name}/positions`, kind: 'vertices', bytes: bytes(l.positions), compressible: true }),
+          colors: l.colors === null ? -1 : addSection({ name: `lines/${name}/${l.name}/colors`, kind: 'vertices', bytes: bytes(l.colors), compressible: true }),
+          indices: l.indices === null ? -1 : addSection({ name: `lines/${name}/${l.name}/indices`, kind: 'indices', bytes: bytes(l.indices), compressible: true }),
+          indexCount: l.indices === null ? 0 : l.indices.length,
+          boundsMin: min, boundsMax: max,
+        };
+      });
+      if (meshIndices.length === 0 && lines.length === 0) warn(`${input.file}: no drawable geometry`);
+      // The model's box at rest takes in its points and lines too (only when it has some, so other packs keep their bytes).
+      let modelMin: Vec3 = meshIndices.length ? boundsMin : [0, 0, 0], modelMax: Vec3 = meshIndices.length ? boundsMax : [0, 0, 0];
+      if (lines.length > 0) {
+        const seed = meshIndices.length > 0;
+        modelMin = [0, 1, 2].map((c) => Math.min(seed ? modelMin[c] : Infinity, ...lines.map((l) => l.boundsMin[c]))) as Vec3;
+        modelMax = [0, 1, 2].map((c) => Math.max(seed ? modelMax[c] : -Infinity, ...lines.map((l) => l.boundsMax[c]))) as Vec3;
+      }
       models.push({
         name,
         source: input.file,
@@ -909,8 +960,9 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         materials: materialIndices,
         skeleton: rigs.length > 0 ? skeletonBase : -1,
         clips: clipIndices,
-        boundsMin: meshIndices.length ? boundsMin : [0, 0, 0],
-        boundsMax: meshIndices.length ? boundsMax : [0, 0, 0],
+        boundsMin: modelMin,
+        boundsMax: modelMax,
+        ...(lines.length > 0 ? { lines } : {}),
         // Only with a selection, so other packs keep their bytes.
         ...(selected.length > 0 ? {
           nodes: selected.map((node) => ({
@@ -1015,6 +1067,13 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   }
   for (const s of skeletons) s.section = finalIndex[s.section];
   for (const c of clips) c.section = finalIndex[c.section];
+  for (const m of models) {
+    for (const l of m.lines ?? []) {
+      l.positions = finalIndex[l.positions];
+      if (l.colors >= 0) l.colors = finalIndex[l.colors];
+      if (l.indices >= 0) l.indices = finalIndex[l.indices];
+    }
+  }
   const textures = images.images.map((img, i) => textureEntry(
     img,
     dropped.has(imageSection[i]) ? -1 : finalIndex[imageSection[i]],

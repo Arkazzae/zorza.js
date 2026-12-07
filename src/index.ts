@@ -18,7 +18,7 @@ export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
 export type { MaterialGlass, MaterialSpecular, SecondaryUvSlot } from './render/content-types.ts';
 export {
   Pack, PackError, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
-  type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackLevel, type PackPlacement, type ReducedClipData, type SkeletonData,
+  type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackLevel, type PackLines, type PackPlacement, type ReducedClipData, type SkeletonData,
   type StreamPackOptions,
 } from './asset/pack-reader.ts';
 export {
