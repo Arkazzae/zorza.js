@@ -53,7 +53,8 @@ import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts
 import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
 import { checkLineHook } from './line-hooks.ts';
 import linesWgsl from '../../shaders/lines.wgsl.ts';
-import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
+import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
+import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
 import {
   createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
   type PostChain,
@@ -375,6 +376,13 @@ export interface RenderScene {
   effects: SceneEffects | null;
   /** Its points and lines (SceneOptions.lines), else null. */
   readonly lines: LineRenderer | null;
+  /**
+   * Its view targets (TextureDesc.target), in content order: the texture, its content index and size. Camera views
+   * draw into them (views-webgpu.ts); empty in a scene without.
+   */
+  readonly viewTargets: readonly { readonly index: number; readonly texture: GPUTexture; readonly width: number; readonly height: number }[];
+  /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it. */
+  readonly viewStaticBits: Uint32Array;
   /** Its screen hook (SceneOptions.screen) in the output pass, with its parameter values and their buffer; else null. */
   readonly screen: (ScreenOutput & { readonly values: ScreenParamValues; readonly buffer: GPUBuffer | null }) | null;
   readonly lightmapLayers: number;
@@ -500,6 +508,17 @@ async function buildRenderScene(
   // Validate statics up front so planning and upload never see bad references.
   checkStatics(content);
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
+  // Visibility bits (camera views, src/scene/views.ts) and view targets (TextureDesc.target): not yet in editable scenes.
+  const viewTargetIndices = content.textures.flatMap((t, i) => (t.target !== undefined ? [i] : []));
+  for (const [i, s] of content.statics.entries()) {
+    if (s.visibility === undefined) continue;
+    checkVisibilityBits(s.visibility, `static ${i}`);
+    if (opts.editable === true) fail(`static ${i}: visibility bits are not yet in editable scenes (SceneOptions.editable)`);
+  }
+  if (viewTargetIndices.length > 0) {
+    if (opts.editable === true) fail(`texture ${content.textures[viewTargetIndices[0]].name}: view targets are not yet in editable scenes (SceneOptions.editable)`);
+    if (viewTargetIndices.length > 32) fail(`textures: a scene takes at most 32 view targets, not ${viewTargetIndices.length}`);
+  }
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const fogSpace = fog?.space ?? null;
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;
@@ -570,7 +589,7 @@ async function buildRenderScene(
   const screenReady = screenDef === null ? null : screenOutputPipeline(r.cache, r.output, screenDef);
   const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
-  const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
+  const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize, fogSpace === 'srgb' ? null : colorFormat);
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
     fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined), hookMap,
@@ -717,6 +736,24 @@ async function buildRenderScene(
     listed.some(l => l !== 0) ? { arena, listed } : null, spawned, fieldLayout,
   );
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
+  // View targets: which materials sample each (bit t of a material's word in content order), and the visibility bits of
+  // the statics that draw with them, which camera views are planned against (views-webgpu.ts).
+  const viewTargets = viewTargetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height }));
+  let viewStaticBits: Uint32Array = new Uint32Array(viewTargets.length);
+  if (viewTargets.length > 0) {
+    const ordinal = new Map(viewTargetIndices.map((index, t) => [index, t]));
+    const targetMaterials = Uint32Array.from(content.materials, (m) => {
+      let bits = 0;
+      for (const index of [m.baseColorTexture, m.emissiveTexture]) {
+        const t = index === undefined ? undefined : ordinal.get(index);
+        if (t !== undefined) bits |= 1 << t;
+      }
+      return bits >>> 0;
+    });
+    dynamic.targetMaterials = targetMaterials;
+    dynamic.targetBits = new Uint32Array(viewTargets.length);
+    viewStaticBits = staticTargetBits(content, targetMaterials, viewTargets.length);
+  }
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
@@ -770,7 +807,7 @@ async function buildRenderScene(
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null, lines, screen,
+    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null, lines, screen, viewTargets, viewStaticBits,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -813,12 +850,24 @@ function canvasView(r: Renderer): GPUTextureView {
  * far and the visible blend chunks far to near (insertion sort: few chunks): by distance from the eye, or along
  * the view axis under the orthographic projection, where every view ray is parallel.
  */
-function cullStatic(scene: RenderScene, camera: Camera): void {
+function cullStatic(scene: RenderScene, camera: Camera, mask = ALL_VISIBILITY): void {
   const world = scene.world, vis = scene.vis;
   const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
   const ortho = camera.proj[15] !== 0, fx = -camera.view[2], fy = -camera.view[6], fz = -camera.view[10];
   sortChunksNearFirst(scene, ex, ey, ez, ortho, fx, fy, fz);
   vis.visibleCount = cullChunks(world, camera.planes, vis.visible, scene.chunkOrder);
+  // A camera view's mask (views-webgpu.ts) keeps the chunks whose statics' bits it admits; a single-camera frame admits
+  // all. The filter keeps the near-to-far order.
+  mask >>>= 0;
+  const bits = world.chunkVisibility;
+  if (mask !== ALL_VISIBILITY && (bits !== null || (mask & DEFAULT_VISIBILITY) === 0)) {
+    let n = 0;
+    for (let i = 0; i < vis.visibleCount; i++) {
+      const c = vis.visible[i];
+      if ((((bits === null ? DEFAULT_VISIBILITY : bits[c]) & mask) >>> 0) !== 0) vis.visible[n++] = c;
+    }
+    vis.visibleCount = n;
+  }
   vis.blendCount = 0;
   for (let i = 0; i < vis.visibleCount; i++) {
     const c = vis.visible[i];
@@ -860,10 +909,51 @@ function sortChunksNearFirst(scene: RenderScene, ex: number, ey: number, ez: num
   }
 }
 
-const displayClearColor = new Float64Array(3);
+/** Per view target: the union of the visibility bits of the statics with a submesh drawn by a material sampling it. */
+function staticTargetBits(content: ResolvedContent, targetMaterials: Uint32Array, targets: number): Uint32Array {
+  const out = new Uint32Array(targets);
+  for (const s of content.statics) {
+    const subs = content.meshes[s.mesh].submeshes;
+    let sampled = 0;
+    for (let k = 0; k < subs.length; k++) sampled |= targetMaterials[s.materials?.[k] ?? subs[k].material] ?? 0;
+    const bits = s.visibility === undefined ? DEFAULT_VISIBILITY : s.visibility >>> 0;
+    for (let t = 0; t < targets; t++) if ((sampled & (1 << t)) !== 0) out[t] = (out[t] | bits) >>> 0;
+  }
+  return out;
+}
 
-/** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
-export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void {
+const displayClearColor = new Float64Array(3);
+const viewCopySrc = { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } };
+const viewCopyDst = { texture: undefined as unknown as GPUTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } };
+const viewCopySize = { width: 1, height: 1, depthOrArrayLayers: 1 };
+
+/**
+ * Where one camera view of a multi-view frame draws (views-webgpu.ts renderViews); a single-camera frame has none and
+ * draws the whole canvas.
+ */
+export interface ViewDestination {
+  /** The view's size in output pixels: the camera's aspect and what its targets are sized for. */
+  readonly width: number;
+  readonly height: number;
+  /** Where in the destination it draws, in output pixels from the top left. */
+  readonly x: number;
+  readonly y: number;
+  /** Its camera's visibility mask (src/scene/views.ts). */
+  readonly mask: number;
+  /**
+   * A texture target (TextureDesc.target): the view's resolved scene colour, scene-linear, is copied into it at (x, y),
+   * with no post or output pass. Null: the canvas, through the view's post chain and output pass.
+   */
+  readonly texture: GPUTexture | null;
+  /** On the canvas: whether this view clears it (the frame's first canvas view) or loads what earlier views drew. */
+  readonly clear: boolean;
+}
+
+/**
+ * Renders one frame of `scene` from `camera` into the canvas, or, as one view of a multi-view frame, into `view`'s
+ * destination (renderViews passes a renderer whose targets, passes and post chain are the view's). Allocation-free.
+ */
+export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: FrameTime, output?: RenderOutputOverride, view?: ViewDestination): void {
   const device = r.device, stats = r.stats;
   const c0 = performance.now();
   // A bad write to Scene.ambient is reported once (r.reportError) and the cube keeps its last valid light.
@@ -871,7 +961,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   prepareAmbient(device, ambientCube, scene.ambient, scene.envIntensity, r.res.envVersion, r.reportError);
   if (!r.cache.frozen) freeze(r.cache);
   const canvas = r.gpu.canvas;
-  const w = canvas.width, h = canvas.height;
+  const w = view === undefined ? canvas.width : view.width, h = view === undefined ? canvas.height : view.height;
   const targets = scene.colorFormat === r.colorFormat ? r.hdrTargets
     : (r.displayTargets ??= createTargets(scene.colorFormat, r.knobs.msaa, r.knobs.maxRenderScale, r.knobs.depthOfField));
   if (targets !== r.targets || w !== targets.canvasWidth || h !== targets.canvasHeight) {
@@ -885,6 +975,8 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform.
   preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor, camera.proj[15] !== 0);
+  // A texture view keeps its full size: its colour is copied out as it is, with no output pass to upscale it.
+  if (view !== undefined && view.texture !== null) { setRenderSize(targets, w, h); r.post.scale = 1; r.post.needsDepth = false; }
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
@@ -915,7 +1007,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   uploadLights(device, scene.lights);
   // The frame uniform is uploaded once shadows and clusters have written their fields (below).
   const c1 = performance.now();
-  cullStatic(scene, camera);
+  cullStatic(scene, camera, view === undefined ? ALL_VISIBILITY : view.mask);
   const c2 = performance.now();
 
   const dyn = scene.dynamic;
@@ -923,7 +1015,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const v = camera.view, ortho = camera.proj[15] !== 0;
   prepareDynamic(
     dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
-    ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
+    ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0, view === undefined ? ALL_VISIBILITY : view.mask,
   );
   // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
@@ -977,9 +1069,15 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const dynTriangles = executeForwardPass(r.fpass, encoder, scene.world, scene.vis, dyn, scene.dynamicResources, targets);
   if (output) {
     output.encode(encoder, canvasView(r), targets.sceneView!, output.depth ? targets.depthView! : undefined);
+  } else if (view !== undefined && view.texture !== null) {
+    // The view's resolved scene colour, scene-linear, into its target: what a later view's material samples.
+    viewCopySrc.texture = targets.scene!;
+    viewCopyDst.texture = view.texture; viewCopyDst.origin.x = view.x; viewCopyDst.origin.y = view.y;
+    viewCopySize.width = w; viewCopySize.height = h;
+    encoder.copyTextureToTexture(viewCopySrc, viewCopyDst, viewCopySize);
   } else {
     executePost(r.post, encoder, targets);
-    executeOutputPass(r.output, encoder, canvasView(r), screen);
+    executeOutputPass(r.output, encoder, canvasView(r), screen, view);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask

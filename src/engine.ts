@@ -39,6 +39,8 @@ import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { arenaMesh, materialSlot, takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
+import { ALL_VISIBILITY, CANVAS, type ViewRect } from './scene/views.ts';
+import type { ViewListCore } from './render/backend.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, Particles } from './fx/particles.ts';
@@ -48,7 +50,7 @@ import type { GlRenderScene } from './render/gl/scene.ts';
 import {
   checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markFieldsRange, markStretchedRange, setDynamicField,
   setDynamicMorphWeights, setDynamicScale,
-  forgetReleasedItems, setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
+  forgetReleasedItems, setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, viewVisibleOf, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
@@ -88,6 +90,7 @@ export type {
 } from './render/content-types.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export { impostorQuad } from './asset/impostor-mesh.ts';
+export { ALL_VISIBILITY, CANVAS, DEFAULT_VISIBILITY, viewAt, toOutputPixels, type ViewRect } from './scene/views.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './render/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
@@ -143,6 +146,31 @@ export { createPostSettings, sceneColorForDisplay } from './render/post-settings
 export type { ColorLut } from './render/post-lut.ts';
 export { generateLut, lutFromImage, lutFromStrip, neutralLut, neutralStrip } from './render/post-lut.ts';
 export { checkSupport, isWebGPUAvailable, type WebGPUStatus, type WebGPUSupport } from './gpu/support.ts';
+
+/** One camera view of Engine.prepareViews. */
+export interface CameraView {
+  readonly camera: Camera;
+  /** CANVAS (−1, the default) or a view target: the scene's TextureDesc.target textures, numbered 0, 1, … in content order. */
+  readonly destination?: number;
+  /** Where in the destination, output pixels from its top left (default all of it); its aspect is the camera's. */
+  readonly rect?: ViewRect | null;
+  /** The camera's visibility mask (default all bits): it draws and picks the placements whose bits overlap it. */
+  readonly mask?: number;
+}
+
+/** A prepared view list (Engine.prepareViews). */
+export interface ViewList {
+  readonly views: readonly CameraView[];
+  /** Each view's rectangle as planned now (the whole destination where it names none). */
+  readonly rects: readonly ViewRect[];
+  /** Frames view `index` has drawn since the list was made, the view was cut or its rectangle changed size. */
+  framesSince(index: number): number;
+  /** A camera cut in view `index`: its history (frames, and TAA history once TAA is drawn) starts again; the others keep theirs. */
+  cut(index: number): void;
+  /** Releases the views' targets and passes. Safe twice; a released list cannot draw. */
+  release(): void;
+  readonly released: boolean;
+}
 
 export interface EngineOptions {
   /**
@@ -407,7 +435,7 @@ export interface Scene {
    * one; allocation-free. Instances are tested where their transforms are now, attached children where the last
    * frame put them. Throws in a scene created without SceneOptions.pick; false once the scene is destroyed.
    */
-  pick(ray: ArrayLike<number>, hit: MeshHit): boolean;
+  pick(ray: ArrayLike<number>, hit: MeshHit, mask?: number): boolean;
   /** CPU bytes picking holds: 0 in a scene without SceneOptions.pick. */
   readonly pickBytes: number;
   /**
@@ -523,6 +551,19 @@ export interface Engine {
   resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void;
   /** Advances the clock and renders one frame (for games that own their loop). */
   frame(scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void;
+  /**
+   * Prepares an ordered list of camera views of `scene` (src/scene/views.ts): each a camera drawing into the canvas or
+   * a view target (TextureDesc.target), inside a rectangle of output pixels, the placements its mask admits. Checks the
+   * list (a view sampling its own target, a target sampled before it is drawn, a cycle: an EngineError naming the
+   * view) and makes each view's targets and passes. Call at load, or when the list or a mask changes; a list that fails
+   * leaves the last one drawing. WebGPU only so far.
+   */
+  prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
+  /**
+   * Advances the clock, runs `update` and publishes scene edits once, then draws `views` in order: every view draws the
+   * same simulation snapshot. The single-camera `frame` stays the default.
+   */
+  frameViews(scene: Scene, views: ViewList, now: number, update?: (dt: number, time: number) => void): void;
   /**
    * Runs the requestAnimationFrame loop. `after` runs once the frame is submitted. The loop stops
    * by itself before its next frame when its scene is destroyed; start it again with another scene.
@@ -823,13 +864,14 @@ function wrapScene(
     removeAnchor(anchor) {
       if (st !== null) removeAnchor(st.anchors, anchor);
     },
-    pick(ray, hit) {
+    pick(ray, hit, mask = ALL_VISIBILITY) {
       if (st === null) return false;
       if (picker === null) fail('pick: the scene was created without SceneOptions.pick');
       const dyn = st.dyn;
-      pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = dyn.visible;
+      // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
+      pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
       pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
-      return pickMeshes(picker, ray, pickInstances, hit);
+      return pickMeshes(picker, ray, pickInstances, hit, mask);
     },
     get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
     createLines(desc, options) {
@@ -1000,6 +1042,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   const releaseScene = (scene: Scene, internal: SceneCore): void => {
     scenes.delete(scene);
     if (st === null) return;
+    // Its view lists go with it.
+    for (const [core, owner] of viewLists) if (owner === scene) { viewLists.delete(core); st.backend.views?.release(core); }
     st.backend.releaseScene(internal);
     syncMemory(st.backend);
   };
@@ -1052,6 +1096,74 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     r.finishFrameStats(clock);
   };
 
+  // Prepared view lists, so a released scene or engine releases what its lists made.
+  const viewLists = new Map<ViewListCore, Scene>();
+
+  const prepareViews = async (scene: Scene, views: readonly CameraView[]): Promise<ViewList> => {
+    const e = st ?? destroyedEngine('prepareViews');
+    if (scene.destroyed) destroyedScene('prepareViews');
+    const vb = e.backend.views;
+    if (vb === undefined) fail('prepareViews: camera views are drawn on WebGPU only so far');
+    if (!Array.isArray(views)) fail('prepareViews: expected an array of views');
+    const specs = views.map((v) => ({ camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: v?.mask ?? ALL_VISIBILITY }));
+    const core = await vb.prepare(scene.internal, specs as Parameters<typeof vb.prepare>[1]);
+    if (st === null || scene.destroyed) { vb.release(core); fail('prepareViews: the engine or the scene was destroyed while the views were prepared'); }
+    viewLists.set(core, scene);
+    const history = (core as unknown as { slots: readonly { history: { frames: number } }[] }).slots;
+    const list: ViewList = {
+      views: Object.freeze(views.slice()),
+      get rects() { return core.plan.rects; },
+      framesSince: (i) => history[i]?.history.frames ?? fail(`framesSince: view ${i} out of range`),
+      cut: (i) => {
+        if (!(Number.isInteger(i) && i >= 0 && i < history.length)) fail(`cut: view ${i} out of range (the list has ${history.length})`);
+        history[i].history.frames = 0;
+      },
+      release: () => {
+        if (core.released) return;
+        viewLists.delete(core);
+        if (st !== null) { vb.release(core); syncMemory(st.backend); }
+      },
+      get released() { return core.released || st === null; },
+    };
+    viewListCores.set(list, core);
+    syncMemory(e.backend);
+    return list;
+  };
+  const viewListCores = new WeakMap<ViewList, ViewListCore>();
+
+  const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void => {
+    if (st === null) destroyedEngine('frameViews');
+    if (scene.destroyed) destroyedScene('frameViews');
+    const core = viewListCores.get(list);
+    if (core === undefined || core.released) fail('frameViews: the view list was released, or is not this engine\'s');
+    if (viewLists.get(core) !== scene) fail('frameViews: the view list was prepared for another scene');
+    const r = st.backend;
+    tick(clock, now);
+    const t0 = performance.now();
+    if (update) {
+      update(clock.dt, clock.time);
+      if (st === null || scene.destroyed) return;
+    }
+    const t1 = performance.now();
+    // One edit publication and one lifecycle pass for every view.
+    if (editQueue.head !== null) publishEdits(editQueue);
+    const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
+    if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
+      flushRemovals(dyn, rs.arena, att);
+      resolveAttachments(att, dyn);
+    }
+    rs.exposure = scene.exposure;
+    rs.envIntensity = scene.envIntensity;
+    time.time = clock.time; time.dt = clock.dt; time.frame = clock.frame;
+    r.views!.render(core, time);
+    const t2 = performance.now();
+    // Anchors project through one camera: a view list leaves them unprojected (Scene.anchors.visible 0).
+    scene.anchors.visible = 0;
+    stats.cpuMs.update = t1 - t0;
+    stats.cpuMs.total = t2 - t0;
+    r.finishFrameStats(clock);
+  };
+
   const stopLoop = (): void => {
     running = false;
     if (raf !== 0) cancelAnimationFrame(raf);
@@ -1091,6 +1203,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       const picker = sceneOptions?.pick !== undefined ? createMeshPicker(content, sceneOptions.pick) : null;
       let internal: SceneCore;
       try {
+        // View targets (TextureDesc.target) are drawn into by WebGPU's camera views only so far (views-webgpu.ts).
+        if (e.backend.backend !== 'webgpu' && content.textures?.some((t) => t?.target !== undefined) === true) fail('textures: view targets (TextureDesc.target) are drawn on WebGPU only so far');
         // Hooks on points and lines run in WebGPU's line pipelines only so far (line-hooks.ts).
         if (sceneOptions?.lineHooks !== undefined && e.backend.backend !== 'webgpu') fail('lineHooks: drawn on WebGPU only so far');
         // Rung-2 definitions draw on WebGPU; their compat stand-in on WebGL 2 is rung 2 slice 2.3 (material-shaders.ts).
@@ -1161,6 +1275,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       if (c.height !== h) c.height = h;
     },
     frame,
+    prepareViews,
+    frameViews,
     start(scene, camera, update, after) {
       if (st === null) destroyedEngine('start');
       if (scene.destroyed) destroyedScene('start');

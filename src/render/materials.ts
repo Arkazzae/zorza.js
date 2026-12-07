@@ -1465,7 +1465,7 @@ export interface MaterialGroupContext {
   readonly featureLayout?: (groupFeatures: number) => GPUBindGroupLayout;
   /** By texture index; a missing one is not referred to. */
   readonly textures: readonly (GPUTexture | undefined)[];
-  readonly textureDescs: readonly (Pick<ResolvedTexture, 'name' | 'usage'> | undefined)[];
+  readonly textureDescs: readonly (Pick<ResolvedTexture, 'name' | 'usage' | 'target'> | undefined)[];
 }
 
 /**
@@ -1489,7 +1489,9 @@ export function makeMaterialGroup(
   const pick = (index: number | undefined, usage: TextureDesc['usage'], fallback: GPUTexture): GPUTexture => {
     if (index === undefined || index === null) return fallback;
     const t = textures[index] ?? fail(`material ${i} (${m.name}): texture ${index} is not in the scene`);
-    if (sampledFormat(t.format) !== fallback.format) {
+    // A view target (TextureDesc.target) holds the scene colour's float format: a colour slot samples it as linear.
+    const target = textureDescs[index]?.target !== undefined && (usage === 'baseColor' || usage === 'emissive');
+    if (!target && sampledFormat(t.format) !== fallback.format) {
       fail(`texture ${textureDescs[index]?.name} (${textureDescs[index]?.usage}, ${t.format}) cannot be used as ${usage} (${fallback.format})`);
     }
     return t;
@@ -1627,7 +1629,7 @@ export function withCapacity(tables: MaterialTables, n: number, capacity: number
  */
 export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
-  descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage'>[], textures: readonly GPUTexture[],
+  descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage' | 'target'>[], textures: readonly GPUTexture[],
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, needsSecondary = false,
   hooks: ReadonlyMap<string, MaterialHook> | null = null, capacity = descs.length,
 ): MaterialSet<GPUBuffer, GPUBindGroup> {

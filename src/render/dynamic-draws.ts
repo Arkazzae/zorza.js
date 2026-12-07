@@ -105,6 +105,7 @@ import {
   type MorphMeshes, type MorphTables, type WebGpuMorphStore,
 } from './morph.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
+import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
 import { staticAxes, staticUniform } from './static-merge.ts';
 import {
   blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, stateKey,
@@ -281,6 +282,27 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   user: Float32Array;
   /** 0 or 1 and no other value: the cull loops add it to their counts instead of branching on it. */
   visible: Uint8Array;
+  /**
+   * The instance's visibility bits (SpawnOptions.visibility, default DEFAULT_VISIBILITY): a camera view draws it when
+   * they overlap its mask (src/scene/views.ts admits). Shadows ignore them.
+   */
+  visibility: Uint32Array;
+  /** Whether any instance was given bits other than the default (until then every view's cull reads `visible`). */
+  anyVisibility: boolean;
+  /** A view's `visible` with its mask applied (prepareDynamic), made by the first view that needs it. */
+  viewVisible: Uint8Array | null;
+  /**
+   * Per material: the view targets it samples (bit t: TextureDesc.target t of the scene, in content order), or null in
+   * a scene without view targets. Set at scene build.
+   */
+  targetMaterials: Uint32Array | null;
+  /**
+   * Per view target: the union of the visibility bits of the instances that have drawn with a material sampling it
+   * (src/scene/views.ts planViews' samplers). It only grows (a removed instance's bits stay), so a plan made from it
+   * may refuse a view list that would now be safe, never admit one that is not. `targetBitsVersion` counts its changes.
+   */
+  targetBits: Uint32Array;
+  targetBitsVersion: number;
   mesh: Int32Array;
   /** First item of the slot's chain (itemNext), and the chain's length. */
   firstItem: Uint32Array;
@@ -620,7 +642,8 @@ export function createDynamicSetOn<S extends DynamicStores>(
   const set = {
     stores: makeStores(ic * INSTANCE_BYTES, n * slotBytes, ic * 4), capacity: n, count: 1, alive: 0,
     transforms, tint: new Float32Array(n * 4).fill(1), user: new Float32Array(n * 3),
-    visible: new Uint8Array(n), mesh: new Int32Array(n),
+    visible: new Uint8Array(n), visibility: new Uint32Array(n).fill(DEFAULT_VISIBILITY), anyVisibility: false, viewVisible: null,
+    targetMaterials: null, targetBits: new Uint32Array(0), targetBitsVersion: 0, mesh: new Int32Array(n),
     firstItem: new Uint32Array(n), itemCount: new Uint8Array(n),
     dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0,
     handles: new Int32Array(n), staticSlot: new Uint8Array(n), slotBits: split.slotBits, slotMask: 2 ** split.slotBits - 1, genLimit: split.genLimit, maxSlots, reserved, wraps: 0,
@@ -759,6 +782,8 @@ function growInstances(set: DynamicSet, capacity: number): void {
   set.tint = grownF32(set.tint, capacity * 4); set.tint.fill(1, old * 4);
   set.user = grownF32(set.user, capacity * 3);
   set.visible = grownU8(set.visible, capacity);
+  set.visibility = grownU32(set.visibility, capacity); set.visibility.fill(DEFAULT_VISIBILITY, old);
+  if (set.viewVisible !== null) set.viewVisible = grownU8(set.viewVisible, capacity);
   const m = new Int32Array(capacity); m.set(set.mesh); set.mesh = m;
   set.firstItem = grownU32(set.firstItem, capacity);
   set.itemCount = grownU8(set.itemCount, capacity);
@@ -873,6 +898,11 @@ export interface SpawnOptions {
   visible?: boolean;
   /** Draw into shadow maps (default true; blended materials never cast). */
   castShadows?: boolean;
+  /**
+   * Visibility bits (default DEFAULT_VISIBILITY, 1): a camera view draws the instance when they overlap the view's mask
+   * (src/scene/views.ts). Not 0. Shadows and light channels ignore them.
+   */
+  visibility?: number;
   /** Morph weights of a mesh with morph targets, one per target (default: MorphDesc.weights); later ones: setMorphWeights. */
   morphWeights?: ArrayLike<number>;
 }
@@ -1064,6 +1094,9 @@ function itemsMatch(set: DynamicSet, arena: MeshArena, slot: number, mesh: numbe
 function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOptions): void {
   set.mesh[slot] = mesh;
   set.visible[slot] = opts.visible === false ? 0 : 1;
+  const bits = opts.visibility === undefined ? DEFAULT_VISIBILITY : opts.visibility >>> 0;
+  set.visibility[slot] = bits;
+  if (bits !== DEFAULT_VISIBILITY) set.anyVisibility = true;
   set.castShadow[slot] = opts.castShadows === false ? 0 : 1;
   const tint = set.tint, ti = slot * 4, src = opts.tint;
   for (let k = 0; k < 4; k++) tint[ti + k] = src !== undefined && k < src.length ? src[k] : 1;
@@ -1121,6 +1154,17 @@ function markStretchDirty(st: DynamicStretch, h: number): void {
   st.dirtyList[st.dirtyCount++] = h;
 }
 
+/** An instance with visibility `bits` draws with `material`: the view targets the material samples get its bits. */
+function noteTargetSampler(set: DynamicSet, material: number, bits: number): void {
+  let targets = set.targetMaterials![material];
+  while (targets !== 0) {
+    const t = 31 - Math.clz32(targets);
+    targets &= ~(1 << t);
+    const was = set.targetBits[t];
+    if (((was | bits) >>> 0) !== was) { set.targetBits[t] = (was | bits) >>> 0; set.targetBitsVersion++; }
+  }
+}
+
 /** Item `it` becomes submesh `s` of `mesh` on `slot`: its sort key, pipeline and texture set, and its whole record. */
 function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it: number, slot: number, mesh: number, s: number, opts: SpawnOptions): void {
   // The light mask is computed here, not passed in: a value above 2^31 passed to a call that is not inlined is boxed.
@@ -1129,6 +1173,7 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   const g0 = set.st !== null && set.st.capable[slot] !== 0 ? arena.twinGeometry[mesh] : arena.firstGeometry[mesh];
   const geometry = g0 + s, o = it * INSTANCE_FLOATS, u32 = set.recordsU32;
   const material = mats !== undefined && s < mats.length ? mats[s] : arena.geometry.material[geometry];
+  if (set.targetMaterials !== null) noteTargetSampler(set, material, opts.visibility === undefined ? DEFAULT_VISIBILITY : opts.visibility >>> 0);
   const alpha = materials.alphaOf[material];
   // The feature word: the material's half and the geometry's. One with nothing above bit 11 is its own index; any
   // other was given one when the scene was built.
@@ -1367,6 +1412,7 @@ function checkSpawn(set: DynamicSet, arena: MeshArena, materials: MaterialSet, m
  * allocates nothing then; grows storage only when no slot is free.
  */
 export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: MaterialSet, mesh: number, opts: SpawnOptions = NO_OPTIONS): number {
+  if (opts.visibility !== undefined) checkVisibilityBits(opts.visibility, 'spawn');
   const mats = opts.materials;
   // A mesh with its own materials is checked and bucketed once; overrides every time.
   let bucket = mats === undefined && mesh >= 0 && mesh < set.meshBucket.length ? set.meshBucket[mesh] : -1;
@@ -1777,6 +1823,7 @@ export function setDynamicMaterial(
     ou = ou * v[o] + v[o + 2]; ov = ov * v[o + 1] + v[o + 3]; su *= v[o]; sv *= v[o + 1];
   }
   // 3. The items.
+  if (set.targetMaterials !== null) noteTargetSampler(set, material, set.visibility[h]);
   const f = set.records, alpha = materials.alphaOf[material], group = materials.bindGroupOf[material];
   const glass = (materials.featuresOf[material] & FEATURE_GLASS) !== 0;
   let depth = false, leaves = false;
@@ -2181,9 +2228,23 @@ function uploadStretch(set: DynamicSet, st: DynamicStretch, track: boolean): num
  * or, when (axisX, axisY, axisZ) is the unit view direction of an orthographic
  * camera, by depth along it. Allocation-free.
  */
+/**
+ * `visible` as a camera view with `mask` sees it: an instance stays visible when its bits overlap the mask. The set's
+ * own array while every instance has the default bits and the mask admits them (every single-camera frame);
+ * otherwise a scratch of the set's, rewritten for the view. Allocation-free after the first masked view.
+ */
+export function viewVisibleOf(set: DynamicSet, mask: number): Uint8Array {
+  mask >>>= 0;
+  if (mask === ALL_VISIBILITY || (!set.anyVisibility && (mask & DEFAULT_VISIBILITY) !== 0)) return set.visible;
+  const out = set.viewVisible ??= new Uint8Array(set.capacity);
+  const vis = set.visible, bits = set.visibility, n = set.count;
+  for (let h = 0; h < n; h++) out[h] = vis[h] & (((bits[h] & mask) >>> 0) !== 0 ? 1 : 0);
+  return out;
+}
+
 export function prepareDynamic(
   set: DynamicSet, arena: MeshArena, planes: Float32Array,
-  eyeX: number, eyeY: number, eyeZ: number, checkBlendedGlass = false, axisX = 0, axisY = 0, axisZ = 0,
+  eyeX: number, eyeY: number, eyeZ: number, checkBlendedGlass = false, axisX = 0, axisY = 0, axisZ = 0, mask = ALL_VISIBILITY,
 ): void {
   const t0 = performance.now();
   let uploadBytes = 0, moved = 0;
@@ -2253,7 +2314,7 @@ export function prepareDynamic(
   // writes the draw order; the segment then becomes one instanced draw if anything of it is in view.
   // The cull sphere is centred on the instance origin (radius |c| + r scaled), so the
   // test needs no rotation; the far plane is skipped since the projection has none.
-  const tr = set.transforms, cullR = arena.cullRadius, mesh = set.mesh, vis = set.visible, inst = set.itemInstance;
+  const tr = set.transforms, cullR = arena.cullRadius, mesh = set.mesh, vis = viewVisibleOf(set, mask), inst = set.itemInstance;
   const p0 = planes[0], p1 = planes[1], p2 = planes[2], p3 = planes[3], p4 = planes[4], p5 = planes[5], p6 = planes[6], p7 = planes[7];
   const p8 = planes[8], p9 = planes[9], p10 = planes[10], p11 = planes[11], p12 = planes[12], p13 = planes[13], p14 = planes[14], p15 = planes[15];
   const p16 = planes[16], p17 = planes[17], p18 = planes[18], p19 = planes[19];
@@ -2377,7 +2438,7 @@ export function spawnStatics(
   for (const si of indices) {
     const s = statics[si];
     const slot = spawnDynamic(set, arena, materials, s.mesh, {
-      materials: s.materials, tint: s.tint, user: s.user, fields: s.fields, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
+      materials: s.materials, tint: s.tint, user: s.user, fields: s.fields, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights, visibility: s.visibility,
     });
     set.staticSlot[slot] = 1;
     slots.push(slot);

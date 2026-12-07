@@ -150,10 +150,21 @@ interface TextureOptions {
  * naming the texture.
  */
 export type TextureDesc = TextureOptions & (
-  | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never; readonly compressed?: never }
-  | { readonly image?: never; readonly bytes: Uint8Array; readonly mime: string; readonly compressed?: never }
-  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed: CompressedLevels }
+  | { readonly image: TextureImage; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target?: never }
+  | { readonly image?: never; readonly bytes: Uint8Array; readonly mime: string; readonly compressed?: never; readonly target?: never }
+  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed: CompressedLevels; readonly target?: never }
+  | { readonly image?: never; readonly bytes?: never; readonly mime?: never; readonly compressed?: never; readonly target: ViewTargetSize }
 );
+
+/**
+ * A view target's size in output pixels (TextureDesc.target): a texture a camera view draws into (Engine.frameViews)
+ * and materials sample in their base colour or emissive slot, holding the view's scene-linear colour (the display
+ * conversion is applied where it is presented). WebGPU only so far; its size is fixed when the scene is built.
+ */
+export interface ViewTargetSize {
+  readonly width: number;
+  readonly height: number;
+}
 
 /**
  * How a material's alpha is used. `'opaque'`, `'mask'` and `'blend'` are glTF's modes. `'additive'` is drawn as a
@@ -447,6 +458,12 @@ export interface StaticInstanceDesc {
   readonly lightMask?: number;
   /** Draws into shadow maps (default true). Blended materials never cast. */
   readonly castShadows?: boolean;
+  /**
+   * Visibility bits (default 1): a camera view draws and picks the placement when they overlap the view's mask
+   * (src/scene/views.ts). Not 0. Statics with other bits than their neighbours get chunks of their own, and merging
+   * keeps them apart. Shadows and light channels ignore them. Not yet in editable scenes.
+   */
+  readonly visibility?: number;
   /** Morph weights of a mesh with morph targets, one per target (default: MorphDesc.weights). Fixed, as statics are. */
   readonly morphWeights?: ArrayLike<number>;
 }

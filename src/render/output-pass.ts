@@ -100,10 +100,28 @@ export async function screenOutputPipeline(cache: PipelineCache, pass: OutputPas
   return { pipeline, paramsLayout };
 }
 
-/** `screen`: the scene's screen hook, which replaces the engine's pipeline for this frame (group 0 is the same). */
-export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView, screen: ScreenOutput | null = null): void {
+/** Where a camera view's output goes on the canvas (renderer.ts ViewDestination). */
+export interface OutputRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Whether the pass clears the canvas (the frame's first canvas view) or loads it, keeping what lies outside. */
+  readonly clear: boolean;
+}
+
+/**
+ * `screen`: the scene's screen hook, which replaces the engine's pipeline for this frame (group 0 is the same).
+ * `rect`: a camera view's rectangle, which the pass draws into alone (viewport and scissor); absent, the whole canvas.
+ */
+export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView, screen: ScreenOutput | null = null, rect?: OutputRect): void {
   pass.color.view = target;
+  if (rect !== undefined) pass.color.loadOp = rect.clear ? 'clear' : 'load';
   const p = encoder.beginRenderPass(pass.desc);
+  if (rect !== undefined) {
+    p.setViewport(rect.x, rect.y, rect.width, rect.height, 0, 1);
+    p.setScissorRect(rect.x, rect.y, rect.width, rect.height);
+  }
   p.setPipeline(screen === null ? pass.pipeline : screen.pipeline);
   p.setBindGroup(0, pass.bindGroup!);
   if (screen !== null && screen.params !== null) p.setBindGroup(SCREEN_PARAMS_GROUP, screen.params);

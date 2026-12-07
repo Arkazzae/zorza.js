@@ -1,0 +1,193 @@
+// Camera views on WebGPU (views-webgpu.ts, Engine.prepareViews / frameViews), on the fake WebGPU: masks pick what each
+// view draws and picks, statics keep their bits apart, a list is checked against its targets and released back to
+// the memory it started from, a frame runs the update once, and WebGL 2 refuses views and view targets.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
+import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
+import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from './fakes.ts';
+
+/** A unit quad in x-y at z 0, facing +z. */
+function quad(name: string, material = 0): MeshDesc {
+  const stride = 24, vertices = new Uint8Array(4 * stride), dv = new DataView(vertices.buffer);
+  [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([u, v], k) => {
+    dv.setUint16(k * stride, u * 65535, true);
+    dv.setUint16(k * stride + 2, v * 65535, true);
+    dv.setUint16(k * stride + 6, 65535, true);
+    dv.setInt16(k * stride + 12, 32767, true);
+  });
+  return {
+    name, layout: 'static', vertexCount: 4, vertices, indices: new Uint8Array(new Uint16Array([0, 1, 2, 0, 2, 3]).buffer), indexFormat: 'uint16',
+    aabbMin: [0, 0, 0], aabbMax: [1, 1, 0], uvMin: [0, 0], uvMax: [1, 1], submeshes: [{ firstIndex: 0, indexCount: 6, material }],
+  } as unknown as MeshDesc;
+}
+
+const PLAIN: MaterialDesc = { name: 'plain', baseColorFactor: [1, 1, 1, 1] };
+const SCREEN: MaterialDesc = { name: 'screen', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 1, 1], emissiveTexture: 0 };
+
+function content(statics: SceneContent['statics'] = [], withTarget = false): SceneContent {
+  return {
+    meshes: [quad('q'), quad('screen', 1)],
+    textures: withTarget ? [{ name: 'map', usage: 'emissive', target: { width: 64, height: 32 } }] : [],
+    materials: withTarget ? [PLAIN, SCREEN] : [PLAIN, PLAIN],
+    statics, lights: [],
+  } as unknown as SceneContent;
+}
+
+async function engineOn(fake: ReturnType<typeof installFakeWebGpu>) {
+  const engine = await createEngine(fake.canvas, { tier: 'high', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0.5, 0.5, 3, 0.5, 0.5, 0);
+  return { engine, camera };
+}
+
+test('a camera mask draws the statics and instances whose bits it admits; statics of other bits get chunks of their own', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, camera } = await engineOn(fake);
+    const scene = await engine.createScene(content([{ mesh: 0, position: [0, 0, 0] }, { mesh: 0, position: [0.2, 0, 0], visibility: 2 }]), { mergeStatics: false });
+    scene.spawn('q', { position: [0, 0.1, 0] });
+    scene.spawn('q', { position: [0.1, 0.1, 0], visibility: 4 });
+    engine.frame(scene, camera, 0);
+    const all = { statics: engine.stats.staticDraws, dynamic: engine.stats.dynamicDraws, chunks: engine.stats.chunks };
+    assert.equal(all.chunks, 2, 'the static with bits 2 has a chunk of its own');
+    const list = async (mask: number) => engine.prepareViews(scene, [{ camera, mask }]);
+    const counts = async (mask: number) => {
+      const views = await list(mask);
+      engine.frameViews(scene, views, 16);
+      const out = [engine.stats.staticDraws, engine.stats.dynamicDraws];
+      views.release();
+      return out;
+    };
+    assert.deepEqual(await counts(0xffffffff), [all.statics, all.dynamic]);
+    assert.deepEqual(await counts(1), [1, 1], 'the default bit only');
+    assert.deepEqual(await counts(2), [1, 0], 'the static with bits 2 alone');
+    assert.deepEqual(await counts(4), [0, 1], 'the instance with bits 4 alone');
+    assert.deepEqual(await counts(0), [0, 0], 'a zero mask draws nothing');
+    assert.throws(() => scene.spawn('q', { visibility: 0 }), /visibility 0 is not a non-zero 32-bit integer/);
+    await assert.rejects(engine.createScene(content([{ mesh: 0, visibility: 0 }])), /static 0: visibility 0/);
+    await assert.rejects(engine.createScene(content([{ mesh: 0, visibility: 2 }]), { editable: true }), /not yet in editable scenes/);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('one view of the whole canvas draws what frame draws; a frame of views runs the update once', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, camera } = await engineOn(fake);
+    const scene = await engine.createScene(content([{ mesh: 0 }]), { mergeStatics: false });
+    for (let k = 0; k < 3; k++) scene.spawn('q', { position: [k * 0.2, 0, 0] });
+    engine.frame(scene, camera, 0);
+    const pipelines = engine.stats.pipelines, draws = engine.stats.drawCalls;
+    const views = await engine.prepareViews(scene, [{ camera }]);
+    let updates = 0;
+    engine.frameViews(scene, views, 16, () => { updates++; });
+    assert.equal(updates, 1);
+    assert.equal(engine.stats.drawCalls, draws);
+    assert.equal(engine.stats.pipelines, pipelines, 'a view compiles nothing of its own');
+    // Two views: the update still runs once, each view draws.
+    const split = await engine.prepareViews(scene, [
+      { camera, rect: { x: 0, y: 0, width: 32, height: 48 } },
+      { camera, rect: { x: 32, y: 0, width: 32, height: 48 } },
+    ]);
+    engine.frameViews(scene, split, 32, () => { updates++; });
+    assert.equal(updates, 2);
+    assert.equal(engine.stats.drawCalls, 2 * draws);
+    assert.deepEqual(split.rects, [{ x: 0, y: 0, width: 32, height: 48 }, { x: 32, y: 0, width: 32, height: 48 }]);
+    // A cut restarts one view's history only.
+    engine.frameViews(scene, split, 48);
+    split.cut(0);
+    assert.deepEqual([split.framesSince(0), split.framesSince(1)], [0, 2]);
+    engine.frameViews(scene, split, 64);
+    assert.deepEqual([split.framesSince(0), split.framesSince(1)], [1, 3]);
+    assert.equal(engine.stats.lateCompiles, 0);
+    views.release(); split.release();
+    assert.throws(() => engine.frameViews(scene, split, 80), /released/);
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('a list is checked against its targets, and its resources go back when it is released or its scene is', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine, camera } = await engineOn(fake);
+    const scene = await engine.createScene(content([], true));
+    // The screen samples the map: a view drawing the map may not see it.
+    scene.spawn('screen', { visibility: 4 });
+    engine.frame(scene, camera, 0);
+    await assert.rejects(engine.prepareViews(scene, [{ camera, destination: 0 }]), /view 0 samples target 0, which it draws into/);
+    await assert.rejects(engine.prepareViews(scene, [{ camera, mask: 4 }, { camera, destination: 0, mask: 1 }]), /view 0 samples target 0, which view 1 draws later/);
+    await assert.rejects(engine.prepareViews(scene, [{ camera, rect: { x: 600, y: 0, width: 100, height: 10 } }]), /does not lie inside the canvas/);
+    const before = { targets: engine.stats.targetBytes, buffers: engine.stats.bufferBytes, textures: engine.stats.textureBytes };
+    const views = await engine.prepareViews(scene, [{ camera, destination: 0, mask: 1 }, { camera, mask: 5 }]);
+    engine.frameViews(scene, views, 16);
+    assert.ok(engine.stats.targetBytes > before.targets, 'the views made targets');
+    views.release();
+    assert.deepEqual({ targets: engine.stats.targetBytes, buffers: engine.stats.bufferBytes, textures: engine.stats.textureBytes }, before);
+    // A scene released with a list still out releases it too.
+    const again = await engine.prepareViews(scene, [{ camera, destination: 0, mask: 1 }, { camera, mask: 5 }]);
+    engine.frameViews(scene, again, 32);
+    scene.destroy();
+    assert.equal(again.released, true);
+    // An instance that starts sampling the map with bits the drawing view admits breaks the list before it draws.
+    const scene2 = await engine.createScene(content([], true));
+    const ok = await engine.prepareViews(scene2, [{ camera, destination: 0, mask: 1 }, { camera, mask: 5 }]);
+    engine.frameViews(scene2, ok, 48);
+    scene2.spawn('screen', { visibility: 1 });
+    assert.throws(() => engine.frameViews(scene2, ok, 64), /view 0 samples target 0, which it draws into/);
+    assert.equal(engine.stats.gpuErrors, 0);
+    scene2.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('a pick through a mask skips the placements it does not admit', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const { engine } = await engineOn(fake);
+    const scene = await engine.createScene(content([{ mesh: 0, position: [0, 0, 0], visibility: 2 }]), { pick: { meshes: ['q'] }, mergeStatics: false });
+    const near = scene.spawn('q', { position: [0, 0, 1], visibility: 4 });
+    const hit = createMeshHit();
+    const ray = new Float32Array([0.5, 0.5, 5, 0, 0, -1]);
+    assert.equal(scene.pick(ray, hit), true);
+    assert.equal(hit.handle, near, 'every bit: the nearer instance');
+    assert.equal(scene.pick(ray, hit, 2), true);
+    assert.equal(hit.handle, 0, 'bits 2: the static behind it');
+    assert.equal(scene.pick(ray, hit, 1), false, 'bit 1: neither');
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
+
+test('WebGL 2 refuses camera views and view targets', async () => {
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    await assert.rejects(glEngine.createScene(content([], true)), /view targets \(TextureDesc\.target\) are drawn on WebGPU only so far/);
+    const scene = await glEngine.createScene(content());
+    await assert.rejects(glEngine.prepareViews(scene, [{ camera: glEngine.createCamera() }]), /camera views are drawn on WebGPU only so far/);
+    scene.destroy();
+  } finally {
+    glEngine.destroy();
+  }
+});
+
+test('an edit cannot add or replace a view target texture', async () => {
+  const { EDIT_DESC_CHECKS } = await import('../../src/render/edit-checks.ts');
+  assert.throws(() => EDIT_DESC_CHECKS.texture({ name: 't', target: { width: 64, height: 64 } } as never, 3), /texture 3: .*cannot be a view target/);
+});

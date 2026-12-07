@@ -43,6 +43,7 @@ import { ALPHA_BLEND, FEATURE_FOG, FEATURE_LOW, type MaterialSet } from './mater
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 import { checkMorphWeights, createStaticMorphBlocks, type MorphMeshes } from './morph.ts';
 import { mergeStatics, staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
+import { DEFAULT_VISIBILITY } from '../scene/views.ts';
 
 export interface StaticWorld {
   readonly chunkCount: number;
@@ -59,6 +60,11 @@ export interface StaticWorld {
   readonly blendLists: readonly DrawList[];
   /** Per chunk: 1 when its statics cast shadows. */
   readonly chunkCasts: Uint8Array;
+  /**
+   * Per chunk: its statics' visibility bits (they share them: staticCell), or null when every static has the default
+   * (DEFAULT_VISIBILITY). A camera view draws a chunk when they overlap its mask. Shadows ignore them.
+   */
+  readonly chunkVisibility: Uint32Array | null;
   /** Per chunk: depth bundle (single-element array) or null; filled by recordShadowBundles. */
   readonly shadowBundles: (GPURenderBundle[] | null)[];
   /** Per chunk: draw calls in its depth bundle. */
@@ -82,6 +88,8 @@ export interface StaticPlan {
   chunkOfStatic: Int32Array;
   /** Per chunk: 1 when its statics cast shadows. */
   chunkCasts: Uint8Array;
+  /** Per chunk: its statics' visibility bits (StaticInstanceDesc.visibility), or null when every static has the default. */
+  chunkVisibility: Uint32Array | null;
   instanced: number[];
   merged: MergedStatic[];
   mergedMeshes: MeshDesc[];
@@ -118,7 +126,10 @@ export function staticCell(
   aabb.transformMat34(box, local, m34);
   // A static with a material whose hook casts no shadow (HookDesc.castShadows) goes in a chunk without shadows, whole.
   const noCast = s.castShadows === false || (noCastMaterial !== null && staticReadsTargets(meshes, s, noCastMaterial));
-  return `${Math.floor((box[0] + box[3]) * 0.5 / chunkSize)},${Math.floor((box[1] + box[4]) * 0.5 / chunkSize)},${Math.floor((box[2] + box[5]) * 0.5 / chunkSize)}${noCast ? ',n' : ''}`;
+  // Statics with visibility bits other than the default share chunks only with statics of the same bits, so a camera's
+  // mask picks whole chunks and merging, which stays inside a chunk, keeps the bits apart.
+  const bits = s.visibility === undefined ? DEFAULT_VISIBILITY : s.visibility >>> 0;
+  return `${Math.floor((box[0] + box[3]) * 0.5 / chunkSize)},${Math.floor((box[1] + box[4]) * 0.5 / chunkSize)},${Math.floor((box[2] + box[5]) * 0.5 / chunkSize)}${bits !== DEFAULT_VISIBILITY ? `,v${bits}` : ''}${noCast ? ',n' : ''}`;
 }
 
 /**
@@ -134,6 +145,8 @@ export function planStatics(
   const chunkOfStatic = new Int32Array(statics.length);
   const cells = new Map<string, number>();
   const casts: number[] = [];
+  const visibility: number[] = [];
+  let anyVisibility = false;
   const spawned: number[] = [];
   const m34 = mat34.create(), box = aabb.create(), local = aabb.create();
   for (let i = 0; i < statics.length; i++) {
@@ -142,7 +155,12 @@ export function planStatics(
     const key = staticCell(meshes, s, chunkSize, noCastMaterial, m34, box, local);
     const noCast = key.endsWith(',n');
     let c = cells.get(key);
-    if (c === undefined) { c = cells.size; cells.set(key, c); casts.push(noCast ? 0 : 1); }
+    if (c === undefined) {
+      c = cells.size; cells.set(key, c); casts.push(noCast ? 0 : 1);
+      const bits = s.visibility === undefined ? DEFAULT_VISIBILITY : s.visibility >>> 0;
+      visibility.push(bits);
+      if (bits !== DEFAULT_VISIBILITY) anyVisibility = true;
+    }
     chunkOfStatic[i] = c;
   }
   // The statics left: all of them unless some are spawned, then merged as a list of their own and numbered back.
@@ -156,7 +174,8 @@ export function planStatics(
   const merged = kept === null ? result.merged : result.merged.map(m => ({ ...m, sources: m.sources.map(back) }));
   const chunkCasts = new Uint8Array(Math.max(1, cells.size));
   chunkCasts.set(casts);
-  return { chunkCount: Math.max(1, cells.size), chunkOfStatic, chunkCasts, instanced, merged, mergedMeshes: result.meshes, spawned };
+  const chunkVisibility = anyVisibility ? Uint32Array.from({ length: Math.max(1, cells.size) }, (_, c) => visibility[c] ?? DEFAULT_VISIBILITY) : null;
+  return { chunkCount: Math.max(1, cells.size), chunkOfStatic, chunkCasts, chunkVisibility, instanced, merged, mergedMeshes: result.meshes, spawned };
 }
 
 interface Item {
@@ -419,7 +438,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   return {
     chunkCount, chunkAabb, opaqueBundles, blendBundles, chunkDraws, chunkTriangles, totalDraws, totalTriangles,
     records: items.length, mergedStatics: input.statics.length - plan.instanced.length - plan.spawned.length, bindGroup,
-    casterLists: opaqueLists, blendLists, chunkCasts: plan.chunkCasts, shadowBundles: new Array<GPURenderBundle[] | null>(chunkCount).fill(null),
+    casterLists: opaqueLists, blendLists, chunkCasts: plan.chunkCasts, chunkVisibility: plan.chunkVisibility, shadowBundles: new Array<GPURenderBundle[] | null>(chunkCount).fill(null),
     shadowDraws: new Uint32Array(chunkCount), bounds, resources,
   };
 }

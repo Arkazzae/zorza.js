@@ -10,6 +10,7 @@ import type { Caps } from '../gpu/caps.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene/camera.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
+import type { ViewDesc, ViewRect } from '../scene/views.ts';
 import type { Ambient } from './ambient.ts';
 import type { LightCulling } from './cluster-lights.ts';
 import type { SceneContent } from './content-types.ts';
@@ -113,6 +114,8 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   createLines(scene: S, desc: LinesDesc, options?: LineSetOptions): LineSet;
   /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
   renderFrame(scene: S, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void;
+  /** Ordered camera views (Engine.frameViews; views-webgpu.ts), where the backend draws them; WebGL 2 has none yet. */
+  readonly views?: ViewBackend<S>;
   /** Closes the frame's stats after the engine has filled its CPU times. */
   finishFrameStats(clock: { frame: number; frameMs: number }): void;
   /**
@@ -133,6 +136,24 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   releaseScene(scene: S): void;
   /** Releases the renderer, then the device or context it started on. Release its scenes first. */
   release(): void;
+}
+
+/** One camera view a backend draws (src/scene/views.ts ViewDesc and its camera). */
+export interface ViewSpec extends ViewDesc {
+  readonly camera: Camera;
+}
+
+/** A backend's camera views: a list prepared at load, drawn each frame in order, released when done. */
+export interface ViewBackend<S> {
+  prepare(scene: S, views: readonly ViewSpec[]): Promise<ViewListCore>;
+  render(list: ViewListCore, t: FrameTime): void;
+  release(list: ViewListCore): void;
+}
+
+/** A prepared view list as the backend keeps it: its plan's rectangles and each view's history. */
+export interface ViewListCore {
+  readonly plan: { readonly rects: readonly ViewRect[] };
+  readonly released: boolean;
 }
 
 /** Internal alternate output for benchmark runs with single-sample HDR targets (WebGPU only). */

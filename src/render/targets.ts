@@ -36,6 +36,8 @@ export interface RenderTargets {
   readonly maxScale: number;
   /** Depth is created with TEXTURE_BINDING so post effects can read it. */
   readonly depthReadable: boolean;
+  /** The scene colour is created with COPY_SRC: a camera view copies it into its texture target (views-webgpu.ts). */
+  readonly copySource: boolean;
   /** Canvas size the targets were allocated for. */
   canvasWidth: number;
   canvasHeight: number;
@@ -66,9 +68,9 @@ export interface RenderTargets {
   descs: (GPUTextureDescriptor | null)[];
 }
 
-export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number, maxScale = 1, depthReadable = false): RenderTargets {
+export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number, maxScale = 1, depthReadable = false, copySource = false): RenderTargets {
   return {
-    width: 0, height: 0, sampleCount, colorFormat, maxScale: Math.min(1, Math.max(0.1, maxScale)), depthReadable,
+    width: 0, height: 0, sampleCount, colorFormat, maxScale: Math.min(1, Math.max(0.1, maxScale)), depthReadable, copySource,
     canvasWidth: 0, canvasHeight: 0, renderWidth: 0, renderHeight: 0,
     msaa: null, msaaView: null, depth: null, depthView: null, scene: null, sceneView: null,
     sceneDepth: null, sceneDepthView: null, sceneDepthValid: false,
@@ -98,7 +100,7 @@ export function resizeTargets(device: GPUDevice, mem: GpuMemory, t: RenderTarget
   // Without MSAA a split main pass copies part A's colour into opaqueColor (a pass cannot sample what it draws into).
   const sceneDesc: GPUTextureDescriptor = {
     label: 'scene colour', size: [width, height], format: t.colorFormat,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa ? 0 : GPUTextureUsage.COPY_SRC),
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (msaa && !t.copySource ? 0 : GPUTextureUsage.COPY_SRC),
   };
   const depthDesc: GPUTextureDescriptor = {
     label: 'depth', size: [width, height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,

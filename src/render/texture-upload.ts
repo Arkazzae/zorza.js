@@ -1,6 +1,7 @@
 // Texture uploads on WebGPU: the decoded pixels (materials.ts decodeTextures, shared with the WebGL 2 renderer) become
 // textures with every mip level, made by the mip generator (gpu/mipmaps.ts), whose shaders only this renderer loads.
 
+import { fail } from '../core/assert.ts';
 import { createCompressedTexture, createTexture, mipCount, type GpuMemory } from '../gpu/resources.ts';
 import { generateMips, type MipGenerator } from '../gpu/mipmaps.ts';
 import type { ResolvedTexture } from './content-defaults.ts';
@@ -24,11 +25,19 @@ import { isCompressed, isPixels, texelBytes, texelSize } from './texture-sources
  */
 export async function uploadTextures(
   device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
+  targetFormat: GPUTextureFormat | null = null,
 ): Promise<GPUTexture[]> {
   const bc = device.features.has('texture-compression-bc');
-  const { sources, formats } = await decodeTextures(descs, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
+  // View targets (TextureDesc.target) have no pixels to decode: a texture of the scene colour's format that camera
+  // views copy their resolved colour into (views-webgpu.ts), cleared to transparent black.
+  const isTarget = (t: ResolvedTexture): boolean => t.target !== undefined;
+  const plain = descs.some(isTarget) ? descs.filter((t) => !isTarget(t)) : descs;
+  const { sources, formats } = await decodeTextures(plain, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
   const encoder = device.createCommandEncoder({ label: 'texture mips' });
-  const textures = descs.map((t, i) => {
+  let next = 0;
+  const textures = descs.map((t) => {
+    if (isTarget(t)) return createViewTarget(device, mem, t, targetFormat);
+    const i = next++;
     const source = sources[i], format = formats[i];
     // Block-compressed levels arrive with their mips and cannot be rendered to: written as they are.
     if (isCompressed(source)) return createCompressedTexture(device, mem, t.name, source);
@@ -48,9 +57,24 @@ export async function uploadTextures(
   });
   device.queue.submit([encoder.finish()]);
   // Bitmaps decoded, read from a canvas or resized here are this upload's: their pixels go now, not whenever the JS heap is collected.
-  for (let i = 0; i < descs.length; i++) {
+  for (let i = 0; i < plain.length; i++) {
     const source = sources[i];
-    if (source !== descs[i].image && !isPixels(source) && !isCompressed(source)) source.close();
+    if (source !== plain[i].image && !isPixels(source) && !isCompressed(source)) source.close();
   }
   return textures;
+}
+
+/** A view target's texture (TextureDesc.target): sampled by materials, written by copies of a view's scene colour. */
+function createViewTarget(device: GPUDevice, mem: GpuMemory, t: ResolvedTexture, format: GPUTextureFormat | null): GPUTexture {
+  const size = t.target!;
+  if (format === null) return fail(`texture ${t.name}: a view target needs the scene's colour format (a scene with display-space fog has none to give)`);
+  const limit = device.limits.maxTextureDimension2D;
+  if (!(Number.isInteger(size.width) && size.width >= 1 && size.width <= limit && Number.isInteger(size.height) && size.height >= 1 && size.height <= limit)) {
+    fail(`texture ${t.name}: view target ${String(size.width)} × ${String(size.height)} is not 1 to ${limit} whole pixels a side`);
+  }
+  if (t.usage !== 'baseColor' && t.usage !== 'emissive') fail(`texture ${t.name}: a view target is sampled as baseColor or emissive colour, not ${t.usage}`);
+  return createTexture(device, mem, {
+    label: t.name, size: [size.width, size.height], format, mipLevelCount: 1,
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  }, true);
 }

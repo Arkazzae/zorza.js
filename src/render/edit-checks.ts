@@ -25,6 +25,10 @@ export const EDIT_DESC_CHECKS = {
     validateMesh(desc, index, materialCount);
   },
   texture(desc: TextureDesc, index: number): void {
+    // A camera view's target (TextureDesc.target) is drawn into by views, which editable scenes do not take yet.
+    if (desc !== null && typeof desc === 'object' && (desc as { target?: unknown }).target !== undefined) {
+      fail(`texture ${index}: a texture an edit adds or replaces cannot be a view target (TextureDesc.target) yet`);
+    }
     const t = resolveTexture(desc, index);
     // The device's support for a block format is checked when the edit is prepared.
     if (textureSourceKind(t) === 'compressed') blockFormatFor(t, () => null);

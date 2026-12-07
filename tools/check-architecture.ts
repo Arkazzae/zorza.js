@@ -65,6 +65,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'shaders', why: '§6: the renderer compiles the shaders' },
     { to: 'src/scene/camera.ts', why: 'the renderer reads the camera record and updates it for the canvas aspect; §3 puts scene above render, camera.ts depends on core only', exception: true, back: true },
     {
+      to: 'src/scene/views.ts', from: ['src/render/backend.ts', 'src/render/dynamic-draws.ts', 'src/render/renderer.ts', 'src/render/static-world.ts', 'src/render/views-webgpu.ts'],
+      why: 'the renderer draws the camera views views.ts plans and filters draws by their visibility bits; §3 puts scene above render, views.ts depends on core only', exception: true, back: true,
+    },
+    {
       to: 'src/scene/edit-plan.ts', from: ['src/render/backend.ts', 'src/render/edit-apply.ts', 'src/render/edit-webgpu.ts', 'src/render/edit-statics.ts', 'src/render/edit-updates.ts', 'src/render/edit-writes.ts', 'src/render/gl/edit-gl.ts'], typeOnly: true,
       why: 'the backend seam takes the plans scene edits make (RFC 22); not named in §3', exception: true, back: true,
     },

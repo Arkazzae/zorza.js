@@ -8,6 +8,7 @@ import { discardSceneEdit, prepareSceneEdit, publishSceneEdit, type WebGpuPrepar
 import { createLineSet } from './line-pass.ts';
 import { setColorLut } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
+import { prepareRenderViews, releaseRenderViews, renderViews, type RenderViews } from './views-webgpu.ts';
 import {
   allocateJoints, createRenderScene, createRenderer, finishFrameStats, releaseRenderScene, releaseRenderer, renderFrame,
   type RenderScene, type Renderer, type RendererOptions,
@@ -32,6 +33,11 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     allocateJoints: (scene, count) => allocateJoints(r, scene, count),
     createLines: (scene, desc, options) => createLineSet(scene.lines!, desc, options),
     renderFrame: (scene, camera, t, output) => renderFrame(r, scene, camera, t, output),
+    views: {
+      prepare: (scene, views) => prepareRenderViews(r, scene, views),
+      render: (list, t) => renderViews(r, list as RenderViews, t),
+      release: (list) => releaseRenderViews(list as RenderViews),
+    },
     finishFrameStats: (clock) => finishFrameStats(r, clock),
     // Scene edits (RFC 22): what edit-webgpu.ts applies; it refuses the rest of a plan by name.
     prepareEdit: (scene, plan) => prepareSceneEdit(r, scene, plan),

@@ -1,0 +1,283 @@
+// GPU check of camera views (plan 0.6.0, camera views and destinations; src/render/views-webgpu.ts): ordered views of
+// one scene into the canvas and a view target, each against a single-camera reference where one exists. The cases:
+//   one view        a list of one view of the whole canvas against Engine.frame: the same image, to the bit, and the
+//                   same pipeline count;
+//   side by side    two players on the two halves of the canvas, each camera's mask leaving out the route markers,
+//                   against a single-camera engine on a canvas of the half's size drawing the scene without them, to
+//                   the bit (dither off: its pattern follows the canvas pixel);
+//   map             an orthographic map camera draws into a view target (its mask admits the route markers), and a
+//                   player whose mask admits a monitor sampling the target, not the markers: the player's view has
+//                   no marker colour off the monitor, the monitor shows the red marker above and left of the green
+//                   one (orientation), in their colours, and a marker that moves each frame where this frame put it;
+//   cut             a cut in one view restarts its history only;
+//   pick            after a DPR change, a pointer over the right view picks through that view's rectangle and mask;
+//   resources       the views' targets follow a canvas resize and go back to the baseline when the list is released.
+// Every frame checks that nothing compiled late and no GPU error came. Run with
+//   node tools/build.ts && node tools/shot.ts --page examples/views-check/index.html --frames 3
+
+import { box } from '../../src/asset/primitives.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, toOutputPixels, viewAt, type Camera, type Engine, type SceneContent } from '../../src/engine.ts';
+import { rayFromCss } from '../../src/input/picking.ts';
+import { lookAt } from '../../src/scene/camera.ts';
+import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
+
+const W = 320, H = 240, HALF = W / 2;
+const WORLD = 1, MARKERS = 2, MONITOR = 4;
+const TARGET = 128;
+
+const geometryMesh = (name: string, g: ReturnType<typeof box>, material: number): ReturnType<typeof buildMesh> =>
+  buildMesh({ name, positions: g.positions, normals: g.normals, uvs: g.uvs, indices: g.indices, material });
+
+/** The monitor: a 2 × 1.5 quad facing +z, the map's top-left texel at its top-left corner. */
+const monitorMesh = buildMesh({
+  name: 'monitor', positions: [-1, -0.75, 0, 1, -0.75, 0, 1, 0.75, 0, -1, 0.75, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+  uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], material: 5,
+});
+
+/** The scene; `markers` false leaves the route markers out, `target` false the view target and the monitor's material. */
+function content(markers: boolean, target: boolean): SceneContent {
+  const statics: Record<string, unknown>[] = [
+    { mesh: 0, position: [0, 0, 0] },
+    { mesh: 1, position: [-1.2, 0.5, 0.3] }, { mesh: 1, position: [1.4, 0.5, -0.8] },
+  ];
+  // Route markers are map annotations: they cast no shadow (shadows ignore camera masks, so a caster a view leaves out
+  // still shades what it sees).
+  if (markers) {
+    statics.push({ mesh: 2, position: [-3, 0.1, -3], materials: [3], visibility: MARKERS, castShadows: false });
+    statics.push({ mesh: 2, position: [3, 0.1, 3], materials: [4], visibility: MARKERS, castShadows: false });
+  }
+  return {
+    meshes: [
+      buildMesh({ name: 'ground', positions: [-4, 0, -4, 4, 0, -4, 4, 0, 4, -4, 0, 4], indices: [0, 2, 1, 0, 3, 2] }),
+      geometryMesh('box', box(1, 1, 1), 1), geometryMesh('marker', box(1.2, 0.2, 1.2), 3), monitorMesh,
+    ],
+    textures: target ? [{ name: 'map', usage: 'baseColor', target: { width: TARGET, height: TARGET } }] : [],
+    materials: [
+      { name: 'ground', baseColorFactor: [0.5, 0.5, 0.5, 1], roughnessFactor: 0.9 },
+      { name: 'box', baseColorFactor: [0.2, 0.45, 0.8, 1], roughnessFactor: 0.5 },
+      { name: 'blue', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [0, 0, 1], emissiveStrength: 6 },
+      { name: 'red', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [1, 0, 0], emissiveStrength: 6 },
+      { name: 'green', baseColorFactor: [0, 0, 0, 1], emissiveFactor: [0, 1, 0], emissiveStrength: 6 },
+      target ? { name: 'monitor', unlit: true, baseColorTexture: 0 } : { name: 'monitor', unlit: true, baseColorFactor: [0, 0, 0, 1] },
+    ],
+    statics,
+    lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
+  } as unknown as SceneContent;
+}
+
+function cameras(engine: Engine): { a: Camera; b: Camera; map: Camera } {
+  const a = engine.createCamera(), b = engine.createCamera(), map = engine.createCamera();
+  lookAt(a, -2.5, 2.5, 6, 0, 0.6, 0);
+  lookAt(b, 4, 2, 3, 0, 0.5, 0);
+  map.projection = 'orthographic'; map.height = 8; map.near = 0.1; map.far = 20;
+  map.up[0] = 0; map.up[1] = 0; map.up[2] = -1;
+  lookAt(map, 0, 10, 0, 0, 0, 0);
+  return { a, b, map };
+}
+
+async function engineAt(width: number, height: number): Promise<{ engine: Engine; canvas: HTMLCanvasElement }> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  document.body.append(canvas);
+  const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, maxDpr: 2 } as Parameters<typeof createEngine>[1]);
+  engine.post.dither = 0;
+  return { engine, canvas };
+}
+
+function sub(p: Uint8ClampedArray, width: number, x0: number, y0: number, w: number, h: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) out.set(p.subarray(((y0 + y) * width + x0) * 4, ((y0 + y) * width + x0 + w) * 4), y * w * 4);
+  return out;
+}
+
+/** One frame of a single-camera engine `width` × `height` drawing `c` from `pose(camera)`. */
+async function reference(c: SceneContent, width: number, height: number, pose: (cams: ReturnType<typeof cameras>) => Camera): Promise<Uint8ClampedArray> {
+  const { engine, canvas } = await engineAt(width, height);
+  try {
+    const scene = await engine.createScene(c, { mergeStatics: false });
+    const cam = pose(cameras(engine));
+    engine.frame(scene, cam, 0);
+    engine.frame(scene, cam, 16);
+    const pixels = readCanvas(canvas);
+    scene.destroy();
+    return pixels;
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
+function errors(engine: Engine): { late: number; gpu: number } {
+  return { late: engine.stats.lateCompiles, gpu: engine.stats.gpuErrors };
+}
+
+/** Pixels where red, green or blue emissive marker colour shows (a channel far above the other two). */
+function markerPixels(p: Uint8ClampedArray, width: number, x0: number, y0: number, w: number, h: number, channel: 0 | 1 | 2): { count: number; x: number; y: number } {
+  let count = 0, sx = 0, sy = 0;
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+    const i = (y * width + x) * 4, c = p[i + channel], o1 = p[i + ((channel + 1) % 3)], o2 = p[i + ((channel + 2) % 3)];
+    if (c > 150 && c > 3 * o1 && c > 3 * o2) { count++; sx += x; sy += y; }
+  }
+  return { count, x: count > 0 ? sx / count : -1, y: count > 0 ? sy / count : -1 };
+}
+
+/** The monitor's bounding box on screen in camera `cam`'s view of `width` × `height` (from its corners), with a margin. */
+function monitorBox(cam: Camera, at: readonly number[], width: number, height: number): { x0: number; y0: number; x1: number; y1: number } {
+  const m = cam.viewProj;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [cx, cy] of [[-1, -0.75], [1, -0.75], [1, 0.75], [-1, 0.75]]) {
+    const x = at[0] + cx, y = at[1] + cy, z = at[2];
+    const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+    const sx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / cw * 0.5 + 0.5) * width;
+    const sy = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / cw * 0.5) * height;
+    x0 = Math.min(x0, sx); y0 = Math.min(y0, sy); x1 = Math.max(x1, sx); y1 = Math.max(y1, sy);
+  }
+  return { x0: Math.floor(x0) - 2, y0: Math.floor(y0) - 2, x1: Math.ceil(x1) + 2, y1: Math.ceil(y1) + 2 };
+}
+
+async function main(): Promise<void> {
+  // one view: a list of one view of the whole canvas draws what Engine.frame draws.
+  {
+    const { engine, canvas } = await engineAt(W, H);
+    engine.post.dither = 1;
+    const scene = await engine.createScene(content(true, true), { mergeStatics: false });
+    const { a } = cameras(engine);
+    engine.frame(scene, a, 0);
+    engine.frame(scene, a, 16);
+    const framed = readCanvas(canvas), pipelines = engine.stats.pipelines;
+    const views = await engine.prepareViews(scene, [{ camera: a }]);
+    engine.frameViews(scene, views, 32);
+    const viewed = readCanvas(canvas);
+    const d = diffImages(viewed, framed, W);
+    check('one view', d.pixels === 0 && engine.stats.pipelines === pipelines && errors(engine).late === 0 && errors(engine).gpu === 0, { ...d, pipelines: engine.stats.pipelines, before: pipelines, ...errors(engine) });
+    views.release(); scene.destroy(); engine.destroy(); canvas.remove();
+  }
+  // side by side: two players, the markers left out by their masks, against single-camera engines of the half's size.
+  {
+    const refA = await reference(content(false, false), HALF, H, (c) => c.a);
+    const refB = await reference(content(false, false), HALF, H, (c) => c.b);
+    const { engine, canvas } = await engineAt(W, H);
+    const scene = await engine.createScene(content(true, false), { mergeStatics: false });
+    const { a, b } = cameras(engine);
+    const views = await engine.prepareViews(scene, [
+      { camera: a, rect: { x: 0, y: 0, width: HALF, height: H }, mask: WORLD },
+      { camera: b, rect: { x: HALF, y: 0, width: HALF, height: H }, mask: WORLD },
+    ]);
+    engine.frameViews(scene, views, 0);
+    engine.frameViews(scene, views, 16);
+    const p = readCanvas(canvas);
+    const da = diffImages(sub(p, W, 0, 0, HALF, H), refA, HALF), db = diffImages(sub(p, W, HALF, 0, HALF, H), refB, HALF);
+    check('side by side A', da.pixels === 0 && errors(engine).late === 0, { ...da, ...errors(engine) });
+    check('side by side B', db.pixels === 0 && errors(engine).gpu === 0, { ...db, ...errors(engine) });
+    // cut: one view's history starts again, the other's goes on.
+    views.cut(0);
+    engine.frameViews(scene, views, 32);
+    check('cut', views.framesSince(0) === 1 && views.framesSince(1) === 3, { a: views.framesSince(0), b: views.framesSince(1) });
+    views.release(); scene.destroy(); engine.destroy(); canvas.remove();
+  }
+  // map: an orthographic map into a view target; a player sees it on a monitor, and not the markers.
+  {
+    const { engine, canvas } = await engineAt(W, H);
+    const scene = await engine.createScene(content(true, true), { mergeStatics: false });
+    const { a, map } = cameras(engine);
+    const at = [0.6, 1.4, 3.2];
+    const monitor = scene.spawn('monitor', { position: at as [number, number, number], visibility: MONITOR });
+    const moving = scene.spawn('marker', { position: [-2, 0.1, 0], materials: [2], visibility: MARKERS, castShadows: false });
+    const views = await engine.prepareViews(scene, [
+      { camera: map, destination: 0, mask: WORLD | MARKERS },
+      { camera: a, mask: WORLD | MONITOR },
+    ]);
+    const sides: number[] = [];
+    let offMonitor = 0, red = { count: 0, x: -1, y: -1 }, green = { count: 0, x: -1, y: -1 };
+    for (let f = 0; f < 4; f++) {
+      // The moving marker alternates sides: the monitor must show this frame's side, not the last frame's.
+      const x = f % 2 === 0 ? -2.5 : 2.5;
+      scene.setPosition(moving, x, 0.1, 0);
+      engine.frameViews(scene, views, f * 16);
+      const p = readCanvas(canvas);
+      const m = monitorBox(a, at, W, H);
+      const blue = markerPixels(p, W, Math.max(0, m.x0), Math.max(0, m.y0), Math.min(W, m.x1) - Math.max(0, m.x0), Math.min(H, m.y1) - Math.max(0, m.y0), 2);
+      sides.push(blue.count === 0 ? 0 : blue.x < (m.x0 + m.x1) / 2 ? -1 : 1);
+      // Off the monitor no marker colour at all.
+      for (const ch of [0, 1, 2] as const) {
+        const all = markerPixels(p, W, 0, 0, W, H, ch), inside = markerPixels(p, W, Math.max(0, m.x0), Math.max(0, m.y0), Math.min(W, m.x1) - Math.max(0, m.x0), Math.min(H, m.y1) - Math.max(0, m.y0), ch);
+        offMonitor += all.count - inside.count;
+      }
+      if (f === 3) {
+        red = markerPixels(p, W, Math.max(0, m.x0), Math.max(0, m.y0), m.x1 - m.x0, m.y1 - m.y0, 0);
+        green = markerPixels(p, W, Math.max(0, m.x0), Math.max(0, m.y0), m.x1 - m.x0, m.y1 - m.y0, 1);
+      }
+    }
+    void monitor;
+    check('map markers only on the map', offMonitor === 0, { offMonitor });
+    check('map orientation and colour', red.count > 4 && green.count > 4 && red.x < green.x && red.y < green.y, { red: `${red.count} at ${red.x.toFixed(1)},${red.y.toFixed(1)}`, green: `${green.count} at ${green.x.toFixed(1)},${green.y.toFixed(1)}` });
+    check('map same frame', sides.join() === '-1,1,-1,1' && errors(engine).late === 0 && errors(engine).gpu === 0, { sides: sides.join(), ...errors(engine) });
+    views.release(); scene.destroy(); engine.destroy(); canvas.remove();
+  }
+  // pick: after a DPR change, a pointer over the right view picks through its rectangle and its mask.
+  {
+    const { engine, canvas } = await engineAt(W / 2, H / 2);
+    engine.resize(W / 2, H / 2, 1);
+    engine.resize(W / 2, H / 2, 2);
+    const scene = await engine.createScene(content(false, false), { mergeStatics: false, pick: { meshes: ['box'] } });
+    const { a, b } = cameras(engine);
+    // A box at B's target, and one in front of it that B's mask leaves out.
+    const target = scene.spawn('box', { position: [0, 0.5, 0] });
+    scene.spawn('box', { position: [2, 1.25, 1.5], visibility: 8 });
+    const views = await engine.prepareViews(scene, [
+      { camera: a, rect: { x: 0, y: 0, width: canvas.width / 2, height: canvas.height }, mask: WORLD },
+      { camera: b, rect: { x: canvas.width / 2, y: 0, width: canvas.width / 2, height: canvas.height }, mask: WORLD },
+    ]);
+    engine.frameViews(scene, views, 0);
+    // The right view's centre in CSS pixels of the page.
+    const css = [W / 2 * 0.75, H / 2 * 0.5], out = [0, 0];
+    toOutputPixels(out, css[0], css[1], W / 2, H / 2, canvas.width, canvas.height);
+    const plan = { rects: views.rects, samples: [], resolves: [] };
+    const v = viewAt(views.views.map((x) => ({ destination: -1, ...x })), plan, out[0], out[1]);
+    const r = views.rects[v], ray = new Float32Array(6), hit = createMeshHit();
+    rayFromCss(ray, out[0] - r.x, out[1] - r.y, r.width, r.height, b.invViewProj);
+    const hitMasked = scene.pick(ray, hit, WORLD) ? hit.handle : 0;
+    const hitAll = scene.pick(ray, hit) ? hit.handle : 0;
+    // The tier caps the ratio (1.5 at medium): the drawing buffer grew past its CSS size.
+    check('pick', canvas.width > W / 2 && v === 1 && hitMasked === target && hitAll !== target, { width: canvas.width, view: v, hitMasked, target, hitAll });
+    views.release(); scene.destroy(); engine.destroy(); canvas.remove();
+  }
+  // resources: the views' targets follow a resize, and the list's release brings the bytes back.
+  {
+    const { engine, canvas } = await engineAt(W, H);
+    const scene = await engine.createScene(content(true, true), { mergeStatics: false });
+    const { a, map } = cameras(engine);
+    engine.frame(scene, a, 0);
+    const specs = [{ camera: map, destination: 0, mask: WORLD | MARKERS }, { camera: a, mask: WORLD | MONITOR }];
+    // The engine's own targets at the new size first, so what follows counts the views alone.
+    engine.resize(W / 2, H / 2, 1);
+    engine.frame(scene, a, 8);
+    const base = { targets: engine.stats.targetBytes, buffers: engine.stats.bufferBytes };
+    engine.resize(W, H, 1);
+    const views = await engine.prepareViews(scene, specs);
+    engine.frameViews(scene, views, 16);
+    const large = engine.stats.targetBytes;
+    engine.resize(W / 2, H / 2, 1);
+    engine.frameViews(scene, views, 32);
+    // A list prepared at the new size holds what the resized one holds: the resize released what it replaced.
+    const resized = engine.stats.targetBytes;
+    const fresh = await engine.prepareViews(scene, specs);
+    engine.frameViews(scene, fresh, 48);
+    const both = engine.stats.targetBytes;
+    fresh.release();
+    const one = engine.stats.targetBytes;
+    views.release();
+    const after = { targets: engine.stats.targetBytes, buffers: engine.stats.bufferBytes };
+    check('resources', large > resized && both - resized === resized - base.targets && one === resized && after.targets === base.targets && after.buffers === base.buffers && errors(engine).gpu === 0,
+      { base: base.targets, large, resized, both, one, after: after.targets, buffersBefore: base.buffers, buffersAfter: after.buffers });
+    scene.destroy(); engine.destroy(); canvas.remove();
+  }
+  finishChecks();
+  const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
+  const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+main().catch((e: unknown) => { const h = (globalThis as unknown as { __zorza: { error: string | null } }).__zorza; h.error = e instanceof Error ? `${e.message}\n${e.stack}` : String(e); });

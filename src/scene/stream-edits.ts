@@ -87,6 +87,8 @@ function textureDescBytes(t: TextureDesc): number {
   const mipmaps = t.mipmaps !== false;
   if (t.compressed !== undefined) return mipmaps ? t.compressed.levels.reduce((n, l) => n + l.byteLength, 0) : t.compressed.levels[0].byteLength;
   if (t.bytes !== undefined) return t.bytes.byteLength;
+  // A view target (TextureDesc.target): its size in the scene colour's format, 8 bytes a texel at most.
+  if (t.target !== undefined) return t.target.width * t.target.height * 8;
   // Its texels (RGBA8, R and G only for a normal map) and, with mipmaps, the chain below them.
   const texel = t.usage === 'normal' ? 2 : 4;
   let bytes = 0;

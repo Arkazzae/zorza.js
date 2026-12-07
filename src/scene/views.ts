@@ -26,6 +26,13 @@ export const DEFAULT_VISIBILITY = 1;
 /** A camera's mask unless it names one: every bit. */
 export const ALL_VISIBILITY = 0xffffffff;
 
+/** Checks a placement's visibility bits: a 32-bit integer other than 0 (a placement no view could draw). */
+export function checkVisibilityBits(bits: number, where: string): void {
+  if (!(Number.isInteger(bits) && bits >= -0x80000000 && bits <= ALL_VISIBILITY) || (bits >>> 0) === 0) {
+    fail(`${where}: visibility ${String(bits)} is not a non-zero 32-bit integer`);
+  }
+}
+
 /** Whether a placement with visibility `bits` is drawn and picked through a camera with `mask`. */
 export function admits(mask: number, bits: number): boolean {
   return ((mask & bits) >>> 0) !== 0;

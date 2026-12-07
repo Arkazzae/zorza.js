@@ -1,0 +1,203 @@
+// Camera views on WebGPU (plan 0.6.0, camera views and destinations): one frame draws an ordered list of views of a
+// scene, each a camera into the canvas or a view target (TextureDesc.target), inside a rectangle of output pixels.
+// src/scene/views.ts plans the list (rectangles, which targets each view samples, what to resolve before it); this
+// module gives each view what a frame draws with and draws them in order.
+//
+// Each view draws as a single-camera frame does, with renderFrame, through a renderer of its own: an object whose
+// prototype is the engine's renderer and whose targets, forward pass, post chain, output pass, timer and memory scope
+// are the view's. So a view sees its camera's aspect, culling, light clusters, shadow cascades, post-processing and the
+// sizes its rectangle gives, and the engine's pipelines, caches, frame uniform and stats. Each view is its own
+// submission: the frame uniform, the clusters and the draw order are written for a view before it is encoded, and
+// queue writes run in order with submissions, so every view reads its own. The scene's update, edits and uploads
+// happened before the first view (Engine.frameViews); later views find nothing left to upload.
+//
+// A canvas view runs its post chain and output pass into its rectangle (viewport and scissor), the frame's first
+// canvas view clearing the canvas and later ones loading it, so a view leaves the pixels outside its rectangle as it
+// found them. A target view renders at its full size and copies its resolved scene colour, scene-linear (no exposure,
+// tone mapping or display conversion), into its rectangle of the target: that copy is the resolve a later view's
+// material sampling the target waits for, as it is in an earlier submission. What a view draws: the statics and
+// instances whose visibility bits its camera's mask admits; shadows and light channels ignore the masks.
+//
+// The resources of the views (targets, post textures and buffers) live in a memory scope of the list's, released with
+// it (releaseRenderViews). A list is planned again when the canvas changes size or an instance starts drawing with a
+// material that samples a target with bits the plan did not know (dynamic-draws.ts targetBits): a list that would now
+// sample a target it draws into, or sample it before it is drawn, then fails before anything is drawn.
+//
+// Not yet: particles with more than one view (their simulation steps with each prepare), the timer's per-pass times
+// (views run without timestamps), TAA history (each view keeps a slot for it: `history`).
+
+import { fail } from '../core/assert.ts';
+import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
+import { createMemory, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { createGpuTimer } from '../gpu/timestamps.ts';
+import type { Camera } from '../scene/camera.ts';
+import { ALL_VISIBILITY, CANVAS, planViews, type ViewDesc, type ViewPlan, type ViewRect } from '../scene/views.ts';
+import { initForwardPass, type ForwardPass } from './forward-pass.ts';
+import type { OutputPass } from './output-pass.ts';
+import { createPostChain, initPostPipelines, PASS_COUNT, type PostChain } from './post-chain.ts';
+import { renderFrame, type FrameTime, type Renderer, type RenderScene, type ViewDestination } from './renderer.ts';
+import { createTargets } from './targets.ts';
+
+/** One camera view: its camera, its destination (CANVAS or a view target's ordinal), rectangle and mask. */
+export interface RenderViewSpec extends ViewDesc {
+  readonly camera: Camera;
+}
+
+/** A view's own state across frames, keyed by its place in the list: TAA history goes here once TAA is drawn. */
+export interface ViewHistory {
+  /** Frames this view has drawn since it was made or cut (Engine cut of a view, or a resize of its rectangle). */
+  frames: number;
+}
+
+interface ViewSlot {
+  readonly r: Renderer;
+  readonly dest: { width: number; height: number; x: number; y: number; mask: number; texture: GPUTexture | null; clear: boolean };
+  readonly history: ViewHistory;
+}
+
+export interface RenderViews {
+  readonly scene: RenderScene;
+  readonly specs: readonly RenderViewSpec[];
+  plan: ViewPlan;
+  readonly slots: readonly ViewSlot[];
+  /** The views' resources: a child scope of the renderer's, released with the list. */
+  readonly mem: GpuMemory;
+  /** What the plan was made for: the canvas size and the dynamic instances' target bits (targetBitsVersion). */
+  canvasWidth: number;
+  canvasHeight: number;
+  bitsVersion: number;
+  released: boolean;
+}
+
+/** The plan's inputs: each target's size, and the union of the bits of its static and dynamic samplers. */
+function planFor(r: Renderer, scene: RenderScene, specs: readonly RenderViewSpec[]): ViewPlan {
+  const canvas = r.gpu.canvas;
+  const targets = scene.viewTargets.map((t) => ({ width: t.width, height: t.height }));
+  const dyn = scene.dynamic.targetBits;
+  const samplers = Uint32Array.from(scene.viewStaticBits, (b, t) => (b | (dyn[t] ?? 0)) >>> 0);
+  return planViews(specs, { width: canvas.width, height: canvas.height }, targets, samplers);
+}
+
+/**
+ * Prepares an ordered list of camera views of `scene` (load time, or when the game changes the list or a mask): checks
+ * and plans it (planViews, which fails naming the view), then makes each view's targets, passes and post chain. A list
+ * that fails keeps nothing, so the game keeps drawing with the last list that did not.
+ */
+export async function prepareRenderViews(r: Renderer, scene: RenderScene, specs: readonly RenderViewSpec[]): Promise<RenderViews> {
+  if (!Array.isArray(specs) || specs.length === 0) fail('views: give at least one view');
+  specs.forEach((v, i) => {
+    if (v === null || typeof v !== 'object' || v.camera === null || typeof v.camera !== 'object') fail(`view ${i}: needs a camera`);
+  });
+  if (specs.length > 1 && scene.effects !== null) fail('views: a scene with particles draws one view so far (their simulation steps with each view)');
+  const plan = planFor(r, scene, specs);
+  if (specs.some((v) => v.destination !== CANVAS) && scene.colorFormat !== r.colorFormat) {
+    fail('views: a scene with display-space fog has no scene-linear colour to give a view target');
+  }
+  const mem = createMemory(r.mem);
+  try {
+    const slots: ViewSlot[] = [];
+    beginLoad(r.cache);
+    try {
+      for (let i = 0; i < specs.length; i++) slots.push(await makeSlot(r, scene, specs[i], plan.rects[i], mem));
+    } finally {
+      endLoad(r.cache);
+    }
+    const canvas = r.gpu.canvas;
+    return { scene, specs, plan, slots, mem, canvasWidth: canvas.width, canvasHeight: canvas.height, bitsVersion: scene.dynamic.targetBitsVersion, released: false };
+  } catch (e) {
+    releaseScope(mem);
+    throw e;
+  }
+}
+
+/** A view's renderer: the engine's, with the view's targets, forward pass, post chain, output pass, timer and memory. */
+async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, rect: ViewRect, mem: GpuMemory): Promise<ViewSlot> {
+  const toTarget = spec.destination !== CANVAS;
+  const knobs = r.knobs, sampleCount = r.forward.sampleCount;
+  // A target view keeps its full size and copies its colour out (COPY_SRC); a canvas view renders at the render scale.
+  const targets = createTargets(scene.colorFormat, sampleCount, toTarget ? 1 : knobs.maxRenderScale, knobs.depthOfField, toTarget);
+  const timer = createGpuTimer(r.device, mem, false, PASS_COUNT);
+  const fpass: ForwardPass = initForwardPass(undefined, r.transparent ? 0 : 1);
+  // The bundle batch arrays are scratch the renderer sized for the scene (scene build): views draw one after another.
+  (fpass as { batches: GPURenderBundle[][] }).batches = r.fpass.batches;
+  fpass.pending = r.fpass.pending;
+  const own = createPostChain(r.device, mem, knobs, r.post.black, timer);
+  // The engine's post settings (Engine.post) are every view's.
+  const post: PostChain = { ...own, settings: r.post.settings };
+  await initPostPipelines(r.cache, mem, post, scene.colorFormat, sampleCount, r.transparent);
+  const color: GPURenderPassColorAttachment = { ...r.output.color };
+  const output: OutputPass = { ...r.output, bindGroup: null, color, desc: { label: 'output view', colorAttachments: [color] } };
+  const view = Object.create(r) as Renderer;
+  Object.assign(view, {
+    mem, targets, hdrTargets: targets, displayTargets: null, fpass, post, output, timer,
+  });
+  return {
+    r: view,
+    dest: { width: rect.width, height: rect.height, x: rect.x, y: rect.y, mask: (spec.mask ?? ALL_VISIBILITY) >>> 0, texture: null, clear: false },
+    history: { frames: 0 },
+  };
+}
+
+/**
+ * Draws the prepared views in order, each from its camera (one frame's simulation, already updated). Plans the list
+ * again first when the canvas changed size or a dynamic instance started sampling a target with new bits, and fails
+ * before drawing if the list no longer holds. Allocation-free on frames that plan nothing.
+ */
+export function renderViews(r: Renderer, views: RenderViews, t: FrameTime): void {
+  if (views.released) fail('frameViews: the view list was released');
+  const scene = views.scene;
+  const canvas = r.gpu.canvas, dyn = scene.dynamic;
+  if (canvas.width !== views.canvasWidth || canvas.height !== views.canvasHeight || dyn.targetBitsVersion !== views.bitsVersion) {
+    const plan = planFor(r, scene, views.specs);
+    views.plan = plan;
+    views.canvasWidth = canvas.width; views.canvasHeight = canvas.height; views.bitsVersion = dyn.targetBitsVersion;
+    for (let i = 0; i < views.slots.length; i++) {
+      const d = views.slots[i].dest, rect = plan.rects[i];
+      // A view whose rectangle changes size starts its history again.
+      if (d.width !== rect.width || d.height !== rect.height) views.slots[i].history.frames = 0;
+    }
+  }
+  const stats = r.stats;
+  let draws = 0, triangles = 0, staticDraws = 0, dynamicDraws = 0, firstCanvas = true;
+  for (let i = 0; i < views.slots.length; i++) {
+    const slot = views.slots[i], spec = views.specs[i], rect = views.plan.rects[i], d = slot.dest;
+    d.width = rect.width; d.height = rect.height; d.x = rect.x; d.y = rect.y;
+    d.texture = spec.destination === CANVAS ? null : scene.viewTargets[spec.destination].texture;
+    d.clear = spec.destination === CANVAS && firstCanvas;
+    if (spec.destination === CANVAS) firstCanvas = false;
+    shareLut(r.post, slot.r.post);
+    renderFrame(slot.r, scene, spec.camera, t, undefined, d as ViewDestination);
+    slot.history.frames++;
+    draws += stats.drawCalls; triangles += stats.triangles; staticDraws += stats.staticDraws; dynamicDraws += stats.dynamicDraws;
+  }
+  // The frame's counts are every view's; the sizes and per-pass times are the last view's. Memory is the engine's (a
+  // view's renderer reports its own scope).
+  stats.drawCalls = draws; stats.triangles = triangles; stats.staticDraws = staticDraws; stats.dynamicDraws = dynamicDraws;
+  stats.textureBytes = r.mem.textureBytes; stats.targetBytes = r.mem.targetBytes; stats.bufferBytes = r.mem.bufferBytes;
+}
+
+/** The engine's colour LUT (Engine.setColorLut), which every view's output pass grades with. */
+function shareLut(from: PostChain, to: PostChain): void {
+  if (to.lutView === from.lutView) return;
+  to.lut = from.lut; to.lutDesc = from.lutDesc; to.lutView = from.lutView; to.lutSize = from.lutSize; to.lutNeutral = from.lutNeutral;
+  to.inputs.lutView = from.lutView;
+  to.outputDirty = true;
+}
+
+/** Resets view `index`'s history (a camera cut): only that view's. */
+export function cutRenderView(views: RenderViews, index: number): void {
+  if (!(Number.isInteger(index) && index >= 0 && index < views.slots.length)) fail(`cutView: view ${index} out of range (the list has ${views.slots.length})`);
+  views.slots[index].history.frames = 0;
+}
+
+/** A view's history (frames drawn since made or cut), for checks. */
+export function renderViewHistory(views: RenderViews, index: number): Readonly<ViewHistory> {
+  return views.slots[index].history;
+}
+
+/** Releases what the views made (their targets, post textures and buffers). Safe to call twice. */
+export function releaseRenderViews(views: RenderViews): void {
+  if (views.released) return;
+  views.released = true;
+  releaseScope(views.mem);
+}

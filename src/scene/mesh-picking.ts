@@ -42,6 +42,8 @@ export interface PickMeshSource {
 /** The fields of a static placement (StaticInstanceDesc) that picking reads. */
 export interface PickStaticSource {
   readonly mesh: number;
+  /** Its visibility bits (StaticInstanceDesc.visibility, default 1): a pick through a camera's mask skips it unless they overlap. */
+  readonly visibility?: number;
   readonly position?: ArrayLike<number>;
   readonly rotation?: ArrayLike<number>;
   readonly scale?: number | ArrayLike<number>;
@@ -127,6 +129,8 @@ export interface MeshPicker {
   readonly staticMesh: Int32Array;
   /** Their indices in SceneContent.statics. */
   readonly staticIndex: Int32Array;
+  /** Their visibility bits. */
+  readonly staticVisibility: Uint32Array;
   /** CPU bytes the picker holds. */
   readonly bytes: number;
 }
@@ -163,6 +167,7 @@ export function createMeshPicker(content: PickContentSource, options: PickOption
   let count = 0;
   for (const s of statics) if (s.mesh >= 0 && s.mesh < n && meshes[s.mesh] !== null) count++;
   const place = new Float64Array(count * STATIC_FLOATS), staticMesh = new Int32Array(count), staticIndex = new Int32Array(count);
+  const staticVisibility = new Uint32Array(count);
   let k = 0;
   for (let j = 0; j < statics.length; j++) {
     const s = statics[j];
@@ -171,11 +176,11 @@ export function createMeshPicker(content: PickContentSource, options: PickOption
     place[b] = p ? p[0] : 0; place[b + 1] = p ? p[1] : 0; place[b + 2] = p ? p[2] : 0;
     place[b + 3] = q ? q[0] : 0; place[b + 4] = q ? q[1] : 0; place[b + 5] = q ? q[2] : 0; place[b + 6] = q ? q[3] : 1;
     if (typeof sc === 'number') { place[b + 7] = sc; place[b + 8] = sc; place[b + 9] = sc; } else { place[b + 7] = sc[0]; place[b + 8] = sc[1]; place[b + 9] = sc[2]; }
-    staticMesh[k] = s.mesh; staticIndex[k] = j;
+    staticMesh[k] = s.mesh; staticIndex[k] = j; staticVisibility[k] = s.visibility === undefined ? 1 : s.visibility >>> 0;
     k++;
   }
-  bytes += place.byteLength + staticMesh.byteLength + staticIndex.byteLength;
-  return { meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, bytes };
+  bytes += place.byteLength + staticMesh.byteLength + staticIndex.byteLength + staticVisibility.byteLength;
+  return { meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, staticVisibility, bytes };
 }
 
 /**
@@ -335,13 +340,17 @@ function enterBox(nodes: Float32Array, node: number): number {
 /**
  * Nearest triangle along ray r (Float32Array(6) origin, direction; picking.ts rayFromCss) among the static
  * placements and the live, visible dynamic instances of the meshes that take part. Writes it to hit (reset first)
- * and returns whether there was one. Hits behind the origin do not count. Allocation-free.
+ * and returns whether there was one. Hits behind the origin do not count. `mask`: a camera view's (src/scene/views.ts):
+ * statics whose visibility bits it does not admit are skipped (the dynamic instances' come in `inst.visible`, filtered
+ * by the caller). Allocation-free.
  */
-export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstances, hit: MeshHit): boolean {
+export function pickMeshes(p: MeshPicker, r: ArrayLike<number>, inst: PickInstances, hit: MeshHit, mask = 0xffffffff): boolean {
   resetMeshHit(hit);
   for (let k = 0; k < 6; k++) wray[k] = r[k];
   const sp = p.staticPlace;
+  mask >>>= 0;
   for (let i = 0; i < p.staticCount; i++) {
+    if (((p.staticVisibility[i] & mask) >>> 0) === 0) continue;
     for (let k = 0; k < STATIC_FLOATS; k++) place[k] = sp[i * STATIC_FLOATS + k];
     testInstance(p.meshes[p.staticMesh[i]]!, p.staticMesh[i], 0, p.staticIndex[i], hit);
   }
