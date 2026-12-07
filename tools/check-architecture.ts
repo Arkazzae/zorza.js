@@ -164,7 +164,11 @@ export const SHADER_TABLES: readonly string[] = [
 /** Code that runs in the browser: no `node:` imports. */
 export const BROWSER_CODE: readonly string[] = ['src/', 'shaders/', 'examples/'];
 /** The WebGL 2 renderers and their shaders (§3): they load no WGSL module. */
-export const GL_CODE: readonly string[] = ['src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts'];
+export const GL_CODE: readonly string[] = [
+  'src/render/gl/', 'shaders/gl/', 'src/2d/webgl2.ts',
+  // WebGL 2's particles and the CPU side they share with WebGPU's.
+  'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
+];
 const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$/;
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though

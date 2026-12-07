@@ -47,7 +47,8 @@ function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean): Par
   const f = k.features;
   return {
     sorted: f.sorted, velocity: f.velocity, sheet: f.sheet, ground: f.ground, drag: f.drag, turbulence: f.turbulence, lit: f.lit,
-    textured: f.textured, fog: f.fog, displayColor: f.fog && scene.fog?.space === 'srgb', soft: false, rangeCompressed,
+    // Display colour is the scene's target, every kind's (particle-gpu.ts), fogged or not.
+    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed,
   };
 }
 

@@ -125,3 +125,18 @@ test('webgl2 soft particles: a soft kind links its twin where the tier keeps sce
     assert.deepEqual(fake.misuse, []);
   }
 });
+
+test('webgl2 particles under display-space fog: every kind writes display RGB, fogged or not', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
+  await engine.createScene(content, {
+    fog: { color: [0.5, 0.5, 0.5], density: 0.05, space: 'srgb' },
+    particles: [fire, { ...smoke, fog: false }],
+  });
+  const fragments = fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('vec4 shadeParticle()'));
+  assert.equal(fragments.length, 2);
+  assert.ok(fragments.every(t => t.includes('#define DISPLAY_COLOR')), 'the target holds display RGB');
+  assert.equal(fragments.filter(t => t.includes('#define FOG')).length, 1, 'the kind that opts out is not fogged');
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
