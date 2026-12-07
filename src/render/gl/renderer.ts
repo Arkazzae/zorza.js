@@ -18,8 +18,9 @@
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
 // Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
-// frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects) draw after the blended items, soft ones
-// without their fade. Not drawn yet, and refused or reported instead of drawn wrongly: hooked materials and scene edits;
+// frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects)
+// draw after the blended items; a soft one in view splits the frame for part A's depth (fitOpaqueDepth). Not drawn
+// yet, and refused or reported instead of drawn wrongly: hooked materials and scene edits;
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
@@ -93,6 +94,11 @@ export interface GlParticleHost {
   readonly stats: ParticleStats;
   /** The sprites' sampler (particle-gpu.ts's: linear, clamped, trilinear). */
   readonly sampler: WebGLSampler;
+  /**
+   * Whether a scene built now draws soft particles (particle-gpu.ts softCapable): the tier has scene depth (depth of
+   * field, so float colour targets), MSAA and the exact split. Read live, as the knobs are.
+   */
+  soft(): boolean;
 }
 
 
@@ -135,6 +141,8 @@ interface Targets {
   opaqueLevels: WebGLFramebuffer[];
   /** opaqueColor's bytes, every level (0 while it is not allocated). */
   opaqueBytes: number;
+  /** Part A's depth, single-sampled, for a part-B reader (a soft particle): made by the first frame one is in view. */
+  opaqueDepth: GlTexture | null;
 }
 
 /**
@@ -178,6 +186,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let opaqueFbo: WebGLFramebuffer | null = null;
+  let opaqueDepthFbo: WebGLFramebuffer | null = null;
   /** The glass mip chain's framebuffers (Targets.opaqueLevels), deleted with the rest. */
   const opaqueLevels: WebGLFramebuffer[] = [];
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
@@ -191,6 +200,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.deleteFramebuffer(drawFbo);
       gl.deleteFramebuffer(resolveFbo);
       gl.deleteFramebuffer(opaqueFbo);
+      gl.deleteFramebuffer(opaqueDepthFbo);
       for (const f of opaqueLevels) gl.deleteFramebuffer(f);
       gl.deleteVertexArray(emptyVao);
       gl.deleteProgram(output);
@@ -210,7 +220,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (dof !== null) deleteGlDof(dof, record.lost);
     samplers.clear();
     opaqueLevels.length = 0;
-    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; mipSampler = null; particleSampler = null; bloom = null;
+    drawFbo = null; resolveFbo = null; opaqueFbo = null; opaqueDepthFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; mipSampler = null; particleSampler = null; bloom = null;
     dof = null;
   }
 
@@ -222,6 +232,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     const formatSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, colorFormat, gl.SAMPLES) as Int32Array | null | undefined;
     const maxSamples = formatSamples?.[0] ?? 0;
     const samples = knobs.msaa > 1 && maxSamples >= knobs.msaa ? knobs.msaa : 1;
+    // Soft particles read part A's depth (particle-gpu.ts softCapable): depth of field's tiers, with float targets, MSAA
+    // and the exact split. Read live, as the knobs are.
+    const softCapable = (): boolean => floatColor && knobs.depthOfField && samples > 1 && knobs.opaqueColor === 'exact';
 
     output = linkProgram(gl, 'output', OUTPUT_VERTEX_GLSL, outputFragmentGlsl(!floatColor, transparent));
     gl.useProgram(output);
@@ -237,8 +250,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     drawFbo = gl.createFramebuffer();
     resolveFbo = gl.createFramebuffer();
     opaqueFbo = gl.createFramebuffer();
+    opaqueDepthFbo = gl.createFramebuffer();
     emptyVao = gl.createVertexArray();
-    if (drawFbo === null || resolveFbo === null || opaqueFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
+    if (drawFbo === null || resolveFbo === null || opaqueFbo === null || opaqueDepthFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
 
     // The frame uniform: std140 places FrameStruct's fields where WGSL does (struct-layout.ts glslBlock).
     // Sized for the fog programs' block (FrameFogStruct); the fog field is uploaded only for a scene with fog.
@@ -338,7 +352,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       bc: caps.bptc && caps.rgtc, astc: false, etc2: false, timestampQuery: false, hdrCompact: false, floatFilter: caps.floatLinear,
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
     };
-    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0 };
+    const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null, opaque: null, opaqueLevels, opaqueBytes: 0, opaqueDepth: null };
     let mipsProbed = false;
     const clear = new Float32Array(4), clearDepth = new Float32Array(1), displayClear = new Float64Array(3);
     let postReported = 0;
@@ -347,7 +361,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function fitTargets(width: number, height: number): void {
       if (targets.width === width && targets.height === height && targets.color !== null) return;
       release(mem, targets.color); release(mem, targets.colorMs); release(mem, targets.depth); release(mem, targets.opaque);
+      release(mem, targets.opaqueDepth);
       targets.color = null; targets.colorMs = null; targets.depth = null; targets.opaque = null; targets.opaqueBytes = 0;
+      targets.opaqueDepth = null;
       for (const f of targets.opaqueLevels) gl.deleteFramebuffer(f);
       targets.opaqueLevels.length = 0;
       const color = createGlTexture(record, mem, { label: 'scene colour', width, height, internalFormat: colorFormat, bytesPerTexel: colorBytes }, 'target');
@@ -396,6 +412,23 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       targets.opaqueBytes = bytes;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       return opaque;
+    }
+
+    /** Part A's single-sampled depth at the targets' size, attached to its framebuffer: on its first frame and after a resize. */
+    function fitOpaqueDepth(): GlTexture {
+      if (targets.opaqueDepth !== null) return targets.opaqueDepth;
+      const { width, height } = targets;
+      const depth = createGlTexture(record, mem, { label: 'opaque depth', width, height, internalFormat: gl.DEPTH_COMPONENT32F, bytesPerTexel: 4 }, 'target');
+      // DEPTH_COMPONENT32F does not filter: with the default mipmapped minification the texture would be incomplete,
+      // and texelFetch would read 0 (the far plane), so nothing would fade.
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      targets.opaqueDepth = depth;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, opaqueDepthFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth.handle, 0);
+      checkTarget('opaque depth target', width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return depth;
     }
 
     /**
@@ -743,7 +776,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // part A's depth stays in the scene target's samples, there being no part-B reader on WebGL 2.
       const req = scene.split;
       const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
-      const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show || (glassInView && !req.skipBlended));
+      // Part A's depth for a part-B reader (a soft particle in view, or the request), where the tier keeps scene depth.
+      const wantsDepth = (req.depth || (fx !== null && fx.wantsDepth)) && softCapable();
+      const split = knobs.opaqueColor === 'exact' && (req.force || req.depth || req.show || wantsDepth || (glassInView && !req.skipBlended));
       const opaque = split ? fitOpaque() : null, shown = req.show ? opaque : null;
 
       // The main pass: every dynamic draw, opaque then blended (the list's order), into the render size's sub-rectangle.
@@ -793,6 +828,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // Opaque and masked surfaces, the scene's points and lines (opaque sets, then translucent ones), blended surfaces.
       // A frame that skips the blended items (SplitRequest.skipBlended) skips the glass and the translucent sets too.
       const skip = req.skipBlended, lines = scene.lines;
+      let opaqueDepth: GlTexture | null = null;
       let triangles = drawList(scene, 0, split || skip ? dyn.glassStart : dyn.opaqueEnd);
       let lineDraws = 0;
       gl.disable(gl.CULL_FACE); // the line quads face the screen: neither side is culled
@@ -803,6 +839,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueFbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        if (wantsDepth) {
+          // The depth samples as the context resolves them (gl/dof.ts: WebGPU keeps the nearest), so a soft particle's
+          // fade may differ at an antialiased edge.
+          fitOpaqueDepth();
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, opaqueDepthFbo);
+          gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+          opaqueDepth = targets.opaqueDepth;
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
         // Rough glass in view reads opaqueColor's smaller levels (forward-pass.ts prepareSplit's glassMips).
         if (!skip && scene.roughGlass !== null && programs.glassMip !== null && roughGlassVisible(dyn, scene.roughGlass)) {
@@ -820,7 +864,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       }
       if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
-      if (!skip && fx !== null) fx.draw(emptyVao!);
+      if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
@@ -920,6 +964,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.targetBytes = mem.targetBytes;
       stats.bufferBytes = mem.bufferBytes;
       stats.opaqueColor = split ? 1 : 0;
+      stats.opaqueDepth = opaqueDepth !== null ? 1 : 0;
       stats.opaqueColorBytes = targets.opaqueBytes;
       stats.pipelines = programs.linked;
       stats.renderScale = scale;
@@ -930,7 +975,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
-      particleHost: { record, programs, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler! },
+      particleHost: { record, programs, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler!, soft: softCapable },
       async createEnvironment(source, options) {
         return environments!.create(source, options);
       },

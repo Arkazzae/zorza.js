@@ -101,3 +101,27 @@ test('webgl2 particles: programs with the scene, records bit for bit, one strip 
   assert.deepEqual(fake.misuse, []);
   assert.deepEqual([...fake.live].filter(o => o.kind !== 'context'), []);
 });
+
+test('webgl2 soft particles: a soft kind links its twin where the tier keeps scene depth; in view it splits the frame and fades against part A', async () => {
+  const mist: ParticleKindDesc = { name: 'mist', capacity: 16, maxEmitters: 1, rate: 60, life: 1, size: 1, blend: 'premultiplied', soft: 0.5 };
+  for (const tier of ['high', 'low'] as const) {
+    const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+    const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier, fixedDt: 1 / 60 });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const scene = await engine.createScene(content, { particles: [mist] });
+    const fragments = fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('vec4 shadeParticle()'));
+    assert.equal(fragments.filter(t => t.includes('#define SOFT')).length, tier === 'high' ? 1 : 0, `${tier}: the soft twin`);
+    scene.particles!.addEmitter('mist', { position: [0, 0, 0] });
+    for (let f = 1; f <= 9; f++) engine.frame(scene, camera, f * 16);
+    fake.calls.length = 0;
+    engine.frame(scene, camera, 160);
+    assert.equal(engine.stats.opaqueDepth, tier === 'high' ? 1 : 0, `${tier}: part A's depth`);
+    assert.equal(engine.stats.opaqueColor, tier === 'high' ? 1 : 0, `${tier}: split`);
+    const depthBlits = fake.named('blitFramebuffer').filter(c => c[9] === fake.gl.DEPTH_BUFFER_BIT);
+    assert.equal(depthBlits.length, tier === 'high' ? 1 : 0);
+    assert.equal(engine.stats.particles.draws, 1);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  }
+});

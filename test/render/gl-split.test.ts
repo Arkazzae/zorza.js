@@ -40,9 +40,10 @@ function mainPass(fake: FakeGl): string[] {
     if (c[0] === 'drawArraysInstanced') ops.push('line');
     if (c[0] === 'blitFramebuffer') {
       assert.deepEqual(c.slice(1, 9), [0, 0, c[3], c[4], 0, 0, c[3], c[4]], 'the rendered rectangle, as it is');
-      assert.deepEqual(c.slice(9), [gl.COLOR_BUFFER_BIT, gl.NEAREST]);
+      assert.ok(c[9] === gl.COLOR_BUFFER_BIT || c[9] === gl.DEPTH_BUFFER_BIT);
+      assert.equal(c[10], gl.NEAREST);
       assert.notEqual(drawTarget, null);
-      ops.push('capture');
+      ops.push(c[9] === gl.COLOR_BUFFER_BIT ? 'capture' : 'depth');
     }
   }
   return ops;
@@ -143,13 +144,18 @@ for (const [label, extensions, tier, samples] of [
   });
 }
 
-test('webgl2 split: a depth request splits too; nothing reads part A\'s depth yet', async () => {
+test('webgl2 split: a depth request also copies part A\'s depth, single-sampled, where the tier keeps scene depth', async () => {
   const { fake, engine, camera, scene } = await start(['EXT_color_buffer_float'], 'high');
   scene.internal.split.depth = true;
   fake.calls.length = 0;
   engine.frame(scene, camera, 16);
-  assert.deepEqual(mainPass(fake), ['solid', 'line', 'capture', 'line', 'blended']);
-  assert.deepEqual([engine.stats.opaqueColor, engine.stats.opaqueDepth], [1, 0]);
+  assert.deepEqual(mainPass(fake), ['solid', 'line', 'capture', 'depth', 'line', 'blended']);
+  assert.deepEqual([engine.stats.opaqueColor, engine.stats.opaqueDepth], [1, 1]);
+  // Its texture is attached as a depth attachment, at the targets' size, and filters NEAREST: DEPTH_COMPONENT32F does
+  // not filter, so a mipmapped minification would leave it incomplete and texelFetch would read 0.
+  assert.equal(fake.named('framebufferTexture2D').filter(c => c[2] === fake.gl.DEPTH_ATTACHMENT).length, 1);
+  const filters = fake.named('texParameteri').filter(c => c[2] === fake.gl.TEXTURE_MIN_FILTER || c[2] === fake.gl.TEXTURE_MAG_FILTER);
+  assert.deepEqual(filters.slice(-2).map(c => c[3]), [fake.gl.NEAREST, fake.gl.NEAREST]);
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });

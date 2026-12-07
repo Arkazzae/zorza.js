@@ -108,9 +108,10 @@ export interface GlSceneEffects {
   /**
    * Draws the frame's visible emitters. Expects the frame block bound, the scene's lights and ambient cube at their
    * units, the scene target bound with depth testing on and `vao` an empty vertex array; leaves blending off and depth
-   * writes on. Allocation-free.
+   * writes on. `depth`: part A's single-sampled depth this frame (soft kinds fade against it), else null (they draw as
+   * their hard twins). Allocation-free.
    */
-  draw(vao: WebGLVertexArrayObject): void;
+  draw(vao: WebGLVertexArrayObject, depth: GlTexture | null): void;
   readonly wantsDepth: boolean;
   readonly draws: number;
   readonly triangles: number;

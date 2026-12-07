@@ -6,7 +6,8 @@
 // parameter block (ParticleKindStruct) in a uniform buffer, and for a sorted kind an R32UI order table; per scene the
 // clock block. Everything is made when the scene's particles are made, in the scene's memory scope; the programs
 // (shaders/gl/particles.glsl.ts), one per set of kind features, are the renderer's (GlPrograms.particles), compiled
-// then, together, and kept for later scenes. Soft particles draw as their hard twins so far. The renderer reaches
+// then, together, and kept for later scenes. A soft kind also has its soft twin, which fades against part A's depth on
+// the frames the renderer made it (GlParticleHost.soft; its hard twin otherwise). The renderer reaches
 // them through GlRenderScene.effects (gl/scene.ts GlSceneEffects); this module loads no WGSL.
 
 import { fail } from '../core/assert.ts';
@@ -20,7 +21,7 @@ import type { GlRenderScene, GlSceneEffects } from '../render/gl/scene.ts';
 import { createGlTable, writeGlTable, type GlTable } from '../render/gl/tables.ts';
 import {
   PARTICLE_CLOCK_BINDING, PARTICLE_KIND_BINDING, PARTICLE_SAMPLERS, particleFragmentGlsl, particleKey, particleVertexGlsl,
-  UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
+  UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
 } from '../../shaders/gl/particles.glsl.ts';
 import { UNIT_AMBIENT, UNIT_LIGHTS } from '../../shaders/gl/forward.glsl.ts';
 import type { Kind, ParticleKindDesc } from './particle-kinds.ts';
@@ -35,11 +36,13 @@ interface KindGl {
   readonly params: GlBuffer;
   readonly sprite: GlTexture | null;
   readonly program: GlParticleProgram;
+  /** A soft kind's twin that fades against part A's depth; null for the others. */
+  readonly softProgram: GlParticleProgram | null;
 }
 
 const RECORD_BYTES = PARTICLE_RECORD_FLOATS * 4;
 
-/** A kind's program options in `scene`. */
+/** A kind's program options in `scene` (its hard twin's). */
 function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean): ParticleGlslOptions {
   const f = k.features;
   return {
@@ -58,11 +61,12 @@ export async function createGlParticles(
 ): Promise<GlParticleSystem> {
   const mem: GpuMemory = scene.mem;
   const gl = host.record.gl, programs = host.programs;
-  // Soft particles need part A's depth, which WebGL 2 does not keep yet: their kinds draw as the hard twins.
-  const kinds = compileKinds(descs, scene.textures.length, scene.fog !== null, false);
+  const kinds = compileKinds(descs, scene.textures.length, scene.fog !== null, host.soft());
   const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed));
+  const softOptions = kinds.map((k, i) => (k.features.soft ? { ...options[i], soft: true } : null));
   const started = new Map<number, StartedProgram>();
-  for (const o of options) {
+  for (const o of [...options, ...softOptions]) {
+    if (o === null) continue;
     const key = particleKey(o);
     if (programs.particles.has(key) || started.has(key)) continue;
     started.set(key, startProgram(gl, `particles ${key}`, particleVertexGlsl(o), particleFragmentGlsl(o)));
@@ -88,7 +92,11 @@ export async function createGlParticles(
     const params = createGlBuffer(host.record, mem, `particles.${k.name}.params`, ParticleKindStruct.size, gl.UNIFORM_BUFFER);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, k.params);
     const sprite = k.features.textured ? scene.textures[k.texture] ?? fail(`particles: kind ${k.name}'s texture ${k.texture} is not in the scene`) : null;
-    return { records, order, params, sprite, program: programs.particles.get(particleKey(options[i]))! };
+    const soft = softOptions[i];
+    return {
+      records, order, params, sprite, program: programs.particles.get(particleKey(options[i]))!,
+      softProgram: soft !== null ? programs.particles.get(particleKey(soft))! : null,
+    };
   });
   const clock = createGlBuffer(host.record, mem, 'particles.clock', ParticleFrameStruct.size, gl.UNIFORM_BUFFER);
   gl.bindBuffer(gl.UNIFORM_BUFFER, null);
@@ -106,12 +114,18 @@ export async function createGlParticles(
       writeGlTable(gl, kindGl[kind].order!, first * 4, data.buffer, data.byteOffset + first * 4, count * 4);
     },
   };
-  const names = [...new Set(options.map(o => `particles ${particleKey(o)}`))];
+  const names = [...new Set([...options, ...softOptions].flatMap(o => (o !== null ? [`particles ${particleKey(o)}`] : [])))];
   const system = createParticleSystem(kinds, scene.dynamic, host.stats, writer, names) as GlParticleSystem;
-  (system as { draw: GlParticleSystem['draw'] }).draw = (vao) => {
+  (system as { draw: GlParticleSystem['draw'] }).draw = (vao, depth) => {
     const st = system.debug;
     if (st === null || st.drawN === 0 || host.record.lost) return;
     gl.bindVertexArray(vao);
+    if (depth !== null) {
+      // Read with texelFetch: no sampler, no comparison.
+      gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_DEPTH);
+      gl.bindTexture(gl.TEXTURE_2D, depth.handle);
+      gl.bindSampler(UNIT_PARTICLE_DEPTH, null);
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
@@ -120,9 +134,10 @@ export async function createGlParticles(
     let lastKind = -1, lastProgram: GlParticleProgram | null = null;
     for (let i = 0; i < st.drawN; i++) {
       const k = st.kindOf[st.drawSlot[i]], kg = kindGl[k];
+      const program = depth !== null && kg.softProgram !== null ? kg.softProgram : kg.program;
       if (k !== lastKind) {
         lastKind = k;
-        if (kg.program !== lastProgram) { lastProgram = kg.program; gl.useProgram(kg.program.program); }
+        if (program !== lastProgram) { lastProgram = program; gl.useProgram(program.program); }
         gl.bindBufferBase(gl.UNIFORM_BUFFER, PARTICLE_KIND_BINDING, kg.params.handle);
         gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_RECORDS);
         gl.bindTexture(gl.TEXTURE_2D, kg.records.texture.handle);
@@ -136,7 +151,7 @@ export async function createGlParticles(
           gl.bindSampler(UNIT_PARTICLE_SPRITE, host.sampler);
         }
       }
-      gl.uniform1ui(kg.program.firstInstance, st.drawFirst[i]);
+      gl.uniform1ui(program.firstInstance, st.drawFirst[i]);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, st.drawCount[i]);
     }
     gl.disable(gl.BLEND);
