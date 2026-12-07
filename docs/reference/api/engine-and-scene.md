@@ -52,6 +52,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `environment` | `engine.defaultEnvironment` | A live `Environment` from this engine. `scene.envIntensity` scales diffuse and specular light from it |
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
 | `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
+| `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](#mesh-picking) |
 
 ### Fog
 
@@ -91,11 +92,36 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `allocateJoints`, `freeJoints`, `joints`, `markJoints` | joint buffer management | 12 floats (3×4 row-major) per joint |
 | `attach`, `detach`, `setAttachmentOffset`, `parentOf` | hierarchy management | `offset` accepts `{ position?, euler?, quaternion?, scale? }` or a packed array. `setAttachmentOffset` replaces the local transform. Max depth `MAX_ATTACH_DEPTH` (`8`) |
 | `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor`, `anchors` | HTML anchor management | See [Anchors](#anchors) |
+| `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh in `SceneOptions.pick` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
 
 `SpawnOptions` accepts the same pose fields as `setTransform`. For example, `scene.spawn('crate', { position: [0, 2, 0], euler: [0, 1, 0] })` creates an oriented crate two units above the origin. Appearance and rendering options are `{ materials?, tint?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`. `AttachOptions` accepts `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`. Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
+
+### Mesh picking
+
+`SceneOptions.pick` opts meshes into triangle picking. `scene.pick(ray, hit)` then finds the nearest triangle along a ray among the static placements and the live, visible dynamic instances of those meshes.
+
+```ts
+import { createMeshHit } from 'zorzajs';
+import { rayFromCss } from 'zorzajs/input';
+
+const scene = await engine.createScene(content, { pick: { meshes: ['tile', 'piece'] } });
+const ray = new Float32Array(6), hit = createMeshHit();
+
+canvas.addEventListener('pointerdown', (e) => {
+  rayFromCss(ray, e.offsetX, e.offsetY, canvas.clientWidth, canvas.clientHeight, camera.invViewProj);
+  if (scene.pick(ray, hit)) select(hit.handle, hit.uv[0], hit.uv[1]);
+});
+```
+
+- The scene copies only the listed meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without the option holds nothing, and its `pick` throws `EngineError`.
+- A listed mesh must use the static vertex layout and have no morph targets: the copy would hold only the bind pose of a skinned or morphed mesh. Others fail `createScene` with `EngineError`, as does an unknown name.
+- `MeshHit` (`createMeshHit()`) holds `handle` (the dynamic instance, or `0`), `staticIndex` (its index in `SceneContent.statics`, or `-1`), `mesh`, `submesh`, `triangle` (its indices start at `firstIndex + 3 × triangle` of the submesh), `t` (distance along the ray), `point`, `normal` (unit, the front side of the triangle in the world, mirrors included) and `uv` (uv0 at the hit, before the instance's UV transform). A miss resets it to `t = Infinity` and `mesh = -1`.
+- Instances are placed as they are drawn, with per-axis scale and mirrors (`SceneOptions.stretch`). A pick reads the transforms as they are now, so it sees `setTransform`, `setVisible` and `despawn` at once. Attached children are where the last frame put them.
+- Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
+- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the listed meshes and every triangle of each whose bounds the ray crosses.
 
 ## Camera and Orbit camera
 

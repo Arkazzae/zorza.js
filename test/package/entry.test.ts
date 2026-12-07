@@ -51,6 +51,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
       'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
       'createBodyBindings', 'createFollowCamera', 'updateFollowCamera', 'resetFollowCamera', 'createSimulationUpdate',
+      'createMeshHit', 'resetMeshHit',
       'normalMapFromHeight',
       'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
@@ -63,7 +64,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions', 'MeshInput', 'SubmeshInput',
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
       'BodyPoseSource', 'BodyPoseTarget', 'BodyBindings', 'FollowCamera', 'FollowCameraOptions', 'ObstructionQuery', 'SimulatedWorld',
-      'SimulationUpdateOptions',
+      'SimulationUpdateOptions', 'MeshHit', 'PickOptions',
     ],
   },
   './2d': {

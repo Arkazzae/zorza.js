@@ -131,6 +131,8 @@ if (drag.moved) scene.setPosition(crate, startX + drag.offset[0], 0, startZ + dr
 
 Move shapes with `setBox`, `setSphere`, and `setObb`, or cast custom rays with `rayFromCamera`, `rayFromCss`, `rayFromNdc`, and `pick(list, ray, hit, mask)`.
 
+To hit the triangles a scene draws, with the instance and the UV under the pointer, give the same rays to `scene.pick` ([Mesh picking](../reference/api/engine-and-scene.md#mesh-picking)).
+
 `addPlane` picks both sides of `dot(n, p) + d = 0`. For the surface of a physics `halfSpace`, give `addPlane` the same unit normal and the negative of the half-space offset as `d`.
 
 ## Recording and replay

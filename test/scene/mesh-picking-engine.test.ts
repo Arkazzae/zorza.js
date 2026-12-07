@@ -1,0 +1,126 @@
+// Scene.pick through the engine on the fake WebGPU of test/render/fakes.ts: rays from CSS pixels (rayFromCss) under
+// both projections and after a resize, aimed at points placed in the world through mat4 (not the picker's maths),
+// hit the instance drawn there, with the uv0 of the point. Stretched and mirrored instances, a mirrored static,
+// hidden, removed and recycled instances, meshes that do not take part, and the bytes picking holds.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { installFakeWebGpu } from '../render/fakes.ts';
+import { createEngine, lookAt, type Camera, type SceneContent } from '../../src/engine.ts';
+import { EngineError } from '../../src/core/assert.ts';
+import * as mat4 from '../../src/core/math/mat4.ts';
+import { rayFromCss } from '../../src/input/picking.ts';
+import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { pickBox } from './pick-box.ts';
+
+function content(): SceneContent {
+  return {
+    // Statics are merged, so the static's mesh is one of its own.
+    meshes: [pickBox('tile'), pickBox('crate'), pickBox('slab')],
+    materials: [{ name: 'm', roughnessFactor: 0.5 }],
+    statics: [{ mesh: 2, position: [0, -3, -6], rotation: [0, 0, 0, 1], scale: [3, -1, 2] }],
+  };
+}
+
+/** The CSS pixel where the camera draws world point w, for a canvas of width × height CSS pixels. */
+function cssOf(cam: Camera, w: number[], width: number, height: number): [number, number] {
+  const m = cam.viewProj;
+  const x = m[0] * w[0] + m[4] * w[1] + m[8] * w[2] + m[12], y = m[1] * w[0] + m[5] * w[1] + m[9] * w[2] + m[13];
+  const c = m[3] * w[0] + m[7] * w[1] + m[11] * w[2] + m[15];
+  return [((x / c + 1) / 2) * width, ((1 - y / c) / 2) * height];
+}
+
+/** World point of the box's top face at local (x, 1, z), placed by position, rotation and per-axis scale. */
+function topPoint(x: number, z: number, position: number[], q: number[], axes: number[]): number[] {
+  const m = mat4.fromTRS(mat4.create(), position, q, 1);
+  const p = [x * axes[0], axes[1], z * axes[2]];
+  return [0, 1, 2].map((i) => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
+}
+
+test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections and after a resize', async () => {
+  const fake = installFakeWebGpu({ width: 640, height: 360 });
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene = await engine.createScene(content(), { pick: { meshes: ['tile', 'slab'] }, stretch: true });
+    assert.ok(scene.pickBytes > 0);
+    const q = [0, Math.sin(0.3), 0, Math.cos(0.3)];
+    const placed = [
+      { position: [-3, 0, 0], axes: [1, 1, 1] },
+      { position: [0, 0.5, 1], axes: [1.5, 0.5, -1] }, // stretched and mirrored on z
+      { position: [3.5, 0, 0], axes: [-1, 1, 1.25] },
+    ].map((p) => {
+      const h = scene.spawn('tile');
+      scene.setTransformAxes(h, p.position[0], p.position[1], p.position[2], q[0], q[1], q[2], q[3], p.axes[0], p.axes[1], p.axes[2]);
+      return { ...p, handle: h };
+    });
+    const crate = scene.spawn('crate', { position: [0, 4, 6] });
+    const r = new Float32Array(6), hit = createMeshHit();
+    let now = 0;
+    const cameras = [
+      engine.createCamera({ fovY: 0.9, near: 0.2 }),
+      engine.createCamera({ projection: 'orthographic', height: 16, near: 0.5, far: 200 }),
+    ];
+    for (const [width, height] of [[640, 360], [300, 500]] as const) {
+      engine.resize(width, height, 1);
+      for (const cam of cameras) {
+        lookAt(cam, 2, 14, 12, 0, 0, 0);
+        engine.frame(scene, cam, (now += 16.7));
+        for (const p of placed) {
+          for (const [x, z] of [[0.3, -0.4], [-0.7, 0.6], [0.85, 0.85]]) {
+            const w = topPoint(x, z, p.position, q, p.axes);
+            const [cx, cy] = cssOf(cam, w, width, height);
+            rayFromCss(r, cx, cy, width, height, cam.invViewProj);
+            const what = `${cam.projection} ${width}×${height} ${p.axes} at ${x}, ${z}`;
+            assert.ok(scene.pick(r, hit), `${what}: no hit`);
+            assert.equal(hit.handle, p.handle, what);
+            assert.ok(Math.abs(hit.uv[0] - (x + 1) / 2) < 1e-3 && Math.abs(hit.uv[1] - (z + 1) / 2) < 1e-3, `${what}: uv ${hit.uv}`);
+            assert.ok(Math.hypot(hit.point[0] - w[0], hit.point[1] - w[1], hit.point[2] - w[2]) < 2e-3, `${what}: point ${hit.point} vs ${w}`);
+          }
+        }
+        // The mirrored static: its top face (local y = 1) is its lower side, at y = −4.
+        const w = topPoint(0.2, -0.5, [0, -3, -6], [0, 0, 0, 1], [3, -1, 2]);
+        const [cx, cy] = cssOf(cam, w, width, height);
+        rayFromCss(r, cx, cy, width, height, cam.invViewProj);
+        // From above the ray meets the static's other side first (its local bottom, y = −2).
+        assert.ok(scene.pick(r, hit));
+        assert.equal(hit.staticIndex, 0);
+        assert.equal(hit.submesh, 0, 'the local bottom is in submesh 0');
+        assert.ok(Math.abs(hit.point[1] + 2) < 1e-3, `y ${hit.point[1]}`);
+        // A crate, which does not take part, is never hit.
+        const [kx, ky] = cssOf(cam, [0, 5, 6], width, height);
+        rayFromCss(r, kx, ky, width, height, cam.invViewProj);
+        assert.ok(!scene.pick(r, hit) || hit.handle !== crate);
+      }
+    }
+    // Hidden, then removed: missed at once, before any frame; the slot's next instance answers with its own handle.
+    const target = placed[1], w = topPoint(0.1, 0.1, target.position, q, target.axes);
+    const cam = cameras[1];
+    const [cx, cy] = cssOf(cam, w, 300, 500);
+    rayFromCss(r, cx, cy, 300, 500, cam.invViewProj);
+    assert.ok(scene.pick(r, hit) && hit.handle === target.handle);
+    scene.setVisible(target.handle, false);
+    assert.ok(!scene.pick(r, hit) || hit.handle !== target.handle, 'hidden');
+    scene.setVisible(target.handle, true);
+    const slot = scene.slotOf(target.handle);
+    scene.despawn(target.handle);
+    assert.ok(!scene.pick(r, hit) || hit.handle !== target.handle, 'removed');
+    engine.frame(scene, cam, (now += 16.7));
+    const again = scene.spawn('tile');
+    scene.setTransformAxes(again, target.position[0], target.position[1], target.position[2], q[0], q[1], q[2], q[3], target.axes[0], target.axes[1], target.axes[2]);
+    assert.equal(scene.slotOf(again), slot, 'the removed instance\'s slot is reused');
+    assert.equal(scene.isAlive(target.handle), false);
+    assert.ok(scene.pick(r, hit));
+    assert.equal(hit.handle, again);
+    assert.notEqual(again, target.handle);
+    // A scene without the option keeps nothing and refuses to pick.
+    const plain = await engine.createScene(content());
+    assert.equal(plain.pickBytes, 0);
+    assert.throws(() => plain.pick(r, hit), (e: unknown) => e instanceof EngineError && /without SceneOptions\.pick/.test(e.message));
+    await assert.rejects(engine.createScene(content(), { pick: { meshes: ['door'] } }), /no mesh named "door"/);
+    scene.destroy();
+    assert.equal(scene.pick(r, hit), false);
+    assert.equal(scene.pickBytes, 0);
+  } finally {
+    fake.restore();
+  }
+});

@@ -47,6 +47,7 @@ import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
 } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
+import { createMeshPicker, pickMeshes, type MeshHit, type MeshPicker, type PickInstances, type PickOptions } from './scene/mesh-picking.ts';
 import {
   addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors, removeAnchor, setAnchorPosition, type Anchors,
 } from './ui/anchors.ts';
@@ -93,6 +94,12 @@ export interface SceneOptions extends RenderSceneOptions {
    * them is compiled, allocated or drawn.
    */
   particles?: readonly ParticleKindDesc[];
+  /**
+   * Meshes Scene.pick can hit (src/scene/mesh-picking.ts): names or indices of meshes in the static vertex layout
+   * without morph targets. Their positions, uv0 and indices, and the static placements that use them, are copied
+   * while the scene loads. Absent: nothing is kept, and Scene.pick throws.
+   */
+  pick?: PickOptions;
 }
 export type { Fog, FogDesc, FogSpace } from './render/fog.ts';
 export type { Ambient, AmbientDesc } from './render/ambient.ts';
@@ -310,6 +317,16 @@ export interface Scene {
   addInstanceAnchor(instance: number, x: number, y: number, z: number): number;
   setAnchorPosition(anchor: number, x: number, y: number, z: number): void;
   removeAnchor(anchor: number): void;
+  /**
+   * Nearest triangle along a ray (Float32Array(6): origin, direction; rayFromCss and rayFromCamera in zorzajs/input
+   * give one from the near plane with a unit direction) among the static placements and the live, visible dynamic
+   * instances of the meshes SceneOptions.pick lists. Writes it to hit (createMeshHit) and returns whether there was
+   * one; allocation-free. Instances are tested where their transforms are now, attached children where the last
+   * frame put them. Throws in a scene created without SceneOptions.pick; false once the scene is destroyed.
+   */
+  pick(ray: ArrayLike<number>, hit: MeshHit): boolean;
+  /** CPU bytes picking holds: 0 in a scene without SceneOptions.pick. */
+  readonly pickBytes: number;
   exposure: number;
   envIntensity: number;
   /**
@@ -416,6 +433,10 @@ interface SceneState {
 
 /** The joints and transforms of a destroyed scene: writes land nowhere. */
 const NO_FLOATS = new Float32Array(0);
+/** Scene.pick's view of the dynamic slots, refilled on each call (their arrays are replaced when storage grows). */
+const pickInstances: { -readonly [K in keyof PickInstances]: PickInstances[K] } = {
+  count: 0, handles: new Int32Array(0), mesh: new Int32Array(0), visible: new Uint8Array(0), transforms: NO_FLOATS, stretch: NO_FLOATS,
+};
 /** The anchors of a destroyed scene: none alive (shared, never written). */
 let noAnchors: Anchors | null = null;
 
@@ -445,6 +466,7 @@ function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTr
 /** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
 function wrapScene(
   renderer: Renderer, internal: RenderScene, release: (scene: Scene, internal: RenderScene) => void, fx: ParticleSystem | null = null,
+  picker: MeshPicker | null = null,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -641,6 +663,15 @@ function wrapScene(
     removeAnchor(anchor) {
       if (st !== null) removeAnchor(st.anchors, anchor);
     },
+    pick(ray, hit) {
+      if (st === null) return false;
+      if (picker === null) fail('pick: the scene was created without SceneOptions.pick');
+      const dyn = st.dyn;
+      pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = dyn.visible;
+      pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
+      return pickMeshes(picker, ray, pickInstances, hit);
+    },
+    get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
     meshIndex(name) {
       const i = (st ?? destroyedScene('meshIndex')).internal.arena.names.get(name);
       if (i === undefined) fail(`no mesh named ${name}`);
@@ -789,6 +820,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
+      // Picking's copy, before any GPU work: its option errors throw with nothing to release.
+      const picker = sceneOptions?.pick !== undefined ? createMeshPicker(content, sceneOptions.pick) : null;
       let internal: RenderScene;
       try {
         internal = await createRenderScene(e.renderer, content, sceneOptions);
@@ -824,7 +857,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         internal.effects = fx;
       }
       stats.sceneBuildMs = internal.buildMs;
-      const scene = wrapScene(e.renderer, internal, releaseScene, fx);
+      const scene = wrapScene(e.renderer, internal, releaseScene, fx, picker);
       scenes.add(scene);
       syncMemory(e.renderer);
       return scene;
