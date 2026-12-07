@@ -76,6 +76,28 @@ export interface MeshInput {
    * mesh fails, and `buildMeshes` splits it into meshes with uint16 indices instead.
    */
   readonly wideIndices?: boolean;
+  /**
+   * Pins the quantisation ranges: positions are quantised over the box [aabbMin, aabbMax] and uv0 over [uvMin, uvMax]
+   * instead of the input's own box and range, and a value outside them fails. The mesh gets exactly these numbers as
+   * its aabbMin, aabbMax, uvMin and uvMax, so a mesh can be passed back as `ranges` to build it again with other
+   * values: built with the same ranges, triangles and vertex count, two meshes differ only in the bytes of vertices
+   * whose values (or generated normals and tangents) differ. Absent: the input's own box and uv0 range.
+   */
+  readonly ranges?: MeshRanges;
+  /**
+   * Declares the mesh's vertices mutable: a scene edit can then update them in place with a mesh built again with the
+   * same `ranges` (SceneEdit.updateMesh), uploading only the vertices that changed. Sets `mutable` on the mesh.
+   */
+  readonly mutable?: boolean;
+}
+
+/** Quantisation ranges as a MeshDesc gives them: a mesh can be passed as its own ranges. */
+export interface MeshRanges {
+  readonly aabbMin: ArrayLike<number>;
+  readonly aabbMax: ArrayLike<number>;
+  /** Default: the input's own uv0 range. */
+  readonly uvMin?: ArrayLike<number>;
+  readonly uvMax?: ArrayLike<number>;
 }
 
 /** What both entry points share: the streams, prepared and quantised once over the whole input. */
@@ -90,6 +112,9 @@ interface Prepared {
   readonly colors: boolean;
   /** Vertices appended by tangent generation at mirrored UV seams. */
   readonly split: number;
+  /** The pinned ranges, given back as they were given (MeshInput.ranges); null for the input's own. */
+  readonly pinned: { readonly aabbMin: number[]; readonly aabbMax: number[]; readonly uvMin: number[] | null; readonly uvMax: number[] | null } | null;
+  readonly mutable: boolean;
 }
 
 /**
@@ -176,7 +201,7 @@ export function buildMeshes(input: MeshInput): MeshDesc[] {
 function meshOf(
   p: Prepared, name: string, vertices: Uint8Array, vertexCount: number, indices: Uint16Array | Uint32Array, submeshes: SubmeshDesc[],
 ): MeshDesc {
-  const r = p.ranges;
+  const r = p.ranges, pin = p.pinned;
   return {
     name,
     layout: p.layout,
@@ -185,14 +210,48 @@ function meshOf(
     indices: new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength),
     indexFormat: indices instanceof Uint16Array ? 'uint16' : 'uint32',
     // The ranges as the quantiser used them, given as the pack reader gives a packed mesh's: offset, offset + scale.
-    aabbMin: [r.positionOffset[0], r.positionOffset[1], r.positionOffset[2]],
-    aabbMax: [r.positionOffset[0] + r.positionScale[0], r.positionOffset[1] + r.positionScale[1], r.positionOffset[2] + r.positionScale[2]],
-    uvMin: [r.uv0Offset[0], r.uv0Offset[1]],
-    uvMax: [r.uv0Offset[0] + r.uv0Scale[0], r.uv0Offset[1] + r.uv0Scale[1]],
+    // Pinned ones exactly as given, so that building again from this mesh's ranges gives the same numbers.
+    aabbMin: pin ? [...pin.aabbMin] : [r.positionOffset[0], r.positionOffset[1], r.positionOffset[2]],
+    aabbMax: pin ? [...pin.aabbMax] : [r.positionOffset[0] + r.positionScale[0], r.positionOffset[1] + r.positionScale[1], r.positionOffset[2] + r.positionScale[2]],
+    uvMin: pin?.uvMin ? [...pin.uvMin] : [r.uv0Offset[0], r.uv0Offset[1]],
+    uvMax: pin?.uvMax ? [...pin.uvMax] : [r.uv0Offset[0] + r.uv0Scale[0], r.uv0Offset[1] + r.uv0Scale[1]],
     ...(p.colors ? { vertexColors: true } : {}),
+    ...(p.mutable ? { mutable: true } : {}),
     submeshes,
     indicesChecked: true,
   };
+}
+
+/** Reads MeshInput.ranges: numbers of the right count, a box that is one, and every value inside it. */
+function pinRanges(where: string, given: MeshRanges, s: VertexStreams): Prepared['pinned'] & object {
+  if (typeof given !== 'object' || given === null) fail(`${where}: ranges is not an object`);
+  const numbers = (key: string, a: ArrayLike<number> | undefined, n: number): number[] => {
+    if (!a || typeof a.length !== 'number' || a.length < n) fail(`${where}: ranges.${key} needs ${n} numbers`);
+    const out: number[] = [];
+    for (let k = 0; k < n; k++) {
+      if (!Number.isFinite(a[k])) fail(`${where}: ranges.${key}[${k}] is ${a[k]}, not a finite number`);
+      out.push(a[k]);
+    }
+    return out;
+  };
+  const aabbMin = numbers('aabbMin', given.aabbMin, 3), aabbMax = numbers('aabbMax', given.aabbMax, 3);
+  if ((given.uvMin === undefined) !== (given.uvMax === undefined)) fail(`${where}: ranges.uvMin and ranges.uvMax come together`);
+  const uvMin = given.uvMin === undefined ? null : numbers('uvMin', given.uvMin, 2), uvMax = given.uvMax === undefined ? null : numbers('uvMax', given.uvMax, 2);
+  const inside = (key: string, values: Float32Array | null, lo: number[], hi: number[], n: number): void => {
+    for (let c = 0; c < n; c++) {
+      if (!(lo[c] <= hi[c])) fail(`${where}: ranges ${key} is not a range on axis ${c}: ${lo[c]} to ${hi[c]}`);
+    }
+    if (values === null) return;
+    for (let i = 0; i < values.length; i++) {
+      const c = i % n;
+      if (values[i] < lo[c] || values[i] > hi[c]) {
+        fail(`${where}: ${key}[${i}] (vertex ${Math.floor(i / n)}) is ${values[i]}, outside the pinned range ${lo[c]} to ${hi[c]} (ranges)`);
+      }
+    }
+  };
+  inside('positions', s.position, aabbMin, aabbMax, 3);
+  if (uvMin !== null && uvMax !== null) inside('uvs', s.uv0, uvMin, uvMax, 2);
+  return { aabbMin, aabbMax, uvMin, uvMax };
 }
 
 // ---------------------------------------------------------------------------
@@ -330,7 +389,15 @@ function prepare(input: MeshInput, fn: string): Prepared {
   }
 
   // The renderer keeps each range's size as a float32 (the instance record's dequantisation scale).
+  if (input.mutable !== undefined && typeof input.mutable !== 'boolean') fail(`${where}: mutable is ${input.mutable}, not a boolean`);
+  const pinned = input.ranges === undefined ? null : pinRanges(where, input.ranges, s);
   const ranges = quantRangesOf([s]);
+  if (pinned !== null) {
+    for (let c = 0; c < 3; c++) { ranges.positionOffset[c] = pinned.aabbMin[c]; ranges.positionScale[c] = pinned.aabbMax[c] - pinned.aabbMin[c]; }
+    if (pinned.uvMin !== null && pinned.uvMax !== null) {
+      for (let c = 0; c < 2; c++) { ranges.uv0Offset[c] = pinned.uvMin[c]; ranges.uv0Scale[c] = pinned.uvMax[c] - pinned.uvMin[c]; }
+    }
+  }
   for (let c = 0; c < 3; c++) {
     if (!Number.isFinite(Math.fround(ranges.positionScale[c]))) fail(`${where}: positions span more than a float32 holds on axis ${'xyz'[c]}`);
   }
@@ -339,5 +406,5 @@ function prepare(input: MeshInput, fn: string): Prepared {
   }
   const layout = joints ? 'skinned' : 'static';
   const vertices = quantizeStreams(s, layout, ranges, emptyErrors(), color !== null);
-  return { name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split };
+  return { name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true };
 }

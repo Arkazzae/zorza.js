@@ -1,0 +1,785 @@
+// Scene edits (RFC 22): staging, the engine's serial edit queue and the publish point between frames.
+//
+// An edit is staged on a copy of the scene's ledger (edit-ledger.ts): each call checks everything synchronously and
+// throws an EngineError without changing anything, and indices are reserved in staging order. One edit of a scene is
+// open at a time, so an edit's reservations of each kind are consecutive. `commit` seals the edit and queues it; edits
+// of every scene of the engine then run one at a time:
+//
+//   1. at the head of the queue the edit is replayed against the published ledger, with the game's live references,
+//      which gives the plan (edit-plan.ts), the next ledger and the report;
+//   2. the backend prepares the plan (the load phase: buffers, textures, pipelines; nothing that draws changes);
+//   3. at the next publish point (publishEdits, called by the engine between frames) the live references are checked
+//      once more, the backend publishes the prepared edit, the ledger flips to the next revision, listeners hear of it
+//      and the commit resolves. A release that a dynamic instance took up meanwhile fails the edit instead.
+//
+// A failed edit (its prepare rejected, its replay found a dependency gone, or a release was taken up) keeps its
+// reservations: `commit` again retries it with the same indices, `abort` gives them up for good. `abort` also cancels
+// a committed edit until it publishes (a request streaming no longer wants): its commit rejects, a prepared edit is
+// discarded at once and a prepare still running when it settles, and the queue moves on. Destroying the scene fails
+// its queued edits the same way.
+
+import { EngineError, fail } from '../core/assert.ts';
+import type { MaterialDesc, MeshDesc, TextureDesc } from '../render/content-types.ts';
+import {
+  addMaterials, addMeshes, addStatics, addTextures, captureTextureWrite, checkGroup, checkWriteTarget, claim, cloneLedger, release,
+  releaseGroup, removeStatics, replaceMesh, replaceTexture, SCENE_OWNER, updateMesh,
+  type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
+} from './edit-ledger.ts';
+import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from './edit-plan.ts';
+
+/** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
+export interface EditApplier<P = unknown> {
+  /** The load phase: makes what the plan needs without changing what draws. Rejects after freeing what it made. */
+  prepare(plan: EditPlan): Promise<P>;
+  /** Installs a prepared edit between frames. Synchronous; does not fail. */
+  publish(prepared: P, plan: EditPlan): void;
+  /** Frees a prepared edit that will not be published; safe after the scene was released. */
+  discard(prepared: P): void;
+}
+
+/**
+ * Adds the game's references to each mesh and material: dynamic instances the game spawned (not the engine's static
+ * slots) per mesh, their items per material. Arrays are zeroed and sized to the scene's indices.
+ */
+export type CountLiveReferences = (meshes: Uint32Array, materials: Uint32Array) => void;
+
+export interface EditReport {
+  /** The revision the edit published. */
+  readonly revision: number;
+  /** Statics removed by removeStatics and releaseGroup. */
+  readonly removedStatics: number;
+  readonly released: EditIndices;
+  /** Assets a released group owned that something still uses: they stay, and belong to the scene now. */
+  readonly retained: EditIndices;
+}
+
+export type EditState = 'open' | 'queued' | 'preparing' | 'ready' | 'published' | 'failed' | 'aborted';
+
+export interface EditAddOptions {
+  /** The group that owns what is added (default: the scene). */
+  readonly group?: number;
+}
+
+export interface CommitOptions {
+  /** Milliseconds of CPU merge and encoding work per slice between frames (default 4). */
+  readonly budgetMs?: number;
+}
+
+/** A staged edit of one scene. */
+export interface SceneEdit {
+  /** Numbers the scene's edits from 1, for messages. */
+  readonly id: number;
+  readonly state: EditState;
+  /** Adds meshes; returns the index of the first. Their submeshes' materials must exist (add materials before meshes). */
+  addMeshes(descs: readonly MeshDesc[], options?: EditAddOptions): number;
+  /** Replaces a mesh's geometry, keeping its name, layout, submesh count and materials and its geometry features. */
+  replaceMesh(index: number, desc: MeshDesc): void;
+  /**
+   * Updates a mutable mesh's vertices in place: `desc` is the mesh built again with its own ranges (buildMesh's
+   * `ranges: mesh` and `mutable: true`), so that only the vertices whose bytes changed are uploaded.
+   */
+  updateMesh(index: number, desc: MeshDesc): void;
+  addTextures(descs: readonly TextureDesc[], options?: EditAddOptions): number;
+  /** Replaces a texture's image, keeping its usage. */
+  replaceTexture(index: number, desc: TextureDesc): void;
+  /**
+   * Writes a rectangle of RGBA8 texels to an editable texture's base level, as the 2D API's writeTextureRegion does:
+   * rows tightly packed by default, or `layout.offset` and `layout.bytesPerRow` in bytes. The texels are copied now, so
+   * `data` can be reused at once. Overlapping writes take effect in the order they are staged.
+   */
+  writeTextureRegion(index: number, region: TextureRegion, data: Uint8Array | Uint8ClampedArray, layout?: TextureSourceLayout): void;
+  addMaterials(descs: readonly MaterialDesc[], options?: EditAddOptions): number;
+  /** Adds static placements, each in its desc's group (default 0); returns the index of the first. */
+  addStatics(descs: readonly EditStaticDesc[]): number;
+  /** Removes a group's statics; its assets stay. */
+  removeStatics(group: number): void;
+  /** Makes a group an owner of existing assets too, so they outlive another owner's release. */
+  claim(group: number, refs: Partial<EditIndices>): void;
+  /** Frees assets nothing refers to (refused while a static, mesh, material or dynamic instance does). */
+  release(refs: Partial<EditIndices>): void;
+  /** Removes a group's statics and frees the assets only it owned that nothing else uses. */
+  releaseGroup(group: number): void;
+  /** Queues the edit (or retries a failed one); resolves once it is published between frames. */
+  commit(options?: CommitOptions): Promise<EditReport>;
+  /**
+   * Gives up the edit unless it has published: an open or failed one, or a committed one, whose commit then rejects
+   * (a prepared edit is discarded, a prepare still running when it settles). Its reserved indices stay unused; an edit
+   * queued after it that refers to them fails at the head of the queue, naming this one.
+   */
+  abort(): void;
+}
+
+export interface SceneEditor {
+  /** Opens an edit; one edit of a scene is open at a time. */
+  edit(): SceneEdit;
+  /** Published revisions so far (0: the scene as built). */
+  readonly revision: number;
+  /** The published content by index (read-only). */
+  readonly published: EditLedger;
+  /** Called after each published edit, inside the publish point; returns the unsubscribe. */
+  onPublished(listener: (plan: EditPlan) => void): () => void;
+  /** Fails the scene's queued edits and discards a prepared one; called when the scene is destroyed. */
+  destroy(): void;
+}
+
+/** The engine's queue: one per engine, shared by its scenes. */
+export interface EditQueue {
+  /** Edits committed and waiting for the head, in commit order. */
+  readonly jobs: EditRecord[];
+  head: EditRecord | null;
+  scheduled: boolean;
+}
+
+export function createEditQueue(): EditQueue {
+  return { jobs: [], head: null, scheduled: false };
+}
+
+export interface SceneEditorOptions {
+  readonly checks?: EditDescChecks;
+  readonly countLive?: CountLiveReferences;
+  /** The size of a published texture the renderer decoded from bytes (null: not known). */
+  readonly textureSize?: (index: number) => { readonly width: number; readonly height: number } | null;
+}
+
+export function createSceneEditor(queue: EditQueue, initial: EditLedger, applier: EditApplier, options: SceneEditorOptions = {}): SceneEditor {
+  const ed: EditorState = {
+    queue, applier, checks: options.checks, countLive: options.countLive ?? null, textureSize: null,
+    published: initial, revision: 0,
+    next: { mesh: initial.meshes.length, texture: initial.textures.length, material: initial.materials.length, static: initial.staticCount },
+    open: null, reserved: [], aborted: [], listeners: new Set(), destroyed: false, ids: 0,
+  };
+  const decoded = options.textureSize;
+  if (decoded !== undefined) ed.textureSize = (index, desc) => (ed.published.textures[index]?.desc === desc ? decoded(index) : null);
+  return {
+    edit: () => openEdit(ed),
+    get revision() { return ed.revision; },
+    get published() { return ed.published; },
+    onPublished(listener) {
+      ed.listeners.add(listener);
+      return () => { ed.listeners.delete(listener); };
+    },
+    destroy: () => destroyEditor(ed),
+  };
+}
+
+/**
+ * The publish point: publishes the edit at the head of the queue if it is prepared. Called between frames. An error
+ * from the game's countLive or the backend fails the edit and is thrown once the queue has moved on; an error from a
+ * listener is thrown after every listener has heard of the plan.
+ */
+export function publishEdits(q: EditQueue): void {
+  const r = q.head;
+  if (r === null || r.state !== 'ready') return;
+  const ed = r.editor, plan = r.plan!, prepared = r.prepared;
+  q.head = null;
+  let taken: string | null;
+  try {
+    taken = takenReleases(ed, r, plan);
+  } catch (e) {
+    dropPrepared(q, r, prepared, e);
+    throw e;
+  }
+  if (taken !== null) {
+    dropPrepared(q, r, prepared, new EngineError(taken));
+    return;
+  }
+  try {
+    ed.applier.publish(prepared, plan);
+  } catch (e) {
+    // Not discarded: publish may have installed part of it. The backend's publish does not fail by contract.
+    failEdit(r, e);
+    schedule(q);
+    throw e;
+  }
+  ed.published = r.next!;
+  ed.revision = plan.revision;
+  const resolve = r.resolve!, report = r.report!;
+  r.state = 'published';
+  r.ops.length = 0;
+  r.plan = null; r.next = null; r.prepared = undefined; r.resolve = null; r.reject = null; r.report = null;
+  unreserve(ed, r);
+  resolve(report);
+  schedule(q);
+  let error: unknown = null, threw = false;
+  for (const listener of ed.listeners) {
+    try {
+      listener(plan);
+    } catch (e) {
+      if (!threw) { error = e; threw = true; }
+    }
+  }
+  if (threw) throw error;
+}
+
+/** Fails a prepared edit that will not publish and moves the queue on; then frees what it prepared. */
+function dropPrepared(q: EditQueue, r: EditRecord, prepared: unknown, error: unknown): void {
+  failEdit(r, error);
+  schedule(q);
+  r.editor.applier.discard(prepared);
+}
+
+// ---------------------------------------------------------------------------
+// State
+
+type Counters = Record<EditKind, number>;
+
+interface Reservation {
+  readonly id: number;
+  readonly base: Counters;
+  readonly end: Counters;
+}
+
+interface EditorState {
+  readonly queue: EditQueue;
+  readonly applier: EditApplier;
+  readonly checks: EditDescChecks | undefined;
+  readonly countLive: CountLiveReferences | null;
+  /** SceneEditorOptions.textureSize, for the published image only. */
+  textureSize: LedgerContext['textureSize'] | null;
+  published: EditLedger;
+  revision: number;
+  /** The next index of each kind: reservations only grow. */
+  readonly next: Counters;
+  open: EditRecord | null;
+  /** Edits holding reservations that have not published (committed or failed), for messages about dead indices. */
+  readonly reserved: EditRecord[];
+  /** The reservations of aborted edits, for the same messages. */
+  readonly aborted: Reservation[];
+  readonly listeners: Set<(plan: EditPlan) => void>;
+  destroyed: boolean;
+  ids: number;
+}
+
+type Op =
+  | { readonly op: 'addMeshes'; readonly first: number; readonly descs: readonly MeshDesc[]; readonly owners: readonly number[] }
+  | { readonly op: 'replaceMesh'; readonly index: number; readonly desc: MeshDesc }
+  | { readonly op: 'updateMesh'; readonly index: number; readonly desc: MeshDesc }
+  | { readonly op: 'addTextures'; readonly first: number; readonly descs: readonly TextureDesc[]; readonly owners: readonly number[] }
+  | { readonly op: 'replaceTexture'; readonly index: number; readonly desc: TextureDesc }
+  | { readonly op: 'writeTexture'; readonly write: EditTextureWrite }
+  | { readonly op: 'addMaterials'; readonly first: number; readonly descs: readonly MaterialDesc[]; readonly owners: readonly number[] }
+  | { readonly op: 'addStatics'; readonly first: number; readonly descs: readonly EditStaticDesc[] }
+  | { readonly op: 'removeStatics'; readonly group: number }
+  | { readonly op: 'claim'; readonly group: number; readonly refs: EditIndices }
+  | { readonly op: 'release'; readonly refs: EditIndices }
+  | { readonly op: 'releaseGroup'; readonly group: number };
+
+interface EditRecord {
+  readonly id: number;
+  readonly editor: EditorState;
+  state: EditState;
+  readonly ops: Op[];
+  /** Reservations: [base, end) of each kind (end follows the editor's counters while the edit is open). */
+  readonly base: Counters;
+  end: Counters | null;
+  /** The staging copy, while open. */
+  working: EditLedger | null;
+  /** Groups this edit adds statics or owned assets to: removing or releasing one must come before. */
+  readonly grown: Set<number>;
+  budgetMs: number;
+  plan: EditPlan | null;
+  next: EditLedger | null;
+  report: EditReport | null;
+  prepared: unknown;
+  resolve: ((report: EditReport) => void) | null;
+  reject: ((error: unknown) => void) | null;
+}
+
+// ---------------------------------------------------------------------------
+// Staging
+
+function openEdit(ed: EditorState): SceneEdit {
+  if (ed.destroyed) fail('edit: the scene was destroyed');
+  if (ed.open !== null) fail(`edit: edit ${ed.open.id} of this scene is still open; commit or abort it first`);
+  const r: EditRecord = {
+    id: ++ed.ids, editor: ed, state: 'open', ops: [], base: { ...ed.next }, end: null, working: projected(ed), grown: new Set(),
+    budgetMs: 4, plan: null, next: null, report: null, prepared: undefined, resolve: null, reject: null,
+  };
+  ed.open = r;
+  const ctx: LedgerContext = { checks: ed.checks, whyDead: (kind, i) => whyDead(ed, kind, i), textureSize: ed.textureSize ?? undefined };
+  return {
+    id: r.id,
+    get state() { return r.state; },
+    addMeshes(descs, options) {
+      const l = staging(r, 'addMeshes'), list = listOf(descs, 'addMeshes'), owners = ownersOf(options, 'addMeshes'), first = ed.next.mesh;
+      addMeshes(l, first, list, owners, ctx);
+      r.ops.push({ op: 'addMeshes', first, descs: list, owners });
+      grow(r, owners);
+      ed.next.mesh += list.length;
+      return first;
+    },
+    replaceMesh(index, desc) {
+      const l = staging(r, 'replaceMesh');
+      replaceMesh(l, index, desc, ctx);
+      r.ops.push({ op: 'replaceMesh', index, desc });
+    },
+    updateMesh(index, desc) {
+      const l = staging(r, 'updateMesh');
+      updateMesh(l, index, desc, ctx);
+      r.ops.push({ op: 'updateMesh', index, desc });
+    },
+    addTextures(descs, options) {
+      const l = staging(r, 'addTextures'), list = listOf(descs, 'addTextures'), owners = ownersOf(options, 'addTextures'), first = ed.next.texture;
+      addTextures(l, first, list, owners, ctx);
+      r.ops.push({ op: 'addTextures', first, descs: list, owners });
+      grow(r, owners);
+      ed.next.texture += list.length;
+      return first;
+    },
+    replaceTexture(index, desc) {
+      const l = staging(r, 'replaceTexture');
+      replaceTexture(l, index, desc, ctx);
+      r.ops.push({ op: 'replaceTexture', index, desc });
+    },
+    writeTextureRegion(index, region, data, layout) {
+      const l = staging(r, 'writeTextureRegion');
+      r.ops.push({ op: 'writeTexture', write: captureTextureWrite(l, index, region, data, layout, ctx) });
+    },
+    addMaterials(descs, options) {
+      const l = staging(r, 'addMaterials'), list = listOf(descs, 'addMaterials'), owners = ownersOf(options, 'addMaterials'), first = ed.next.material;
+      addMaterials(l, first, list, owners, ctx);
+      r.ops.push({ op: 'addMaterials', first, descs: list, owners });
+      grow(r, owners);
+      ed.next.material += list.length;
+      return first;
+    },
+    addStatics(descs) {
+      const l = staging(r, 'addStatics'), list = listOf(descs, 'addStatics'), first = ed.next.static;
+      addStatics(l, first, list, ctx);
+      r.ops.push({ op: 'addStatics', first, descs: list });
+      grow(r, list.map(d => d.group ?? 0));
+      ed.next.static += list.length;
+      return first;
+    },
+    removeStatics(group) {
+      const l = staging(r, 'removeStatics');
+      checkGroup(group, 'removeStatics');
+      notGrown(r, group, 'removeStatics');
+      removeStatics(l, group);
+      r.ops.push({ op: 'removeStatics', group });
+    },
+    claim(group, refs) {
+      const l = staging(r, 'claim'), all = indicesOf(refs, 'claim');
+      claim(l, group, all, ctx);
+      r.ops.push({ op: 'claim', group, refs: all });
+      r.grown.add(group);
+    },
+    release(refs) {
+      const l = staging(r, 'release'), all = indicesOf(refs, 'release');
+      for (const [kind, list] of [['mesh', all.meshes], ['texture', all.textures], ['material', all.materials]] as const) {
+        for (const i of list) {
+          if (i >= r.base[kind] && i < ed.next[kind]) fail(`release: ${kind} ${i} is added by this edit; leave it out of the edit instead`);
+        }
+      }
+      release(l, all, null, ctx);
+      r.ops.push({ op: 'release', refs: all });
+    },
+    releaseGroup(group) {
+      const l = staging(r, 'releaseGroup');
+      checkGroup(group, 'releaseGroup');
+      notGrown(r, group, 'releaseGroup');
+      releaseGroup(l, group, null);
+      r.ops.push({ op: 'releaseGroup', group });
+    },
+    commit(options) {
+      return commit(r, options);
+    },
+    abort() {
+      abort(r);
+    },
+  };
+}
+
+function staging(r: EditRecord, what: string): EditLedger {
+  if (r.editor.destroyed) fail(`${what}: the scene was destroyed`);
+  if (r.state !== 'open') fail(`${what}: edit ${r.id} is ${r.state}; stage changes in a new edit`);
+  return r.working!;
+}
+
+function listOf<T>(descs: readonly T[], what: string): readonly T[] {
+  if (!Array.isArray(descs)) fail(`${what}: expected an array of descriptions`);
+  // The caller may reuse its array; the objects in it are the content from now on, as they are in a scene build.
+  return descs.slice();
+}
+
+const SCENE: readonly number[] = [SCENE_OWNER];
+
+function ownersOf(options: EditAddOptions | undefined, what: string): readonly number[] {
+  if (options === undefined || options.group === undefined) return SCENE;
+  checkGroup(options.group, what);
+  return [options.group];
+}
+
+function indicesOf(refs: Partial<EditIndices>, what: string): EditIndices {
+  if (refs === null || typeof refs !== 'object') fail(`${what}: expected { meshes, textures, materials } index lists`);
+  const list = (a: readonly number[] | undefined, key: string): readonly number[] => {
+    if (a === undefined) return [];
+    if (!Array.isArray(a)) fail(`${what}: ${key} must be an array of indices`);
+    return a.slice();
+  };
+  return { meshes: list(refs.meshes, 'meshes'), textures: list(refs.textures, 'textures'), materials: list(refs.materials, 'materials') };
+}
+
+function grow(r: EditRecord, groups: readonly number[]): void {
+  for (const g of groups) if (g !== SCENE_OWNER) r.grown.add(g);
+}
+
+function notGrown(r: EditRecord, group: number, what: string): void {
+  if (r.grown.has(group)) {
+    fail(`${what}: group ${group} gains statics or assets earlier in this edit; remove or release a group before adding to it`);
+  }
+}
+
+/**
+ * The scene as the edits queued so far will leave it: the base a new edit stages on. The head of the queue was planned
+ * with the game's live references (what its group releases retain), so its next ledger is the base; edits queued after
+ * it are replayed without them, which can only make an asset look released, never alive.
+ */
+function projected(ed: EditorState): EditLedger {
+  const q = ed.queue, head = q.head !== null && q.head.editor === ed && q.head.next !== null ? q.head : null;
+  let l = cloneLedger(head !== null ? head.next! : ed.published);
+  for (const r of q.jobs) {
+    if (r.editor !== ed) continue;
+    const next = cloneLedger(l);
+    try {
+      replay(ed, r, next, null, null);
+      l = next;
+    } catch {
+      // That edit will fail at the head of the queue; what it adds is not there to build on.
+    }
+  }
+  return l;
+}
+
+function whyDead(ed: EditorState, kind: EditKind, i: number): string | undefined {
+  for (const r of ed.reserved) {
+    const end = r.end ?? ed.next;
+    if (i < r.base[kind] || i >= end[kind]) continue;
+    if (r.state === 'failed') return `is reserved by edit ${r.id}, which failed; retry or abort it first`;
+    return `is added by edit ${r.id}, which has not been published`;
+  }
+  for (const a of ed.aborted) {
+    if (i >= a.base[kind] && i < a.end[kind]) return `was reserved by edit ${a.id}, which was aborted`;
+  }
+  return undefined;
+}
+
+function unreserve(ed: EditorState, r: EditRecord): void {
+  const at = ed.reserved.indexOf(r);
+  if (at >= 0) ed.reserved.splice(at, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Commit, the queue and publication
+
+function commit(r: EditRecord, options: CommitOptions | undefined): Promise<EditReport> {
+  const ed = r.editor;
+  if (r.state !== 'open' && r.state !== 'failed') fail(`commit: edit ${r.id} is ${r.state}`);
+  const budgetMs = options?.budgetMs ?? 4;
+  if (!(typeof budgetMs === 'number' && Number.isFinite(budgetMs) && budgetMs > 0)) fail(`commit: budgetMs ${String(budgetMs)} is not a positive number of milliseconds`);
+  if (ed.destroyed) return Promise.reject(new EngineError(`commit: edit ${r.id}: the scene was destroyed`));
+  if (r.state === 'open') {
+    ed.open = null;
+    r.working = null;
+    r.end = { ...ed.next };
+    if (!ed.reserved.includes(r)) ed.reserved.push(r);
+  }
+  r.budgetMs = budgetMs;
+  r.state = 'queued';
+  const promise = new Promise<EditReport>((resolve, reject) => { r.resolve = resolve; r.reject = reject; });
+  ed.queue.jobs.push(r);
+  schedule(ed.queue);
+  return promise;
+}
+
+function abort(r: EditRecord): void {
+  const ed = r.editor, q = ed.queue;
+  if (r.state === 'published' || r.state === 'aborted') fail(`abort: edit ${r.id} is ${r.state}`);
+  if (r.state === 'open') {
+    ed.open = null;
+    r.working = null;
+    r.end = { ...ed.next };
+  }
+  const reject = r.reject, ready = r.state === 'ready', prepared = r.prepared;
+  if (r.state === 'queued') {
+    q.jobs.splice(q.jobs.indexOf(r), 1);
+  } else if ((r.state === 'preparing' || ready) && q.head === r) {
+    // A prepare still running is discarded when it settles (start()).
+    q.head = null;
+    schedule(q);
+  }
+  unreserve(ed, r);
+  ed.aborted.push({ id: r.id, base: r.base, end: r.end! });
+  r.state = 'aborted';
+  r.ops.length = 0;
+  r.grown.clear();
+  r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null;
+  reject?.(new EngineError(`edit ${r.id} was aborted before it was published`));
+  if (ready) ed.applier.discard(prepared);
+}
+
+function schedule(q: EditQueue): void {
+  if (q.scheduled) return;
+  q.scheduled = true;
+  queueMicrotask(() => pump(q));
+}
+
+function pump(q: EditQueue): void {
+  q.scheduled = false;
+  while (q.head === null && q.jobs.length > 0) start(q, q.jobs.shift()!);
+}
+
+function start(q: EditQueue, r: EditRecord): void {
+  const ed = r.editor;
+  try {
+    plan(ed, r);
+  } catch (e) {
+    // What the edit staged on is gone: an edit it builds on failed, or a release is still in use.
+    failEdit(r, e instanceof EngineError ? new EngineError(`edit ${r.id}: ${e.message}`) : e);
+    return;
+  }
+  r.state = 'preparing';
+  q.head = r;
+  let pending: Promise<unknown>;
+  try {
+    pending = Promise.resolve(ed.applier.prepare(r.plan!));
+  } catch (e) {
+    q.head = null;
+    failEdit(r, e);
+    return;
+  }
+  pending.then(
+    prepared => {
+      // The scene was destroyed meanwhile: its commit already failed.
+      if (r.state !== 'preparing') { ed.applier.discard(prepared); return; }
+      r.prepared = prepared;
+      r.state = 'ready';
+    },
+    (e: unknown) => {
+      if (r.state !== 'preparing') return;
+      q.head = null;
+      failEdit(r, e);
+      schedule(q);
+    },
+  );
+}
+
+/** Replays the edit against the published ledger with the game's live references: its plan, next ledger and report. */
+function plan(ed: EditorState, r: EditRecord): void {
+  const next = cloneLedger(ed.published);
+  const releases = r.ops.some(o => o.op === 'release' || o.op === 'releaseGroup');
+  const live = releases ? countLive(ed) : null;
+  const acc = newAccumulator(r);
+  replay(ed, r, next, live, acc);
+  const isReleased = (kind: 'meshes' | 'textures', i: number): boolean => acc.released[kind].has(i);
+  const replaced = <T>(map: Map<number, T>, kind: 'meshes' | 'textures'): EditReplace<T>[] =>
+    [...map].filter(([i]) => !isReleased(kind, i)).sort((a, b) => a[0] - b[0]).map(([index, desc]) => ({ index, desc }));
+  const released: EditIndices = { meshes: sorted(acc.released.meshes), textures: sorted(acc.released.textures), materials: sorted(acc.released.materials) };
+  r.plan = {
+    revision: ed.revision + 1,
+    budgetMs: r.budgetMs,
+    addMeshes: { first: r.base.mesh, descs: acc.meshes },
+    replaceMeshes: replaced(acc.replaceMeshes, 'meshes'),
+    updateMeshes: [...acc.updates].filter(([i]) => !isReleased('meshes', i)).sort((a, b) => a[0] - b[0]).map(([index, u]) => meshUpdate(index, u.before, u.after)),
+    addTextures: { first: r.base.texture, descs: acc.textures },
+    replaceTextures: replaced(acc.replaceTextures, 'textures'),
+    addMaterials: { first: r.base.material, descs: acc.materials },
+    writeTextures: acc.writes.filter(w => !isReleased('textures', w.texture)),
+    addStatics: { first: r.base.static, descs: acc.statics },
+    removeStatics: sorted(acc.removedStatics),
+    release: released,
+  };
+  r.next = next;
+  r.report = {
+    revision: ed.revision + 1,
+    removedStatics: acc.removedStatics.size,
+    released,
+    retained: {
+      meshes: sorted(acc.retained.meshes, acc.released.meshes),
+      textures: sorted(acc.retained.textures, acc.released.textures),
+      materials: sorted(acc.retained.materials, acc.released.materials),
+    },
+  };
+}
+
+interface Accumulator {
+  readonly meshes: MeshDesc[];
+  readonly textures: TextureDesc[];
+  readonly materials: MaterialDesc[];
+  readonly statics: EditStaticDesc[];
+  readonly replaceMeshes: Map<number, MeshDesc>;
+  /** Mesh updates: the mesh as published, and as the edit leaves it. */
+  readonly updates: Map<number, { readonly before: MeshDesc; after: MeshDesc }>;
+  readonly replaceTextures: Map<number, TextureDesc>;
+  /** Texture writes in staging order; a replacement of a texture drops the writes staged before it. */
+  writes: EditTextureWrite[];
+  readonly removedStatics: Set<number>;
+  readonly released: { readonly meshes: Set<number>; readonly textures: Set<number>; readonly materials: Set<number> };
+  readonly retained: { readonly meshes: Set<number>; readonly textures: Set<number>; readonly materials: Set<number> };
+}
+
+function newAccumulator(r: EditRecord): Accumulator & { readonly base: Counters } {
+  return {
+    base: r.base, meshes: [], textures: [], materials: [], statics: [], replaceMeshes: new Map(), updates: new Map(), replaceTextures: new Map(), writes: [],
+    removedStatics: new Set(),
+    released: { meshes: new Set(), textures: new Set(), materials: new Set() },
+    retained: { meshes: new Set(), textures: new Set(), materials: new Set() },
+  };
+}
+
+/** Applies an edit's operations to `l`; with `acc`, also collects the plan. Throws, naming the cause, if one no longer applies. */
+function replay(ed: EditorState, r: EditRecord, l: EditLedger, live: LiveCounts | null, acc: (Accumulator & { readonly base: Counters }) | null): void {
+  const ctx: LedgerContext = { whyDead: (kind, i) => whyDead(ed, kind, i), textureSize: ed.textureSize ?? undefined };
+  for (const o of r.ops) {
+    switch (o.op) {
+      case 'addMeshes': addMeshes(l, o.first, o.descs, o.owners, ctx); acc?.meshes.push(...o.descs); break;
+      case 'addTextures': addTextures(l, o.first, o.descs, o.owners, ctx); acc?.textures.push(...o.descs); break;
+      case 'addMaterials': addMaterials(l, o.first, o.descs, o.owners, ctx); acc?.materials.push(...o.descs); break;
+      case 'addStatics': addStatics(l, o.first, o.descs, ctx); acc?.statics.push(...o.descs); break;
+      case 'replaceMesh':
+        replaceMesh(l, o.index, o.desc, ctx);
+        if (acc !== null) {
+          if (o.index >= acc.base.mesh) acc.meshes[o.index - acc.base.mesh] = o.desc;
+          else { acc.replaceMeshes.set(o.index, o.desc); acc.updates.delete(o.index); }
+        }
+        break;
+      case 'updateMesh': {
+        const before = l.meshes[o.index]?.desc;
+        updateMesh(l, o.index, o.desc, ctx);
+        if (acc !== null) {
+          // A mesh this edit adds or replaces is uploaded whole anyway: the update becomes its description.
+          if (o.index >= acc.base.mesh) acc.meshes[o.index - acc.base.mesh] = o.desc;
+          else if (acc.replaceMeshes.has(o.index)) acc.replaceMeshes.set(o.index, o.desc);
+          else {
+            const u = acc.updates.get(o.index);
+            if (u !== undefined) u.after = o.desc;
+            else acc.updates.set(o.index, { before: before!, after: o.desc });
+          }
+        }
+        break;
+      }
+      case 'replaceTexture':
+        replaceTexture(l, o.index, o.desc, ctx);
+        if (acc !== null) {
+          if (o.index >= acc.base.texture) acc.textures[o.index - acc.base.texture] = o.desc;
+          else acc.replaceTextures.set(o.index, o.desc);
+          acc.writes = acc.writes.filter(w => w.texture !== o.index);
+        }
+        break;
+      case 'writeTexture': {
+        // The texels were checked and captured when staged; the target may have changed since (another edit replaced it).
+        const w = o.write;
+        checkWriteTarget(l, w.texture, w.x, w.y, w.width, w.height, ctx);
+        acc?.writes.push(w);
+        break;
+      }
+      case 'removeStatics':
+        for (const i of removeStatics(l, o.group)) acc?.removedStatics.add(i);
+        break;
+      case 'claim': claim(l, o.group, o.refs, ctx); break;
+      case 'release': {
+        const out = release(l, o.refs, live, ctx);
+        if (acc !== null) addAll(acc.released, out);
+        break;
+      }
+      case 'releaseGroup': {
+        const out = releaseGroup(l, o.group, live);
+        if (acc !== null) {
+          for (const i of out.removedStatics) acc.removedStatics.add(i);
+          addAll(acc.released, out.released);
+          addAll(acc.retained, out.retained);
+        }
+        break;
+      }
+    }
+  }
+}
+
+/** The plan entry of a mesh update: the runs of vertices whose bytes differ between the published and the new mesh. */
+function meshUpdate(index: number, before: MeshDesc, after: MeshDesc): EditMeshUpdate {
+  const stride = after.vertexCount > 0 ? after.vertices.byteLength / after.vertexCount : 0;
+  const secondary = before.secondaryUv !== undefined && after.secondaryUv !== undefined ? changedRuns(before.secondaryUv, after.secondaryUv, 8) : new Uint32Array(0);
+  return { index, desc: after, vertices: changedRuns(before.vertices, after.vertices, stride), secondaryUv: secondary };
+}
+
+/** Runs (first record, record count) of the `stride`-byte records that differ between two arrays of equal length. */
+export function changedRuns(a: Uint8Array, b: Uint8Array, stride: number): Uint32Array {
+  const runs: number[] = [];
+  const n = stride > 0 ? Math.floor(Math.min(a.byteLength, b.byteLength) / stride) : 0;
+  let open = -1;
+  for (let v = 0; v < n; v++) {
+    let differs = false;
+    for (let k = v * stride, e = k + stride; k < e; k++) if (a[k] !== b[k]) { differs = true; break; }
+    if (differs && open < 0) open = v;
+    else if (!differs && open >= 0) { runs.push(open, v - open); open = -1; }
+  }
+  if (open >= 0) runs.push(open, n - open);
+  return Uint32Array.from(runs);
+}
+
+function addAll(into: { readonly meshes: Set<number>; readonly textures: Set<number>; readonly materials: Set<number> }, from: EditIndices): void {
+  for (const i of from.meshes) into.meshes.add(i);
+  for (const i of from.textures) into.textures.add(i);
+  for (const i of from.materials) into.materials.add(i);
+}
+
+function countLive(ed: EditorState): LiveCounts | null {
+  if (ed.countLive === null) return null;
+  const meshes = new Uint32Array(ed.next.mesh), materials = new Uint32Array(ed.next.material);
+  ed.countLive(meshes, materials);
+  return { meshes, materials };
+}
+
+/** Why the prepared edit can no longer publish: a mesh or material it releases was taken up by a dynamic instance. */
+function takenReleases(ed: EditorState, r: EditRecord, plan: EditPlan): string | null {
+  if (plan.release.meshes.length === 0 && plan.release.materials.length === 0) return null;
+  const live = countLive(ed);
+  if (live === null) return null;
+  for (const i of plan.release.meshes) {
+    const n = live.meshes[i];
+    if (n > 0) return `edit ${r.id}: mesh ${i} is drawn by ${n} dynamic instance${n === 1 ? '' : 's'} spawned while the edit was prepared; it was not published`;
+  }
+  for (const i of plan.release.materials) {
+    const n = live.materials[i];
+    if (n > 0) return `edit ${r.id}: material ${i} is drawn by ${n} dynamic instance item${n === 1 ? '' : 's'} given it while the edit was prepared; it was not published`;
+  }
+  return null;
+}
+
+function failEdit(r: EditRecord, error: unknown): void {
+  const reject = r.reject;
+  r.state = 'failed';
+  r.plan = null; r.next = null; r.report = null; r.prepared = undefined; r.resolve = null; r.reject = null;
+  reject?.(error);
+}
+
+function destroyEditor(ed: EditorState): void {
+  if (ed.destroyed) return;
+  ed.destroyed = true;
+  const q = ed.queue, gone = (r: EditRecord): EngineError => new EngineError(`edit ${r.id}: the scene was destroyed before the edit was published`);
+  if (ed.open !== null) {
+    ed.open.state = 'aborted';
+    ed.open.working = null;
+    ed.open = null;
+  }
+  for (let k = q.jobs.length - 1; k >= 0; k--) {
+    const r = q.jobs[k];
+    if (r.editor !== ed) continue;
+    q.jobs.splice(k, 1);
+    failEdit(r, gone(r));
+  }
+  ed.listeners.clear();
+  const head = q.head;
+  if (head !== null && head.editor === ed) {
+    q.head = null;
+    const ready = head.state === 'ready', prepared = head.prepared;
+    // A prepare still running is discarded when it settles (start()).
+    failEdit(head, gone(head));
+    schedule(q);
+    if (ready) ed.applier.discard(prepared);
+  }
+}
+
+function sorted(set: ReadonlySet<number>, without?: ReadonlySet<number>): number[] {
+  return [...set].filter(i => without === undefined || !without.has(i)).sort((a, b) => a - b);
+}

@@ -48,6 +48,30 @@ On Shape B (unique merged patches), adding 30 merged patches took `9.89 ms`, add
 
 Across 200 churn cycles, fragmentation peaked at `4.00 MiB` against `2.57 MiB` live (`1.56×`, zero leak) on Shape B, and `2.24–2.41 MiB` against `0.74 MiB` live on Shape A.
 
+## Ownership, release and the backend seam (0.6.0)
+
+Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/edits.ts` (staging and the engine queue), `src/scene/edit-ledger.ts` (references and ownership) and `src/scene/edit-plan.ts` (what the backend receives), with no public surface until a backend applies edits.
+
+- **Ownership.** The initial content, the default material 0 included, belongs to the scene, and so does anything an edit adds without a group. An asset added with `{ group }` belongs to that group. `claim(group, refs)` adds the group as one more owner, and the scene stays an owner of what it owned, so no group release frees the scene's content. `removeStatics(group)` removes statics only.
+- **Releasing a group.** `releaseGroup(group)` removes the group's statics and takes the group off every owner list. It frees each asset that the change leaves without an owner and without a reference. An asset that another group's static, a remaining mesh or material, or a dynamic instance still uses is retained, belongs to the scene from then on, and is listed in the commit's report.
+- **Releasing assets.** `release({ meshes, textures, materials })` frees assets whoever owns them, and is refused while anything outside the release refers to one.
+- **Order within an edit.** Removing or releasing a group must come before adding to it. An asset the edit itself adds cannot be released in that edit.
+- **Indices.** Indices are never reused. A released index, or one reserved by an edit that was aborted, stays dead. A failed edit keeps its reservations, so `commit()` retries it with the same indices, filling holes below a later edit's indices if one has published since; `abort()` gives them up.
+- **Cancellation.** `abort()` also cancels a committed edit at any point before it publishes, for a request streaming no longer wants. Its commit rejects. A prepared edit is discarded at once, and a prepare that is still running is discarded when it settles. The queue moves on without waiting for it. An edit queued after it that refers to its indices fails at the head of the queue and names it.
+- **Dynamic references.** The game's references come from the dynamic set, counting live handles and each item's material and skipping the slots spawned for statics. They are counted when the edit reaches the head of the queue and again at the publish point. If a mesh or material due for release is taken up in between, the edit is discarded and its commit fails.
+- **Vertex updates.** `updateMesh(index, desc)` updates a mutable mesh's vertices in place. Build the mesh with `buildMesh`'s `mutable: true`, then build it again with `ranges: mesh` and the new values.
+  - The update keeps everything `replaceMesh` keeps, plus the vertex count, the triangles (index bytes), the box and the `uv0` range. Other changes are refused with a pointer to `replaceMesh`.
+  - The plan's `updateMeshes` lists the runs of vertices whose bytes differ from the published mesh, and the backend uploads only those. Seam copies and the generated normals and tangents around a moved vertex are among them, because the rebuild recomputes them.
+  - An update is refused while a merged static places the mesh, since merging bakes the vertices. Place such a mesh with `merge: false`.
+  - Bounds stay the pinned box, so culling and shadow bounds hold. The backend marks static shadow casters of the mesh dirty.
+- **Rectangles written to textures.** `writeTextureRegion(index, { x, y, width, height }, data, layout?)` follows the 2D API's convention: rows are tightly packed by default, and `layout.offset` and `layout.bytesPerRow` are in bytes.
+  - It writes to a texture created with `editable: true` and an RGBA8 usage; normal textures are excluded.
+  - Bounds and the source layout are checked when the write is staged, and the texels are copied then, so the caller can reuse its array.
+  - The plan lists writes in staging order, so a later write wins where two overlap. A replacement of the texture drops the writes staged before it.
+  - An editable texture keeps its size on every quality tier: the tier's `textureMaxSize` does not shrink it, so written texel coordinates are the image's own.
+  - `prepareEdit` only stages the texels (for example in a staging buffer). The live texture changes in `publishEdit`: the rectangle is uploaded and only the mip texels it reaches are redrawn (`src/gpu/mip-regions.ts`, `refreshMipRegion`). That work is queued ahead of the next frame's draws, so no frame sees half of it, and a failed, discarded or aborted edit leaves the previous image untouched.
+- **Backend seam.** The backend's side is `prepareEdit(scene, plan)` (the load phase, in a child scope of the scene), `publishEdit` (synchronous, between frames) and `discardEdit` (safe after the scene was released). The engine calls `publishEdits(queue)` once per frame before flushing removals. Plans name statics by content index, never by draw position.
+
 ## Open items
 
 - Calibrate the default `budgetMs` (`2 / 4 / 8 ms`) under 60 Hz Chrome (`E4`) on both desktop and laptop hardware.

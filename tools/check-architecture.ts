@@ -70,6 +70,11 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/dynamic-draws.ts', why: '§3: attachments.ts and lifecycle.ts work on the renderer\'s dynamic set' },
     { to: 'src/render/instance-layout.ts', from: ['src/scene/attachments.ts'], why: 'the transform layout of the slots the resolver writes; not named in §3', exception: true },
     { to: 'src/render/meshes.ts', from: ['src/scene/lifecycle.ts'], typeOnly: true, why: 'the flush reads the mesh arena through its type; not named in §3', exception: true },
+    { to: 'src/render/instance-layout.ts', from: ['src/scene/edit-references.ts'], why: 'scene edits count the materials dynamic items hold, from their records; not named in §3', exception: true },
+    {
+      to: 'src/render/content-types.ts', from: ['src/scene/edit-plan.ts', 'src/scene/edit-ledger.ts', 'src/scene/edits.ts'], typeOnly: true,
+      why: 'scene edits (RFC 22) stage and plan the scene\'s content descriptions; not named in §3', exception: true,
+    },
   ],
   'src/anim': [
     { to: 'src/core', why: '§3: anim depends on core only' },

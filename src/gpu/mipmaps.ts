@@ -3,6 +3,7 @@
 // never compiles anything.
 
 import mipmapWgsl from '../../shaders/mipmap.wgsl.ts';
+import { mipRegions } from './mip-regions.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from './pipeline-cache.ts';
 
 export const MIP_FORMATS: readonly GPUTextureFormat[] = ['rgba8unorm', 'rgba8unorm-srgb', 'rg8unorm', 'rgba16float'];
@@ -53,5 +54,31 @@ export function generateMips(gen: MipGenerator, texture: GPUTexture, encoder: GP
       pass.draw(3);
       pass.end();
     }
+  }
+}
+
+/**
+ * Refreshes the mip texels that a write of w × h texels at (x, y) of level 0 changed (mip-regions.ts), in layer 0: each
+ * level's region is drawn again under a scissor and the rest of the level is kept. For scene edits that write a
+ * rectangle to a texture; it allocates views and bind groups, as an edit may.
+ */
+export function refreshMipRegion(gen: MipGenerator, texture: GPUTexture, encoder: GPUCommandEncoder, x: number, y: number, w: number, h: number): void {
+  const pipeline = gen.pipelines.get(texture.format);
+  if (!pipeline) throw new Error(`no mip pipeline for ${texture.format}`);
+  const regions = mipRegions(texture.width, texture.height, texture.mipLevelCount, x, y, w, h);
+  for (let level = 1; level < texture.mipLevelCount; level++) {
+    const r = level * 4;
+    const src = texture.createView({ dimension: '2d', baseMipLevel: level - 1, mipLevelCount: 1, baseArrayLayer: 0, arrayLayerCount: 1 });
+    const dst = texture.createView({ dimension: '2d', baseMipLevel: level, mipLevelCount: 1, baseArrayLayer: 0, arrayLayerCount: 1 });
+    const bindGroup = gen.device.createBindGroup({
+      layout: gen.layout,
+      entries: [{ binding: 0, resource: src }, { binding: 1, resource: gen.sampler }],
+    });
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: dst, loadOp: 'load', storeOp: 'store' }] });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.setScissorRect(regions[r], regions[r + 1], regions[r + 2] - regions[r], regions[r + 3] - regions[r + 1]);
+    pass.draw(3);
+    pass.end();
   }
 }

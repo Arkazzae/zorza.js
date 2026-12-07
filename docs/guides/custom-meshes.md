@@ -38,6 +38,7 @@ With `n = positions.length / 3`, arrays can be plain `number[]` or typed arrays 
 | `submeshes` | | single range | `{ firstIndex, indexCount, material }[]`; mutually exclusive with `material` |
 | `material` | | `0` | Material index for the single submesh |
 | `wideIndices` | | `false` | `buildMesh` only: allow `uint32` indices above 65,535 vertices |
+| `ranges` | | input's own | `{ aabbMin, aabbMax, uvMin?, uvMax? }`: pin the quantization box and `uv0` range (see below) |
 
 ## Precision, vertex order, and tangents
 
@@ -51,6 +52,20 @@ Vertices encode into the renderer's compact layouts (`24 B` static, `32 B` skinn
 | Vertex color / skin weight | `unorm8` | `1 / 510` (color), `< 1 / 255` (weights) |
 
 Vertices and triangles stay in your exact input order with no welding or dropping. The one exception is auto-generated tangents: if you omit `tangents`, vertices along a mirrored UV seam split and append copies at the end of the vertex buffer. If your normal maps were baked against MikkTSpace tangents, compute and pass explicit `tangents`. For flat shading, duplicate vertices per face (or use `createModel().build(name, { flat: true })`).
+
+## Pinned quantization ranges
+
+By default, positions are quantized over the mesh's own bounding box. Rebuilding the mesh with one vertex moved past that box therefore changes every vertex's bytes and the mesh's `aabbMin`/`aabbMax`. To keep them fixed, pass `ranges`:
+- Positions are then quantized over `[aabbMin, aabbMax]`, and `uv0` over `[uvMin, uvMax]` when you give those.
+- A value outside its pinned range throws, naming the vertex.
+- The returned mesh carries exactly these numbers, so you can pass a built mesh back as its own `ranges`.
+
+```ts
+const box = { aabbMin: [0, -4, 0], aabbMax: [63, 4, 63] };
+const terrain = buildMesh({ ...terrainInput, ranges: box });
+const raised = buildMesh({ ...terrainInput, positions: editedPositions, ranges: terrain });
+// Same box and uv0 range: only the moved vertices and their generated normals and tangents differ.
+```
 
 ## Skinned meshes
 
