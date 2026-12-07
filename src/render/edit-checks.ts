@@ -11,6 +11,7 @@ import { blockFormatFor, formatFor, validateMaterial } from './materials.ts';
 import { validateMesh } from './meshes.ts';
 import { checkStaticScale } from './stretch-plan.ts';
 import { textureSourceKind } from './texture-sources.ts';
+import { namesShader } from './material-shaders.ts';
 
 /** Fails unless `a` holds `n` finite numbers. */
 function finite(a: ArrayLike<number>, n: number, where: string): void {
@@ -35,6 +36,8 @@ export const EDIT_DESC_CHECKS = {
     if (desc !== null && typeof desc === 'object' && (desc as { hook?: unknown }).hook !== undefined) {
       fail(`material ${index} (${desc.name}): a material an edit adds cannot use a hook yet`);
     }
+    // Nor a rung-2 definition (material-shaders.ts) in slice 2.1.
+    if (namesShader(desc)) fail(`material ${index} (${desc.name}): a material an edit adds cannot name a shader definition yet`);
     validateMaterial(resolveMaterial(desc, index), index, textureCount);
   },
   static(desc: StaticInstanceDesc, index: number): void {

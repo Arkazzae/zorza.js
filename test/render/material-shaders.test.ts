@@ -1,0 +1,183 @@
+// Custom material definitions (RFC 20 rung 2, slice 2.1; src/render/material-shaders.ts): the description is checked
+// by the portable subset with the two signatures, its compat against the registry; composing appends the definition to
+// the engine's forward and depth texts without changing them; a material naming a definition becomes a hooked material
+// of it with its blend and cull; and on the fake WebGPU device a scene with one compiles its pipelines at load, one
+// block per word, while a scene without one creates what it did before. examples/material-shader-check holds the GPU
+// side to engine materials.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+
+import forwardDefault, { forwardModuleWgsl, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
+import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type SceneContent } from '../../src/engine.ts';
+import { resolveMaterial, type ResolvedContent } from '../../src/render/content-defaults.ts';
+import { EDIT_DESC_CHECKS } from '../../src/render/edit-checks.ts';
+import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
+import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
+import { createHookRegistry, type HookDef, type HookDesc } from '../../src/render/hooks.ts';
+import {
+  checkCompat, checkShaderDesc, isShaderDef, shaderDepthWgsl, shaderForwardWgsl, VARYING_LOCATION, withShaderMaterials, type ShaderDef, type ShaderDesc,
+} from '../../src/render/material-shaders.ts';
+import { shaderEngineNames } from '../../src/render/renderer.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from './fakes.ts';
+
+const NAMES = shaderEngineNames();
+/** The engine's factor-only material as a definition: the oracle of the GPU page. */
+const PLAIN: ShaderDesc = {
+  name: 'plain', maxDisplacement: 0, castShadows: true, compat: 'omit',
+  params: { base: 'vec4f', pbr: 'vec2f', emissive: 'vec3f' }, varyings: { uv: 'vec2f' },
+  wgsl: `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
+  let world = toWorld(v.position);
+  return MaterialVertexOut(toClip(world), world, toWorldNormal(v.normal), MaterialVaryings(v.uv));
+}
+fn fragment(f: MaterialFragmentIn) -> vec4f {
+  let p = f.params;
+  return vec4f(shade(f, MaterialSurface(p.base.rgb, f.normal, p.pbr.x, p.pbr.y, 1.0, p.emissive)), 1.0);
+}`,
+};
+const defOf = (d: ShaderDesc, id = 7): ShaderDef => ({ id, ...checkShaderDesc(d, NAMES) });
+
+test('a definition needs both programs with their signatures, maxDisplacement and compat; what slice 2.1 lacks is refused', () => {
+  const def = defOf(PLAIN);
+  assert.ok(isShaderDef(def) && def.vertex && !def.surface);
+  assert.deepEqual(def.shader.varyings, [{ name: 'uv', type: 'vec2f', location: VARYING_LOCATION }]);
+  assert.deepEqual([def.shader.blend, def.shader.cull, def.shader.fog], ['opaque', 'back', true]);
+  const bad = (d: Partial<ShaderDesc> & Record<string, unknown>, re: RegExp): void => { assert.throws(() => checkShaderDesc({ ...PLAIN, ...d } as ShaderDesc, NAMES), re); };
+  bad({ wgsl: PLAIN.wgsl.replace(/fn fragment[^]*$/, '') }, /declares no fn fragment/);
+  bad({ wgsl: PLAIN.wgsl.replace('fn vertex(v: MaterialVertexIn)', 'fn vertex(v: VertexHookIn)').replace(/toWorld\(v\.position\)/, 'v.position').replace('MaterialVaryings(v.uv)', 'MaterialVaryings(v.uv)') }, /vertex must be fn vertex\(v: MaterialVertexIn\) -> MaterialVertexOut/);
+  bad({ wgsl: PLAIN.wgsl.replace('-> vec4f {\n  let p', '-> vec3f {\n  let p').replace(/vec4f\(shade\(([^]*)\), 1\.0\);/, 'shade($1);') }, /fragment must be fn fragment\(f: MaterialFragmentIn\) -> vec4f/);
+  bad({ maxDisplacement: undefined as unknown as number }, /maxDisplacement[^]*is required/);
+  bad({ compat: undefined as unknown as string }, /compat is required/);
+  bad({ blend: 'mask' as 'opaque' }, /mask needs a coverage function/);
+  bad({ cull: 'front' as 'back' }, /'front' comes with rung 2 slice 2\.5/);
+  bad({ blend: 'premultiplied' }, /a premultiplied definition casts no shadow/);
+  bad({ attributes: { bend: 'f32' } }, /attributes: not in rung 2 slice 2\.1/);
+  bad({ varyings: Object.fromEntries(Array.from({ length: 9 }, (_, k) => [`v${k}`, 'f32'])) }, /9 varyings; a definition has 8 at most/);
+  bad({ wgsl: `fn shadeSurface() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shadeSurface' is a name of the engine's shaders/);
+  bad({ wgsl: `fn shaderFetched() -> f32 { return 1.0; }\n${PLAIN.wgsl}` }, /'shaderFetched' is a name of the engine's shaders/);
+  bad({ wgsl: `${PLAIN.wgsl}\nfn helper() { discard; }` }, /discard/);
+});
+
+test('compat is \'omit\' or a material hook of the registry whose parameters of the definition\'s names have its types', () => {
+  const reg = createHookRegistry();
+  const stand = { id: 1, name: 'stand', params: [{ name: 'base', type: 'vec4f', width: 4, offset: 0 }] } as unknown as HookDef;
+  reg.list.push(stand); reg.byName.set('stand', stand);
+  checkCompat(reg, defOf({ ...PLAIN, compat: 'omit' }));
+  checkCompat(reg, defOf({ ...PLAIN, compat: 'stand' }));
+  assert.throws(() => checkCompat(reg, defOf({ ...PLAIN, compat: 'nothing' })), /compat 'nothing' is neither 'omit' nor a material hook/);
+  const clash = { ...stand, name: 'clash', params: [{ name: 'base', type: 'vec3f', width: 3, offset: 0 }] } as HookDef;
+  reg.list.push(clash); reg.byName.set('clash', clash);
+  assert.throws(() => checkCompat(reg, defOf({ ...PLAIN, compat: 'clash' })), /parameter base is a vec4f, and its compat hook 'clash' has it as a vec3f/);
+  const other = defOf({ ...PLAIN, name: 'other' }, 3);
+  reg.list.push(other); reg.byName.set('other', other);
+  assert.throws(() => checkCompat(reg, defOf({ ...PLAIN, compat: 'other' })), /it is a shader definition/);
+});
+
+test('composing appends to the engine\'s texts, which stay as they are, and the programs translate to GLSL', () => {
+  const def = defOf(PLAIN);
+  const plainText = forwardModuleWgsl(0), depthText = shadowDepthWgsl;
+  const forward = shaderForwardWgsl(plainText, def);
+  assert.ok(forward.startsWith(plainText));
+  assert.equal(plainText, forwardDefault, 'forwardModuleWgsl(0) is the engine\'s default text');
+  for (const entry of ['fn vs_shader_static(', 'fn vs_shader_skinned(', 'fn fs_shader_opaque(', 'fn fs_shader_blend(']) assert.equal(forward.split(entry).length, 2, entry);
+  assert.ok(!forward.includes('applyFog('), 'no fog in a text without it');
+  assert.match(forward, /@location\(5\) v0: vec2f,/);
+  assert.match(forward, /shaderParamsOf\(p\.ids\.x, frame\.counts\.w\), MaterialVaryings\(p\.v0\)/);
+  const fogged = shaderForwardWgsl(forwardModuleWgsl(MODULE_FOG), def);
+  assert.match(fogged, /return applyFog\(vec4f\(shaderFragment\(p, front\)\.rgb, 1\.0\), p\.clip\);/);
+  assert.match(fogged, /return applyFog\(shaderFragment\(p, front\), p\.clip\);/);
+  const depth = shaderDepthWgsl(depthText, def);
+  assert.ok(depth.includes('return shadowView.viewProj * vec4f(world, 1.0);'), 'the depth pass clips with the light\'s view');
+  assert.ok(depth.includes('fn vs_depth_static_shader(') && depth.includes('fn vs_depth_skinned_shader('));
+  assert.equal(shadowDepthWgsl, depthText);
+  const glsl = hookGlsl(def.module);
+  assert.match(glsl, /MaterialVertexOut vertex\(MaterialVertexIn v\)/);
+  assert.match(glsl, /vec4 fragment\(MaterialFragmentIn f\)/);
+});
+
+test('a material naming a definition becomes its hooked material, with its blend, cull and fog; what it cannot be is refused', () => {
+  const opaque = defOf(PLAIN, 7), clear = defOf({ ...PLAIN, name: 'clear', blend: 'premultiplied', cull: 'none', castShadows: false, fog: false }, 8);
+  const content = (materials: Record<string, unknown>[]): ResolvedContent => ({
+    meshes: [], textures: [], statics: [], lights: [], materials: materials.map((m, i) => resolveMaterial(m as never, i)),
+  }) as unknown as ResolvedContent;
+  const out = withShaderMaterials(content([{ name: 'a', shader: 'plain' }, { name: 'b', shader: 'clear' }, { name: 'c' }]), [opaque, clear], null);
+  assert.deepEqual(out.materials.map((m) => [m.hook, m.alphaMode, m.doubleSided, m.fog]), [['plain', 'opaque', false, undefined], ['clear', 'blend', true, false], [undefined, 'opaque', false, undefined]]);
+  const plainContent = content([{ name: 'c' }]);
+  assert.equal(withShaderMaterials(plainContent, [opaque], null), plainContent, 'content without definitions is returned as it is');
+  const bad = (m: Record<string, unknown>, re: RegExp, fog: 'hdr' | 'srgb' | null = null): void => { assert.throws(() => withShaderMaterials(content([m]), [opaque, clear], fog), re); };
+  bad({ name: 'x', shader: 'none' }, /shader 'none' is not one of the scene's definitions/);
+  bad({ name: 'x', shader: 'plain', hook: 'plain' }, /names both a hook and a shader definition/);
+  bad({ name: 'x', shader: 'plain', baseColorTexture: 0 }, /takes no engine textures/);
+  bad({ name: 'x', shader: 'plain', alphaMode: 'mask' }, /alphaMode 'mask', but shader 'plain' blends 'opaque'/);
+  bad({ name: 'x', shader: 'plain', doubleSided: true }, /culls back faces/);
+  bad({ name: 'x', shader: 'plain' }, /display-space fog/, 'srgb');
+  assert.throws(() => EDIT_DESC_CHECKS.material({ name: 'x', shader: 'plain' } as never, 0, 0), /cannot name a shader definition yet/);
+});
+
+const ground = buildMesh({ name: 'ground', positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });
+const card = buildMesh({ name: 'card', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], uvs: [0, 0, 1, 0, 0, 1], indices: [0, 1, 2], material: 1 });
+const sceneContent = (cardMaterial: Record<string, unknown>, extra: Record<string, unknown>[] = []): SceneContent => ({
+  meshes: [ground, card], textures: [],
+  materials: [{ name: 'ground' }, { name: 'card', ...cardMaterial }, ...extra],
+  statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 0, 0] }],
+  lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
+}) as SceneContent;
+const VALUES = { base: [0.8, 0.3, 0.2, 1], pbr: [0.5, 0], emissive: [0, 0, 0] };
+
+test('on the device: a definition\'s pipelines compile at load from its texts, one block per word; a scene without one makes what it did', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
+  const dev = fake.device() as unknown as Record<string, (d: { label?: string; vertex?: { entryPoint: string }; fragment?: { entryPoint: string } }) => unknown>;
+  const made: { label: string; vertex?: string; fragment?: string }[] = [];
+  for (const k of ['createRenderPipeline', 'createRenderPipelineAsync']) {
+    const f = dev[k]?.bind(dev);
+    if (f !== undefined) dev[k] = (d) => { made.push({ label: String(d.label), vertex: d.vertex?.entryPoint, fragment: d.fragment?.entryPoint }); return f(d); };
+  }
+  try {
+    const camera = engine.createCamera();
+    const plain = await engine.createScene(sceneContent({}), { mergeStatics: false });
+    engine.frame(plain, camera, 0);
+    const before = engine.stats.pipelines, plainMade = made.length;
+    plain.destroy();
+    const again = await engine.createScene(sceneContent({}), { mergeStatics: false, shaders: [] });
+    engine.frame(again, camera, 16);
+    assert.equal(engine.stats.pipelines, before, 'an empty definition list makes nothing');
+    assert.equal(made.length, plainMade);
+    again.destroy();
+    const scene = await engine.createScene(sceneContent({ shader: 'plain', hookParams: VALUES }, [{ name: 'card2', shader: 'plain', hookParams: { ...VALUES, pbr: [0.9, 1] } }]), { mergeStatics: false, shaders: [PLAIN] });
+    const forward = made.filter((m) => m.label.endsWith('.hook-plain'));
+    assert.ok(forward.length > 0 && forward.every((m) => m.vertex === 'vs_shader_static' && m.fragment === 'fs_shader_opaque'), JSON.stringify(forward));
+    assert.ok(made.some((m) => m.label === 'shadow.depth.static.opaque.shader-plain' && m.vertex === 'vs_depth_static_shader'), 'its casters draw with its vertex program');
+    // Two materials of one definition with other values share the definition's word: one block of the custom range.
+    const blocks = new Set(forward.map((m) => m.label));
+    assert.equal(blocks.size, 1, [...blocks].join());
+    const h = scene.spawn(1, { materials: [2] });
+    engine.frame(scene, camera, 32);
+    const set = (scene.internal as unknown as { dynamic: { firstItem: Uint32Array; itemVariant: Uint16Array } }).dynamic;
+    assert.ok(set.itemVariant[set.firstItem[h & 0xffff]] >= CUSTOM_VARIANT_FIRST);
+    scene.setHookParam(2, 'pbr', 0.25, 0.5);
+    engine.frame(scene, camera, 48);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    await assert.rejects(engine.createScene(sceneContent({ shader: 'plain' }), { shaders: [{ ...PLAIN, wgsl: PLAIN.wgsl.replace('p.pbr.y, 1.0,', 'p.pbr.y, 0.5,') }] }), /another scene registered this name with other source/);
+    await assert.rejects(engine.createScene(sceneContent({}), { shaders: [{ ...PLAIN, name: 'stood', compat: 'nobody' }] }), /compat 'nobody' is neither 'omit' nor a material hook/);
+    const stand: HookDesc = { name: 'stand', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { return s; }', params: { base: 'vec4f' } };
+    const stood = await engine.createScene(sceneContent({ shader: 'stood', hookParams: VALUES }), { hooks: [stand], shaders: [{ ...PLAIN, name: 'stood', compat: 'stand' }] });
+    stood.destroy();
+    scene.destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    await assert.rejects(glEngine.createScene(sceneContent({ shader: 'plain' }), { shaders: [PLAIN] }), /drawn on WebGPU only so far/);
+    await assert.rejects(glEngine.createScene(sceneContent({ shader: 'plain' })), /drawn on WebGPU only so far/);
+  } finally {
+    glEngine.destroy();
+  }
+});

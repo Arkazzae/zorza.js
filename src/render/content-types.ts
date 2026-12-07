@@ -301,6 +301,13 @@ export interface MaterialDesc {
   /** The textures the hook samples (HookDesc.textures), by name: an index into SceneContent.textures; white where none. */
   readonly hookTextures?: Readonly<Record<string, number>>;
   /**
+   * A custom material definition the scene registers (SceneOptions.shaders, src/render/material-shaders.ts; RFC 20
+   * rung 2), by name: its vertex and fragment programs draw this material, which takes the definition's blend and cull;
+   * hookParams and hookTextures give its parameters and textures. Not with `hook`, engine textures or extensions, and
+   * only on WebGPU so far.
+   */
+  readonly shader?: string;
+  /**
    * KHR_materials_unlit: the colour is base colour × base colour texture × vertex colour × tint, with no
    * lighting, shadows, environment or emissive; alpha, the mask test, blending and sidedness as usual.
    * Only the base colour texture is sampled. Drawn with pipeline variants of its own (ARCHITECTURE §6);

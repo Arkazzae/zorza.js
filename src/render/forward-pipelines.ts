@@ -53,6 +53,7 @@ import {
   BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, VARIANT_SLOTS, variantHook, variantWord, type FeatureTable,
 } from './forward-variants.ts';
 import { createHookRegistry, hookForwardWgsl, hookStreamLayout, type HookRegistry } from './hooks.ts';
+import { isShaderDef, shaderForwardWgsl } from './material-shaders.ts';
 
 // Variant numbers and the feature table moved to forward-variants.ts (shared with the WebGL 2 renderer); WebGPU code
 // keeps importing them from here.
@@ -171,6 +172,8 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   if (!engine && !custom) fail(`forward variant ${variant} has no feature word in the engine's table`);
   // A hooked material's variant: the engine's pipeline of its word, from the forward module with the hook composed (hooks.ts).
   const hook = custom ? fp.hooks.list[variantHook(fp.features, variant)]! : null;
+  // A rung-2 definition's variant: the same word's text with the definition and its entry points appended (material-shaders.ts).
+  const shader = hook !== null && isShaderDef(hook) ? hook : null;
   const word = variantWord(fp.features, variant), base = baseVariant(variant);
   const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
@@ -184,7 +187,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
   const module = hook !== null
-    ? shaderModule(fp.cache, `${forwardModuleName(features)}.hook${hook.id}`, hookForwardWgsl(forwardModuleWgsl(features), hook))
+    ? shaderModule(fp.cache, `${forwardModuleName(features)}.hook${hook.id}`, shader !== null ? shaderForwardWgsl(forwardModuleWgsl(features), shader) : hookForwardWgsl(forwardModuleWgsl(features), hook))
     : features === 0 ? fp.module : shaderModule(fp.cache, forwardModuleName(features), forwardModuleWgsl(features));
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {
@@ -218,17 +221,20 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
     layout: pipelineLayoutFor(fp, groupFeatures(word) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback),
     vertex: {
       module,
-      entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph ? '_morph' : '') + (stretch ? '_stretch' : ''),
+      entryPoint: shader !== null ? (vlayout === LAYOUT_SKINNED ? 'vs_shader_skinned' : 'vs_shader_static')
+        : (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph ? '_morph' : '') + (stretch ? '_stretch' : ''),
       // A hook that reads mesh vertex attributes takes its stream at slot 1 (hooks.ts hookStreamLayout; hook-streams.ts).
       buffers: secondaryUv ? [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'), SECONDARY_UV_LAYOUT]
         : hook !== null && hook.attributes.length > 0 ? [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'), hookStreamLayout(hook)]
           : [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static')],
-      ...(extended ? { constants: { VERTEX_COLOR: colors } } : {}),
+      ...(extended && shader === null ? { constants: { VERTEX_COLOR: colors } } : {}),
     },
     fragment: {
       module,
-      entryPoint: alpha === ALPHA_BLEND ? (additive ? 'fs_additive' : 'fs_blend') : alpha === ALPHA_MASK ? 'fs_mask' : 'fs_opaque',
-      constants: features !== 0
+      entryPoint: shader !== null ? (alpha === ALPHA_BLEND ? 'fs_shader_blend' : 'fs_shader_opaque')
+        : alpha === ALPHA_BLEND ? (additive ? 'fs_additive' : 'fs_blend') : alpha === ALPHA_MASK ? 'fs_mask' : 'fs_opaque',
+      // A definition's entry points read none of the engine's material constants.
+      constants: shader !== null ? {} : features !== 0
         ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps, ...glassMaps, ...coatMaps }
         : maps,
       targets: [{ format: colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],

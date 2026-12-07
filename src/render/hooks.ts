@@ -283,7 +283,7 @@ export function packHookAttributes(hook: string, attributes: unknown): HookAttri
 }
 
 /** A hook's texture names: unique, at most 8, legal in WGSL and GLSL, and none the engine's shaders declare. */
-function checkTextureNames(hook: string, textures: unknown, engineNames: ReadonlySet<string>): string[] {
+export function checkTextureNames(hook: string, textures: unknown, engineNames: ReadonlySet<string>): string[] {
   if (textures === undefined) return [];
   if (!Array.isArray(textures)) fail(`hook ${hook}: textures must be an array of names`);
   if (textures.length > MAX_HOOK_TEXTURES) fail(`hook ${hook}: samples at most ${MAX_HOOK_TEXTURES} textures, not ${textures.length}`);
@@ -460,7 +460,7 @@ function replaceAll(text: string, anchor: string, by: string, expected: number, 
 }
 
 /** The MaterialParams field (material-layout.ts MaterialStruct) holding floats 4k…4k+3 of a hook block. */
-const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
+export const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
 
 /**
  * The hook's source with its environment, and the functions that call it from the engine's code. `time`: the

@@ -74,7 +74,8 @@ import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
 import { checkHookCompiles, checkHookDesc, engineModuleNames, registerHooks, type HookDef, type HookDesc } from './hooks.ts';
-import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
+import { registerShaders, withShaderMaterials, type ShaderDesc } from './material-shaders.ts';
+import { forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
 import type { FrameTime, RenderOutputOverride } from './backend.ts';
@@ -202,6 +203,12 @@ export interface SceneOptions {
    * WebGPU's compiler while the scene loads. WebGPU only so far.
    */
   hooks?: readonly HookDesc[];
+  /**
+   * Custom material definitions its materials may name (MaterialDesc.shader; src/render/material-shaders.ts
+   * ShaderDesc; RFC 20 rung 2): WGSL vertex and fragment programs drawn with the engine's instancing, batching, light
+   * walk, shadows and fog. Registered for the engine's life with the hooks, by name. WebGPU only so far.
+   */
+  shaders?: readonly ShaderDesc[];
   /**
    * A screen hook (src/render/screen-hooks.ts ScreenHookDesc): WGSL `distort`, `grade` and `display` functions fused
    * into the output pass, which draws the scene with a pipeline of its own (one per hook, made while the scene loads)
@@ -513,6 +520,11 @@ async function buildRenderScene(
   const checkedHooks = hookDescs.map(d => checkHookDesc(d, hookEngineNames()));
   await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => checkHookCompiles(device, d)));
   const sceneHooks = registerHooks(r.forward.hooks, hookDescs, hookEngineNames());
+  // Rung-2 definitions (material-shaders.ts): ids in the same registry, after the scene's hooks (a compat names one);
+  // a material naming one becomes a hooked material of it, with its blend and cull.
+  const sceneShaders = await registerShaders(r.forward.hooks, device, opts.shaders, shaderEngineNames());
+  sceneHooks.push(...sceneShaders);
+  content = withShaderMaterials(content, sceneShaders, fogSpace);
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
   const lineHooks = lineHooksOf(opts, hookMap);
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
@@ -1100,6 +1112,17 @@ function lineHooksOf(opts: SceneOptions, hooks: ReadonlyMap<string, HookDef>): H
     out.push(def);
   }
   return out;
+}
+
+let shaderNames: Set<string> | null = null;
+
+/**
+ * The names the modules a rung-2 definition is appended to declare at module scope (the forward text, its fog and
+ * extended forms, and the depth text), which a definition's own may not take (material-shaders.ts).
+ */
+export function shaderEngineNames(): Set<string> {
+  shaderNames ??= engineModuleNames(forwardModuleWgsl(0), forwardModuleWgsl(MODULE_FOG), forwardModuleWgsl(MODULE_EXTENDED), shadowDepthWgsl);
+  return shaderNames;
 }
 let screenNames: Set<string> | null = null;
 

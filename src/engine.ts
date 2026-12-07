@@ -69,6 +69,7 @@ import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
 import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
 import { setHookParam, setTextureTransform } from './render/materials.ts';
+import { namesShader } from './render/material-shaders.ts';
 import { setScreenParam } from './render/screen-hooks.ts';
 import type { Stats } from './render/stats.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
@@ -1093,6 +1094,10 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         if (sceneOptions?.lineHooks !== undefined && e.backend.backend !== 'webgpu') fail('lineHooks: drawn on WebGPU only so far');
         // Instance fields are read by portable hooks alone, which WebGL 2 does not draw yet.
         if (sceneOptions?.instanceFields !== undefined && e.backend.backend !== 'webgpu') fail('instanceFields: drawn on WebGPU only so far');
+        // Rung-2 definitions draw on WebGPU; their compat stand-in on WebGL 2 is rung 2 slice 2.3 (material-shaders.ts).
+        if (e.backend.backend !== 'webgpu' && (sceneOptions?.shaders !== undefined || content.materials?.some(namesShader) === true)) {
+          fail('shaders: custom material definitions are drawn on WebGPU only so far (their compat stand-in on WebGL 2 comes with rung 2 slice 2.3)');
+        }
         internal = await e.backend.createScene(content, sceneOptions);
       } catch (err) {
         // The build released its own objects; the counters engine.destroy() synced may have included them.

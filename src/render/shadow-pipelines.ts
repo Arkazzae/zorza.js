@@ -31,6 +31,7 @@ import {
 } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
 import { hookDepthWgsl, hookStreamLayout, type HookDef } from './hooks.ts';
+import { isShaderDef, shaderDepthWgsl } from './material-shaders.ts';
 
 const VERTEX = 1;
 
@@ -161,12 +162,15 @@ export function ensureShadowHook(sp: ShadowPipelines, def: HookDef): Promise<voi
     else {
       // A surface hook alone does not reach the depth pass, but its materials' groups have its layout: the engine's depth
       // text is compiled again with that layout.
-      const module = def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookDepthWgsl(shadowDepthWgsl, def)) : shaderModule(sp.cache, 'shadow.depth', shadowDepthWgsl);
+      // A rung-2 definition's casters: the depth text with its vertex program and entry points appended (material-shaders.ts).
+      const shader = isShaderDef(def) ? def : null;
+      const module = shader !== null ? shaderModule(sp.cache, `shadow.depth.shader${def.id}`, shaderDepthWgsl(shadowDepthWgsl, shader))
+        : def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookDepthWgsl(shadowDepthWgsl, def)) : shaderModule(sp.cache, 'shadow.depth', shadowDepthWgsl);
       const layout = pipelineLayout(sp.cache, group === 0 ? 'shadow.depth' : `shadow.depth.hook${group === 4 ? '' : `.g${group}`}`, [
         sp.viewLayout, group === 0 ? sp.forward.materialLayout : materialLayoutFor(sp.forward, group), sp.forward.drawLayout,
       ]);
       // A hook that reads mesh vertex attributes takes its stream at slot 1, as its forward pipelines do.
-      const jobs = depthJobs(sp.cache, module, layout, '', 0, BASE_VARIANTS, `hook-${def.name}`, def.attributes.length > 0 ? hookStreamLayout(def) : null);
+      const jobs = depthJobs(sp.cache, module, layout, shader !== null ? 'shader' : '', 0, BASE_VARIANTS, `${shader !== null ? 'shader' : 'hook'}-${def.name}`, def.attributes.length > 0 ? hookStreamLayout(def) : null);
       ready = Promise.all(jobs).then(pipelines => { sp.hookDepth.set(def.id, pipelines); });
     }
     sp.hookReady.set(def.id, ready);
