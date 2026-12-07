@@ -15,16 +15,16 @@
 // load mark. Publish writes its slot's blocks and entries (writeMaterialSlots) and appends the new groups; no block
 // of another material moves and no bundle is recorded again. Growing the set past its room is not applied yet.
 
-import { adoptScope, createBuffer, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
-import { allocateRange, freeRange, type ArenaPool, type ArenaRange } from './arena-pages.ts';
-import type { MeshDesc } from './content-types.ts';
-import { buildMeshArena, INDEX_U32, type GeometryTable, type MeshArena } from './meshes.ts';
+import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
+import { freeRange, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { buildMeshArena, type GeometryTable, type MeshArena } from './meshes.ts';
 import { KEY_GEOMETRY_BITS } from './sort.ts';
-import { strideOf } from './vertex-layout.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
 import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
 import { fail } from '../core/assert.ts';
+import { prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
+import { moveMeshRows, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts';
@@ -32,14 +32,16 @@ import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
   buildResolvedMaterialTables, FEATURE_GLASS, makeMaterialGroup, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots,
-  type MaterialGroupContext, type MaterialTables,
+  type MaterialGroupContext, type MaterialSet, type MaterialTables,
 } from './materials.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
 import { padMeshBounds, type Renderer, type RenderScene } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
-export const WEBGPU_EDIT_FIELDS: readonly EditField[] = ['addTextures', 'release.textures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes'];
+export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
+  'addTextures', 'release.textures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'addStatics', 'removeStatics',
+];
 
 export interface WebGpuPreparedEdit extends PreparedEdit {
   /** What the edit made: a child scope of the scene's, adopted by the scene's when the edit publishes. */
@@ -50,29 +52,8 @@ export interface WebGpuPreparedEdit extends PreparedEdit {
   readonly materials: PreparedMaterials | null;
   /** The added meshes, written into the arena's pages, and the pools as they leave them. */
   readonly meshes: PreparedMeshes;
-}
-
-interface PreparedMeshes {
-  readonly first: number;
-  readonly descs: readonly MeshDesc[];
-  /** The arena tables of the added meshes alone (buildMeshArena), their rows moved to where their ranges are. */
-  readonly tables: MeshArena<never> | null;
-  readonly ranges: readonly { readonly vertex: ArenaRange; readonly index: ArenaRange }[];
-  /** The pools with this edit's ranges taken and released ones given back; the scene's until the edit publishes. */
-  readonly vertexPools: ArenaPool[];
-  readonly indexPools: ArenaPool[];
-  /** Pages this edit opened, by slot. */
-  readonly opened: readonly { readonly vertex: boolean; readonly slot: number; readonly buffer: GPUBuffer }[];
-  /** Pages the released meshes left empty, by slot. */
-  readonly emptied: readonly { readonly vertex: boolean; readonly slot: number }[];
-  /**
-   * The arena as this edit leaves it: the scene's tables with the added meshes' joined on, and the page arrays with this
-   * edit's pages opened and emptied ones gone. What the rest of the prepare reads (a static of an added mesh), and what
-   * publish installs in the scene's arena and DrawResources.
-   */
-  readonly arena: MeshArena<GPUBuffer>;
-  readonly vertexPages: readonly (GPUBuffer | null)[];
-  readonly indexPages: readonly (GPUBuffer | null)[];
+  /** The chunks the statics touch, recorded again (edit-statics.ts), or null. */
+  readonly statics: PreparedStatics | null;
 }
 
 const clonePool = (p: ArenaPool): ArenaPool => ({
@@ -126,37 +107,11 @@ async function prepareMeshes(
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
   const rowsAfter = scene.arena.geometry.count + tables.geometry.count;
   if (rowsAfter > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${rowsAfter} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
-  const g = tables.geometry;
+  const pages = { vertexPools, indexPools, opened, vertexPages: [...edits.vertexPages], indexPages: [...edits.indexPages] };
   descs.forEach((m, k) => {
-    const layout = tables.meshLayout[k], format = g.indexFormat[tables.firstGeometry[k]], stride = strideOf(m.layout);
-    const isz = format === INDEX_U32 ? 4 : 2;
-    const open = (vertex: boolean, layoutOrFormat: number) => (page: number, size: number): void => {
-      const buffer = createBuffer(r.device, mem, `${vertex ? 'vertices' : 'indices'}.page${page}.${layoutOrFormat}`, size,
-        (vertex ? GPUBufferUsage.VERTEX : GPUBufferUsage.INDEX) | GPUBufferUsage.COPY_DST);
-      opened.push({ vertex, slot: page * 2 + layoutOrFormat, buffer });
-    };
-    const vertex = allocateRange(vertexPools[layout], m.vertices.byteLength, open(true, layout));
-    const index = allocateRange(indexPools[format], m.indices.byteLength, open(false, format));
-    ranges.push({ vertex, index });
-    const pageBuffer = (isVertex: boolean, slot: number): GPUBuffer => {
-      const own = opened.find((o) => o.vertex === isVertex && o.slot === slot)?.buffer;
-      const page0 = isVertex ? scene.arena.vertexBuffers[slot] : scene.arena.indexBuffers[slot];
-      const later = isVertex ? edits.vertexPages[slot] : edits.indexPages[slot];
-      return (own ?? (slot < 2 ? page0 : later)) ?? fail(`scene edit: page slot ${slot} has no buffer`);
-    };
-    r.device.queue.writeBuffer(pageBuffer(true, vertex.page * 2 + layout), vertex.offset, m.vertices as Uint8Array<ArrayBuffer>);
-    // Index writes are whole words: a uint16 mesh with an odd count is padded.
-    const indices = m.indices.byteLength % 4 === 0 ? m.indices : Uint8Array.from({ length: index.size }, (_, i) => m.indices[i] ?? 0);
-    r.device.queue.writeBuffer(pageBuffer(false, index.page * 2 + format), index.offset, indices as Uint8Array<ArrayBuffer>);
-    // The rows of the mesh, moved from the arena of the added meshes alone to its ranges.
-    const firstRow = tables.firstGeometry[k], baseFrom = tables.firstVertex[k], indexFrom = g.firstIndex[firstRow] - m.submeshes[0].firstIndex;
-    for (let row = firstRow; row < firstRow + tables.submeshCount[k]; row++) {
-      g.baseVertex[row] += vertex.offset / stride - baseFrom;
-      g.firstIndex[row] += index.offset / isz - indexFrom;
-      g.vertexSlot[row] = vertex.page * 2 + layout;
-      g.indexSlot[row] = index.page * 2 + format;
-    }
-    tables.firstVertex[k] = vertex.offset / stride;
+    const at = placeMeshBytes(r, scene, pages, mem, m, tables.meshLayout[k], tables.geometry.indexFormat[tables.firstGeometry[k]]);
+    ranges.push(at);
+    moveMeshRows(tables, k, m, at);
   });
   return { first, descs, tables, ranges, vertexPools, indexPools, opened, emptied, ...arenaAfter(scene, tables, opened, emptied) };
 }
@@ -210,15 +165,17 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
   // The page arrays as the prepare left them, in the arrays every DrawResources holds.
   edits.vertexPages.splice(0, edits.vertexPages.length, ...m.vertexPages);
   edits.indexPages.splice(0, edits.indexPages.length, ...m.indexPages);
-  const t = m.tables;
-  if (t !== null) {
-    // The prepared arena's arrays, installed in place: everything that holds the arena or its geometry table reads them.
-    const a = scene.arena as Mutable<MeshArena<GPUBuffer>>, base = a.submeshCount.length;
+  const t = m.tables, a = scene.arena as Mutable<MeshArena<GPUBuffer>>, base = a.submeshCount.length;
+  if (m.arena !== scene.arena) {
+    // The prepared arena's arrays (added meshes, a statics edit's merged meshes and late uploads), installed in place:
+    // everything that holds the arena or its geometry table reads them.
     Object.assign(a.geometry, m.arena.geometry);
     a.firstGeometry = m.arena.firstGeometry;
     a.twinGeometry = m.arena.twinGeometry;
     const ar = a as unknown as Record<string, Typed>, vr = m.arena as unknown as Record<string, Typed>;
     for (const key of ARENA_MESH_TABLES) ar[key] = vr[key];
+  }
+  if (t !== null) {
     m.descs.forEach((desc, k) => {
       const content = m.first + k;
       edits.meshArena[content] = base + k;
@@ -232,7 +189,7 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
   for (const h of holders) { h.vertexPages = edits.vertexPages; h.indexPages = edits.indexPages; }
 }
 
-interface PreparedMaterials {
+export interface PreparedMaterials {
   readonly indices: readonly number[];
   readonly descs: readonly ResolvedMaterial[];
   /** The tables of every material slot up to the last one added, this edit's included, and their count. */
@@ -242,6 +199,30 @@ interface PreparedMaterials {
   readonly fullKeys: readonly string[];
   /** Groups made for full keys the set lacked, in the order they take their indices. */
   readonly groups: readonly { readonly fullKey: string; readonly key: string; readonly group: GPUBindGroup; readonly plain: GPUBindGroup }[];
+}
+
+/**
+ * The scene's material set as `m` leaves it, for what the rest of the prepare records (a static of an added material):
+ * a copy with the added slots written and the new groups appended at the indices publish gives them. Publish writes the
+ * same slots into the scene's set, whose parameter blocks frames go on writing meanwhile.
+ */
+export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: PreparedMaterials | null): MaterialSet<GPUBuffer, GPUBindGroup> {
+  if (m === null) return set;
+  const separate = set.shadowBindGroups !== set.bindGroups;
+  const bindGroups = [...set.bindGroups, ...m.groups.map((g) => g.group)];
+  const view: MaterialSet<GPUBuffer, GPUBindGroup> = {
+    ...set, data: set.data.slice(), featuresOf: set.featuresOf.slice(), bindGroupOf: set.bindGroupOf.slice(), alphaOf: set.alphaOf.slice(),
+    doubleSidedOf: set.doubleSidedOf.slice(), uvFold: set.uvFold.slice(), uv: set.uv.slice(), uvBakeOf: set.uvBakeOf.slice(), names: [...set.names],
+    animatedOf: set.animatedOf.slice(), unseen: set.unseen.slice(), unseenIdentity: set.unseenIdentity.slice(),
+    ...(set.hookOf !== undefined ? { hookOf: set.hookOf.slice() } : {}), ...(set.noCastOf !== undefined ? { noCastOf: set.noCastOf.slice() } : {}),
+    ...(set.secondaryOf !== undefined ? { secondaryOf: set.secondaryOf.slice() } : {}),
+    bindGroups, shadowBindGroups: separate ? [...set.shadowBindGroups, ...m.groups.map((g) => g.plain)] : bindGroups,
+    keys: new Map(set.keys), dirtyFirst: 0, dirtyEnd: 0,
+  };
+  m.groups.forEach((g, k) => view.keys!.set(g.fullKey, set.bindGroups.length + k));
+  writeMaterialSlots(view, m.tables, m.n, m.indices);
+  m.indices.forEach((i, k) => { view.bindGroupOf[i] = view.keys!.get(m.fullKeys[k])!; });
+  return view;
 }
 
 /** The scene's materials with the plan's added ones, as tables over every slot (CPU), and the groups their new keys need. */
@@ -325,7 +306,15 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     if (materials !== null) uploadBytes += materials.indices.length * (materials.tables.data.length / materials.n) * 4;
     const meshes = await prepareMeshes(r, scene, plan, mem, materials);
     for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
-    return { uploadBytes, mem, textures, materials, meshes };
+    const written = new Set(mem.owned.keys());
+    const statics = prepareStatics(r, scene, plan, mem, meshes, materialsAfter(scene.materials, materials));
+    // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
+    // the meshes they put in the pools.
+    if (statics !== null) {
+      for (const [o, entry] of mem.owned) if (!written.has(o) && !meshes.opened.some((p) => p.buffer === o)) uploadBytes += entry.bytes;
+      for (const c of statics.recorded) for (const m of c.merged) uploadBytes += m.vertex.size + m.index.size;
+    }
+    return { uploadBytes, mem, textures, materials, meshes, statics };
   } catch (e) {
     releaseScope(mem);
     throw e;
@@ -333,7 +322,7 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
 }
 
 /** Installs a prepared edit between frames. Synchronous; does not fail. */
-export function publishSceneEdit(scene: RenderScene, prepared: WebGpuPreparedEdit, plan: EditPlan): void {
+export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebGpuPreparedEdit, plan: EditPlan): void {
   adoptScope(scene.mem, prepared.mem);
   const edits = scene.edits;
   for (const { index, texture, desc } of prepared.textures) {
@@ -366,6 +355,7 @@ export function publishSceneEdit(scene: RenderScene, prepared: WebGpuPreparedEdi
   // A released material is one nothing draws with any more: its slot stays, unused (never reused: indices are not).
   if (edits !== null) for (const index of plan.release.materials) delete edits.materials[index];
   publishMeshes(scene, prepared.meshes);
+  if (prepared.statics !== null) publishStatics(r, scene, prepared.statics);
   // A released mesh is one nothing draws or spawns any more: its rows stay, its content index leaves the scene.
   if (edits !== null) {
     for (const index of plan.release.meshes) {

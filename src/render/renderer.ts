@@ -10,7 +10,7 @@
 
 import type { Gpu } from '../gpu/gpu.ts';
 import { beginLoad, createPipelineCache, endLoad, freeze, shaderChecks, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { createMemory, createBufferWithData, releaseScope, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
+import { createMemory, createBufferWithData, releaseScope, replaceBuffer, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import { createMipGenerator, type MipGenerator } from '../gpu/mipmaps.ts';
 import { afterSubmitTimer, createGpuTimer, resolveTimer, type GpuTimer } from '../gpu/timestamps.ts';
 import { fail } from '../core/assert.ts';
@@ -38,7 +38,8 @@ import { strideOf } from './vertex-layout.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, type FrameResources } from './environment.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
-import { buildStaticWorld, cullChunks, planStatics, staticReadsTargets, type StaticWorld } from './static-world.ts';
+import { buildStaticWorld, cullChunks, planStatics, staticReadsTargets, type StaticWorld, type StaticWorldInput } from './static-world.ts';
+import { staticChunksOfBuild, type StaticChunks } from './static-edits.ts';
 import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
@@ -350,6 +351,25 @@ export interface RenderScene {
   readonly meshNames?: ReadonlyMap<string, number>;
 }
 
+/** SceneEdits.statics: what the build planned its statics with, and the chunks as the published edits left them. */
+export interface SceneStaticEdits {
+  /** The live statics by chunk (static-edits.ts); replaced when an edit that touches chunks publishes. */
+  chunks: StaticChunks;
+  readonly chunkSize: number;
+  /** SceneOptions.mergeStatics. */
+  readonly merge: boolean;
+  /** Whether a material's placements may be merged, read from a material set (the scene's, or a prepare's view of it). */
+  readonly mergeable: (set: MaterialSet, material: number) => boolean;
+  /** The build's: materials whose hook casts no shadow put their statics in chunks of their own. */
+  readonly noCast: ((material: number) => boolean) | null;
+  /** buildStaticWorld's inputs that every chunk an edit records again shares with the build. */
+  readonly world: Omit<StaticWorldInput, 'mem' | 'arena' | 'materials' | 'statics' | 'plan' | 'mergedMeshBase' | 'pages'>;
+  /** Per chunk an edit recorded again: the GPU objects it made for it (released when the chunk is recorded again). */
+  readonly chunkObjects: (OwnedGpuObject[] | undefined)[];
+  /** Per chunk an edit recorded again: its merged meshes' arena indices and ranges (given back when it is recorded again). */
+  readonly chunkMerged: ({ readonly arena: number; readonly layout: number; readonly format: number; readonly vertex: ArenaRange; readonly index: ArenaRange }[] | undefined)[];
+}
+
 /** The least room for materials an editable scene's material set has (SceneEdits; RFC 22). */
 export const EDITABLE_MATERIALS = 64;
 
@@ -379,6 +399,8 @@ export interface SceneEdits {
   readonly meshNames: Map<string, number>;
   /** What the build padded every mesh's culling bounds by, for its vertex hooks (padMeshBounds): an added mesh takes it too. */
   readonly boundsPad: number;
+  /** The build's planning of the statics (static-world.ts planStatics), which a scene edit runs again on the chunks it touches. */
+  readonly statics: SceneStaticEdits;
   /** Where each mesh an edit added lies in the pools, by content index. */
   readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange } | undefined)[];
 }
@@ -494,9 +516,10 @@ async function buildRenderScene(
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
   // A vertex hook works in the mesh's own space, so statics drawn with one are instanced, never merged.
   const vertexHooked = (m: number): boolean => hookOf[m] !== 0 && r.forward.hooks.list[hookOf[m]]!.vertex;
+  const noCast = materials.noCastOf!.includes(1) ? (m: number) => materials.noCastOf![m] !== 0 : null;
   const plan = planStatics(
     content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m), readsTargets,
-    materials.noCastOf!.includes(1) ? (m => materials.noCastOf![m] !== 0) : null,
+    noCast,
   );
   // Meshes whose every placement was merged need no GPU copy of their own.
   const allMeshes = [...content.meshes, ...plan.mergedMeshes];
@@ -614,6 +637,16 @@ async function buildRenderScene(
     vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
     indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
     vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad,
+    statics: {
+      chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), chunkSize, merge: opts.mergeStatics !== false,
+      mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),
+      noCast,
+      world: {
+        device, forward: r.forward, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
+        ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,
+      },
+      chunkObjects: [], chunkMerged: [],
+    },
   } : null;
   return {
     backend: 'webgpu',

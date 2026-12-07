@@ -216,6 +216,8 @@ export interface StaticWorldInput {
   hookStreams?: HookDrawStreams;
   /** The scene's instance fields (SceneOptions.instanceFields), whose blocks follow the slots in the transform buffer. */
   fields?: InstanceFieldLayout | null;
+  /** An editable scene's arena pages past page 0 (DrawResources.vertexPages, indexPages), for rows a scene edit placed there. */
+  pages?: { readonly vertexPages: readonly (GPUBuffer | null)[]; readonly indexPages: readonly (GPUBuffer | null)[] };
 }
 
 const ONE2 = [1, 1];
@@ -391,6 +393,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     drawBindGroup: bindGroup, morphDrawBindGroup: morphBindGroup,
     geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
     ...(input.hookStreams !== undefined ? { hookStreams: input.hookStreams } : {}),
+    ...(input.pages !== undefined ? { vertexPages: input.pages.vertexPages, indexPages: input.pages.indexPages } : {}),
   };
   const record = (list: DrawList, label: string): GPURenderBundle[] | null => {
     if (list.count === 0) return null;

@@ -35,7 +35,7 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     finishFrameStats: (clock) => finishFrameStats(r, clock),
     // Scene edits (RFC 22): what edit-webgpu.ts applies; it refuses the rest of a plan by name.
     prepareEdit: (scene, plan) => prepareSceneEdit(r, scene, plan),
-    publishEdit: (scene, prepared, plan) => publishSceneEdit(scene, prepared, plan),
+    publishEdit: (scene, prepared, plan) => publishSceneEdit(r, scene, prepared, plan),
     discardEdit: (prepared) => discardSceneEdit(prepared),
     textureSize: (scene, index) => {
       const t = scene.textures[index];
