@@ -35,9 +35,13 @@ try {
   update(1 / 60, 0);
   assert.ok(rig.distance < 0.9 * Math.hypot(0, 2, 6), `arm ${rig.distance}`);
   const ticks = world.stepCount;
-  checkFrameAllocations('a frame with a tick', frames => { for (let f = 0; f < frames; f++) update(1 / 60, 0); }, 4);
-  assert.ok(world.stepCount - ticks >= 790_000, `${world.stepCount - ticks} ticks`);
-  checkFrameAllocations('a frame between ticks', frames => { for (let f = 0; f < frames; f++) update(0, 0); }, 4);
+  // Windows of 20 000 frames: 4 B/frame is 80 kB a window, which the check counts to the object. At 200 000 the four
+  // runs with a physics tick a frame took 45-60 s of the probe's 120 on a loaded machine; each check settles within
+  // 30 s or fails with its last window, well before the test's timeout.
+  const windows = { frames: 20_000, settleMs: 30_000 };
+  checkFrameAllocations('a frame with a tick', frames => { for (let f = 0; f < frames; f++) update(1 / 60, 0); }, 4, windows);
+  assert.ok(world.stepCount - ticks >= 79_000, `${world.stepCount - ticks} ticks`);
+  checkFrameAllocations('a frame between ticks', frames => { for (let f = 0; f < frames; f++) update(0, 0); }, 4, windows);
   assert.equal(bindings.count, 2);
 } finally {
   engine.destroy();
