@@ -39,6 +39,7 @@ With `n = positions.length / 3`, arrays can be plain `number[]` or typed arrays 
 | `material` | | `0` | Material index for the single submesh |
 | `wideIndices` | | `false` | `buildMesh` only: allow `uint32` indices above 65,535 vertices |
 | `ranges` | | input's own | `{ aabbMin, aabbMax, uvMin?, uvMax? }`: pin the quantization box and `uv0` range (see below) |
+| `attributes` | `size · n` each | none | `{ name, size, values }[]`: your own vertex attributes, 1 to 4 floats a vertex (see below) |
 
 ## Precision, vertex order, and tangents
 
@@ -66,6 +67,27 @@ const terrain = buildMesh({ ...terrainInput, ranges: box });
 const raised = buildMesh({ ...terrainInput, positions: editedPositions, ranges: terrain });
 // Same box and uv0 range: only the moved vertices and their generated normals and tangents differ.
 ```
+
+## Your own vertex attributes
+
+`attributes` adds named per-vertex streams beside the built-in ones, such as a cloth's bend weight or a strategy map's overlay vector. Shader hooks and materials will read them by name. That half arrives with custom shading in 0.6.0; until then the renderer draws such a mesh without its attributes.
+
+```ts
+const flag = buildMesh({
+  ...flagInput,
+  attributes: [
+    { name: 'bend', size: 1, values: bendWeights },     // one float a vertex
+    { name: 'overlay', size: 3, values: overlayColors }, // three floats a vertex
+  ],
+});
+```
+
+- Values are stored as `float32`, exactly as given, `size` (1 to 4) per vertex in vertex order. The mesh gives them back as `attributes`: `{ name, size, data }`, with `data` holding little-endian `float32` bytes.
+- A mesh has at most 4 attributes and 16 floats a vertex. A name is 1 to 32 letters, digits and underscores starting with a letter, and unique in the mesh, ignoring case. It must not be a built-in input (`position`, `normal`, `tangent`, `uv`, `uv0`, `uv1`, `color`, `joints`, `weights`, `secondaryUv`, `morph`, `lightmapUv`, `instance`, in any case) or start with `gl_` or `a_`.
+- A vertex copied at a mirrored UV seam takes its values along, and so does every part `buildMeshes` splits a large mesh into.
+- Values are never moved by a transform. Once the renderer reads attributes, a mesh that has them is not merged into static geometry; it stays instanced.
+- With `mutable: true`, a scene edit's `updateMesh` uploads only the vertices whose values changed in each attribute, seam copies included. `replaceMesh` and `updateMesh` keep a mesh's attribute names and sizes.
+- Packs keep the same attributes from glTF files: see `--attribute` in [Tools](../reference/tools.md#packts).
 
 ## Skinned meshes
 

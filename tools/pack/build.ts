@@ -10,7 +10,8 @@
 //     then small images and clips per model, then large images, smallest first;
 //   'input': model by model in input order (geometry, skeleton, images, clips).
 
-import { PACK_VERSION } from '../../src/asset/pack-format.ts';
+import { PACK_VERSION, vertexAttributeNameProblem } from '../../src/asset/pack-format.ts';
+import { customSignature } from '../../src/asset/vertex-streams.ts';
 import type {
   PackToc,
   TocClip,
@@ -64,6 +65,14 @@ export interface PackInput {
    * packed as it was without the option, byte for byte.
    */
   nodes?: readonly NodeSelector[];
+  /**
+   * Application vertex attributes this model's meshes keep (TocMesh.attributes, MeshInput.attributes), by name: `bend`
+   * keeps the glTF attribute `_bend` of every primitive that has it, as float32 untouched, in this order. A mesh is made
+   * of parts with the same attributes, so parts with and without one are packed into separate meshes. Names follow
+   * the pack format's rules (vertexAttributeNameProblem). Absent or empty: every application attribute is ignored with
+   * a warning, and the model is packed as it was without the option, byte for byte.
+   */
+  attributes?: readonly string[];
   /**
    * Pre-encoded block-compressed variants of this model's images (TocTexture.variants): KTX2 files of BC7 or BC5
    * levels (ktx2.ts), each stored as given in place of the variant BuildOptions.compress would make in its format.
@@ -359,6 +368,25 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const skinJoints = new Set<number>();
       for (const b of built) for (const node of b.nodeToJoint.keys()) skinJoints.add(node);
       const animatedNodes = findAnimatedNodes(glb, nodes, skinJoints);
+      // Selected vertex attributes: names a mesh can have, each once (in any case), and of one size in every primitive
+      // that has them, since meshes match attributes by name; a name no primitive has fails, as a missing node does.
+      const attributes = input.attributes ?? [];
+      attributes.forEach((name, k) => {
+        const problem = vertexAttributeNameProblem(name);
+        if (problem !== null) throw new GlbError(`${input.file}: attribute '${String(name)}' ${problem}`);
+        if (attributes.findIndex((other) => other.toLowerCase() === name.toLowerCase()) !== k) {
+          throw new GlbError(`${input.file}: attribute '${name}' is selected twice`);
+        }
+        const types = new Set<string>();
+        for (const m of meshDefs) {
+          for (const p of Array.isArray(m?.primitives) ? m.primitives : []) {
+            const accessor = p?.attributes?.[`_${name}`];
+            if (accessor !== undefined) types.add(String(json.accessors?.[accessor]?.type));
+          }
+        }
+        if (types.size === 0) throw new GlbError(`${input.file}: attribute '${name}' is selected, but no primitive has a _${name} attribute`);
+        if (types.size > 1) throw new GlbError(`${input.file}: attribute '${name}' is ${[...types].join(' in some primitives and ')} in others; a mesh attribute has one size`);
+      });
       // Selected nodes (select.ts): joints of the skeleton made from the moving nodes, or of the model's skin.
       const selected = input.nodes && input.nodes.length > 0 ? resolveSelection(glb, nodes, input.nodes) : [];
       if (built.length > 0) {
@@ -564,6 +592,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
               world,
               jointRemap: skinned ? built[key].slotToJoint : null,
               warn,
+              ...(attributes.length > 0 ? { attributes } : {}),
             });
             if (!prim) continue;
             extracted++;
@@ -652,18 +681,36 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const keys = [...groups.keys()].sort((a, b) => a - b);
       const boundsMin: Vec3 = [Infinity, Infinity, Infinity];
       const boundsMax: Vec3 = [-Infinity, -Infinity, -Infinity];
-      // The groups in the order their meshes are written: by layout key, then one per morphed node in node order.
-      const groupCount = keys.length + morphGroups.size;
-      const plan: { key: number; meshName: string; parts: PartInput[]; node: number }[] = keys.map((key) => ({
-        key,
-        meshName: groupCount === 1 ? name : key < 0 ? `${name}#static` : `${name}#${rigs[key].name}`,
-        parts: groups.get(key) as PartInput[],
-        node: -1,
-      }));
-      for (const [node, g] of morphGroups) {
-        let meshName = groupCount === 1 ? name : `${name}#morph:${g.baseName}`;
-        if (plan.some((p) => p.meshName === meshName)) meshName = `${meshName}#${node}`;
-        plan.push({ key: g.key, meshName, parts: g.parts, node });
+      // The groups in the order their meshes are written: by layout key, then one per morphed node in node order. Each
+      // splits by vertex attributes (PackInput.attributes): the parts without any first, under the group's own name, then
+      // a mesh per set of attributes, named after them.
+      const bySignature = (parts: PartInput[]): [string, PartInput[]][] => {
+        const out = new Map<string, PartInput[]>();
+        for (const part of parts) {
+          const signature = customSignature(part.prim.streams.custom);
+          const list = out.get(signature) ?? [];
+          list.push(part);
+          out.set(signature, list);
+        }
+        return [...out].sort((a, b) => (a[0] === '' ? -1 : 0) - (b[0] === '' ? -1 : 0));
+      };
+      const suffixOf = (signature: string): string => signature === '' ? '' : `@${signature.split(',').map((e) => e.split(':')[0]).join('+')}`;
+      const split = keys.map((key) => bySignature(groups.get(key) as PartInput[]));
+      const splitMorph = [...morphGroups].map(([node, g]) => [node, g, bySignature(g.parts)] as const);
+      const groupCount = split.reduce((n, l) => n + l.length, 0) + splitMorph.reduce((n, [, , l]) => n + l.length, 0);
+      const plan: { key: number; meshName: string; parts: PartInput[]; node: number }[] = [];
+      keys.forEach((key, k) => {
+        for (const [signature, parts] of split[k]) {
+          const base = groupCount === 1 ? name : key < 0 ? `${name}#static` : `${name}#${rigs[key].name}`;
+          plan.push({ key, meshName: groupCount === 1 ? base : `${base}${suffixOf(signature)}`, parts, node: -1 });
+        }
+      });
+      for (const [node, g, list] of splitMorph) {
+        for (const [signature, parts] of list) {
+          let meshName = groupCount === 1 ? name : `${name}#morph:${g.baseName}${suffixOf(signature)}`;
+          if (plan.some((p) => p.meshName === meshName)) meshName = `${meshName}#${node}`;
+          plan.push({ key: g.key, meshName, parts, node });
+        }
       }
       for (const { key, meshName, parts, node } of plan) {
         const layout: VertexLayoutName = key < 0 ? 'static' : 'skinned';
@@ -685,6 +732,10 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
           const secondaryUv = chunk.secondaryUv ? addSection({
             name: `mesh/${chunkName}/secondary-uv`, kind: 'vertices', bytes: chunk.secondaryUv, compressible: true,
           }) : undefined;
+          const attributeSections = mesh.attributes.map((a, j) => ({
+            name: a.name, size: a.size,
+            section: addSection({ name: `mesh/${chunkName}/attribute/${a.name}`, kind: 'vertices', bytes: chunk.attributes[j], compressible: true }),
+          }));
           const indices = addSection({ name: `mesh/${chunkName}/indices`, kind: 'indices', bytes: chunk.indexBytes, compressible: true });
           const morphSection = chunk.morphBytes ? addSection({ name: `mesh/${chunkName}/morph`, kind: 'morph', bytes: chunk.morphBytes, compressible: true }) : -1;
           meshIndices.push(meshes.length);
@@ -705,6 +756,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             vertexCount: chunk.vertexCount,
             vertices,
             ...(secondaryUv === undefined ? {} : { secondaryUv }),
+            // Only on a mesh with attributes, so other packs keep their bytes.
+            ...(attributeSections.length > 0 ? { attributes: attributeSections } : {}),
             indices,
             indexFormat: chunk.indexFormat,
             indexCount: chunk.indexCount,
@@ -1065,6 +1118,7 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   for (const m of meshes) {
     m.vertices = finalIndex[m.vertices];
     if (m.secondaryUv !== undefined) m.secondaryUv = finalIndex[m.secondaryUv];
+    for (const a of m.attributes ?? []) a.section = finalIndex[a.section];
     m.indices = finalIndex[m.indices];
     if (m.morph) m.morph.section = finalIndex[m.morph.section];
   }

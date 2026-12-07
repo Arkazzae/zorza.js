@@ -4,12 +4,13 @@
 // normals when NORMAL is missing, top-4 skin influences renormalised to 255.
 
 import { GlbError, accessorFormat, readFloatAccessor, readUintAccessor } from './glb.ts';
+import { vertexAttributeListProblem } from '../../src/asset/pack-format.ts';
 import type { Glb } from './glb.ts';
 import { bakeFrame } from '../../src/core/math/bake-frame.ts';
 import { mat4Det3, normalMatrix, transform3, transformPoint, transformVector } from './math.ts';
 import type { Mat4 } from './math.ts';
 import { MORPH_FLOATS, faceNormal, fixNormals, gatherStreams, normalize3, packInfluences } from '../../src/asset/vertex-streams.ts';
-import type { MorphStreams, VertexStreams } from '../../src/asset/vertex-streams.ts';
+import type { CustomStream, MorphStreams, VertexStreams } from '../../src/asset/vertex-streams.ts';
 
 export type TangentSource = 'source' | 'generated' | 'arbitrary';
 
@@ -35,6 +36,11 @@ export interface ExtractOptions {
   /** Packed skeleton index for each glTF skin joint slot; required for skinned primitives. */
   jointRemap: Int32Array | null;
   warn: (message: string) => void;
+  /**
+   * The vertex attributes the pack keeps (PackInput.attributes), by name without the glTF attribute's leading
+   * underscore, in the order a mesh lists them; a primitive's other application attributes are ignored with a warning.
+   */
+  attributes?: readonly string[];
 }
 
 function fail(glb: Glb, msg: string): never {
@@ -89,9 +95,11 @@ export function extractPrimitive(
     opts.warn(`${glb.file}: ${where} has no POSITION; skipped`);
     return null;
   }
+  const selected = opts.attributes ?? [];
   for (const key of Object.keys(attrs)) {
     if (/^(POSITION|NORMAL|TANGENT|TEXCOORD_[01]|COLOR_0|JOINTS_\d+|WEIGHTS_\d+)$/.test(key)) continue;
-    opts.warn(`${glb.file}: ${where} attribute ${key} is ignored`);
+    if (key.startsWith('_') && selected.includes(key.slice(1))) continue;
+    opts.warn(`${glb.file}: ${where} attribute ${key} is ignored${key.startsWith('_') ? ` (keep it with --attribute ${key.slice(1)})` : ''}`);
   }
 
   const pos = readFloatAccessor(glb, attrs.POSITION, `${where} POSITION`, ['VEC3']);
@@ -212,7 +220,25 @@ export function extractPrimitive(
     ? readTargets(glb, prim.targets, count, where, normal !== null, tangent !== null, opts.warn)
     : null;
 
-  let streams: VertexStreams = { count, position, normal: normal ?? new Float32Array(0), tangent, uv0, uv1, color, joints, weights, ...(morph ? { morph } : {}) };
+  // The selected application attributes, as float32 untouched (never moved by the node's transform), in selection order.
+  const custom: CustomStream[] = [];
+  for (const name of selected) {
+    const key = `_${name}`;
+    if (attrs[key] === undefined) continue;
+    const a = readFloatAccessor(glb, attrs[key], `${where} ${key}`, ['SCALAR', 'VEC2', 'VEC3', 'VEC4']);
+    sameCount(key, a.count);
+    for (let i = 0; i < a.data.length; i++) {
+      if (!Number.isFinite(a.data[i])) fail(glb, `${where} ${key} has a non-finite value at vertex ${Math.floor(i / a.components)}`);
+    }
+    custom.push({ name, size: a.components, values: a.data });
+  }
+  const problem = vertexAttributeListProblem(custom);
+  if (problem !== null) fail(glb, `${where} ${problem}`);
+
+  let streams: VertexStreams = {
+    count, position, normal: normal ?? new Float32Array(0), tangent, uv0, uv1, color, joints, weights, ...(morph ? { morph } : {}),
+    ...(custom.length > 0 ? { custom } : {}),
+  };
   let flatNormals = false;
   if (!normal) {
     // glTF: without NORMAL the client must use flat normals, which needs unshared vertices.

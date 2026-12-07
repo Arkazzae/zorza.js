@@ -25,6 +25,7 @@ import {
   releaseGroup, removeStatics, replaceMesh, replaceTexture, SCENE_OWNER, updateMesh,
   type EditDescChecks, type EditKind, type EditLedger, type LedgerContext, type LiveCounts, type TextureRegion, type TextureSourceLayout,
 } from './edit-ledger.ts';
+import { meshAttributes } from './edit-plan.ts';
 import type { EditIndices, EditMeshUpdate, EditPlan, EditReplace, EditStaticDesc, EditTextureWrite } from './edit-plan.ts';
 
 /** How the renderer backend applies a plan to its scene (RenderBackend's prepareEdit, publishEdit, discardEdit). */
@@ -699,7 +700,9 @@ function replay(ed: EditorState, r: EditRecord, l: EditLedger, live: LiveCounts 
 function meshUpdate(index: number, before: MeshDesc, after: MeshDesc): EditMeshUpdate {
   const stride = after.vertexCount > 0 ? after.vertices.byteLength / after.vertexCount : 0;
   const secondary = before.secondaryUv !== undefined && after.secondaryUv !== undefined ? changedRuns(before.secondaryUv, after.secondaryUv, 8) : new Uint32Array(0);
-  return { index, desc: after, vertices: changedRuns(before.vertices, after.vertices, stride), secondaryUv: secondary };
+  const was = meshAttributes(before);
+  const attributes = meshAttributes(after).map((a, k) => ({ name: a.name, runs: changedRuns(was[k].data, a.data, a.size * 4) }));
+  return { index, desc: after, vertices: changedRuns(before.vertices, after.vertices, stride), secondaryUv: secondary, attributes };
 }
 
 /** Runs (first record, record count) of the `stride`-byte records that differ between two arrays of equal length. */

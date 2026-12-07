@@ -32,6 +32,16 @@ function hatch(): Uint8Array {
   return g.glb();
 }
 
+/** A tetrahedron whose vertices carry an application attribute _bend. */
+function bent(): Uint8Array {
+  const g = new GltfBuilder();
+  const m = tetra([0, 1, 2, 3]);
+  const count = m.positions.length / 3;
+  const attributes = { POSITION: g.accessor(m.positions, 'VEC3'), NORMAL: g.accessor(m.normals, 'VEC3'), _bend: g.accessor(Array.from({ length: count }, (_, i) => i / count), 'SCALAR') };
+  g.scene([g.node({ name: 'reed', mesh: g.mesh({ primitives: [{ attributes, indices: g.accessor(m.indices, 'SCALAR', { componentType: 5123 }) }] }) })]);
+  return g.glb();
+}
+
 /** A quad with an 8 × 8 PNG base colour texture. */
 function tile(): Uint8Array {
   const pixels = new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 29) & 255));
@@ -42,11 +52,13 @@ describe('tools/pack.ts', () => {
   let dir = '';
   const glb = hatch();
   const textured = tile();
+  const reed = bent();
   const run = (...args: string[]) => spawnSync(process.execPath, [PACK_SCRIPT, ...args], { encoding: 'utf8', cwd: dir });
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'zorza-pack-'));
     await writeFile(join(dir, 'hatch.glb'), glb);
     await writeFile(join(dir, 'tile.glb'), textured);
+    await writeFile(join(dir, 'reed.glb'), reed);
   });
   after(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -109,6 +121,27 @@ describe('tools/pack.ts', () => {
     const missing = run('hatch.glb', '--node', 'lid', '--out', 'x.bin');
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /^error: hatch\.glb: node selection: no node is named 'lid'$/m);
+  });
+
+  test('--attribute keeps a vertex attribute of the input before it; a misplaced or unknown one is refused', async () => {
+    const r = run('reed.glb', '--attribute', 'bend', '--out', 'reed.bin');
+    assert.equal(r.status, 0, r.stderr);
+    const expected = buildPack([{ file: 'reed.glb', bytes: reed, attributes: ['bend'] }]);
+    assert.equal(Buffer.compare(await readFile(join(dir, 'reed.bin')), Buffer.from(expected.bytes)), 0);
+    assert.deepEqual(expected.toc.meshes[0].attributes?.map((a) => a.name), ['bend']);
+    // The glTF name works too.
+    assert.equal(run('reed.glb', '--attribute', '_bend', '--out', 'reed2.bin').status, 0);
+    assert.equal(Buffer.compare(await readFile(join(dir, 'reed2.bin')), Buffer.from(expected.bytes)), 0);
+    // Without it the attribute is ignored, and the warning says how to keep it.
+    const plain = run('reed.glb', '--out', 'plain.bin');
+    assert.match(plain.stderr, /attribute _bend is ignored \(keep it with --attribute bend\)/);
+    const early = run('--attribute', 'bend', 'reed.glb', '--out', 'x.bin');
+    assert.equal(early.status, 2);
+    assert.match(early.stderr, /pack: --attribute bend comes before any input; put it after the \.glb whose attribute it keeps\nusage:\n/);
+    assert.equal(run('reed.glb', '--attribute').status, 2, '--attribute without a value');
+    const missing = run('reed.glb', '--attribute', 'twist', '--out', 'x.bin');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /^error: reed\.glb: attribute 'twist' is selected, but no primitive has a _twist attribute$/m);
   });
 
   test('--compress bc stores block-compressed variants beside the images; --no-image-fallback leaves out what they replace', async () => {

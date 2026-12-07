@@ -58,6 +58,31 @@ export interface VertexStreams {
   weights: Uint8Array | null;
   /** Morph target deltas (glTF primitive targets) in the same space as the other streams; absent without targets. */
   morph?: MorphStreams | null;
+  /**
+   * The mesh's own vertex attributes (MeshInput.attributes, TocMesh.attributes), stored as float32 untouched: every
+   * copy, split and reorder of the vertices carries them (gatherStreams), so a value stays with its vertex.
+   */
+  custom?: CustomStream[];
+}
+
+/** One vertex attribute: `size` floats a vertex. */
+export interface CustomStream {
+  readonly name: string;
+  readonly size: number;
+  values: Float32Array;
+}
+
+/** The (name, size) list of streams' attributes, as one string: meshes join and batch only with the same one. */
+export function customSignature(custom: readonly CustomStream[] | undefined): string {
+  return custom === undefined ? '' : custom.map((c) => `${c.name}:${c.size}`).join(',');
+}
+
+/** An attribute's values as stored: little-endian float32, `size` a vertex. */
+export function customBytes(values: Float32Array): Uint8Array {
+  const out = new Uint8Array(values.length * 4);
+  const view = new DataView(out.buffer);
+  for (let i = 0; i < values.length; i++) view.setFloat32(i * 4, values[i], true);
+  return out;
 }
 
 /** Floats per vertex and target in MorphStreams.data: position, normal and tangent deltas, xyz each. */
@@ -98,6 +123,7 @@ export function gatherStreams(s: VertexStreams, sourceIndex: ArrayLike<number>):
     joints: pick(s.joints, 4, u8),
     weights: pick(s.weights, 4, u8),
     ...(m ? { morph: { targets: m.targets, attributes: m.attributes, data: pick(m.data, m.targets * MORPH_FLOATS, f32) as Float32Array } } : {}),
+    ...(s.custom ? { custom: s.custom.map((c) => ({ name: c.name, size: c.size, values: pick(c.values, c.size, f32) as Float32Array })) } : {}),
   };
 }
 

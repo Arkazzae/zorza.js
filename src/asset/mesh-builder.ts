@@ -8,12 +8,13 @@
 // that names the mesh and the field.
 
 import { fail } from '../core/assert.ts';
-import type { MeshDesc, SubmeshDesc } from '../render/content-types.ts';
-import { UINT16_MAX_VERTICES, vertexStrideOf } from './pack-format.ts';
+import type { MeshDesc, SubmeshDesc, VertexAttributeDesc } from '../render/content-types.ts';
+import { UINT16_MAX_VERTICES, vertexAttributeListProblem, vertexStrideOf } from './pack-format.ts';
+import type { VertexAttributeInput } from './vertex-attributes.ts';
 import {
-  emptyErrors, fixNormals, generateTangents, normalizeSourceTangents, packInfluences, quantRangesOf, quantizeStreams,
+  customBytes, emptyErrors, fixNormals, generateTangents, normalizeSourceTangents, packInfluences, quantRangesOf, quantizeStreams,
 } from './vertex-streams.ts';
-import type { QuantRanges, VertexStreams } from './vertex-streams.ts';
+import type { CustomStream, QuantRanges, VertexStreams } from './vertex-streams.ts';
 
 /** One draw range of MeshInput.indices, drawn with one material (the same fields as SubmeshDesc). */
 export interface SubmeshInput {
@@ -59,6 +60,15 @@ export interface MeshInput {
    * `lightmapUvs`.
    */
   readonly colors?: ArrayLike<number>;
+  /**
+   * The mesh's own vertex attributes, in order: each `size` (1 to 4) finite numbers a vertex, stored as float32
+   * untouched and given on the mesh as `attributes`, which shader hooks and materials read by name. At most 4 of them
+   * and 16 floats a vertex; a name is 1 to 32 letters, digits and underscores starting with a letter, unique, and
+   * none of the built-in inputs (position, normal, tangent, uv, uv0, uv1, color, joints, weights, secondaryUv, morph,
+   * lightmapUv, instance) nor starting with gl_ or a_. A vertex copied at a mirrored UV seam (`tangents`) takes its
+   * values along.
+   */
+  readonly attributes?: readonly VertexAttributeInput[];
   /** Skinned layout: four joint indices (integers 0–255) per vertex, with `weights`. */
   readonly joints?: ArrayLike<number>;
   /**
@@ -115,6 +125,8 @@ interface Prepared {
   /** The pinned ranges, given back as they were given (MeshInput.ranges); null for the input's own. */
   readonly pinned: { readonly aabbMin: number[]; readonly aabbMax: number[]; readonly uvMin: number[] | null; readonly uvMax: number[] | null } | null;
   readonly mutable: boolean;
+  /** MeshInput.attributes after the seam split, a value per output vertex. */
+  readonly custom: readonly CustomStream[];
 }
 
 /**
@@ -127,8 +139,8 @@ interface Prepared {
 export function buildMesh(input: MeshInput): MeshDesc {
   const p = prepare(input, 'buildMesh');
   const submeshes = p.submeshes.map((s) => ({ ...s }));
-  if (p.count <= UINT16_MAX_VERTICES) return meshOf(p, p.name, p.vertices, p.count, Uint16Array.from(p.indices), submeshes);
-  if (input.wideIndices === true) return meshOf(p, p.name, p.vertices, p.count, p.indices, submeshes);
+  if (p.count <= UINT16_MAX_VERTICES) return meshOf(p, p.name, p.vertices, p.count, Uint16Array.from(p.indices), submeshes, null);
+  if (input.wideIndices === true) return meshOf(p, p.name, p.vertices, p.count, p.indices, submeshes, null);
   const grew = p.split > 0 ? ` (${p.split} of them added by tangent generation at mirrored UV seams)` : '';
   return fail(
     `buildMesh: mesh '${p.name}' has ${p.count} vertices${grew}; with uint16 indices a mesh holds at most ${UINT16_MAX_VERTICES}. ` +
@@ -148,7 +160,7 @@ export function buildMeshes(input: MeshInput): MeshDesc[] {
   if (input && input.wideIndices === true) fail(`buildMeshes: mesh '${input.name}': wideIndices is for buildMesh; buildMeshes keeps uint16 indices`);
   const p = prepare(input, 'buildMeshes');
   if (p.count <= UINT16_MAX_VERTICES) {
-    return [meshOf(p, p.name, p.vertices, p.count, Uint16Array.from(p.indices), p.submeshes.map((s) => ({ ...s })))];
+    return [meshOf(p, p.name, p.vertices, p.count, Uint16Array.from(p.indices), p.submeshes.map((s) => ({ ...s })), null)];
   }
   const stride = vertexStrideOf(p.layout);
   const out: MeshDesc[] = [];
@@ -160,7 +172,7 @@ export function buildMeshes(input: MeshInput): MeshDesc[] {
   const close = (): void => {
     const vertices = new Uint8Array(used.length * stride);
     for (let k = 0; k < used.length; k++) vertices.set(p.vertices.subarray(used[k] * stride, used[k] * stride + stride), k * stride);
-    out.push(meshOf(p, `${p.name}/${out.length}`, vertices, used.length, Uint16Array.from(indices), submeshes));
+    out.push(meshOf(p, `${p.name}/${out.length}`, vertices, used.length, Uint16Array.from(indices), submeshes, used));
     used = [];
     indices = [];
     submeshes = [];
@@ -198,10 +210,20 @@ export function buildMeshes(input: MeshInput): MeshDesc[] {
   return out;
 }
 
+/** `used`: the prepared vertices of a part of the input, in its order; null for all of them. */
 function meshOf(
   p: Prepared, name: string, vertices: Uint8Array, vertexCount: number, indices: Uint16Array | Uint32Array, submeshes: SubmeshDesc[],
+  used: readonly number[] | null,
 ): MeshDesc {
   const r = p.ranges, pin = p.pinned;
+  const attributes = p.custom.map((c): VertexAttributeDesc => {
+    let values = c.values;
+    if (used !== null) {
+      values = new Float32Array(used.length * c.size);
+      for (let k = 0; k < used.length; k++) values.set(c.values.subarray(used[k] * c.size, used[k] * c.size + c.size), k * c.size);
+    }
+    return { name: c.name, size: c.size as VertexAttributeDesc['size'], data: customBytes(values) };
+  });
   return {
     name,
     layout: p.layout,
@@ -217,6 +239,7 @@ function meshOf(
     uvMax: pin?.uvMax ? [...pin.uvMax] : [r.uv0Offset[0] + r.uv0Scale[0], r.uv0Offset[1] + r.uv0Scale[1]],
     ...(p.colors ? { vertexColors: true } : {}),
     ...(p.mutable ? { mutable: true } : {}),
+    ...(attributes.length > 0 ? { attributes } : {}),
     submeshes,
     indicesChecked: true,
   };
@@ -364,8 +387,10 @@ function prepare(input: MeshInput, fn: string): Prepared {
       if (!(Math.hypot(normalIn[v * 3], normalIn[v * 3 + 1], normalIn[v * 3 + 2]) > 1e-12)) fail(`${where}: normals of vertex ${v} has zero length`);
     }
   }
+  const custom = customOf(where, input.attributes, count);
   let s: VertexStreams = {
     count, position, normal: normalIn ?? new Float32Array(count * 3), tangent, uv0, uv1, color, joints, weights,
+    ...(custom.length > 0 ? { custom } : {}),
   };
   fixNormals(s, indices);
 
@@ -406,5 +431,21 @@ function prepare(input: MeshInput, fn: string): Prepared {
   }
   const layout = joints ? 'skinned' : 'static';
   const vertices = quantizeStreams(s, layout, ranges, emptyErrors(), color !== null);
-  return { name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true };
+  return {
+    name, layout, count: s.count, vertices, indices: tris, submeshes, ranges, colors: color !== null, split, pinned, mutable: input.mutable === true,
+    custom: s.custom ?? [],
+  };
+}
+
+/** Reads MeshInput.attributes: the pack format's name rules, `size` finite numbers a vertex. */
+function customOf(where: string, given: readonly VertexAttributeInput[] | undefined, count: number): CustomStream[] {
+  if (given === undefined) return [];
+  if (!Array.isArray(given)) fail(`${where}: attributes is not an array`);
+  const list = given.map((a, i) => {
+    if (typeof a !== 'object' || a === null) fail(`${where}: attributes[${i}] is not an object`);
+    return { name: a.name, size: a.size };
+  });
+  const problem = vertexAttributeListProblem(list);
+  if (problem !== null) fail(`${where}: attributes: ${problem}`);
+  return given.map((a, i) => ({ name: a.name, size: a.size, values: floats(where, `attributes[${i}] ('${a.name}') values`, a.values, a.size, count) ?? fail(`${where}: attributes[${i}] ('${a.name}') has no values`) }));
 }

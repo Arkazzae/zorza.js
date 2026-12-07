@@ -39,6 +39,23 @@ export interface EditMeshUpdate {
   readonly desc: MeshDesc;
   readonly vertices: Uint32Array;
   readonly secondaryUv: Uint32Array;
+  /**
+   * Per vertex attribute of the mesh (its `attributes`, in order), the runs (first vertex, vertex count) whose values
+   * changed, seam copies included; empty runs for an attribute that did not change.
+   */
+  readonly attributes: readonly { readonly name: string; readonly runs: Uint32Array }[];
+}
+
+/** A mesh's own vertex attributes as the scene reads them (src/render/content-types.ts MeshDesc.attributes). */
+export interface EditMeshAttribute {
+  readonly name: string;
+  readonly size: number;
+  readonly data: Uint8Array;
+}
+
+/** The vertex attributes of a mesh description, or an empty list. */
+export function meshAttributes(desc: MeshDesc): readonly EditMeshAttribute[] {
+  return (desc as MeshDesc & { readonly attributes?: readonly EditMeshAttribute[] }).attributes ?? [];
 }
 
 /**

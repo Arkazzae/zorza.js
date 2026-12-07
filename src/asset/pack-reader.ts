@@ -52,6 +52,7 @@ import type {
   SubmeshDesc,
   TextureDesc,
   TextureUsage,
+  VertexAttributeDesc,
 } from '../render/content-types.ts';
 
 export { PackError } from './pack-format.ts';
@@ -628,15 +629,18 @@ export class Pack {
 
   // -- content ----------------------------------------------------------------
 
-  /** One mesh as the renderer's MeshDesc; submesh materials are pack material indices. */
+  /** One mesh as the renderer's MeshDesc, with its vertex attributes; submesh materials are pack material indices. */
   async mesh(ref: number | string): Promise<MeshDesc> {
     const index = typeof ref === 'string' ? this.meshIndex(ref) : ref;
     const m = this.toc.meshes[index];
     if (!m) throw new PackError(`pack: no mesh ${ref}`);
-    const [vertices, indices, deltas, secondaryUv] = await Promise.all([
+    const [vertices, indices, deltas, secondaryUv, ...attributeBytes] = await Promise.all([
       this.section(m.vertices), this.section(m.indices), m.morph ? this.section(m.morph.section) : null,
       m.secondaryUv === undefined ? null : this.section(m.secondaryUv),
+      ...(m.attributes ?? []).map((a) => this.section(a.section)),
     ]);
+    // The TOC check made sure each section holds `size` float32 for every vertex.
+    const attributes = (m.attributes ?? []).map((a, k): VertexAttributeDesc => ({ name: a.name, size: a.size as VertexAttributeDesc['size'], data: attributeBytes[k] as Uint8Array }));
     if (this.verify) {
       const n = m.indexCount;
       const view = m.indexFormat === 'uint16'
@@ -678,6 +682,7 @@ export class Pack {
       uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
       ...(m.vertexColors ? { vertexColors: true } : {}),
       ...(secondaryUv ? { secondaryUv } : {}),
+      ...(attributes.length > 0 ? { attributes } : {}),
       // The deltas as the GPU reads them (the TOC check made sure the section has targets × vertices entries).
       ...(m.morph && deltas ? {
         morph: { targetCount: m.morph.targets, attributes: m.morph.attributes, deltas, scales: m.morph.scales, weights: m.morph.weights },

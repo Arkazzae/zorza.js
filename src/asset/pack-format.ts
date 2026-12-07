@@ -527,6 +527,53 @@ export interface TocPart {
   indexCount: number;
 }
 
+/**
+ * A mesh's own vertex attribute (MeshInput.attributes, TocMesh.attributes): 1 to 4 float32 values per vertex, named
+ * as shader hooks and materials ask for it. Names follow VERTEX_ATTRIBUTE_NAME, are unique in a mesh, and are none of
+ * the built-in inputs (VERTEX_ATTRIBUTE_RESERVED, any case) nor start with gl_ or a_ (any case); a mesh has at most
+ * MAX_VERTEX_ATTRIBUTES of them, MAX_VERTEX_ATTRIBUTE_FLOATS floats a vertex in all.
+ */
+export const VERTEX_ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+export const VERTEX_ATTRIBUTE_RESERVED: readonly string[] = [
+  'position', 'normal', 'tangent', 'uv', 'uv0', 'uv1', 'color', 'joints', 'weights', 'secondaryUv', 'morph', 'lightmapUv', 'instance',
+];
+export const MAX_VERTEX_ATTRIBUTES = 4;
+export const MAX_VERTEX_ATTRIBUTE_FLOATS = 16;
+
+/** Why `name` cannot name a vertex attribute, or null when it can. */
+export function vertexAttributeNameProblem(name: unknown): string | null {
+  if (typeof name !== 'string' || !VERTEX_ATTRIBUTE_NAME.test(name)) {
+    return 'is not a name of 1 to 32 letters, digits and underscores starting with a letter';
+  }
+  const lower = name.toLowerCase();
+  if (VERTEX_ATTRIBUTE_RESERVED.some((r) => r.toLowerCase() === lower)) return 'is a built-in vertex input';
+  if (lower.startsWith('gl_') || lower.startsWith('a_')) return 'starts with gl_ or a_, which shaders reserve';
+  return null;
+}
+
+/** Why a list of attribute (name, size) pairs cannot be one mesh's, or null when it can. */
+export function vertexAttributeListProblem(list: readonly { readonly name: string; readonly size: number }[]): string | null {
+  if (list.length > MAX_VERTEX_ATTRIBUTES) return `has ${list.length} attributes; a mesh has at most ${MAX_VERTEX_ATTRIBUTES}`;
+  let floats = 0;
+  for (let i = 0; i < list.length; i++) {
+    const { name, size } = list[i];
+    const bad = vertexAttributeNameProblem(name);
+    if (bad !== null) return `attribute ${i} '${String(name)}' ${bad}`;
+    if (!(size === 1 || size === 2 || size === 3 || size === 4)) return `attribute '${name}' has size ${String(size)}, not 1 to 4 floats`;
+    for (let j = 0; j < i; j++) if (list[j].name.toLowerCase() === name.toLowerCase()) return `attribute '${name}' is named twice`;
+    floats += size;
+  }
+  if (floats > MAX_VERTEX_ATTRIBUTE_FLOATS) return `has ${floats} attribute floats a vertex; a mesh has at most ${MAX_VERTEX_ATTRIBUTE_FLOATS}`;
+  return null;
+}
+
+/** A mesh's vertex attribute in the TOC: its values in a 'vertices' section, `size` little-endian float32 a vertex in vertex order. */
+export interface TocVertexAttribute {
+  name: string;
+  size: number;
+  section: number;
+}
+
 export interface TocMesh {
   name: string;
   model: number;
@@ -537,6 +584,8 @@ export interface TocMesh {
   vertices: number;
   /** Optional vertices section containing two little-endian float32 material UV values per vertex. */
   secondaryUv?: number;
+  /** The mesh's own vertex attributes, in order; written only for a mesh that has some, so other packs keep their bytes. */
+  attributes?: TocVertexAttribute[];
   /** Section index of the index bytes (indexCount × 2 or 4, padded to a multiple of 4). */
   indices: number;
   /** uint16 exactly when vertexCount ≤ 65 535. */
@@ -1317,6 +1366,18 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     if (m.secondaryUv !== undefined) {
       const uv = sectionKind(m.secondaryUv, `${p}.secondaryUv`, 'vertices');
       if (uv.rawLength !== vertexCount * 8) fail(`${p}.secondaryUv`, `section holds ${uv.rawLength} bytes, expected ${vertexCount} × 8`);
+    }
+    if (m.attributes !== undefined) {
+      const list = arr(m.attributes, `${p}.attributes`).map((v, j) => {
+        const pa = `${p}.attributes[${j}]`, a = obj(v, pa);
+        const name = str(a.name, `${pa}.name`), size = int(a.size, `${pa}.size`, 1, 4);
+        const section = sectionKind(a.section, `${pa}.section`, 'vertices');
+        if (section.rawLength !== vertexCount * size * 4) fail(`${pa}.section`, `holds ${section.rawLength} bytes, expected ${vertexCount} × ${size * 4}`);
+        return { name, size };
+      });
+      if (list.length === 0) fail(`${p}.attributes`, 'is empty (written only for a mesh with attributes)');
+      const problem = vertexAttributeListProblem(list);
+      if (problem !== null) fail(`${p}.attributes`, problem);
     }
     const is = sectionKind(m.indices, `${p}.indices`, 'indices');
     if (is.rawLength !== alignUp(indexCount * indexSize, 4)) {

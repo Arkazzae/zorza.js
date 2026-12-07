@@ -26,7 +26,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | --- | --- |
 | `sections` | `name`, `kind`, `offset`, `length`, `rawLength`, `codec`, `crc32` |
 | `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds, optional `nodes` (selected nodes in selection order: `name`, glTF `source` index and `joint` in the model's skeleton; an entry's position is its model-local id), optional `lines` (points and lines: `name`, `kind` `points`, `segments` or `strip`, `vertexCount`, a `vertices` section of float32 positions, one of float32 linear colours or −1, an `indices` section of uint32 indices or −1 with `indexCount`, and bounds) |
-| `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors` and `morph` metadata |
+| `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors`, `morph` metadata and `attributes` (below) |
 | `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, `clearcoat` ([below](#clear-coat)), and `animatedUv` |
 | `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`), with optional block-compressed `variants` ([below](#texture-variants)); `section` is −1 for a texture packed without its image |
 | `skeletons`, `clips` | Joint hierarchies, inverse bind matrices, `sampled-f32` or `reduced-q16` (48-bit rotations) tracks, plus morph weight channels (path 3) and texture-transform channels (paths 4–6: offset, rotation, scale; `joint` indexes `TocClip.targets`; `skeleton` −1 for a clip that moves only materials) |
@@ -34,6 +34,8 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 Vertex streams use the fixed renderer layouts (`24 B` static, `32 B` skinned). Skeleton and clip binary layouts are defined by `skeletonSectionLayout`, `clipSectionLayout`, and `reducedClipSectionLayout` in `src/asset/pack-format.ts`.
 
 For meshes that sample both material UV sets, `mesh.secondaryUv` points to a `vertices` section with two little-endian float32 values per vertex in primary vertex order. The primary stride and the lightmap or color fields keep their layout. A material marked `secondaryUv: true` reads that stream for texture references whose `texCoord` differs from its packed primary basis.
+
+A mesh with application vertex attributes (`--attribute`) lists them in `attributes`, in order, as `{ name, size, section }`. Each `section` is a `vertices` section holding `size` little-endian `float32` values per vertex in vertex order. Names follow the same rules as `MeshInput.attributes` (at most 4 attributes and 16 floats per vertex). The packer writes the field only for a mesh that has attributes, so other packs keep their bytes. Readers from before attributes ignore the field and load the mesh without them.
 
 ## Texture variants
 

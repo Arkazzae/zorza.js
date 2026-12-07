@@ -20,6 +20,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { MaterialDesc, MeshDesc, SceneContent, TextureDesc } from '../render/content-types.ts';
+import { meshAttributes } from './edit-plan.ts';
 import type { EditIndices, EditMeshDesc, EditStaticDesc, EditTextureDesc, EditTextureWrite } from './edit-plan.ts';
 
 /** Bits of the geometry features a mesh replacement must keep (materials.ts geometryFeatures). */
@@ -58,6 +59,8 @@ export interface MeshEntry {
   readonly materials: readonly number[];
   /** FEATURE_* bits. */
   readonly features: number;
+  /** The mesh's vertex attributes as (name, size) pairs, 'name:size,…' ('' for none): a replacement keeps them. */
+  readonly attributes: string;
   /** EditMeshDesc.mutable: its vertices can be updated in place. */
   readonly mutable: boolean;
   /** The groups that own it, and SCENE_OWNER where the scene does. */
@@ -252,7 +255,11 @@ export function updateMesh(l: EditLedger, index: number, desc: MeshDesc, ctx: Le
     }
   }
   if ((desc.secondaryUv?.byteLength ?? 0) !== (o.secondaryUv?.byteLength ?? 0)) fail(`${where}: the update's secondary UV stream has another size than the mesh's`);
-  const merged = describeStaticsOf(l, s => s.desc.mesh === index && s.desc.merge !== false);
+  for (const a of meshAttributes(desc)) {
+    if (a.data.byteLength !== desc.vertexCount * a.size * 4) fail(`${where}: the update's attribute '${a.name}' holds ${a.data.byteLength} bytes, not ${a.size} float32 for each of its ${desc.vertexCount} vertices`);
+  }
+  // A mesh with vertex attributes or morph targets is never merged.
+  const merged = old.attributes !== '' ? '' : describeStaticsOf(l, s => s.desc.mesh === index && s.desc.merge !== false);
   if (merged !== '') fail(`${where} is merged into static geometry (${merged}); place it with merge: false to update its vertices`);
   ctx.checks?.mesh?.(desc, index, l.materials.length);
   l.meshes[index] = { ...old, desc };
@@ -274,6 +281,15 @@ function checkKeeps(old: MeshEntry, desc: MeshDesc, where: string): void {
   if (features !== old.features) {
     fail(`${where}: the replacement ${describeFeatures(features)}, the mesh ${describeFeatures(old.features)}; a replacement keeps vertex colours and the secondary UV set as they are`);
   }
+  const attributes = attributeSignature(desc);
+  if (attributes !== old.attributes) {
+    fail(`${where}: the replacement has vertex attributes [${attributes}], the mesh [${old.attributes}]; a replacement keeps the mesh's attributes, their names and sizes`);
+  }
+}
+
+/** A mesh description's vertex attributes as 'name:size,…'. */
+function attributeSignature(desc: MeshDesc): string {
+  return meshAttributes(desc).map((a) => `${a.name}:${a.size}`).join(',');
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -589,7 +605,7 @@ function place<T>(list: (T | null)[], refs: number[], i: number, entry: T): void
 function placeMesh(l: EditLedger, i: number, d: MeshDesc, owners: readonly number[]): void {
   const materials = d.submeshes.map(s => s.material);
   for (const k of materials) l.materialRefs[k]++;
-  place(l.meshes, l.meshRefs, i, { desc: d, materials, features: featuresOf(d), mutable: (d as EditMeshDesc).mutable === true, owners });
+  place(l.meshes, l.meshRefs, i, { desc: d, materials, features: featuresOf(d), attributes: attributeSignature(d), mutable: (d as EditMeshDesc).mutable === true, owners });
 }
 
 function placeTexture(l: EditLedger, i: number, d: TextureDesc, owners: readonly number[]): void {
