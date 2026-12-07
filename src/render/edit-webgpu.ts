@@ -260,10 +260,11 @@ async function prepareMaterials(
       fail(`scene edit: adding materials ${first} to ${first + descs.length - 1} would change how material ${i} (${set.names[i]}) draws; add them at createScene`);
     }
   }
-  // The forward variants the added materials can draw with, compiled as load work.
-  // By mesh index, as the twins are (meshes are not released by edits yet, so there are no holes).
-  const meshes = edits.meshes.map((m, i) => m ?? fail(`scene edit: mesh ${i} was released, which this backend does not apply yet`));
-  const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, edits.twins, edits.glassFallback);
+  // The forward variants the added materials can draw with on the live meshes (a released one leaves a hole), with the
+  // stretch twins the build marked on its own, compiled as load work.
+  const live = [...edits.meshes.keys()].filter((i) => edits.meshes[i] !== undefined);
+  const meshes = live.map((i) => edits.meshes[i]!), twins = live.map((i) => edits.twins[i] ?? 0);
+  const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback);
   beginLoad(r.cache);
   try {
     await ensureForwardVariants(r.forward, variants);

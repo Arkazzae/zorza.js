@@ -93,6 +93,13 @@ test('webgpu: a released added mesh gives its ranges back, and an emptied page g
     assert.throws(() => scene.spawn(1), /spawn: mesh 1 is not in the scene/);
     assert.throws(() => scene.meshIndex('a'), /no mesh named a/);
     engine.frame(scene, camera, 64);
+    // A material added after: its variants are compiled for the live meshes, past the released ones' places.
+    const later = scene.edit();
+    later.addMaterials([{ name: 'later', unlit: true }]);
+    const added2 = later.commit();
+    await settle();
+    engine.frame(scene, camera, 80);
+    await added2;
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {
