@@ -139,8 +139,8 @@ test('webgpu: a plan with a field the backend does not apply yet is refused by n
     const textures = fake.created.texture ?? 0;
     const edit = scene.edit();
     edit.addTextures([pixels('added', 4)]);
-    edit.addMeshes([panel]);
-    await assert.rejects(edit.commit(), /scene edit: WebGPU does not apply addMeshes yet/);
+    edit.replaceMesh(0, panel);
+    await assert.rejects(edit.commit(), /scene edit: WebGPU does not apply replaceMeshes yet/);
     assert.equal((fake.created.texture ?? 0) - textures, 0);
     assert.equal(gpu.textures.length, 1);
     edit.abort();

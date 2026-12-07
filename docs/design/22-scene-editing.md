@@ -78,7 +78,8 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
 | --- | --- | --- |
 | `addTextures`, `release.textures` | applied | refused |
 | `addMaterials`, `release.materials` | applied within the material room; growth refused | refused |
-| `addMeshes`, `replaceMeshes`, `updateMeshes`, `release.meshes` | refused | refused |
+| `addMeshes`, `release.meshes` | applied: no morph targets, secondary UV set or vertex attributes of its own | refused |
+| `replaceMeshes`, `updateMeshes` | refused | refused |
 | `addStatics`, `removeStatics` | refused | refused |
 | `replaceTextures`, `writeTextures` | refused | refused |
 
@@ -86,7 +87,7 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
 
 - The rest of the appliers, in this order, which is the order `createEditStreamTarget` stages a level in. Each slice is gated on the bytes it writes and its peak memory against a fresh build of the same content, which is also the oracle for what is drawn.
   - Materials, growth. An editable scene's material set has room for max(64, 2 × its materials) (`EDITABLE_MATERIALS`; createMaterialSet's `capacity`), and an added material takes a slot in it on WebGPU: its blocks and entries are written (`writeMaterialSlots`), a group is made only for a new full key, and nothing else moves. Growing past the room, to max(2N, count) with every group made again on the new parameter buffer under the same indices (`MaterialSet.keys`), needs every chunk's bundles recorded again, which waits for the statics slice. An added material that is glass, names a hook, or would change the scene's parameter regions or shadow groups is refused by name; so is one that would change how an existing material draws.
-  - Meshes: the arena in pages with `vertexSlot` and `indexSlot`, best-fit free lists and 256 KiB pages (E0, E2); replacements rewrite live dynamic records.
+  - Meshes (E0, E2). An editable scene's arena buffers take COPY_DST and are page 0 of its pools (`arena-pages.ts`); an added mesh is written into a vertex and an index range of them (a new page when none fits) and its rows draw from that page by `vertexSlot` and `indexSlot`. The arena keeps the build's merged meshes after the content's, so an added mesh takes an arena index of its own: `SceneCore.meshArena` maps content indices to arena ones at spawn, meshIndex and the game's reference count, and the backend translates its plans. A released added mesh gives its ranges back, and a page it leaves empty is destroyed at the publish point; a mesh of the build keeps its bytes in page 0. Still to do: morph targets, secondary UV sets and vertex attributes (with the hook streams sized to the arena's rows), replacements, which rewrite live dynamic records, and vertex updates.
   - Statics: touched chunks and merge groups, chunk-owned buffers, bundles recorded again, shadow views invalidated (E3), with its equivalence test after 1 000 random commits.
   - Texture replacements and region writes (`writeTextures` with `refreshMipRegion`).
 - The off-proof (`test/render/off-proof.test.ts`): on the recording fake WebGPU (`test/render/gpu-log.ts`), an editable scene never edited makes the calls a scene without the option makes, with the same contents, but for its room for edits (the material parameter buffer and the frame uniform's material stride). Before a slice that changes how scenes are built lands, `node test/render/off-proof-diff.ts <before> <after>` compares the log of a scene without the option between the two checkouts, and it must not change.

@@ -49,6 +49,20 @@ export interface SceneCore extends JointState {
   exposure: number;
   envIntensity: number;
   readonly buildMs: number;
+  /**
+   * An editable scene's content mesh index → arena mesh index (RFC 22): the arena keeps the build's merged meshes after
+   * the content's, so meshes edits add take arena indices of their own. −1 for a mesh not in the scene. Absent: the
+   * same index.
+   */
+  readonly meshArena?: readonly number[];
+  /** Names of the meshes edits added, to their content indices (Scene.meshIndex); the build's are arena.names. */
+  readonly meshNames?: ReadonlyMap<string, number>;
+}
+
+/** The arena mesh index of content mesh `index` (SceneCore.meshArena), −1 for one not in the scene. */
+export function arenaMesh(scene: Pick<SceneCore, 'meshArena'>, index: number): number {
+  const map = scene.meshArena;
+  return map === undefined ? index : (map[index] ?? -1);
 }
 
 /** What a backend's prepareEdit made, as far as the engine reads it. */

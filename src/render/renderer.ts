@@ -33,6 +33,8 @@ import {
   type MaterialHook,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
+import { createArenaPool, type ArenaPool, type ArenaRange } from './arena-pages.ts';
+import { strideOf } from './vertex-layout.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, type FrameResources } from './environment.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
@@ -334,6 +336,9 @@ export interface RenderScene {
    * a scene built without the option.
    */
   readonly edits: SceneEdits | null;
+  /** SceneCore.meshArena and meshNames: the edit state's, on an editable scene. */
+  readonly meshArena?: readonly number[];
+  readonly meshNames?: ReadonlyMap<string, number>;
 }
 
 /** The least room for materials an editable scene's material set has (SceneEdits; RFC 22). */
@@ -351,6 +356,20 @@ export interface SceneEdits {
   readonly glassFallback: boolean;
   readonly needsSecondary: boolean;
   readonly hooks: ReadonlyMap<string, MaterialHook>;
+  /** The arena's pages (arena-pages.ts): a pool per vertex layout (LAYOUT_*) and per index format (INDEX_*). */
+  readonly vertexPools: ArenaPool[];
+  readonly indexPools: ArenaPool[];
+  /**
+   * The page buffers past page 0 by slot (DrawResources.vertexPages, indexPages: page × 2 + layout or format), the same
+   * arrays every DrawResources of the scene holds once an edit opens a page.
+   */
+  readonly vertexPages: (GPUBuffer | null)[];
+  readonly indexPages: (GPUBuffer | null)[];
+  /** Content mesh index → arena mesh index (SceneCore.meshArena); the names of the meshes edits added. */
+  readonly meshArena: number[];
+  readonly meshNames: Map<string, number>;
+  /** Where each mesh an edit added lies in the pools, by content index. */
+  readonly meshRanges: ({ readonly vertex: ArenaRange; readonly index: ArenaRange } | undefined)[];
 }
 
 export async function createRenderScene(r: Renderer, content: SceneContent, opts: SceneOptions = {}): Promise<RenderScene> {
@@ -476,7 +495,7 @@ async function buildRenderScene(
   }
   const allTwins = new Uint8Array(allMeshes.length);
   allTwins.set(twins);
-  const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip, stretched ? allTwins : undefined);
+  const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip, stretched ? allTwins : undefined, opts.editable === true);
   // A vertex hook moves vertices up to its maxDisplacement: every mesh's culling bounds grow by the largest the scene's
   // materials use (a spawn may put a hooked material on any mesh).
   padMeshBounds(arena, Math.max(0, ...hookUsed(h => h.vertex).map(h => h.maxDisplacement)));
@@ -569,6 +588,14 @@ async function buildRenderScene(
   bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
+  const edits: SceneEdits | null = opts.editable === true ? {
+    meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures], twins, fogSpace, glassFallback,
+    needsSecondary: content.meshes.some(m => m.secondaryUv !== undefined), hooks: hookMap,
+    // Page 0 of each pool is the build's buffer, all of it in use.
+    vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
+    indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
+    vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [],
+  } : null;
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, textures, world, chunkCenter,
@@ -590,10 +617,8 @@ async function buildRenderScene(
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
     buildMs: performance.now() - t0,
-    edits: opts.editable === true ? {
-      meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures], twins, fogSpace, glassFallback,
-      needsSecondary: content.meshes.some(m => m.secondaryUv !== undefined), hooks: hookMap,
-    } : null,
+    edits,
+    ...(edits !== null ? { meshArena: edits.meshArena, meshNames: edits.meshNames } : {}),
   };
 }
 

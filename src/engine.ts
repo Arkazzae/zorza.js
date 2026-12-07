@@ -37,7 +37,7 @@ import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
-import { takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
+import { arenaMesh, takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
@@ -578,7 +578,10 @@ function wrapScene(
     envIntensity: 1,
     spawn(mesh, options) {
       const s = st ?? destroyedScene('spawn');
-      const index = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
+      const content = typeof mesh === 'string' ? scene.meshIndex(mesh) : mesh;
+      // An editable scene's arena has indices of its own for the meshes edits added (SceneCore.meshArena).
+      const index = arenaMesh(s.internal, content);
+      if (index < 0) fail(`spawn: mesh ${content} is not in the scene (not published yet, or released)`);
       const hasPose = options !== undefined && (options.position !== undefined || options.quaternion !== undefined || options.euler !== undefined || options.scale !== undefined);
       const rotation = hasPose ? readTransformRotation(options, s.poseScratch) : undefined;
       const scale = options?.scale;
@@ -779,7 +782,8 @@ function wrapScene(
       return pickLineSets(linePicker ??= createLinePicker(), lines, camera, viewport, cx, cy, hit, slop);
     },
     meshIndex(name) {
-      const i = (st ?? destroyedScene('meshIndex')).internal.arena.names.get(name);
+      const internal = (st ?? destroyedScene('meshIndex')).internal;
+      const i = internal.meshNames?.get(name) ?? internal.arena.names.get(name);
       if (i === undefined) fail(`no mesh named ${name}`);
       return i;
     },
@@ -817,7 +821,17 @@ function createEditor(backend: RenderBackend, internal: SceneCore, content: Scen
   return createSceneEditor(queue, ledgerFromContent(content), applier, {
     // createScene's checks of each description, at the call that stages it.
     checks: EDIT_DESC_CHECKS,
-    countLive: (meshes, materials) => countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, meshes, materials),
+    countLive: (meshes, materials) => {
+      const map = internal.meshArena;
+      if (map === undefined) {
+        countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, meshes, materials);
+        return;
+      }
+      // The dynamic set names arena meshes; the ledger counts content meshes (SceneCore.meshArena).
+      const byArena = new Uint32Array(internal.arena.submeshCount.length);
+      countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, byArena, materials);
+      for (let c = 0; c < meshes.length && c < map.length; c++) if (map[c] >= 0) meshes[c] += byArena[map[c]];
+    },
     textureSize: (index) => {
       const size = backend.textureSize(internal, index);
       return size === null ? null : { width: size[0], height: size[1] };
