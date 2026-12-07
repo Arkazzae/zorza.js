@@ -8,11 +8,11 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import {
-  FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_WEIGHT_MAP, TEX_BASE, UNLIT,
+  FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_WEIGHT_MAP, TEX_BASE, UNLIT,
 } from '../../src/render/materials.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
-import { REGION_BASE_PLACEMENT } from '../../src/render/material-layout.ts';
-import { forwardFragmentGlsl, UNIT_SPECULAR, UNIT_SPECULAR_COLOR } from '../../shaders/gl/forward.glsl.ts';
+import { REGION_BASE_PLACEMENT, REGION_SECONDARY_UV } from '../../src/render/material-layout.ts';
+import { forwardFragmentGlsl, SECONDARY_UV_LOCATION, UNIT_SPECULAR, UNIT_SPECULAR_COLOR } from '../../shaders/gl/forward.glsl.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 
 const BLEND = 2;
@@ -92,4 +92,38 @@ test('webgl2 animated base colour placement: the base colour at the material\'s 
   assert.ok(text.includes(`MaterialParams bp = readMaterial(${REGION_BASE_PLACEMENT}u * blocks + v_ids.x);`));
   assert.ok(text.includes('baseTex = texture(baseColorTex, vec2(dot(bl.xy, uv), dot(bl.zw, uv)) + '));
   assert.ok(!forwardFragmentGlsl(plain).includes('#define BASE_UV'));
+});
+
+test('webgl2 secondary UVs: the stream at its own attribute, re-pointed with the base vertex; the marked slots read it', async () => {
+  const o = optionsOf(FEATURE_SECONDARY_UV | TEX_BASE, 0, 0);
+  assert.equal(o.secondaryUv, true);
+  assert.notEqual(forwardKey(o), forwardKey(optionsOf(TEX_BASE, 0, 0)));
+  const fragment = forwardFragmentGlsl(o);
+  assert.ok(fragment.includes(`MaterialParams alt = readMaterial(${REGION_SECONDARY_UV}u * blocks + v_ids.x);`));
+  assert.ok(fragment.includes('vec2 uvNormal = normalInput;') && fragment.includes('vec2 colorUv = vec2(dot(colorLinear.xy, colorInput)'));
+
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const q = buildMesh({ name: 'q', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3] });
+  const uv1 = new Uint8Array(Float32Array.of(0, 0, 0, 2, 2, 2, 2, 0).buffer);
+  const scene = await engine.createScene({
+    meshes: [q, { ...q, name: 'q1', secondaryUv: uv1 }],
+    textures: [{ name: 'n', usage: 'normal', image: { width: 2, height: 2, data: new Uint8Array(16).fill(128) } }],
+    materials: [{ name: 'm', normalTexture: 0, secondaryUv: ['normal'] }],
+    statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [2, 0, 0] }],
+  });
+  const gl = fake.gl;
+  // The layout's secondary stream: every vertex of the static layout, the first mesh's four left zero.
+  const stream = fake.named('bufferSubData').find(c => c[1] === gl.ARRAY_BUFFER && (c[3] as Uint8Array).byteLength === 8 * 8)!;
+  assert.deepEqual([...new Float32Array((stream[3] as Uint8Array).slice().buffer)].slice(8), [0, 0, 0, 2, 2, 2, 2, 0]);
+  const camera = engine.createCamera();
+  lookAt(camera, 1, 0.5, 5, 1, 0.5, 0);
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 0);
+  // Attribute 5 is pointed at 8 bytes a vertex, from each geometry's base vertex.
+  const pointers = fake.named('vertexAttribPointer').filter(c => c[1] === SECONDARY_UV_LOCATION).map(c => c[6]);
+  assert.ok(pointers.includes(4 * 8), 'the second mesh starts at vertex 4');
+  scene.destroy();
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
 });

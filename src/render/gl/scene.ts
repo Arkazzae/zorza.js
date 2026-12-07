@@ -50,6 +50,8 @@ import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from '
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
+import { SECONDARY_UV_LOCATION } from '../../../shaders/gl/forward.glsl.ts';
+import { SECONDARY_UV_STRIDE } from '../vertex-layout.ts';
 
 /** A texture set: what a WebGPU material bind group binds, for the textures the GL programs sample. */
 export interface GlMaterialGroup {
@@ -143,9 +145,6 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
     fail(`createScene: SceneOptions.fog.space 'srgb' is display-space fog, ${GL_REFUSES}`);
   }
   if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
-  for (const [i, m] of content.meshes.entries()) {
-    if (m.secondaryUv !== undefined) fail(`createScene: mesh ${i} (${m.name}) has a secondary UV stream, ${GL_REFUSES}`);
-  }
   for (const [i, m] of content.materials.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m));
     if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
@@ -263,6 +262,20 @@ function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
 }
 
 /** The vertex array of layout × index format, made on first use; leaves it bound. */
+/**
+ * Points the bound vertex array's attributes at `baseVertex` of the layout's vertex buffer, and its secondary UV
+ * attribute at the same vertex of the layout's secondary stream when there is one (WebGL 2 has no base vertex).
+ */
+export function pointVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, baseVertex: number): void {
+  gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
+  pointAttributes(gl, layouts[layout], baseVertex);
+  const secondary = scene.arena.vertexBuffers[2 + layout];
+  if (secondary) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, secondary.handle);
+    gl.vertexAttribPointer(SECONDARY_UV_LOCATION, 2, gl.FLOAT, false, SECONDARY_UV_STRIDE, baseVertex * SECONDARY_UV_STRIDE);
+  }
+}
+
 export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, format: number): number {
   const k = layout * 2 + format;
   let vao = scene.vaos[k];
@@ -271,7 +284,8 @@ export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layout
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
     enableAttributes(gl, layouts[layout]);
-    pointAttributes(gl, layouts[layout], 0);
+    if (scene.arena.vertexBuffers[2 + layout]) gl.enableVertexAttribArray(SECONDARY_UV_LOCATION);
+    pointVao(scene, gl, layouts, layout, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, scene.arena.indexBuffers[format]!.handle);
     scene.vaos[k] = vao;
     scene.vaoBase[k] = 0;
@@ -326,7 +340,9 @@ async function fillGlScene(
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
-  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, false, false);
+  // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials.ts createMaterialSet).
+  const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, false, needsSecondary);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;
@@ -381,6 +397,15 @@ async function fillGlScene(
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
     return b;
   });
+  // The secondary UV streams (meshes.ts: one per layout that has a mesh with one, every vertex of the layout).
+  if (data.secondary !== null) {
+    for (const [layout, bytes] of data.secondary.entries()) {
+      if (bytes === null) continue;
+      const b = createGlBuffer(host.record, mem, `vertices.secondaryUv.${layout}`, bytes.byteLength, gl.ARRAY_BUFFER);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes);
+      vertexBuffers[2 + layout] = b;
+    }
+  }
   const indexBuffers = data.indices.map((d, k) => {
     if (d.byteLength === 0) return null;
     // Bound to ELEMENT_ARRAY_BUFFER outside any vertex array: unbind the current one so its state is untouched.

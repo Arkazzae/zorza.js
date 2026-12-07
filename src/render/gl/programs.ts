@@ -8,7 +8,7 @@
 // (opaque or masked) also takes a shadow depth program (depthKey: skinned, per-axis scale, mask), shared the same way.
 //
 // The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
-// animated base colour placements, additive blending, KHR_materials_specular, morph targets, fog in scene-linear HDR,
+// animated base colour placements, a secondary UV stream, additive blending, KHR_materials_specular, morph targets, fog in scene-linear HDR,
 // per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
 // and the feature (unsupportedFeatures), instead of drawing it wrongly.
 
@@ -33,12 +33,11 @@ export const POST_BINDING = 1;
 
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR
-  | FEATURE_FOG | FEATURE_BASE_UV;
+  | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV;
 
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [
   [FEATURE_GLASS, 'transmission (glass)'],
   [FEATURE_DISPLAY_COLOR, 'display-space fog'],
-  [FEATURE_SECONDARY_UV, 'a secondary UV stream'],
 ];
 
 /**
@@ -120,6 +119,7 @@ export function optionsOf(word: number, layout: number, alpha: number): ForwardG
     uvxEmissive: lit && (word & TEX_EMISSIVE) !== 0 && (word & UVX_EMISSIVE) !== 0,
     vertexColor: (word & FEATURE_COLORS) !== 0, morph: (word & FEATURE_MORPH) !== 0, additive: (word & FEATURE_ADDITIVE) !== 0,
     fog: (word & FEATURE_FOG) !== 0, baseUv: (word & FEATURE_BASE_UV) !== 0 && (word & TEX_BASE) !== 0,
+    secondaryUv: (word & FEATURE_SECONDARY_UV) !== 0,
     // KHR_materials_specular changes lit shading only (materials.ts materialSpecular excludes unlit materials).
     specular: lit && specular !== 0,
     mapSpecular: lit && (specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS),
@@ -133,7 +133,7 @@ export function forwardKey(o: ForwardGlslOptions): number {
     | (o.mapOrm ? 128 : 0) | (o.mapEmissive ? 256 : 0) | (o.uvxNormal ? 512 : 0) | (o.uvxOrm ? 1024 : 0) | (o.uvxEmissive ? 2048 : 0)
     | (o.vertexColor ? 4096 : 0) | (o.morph ? 8192 : 0) | (o.additive ? 16384 : 0)
     | (o.specular ? 32768 : 0) | (o.mapSpecular ? 65536 : 0) | (o.mapSpecularColor ? 131072 : 0) | (o.fog ? 262144 : 0)
-    | (o.baseUv ? 524288 : 0);
+    | (o.baseUv ? 524288 : 0) | (o.secondaryUv ? 1048576 : 0);
 }
 
 /** The depth program's number: skinned, per-axis scale, mask, morph targets. */

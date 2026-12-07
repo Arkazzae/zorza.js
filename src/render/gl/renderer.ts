@@ -61,10 +61,9 @@ import { createGlBloom, deleteGlBloom, drawGlBloom, fitGlBloom, type GlBloom } f
 import { createGlDof, deleteGlDof, drawGlDof, fitGlDof, type GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
-import { bindVao, buildGlScene, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { bindVao, buildGlScene, pointVao, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
-import { pointAttributes } from './vertex.ts';
 
 export interface GlBackend extends RenderBackend<GlRenderScene> {
   readonly backend: 'webgl2';
@@ -394,8 +393,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         // WebGL 2 has no base vertex: the vertex array's attributes point at the geometry's first vertex instead.
         const base = g.baseVertex[geo];
         if (scene.vaoBase[k] !== base) {
-          gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[l]!.handle);
-          pointAttributes(gl, layouts[l], base);
+          pointVao(scene, gl, layouts, l, base);
           scene.vaoBase[k] = base;
         }
         // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
@@ -476,8 +474,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f); }
           const base = g.baseVertex[geo];
           if (scene.vaoBase[key] !== base) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[l]!.handle);
-            pointAttributes(gl, layouts[l], base);
+            pointVao(scene, gl, layouts, l, base);
             scene.vaoBase[key] = base;
           }
           if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }

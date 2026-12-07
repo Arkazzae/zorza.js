@@ -17,7 +17,8 @@
 //               layers=N draws N blended full-view copies of the most placed material (to measure its cost)
 //   scene=unlit   unlit materials and vertex colours in every pipeline state they use, under a shadowed spot
 //   scene=compat  the WebGPU / WebGL 2 comparison fixture: unlit only; corners, mirrors, culling, depth, mask, blend
-//   scene=compat-lit only=0,2   its lit twin: lights one per layer, no shadows; only= keeps the listed layers
+//   scene=compat-lit only=0,2   its lit twin: lights one per layer, no shadows; only= keeps the listed layers;
+//                 uv1=1 adds a panel whose normal, ORM and emissive maps read a secondary UV set
 //   scene=compat-shadows only=0   its shadowed twin: a point, a spot and a cascaded sun, one per layer, over lopsided
 //                 casters (a wrongly placed or flipped tile moves a shadow); only= as above
 //   lines=1     scene=compat: add points and lines (Scene.createLines) over the fixture
@@ -246,7 +247,7 @@ async function main(): Promise<void> {
     ['materials', buildMaterialsScene],
     ['stress', buildStressScene],
     ['compat', () => buildCompatScene(Number(params.get('jointpad') ?? 0), params.get('lines') === '1')],
-    ['compat-lit', () => buildCompatLitScene(params.get('only'))],
+    ['compat-lit', () => buildCompatLitScene(params.get('only'), params.get('uv1') === '1')],
     ['compat-shadows', () => buildCompatShadowsScene(params.get('only'), Number(params.get('jointpad') ?? 0))],
     ['normals', buildNormalsScene],
     ['static10k', buildStatic10kScene],

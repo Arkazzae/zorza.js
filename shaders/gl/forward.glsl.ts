@@ -17,8 +17,9 @@ import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } fro
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl,
-  REGION_BASE_PLACEMENT, REGION_SPECULAR,
+  MB_NORMAL_HANDED, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
+  MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_SECONDARY_UV, REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
+  UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR,
 } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
@@ -50,6 +51,11 @@ export interface ForwardGlslOptions {
   readonly morph: boolean;
   /** Additive blending (FEATURE_ADDITIVE, a blended material): forward.wgsl.ts fs_additive's (rgb · alpha, 0). */
   readonly additive: boolean;
+  /**
+   * A secondary UV stream (FEATURE_SECONDARY_UV, MeshDesc.secondaryUv at attribute 5): the slots the material's region-7
+   * block marks sample it, the normal map's frame taken from its gradients (forward.wgsl.ts forwardSecondaryUvWgsl).
+   */
+  readonly secondaryUv: boolean;
   /** An animated base colour placement (FEATURE_BASE_UV): the base colour sampled at the material's region-6 block. */
   readonly baseUv: boolean;
   /** Fog (FEATURE_FOG, a scene's 'hdr' fog): fog.wgsl.ts applyFog on the colour, unlit ones included. */
@@ -60,6 +66,9 @@ export interface ForwardGlslOptions {
   readonly mapSpecular: boolean;
   readonly mapSpecularColor: boolean;
 }
+
+/** The vertex input location of the secondary UV stream (after the layout tables' five; vertex.ts points it). */
+export const SECONDARY_UV_LOCATION = 5;
 
 /** Texture units of the forward programs: the vertex stage's tables, then the fragment stage's. */
 export const UNIT_INSTANCES = 0;
@@ -111,6 +120,7 @@ function defines(o: ForwardGlslOptions): string {
   if (o.morph) d.push('#define MORPH');
   if (o.additive) d.push('#define ADDITIVE');
   if (o.baseUv) d.push('#define BASE_UV');
+  if (o.secondaryUv) d.push('#define SECONDARY_UV');
   if (o.fog) d.push('#define FOG');
   if (o.specular) d.push('#define SPECULAR');
   if (o.mapSpecular) d.push('#define MAP_SPECULAR');
@@ -178,6 +188,9 @@ ${q} vec4 v_tangent;
 ${q} vec4 v_uv;             // xy uv0, zw lightmap uv
 ${q} vec4 v_tint;
 flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask
+#ifdef SECONDARY_UV
+${q} vec2 v_secondaryUv;
+#endif
 `;
 
 /**
@@ -188,6 +201,9 @@ export function forwardVertexGlsl(o: ForwardGlslOptions, attributes: string): st
   return `${GLSL_HEADER}${defines(o)}
 ${o.fog ? FRAME_FOG_GLSL : FRAME_GLSL}
 ${FETCH_DECLARATIONS_GLSL}${attributes}
+#ifdef SECONDARY_UV
+layout(location = ${SECONDARY_UV_LOCATION}) in vec2 a_secondaryUv;
+#endif
 ${VECTOR_GLSL}
 ${CLIP_GLSL}
 ${VARYINGS('out')}
@@ -239,6 +255,9 @@ void main() {
   v_tint *= vec4(uvec4(p, p >> 8u, p >> 16u, p >> 24u) & 0xffu) / 255.0;
 #endif
   v_ids = uvec4(f.inst.material, f.inst.flags, f.inst.lightMask, 0u);
+#ifdef SECONDARY_UV
+  v_secondaryUv = a_secondaryUv;
+#endif
 }
 `;
 }
@@ -325,17 +344,29 @@ Surface sampleSurface(bool front) {
   vec2 uv = v_uv.xy;
   // Placement blocks of this material (the placed text): N + slot and 2·N + slot, N = frame.counts.w.
   uint blocks = frame.counts.w;
-  vec2 uvNormal = uv;
-  vec2 uvOrm = uv;
-  vec2 uvEmissive = uv;
+#ifdef SECONDARY_UV
+  // forward.wgsl.ts forwardSecondaryUvWgsl: the slots the material's region-${REGION_SECONDARY_UV} block marks read the secondary stream.
+  MaterialParams alt = readMaterial(${REGION_SECONDARY_UV}u * blocks + v_ids.x);
+  uint uvSlots = uint(${m('alt', M_SECONDARY_SLOTS, 1)});
+  vec2 normalInput = (uvSlots & ${UV1_NORMAL}u) != 0u ? v_secondaryUv : uv;
+  vec2 ormInput = (uvSlots & ${UV1_ORM}u) != 0u ? v_secondaryUv : uv;
+  vec2 emissiveInput = (uvSlots & ${UV1_EMISSIVE}u) != 0u ? v_secondaryUv : uv;
+#else
+  vec2 normalInput = uv;
+  vec2 ormInput = uv;
+  vec2 emissiveInput = uv;
+#endif
+  vec2 uvNormal = normalInput;
+  vec2 uvOrm = ormInput;
+  vec2 uvEmissive = emissiveInput;
 #ifdef UVX_NORMAL
-  { MaterialParams p = readMaterial(blocks + v_ids.x); uvNormal = placeUv(${m('p', MA_NORMAL_LINEAR, 4)}, ${m('p', MA_NORMAL_OFFSET, 2)}, uv); }
+  { MaterialParams p = readMaterial(blocks + v_ids.x); uvNormal = placeUv(${m('p', MA_NORMAL_LINEAR, 4)}, ${m('p', MA_NORMAL_OFFSET, 2)}, normalInput); }
 #endif
 #ifdef UVX_ORM
-  { MaterialParams p = readMaterial(blocks + v_ids.x); uvOrm = placeUv(${m('p', MA_ORM_LINEAR, 4)}, ${m('p', MA_ORM_OFFSET, 2)}, uv); }
+  { MaterialParams p = readMaterial(blocks + v_ids.x); uvOrm = placeUv(${m('p', MA_ORM_LINEAR, 4)}, ${m('p', MA_ORM_OFFSET, 2)}, ormInput); }
 #endif
 #ifdef UVX_EMISSIVE
-  { MaterialParams p = readMaterial(2u * blocks + v_ids.x); uvEmissive = placeUv(${m('p', MB_EMISSIVE_LINEAR, 4)}, ${m('p', MB_EMISSIVE_OFFSET, 2)}, uv); }
+  { MaterialParams p = readMaterial(2u * blocks + v_ids.x); uvEmissive = placeUv(${m('p', MB_EMISSIVE_LINEAR, 4)}, ${m('p', MB_EMISSIVE_OFFSET, 2)}, emissiveInput); }
 #endif
   vec4 baseTex = vec4(1.0);
 #ifdef MAP_BASE
@@ -381,6 +412,27 @@ Surface sampleSurface(bool front) {
   }
 #endif
   if (!front) { ng = -ng; t = -t; b = -b; }
+#ifdef SECONDARY_UV
+  {
+    // The packed tangent frame belongs to the primary UVs: recover the secondary stream's frame from its own gradients.
+    // GL's window y points up, which turns dFdy of both the position and the UV over: the frame is the same.
+    vec3 dpX = dFdx(v_world);
+    vec3 dpY = dFdy(v_world);
+    vec2 duvX = dFdx(uvNormal);
+    vec2 duvY = dFdy(uvNormal);
+    if ((uvSlots & ${UV1_NORMAL}u) != 0u) {
+      float det = duvX.x * duvY.y - duvX.y * duvY.x;
+      vec3 u = (dpX * duvY.y - dpY * duvX.y) * sign(det);
+      vec3 v = (dpY * duvX.x - dpX * duvY.x) * sign(det);
+      vec3 planeU = u - ng * dot(ng, u);
+      if (dot(planeU, planeU) > 0.0) {
+        t = normalize(planeU);
+        vec3 side = cross(ng, t);
+        b = dot(side, v) < 0.0 ? -side : side;
+      }
+    }
+  }
+#endif
   // Two-channel normal map (+Y green up, glTF); z reconstructed.
   vec2 tn = nTex * 2.0 - 1.0;
   float tz = sqrt(clamp(1.0 - dot(tn, tn), 0.0, 1.0));
@@ -407,12 +459,23 @@ Surface sampleSurface(bool front) {
     // region ${REGION_SPECULAR}: ${REGION_SPECULAR}·N + slot; the clamp is the extension's, before the weight.
     MaterialParams sp = readMaterial(${REGION_SPECULAR}u * blocks + v_ids.x);
     vec4 linear = ${m('sp', MS_UV_LINEAR, 4)};
-    vec2 specularUv = vec2(dot(linear.xy, uv), dot(linear.zw, uv)) + ${m('sp', MS_UV_OFFSET, 2)};
+#ifdef SECONDARY_UV
+    vec2 specularInput = (uvSlots & ${UV1_SPECULAR}u) != 0u ? v_secondaryUv : uv;
+    vec2 colorInput = (uvSlots & ${UV1_SPECULAR_COLOR}u) != 0u ? v_secondaryUv : uv;
+    vec4 colorLinear = ${m('alt', MS_COLOR_UV_LINEAR, 4)};
+    vec2 colorUv = vec2(dot(colorLinear.xy, colorInput), dot(colorLinear.zw, colorInput)) + ${m('alt', MS_COLOR_UV_OFFSET, 2)};
+#else
+    vec2 specularInput = uv;
+#endif
+    vec2 specularUv = vec2(dot(linear.xy, specularInput), dot(linear.zw, specularInput)) + ${m('sp', MS_UV_OFFSET, 2)};
+#ifndef SECONDARY_UV
+    vec2 colorUv = specularUv;
+#endif
     vec4 factor = ${m('sp', MS_FACTOR, 4)};
     vec3 specularColor = vec3(1.0);
     float specularWeight = factor.w;
 #ifdef MAP_SPECULAR_COLOR
-    specularColor = texture(specularColorTex, specularUv).rgb;
+    specularColor = texture(specularColorTex, colorUv).rgb;
 #endif
 #ifdef MAP_SPECULAR
     specularWeight *= texture(specularTex, specularUv).a;

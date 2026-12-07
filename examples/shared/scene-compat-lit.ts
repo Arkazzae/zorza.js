@@ -11,8 +11,11 @@
 //   panels    a normal-mapped panel and its mirror (scale −1, 1, 1: the tangent frame flips with the winding), a
 //             lit alpha-tested grille and a lit blended veil
 //   capsule   skinned, bending, with vertex colours, lit
+//   uv1       with `uv1`, a panel at the right whose normal, ORM and emissive maps sample a secondary UV set turned a
+//             quarter and repeated twice (MeshDesc.secondaryUv, MaterialDesc.secondaryUv), its base colour the primary
 
 import * as mat34 from '../../src/core/math/mat34.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { lookAt, type Camera } from '../../src/scene/camera.ts';
 import type { Scene } from '../../src/engine.ts';
 import { box, builder, capsule, finish, plane, quad, sphere } from './mesh-gen.ts';
@@ -20,7 +23,7 @@ import { bitmapTexture, checker, grille, ormRamp, rivetNormal, runes, uvGrid } f
 import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
 import { painted } from './scene-unlit.ts';
 
-export async function buildCompatLitScene(keep: string | null = null): Promise<DemoScene> {
+export async function buildCompatLitScene(keep: string | null = null, uv1 = false): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tGrid, tNormal, tOrm, tRunes, tGrille] = (await Promise.all([
     bitmapTexture('floor', 'baseColor', 256, checker(8, 256, [180, 172, 160], [96, 90, 82])),
@@ -59,6 +62,21 @@ export async function buildCompatLitScene(keep: string | null = null): Promise<D
   addStatic(c, { mesh: panel, position: [0.6, 1.75, -0.8], rotation: quatY(-0.3), materials: [mGrille] });
   b = builder(); quad(b, 2.6, 0.6);
   addStatic(c, { mesh: addMesh(c, finish(b, 'veil', { material: mVeil })), position: [-1.2, 0.5, 1.3] });
+
+  if (uv1) {
+    const mUv1 = addMaterial(c, {
+      name: 'secondary uv', baseColorTexture: tGrid, normalTexture: tNormal, ormTexture: tOrm, emissiveTexture: tRunes,
+      emissiveFactor: [1, 0.6, 0.3], roughnessFactor: 1, metallicFactor: 1, secondaryUv: ['normal', 'orm', 'emissive'],
+    });
+    // Four vertices in the order given, so the secondary set can be written beside them.
+    const q = buildMesh({
+      name: 'uv1 panel', positions: [-0.55, -0.55, 0, 0.55, -0.55, 0, 0.55, 0.55, 0, -0.55, 0.55, 0],
+      normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3],
+    });
+    const secondary = Float32Array.of(0, 0, 0, 2, 2, 2, 2, 0);
+    const mesh = { ...q, secondaryUv: new Uint8Array(secondary.buffer), submeshes: q.submeshes.map(sm => ({ ...sm, material: mUv1 })) };
+    addStatic(c, { mesh: addMesh(c, mesh), position: [1.9, 1.75, -0.8] });
+  }
 
   b = builder(); box(b, 0.8, 0.8, 0.8);
   // Light mask 1: channel 0 only, so the point light (channel 1) does not reach it.
