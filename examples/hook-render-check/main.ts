@@ -29,7 +29,7 @@
 //   texture lift  a vertex hook sampling a texture of the material's (textureSampleLevel) for its lift;
 //   texture colour  a surface hook sampling one for the colour, against it as the base colour texture;
 //   texture cap  five hook textures on a specular material, the fragment stage's 16 with the engine's 11.
-// And the instance fields scene (renderFields): fields wider than three floats set at placement, by setField, through
+// And a hooked static an edit adds to an editable scene (renderEdited), against it placed at build. And the instance fields scene (renderFields): fields wider than three floats set at placement, by setField, through
 // the bulk view and back to their defaults on a reused slot, across the set's growth, against placements and tints.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
 // Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
@@ -489,6 +489,60 @@ async function renderCap(tier: 'low' | 'medium', hooked: boolean): Promise<Uint8
   }
 }
 
+// ---- A hooked static added by a scene edit (RFC 22), against the same static placed at build
+
+const EDIT_HOOK: HookDesc = {
+  name: 'edited', maxDisplacement: 1, castShadows: true, params: { k: 'f32' }, attributes: { bend: 'f32' }, instance: { amount: 'f32' }, textures: ['tint'],
+  wgsl: `${vertex('v.position + vec3f(0.0, v.attributes.bend * v.params.k + v.instance.amount * v.uv.y * 0.5, 0.0)')}
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(tint, hookSampler, s.uv).rgb; return o; }`,
+};
+
+/**
+ * An editable scene (its material set has room, so the hook block's stride is past the count) whose hooked flag
+ * reads a parameter, a mesh attribute, an instance field and a texture: placed at build (`how` 'build'), added by an
+ * edit committed before the frames ('edit'), or not there ('none').
+ */
+async function renderEdited(tier: 'low' | 'medium', how: 'build' | 'edit' | 'none'): Promise<Uint8ClampedArray> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const flagStatic = { mesh: 1, position: [-1, 0, 0], fields: { amount: 0.5 } };
+    const content = {
+      textures: [
+        { name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false },
+        { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'baseColor', image: TINT, mipmaps: false },
+      ],
+      meshes: [ground, attributed],
+      materials: [
+        { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 },
+        { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], hook: 'edited', hookParams: { k: 0.25 }, hookTextures: { tint: 2 } },
+      ],
+      statics: [{ mesh: 0, position: [0, 0, 0] }, ...(how === 'build' ? [flagStatic] : [])],
+      lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
+    } as unknown as SceneContent;
+    const scene = await engine.createScene(content, { hooks: [EDIT_HOOK], instanceFields: { amount: 'f32' }, editable: true, mergeStatics: false } as SceneOptions);
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
+    let f = 0;
+    if (how === 'edit') {
+      const edit = scene.edit();
+      edit.addStatics([{ ...flagStatic, group: 1 } as never]);
+      const done = edit.commit();
+      let published = false;
+      void done.then(() => { published = true; });
+      for (let k = 0; k < 120 && !published; k++) { engine.frame(scene, camera, f++ * 1000 * FIXED_DT); await new Promise((r) => setTimeout(r, 0)); }
+      await done;
+    }
+    for (let k = 0; k < FRAMES; k++) engine.frame(scene, camera, f++ * 1000 * FIXED_DT);
+    const pixels = readCanvas(canvas);
+    late = engine.stats.lateCompiles;
+    scene.destroy();
+    return pixels;
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     const hooked = await renderFields(tier, true), plain = await renderFields(tier, false);
@@ -509,6 +563,13 @@ async function main(): Promise<void> {
       shared.engine.destroy();
       shared.canvas.remove();
     }
+    const edited = await renderEdited(tier, 'edit');
+    check(`${tier}: edited static: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
+    const built = await renderEdited(tier, 'build');
+    const de = diffImages(edited, built, W);
+    check(`${tier}: a hooked static added by an edit draws as one placed at build`, de.pixels === 0, { pixels: de.pixels, maxDiff: de.maxDiff, at: de.at });
+    const dn = diffImages(built, await renderEdited(tier, 'none'), W);
+    check(`${tier}: edited static: the flag and its shadow are in view`, dn.pixels > 500, { pixels: dn.pixels });
     const capped = await renderCap(tier, true);
     check(`${tier}: varying cap: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
     const dc = diffImages(capped, await renderCap(tier, false), W);
