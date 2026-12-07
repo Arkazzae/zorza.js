@@ -51,7 +51,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
       'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
       'createBodyBindings', 'createFollowCamera', 'updateFollowCamera', 'resetFollowCamera', 'createSimulationUpdate',
-      'createMeshHit', 'resetMeshHit',
+      'createMeshHit', 'resetMeshHit', 'nodeWorldPose',
       'normalMapFromHeight',
       'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
@@ -75,8 +75,11 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
   },
   './anim': {
-    values: ['createSkeleton', 'createClip', 'clipMask', 'compileGraph', 'createAnimWorld', 'createTwoBoneIK', 'createLookAt', 'createSpringChain', 'createMask', 'pushAnimEvent'],
-    types: ['AnimWorld', 'AnimInstance', 'JointSink', 'Skeleton', 'Pose'],
+    values: [
+      'createSkeleton', 'createClip', 'clipMask', 'compileGraph', 'createAnimWorld', 'createTwoBoneIK', 'createLookAt', 'createSpringChain', 'createMask', 'pushAnimEvent',
+      'loadModelAnimations', 'modelNodes', 'nodeJoint',
+    ],
+    types: ['AnimWorld', 'AnimInstance', 'JointSink', 'Skeleton', 'Pose', 'ModelNodes'],
   },
   './audio': {
     values: ['createAudio', 'ZorzaAudio', 'scanLibrary', 'generateImpulse', 'dbToGain', 'gainToDb'],

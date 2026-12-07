@@ -2,8 +2,8 @@
 // what a game imports as `from 'zorzajs'`. The renderer's surface comes from
 // engine.ts unchanged; the pack reader, EngineError and the orbit camera are
 // added so a game needs one import for a first scene, with the helpers that tie a
-// simulation to it (body bindings, the follow camera, the update sequence) and the mesh hit record
-// of Scene.pick. Animation, audio, input,
+// simulation to it (body bindings, the follow camera, the update sequence), the mesh hit record
+// of Scene.pick and the world pose of a selected model node. Animation, audio, input,
 // physics, math and meshes built in code have entries of their own
 // (zorzajs/anim, zorzajs/audio, zorzajs/input, zorzajs/physics, zorzajs/core,
 // zorzajs/geometry) because they run without the renderer; engine.ts also
@@ -29,3 +29,4 @@ export {
 } from './scene/follow-camera.ts';
 export { createSimulationUpdate, type SimulatedWorld, type SimulationUpdateOptions } from './scene/simulation-update.ts';
 export { createMeshHit, resetMeshHit, type MeshHit, type PickOptions } from './scene/mesh-picking.ts';
+export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';

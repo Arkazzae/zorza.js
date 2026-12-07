@@ -275,9 +275,10 @@ function parentWorld(t: Attachments, dyn: DynamicSet, row: number, out: Float64A
 
 /**
  * out[o..o+8) = slot TRS · joint, given the joint's 3×3 and (out[o+8..o+11)) its translation.
- * Shepperd's method for the rotation; the result quaternion is normalised.
+ * Shepperd's method for the rotation; the result quaternion is normalised. Also model-nodes.ts's, so a node's
+ * world pose and what is attached to it agree.
  */
-function writeJointWorld(
+export function writeJointWorld(
   out: Float64Array, o: number, px: number, py: number, pz: number, ps: number, qx: number, qy: number, qz: number, qw: number,
   m00: number, m01: number, m02: number, m10: number, m11: number, m12: number, m20: number, m21: number, m22: number,
 ): void {

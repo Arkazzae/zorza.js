@@ -5,12 +5,16 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createAnimWorld, type JointSink } from '../../src/anim/world.ts';
 import { createClip, createCursors, sampleClip } from '../../src/anim/clip.ts';
 import { createPose as createPoseFor } from '../../src/anim/pose.ts';
 import { createSkeleton } from '../../src/anim/skeleton.ts';
+import { loadModelAnimations } from '../../src/anim/load-model.ts';
+import { modelNodes, nodeJoint } from '../../src/anim/model-nodes.ts';
 import { validatePackToc, type PackToc } from '../../src/asset/pack-format.ts';
 import { openPack } from '../../src/asset/pack-reader.ts';
 import { decodeVertices } from '../../src/render/vertex-layout.ts';
+import { nodeWorldPose } from '../../src/scene/model-nodes.ts';
 import { buildPack, type BuildOptions, type PackInput, type PackResult } from '../../tools/pack/build.ts';
 import { formatStats, inspectPack } from '../../tools/pack/report.ts';
 import { GltfBuilder, TETRA_CORNERS, applyPoint, tetra } from './fixtures.ts';
@@ -283,4 +287,128 @@ test('the reader rejects a TOC whose selected nodes do not fit its skeleton', ()
   const unskinned = JSON.parse(JSON.stringify(pack(undefined).toc));
   unskinned.models[0].nodes = [{ name: 'Hinge', source: 1, joint: 0 }];
   assert.throws(() => validatePackToc(unskinned, tocEnd), /models\[0\]\.nodes: selects nodes in a model without a skeleton/);
+});
+
+// ---------------------------------------------------------------------------
+// Run time: lookups, per-placement poses, world poses
+
+function jointSink(): JointSink & { joints: Float32Array } {
+  let next = 0;
+  return {
+    joints: new Float32Array(64 * 12),
+    markJoints() {},
+    allocateJoints(count: number) {
+      const first = next;
+      next += count;
+      return first;
+    },
+  };
+}
+
+test('nodeJoint finds a selected node by name or id and explains a miss', async () => {
+  const { index } = doorGlb();
+  const p = await openPack(pack(['Hinge', index.get('Twin#1') as number, index.get('Twin#2') as number]).bytes);
+  const { skeleton, nodes } = await loadModelAnimations(p, 'door');
+  assert.equal(skeleton.names[nodeJoint(nodes, 'Hinge')], 'Hinge');
+  assert.equal(nodeJoint(nodes, 0), nodeJoint(nodes, 'Hinge'));
+  assert.notEqual(nodeJoint(nodes, 1), nodeJoint(nodes, 2));
+  assert.throws(() => nodeJoint(nodes, 'Twin'), /^EngineError: nodeJoint: model 'door' has several selected nodes named 'Twin' \(ids 1 and 2\); look one up by its id$/);
+  assert.throws(() => nodeJoint(nodes, 'Leaf'), /^EngineError: nodeJoint: model 'door' has no selected node named 'Leaf'; its selected nodes are 0 'Hinge', 1 'Twin', 2 'Twin'$/);
+  assert.throws(() => nodeJoint(nodes, 3), /has no selected node with id 3/);
+  assert.throws(() => nodeJoint(nodes, 0.5), /has no selected node with id 0\.5/);
+  const none = modelNodes(await openPack(pack(undefined).bytes), 'door');
+  assert.deepEqual(none.list, []);
+  assert.throws(() => nodeJoint(none, 'Hinge'), /it has no selected nodes \(select them when packing: tools\/pack\.ts --node\)$/);
+});
+
+test('two placements of one model have their own poses: one door opens about its hinge, its sibling stays still', async () => {
+  const r = pack(['Hinge']);
+  const p = await openPack(r.bytes);
+  const { skeleton, nodes } = await loadModelAnimations(p, 'door');
+  const hinge = nodeJoint(nodes, 'Hinge');
+  const sink = jointSink();
+  const world = createAnimWorld({ timings: false });
+  const a = world.add(skeleton, { sink }), b = world.add(skeleton, { sink });
+  // Open A a quarter turn about the hinge's own up axis: its rest rotation, then the turn.
+  const open = qmul(HINGE.r as number[], turn([0, 1, 0], Math.PI / 2));
+  a.input.r.set(open, hinge * 4);
+  a.dirty = true;
+  world.update(1 / 60);
+
+  const content = await p.content();
+  const mesh = content.meshes[0];
+  const v = decodeVertices(mesh.layout, mesh.vertices, mesh.vertexCount, mesh.aabbMin, mesh.aabbMax, mesh.uvMin, mesh.uvMax);
+  const step = Math.max(...[0, 1, 2].map((c) => mesh.aabbMax[c] - mesh.aabbMin[c])) / 65535;
+  const tolerance = step * Math.sqrt(3) + 1e-5;
+  const skin = (inst: typeof a, i: number): V3 => {
+    const o = (inst.jointOffset + (v.joints as Uint8Array)[i * 4]) * 12, m = sink.joints;
+    const x = v.positions[i * 3], y = v.positions[i * 3 + 1], z = v.positions[i * 3 + 2];
+    return [m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3], m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7], m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11]];
+  };
+  const opened: Trs = { t: HINGE.t, r: open };
+  let leaf = 0;
+  for (let i = 0; i < mesh.vertexCount; i++) {
+    const rest = v.positions.subarray(i * 3, i * 3 + 3);
+    // B draws every vertex where it was baked.
+    assert.ok(dist(skin(b, i), rest) < 1e-5, `B: vertex ${i} moved`);
+    const corner = TETRA_CORNERS.findIndex((c) => dist(through([LEAF, HINGE, FRAME], c), rest) < tolerance);
+    if ((v.joints as Uint8Array)[i * 4] !== hinge) {
+      assert.ok(dist(skin(a, i), rest) < 1e-5, `A: vertex ${i} off the leaf moved`);
+      continue;
+    }
+    leaf++;
+    assert.ok(corner >= 0, `leaf vertex ${i} is a corner of the leaf`);
+    const want = through([LEAF, opened, FRAME], TETRA_CORNERS[corner]);
+    const d = dist(skin(a, i), want);
+    assert.ok(d < 4 * tolerance, `A: leaf corner ${corner} is ${d} from where the opened hinge puts it`);
+  }
+  assert.equal(leaf, 12);
+});
+
+test('nodeWorldPose reads an empty mount below a transformed parent, and follows a clip that turns the parent', async () => {
+  const r = pack(['Mount'], { swing: true });
+  const p = await openPack(r.bytes);
+  const { skeleton, clips, nodes } = await loadModelAnimations(p, 'door');
+  const mount = nodeJoint(nodes, 'Mount');
+  const world = createAnimWorld({ timings: false });
+  const inst = world.add(skeleton, { sink: jointSink() });
+  world.update(0);
+
+  // The placement: slot 3 of a scene, turned, scaled by 2 and moved.
+  const place = { t: [10, 0, 5], r: turn([0, 1, 0], Math.PI / 3), s: 2 };
+  const transforms = new Float32Array(8 * 4);
+  transforms.set([...place.t, place.s, ...place.r], 3 * 8);
+  const scene = { slotOf: (h: number) => (h === 7 ? 3 : -1), transforms };
+  const placement: Trs = { t: place.t, r: place.r, s: [place.s, place.s, place.s] };
+
+  const check = (post: Trs, label: string): void => {
+    const out = new Float64Array(10).fill(-9);
+    assert.equal(nodeWorldPose(scene, 7, inst, mount, out, 1), true);
+    assert.equal(out[0], -9);
+    assert.equal(out[9], -9);
+    const want = through([MOUNT, post, FRAME, placement], [0, 0, 0]);
+    assert.ok(dist(out.subarray(1, 4), want) < 1e-4, `${label}: position ${[...out.subarray(1, 4)]}, expected ${want}`);
+    assert.ok(Math.abs(out[4] - place.s * 1.5 * 2) < 1e-5, `${label}: scale ${out[4]}`);
+    const q = qmul(qmul(qmul(place.r, FRAME.r as number[]), post.r as number[]), MOUNT.r as number[]);
+    const dot = Math.abs(q[0] * out[5] + q[1] * out[6] + q[2] * out[7] + q[3] * out[8]);
+    assert.ok(dot > 1 - 1e-6, `${label}: rotation ${[...out.subarray(5, 9)]}, expected ±${q}`);
+  };
+  check(POST, 'rest');
+  // The clip's keys replace the post's rotation; the mount, an empty below it, follows.
+  const clip = createClip(skeleton, await p.clip(r.toc.models[0].clips[0]));
+  assert.equal(clips.length, 1);
+  for (const [t, key] of [[0, 0], [1, 1]]) {
+    sampleClip(clip, createCursors(clip), t, inst.input, null);
+    inst.dirty = true;
+    world.update(1 / 60);
+    check({ ...POST, r: SWING[key] }, `swing at ${t} s`);
+  }
+
+  // A stale scene handle or a removed animated instance answers false and writes nothing.
+  const out = new Float32Array(8).fill(5);
+  assert.equal(nodeWorldPose(scene, 8, inst, mount, out), false);
+  world.remove(inst);
+  assert.equal(nodeWorldPose(scene, 7, inst, mount, out), false);
+  assert.deepEqual([...out], new Array(8).fill(5));
+  assert.throws(() => nodeWorldPose(scene, 7, inst, skeleton.jointCount, out), /nodeWorldPose: joint 4 is outside the skeleton \(4 joints\)/);
 });
