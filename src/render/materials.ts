@@ -465,7 +465,7 @@ export function materialSampler(device: GPUDevice, defaults: MaterialDefaults, s
   return sampler;
 }
 
-function formatFor(t: ResolvedTexture): GPUTextureFormat {
+export function formatFor(t: ResolvedTexture): GPUTextureFormat {
   switch (t.usage) {
     case 'baseColor':
     case 'emissive':
@@ -489,7 +489,7 @@ function formatFor(t: ResolvedTexture): GPUTextureFormat {
  * The block format of a compressed texture (TextureDesc.compressed): checked against its usage, which must sample it as
  * formatFor's format, and against what the device offers. Load time.
  */
-function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
+export function blockFormatFor(t: ResolvedTexture, blocks: BlockSupport): GPUTextureFormat {
   const block = t.compressed!.format, wanted = formatFor(t);
   if (BLOCK_SAMPLES_AS[block] !== wanted) {
     fail(`texture ${t.name}: ${t.usage} (${t.colorSpace}) needs ${blockFor(wanted)} blocks, got ${block}`);
@@ -678,7 +678,7 @@ export interface MaterialTables {
   readonly unseenIdentity: Uint8Array;
 }
 
-function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
+export function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
   const where = `material ${i} (${m.name})`;
   if (!m.baseColorFactor || m.baseColorFactor.length < 4) fail(`${where}: baseColorFactor needs 4 numbers`);
   if (!m.emissiveFactor || m.emissiveFactor.length < 3) fail(`${where}: emissiveFactor needs 3 numbers`);

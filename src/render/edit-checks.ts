@@ -1,0 +1,45 @@
+// What createScene checks of each description, for the ones a scene edit stages (RFC 22): a bad description throws
+// at the call that stages it, with createScene's message, and nothing of the edit changes. The scene editor
+// (src/scene/edits.ts SceneEditorOptions.checks) calls these after its own checks of indices, ownership and groups.
+// What depends on the device (a texture's size against the tier, a block format the device lacks) is the backend's
+// prepare to refuse.
+
+import { fail } from '../core/assert.ts';
+import { resolveMaterial, resolveTexture } from './content-defaults.ts';
+import type { MaterialDesc, MeshDesc, StaticInstanceDesc, TextureDesc } from './content-types.ts';
+import { blockFormatFor, formatFor, validateMaterial } from './materials.ts';
+import { validateMesh } from './meshes.ts';
+import { checkStaticScale } from './stretch-plan.ts';
+import { textureSourceKind } from './texture-sources.ts';
+
+/** Fails unless `a` holds `n` finite numbers. */
+function finite(a: ArrayLike<number>, n: number, where: string): void {
+  if (a === null || typeof a !== 'object' || !(a.length >= n)) fail(`${where} needs ${n} numbers`);
+  for (let k = 0; k < n; k++) if (!Number.isFinite(a[k])) fail(`${where} has a non-finite number`);
+}
+
+/** The checks, shaped as the scene editor takes them (src/scene/edit-ledger.ts EditDescChecks). */
+export const EDIT_DESC_CHECKS = {
+  mesh(desc: MeshDesc, index: number, materialCount: number): void {
+    validateMesh(desc, index, materialCount);
+  },
+  texture(desc: TextureDesc, index: number): void {
+    const t = resolveTexture(desc, index);
+    // The device's support for a block format is checked when the edit is prepared.
+    if (textureSourceKind(t) === 'compressed') blockFormatFor(t, () => null);
+    else formatFor(t);
+  },
+  material(desc: MaterialDesc, index: number, textureCount: number): void {
+    // A portable hook is resolved against the hooks the scene registered when it was built (hooks.ts), which an edit's
+    // materials do not reach yet.
+    if (desc !== null && typeof desc === 'object' && (desc as { hook?: unknown }).hook !== undefined) {
+      fail(`material ${index} (${desc.name}): a material an edit adds cannot use a hook yet`);
+    }
+    validateMaterial(resolveMaterial(desc, index), index, textureCount);
+  },
+  static(desc: StaticInstanceDesc, index: number): void {
+    if (desc.position !== undefined) finite(desc.position, 3, `static ${index}: position`);
+    if (desc.rotation !== undefined) finite(desc.rotation, 4, `static ${index}: rotation`);
+    if (desc.scale !== undefined) checkStaticScale(desc.scale, index);
+  },
+};

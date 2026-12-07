@@ -38,6 +38,7 @@ import { readTransformRotation, type InstanceTransform } from './scene/instance-
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
 import { takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
+import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
 import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
@@ -791,6 +792,8 @@ function createEditor(backend: RenderBackend, internal: SceneCore, content: Scen
     uploadBytes: (prepared) => prepared.uploadBytes,
   };
   return createSceneEditor(queue, ledgerFromContent(content), applier, {
+    // createScene's checks of each description, at the call that stages it.
+    checks: EDIT_DESC_CHECKS,
     countLive: (meshes, materials) => countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, meshes, materials),
     textureSize: (index) => {
       const size = backend.textureSize(internal, index);

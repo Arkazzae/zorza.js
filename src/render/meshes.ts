@@ -87,7 +87,7 @@ export interface MeshArena<B = unknown> {
   readonly names: Map<string, number>;
 }
 
-function validateMesh(m: MeshDesc, i: number, materialCount: number): void {
+export function validateMesh(m: MeshDesc, i: number, materialCount: number): void {
   const where = `mesh ${i} (${m.name})`;
   const stride = strideOf(m.layout);
   if (m.layout !== 'static' && m.layout !== 'skinned') fail(`${where}: unknown layout ${m.layout}`);

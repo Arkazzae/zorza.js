@@ -88,3 +88,26 @@ test('the game\'s references leave out the statics WebGL 2 spawned into the dyna
   assert.deepEqual(count(), [1, 1]);
   engine.destroy();
 });
+
+test('a bad description throws at the call that stages it, with createScene\'s message, and the edit stays as it was', async () => {
+  const engine = await start();
+  const scene = await engine.createScene(content(), { editable: true });
+  const edit = scene.edit();
+  const short = { ...panel, vertices: panel.vertices.subarray(4) };
+  const cases: [string, () => unknown, RegExp][] = [
+    ['mesh', () => edit.addMeshes([short]), /mesh 1 \(panel\): \d+ vertex bytes, expected 4 × \d+/],
+    ['texture', () => edit.addTextures([{ name: 'n', usage: 'normal', colorSpace: 'srgb', image: { width: 1, height: 1, data: new Uint8Array(4) } }]), /texture n: normal must be linear/],
+    ['material', () => edit.addMaterials([{ name: 'odd', alphaMode: 'dither' as 'opaque' }]), /material 1 \(odd\): bad alphaMode dither/],
+    ['hooked material', () => edit.addMaterials([{ name: 'hooked', hook: 'sway' } as never]), /material 1 \(hooked\): a material an edit adds cannot use a hook yet/],
+    ['static', () => edit.addStatics([{ mesh: 0, scale: 0 }]), /static 1: scale must be a finite number other than 0/],
+    ['static position', () => edit.addStatics([{ mesh: 0, position: [0, Number.NaN, 0] }]), /static 1: position has a non-finite number/],
+  ];
+  for (const [what, stage, message] of cases) assert.throws(stage, message, what);
+  // Each refusal left the edit as it was: the next indices are the ones it would have taken first.
+  assert.equal(edit.addMeshes([panel]), 1);
+  assert.equal(edit.addMaterials([{ name: 'fine' }]), 1);
+  edit.abort();
+  // createScene says the same of the same mesh.
+  await assert.rejects(engine.createScene({ ...content(), meshes: [panel, short] }), /mesh 1 \(panel\): \d+ vertex bytes, expected 4 × \d+/);
+  engine.destroy();
+});
