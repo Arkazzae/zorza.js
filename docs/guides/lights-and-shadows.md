@@ -139,7 +139,7 @@ Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`)
 | `split` | `0.75` | Cascade split distribution (`0` uniform, `1` logarithmic). |
 | `blend` | `0.15` | Cross-fade fraction between adjacent cascades. |
 
-Static and dynamic instances cast shadows unless `castShadows: false`. `mask` materials alpha-test, while `blend` and `additive` never cast. Casters draw both faces so thin single-sided walls still block light. Filtering uses 9-tap 5×5 tent PCF with texel-snapped cascades to stop shimmering when the camera moves.
+Static and dynamic instances cast shadows unless `castShadows: false`. `mask` materials alpha-test, while `blend` and `additive` never cast. Casters draw both faces so thin single-sided walls still block light. Filtering uses 4-tap 3×3 tent PCF with texel-snapped cascades to stop shimmering when the camera moves. The receiver's offset towards the light (`depthBias`) grows with its slope to the light, and casters take no slope bias, so a caster nearly edge-on to the light, such as a foliage card, still shadows what stands next to it.
 
 ### Static shadow cache
 

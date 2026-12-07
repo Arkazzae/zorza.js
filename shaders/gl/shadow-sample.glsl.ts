@@ -16,14 +16,14 @@ float shadowTap(vec2 uv, vec4 rect, float page, float depth) {
   return texture(shadowAtlas, vec4(clamp(uv, rect.xy, rect.zw), page, depth));
 }
 
-// shadow-sample.wgsl.ts shadowPair: the separable [1, 3, 4, 3, 1] footprint as linear taps.
-const float SHADOW_KERNEL[7] = float[7](0.0, 1.0, 3.0, 4.0, 3.0, 1.0, 0.0);
+// shadow-sample.wgsl.ts shadowPair: the separable three-texel tent [1, 2, 1] as linear taps, 2 × 2 compare taps.
+const float SHADOW_KERNEL[5] = float[5](0.0, 1.0, 2.0, 1.0, 0.0);
 vec4 shadowPair(int pair, vec2 fraction) {
   int i = pair * 2;
   vec2 left = mix(vec2(SHADOW_KERNEL[i + 1]), vec2(SHADOW_KERNEL[i]), fraction);
   vec2 right = mix(vec2(SHADOW_KERNEL[i + 2]), vec2(SHADOW_KERNEL[i + 1]), fraction);
   vec2 weight = left + right;
-  return vec4(vec2(float(i) - 2.0) + right / weight, weight);
+  return vec4(vec2(float(i) - 1.0) + right / weight, weight);
 }
 
 // shadow-sample.wgsl.ts shadowPcf.
@@ -33,17 +33,17 @@ float shadowPcf(uint view, vec3 P) {
   vec2 grid = coord.xy * frame.shadowAtlas.x + 0.5;
   vec2 origin = floor(grid) - 0.5;
   vec2 phase = fract(grid);
-  vec4 taps[3] = vec4[3](shadowPair(0, phase), shadowPair(1, phase), shadowPair(2, phase));
+  vec4 taps[2] = vec4[2](shadowPair(0, phase), shadowPair(1, phase));
   vec4 rect = frame.shadowRects[view];
   float page = frame.shadowParams[view].x;
   float result = 0.0;
-  for (int y = 0; y < 3; y++) {
-    for (int x = 0; x < 3; x++) {
+  for (int y = 0; y < 2; y++) {
+    for (int x = 0; x < 2; x++) {
       vec2 uv = (origin + vec2(taps[x].x, taps[y].y)) * frame.shadowAtlas.y;
       result += taps[x].z * taps[y].w * shadowTap(uv, rect, page, coord.z);
     }
   }
-  return result / 144.0;
+  return result / 16.0;
 }
 
 // shadow-sample.wgsl.ts cubeFaceOf: +X −X +Y −Y +Z −Z (shadow-math.ts cubeFace).
@@ -54,10 +54,12 @@ uint cubeFaceOf(vec3 d) {
   return d.z >= 0.0 ? 4u : 5u;
 }
 
-// shadow-sample.wgsl.ts offsetLookup.
+// shadow-sample.wgsl.ts offsetLookup: towards the light by depthBias texels times the depth slope, from 1 to 4.
 float offsetLookup(uint view, vec3 P, vec3 ng, vec3 L, float texel) {
   vec4 par = frame.shadowParams[view];
-  return shadowPcf(view, P + ng * (par.z * texel) + L * (par.w * texel));
+  float nol = clamp(dot(ng, L), 0.05, 1.0);
+  float slope = clamp(sqrt(1.0 - nol * nol) / nol, 1.0, 4.0);
+  return shadowPcf(view, P + ng * (par.z * texel) + L * (par.w * texel * slope));
 }
 
 // shadow-sample.wgsl.ts localShadow: spot and point lights.

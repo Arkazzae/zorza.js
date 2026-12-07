@@ -10,7 +10,7 @@ import { createEngine, type Engine, type Scene, type SceneContent } from '../../
 import { lookAt } from '../../src/scene/camera.ts';
 import { F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { LIGHT_FLOATS, L_INFO } from '../../src/render/lights.ts';
-import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../../src/render/shadow-views.ts';
+import { SHADOW_CONSTANT_BIAS } from '../../src/render/shadow-views.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -85,7 +85,8 @@ test('webgl2 shadows: the first frame draws every active view into its tile with
   const matrices = fake.named('uniformMatrix4fv').filter(c => (c[1] as { uniform: string }).uniform === 'shadowViewProj');
   assert.ok(matrices.length >= sh.updateCount);
   for (const v of sh.updateList.subarray(0, sh.updateCount)) assert.ok(matrices.some(c => c[3] === sh.viewProjOf[v]));
-  assert.deepEqual(fake.named('polygonOffset').map(c => c.slice(1)), [[SHADOW_SLOPE_BIAS, SHADOW_CONSTANT_BIAS]]);
+  // No slope-scaled bias, as on WebGPU (shadow-pipelines.ts DEPTH_STATE): the receivers' offset scales with their slope.
+  assert.deepEqual(fake.named('polygonOffset').map(c => c.slice(1)), [[0, SHADOW_CONSTANT_BIAS]]);
   const order = fake.calls.map(c => c[0]);
   assert.ok(order.indexOf('polygonOffset') < order.lastIndexOf('drawArrays'));
   const offOff = fake.calls.findIndex(c => c[0] === 'disable' && c[1] === gl.POLYGON_OFFSET_FILL);

@@ -120,7 +120,7 @@ Ambient light (§23 A1): each scene's hemisphere (`scene.ambient`, three.js's `H
 
 ### Shadows
 
-Up to 32 shadow views allocate at scene build (1 per spot, 6 per point, N cascades for the first directional light), packed Morton-order into `depth32float` 2D-array atlases. Static casters cache in a second atlas and re-render only when a light moves past `moveThreshold` or a cascade re-fits; unchanged views encode zero passes. Receivers filter with 4-tap 3×3 tent PCF on WebGPU (9-tap 5×5 on WebGL 2 for now). View assignment, poses, cascade fits, the caster cull and which views a frame redraws are device-free (`shadow-views.ts`), shared by both renderers; the WebGL 2 one keeps no static cache (its statics are dynamic instances) and redraws a changed view alone, into a `DEPTH_COMPONENT32F` array with clip y negated so the tiles and sampling matrices are WebGPU's.
+Up to 32 shadow views allocate at scene build (1 per spot, 6 per point, N cascades for the first directional light), packed Morton-order into `depth32float` 2D-array atlases. Static casters cache in a second atlas and re-render only when a light moves past `moveThreshold` or a cascade re-fits; unchanged views encode zero passes. Receivers filter with 4-tap 3×3 tent PCF on both backends. View assignment, poses, cascade fits, the caster cull and which views a frame redraws are device-free (`shadow-views.ts`), shared by both renderers; the WebGL 2 one keeps no static cache (its statics are dynamic instances) and redraws a changed view alone, into a `DEPTH_COMPONENT32F` array with clip y negated so the tiles and sampling matrices are WebGPU's.
 
 ### Clustered lighting
 

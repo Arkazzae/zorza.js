@@ -465,7 +465,7 @@ export interface ShadowDesc {
   readonly normalBias?: number;
   /**
    * Receiver offset towards the light, in texels (default 0.5), times the surface's depth slope towards the light from 1
-   * to 4 on WebGPU. Larger values detach shadows from contacts.
+   * to 4. Larger values detach shadows from contacts.
    */
   readonly depthBias?: number;
   /** Spot and point lights: near plane of the shadow projection in metres (default 0.05). Casters nearer the light are clipped. */

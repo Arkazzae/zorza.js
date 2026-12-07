@@ -69,7 +69,7 @@ import { checkScreenParamsHook, sceneScreenHook, screenParamValues, type ScreenH
 import {
   bindGlScreen, composeGlScreenHook, createGlScreen, GL_SCREEN_ENGINE_NAMES, SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK, type GlScreen,
 } from './screen-hooks.ts';
-import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../shadow-views.ts';
+import { SHADOW_CONSTANT_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
 import { createGlEnvironmentStore, type GlEnvironmentStore } from './environments.ts';
@@ -620,9 +620,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.depthFunc(gl.GEQUAL);
       gl.depthMask(true);
       gl.enable(gl.SCISSOR_TEST);
-      // shadow-pipelines.ts DEPTH_STATE: the slope-scaled bias (GL's factor) and the constant one (units, 0).
+      // shadow-pipelines.ts DEPTH_STATE: no slope-scaled bias (GL's factor), as the receivers' offset towards the light
+      // scales with their slope (shadow-sample.glsl.ts offsetLookup), and the constant one (units, 0).
       gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(SHADOW_SLOPE_BIAS, SHADOW_CONSTANT_BIAS);
+      gl.polygonOffset(0, SHADOW_CONSTANT_BIAS);
       let page = -1, triangles = 0;
       for (let i = 0; i < sh.updateCount; i++) {
         const v = sh.updateList[i];

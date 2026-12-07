@@ -20,7 +20,7 @@ import {
   shadowDepthMorphStretchWgsl, shadowDepthMorphWgsl, shadowDepthStretchWgsl, shadowDepthWgsl, shadowTileWgsl,
 } from '../../shaders/shadow.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from './shadow-views.ts';
+import { SHADOW_CONSTANT_BIAS } from './shadow-views.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
@@ -36,7 +36,7 @@ import { isShaderDef, shaderDepthWgsl } from './material-shaders.ts';
 const VERTEX = 1;
 
 // Caster-side bias (shadow-views.ts, shared with the WebGL 2 depth pass).
-export { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS };
+export { SHADOW_CONSTANT_BIAS };
 
 export interface ShadowPipelines {
   /** Group 0 of the depth pipelines: one uniform view matrix. */
@@ -73,9 +73,9 @@ export interface ShadowPipelines {
   filledCustom: number;
 }
 
-// No slope bias on WebGPU casters: the receivers' offset towards the light scales with their slope instead
-// (shaders/shadow-sample.wgsl.ts), which a caster nearly edge-on to the light cannot push out of reach.
-// SHADOW_SLOPE_BIAS stays the WebGL 2 depth pass's until its receivers take the same offset.
+// No slope bias on the casters, on either backend: the receivers' offset towards the light scales with their slope
+// instead (shaders/shadow-sample.wgsl.ts, shaders/gl/shadow-sample.glsl.ts), which a caster nearly edge-on to the light
+// cannot push out of reach.
 const DEPTH_STATE: GPUDepthStencilState = {
   format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'greater-equal',
   depthBias: SHADOW_CONSTANT_BIAS, depthBiasSlopeScale: 0, depthBiasClamp: 0,
