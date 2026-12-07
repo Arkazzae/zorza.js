@@ -178,6 +178,15 @@ export function createMeshPicker(content: PickContentSource, options: PickOption
   return { meshes, staticCount: count, staticPlace: place, staticMesh, staticIndex, bytes };
 }
 
+/**
+ * Copies mesh `index` again from `m`, its vertices as a scene edit's vertex update leaves them (SceneEdit.updateMesh:
+ * the same vertex count, triangles and ranges), when the mesh takes part; its tree is built again. No-op otherwise.
+ */
+export function updatePickMesh(p: MeshPicker, index: number, m: PickMeshSource): void {
+  if (!(index >= 0 && index < p.meshes.length) || p.meshes[index] === null) return;
+  (p.meshes as (PickMesh | null)[])[index] = copyMesh(m, `pick: mesh ${index} (${m.name})`);
+}
+
 function copyMesh(m: PickMeshSource, where: string): PickMesh {
   const vc = m.vertexCount;
   const half = 12; // the static layout's 24 B in u16 units

@@ -61,6 +61,8 @@ export function prepareStatics(
   // The content meshes as the edit leaves them, by content index.
   const content: MeshDesc[] = Array.from({ length: Math.max(edits.meshes.length, meshes.first + meshes.descs.length) },
     (_, i) => edits.meshes[i] ?? (i >= meshes.first && i < meshes.first + meshes.descs.length ? meshes.descs[i - meshes.first] : undefined)!);
+  // A mesh this plan updates is merged as the update leaves it (EditPlan.addStatics), with the submeshes it keeps.
+  for (const u of plan.updateMeshes) if (content[u.index] !== undefined) content[u.index] = { ...u.desc, submeshes: content[u.index].submeshes };
   const arenaOf = (c: number): number => (c >= meshes.first && c < meshes.first + meshes.descs.length
     ? scene.arena.submeshCount.length + (c - meshes.first) : edits.meshArena[c] ?? -1);
   const added = descs.map((d, k) => {

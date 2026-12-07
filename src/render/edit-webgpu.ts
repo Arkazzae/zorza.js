@@ -30,6 +30,7 @@ import { fail } from '../core/assert.ts';
 import { prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
 import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
 import { forgetMesh } from './dynamic-draws.ts';
+import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
@@ -47,7 +48,7 @@ import { hookMeshProblem } from './hook-streams.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
-  'addTextures', 'release.textures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'addStatics', 'removeStatics',
+  'addTextures', 'release.textures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'updateMeshes', 'addStatics', 'removeStatics',
 ];
 
 export interface WebGpuPreparedEdit extends PreparedEdit {
@@ -63,6 +64,8 @@ export interface WebGpuPreparedEdit extends PreparedEdit {
   readonly statics: PreparedStatics | null;
   /** When the materials grow, every other chunk's bundles recorded again with their groups (edit-grow.ts). */
   readonly regrown: readonly RegrownChunk[];
+  /** The writes of the plan's vertex updates (edit-updates.ts), made at the publish point. */
+  readonly updates: readonly VertexWrite[];
 }
 
 const clonePool = (p: ArenaPool): ArenaPool => ({
@@ -361,9 +364,11 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
   checkApplied(plan, WEBGPU_EDIT_FIELDS, 'WebGPU');
   const mem = createMemory(scene.mem);
   try {
+    // The vertex updates' writes, found first: an update this backend cannot apply fails before any GPU work.
+    const updates = prepareVertexUpdates(r, scene, plan);
     const added = addedTextures(plan);
     const made = added.descs.length > 0 ? await uploadTextures(r.device, mem, r.mips, added.descs, r.knobs.textureMaxSize) : [];
-    let uploadBytes = 0;
+    let uploadBytes = updates.bytes;
     for (const t of made) uploadBytes += uploadedTextureBytes(t.format, t.width, t.height, t.mipLevelCount);
     const textures = made.map((texture, k) => ({ index: added.indices[k], texture, desc: added.descs[k] }));
     const materials = await prepareMaterials(r, scene, plan, mem, textures);
@@ -384,7 +389,7 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     }
     // A grown set's groups are new objects: every chunk the statics did not record is recorded again with them.
     const regrown = materials === null || materials.grown === null ? [] : encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []));
-    return { uploadBytes, mem, textures, materials, meshes, statics, regrown };
+    return { uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes };
   } catch (e) {
     releaseScope(mem);
     throw e;
@@ -460,6 +465,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     }
   }
   publishMeshes(scene, prepared.meshes);
+  publishVertexUpdates(r, scene, prepared.updates, plan);
   if (prepared.statics !== null) publishStatics(r, scene, prepared.statics);
   // A released mesh is one nothing draws or spawns any more: its content index leaves the scene, and the arena index and
   // rows of one an edit added are free for the edits after this one (the build's stay).
