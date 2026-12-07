@@ -1,0 +1,118 @@
+// Portable hooks (RFC 20 rung 1) on the CPU: what src/render/wgsl-subset.ts refuses, naming the hook, the line and the
+// column, and what src/render/gl/wgsl-glsl.ts writes for the cases GLSL ES 3.00 treats otherwise. examples/hook-check
+// runs each translation against WebGPU on a GPU.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+
+import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
+import { checkHook } from '../../src/render/wgsl-subset.ts';
+
+const ENV = `
+struct Params { scale: vec4f }
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+`;
+const check = (source: string, environment = ENV) => checkHook({ name: 'h', source, environment });
+const glsl = (source: string): string => hookGlsl(check(source));
+
+test('each construct outside the RFC\'s subset is refused at its line and column', () => {
+  const refused: [string, RegExp][] = [
+    ['fn f() -> f32 {\n  let x: f16 = 1.0h;\n  return 1.0;\n}', /hook h: 2:10: f16 is not portable/],
+    ['fn f(p: ptr<function, f32>) {}', /1:9: pointers are not portable/],
+    ['fn f() {\n  var a: atomic<u32>;\n}', /2:10: atomics are not portable/],
+    ['fn f() { var a: array<f32>; }', /1:17: runtime-sized arrays are not portable/],
+    ['fn f() -> f32 { return g(); }\nfn g() -> f32 { return f(); }', /recursion is not portable: f → g → f/],
+    ['fn f() {\n  discard;\n}', /2:3: discard is not portable/],
+    ['fn f() -> vec4f { return textureGather(0, tex, samp, vec2f(0.0)); }', /1:26: textureGather has no portable form/],
+    ['fn f() -> f32 { return textureSampleCompare(tex, samp, vec2f(0.0), 0.5); }', /comparison sampling has no portable form/],
+    ['fn f() -> u32 { return pack4x8unorm(vec4f(0.0)); }', /4 × 8 pack ops have no portable form/],
+    ['fn f() { workgroupBarrier(); }', /workgroup operations are compute only/],
+    ['var<workgroup> w: f32;', /1:1: workgroup variables are compute only/],
+    ['fn f() -> f32 { return subgroupAdd(1.0); }', /subgroup operations are not portable/],
+    ['@group(0) @binding(3) var t2: texture_depth_2d;', /depth textures are not portable/],
+    ['fn f() -> i32 { let a = 3; return a / 0; }', /1:39: integer division by a constant zero is an error in WGSL/],
+    ['fn f() { let filter = 1.0; }', /1:14: 'filter' is a word WGSL reserves/],
+    ['@group(0) @binding(4) var<uniform> extra: Params;', /a hook declares no uniform buffers: the engine's environment declares them/],
+    ['fn f() { loop { continuing { } } }', /continuing blocks are not portable/],
+    ['fn f() -> f32 { return 1.0 + 1u; }', /1:24: \+ mixes abstract-float and u32/],
+    ['fn f() -> f32 { let x = 1; return x * 2.0; }', /\* mixes i32 and abstract-float/],
+    ['fn f() -> vec2f { var v = vec2f(1.0); v.xy = vec2f(2.0); return v; }', /WGSL assigns one vector component at a time/],
+    ['fn f() { let x = 1; x = 2; }', /'x' is not a var/],
+    ['fn f() -> f32 { return modf(1.5).fract; }', /modf returns a struct, which is not portable yet/],
+    ['@vertex fn f() {}', /a hook function takes no @vertex/],
+    ['enable f16;', /'enable' directives are not portable/],
+  ];
+  for (const [src, want] of refused) assert.throws(() => check(src), want, src);
+});
+
+test('abstract literals take the type of what they meet, and i32 or f32 where they meet nothing typed', () => {
+  const out = glsl(`fn f(x: f32, n: u32) -> vec4f {
+  let a = 1;
+  let b = 2.5;
+  let c = max(x, 0) + vec3(0, 1, 0).y * x;
+  let d = n + 1;
+  return vec4f(c, f32(a), b, f32(d));
+}`);
+  assert.match(out, /int a = 1;/);
+  assert.match(out, /float b = 2\.5;/);
+  assert.match(out, /max\(x, 0\.0\) \+ \(vec3\(0\.0, 1\.0, 0\.0\)\.y \* x\)/);
+  assert.match(out, /uint d = \(n \+ 1u\);/);
+});
+
+test('the GLSL keeps WGSL\'s results where GLSL ES 3.00 differs', () => {
+  const out = glsl(`fn f(x: vec4f, i: i32, u: u32, k: u32) -> vec4f {
+  var a = array<f32, 3>(1.0, 2.0, 3.0);
+  let r = x % vec4f(2.0);
+  let q = i / i32(u);
+  let s = u << k;
+  let lt = x < vec4f(0.5);
+  let sel = select(vec2i(1), vec2i(2), lt.xy);
+  let t = round(x.x) + fma(x.y, x.z, x.w) + dpdy(x.x);
+  var z: vec3f;
+  return vec4f(r.x + a[i] + f32(q + sel.x) + t + z.x, f32(s), f32(countOneBits(u)), 0.0);
+}`);
+  assert.match(out, /vec4 wgsl_rem_vec4\(vec4 a, vec4 b\) \{ return a - b \* trunc\(a \/ b\); \}/);
+  assert.match(out, /int wgsl_div_int\(int a, int b\) \{\n {2}if \(b == 0 \|\| \(a == \(-2147483647 - 1\) && b == -1\)\) return a;/);
+  assert.match(out, /\(u << \(k & 31u\)\)/);
+  assert.match(out, /bvec4 lt = lessThan\(x, vec4\(0\.5\)\);/);
+  assert.match(out, /wgsl_select_ivec2\(ivec2\(1\), ivec2\(2\), lt\.xy\)/);
+  assert.match(out, /roundEven\(x\.x\)/);
+  assert.match(out, /\(x\.y \* x\.z \+ x\.w\)/);
+  assert.match(out, /\(-dFdy\(x\.x\)\)/);
+  assert.match(out, /a\[min\(uint\(i\), 2u\)\]/);
+  assert.match(out, /vec3 z = vec3\(0\.0\);/, 'a var without a value starts at zero');
+  assert.match(out, /uint wgsl_countOneBits_uint\(uint x\)/);
+});
+
+test('textures map to GLSL samplers: the sampler argument goes, a layer joins the coordinates', () => {
+  const out = hookGlsl(checkHook({
+    name: 'h', environment: `${ENV}@group(0) @binding(5) var layers: texture_2d_array<f32>;`,
+    source: `fn f(uv: vec2f, l: i32) -> vec4f {
+  return textureSample(tex, samp, uv) + textureSampleLevel(layers, samp, uv, l, 0.0) + textureLoad(tex, vec2u(1u, 2u), 0) + vec4f(vec2f(textureDimensions(tex)), 0.0, 0.0);
+}`,
+  }), { environment: true });
+  assert.match(out, /texture\(tex, uv\)/);
+  assert.match(out, /textureLod\(layers, vec3\(uv, float\(l\)\), 0\.0\)/);
+  assert.match(out, /texelFetch\(tex, ivec2\(uvec2\(1u, 2u\)\), 0\)/);
+  assert.match(out, /uvec2\(textureSize\(tex, 0\)\)/);
+  assert.match(out, /uniform highp sampler2D tex;/);
+  assert.doesNotMatch(out, /\bsamp\b/, 'no sampler in GLSL');
+  assert.match(out, /layout\(std140\) uniform ParamsBlock \{\n {2}vec4 scale;\n\} params;/);
+});
+
+test('names GLSL reserves get a suffix, consistently; the environment\'s names stay', () => {
+  const out = glsl(`fn input(output: f32) -> f32 { let sample = output * params.scale.x; return sample; }
+fn f(x: f32) -> f32 { let gl_y = input(x); let a__b = gl_y; return a__b; }`);
+  assert.match(out, /float input_\(float output_\)/);
+  assert.match(out, /float sample_ = \(output_ \* params\.scale\.x\);/);
+  assert.match(out, /float wgl_y = input_\(x\);/);
+  assert.match(out, /float a_u_b = wgl_y;/);
+  assert.doesNotMatch(out, /struct Params/, 'the environment is the engine\'s to declare');
+});
+
+test('functions may call ones declared below them: prototypes come first', () => {
+  const out = glsl('fn f() -> f32 { return g(2.0); }\nfn g(x: f32) -> f32 { return x * 2.0; }');
+  assert.ok(out.indexOf('float g(float x);') < out.indexOf('float f()\n'));
+});
