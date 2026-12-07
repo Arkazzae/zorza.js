@@ -3,9 +3,11 @@
 // material keeps lighting, shadows, instancing and batching, and its pipelines are the engine's forward and depth
 // ones with the hook's functions composed in, numbered in the custom range of §20 (forward-variants.ts customIndex).
 //
-// A hook's WGSL declares either or both of
+// A hook's WGSL declares any of
 //   fn vertex(v: VertexHookIn) -> VertexHookOut      model space after skinning: move the position, turn the frame
 //   fn surface(s: SurfaceHookIn) -> SurfaceHookIn    the surface before lighting (and before a mask's alpha test)
+//   fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f   what one light reflects towards the eye, in place of the
+//                                                    engine's BRDF term in both light loops (LIGHT_HOOK_IN)
 // with any helpers. HOOK_ENVIRONMENT declares their structs. The source keeps to the portable subset
 // (wgsl-subset.ts), so the WebGL 2 renderer can run it translated (gl/wgsl-glsl.ts); a WGSL compile of it on the
 // device (checkHookCompiles) reports what WebGPU refuses besides, at the hook's own lines.
@@ -30,6 +32,23 @@ struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f,
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
 struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32, user: vec3f${fields} }
 `;
+}
+
+/**
+ * The struct a light hook takes for each light that reaches the surface (N·L > 0, in range, its channel the
+ * instance's), in world space: `direction` towards the light, `view` towards the eye, the shading `normal`, their
+ * cosines `NoL` and `NoV`, the light's `color` at the surface (colour × intensity × attenuation × spot × layer, without
+ * shadow), its `shadow` (1 lit, 0 shadowed) and `brdf`, the engine's own BRDF term for it (diffuse and specular), so
+ * `l.brdf * (l.color * l.shadow)` is what the engine adds. Declared in the environment of a hook that declares `light`.
+ */
+export const LIGHT_HOOK_IN: string = 'struct LightHookIn { direction: vec3f, view: vec3f, normal: vec3f, NoL: f32, NoV: f32, color: vec3f, shadow: f32, brdf: vec3f }\n';
+
+/**
+ * Whether a hook's environment declares LightHookIn: its source names `fn light` (checking and composing ask the same
+ * question of the same text, so a hook checked with the struct is composed with it).
+ */
+function declaresLight(source: string): boolean {
+  return /\bfn\s+light\b/.test(source);
 }
 
 /** A hook parameter's type: one to four floats. */
@@ -95,7 +114,9 @@ const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
  */
 export function hookEnvironment(
   params: readonly HookParam[], attributes: readonly HookAttribute[] = [], instance: readonly HookParam[] = [], textures: readonly string[] = [],
+  light = false,
 ): string {
+  if (light) return `${hookEnvironment(params, attributes, instance, textures)}${LIGHT_HOOK_IN}`;
   if (params.length === 0 && attributes.length === 0 && instance.length === 0 && textures.length === 0) return HOOK_ENVIRONMENT;
   let structs = '', fields = '';
   if (params.length > 0) {
@@ -119,7 +140,7 @@ export function hookEnvironment(
 export interface HookDesc {
   /** Unique in the engine: materials name it (MaterialDesc.hook). */
   readonly name: string;
-  /** WGSL declaring `fn vertex` and/or `fn surface`, and their helpers. */
+  /** WGSL declaring any of `fn vertex`, `fn surface` and `fn light`, and their helpers. */
   readonly wgsl: string;
   /**
    * How far the vertex hook moves a vertex from where the mesh puts it, in the mesh's units at scale 1: the engine
@@ -164,6 +185,8 @@ export interface HookDef {
   readonly wgsl: string;
   readonly vertex: boolean;
   readonly surface: boolean;
+  /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
+  readonly light: boolean;
   readonly maxDisplacement: number;
   readonly castShadows: boolean;
   /** The declared parameters, packed (empty: the hook has none, and its materials no hook block). */
@@ -197,11 +220,11 @@ export function createHookRegistry(): HookRegistry {
 }
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'HookParams', 'HookAttributes', 'HookInstance'];
+const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'LightHookIn', 'HookParams', 'HookAttributes', 'HookInstance'];
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
 const COMPOSED_NAMES = [
   'hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', 'hookAttributesOf', 'HookAttrIn',
-  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler',
+  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler', 'hookLightApply', 'hookLightSurface',
   ...ENV_STRUCTS,
 ];
 
@@ -294,7 +317,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   }
   const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS);
   const textures = checkTextureNames(d.name, d.textures, engineNames);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures) });
+  const light = declaresLight(d.wgsl);
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures, light) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
     if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
@@ -302,8 +326,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     }
   }
   const fn = (n: string): FnDecl | undefined => own.find((x): x is FnDecl => x.kind === 'fn' && x.name === n);
-  const vertex = fn('vertex'), surface = fn('surface');
-  if (vertex === undefined && surface === undefined) fail(`hook ${d.name}: declares neither fn vertex nor fn surface`);
+  const vertex = fn('vertex'), surface = fn('surface'), lightFn = fn('light');
+  if (vertex === undefined && surface === undefined && lightFn === undefined) fail(`hook ${d.name}: declares none of fn vertex, fn surface and fn light`);
   const struct = (n: string): WType => (module.decls.find((x) => x.kind === 'struct' && x.name === n) as { type: WType }).type;
   const signature = (f: FnDecl, arg: string, ret: string): void => {
     if (f.params.length !== 1 || !sameType(f.params[0].type, struct(arg)) || !sameType(f.ret, struct(ret))) {
@@ -312,6 +336,13 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   };
   if (vertex !== undefined) signature(vertex, 'VertexHookIn', 'VertexHookOut');
   if (surface !== undefined) signature(surface, 'SurfaceHookIn', 'SurfaceHookIn');
+  if (lightFn !== undefined) {
+    const f = lightFn;
+    if (f.params.length !== 2 || !sameType(f.params[0].type, struct('SurfaceHookIn')) || !sameType(f.params[1].type, struct('LightHookIn'))
+      || !sameType(f.ret, { k: 'vec', n: 3, s: 'f32' })) {
+      fail(`hook ${d.name}: ${f.pos.line}:${f.pos.col}: light must be fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f, not (${f.params.map((p) => typeName(p.type)).join(', ')}) -> ${typeName(f.ret)}`);
+    }
+  }
   let maxDisplacement = 0;
   if (vertex !== undefined) {
     if (!(typeof d.maxDisplacement === 'number' && Number.isFinite(d.maxDisplacement) && d.maxDisplacement >= 0)) {
@@ -321,12 +352,12 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   } else if (d.maxDisplacement !== undefined) fail(`hook ${d.name}: maxDisplacement belongs to a vertex hook`);
   if (d.castShadows !== undefined && typeof d.castShadows !== 'boolean') fail(`hook ${d.name}: castShadows must be a boolean`);
   const instanceBlocks = instance.length === 0 ? 0 : ((instance[instance.length - 1].offset + instance[instance.length - 1].width + 3) >> 2);
-  // A surface hook's attributes and instance fields reach the fragment stage through varyings of their own.
-  if (surface !== undefined && attributes.length + instanceBlocks > MAX_HOOK_VARYINGS) {
-    fail(`hook ${d.name}: a surface hook gets its attributes and instance fields through at most ${MAX_HOOK_VARYINGS} varyings (one an attribute, one each vec4f of fields); it needs ${attributes.length + instanceBlocks}`);
+  // A surface or light hook's attributes and instance fields reach the fragment stage through varyings of their own.
+  if ((surface !== undefined || lightFn !== undefined) && attributes.length + instanceBlocks > MAX_HOOK_VARYINGS) {
+    fail(`hook ${d.name}: a ${surface !== undefined ? 'surface' : 'light'} hook gets its attributes and instance fields through at most ${MAX_HOOK_VARYINGS} varyings (one an attribute, one each vec4f of fields); it needs ${attributes.length + instanceBlocks}`);
   }
   return {
-    name: d.name, wgsl: d.wgsl, vertex: vertex !== undefined, surface: surface !== undefined, maxDisplacement,
+    name: d.name, wgsl: d.wgsl, vertex: vertex !== undefined, surface: surface !== undefined, light: lightFn !== undefined, maxDisplacement,
     castShadows: d.castShadows === true, params, attributes, attributeStride: attributes.reduce((n, a) => n + a.width * 4, 0), instance, instanceBlocks, textures,
     module,
   };
@@ -369,7 +400,7 @@ export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], eng
 export async function checkHookCompiles(
   device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures'>,
 ): Promise<void> {
-  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures);
+  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl));
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
@@ -438,7 +469,7 @@ const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
  */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
   const params = def.params.length > 0, attributes = def.attributes.length > 0, instance = def.instance.length > 0;
-  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures)}${def.wgsl}\n
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures, declaresLight(def.wgsl))}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));
@@ -491,11 +522,13 @@ fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f${ext
 }
 `;
   }
+  // What a surface or light hook sees of the fragment's surface s0.
+  const surfaceIn = `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}${attributes ? `, HookAttributes(${def.attributes.map((_, k) => `in.hookAttr${k}`).join(', ')})` : ''}${instance ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `in.hookInst${k}`).join(', ')})` : ''})`;
   if (def.surface && surfaceApply) {
     // The hook's results replace the surface's; roughness and metallic are kept in range as sampleSurface keeps them.
     text += `
 fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
-  let h = surface(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}${attributes ? `, HookAttributes(${def.attributes.map((_, k) => `in.hookAttr${k}`).join(', ')})` : ''}${instance ? `, hookInstanceOf(${Array.from({ length: def.instanceBlocks }, (_, k) => `in.hookInst${k}`).join(', ')})` : ''}));
+  let h = surface(${surfaceIn});
   var s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -508,28 +541,62 @@ fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
 }
 `;
   }
+  if (def.light && surfaceApply) {
+    // shadeSurface builds the surface once and calls the hook through hookLightApply: inside the light loops a local
+    // named light (the light's record) hides the hook's function.
+    text += `
+fn hookLightSurface(in: VsOut, s0: Surface) -> SurfaceHookIn {
+  return ${surfaceIn};
+}
+fn hookLightApply(s: SurfaceHookIn, l: LightHookIn) -> vec3f {
+  return light(s, l);
+}
+`;
+  }
   return text;
+}
+
+/** shadeSurface's line before its light loops, where the surface a light hook sees is built. */
+export const FORWARD_LIGHTS_ANCHOR: string = '  var direct = vec3f(0.0);\n';
+/**
+ * The end of each light loop of shadeSurface (point and spot lights, then directional lights): the shadow lookup and
+ * the line adding the BRDF term × radiance, brdf or the specular text's brdfSpecular. A light hook takes the term's
+ * place, with the shadow apart from the radiance.
+ */
+export const FORWARD_LIGHT_TERM: RegExp = /    if \(light\.info\.z != 0u\) \{ radiance \*= (.+?); \}\n    direct \+= (brdf(?:Specular)?\(.+?\)) \* radiance;/g;
+
+/** The forward text with both light loops calling the light hook (count-checked as the anchors are). */
+function withLightHook(text: string): string {
+  const n = text.match(FORWARD_LIGHT_TERM)?.length ?? 0;
+  if (n !== 2) fail(`hooks: the light loops: the engine's shader has the light term ${n} times, not 2; hooks.ts and the shader disagree`);
+  text = text.replace(FORWARD_LIGHT_TERM, `    var hookShadow = 1.0;
+    if (light.info.z != 0u) { hookShadow = $1; }
+    direct += hookLightApply(hookSurf, LightHookIn(L, V, N, NoL, NoV, radiance, hookShadow, $2));`);
+  return replaceAll(text, FORWARD_LIGHTS_ANCHOR, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`, 1, 'shadeSurface');
 }
 
 /**
  * A forward module (shaders/forward.wgsl.ts forwardModuleWgsl of a word's module features) with the hook composed:
  * the vertex hook between skinning and finishVertex in vs_static and vs_skinned, the surface hook right after
- * sampleSurface in each fragment entry point (before a mask's test or a blend's premultiply).
+ * sampleSurface in each fragment entry point (before a mask's test or a blend's premultiply), the light hook in place
+ * of the BRDF term at the end of both light loops of shadeSurface. A hook without one of them leaves its place as it is.
  */
 export function hookForwardWgsl(module: string, def: HookDef): string {
   let text = module;
   const attributes = def.attributes.length > 0, instance = def.instance.length > 0;
   // A surface hook's attributes and instance fields reach the fragment stage through varyings the vertex entry points
   // write; the fields' stride is the frame's (shadowAtlas.z, which no other text reads; instance-fields.ts).
-  const varied = def.surface && (attributes || instance);
+  // The fragment stage reads the hook's inputs when it has a surface or a light hook.
+  const fragment = def.surface || def.light;
+  const varied = fragment && (attributes || instance);
   if (def.vertex || varied) {
     const params = def.params.length > 0 ? ', hookParamsOf(f.inst.material, frame.counts.w)' : '';
     const fields = instance ? ', hookInstanceAt(f.inst.transform, u32(frame.shadowAtlas.z))' : '';
     const apply = def.vertex ? `let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst)${params}${attributes ? ', hookAttributesOf(ha)' : ''}${fields});\n  ` : '';
     const finish = `finishVertex(f, ${def.vertex ? 'hooked.position, hooked.normal, hooked.tangent' : 'local, n, t'}, select(-1.0, 1.0, v.position.w > 0.5), v.uv)`;
     const writes = [
-      ...(def.surface ? def.attributes.map((_, k) => `  o.hookAttr${k} = ha.a${k};`) : []),
-      ...(def.surface ? Array.from({ length: def.instanceBlocks }, (_, k) => `  o.hookInst${k} = hookInstanceBlock(f.inst.transform, u32(frame.shadowAtlas.z), ${k}u);`) : []),
+      ...(fragment ? def.attributes.map((_, k) => `  o.hookAttr${k} = ha.a${k};`) : []),
+      ...(fragment ? Array.from({ length: def.instanceBlocks }, (_, k) => `  o.hookInst${k} = hookInstanceBlock(f.inst.transform, u32(frame.shadowAtlas.z), ${k}u);`) : []),
     ];
     const body = varied ? `${apply}var o = ${finish};\n${writes.join('\n')}\n  return o;` : `${apply}return ${finish};`;
     text = replaceAll(text, FORWARD_VERTEX_ANCHOR, body, 2, 'the forward vertex entry points');
@@ -538,7 +605,7 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
     text = withAttributeInputs(text, FORWARD_STATIC_ENTRY, 'vs_static');
     text = withAttributeInputs(text, FORWARD_SKINNED_ENTRY, 'vs_skinned');
   }
-  if (def.surface) {
+  if (fragment) {
     // The user values reach the fragment stage as a flat varying of their own (location 8: the engine's take 0–7), and
     // the attributes as interpolated ones from HOOK_ATTRIBUTE_VARYING.
     const varyings = [
@@ -548,8 +615,9 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
     ];
     text = replaceAll(text, FORWARD_VARYING_ANCHOR, `${FORWARD_VARYING_ANCHOR}\n${varyings.join('\n')}`, 1, 'the forward varyings');
     text = replaceAll(text, FORWARD_IDS_ANCHOR, `${FORWARD_IDS_ANCHOR}\n  o.hookUser = hookUserOf(inst);`, 1, 'finishVertex');
-    text = replaceAll(text, FORWARD_SURFACE_ANCHOR, 'let s = hookSurfaceApply(in, sampleSurface(in, front));', 3, 'the forward fragment entry points');
   }
+  if (def.surface) text = replaceAll(text, FORWARD_SURFACE_ANCHOR, 'let s = hookSurfaceApply(in, sampleSurface(in, front));', 3, 'the forward fragment entry points');
+  if (def.light) text = withLightHook(text);
   return text + hookText(def, 'frame.time.x', true);
 }
 

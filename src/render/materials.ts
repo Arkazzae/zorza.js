@@ -976,6 +976,8 @@ export interface MaterialHook {
   readonly id: number;
   readonly castShadows: boolean;
   readonly vertex: boolean;
+  /** It declares `fn light` (hooks.ts HookDef.light), which an unlit material has no light loops for. */
+  readonly light?: boolean;
   readonly params: readonly HookParam[];
   readonly textures: readonly string[];
 }
@@ -1052,6 +1054,7 @@ function hookId(m: MaterialDesc, i: number, features: number, hooks: ReadonlyMap
   if (def === undefined) fail(`${where}: hook '${m.hook}' is not one of the scene's hooks (SceneOptions.hooks)`);
   if (features & FEATURE_ADDITIVE) fail(`${where}: hook '${m.hook}': an additive material cannot take a hook yet`);
   if (features & FEATURE_GLASS) fail(`${where}: hook '${m.hook}': a glass material cannot take a hook yet`);
+  if (def.light === true && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' has a light function, and an unlit material draws its base colour without lights`);
   return def.id;
 }
 

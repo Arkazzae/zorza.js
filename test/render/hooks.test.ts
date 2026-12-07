@@ -23,7 +23,7 @@ const TINT = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base 
 const def = (wgsl: string, extra: Partial<HookDef> = {}): HookDef => ({ id: 1, ...checkHookDesc({ name: 'h', wgsl, maxDisplacement: wgsl.includes('fn vertex') ? 0.1 : undefined }, NAMES), ...extra });
 
 test('a hook declares vertex or surface with the fixed signatures; a vertex hook says how far it moves a vertex', () => {
-  assert.throws(() => checkHookDesc({ name: 'h', wgsl: 'fn helper() -> f32 { return 1.0; }' }, NAMES), /hook h: declares neither fn vertex nor fn surface/);
+  assert.throws(() => checkHookDesc({ name: 'h', wgsl: 'fn helper() -> f32 { return 1.0; }' }, NAMES), /hook h: declares none of fn vertex, fn surface and fn light/);
   assert.throws(() => checkHookDesc({ name: 'h', wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookIn { return v; }', maxDisplacement: 0 }, NAMES),
     /hook h: 1:1: vertex must be fn vertex\(v: VertexHookIn\) -> VertexHookOut, not \(VertexHookIn\) -> VertexHookIn/);
   assert.throws(() => checkHookDesc({ name: 'h', wgsl: SWAY }, NAMES), /a vertex hook needs maxDisplacement/);
