@@ -6,7 +6,7 @@
 import type { Scene } from '../../src/engine.ts';
 
 export async function showShadowAtlas(scene: Scene, which: 'live' | 'cache'): Promise<void> {
-  // The atlas is the WebGPU renderer's; the WebGL 2 one draws no shadows yet.
+  // Reads the WebGPU renderer's atlases; the WebGL 2 one (gl/shadows.ts) is not read back here.
   if (scene.internal.backend !== 'webgpu') return;
   const sh = scene.internal.shadows;
   const texture = which === 'cache' ? sh.cache : sh.live;

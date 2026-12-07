@@ -18,6 +18,8 @@
 //   scene=unlit   unlit materials and vertex colours in every pipeline state they use, under a shadowed spot
 //   scene=compat  the WebGPU / WebGL 2 comparison fixture: unlit only; corners, mirrors, culling, depth, mask, blend
 //   scene=compat-lit only=0,2   its lit twin: lights one per layer, no shadows; only= keeps the listed layers
+//   scene=compat-shadows only=0   its shadowed twin: a point, a spot and a cascaded sun, one per layer, over lopsided
+//                 casters (a wrongly placed or flipped tile moves a shadow); only= as above
 //   scene=morph   morph targets: static instances with fixed weights, spawned ones with animated weights, a skinned
 //                 and morphed capsule, under a shadowed spot
 //   scene=specular   KHR_materials_specular in every pipeline state it uses, under a shadowed spot
@@ -126,6 +128,7 @@ import { buildWaterScene } from '../shared/scene-water.ts';
 import { buildDaylightScene } from '../shared/scene-daylight.ts';
 import { buildCompatScene } from '../shared/scene-compat.ts';
 import { buildCompatLitScene } from '../shared/scene-compat-lit.ts';
+import { buildCompatShadowsScene } from '../shared/scene-compat-shadows.ts';
 import { showShadowAtlas } from '../shared/shadow-debug.ts';
 import type { DemoScene } from '../shared/content.ts';
 
@@ -234,6 +237,7 @@ async function main(): Promise<void> {
     ['stress', buildStressScene],
     ['compat', buildCompatScene],
     ['compat-lit', () => buildCompatLitScene(params.get('only'))],
+    ['compat-shadows', () => buildCompatShadowsScene(params.get('only'))],
     ['normals', buildNormalsScene],
     ['static10k', buildStatic10kScene],
     ['instances100k', buildInstances100kScene],

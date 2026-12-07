@@ -8,9 +8,10 @@
 // Statics are spawned into the dynamic set, every one of them (the WebGPU scene does this for statics whose
 // material reads the scene colour): the GL renderer has no static chunks yet, so they cull and draw per instance.
 // The lights are a table of the same records (lights.ts), rewritten in the dirty range a frame finds; the ambient
-// cube is filled on the CPU (environment.ts here). Content this renderer cannot draw yet fails here, at load, naming
-// what and where (programs.ts unsupportedFeatures): shadows, morph targets, fog, secondary UVs, lightmaps, particles,
-// and the material features unsupportedFeatures lists.
+// cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
+// (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
+// fails here, at load, naming what and where (programs.ts unsupportedFeatures): morph targets, fog, secondary UVs,
+// lightmaps, particles, and the material features unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -32,6 +33,7 @@ import {
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
 import { forwardVariantsFor, type FeatureTable } from '../forward-variants.ts';
+import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { staticAxes } from '../static-merge.ts';
 import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
@@ -39,6 +41,7 @@ import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import { ensureVariant, unsupportedFeatures, type GlPrograms, type GlVariant } from './programs.ts';
+import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
 
@@ -61,6 +64,8 @@ export interface GlSceneHost {
   readonly mem: GpuMemory;
   /** Largest texture side (tier, and the context's limit). */
   readonly textureMaxSize: number;
+  /** The tier's knobs, shadowMapSize within the context's limit: the shadow views and atlas (shadows.ts). */
+  readonly knobs: QualityKnobs;
   /** MAX_TEXTURE_SIZE of the context: the most rows a table can have. */
   readonly maxTableRows: number;
   /** Anisotropy of the tier, applied when EXT_texture_filter_anisotropic is offered. */
@@ -82,6 +87,8 @@ export interface GlRenderScene {
   readonly dynamic: DynamicSet<GlDynamicStores>;
   /** The records and their table (4 texels a light, RGBA32UI: the records mix f32 and u32 words). */
   readonly lights: LightList<GlTable>;
+  /** Shadow views, atlas and their per-frame state. */
+  readonly shadows: GlShadows;
   /** The light culling mode Scene.lightCulling reads and writes: the GL programs always walk the flat list. */
   readonly clusters: { mode: LightCulling };
   readonly layers: Float32Array;
@@ -124,9 +131,6 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
     if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);
   }
   if (content.lightmaps) fail(`createScene: the content has lightmaps, ${GL_REFUSES}`);
-  for (const [i, l] of content.lights.entries()) {
-    if (l.castShadows) fail(`createScene: light ${i} (${l.kind}) casts shadows, ${GL_REFUSES}`);
-  }
 }
 
 const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | 'RG8' | 'RGBA8', format: 'RGBA' | 'RG', bytes: number]>> = {
@@ -314,9 +318,12 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
     listed.some(l => l !== 0) ? { arena, listed } : null,
   );
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, content.statics.map((_, i) => i));
+  // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
+  const shadows = createGlShadows(host.record, mem, host.knobs, lights);
+  bindGlShadows(host.record, mem, shadows, dynamic, arena, spawned, host.maxTableRows);
 
   return {
-    backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights,
+    backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights, shadows,
     clusters: { mode: opts.lightCulling ?? 'auto' }, layers: new Float32Array(LIGHT_LAYERS).fill(1),
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,

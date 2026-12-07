@@ -20,6 +20,7 @@ import {
   shadowDepthMorphStretchWgsl, shadowDepthMorphWgsl, shadowDepthStretchWgsl, shadowDepthWgsl, shadowTileWgsl,
 } from '../../shaders/shadow.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from './shadow-views.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
@@ -30,13 +31,8 @@ import {
 
 const VERTEX = 1;
 
-/**
- * Caster-side bias. Slope scale in units of the primitive's depth slope per
- * texel; with a 5×5 PCF kernel the receiver also compares against texels up
- * to 2.5 texels away, which the receiver offsets (shadowParams) cover.
- */
-export const SHADOW_SLOPE_BIAS = -1.5;
-export const SHADOW_CONSTANT_BIAS = 0;
+// Caster-side bias (shadow-views.ts, shared with the WebGL 2 depth pass).
+export { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS };
 
 export interface ShadowPipelines {
   /** Group 0 of the depth pipelines: one uniform view matrix. */

@@ -1,6 +1,5 @@
 // `scene=compat-lit`: the backend comparison fixture for lit surfaces (docs/development/plan-0.6.0.md, milestone 4),
-// drawn the same on WebGPU and WebGL 2 (backend=webgpu|webgl2). No shadows, which the WebGL 2 renderer does not draw
-// yet. Each term of the shading has a light of its own, so a disagreement can be narrowed down:
+// drawn the same on WebGPU and WebGL 2 (backend=webgpu|webgl2). No shadows: compat-shadows is its shadowed twin. Each term of the shading has a light of its own, so a disagreement can be narrowed down:
 //   layer 0   a directional light, warm, from the upper right
 //   layer 1   a point light between the spheres, on light channel 1 only: the box at the right (light mask 1) gets none
 //   layer 2   a cool spot on the floor at the left

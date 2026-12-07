@@ -6,9 +6,10 @@
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
 // Lit surfaces take the scene's lights (the flat walk) and the default studio environment, whose cube and the
-// scenes' ambient cubes gl/environment.ts makes. Not drawn yet, and refused or reported instead of drawn wrongly:
-// shadows, custom environments, lightmaps, fog, particles, glass and every post effect but exposure, tone mapping and
-// dither (bloom, vignette, grain, colour grading, auto exposure, depth of field, dynamic resolution), reported once
+// scenes' ambient cubes gl/environment.ts makes. Shadowed lights draw their views first (drawShadows: the tiles
+// gl/shadows.ts and shadow-views.ts chose, with the WebGPU depth state), sampled by the forward programs at
+// UNIT_SHADOW. Not drawn yet, and refused or reported instead of drawn wrongly: custom environments, lightmaps,
+// fog, particles, glass and every post effect but exposure, tone mapping and dither (bloom, vignette, grain, colour grading, auto exposure, depth of field, dynamic resolution), reported once
 // each when a game turns one on. The scene is drawn at the drawing buffer's full size: the tier's render scale (low:
 // 0.85) is not applied yet.
 
@@ -23,7 +24,7 @@ import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_FRAGMENT_GLSL, OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
-  UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_TRANSFORMS,
+  UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -39,10 +40,12 @@ import { LIGHT_FLOATS } from '../lights.ts';
 import { createPostSettings, toneMapperId, type PostSettings } from '../post-settings.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
+import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
-import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, type GlForwardProgram, type GlPrograms } from './programs.ts';
+import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import { bindVao, buildGlScene, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
 import { pointAttributes } from './vertex.ts';
 
@@ -101,10 +104,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
   // the scene colour is sRGB 8-bit, linear values encoded on write and decoded on read, and the forward programs keep
   // the range above 1 by writing c / (1 + max(c)), which the output pass inverts (forward.glsl.ts RANGE_COMPRESSED).
   const floatColor = caps.floatColor && gl.getExtension('EXT_color_buffer_float') !== null;
-  const programs: GlPrograms = createGlPrograms(gl, !floatColor);
+  const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0);
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
-  let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null;
+  let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -114,11 +117,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.deleteVertexArray(emptyVao);
       gl.deleteProgram(output);
       gl.deleteSampler(studioSampler);
+      gl.deleteSampler(shadowSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
     deleteGlPrograms(programs, record.lost);
     samplers.clear();
-    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null;
+    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null;
   }
 
   try {
@@ -155,6 +159,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     gl.bindTexture(gl.TEXTURE_2D, null);
     const studio: GlStudio = createGlStudio(record, mem);
     studioSampler = studio.sampler;
+    // Every lit program declares the shadow atlas: a scene without shadow views binds this one (never sampled).
+    const emptyAtlas = createDepthArray(record, mem, 'shadow atlas (empty)', 1, 1, 'texture');
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    shadowSampler = createShadowSampler(gl) ?? fail('WebGL could not create the shadow sampler (context lost?)');
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -166,7 +174,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     const features = createFeatureTable();
     const host: GlSceneHost = {
       record, programs, features, mem, textureMaxSize: Math.min(knobs.textureMaxSize, caps.maxTextureSize), maxTableRows: caps.maxTextureSize,
-      anisotropy: knobs.anisotropy, samplers,
+      anisotropy: knobs.anisotropy, samplers, knobs: { ...knobs, shadowMapSize: Math.min(knobs.shadowMapSize, caps.maxTextureSize) },
     };
     const studioHandle: Environment = {
       size: 0, destroyed: false,
@@ -291,6 +299,88 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       return triangles;
     }
 
+    /**
+     * The shadow pass: each view prepareGlShadows chose (updateList), its tile cleared under the scissor and its
+     * casters drawn with the depth programs. Returns the triangle count. Allocation-free.
+     */
+    function drawShadows(scene: GlRenderScene): number {
+      const sh = scene.shadows;
+      sh.passes = 0;
+      if (sh.updateCount === 0) return 0;
+      const dyn = scene.dynamic, g = scene.arena.geometry, variants = programs.variants, layouts = programs.layouts;
+      const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2, tables = dyn.stores.tables;
+      // The atlas is not left on the unit the forward programs sample it from while the pass draws into it.
+      gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, emptyAtlas.handle);
+      bindUnit(UNIT_INSTANCES, tables[STORE_RECORDS].texture.handle);
+      bindUnit(UNIT_TRANSFORMS, tables[STORE_TRANSFORMS].texture.handle);
+      bindUnit(UNIT_ORDER, sh.orderTable!.texture.handle);
+      bindUnit(UNIT_JOINTS, scene.jointTable.texture.handle);
+      bindUnit(UNIT_MATERIALS, scene.materials.params.texture.handle);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.GEQUAL);
+      gl.depthMask(true);
+      gl.enable(gl.SCISSOR_TEST);
+      // shadow-pipelines.ts DEPTH_STATE: the slope-scaled bias (GL's factor) and the constant one (units, 0).
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(SHADOW_SLOPE_BIAS, SHADOW_CONSTANT_BIAS);
+      let page = -1, triangles = 0;
+      for (let i = 0; i < sh.updateCount; i++) {
+        const v = sh.updateList[i];
+        if (sh.page[v] !== page) { page = sh.page[v]; gl.bindFramebuffer(gl.FRAMEBUFFER, sh.framebuffers[page]); }
+        const x = sh.x[v], y = sh.y[v], size = sh.size[v];
+        gl.viewport(x, y, size, size);
+        gl.scissor(x, y, size, size);
+        gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
+        sh.passes++;
+        const list = sh.lists[v], d = list.data, viewProj = sh.viewProjOf[v];
+        // Uniforms belong to a program: each view sets its matrix again on the programs it uses.
+        let pipeline = -1, group = -1, vaoKey = -1, first = -1;
+        let program: GlDepthProgram | null = null;
+        for (let k = 0; k < list.count; k++) {
+          const o = k * DRAW_FIELDS;
+          const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
+          if (p !== pipeline) {
+            pipeline = p;
+            const depth = variants[p].depth!;
+            if (depth !== program) {
+              program = depth;
+              gl.useProgram(depth.program);
+              gl.uniformMatrix4fv(depth.viewProj, false, viewProj);
+              if (depth.stretchBase !== null) gl.uniform1ui(depth.stretchBase, stretchBase);
+              first = -1;
+            }
+          }
+          if (b !== group) {
+            group = b;
+            const mg = groups[b];
+            gl.activeTexture(gl.TEXTURE0 + UNIT_BASE);
+            gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
+            gl.bindSampler(UNIT_BASE, mg.sampler);
+          }
+          const l = g.layout[geo], f = g.indexFormat[geo], key = l * 2 + f;
+          if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f); }
+          const base = g.baseVertex[geo];
+          if (scene.vaoBase[key] !== base) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[l]!.handle);
+            pointAttributes(gl, layouts[l], base);
+            scene.vaoBase[key] = base;
+          }
+          const fi = d[o + D_FIRST_INSTANCE];
+          if (fi !== first) { first = fi; gl.uniform1ui(program!.firstInstance, fi); }
+          const n = d[o + D_INSTANCE_COUNT], count = g.indexCount[geo];
+          gl.drawElementsInstanced(gl.TRIANGLES, count, f === 0 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, g.firstIndex[geo] * (f === 0 ? 2 : 4), n);
+          triangles += (count / 3) * n;
+        }
+        sh.draws += list.count;
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.disable(gl.SCISSOR_TEST);
+      return triangles;
+    }
+
     function renderFrame(scene: GlRenderScene, camera: Camera, t: FrameTime): void {
       const c0 = performance.now();
       stats.gpuErrors = record.errorCount;
@@ -333,6 +423,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
         dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], false,
         ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
       );
+      const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
       let uploadBytes = dyn.uploadBytes;
       if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
         const first = scene.jointDirtyFirst * JOINT_FLOATS * 4, bytes = (scene.jointDirtyEnd - scene.jointDirtyFirst) * JOINT_FLOATS * 4;
@@ -355,10 +446,16 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
         uploadBytes += bytes;
         ms.dirtyFirst = 0; ms.dirtyEnd = 0;
       }
+      // After prepareDynamic (it records which instances moved): the shadow views, their caster order and frame fields.
+      const sh = scene.shadows;
+      prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
+      uploadBytes += sh.uploadBytes;
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, frameFloats);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, frameBuffer.handle);
       const c1 = performance.now();
+
+      const shadowTriangles = drawShadows(scene);
 
       // The main pass: every dynamic draw, opaque then blended (the list's order).
       gl.bindFramebuffer(gl.FRAMEBUFFER, drawFbo);
@@ -386,6 +483,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.activeTexture(gl.TEXTURE0 + UNIT_AMBIENT);
       gl.bindTexture(gl.TEXTURE_CUBE_MAP, scene.ambientCube.texture.handle);
       gl.bindSampler(UNIT_AMBIENT, studio.sampler);
+      gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, (sh.atlas ?? emptyAtlas).handle);
+      gl.bindSampler(UNIT_SHADOW, shadowSampler);
       const triangles = drawList(scene, 0, dyn.list.count);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
@@ -411,7 +511,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       const c2 = performance.now();
 
       const cpu = stats.cpuMs;
-      cpu.frame = c1 - c0 - dyn.msTransforms - dyn.msCull - dyn.msSort - dyn.msWrite;
+      cpu.frame = c1 - c0 - dyn.msTransforms - dyn.msCull - dyn.msSort - dyn.msWrite - sh.ms;
+      cpu.shadow = sh.ms;
       cpu.transforms = dyn.msTransforms;
       cpu.cull = dyn.msCull;
       cpu.sort = dyn.msSort;
@@ -423,7 +524,17 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       stats.dynamicDraws = dyn.list.count;
       stats.drawCalls = dyn.list.count;
       stats.dynamicTriangles = triangles;
-      stats.triangles = triangles;
+      stats.triangles = triangles + shadowTriangles;
+      stats.shadowViews = sh.viewCount;
+      stats.shadowViewsUpdated = sh.updated;
+      stats.shadowStaticRenders = sh.staticRenders;
+      stats.shadowDraws = sh.draws;
+      stats.shadowPasses = sh.passes;
+      stats.shadowCacheHits = sh.hits;
+      stats.shadowCacheMisses = sh.misses;
+      stats.shadowViewsIdle = sh.idleTotal;
+      stats.shadowCacheHitRate = sh.hits + sh.misses > 0 ? sh.hits / (sh.hits + sh.misses) : 0;
+      stats.shadowBytes = sh.bytes;
       stats.dynamicInstances = dyn.alive;
       stats.instancesAlive = dyn.alive;
       stats.instanceSlots = dyn.count - 1;
@@ -482,6 +593,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
         if (scene.mem.released) return;
         if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
         scene.vaos.fill(null);
+        deleteGlShadows(scene.shadows, record.lost);
         releaseScope(scene.mem);
       },
       release() {

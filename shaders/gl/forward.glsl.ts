@@ -3,8 +3,9 @@
 // textures (each at the material's own placement when it has one: the WGSL placed text), and unlit ones
 // (KHR_materials_unlit), with vertex colours, on static and skinned meshes, with per-axis instance scale and mirrors
 // (shaders/stretch.wgsl.ts), opaque, alpha-masked and blended. Lit surfaces take every light of the scene through
-// the flat light walk, point, spot and directional, unshadowed, and the default studio environment: its prefiltered
-// cube for specular and the scene's ambient cube (the environment's irradiance and the hemisphere) for diffuse.
+// the flat light walk, point, spot and directional, with their shadow maps (shadow-sample.glsl.ts), and the default
+// studio environment: its prefiltered cube for specular and the scene's ambient cube (the environment's irradiance
+// and the hemisphere) for diffuse.
 // Each function below names the WGSL function whose arithmetic it repeats.
 //
 // Per-draw data comes as on WebGPU from the instance records, read from tables (src/render/gl/tables.ts): the
@@ -21,6 +22,7 @@ import {
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL } from './pbr.glsl.ts';
+import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 
 /** What a forward program is specialised for (src/render/gl/programs.ts forwardKey). */
 export interface ForwardGlslOptions {
@@ -57,14 +59,16 @@ export const UNIT_EMISSIVE = 8;
 export const UNIT_LIGHTS = 9;
 export const UNIT_ENVIRONMENT = 10;
 export const UNIT_AMBIENT = 11;
-/** Units the forward programs use (12–15 are kept for shadows, light clusters and lightmaps). */
-export const FORWARD_UNITS = 12;
+export const UNIT_SHADOW = 12;
+/** Units the forward programs use (13–15 are kept for light clusters and lightmaps). */
+export const FORWARD_UNITS = 13;
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */
 export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['instances', UNIT_INSTANCES], ['transforms', UNIT_TRANSFORMS], ['drawOrder', UNIT_ORDER], ['joints', UNIT_JOINTS],
   ['materials', UNIT_MATERIALS], ['baseColorTex', UNIT_BASE], ['normalTex', UNIT_NORMAL], ['ormTex', UNIT_ORM],
   ['emissiveTex', UNIT_EMISSIVE], ['lights', UNIT_LIGHTS], ['envCube', UNIT_ENVIRONMENT], ['ambientCube', UNIT_AMBIENT],
+  ['shadowAtlas', UNIT_SHADOW],
 ];
 
 function defines(o: ForwardGlslOptions): string {
@@ -84,23 +88,12 @@ function defines(o: ForwardGlslOptions): string {
   return d.join('\n');
 }
 
-const VARYINGS = (q: 'in' | 'out'): string => `
-${q} vec3 v_world;
-${q} vec3 v_normal;
-${q} vec4 v_tangent;
-${q} vec4 v_uv;             // xy uv0, zw lightmap uv
-${q} vec4 v_tint;
-flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask
-`;
-
 /**
- * The vertex stage. `attributes` declares the vertex inputs (src/render/gl/vertex.ts, from the vertex layout
- * tables): a_position, a_normalTangent, a_uv and, skinned, a_joints and a_weights.
+ * The vertex stage's tables and uniforms (common.wgsl.ts's draw bindings): the instance records, transforms, draw
+ * order and joints, the draw's first instance and the stretch region's first texel. Shared with the shadow depth
+ * programs (shadow.glsl.ts).
  */
-export function forwardVertexGlsl(o: ForwardGlslOptions, attributes: string): string {
-  return `${GLSL_HEADER}${defines(o)}
-${FRAME_GLSL}
-${glslStruct(InstanceStruct)}
+export const FETCH_DECLARATIONS_GLSL: string = `${glslStruct(InstanceStruct)}
 uniform highp usampler2D instances;
 uniform highp sampler2D transforms;
 uniform highp usampler2D drawOrder;
@@ -111,11 +104,10 @@ uniform uint firstInstance;
 uniform uint stretchBase;
 ${TABLE_GLSL}
 ${glslTableReader(InstanceStruct, 'readInstance', 'instances')}
-${attributes}
-${VECTOR_GLSL}
-${CLIP_GLSL}
-${VARYINGS('out')}
-struct Fetched {
+`;
+
+/** fetchInstance and, under SKINNED, skinRows: the instance's record and transform, and the joint blend. */
+export const FETCH_GLSL: string = `struct Fetched {
   Instance inst;
   vec4 ps;   // position xyz, uniform scale w
   vec4 q;    // rotation quaternion xyzw
@@ -144,7 +136,29 @@ void skinRows(Fetched f, uvec4 jointIds, vec4 w, out vec4 r0, out vec4 r1, out v
   r2 = jointRow(j.x, 2u) * w.x + jointRow(j.y, 2u) * w.y + jointRow(j.z, 2u) * w.z + jointRow(j.w, 2u) * w.w;
 }
 #endif
+`;
 
+const VARYINGS = (q: 'in' | 'out'): string => `
+${q} vec3 v_world;
+${q} vec3 v_normal;
+${q} vec4 v_tangent;
+${q} vec4 v_uv;             // xy uv0, zw lightmap uv
+${q} vec4 v_tint;
+flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask
+`;
+
+/**
+ * The vertex stage. `attributes` declares the vertex inputs (src/render/gl/vertex.ts, from the vertex layout
+ * tables): a_position, a_normalTangent, a_uv and, skinned, a_joints and a_weights.
+ */
+export function forwardVertexGlsl(o: ForwardGlslOptions, attributes: string): string {
+  return `${GLSL_HEADER}${defines(o)}
+${FRAME_GLSL}
+${FETCH_DECLARATIONS_GLSL}${attributes}
+${VECTOR_GLSL}
+${CLIP_GLSL}
+${VARYINGS('out')}
+${FETCH_GLSL}
 void main() {
   Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));
   vec3 local = f.inst.posOffset.xyz + a_position.xyz * f.inst.posScale.xyz;
@@ -222,6 +236,7 @@ uniform samplerCube ambientCube;
 ${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
 ${VIEW_GLSL}
 ${PBR_GLSL}
+${SHADOW_SAMPLE_GLSL}
 #endif
 ${VARYINGS('in')}
 layout(location = 0) out vec4 fragColor;
@@ -320,8 +335,8 @@ Surface sampleSurface(bool front) {
 }
 
 #ifndef UNLIT
-// forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without lightmaps, shadows or clusters:
-// the flat walk of the local lights, which visits every light in index order as the clustered walk does.
+// forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without lightmaps or clusters: the flat
+// walk of the local lights, which visits every light in index order as the clustered walk does, with their shadows.
 vec3 shadeSurface(Surface s) {
   vec3 P = v_world;
   vec3 V = viewDirection(P);
@@ -352,6 +367,7 @@ vec3 shadeSurface(Surface s) {
     if (spot <= 0.0) { continue; }
     spot *= spot;
     vec3 radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
+    if (light.info.z != 0u) { radiance *= localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }
     direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 
@@ -363,6 +379,8 @@ vec3 shadeSurface(Surface s) {
     float NoL = dot(N, L);
     if (NoL <= 0.0) { continue; }
     vec3 radiance = light.color.rgb * layerIntensity(light.info.y);
+    // The first directional light with shadows uses cascades.
+    if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(gl_FragCoord.z)); }
     direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 

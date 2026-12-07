@@ -4,7 +4,8 @@
 // double-sided), so the dynamic set's items, sort keys and draw lists are the same on both backends. What a
 // WebGPU pipeline holds splits in two here: the program (layout, per-axis scale, alpha mode, texture set, vertex
 // colours: forwardKey), shared by every variant with the same key, and the state the draw sets around it (cull
-// face, front face for the mirror rows, blending and depth writes).
+// face, front face for the mirror rows, blending and depth writes). On a tier with shadow maps a variant that casts
+// (opaque or masked) also takes a shadow depth program (depthKey: skinned, per-axis scale, mask), shared the same way.
 //
 // The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
 // per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
@@ -13,9 +14,10 @@
 import { fail } from '../../core/assert.ts';
 import { linkProgram } from '../../gpu/gl.ts';
 import { FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
+import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
 import { FrameStruct } from '../frame-uniforms.ts';
 import {
-  ALPHA_BLEND, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_MIRROR, FEATURE_MORPH,
+  ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_SECONDARY_UV, FEATURE_SPECULAR, FEATURE_STRETCH, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
   UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
@@ -56,6 +58,14 @@ export interface GlForwardProgram {
   readonly stretchBase: WebGLUniformLocation | null;
 }
 
+/** A shadow depth program (shaders/gl/shadow.glsl.ts). */
+export interface GlDepthProgram {
+  readonly program: WebGLProgram;
+  readonly firstInstance: WebGLUniformLocation;
+  readonly stretchBase: WebGLUniformLocation | null;
+  readonly viewProj: WebGLUniformLocation;
+}
+
 /** One forward variant: its program and the state its draws set. */
 export interface GlVariant {
   readonly program: GlForwardProgram;
@@ -66,6 +76,8 @@ export interface GlVariant {
   readonly mirror: boolean;
   /** Premultiplied blending, no depth writes. */
   readonly blend: boolean;
+  /** Its casters' shadow depth program: null for blended variants (they cast none) and on a tier without shadow maps. */
+  readonly depth: GlDepthProgram | null;
 }
 
 export interface GlPrograms {
@@ -73,16 +85,23 @@ export interface GlPrograms {
   /** The scene target is 8-bit: the forward programs write the compressed range (forward.glsl.ts RANGE_COMPRESSED). */
   readonly rangeCompressed: boolean;
   readonly layouts: readonly GlVertexLayout[];
+  /** The tier has shadow maps: variants that can cast link their depth programs. */
+  readonly shadows: boolean;
   /** Programs by forwardKey. */
   readonly forward: Map<number, GlForwardProgram>;
+  /** Shadow depth programs by depthKey. */
+  readonly depth: Map<number, GlDepthProgram>;
   /** Indexed by variant number (sparse): what the dynamic set's draw lists name. */
   readonly variants: GlVariant[];
   /** Programs linked so far (stats.pipelines). */
   linked: number;
 }
 
-export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean): GlPrograms {
-  return { gl, rangeCompressed, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), variants: [], linked: 0 };
+export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean): GlPrograms {
+  return {
+    gl, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [],
+    linked: 0,
+  };
 }
 
 /** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
@@ -105,6 +124,38 @@ export function forwardKey(o: ForwardGlslOptions): number {
     | (o.vertexColor ? 4096 : 0);
 }
 
+/** The depth program's number: skinned, per-axis scale, mask. */
+export function depthKey(o: ShadowDepthGlslOptions): number {
+  return (o.skinned ? 1 : 0) | (o.stretch ? 2 : 0) | (o.mask ? 4 : 0);
+}
+
+/** Points every sampler the program declares at its unit (one left at unit 0 would read the instance table). */
+function bindSamplers(gl: WebGL2RenderingContext, program: WebGLProgram): void {
+  for (const [name, unit] of FORWARD_SAMPLERS) {
+    const at = gl.getUniformLocation(program, name);
+    if (at !== null) gl.uniform1i(at, unit);
+  }
+}
+
+function depthProgram(p: GlPrograms, o: ShadowDepthGlslOptions): GlDepthProgram {
+  const key = depthKey(o);
+  const known = p.depth.get(key);
+  if (known !== undefined) return known;
+  const gl = p.gl, label = `shadow depth ${key}`;
+  const program = linkProgram(gl, label, shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), shadowDepthFragmentGlsl(o));
+  p.linked++;
+  gl.useProgram(program);
+  bindSamplers(gl, program);
+  const d: GlDepthProgram = {
+    program,
+    firstInstance: gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`),
+    stretchBase: gl.getUniformLocation(program, 'stretchBase'),
+    viewProj: gl.getUniformLocation(program, 'shadowViewProj') ?? fail(`${label}: the program has no shadowViewProj uniform`),
+  };
+  p.depth.set(key, d);
+  return d;
+}
+
 function linkForward(p: GlPrograms, o: ForwardGlslOptions, label: string): GlForwardProgram {
   const gl = p.gl;
   const program = linkProgram(gl, label, forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), forwardFragmentGlsl(o, p.rangeCompressed));
@@ -112,11 +163,7 @@ function linkForward(p: GlPrograms, o: ForwardGlslOptions, label: string): GlFor
   gl.useProgram(program);
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
   if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, FRAME_BINDING);
-  // Every sampler the program declares is pointed at its unit: one left at unit 0 would read the instance table.
-  for (const [name, unit] of FORWARD_SAMPLERS) {
-    const at = gl.getUniformLocation(program, name);
-    if (at !== null) gl.uniform1i(at, unit);
-  }
+  bindSamplers(gl, program);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`);
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase') };
 }
@@ -139,7 +186,11 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
     program = linkForward(p, o, `forward ${key}`);
     p.forward.set(key, program);
   }
-  const v: GlVariant = { program, layout, cull: doubleSided === 0, mirror: (word & FEATURE_MIRROR) !== 0, blend: alpha === ALPHA_BLEND };
+  // Mirrored casters share the depth program: no depth program culls a face.
+  const depth = p.shadows && alpha !== ALPHA_BLEND
+    ? depthProgram(p, { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK })
+    : null;
+  const v: GlVariant = { program, layout, cull: doubleSided === 0, mirror: (word & FEATURE_MIRROR) !== 0, blend: alpha === ALPHA_BLEND, depth };
   p.variants[variant] = v;
   return v;
 }
@@ -147,6 +198,8 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
 /** Deletes the programs (not after a context loss: they went with the context). */
 export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
   if (!lost) for (const f of p.forward.values()) p.gl.deleteProgram(f.program);
+  if (!lost) for (const d of p.depth.values()) p.gl.deleteProgram(d.program);
   p.forward.clear();
+  p.depth.clear();
   p.variants.length = 0;
 }

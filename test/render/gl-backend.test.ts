@@ -180,8 +180,6 @@ test('webgl2: content the renderer cannot draw fails at load, naming it and the 
   const before = [engine.stats.bufferBytes, engine.stats.textureBytes];
   await assert.rejects(engine.createScene(content({ name: 'shiny', specular: { factor: 0.5 } })),
     /createScene: material 0 \(shiny\) needs KHR_materials_specular, which the WebGL 2 renderer does not draw yet; use the WebGPU backend/);
-  const shadowed = { ...content(), lights: [{ kind: 'point', position: [0, 2, 0], range: 5, castShadows: true }] } as SceneContent;
-  await assert.rejects(engine.createScene(shadowed), /createScene: light 0 \(point\) casts shadows, which the WebGL 2 renderer does not draw yet/);
   await assert.rejects(engine.createScene(content(), { fog: { color: [1, 1, 1], density: 0.1 } }), /SceneOptions\.fog is fog/);
   await assert.rejects(engine.createScene(content(), { particles: [] }), /SceneOptions\.particles is particles/);
   assert.deepEqual([engine.stats.bufferBytes, engine.stats.textureBytes], before);
