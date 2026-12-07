@@ -63,10 +63,15 @@ export function supportMessage(status: WebGPUStatus): string {
   return MESSAGES[status];
 }
 
+/** Why an adapter request found no adapter, with the browser's own message: supportError without prefix or link. */
+export function supportReason(result: AdapterResult): string {
+  const detail = result.detail ? ` (${result.detail})` : '';
+  return `${MESSAGES[result.status]}${detail}`;
+}
+
 /** The EngineError createEngine throws when it gets no adapter. */
 export function supportError(result: AdapterResult): EngineError {
-  const detail = result.detail ? ` (${result.detail})` : '';
-  return new EngineError(`createEngine: ${MESSAGES[result.status]}${detail} See ${REQUIREMENTS_URL}`);
+  return new EngineError(`createEngine: ${supportReason(result)} See ${REQUIREMENTS_URL}`);
 }
 
 /**

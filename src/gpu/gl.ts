@@ -1,0 +1,210 @@
+// The WebGL 2 context of the compatibility backend (docs/development/plan-0.6.0.md): the counterpart of gpu.ts.
+// createGl binds the caller's canvas to a webgl2 context, reads what it offers and routes context loss into the
+// engine's error channel. Constants come from the context instance, never from a global, so Node can import this.
+
+import { EngineError } from '../core/assert.ts';
+
+export interface GlCaps {
+  /** EXT_color_buffer_float: float and half-float colour attachments (the HDR path). */
+  floatColor: boolean;
+  /** OES_texture_float_linear: linear filtering of 32-bit float textures. */
+  floatLinear: boolean;
+  /** EXT_disjoint_timer_query_webgl2: GPU timings. */
+  timerQuery: boolean;
+  /** WEBGL_compressed_texture_s3tc (BC1–3). */
+  s3tc: boolean;
+  /** EXT_texture_compression_bptc (BC7). */
+  bptc: boolean;
+  /** WEBGL_compressed_texture_astc. */
+  astc: boolean;
+  /** WEBGL_compressed_texture_etc (ETC2/EAC). */
+  etc2: boolean;
+  maxTextureSize: number;
+  maxRenderbufferSize: number;
+  /** The smaller of the viewport limits. */
+  maxViewport: number;
+  maxSamples: number;
+  vendor: string;
+  /** The unmasked renderer when the browser reveals it, else the masked one. */
+  renderer: string;
+  /** The renderer is a software rasterizer (SwiftShader, llvmpipe and the like): the game runs, slowly. */
+  isSoftware: boolean;
+}
+
+export interface GlOptions {
+  /** Extension names to treat as absent (testing fallbacks). */
+  disableExtensions?: readonly string[];
+  /** Uncaptured context problems and context loss; also the channel for problems found during a frame. */
+  onError?: (message: string) => void;
+}
+
+export interface Gl {
+  readonly gl: WebGL2RenderingContext;
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas;
+  readonly caps: GlCaps;
+  /** Errors reported so far (context loss, a failed load-time check). */
+  errorCount: number;
+  lastError: string;
+  lost: boolean;
+  readonly onError: ((message: string) => void) | null;
+  /** Reports a problem: counts it and passes it to onError, else the console. */
+  readonly report: (message: string) => void;
+  readonly onContextLost: (e: Event) => void;
+}
+
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe/i;
+
+/** Whether a renderer string names a software rasterizer. */
+export function isSoftwareRenderer(renderer: string): boolean {
+  return SOFTWARE.test(renderer);
+}
+
+/** Reads the capabilities of a live context; `disabled` names extensions to report as absent. */
+export function capsFromGl(gl: WebGL2RenderingContext, disabled: readonly string[] = []): GlCaps {
+  const offered = new Set(gl.getSupportedExtensions() ?? []);
+  const has = (name: string): boolean => offered.has(name) && !disabled.includes(name);
+  let vendor = String(gl.getParameter(gl.VENDOR) ?? ''), renderer = String(gl.getParameter(gl.RENDERER) ?? '');
+  // Chrome and Safari still answer the debug query; Firefox reports a sanitized string through RENDERER itself.
+  const debug = has('WEBGL_debug_renderer_info') ? gl.getExtension('WEBGL_debug_renderer_info') : null;
+  if (debug) {
+    vendor = String(gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) ?? vendor);
+    renderer = String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) ?? renderer);
+  }
+  const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array | null;
+  return {
+    floatColor: has('EXT_color_buffer_float'),
+    floatLinear: has('OES_texture_float_linear'),
+    timerQuery: has('EXT_disjoint_timer_query_webgl2'),
+    s3tc: has('WEBGL_compressed_texture_s3tc'),
+    bptc: has('EXT_texture_compression_bptc'),
+    astc: has('WEBGL_compressed_texture_astc'),
+    etc2: has('WEBGL_compressed_texture_etc'),
+    maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+    maxRenderbufferSize: gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number,
+    maxViewport: viewport ? Math.min(viewport[0], viewport[1]) : 0,
+    maxSamples: gl.getParameter(gl.MAX_SAMPLES) as number,
+    vendor, renderer, isSoftware: isSoftwareRenderer(renderer),
+  };
+}
+
+/** Why a webgl2 context could not be had on this canvas, for an error message. */
+export const NO_WEBGL2 = 'The browser gave no WebGL 2 context: it may not support WebGL 2, have it switched off or ' +
+  'blocklisted for this GPU, or the canvas may already hold a context of another type (a canvas keeps the first ' +
+  'context type it was asked for; use a fresh canvas).';
+
+export const CONTEXT_LOST = 'The WebGL 2 context is lost; destroy the engine and create a new one once the browser restores it.';
+
+/**
+ * Binds `canvas` to a webgl2 context with the given attributes. Returns null when the browser gives none (the
+ * canvas is then unchanged, unless it already held a webgl2 context, which is returned as is).
+ */
+export function acquireGl(canvas: HTMLCanvasElement | OffscreenCanvas, attributes: WebGLContextAttributes): WebGL2RenderingContext | null {
+  return canvas.getContext('webgl2', attributes) as WebGL2RenderingContext | null;
+}
+
+/**
+ * The engine's WebGL 2 record for a context acquireGl returned. A lost context is an error. The context keeps
+ * its listener until destroyGl.
+ */
+export function createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, options: GlOptions = {}): Gl {
+  if (gl.isContextLost()) throw new EngineError(CONTEXT_LOST);
+  // Errors an earlier user of the context left queued (an engine destroyed across a loss, say) are not this
+  // engine's: drain them so its load-time checks see only its own. getError returns each flag once.
+  for (let i = 0; i < 16 && gl.getError() !== gl.NO_ERROR; i++);
+  const report = (message: string): void => {
+    record.errorCount++;
+    record.lastError = message;
+    if (options.onError) options.onError(message);
+    else console.error('[zorza gl]', message);
+  };
+  const record: Gl = {
+    gl, canvas, caps: capsFromGl(gl, options.disableExtensions),
+    errorCount: 0, lastError: '', lost: false, onError: options.onError ?? null, report,
+    onContextLost: (e: Event) => {
+      // Without preventDefault the browser never restores the context, and a new engine on this canvas could not start.
+      e.preventDefault();
+      if (record.lost) return;
+      record.lost = true;
+      report('WebGL 2 context lost');
+    },
+  };
+  canvas.addEventListener('webglcontextlost', record.onContextLost as EventListener);
+  return record;
+}
+
+/**
+ * Lets go of the context: removes the listener and unbinds what the engine left bound. The context itself stays
+ * with the canvas (a canvas cannot give it up), so a new engine on the same canvas gets it back. After a loss the
+ * record touches nothing: a restored context may already serve the next engine.
+ */
+export function destroyGl(record: Gl): void {
+  record.canvas.removeEventListener('webglcontextlost', record.onContextLost as EventListener);
+  const gl = record.gl;
+  if (record.lost || gl.isContextLost()) return;
+  gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.bindSampler(0, null);
+  gl.useProgram(null);
+}
+
+/** Throws the first pending GL error with `what` in the message. Load time only: getError stalls the pipeline. */
+export function checkGlError(gl: WebGL2RenderingContext, what: string): void {
+  const error = gl.getError();
+  if (error !== gl.NO_ERROR && error !== gl.CONTEXT_LOST_WEBGL) {
+    throw new EngineError(`${what}: WebGL error 0x${error.toString(16)}`);
+  }
+  if (gl.isContextLost()) throw new EngineError(`${what}: ${CONTEXT_LOST}`);
+}
+
+/**
+ * Compiles and links one program, binding attribute locations before linking. Load time only. Throws with the
+ * info log of the failing stage; the shaders are deleted once linked, the program is the caller's.
+ */
+export function linkProgram(
+  gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string, attributes: Readonly<Record<string, number>> = {},
+): WebGLProgram {
+  const compile = (type: GLenum, source: string, stage: string): WebGLShader => {
+    const shader = gl.createShader(type);
+    if (shader === null) throw new EngineError(`${label}: WebGL could not create a shader (context lost?)`);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+      const log = gl.getShaderInfoLog(shader) ?? '';
+      gl.deleteShader(shader);
+      throw new EngineError(`${label}: ${stage} shader failed to compile: ${log.trim()}`);
+    }
+    return shader;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vertex, 'vertex');
+  let fs: WebGLShader;
+  try {
+    fs = compile(gl.FRAGMENT_SHADER, fragment, 'fragment');
+  } catch (error) {
+    gl.deleteShader(vs);
+    throw error;
+  }
+  const program = gl.createProgram();
+  if (program === null) {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    throw new EngineError(`${label}: WebGL could not create a program (context lost?)`);
+  }
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  for (const name in attributes) gl.bindAttribLocation(program, attributes[name], name);
+  gl.linkProgram(program);
+  gl.detachShader(program, vs);
+  gl.detachShader(program, fs);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+    const log = gl.getProgramInfoLog(program) ?? '';
+    gl.deleteProgram(program);
+    throw new EngineError(`${label}: program failed to link: ${log.trim()}`);
+  }
+  return program;
+}

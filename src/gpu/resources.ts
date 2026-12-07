@@ -12,11 +12,46 @@
 // objects were never recorded in the scene's scope. Objects without memory of
 // their own (views, samplers, bind groups, bundles, pipelines) need no
 // destroy(): they are collected once nothing references them.
+//
+// WebGL 2 buffers and textures go through the same scopes (createGlBuffer, createGlTexture): their record
+// carries a destroy() that deletes the handle. Programs, vertex arrays, framebuffers and samplers hold no
+// counted memory and are deleted by the renderer that made them.
 
 import { EngineError } from '../core/assert.ts';
 
+/**
+ * A WebGL 2 buffer or texture made through this ledger. WebGL objects have no destroy() of their own, so the
+ * record carries one that deletes the handle; scopes treat it like a WebGPU object.
+ */
+export interface GlObject {
+  readonly label: string;
+  /** The context the handle belongs to. */
+  readonly gl: WebGL2RenderingContext;
+  destroy(): void;
+}
+
+/**
+ * The context a WebGL object is made on, and whether it was ever lost (gl.ts Gl). Objects of a lost context are
+ * gone with it: deleting them on the restored context would be an error, so destroy() then only forgets them.
+ */
+export interface GlOwner {
+  readonly gl: WebGL2RenderingContext;
+  readonly lost: boolean;
+}
+
+export interface GlBuffer extends GlObject {
+  readonly handle: WebGLBuffer;
+  readonly size: number;
+}
+
+export interface GlTexture extends GlObject {
+  readonly handle: WebGLTexture;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** What can be destroyed: the objects a scope records. */
-export type OwnedGpuObject = GPUBuffer | GPUTexture | GPUQuerySet;
+export type OwnedGpuObject = GPUBuffer | GPUTexture | GPUQuerySet | GlObject;
 
 const COUNT_BUFFER = 0;
 const COUNT_TEXTURE = 1;
@@ -159,6 +194,59 @@ export function createTexture(device: GPUDevice, mem: GpuMemory, desc: GPUTextur
 /** Destroys a texture of the scope (resize, replacement) and takes its bytes out of the counters. */
 export function releaseTexture(mem: GpuMemory, texture: GPUTexture | null): void {
   release(mem, texture);
+}
+
+// ---- WebGL 2 ----
+// The same ledger for the compatibility backend. Constants come from the context, never from the
+// WebGL2RenderingContext global, so the module still loads in Node.
+
+/**
+ * A WebGL buffer of `size` bytes bound to `target` (ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER, UNIFORM_BUFFER) and
+ * left bound there. Its storage is allocated now with DYNAMIC_DRAW and filled later with bufferSubData.
+ */
+export function createGlBuffer(owner: GlOwner, mem: GpuMemory, label: string, size: number, target: GLenum): GlBuffer {
+  checkOpen(mem, label);
+  const gl = owner.gl, handle = gl.createBuffer();
+  if (handle === null) throw new EngineError(`${label}: WebGL could not create a buffer (context lost?)`);
+  const bytes = Math.max(16, align4(size));
+  gl.bindBuffer(target, handle);
+  gl.bufferData(target, bytes, gl.DYNAMIC_DRAW);
+  const buffer: GlBuffer = { label, gl, handle, size: bytes, destroy: () => { if (!owner.lost) gl.deleteBuffer(handle); } };
+  return record(mem, buffer, COUNT_BUFFER, bytes);
+}
+
+export interface GlTextureDesc {
+  readonly label: string;
+  readonly width: number;
+  readonly height: number;
+  /** A sized internal format such as gl.SRGB8_ALPHA8. */
+  readonly internalFormat: GLenum;
+  /** Bytes one texel of the internal format takes, for the byte counters. */
+  readonly bytesPerTexel: number;
+  /** Mip levels; default 1. */
+  readonly levels?: number;
+}
+
+/**
+ * An immutable 2D texture (texStorage2D) left bound to TEXTURE_2D on the active unit; `target` counts it as a
+ * render target (size-dependent) rather than an asset texture.
+ */
+export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureDesc, target = false): GlTexture {
+  checkOpen(mem, desc.label);
+  const gl = owner.gl, handle = gl.createTexture();
+  if (handle === null) throw new EngineError(`${desc.label}: WebGL could not create a texture (context lost?)`);
+  const levels = desc.levels ?? 1;
+  gl.bindTexture(gl.TEXTURE_2D, handle);
+  gl.texStorage2D(gl.TEXTURE_2D, levels, desc.internalFormat, desc.width, desc.height);
+  let w = desc.width, h = desc.height, bytes = 0;
+  for (let l = 0; l < levels; l++) {
+    bytes += w * h * desc.bytesPerTexel;
+    w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
+  }
+  const texture: GlTexture = {
+    label: desc.label, gl, handle, width: desc.width, height: desc.height, destroy: () => { if (!owner.lost) gl.deleteTexture(handle); },
+  };
+  return record(mem, texture, target ? COUNT_TARGET : COUNT_TEXTURE, bytes);
 }
 
 /** IEEE 754 binary16 from a float (round to nearest even), for rgba16float uploads. */

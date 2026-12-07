@@ -3,7 +3,7 @@
 
 import { capsFromDevice, requestableFeatures, type Caps } from './caps.ts';
 import { EngineError } from '../core/assert.ts';
-import { requestAdapter, supportError } from './support.ts';
+import { requestAdapter, supportError, supportReason } from './support.ts';
 
 export interface GpuOptions {
   powerPreference?: GPUPowerPreference;
@@ -43,11 +43,32 @@ export function srgbCanvasView(format: GPUTextureFormat): GPUTextureFormat {
   return format === 'bgra8unorm' ? 'bgra8unorm-srgb' : 'rgba8unorm-srgb';
 }
 
-export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false): Promise<Gpu> {
-  // The request checkSupport makes; no adapter throws an EngineError naming the reason (a fallback adapter starts).
+/**
+ * Where a WebGPU start-up stopped. 'adapter', 'device' and 'context' leave the canvas without a context, so a
+ * caller can still give it to WebGL 2; 'configure' happens after the canvas was bound to WebGPU.
+ */
+export type GpuStartStage = 'adapter' | 'device' | 'context' | 'configure';
+
+export interface GpuStartFailure {
+  readonly stage: GpuStartStage;
+  /** The error createGpu throws for it. */
+  readonly error: unknown;
+  /** Why, without the factory prefix and link the error carries. */
+  readonly message: string;
+  /** The canvas now holds a WebGPU context: no other context type can be had from it. */
+  readonly canvasBound: boolean;
+}
+
+export type GpuStart = { readonly gpu: Gpu; readonly failure: null } | { readonly gpu: null; readonly failure: GpuStartFailure };
+
+/** createGpu that reports a failure with its stage instead of throwing it. */
+export async function startGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false): Promise<GpuStart> {
+  const failed = (stage: GpuStartStage, error: unknown, message = error instanceof Error ? error.message : String(error)): GpuStart =>
+    ({ gpu: null, failure: { stage, error, message, canvasBound: stage === 'configure' } });
+  // The request checkSupport makes; no adapter fails with an EngineError naming the reason (a fallback adapter starts).
   const result = await requestAdapter(options.powerPreference ?? 'high-performance');
   const adapter = result.adapter;
-  if (!adapter) throw supportError(result);
+  if (!adapter) return failed('adapter', supportError(result), supportReason(result));
   const features = requestableFeatures(adapter, options.disableFeatures);
   // Default device limits are far below the adapter's (ARCHITECTURE §14): ask for the
   // adapter's values on the limits large scenes hit. Bind group layouts stay within the
@@ -56,19 +77,30 @@ export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, opt
   for (const name of ['maxBufferSize', 'maxStorageBufferBindingSize', 'maxTextureDimension2D', 'maxTextureArrayLayers', 'maxUniformBufferBindingSize'] as const) {
     requiredLimits[name] = adapter.limits[name];
   }
-  const device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits, label: 'zorza' });
-  let context: GPUCanvasContext, format: GPUTextureFormat;
+  let device: GPUDevice;
   try {
-    const target = canvas.getContext('webgpu') as GPUCanvasContext | null;
+    device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits, label: 'zorza' });
+  } catch (error) {
+    return failed('device', error);
+  }
+  let target: GPUCanvasContext | null;
+  try {
+    target = canvas.getContext('webgpu') as GPUCanvasContext | null;
     if (!target) throw new EngineError('Could not create a WebGPU canvas context.');
-    context = target;
+  } catch (error) {
+    device.destroy();
+    return failed('context', error);
+  }
+  const context = target;
+  let format: GPUTextureFormat;
+  try {
     format = navigator.gpu.getPreferredCanvasFormat();
     const config: GPUCanvasConfiguration = { device, format, alphaMode: 'opaque' };
     if (srgbView) config.viewFormats = [srgbCanvasView(format)];
     context.configure(config);
   } catch (error) {
     device.destroy();
-    throw error;
+    return failed('configure', error);
   }
 
   const report = (message: string): void => {
@@ -89,7 +121,13 @@ export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, opt
     gpu.lost = true;
     if (info.reason !== 'destroyed') report(`GPU device lost (${info.reason}): ${info.message}`);
   });
-  return gpu;
+  return { gpu, failure: null };
+}
+
+export async function createGpu(canvas: HTMLCanvasElement | OffscreenCanvas, options: GpuOptions = {}, srgbView = false): Promise<Gpu> {
+  const start = await startGpu(canvas, options, srgbView);
+  if (start.failure) throw start.failure.error;
+  return start.gpu;
 }
 
 /**
