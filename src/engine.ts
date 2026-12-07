@@ -37,8 +37,7 @@ import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
-import { arenaMesh, materialSlot, takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
-import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
+import { arenaMesh, materialSlot, takeRenderOutput, type RenderBackend, type SceneCore } from './render/backend.ts';
 import { ALL_VISIBILITY, CANVAS, type ViewRect } from './scene/views.ts';
 import type { ViewListCore } from './render/backend.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
@@ -50,15 +49,13 @@ import type { GlRenderScene } from './render/gl/scene.ts';
 import {
   checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markFieldsRange, markStretchedRange, setDynamicField,
   setDynamicMorphWeights, setDynamicScale,
-  forgetReleasedItems, setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, viewVisibleOf, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
+  setDynamicMaterial, setDynamicTint, setDynamicUser, setDynamicUvTransform, setDynamicVisible, spawnDynamic, viewVisibleOf, writeUniformScale, type DynamicSet, type SpawnOptions as DrawSpawnOptions,
 } from './render/dynamic-draws.ts';
 import {
   attach, createAttachments, detach, ensureSlots, parentOf, resolveAttachments, setOffset, type AttachOptions, type Attachments,
 } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
-import { ledgerFromContent } from './scene/edit-ledger.ts';
-import { countDynamicReferences } from './scene/edit-references.ts';
-import { createEditQueue, createSceneEditor, publishEdits, type EditApplier, type EditQueue, type SceneEdit, type SceneEditor } from './scene/edits.ts';
+import type { EditQueue, SceneEdit, SceneEditor } from './scene/edits.ts';
 import { sceneEditors } from './scene/scene-editors.ts';
 import type { MeshHit, MeshPicker, PickInstances, PickOptions } from './scene/mesh-picking.ts';
 import type { LinePicker } from './scene/line-picking.ts';
@@ -915,46 +912,6 @@ function wrapScene(
 }
 
 /**
- * The editor of a scene created with SceneOptions.editable: the engine's queue, the backend's prepare, publish and
- * discard for this scene, and the game's references counted from its dynamic set (the statics a renderer spawned
- * there are the ledger's, not the game's).
- */
-function createEditor(backend: RenderBackend, internal: SceneCore, content: SceneContent, queue: EditQueue): SceneEditor {
-  const applier: EditApplier<PreparedEdit> = {
-    prepare: (plan) => backend.prepareEdit(internal, plan),
-    publish: (prepared, plan) => {
-      backend.publishEdit(internal, prepared, plan);
-      // A released material's slot, or a released mesh's arena index and rows, may go to another, and a replaced mesh's
-      // rows draw other vertices: no released instance slot keeps items drawn with them.
-      if (plan.release.materials.length > 0 || plan.release.meshes.length > 0 || plan.replaceMeshes.length > 0) forgetReleasedItems(internal.dynamic);
-    },
-    discard: (prepared) => backend.discardEdit(prepared),
-    uploadBytes: (prepared) => prepared.uploadBytes,
-  };
-  return createSceneEditor(queue, ledgerFromContent(content), applier, {
-    // createScene's checks of each description, at the call that stages it.
-    checks: EDIT_DESC_CHECKS,
-    countLive: (meshes, materials) => {
-      const map = internal.meshArena, slots = internal.materialSlot;
-      if (map === undefined || slots === undefined) {
-        countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, meshes, materials);
-        return;
-      }
-      // The dynamic set names arena meshes and material slots; the ledger counts content meshes and materials
-      // (SceneCore.meshArena, materialSlot).
-      const byArena = new Uint32Array(internal.arena.submeshCount.length), bySlot = new Uint32Array(internal.materials.count);
-      countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, byArena, bySlot);
-      for (let c = 0; c < meshes.length && c < map.length; c++) if (map[c] >= 0) meshes[c] += byArena[map[c]];
-      for (let c = 0; c < materials.length && c < slots.length; c++) if (slots[c] >= 0) materials[c] += bySlot[slots[c]];
-    },
-    textureSize: (index) => {
-      const size = backend.textureSize(internal, index);
-      return size === null ? null : { width: size[0], height: size[1] };
-    },
-  });
-}
-
-/**
  * The slot of content material `material` in the scene's set (SceneCore.materialSlot): the index itself on a scene
  * without edits, whose calls check the range; on an editable one a material not in the scene throws, naming `call`.
  */
@@ -1024,8 +981,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
   const scenes = new Set<Scene>();
-  /** The edits of every editable scene, published one a frame in commit order (RFC 22). */
-  const editQueue: EditQueue = createEditQueue();
+  /** The edits of every editable scene, published one a frame in commit order (RFC 22), once one was created. */
+  let editing: { readonly edits: typeof import('./engine-edits.ts'); readonly queue: EditQueue } | null = null;
   let running = false, raf = 0;
   let loopScene: Scene | null = null, loopCamera: Camera | null = null;
   let loopUpdate: ((dt: number, time: number) => void) | undefined;
@@ -1064,7 +1021,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     const t1 = performance.now();
     // An edit prepared since the last frame goes in now, before anything reads the scenes (RFC 22).
-    if (editQueue.head !== null) publishEdits(editQueue);
+    if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     // The removal point, then children follow their parents, before anything is uploaded. A frame
     // with nothing queued and no attachment rows (nor last frame's resolver state to clear) makes
@@ -1149,7 +1106,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     }
     const t1 = performance.now();
     // One edit publication and one lifecycle pass for every view.
-    if (editQueue.head !== null) publishEdits(editQueue);
+    if (editing !== null && editing.queue.head !== null) editing.edits.publishEdits(editing.queue);
     const rs = scene.internal, dyn = rs.dynamic, att = scene.attachments;
     if (dyn.pendingCount > 0 || att.count > 0 || att.visited !== 0 || dyn.parentMoves !== 0) {
       flushRemovals(dyn, rs.arena, att);
@@ -1210,6 +1167,11 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         sceneOptions?.lines === true ? import('./scene/line-picking.ts') : null,
       ]) : [null, null];
       const picker = meshPicking !== null && sceneOptions?.pick !== undefined ? meshPicking.createMeshPicker(content, sceneOptions.pick) : null;
+      // Scene edits' code (engine-edits.ts) likewise, only for an editable scene; its backend loads its applier.
+      if (sceneOptions?.editable === true && editing === null) {
+        const edits = await import('./engine-edits.ts');
+        editing ??= { edits, queue: edits.createEditQueue() };
+      }
       let internal: SceneCore;
       try {
         // Rung-2 definitions draw on WebGPU; their compat stand-in on WebGL 2 is rung 2 slice 2.3 (material-shaders.ts).
@@ -1258,7 +1220,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         }
       }
       stats.sceneBuildMs = internal.buildMs;
-      const editor = sceneOptions?.editable === true ? createEditor(e.backend, internal, content, editQueue) : null;
+      const editor = sceneOptions?.editable === true ? editing!.edits.createEditor(e.backend, internal, content, editing!.queue) : null;
       // Picking's copy of a mesh follows its vertex updates.
       if (editor !== null && picker !== null && meshPicking !== null) {
         editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) meshPicking.updatePickMesh(picker, u.index, u.desc); });

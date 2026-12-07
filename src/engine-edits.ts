@@ -1,0 +1,54 @@
+// Scene edits' engine half (RFC 22): the editor of a scene created with SceneOptions.editable and the queue that
+// publishes edits in commit order. engine.ts loads this module with a dynamic import when the first editable scene is
+// created, so a scene that edits nothing loads none of the editor, the ledger, the description checks or the backends'
+// appliers (tools/check-architecture.ts LAZY).
+
+import type { PreparedEdit, RenderBackend, SceneCore } from './render/backend.ts';
+import type { SceneContent } from './render/content-types.ts';
+import { forgetReleasedItems } from './render/dynamic-draws.ts';
+import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
+import { ledgerFromContent } from './scene/edit-ledger.ts';
+import { countDynamicReferences } from './scene/edit-references.ts';
+import { createSceneEditor, type EditApplier, type EditQueue, type SceneEditor } from './scene/edits.ts';
+
+export { createEditQueue, publishEdits } from './scene/edits.ts';
+
+/**
+ * The editor of a scene created with SceneOptions.editable: the engine's queue, the backend's prepare, publish and
+ * discard for this scene, and the game's references counted from its dynamic set (the statics a renderer spawned
+ * there are the ledger's, not the game's).
+ */
+export function createEditor(backend: RenderBackend, internal: SceneCore, content: SceneContent, queue: EditQueue): SceneEditor {
+  const applier: EditApplier<PreparedEdit> = {
+    prepare: (plan) => backend.prepareEdit(internal, plan),
+    publish: (prepared, plan) => {
+      backend.publishEdit(internal, prepared, plan);
+      // A released material's slot, or a released mesh's arena index and rows, may go to another, and a replaced mesh's
+      // rows draw other vertices: no released instance slot keeps items drawn with them.
+      if (plan.release.materials.length > 0 || plan.release.meshes.length > 0 || plan.replaceMeshes.length > 0) forgetReleasedItems(internal.dynamic);
+    },
+    discard: (prepared) => backend.discardEdit(prepared),
+    uploadBytes: (prepared) => prepared.uploadBytes,
+  };
+  return createSceneEditor(queue, ledgerFromContent(content), applier, {
+    // createScene's checks of each description, at the call that stages it.
+    checks: EDIT_DESC_CHECKS,
+    countLive: (meshes, materials) => {
+      const map = internal.meshArena, slots = internal.materialSlot;
+      if (map === undefined || slots === undefined) {
+        countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, meshes, materials);
+        return;
+      }
+      // The dynamic set names arena meshes and material slots; the ledger counts content meshes and materials
+      // (SceneCore.meshArena, materialSlot).
+      const byArena = new Uint32Array(internal.arena.submeshCount.length), bySlot = new Uint32Array(internal.materials.count);
+      countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, byArena, bySlot);
+      for (let c = 0; c < meshes.length && c < map.length; c++) if (map[c] >= 0) meshes[c] += byArena[map[c]];
+      for (let c = 0; c < materials.length && c < slots.length; c++) if (slots[c] >= 0) materials[c] += bySlot[slots[c]];
+    },
+    textureSize: (index) => {
+      const size = backend.textureSize(internal, index);
+      return size === null ? null : { width: size[0], height: size[1] };
+    },
+  });
+}

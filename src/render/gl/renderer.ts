@@ -81,7 +81,7 @@ import type { GlDof } from './dof.ts';
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import { bindVao, buildGlScene, pointVao, type GlRenderScene, type GlSceneHost } from './scene.ts';
-import { discardGlEdit, initGlEdits, prepareGlEdit, publishGlEdit, type GlPreparedEdit } from './edit-gl.ts';
+import type { GlPreparedEdit } from './edit-gl.ts';
 import { resolveContent } from '../content-defaults.ts';
 import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
@@ -225,6 +225,9 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let released = false;
   // Screen hooks (gl/screen-hooks.ts): the engine's by name, and the output program each was composed into.
   const screenHooks = new Map<string, ScreenHookDef>(), screenPrograms = new Map<string, WebGLProgram>();
+  // Scene edits' applier (edit-gl.ts): loaded by the first editable scene, before its build, so a scene that edits
+  // nothing never loads it and no edit waits for it.
+  let glEdits: typeof import('./edit-gl.ts') | null = null;
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -1207,6 +1210,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       async createScene(content, options: SceneOptions = {}) {
         // Effects engine.post has on when the scene loads are ready for its first frame.
         await loadPost(post.bloom > 0 || post.autoExposure, post.depthOfField);
+        // Scene edits' applier, for an editable scene (see glEdits).
+        if (options.editable === true) glEdits ??= await import('./edit-gl.ts');
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
         // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
         // The hook modules load only for a scene with a screen hook or its parameters (hook-tools.ts).
@@ -1226,7 +1231,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         try {
           const scene = await buildGlScene(host, sceneMem, content, options, environment);
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
-          if (options.editable === true) initGlEdits(scene, host, resolveContent(content), host.glassFallback());
+          if (options.editable === true) glEdits!.initGlEdits(scene, host, resolveContent(content), host.glassFallback());
           // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
           (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : glHookTools().glScreen.createGlScreen(record, sceneMem, screenProgram, screenValues!);
           return scene;
@@ -1256,9 +1261,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         recordFrame(stats, history);
       },
       // Scene edits (RFC 22): edit-gl.ts, for the fields GL_EDIT_FIELDS lists; the others are refused by name.
-      prepareEdit: (scene, plan) => prepareGlEdit(scene, plan),
-      publishEdit: (scene, prepared, plan) => publishGlEdit(scene, prepared as GlPreparedEdit, plan),
-      discardEdit: (prepared) => discardGlEdit(prepared as GlPreparedEdit),
+      // Only an editable scene is edited, and its createScene loaded the applier.
+      prepareEdit: (scene, plan) => glEdits!.prepareGlEdit(scene, plan),
+      publishEdit: (scene, prepared, plan) => glEdits!.publishGlEdit(scene, prepared as GlPreparedEdit, plan),
+      discardEdit: (prepared) => glEdits!.discardGlEdit(prepared as GlPreparedEdit),
       textureSize: (scene, index) => {
         const t = scene.textures[index];
         return t === undefined ? null : [t.width, t.height];
