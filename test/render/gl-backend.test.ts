@@ -199,10 +199,11 @@ test('webgl2: spawning past the capacity grows the tables; every instance still 
   assert.equal(fake.live.size, 0);
 });
 
-test('webgl2: content the renderer cannot draw fails at load, naming it and the backend; nothing of the scene stays', async () => {
+test('webgl2: content that fails at load names what fails; nothing of the scene stays', async () => {
   const { engine } = await start();
   const before = [engine.stats.bufferBytes, engine.stats.textureBytes];
-  await assert.rejects(engine.createScene(content(), { particles: [] }), /SceneOptions\.particles is particles/);
+  // Particles are checked after the scene is built (gl-particles.test.ts draws them): the scene goes with the failure.
+  await assert.rejects(engine.createScene(content(), { particles: [] }), /SceneOptions\.particles must declare at least one kind/);
   assert.deepEqual([engine.stats.bufferBytes, engine.stats.textureBytes], before);
   // A custom environment is checked as on WebGPU (gl-environment.test.ts bakes one).
   await assert.rejects(engine.createEnvironment({ width: 1, height: 1, data: new Float32Array(4) } as never), /createEnvironment: pixel data length does not match the image dimensions/);

@@ -18,7 +18,8 @@
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
 // Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
-// frame splits for (GlSceneHost.glassFallback). Not drawn yet, and refused or reported instead of drawn wrongly: particles, hooked materials and scene edits;
+// frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects) draw after the blended items, soft ones
+// without their fade. Not drawn yet, and refused or reported instead of drawn wrongly: hooked materials and scene edits;
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
@@ -37,6 +38,8 @@ import {
   UNIT_OPAQUE_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION,
   UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
+import { PARTICLE_UNITS } from '../../../shaders/gl/particles.glsl.ts';
+import type { ParticleStats } from '../stats.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
 import { prepareDynamic, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_TRANSFORMS } from '../dynamic-draws.ts';
@@ -76,6 +79,20 @@ import { growGlTable, writeGlTable } from './tables.ts';
 export interface GlBackend extends RenderBackend<GlRenderScene> {
   readonly backend: 'webgl2';
   readonly gl: Gl;
+  /** What a scene's particles are made with (src/fx/particles-gl.ts); the engine sets them as the scene's effects. */
+  readonly particleHost: GlParticleHost;
+}
+
+/** What the renderer gives a scene's particles (src/fx/particles-gl.ts). */
+export interface GlParticleHost {
+  readonly record: Gl;
+  readonly programs: GlPrograms;
+  /** MAX_TEXTURE_SIZE: the most rows a table can have. */
+  readonly maxTableRows: number;
+  /** The renderer's stats.particles, which the CPU side writes every frame. */
+  readonly stats: ParticleStats;
+  /** The sprites' sampler (particle-gpu.ts's: linear, clamped, trilinear). */
+  readonly sampler: WebGLSampler;
 }
 
 
@@ -133,7 +150,8 @@ function checkLimits(gl: WebGL2RenderingContext): void {
   // The vertex stage's tables (instances, transforms, draw order, joints) and the morph tables.
   limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS + 2);
   limit('MAX_TEXTURE_IMAGE_UNITS', FRAGMENT_SAMPLERS);
-  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', UNIT_DOF + 1);
+  // The forward and output passes' units, then the particle programs' (shaders/gl/particles.glsl.ts).
+  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', Math.max(UNIT_DOF + 1, PARTICLE_UNITS));
   limit('MAX_UNIFORM_BLOCK_SIZE', FrameFogStruct.size);
 }
 
@@ -164,7 +182,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   const opaqueLevels: WebGLFramebuffer[] = [];
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
-  let opaqueSampler: WebGLSampler | null = null, mipSampler: WebGLSampler | null = null;
+  let opaqueSampler: WebGLSampler | null = null, mipSampler: WebGLSampler | null = null, particleSampler: WebGLSampler | null = null;
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
 
   function deleteObjects(): void {
@@ -182,6 +200,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.deleteSampler(sceneSampler);
       gl.deleteSampler(opaqueSampler);
       gl.deleteSampler(mipSampler);
+      gl.deleteSampler(particleSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
     environments?.close(record.lost);
@@ -191,7 +210,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (dof !== null) deleteGlDof(dof, record.lost);
     samplers.clear();
     opaqueLevels.length = 0;
-    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; mipSampler = null; bloom = null;
+    drawFbo = null; resolveFbo = null; opaqueFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; mipSampler = null; particleSampler = null; bloom = null;
     dof = null;
   }
 
@@ -274,6 +293,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     gl.samplerParameteri(mipSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.samplerParameteri(mipSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.samplerParameteri(mipSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // Particle sprites (particle-gpu.ts's sampler): clamped, trilinear.
+    particleSampler = gl.createSampler() ?? fail('WebGL could not create the particle sampler (context lost?)');
+    gl.samplerParameteri(particleSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.samplerParameteri(particleSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(particleSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(particleSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     // Render scale (post-chain.ts): the targets hold the tier's largest scale; dynamic resolution moves between its
     // bounds on the frame-time controller (no timestamp queries on WebGL 2), else PostSettings.renderScale applies.
     const maxScale = Math.min(1, Math.max(0.1, knobs.maxRenderScale));
@@ -652,8 +677,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
         ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
       );
+      // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
+      const fx = scene.effects;
+      if (fx !== null) fx.prepare(camera, t);
       const jointsDirty = scene.jointDirtyEnd > scene.jointDirtyFirst;
-      let uploadBytes = dyn.uploadBytes;
+      let uploadBytes = dyn.uploadBytes + (fx !== null ? fx.uploadBytes : 0);
       if (scene.jointDirtyEnd > scene.jointDirtyFirst) {
         const first = scene.jointDirtyFirst * JOINT_FLOATS * 4, bytes = (scene.jointDirtyEnd - scene.jointDirtyFirst) * JOINT_FLOATS * 4;
         writeGlTable(gl, scene.jointTable, first, scene.joints.buffer, first, bytes);
@@ -791,6 +819,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         }
       }
       if (!skip) triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
+      // The particles after the blended items, as WebGPU's late draws (forward-pass.ts LateDraws).
+      if (!skip && fx !== null) fx.draw(emptyVao!);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
@@ -846,12 +876,22 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       cpu.drawList = dyn.msWrite;
       cpu.encode = c2 - c1;
       cpu.render = c2 - c0;
+      let fxDraws = 0, fxTriangles = 0;
+      if (fx !== null) {
+        // Prepared between c0 and c1: its own split, not the frame setup's (renderer.ts).
+        cpu.frame -= fx.ms;
+        cpu.particles = fx.ms; fxDraws = fx.draws; fxTriangles = fx.triangles;
+      } else if (cpu.particles !== 0 || stats.particles.emitters !== 0) {
+        cpu.particles = 0;
+        const sp = stats.particles;
+        sp.emitters = 0; sp.live = 0; sp.drawn = 0; sp.spawned = 0; sp.dropped = 0; sp.sorted = 0; sp.draws = 0; sp.uploadBytes = 0;
+      }
       stats.uploadBytes = uploadBytes;
       stats.width = w; stats.height = h;
       stats.dynamicDraws = dyn.list.count;
-      stats.drawCalls = dyn.list.count + lineDraws;
+      stats.drawCalls = dyn.list.count + lineDraws + fxDraws;
       stats.dynamicTriangles = triangles;
-      stats.triangles = triangles + shadowTriangles;
+      stats.triangles = triangles + shadowTriangles + fxTriangles;
       stats.shadowViews = sh.viewCount;
       stats.shadowViewsUpdated = sh.updated;
       stats.shadowStaticRenders = sh.staticRenders;
@@ -890,6 +930,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
 
     return {
       backend: 'webgl2', gl: record, stats, mem, caps: gpuCaps, post, defaultEnvironment: studioHandle,
+      particleHost: { record, programs, maxTableRows: caps.maxTextureSize, stats: stats.particles, sampler: particleSampler! },
       async createEnvironment(source, options) {
         return environments!.create(source, options);
       },

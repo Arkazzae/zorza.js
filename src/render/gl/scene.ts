@@ -10,9 +10,9 @@
 // The lights are a table of the same records (lights.ts), rewritten in the dirty range a frame finds; the ambient
 // cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
 // (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
-// fails here, at load, naming what and where (programs.ts unsupportedFeatures): particles, display-space fog on the
-// 8-bit profile, and the material features
-// unsupportedFeatures lists.
+// fails here, at load, naming what and where (programs.ts unsupportedFeatures): display-space fog on the 8-bit
+// profile, and the material features unsupportedFeatures lists. Particles are made after the scene, by the engine
+// (src/fx/particles-gl.ts), and set as its effects.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -38,7 +38,8 @@ import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../me
 import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
 import { forwardVariantsFor, type FeatureTable } from '../forward-variants.ts';
 import type { QualityKnobs } from '../quality.ts';
-import type { SceneOptions } from '../renderer.ts';
+import type { FrameTime, SceneOptions } from '../renderer.ts';
+import type { Camera } from '../../scene/camera.ts';
 import { createSplitRequest, type SplitRequest } from '../split-request.ts';
 import { staticAxes } from '../static-merge.ts';
 import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
@@ -97,6 +98,26 @@ export interface GlSceneHost {
   glassFallback(): boolean;
 }
 
+/**
+ * What the renderer reaches of a scene's particles (src/fx/particles-gl.ts), as WebGPU's SceneEffects: the frame's
+ * prepare and the draw at the end of the main pass, with what they cost.
+ */
+export interface GlSceneEffects {
+  /** Spawns, uploads, culls and sorts for this frame; writes stats.particles. */
+  prepare(camera: Camera, t: FrameTime): void;
+  /**
+   * Draws the frame's visible emitters. Expects the frame block bound, the scene's lights and ambient cube at their
+   * units, the scene target bound with depth testing on and `vao` an empty vertex array; leaves blending off and depth
+   * writes on. Allocation-free.
+   */
+  draw(vao: WebGLVertexArrayObject): void;
+  readonly wantsDepth: boolean;
+  readonly draws: number;
+  readonly triangles: number;
+  readonly uploadBytes: number;
+  readonly ms: number;
+}
+
 export interface GlRenderScene {
   readonly backend: 'webgl2';
   /** The scene's memory scope: everything the scene created, released with it. */
@@ -133,7 +154,8 @@ export interface GlRenderScene {
   readonly fog: Fog | null;
   readonly ambient: Ambient;
   readonly ambientCube: GlAmbientCube;
-  effects: null;
+  /** Its particles (SceneOptions.particles; src/fx/particles-gl.ts), set by the engine once they are made, else null. */
+  effects: GlSceneEffects | null;
   /**
    * Its morph targets (a scene with a mesh that has some, else null): the deltas as the pack stores them, four u32
    * words a texel, and the dynamic set's blocks (morph.ts), both read by the morph programs' vertex stages.
@@ -167,7 +189,6 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
   if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb' && rangeCompressed) {
     fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
   }
-  if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
   for (const [i, m] of content.materials.entries()) {
     const problem = unsupportedFeatures(materialFeatures(m, null, glassFallback));
     if (problem !== null) fail(`createScene: material ${i} (${m.name}) needs ${problem}, ${GL_REFUSES}`);

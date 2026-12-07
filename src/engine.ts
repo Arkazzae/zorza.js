@@ -41,7 +41,10 @@ import { arenaMesh, materialSlot, takeRenderOutput, type PreparedEdit, type Rend
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
-import type { ParticleKindDesc, ParticleSystem, Particles } from './fx/particles.ts';
+import type { ParticleKindDesc, Particles } from './fx/particles.ts';
+import type { ParticleSystemCore } from './fx/particle-system.ts';
+import type { GlBackend } from './render/gl/renderer.ts';
+import type { GlRenderScene } from './render/gl/scene.ts';
 import {
   checkUniformMeshScale, despawnDynamic, handleEpoch, isAliveSince, liveSlot, markDirty, markDirtyRange, markFieldsRange, markStretchedRange, setDynamicField,
   setDynamicMorphWeights, setDynamicScale,
@@ -142,7 +145,7 @@ export interface EngineOptions {
   /**
    * The backend to start: 'webgpu', 'webgl2', or 'auto', which tries WebGPU first, its software adapter included,
    * and falls back to WebGL 2 while the canvas is still unbound. A forced one starts or names why it did not.
-   * Default 'webgpu' while the WebGL 2 renderer is incomplete (no particles, hooks or scene edits yet): a scene it
+   * Default 'webgpu' while the WebGL 2 renderer is incomplete (no soft particles, hooks or scene edits yet): a scene it
    * cannot draw fails at load, naming what it needs.
    */
   backend?: BackendPreference;
@@ -570,7 +573,7 @@ function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTr
 
 /** `release` is the engine's part of destroy(): it frees the GPU side and forgets the scene. */
 function wrapScene(
-  renderer: RenderBackend, internal: SceneCore, release: (scene: Scene, internal: SceneCore) => void, fx: ParticleSystem | null = null,
+  renderer: RenderBackend, internal: SceneCore, release: (scene: Scene, internal: SceneCore) => void, fx: ParticleSystemCore | null = null,
   picker: MeshPicker | null = null, editor: SceneEditor | null = null,
 ): Scene {
   const att = createAttachments();
@@ -1081,15 +1084,23 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         syncMemory(e.backend);
         fail('createScene: the engine was destroyed while the scene was loading');
       }
-      // Particles (ARCHITECTURE §18): their pipelines and buffers, as load work of this scene. WebGPU only: the
-      // WebGL 2 scene refuses SceneOptions.particles at load.
-      let fx: ParticleSystem | null = null;
-      if (sceneOptions?.particles !== undefined && e.backend.backend === 'webgpu') {
-        const gpuBackend = e.backend as WebGpuBackend, gpuScene = internal as RenderScene;
+      // Particles (ARCHITECTURE §18): their pipelines or programs and buffers, as load work of this scene.
+      let fx: ParticleSystemCore | null = null;
+      if (sceneOptions?.particles !== undefined) {
+        const backend = e.backend;
         try {
-          // Loaded with the first scene that has particles: a game without them does not download the module.
-          const { createParticles } = await import('./fx/particles.ts');
-          fx = await createParticles(gpuBackend.renderer, gpuScene, sceneOptions.particles);
+          if (backend.backend === 'webgpu') {
+            // Loaded with the first scene that has particles: a game without them does not download the module.
+            const { createParticles } = await import('./fx/particles.ts');
+            const system = await createParticles((backend as WebGpuBackend).renderer, internal as RenderScene, sceneOptions.particles);
+            fx = system;
+            if (st !== null) (internal as RenderScene).effects = system;
+          } else {
+            const { createGlParticles } = await import('./fx/particles-gl.ts');
+            const system = await createGlParticles((backend as GlBackend).particleHost, internal as GlRenderScene, sceneOptions.particles);
+            fx = system;
+            if (st !== null) (internal as GlRenderScene).effects = system;
+          }
         } catch (err) {
           e.backend.releaseScene(internal);
           syncMemory(e.backend);
@@ -1101,7 +1112,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
           syncMemory(e.backend);
           fail('createScene: the engine was destroyed while the scene was loading');
         }
-        gpuScene.effects = fx;
       }
       stats.sceneBuildMs = internal.buildMs;
       const editor = sceneOptions?.editable === true ? createEditor(e.backend, internal, content, editQueue) : null;

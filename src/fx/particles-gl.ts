@@ -1,0 +1,163 @@
+// Particles on WebGL 2 (ARCHITECTURE §18): the shared CPU side (particle-system.ts) writing into a scene's GL
+// tables and blocks, and the frame's draws at the end of the main pass, after the blended items, as forward-pass.ts
+// LateDraws draws them on WebGPU: one instanced strip of 4 vertices a visible emitter, far to near.
+//
+// Per kind: an RGBA32UI records table (two texels a particle: the WGSL record's two vec4, the seed bits intact), its
+// parameter block (ParticleKindStruct) in a uniform buffer, and for a sorted kind an R32UI order table; per scene the
+// clock block. Everything is made when the scene's particles are made, in the scene's memory scope; the programs
+// (shaders/gl/particles.glsl.ts), one per set of kind features, are the renderer's (GlPrograms.particles), compiled
+// then, together, and kept for later scenes. Soft particles draw as their hard twins so far. The renderer reaches
+// them through GlRenderScene.effects (gl/scene.ts GlSceneEffects); this module loads no WGSL.
+
+import { fail } from '../core/assert.ts';
+import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../gpu/gl.ts';
+import { createGlBuffer, type GlBuffer, type GlTexture, type GpuMemory } from '../gpu/resources.ts';
+import { FrameStruct } from '../render/frame-uniforms.ts';
+import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct, ParticleKindStruct } from '../render/particle-layout.ts';
+import type { GlParticleHost } from '../render/gl/renderer.ts';
+import { FRAME_BINDING, type GlParticleProgram, type GlPrograms } from '../render/gl/programs.ts';
+import type { GlRenderScene, GlSceneEffects } from '../render/gl/scene.ts';
+import { createGlTable, writeGlTable, type GlTable } from '../render/gl/tables.ts';
+import {
+  PARTICLE_CLOCK_BINDING, PARTICLE_KIND_BINDING, PARTICLE_SAMPLERS, particleFragmentGlsl, particleKey, particleVertexGlsl,
+  UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE, type ParticleGlslOptions,
+} from '../../shaders/gl/particles.glsl.ts';
+import { UNIT_AMBIENT, UNIT_LIGHTS } from '../../shaders/gl/forward.glsl.ts';
+import type { Kind, ParticleKindDesc } from './particle-kinds.ts';
+import { compileKinds, createParticleSystem, type ParticleSystemCore, type ParticleWriter } from './particle-system.ts';
+
+/** A scene's particles on WebGL 2: the CPU side, and the draw gl/renderer.ts makes at the end of the main pass. */
+export interface GlParticleSystem extends ParticleSystemCore, GlSceneEffects {}
+
+interface KindGl {
+  readonly records: GlTable;
+  readonly order: GlTable | null;
+  readonly params: GlBuffer;
+  readonly sprite: GlTexture | null;
+  readonly program: GlParticleProgram;
+}
+
+const RECORD_BYTES = PARTICLE_RECORD_FLOATS * 4;
+
+/** A kind's program options in `scene`. */
+function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean): ParticleGlslOptions {
+  const f = k.features;
+  return {
+    sorted: f.sorted, velocity: f.velocity, sheet: f.sheet, ground: f.ground, drag: f.drag, turbulence: f.turbulence, lit: f.lit,
+    textured: f.textured, fog: f.fog, displayColor: f.fog && scene.fog?.space === 'srgb', soft: false, rangeCompressed,
+  };
+}
+
+/**
+ * Builds a scene's particles from its kinds (load time): compiles the programs the renderer does not have yet, all at
+ * once, and makes the tables and blocks in the scene's scope. Fails with an EngineError naming the kind and field on
+ * a description it cannot draw.
+ */
+export async function createGlParticles(
+  host: GlParticleHost, scene: GlRenderScene, descs: readonly ParticleKindDesc[],
+): Promise<GlParticleSystem> {
+  const mem: GpuMemory = scene.mem;
+  const gl = host.record.gl, programs = host.programs;
+  // Soft particles need part A's depth, which WebGL 2 does not keep yet: their kinds draw as the hard twins.
+  const kinds = compileKinds(descs, scene.textures.length, scene.fog !== null, false);
+  const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed));
+  const started = new Map<number, StartedProgram>();
+  for (const o of options) {
+    const key = particleKey(o);
+    if (programs.particles.has(key) || started.has(key)) continue;
+    started.set(key, startProgram(gl, `particles ${key}`, particleVertexGlsl(o), particleFragmentGlsl(o)));
+  }
+  const pending = [...started];
+  try {
+    await programsSettled(gl, programs.parallel, [...started.values()]);
+    while (pending.length > 0) {
+      const [key, s] = pending.shift()!;
+      // A load that overlapped this one may have finished the same key first.
+      if (programs.particles.has(key)) dropProgram(gl, s);
+      else programs.particles.set(key, finishParticleProgram(programs, s));
+    }
+  } catch (error) {
+    // The failed one is deleted (finishProgram); the ones after it are not.
+    for (const [, s] of pending) dropProgram(gl, s);
+    throw error;
+  }
+
+  const kindGl: KindGl[] = kinds.map((k, i) => {
+    const records = createGlTable(host.record, mem, `particles.${k.name}.records`, 'uint', k.maxEmitters * k.capacity * 2, host.maxTableRows);
+    const order = k.features.sorted ? createGlTable(host.record, mem, `particles.${k.name}.order`, 'word', k.maxEmitters * k.capacity, host.maxTableRows) : null;
+    const params = createGlBuffer(host.record, mem, `particles.${k.name}.params`, ParticleKindStruct.size, gl.UNIFORM_BUFFER);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, k.params);
+    const sprite = k.features.textured ? scene.textures[k.texture] ?? fail(`particles: kind ${k.name}'s texture ${k.texture} is not in the scene`) : null;
+    return { records, order, params, sprite, program: programs.particles.get(particleKey(options[i]))! };
+  });
+  const clock = createGlBuffer(host.record, mem, 'particles.clock', ParticleFrameStruct.size, gl.UNIFORM_BUFFER);
+  gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+
+  const writer: ParticleWriter = {
+    records(kind, first, count, data) {
+      writeGlTable(gl, kindGl[kind].records, first * RECORD_BYTES, data.buffer, data.byteOffset + first * RECORD_BYTES, count * RECORD_BYTES);
+    },
+    clock(data) {
+      gl.bindBuffer(gl.UNIFORM_BUFFER, clock.handle);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data, 0, ParticleFrameStruct.size >> 2);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+    },
+    order(kind, first, count, data) {
+      writeGlTable(gl, kindGl[kind].order!, first * 4, data.buffer, data.byteOffset + first * 4, count * 4);
+    },
+  };
+  const names = [...new Set(options.map(o => `particles ${particleKey(o)}`))];
+  const system = createParticleSystem(kinds, scene.dynamic, host.stats, writer, names) as GlParticleSystem;
+  (system as { draw: GlParticleSystem['draw'] }).draw = (vao) => {
+    const st = system.debug;
+    if (st === null || st.drawN === 0 || host.record.lost) return;
+    gl.bindVertexArray(vao);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, PARTICLE_CLOCK_BINDING, clock.handle);
+    let lastKind = -1, lastProgram: GlParticleProgram | null = null;
+    for (let i = 0; i < st.drawN; i++) {
+      const k = st.kindOf[st.drawSlot[i]], kg = kindGl[k];
+      if (k !== lastKind) {
+        lastKind = k;
+        if (kg.program !== lastProgram) { lastProgram = kg.program; gl.useProgram(kg.program.program); }
+        gl.bindBufferBase(gl.UNIFORM_BUFFER, PARTICLE_KIND_BINDING, kg.params.handle);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_RECORDS);
+        gl.bindTexture(gl.TEXTURE_2D, kg.records.texture.handle);
+        if (kg.order !== null) {
+          gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_ORDER);
+          gl.bindTexture(gl.TEXTURE_2D, kg.order.texture.handle);
+        }
+        if (kg.sprite !== null) {
+          gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_SPRITE);
+          gl.bindTexture(gl.TEXTURE_2D, kg.sprite.handle);
+          gl.bindSampler(UNIT_PARTICLE_SPRITE, host.sampler);
+        }
+      }
+      gl.uniform1ui(kg.program.firstInstance, st.drawFirst[i]);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, st.drawCount[i]);
+    }
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+  };
+  return system;
+}
+
+/** Checks a started particle program and points its blocks and samplers at their bindings and units. */
+function finishParticleProgram(p: GlPrograms, s: StartedProgram): GlParticleProgram {
+  const gl = p.gl, program = finishProgram(gl, s);
+  p.linked++;
+  gl.useProgram(program);
+  for (const [name, binding] of [[FrameStruct.name, FRAME_BINDING], [ParticleKindStruct.name, PARTICLE_KIND_BINDING], [ParticleFrameStruct.name, PARTICLE_CLOCK_BINDING]] as const) {
+    const block = gl.getUniformBlockIndex(program, name);
+    if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, binding);
+  }
+  for (const [name, unit] of [...PARTICLE_SAMPLERS, ['lights', UNIT_LIGHTS], ['ambientCube', UNIT_AMBIENT]] as const) {
+    const at = gl.getUniformLocation(program, name);
+    if (at !== null) gl.uniform1i(at, unit);
+  }
+  const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${s.label}: the program has no firstInstance uniform`);
+  return { program, firstInstance };
+}

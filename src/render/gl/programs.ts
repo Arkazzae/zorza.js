@@ -70,6 +70,12 @@ export interface GlDepthProgram {
   readonly viewProj: WebGLUniformLocation;
 }
 
+/** A particle program (src/fx/particles-gl.ts) and its per-draw uniform. */
+export interface GlParticleProgram {
+  readonly program: WebGLProgram;
+  readonly firstInstance: WebGLUniformLocation;
+}
+
 /** One forward variant: its program and the state its draws set. */
 export interface GlVariant {
   readonly program: GlForwardProgram;
@@ -106,6 +112,8 @@ export interface GlPrograms {
    * `glassMip`), its source at UNIT_OPAQUE_COLOR; null before.
    */
   glassMip: WebGLProgram | null;
+  /** Particle programs by particleKey (src/fx/particles-gl.ts), made by the scenes whose kinds need them. */
+  readonly particles: Map<number, GlParticleProgram>;
   /** Programs linked so far (stats.pipelines). */
   linked: number;
 }
@@ -113,7 +121,7 @@ export interface GlPrograms {
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false): GlPrograms {
   return {
     gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
-    glassMip: null, linked: 0,
+    glassMip: null, particles: new Map(), linked: 0,
   };
 }
 
@@ -365,6 +373,8 @@ export function deleteGlPrograms(p: GlPrograms, lost: boolean): void {
   if (!lost) for (const d of p.depth.values()) p.gl.deleteProgram(d.program);
   if (!lost && p.glassMip !== null) p.gl.deleteProgram(p.glassMip);
   p.glassMip = null;
+  if (!lost) for (const q of p.particles.values()) p.gl.deleteProgram(q.program);
+  p.particles.clear();
   p.forward.clear();
   p.depth.clear();
   p.variants.length = 0;
