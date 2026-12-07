@@ -58,8 +58,12 @@ export function heightfieldTriangle(h: HeightfieldData, t: number, out: Float64A
   }
 }
 
-/** Triangles of cells overlapping the local box [x0, x1] × [z0, z1] (and heights), into out; returns the count. */
-export function heightfieldQuery(h: HeightfieldData, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: Int32Array): number {
+/**
+ * Triangles of cells overlapping the local box (min x, y, z, max x, y, z: [x0, x1] × [z0, z1] and heights), into
+ * out; returns the count. The box comes in an array: six computed doubles passed to the call would each be boxed.
+ */
+export function heightfieldQuery(h: HeightfieldData, box: Float64Array, out: Int32Array): number {
+  const x0 = box[0], y0 = box[1], z0 = box[2], x1 = box[3], y1 = box[4], z1 = box[5];
   if (y0 > h.maxHeight || y1 < h.minHeight) return 0;
   const cw = h.cols - 1, rw = h.rows - 1;
   let i0 = Math.floor(x0 / h.cellX), i1 = Math.floor(x1 / h.cellX);

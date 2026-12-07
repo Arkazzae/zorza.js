@@ -65,7 +65,7 @@ function triangleCount(w: World, c: number, s: Shape, aabbOwner: number, out: In
   const C = w.colliders;
   toLocalBox(C.aabb, 6 * aabbOwner, C.worldPos, 3 * c, C.worldMat, 9 * c, NP[0]);
   if (s.type === SHAPE_MESH) return meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack);
-  return heightfieldQuery(s.heightfield!, box[0], box[1], box[2], box[3], box[4], box[5], out);
+  return heightfieldQuery(s.heightfield!, box, out);
 }
 
 /**
@@ -162,36 +162,41 @@ function addToGroups(ctx: MeshCollideContext, m: ManifoldBuilder): void {
 
 // ---- rays ---------------------------------------------------------------------
 
-/** Möller–Trumbore against local triangle `tri`; returns t or −1. Normal of the hit into nTri. */
-function rayTriangle(T: Float64Array): number {
+/** The last hit rayTriangle found: t, then the normal. (Returned, t would be boxed.) */
+const triHit = new Float64Array(4);
+
+/** Möller–Trumbore against local triangle `tri`: true on a hit, with t and the normal facing the ray in triHit. */
+function rayTriangle(T: Float64Array): boolean {
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   const e1x = tri[3] - tri[0], e1y = tri[4] - tri[1], e1z = tri[5] - tri[2];
   const e2x = tri[6] - tri[0], e2y = tri[7] - tri[1], e2z = tri[8] - tri[2];
   const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
   const det = e1x * px + e1y * py + e1z * pz;
-  if (det > -1e-14 && det < 1e-14) return -1;
+  if (det > -1e-14 && det < 1e-14) return false;
   const inv = 1 / det;
   const sx = ox - tri[0], sy = oy - tri[1], sz = oz - tri[2];
   const u = (sx * px + sy * py + sz * pz) * inv;
-  if (u < 0 || u > 1) return -1;
+  if (u < 0 || u > 1) return false;
   const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
   const v = (dx * qx + dy * qy + dz * qz) * inv;
-  if (v < 0 || u + v > 1) return -1;
+  if (v < 0 || u + v > 1) return false;
   const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-  if (t < 0) return -1;
+  if (t < 0) return false;
   let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
   // Face the ray.
   if (nx * dx + ny * dy + nz * dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
   const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-  nTri[0] = nx / l; nTri[1] = ny / l; nTri[2] = nz / l;
-  return t;
+  triHit[0] = t; triHit[1] = nx / l; triHit[2] = ny / l; triHit[3] = nz / l;
+  return true;
 }
 
 /** Ray (local: origin T[0..3), unit dir T[3..6), max T[6]) against a mesh: t, normal, triangle into out. */
 export function rayMesh(s: Shape, T: Float64Array, out: Float64Array): boolean {
   const m = s.mesh!, B = m.nodeBox;
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
-  const ix = dx !== 0 ? 1 / dx : Infinity, iy = dy !== 0 ? 1 / dy : Infinity, iz = dz !== 0 ? 1 / dz : Infinity;
+  // 1 / 0 is ±Infinity, and an axis the ray does not move along takes its own branch below. (A conditional with an
+  // Infinity constant here would box each reciprocal.)
+  const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
   let best = T[6], found = -1;
   let sp = 0;
   stack[sp++] = 0;
@@ -208,8 +213,7 @@ export function rayMesh(s: Shape, T: Float64Array, out: Float64Array): boolean {
       for (let i = 0; i < count; i++) {
         const t = m.triOrder[first + i], V = m.vertices, I = m.indices;
         for (let k = 0; k < 3; k++) { const v = 3 * I[3 * t + k]; tri[3 * k] = V[v]; tri[3 * k + 1] = V[v + 1]; tri[3 * k + 2] = V[v + 2]; }
-        const th = rayTriangle(T);
-        if (th >= 0 && th <= best) { best = th; found = t; out[1] = nTri[0]; out[2] = nTri[1]; out[3] = nTri[2]; }
+        if (rayTriangle(T) && triHit[0] <= best) { best = triHit[0]; found = t; out[1] = triHit[1]; out[2] = triHit[2]; out[3] = triHit[3]; }
       }
     } else if (sp + 2 <= stack.length) { stack[sp++] = na; stack[sp++] = m.nodeB[node]; }
   }
@@ -220,6 +224,7 @@ export function rayMesh(s: Shape, T: Float64Array, out: Float64Array): boolean {
 
 const hits = new Int32Array(4096);
 const HB = new Float64Array(6);
+const stepBox = new Float64Array(6);
 
 /** Ray against a heightfield, testing the cells under the ray's segment. */
 export function rayHeightfield(s: Shape, T: Float64Array, out: Float64Array): boolean {
@@ -243,11 +248,12 @@ export function rayHeightfield(s: Shape, T: Float64Array, out: Float64Array): bo
     const tb = Math.min(t1, ta + step);
     const ax = ox + dx * ta, az = oz + dz * ta, bx = ox + dx * tb, bz = oz + dz * tb;
     const ay = oy + dy * ta, by = oy + dy * tb;
-    const n = heightfieldQuery(h, Math.min(ax, bx) - 1e-9, Math.min(ay, by), Math.min(az, bz) - 1e-9, Math.max(ax, bx) + 1e-9, Math.max(ay, by), Math.max(az, bz) + 1e-9, hits);
+    stepBox[0] = Math.min(ax, bx) - 1e-9; stepBox[1] = Math.min(ay, by); stepBox[2] = Math.min(az, bz) - 1e-9;
+    stepBox[3] = Math.max(ax, bx) + 1e-9; stepBox[4] = Math.max(ay, by); stepBox[5] = Math.max(az, bz) + 1e-9;
+    const n = heightfieldQuery(h, stepBox, hits);
     for (let i = 0; i < n; i++) {
       heightfieldTriangle(h, hits[i], tri, 0);
-      const th = rayTriangle(T);
-      if (th >= 0 && th <= best) { best = th; found = hits[i]; out[1] = nTri[0]; out[2] = nTri[1]; out[3] = nTri[2]; }
+      if (rayTriangle(T) && triHit[0] <= best) { best = triHit[0]; found = hits[i]; out[1] = triHit[1]; out[2] = triHit[2]; out[3] = triHit[3]; }
     }
     if (found >= 0 && best <= tb) break;
   }
@@ -268,7 +274,7 @@ export function overlapTriangles(w: World, c: number, s: Shape, probe: Convex, a
   const C = w.colliders;
   toLocalBox(aabb, 0, C.worldPos, 3 * c, C.worldMat, 9 * c, 0);
   const n = s.type === SHAPE_MESH ? meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], tris, stack)
-    : s.type === SHAPE_HEIGHTFIELD ? heightfieldQuery(s.heightfield!, box[0], box[1], box[2], box[3], box[4], box[5], tris) : 0;
+    : s.type === SHAPE_HEIGHTFIELD ? heightfieldQuery(s.heightfield!, box, tris) : 0;
   for (let i = 0; i < n; i++) {
     loadTriangle(w, c, s, tris[i]);
     triProxy.setTriangle(triW, 0, 3, 6, 0);
@@ -284,7 +290,7 @@ export function collectTriangles(w: World, c: number, s: Shape, worldBox: Float6
   const C = w.colliders;
   toLocalBox(worldBox, 0, C.worldPos, 3 * c, C.worldMat, 9 * c, 0);
   if (s.type === SHAPE_MESH) return meshQuery(s.mesh!, box[0], box[1], box[2], box[3], box[4], box[5], out, stack);
-  return heightfieldQuery(s.heightfield!, box[0], box[1], box[2], box[3], box[4], box[5], out);
+  return heightfieldQuery(s.heightfield!, box, out);
 }
 
 /** World vertices of triangle t of collider c into out[0..9). */

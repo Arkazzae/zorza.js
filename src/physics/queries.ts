@@ -171,23 +171,23 @@ function rayCore(s: Shape, useOuter: boolean): boolean {
 }
 
 /**
- * Exact ray against one collider in world space (origin o, unit direction d,
- * up to maxT). Writes t, normal and triangle into rayOut; returns true on hit.
+ * Exact ray against one collider in world space (origin o, unit direction d, up to the distance the caller wrote to
+ * T[6]: a double passed to a call is boxed). Writes t, normal and triangle into rayOut; returns true on hit.
  */
-function rayCollider(w: World, c: number, o: Float64Array, d: Float64Array, maxT: number): boolean {
+function rayCollider(w: World, c: number, o: Float64Array, d: Float64Array): boolean {
   const C = w.colliders, s = w.shapes[C.shape[c]];
   const m = C.worldMat, mo = 9 * c, P = C.worldPos, po = 3 * c;
   // Local ray: Rᵀ(o − p), Rᵀd.
   const rx = o[0] - P[po], ry = o[1] - P[po + 1], rz = o[2] - P[po + 2];
   const ox = m[mo] * rx + m[mo + 3] * ry + m[mo + 6] * rz, oy = m[mo + 1] * rx + m[mo + 4] * ry + m[mo + 7] * rz, oz = m[mo + 2] * rx + m[mo + 5] * ry + m[mo + 8] * rz;
   const dx = m[mo] * d[0] + m[mo + 3] * d[1] + m[mo + 6] * d[2], dy = m[mo + 1] * d[0] + m[mo + 4] * d[1] + m[mo + 7] * d[2], dz = m[mo + 2] * d[0] + m[mo + 5] * d[1] + m[mo + 8] * d[2];
-  T[0] = ox; T[1] = oy; T[2] = oz; T[3] = dx; T[4] = dy; T[5] = dz; T[6] = maxT;
+  T[0] = ox; T[1] = oy; T[2] = oz; T[3] = dx; T[4] = dy; T[5] = dz;
   let ok = false;
   rayOut[4] = -1;
   switch (s.type) {
     case SHAPE_BOX:
     case SHAPE_CYLINDER:
-    case SHAPE_HULL: ok = s.radius === 0 ? rayCore(s, false) : rayRounded(w, c, o, d, maxT); break;
+    case SHAPE_HULL: ok = s.radius === 0 ? rayCore(s, false) : rayRounded(w, c, o, d); break;
     case SHAPE_PLANE: ok = rayPlane(s); break;
     case SHAPE_MESH: ok = rayMesh(s, T, rayOut); break;
     case SHAPE_HEIGHTFIELD: ok = rayHeightfield(s, T, rayOut); break;
@@ -204,27 +204,31 @@ function rayCollider(w: World, c: number, o: Float64Array, d: Float64Array, maxT
   return true;
 }
 
-function setHit(t: number, nx: number, ny: number, nz: number): boolean {
-  if (!(t >= 0) || t > T[6]) return false;
-  rayOut[0] = t; rayOut[1] = nx; rayOut[2] = ny; rayOut[3] = nz;
-  return true;
+/**
+ * Whether the hit a shape wrote to rayOut (t, normal) lies within [0, T[6]]. The shapes write it there themselves:
+ * the doubles passed to a helper that is not inlined would each be boxed.
+ */
+function hitWithin(): boolean {
+  const t = rayOut[0];
+  return t >= 0 && t <= T[6];
 }
 
 function raySphere(): boolean {
   const r = rayDimensions[3];
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   const b = ox * dx + oy * dy + oz * dz, c = ox * ox + oy * oy + oz * oz - r * r;
-  if (c <= 0) { const l = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1; return setHit(0, -dx, -dy, -dz) && (l > 0); }
+  if (c <= 0) { const l = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1; rayOut[0] = 0; rayOut[1] = -dx; rayOut[2] = -dy; rayOut[3] = -dz; return hitWithin() && (l > 0); }
   const disc = b * b - c;
   if (disc < 0 || b > 0) return false;
   const t = -b - Math.sqrt(disc);
-  return setHit(t, (ox + dx * t) / r, (oy + dy * t) / r, (oz + dz * t) / r);
+  rayOut[0] = t; rayOut[1] = (ox + dx * t) / r; rayOut[2] = (oy + dy * t) / r; rayOut[3] = (oz + dz * t) / r;
+  return hitWithin();
 }
 
 function rayBox(): boolean {
   const hx = rayDimensions[0], hy = rayDimensions[1], hz = rayDimensions[2];
   const o0 = T[0], o1 = T[1], o2 = T[2], d0 = T[3], d1 = T[4], d2 = T[5];
-  if (o0 >= -hx && o0 <= hx && o1 >= -hy && o1 <= hy && o2 >= -hz && o2 <= hz) return setHit(0, -d0, -d1, -d2);
+  if (o0 >= -hx && o0 <= hx && o1 >= -hy && o1 <= hy && o2 >= -hz && o2 <= hz) { rayOut[0] = 0; rayOut[1] = -d0; rayOut[2] = -d1; rayOut[3] = -d2; return hitWithin(); }
   let tmin = 0, tmax = T[6], axis = -1, sign = 0;
   for (let i = 0; i < 3; i++) {
     const o = i === 0 ? o0 : i === 1 ? o1 : o2, dd = i === 0 ? d0 : i === 1 ? d1 : d2, h = i === 0 ? hx : i === 1 ? hy : hz;
@@ -237,7 +241,8 @@ function rayBox(): boolean {
     if (tmin > tmax) return false;
   }
   if (axis < 0) return false;
-  return setHit(tmin, axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0);
+  rayOut[0] = tmin; rayOut[1] = axis === 0 ? sign : 0; rayOut[2] = axis === 1 ? sign : 0; rayOut[3] = axis === 2 ? sign : 0;
+  return hitWithin();
 }
 
 /** Writes the entry distance to T[7], or −1 for a miss against the infinite cylinder. */
@@ -254,7 +259,7 @@ function rayInfiniteCylinder(radiusIndex: number): void {
 function rayCylinder(): boolean {
   const r = rayDimensions[0], h = rayDimensions[1];
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
-  if (oy >= -h && oy <= h && ox * ox + oz * oz <= r * r) return setHit(0, -dx, -dy, -dz);
+  if (oy >= -h && oy <= h && ox * ox + oz * oz <= r * r) { rayOut[0] = 0; rayOut[1] = -dx; rayOut[2] = -dy; rayOut[3] = -dz; return hitWithin(); }
   let best = Infinity, nx = 0, ny = 0, nz = 0;
   rayInfiniteCylinder(0);
   const ts = T[7];
@@ -273,7 +278,8 @@ function rayCylinder(): boolean {
     }
   }
   if (best === Infinity) return false;
-  return setHit(best, nx, ny, nz);
+  rayOut[0] = best; rayOut[1] = nx; rayOut[2] = ny; rayOut[3] = nz;
+  return hitWithin();
 }
 
 function rayCapsule(): boolean {
@@ -281,7 +287,7 @@ function rayCapsule(): boolean {
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   // Inside?
   const cy = oy > h ? h : oy < -h ? -h : oy;
-  if (ox * ox + (oy - cy) * (oy - cy) + oz * oz <= r * r) return setHit(0, -dx, -dy, -dz);
+  if (ox * ox + (oy - cy) * (oy - cy) + oz * oz <= r * r) { rayOut[0] = 0; rayOut[1] = -dx; rayOut[2] = -dy; rayOut[3] = -dz; return hitWithin(); }
   let best = Infinity, nx = 0, ny = 0, nz = 0;
   rayInfiniteCylinder(3);
   const ts = T[7];
@@ -303,7 +309,8 @@ function rayCapsule(): boolean {
     }
   }
   if (best === Infinity) return false;
-  return setHit(best, nx, ny, nz);
+  rayOut[0] = best; rayOut[1] = nx; rayOut[2] = ny; rayOut[3] = nz;
+  return hitWithin();
 }
 
 function rayHull(s: Shape): boolean {
@@ -320,22 +327,25 @@ function rayHull(s: Shape): boolean {
     else if (t < tmax) tmax = t;
     if (tmin > tmax) return false;
   }
-  if (face < 0) return setHit(0, -dx, -dy, -dz);
-  return setHit(tmin, P[4 * face], P[4 * face + 1], P[4 * face + 2]);
+  if (face < 0) { rayOut[0] = 0; rayOut[1] = -dx; rayOut[2] = -dy; rayOut[3] = -dz; return hitWithin(); }
+  rayOut[0] = tmin; rayOut[1] = P[4 * face]; rayOut[2] = P[4 * face + 1]; rayOut[3] = P[4 * face + 2];
+  return hitWithin();
 }
 
 function rayPlane(s: Shape): boolean {
   const n = s.plane;
   const ox = T[0], oy = T[1], oz = T[2], dx = T[3], dy = T[4], dz = T[5];
   const dist = n[0] * ox + n[1] * oy + n[2] * oz - n[3];
-  if (dist <= 0) return setHit(0, n[0], n[1], n[2]);
+  if (dist <= 0) { rayOut[0] = 0; rayOut[1] = n[0]; rayOut[2] = n[1]; rayOut[3] = n[2]; return hitWithin(); }
   const den = n[0] * dx + n[1] * dy + n[2] * dz;
   if (den >= 0) return false;
-  return setHit(-dist / den, n[0], n[1], n[2]);
+  rayOut[0] = -dist / den; rayOut[1] = n[0]; rayOut[2] = n[1]; rayOut[3] = n[2];
+  return hitWithin();
 }
 
 /** Rounded shapes: conservative advancement of a point against the shape (GJK distance). */
-function rayRounded(w: World, c: number, o: Float64Array, d: Float64Array, maxT: number): boolean {
+function rayRounded(w: World, c: number, o: Float64Array, d: Float64Array): boolean {
+  const maxT = T[6];
   w.setProxy(proxy, c);
   probe.type = SHAPE_SPHERE; probe.radius = 0; probe.hull = null;
   probe.m[0] = 1; probe.m[1] = 0; probe.m[2] = 0; probe.m[3] = 0; probe.m[4] = 1; probe.m[5] = 0; probe.m[6] = 0; probe.m[7] = 0; probe.m[8] = 1;
@@ -365,33 +375,51 @@ function rayRounded(w: World, c: number, o: Float64Array, d: Float64Array, maxT:
 
 const dirU = new Float64Array(3);
 const orig = new Float64Array(3);
+/** The nearest ray hit so far: kept here, not passed or returned, since a double crossing a call is boxed. */
+const rayBest = new Float64Array(1);
+
+/**
+ * The ray rayCastArgs casts: origin xyz, direction xyz (any length) and the distance to search, in metres. For
+ * per-frame callers inside the engine: a double passed to a call that is not inlined is boxed, so a probe that
+ * computes its rays writes them here instead.
+ */
+export const rayArgs = new Float64Array(7);
 
 /**
  * Closest hit of the ray o + t·dir (dir need not be unit; distance is in
  * metres) up to maxDistance. Returns hit.hit.
  */
 export function rayCast(w: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDistance: number | undefined, hit: RayHit, filter: QueryFilterOptions | null = null): boolean {
+  rayArgs[0] = ox; rayArgs[1] = oy; rayArgs[2] = oz; rayArgs[3] = dx; rayArgs[4] = dy; rayArgs[5] = dz;
+  rayArgs[6] = maxDistance ?? Math.sqrt(dx * dx + dy * dy + dz * dz);
+  return rayCastArgs(w, hit, filter);
+}
+
+/** rayCast of the ray in rayArgs. */
+export function rayCastArgs(w: World, hit: RayHit, filter: QueryFilterOptions | null = null): boolean {
   const f = filter ?? DEFAULT_FILTER;
   useFilter(w, f);
   hit.hit = false;
+  const dx = rayArgs[3], dy = rayArgs[4], dz = rayArgs[5];
   const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(l > 0)) return false;
   dirU[0] = dx / l; dirU[1] = dy / l; dirU[2] = dz / l;
-  orig[0] = ox; orig[1] = oy; orig[2] = oz;
-  let best = maxDistance ?? l;
-  for (let ti = 0; ti < 2; ti++) {
-    const tree = ti === 0 ? w.staticTree : w.movingTree;
-    best = rayTree(w, tree, f, best, hit);
-  }
+  orig[0] = rayArgs[0]; orig[1] = rayArgs[1]; orig[2] = rayArgs[2];
+  rayBest[0] = rayArgs[6];
+  rayTree(w, w.staticTree, f, hit);
+  rayTree(w, w.movingTree, f, hit);
   return hit.hit;
 }
 
-function rayTree(w: World, tree: AabbTree, f: QueryFilterOptions, best: number, hit: RayHit): number {
+function rayTree(w: World, tree: AabbTree, f: QueryFilterOptions, hit: RayHit): void {
   const root = tree.root;
-  if (root < 0) return best;
+  if (root < 0) return;
+  let best = rayBest[0];
   const bx = tree.box, c1 = tree.child1, c2 = tree.child2;
   const ox = orig[0], oy = orig[1], oz = orig[2], dx = dirU[0], dy = dirU[1], dz = dirU[2];
-  const ix = dx !== 0 ? 1 / dx : Infinity, iy = dy !== 0 ? 1 / dy : Infinity, iz = dz !== 0 ? 1 / dz : Infinity;
+  // 1 / 0 is ±Infinity, and an axis the ray does not move along takes its own branch below. (A conditional with an
+  // Infinity constant here would box each reciprocal.)
+  const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
   let sp = 0;
   stack[sp++] = root;
   while (sp > 0) {
@@ -408,7 +436,8 @@ function rayTree(w: World, tree: AabbTree, f: QueryFilterOptions, best: number, 
     if (c1[n] < 0) {
       const c = tree.data[n];
       if (!passes(w, c, f)) continue;
-      if (rayCollider(w, c, orig, dirU, best)) {
+      T[6] = best;
+      if (rayCollider(w, c, orig, dirU)) {
         const t = rayOut[0];
         if (t <= best) {
           best = t;
@@ -422,7 +451,7 @@ function rayTree(w: World, tree: AabbTree, f: QueryFilterOptions, best: number, 
       stack[sp++] = c1[n]; stack[sp++] = c2[n];
     }
   }
-  return best;
+  rayBest[0] = best;
 }
 
 /** Tests one collider (handle) against a ray without the broad phase; false for a dead handle. */
@@ -433,7 +462,8 @@ export function rayCastCollider(w: World, collider: number, ox: number, oy: numb
   if (!(l > 0) || c < 0) return false;
   dirU[0] = dx / l; dirU[1] = dy / l; dirU[2] = dz / l;
   orig[0] = ox; orig[1] = oy; orig[2] = oz;
-  if (!rayCollider(w, c, orig, dirU, maxDistance)) return false;
+  T[6] = maxDistance;
+  if (!rayCollider(w, c, orig, dirU)) return false;
   const t = rayOut[0];
   hit.hit = true; hit.collider = collider; hit.body = w.bodies.handle[w.colliders.body[c]]; hit.distance = t; hit.triangle = rayOut[4];
   hit.point[0] = ox + dirU[0] * t; hit.point[1] = oy + dirU[1] * t; hit.point[2] = oz + dirU[2] * t;
