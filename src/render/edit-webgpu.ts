@@ -17,7 +17,7 @@
 // after the last), and compiles the forward variants it can draw with inside the load mark. Publish writes its slot's
 // blocks and entries (writeMaterialSlots) and puts the new groups at their indices; no block of another material moves
 // and no bundle is recorded again. A released material's slot, and its group once no live material draws with it, are
-// free for the edits after it. Growing the set past its room, for more live materials than it holds, is not applied yet.
+// free for the edits after it. An edit whose live materials need more slots than the set has grows it (edit-grow.ts).
 
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { freeRange, type ArenaPool, type ArenaRange } from './arena-pages.ts';
@@ -29,6 +29,7 @@ import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } fro
 import { fail } from '../core/assert.ts';
 import { prepareStatics, publishStatics, type PreparedStatics } from './edit-statics.ts';
 import { moveMeshRows, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
+import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts';
@@ -58,6 +59,8 @@ export interface WebGpuPreparedEdit extends PreparedEdit {
   readonly meshes: PreparedMeshes;
   /** The chunks the statics touch, recorded again (edit-statics.ts), or null. */
   readonly statics: PreparedStatics | null;
+  /** When the materials grow, every other chunk's bundles recorded again with their groups (edit-grow.ts). */
+  readonly regrown: readonly RegrownChunk[];
 }
 
 const clonePool = (p: ArenaPool): ArenaPool => ({
@@ -92,7 +95,8 @@ async function prepareMeshes(
       : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
     if (why !== null) fail(`scene edit: mesh ${first + k} (${m.name}) ${why}, which an edit does not add yet; add it at createScene`);
   });
-  const tables = buildMeshArena(descs, scene.materials.count).tables;
+  // Their submeshes name slots of the set as the edit leaves it, grown or not.
+  const tables = buildMeshArena(descs, materials?.grown?.count ?? scene.materials.count).tables;
   // The bounds the build padded every mesh by, for a vertex hook a spawn may put on it.
   padMeshBounds(tables, edits.boundsPad);
   // The forward variants the scene's materials, and this edit's, draw these meshes with: a mesh of a kind the scene
@@ -197,6 +201,8 @@ export interface PreparedMaterials {
   readonly indices: readonly number[];
   readonly free: readonly number[];
   readonly freeGroups: readonly number[];
+  /** The set grown for them, or null when they fit its room. */
+  readonly grown: GrownMaterials | null;
   readonly descs: readonly ResolvedMaterial[];
   /** The tables of every material slot up to the last one added, this edit's included, and their count. */
   readonly tables: MaterialTables;
@@ -214,18 +220,22 @@ export interface PreparedMaterials {
  */
 export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: PreparedMaterials | null): MaterialSet<GPUBuffer, GPUBindGroup> {
   if (m === null) return set;
-  const separate = set.shadowBindGroups !== set.bindGroups;
-  const bindGroups = [...set.bindGroups], shadowBindGroups = separate ? [...set.shadowBindGroups] : bindGroups;
+  const separate = set.shadowBindGroups !== set.bindGroups, grown = m.grown;
+  const bindGroups = [...(grown?.bindGroups ?? set.bindGroups)], shadowBindGroups = separate ? [...(grown?.shadowBindGroups ?? set.shadowBindGroups)] : bindGroups;
   for (const g of m.groups) {
     bindGroups[g.index] = g.group;
     if (separate) shadowBindGroups[g.index] = g.plain;
   }
-  const view: MaterialSet<GPUBuffer, GPUBindGroup> = {
-    ...set, data: set.data.slice(), featuresOf: set.featuresOf.slice(), bindGroupOf: set.bindGroupOf.slice(), alphaOf: set.alphaOf.slice(),
+  // Its tables: copies, at the grown stride when the set grows.
+  const tables = grown !== null ? widenedTables(set, grown.count) : {
+    data: set.data.slice(), featuresOf: set.featuresOf.slice(), bindGroupOf: set.bindGroupOf.slice(), alphaOf: set.alphaOf.slice(),
     doubleSidedOf: set.doubleSidedOf.slice(), uvFold: set.uvFold.slice(), uv: set.uv.slice(), uvBakeOf: set.uvBakeOf.slice(), names: [...set.names],
     animatedOf: set.animatedOf.slice(), unseen: set.unseen.slice(), unseenIdentity: set.unseenIdentity.slice(),
     ...(set.hookOf !== undefined ? { hookOf: set.hookOf.slice() } : {}), ...(set.noCastOf !== undefined ? { noCastOf: set.noCastOf.slice() } : {}),
     ...(set.secondaryOf !== undefined ? { secondaryOf: set.secondaryOf.slice() } : {}),
+  };
+  const view: MaterialSet<GPUBuffer, GPUBindGroup> = {
+    ...set, ...tables, ...(grown !== null ? { params: grown.params, plainGroups: grown.plainGroups } : {}),
     bindGroups, shadowBindGroups, keys: new Map(set.keys), dirtyFirst: 0, dirtyEnd: 0,
   };
   for (const g of m.groups) view.keys!.set(g.fullKey, g.index);
@@ -236,7 +246,7 @@ export function materialsAfter(set: MaterialSet<GPUBuffer, GPUBindGroup>, m: Pre
 
 /** The scene's materials with the plan's added ones, as tables over every slot (CPU), and the groups their new keys need. */
 async function prepareMaterials(
-  r: Renderer, scene: RenderScene, plan: EditPlan,
+  r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory,
   added: readonly { readonly index: number; readonly texture: GPUTexture; readonly desc: ResolvedTexture }[],
 ): Promise<PreparedMaterials | null> {
   const { first, descs } = plan.addMaterials;
@@ -249,7 +259,6 @@ async function prepareMaterials(
   let next = edits.materials.length;
   const slots = resolved.map(() => free.pop() ?? next++);
   const n = Math.max(edits.materials.length, next);
-  if (n > set.count) fail(`scene edit: the scene's materials are full (${set.count} live); growing their table is not applied yet`);
   // Every slot up to the last: the scene's materials, this edit's, and the default for a slot no live material holds.
   const all = Array.from({ length: n }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   resolved.forEach((m, k) => { all[slots[k]] = m; });
@@ -275,8 +284,8 @@ async function prepareMaterials(
   }
   // The forward variants the added materials can draw with on the live meshes (a released one leaves a hole), with the
   // stretch twins the build marked on its own, compiled as load work.
-  const live = [...edits.meshes.keys()].filter((i) => edits.meshes[i] !== undefined);
-  const meshes = live.map((i) => edits.meshes[i]!), twins = live.map((i) => edits.twins[i] ?? 0);
+  const liveMeshes = [...edits.meshes.keys()].filter((i) => edits.meshes[i] !== undefined);
+  const meshes = liveMeshes.map((i) => edits.meshes[i]!), twins = liveMeshes.map((i) => edits.twins[i] ?? 0);
   const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback);
   beginLoad(r.cache);
   try {
@@ -285,12 +294,16 @@ async function prepareMaterials(
     endLoad(r.cache);
   }
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
-  const ctx: MaterialGroupContext = {
-    device: r.device, layout: r.forward.materialLayout, defaults: r.defaults, params: set.params, textures, textureDescs,
+  const base: Omit<MaterialGroupContext, 'params'> = {
+    device: r.device, layout: r.forward.materialLayout, defaults: r.defaults, textures, textureDescs,
     featureLayout: (f) => materialLayoutFor(r.forward, f),
   };
+  // Past the set's room: a grown one, every group its live materials draw with made again on its buffer.
+  const live = edits.materials.flatMap((m, s) => (m === undefined ? [] : [s]));
+  const grown = n > set.count ? growMaterialGroups(r, scene, mem, grownCount(set.count, n), tables, live, base) : null;
+  const ctx: MaterialGroupContext = { ...base, params: grown?.params ?? set.params };
   const keys = set.keys ?? fail('scene edit: the material set keeps no keys');
-  const plain = new Map(set.plainGroups ?? []);
+  const plain = grown?.plainGroups ?? new Map(set.plainGroups ?? []);
   const fresh = new Set<string>(), fullKeys: string[] = [], groups: { fullKey: string; key: string; index: number; group: GPUBindGroup; plain: GPUBindGroup }[] = [];
   // Their indices: the lowest group no live material uses, then past the last.
   const freeGroups = [...edits.freeGroups].sort((a, b) => b - a);
@@ -308,7 +321,7 @@ async function prepareMaterials(
   }
   // The sort keys hold a group's index in KEY_BIND_GROUP_BITS.
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
-  return { indices: slots, free, freeGroups, descs: resolved, tables, n, fullKeys, groups };
+  return { indices: slots, free, freeGroups, grown, descs: resolved, tables, n, fullKeys, groups };
 }
 
 /**
@@ -340,21 +353,24 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     let uploadBytes = 0;
     for (const t of made) uploadBytes += uploadedTextureBytes(t.format, t.width, t.height, t.mipLevelCount);
     const textures = made.map((texture, k) => ({ index: added.indices[k], texture, desc: added.descs[k] }));
-    const materials = await prepareMaterials(r, scene, plan, textures);
-    // The added materials' blocks, which the next frame's upload writes (uploadMaterialParams).
-    if (materials !== null) uploadBytes += materials.indices.length * (materials.tables.data.length / materials.n) * 4;
+    const materials = await prepareMaterials(r, scene, plan, mem, textures);
+    // The added materials' blocks, or the whole grown buffer, which the next frame's upload writes (uploadMaterialParams).
+    if (materials !== null) uploadBytes += materials.grown?.params.size ?? materials.indices.length * (materials.tables.data.length / materials.n) * 4;
     const slotted = scene.edits === null ? plan : inSlots(plan, scene.edits, materials);
     const meshes = await prepareMeshes(r, scene, slotted, mem, materials);
     for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
-    const statics = prepareStatics(r, scene, slotted, mem, meshes, materialsAfter(scene.materials, materials));
+    const view = materialsAfter(scene.materials, materials);
+    const statics = prepareStatics(r, scene, slotted, mem, meshes, view);
     // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
     // the meshes they put in the pools.
     if (statics !== null) {
       for (const [o, entry] of mem.owned) if (!written.has(o) && !meshes.opened.some((p) => p.buffer === o)) uploadBytes += entry.bytes;
       for (const c of statics.recorded) for (const m of c.merged) uploadBytes += m.vertex.size + m.index.size;
     }
-    return { uploadBytes, mem, textures, materials, meshes, statics };
+    // A grown set's groups are new objects: every chunk the statics did not record is recorded again with them.
+    const regrown = materials === null || materials.grown === null ? [] : encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []));
+    return { uploadBytes, mem, textures, materials, meshes, statics, regrown };
   } catch (e) {
     releaseScope(mem);
     throw e;
@@ -379,6 +395,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
   }
   const m = prepared.materials;
   if (m !== null) {
+    if (m.grown !== null) publishGrowth(scene, m.grown, prepared.regrown);
     const set = scene.materials, keys = set.keys!, separateShadow = set.shadowBindGroups !== set.bindGroups;
     // The groups at their indices, in the arrays every DrawResources of the scene binds from.
     for (const g of m.groups) {

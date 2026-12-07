@@ -179,11 +179,13 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
     for (const o of st.chunkObjects[c] ?? []) release(scene.mem, o);
     st.chunkObjects[c] = objects;
     st.chunkMerged[c] = merged;
+    st.chunkResources[c] = world?.resources;
     if (world === null) {
       w.chunkAabb.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], c * 6);
       w.opaqueBundles[c] = null; w.blendBundles[c] = null; w.shadowBundles[c] = null;
       w.chunkDraws[c] = 0; w.shadowDraws[c] = 0; w.chunkCasts[c] = 0; w.chunkTriangles[c] = 0;
       (w.casterLists as unknown as ReturnType<typeof createDrawList>[])[c] = createDrawList(0);
+      (w.blendLists as unknown as ReturnType<typeof createDrawList>[])[c] = createDrawList(0);
       continue;
     }
     w.chunkAabb.set(world.chunkAabb.subarray(0, 6), c * 6);
@@ -191,6 +193,7 @@ export function publishStatics(r: Renderer, scene: RenderScene, p: PreparedStati
     w.chunkDraws[c] = world.chunkDraws[0]; w.shadowDraws[c] = world.shadowDraws[0]; w.chunkCasts[c] = world.chunkCasts[0];
     w.chunkTriangles[c] = world.chunkTriangles[0];
     (w.casterLists as unknown as ReturnType<typeof createDrawList>[])[c] = world.casterLists[0];
+    (w.blendLists as unknown as ReturnType<typeof createDrawList>[])[c] = world.blendLists[0];
     filler ??= world.opaqueBundles[0]?.[0] ?? world.blendBundles[0]?.[0] ?? null;
     for (let k = 0; k < 3; k++) scene.chunkCenter[c * 3 + k] = (w.chunkAabb[c * 6 + k] + w.chunkAabb[c * 6 + 3 + k]) * 0.5;
   }
@@ -229,6 +232,7 @@ function growChunks(scene: RenderScene, count: number): void {
   for (let c = n; c < count; c++) {
     w.opaqueBundles.push(null); w.blendBundles.push(null); w.shadowBundles.push(null);
     (w.casterLists as unknown as ReturnType<typeof createDrawList>[]).push(createDrawList(0));
+    (w.blendLists as unknown as ReturnType<typeof createDrawList>[]).push(createDrawList(0));
   }
   w.chunkCount = count;
   const s = scene as Mutable<RenderScene>;

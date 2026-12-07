@@ -55,6 +55,8 @@ export interface StaticWorld {
   readonly chunkDraws: Uint32Array;
   /** Per chunk: opaque + mask draw list (state order), replayed by the depth bundles. */
   readonly casterLists: readonly DrawList[];
+  /** Per chunk: the blended draw list its blend bundle holds (a scene edit that grows the materials records it again). */
+  readonly blendLists: readonly DrawList[];
   /** Per chunk: 1 when its statics cast shadows. */
   readonly chunkCasts: Uint8Array;
   /** Per chunk: depth bundle (single-element array) or null; filled by recordShadowBundles. */
@@ -415,7 +417,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
   return {
     chunkCount, chunkAabb, opaqueBundles, blendBundles, chunkDraws, chunkTriangles, totalDraws, totalTriangles,
     records: items.length, mergedStatics: input.statics.length - plan.instanced.length - plan.spawned.length, bindGroup,
-    casterLists: opaqueLists, chunkCasts: plan.chunkCasts, shadowBundles: new Array<GPURenderBundle[] | null>(chunkCount).fill(null),
+    casterLists: opaqueLists, blendLists, chunkCasts: plan.chunkCasts, shadowBundles: new Array<GPURenderBundle[] | null>(chunkCount).fill(null),
     shadowDraws: new Uint32Array(chunkCount), bounds, resources,
   };
 }

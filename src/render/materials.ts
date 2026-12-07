@@ -1452,7 +1452,7 @@ export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: Materia
  * (no hook, casting, opaque) or empty names, and the parameter regions at stride `capacity` instead of `n` (block k of
  * material i at k · capacity + i). With `capacity` equal to `n`, `tables` itself.
  */
-function withCapacity(tables: MaterialTables, n: number, capacity: number): MaterialTables {
+export function withCapacity(tables: MaterialTables, n: number, capacity: number): MaterialTables {
   if (capacity === n) return tables;
   if (!(Number.isInteger(capacity) && capacity > n)) fail(`material set: capacity ${capacity} is below the ${n} materials`);
   const grown = <T extends Uint8Array | Uint16Array | Uint32Array | Float32Array | Float64Array>(a: T, per: number): T => {

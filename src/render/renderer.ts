@@ -368,6 +368,8 @@ export interface SceneStaticEdits {
   readonly world: Omit<StaticWorldInput, 'mem' | 'arena' | 'materials' | 'statics' | 'plan' | 'mergedMeshBase' | 'pages'>;
   /** Per chunk an edit recorded again: the GPU objects it made for it (released when the chunk is recorded again). */
   readonly chunkObjects: (OwnedGpuObject[] | undefined)[];
+  /** Per chunk an edit recorded again: what its bundles were recorded with (the build's chunks: the world's resources). */
+  readonly chunkResources: (DrawResources | undefined)[];
   /** Per chunk an edit recorded again: its merged meshes' arena indices and ranges (given back when it is recorded again). */
   readonly chunkMerged: ({ readonly arena: number; readonly layout: number; readonly format: number; readonly vertex: ArenaRange; readonly index: ArenaRange }[] | undefined)[];
 }
@@ -675,7 +677,7 @@ async function buildRenderScene(
         device, forward: r.forward, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
         ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,
       },
-      chunkObjects: [], chunkMerged: [],
+      chunkObjects: [], chunkResources: [], chunkMerged: [],
     },
   } : null;
   return {

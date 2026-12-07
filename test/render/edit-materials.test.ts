@@ -4,8 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, type SceneContent } from '../../src/engine.ts';
+import { createEngine, lookAt, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, TextureDesc } from '../../src/render/content-types.ts';
+import type { HookDesc } from '../../src/render/hooks.ts';
 import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { EDITABLE_MATERIALS, type RenderScene } from '../../src/render/renderer.ts';
 import type { SceneEdit } from '../../src/scene/edits.ts';
@@ -74,7 +75,7 @@ test('webgpu: an added material takes its slot in the room, as a fresh build wou
   }
 });
 
-test('webgpu: a material that would change how the others draw, glass, or past the room is refused by name', async () => {
+test('webgpu: a material that would change how the others draw, or glass, is refused by name', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
@@ -87,7 +88,6 @@ test('webgpu: a material that would change how the others draw, glass, or past t
     };
     await refused([{ name: 'shiny', specular: { factor: 0.5 } }], /material \d+ \(shiny\) needs parameter regions or shadow groups the scene was built without/);
     await refused([{ name: 'pane', glass: { transmissionFactor: 1 } }], /material \d+ \(pane\) is glass/);
-    await refused(Array.from({ length: EDITABLE_MATERIALS }, (_, k) => ({ name: `m${k}` })), /the scene's materials are full \(64 live\); growing their table is not applied yet/);
     assert.equal(scene.internal.materials.names.filter((n) => n !== '').length, 1);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
@@ -209,10 +209,14 @@ test('webgpu: the room counts live materials, and an edit that fails keeps the s
     engine.frame(scene, camera, 48);
     await done;
     assert.deepEqual([gpu.materialSlot![again], gpu.materialSlot![again + 1]], [5, 10]);
+    assert.equal(gpu.materials.count, EDITABLE_MATERIALS, 'the refill fit');
     const over = scene.edit();
     over.addMaterials(many(300, 1));
-    await assert.rejects(over.commit(), /the scene's materials are full \(64 live\)/);
-    over.abort();
+    done = over.commit();
+    await settle();
+    engine.frame(scene, camera, 56);
+    await done;
+    assert.equal(gpu.materials.count, 2 * EDITABLE_MATERIALS, 'one more grows the set');
     // Every added material released: their group is free, its key gone.
     const all = scene.edit();
     all.release({ materials: gpu.materialSlot!.flatMap((slot, c) => (slot > 0 ? [c] : [])) });
@@ -269,6 +273,133 @@ test('webgpu: a spawn into a released instance slot does not keep items drawn wi
     assert.deepEqual(item(h), [fresh.internal.dynamic.itemKey[it], fresh.internal.dynamic.itemBlend[it]]);
     fresh.destroy();
     engine.frame(scene, camera, t += 16);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+/** Content for growth: a lit scene with shadows whose statics fill three chunks, one of them blended. */
+function grownContent(materials: MaterialDesc[]): SceneContent {
+  return {
+    meshes: [panel], textures: [pixels('base', 2)], materials,
+    statics: [{ mesh: 0 }, { mesh: 0, position: [300, 0, 0], materials: [1] }, { mesh: 0, position: [600, 0, 0], materials: [2] }],
+    lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 2, castShadows: true }],
+  };
+}
+const SPIN: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['baseColor'] };
+const GLAZE: MaterialDesc = { name: 'glaze', unlit: true, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.5] };
+const tinted = (n: number): MaterialDesc[] => Array.from({ length: n }, (_, k) => ({ name: `tint${k}`, unlit: true, baseColorFactor: [k / n, 0.5, 1 - k / n, 1] }));
+const sizeOf = (b: unknown): number => (b as { size: number }).size;
+
+test('webgpu: an edit past the room grows the set: blocks as a fresh build has them, every chunk recorded again, the old buffer freed', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(grownContent([BASE, SPIN, GLAZE]), { editable: true, keepMergedSources: true });
+    const gpu = scene.internal;
+    engine.frame(scene, camera, 16);
+    const old = gpu.materials.params, bundles = [...gpu.world.opaqueBundles, ...gpu.world.blendBundles, ...gpu.world.shadowBundles];
+    assert.ok(gpu.world.blendBundles.some((b) => b !== null) && gpu.world.shadowBundles.some((b) => b !== null));
+    // Seventy materials, three live already: past the room of 64, so the set grows to 128. A static of one of them
+    // takes a fourth chunk in the same edit.
+    const edit = scene.edit();
+    const first = edit.addMaterials(tinted(70));
+    edit.addStatics([{ mesh: 0, position: [900, 0, 0], materials: [first + 5] }]);
+    // A mesh drawn with one past the old room, and a placement of it.
+    const mesh = edit.addMeshes([{ ...panel, name: 'late', submeshes: [{ ...panel.submeshes[0], material: first + 69 }] }]);
+    edit.addStatics([{ mesh, position: [902, 0, 0] }]);
+    const done = edit.commit();
+    await settle();
+    assert.equal(edit.state, 'ready');
+    // A frame's write between the prepare and the publish point: the grown set takes it.
+    scene.setTextureTransform(1, 'baseColor', 0.25, 0.5, 0, 2, 2);
+    const moved = blocks(gpu, 1);
+    engine.frame(scene, camera, 32);
+    const report = await done;
+    assert.equal(gpu.materials.count, 128);
+    assert.notEqual(gpu.materials.params, old);
+    assert.equal((old as unknown as { destroyed: boolean }).destroyed, true, 'the old buffer freed');
+    assert.ok(report.uploadBytes >= sizeOf(gpu.materials.params), 'the whole grown buffer counts');
+    assert.deepEqual(blocks(gpu, 1), moved);
+    // Every chunk's bundles are new: they bind the groups made again on the new buffer.
+    for (const b of [...gpu.world.opaqueBundles, ...gpu.world.blendBundles, ...gpu.world.shadowBundles]) if (b !== null) assert.ok(!bundles.includes(b));
+    assert.equal(gpu.world.chunkCount, 4);
+    assert.equal(gpu.arena.geometry.material[gpu.arena.firstGeometry[gpu.meshArena![mesh]]], gpu.materialSlot![first + 69]);
+    // The fresh build of the same materials: every block but the moved one the same, at its own stride.
+    const fresh = await engine.createScene(grownContent([BASE, SPIN, GLAZE, ...tinted(70)]));
+    for (let i = 0; i < 73; i++) if (i !== 1) assert.deepEqual(blocks(gpu, i), blocks(fresh.internal, i), `material ${i}`);
+    fresh.destroy();
+    // Frames draw every chunk and an instance of an added material (the fake checks no destroyed buffer is bound).
+    scene.spawn(0, { materials: [first + 69] });
+    lookAt(camera, 450, 40, 60, 450, 0, 0);
+    engine.frame(scene, camera, 48);
+    engine.frame(scene, camera, 64);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: an edit that would grow the set and fails changes nothing, and frees the buffer it made', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(grownContent([BASE, SPIN, GLAZE]), { editable: true });
+    const gpu = scene.internal;
+    engine.frame(scene, camera, 16);
+    const old = gpu.materials.params, groups = [...gpu.materials.bindGroups], opaque = [...gpu.world.opaqueBundles];
+    const buffers = fake.destroyed.buffer ?? 0;
+    const edit = scene.edit();
+    const first = edit.addMaterials(tinted(70));
+    edit.addStatics([{ mesh: 0, scale: [1, 2, 1], materials: [first] }]);
+    await assert.rejects(edit.commit(), /static \d+ has a per-axis scale/);
+    edit.abort();
+    assert.deepEqual([gpu.materials.count, gpu.materials.params, gpu.materials.bindGroups, gpu.world.opaqueBundles], [EDITABLE_MATERIALS, old, groups, opaque]);
+    assert.equal((fake.destroyed.buffer ?? 0) - buffers, 1, 'the grown buffer');
+    engine.frame(scene, camera, 32);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: a set whose build has a hook sampling textures grows, its group made again with them', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const tint: HookDesc = {
+      name: 'tint', castShadows: true, textures: ['colour', 'grime'],
+      wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(colour, hookSampler, s.uv).rgb * textureSample(grime, hookSampler, s.uv).r; return o; }',
+    };
+    const hooked: SceneContent = {
+      ...grownContent([BASE, { name: 'flag', hook: 'tint', hookTextures: { colour: 0, grime: 1 } }, GLAZE]),
+      textures: [pixels('base', 2), { ...pixels('grime', 2), usage: 'orm' }],
+    };
+    const scene = await engine.createScene(hooked, { editable: true, hooks: [tint] });
+    const gpu = scene.internal;
+    engine.frame(scene, camera, 16);
+    const group = gpu.materials.bindGroupOf[1], before = gpu.materials.bindGroups[group];
+    const edit = scene.edit();
+    edit.addMaterials(tinted(70));
+    const done = edit.commit();
+    await settle();
+    engine.frame(scene, camera, 32);
+    await done;
+    assert.equal(gpu.materials.count, 128);
+    assert.equal(gpu.materials.bindGroupOf[1], group);
+    assert.notEqual(gpu.materials.bindGroups[group], before);
+    lookAt(camera, 300, 40, 60, 300, 0, 0);
+    engine.frame(scene, camera, 48);
     assert.equal(engine.stats.gpuErrors, 0);
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
