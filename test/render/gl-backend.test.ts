@@ -204,7 +204,8 @@ test('webgl2: content the renderer cannot draw fails at load, naming it and the 
   const before = [engine.stats.bufferBytes, engine.stats.textureBytes];
   await assert.rejects(engine.createScene(content({ name: 'pane', glass: { transmissionFactor: 1 } })),
     /createScene: material 0 \(pane\) needs transmission \(glass\), which the WebGL 2 renderer does not draw yet; use the WebGPU backend/);
-  await assert.rejects(engine.createScene(content(), { fog: { color: [1, 1, 1], density: 0.1 } }), /SceneOptions\.fog is fog/);
+  await assert.rejects(engine.createScene(content(), { fog: { space: 'srgb', color: [1, 1, 1], density: 0.1 } }),
+    /SceneOptions\.fog\.space 'srgb' is display-space fog, which the WebGL 2 renderer does not draw yet/);
   await assert.rejects(engine.createScene(content(), { particles: [] }), /SceneOptions\.particles is particles/);
   assert.deepEqual([engine.stats.bufferBytes, engine.stats.textureBytes], before);
   await assert.rejects(engine.createEnvironment({ width: 1, height: 1, data: new Float32Array(4) } as never), /custom environments are lighting/);

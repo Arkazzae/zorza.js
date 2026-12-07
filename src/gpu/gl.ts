@@ -252,6 +252,22 @@ export function finishProgram(gl: WebGL2RenderingContext, s: StartedProgram): We
   return program;
 }
 
+/**
+ * Finishes started programs in order (finishProgram). On a failure it deletes those finished before it and drops
+ * those after it, then throws: the caller holds nothing of the list either way.
+ */
+export function finishPrograms(gl: WebGL2RenderingContext, started: readonly StartedProgram[]): WebGLProgram[] {
+  const done: WebGLProgram[] = [];
+  try {
+    for (const s of started) done.push(finishProgram(gl, s));
+  } catch (error) {
+    for (const p of done) gl.deleteProgram(p);
+    for (const s of started.slice(done.length + 1)) dropProgram(gl, s);
+    throw error;
+  }
+  return done;
+}
+
 /** Deletes a started program and its shaders (a load that failed before finishing it). */
 export function dropProgram(gl: WebGL2RenderingContext, s: StartedProgram): void {
   gl.deleteProgram(s.program);

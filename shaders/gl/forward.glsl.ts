@@ -20,7 +20,7 @@ import {
   MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_SPECULAR,
 } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
-import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
+import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_VERTEX_GLSL } from './morph.glsl.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
@@ -49,6 +49,8 @@ export interface ForwardGlslOptions {
   readonly morph: boolean;
   /** Additive blending (FEATURE_ADDITIVE, a blended material): forward.wgsl.ts fs_additive's (rgb · alpha, 0). */
   readonly additive: boolean;
+  /** Fog (FEATURE_FOG, a scene's 'hdr' fog): fog.wgsl.ts applyFog on the colour, unlit ones included. */
+  readonly fog: boolean;
   /** KHR_materials_specular (a lit material with the extension: materials.ts materialSpecular not 0). */
   readonly specular: boolean;
   /** Which specular textures it samples: the weight (A) and the colour (RGB); one image may be both. */
@@ -105,6 +107,7 @@ function defines(o: ForwardGlslOptions): string {
   if (o.vertexColor) d.push('#define VERTEX_COLOR');
   if (o.morph) d.push('#define MORPH');
   if (o.additive) d.push('#define ADDITIVE');
+  if (o.fog) d.push('#define FOG');
   if (o.specular) d.push('#define SPECULAR');
   if (o.mapSpecular) d.push('#define MAP_SPECULAR');
   if (o.mapSpecularColor) d.push('#define MAP_SPECULAR_COLOR');
@@ -179,7 +182,7 @@ flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask
  */
 export function forwardVertexGlsl(o: ForwardGlslOptions, attributes: string): string {
   return `${GLSL_HEADER}${defines(o)}
-${FRAME_GLSL}
+${o.fog ? FRAME_FOG_GLSL : FRAME_GLSL}
 ${FETCH_DECLARATIONS_GLSL}${attributes}
 ${VECTOR_GLSL}
 ${CLIP_GLSL}
@@ -245,7 +248,7 @@ const m = (v: string, at: number, count: 1 | 2 | 4): string => materialFloatsWgs
  */
 export function forwardFragmentGlsl(o: ForwardGlslOptions, rangeCompressed = false): string {
   return `${GLSL_HEADER}${defines(o)}${rangeCompressed ? '\n#define RANGE_COMPRESSED' : ''}
-${FRAME_GLSL}
+${o.fog ? FRAME_FOG_GLSL : FRAME_GLSL}
 ${glslStruct(MaterialStruct)}
 uniform highp sampler2D materials;
 #ifdef MAP_BASE
@@ -268,6 +271,12 @@ uniform sampler2D specularColorTex;
 #endif
 ${TABLE_GLSL}
 ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}
+#if !defined(UNLIT) || defined(FOG)
+${VIEW_GLSL}
+#endif
+#ifdef FOG
+${FOG_GLSL}
+#endif
 #ifndef UNLIT
 ${glslStruct(LightStruct)}
 uniform highp usampler2D lights;
@@ -275,7 +284,6 @@ uniform samplerCube envCube;
 uniform samplerCube ambientCube;
 uniform highp sampler2DArray lightmaps;
 ${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
-${VIEW_GLSL}
 ${PBR_GLSL}
 #ifdef SPECULAR
 ${PBR_SPECULAR_GLSL}
@@ -501,6 +509,16 @@ void main() {
   vec3 color = s.base;
 #else
   vec3 color = shadeSurface(s);
+#endif
+#ifdef FOG
+  // fog.wgsl.ts applyFog over the premultiplied colour (rgb · alpha, alpha): rgb · (1 − f) + fog · alpha · f, which is
+  // alpha times the colour mixed with the fog; additive light (alpha 0 there) only fades.
+  float fogF = fogFactor();
+#ifdef ADDITIVE
+  color *= 1.0 - fogF;
+#else
+  color = mix(color, frame.fog.rgb, fogF);
+#endif
 #endif
 #ifdef RANGE_COMPRESSED
   // An 8-bit scene target (no EXT_color_buffer_float) holds c / (1 + max(c)) (Karis's reversible tone map), which

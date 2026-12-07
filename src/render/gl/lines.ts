@@ -6,7 +6,7 @@
 // ones, which test depth only. The frame block is the renderer's, bound at FRAME_BINDING.
 
 import { fail } from '../../core/assert.ts';
-import { dropProgram, finishProgram, startProgram, type StartedProgram } from '../../gpu/gl.ts';
+import { dropProgram, finishPrograms, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import { createGlBuffer, release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import { linesGlsl, type GlLineShape } from '../../../shaders/gl/lines.glsl.ts';
 import { LineSetStruct } from '../bindings.ts';
@@ -21,6 +21,8 @@ export interface GlLineRenderer {
   readonly owner: GlOwner;
   readonly mem: GpuMemory;
   readonly programs: Readonly<Record<GlLineShape, WebGLProgram>>;
+  /** The same shapes taking the scene's fog (a scene with fog), else null: sets with LineSetOptions.fog draw with them. */
+  readonly fogged: Readonly<Record<GlLineShape, WebGLProgram>> | null;
   readonly sets: GlLineSet[];
   /** The handle the next set gets. */
   nextHandle: number;
@@ -33,16 +35,19 @@ interface GlLineSet extends LineSet {
 const SHAPES: readonly GlLineShape[] = ['segment', 'round', 'square'];
 
 /**
- * Hands the three line programs to the driver without waiting for them (gpu/gl.ts startProgram), so they compile
- * with the rest of a scene's programs; createGlLineRenderer finishes them. `rangeCompressed`: the scene target is
- * 8-bit (programs.ts GlPrograms.rangeCompressed), and the colours are written in its range.
+ * Hands the three line programs (six in a scene with fog: each shape without and with it) to the driver without
+ * waiting for them (gpu/gl.ts startProgram), so they compile with the rest of a scene's programs;
+ * createGlLineRenderer finishes them. `rangeCompressed`: the scene target is 8-bit (programs.ts
+ * GlPrograms.rangeCompressed), and the colours are written in its range.
  */
-export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed = false): StartedProgram[] {
+export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed = false, fog = false): StartedProgram[] {
   const started: StartedProgram[] = [];
   try {
-    for (const shape of SHAPES) {
-      const { vertex, fragment } = linesGlsl(shape, rangeCompressed);
-      started.push(startProgram(gl, `lines ${shape}`, vertex, fragment));
+    for (const fogged of fog ? [false, true] : [false]) {
+      for (const shape of SHAPES) {
+        const { vertex, fragment } = linesGlsl(shape, rangeCompressed, fogged);
+        started.push(startProgram(gl, `lines ${shape}${fogged ? ' fog' : ''}`, vertex, fragment));
+      }
     }
   } catch (error) {
     for (const s of started) dropProgram(gl, s);
@@ -53,35 +58,28 @@ export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed 
 
 /**
  * The line programs of a scene with SceneOptions.lines, made while it loads so no frame compiles them: the ones
- * startGlLinePrograms started (finished here; on a failure the rest are deleted), else linked now.
+ * startGlLinePrograms started (three, or six with `fog`; finished here, and on a failure the rest are deleted), else
+ * linked now.
  */
 export function createGlLineRenderer(
-  owner: GlOwner, mem: GpuMemory, rangeCompressed = false, started: readonly StartedProgram[] = startGlLinePrograms(owner.gl, rangeCompressed),
+  owner: GlOwner, mem: GpuMemory, rangeCompressed = false, fog = false,
+  started: readonly StartedProgram[] = startGlLinePrograms(owner.gl, rangeCompressed, fog),
 ): GlLineRenderer {
-  const gl = owner.gl, programs = {} as Record<GlLineShape, WebGLProgram>;
-  let i = 0;
-  try {
-    for (; i < SHAPES.length; i++) {
-      const program = finishProgram(gl, started[i]);
-      programs[SHAPES[i]] = program;
-      gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
-      gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, LineSetStruct.name), LINE_SET_BINDING);
-    }
-  } catch (error) {
-    // A program that failed its checks is deleted already (finishProgram); the finished ones and those after it are not.
-    for (let k = 0; k < SHAPES.length; k++) {
-      if (programs[SHAPES[k]] !== undefined) gl.deleteProgram(programs[SHAPES[k]]);
-      else if (k > i) dropProgram(gl, started[k]);
-    }
-    throw error;
+  const gl = owner.gl;
+  const done = finishPrograms(gl, started);
+  for (const program of done) {
+    gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
+    gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, LineSetStruct.name), LINE_SET_BINDING);
   }
-  return { owner, mem, programs, sets: [], nextHandle: 1 };
+  const shapes = (from: number) => ({ segment: done[from], round: done[from + 1], square: done[from + 2] });
+  return { owner, mem, programs: shapes(0), fogged: done.length > SHAPES.length ? shapes(SHAPES.length) : null, sets: [], nextHandle: 1 };
 }
 
-/** A set of points or lines (the GL renderer has no fog yet, so LineSetOptions.fog changes nothing here). */
+/** A set of points or lines; in a scene with fog it takes the fog unless LineSetOptions.fog is false. */
 export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: LineSetOptions = {}): LineSet {
   const gl = lr.owner.gl, label = options.label ?? `lines${lr.sets.length}`;
   const packed: PackedLines = packLines(desc, createPackedLines(), label);
+  const fogged = options.fog === false ? null : lr.fogged;
   const block = new Float32Array(LineSetStruct.size / 4);
   block.set(IDENTITY, 0);
   if (options.world !== undefined) setMatrix(block, options.world, label);
@@ -178,14 +176,15 @@ export function createGlLineSet(lr: GlLineRenderer, desc: LinesDesc, options: Li
       if (!set.visible || opaque !== opaquePass) return 0;
       let draws = 0;
       gl.bindBufferBase(gl.UNIFORM_BUFFER, LINE_SET_BINDING, uniform.handle);
+      const programs = fogged ?? lr.programs;
       if (packed.segmentCount > 0) {
-        gl.useProgram(lr.programs.segment);
+        gl.useProgram(programs.segment);
         gl.bindVertexArray(segmentVao);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, packed.segmentCount);
         draws++;
       }
       if (packed.pointCount > 0) {
-        gl.useProgram(round ? lr.programs.round : lr.programs.square);
+        gl.useProgram(round ? programs.round : programs.square);
         gl.bindVertexArray(pointVao);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, packed.pointCount);
         draws++;
@@ -221,7 +220,11 @@ export function encodeGlLines(lr: GlLineRenderer): number {
 /** Frees every set and the programs (lost: the context is gone, nothing to delete). */
 export function destroyGlLineRenderer(lr: GlLineRenderer): void {
   while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].destroy();
-  if (!lr.owner.lost) for (const shape of SHAPES) lr.owner.gl.deleteProgram(lr.programs[shape]);
+  if (lr.owner.lost) return;
+  for (const shape of SHAPES) {
+    lr.owner.gl.deleteProgram(lr.programs[shape]);
+    if (lr.fogged !== null) lr.owner.gl.deleteProgram(lr.fogged[shape]);
+  }
 }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];

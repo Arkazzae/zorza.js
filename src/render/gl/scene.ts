@@ -10,8 +10,8 @@
 // The lights are a table of the same records (lights.ts), rewritten in the dirty range a frame finds; the ambient
 // cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
 // (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
-// fails here, at load, naming what and where (programs.ts unsupportedFeatures): morph targets, fog, secondary UVs,
-// lightmaps, particles, and the material features unsupportedFeatures lists.
+// fails here, at load, naming what and where (programs.ts unsupportedFeatures): display-space fog, secondary UVs,
+// particles, and the material features unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -23,6 +23,7 @@ import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
+import { createFog, type Fog } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
 import { createDynamicSetOn, enableDynamicMorphOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
 import { checkMorphWeights, morphTables } from '../morph.ts';
@@ -114,7 +115,8 @@ export interface GlRenderScene {
   exposure: number;
   envIntensity: number;
   readonly clearColor: Float64Array;
-  readonly fog: null;
+  /** The scene's fog (SceneOptions.fog, in scene-linear HDR; display-space fog is refused), else null. */
+  readonly fog: Fog | null;
   readonly ambient: Ambient;
   readonly ambientCube: GlAmbientCube;
   effects: null;
@@ -137,7 +139,9 @@ const GL_REFUSES = 'which the WebGL 2 renderer does not draw yet; use the WebGPU
 
 /** Content and options the renderer cannot draw yet: fails naming the first one found. */
 function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }): void {
-  if (opts.fog !== undefined) fail(`createScene: SceneOptions.fog is fog, ${GL_REFUSES}`);
+  if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb') {
+    fail(`createScene: SceneOptions.fog.space 'srgb' is display-space fog, ${GL_REFUSES}`);
+  }
   if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
   for (const [i, m] of content.meshes.entries()) {
     if (m.secondaryUv !== undefined) fail(`createScene: mesh ${i} (${m.name}) has a secondary UV stream, ${GL_REFUSES}`);
@@ -291,11 +295,12 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   const stretched = twins.some(t => t !== 0);
   // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
-  const variants = [...forwardVariantsFor(content, host, null, twins, false)];
+  const fog = opts.fog === undefined ? null : createFog(opts.fog);
+  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, false)];
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content');
   try {
-    if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0 });
+    if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null));
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -310,17 +315,18 @@ interface GlScenePlan {
   readonly twins: Uint8Array;
   readonly stretched: boolean;
   readonly t0: number;
+  readonly fog: Fog | null;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0 } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
-  const tables = buildResolvedMaterialTables(content.materials, textures.length, null, false, false);
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, false, false);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;
@@ -418,14 +424,14 @@ async function fillGlScene(
   for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content');
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
-  const lines = opts.lines === true ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, batch.others) : null;
+  const lines = opts.lines === true ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, fog !== null, batch.others) : null;
 
   return {
     backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights, shadows,
     clusters: { mode: opts.lightCulling ?? 'auto' }, layers: new Float32Array(LIGHT_LAYERS).fill(1),
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
-    exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog: null, ambient: createAmbient(opts.ambient),
+    exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
     ambientCube, effects: null, lines, morph,
     dynamicResources: { pipelines: host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmaps,

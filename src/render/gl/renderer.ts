@@ -14,8 +14,8 @@
 // mix, auto exposure, vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the depth
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
-// Not drawn yet, and refused or reported instead of drawn wrongly: custom environments, lightmaps, fog, particles and
-// glass, and depth of field, bloom and auto exposure without EXT_color_buffer_float, each post setting reported once
+// Not drawn yet, and refused or reported instead of drawn wrongly: custom environments, display-space fog, particles
+// and glass, and depth of field, bloom and auto exposure without EXT_color_buffer_float, each post setting reported once
 // when a game turns it on.
 
 import { EngineError, fail } from '../../core/assert.ts';
@@ -39,8 +39,9 @@ import type { Environment } from '../environments.ts';
 import { createFeatureTable } from '../forward-variants.ts';
 import {
   F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_INV_VIEW_PROJ, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
-  F_VIEWPORT, FRAME_FLOATS, FrameStruct, LIGHT_LAYERS,
+  F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
 } from '../frame-uniforms.ts';
+import { writeFogUniforms } from '../fog.ts';
 import { allocateJointRange, JOINT_FLOATS } from '../joints.ts';
 import { LIGHT_FLOATS } from '../lights.ts';
 import { allocatedSize, clampDynRes, createDynRes, dynResFrame, fixedRenderScale, renderedSize, type DynResConfig } from '../post-dynres.ts';
@@ -118,7 +119,7 @@ function checkLimits(gl: WebGL2RenderingContext): void {
   limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS + 2);
   limit('MAX_TEXTURE_IMAGE_UNITS', FORWARD_UNITS - UNIT_MATERIALS);
   limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', UNIT_DOF + 1);
-  limit('MAX_UNIFORM_BLOCK_SIZE', FrameStruct.size);
+  limit('MAX_UNIFORM_BLOCK_SIZE', FrameFogStruct.size);
 }
 
 export interface GlBackendOptions {
@@ -194,7 +195,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (drawFbo === null || resolveFbo === null || emptyVao === null) fail('WebGL could not create the 3D renderer objects (context lost?)');
 
     // The frame uniform: std140 places FrameStruct's fields where WGSL does (struct-layout.ts glslBlock).
-    const frameBuffer: GlBuffer = createGlBuffer(record, mem, 'frame uniforms', FrameStruct.size, gl.UNIFORM_BUFFER);
+    // Sized for the fog programs' block (FrameFogStruct); the fog field is uploaded only for a scene with fog.
+    const frameBuffer: GlBuffer = createGlBuffer(record, mem, 'frame uniforms', FrameFogStruct.size, gl.UNIFORM_BUFFER);
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
     const frame = new Float32Array(FRAME_FLOATS), frameU32 = new Uint32Array(frame.buffer);
     const frameFloats = FrameStruct.size >> 2;
@@ -573,7 +575,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       prepareGlShadows(record, scene.mem, sh, sl, camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
       uploadBytes += sh.uploadBytes;
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
-      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, frameFloats);
+      if (scene.fog !== null) writeFogUniforms(f, scene.fog);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, scene.fog !== null ? FrameFogStruct.size >> 2 : frameFloats);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, frameBuffer.handle);
       // The post uniform (post-chain.ts preparePost) with the effects the output pass draws on WebGL 2.
       let flags = settingsFlags(ps, rw < w || rh < h) & postFlags;

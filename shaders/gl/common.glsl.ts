@@ -2,7 +2,7 @@
 // one it names, so both backends compute the same values; the declarations come from the same tables
 // (struct-layout.ts glslBlock, glslTableReader).
 
-import { FrameStruct } from '../../src/render/frame-uniforms.ts';
+import { FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { glslBlock } from '../../src/render/struct-layout.ts';
 
 /** The first lines of every program stage. */
@@ -17,6 +17,24 @@ precision highp samplerCube;
 
 /** The frame uniform block (frame-uniforms.ts FrameStruct; std140 places its fields where WGSL does). */
 export const FRAME_GLSL: string = glslBlock(FrameStruct, 'frame');
+
+/**
+ * The frame block as fog programs declare it (frame-uniforms.ts FrameFogStruct: the fog field after the others). Both
+ * stages of a program declare the same block, so a fog program's vertex stage takes this one too.
+ */
+export const FRAME_FOG_GLSL: string = glslBlock(FrameFogStruct, 'frame');
+
+/**
+ * fog.wgsl.ts fogFactor: the share of fog in front of this fragment, 1 − exp(−(density · view depth)²), the view depth
+ * from the fragment's own window depth as the cascades read it. Needs FRAME_FOG_GLSL and VIEW_GLSL's eyeDepth.
+ */
+export const FOG_GLSL: string = `
+float fogFactor() {
+  // The floor keeps the depth finite where an MSAA edge extrapolates z to 0 at the horizon (fog.wgsl.ts).
+  float x = frame.fog.w * eyeDepth(max(gl_FragCoord.z, 1e-30));
+  return 1.0 - exp(-(x * x));
+}
+`;
 
 /** Texel of element `i` of a table (src/render/gl/tables.ts: rows of 1 024 texels). */
 export const TABLE_GLSL: string = `

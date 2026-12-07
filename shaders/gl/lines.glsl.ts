@@ -1,12 +1,13 @@
 // GLSL text of shaders/lines.wgsl.ts for the WebGL 2 renderer (src/render/gl/lines.ts): the same quads, sizes in
 // output pixels, coverage at the edges and near-plane clipping, computed in WebGPU's clip space and turned into GL's
 // at the end (CLIP_GLSL glClip); frame.output is frame.output_ in GLSL, where output is a reserved word. GLSL ES 3.00 has no screen-linear varyings: the offset from the mark's centre
-// travels multiplied by w, with w beside it, so their perspective-correct quotient is linear on screen. No fog yet
-// (the GL renderer has none).
+// travels multiplied by w, with w beside it, so their perspective-correct quotient is linear on screen. A fog program
+// (a set of a scene with fog) declares the fog frame block in both stages and mixes the colour as lines.wgsl.ts does
+// with applyFog over its premultiplied colour.
 
 import { glslBlock } from '../../src/render/struct-layout.ts';
 import { LineSetStruct } from '../../src/render/bindings.ts';
-import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER } from './common.glsl.ts';
+import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, VIEW_GLSL } from './common.glsl.ts';
 
 export type GlLineShape = 'segment' | 'round' | 'square';
 
@@ -90,8 +91,11 @@ void main() {
 }
 `;
 
-function fragment(round: boolean, rangeCompressed: boolean): string {
-  return `${GLSL_HEADER}
+function fragment(round: boolean, rangeCompressed: boolean, fog: boolean): string {
+  return `${GLSL_HEADER}${fog ? `
+${FRAME_FOG_GLSL}
+${VIEW_GLSL}
+${FOG_GLSL}` : ''}
 in vec4 v_color;
 in vec3 v_offsetW;
 flat in float v_half;
@@ -110,7 +114,9 @@ void main() {
     : 'cover = band(offset.x, v_half) * (offset.y == 0.0 ? 1.0 : band(offset.y, v_half));'}
   if (cover <= 0.0) { discard; }
   float a = max(v_color.a, 0.0) * cover;
-  vec3 color = v_color.rgb;${rangeCompressed ? `
+  vec3 color = v_color.rgb;${fog ? `
+  // applyFog over (rgb · a, a): a times the colour mixed with the fog.
+  color = mix(color, frame.fog.rgb, fogFactor());` : ''}${rangeCompressed ? `
   // The 8-bit scene target holds c / (1 + max(c)), as the forward text writes it (forward.glsl.ts RANGE_COMPRESSED).
   color /= 1.0 + max(color.r, max(color.g, color.b));` : ''}
   fragColor = vec4(color * a, a);
@@ -121,7 +127,9 @@ void main() {
 /**
  * The vertex and fragment text of a shape's program. `rangeCompressed`: the scene target is 8-bit and holds
  * c / (1 + max(c)) (no EXT_color_buffer_float), so the colour is written in that range before it is premultiplied.
+ * `fog`: the program of a set that takes the scene's fog.
  */
-export function linesGlsl(shape: GlLineShape, rangeCompressed = false): { vertex: string; fragment: string } {
-  return { vertex: shape === 'segment' ? SEGMENT_VERTEX : POINT_VERTEX, fragment: fragment(shape === 'round', rangeCompressed) };
+export function linesGlsl(shape: GlLineShape, rangeCompressed = false, fog = false): { vertex: string; fragment: string } {
+  const vertex = shape === 'segment' ? SEGMENT_VERTEX : POINT_VERTEX;
+  return { vertex: fog ? vertex.replace(FRAME_GLSL, FRAME_FOG_GLSL) : vertex, fragment: fragment(shape === 'round', rangeCompressed, fog) };
 }
