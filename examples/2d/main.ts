@@ -24,6 +24,9 @@ async function main(): Promise<void> {
   const count = params.get('sprites') === '10000' ? 10000 : params.get('sprites') === '1000' ? 1000 : 44;
   // backend=auto|webgpu|webgl2 (default auto).
   const backend = (params.get('backend') ?? 'auto') as BackendPreference;
+  // hold=N: from frame N on, every frame is drawn from frame N's inputs, so a capture after it is the same image on any
+  // run and backend (the backends' pixel parity compares those).
+  const hold = params.has('hold') ? Number(params.get('hold')) : Infinity;
   const support = await checkBackendSupport();
   const predicted = { auto: support.auto, webgpu: support.webgpu.status, webgl2: support.webgl2.status, renderer: support.webgl2.renderer };
   // lose=destroy-first|create-first (WebGL 2): an engine draws, loses its context, the browser restores it, and the
@@ -126,7 +129,7 @@ async function main(): Promise<void> {
   function frame(): void {
     if (harness.error) return;
     try {
-      update(harness.frame);
+      update(Math.min(harness.frame, hold));
       engine.render(scene, camera);
       harness.frame = engine.stats.frame;
       harness.ready = harness.frame >= 3;
