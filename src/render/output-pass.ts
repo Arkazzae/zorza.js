@@ -7,11 +7,14 @@ import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.t
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { layoutEntries } from './bindings.ts';
 import { OUTPUT_GROUP } from './output-bindings.ts';
+import { composeScreenHook, SCREEN_PARAMS_GROUP, type ScreenHookDef } from './screen-hooks.ts';
 import type { RenderTargets } from './targets.ts';
 
 export interface OutputPass {
   readonly pipeline: GPURenderPipeline;
   readonly layout: GPUBindGroupLayout;
+  readonly canvasFormat: GPUTextureFormat;
+  readonly transparent: boolean;
   readonly sampler: GPUSampler;
   readonly frameBuffer: GPUBuffer;
   bindGroup: GPUBindGroup | null;
@@ -48,7 +51,7 @@ export async function initOutputPass(
   const desc: GPURenderPassDescriptor = { label: 'output', colorAttachments: [color] };
   if (timestampWrites) desc.timestampWrites = timestampWrites;
   return {
-    pipeline, layout, frameBuffer, bindGroup: null, color, desc,
+    pipeline, layout, canvasFormat, transparent, frameBuffer, bindGroup: null, color, desc,
     sampler: device.createSampler({ label: 'output', magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge' }),
   };
 }
@@ -70,11 +73,40 @@ export function resizeOutputPass(device: GPUDevice, pass: OutputPass, t: RenderT
   });
 }
 
-export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView): void {
+/** A scene's screen hook in the output pass: its pipeline, and the bind group of its parameters (null without). */
+export interface ScreenOutput {
+  readonly pipeline: GPURenderPipeline;
+  readonly params: GPUBindGroup | null;
+}
+
+/**
+ * The output pipeline with screen hook `def` composed in (screen-hooks.ts), for the pass's canvas format and variant:
+ * the engine's group 0 layout, and a group 1 of one uniform block when the hook has parameters. Made once per hook,
+ * variant and format; the cache shares it among the scenes that enable the hook.
+ */
+export async function screenOutputPipeline(cache: PipelineCache, pass: OutputPass, def: ScreenHookDef): Promise<{ pipeline: GPURenderPipeline; paramsLayout: GPUBindGroupLayout | null }> {
+  const variant = pass.transparent ? '.transparent' : '';
+  const module = shaderModule(cache, `output.screen.${def.name}${variant}`, composeScreenHook(pass.transparent ? OUTPUT_TRANSPARENT_WGSL : outputWgsl, def));
+  const paramsLayout = def.blocks === 0 ? null : bindGroupLayout(cache, 'output.screen.params', [
+    { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+  ]);
+  const layouts = paramsLayout === null ? [pass.layout] : [pass.layout, paramsLayout];
+  const pipeline = await renderPipeline(cache, `output.screen.${def.name}${variant}.${pass.canvasFormat}`, {
+    layout: pipelineLayout(cache, paramsLayout === null ? 'output' : 'output.screen', layouts),
+    vertex: { module, entryPoint: 'vs_fullscreen' },
+    fragment: { module, entryPoint: 'fs_output', targets: [{ format: pass.canvasFormat }] },
+    primitive: { topology: 'triangle-list' },
+  });
+  return { pipeline, paramsLayout };
+}
+
+/** `screen`: the scene's screen hook, which replaces the engine's pipeline for this frame (group 0 is the same). */
+export function executeOutputPass(pass: OutputPass, encoder: GPUCommandEncoder, target: GPUTextureView, screen: ScreenOutput | null = null): void {
   pass.color.view = target;
   const p = encoder.beginRenderPass(pass.desc);
-  p.setPipeline(pass.pipeline);
+  p.setPipeline(screen === null ? pass.pipeline : screen.pipeline);
   p.setBindGroup(0, pass.bindGroup!);
+  if (screen !== null && screen.params !== null) p.setBindGroup(SCREEN_PARAMS_GROUP, screen.params);
   p.draw(3);
   p.end();
 }

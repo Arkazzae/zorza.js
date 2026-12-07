@@ -61,7 +61,11 @@ import {
   createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
-import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } from './output-pass.ts';
+import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
+import {
+  checkScreenHookCompiles, checkScreenHookDesc, sameScreenHook, screenParamValues, type ScreenHookDef, type ScreenHookDesc, type ScreenParamValues,
+} from './screen-hooks.ts';
+import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
@@ -110,6 +114,8 @@ export interface Renderer {
   /** Depth-only shadow pipelines (null when the tier has no shadow maps). */
   readonly shadowPipelines: ShadowPipelines | null;
   readonly output: OutputPass;
+  /** Screen hooks by name, for the engine's life (screen-hooks.ts; SceneOptions.screen). */
+  readonly screenHooks: Map<string, ScreenHookDef>;
   /** Post chain: dynamic resolution, bloom, depth of field, auto exposure, the post settings and LUT. */
   readonly post: PostChain;
   /** The pipeline that makes scenes' ambient cubes (ambient.ts). */
@@ -170,7 +176,7 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
   stats.timestampQuery = timer.enabled;
   const targets = createTargets(colorFormat, sampleCount, knobs.maxRenderScale, knobs.depthOfField);
   return {
-    gpu, device, cache, mem, knobs, colorFormat, transparent, forward, shadowPipelines, output, post, ambient, mips, frame, res,
+    gpu, device, cache, mem, knobs, colorFormat, transparent, forward, shadowPipelines, output, screenHooks: new Map(), post, ambient, mips, frame, res,
     environments: createEnvironmentStore(device, mem, res, mips, knobs.environmentSize, () => { stats.textureBytes = mem.textureBytes; }),
     reportError: (message: string): void => {
       if (gpu.onError !== null) gpu.onError(message);
@@ -193,6 +199,15 @@ export interface SceneOptions {
    * WebGPU's compiler while the scene loads. WebGPU only so far.
    */
   hooks?: readonly HookDesc[];
+  /**
+   * A screen hook (src/render/screen-hooks.ts ScreenHookDesc): WGSL `distort`, `grade` and `display` functions fused
+   * into the output pass, which draws the scene with a pipeline of its own (one per hook, made while the scene loads)
+   * and no added pass. Registered for the engine's life by name, like `hooks`. Not with display-space fog when it
+   * grades. Not run under the benchmarks' internal output override. WebGPU only so far.
+   */
+  screen?: ScreenHookDesc;
+  /** Values of the screen hook's parameters, by name; the others are 0. */
+  screenParams?: Readonly<Record<string, number | readonly number[]>>;
   /**
    * Named floats every instance carries beyond `user`, in order (instance-fields.ts): each a type ('f32' up to
    * 'vec4f') or { type, default }, 16 floats at most. Spawns, statics and Scene.setField set them; portable hooks
@@ -337,6 +352,8 @@ export interface RenderScene {
   effects: SceneEffects | null;
   /** Its points and lines (SceneOptions.lines), else null. */
   readonly lines: LineRenderer | null;
+  /** Its screen hook (SceneOptions.screen) in the output pass, with its parameter values and their buffer; else null. */
+  readonly screen: (ScreenOutput & { readonly values: ScreenParamValues; readonly buffer: GPUBuffer | null }) | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -493,6 +510,9 @@ async function buildRenderScene(
   const fieldLayout = packInstanceFields(opts.instanceFields);
   for (const h of sceneHooks) if (hookOf.includes(h.id)) checkHookFields(h, fieldLayout);
   const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
+  const screenDef = opts.screen === undefined ? null : await registerScreenHook(r, opts.screen, fogSpace);
+  const screenValues = screenDef === null ? null : screenParamValues(screenDef, opts.screenParams);
+  if (screenDef === null && opts.screenParams !== undefined) fail('screenParams: the scene has no screen hook (SceneOptions.screen) whose parameters they set');
   checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
   checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
@@ -513,7 +533,9 @@ async function buildRenderScene(
   if (r.shadowPipelines !== null) for (const h of hookUsed(h => h.castShadows)) jobs.push(ensureShadowHook(r.shadowPipelines, h));
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
-  const compiling = Promise.all([roughGlassReady, ...jobs] as const).finally(() => endLoad(r.cache));
+  // A screen hook's output pipeline, made once per hook and shared (output-pass.ts screenOutputPipeline).
+  const screenReady = screenDef === null ? null : screenOutputPipeline(r.cache, r.output, screenDef);
+  const compiling = Promise.all([roughGlassReady, screenReady, ...jobs] as const).finally(() => endLoad(r.cache));
   compiling.catch(() => {}); // awaited below
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
@@ -543,7 +565,7 @@ async function buildRenderScene(
   }
   // A shader module this scene's variants were the first to need reports its errors here, with line numbers.
   await shaderChecks(r.cache);
-  const [roughGlass] = await compiling;
+  const [roughGlass, screenPipeline] = await compiling;
   // The depth pipelines of every variant whose word the engine's table numbered so far (this scene's among them).
   if (r.shadowPipelines !== null) fillShadowDepth(r.shadowPipelines);
 
@@ -685,6 +707,17 @@ async function buildRenderScene(
       chunkObjects: [], chunkResources: [], chunkMerged: [],
     },
   } : null;
+  // The screen hook's parameter block (group 1 of its output pipeline), written with the scene's values.
+  let screen: RenderScene['screen'] = null;
+  if (screenDef !== null) {
+    const { pipeline, paramsLayout } = screenPipeline!;
+    const values = screenValues!;
+    const buffer = paramsLayout === null ? null : createBufferWithData(device, mem, 'screen.params', values.data, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    const params = paramsLayout === null || buffer === null ? null
+      : device.createBindGroup({ label: `screen.${screenDef.name}`, layout: paramsLayout, entries: [{ binding: 0, resource: { buffer } }] });
+    values.dirty = false;
+    screen = { pipeline, params, values, buffer };
+  }
   return {
     backend: 'webgpu',
     mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter,
@@ -701,7 +734,7 @@ async function buildRenderScene(
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null, lines,
+    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null, lines, screen,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -858,6 +891,12 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   }
   // Material placements moved since the last frame (Scene.setTextureTransform): one range.
   uploadBytes += uploadMaterialParams(device, scene.materials);
+  // The screen hook's parameters, when they changed (screen-hooks.ts setScreenParam).
+  const screen = scene.screen;
+  if (screen !== null && screen.values.dirty) {
+    if (screen.buffer !== null) { device.queue.writeBuffer(screen.buffer, 0, screen.values.data); uploadBytes += screen.values.data.byteLength; }
+    screen.values.dirty = false;
+  }
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
   prepareShadows(scene.shadows, scene.lights, camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
@@ -879,7 +918,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     output.encode(encoder, canvasView(r), targets.sceneView!, output.depth ? targets.depthView! : undefined);
   } else {
     executePost(r.post, encoder, targets);
-    executeOutputPass(r.output, encoder, canvasView(r));
+    executeOutputPass(r.output, encoder, canvasView(r), screen);
   }
   // Timer slots written this frame; a pass that did not run must not feed the span.
   r.timer.frameMask = (1 << PASS_MAIN) | (output ? 0 : (1 << PASS_OUTPUT) | r.post.passMask) | (shadowPasses > 0 ? 1 << PASS_SHADOW : 0) | r.fpass.timerMask
@@ -1031,6 +1070,39 @@ export function releaseRenderer(r: Renderer): void {
 // Portable hooks
 
 let hookNames: Set<string> | null = null;
+let screenNames: Set<string> | null = null;
+
+/** The names the output pass's modules declare, which a screen hook's own may not take (screen-hooks.ts). */
+function screenEngineNames(): Set<string> {
+  screenNames ??= engineModuleNames(outputWgsl, OUTPUT_TRANSPARENT_WGSL);
+  return screenNames;
+}
+
+/**
+ * A scene's screen hook (SceneOptions.screen): checked by the portable subset and compiled on the device the first
+ * time its name is given, then kept by name for the engine's life (its pipelines are cached by name); a name given
+ * again must bring the same hook. One refused keeps no name.
+ */
+async function registerScreenHook(r: Renderer, desc: ScreenHookDesc, fogSpace: string | null): Promise<ScreenHookDef> {
+  const checked = checkScreenHookDesc(desc, screenEngineNames());
+  if (checked.grade && fogSpace === 'srgb') {
+    fail(`screen hook ${checked.name}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
+  }
+  const known = (): ScreenHookDef | null => {
+    const k = r.screenHooks.get(checked.name);
+    if (k === undefined) return null;
+    if (!sameScreenHook(k, checked)) fail(`screen hook ${checked.name}: another scene registered this name with other source or parameters; screen hooks keep their name for the engine's life`);
+    return k;
+  };
+  const before = known();
+  if (before !== null) return before;
+  await checkScreenHookCompiles(r.device, checked);
+  // A scene loading beside this one may have registered the name meanwhile.
+  const after = known();
+  if (after !== null) return after;
+  r.screenHooks.set(checked.name, checked);
+  return checked;
+}
 
 /** The names the forward and depth modules declare, which a hook's own may not take (hooks.ts checkHookDesc). */
 function hookEngineNames(): Set<string> {

@@ -1,0 +1,231 @@
+// Screen hooks (RFC 20 rung 1, `screen`): WGSL a scene enables (SceneOptions.screen) that the output pass runs, fused
+// into its one full-screen draw (shaders/output.wgsl.ts), so a hook adds no pass. The hooked output pipeline is made
+// while the scene loads, one per hook and canvas variant, shared by every scene that enables the hook; a scene without
+// one draws with the engine's output pipeline, whose text this module never changes.
+//
+// A screen hook's WGSL declares any of
+//   fn distort(c: ScreenHookIn) -> vec2f                the canvas uv to read the scene at for this pixel: the scene
+//                                                        tap and its sharpening neighbourhood, depth of field and bloom
+//                                                        move together; vignette, grain and dither stay where they are
+//   fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f       the scene's radiance after the bloom mix, before vignette,
+//                                                        exposure and tone mapping
+//   fn display(c: ScreenHookIn, color: vec3f) -> vec3f   display colour after tone mapping and the LUT, before grain
+//                                                        and dither
+// with any helpers, in the portable subset (wgsl-subset.ts), so the WebGL 2 renderer can run it translated
+// (gl/wgsl-glsl.ts). ScreenHookIn holds the pixel's canvas uv (origin top left), its centre in pixels, the canvas size
+// in pixels, the frame's time in seconds and, for a hook that declares parameters, their values (`c.params.<name>`,
+// 16 floats at most, a uniform block of the scene's). sceneColorAt(uv) reads the
+// scene's radiance at a canvas uv: bilinear, within the rendered sub-rectangle, straight colour on a transparent
+// canvas. A scene whose forward pass writes display colour (display-space fog) has no radiance to grade, so it takes
+// no `grade`.
+
+import { fail } from '../core/assert.ts';
+import { glslReserves } from './glsl-reserved.ts';
+import { packNamedFloats, type HookParam, type HookParamType } from './hooks.ts';
+import { writeFieldValue } from './instance-fields.ts';
+import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from './wgsl-subset.ts';
+
+/** Floats a screen hook's parameters take at most: one uniform block of four vec4f. */
+export const SCREEN_PARAM_FLOATS = 16;
+
+export interface ScreenHookDesc {
+  /** Unique in the engine among screen hooks: another scene may give it only with the same source and parameters. */
+  readonly name: string;
+  /** WGSL declaring any of `fn distort`, `fn grade` and `fn display`, and their helpers. */
+  readonly wgsl: string;
+  /**
+   * Parameters the scene sets (SceneOptions.screenParams, setScreenParam), by name and type, 16 floats at most:
+   * the hook reads them as `c.params.<name>`. Declaration order packs them, each within one vec4f; they start at 0.
+   */
+  readonly params?: Readonly<Record<string, HookParamType>>;
+}
+
+export interface ScreenHookDef {
+  readonly name: string;
+  readonly wgsl: string;
+  readonly params: readonly HookParam[];
+  /** vec4f the parameters take; 0 for a hook without, which binds no group 1. */
+  readonly blocks: number;
+  readonly distort: boolean;
+  readonly grade: boolean;
+  readonly display: boolean;
+  readonly module: HookModule;
+}
+
+const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+/** Names the composition adds to the output module; a hook may not declare them. */
+const COMPOSED_NAMES = ['ScreenHookIn', 'ScreenHookParams', 'sceneColorAt', 'screenHookIn', 'screenParams'];
+
+/** The structs a screen hook's functions take, with its parameters' when it declares any. */
+function screenStructs(params: readonly HookParam[]): string {
+  const p = params.length > 0;
+  return `${p ? `struct ScreenHookParams { ${params.map((q) => `${q.name}: ${q.type}`).join(', ')} }\n` : ''}`
+    + `struct ScreenHookIn { uv: vec2f, pixel: vec2f, size: vec2f, time: f32${p ? ', params: ScreenHookParams' : ''} }\n`;
+}
+
+/**
+ * What the subset checker and the device compile check see: the structs, and sceneColorAt's signature. Its body
+ * here is a stand-in, never emitted; the composed module defines it over the output pass's scene tap.
+ */
+export function screenEnvironment(params: readonly HookParam[]): string {
+  return `${screenStructs(params)}fn sceneColorAt(uv: vec2f) -> vec3f { return vec3f(uv, 0.0); }\n`;
+}
+
+/**
+ * Checks a screen hook's description and source and returns its definition. `engineNames`: the names the output
+ * modules declare at module scope (hooks.ts engineModuleNames), which the hook's own may not take.
+ */
+export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<string>): ScreenHookDef {
+  if (d === null || typeof d !== 'object' || Array.isArray(d)) fail('screen: expected { name, wgsl, params? }');
+  if (typeof d.name !== 'string' || !NAME.test(d.name)) fail(`screen: name ${String(d.name)} is not a letter followed by up to 63 letters, digits, _ or -`);
+  if (typeof d.wgsl !== 'string') fail(`screen hook ${d.name}: wgsl must be a string`);
+  const where = `screen hook ${d.name}`;
+  if (d.params !== undefined && (d.params === null || typeof d.params !== 'object' || Array.isArray(d.params))) {
+    fail(`${where}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
+  }
+  const params = d.params === undefined ? [] : packNamedFloats(where, 'parameter', d.params, SCREEN_PARAM_FLOATS);
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: screenEnvironment(params) });
+  const own = module.decls.filter((x) => !x.env);
+  for (const x of own) {
+    if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
+      fail(`${where}: ${x.pos.line}:${x.pos.col}: '${x.name}' is a name of the engine's output shader; rename it`);
+    }
+    // The WebGL 2 glue calls the stage functions by name and declares the composed ones as spelled.
+    if (glslReserves(x.name)) fail(`${where}: ${x.pos.line}:${x.pos.col}: '${x.name}' is a word GLSL reserves, so the hook could not run on WebGL 2`);
+  }
+  const fn = (n: string): FnDecl | undefined => own.find((x): x is FnDecl => x.kind === 'fn' && x.name === n);
+  const distort = fn('distort'), grade = fn('grade'), display = fn('display');
+  if (distort === undefined && grade === undefined && display === undefined) fail(`${where}: declares none of fn distort, fn grade and fn display`);
+  const input = (module.decls.find((x) => x.kind === 'struct' && x.name === 'ScreenHookIn') as { type: WType }).type;
+  const V2: WType = { k: 'vec', n: 2, s: 'f32' }, V3: WType = { k: 'vec', n: 3, s: 'f32' };
+  const signature = (f: FnDecl, args: readonly WType[], ret: WType, text: string): void => {
+    if (f.params.length !== args.length || f.params.some((p, i) => !sameType(p.type, args[i])) || !sameType(f.ret, ret)) {
+      fail(`${where}: ${f.pos.line}:${f.pos.col}: ${f.name} must be ${text}, not (${f.params.map((p) => typeName(p.type)).join(', ')}) -> ${typeName(f.ret)}`);
+    }
+  };
+  if (distort !== undefined) signature(distort, [input], V2, 'fn distort(c: ScreenHookIn) -> vec2f');
+  if (grade !== undefined) signature(grade, [input, V3], V3, 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f');
+  if (display !== undefined) signature(display, [input, V3], V3, 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f');
+  const last = params[params.length - 1];
+  return {
+    name: d.name, wgsl: d.wgsl, params, blocks: last === undefined ? 0 : (last.offset + last.width + 3) >> 2,
+    distort: distort !== undefined, grade: grade !== undefined, display: display !== undefined, module,
+  };
+}
+
+/** Whether two descriptions of one name make the same hook (a name keeps its hook for the engine's life). */
+export function sameScreenHook(a: ScreenHookDef, b: ScreenHookDef): boolean {
+  return a.wgsl === b.wgsl && a.params.length === b.params.length && a.params.every((p, i) => p.name === b.params[i].name && p.type === b.params[i].type);
+}
+
+/**
+ * Compiles a screen hook's WGSL with its environment on the device and throws an EngineError with WebGPU's messages,
+ * at the hook's own lines, if it refuses it.
+ */
+export async function checkScreenHookCompiles(device: GPUDevice, def: ScreenHookDef): Promise<void> {
+  const env = screenEnvironment(def.params);
+  const envLines = env.split('\n').length - 1;
+  const module = device.createShaderModule({ label: `screen hook ${def.name}`, code: `${env}${def.wgsl}` });
+  const info = await module.getCompilationInfo();
+  const errors = info.messages.filter((m) => m.type === 'error');
+  if (errors.length > 0) {
+    fail(`screen hook ${def.name}: WebGPU refuses it: ${errors.map((m) => `${m.lineNum - envLines}:${m.linePos}: ${m.message}`).join('; ')}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Composition into the output pass's WGSL
+
+/** fs_output's line that maps the canvas uv to the scene texture's: a distort hook's uv takes its place. */
+export const OUTPUT_UV_ANCHOR: string = '  let uv = v.uv * post.sceneUv.xy;\n';
+/** Depth of field's four taps and the bloom tap, at the canvas uv. */
+export const OUTPUT_DOF_TAP: string = 'textureSampleLevel(dofTex, linearSampler, v.uv + ';
+export const OUTPUT_BLOOM_TAP: string = 'textureSampleLevel(bloomTex, linearSampler, v.uv, 0.0)';
+/** The debug ramp's line, which follows the bloom mix (both canvas variants begin it so): grade goes before it. */
+export const OUTPUT_GRADE_ANCHOR: string = '  if (debugRampOn) { hdr = debugRamp(v.uv);';
+/** The line after the LUT, where grain and dither begin: display goes before it. */
+export const OUTPUT_DISPLAY_ANCHOR: string = '  let p = v.position.xy;\n';
+/** fs_output's entry, before which the hook's text goes. */
+export const OUTPUT_ENTRY_ANCHOR: string = '@fragment\nfn fs_output(';
+
+/** The group and binding of a screen hook's parameter block (group 0 stays the engine's output group). */
+export const SCREEN_PARAMS_GROUP = 1;
+
+/**
+ * The output pass's module (`base`: shaders/output.wgsl.ts, either canvas variant) with `def` composed in. Every
+ * anchor must occur as often as expected, or composing throws, so a change to the output shader cannot drop a stage.
+ */
+export function composeScreenHook(base: string, def: ScreenHookDef): string {
+  const p = def.params.length > 0;
+  const fields = def.params.map((q) => `screenParams[${q.offset >> 2}].${'xyzw'.slice(q.offset & 3, (q.offset & 3) + q.width)}`);
+  const text = `// ---- screen hook ${def.name}
+${screenStructs(def.params)}${p ? `@group(${SCREEN_PARAMS_GROUP}) @binding(0) var<uniform> screenParams: array<vec4f, ${def.blocks}>;\n` : ''}
+// The scene's radiance at a canvas uv (the output pass's scene tap, on the scene texture's sub-rectangle).
+fn sceneColorAt(uv: vec2f) -> vec3f { return sceneTap(uv * post.sceneUv.xy); }
+
+fn screenHookIn(v: FullscreenOut) -> ScreenHookIn {
+  return ScreenHookIn(v.uv, v.position.xy, frame.output.xy, frame.time.x${p ? `, ScreenHookParams(${fields.join(', ')})` : ''});
+}
+
+${def.wgsl}
+
+`;
+  const edits: [string, string, number][] = [
+    [OUTPUT_ENTRY_ANCHOR, `${text}${OUTPUT_ENTRY_ANCHOR}`, 1],
+    [OUTPUT_UV_ANCHOR, `  let hc = screenHookIn(v);\n${def.distort ? '  let tapUv = distort(hc);\n  let uv = tapUv * post.sceneUv.xy;\n' : OUTPUT_UV_ANCHOR}`, 1],
+  ];
+  if (def.distort) {
+    edits.push([OUTPUT_DOF_TAP, OUTPUT_DOF_TAP.replace('v.uv', 'tapUv'), 4]);
+    edits.push([OUTPUT_BLOOM_TAP, OUTPUT_BLOOM_TAP.replace('v.uv', 'tapUv'), 1]);
+  }
+  if (def.grade) edits.push([OUTPUT_GRADE_ANCHOR, `  hdr = grade(hc, hdr);\n${OUTPUT_GRADE_ANCHOR}`, 1]);
+  if (def.display) edits.push([OUTPUT_DISPLAY_ANCHOR, `  srgb = display(hc, srgb);\n${OUTPUT_DISPLAY_ANCHOR}`, 1]);
+  for (const [anchor, by, count] of edits) {
+    const parts = base.split(anchor);
+    if (parts.length !== count + 1) fail(`screen hook ${def.name}: the output shader has ${JSON.stringify(anchor)} ${parts.length - 1} times, not ${count}; screen-hooks.ts and the shader disagree`);
+    base = parts.join(by);
+  }
+  return base;
+}
+
+// ---------------------------------------------------------------------------
+// The scene's parameter values
+
+/** A scene's screen hook parameters: their values as uploaded, and whether they changed since. */
+export interface ScreenParamValues {
+  readonly def: ScreenHookDef;
+  /** blocks × 4 floats. */
+  readonly data: Float32Array;
+  dirty: boolean;
+}
+
+/** The values of SceneOptions.screenParams over zeros; refuses a name the hook does not declare. */
+export function screenParamValues(def: ScreenHookDef, given: unknown): ScreenParamValues {
+  const data = new Float32Array(def.blocks * 4);
+  if (given !== undefined) {
+    if (given === null || typeof given !== 'object' || Array.isArray(given)) fail('screenParams: expected an object of values by parameter name');
+    for (const [name, value] of Object.entries(given)) {
+      const p = def.params.find((q) => q.name === name);
+      if (p === undefined) fail(`screenParams: '${name}' is not a parameter of screen hook '${def.name}' (${def.params.map((q) => q.name).join(', ') || 'it declares none'})`);
+      writeFieldValue(data, 0, p, value, 'screenParams');
+    }
+  }
+  return { def, data, dirty: true };
+}
+
+/** Sets parameter `name` (x for an f32 up to x, y, z, w for a vec4f); the next frame uploads the block. */
+export function setScreenParam(values: ScreenParamValues, name: string, x: number, y?: number, z?: number, w?: number): void {
+  const params = values.def.params;
+  let p: HookParam | undefined;
+  for (let k = 0; k < params.length; k++) if (params[k].name === name) { p = params[k]; break; }
+  if (p === undefined) fail(`setScreenParam: screen hook '${values.def.name}' has no parameter ${String(name)}`);
+  const d = values.data, o = p.offset;
+  if (!Number.isFinite(x) || (p.width > 1 && !Number.isFinite(y)) || (p.width > 2 && !Number.isFinite(z)) || (p.width > 3 && !Number.isFinite(w))) {
+    fail(`setScreenParam: ${name} is a ${p.type}: ${p.width} finite numbers`);
+  }
+  d[o] = x;
+  if (p.width > 1) d[o + 1] = y!;
+  if (p.width > 2) d[o + 2] = z!;
+  if (p.width > 3) d[o + 3] = w!;
+  values.dirty = true;
+}
