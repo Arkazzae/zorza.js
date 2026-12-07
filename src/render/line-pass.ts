@@ -8,11 +8,11 @@
 // frame bind group (group 0: the frame block), its memory scope and its fog. A frame allocates nothing; update()
 // replaces a set's buffers only when its records outgrow them.
 
-import linesWgsl, { LINE_SET_GROUP, LineSetStruct, POINT_ATTRIBUTES, SEGMENT_ATTRIBUTES } from '../../shaders/lines.wgsl.ts';
+import linesWgsl, { POINT_ATTRIBUTES, SEGMENT_ATTRIBUTES } from '../../shaders/lines.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, release, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
-import { layoutEntries } from './bindings.ts';
+import { layoutEntries, LINE_SET_GROUP, LineSetStruct } from './bindings.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import { createPackedLines, packLines, POINT_FLOATS, SEGMENT_FLOATS, type LinesDesc, type PackedLines } from './lines.ts';
 
@@ -47,11 +47,24 @@ export interface LineRenderer {
   readonly pipelines: Map<string, GPURenderPipeline>;
   /** Pipeline names this scene uses (shared across scenes through the cache). */
   readonly pipelineNames: string[];
+  /** The live sets, in creation order (what a picker walks). */
   readonly sets: LineSet[];
+  /** The handle the next set gets. */
+  nextHandle: number;
 }
 
 export interface LineSet {
   readonly label: string;
+  /** Unique among the scene's sets, never reused: a pick's tie-break and its answer. */
+  readonly handle: number;
+  /** The description last given (at creation or update), as given: read it, do not change it. */
+  readonly desc: LinesDesc;
+  /** The model-to-world matrix setWorld last wrote, column-major: live, read in place. */
+  readonly world: Float32Array;
+  /** Bumped by every update(): a picker rebuilds what it holds of the set only when it changes. */
+  readonly version: number;
+  /** Whether picking takes the set (createLineSet's option; default false). */
+  readonly pickable: boolean;
   /** Records drawn: points (and a strip's joins), and segments. */
   readonly pointCount: number;
   readonly segmentCount: number;
@@ -102,14 +115,24 @@ export async function createLineRenderer(t: LineTarget): Promise<LineRenderer> {
     const compiling = Promise.all(jobs);
     compiling.catch(() => {}); // awaited below, after the compilation report
     await shaderChecks(cache);
-    return { target: t, setLayout, pipelines: new Map(await compiling), pipelineNames: names, sets: [] };
+    return { target: t, setLayout, pipelines: new Map(await compiling), pipelineNames: names, sets: [], nextHandle: 1 };
   } finally {
     endLoad(cache);
   }
 }
 
 /** A set of points or lines of `lr`'s scene; `fog` false keeps it clear of the scene's fog. */
-export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: { world?: ArrayLike<number>; label?: string; fog?: boolean } = {}): LineSet {
+export interface LineSetOptions {
+  /** Model-to-world, column-major (default identity). */
+  readonly world?: ArrayLike<number>;
+  readonly label?: string;
+  /** False keeps the set clear of the scene's fog (default true). */
+  readonly fog?: boolean;
+  /** Picking takes the set (default false). */
+  readonly pickable?: boolean;
+}
+
+export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSetOptions = {}): LineSet {
   const t = lr.target, device = t.device, label = options.label ?? `lines${lr.sets.length}`;
   const packed: PackedLines = packLines(desc, createPackedLines(), label);
   const block = new Float32Array(LineSetStruct.size / 4);
@@ -121,7 +144,8 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: { worl
   const group = device.createBindGroup({ label: `${label}.set`, layout: lr.setLayout, entries: [{ binding: 0, resource: { buffer: uniform } }] });
   const fog = options.fog !== false && t.fog !== 'none';
   let points: GPUBuffer | null = null, segments: GPUBuffer | null = null, pointBytes = 0, segmentBytes = 0;
-  let opaque = true, alive = true;
+  let opaque = true, alive = true, last = desc, version = 0;
+  const world = block.subarray(0, 16);
   // A strip's joins are round; points as asked.
   let round = desc.kind !== 'points' || desc.round !== false;
 
@@ -147,12 +171,19 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: { worl
 
   const set: LineSet & { encode(pass: GPURenderPassEncoder, opaquePass: boolean): number } = {
     label,
+    handle: lr.nextHandle++,
+    get desc() { return last; },
+    world,
+    get version() { return version; },
+    pickable: options.pickable === true,
     get pointCount() { return packed.pointCount; },
     get segmentCount() { return packed.segmentCount; },
     visible: true,
     update(d) {
       if (!alive) fail(`${label}.update: the set was destroyed`);
       packLines(d, packed, label);
+      last = d;
+      version++;
       shade(d);
       block[16] = d.size ?? 1;
       device.queue.writeBuffer(uniform, 0, block);

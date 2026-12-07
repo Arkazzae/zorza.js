@@ -17,25 +17,10 @@
 // Colour: linear RGB times alpha (premultiplied), as the scene's other draws write it; opaque sets have alpha 1.
 
 import { FrameFogStruct } from '../src/render/frame-uniforms.ts';
-import { FRAME_GROUP, bindingsWgsl, type BindingDef } from '../src/render/bindings.ts';
-import { defineStruct } from '../src/render/struct-layout.ts';
+import { FRAME_GROUP, LINE_SET_GROUP, LineSetStruct, bindingsWgsl } from '../src/render/bindings.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
 import { VIEW_WGSL } from './view.wgsl.ts';
 import { DISPLAY_SURFACE_WGSL } from './post-tonemap.wgsl.ts';
-
-const VERTEX = 1;
-const FRAGMENT = 2;
-
-/** A set's block (group 1, binding 0): its model-to-world matrix and its size. */
-export const LineSetStruct = defineStruct('LineSet', [
-  ['world', 'mat4x4f'],
-  // x point size or line width in output pixels, yzw unused
-  ['size', 'vec4f'],
-]);
-
-export const LINE_SET_GROUP: readonly BindingDef[] = [
-  { binding: 0, wgsl: 'var<uniform> lineSet: LineSet', visibility: VERTEX | FRAGMENT, entry: { buffer: { type: 'uniform' } } },
-];
 
 const FRAME_BINDINGS = FRAME_GROUP.filter(b => b.binding === 0);
 

@@ -4,6 +4,8 @@
 // so the probe pass plugs in without a layout change. Scenes without shadows
 // or clustered lights bind 1-texel / 64-byte dummies in their place.
 
+import { defineStruct } from './struct-layout.ts';
+
 // GPUShaderStage values from the WebGPU spec; literals so this module loads in Node.
 const VERTEX = 1;
 const FRAGMENT = 2;
@@ -117,3 +119,18 @@ export function layoutEntries(defs: readonly BindingDef[]): GPUBindGroupLayoutEn
 export function bindingsWgsl(group: number, defs: readonly BindingDef[]): string {
   return defs.map(d => `@group(${group}) @binding(${d.binding}) ${d.wgsl};`).join('\n') + '\n';
 }
+
+/**
+ * A point or line set's block (line-pass.ts, group 1; gl/lines.ts, LINE_SET_BINDING), which both backends' line
+ * shaders read: its model-to-world matrix and its size.
+ */
+export const LineSetStruct = defineStruct('LineSet', [
+  ['world', 'mat4x4f'],
+  // x point size or line width in output pixels, yzw unused
+  ['size', 'vec4f'],
+]);
+
+/** Group 1 of the line pipelines: a set's block. */
+export const LINE_SET_GROUP: readonly BindingDef[] = [
+  { binding: 0, wgsl: 'var<uniform> lineSet: LineSet', visibility: VERTEX | FRAGMENT, entry: { buffer: { type: 'uniform' } } },
+];

@@ -149,6 +149,10 @@ test('an update replaces a set\'s records, growing its buffers only when they no
     // fog: false keeps it out of the scene's fog; alpha back to 1, it is opaque again.
     assert.ok(calls.includes('pipeline lines.round.rgba16float.x4'), calls.join('\n'));
     trail.setWorld([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1]);
+    // What picking reads, live: the world matrix set, the last description, a version bumped per update.
+    assert.deepEqual([trail.world[12], trail.version, trail.desc.positions.length, trail.pickable], [5, 2, 300, false]);
+    const other = createLineSet(lr, { kind: 'points', positions: [0, 0, 0] }, { pickable: true });
+    assert.deepEqual([other.handle > trail.handle, other.pickable, lr.sets.length], [true, true, 2]);
     assert.throws(() => trail.setWorld([1, 0, 0]), /trail: world must be a 4 × 4 matrix of 16 numbers/);
     assert.deepEqual(t.fake.misuse, []);
   } finally {
