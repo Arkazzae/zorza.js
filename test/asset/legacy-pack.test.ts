@@ -36,7 +36,13 @@ test('its content is what today\'s packer gives for the same model, and its imag
   const legacy = await (await openPack(LEGACY)).content();
   const today = await (await openPack(buildPack([{ file: 'legacy.glb', bytes: legacyGlb() }]).bytes)).content();
   assert.deepEqual(legacy.materials, today.materials);
-  assert.deepEqual(legacy.textures, today.textures);
+  // The packer keeps the model's PNGs as they are, but the model's are deflated by whichever zlib runs the fixture:
+  // 0.5.0's machine and this one give other bytes for the same pixels. Everything else about a texture is exact.
+  const images = (textures: typeof legacy.textures) => textures.map(({ bytes, ...rest }) => {
+    assert.ok(bytes, rest.name);
+    return { ...rest, pixels: decodePngPixels(bytes) };
+  });
+  assert.deepEqual(images(legacy.textures), images(today.textures));
   // Byte for byte: vertex streams, indices, quantisation boxes and draw ranges.
   assert.deepEqual(legacy.meshes, today.meshes);
   assert.deepEqual([...legacy.models], [...today.models]);
