@@ -80,7 +80,7 @@ export * as geometry from './asset/geometry.ts';
 export { createModel } from './asset/model.ts';
 export type { BuildOptions, GeometryInput, Model, PartOptions, Transform } from './asset/model.ts';
 export type { Geometry } from './asset/primitives.ts';
-export type { Camera, CameraOptions } from './scene/camera.ts';
+export type { Camera, CameraOptions, CameraProjection } from './scene/camera.ts';
 export type { Stats, CpuSplit } from './render/stats.ts';
 export type { Tier, QualityKnobs } from './render/quality.ts';
 export type { EmitterOptions, Particles, ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './fx/particles.ts';

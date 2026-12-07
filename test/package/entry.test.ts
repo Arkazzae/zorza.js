@@ -56,7 +56,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     ],
     types: [
       'Engine', 'EngineOptions', 'Scene', 'SceneOptions', 'SceneContent', 'SpawnOptions', 'AttachOptions', 'Attachments', 'JointSource',
-      'Camera', 'Stats', 'CpuSplit', 'Tier', 'QualityKnobs', 'PostSettings', 'ToneMapper', 'ColorLut', 'LightDesc', 'LightKind',
+      'Camera', 'CameraProjection', 'Stats', 'CpuSplit', 'Tier', 'QualityKnobs', 'PostSettings', 'ToneMapper', 'ColorLut', 'LightDesc', 'LightKind',
       'ShadowDesc', 'LightCulling', 'Fog', 'FogDesc', 'StaticInstanceDesc', 'MeshDesc', 'MorphDesc', 'TextureDesc', 'MaterialDesc', 'MaterialSampler',
       'MaterialSpecular', 'LightmapSetDesc', 'Anchors', 'AnchorElement', 'AnchorElements', 'PackContent', 'OpenPackOptions',
       'StreamPackOptions', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',

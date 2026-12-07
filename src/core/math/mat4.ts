@@ -139,10 +139,28 @@ export function perspectiveReverseZ(out: Mat4, fovY: number, aspect: number, nea
 }
 
 /**
+ * Orthographic reverse-Z projection, WebGPU clip space: view x in [left, right] and y in [bottom, top] map to NDC
+ * −1…1, view depth `near` (view z = −near) to NDC depth 1 and `far` to 0, linearly. w stays 1.
+ */
+export function orthographicReverseZ(out: Mat4, left: number, right: number, bottom: number, top: number, near: number, far: number): Mat4 {
+  out.fill(0);
+  out[0] = 2 / (right - left);
+  out[5] = 2 / (top - bottom);
+  // z_ndc = (far + z_view) / (far − near)
+  out[10] = 1 / (far - near);
+  out[12] = -(right + left) / (right - left);
+  out[13] = -(top + bottom) / (top - bottom);
+  out[14] = far / (far - near);
+  out[15] = 1;
+  return out;
+}
+
+/**
  * Frustum planes (a, b, c, d) with inward normals, normalised, from a
  * view-projection matrix in WebGPU clip space (0 ≤ z ≤ w). Writes 6 planes
  * to out[0..24): left, right, bottom, top, near, far. With an infinite
- * reverse-Z projection the far plane is degenerate and always passes.
+ * reverse-Z projection the far plane is degenerate and always passes; an
+ * orthographic projection has a real one.
  */
 export function frustumPlanes(out: Float32Array, m: Mat4Like): Float32Array {
   for (let p = 0; p < 6; p++) {

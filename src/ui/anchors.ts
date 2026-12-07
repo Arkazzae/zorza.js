@@ -6,7 +6,8 @@
 //
 //   x, y      CSS pixels from the canvas's top-left corner
 //   depth     distance in front of the camera along its view axis (metres)
-//   visible   1 when in front of the near plane and inside the viewport, else 0
+//   visible   1 when between the near and far planes (an orthographic camera's; perspective has no far
+//             plane) and inside the viewport, else 0
 //
 // It touches no DOM and allocates nothing. Positions are in canvas CSS
 // pixels whatever the device-pixel ratio and the internal render resolution:
@@ -170,6 +171,7 @@ export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorIns
   if (inst.st !== undefined && inst.st !== null) return projectAnchorsStretched(a, camera, inst, inst.st.ratios, cssWidth, cssHeight);
   const m = camera.viewProj, v = camera.view, near = camera.near;
   const m0 = m[0], m1 = m[1], m3 = m[3], m4 = m[4], m5 = m[5], m7 = m[7], m8 = m[8], m9 = m[9], m11 = m[11], m12 = m[12], m13 = m[13], m15 = m[15];
+  const m2 = m[2], m6 = m[6], m10 = m[10], m14 = m[14];
   const v2 = v[2], v6 = v[6], v10 = v[10], v14 = v[14];
   const hw = cssWidth * 0.5, hh = cssHeight * 0.5;
   const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, tr = inst.transforms, live = inst.handles, mask = inst.slotMask;
@@ -193,8 +195,10 @@ export function projectAnchors(a: Anchors, camera: AnchorCamera, inst: AnchorIns
     // View depth: −z in view space (the camera looks along −Z).
     const depth = -(v2 * x + v6 * y + v10 * z + v14);
     const cw = m3 * x + m7 * y + m11 * z + m15;
+    // Clip z below 0 is beyond the far plane. Under perspective (infinite far plane) clip z is the near distance.
+    const cz = m2 * x + m6 * y + m10 * z + m14;
     out[o + 2] = depth;
-    if (!(depth > near) || !(cw > 0)) { out[o + 3] = 0; continue; }
+    if (!(depth > near) || !(cw > 0) || !(cz >= 0)) { out[o + 3] = 0; continue; }
     const iw = 1 / cw;
     const nx = (m0 * x + m4 * y + m8 * z + m12) * iw, ny = (m1 * x + m5 * y + m9 * z + m13) * iw;
     const px = (nx + 1) * hw, py = (1 - ny) * hh;
@@ -215,6 +219,7 @@ function projectAnchorsStretched(
 ): number {
   const m = camera.viewProj, v = camera.view, near = camera.near;
   const m0 = m[0], m1 = m[1], m3 = m[3], m4 = m[4], m5 = m[5], m7 = m[7], m8 = m[8], m9 = m[9], m11 = m[11], m12 = m[12], m13 = m[13], m15 = m[15];
+  const m2 = m[2], m6 = m[6], m10 = m[10], m14 = m[14];
   const v2 = v[2], v6 = v[6], v10 = v[10], v14 = v[14];
   const hw = cssWidth * 0.5, hh = cssHeight * 0.5;
   const handles = a.handles, instance = a.instance, pos = a.position, out = a.out, tr = inst.transforms, live = inst.handles, mask = inst.slotMask;
@@ -238,8 +243,10 @@ function projectAnchorsStretched(
     }
     const depth = -(v2 * x + v6 * y + v10 * z + v14);
     const cw = m3 * x + m7 * y + m11 * z + m15;
+    // Clip z below 0 is beyond the far plane. Under perspective (infinite far plane) clip z is the near distance.
+    const cz = m2 * x + m6 * y + m10 * z + m14;
     out[o + 2] = depth;
-    if (!(depth > near) || !(cw > 0)) { out[o + 3] = 0; continue; }
+    if (!(depth > near) || !(cw > 0) || !(cz >= 0)) { out[o + 3] = 0; continue; }
     const iw = 1 / cw;
     const nx = (m0 * x + m4 * y + m8 * z + m12) * iw, ny = (m1 * x + m5 * y + m9 * z + m13) * iw;
     const px = (nx + 1) * hw, py = (1 - ny) * hh;

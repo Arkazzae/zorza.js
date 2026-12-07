@@ -134,6 +134,17 @@ test('mat4: perspectiveReverseZ maps near to 1 and infinity to 0', () => {
   close(clip[0] / clip[3], 1, 1e-5);
 });
 
+test('mat4: orthographicReverseZ maps the box to NDC, near to 1 and far to 0 linearly, with w = 1', () => {
+  const p = mat4.orthographicReverseZ(mat4.create(), -3, 5, -1, 2, 0.5, 40.5);
+  const clip = vec4.create();
+  const ndc = (x: number, y: number, z: number): number[] => { vec4.transformMat4(clip, [x, y, z, 1], p); return [clip[0], clip[1], clip[2], clip[3]]; };
+  for (const [x, y, z, e] of [[-3, -1, -0.5, [-1, -1, 1]], [5, 2, -40.5, [1, 1, 0]], [1, 0.5, -20.5, [0, 0, 0.5]], [5, -1, -10.5, [1, -1, 0.75]]]) {
+    const c = ndc(x as number, y as number, z as number);
+    close(c[3], 1, 0);
+    for (let i = 0; i < 3; i++) close(c[i], (e as number[])[i], 1e-6);
+  }
+});
+
 test('mat4: frustum planes accept inside points and reject outside ones', () => {
   const view = mat4.lookAt(mat4.create(), [0, 0, 0], [0, 0, -1], [0, 1, 0]);
   const proj = mat4.perspectiveReverseZ(mat4.create(), Math.PI / 2, 1, 0.1);

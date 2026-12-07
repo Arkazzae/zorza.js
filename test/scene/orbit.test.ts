@@ -263,6 +263,51 @@ test('orbit: zoom to the cursor keeps the point under it, and stays put at a dis
   near(l.distance, 10 * Math.exp(48 * 0.001), 1e-12, 'line mode');
 });
 
+test('orbit: an orthographic camera shows the target plane as a perspective one at the distance; pan and zoom to the cursor keep the grabbed point', () => {
+  /** Window coordinates of p through an orthographic camera (near 0.5, far 300) driven by the orbit. */
+  const projectOrtho = (o: Orbit, p: ArrayLike<number>, w = 800, h = 600): [number, number] => {
+    const cam = createCamera({ projection: 'orthographic', near: 0.5, far: 300 });
+    applyOrbit(o, cam);
+    updateCamera(cam, w / h);
+    const m = cam.viewProj;
+    const x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+    return [((x + 1) / 2) * w, ((1 - y) / 2) * h];
+  };
+  const o = createOrbit(0.7, 0.5, 12, { zoomToCursor: true }), el = new FakeElement();
+  attachOrbit(o, asElement(el));
+  const cam = createCamera({ projection: 'orthographic', near: 0.5, far: 300 });
+  applyOrbit(o, cam);
+  near(cam.height, 2 * 12 * Math.tan(o.fovY / 2), 1e-12, 'height from the distance');
+  const eye = Math.hypot(cam.position[0] - o.target[0], cam.position[1] - o.target[1], cam.position[2] - o.target[2]);
+  near(eye, 150.25, 1e-4, 'halfway through the depth range');
+  // A point on the plane through the target, square to the view, appears where the perspective view shows it.
+  const sy = Math.sin(o.yaw), cy = Math.cos(o.yaw), sp = Math.sin(o.pitch), cp = Math.cos(o.pitch);
+  const onPlane = (w: number, u: number, along = 0): number[] => [
+    o.target[0] + cy * w - sy * sp * u + sy * cp * along, o.target[1] + cp * u + sp * along, o.target[2] - sy * w - cy * sp * u + cy * cp * along,
+  ];
+  const q = onPlane(2, -1.5);
+  const [px, py] = project(o, q), [ox, oy] = projectOrtho(o, q);
+  near(ox, px, 1e-3, 'x as in perspective'); near(oy, py, 1e-3, 'y as in perspective');
+  // Pan: the target (and any point along the view axis behind it) follows the cursor.
+  const p = onPlane(0, 0), behind = onPlane(0, 0, -40);
+  drag(el, 400, 300, -90, 35, { button: 2 });
+  for (const [what, pt] of [['target', p], ['behind', behind]] as const) {
+    const [sx, sy2] = projectOrtho(o, pt);
+    near(sx, 400 - 90, 1e-2, `${what} x`); near(sy2, 300 + 35, 1e-2, `${what} y`);
+  }
+  // Zoom to the cursor: the point under (600, 150) stays there, whatever its depth.
+  const before = [onPlane(3, 2), onPlane(3, 2, 25)].map((pt) => ({ pt, at: projectOrtho(o, pt) }));
+  el.dispatch('wheel', { deltaY: -400, deltaMode: 0, offsetX: before[0].at[0], offsetY: before[0].at[1] });
+  assert.ok(o.distance < 12);
+  for (const { pt, at: [x0, y0] } of before) {
+    const [x1, y1] = projectOrtho(o, pt);
+    near(x1, x0, 1e-2, 'after zoom x'); near(y1, y0, 1e-2, 'after zoom y');
+  }
+  // Zooming leaves the camera halfway through its depth range.
+  applyOrbit(o, cam);
+  near(Math.hypot(cam.position[0] - o.target[0], cam.position[1] - o.target[1], cam.position[2] - o.target[2]), 150.25, 1e-4, 'still halfway');
+});
+
 test('orbit: touch: one finger rotates, two fingers pinch and pan', () => {
   const o = createOrbit(0, 0, 10), el = new FakeElement();
   attachOrbit(o, asElement(el));

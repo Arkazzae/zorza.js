@@ -73,6 +73,51 @@ test('anchors agree with a reference projection within 0.25 CSS px at device-pix
   assert.ok(worst < 0.25, `largest error ${worst} CSS px`);
 });
 
+test('orthographic: anchors land at the view offset over the half height, at any depth; beyond far or before near they hide', () => {
+  const cssW = 1280, cssH = 720, aspect = cssW / cssH;
+  const cam = createCamera({ projection: 'orthographic', height: 12, near: 1, far: 50 });
+  const eye = [6, 14, 18], target = [0, 0, 0];
+  lookAt(cam, eye[0], eye[1], eye[2], target[0], target[1], target[2]);
+  updateCamera(cam, aspect);
+  // The view basis from the perspective reference: its depth is the view depth, and NDC is the offset over the half extents.
+  const toView = (p: number[]): { x: number; y: number; depth: number } => {
+    const far = reference(eye, target, 1, 1, 2, 2, p);
+    const t = Math.tan(0.5);
+    return { x: (far.x - 1) * far.depth * t, y: (1 - far.y) * far.depth * t, depth: far.depth };
+  };
+  const a = createAnchors(64);
+  const pts: number[][] = [];
+  const r = (() => { let x = 42; return () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) / 4294967296; }; })();
+  for (let i = 0; i < 40; i++) pts.push([(r() - 0.5) * 30, (r() - 0.5) * 20, (r() - 0.5) * 30]);
+  // On the view axis: just before near, just after it, just before far and just beyond it.
+  const len = Math.hypot(eye[0], eye[1], eye[2]), f = eye.map((v) => -v / len);
+  for (const d of [0.9, 1.1, 49.9, 50.1]) pts.push(eye.map((v, i) => v + f[i] * d));
+  const handles = pts.map((p) => addWorldAnchor(a, p[0], p[1], p[2]));
+  projectAnchors(a, cam, instances(1), cssW, cssH);
+  let checked = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const o = (i + 1) * ANCHOR_FIELDS, v = toView(pts[i]);
+    const px = (v.x / (6 * aspect) + 1) / 2 * cssW, py = (1 - v.y / 6) / 2 * cssH;
+    assert.ok(Math.abs(a.out[o + A_DEPTH] - v.depth) < 1e-3, `depth ${i}`);
+    const between = v.depth > 1 && v.depth <= 50;
+    const inside = between && px >= 0 && px <= cssW && py >= 0 && py <= cssH;
+    const nearEdge = Math.min(Math.abs(px), Math.abs(px - cssW), Math.abs(py), Math.abs(py - cssH)) < 0.5;
+    if (!nearEdge) assert.equal(a.out[o + A_VISIBLE], inside ? 1 : 0, `point ${i} at ${px},${py}, depth ${v.depth}`);
+    if (inside) {
+      assert.ok(Math.abs(a.out[o + A_X] - px) < 0.05 && Math.abs(a.out[o + A_Y] - py) < 0.05, `point ${i}`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 10, `only ${checked} visible`);
+  assert.deepEqual([0, 1, 2, 3].map((k) => a.out[(41 + k) * ANCHOR_FIELDS + A_VISIBLE]), [0, 1, 1, 0], 'near and far planes');
+  // Perspective has no far plane: the same camera switched back shows a point 10 km away.
+  cam.projection = 'perspective';
+  updateCamera(cam, aspect);
+  setAnchorPosition(a, handles[43], eye[0] + f[0] * 1e4, eye[1] + f[1] * 1e4, eye[2] + f[2] * 1e4);
+  projectAnchors(a, cam, instances(1), cssW, cssH);
+  assert.equal(a.out[44 * ANCHOR_FIELDS + A_VISIBLE], 1);
+});
+
 test('instance anchors follow position, rotation and scale; a removed instance hides them; handles go stale', () => {
   const inst = instances(8);
   const cam = createCamera((60 * Math.PI) / 180, 0.1);

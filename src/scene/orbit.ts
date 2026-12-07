@@ -7,6 +7,11 @@
 // damping 0 (the default) a handler applies its input itself, so code that never calls updateOrbit works
 // as it did before damping existed. Each motion channel decays exponentially and the amount applied is
 // what the decay removed, so the pose after a second is the same in 30 steps or in 144.
+//
+// An orthographic camera shows what a perspective one at `distance` shows at the target's depth: applyOrbit
+// sets its height to 2·distance·tan(fovY / 2), so zoom, pan and zoom to the cursor move the view the same way
+// under both projections, and places it halfway through its depth range, where zoom moves no geometry
+// across the near or far plane.
 
 import { lookAt, type Camera } from './camera.ts';
 import { clamp } from '../core/math/scalar.ts';
@@ -31,7 +36,10 @@ export interface Orbit {
   yaw: number;
   /** Pose: elevation in radians, positive above the target. */
   pitch: number;
-  /** Pose: distance from the camera to the target. */
+  /**
+   * Pose: distance from the camera to the target. For an orthographic camera it is the zoom: the view
+   * height is 2·distance·tan(fovY / 2) and the camera sits (near + far) / 2 from the target.
+   */
   distance: number;
   /** Pose: the point the camera looks at and orbits. */
   readonly target: Float32Array;
@@ -106,13 +114,19 @@ export function createOrbit(yaw = 0.6, pitch = 0.35, distance = 6, options: Orbi
   return o;
 }
 
-/** Writes the orbit pose into the camera (allocation-free). */
+/**
+ * Writes the orbit pose into the camera (allocation-free). An orthographic camera also receives its
+ * height, 2·distance·tan(fovY / 2), and sits halfway between its near and far planes.
+ */
 export function applyOrbit(o: Orbit, cam: Camera): void {
+  const ortho = cam.projection === 'orthographic';
+  const r = ortho ? (cam.near + cam.far) * 0.5 : o.distance;
   const cp = Math.cos(o.pitch);
-  const x = o.target[0] + Math.sin(o.yaw) * cp * o.distance;
-  const y = o.target[1] + Math.sin(o.pitch) * o.distance;
-  const z = o.target[2] + Math.cos(o.yaw) * cp * o.distance;
+  const x = o.target[0] + Math.sin(o.yaw) * cp * r;
+  const y = o.target[1] + Math.sin(o.pitch) * r;
+  const z = o.target[2] + Math.cos(o.yaw) * cp * r;
   lookAt(cam, x, y, z, o.target[0], o.target[1], o.target[2]);
+  if (ortho) cam.height = 2 * o.distance * Math.tan(cam.fovY / 2);
   o.fovY = cam.fovY;
 }
 

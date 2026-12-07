@@ -16,9 +16,11 @@ export function set(out: Ray, ox: number, oy: number, oz: number, dx: number, dy
 
 /**
  * Ray through a point in NDC (x, y in [−1, 1], +y up) from an inverse
- * view-projection matrix built with mat4.perspectiveReverseZ. Unprojects the
- * near plane (depth 1) and a far point (depth 0.5) so the infinite far plane
- * never produces a division by zero. The direction is normalised.
+ * view-projection matrix built with mat4.perspectiveReverseZ or
+ * mat4.orthographicReverseZ. Unprojects the near plane (depth 1) and a far
+ * point (depth 0.5) so the infinite far plane never produces a division by
+ * zero. The origin is on the near plane and the direction is normalised; under
+ * the orthographic projection every ray has the camera's forward direction.
  */
 export function fromNdc(out: Ray, invViewProj: ArrayLike<number>, x: number, y: number): Ray {
   const m = invViewProj;
