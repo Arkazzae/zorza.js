@@ -59,7 +59,7 @@ import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHis
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
 import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
-import { checkHookCompiles, engineModuleNames, registerHooks, type HookDef, type HookDesc } from './hooks.ts';
+import { checkHookCompiles, checkHookDesc, engineModuleNames, registerHooks, type HookDef, type HookDesc } from './hooks.ts';
 import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
@@ -369,8 +369,13 @@ async function buildRenderScene(
     readsTargets(i) && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
   // Portable hooks (hooks.ts): registered for the engine's life, checked by the portable subset and by WebGPU, then
   // each material's hook id; a hooked material's words get custom variants.
-  const sceneHooks = opts.hooks === undefined ? [] : registerHooks(r.forward.hooks, opts.hooks, hookEngineNames());
-  await Promise.all(sceneHooks.map(h => checkHookCompiles(device, h)));
+  // A hook is checked by the subset and compiled on the device before it is registered: one either refuses keeps no
+  // name, so its corrected source can take that name later.
+  const hookDescs = opts.hooks ?? [];
+  if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
+  for (const d of hookDescs) checkHookDesc(d, hookEngineNames());
+  await Promise.all(hookDescs.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => checkHookCompiles(device, d)));
+  const sceneHooks = registerHooks(r.forward.hooks, hookDescs, hookEngineNames());
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
   const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));

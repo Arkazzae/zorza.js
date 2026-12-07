@@ -163,12 +163,12 @@ export function engineModuleNames(...texts: string[]): Set<string> {
 // Composition into the engine's WGSL
 
 /** The forward vertex entry points' last line (vs_static, vs_skinned), where a vertex hook goes. */
-export const FORWARD_VERTEX_ANCHOR = 'return finishVertex(f, local, n, t, select(-1.0, 1.0, v.position.w > 0.5), v.uv);';
+export const FORWARD_VERTEX_ANCHOR: string = 'return finishVertex(f, local, n, t, select(-1.0, 1.0, v.position.w > 0.5), v.uv);';
 /** The forward fragment entry points' first line (fs_opaque, fs_mask, fs_blend), where a surface hook goes. */
-export const FORWARD_SURFACE_ANCHOR = 'let s = sampleSurface(in, front);';
-export const DEPTH_STATIC_ANCHOR = 'return depthVertex(f, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, v.uv);';
-export const DEPTH_SKINNED_ANCHOR = 'return depthVertex(f, vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), v.uv);';
-export const DEPTH_VIEW_ANCHOR = 'struct ShadowView {\n  viewProj: mat4x4f,\n}';
+export const FORWARD_SURFACE_ANCHOR: string = 'let s = sampleSurface(in, front);';
+export const DEPTH_STATIC_ANCHOR: string = 'return depthVertex(f, f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz, v.uv);';
+export const DEPTH_SKINNED_ANCHOR: string = 'return depthVertex(f, vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), v.uv);';
+export const DEPTH_VIEW_ANCHOR: string = 'struct ShadowView {\n  viewProj: mat4x4f,\n}';
 
 function replaceAll(text: string, anchor: string, by: string, expected: number, what: string): string {
   const n = text.split(anchor).length - 1;

@@ -114,3 +114,24 @@ test('WebGL 2 does not draw hooks yet and says so', async () => {
     engine.destroy();
   }
 });
+
+test('a hook WebGPU refuses keeps no name: its corrected source registers under it', async () => {
+  const fake = installFakeWebGpu();
+  const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
+  try {
+    // The fake device compiles everything; make it refuse a marker, as WebGPU refuses what the subset lets through.
+    const dev = fake.device() as unknown as { createShaderModule: (d: { code: string }) => { getCompilationInfo: () => Promise<unknown> } };
+    const create = dev.createShaderModule.bind(dev);
+    dev.createShaderModule = (d) => {
+      const m = create(d);
+      if (d.code.includes('REFUSED')) m.getCompilationInfo = async () => ({ messages: [{ type: 'error', lineNum: d.code.split('\n').findIndex((l) => l.includes('REFUSED')) + 1, linePos: 1, message: 'refused' }] });
+      return m;
+    };
+    const bad = { ...SWAY, wgsl: `${SWAY.wgsl}\nconst REFUSED = 1.0;` };
+    await assert.rejects(engine.createScene(content({ hook: 'sway' }), { hooks: [bad] }), /hook sway: WebGPU refuses it: 2:1: refused/);
+    (await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY], mergeStatics: false })).destroy();
+  } finally {
+    engine.destroy();
+    fake.restore();
+  }
+});
