@@ -142,6 +142,7 @@ export interface WorldStreamer {
 }
 
 const IDLE = 0, LOADING = 1, WAITING = 2, SHOWING = 3, HIDING = 4;
+const ACT_CANCEL = 0, ACT_ABANDON = 1, ACT_LOAD = 2, ACT_SHOW = 3, ACT_HIDE = 4;
 
 /** The streamer of `options.regions`; nothing loads until the first update. */
 export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer {
@@ -200,105 +201,108 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
     options.onError?.(i, level, error);
   };
 
-  const cancel = (i: number): void => {
-    if (job[i] === LOADING) {
-      controllers[i]!.abort();
-      controllers[i] = null;
-      loadingCount--;
-    }
-    loaded[i] = undefined;
-    generation[i]++;
-    job[i] = IDLE;
-    jobLevel[i] = -1;
-    stats.loadsCancelled++;
-  };
-
-  const startLoad = (i: number, level: number): void => {
-    const g = ++generation[i], controller = new AbortController();
-    controllers[i] = controller;
-    job[i] = LOADING;
-    jobLevel[i] = level;
-    loadingCount++;
-    stats.loadsStarted++;
-    let promise: Promise<C>;
-    try {
-      promise = Promise.resolve(source.load(i, level, controller.signal));
-    } catch (e) {
-      promise = Promise.reject(e);
-    }
-    promise.then(
-      (content) => {
-        if (destroyed || generation[i] !== g) { stats.lateResults++; return; }
+  /**
+   * Every action update() takes: cancel (a load or a level waiting for its turn), abandon (a swap or release not yet
+   * published), load, show and hide. All in one function, larger than V8 inlines (460 bytes of bytecode): what the actions
+   * make (abort controllers, promises and their callbacks) must not enter update's optimised code, which would hold
+   * references to them that die at the next collection, and that throws the code away; the loop then runs unoptimised
+   * for a while, allocating. test/scene/streaming-alloc-probe.ts measures the frames right after a collection.
+   */
+  const act = (op: number, i: number, level: number): void => {
+    if (op === ACT_CANCEL) {
+      if (job[i] === LOADING) {
+        controllers[i]!.abort();
         controllers[i] = null;
         loadingCount--;
-        let bytes: number;
-        try {
-          bytes = source.uploadBytes(content);
-          if (!(bytes >= 0 && bytes < Infinity)) throw new Error(`uploadBytes gave ${bytes}`);
-        } catch (e) {
+      }
+      loaded[i] = undefined;
+      generation[i]++;
+      job[i] = IDLE;
+      jobLevel[i] = -1;
+      stats.loadsCancelled++;
+    } else if (op === ACT_ABANDON) {
+      // The region stays in its swap or release until the target settles it.
+      const controller = controllers[i];
+      if (controller !== null && !controller.signal.aborted) controller.abort();
+    } else if (op === ACT_LOAD) {
+      const g = ++generation[i], controller = new AbortController();
+      controllers[i] = controller;
+      job[i] = LOADING;
+      jobLevel[i] = level;
+      loadingCount++;
+      stats.loadsStarted++;
+      let promise: Promise<C>;
+      try {
+        promise = Promise.resolve(source.load(i, level, controller.signal));
+      } catch (e) {
+        promise = Promise.reject(e);
+      }
+      promise.then(
+        (content) => {
+          if (destroyed || generation[i] !== g) { stats.lateResults++; return; }
+          controllers[i] = null;
+          loadingCount--;
+          let bytes: number;
+          try {
+            bytes = source.uploadBytes(content);
+            if (!(bytes >= 0 && bytes < Infinity)) throw new Error(`uploadBytes gave ${bytes}`);
+          } catch (e) {
+            job[i] = IDLE;
+            jobLevel[i] = -1;
+            failed(i, level, e);
+            return;
+          }
+          loaded[i] = content;
+          loadedBytes[i] = bytes;
+          job[i] = WAITING;
+        },
+        (error) => {
+          if (destroyed || generation[i] !== g) return;
+          controllers[i] = null;
+          loadingCount--;
           job[i] = IDLE;
           jobLevel[i] = -1;
-          failed(i, level, e);
-          return;
-        }
-        loaded[i] = content;
-        loadedBytes[i] = bytes;
-        job[i] = WAITING;
-      },
-      (error) => {
-        if (destroyed || generation[i] !== g) return;
-        controllers[i] = null;
-        loadingCount--;
-        job[i] = IDLE;
-        jobLevel[i] = -1;
-        failed(i, level, error);
-      },
-    );
-  };
-
-  const publish = (i: number, showing: boolean): void => {
-    const level = showing ? jobLevel[i] : drawn[i], previous = drawn[i], content = loaded[i], bytes = showing ? loadedBytes[i] : 0;
-    const controller = new AbortController();
-    controllers[i] = controller;
-    loaded[i] = undefined;
-    job[i] = showing ? SHOWING : HIDING;
-    jobLevel[i] = showing ? level : -1;
-    let promise: Promise<void>;
-    try {
-      promise = Promise.resolve(showing ? target.show(i, level, content as C, previous, controller.signal) : target.hide(i, level, controller.signal));
-    } catch (e) {
-      promise = Promise.reject(e);
+          failed(i, level, error);
+        },
+      );
+    } else {
+      const showing = op === ACT_SHOW;
+      const to = showing ? jobLevel[i] : drawn[i], previous = drawn[i], content = loaded[i], bytes = showing ? loadedBytes[i] : 0;
+      const controller = new AbortController();
+      controllers[i] = controller;
+      loaded[i] = undefined;
+      job[i] = showing ? SHOWING : HIDING;
+      jobLevel[i] = showing ? to : -1;
+      let promise: Promise<void>;
+      try {
+        promise = Promise.resolve(showing ? target.show(i, to, content as C, previous, controller.signal) : target.hide(i, to, controller.signal));
+      } catch (e) {
+        promise = Promise.reject(e);
+      }
+      // What the target published applies, whether or not it was given up meanwhile. Nothing else starts for the
+      // region until the step settles.
+      promise.then(
+        () => {
+          drawn[i] = showing ? to : -1;
+          stats.drawnBytes += bytes - drawnBytes[i];
+          drawnBytes[i] = bytes;
+          if (stats.drawnBytes > stats.peakDrawnBytes) stats.peakDrawnBytes = stats.drawnBytes;
+          controllers[i] = null;
+          job[i] = IDLE;
+          jobLevel[i] = -1;
+          failures[i] = 0;
+          stats.published++;
+          if (!destroyed) options.onChange?.(i, drawn[i], previous);
+        },
+        (error) => {
+          controllers[i] = null;
+          job[i] = IDLE;
+          jobLevel[i] = -1;
+          if (controller.signal.aborted) stats.publishesCancelled++;
+          else if (!destroyed) failed(i, to, error);
+        },
+      );
     }
-    // What the target published applies, whether or not it was given up meanwhile. Nothing else starts for the region
-    // until the step settles.
-    promise.then(
-      () => {
-        drawn[i] = showing ? level : -1;
-        stats.drawnBytes += bytes - drawnBytes[i];
-        drawnBytes[i] = bytes;
-        if (stats.drawnBytes > stats.peakDrawnBytes) stats.peakDrawnBytes = stats.drawnBytes;
-        controllers[i] = null;
-        job[i] = IDLE;
-        jobLevel[i] = -1;
-        failures[i] = 0;
-        stats.published++;
-        if (!destroyed) options.onChange?.(i, drawn[i], previous);
-      },
-      (error) => {
-        controllers[i] = null;
-        job[i] = IDLE;
-        jobLevel[i] = -1;
-        if (controller.signal.aborted) stats.publishesCancelled++;
-        else if (!destroyed) failed(i, level, error);
-      },
-    );
-  };
-
-  /** Gives up a swap or release not published yet; the region stays in it until the target settles it. */
-  const abandon = (i: number): void => {
-    const controller = controllers[i];
-    if (controller === null || controller.signal.aborted) return;
-    controller.abort();
   };
 
   /** Insertion sort of order[0..m) by key, ascending (the lists are short and mostly sorted from the last update). */
@@ -358,16 +362,16 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
       // Drop what is no longer wanted; release what should draw nothing.
       for (let i = 0; i < n; i++) {
         const w = want[i], s = job[i];
-        if ((s === LOADING || s === WAITING) && jobLevel[i] !== w) cancel(i);
-        else if ((s === SHOWING && jobLevel[i] !== w) || (s === HIDING && w !== -1)) abandon(i);
-        if (job[i] === IDLE && w === -1 && drawn[i] >= 0 && time >= retryAt[i]) publish(i, false);
+        if ((s === LOADING || s === WAITING) && jobLevel[i] !== w) act(ACT_CANCEL, i, -1);
+        else if ((s === SHOWING && jobLevel[i] !== w) || (s === HIDING && w !== -1)) act(ACT_ABANDON, i, -1);
+        if (job[i] === IDLE && w === -1 && drawn[i] >= 0 && time >= retryAt[i]) act(ACT_HIDE, i, -1);
       }
 
       // Start loads, most urgent first.
       let m = 0;
       for (let i = 0; i < n; i++) if (job[i] === IDLE && want[i] >= 0 && want[i] !== drawn[i] && time >= retryAt[i]) order[m++] = i;
       sortByKey(m);
-      for (let k = 0, started = 0; k < m && started < startsPerUpdate && loadingCount < maxLoads; k++, started++) startLoad(order[k], want[order[k]]);
+      for (let k = 0, started = 0; k < m && started < startsPerUpdate && loadingCount < maxLoads; k++, started++) act(ACT_LOAD, order[k], want[order[k]]);
 
       // Hand loaded levels to the target, most urgent first, within the byte budget.
       m = 0;
@@ -378,7 +382,7 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
         const i = order[k], bytes = loadedBytes[i];
         if (spent > 0 && spent + bytes > budget) break;
         spent += bytes;
-        publish(i, true);
+        act(ACT_SHOW, i, -1);
       }
       stats.bytesHandedOver += spent;
       if (spent > stats.worstUpdateBytes) stats.worstUpdateBytes = spent;
