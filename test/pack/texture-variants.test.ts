@@ -14,7 +14,7 @@ import { mipChain } from '../../tools/pack/mips.ts';
 import { formatStats, inspectPack } from '../../tools/pack/report.ts';
 import { neededFormats } from '../../tools/pack/texture-variants.ts';
 import { encodeBc5, encodeBc7 } from '../../tools/pack/bc.ts';
-import { decodeBc5, decodeBc7 } from './bc-decode.ts';
+import { decodeBc5, decodeBc7 } from '../../tools/pack/bc-decode.ts';
 import { GltfBuilder, fakePng } from './fixtures.ts';
 import { encodeTestPng, rgbaPng } from './png-encode.ts';
 

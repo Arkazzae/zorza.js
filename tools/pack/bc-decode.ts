@@ -1,5 +1,6 @@
 // Reference decoders for the blocks tools/pack/bc.ts writes, written from the Khronos Data Format Specification
-// (BC7: § 21, BC4/BC5: § 20) rather than from the encoder, so a test reads its blocks the way a device does.
+// (BC7: § 21, BC4/BC5: § 20) rather than from the encoder, so a test or a GPU check (bench/gen/compressed-check.ts)
+// reads its blocks the way a device does.
 // BC7 decodes modes 4, 5 and 6 only, the three the encoder uses, and rejects the others.
 
 const W4 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
