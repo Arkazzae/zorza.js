@@ -15,5 +15,6 @@ These documents hold architecture proposals for upcoming engine modules and exte
 | [21: Liquids](21-liquids.md) | 7-layer liquids: buoyancy, water, ripples, PBF, SSR | Buoyancy & water volumes built in `physics`; visual layers planned |
 | [22: Scene editing](22-scene-editing.md) | Staged atomic runtime scene edits (`SceneOptions.editable`) | Planned (Node prototypes measured) |
 | [23: Environments](23-environments.md) | Hemisphere ambient, 16² ambient cube, GPU IBL environments | Built (`scene.ambient`, `createEnvironment`, `parseRgbe`) |
+| [24: World streaming](24-world-streaming.md) | Regions and detail levels loaded, swapped and released by view and budget (`src/scene/streaming.ts`) | Scheduler and pack levels built; scene side waits on RFC 22 |
 
 The [0.6.0 plan](../development/plan-0.6.0.md) brings RFC 20 and RFC 22 together with physics bindings, cameras, picking, region streaming and baked impostors. Its rendering work includes [TAA and SSR](../development/plan-0.6.0.md#temporal-antialiasing-and-screen-space-reflections), WebGL 2 for 3D and native 2D, and an opt-in transparent 3D canvas. Each feature has an acceptance fixture under the [architecture contract](../../ARCHITECTURE.md#1-ground-rules).

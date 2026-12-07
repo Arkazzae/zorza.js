@@ -16,9 +16,9 @@
 //   - Failure: a load or a swap that fails leaves the drawn level as it was and is tried again after a delay that
 //     doubles with each failure in a row.
 //
-// The scene side comes with scene edits (RFC 22): a target that stages each swap as one edit (the region's new level
-// added under a group of its own, the old level's group released, shared assets claimed) and publishes it between
-// frames. Until edits have a public surface, this module has none either.
+// The scene side comes with scene edits (RFC 22, docs/design/24-world-streaming.md): a target that stages the swaps of
+// an update as one edit (each new level added under a group of its own, the old levels' groups released, shared
+// textures claimed) and publishes it between frames. Until edits have a public surface, this module has none either.
 //
 // Time comes from update()'s step, never from timers. update() allocates nothing while the regions it would load or swap
 // stay the same; starting a load or a swap creates its promise.

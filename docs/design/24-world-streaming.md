@@ -1,0 +1,81 @@
+# RFC 24: World streaming (`src/scene/streaming.ts`, `src/scene/stream-edits.ts`)
+
+Plan row ["World streaming"](../development/plan-0.6.0.md) and milestone 9. A game describes regions of its world, each with detail levels it can load. Each frame the streamer decides which level each region should draw and loads it, within budgets. Each new level is swapped in between frames, so a region never shows a gap or two levels at once. Three pieces:
+
+| Piece | Where | State |
+| --- | --- | --- |
+| Scheduler | `src/scene/streaming.ts` (`createWorldStreamer`, `distancePolicy`) | Built; no public export until its scene side is |
+| Scene side | `src/scene/stream-edits.ts` (`createEditStreamTarget`) | Built and tested against RFC 22's editor; lands with it |
+| Pack levels | `src/asset/pack-reader.ts` (`packLevel`, `PackContent.textureSources`) | Built, public in `zorzajs` and `zorzajs/asset` |
+
+## Scheduler
+
+The streamer is generic in what a level is. The game supplies four things:
+- the regions: a name, a world box, and a number of levels (0 is the finest);
+- a policy: `(view) => level`, where −1 means none;
+- a source: `load(region, level, signal)`, plus `uploadBytes(content)`;
+- a target: `show(region, level, content, previous, signal)` and `hide(region, level, signal)`, each resolving once its step is published.
+
+`update(camera, viewportHeight, dt)` runs once per frame and does the following:
+
+1. **Views.** For each region it computes the inputs the policy sees:
+   - `visible`: the box against all six frustum planes;
+   - `distance`: to the box;
+   - `height`: in output pixels, from the bounding sphere, as `lod.ts` computes it;
+   - `approach`: the camera's velocity over the last step, projected toward the box centre;
+   - the `drawn` and `pending` levels, for hysteresis.
+
+   `distancePolicy(ranges, keep)` gives rings. A region keeps a level it holds until it is `keep` × that ring away, and it takes a finer level as soon as that level is in range.
+2. **Priority.** Regions are served in this order:
+   1. visible regions that draw nothing;
+   2. visible regions, by distance;
+   3. regions the camera approaches, by time to reach;
+   4. the rest, by distance.
+3. **Cancel.** A step the policy no longer wants is given up:
+   - a running load: its signal aborts, and a result that arrives anyway is dropped;
+   - a loaded level waiting for its turn;
+   - a swap or release not yet published: its signal aborts. If the target publishes it anyway, it counts as published.
+4. **Budgets.** Three limits apply: loads at once, loads started per update, and bytes handed to the target per update. The first region of each update goes whatever its size, so a large region is never starved. `stats.worstUpdateBytes` records the most bytes handed over in one update.
+5. **Failures.** A failed load or swap leaves the drawn level in place and is retried after a delay that doubles with each consecutive failure, up to a maximum. A release that fails waits the same way.
+
+Coverage is guaranteed by construction: a region's drawn level changes only when the target publishes the step that replaces it. Time comes from `dt` and never from timers. `update` allocates nothing while the regions stay as they are (`test/scene/streaming-alloc-probe.ts`). In that probe, the double `time` is kept in a typed array, because a double in a variable that a closure writes is re-boxed on every write.
+
+## Scene side: RFC 22 edits
+
+`createEditStreamTarget(editor)` stages each level as scene records with local indices (`StreamLevelContent`) and gives each level a fresh group id, counted up from `firstGroup`, which defaults to 2³⁰. All the steps handed over in one update go into one edit:
+
+1. claims: each new level's group claims the shared textures it uses that the scene already holds;
+2. releases: `releaseGroup` for every level being replaced or hidden;
+3. additions: each new level's textures, materials (remapped with `mapMaterialTextures`), meshes and statics, under its own group.
+
+Claims come before releases, so a room released in the same edit as its neighbour does not free the boundary texture the neighbour claims.
+
+**Batching.** The edit queue publishes at most one edit per frame: the next edit's prepare starts only after the previous one publishes. Batching therefore removes the cap of one swap per frame. Only one batch is in flight at a time, and steps asked for meanwhile wait for the next batch. This keeps every batch staged against the published scene, never against an edit that may still be given up. The cost is coarser cancellation:
+- giving up one step aborts its whole batch, and the batch's other steps go again in the next one;
+- a batch that fails fails each of its steps.
+
+RFC 22 could instead pipeline the queue, preparing the next edit while the previous one waits to publish. That would be considered only if batch restaging shows up as a measured problem.
+
+**Shared textures.** A level gives each texture a key (`textureKeys`). The first level to add a key owns that texture; later levels claim it. The texture stays while any level using it is drawn and goes with the last. A key added earlier in the same batch is claimed within that edit. `packLevel` makes the keys from the image's content hash, its use, colour space and mipmapping, so equal keys mean the same texture in any pack. Once `content()` loads block-compressed variants (row 46), the key also names the loaded representation, a variant's block format or the image's MIME type. An editable texture, which loads its image, then never shares with the variant made from that image. Meshes and materials belong to their level.
+
+**The game's instances.** Dynamic instances spawned from a level's meshes or materials hold them. `beforeRelease(region, level)` runs once per step, when its release is first staged, so the game can despawn them first. `onKept` reports a release whose step then failed or was given up. Assets retained anyway become scene-owned (RFC 22). The target then:
+- lists them in `retained`;
+- removes their textures from the shared keys;
+- frees them all together with `releaseRetained()` once nothing uses them.
+
+**Indices.** RFC 22 never reuses indices, so a long session leaves dead indices behind. On the ledger side each dead index costs a null entry and zeroed reference counts, plus the `countLive` arrays, which are sized to the highest index and built twice per releasing edit. On the backend side, today's tables are sized by index. The RFC 22 applier will give live entries slots from free lists, so the 65,536 geometry-row and 1,024 texture-set limits will count live entries, and the only cost per index ever used will be its index-to-slot entry, 4 bytes. A churn of 300 load/evict cycles returns the scene to its baseline (`test/scene/stream-edits.test.ts`).
+
+## Pack levels
+
+`packLevel(pack, placements)` loads the models of `placements` through `content()`, places their static meshes as `placeModel` does, and keys every texture as described above. With row 46's loading of variants it passes through `content()`'s `compression` and `editable` options, so a level loads the block-compressed variants the device samples. Skinned meshes are not placed; the game spawns them itself.
+
+## Open items
+
+- **Public surface.** Export the streamer, its target and their types once RFC 22 edits are public, and the engine exposes a scene's editor (RFC 22 backend wiring).
+- **Upload bytes.** Report the bytes each edit's prepare actually wrote (`EditReport.uploadBytes`, promised by the backend) next to the streamer's estimate. Budget on the measured figure when it is available.
+- **Fixtures on hardware.** Run the plan's rooms and outdoor-grid traversals on both backends:
+  - record peak memory, worst upload, p99 frame time and resident counts on return;
+  - check coverage every frame;
+  - include a compressed texture shared across a region boundary (row 46);
+  - evict one region and check that the surviving texture and node handles still work.
+- **Detail selection.** A policy built on `lod.ts`'s thresholds and hysteresis (screen-space LOD), next to the distance rings.
