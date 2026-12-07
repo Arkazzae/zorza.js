@@ -6,7 +6,7 @@ test('the allocation check detects new objects even when only their last few ref
   const ring = new Array<{ frame: number }>(32);
   assert.throws(() => checkFrameAllocations('new object per frame', frames => {
     for (let frame = 0; frame < frames; frame++) ring[frame % ring.length] = { frame };
-  }, 4, { settleMs: 1000 }), /new object per frame: (allocated|collection)/);
+  }, 4, { settleMs: 1000 }), /new object per frame: (allocated|full collection)/);
   assert.equal(ring[31].frame, 199_999);
 });
 
