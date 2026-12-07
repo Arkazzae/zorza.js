@@ -141,3 +141,17 @@ test('programsSettled asks each program in turn until the driver has it, without
   fake.lost = true;
   await programsSettled(fake.gl, true, started);
 });
+
+test('webgl2: two scene loads that overlap keep one program a key and leave none behind', async () => {
+  const { fake, engine } = await start(['KHR_parallel_shader_compile']);
+  // Both start before either finishes: each hands its own copy of every program to the driver.
+  const [a, b] = await Promise.all([engine.createScene(content(), { lines: true }), engine.createScene(content(), { lines: true })]);
+  const camera = engine.createCamera();
+  engine.frame(a, camera, 0);
+  engine.frame(b, camera, 16);
+  a.destroy();
+  b.destroy();
+  engine.destroy();
+  assert.equal(liveOf(fake, 'Program'), 0, 'the copy that lost the race is deleted, not orphaned');
+  assert.deepEqual(fake.misuse, []);
+});

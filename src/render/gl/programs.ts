@@ -279,10 +279,16 @@ export async function finishVariants(p: GlPrograms, batch: GlProgramBatch): Prom
   await programsSettled(p.gl, p.parallel, [...own, ...batch.others]);
   let at = 0;
   try {
-    for (; at < batch.forward.length; at++) p.forward.set(batch.forward[at].key, finishForward(p, batch.forward[at].started));
+    // A load that overlapped this one may have finished the same key first: its program is kept, this copy deleted.
+    for (; at < batch.forward.length; at++) {
+      const f = batch.forward[at];
+      if (p.forward.has(f.key)) dropProgram(p.gl, f.started);
+      else p.forward.set(f.key, finishForward(p, f.started));
+    }
     for (; at < batch.forward.length + batch.depth.length; at++) {
       const d = batch.depth[at - batch.forward.length];
-      p.depth.set(d.key, finishDepth(p, d.started));
+      if (p.depth.has(d.key)) dropProgram(p.gl, d.started);
+      else p.depth.set(d.key, finishDepth(p, d.started));
     }
   } catch (error) {
     // The failed one is already deleted (finishProgram); the ones after it are not.
