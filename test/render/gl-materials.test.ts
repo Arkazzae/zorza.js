@@ -111,7 +111,8 @@ test('webgl2 secondary UVs: the stream at its own attribute, re-pointed with the
     textures: [{ name: 'n', usage: 'normal', image: { width: 2, height: 2, data: new Uint8Array(16).fill(128) } }],
     materials: [{ name: 'm', normalTexture: 0, secondaryUv: ['normal'] }],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [2, 0, 0] }],
-  });
+    // Unmerged: the first mesh keeps its own vertices, ahead of the second's in the layout's stream.
+  }, { mergeStatics: false });
   const gl = fake.gl;
   // The layout's secondary stream: every vertex of the static layout, the first mesh's four left zero.
   const stream = fake.named('bufferSubData').find(c => c[1] === gl.ARRAY_BUFFER && (c[3] as Uint8Array).byteLength === 8 * 8)!;

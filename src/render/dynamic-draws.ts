@@ -106,7 +106,7 @@ import {
 } from './morph.ts';
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { ALL_VISIBILITY, checkVisibilityBits, DEFAULT_VISIBILITY } from '../scene/views.ts';
-import { staticAxes, staticUniform } from './static-merge.ts';
+import { staticAxes, staticUniform, type MergedStatic } from './static-merge.ts';
 import {
   blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, stateKey,
   type KeySorter,
@@ -2422,6 +2422,35 @@ export function roughGlassVisible(set: DynamicSet, roughMaterials: Uint8Array): 
     if (roughMaterials[recordsU32[drawOrder[i] * INSTANCE_FLOATS + I_MATERIAL]] === 1) return true;
   }
   return false;
+}
+
+/**
+ * Spawns one instance of each merged static mesh (static-merge.ts MergedStatic; arena mesh `meshBase + m.mesh`), as a
+ * renderer that draws statics through the dynamic set does with a chunk's merged geometry: unrotated and unscaled at
+ * `at[3 m.mesh ..]` (the merge baked the placements in; the mesh is centred there, since the per-frame cull's sphere is
+ * centred on the instance origin), with the group's material, tint and light mask, casting when its chunk casts
+ * (`chunkCasts`), with its chunk's visibility bits (`chunkVisibility`, null when every static has the default), and its
+ * lightmap atlas at the identity placement (uv1 already holds the atlas coordinates). Marked as the renderer's
+ * (staticSlot). Returns the slots.
+ */
+export function spawnMergedStatics(
+  set: DynamicSet, arena: MeshArena, materials: MaterialSet, merged: readonly MergedStatic[], meshBase: number, chunkCasts: ArrayLike<number>,
+  chunkVisibility: ArrayLike<number> | null, at: ArrayLike<number>,
+): number[] {
+  const slots: number[] = [];
+  for (const m of merged) {
+    // The merged mesh's one submesh has the group's material as its own.
+    const slot = spawnDynamic(set, arena, materials, meshBase + m.mesh, {
+      tint: m.tint, lightMask: m.lightMask, castShadows: chunkCasts[m.chunk] !== 0, visibility: chunkVisibility?.[m.chunk],
+    });
+    set.staticSlot[slot] = 1;
+    slots.push(slot);
+    const o = m.mesh * 3;
+    writeTransform(set.transforms, slot, at[o], at[o + 1], at[o + 2], 0, 0, 0, 1, 1);
+    markDirty(set, slot);
+    if (m.atlas >= 0) setDynamicLightmap(set, slot, m.atlas, 1, 1, 0, 0);
+  }
+  return slots;
 }
 
 /**

@@ -26,7 +26,8 @@ import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog, type FogSpace } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
-import { createDynamicSetOn, enableDynamicMorphOn, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
+import { createDynamicSetOn, enableDynamicMorphOn, spawnMergedStatics, spawnStatics, type DynamicSet } from '../dynamic-draws.ts';
+import { planGlStatics } from './static-plan.ts';
 import { checkMorphWeights, morphTables } from '../morph.ts';
 import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
@@ -636,7 +637,10 @@ async function fillGlScene(
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
 
-  const data = buildMeshArena(content.meshes, n, undefined, stretched ? twins : undefined);
+  // The statics in chunks (gl/static-plan.ts): merged per chunk and material, each merged mesh after the content's.
+  const placing = planGlStatics(content, tables, host.programs.hooks.list, opts.chunkSize ?? 16, opts.mergeStatics !== false && opts.editable !== true,
+    opts.keepMergedSources === true, twins);
+  const data = buildMeshArena(placing.meshes, n, placing.skip, stretched ? placing.twins : undefined);
   const vertexBuffers = data.vertices.map((d, k) => {
     if (d.byteLength === 0) return null;
     const b = createGlBuffer(host.record, mem, k === LAYOUT_SKINNED ? 'vertices.skinned' : 'vertices.static', d.byteLength, gl.ARRAY_BUFFER);
@@ -672,7 +676,7 @@ async function fillGlScene(
   const hookStreams: { def: HookDef; buffers: (GlBuffer | null)[] }[] = [];
   const hookSlot = new Uint8Array(host.programs.hooks.list.length);
   if (streamed.length > 0) {
-    const built = buildHookStreams(content.meshes, arena, streamed);
+    const built = buildHookStreams(placing.meshes, arena, streamed);
     const rows: (Uint8Array | undefined)[] = [];
     for (const h of streamed) {
       const buffers = built.data.get(h.id)!.map((bytes, layout) => {
@@ -699,9 +703,12 @@ async function fillGlScene(
   const jointTable = createGlTable(host.record, mem, 'joints', 'float', jointCount * 3, host.maxTableRows);
   writeGlTable(gl, jointTable, 0, joints.buffer, 0, joints.byteLength);
 
-  const spawned = content.statics.length;
-  let spawnedItems = 0;
-  for (const s of content.statics) spawnedItems += content.meshes[s.mesh].submeshes.length;
+  // The instances the statics are: one a static, or one an instanced static and one a merged mesh.
+  const instancedStatics = placing.plan === null ? content.statics.map((_, i) => i) : placing.plan.instanced;
+  const merged = placing.plan?.merged ?? [];
+  const spawned = instancedStatics.length + merged.length;
+  let spawnedItems = merged.length;
+  for (const si of instancedStatics) spawnedItems += content.meshes[content.statics[si].mesh].submeshes.length;
   const capacity = Math.max(1, opts.dynamicCapacity ?? 1024);
   const dynamic = createDynamicSetOn(
     (records, transforms, order) => createGlDynamicStores(host.record, mem, host.maxTableRows, records, transforms, order),
@@ -711,7 +718,8 @@ async function fillGlScene(
   // Morph targets: the deltas in a table, the blocks in another that grows with them (before the statics spawn, so
   // theirs are written with their weights).
   const morph = createGlMorph(host, mem, content, arena, dynamic);
-  if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, content.statics.map((_, i) => i));
+  if (instancedStatics.length > 0) spawnStatics(dynamic, arena, materials, content.statics, instancedStatics);
+  if (merged.length > 0) spawnMergedStatics(dynamic, arena, materials, merged, content.meshes.length, placing.plan!.chunkCasts, placing.plan!.chunkVisibility, placing.mergedAt);
   const targetIndices = viewTargetIndices(content);
   const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).

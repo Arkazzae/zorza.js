@@ -182,7 +182,8 @@ test('WebGL 2 draws camera views and view targets with float colour targets, and
     lookAt(camera, 0.5, 0.5, 3, 0.5, 0.5, 0);
     lookAt(map, 0.5, 3, 0.5, 0.5, 0, 0.5);
     // The screen sampling the map target has bits 2, which the map's own camera leaves out.
-    const scene = await glEngine.createScene(content([{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0.2, 0, 0], visibility: 2 }], true));
+    // Unmerged, as on WebGPU above: the instance spawns the static's mesh.
+    const scene = await glEngine.createScene(content([{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0.2, 0, 0], visibility: 2 }], true), { mergeStatics: false });
     scene.spawn('q', { position: [0.1, 0.1, 0], visibility: 4 });
     glEngine.frame(scene, camera, 0);
     const before = glEngine.stats.targetBytes;
