@@ -48,10 +48,12 @@
 //                    instance, one swapping in and out of it), a scrolling alpha-tested grille, an unlit falling sheet;
 //                    track=still|const draws the build-time placements (never set, or set every frame), static=1 the same
 //                    materials unanimated at the transforms of time at=s (default the hold time), tile=0 without tiling
-//   scene=glass      frosted, solid, masked and blended refraction over a patterned backdrop; track=still pauses the maps; dispersion=8 separates RGB
+//   scene=glass      frosted, solid, masked and blended refraction over a patterned backdrop; track=still pauses the maps; dispersion=8 separates RGB;
+//                    glasssmooth=1 puts every pane at roughness 0
 //   scene=daylight   the city of scene=sun on a bright day: its sun and a hemisphere ambient light (Scene.ambient,
 //                    ARCHITECTURE §23), no fill lights, no environment
 //   env=x       Scene.envIntensity after the scene's own setup (env=0: the environment off, as the bench runs)
+//   envsource=fixture   the scene lit by the environment example's HDR panorama (createEnvironment) instead of the studio
 //   ambient=I ambientsky=r,g,b ambientground=r,g,b ambientdir=x,y,z   Scene.ambient after the scene's own setup
 //               (intensity, linear colours, direction towards the sky)
 //   ambientpulse=1   test: nudge Scene.ambient.direction every frame, so every frame remakes the ambient cube (its GPU
@@ -305,7 +307,11 @@ async function main(): Promise<void> {
     ...(params.has('fogspace') ? { space: params.get('fogspace') as 'hdr' | 'srgb' } : {}),
   };
   const listAll = params.get('stretch') === '1' ? { stretch: true } : {};
-  const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog, ...listAll });
+  const envSource = params.get('envsource');
+  if (envSource !== null && envSource !== 'fixture') throw new Error('envsource= takes fixture');
+  const environment = envSource === 'fixture'
+    ? { environment: await engine.createEnvironment((await import('../environment/fixture.ts')).environmentFixture(false)) } : {};
+  const scene: Scene = await engine.createScene(content, { ...demo.options, mergeStatics: params.get('merge') !== '0', lightCulling, fog, ...listAll, ...environment });
   // Shadow switches reach the WebGPU renderer's own records; split switches either renderer's (SceneCore.split).
   const gpuScene = scene.internal.backend === 'webgpu';
   if (gpuScene && params.get('shadowcache') === '0') scene.internal.shadows.cacheEnabled = false;

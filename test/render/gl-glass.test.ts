@@ -10,7 +10,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import {
-  FEATURE_GLASS, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, SPECULAR_BOTH_MAPS,
+  FEATURE_DISPERSION, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, SPECULAR_BOTH_MAPS,
   TEX_ALL, UVX_ALL,
 } from '../../src/render/materials.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
@@ -216,4 +216,20 @@ test('webgl2 rough glass: the scene links the mip program once; a frame with it 
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
   assert.deepEqual([...fake.live].filter(o => o.kind === 'framebuffer' || o.kind === 'program'), []);
+});
+
+test('webgl2 glass text: dispersion taps each channel through its own ior; under display-space fog the light through joins in display RGB', () => {
+  const word = FEATURE_GLASS | FEATURE_DISPERSION;
+  const dispersed = optionsOf(word, 0, 0);
+  assert.equal(dispersed.dispersion, true);
+  assert.notEqual(forwardKey(dispersed), forwardKey(optionsOf(FEATURE_GLASS, 0, 0)));
+  const text = preprocess(forwardFragmentGlsl(dispersed)).join('\n');
+  assert.ok(text.includes('vec3 transmitted = dispersedTransmission(s, V);'));
+  assert.equal(text.match(/transmissionTap\(s, V, /g)?.length, 4, 'the thin case and three channels');
+  assert.ok(!preprocess(forwardFragmentGlsl(optionsOf(FEATURE_GLASS, 0, 0))).join('\n').includes('dispersedTransmission'));
+  // Display-space fog: no transmitted light in the HDR sum; it is added after the fog, linearised, then re-encoded.
+  const display = preprocess(forwardFragmentGlsl(optionsOf(FEATURE_GLASS | FEATURE_DISPLAY_COLOR | FEATURE_FOG, 0, 0))).join('\n');
+  assert.ok(display.includes('vec3 direct = vec3(0.0);') && !display.includes('vec3 direct = refractedColor'));
+  assert.ok(display.indexOf('fogFactor() * (1.0 - s.glass.x * (1.0 - s.metallic))') < display.indexOf('color = composeDisplayGlass(s, color);'));
+  assert.ok(display.includes('background = linearizeGlassColor(background);'));
 });

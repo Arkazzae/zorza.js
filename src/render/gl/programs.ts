@@ -9,7 +9,7 @@
 //
 // The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
 // animated base colour placements, a secondary UV stream, additive blending, KHR_materials_specular, morph targets, fog in scene-linear HDR,
-// per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
+// the engine's glass (with its maps and dispersion), per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
 // and the feature (unsupportedFeatures), instead of drawing it wrongly.
 
 import { fail } from '../../core/assert.ts';
@@ -36,10 +36,10 @@ export const POST_BINDING = 1;
 
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR
-  | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV | FEATURE_DISPLAY_COLOR | FEATURE_GLASS | FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP;
+  | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV | FEATURE_DISPLAY_COLOR | FEATURE_GLASS | FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP
+  | FEATURE_DISPERSION;
 
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [
-  [FEATURE_DISPERSION, 'dispersion (glass)'],
   [FEATURE_GLASS_FALLBACK, 'the glass fallback'],
 ];
 
@@ -138,6 +138,7 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     mapSpecular: lit && (specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS),
     mapSpecularColor: lit && (specular === SPECULAR_COLOR_MAP || specular === SPECULAR_BOTH_MAPS),
     glass, mapTransmission: glass && (word & FEATURE_TRANSMISSION_MAP) !== 0, mapThickness: glass && (word & FEATURE_THICKNESS_MAP) !== 0,
+    dispersion: glass && (word & FEATURE_DISPERSION) !== 0,
   };
 }
 
@@ -149,7 +150,7 @@ export function forwardKey(o: ForwardGlslOptions): number {
     | (o.specular ? 32768 : 0) | (o.mapSpecular ? 65536 : 0) | (o.mapSpecularColor ? 131072 : 0) | (o.fog ? 262144 : 0)
     | (o.baseUv ? 524288 : 0) | (o.secondaryUv ? 1048576 : 0)
     | (o.customEnvironment ? 2097152 : 0) | (o.displayColor ? 4194304 : 0)
-    | (o.glass ? 8388608 : 0) | (o.mapTransmission ? 16777216 : 0) | (o.mapThickness ? 33554432 : 0);
+    | (o.glass ? 8388608 : 0) | (o.mapTransmission ? 16777216 : 0) | (o.mapThickness ? 33554432 : 0) | (o.dispersion ? 67108864 : 0);
 }
 
 /** The depth program's number: skinned, per-axis scale, mask, morph targets. */

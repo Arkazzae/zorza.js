@@ -18,7 +18,7 @@ import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } fro
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
+  MB_NORMAL_HANDED, MG_DISPERSION, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET, M_SECONDARY_SLOTS, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, MS_FACTOR, MS_UV_LINEAR,
   MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_SECONDARY_UV,
   REGION_SPECULAR, UV1_EMISSIVE, UV1_NORMAL,
   UV1_ORM, UV1_SPECULAR, UV1_SPECULAR_COLOR,
@@ -86,6 +86,8 @@ export interface ForwardGlslOptions {
   readonly glass: boolean;
   readonly mapTransmission: boolean;
   readonly mapThickness: boolean;
+  /** Glass with dispersion (FEATURE_DISPERSION): three taps, one an ior per channel (forward.wgsl.ts DISPERSION_TAP). */
+  readonly dispersion: boolean;
 }
 
 /** The vertex input location of the secondary UV stream (after the layout tables' five; vertex.ts points it). */
@@ -163,6 +165,7 @@ function defines(o: ForwardGlslOptions): string {
   if (o.glass) d.push('#define GLASS');
   if (o.mapTransmission) d.push('#define MAP_TRANSMISSION');
   if (o.mapThickness) d.push('#define MAP_THICKNESS');
+  if (o.dispersion) d.push('#define DISPERSION');
   d.push(`#define ALPHA ${o.alpha}`);
   return d.join('\n');
 }
@@ -400,6 +403,9 @@ struct Surface {
   float transmissionRoughness;
   vec3 attenuation;
   vec3 thicknessScale;
+#ifdef DISPERSION
+  float dispersion;
+#endif
 #endif
 };
 
@@ -563,6 +569,9 @@ Surface sampleSurface(bool front) {
     s.transmissionRoughness = clamp(mp.pbr.x * orm.g, 0.0, 1.0);
     s.attenuation = g.emissive.rgb;
     s.thicknessScale = g.pbr.xyz;
+#ifdef DISPERSION
+    s.dispersion = ${m('g', MG_DISPERSION, 1)};
+#endif
 #if defined(MAP_TRANSMISSION) || defined(MAP_THICKNESS)
     MaterialParams gp = readMaterial(${REGION_GLASS_PLACEMENT}u * blocks + v_ids.x);
 #endif
@@ -630,13 +639,20 @@ vec3 customEnvironment(Surface s, vec3 N, vec3 V, float NoV, float alpha, float 
 #ifdef GLASS
 uniform sampler2D opaqueColor;
 
-// forward.wgsl.ts glassRefraction refractedColor: refract at the front interface, travel the declared thickness to the
-// far side and read opaqueColor where that point lands. GL's window rows count up from the bottom, as do opaqueColor's
-// (a blit of the scene target) and gl_FragCoord's, so the exit pixel is NDC · ½ + ½ without WebGPU's turned-over y.
-vec3 refractedColor(Surface s, vec3 V, float NoV) {
-  float weight = s.glass.x * (1.0 - s.metallic);
-  if (weight <= 0.0 || s.glass.w == 0.0) { return vec3(0.0); }
-  vec3 direction = refract(-V, s.n, 1.0 / s.glass.w);
+#ifdef DISPLAY_COLOR
+// forward.wgsl.ts linearizeGlassColor: opaqueColor holds display RGB under display-space fog.
+vec3 linearizeGlassColor(vec3 srgb) {
+  vec3 c = max(srgb, vec3(0.0));
+  return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThanEqual(c, vec3(0.04045)));
+}
+#endif
+
+// forward.wgsl.ts glassRay and GLASS_ATTENUATION: refract at the front interface with ior, travel the declared
+// thickness to the far side and read opaqueColor where that point lands, attenuated over the distance. GL's window
+// rows count up from the bottom, as do opaqueColor's (a blit of the scene target) and gl_FragCoord's, so the exit
+// pixel is NDC · ½ + ½ without WebGPU's turned-over y.
+vec3 transmissionTap(Surface s, vec3 V, float ior) {
+  vec3 direction = refract(-V, s.n, 1.0 / ior);
   vec3 ray = direction * (s.glass.y * v_modelScale * s.thicknessScale);
   vec4 exitClip = frame.viewProj * vec4(v_world + ray, 1.0);
   vec2 pixel = gl_FragCoord.xy;
@@ -645,17 +661,57 @@ vec3 refractedColor(Surface s, vec3 V, float NoV) {
   }
   // With dynamic resolution only the viewport-sized rectangle of the allocation holds this frame.
   vec2 uv = clamp(pixel, vec2(0.5), frame.viewport.xy - 0.5) / vec2(textureSize(opaqueColor, 0));
-  float lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * s.glass.w - 2.0, 0.0, 1.0);
+  float lod = log2(frame.viewport.x) * s.transmissionRoughness * clamp(2.0 * ior - 2.0, 0.0, 1.0);
   vec3 background = textureLod(opaqueColor, uv, lod).rgb;
+#ifdef DISPLAY_COLOR
+  background = linearizeGlassColor(background);
+#endif
   vec3 attenuation = vec3(1.0);
   float distance = length(ray);
   if (distance > 0.0 && s.glass.z > 0.0) {
     attenuation = pow(s.attenuation, vec3(min(distance * s.glass.z, 1e20)));
   }
+  return background * attenuation;
+}
+
+#ifdef DISPERSION
+// forward.wgsl.ts dispersedTransmission: red, green and blue each through its own ior.
+vec3 dispersedTransmission(Surface s, vec3 V) {
+  float ior = s.glass.w;
+  // A thickness map can reduce an otherwise dispersive material to a thin surface.
+  if (s.glass.y <= 0.0 || s.dispersion <= 0.0 || ior <= 1.0) { return transmissionTap(s, V, ior); }
+  float spread = s.dispersion * 0.025;
+  // Red clamps at one. Use the spread relative to (IOR - 1) to avoid subtracting two overflowing IORs.
+  float redIor = spread < 1.0 ? 1.0 + (ior - 1.0) * (1.0 - spread) : 1.0;
+  float red = transmissionTap(s, V, redIor).r;
+  float green = transmissionTap(s, V, ior).g;
+  float blue = transmissionTap(s, V, ior + (ior - 1.0) * spread).b;
+  return vec3(red, green, blue);
+}
+#endif
+
+// forward.wgsl.ts glassRefraction refractedColor: the light the glass lets through.
+vec3 refractedColor(Surface s, vec3 V, float NoV) {
+  float weight = s.glass.x * (1.0 - s.metallic);
+  if (weight <= 0.0 || s.glass.w == 0.0) { return vec3(0.0); }
+#ifdef DISPERSION
+  vec3 transmitted = dispersedTransmission(s, V);
+#else
+  vec3 transmitted = transmissionTap(s, V, s.glass.w);
+#endif
   // The integrated Fresnel share reflected by the dielectric is unavailable for transmission.
   vec3 reflection = clamp(envBRDFApproxSpecular(s.specular.rgb, s.specular.a, s.roughness, NoV), vec3(0.0), vec3(1.0));
-  return background * attenuation * s.base * (vec3(1.0) - reflection) * weight;
+  return transmitted * s.base * (vec3(1.0) - reflection) * weight;
 }
+
+#ifdef DISPLAY_COLOR
+// forward.wgsl.ts composeDisplayGlass: the transmitted light is added to the display colour in linear light.
+vec3 composeDisplayGlass(Surface s, vec3 surface) {
+  vec3 V = viewDirection(v_world);
+  vec3 transmitted = refractedColor(s, V, max(dot(s.n, V), 1e-4));
+  return linearToSrgb(clamp(linearizeGlassColor(surface) + transmitted, vec3(0.0), vec3(1.0)));
+}
+#endif
 #endif
 
 // forward.wgsl.ts shadeSurface for the studio environment (frame.post.w 0), without clusters: the flat walk of the
@@ -686,9 +742,10 @@ vec3 shadeSurface(Surface s) {
   vec3 diffuseColor = s.base * (1.0 - s.metallic) * diffuseShare;
   vec3 ms = energyCompensation(f0, specularAlbedo(NoV, s.roughness));
 
-#ifdef GLASS
+#if defined(GLASS) && !defined(DISPLAY_COLOR)
   vec3 direct = refractedColor(s, V, NoV);
 #else
+  // Under display-space fog the transmitted light joins in display RGB instead (composeDisplayGlass).
   vec3 direct = vec3(0.0);
 #endif
   uint count = frame.counts.x;
@@ -781,8 +838,14 @@ void main() {
 #if defined(DISPLAY_COLOR)
   // forward.wgsl.ts forwardDisplayWgsl: display RGB, the fog mixed there (into additive light too, as there).
   color = displaySurface(color);
-#ifdef FOG
+#if defined(FOG) && defined(GLASS)
+  // The glass's own surface takes the fog by what it does not transmit; the light through it was fogged behind it.
+  color = mix(color, frame.fog.rgb, fogFactor() * (1.0 - s.glass.x * (1.0 - s.metallic)));
+#elif defined(FOG)
   color = mix(color, frame.fog.rgb, fogFactor());
+#endif
+#ifdef GLASS
+  color = composeDisplayGlass(s, color);
 #endif
 #elif defined(FOG)
   // fog.wgsl.ts applyFog over the premultiplied colour (rgb · alpha, alpha): rgb · (1 − f) + fog · alpha · f, which is

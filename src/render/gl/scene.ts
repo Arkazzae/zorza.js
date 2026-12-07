@@ -11,7 +11,7 @@
 // cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
 // (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
 // fails here, at load, naming what and where (programs.ts unsupportedFeatures): particles, display-space fog on the
-// 8-bit profile, glass under display-space fog or on the 8-bit profile, and the material features
+// 8-bit profile, glass on the 8-bit profile, and the material features
 // unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
@@ -162,7 +162,6 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
     fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
   }
   if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
-  const displayFog = opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb';
   for (const [i, m] of content.materials.entries()) {
     const word = materialFeatures(m), what = `createScene: material ${i} (${m.name})`;
     const problem = unsupportedFeatures(word);
@@ -171,7 +170,6 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
     // Glass refracts the frame's opaque capture (ARCHITECTURE §20), drawn so far for smooth glass in a float target.
     if (rangeCompressed) fail(`${what} is glass, which needs float colour targets on WebGL 2 (EXT_color_buffer_float), not offered here`);
     if (knobs.opaqueColor !== 'exact') fail(`${what} is glass under knobs.opaqueColor 'previous' (its fallback), ${GL_REFUSES}`);
-    if (displayFog) fail(`${what} is glass under display-space fog (SceneOptions.fog.space 'srgb'), ${GL_REFUSES}`);
   }
 }
 

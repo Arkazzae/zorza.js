@@ -17,7 +17,7 @@
 // mix, auto exposure, vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the depth
 // of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
 // transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
-// Not drawn yet, and refused or reported instead of drawn wrongly: dispersion, particles, hooked materials and scene edits;
+// Not drawn yet, and refused or reported instead of drawn wrongly: particles, hooked materials and scene edits;
 // without EXT_color_buffer_float also glass, custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
