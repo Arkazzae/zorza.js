@@ -1093,8 +1093,6 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
         if (sceneOptions?.lineHooks !== undefined && e.backend.backend !== 'webgpu') fail('lineHooks: drawn on WebGPU only so far');
         // Instance fields are read by portable hooks alone, which WebGL 2 does not draw yet.
         if (sceneOptions?.instanceFields !== undefined && e.backend.backend !== 'webgpu') fail('instanceFields: drawn on WebGPU only so far');
-        // Screen hooks run in WebGPU's output pass only (screen-hooks.ts).
-        if ((sceneOptions?.screen !== undefined || sceneOptions?.screenParams !== undefined) && e.backend.backend !== 'webgpu') fail('screen: drawn on WebGPU only so far');
         internal = await e.backend.createScene(content, sceneOptions);
       } catch (err) {
         // The build released its own objects; the counters engine.destroy() synced may have included them.

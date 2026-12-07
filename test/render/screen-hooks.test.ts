@@ -11,10 +11,12 @@ import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
 import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
 import { engineModuleNames } from '../../src/render/hooks.ts';
 import {
-  checkScreenHookDesc, composeScreenHook, MAX_SCREEN_HOOKS, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, screenHookOf, screenParamValues, setScreenParam,
+  checkScreenHookDesc, composeScreenHook, MAX_SCREEN_HOOKS, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, SCREEN_ENGINE_NAMES, screenHookOf, screenParamValues, setScreenParam,
   type ScreenHookDef, type ScreenHookDesc,
 } from '../../src/render/screen-hooks.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { GL_OUTPUT_BLOOM_TAP, GL_OUTPUT_DOF_TAP, GL_OUTPUT_SCENE_TAP, outputFragmentGlsl } from '../../shaders/gl/output.glsl.ts';
+import { composeGlScreenHook } from '../../src/render/gl/screen-hooks.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const NAMES = engineModuleNames(outputWgsl, OUTPUT_TRANSPARENT_WGSL);
@@ -94,6 +96,41 @@ test('composing edits only the stages the hook declares, at their places, in bot
   }
   // The transparent variant reads its coverage at the distorted uv too.
   assert.match(composeScreenHook(OUTPUT_TRANSPARENT_WGSL, checkScreenHookDesc(IDENTITY, NAMES)), /let uv = tapUv \* post\.sceneUv\.xy;[^]*var alpha = sceneAlpha\(uv\);/);
+});
+
+test('the written-out engine names are what the WGSL output shader declares', () => {
+  assert.deepEqual([...SCREEN_ENGINE_NAMES].sort(), [...NAMES].sort());
+});
+
+test('WebGL 2 composes the stages at their places in each output variant; a GL-only name takes another spelling', () => {
+  const count = (t: string, x: string): number => t.split(x).length - 1;
+  const moved = (tap: string): string => tap.replace('vec2(v_uv.x, 1.0 - v_uv.y)', 'vec2(tapUv.x, 1.0 - tapUv.y)');
+  for (const compressed of [false, true]) {
+    for (const transparent of [false, true]) {
+      const base = outputFragmentGlsl(compressed, transparent);
+      const all = composeGlScreenHook(base, checkScreenHookDesc(IDENTITY, NAMES));
+      assert.equal(count(all, 'vec2 tapUv = distort(hc);'), 1);
+      assert.equal(count(all, '&& all(equal(tapUv, v_uv))) {'), 1, 'a moved pixel leaves the texel fetch');
+      for (const tap of [GL_OUTPUT_SCENE_TAP, GL_OUTPUT_DOF_TAP, GL_OUTPUT_BLOOM_TAP]) {
+        assert.equal(count(all, tap), 0);
+        assert.equal(count(all, moved(tap)), 1);
+      }
+      const at = (x: string): number => { const i = all.indexOf(x); assert.ok(i >= 0, x); return i; };
+      assert.ok(at('FLAG_BLOOM) != 0u) {\n    hdr = mix') < at('hdr = grade_(hc, hdr);') && at('hdr = grade_(hc, hdr);') < at('if (debugRampOn)'));
+      assert.ok(at('FLAG_LUT) != 0u)') < at('srgb = display(hc, srgb);') && at('srgb = display(hc, srgb);') < at('FLAG_GRAIN) != 0u'));
+      if (transparent) assert.match(all, /vec2 tc = vec2\(tapUv\.x, 1\.0 - tapUv\.y\)[^]*alpha = textureLod\(sceneColor, min\(tc,/);
+      // A grade alone keeps the taps and the texel fetch as they are.
+      const grade = composeGlScreenHook(base, checkScreenHookDesc({ name: 'g', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }' }, NAMES));
+      for (const tap of [GL_OUTPUT_SCENE_TAP, GL_OUTPUT_DOF_TAP, GL_OUTPUT_BLOOM_TAP]) assert.equal(count(grade, tap), 1);
+      assert.ok(!grade.includes('tapUv') && !grade.includes('display(hc'));
+    }
+  }
+  // decodeScene is the GL shader's alone: WebGPU accepts the name, and GL spells the hook's another way.
+  const def = checkScreenHookDesc({ name: 'gl', wgsl: 'fn decodeScene(x: vec3f) -> vec3f { return x * 2.0; }\nfn display(c: ScreenHookIn, color: vec3f) -> vec3f { return decodeScene(color); }' }, NAMES);
+  const text = composeGlScreenHook(outputFragmentGlsl(false), def);
+  assert.equal(count(text, 'vec3 decodeScene(vec3 c)'), 1, "the engine's keeps its name");
+  assert.match(text, /vec3 decodeScene_\(vec3 x\)/);
+  assert.match(text, /return decodeScene_\(color\);/);
 });
 
 test('the stages translate to GLSL ES 3.00 for WebGL 2', () => {
@@ -221,14 +258,69 @@ test('a scene with a screen hook adds one pipeline, shared by the next scene wit
   } finally {
     fake.restore();
   }
-  // WebGL 2 refuses a screen hook, and its parameters, while the scene loads.
+});
+
+test('WebGL 2 draws a screen hook with a program of its own per hook, its parameter block written when it changes', async () => {
   const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
-  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 2, 5, 0, 0, 0);
     const content: SceneContent = { meshes: [quad()], textures: [], materials: [MATERIAL], statics: [], lights: [] };
-    await assert.rejects(glEngine.createScene(content, { screen: HAZE }), /screen: drawn on WebGPU only so far/);
-    await assert.rejects(glEngine.createScene(content, { screenParams: { strength: 1 } }), /screen: drawn on WebGPU only so far/);
+    // Each program's fragment text, by the shader attached to it.
+    const fragmentOf = (program: unknown): string => {
+      const shaders = gl.named('attachShader').filter((c) => c[1] === program).map((c) => c[2]);
+      return gl.named('shaderSource').filter((c) => shaders.includes(c[1])).map((c) => c[2] as string).find((t) => t.includes('fragColor')) ?? '';
+    };
+    const lastOutputProgram = (): unknown => {
+      const uses = gl.named('useProgram');
+      for (let k = uses.length - 1; k >= 0; k--) if (fragmentOf(uses[k][1]).includes('sceneToDisplay')) return uses[k][1];
+      return null;
+    };
+    const plain = await engine.createScene(content);
+    plain.spawn('q');
+    engine.frame(plain, camera, 16);
+    const engineOutput = lastOutputProgram();
+    assert.ok(engineOutput !== null && !fragmentOf(engineOutput).includes('screen hook'));
+    const linked = gl.named('linkProgram').length, pipelines = engine.stats.pipelines;
+    const hooked = await engine.createScene(content, { screen: HAZE, screenParams: { tint: [1, 1, 1] } });
+    hooked.spawn('q');
+    assert.equal(gl.named('linkProgram').length, linked + 1, 'one program for the hook');
+    engine.frame(hooked, camera, 32);
+    assert.equal(engine.stats.pipelines, pipelines + 1);
+    const program = lastOutputProgram();
+    const text = fragmentOf(program);
+    assert.ok(program !== engineOutput && text.includes('// ---- screen hook haze'));
+    assert.match(text, /vec2 tapUv = distort\(hc\);/);
+    assert.match(text, /all\(equal\(post\.sceneSize\.zw, frame\.output_\.xy\)\) && all\(equal\(tapUv, v_uv\)\)\) \{/);
+    // grade takes another spelling: the post block has a field of that name.
+    assert.match(text, /hdr = grade_\(hc, hdr\);/);
+    assert.match(text, /vec3 grade_\(ScreenHookIn c_, vec3 hdr_\)/);
+    assert.match(text, /layout\(std140\) uniform ScreenParams \{ vec4 screenParams\[2\]; \};/);
+    // The block is bound for the hooked scene's pass, and written only after a change.
+    const binds = gl.named('bindBufferBase').filter((c) => c[2] === 3);
+    assert.equal(binds.length, 1, 'the params block at binding 3');
+    const writes = (): number => gl.named('bufferSubData').filter((c) => c[1] === gl.gl.UNIFORM_BUFFER && (c[3] as Float32Array).length === 8).length;
+    const before = writes();
+    engine.frame(hooked, camera, 40);
+    assert.equal(writes(), before, 'an unchanged block is not written');
+    hooked.setScreenParam('strength', 2);
+    engine.frame(hooked, camera, 48);
+    assert.equal(writes(), before + 1);
+    const last = gl.named('bufferSubData').filter((c) => (c[3] as Float32Array).length === 8).at(-1)!;
+    assert.deepEqual([...(last[3] as Float32Array)], [2, 1, 1, 1, 0, 0, 0, 0]);
+    // Another scene with the hook takes its program; a plain one draws with the engine's again.
+    const again = await engine.createScene(content, { screen: HAZE });
+    assert.equal(gl.named('linkProgram').length, linked + 1);
+    engine.frame(plain, camera, 56);
+    assert.equal(lastOutputProgram(), engineOutput);
+    await assert.rejects(engine.createScene(content, { screen: HAZE, fog: { density: 0.01, space: 'srgb' } }), /display-space fog/);
+    await assert.rejects(engine.createScene(content, { screenParams: { strength: 1 } }), /no screen hook/);
+    await assert.rejects(engine.createScene(content, { screen: { ...HAZE, wgsl: HAZE.wgsl.replace('40.0', '41.0') } }), /keep their name for the engine's life/);
+    assert.throws(() => plain.setScreenParam('strength', 1), /the scene has no screen hook/);
+    for (const sc of [plain, hooked, again]) sc.destroy();
   } finally {
-    glEngine.destroy();
+    engine.destroy();
   }
+  assert.deepEqual(gl.misuse, []);
 });

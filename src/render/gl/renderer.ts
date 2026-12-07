@@ -65,6 +65,10 @@ import {
 import { sceneToDisplay } from '../post-tonemap.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
+import { checkScreenParamsHook, sceneScreenHook, screenParamValues, type ScreenHookDef } from '../screen-hooks.ts';
+import {
+  bindGlScreen, composeGlScreenHook, createGlScreen, GL_SCREEN_ENGINE_NAMES, SCREEN_PARAMS_BINDING, SCREEN_PARAMS_BLOCK, type GlScreen,
+} from './screen-hooks.ts';
 import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
@@ -195,6 +199,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
   let opaqueSampler: WebGLSampler | null = null, mipSampler: WebGLSampler | null = null, particleSampler: WebGLSampler | null = null;
   let dof: GlDof | null = null, environments: GlEnvironmentStore | null = null;
+  // Screen hooks (gl/screen-hooks.ts): the engine's by name, and the output program each was composed into.
+  const screenHooks = new Map<string, ScreenHookDef>(), screenPrograms = new Map<string, WebGLProgram>();
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -206,6 +212,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       for (const f of opaqueLevels) gl.deleteFramebuffer(f);
       gl.deleteVertexArray(emptyVao);
       gl.deleteProgram(output);
+      for (const p of screenPrograms.values()) gl.deleteProgram(p);
       gl.deleteSampler(studioSampler);
       gl.deleteSampler(shadowSampler);
       gl.deleteSampler(lutSampler);
@@ -221,6 +228,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     if (bloom !== null) deleteGlBloom(bloom, record.lost);
     if (dof !== null) deleteGlDof(dof, record.lost);
     samplers.clear();
+    screenPrograms.clear();
     opaqueLevels.length = 0;
     drawFbo = null; resolveFbo = null; opaqueFbo = null; opaqueDepthFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; opaqueSampler = null; mipSampler = null; particleSampler = null; bloom = null;
     dof = null;
@@ -238,16 +246,24 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     // and the exact split. Read live, as the knobs are.
     const softCapable = (): boolean => floatColor && knobs.depthOfField && samples > 1 && knobs.opaqueColor === 'exact';
 
-    output = linkProgram(gl, 'output', OUTPUT_VERTEX_GLSL, outputFragmentGlsl(!floatColor, transparent));
-    gl.useProgram(output);
-    gl.uniform1i(gl.getUniformLocation(output, 'sceneColor'), 0);
-    gl.uniform1i(gl.getUniformLocation(output, 'lutTex'), UNIT_LUT);
-    gl.uniform1i(gl.getUniformLocation(output, 'bloomTex'), UNIT_BLOOM);
-    gl.uniform1i(gl.getUniformLocation(output, 'exposureState'), UNIT_EXPOSURE);
-    gl.uniform1i(gl.getUniformLocation(output, 'dofTex'), UNIT_DOF);
-    gl.uniformBlockBinding(output, gl.getUniformBlockIndex(output, 'Frame'), FRAME_BINDING);
-    gl.uniformBlockBinding(output, gl.getUniformBlockIndex(output, PostStruct.name), POST_BINDING);
-    gl.useProgram(null);
+    // The output program, and a screen hook's (the same text with the hook composed in): its units and blocks.
+    const outputFragment = outputFragmentGlsl(!floatColor, transparent);
+    const linkOutput = (label: string, fragment: string): WebGLProgram => {
+      const program = linkProgram(gl, label, OUTPUT_VERTEX_GLSL, fragment);
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, 'sceneColor'), 0);
+      gl.uniform1i(gl.getUniformLocation(program, 'lutTex'), UNIT_LUT);
+      gl.uniform1i(gl.getUniformLocation(program, 'bloomTex'), UNIT_BLOOM);
+      gl.uniform1i(gl.getUniformLocation(program, 'exposureState'), UNIT_EXPOSURE);
+      gl.uniform1i(gl.getUniformLocation(program, 'dofTex'), UNIT_DOF);
+      gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
+      gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, PostStruct.name), POST_BINDING);
+      const params = gl.getUniformBlockIndex(program, SCREEN_PARAMS_BLOCK);
+      if (params !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, params, SCREEN_PARAMS_BINDING);
+      gl.useProgram(null);
+      return program;
+    };
+    output = linkOutput('output', outputFragment);
 
     drawFbo = gl.createFramebuffer();
     resolveFbo = gl.createFramebuffer();
@@ -897,7 +913,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // the automatic multiplier), tone mapping, sRGB encoding, the LUT, grain and dither into the canvas.
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, w, h);
-      gl.useProgram(output);
+      // A scene's screen hook draws the pass with its own program (gl/screen-hooks.ts), its parameters bound.
+      const screen = (scene as { readonly screen?: GlScreen | null }).screen ?? null;
+      gl.useProgram(screen === null ? output : screen.program);
+      if (screen !== null) uploadBytes += bindGlScreen(gl, screen);
       gl.activeTexture(gl.TEXTURE0);
       // SplitRequest.show: opaqueColor in place of the scene colour (bloom and depth of field still read the scene).
       gl.bindTexture(gl.TEXTURE_2D, (shown ?? targets.color!).handle);
@@ -1006,12 +1025,26 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         lutNeutral = next === null;
       },
       async createScene(content, options: SceneOptions = {}) {
+        // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
+        // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
+        checkScreenParamsHook(options);
+        let screenProgram: WebGLProgram | null = null, screenDef: ScreenHookDef | null = null;
+        if (options.screen !== undefined) {
+          screenDef = await sceneScreenHook(screenHooks, options.screen, options.fog?.space ?? null, GL_SCREEN_ENGINE_NAMES, async (def) => {
+            screenPrograms.set(def.name, linkOutput(`output.screen.${def.name}`, composeGlScreenHook(outputFragment, def)));
+            programs.linked++;
+          });
+          screenProgram = screenPrograms.get(screenDef.name)!;
+        }
+        const screenValues = screenDef === null ? null : screenParamValues(screenDef, options.screenParams);
         const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
         try {
           const scene = await buildGlScene(host, sceneMem, content, options, environment);
           // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
           if (options.editable === true) initGlEdits(scene, host, resolveContent(content), host.glassFallback());
+          // SceneCore.screen, which Scene.setScreenParam writes and the output pass reads (the scene's own fields are gl/scene.ts's).
+          (scene as { screen?: GlScreen | null }).screen = screenProgram === null ? null : createGlScreen(record, sceneMem, screenProgram, screenValues!);
           return scene;
         } catch (error) {
           environment.users--;

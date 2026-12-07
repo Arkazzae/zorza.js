@@ -54,6 +54,21 @@ export interface ScreenHookDef {
   readonly module: HookModule;
 }
 
+/**
+ * The names the output pass's WGSL declares (renderer.ts screenEngineNames: hooks.ts engineModuleNames of both canvas
+ * variants of shaders/output.wgsl.ts), which a screen hook's own may not take. Written out so the WebGL 2 renderer,
+ * which loads no WGSL, accepts the screen hooks WebGPU accepts; test/render/screen-hooks.test.ts holds the list equal
+ * to what the WGSL declares. Names its GLSL output shader declares besides, it gives the hook's another spelling.
+ */
+export const SCREEN_ENGINE_NAMES: readonly string[] = [
+  'FLAG_AUTO_EXPOSURE', 'FLAG_BLOOM', 'FLAG_DEBUG_RAMP', 'FLAG_DISPLAY_COLOR', 'FLAG_DITHER', 'FLAG_DOF', 'FLAG_GRAIN',
+  'FLAG_LUT', 'FLAG_SHARPEN', 'FLAG_VIGNETTE', 'Frame', 'FullscreenOut', 'LIGHT_LAYERS', 'Post', 'TM_ACES', 'TM_AGX',
+  'TM_LINEAR', 'TONEMAP_NONE', 'TONEMAP_PBR_NEUTRAL', 'acesFitted', 'agx', 'alpha', 'bloomTex', 'c', 'debugRamp',
+  'dofTex', 'e', 'expo', 'exposureState', 'frame', 'fs_output', 'hash01', 'hdr', 'hues', 'ign', 'linearSampler',
+  'linearToSrgb', 'lutTex', 'maxOf', 'n', 'o', 'pbrNeutral', 'post', 's', 'sceneAlpha', 'sceneColor', 'sceneTap',
+  'sceneToDisplay', 'sharpenedTap', 'srgb', 'toneMap', 'v', 'vs_fullscreen', 'w',
+];
+
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 /** Names the composition adds to the output module; a hook may not declare them. */
 const COMPOSED_NAMES = ['ScreenHookIn', 'ScreenHookParams', 'sceneColorAt', 'screenHookIn', 'screenParams'];
@@ -134,6 +149,32 @@ export function screenHookOf(registry: Map<string, ScreenHookDef>, checked: Scre
   if (!add) return null;
   registry.set(checked.name, checked);
   return checked;
+}
+
+/**
+ * A scene's screen hook (SceneOptions.screen), on either backend: checked by the portable subset against
+ * `engineNames`, refused when it grades in a scene with display-space fog (`fogSpace` 'srgb': the forward pass writes
+ * display colour, so there is no radiance), then the engine's hook of that name, registered for the engine's life.
+ * `compile` checks a name not seen before on the backend's compiler first, so one it refuses keeps no name.
+ */
+export async function sceneScreenHook(
+  registry: Map<string, ScreenHookDef>, desc: ScreenHookDesc, fogSpace: string | null, engineNames: ReadonlySet<string>,
+  compile: ((def: ScreenHookDef) => Promise<void>) | null,
+): Promise<ScreenHookDef> {
+  const checked = checkScreenHookDesc(desc, engineNames);
+  if (checked.grade && fogSpace === 'srgb') {
+    fail(`screen hook ${checked.name}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
+  }
+  const before = screenHookOf(registry, checked, false);
+  if (before !== null) return before;
+  if (compile !== null) await compile(checked);
+  // A scene loading beside this one may have registered the name meanwhile.
+  return screenHookOf(registry, checked, true)!;
+}
+
+/** Refuses SceneOptions.screenParams in a scene without a screen hook. */
+export function checkScreenParamsHook(options: { readonly screen?: unknown; readonly screenParams?: unknown }): void {
+  if (options.screen === undefined && options.screenParams !== undefined) fail('screenParams: the scene has no screen hook (SceneOptions.screen) whose parameters they set');
 }
 
 /**

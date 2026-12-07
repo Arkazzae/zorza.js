@@ -66,7 +66,7 @@ import {
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
 import {
-  checkScreenHookCompiles, checkScreenHookDesc, screenHookOf, screenParamValues, type ScreenHookDef, type ScreenHookDesc, type ScreenParamValues,
+  checkScreenHookCompiles, checkScreenParamsHook, sceneScreenHook, screenParamValues, type ScreenHookDef, type ScreenHookDesc, type ScreenParamValues,
 } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
@@ -206,7 +206,7 @@ export interface SceneOptions {
    * A screen hook (src/render/screen-hooks.ts ScreenHookDesc): WGSL `distort`, `grade` and `display` functions fused
    * into the output pass, which draws the scene with a pipeline of its own (one per hook, made while the scene loads)
    * and no added pass. Registered for the engine's life by name, like `hooks`. Not with display-space fog when it
-   * grades. Not run under the benchmarks' internal output override. WebGPU only so far: createScene refuses it on WebGL 2.
+   * grades. Not run under the benchmarks' internal output override. Both backends (WebGL 2: gl/screen-hooks.ts).
    */
   screen?: ScreenHookDesc;
   /** Values of the screen hook's parameters, by name (Scene.setScreenParam changes them); the others are 0. */
@@ -520,9 +520,11 @@ async function buildRenderScene(
   const fieldLayout = packInstanceFields(opts.instanceFields);
   for (const h of sceneHooks) if (hookOf.includes(h.id)) checkHookFields(h, fieldLayout);
   const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
-  const screenDef = opts.screen === undefined ? null : await registerScreenHook(r, opts.screen, fogSpace);
+  // A screen hook (screen-hooks.ts): checked, compiled on the device the first time its name is seen, kept for the engine's life.
+  checkScreenParamsHook(opts);
+  const screenDef = opts.screen === undefined ? null
+    : await sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => checkScreenHookCompiles(device, d));
   const screenValues = screenDef === null ? null : screenParamValues(screenDef, opts.screenParams);
-  if (screenDef === null && opts.screenParams !== undefined) fail('screenParams: the scene has no screen hook (SceneOptions.screen) whose parameters they set');
   checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
   checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
@@ -1105,23 +1107,6 @@ let screenNames: Set<string> | null = null;
 function screenEngineNames(): Set<string> {
   screenNames ??= engineModuleNames(outputWgsl, OUTPUT_TRANSPARENT_WGSL);
   return screenNames;
-}
-
-/**
- * A scene's screen hook (SceneOptions.screen): checked by the portable subset and compiled on the device the first
- * time its name is given, then kept by name for the engine's life (its pipelines are cached by name), 64 at most; a
- * name given again must bring the same hook. One refused keeps no name.
- */
-async function registerScreenHook(r: Renderer, desc: ScreenHookDesc, fogSpace: string | null): Promise<ScreenHookDef> {
-  const checked = checkScreenHookDesc(desc, screenEngineNames());
-  if (checked.grade && fogSpace === 'srgb') {
-    fail(`screen hook ${checked.name}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
-  }
-  const before = screenHookOf(r.screenHooks, checked, false);
-  if (before !== null) return before;
-  await checkScreenHookCompiles(r.device, checked);
-  // A scene loading beside this one may have registered the name meanwhile.
-  return screenHookOf(r.screenHooks, checked, true)!;
 }
 
 /** The names the forward and depth modules declare, which a hook's own may not take (hooks.ts checkHookDesc). */

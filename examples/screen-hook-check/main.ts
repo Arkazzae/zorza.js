@@ -12,8 +12,9 @@
 //   scene read  grade returning sceneColorAt(c.uv) and display blacking the 16 pixel columns left of c.pixel.x = 16,
 //               against the plain frame;
 //   alternate   one engine drawing a hooked and a plain scene in turn across a canvas resize, against fresh engines.
-// Every hooked frame also checks that nothing compiled late. Run with
-//   node tools/build.ts && node tools/shot.ts --page examples/screen-hook-check/index.html --frames 3
+// Every hooked frame also checks that nothing compiled late. ?backend=webgl2 runs every case on WebGL 2 (gl/screen-hooks.ts);
+// a case it could not run would be listed in the harness's `skipped`. Run with
+//   node tools/build.ts && node tools/shot.ts --page examples/screen-hook-check/index.html --frames 3 [--url-params backend=webgl2]
 
 import { box, sphere } from '../../src/asset/primitives.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -23,6 +24,8 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FIXED_DT = 0.5, FRAMES = 4;
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const skipped: string[] = [];
 type Tier = 'low' | 'medium' | 'high';
 
 const geometryMesh = (name: string, g: ReturnType<typeof box>, material: number): ReturnType<typeof buildMesh> =>
@@ -79,7 +82,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, ...(s.transparent ? { transparent: true } : {}) } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier: s.tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND, ...(s.transparent ? { transparent: true } : {}) } as Parameters<typeof createEngine>[1]);
   try {
     setPost(engine, s.post ?? {});
     if (s.lut) engine.setColorLut(contrastLut());
@@ -147,7 +150,7 @@ async function alternate(tier: Tier, sizes: readonly (readonly [number, number])
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
   try {
     setPost(engine, { ...QUIET, bloom: 0.05 });
     const plain = await engine.createScene(CONTENT, { mergeStatics: false });
@@ -179,8 +182,12 @@ async function main(): Promise<void> {
       const base: Shot = { tier, transparent, post: BUSY, lut: true };
       const plain = await shot(base);
       const hooked = await shot({ ...base, options: { screen: IDENTITY } });
-      const d = diffImages(hooked, plain, W);
-      check(`identity ${tier}${transparent ? ' transparent' : ''}`, d.pixels === 0 && late === 0 && colours(plain) > 1000, { ...d, late, colours: colours(plain) });
+      // On WebGL 2 the hooked output program is compiled on its own, and below full scale its filtered scene tap can land
+      // an ulp away from the engine program's: hardware filtering's sub-texel weights turn that into 1 LSB on a few
+      // pixels (about 0.1%; it happens with the distort stage left out too). Everywhere else the frames agree to the bit.
+      const loose = BACKEND === 'webgl2' && tier === 'low';
+      const d = diffImages(hooked, plain, W, loose ? 1 : 0), off = loose ? diffImages(hooked, plain, W).pixels : 0;
+      check(`identity ${tier}${transparent ? ' transparent' : ''}`, d.pixels === 0 && off < W * H / 100 && late === 0 && colours(plain) > 1000, { ...d, off, late, colours: colours(plain) });
     }
   }
   for (const tier of ['medium', 'high'] as const) {
@@ -233,6 +240,9 @@ async function main(): Promise<void> {
     const results = [frames[0], frames[1], frames[4], frames[5]].map((f, i) => diffImages(f, i % 2 === 0 ? inverted : plain, W, 1));
     check('alternate', results.every((r) => r.pixels === 0) && lateAlternate === 0 && frames[2].length === (W / 2) * (H / 2) * 4, { results: results.map((r) => `${r.pixels}/${r.maxDiff} ${r.at}`).join('; '), late: lateAlternate });
   }
+  const z = (globalThis as unknown as { __zorza: { stats: Record<string, unknown> } }).__zorza;
+  z.stats.backend = BACKEND;
+  z.stats.skipped = skipped;
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
   const tick = (): void => { h.frame++; requestAnimationFrame(tick); };
