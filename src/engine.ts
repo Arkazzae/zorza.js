@@ -90,7 +90,7 @@ export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './render/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
 export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
-export type { LineSet, LineSetOptions } from './render/line-pass.ts';
+export type { LineSet, LineSetHook, LineSetOptions } from './render/line-pass.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
 // Primitives (geometry.box, geometry.sphere, …), curves and models of placed parts: a namespace here, because
@@ -414,7 +414,9 @@ export interface Scene {
    * after the opaque surfaces and write depth; a colour alpha below 1 blends, after them and before blended surfaces.
    * The set is live: update() replaces its description, setWorld() its model-to-world matrix, `visible` hides it, and
    * destroy() frees it (destroying the scene frees every set). Throws on a bad description, and in a scene created
-   * without SceneOptions.lines. Load-time work: it makes buffers.
+   * without SceneOptions.lines. Load-time work: it makes buffers. A set may name one of the scene's line hooks
+   * (LineSetOptions.hook, SceneOptions.lineHooks), whose vertex function moves its vertices (LineSet.hook sets its
+   * values); WebGPU only so far.
    */
   createLines(desc: LinesDesc, options?: LineSetOptions): LineSet;
   /**
@@ -831,6 +833,7 @@ function wrapScene(
     createLines(desc, options) {
       const s = st ?? destroyedScene('createLines');
       if (s.internal.lines === null) fail('createLines: the scene was created without SceneOptions.lines');
+      if (options?.hook !== undefined && s.internal.backend !== 'webgpu') fail('createLines: hook: drawn on WebGPU only so far');
       return s.renderer.createLines(s.internal, desc, options);
     },
     pickLines(camera, viewport, cx, cy, hit, slop = 0) {
@@ -1086,6 +1089,8 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       const picker = sceneOptions?.pick !== undefined ? createMeshPicker(content, sceneOptions.pick) : null;
       let internal: SceneCore;
       try {
+        // Hooks on points and lines run in WebGPU's line pipelines only so far (line-hooks.ts).
+        if (sceneOptions?.lineHooks !== undefined && e.backend.backend !== 'webgpu') fail('lineHooks: drawn on WebGPU only so far');
         // Instance fields are read by portable hooks alone, which WebGL 2 does not draw yet.
         if (sceneOptions?.instanceFields !== undefined && e.backend.backend !== 'webgpu') fail('instanceFields: drawn on WebGPU only so far');
         // Screen hooks run in WebGPU's output pass only (screen-hooks.ts).

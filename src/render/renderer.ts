@@ -50,6 +50,8 @@ import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
+import { checkLineHook } from './line-hooks.ts';
+import linesWgsl from '../../shaders/lines.wgsl.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
 import {
   createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
@@ -275,6 +277,12 @@ export interface SceneOptions {
    * it loads. Default false: a scene without it makes nothing for them, and Scene.createLines throws.
    */
   lines?: boolean;
+  /**
+   * Hooks of `hooks` the scene's line sets may name (LineSetOptions.hook; line-hooks.ts): each a vertex hook without a
+   * surface function, attributes, instance fields or textures. Their line pipelines are made while the scene loads,
+   * beside the others. Needs `lines`. WebGPU only so far.
+   */
+  lineHooks?: readonly string[];
 }
 
 /**
@@ -505,6 +513,7 @@ async function buildRenderScene(
   await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => checkHookCompiles(device, d)));
   const sceneHooks = registerHooks(r.forward.hooks, hookDescs, hookEngineNames());
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
+  const lineHooks = lineHooksOf(opts, hookMap);
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones.
   const fieldLayout = packInstanceFields(opts.instanceFields);
@@ -661,7 +670,7 @@ async function buildRenderScene(
   // Points and lines (SceneOptions.lines): their pipelines compile as part of the load, shared through the cache.
   const lines = opts.lines === true ? await createLineRenderer({
     device, cache: r.cache, mem, frameLayout: r.forward.frameLayout, frameGroup: frameBindGroup, colorFormat, sampleCount: r.targets.sampleCount,
-    fog: fogSpace === null ? 'none' : fogSpace === 'srgb' ? 'display' : 'linear',
+    fog: fogSpace === null ? 'none' : fogSpace === 'srgb' ? 'display' : 'linear', hooks: lineHooks,
   }) : null;
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
   if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
@@ -1070,6 +1079,25 @@ export function releaseRenderer(r: Renderer): void {
 // Portable hooks
 
 let hookNames: Set<string> | null = null;
+let lineNames: Set<string> | null = null;
+
+/** SceneOptions.lineHooks: the scene's hooks its line sets may name, each one points and lines can run. */
+function lineHooksOf(opts: SceneOptions, hooks: ReadonlyMap<string, HookDef>): HookDef[] {
+  const names = opts.lineHooks;
+  if (names === undefined) return [];
+  if (!Array.isArray(names)) fail('lineHooks: expected an array of hook names');
+  if (opts.lines !== true) fail('lineHooks: the scene draws no points or lines (SceneOptions.lines)');
+  lineNames ??= engineModuleNames(linesWgsl);
+  const out: HookDef[] = [];
+  for (const name of names) {
+    const def = hooks.get(name);
+    if (def === undefined) fail(`lineHooks: '${String(name)}' is not one of the scene's hooks (SceneOptions.hooks)`);
+    if (out.includes(def)) fail(`lineHooks: '${name}' is given twice`);
+    checkLineHook(def, lineNames);
+    out.push(def);
+  }
+  return out;
+}
 let screenNames: Set<string> | null = null;
 
 /** The names the output pass's modules declare, which a screen hook's own may not take (screen-hooks.ts). */
