@@ -1,8 +1,8 @@
 // Bodies bound to dynamic instances: a table the game fills when it spawns a simulated object, and one call per
-// frame that copies every bound body's pose to its instance through Scene.syncBody (ARCHITECTURE §5). Both handles
-// are generation-checked where they are read (the scene's slot and the world's body), so a binding whose instance
-// was despawned or whose body was destroyed fails its copy and is dropped in that same call: it never moves an
-// instance that reused the slot, and a body that reused a slot never moves the old instance.
+// frame that copies every bound body's pose to its instance through Scene.syncBody. Both handles are
+// generation-checked where they are read (the scene's slot, and the world's body: ARCHITECTURE §12), so a binding
+// whose instance was despawned or whose body was destroyed fails its copy and is dropped in that same call: it never
+// moves an instance that reused the slot, and a body that reused a slot never moves the old instance.
 //
 // bind and unbind may grow the table; sync allocates nothing.
 

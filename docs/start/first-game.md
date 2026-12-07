@@ -130,4 +130,30 @@ engine.start(scene, camera, (dt) => {
 });
 ```
 
+### The same frame with the simulation helpers
+
+`createSimulationUpdate` runs the same sequence: input snapshot, your logic, the step, the pose copies, then your event handling. `createBodyBindings` replaces the `movers` list. A bound instance whose body is destroyed, or a body whose instance is despawned, drops its binding instead of moving whatever reuses the slot. A follow camera stays behind the player and comes in when a wall would hide them:
+
+```ts
+import { createBodyBindings, createFollowCamera, createSimulationUpdate } from 'zorzajs';
+import { cameraObstruction } from 'zorzajs/physics';
+
+const bindings = createBodyBindings();
+for (const { body, instance } of movers) bindings.bind(instance, body);
+
+engine.start(scene, camera, createSimulationUpdate({
+  scene, world, input, bindings,
+  update: () => { /* forces and the jump impulse, as above */ },
+  afterStep: () => { /* contact events, as above */ },
+  follow: {
+    rig: createFollowCamera({ offset: [0, 3, 7] }),
+    camera,
+    target: playerBody,
+    obstruction: cameraObstruction(world, { filter: { excludeBody: playerBody } }),
+  },
+}));
+```
+
+Each piece also works alone in your own loop: `bindings.sync(scene, world)` after `world.step(dt)`, and `updateFollowCamera(rig, camera, pose, dt, obstruction)` with a pose from `world.writePose(playerBody, pose, true)`. See [Simulation helpers](../reference/api/engine-and-scene.md#simulation-helpers).
+
 Next up: add sound effects with [Audio](../guides/audio.md), load glTF models via [Assets and packs](../guides/assets-and-packs.md), or read [Performance rules](../guides/performance.md) before scaling up your update loop.

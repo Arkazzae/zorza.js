@@ -51,7 +51,18 @@ new World(options?: WorldOptions): World
 | **Body & locks** | `BODY_STATIC`, `BODY_KINEMATIC`, `BODY_DYNAMIC`, `LOCK_TX/TY/TZ/RX/RY/RZ`, types `BodyDef`, `BodyType`, `ColliderDef`, `ColliderMaterial`, `CombineRule`, `WorldOptions`, `WorldConfig`, `JointDef`, `JointType` |
 | **Water** | Types `WaterDef`, `PlaneWaterDef`, `BoxWaterDef`, `WavesWaterDef`, `HeightfieldWaterDef`, `WaterProperties`, `GerstnerWave` |
 | **Events** | `EventQueue`, `EVENT_CONTACT_BEGIN`, `EVENT_CONTACT_PERSIST`, `EVENT_CONTACT_END`, `EVENT_SENSOR_ENTER`, `EVENT_SENSOR_EXIT`, `EVENT_JOINT_BREAK`, `EVENT_WATER_ENTER`, `EVENT_WATER_EXIT` |
-| **Queries** | `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit`, `rayCastCollider` |
+| **Queries** | `QueryFilter`, `RayHit`, `ShapeHit`, `PointHit`, `rayCastCollider`, `cameraObstruction` |
 | **Character** | `CharacterController`, `CharacterOptions` (`move`, `setPosition`, `position`, `velocity`, `grounded`, `groundNormal`, `body`) |
 | **Builders & debug** | `stack`, `pyramid`, `chain`, `ragdoll`, `axisAngle`, `rotationFromTo`, `debugDraw`, `DEBUG_SHAPES/AABBS/CONTACTS/JOINTS/COLORS` |
 | **Profiling** | `PHASE_BROAD/NARROW/SOLVER/POSITIONS/EVENTS/ISLANDS/SLEEP/COUNT/NAMES`, `COUNT_NARROW/CONSTRAINTS/VISITS/PASSES/SIZE`, `WorldStats` |
+
+## Camera obstruction
+
+`cameraObstruction(world, { radius?, filter? })` returns an obstruction query for the [follow camera](engine-and-scene.md#follow-camera) in `zorzajs`. The query casts rays from the camera's anchor, so it stops at boxes, rounded shapes, triangle meshes and heightfields alike; `shapeCast` skips the last two. Besides the ray along the arm, four rays fan out from the anchor to points `radius` (default `0.2` m) to either side of the camera's end. They catch a post or a ledge that the line of sight misses but the camera's near plane would clip. The fan starts at the anchor, so a wall right beside the target does not count. `radius: 0` casts the centre ray alone.
+
+Set `filter.excludeBody` to the followed body: otherwise a ray starting inside it hits it at once and the camera comes all the way in. Sensors never block. The query reads the world, changes nothing and allocates nothing.
+
+```ts
+const obstruction = cameraObstruction(world, { filter: { excludeBody: playerBody } });
+updateFollowCamera(follow, camera, pose, dt, obstruction);
+```

@@ -22,6 +22,11 @@ Engine.post: { toneMapper: 'neutral' | 'aces' | 'agx' | 'none', bloom, bloomRadi
   depthOfField, focusDistance, aperture, maxBlur, dynamicResolution, targetGpuMs, renderScale, sharpen }
 createOrbit(yaw = 0.6, pitch = 0.35, dist = 6, opts?);  attachOrbit(o, el, keyTarget?);  updateOrbit(o, dt);  applyOrbit(o, cam)
 focusOrbit(o, x, y, z, dist?, time?);  stopOrbit(o)
+createFollowCamera({ anchor? = [0, 1, 0], offset? = [0, 2, 6], turnWithTarget? = false, turnTime? = 0.25, recoverTime? = 0.35, margin? = 0.2 })
+updateFollowCamera(f, cam, pose /* x y z qx qy qz qw */, dt, obstruction? /* (arm: Float64Array) => void, lowers arm[6] */);  resetFollowCamera(f)
+createBodyBindings(capacity = 64): { bind(instance, body), unbind(instance), bodyOf(instance), sync(scene, world, interpolate = true), count, clear() }
+createSimulationUpdate({ scene, world, input?, bindings?, interpolate? = true, update?, afterStep?, follow?: { rig, camera, target, obstruction? } }): (dt, time) => void
+  // input.beginFrame → update → world.step → bindings.sync → afterStep → updateFollowCamera
 
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
@@ -85,7 +90,7 @@ Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section
 // zorzajs/core:    vec2, vec3, vec4, quat (fromEuler), mat4, mat34, aabb, ray, color (fromHex, rgbaFromHex), scalar, EngineError
 // zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
 //                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
-//                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore
+//                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore, cameraObstruction(world, { radius?, filter? })
 // zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips }; createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
 // zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim, record, replay), createActionMap (action(name, { bindings?, kind?, context? })), createLook, createTouchControls, createGestures, createPickList, Key
 // zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb, music, dialogue)

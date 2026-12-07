@@ -120,6 +120,66 @@ Exported from `zorzajs` (`src/scene/orbit.ts`).
 
 Default `Orbit` fields: `yaw` (`0.6`), `pitch` (`0.35`), `distance` (`6`), `target` (origin), `minDistance`/`maxDistance` (`0.5`/`100`), `minPitch`/`maxPitch` (`-1.45`/`1.45`), `minYaw`/`maxYaw` (`±∞`), `minTarget`/`maxTarget` (`±∞`), `damping` (`0` s), `inertia` (`0` s), `enableRotate`/`enablePan`/`enableZoom` (`true`), `enableKeys` (`false`), `rotateSpeed` (`0.005`), `panSpeed` (`1`), `zoomSpeed` (`0.001`), `zoomToCursor` (`false`), and `fovY` (`50°`).
 
+### Follow camera
+
+Exported from `zorzajs` (`src/scene/follow-camera.ts`). A camera on an arm behind a moving target, looking at an anchor point on it. It reads the target's pose and writes `camera.position` and `camera.target`, and never feeds back into the simulation. Allocation-free per frame.
+
+| Function | Signature / Role |
+| --- | --- |
+| `createFollowCamera` | `(options?: FollowCameraOptions) => FollowCamera`; a bad option throws `EngineError` |
+| `updateFollowCamera` | `(follow, camera, pose, dt, obstruction?) => void`; `pose` is `x, y, z, qx, qy, qz, qw`, as `world.writePose` writes it |
+| `resetFollowCamera` | `(follow) => void`; the next update places the camera without smoothing (after a cut or a teleport) |
+
+`FollowCameraOptions`:
+
+- `anchor` (`[0, 1, 0]`): the point looked at, relative to the target's origin.
+- `offset` (`[0, 2, 6]`): the camera relative to the anchor.
+- `turnWithTarget` (`false`): turn the anchor and offset with the target's heading about +y, so the camera stays behind a target that faces −z.
+- `turnTime` (`0.25` s) and `recoverTime` (`0.35` s): time constants for swinging round and for growing back.
+- `margin` (`0.2` m): the gap kept from an obstruction.
+
+`FollowCamera` exposes `options`, `distance` (the arm length used last) and `heading` (radians).
+
+Pass an `ObstructionQuery` and the arm shortens at once to the nearest obstruction, less the margin, so the target stays in sight. Once the way clears, the arm grows back with the time constant `recoverTime`, along the same curve at 30, 60 or 120 frames per second. The query has the type `(arm: Float64Array) => void`. `arm` holds the anchor x, y, z, the unit direction towards the camera and the distance to search. The query lowers `arm[6]` to the nearest obstruction's distance and leaves it alone when the way is clear. `zorzajs/physics` supplies one, [`cameraObstruction`](physics.md#camera-obstruction).
+
+## Simulation helpers
+
+Exported from `zorzajs` (`src/scene/body-bindings.ts`, `src/scene/simulation-update.ts`). Both build on `scene.syncBody` and `world.writePose`. They run the frame of the [manual loop](../../start/first-game.md#5-the-frame-loop) in fewer lines. A game that owns its loop can call each piece itself instead.
+
+### Body bindings
+
+`createBodyBindings(capacity = 64) => BodyBindings` records which body moves which dynamic instance. The table grows past `capacity` when needed.
+
+| Member | Signature | Meaning |
+| --- | --- | --- |
+| `bind` | `(instance, body) => void` | Binds an instance to a body. Binding an instance again replaces its body. |
+| `unbind` | `(instance) => boolean` | Removes the instance's binding; false when it had none |
+| `bodyOf` | `(instance) => number` | The bound body, or 0 |
+| `sync` | `(scene, world, interpolate = true) => number` | Copies every bound body's pose to its instance through `scene.syncBody` and returns the number copied. Drops each binding whose instance or body handle is dead, so a stale binding never moves a recycled slot. Allocation-free. |
+| `count`, `clear` | `number`, `() => void` | Bindings held; remove them all |
+
+### `createSimulationUpdate`
+
+`createSimulationUpdate(options) => (dt, time) => void` returns an update callback for `engine.start` or `engine.frame`. Each frame it calls, in order:
+
+1. `input.beginFrame()`
+2. `update(dt, time)`, the game's logic before the step
+3. `world.step(dt)`, which advances the fixed-step accumulator once
+4. `bindings.sync(scene, world, interpolate)`
+5. `afterStep(dt, time)`, where `world.events` holds this frame's events
+6. `updateFollowCamera` for `follow`
+
+The engine then draws. The callback allocates nothing per frame.
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `scene`, `world` | `Scene`, `World` from `zorzajs/physics` | Required |
+| `input` | `Input` from `zorzajs/input` | Snapshotted first |
+| `bindings` | `BodyBindings` | Bodies to copy after the step |
+| `interpolate` | `boolean` (`true`) | Copy poses interpolated between fixed steps, or as of the last step |
+| `update`, `afterStep` | `(dt, time) => void` | Game logic before and after the step. A body bound in `afterStep` is copied from the next frame on, so spawn its instance at the body's pose. |
+| `follow` | `{ rig, camera, target, obstruction? }` | A follow camera moved last; `camera` is the one passed to `engine.start`. `target` is a body handle, or a function `(out: Float64Array) => boolean` that writes the target's pose; returning false leaves the camera where it is this frame. |
+
 ## Post and LUT helpers
 
 `engine.post` fields and defaults are listed in [Post-processing and quality tiers](../../guides/post-processing-and-quality.md#enginepost-settings).
