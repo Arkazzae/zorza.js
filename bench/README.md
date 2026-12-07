@@ -108,6 +108,7 @@ Physics-specific and quality-specific flags live in [bench/physics/README.md](ph
 | `adapters/` | Per-engine adapters (`zorza.ts`, `three-common.ts`, `babylon-common.ts`, `playcanvas-common.ts`, `null.ts`) and backend entries |
 | `pages/` | HTML runners (`index.html`, `physics.html`, `quality.html`) |
 | `gen/load-glb.ts` | Generates the ~53 MiB `load.glb` and four part GLBs into `bench/.data/` |
+| `gen/compressed-pack.ts` | Writes the compressed-texture example: a masked sRGB leaf sheet and a normal map on quads that halve in size (mips 0 to 5), packed with BC7/BC5 variants beside the images (`foliage.bin`) and without them (`foliage-lean.bin`); `node bench/gen/compressed-pack.ts <dir>` |
 | `geometry/three-primitives.ts` | Compares `src/asset/primitives.ts` against three.js geometry classes in Node (`--write` refreshes test fingerprints) |
 | `physics/` | Physics suite scenes, adapters, Node and browser runners, overlap ruler |
 | `render2d/`, `physics2d/` | Standalone 2D runners, browser fixtures and comparison code |
