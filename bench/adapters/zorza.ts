@@ -62,6 +62,17 @@ function material(m: MaterialData): MaterialDesc {
 const pointLight = (p: ArrayLike<number>, color: readonly number[], intensity: number, range: number): LightDesc =>
   ({ kind: 'point', position: [p[0], p[1], p[2]], color: [color[0], color[1], color[2]], intensity, range, layer: 0 });
 
+// An older checkout (--zorza-tree, e.g. the v0.5.2 baseline) predates the WebGL 2 backend: its engine has no
+// `backend` or `skippedBackends`, it always runs WebGPU, and its dynamic set holds the device itself, not in `stores`.
+function startedBackend(engine: Engine): 'webgpu' | 'webgl2' {
+  return (engine as { backend?: 'webgpu' | 'webgl2' }).backend ?? 'webgpu';
+}
+
+function dynamicDevice(es: EngineScene): GPUDevice {
+  const dynamic = (es as unknown as { internal: { dynamic: { stores?: { device: GPUDevice }; device?: GPUDevice } } }).internal.dynamic;
+  return (dynamic.stores?.device ?? dynamic.device)!;
+}
+
 async function createBenchmarkEngine(
   canvas: HTMLCanvasElement, options: EngineOptions & { tier: Tier },
   opaqueColor: QualityKnobs['opaqueColor'] | null, shared?: RenderOutputOverride,
@@ -165,14 +176,14 @@ export function createAdapter(): Adapter {
         tier: tier as Tier, fixedDt: 1 / 60, timestamps: false, backend,
         onError: (m: string) => { if (engineReports.length < 32) engineReports.push(m); console.error(`zorza: ${m}`); },
       }, opaqueColor, output);
-      if (engine.backend !== backend) throw new Error(`Zorza started ${engine.backend}, not the forced ${backend}`);
+      if (startedBackend(engine) !== backend) throw new Error(`Zorza started ${startedBackend(engine)}, not the forced ${backend}`);
       glContext = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
       if (glContext) {
         // The GL renderer the row measured (the harness stops a run on a software one: tools/bench/engines.ts).
         const debug = glContext.getExtension('WEBGL_debug_renderer_info');
         glRenderer = String(glContext.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER));
       }
-      notes.push(`backend ${engine.backend} (forced)${glRenderer ? `, GL renderer ${glRenderer}` : ''}`);
+      notes.push(`backend ${startedBackend(engine)} (forced)${glRenderer ? `, GL renderer ${glRenderer}` : ''}`);
       engine.resize(o.width, o.height, 1);
       // Everything the competitors do not do is off: no bloom, depth of field, grading, vignette,
       // grain, auto exposure or resolution scaling (most are already off by default).
@@ -217,7 +228,7 @@ export function createAdapter(): Adapter {
         Object.assign(engine.post, demo.post ?? {});
         camera = engine.createCamera();
         viewerFrame = (frame) => { demo.shotCamera(camera, frame); demo.update(viewerScene, frame / 60, 1 / 60); };
-        if (engine.backend === 'webgpu') device = es.internal.dynamic.stores.device;
+        if (startedBackend(engine) === 'webgpu') device = dynamicDevice(es);
         notes.push(`viewer-${s.viewer}: examples/viewer's ${s.viewer} scene with its own post settings, setup, update and shot camera`);
         return;
       }
@@ -302,7 +313,7 @@ export function createAdapter(): Adapter {
       if (s.ambient) notes.push('SceneOptions.ambient supplies the shared sky and ground');
       if (parity) es.clearColor.fill(0);
       es.exposure = 1;
-      if (engine.backend === 'webgpu') device = es.internal.dynamic.stores.device;
+      if (startedBackend(engine) === 'webgpu') device = dynamicDevice(es);
       if (s.post?.shared) {
         presentOptics = await createOpticalPresentation(device, navigator.gpu.getPreferredCanvasFormat(), sharedWidth, sharedHeight, s.post,
           { mode: 'infinite-reverse-z', near: s.near, far: s.far });
@@ -436,7 +447,7 @@ export function createAdapter(): Adapter {
       engine?.destroy?.();
     },
     async flush() {
-      if (engine.backend === 'webgpu') { await device.queue.onSubmittedWorkDone(); return; }
+      if (startedBackend(engine) === 'webgpu') { await device.queue.onSubmittedWorkDone(); return; }
       // WebGL 2: a one-pixel read waits for the frame's commands, as the other WebGL adapters wait.
       glContext!.readPixels(0, 0, 1, 1, glContext!.RGBA, glContext!.UNSIGNED_BYTE, new Uint8Array(4));
     },
@@ -449,7 +460,7 @@ export function createAdapter(): Adapter {
         gpuBufferBytes: st.bufferBytes, gpuTextureBytes: st.textureBytes, gpuTargetBytes: st.targetBytes,
         msaa: st.msaa, hdrTarget: !st.colorFormat.startsWith('rgba8'), colorFormat: st.colorFormat, toneMapping: 'PBR Neutral (output pass)',
         // The selected backend and its effective settings (plan-0.6.0 milestone 11: every result names them).
-        backend: engine.backend, skippedBackends: engine.skippedBackends.map(f => ({ ...f })), ...(glRenderer ? { glRenderer } : {}),
+        backend: startedBackend(engine), skippedBackends: (engine.skippedBackends ?? []).map(f => ({ ...f })), ...(glRenderer ? { glRenderer } : {}),
         settings: {
           knobs: { ...engine.knobs }, renderWidth: st.renderWidth, renderHeight: st.renderHeight, renderScale: st.renderScale,
           post: { ...engine.post },
@@ -508,7 +519,7 @@ export function createAdapter(): Adapter {
       timings.uploaded = performance.now();
       return () => {
         es = next;
-        if (engine.backend === 'webgpu') device = es.internal.dynamic.stores.device;
+        if (startedBackend(engine) === 'webgpu') device = dynamicDevice(es);
         camera = nextCamera;
         lightCount = 0;
       };
