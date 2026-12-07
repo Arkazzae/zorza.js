@@ -57,7 +57,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `dynamicCapacity` | `1024` | Initial dynamic instance capacity (grows on demand) |
-| `maxInstances` | `max(65535, dynamicCapacity)` | Max live instances; sets `generationLimit` |
+| `maxInstances` | `max(65535, dynamicCapacity)` | Max live instances; sets `generationLimit`. On WebGL 2 every static is an instance too: statics take slots above this maximum where its handle split has room and count against it otherwise (the default 65 535 has none, so `scene.maxInstances` reports 65 535 less the statics) |
 | `jointCapacity` | `1024` | Initial joint matrix capacity |
 | `maxLights` | `max(64, content.lights?.length ?? 0)` | Maximum light slots |
 | `mergeStatics`, `chunkSize`, `keepMergedSources` | `true`, `16`, `false` | Static chunk merging, chunk edge (m), retain merged meshes for spawning |
