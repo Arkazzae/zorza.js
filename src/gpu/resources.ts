@@ -139,6 +139,23 @@ export function releaseScope(mem: GpuMemory): void {
   mem.owned.clear();
 }
 
+/**
+ * Moves everything `child` holds into `parent`, its parent, as if it had been made there: from then on release(parent,
+ * object) frees an object and releaseScope(parent) frees the rest. Their bytes already count in `parent`; `child` is
+ * left empty and released. A scene edit prepares in a child scope of the scene's and is adopted when it publishes.
+ * `child` must hold no scopes of its own.
+ */
+export function adoptScope(parent: GpuMemory, child: GpuMemory): void {
+  if (child.parent !== parent) throw new EngineError('adoptScope: the scope is not a child of that scope');
+  if (child.released || parent.released) throw new EngineError('adoptScope: a scope was released');
+  for (const [object, entry] of child.owned) parent.owned.set(object, entry);
+  child.owned.clear();
+  child.bufferBytes = 0;
+  child.textureBytes = 0;
+  child.targetBytes = 0;
+  child.released = true;
+}
+
 const align4 = (n: number): number => (n + 3) & ~3;
 
 export function createBuffer(device: GPUDevice, mem: GpuMemory, label: string, size: number, usage: GPUBufferUsageFlags): GPUBuffer {

@@ -1,0 +1,152 @@
+// Scene edits (RFC 22) on WebGPU, first slice: textures added and released (src/render/edit-webgpu.ts), through the
+// engine on the fake WebGPU of fakes.ts. Also the engine's side of the publish path, which no test reached while both
+// backends refused every edit: an edit publishes on the frame after its prepare and not before; destroying the scene
+// discards a prepared edit; the report counts the bytes the prepare uploaded. A fresh build of the edited content is
+// the oracle for the resident bytes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
+import { blockBytes } from '../../src/gpu/texture-levels.ts';
+import type { SceneCore } from '../../src/render/backend.ts';
+import type { TextureDesc } from '../../src/render/content-types.ts';
+import type { RenderScene } from '../../src/render/renderer.ts';
+import { installFakeWebGpu, type FakeWebGpu } from './fakes.ts';
+
+const panel = buildMesh({
+  name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], uvs: [0, 1, 1, 1, 1, 0, 0, 0],
+});
+
+const pixels = (name: string, size: number, usage: TextureDesc['usage'] = 'baseColor'): TextureDesc =>
+  ({ name, usage, image: { width: size, height: size, data: new Uint8Array(size * size * 4).fill(90) } });
+
+function content(textures: TextureDesc[] = [pixels('base', 2)]): SceneContent {
+  return { meshes: [panel], textures, materials: [{ name: 'unlit', unlit: true, baseColorTexture: 0 }], statics: [{ mesh: 0 }] };
+}
+
+/** A BC7 sRGB texture of 8 × 8 texels and its four levels (8, 4, 2, 1), of zeroed blocks. */
+function bc7(name: string): TextureDesc {
+  const levels = [8, 4, 2, 1].map((s) => new Uint8Array(blockBytes(s, s)));
+  return { name, usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 8, height: 8, levels } };
+}
+
+/** Lets promises and the macrotasks a texture upload awaits run. */
+async function settle(): Promise<void> {
+  for (let k = 0; k < 4; k++) await new Promise((r) => setImmediate(r));
+}
+
+/** Textures alive on the fake device. */
+const alive = (fake: FakeWebGpu): number => (fake.created.texture ?? 0) - (fake.destroyed.texture ?? 0);
+
+async function rig(features: string[] = []): Promise<{ fake: FakeWebGpu; engine: Engine; scene: Scene; gpu: RenderScene; engineTextures: number }> {
+  const fake = installFakeWebGpu({ features });
+  const engine = await createEngine(fake.canvas, { tier: 'high' });
+  const engineTextures = alive(fake);
+  const scene = await engine.createScene(content(), { editable: true });
+  return { fake, engine, scene, gpu: scene.internal, engineTextures };
+}
+
+test('webgpu: an added texture publishes on the frame after its prepare, not before, and the report counts its upload', async () => {
+  const { fake, engine, scene, gpu } = await rig();
+  try {
+    const camera = engine.createCamera();
+    const textures = fake.created.texture ?? 0;
+    const edit = scene.edit();
+    assert.equal(edit.addTextures([pixels('added', 4)]), 1);
+    const done = edit.commit();
+    await settle();
+    // Prepared: uploaded in a child scope of the scene's, and not yet at its index.
+    assert.equal(edit.state, 'ready');
+    assert.equal((fake.created.texture ?? 0) - textures, 1);
+    assert.equal(gpu.textures[1], undefined);
+    engine.frame(scene, camera, 16);
+    assert.equal(edit.state, 'published');
+    const report = await done;
+    // The base level of 4 × 4 RGBA8; the GPU generated the mips.
+    assert.equal(report.uploadBytes, 4 * 4 * 4);
+    assert.equal((gpu.textures as (GPUTexture | undefined)[])[1]?.width, 4);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: textures added and released leave the bytes a fresh build of the same content holds', async () => {
+  const { fake, engine, scene, gpu } = await rig(['texture-compression-bc']);
+  try {
+    const camera = engine.createCamera();
+    const mem = (gpu as unknown as SceneCore).mem;
+    const built = mem.textureBytes;
+    const edit = scene.edit();
+    edit.addTextures([pixels('detail', 16), bc7('blocks'), pixels('normals', 8, 'normal')]);
+    const done = edit.commit();
+    await settle();
+    engine.frame(scene, camera, 16);
+    const report = await done;
+    // A variant's every level; an image's base level (a normal map's R and G only).
+    assert.equal(report.uploadBytes, 16 * 16 * 4 + (64 + 16 + 16 + 16) + 8 * 8 * 2);
+    const fresh = await engine.createScene(content([pixels('base', 2), pixels('detail', 16), bc7('blocks'), pixels('normals', 8, 'normal')]));
+    assert.equal(mem.textureBytes, (fresh.internal as unknown as SceneCore).mem.textureBytes);
+    fresh.destroy();
+    // Released: destroyed at the publish point, its index left empty, its bytes gone.
+    const destroyed = fake.destroyed.texture ?? 0;
+    const free = scene.edit();
+    free.release({ textures: [1, 3] });
+    const freed = free.commit();
+    await settle();
+    assert.equal(fake.destroyed.texture ?? 0, destroyed, 'nothing is freed before the publish point');
+    engine.frame(scene, camera, 32);
+    await freed;
+    assert.equal((fake.destroyed.texture ?? 0) - destroyed, 2);
+    assert.deepEqual([gpu.textures[1], gpu.textures[3]], [undefined, undefined]);
+    const kept = await engine.createScene(content([pixels('base', 2), bc7('blocks')]));
+    assert.equal(mem.textureBytes, (kept.internal as unknown as SceneCore).mem.textureBytes);
+    kept.destroy();
+    assert.ok(mem.textureBytes < built + 16 * 16 * 4);
+    engine.frame(scene, camera, 48);
+    assert.equal(engine.stats.lateCompiles, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: destroying the scene with a prepared edit discards what it made', async () => {
+  const { fake, engine, scene, engineTextures } = await rig();
+  try {
+    const edit = scene.edit();
+    edit.addTextures([pixels('added', 4)]);
+    const done = edit.commit();
+    await settle();
+    assert.equal(edit.state, 'ready');
+    scene.destroy();
+    await assert.rejects(done, /destroyed/);
+    // The prepared texture went with the discard, and the scene's own with the scene: the engine's alone are left.
+    assert.equal(alive(fake), engineTextures);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: a plan with a field the backend does not apply yet is refused by name before any GPU work', async () => {
+  const { fake, engine, scene, gpu } = await rig();
+  try {
+    const textures = fake.created.texture ?? 0;
+    const edit = scene.edit();
+    edit.addTextures([pixels('added', 4)]);
+    edit.addMaterials([{ name: 'more', unlit: true, baseColorTexture: 1 }]);
+    await assert.rejects(edit.commit(), /scene edit: WebGPU does not apply addMaterials yet/);
+    assert.equal((fake.created.texture ?? 0) - textures, 0);
+    assert.equal(gpu.textures.length, 1);
+    edit.abort();
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});

@@ -72,14 +72,25 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
   - `prepareEdit` only stages the texels (for example in a staging buffer). The live texture changes in `publishEdit`: the rectangle is uploaded and only the mip texels it reaches are redrawn (`src/gpu/mip-regions.ts`, `refreshMipRegion`). That work is queued ahead of the next frame's draws, so no frame sees half of it, and a failed, discarded or aborted edit leaves the previous image untouched.
 - **Backend seam.** The backend's side is `prepareEdit(scene, plan)` (the load phase, in a child scope of the scene), `publishEdit` (synchronous, between frames) and `discardEdit` (safe after the scene was released). The engine calls `publishEdits(queue)` once per frame before flushing removals. Plans name statics by content index, never by draw position.
   - The engine side is wired (`src/engine.ts`, `RenderBackend` in `src/render/backend.ts`). Each staged description gets `createScene`'s checks at the call (`src/render/edit-checks.ts`, `SceneEditorOptions.checks`). A scene created with `SceneOptions.editable` gets an editor on the engine's one queue, and `Scene.edit()` opens its edits. The game's references come from `countDynamicReferences` over the scene's dynamic set, leaving out the slots `spawnStatics` filled (`DynamicSet.staticSlot`). `RenderBackend.textureSize(scene, index)` gives a texture's uploaded size for region writes. `prepareEdit` resolves a `PreparedEdit` whose `uploadBytes` the engine reports as `EditReport.uploadBytes`.
-  - Neither renderer applies edits yet: both reject in `prepareEdit`, so a commit fails naming the backend. `Scene.edit()` stays out of the API reference until they do.
+  - The appliers land in slices. `src/render/edit-apply.ts` is the CPU side both share (which plan fields a backend applies, what a plan adds, the bytes an upload writes). `src/render/edit-webgpu.ts` is WebGPU's; WebGL 2's is in `src/render/gl/`. A backend refuses, in `prepareEdit` and by name, a plan with a field it does not apply yet, so that commit fails before any GPU work. What a prepare makes goes into a child scope of the scene's, which the scene's adopts at the publish point (`adoptScope`) and a discard releases. `Scene.edit()` stays out of the API reference until both apply the fields streaming needs.
+
+| Plan field | WebGPU | WebGL 2 |
+| --- | --- | --- |
+| `addTextures`, `release.textures` | applied | refused |
+| `addMaterials`, `release.materials` | refused | refused |
+| `addMeshes`, `replaceMeshes`, `updateMeshes`, `release.meshes` | refused | refused |
+| `addStatics`, `removeStatics` | refused | refused |
+| `replaceTextures`, `writeTextures` | refused | refused |
 
 ## Open items
 
-- The appliers (`prepareEdit`, `publishEdit`, `discardEdit` on both renderers). While both reject, no test reaches the engine's publish path, so their tests also check the engine's side of it:
-  - an edit publishes on the next `engine.frame` after its prepare resolves, and not before;
-  - `scene.destroy()` with a prepared edit calls `discardEdit` with it;
-  - the report's `uploadBytes` equals the prepared edit's.
+- The rest of the appliers, in this order, which is the order `createEditStreamTarget` stages a level in. Each slice is gated on the bytes it writes and its peak memory against a fresh build of the same content, which is also the oracle for what is drawn.
+  - Materials: the parameter array within its capacity, and growth to max(2N, count) with every bind group made again (§ Materials and textures of the original design, `git show 94defe2:ARCHITECTURE.md`).
+  - Meshes: the arena in pages with `vertexSlot` and `indexSlot`, best-fit free lists and 256 KiB pages (E0, E2); replacements rewrite live dynamic records.
+  - Statics: touched chunks and merge groups, chunk-owned buffers, bundles recorded again, shadow views invalidated (E3), with its equivalence test after 1 000 random commits.
+  - Texture replacements and region writes (`writeTextures` with `refreshMipRegion`).
+- Each backend's applier tests check the engine's side of the publish path too, as `test/render/edit-textures.test.ts` does on WebGPU: an edit publishes on the next `engine.frame` after its prepare resolves and not before, `scene.destroy()` with a prepared edit frees what it made, and the report's `uploadBytes` equals what the prepare uploaded.
+- Slicing a commit's CPU work between frames within `budgetMs` (E1): prepares run as one task today.
 - A material an edit adds cannot name a portable hook yet: the scene's registered hooks are resolved at build only. Device-dependent checks (a texture's size for the tier, a block format the device lacks) wait for the backend's prepare.
 - Export `SceneEdit`, `EditReport` and the commit options from the package entry, with the API reference, once an applier publishes.
 
