@@ -65,7 +65,8 @@ URLs: `http://localhost:4180/examples/viewer/index.html` (`plain`) or `http://lo
 ## `pack.ts`
 
 ```sh
-node tools/pack.ts <a.glb> [--node <name>|#<index> ...] [b.glb...] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
+node tools/pack.ts <a.glb> [--node <name>|#<index> ...] [--texture-variant <image>=<file.ktx2> ...] [b.glb...] --out <file.bin>
+    [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
 node tools/pack.ts --out-dir <dir> --group <name> <a.glb...> [--group <name> <b.glb...>] [--stats] ...
 node tools/pack.ts --inspect <file.bin>
 ```
@@ -76,6 +77,9 @@ node tools/pack.ts --inspect <file.bin>
 - `--order priority|input`: section ordering (`priority` is the default: geometry and skeletons first, then small images and clips, then large images).
 - `--no-node-animation`: bake node-animated models at rest pose as static geometry.
 - `--node <name>` or `--node '#<index>'`: select a node in the `.glb` before it, by unique name or glTF node index. The node becomes a joint that the game can pose and query per placement (`TocModel.nodes`). Repeat the flag to select more nodes. The order of the flags sets the model-local ids.
+- `--compress bc`: store BC7 and BC5 [texture variants](pack-format.md#texture-variants) beside each PNG texture, with their mip chains: BC7 sRGB for colour, BC7 for linear data, BC5 for normal maps. An image that cannot get one (a JPEG, sides that are not multiples of 4) keeps its image and is named in a warning.
+- `--texture-variant <image>=<file.ktx2>`: after a `.glb`, give one of its images a pre-encoded variant, by glTF image name (`image<index>` when it has none) or `#<index>`. The KTX2 file holds BC7 (sRGB or linear) or BC5 levels, whole or supercompressed with Zstandard or zlib. It is stored as given, in place of the variant `--compress` would make. Repeat the flag for more images or formats.
+- `--no-image-fallback`: leave out the image of a texture that has a variant for every way its materials sample it. The pack is smaller, but a device without those formats cannot load it. Needs `--compress` or `--texture-variant`.
 - `--inspect <file.bin>`: print header, TOC, and models, verifying every section length and CRC-32.
 
 Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.

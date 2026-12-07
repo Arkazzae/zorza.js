@@ -28,12 +28,37 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds, optional `nodes` (selected nodes in selection order: `name`, glTF `source` index and `joint` in the model's skeleton; an entry's position is its model-local id) |
 | `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors` and `morph` metadata |
 | `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, and `animatedUv` |
-| `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`) |
+| `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`), with optional block-compressed `variants` ([below](#texture-variants)); `section` is −1 for a texture packed without its image |
 | `skeletons`, `clips` | Joint hierarchies, inverse bind matrices, `sampled-f32` or `reduced-q16` (48-bit rotations) tracks, plus morph weight channels (path 3) and texture-transform channels (paths 4–6: offset, rotation, scale; `joint` indexes `TocClip.targets`; `skeleton` −1 for a clip that moves only materials) |
 
 Vertex streams use the fixed renderer layouts (`24 B` static, `32 B` skinned). Skeleton and clip binary layouts are defined by `skeletonSectionLayout`, `clipSectionLayout`, and `reducedClipSectionLayout` in `src/asset/pack-format.ts`.
 
 For meshes that sample both material UV sets, `mesh.secondaryUv` points to a `vertices` section with two little-endian float32 values per vertex in primary vertex order. The primary stride and the lightmap or color fields keep their layout. A material marked `secondaryUv: true` reads that stream for texture references whose `texCoord` differs from its packed primary basis.
+
+## Texture variants
+
+A texture can carry block-compressed copies of its image, one per format, which a device that samples the format loads in place of the image and keeps compressed in GPU memory. The packer makes them with `--compress bc` or takes them pre-encoded with `--texture-variant` ([tools](tools.md#packts)).
+
+| Format | Serves |
+| --- | --- |
+| `bc7-rgba-unorm-srgb` | sRGB colour: base colour, emissive, specular |
+| `bc7-rgba-unorm` | Linear data: occlusion, metallic-roughness, transmission, thickness |
+| `bc5-rg-unorm` | A normal map's X and Y (the shader rebuilds Z) |
+
+Each entry of `textures[i].variants` gives:
+
+| Field | Contents |
+| --- | --- |
+| `format` | One of the formats above, at most once per texture, serving one of the texture's usages |
+| `section` | An `image` section holding the levels back to back |
+| `width`, `height` | Level 0, both multiples of 4 |
+| `levels` | `{ offset, length }` per mip level, largest first: byte ranges of the section's decoded bytes, ascending and not overlapping. A level of `w × h` takes `ceil(w/4) · ceil(h/4) · 16` bytes (a level smaller than a block takes one). The chain runs down to 1 × 1 or stops before |
+
+The reader rejects a TOC whose variants break any of these rules before it reads a section.
+
+Variants the packer makes come from the PNG's own pixels. Each mip level is filtered as the engine's GPU mip generator filters one (a bilinear tap at the texel centre, sRGB colour in linear light), then encoded. JPEG and WebP images, and images whose sides are not multiples of 4, keep their image only, and the packer warns about each one.
+
+A texture packed with `--no-image-fallback` has `section: −1` and only its variants, and a device that samples none of its formats cannot load it. Readers from before variants ignore the `variants` field and load the image, but they reject a pack with any `section: −1` texture.
 
 ## Inspecting a pack
 
@@ -43,4 +68,4 @@ npx zorzajs inspect level.bin
 node tools/pack.ts --inspect level.bin
 ```
 
-Prints header metadata, generator string, every section's size/codec/CRC, and every model, failing if any length or checksum disagrees.
+Prints header metadata, generator string, every section's size/codec/CRC, every model, and each texture's variants with their levels, failing if any length or checksum disagrees.
