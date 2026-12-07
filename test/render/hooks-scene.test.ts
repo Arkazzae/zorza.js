@@ -44,7 +44,7 @@ async function start(): Promise<{ engine: Awaited<ReturnType<typeof createEngine
   return { engine, labels, restore: () => { engine.destroy(); fake.restore(); } };
 }
 
-test('a hooked material draws with custom variants whose forward and depth pipelines have the hook composed', async () => {
+test('a hooked material draws with custom variants whose forward and depth pipelines have the hook composed, in runs of its own', async () => {
   const { engine, labels, restore } = await start();
   try {
     const scene = await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY], mergeStatics: false });
@@ -56,6 +56,12 @@ test('a hooked material draws with custom variants whose forward and depth pipel
     const it = set.firstItem[h & 0xffff];
     assert.ok(set.itemVariant[it] >= CUSTOM_VARIANT_FIRST, `variant ${set.itemVariant[it]}`);
     assert.ok(set.itemKey[it] < NO_CAST_KEY, 'it casts');
+    // A plain material on the same textures keeps a sort key of its own: the key holds no feature index, so the two
+    // would otherwise draw in one run, with one of their pipelines.
+    const plain = set.firstItem[scene.spawn(1, { materials: [0] }) & 0xffff];
+    engine.frame(scene, engine.createCamera(), 16);
+    assert.ok(set.itemVariant[plain] < CUSTOM_VARIANT_FIRST);
+    assert.notEqual(set.itemKey[plain], set.itemKey[it]);
     scene.destroy();
   } finally {
     restore();

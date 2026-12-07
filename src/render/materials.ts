@@ -1403,7 +1403,10 @@ export function materialGroupKeys(
   // And the coat: its bits (which textures its variant samples) and the textures, only on a coated material's word.
   const cc = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
   const coatKey = cc === null ? '' : `|c${(word & FEATURE_CLEARCOAT_ALL) >> 17}|${cc.texture ?? -1}|${cc.roughnessTexture ?? -1}|${cc.normalTexture ?? -1}`;
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey;
+  // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a
+  // hook without textures or vertex parameters) needs a group of its own, or both draw in one run with one pipeline.
+  const hookKey = m.hook !== undefined ? `|h:${m.hook}` : '';
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + hookKey;
   return [key, fullKey];
 }
 

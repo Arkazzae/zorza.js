@@ -135,12 +135,14 @@ test('a material set holds each hooked material\'s values at its capacity\'s str
   assert.deepEqual(block(2), [1, 0, 0, 2, 3, 4, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(block(3), [0.25, 0.5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(block(4), new Array(12).fill(0), 'room past the materials stays zero');
-  // a and b differ only in their values: one group, made with the vertex-stage layout; c's surface hook needs none.
+  // a and b differ only in their values: one group, made with the vertex-stage layout. c's surface hook needs no
+  // layout of its own but takes a group of its own, which keeps its draws apart from the plain material's (the sort
+  // key holds no feature index).
   assert.equal(set.bindGroupOf[1], set.bindGroupOf[2]);
   assert.notEqual(set.bindGroupOf[0], set.bindGroupOf[1]);
-  assert.equal(set.bindGroupOf[0], set.bindGroupOf[3]);
+  assert.notEqual(set.bindGroupOf[0], set.bindGroupOf[3]);
   assert.deepEqual(layouts, [GROUP_HOOK]);
-  assert.deepEqual(groups.map((g) => (g.layout as { name: string }).name), ['plain', `features ${GROUP_HOOK}`]);
+  assert.deepEqual(groups.map((g) => (g.layout as { name: string }).name), ['plain', `features ${GROUP_HOOK}`, 'plain']);
   assert.equal(materialHookGroup(descs[3], hooks), 0);
   // The parameter array binding is the only difference of the vertex-stage layout.
   assert.deepEqual(MATERIAL_GROUP_HOOK.map((b) => b.binding === 0 ? 3 : b.visibility), MATERIAL_GROUP.map((b) => b.binding === 0 ? 3 : b.visibility));

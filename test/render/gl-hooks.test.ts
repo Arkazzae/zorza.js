@@ -142,6 +142,24 @@ test('webgl2 hooked material that casts no shadow links no depth program', async
   engine.destroy();
 });
 
+test('webgl2 casting hook without parameters or textures: its material draws apart from a plain one on the same textures', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 2, 5, 0, 0, 0);
+  const still = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }';
+  const scene = await engine.createScene({ ...content('still'), lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1, castShadows: true }] },
+    { hooks: [{ name: 'still', wgsl: still, maxDisplacement: 0, castShadows: true }] });
+  // The sort key holds no feature index: the material's group (materials.ts materialGroupKeys) keeps the two apart.
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  assert.equal(engine.stats.drawCalls, 2, 'a draw a program');
+  const draws = fake.calls.filter(x => x[0] === 'drawElementsInstanced');
+  assert.ok(draws.length >= 4 && draws.every(x => x[5] === 1), 'one instance a draw, in the shadow views too');
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
 test('webgl2 hook attributes: the hook\'s stream at its locations, moved with the base vertex; a surface hook reads them interpolated', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
