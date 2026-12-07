@@ -70,3 +70,52 @@ test('an orthographic camera draws statics, glass and instances with no misuse; 
     fake.restore();
   }
 });
+
+test('blended static chunks draw far to near along the view axis under an orthographic camera, by distance from the eye under a perspective one', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    // The bundles each forward pass runs, by label.
+    const bundles: string[] = [];
+    const device = fake.device()! as unknown as { createCommandEncoder: () => GPUCommandEncoder };
+    const make = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = () => {
+      const enc = make() as unknown as Record<string, (...a: unknown[]) => unknown>;
+      const begin = enc.beginRenderPass;
+      enc.beginRenderPass = (desc: unknown) => {
+        const pass = begin(desc) as Record<string, (...a: unknown[]) => unknown>;
+        const run = pass.executeBundles;
+        pass.executeBundles = (list: unknown) => { for (const b of list as { label: string }[]) bundles.push(b.label); return run(list); };
+        return pass;
+      };
+      return enc as unknown as GPUCommandEncoder;
+    };
+    // Two panes in chunks of their own (chunks of 4 m), seen down −Z: 'deep' 10 m along the view axis and 10 m from
+    // the eye, 'wide' 8 m along the axis but 14 m to the side, 16.1 m from the eye.
+    const at = (x: number, z: number) => ({ mesh: 0, position: [x, 0, z] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: 1 });
+    const scene = await engine.createScene({
+      meshes: [mesh('pane', 0)], textures: [],
+      materials: [{ name: 'glass', roughnessFactor: 0.1, alphaMode: 'blend', baseColorFactor: [1, 1, 1, 0.4] }],
+      statics: [at(0, -10), at(14, -8)],
+    }, { chunkSize: 4 });
+    const camera = engine.createCamera({ projection: 'orthographic', height: 160, near: 0.5, far: 80 });
+    lookAt(camera, 0, 0, 0, 0, 0, -1);
+    let now = 0;
+    const order = (): string[] => {
+      bundles.length = 0;
+      engine.frame(scene, camera, (now += 16.7));
+      return bundles.filter((l) => /^static\.chunk\d+\.blend/.test(l));
+    };
+    order();
+    // Chunk 0 holds 'deep', chunk 1 'wide'.
+    assert.deepEqual(order(), ['static.chunk0.blend', 'static.chunk1.blend'], 'orthographic: deeper along the axis first');
+    camera.projection = 'perspective';
+    camera.fovY = 2.4;
+    order();
+    assert.deepEqual(order(), ['static.chunk1.blend', 'static.chunk0.blend'], 'perspective: farther from the eye first');
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});
