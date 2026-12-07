@@ -66,6 +66,8 @@ import type { Fog } from './render/fog.ts';
 import type { Ambient } from './render/ambient.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
 import type { BodyPoseSource } from './scene/body-bindings.ts';
+import type { LineSet, LineSetOptions } from './render/line-pass.ts';
+import type { LinesDesc } from './render/lines.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -75,6 +77,8 @@ export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './render/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';
+export type { LinesDesc, PrimitiveKind } from './render/lines.ts';
+export type { LineSet, LineSetOptions } from './render/line-pass.ts';
 export { normalMapFromHeight } from './render/normal-map.ts';
 export type { HeightPixels, HeightSource, NormalMapOptions } from './render/normal-map.ts';
 // Primitives (geometry.box, geometry.sphere, …), curves and models of placed parts: a namespace here, because
@@ -350,6 +354,15 @@ export interface Scene {
   pick(ray: ArrayLike<number>, hit: MeshHit): boolean;
   /** CPU bytes picking holds: 0 in a scene without SceneOptions.pick. */
   readonly pickBytes: number;
+  /**
+   * Adds a set of world-space points, segments or a strip, drawn with a size or width in output pixels at any render
+   * scale (LinesDesc: positions, optional indices, a draw range, per-vertex and set colours, size). Opaque sets draw
+   * after the opaque surfaces and write depth; a colour alpha below 1 blends, after them and before blended surfaces.
+   * The set is live: update() replaces its description, setWorld() its model-to-world matrix, `visible` hides it, and
+   * destroy() frees it (destroying the scene frees every set). Throws on a bad description, and in a scene created
+   * without SceneOptions.lines. Load-time work: it makes buffers.
+   */
+  createLines(desc: LinesDesc, options?: LineSetOptions): LineSet;
   exposure: number;
   envIntensity: number;
   /**
@@ -391,11 +404,11 @@ export interface Scene {
    * createScene, to the byte, unless the engine allocated objects of its own in between (frames
    * allocate render targets on the first frame and on resize, the bloom and depth-of-field
    * chains when they are switched on, and opaqueColor on the first frame that splits the main
-   * pass); its instances, lights, joints, attachments and anchors. What the engine shares
+   * pass); its instances, lights, joints, line sets, attachments and anchors. What the engine shares
    * between scenes (pipelines, layouts, the environment) stays. Afterwards every handle of the scene
    * is dead: calls that query or write are no-ops with the dead-handle answer (isAlive false, slotOf
    * −1, despawn false, joints and transforms empty), calls that create something (spawn,
-   * allocateJoints, addAnchor, addInstanceAnchor, meshIndex) and `internal`/`attachments` throw an
+   * allocateJoints, addAnchor, addInstanceAnchor, createLines, meshIndex) and `internal`/`attachments` throw an
    * EngineError, and so does engine.frame with the scene. Called inside the update of the frame that
    * renders this scene, that frame ends when the update returns: nothing of it is drawn and the
    * canvas keeps the previous image; engine.start's loop stops before its next frame. A second call
@@ -705,6 +718,11 @@ function wrapScene(
       return pickMeshes(picker, ray, pickInstances, hit);
     },
     get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
+    createLines(desc, options) {
+      const s = st ?? destroyedScene('createLines');
+      if (s.internal.lines === null) fail('createLines: the scene was created without SceneOptions.lines');
+      return s.renderer.createLines(s.internal, desc, options);
+    },
     meshIndex(name) {
       const i = (st ?? destroyedScene('meshIndex')).internal.arena.names.get(name);
       if (i === undefined) fail(`no mesh named ${name}`);

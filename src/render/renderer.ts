@@ -42,6 +42,7 @@ import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources } from './draw-list.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
+import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
 import {
   createPostChain, executePost, initPostPipelines, preparePost, PASS_AMBIENT, PASS_BLOOM, PASS_COUNT, PASS_DEPTH, PASS_DOF, PASS_GLASS,
@@ -226,6 +227,11 @@ export interface SceneOptions {
    * being listed.
    */
   stretch?: boolean | readonly (number | string)[];
+  /**
+   * The scene draws points and lines (Scene.createLines): their pipelines (WebGPU) or programs (WebGL 2) are made while
+   * it loads. Default false: a scene without it makes nothing for them, and Scene.createLines throws.
+   */
+  lines?: boolean;
 }
 
 /**
@@ -299,6 +305,8 @@ export interface RenderScene {
   readonly ambientCube: AmbientCube;
   /** Its particles (set by the engine when the scene has SceneOptions.particles), else null: nothing is prepared or drawn. */
   effects: SceneEffects | null;
+  /** Its points and lines (SceneOptions.lines), else null. */
+  readonly lines: LineRenderer | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
   readonly staticInstanceCount: number;
@@ -455,6 +463,11 @@ async function buildRenderScene(
     device, mem, forward: r.forward, colorFormat, arena, materials, frameBindGroup, jointBuffer: staticJoints,
     statics: content.statics, plan, mergedMeshBase: content.meshes.length, morph, morphLayout: r.forward.morphDrawLayout,
   });
+  // Points and lines (SceneOptions.lines): their pipelines compile as part of the load, shared through the cache.
+  const lines = opts.lines === true ? await createLineRenderer({
+    device, cache: r.cache, mem, frameLayout: r.forward.frameLayout, frameGroup: frameBindGroup, colorFormat, sampleCount: r.targets.sampleCount,
+    fog: fogSpace === null ? 'none' : fogSpace === 'srgb' ? 'display' : 'linear',
+  }) : null;
   const filler = world.opaqueBundles.find(b => b !== null) ?? world.blendBundles.find(b => b !== null);
   if (filler) prepareBundleBatches(r.fpass, world.chunkCount, filler[0]);
   const chunkCenter = new Float32Array(world.chunkCount * 3);
@@ -494,7 +507,7 @@ async function buildRenderScene(
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
-    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null,
+    layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, effects: null, lines,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
     staticInstanceCount: content.statics.length,
@@ -627,6 +640,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
     ? rough.mipPipeline : null;
   prepareSplit(device, r.cache, r.mem, r.fpass, targets, r.post, scene.split, r.knobs, fx !== null && fx.wantsDepth, glassInView, glassMipPipeline);
   r.fpass.late = fx;
+  r.fpass.lines = scene.lines;
   if (r.post.outputDirty) {
     resizeOutputPass(device, r.output, targets, r.post.inputs, r.fpass.shown);
     r.post.outputDirty = false;
@@ -709,7 +723,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   stats.staticDraws = staticDraws;
   stats.staticDrawsTotal = scene.world.totalDraws;
   stats.dynamicDraws = dyn.list.count;
-  stats.drawCalls = staticDraws + dyn.list.count + fxDraws;
+  stats.drawCalls = staticDraws + dyn.list.count + fxDraws + r.fpass.lineDraws;
   stats.bundlesExecuted = scene.vis.visibleCount + scene.vis.blendCount;
   stats.staticTriangles = staticTriangles;
   stats.staticTrianglesTotal = scene.world.totalTriangles;
@@ -794,6 +808,8 @@ export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
   if (scene.mem.released) return;
   releaseBundleBatches(r.fpass);
   r.fpass.late = null;
+  r.fpass.lines = null;
+  if (scene.lines !== null) destroyLineRenderer(scene.lines);
   scene.effects = null;
   r.submitList[0] = null as unknown as GPUCommandBuffer;
   releaseScope(scene.mem);
@@ -805,6 +821,7 @@ export function releaseRenderer(r: Renderer): void {
   r.timer.released = true;
   releaseBundleBatches(r.fpass);
   r.fpass.late = null;
+  r.fpass.lines = null;
   r.submitList[0] = null as unknown as GPUCommandBuffer;
   r.canvasTextures.fill(null);
   r.canvasViews.fill(null);

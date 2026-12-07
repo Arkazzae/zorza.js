@@ -1,7 +1,7 @@
 // The WebGL 2 side of 3D points and lines (lines.ts, shaders/gl/lines.glsl.ts): three programs (segments, round
-// points, square points) linked when the renderer starts, and per set its records in a buffer drawn through a vertex
-// array (one record per instance, attribute divisor 1), its block (world matrix and size) in a uniform buffer bound
-// at LINE_SET_BINDING, and the same handle as the WebGPU side (line-pass.ts LineSet). The draws come in the main pass
+// points, square points) linked while a scene with SceneOptions.lines loads, and per set its records in a buffer drawn
+// through a vertex array (one record per instance, attribute divisor 1), its block (world matrix and size) in a
+// uniform buffer bound at LINE_SET_BINDING, and the same handle as the WebGPU side (line-pass.ts LineSet). The draws come in the main pass
 // after the opaque and masked surfaces and before the blended ones: opaque sets first, writing depth, then translucent
 // ones, which test depth only. The frame block is the renderer's, bound at FRAME_BINDING.
 
@@ -32,11 +32,14 @@ interface GlLineSet extends LineSet {
 
 const SHAPES: readonly GlLineShape[] = ['segment', 'round', 'square'];
 
-/** Links the line programs: renderer start, so no frame compiles them. */
-export function createGlLineRenderer(owner: GlOwner, mem: GpuMemory): GlLineRenderer {
+/**
+ * Links the line programs while a scene loads (SceneOptions.lines), so no frame compiles them. `rangeCompressed`: the
+ * scene target is 8-bit (programs.ts GlPrograms.rangeCompressed), and the colours are written in its range.
+ */
+export function createGlLineRenderer(owner: GlOwner, mem: GpuMemory, rangeCompressed = false): GlLineRenderer {
   const gl = owner.gl, programs = {} as Record<GlLineShape, WebGLProgram>;
   for (const shape of SHAPES) {
-    const { vertex, fragment } = linesGlsl(shape);
+    const { vertex, fragment } = linesGlsl(shape, rangeCompressed);
     const program = linkProgram(gl, `lines ${shape}`, vertex, fragment);
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, LineSetStruct.name), LINE_SET_BINDING);

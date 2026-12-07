@@ -16,6 +16,9 @@
 // that asks for it. Other frames encode the one pass exactly as before. No
 // frame splits on its own yet: the engine's glass (piece G3) will ask for it
 // from the cull; until then only the scene's test switches (SplitRequest) do.
+//
+// A scene's points and lines (line-pass.ts) draw after the solids and before the blended items: in the one pass, or
+// the opaque sets at the end of part A (so the glass shows them) and the translucent ones in part B after the glass.
 
 import { DEFAULT_CLEAR_COLOR } from './content-defaults.ts';
 import { setSceneViewport, ensureOpaqueColor, ensureSceneDepth, type RenderTargets } from './targets.ts';
@@ -29,6 +32,7 @@ import { bindDepthResolve, executeDepthResolve, type DepthResolvePass } from './
 import { PASS_GLASS, type PostChain } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
 import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
+import { encodeLines, type LineRenderer } from './line-pass.ts';
 
 /**
  * What asks a scene's frames to split the main pass. Test switches for now (viewer `split=1|depth|show`,
@@ -108,6 +112,10 @@ export interface ForwardPass {
   shown: GPUTextureView | null;
   /** Drawn after the blended items this frame (the scene's particles), set by the renderer; null: nothing. */
   late: LateDraws | null;
+  /** The scene's points and lines (SceneOptions.lines), set by the renderer each frame; null: none. */
+  lines: LineRenderer | null;
+  /** The line draws the last executeForwardPass encoded. */
+  lineDraws: number;
 }
 
 /** `clearAlpha`: 0 for a transparent canvas, whose scene starts uncovered. */
@@ -149,6 +157,7 @@ export function initForwardPass(timestampWrites: GPURenderPassTimestampWrites | 
     batches: [], pending: [],
     split: false, opaqueDepth: false, glassMips: null, skipBlended: false, timerMask: 0,
     targetsLayout: null, targetsSampler: null, targetsGroup: null, targetsView: null, depthResolve: null, shown: null, late: null,
+    lines: null, lineDraws: 0,
   };
 }
 
@@ -288,10 +297,13 @@ export function executeForwardPass(
   pass: ForwardPass, encoder: GPUCommandEncoder, world: StaticWorld, vis: ChunkVisibility, dyn: DynamicSet, dynResources: DrawResources,
   t: RenderTargets,
 ): number {
+  pass.lineDraws = 0;
   if (pass.split) return executeSplit(pass, encoder, world, vis, dyn, dynResources, t);
   const p = encoder.beginRenderPass(pass.desc);
   setSceneViewport(p, t); // dynamic resolution: draw into the rendered sub-rectangle (targets.ts)
   let triangles = encodeSolids(p, pass, world, vis, dyn, dynResources, pass.skipBlended ? dyn.glassStart : dyn.opaqueEnd);
+  // Translucent sets are blended items: a frame that skips those skips them.
+  if (pass.lines !== null) pass.lineDraws += encodeLines(pass.lines, p, pass.skipBlended ? 'opaque' : 'all');
   if (!pass.skipBlended) {
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
@@ -329,6 +341,7 @@ function executeSplit(
   setSceneViewport(a, t);
   // Part A ends where the glass begins: the glass reads opaqueColor, which part A makes.
   let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources, dyn.glassStart);
+  if (pass.lines !== null) pass.lineDraws += encodeLines(pass.lines, a, 'opaque');
   a.end();
   if (t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
   if (pass.glassMips !== null) executeGlassMipChain(pass.glassMips, encoder);
@@ -344,6 +357,7 @@ function executeSplit(
   if (!pass.skipBlended) {
     // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.
     triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources);
+    if (pass.lines !== null) pass.lineDraws += encodeLines(pass.lines, b, 'translucent');
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(b, pass, vis.blendCount);

@@ -33,7 +33,7 @@ nodeWorldPose(scene, handle, animInstance, joint, out, offset = 0) -> boolean   
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
 SceneOptions { dynamicCapacity? = 1024, maxInstances?, jointCapacity? = 1024, maxLights?, mergeStatics? = true, chunkSize? = 16,
   keepMergedSources? = false, lightCulling?: 'auto' | 'flat' | 'clustered', fog?: { color?, density? }, ambient?: HemisphereLight,
-  environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] } }
+  environment?: Environment, stretch?: boolean | (number | string)[], particles?: ParticleKindDesc[], pick?: { meshes: (number | string)[] }, lines? = false }
 StaticInstanceDesc { mesh; position?; rotation?; scale?: s | [sx, sy, sz]; materials?; tint?; lightMask?; castShadows?; morphWeights? }
 MaterialDesc { name?; baseColorFactor?: [r, g, b, a]; emissiveFactor?: [r, g, b]; roughnessFactor?; metallicFactor?;
   normalScale?; occlusionStrength?; alphaMode?: 'opaque' | 'mask' | 'blend' | 'additive'; alphaCutoff?; doubleSided?;
@@ -65,6 +65,8 @@ Scene.ambient: { sky = [1, 1, 1], ground = [1, 1, 1], intensity = 0, direction =
 Scene.particles: addEmitter(kind, opts?), removeEmitter(e, immediate?), setEmitterTransform/Position/Rate, stopEmitter, burst, attach/detachEmitter, timeScale
 Scene.addAnchor(x, y, z);  addInstanceAnchor(h, x, y, z);  setAnchorPosition(a, x, y, z);  removeAnchor(a)
 Scene.pick(ray, hit = createMeshHit()) -> boolean;  pickBytes   // SceneOptions.pick: { meshes }; hit: handle | staticIndex, mesh, submesh, triangle, t, point, normal, uv
+Scene.createLines(LinesDesc { kind: 'points' | 'segments' | 'strip'; positions; indices?; first?; count?; colors?; color? = [1, 1, 1, 1]; size? = 1 px; round? = true; joins? = true },
+  { world?, label?, fog? = true, pickable? = false }) -> LineSet { handle, desc, world, version, pointCount, segmentCount, visible, update(desc), setWorld(m), destroy() }   // SceneOptions.lines
 createAnchorElements(scene.anchors, cap?, thresh?);  bindAnchorElement(e, a, el);  rebindAnchorElement(e, idx, a);  applyAnchorElements(e)
 sceneColorForDisplay(out, srgb, toneMapper?, exposure?);  generateLut / neutralLut / neutralStrip / lutFromStrip / lutFromImage
 

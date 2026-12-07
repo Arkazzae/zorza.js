@@ -11,6 +11,9 @@
 //   states     an alpha-tested grille (double-sided), a blended veil over the panels, four spawned balls in
 //              one instanced draw with vertex colours, a skinned capsule that bends (joint palette; `jointPad`
 //              unused joints first place its palette that far into the joint table, which must not change the image)
+//   lines      with `lines`, points and lines (Scene.createLines): an opaque zigzag strip through the panels and under
+//              the veil, round and square dots, translucent segments over the panels, lines 0.5 and 1 px wide, a
+//              segment from behind the camera into the scene (clipped at the near plane) and a set turned by setWorld
 // No lights: unlit surfaces ignore them. Lit surfaces have their own fixture, scene=compat-lit (scene-compat-lit.ts).
 
 import * as mat34 from '../../src/core/math/mat34.ts';
@@ -40,7 +43,30 @@ function corners(size: number): Pixel {
   };
 }
 
-export async function buildCompatScene(jointPad = 0): Promise<DemoScene> {
+/** The `lines` sets: every shape, both blending paths, sub-pixel widths, near-plane clipping and a world matrix. */
+function addCompatLines(scene: Scene): void {
+  // Opaque: a zigzag strip in front of the panels, passing under the veil (blended over it) at x < −0.5.
+  const zig: number[] = [];
+  for (let i = 0; i <= 8; i++) zig.push(-3.2 + i * 0.8, i % 2 === 0 ? 0.45 : 1.55, 0.45);
+  scene.createLines({ kind: 'strip', positions: zig, color: [1, 0.85, 0.1, 1], size: 4 }, { label: 'zigzag' });
+  // Dots along the floor: round ones with a colour each, square ones.
+  const dots: number[] = [], colors: number[] = [];
+  for (let i = 0; i < 7; i++) { dots.push(-3 + i, 0.05, 2.6); colors.push(i / 6, 1 - i / 6, 0.5, 1); }
+  scene.createLines({ kind: 'points', positions: dots, colors, size: 10 }, { label: 'round dots' });
+  scene.createLines({ kind: 'points', positions: dots, indices: [1, 3, 5], size: 6, round: false, color: [0.1, 0.1, 0.1, 1] }, { label: 'square dots' });
+  // Translucent: two crossing bands over the panels, then hairlines of 1 and 0.5 px over the floor.
+  scene.createLines({ kind: 'segments', positions: [-3, 0.3, 0.2, 2.6, 1.8, 0.2, -3, 1.8, 0.2, 2.6, 0.3, 0.2], color: [0.2, 1, 0.6, 0.5], size: 7 }, { label: 'bands' });
+  scene.createLines({ kind: 'segments', positions: [-3, 0.02, 3.2, 3, 0.02, 3.2], size: 1 }, { label: 'hairline' });
+  scene.createLines({ kind: 'segments', positions: [-3, 0.02, 3.5, 3, 0.02, 3.5], size: 0.5 }, { label: 'half pixel' });
+  // From behind the shot camera (z 6.5) down into the scene: only the part in front of the near plane draws.
+  scene.createLines({ kind: 'segments', positions: [0.6, 1.9, 8, -0.4, 0.2, 1.5], color: [1, 0.2, 0.9, 1], size: 3 }, { label: 'through the eye' });
+  // A unit square turned 45° about Z and lifted, by its world matrix.
+  const square = scene.createLines({ kind: 'strip', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0], size: 2, color: [1, 1, 1, 1] }, { label: 'square' });
+  const c = Math.SQRT1_2;
+  square.setWorld([0.5 * c, 0.5 * c, 0, 0, -0.5 * c, 0.5 * c, 0, 0, 0, 0, 0.5, 0, 2.2, 1.9, 0.6, 1]);
+}
+
+export async function buildCompatScene(jointPad = 0, lines = false): Promise<DemoScene> {
   const c = contentBuilder();
   const [tCorners, tGrid, tGrille, tFloor] = (await Promise.all([
     bitmapTexture('corners', 'baseColor', 256, corners(256)),
@@ -93,7 +119,7 @@ export async function buildCompatScene(jointPad = 0): Promise<DemoScene> {
 
   return {
     content: finishContent(c),
-    options: { dynamicCapacity: 16, stretch: ['corners'] },
+    options: { dynamicCapacity: 16, stretch: ['corners'], lines },
     envIntensity: 1,
     exposure: 1,
     orbit: { yaw: 0, pitch: 0.2, distance: 6.6, target: [0, 0.9, 0] },
@@ -110,6 +136,7 @@ export async function buildCompatScene(jointPad = 0): Promise<DemoScene> {
       const near = scene.spawn(cube);
       scene.setPosition(near, 0.22, 1.86, 5.95);
       scene.setScale(near, 0.12, 0.12, 0.12);
+      if (lines) addCompatLines(scene);
     },
     update(scene: Scene, t: number) {
       rotZAbout(j1, 0.4 * Math.sin(t * 1.5), 1.2 * 0.25);

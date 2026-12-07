@@ -1,8 +1,8 @@
 // The WebGL 2 renderer (docs/development/plan-0.6.0.md, milestones 3 and 4) behind the engine's RenderBackend
 // interface. A frame does on GL what renderer.ts renderFrame does on WebGPU for the content gl/scene.ts accepts:
 // the same camera update and frame uniform, the same dynamic set prepare (cull, sort, draw list, uploads through
-// the set's GL stores), then one pass over the draw list into a scene-linear target and the output pass to the
-// canvas. Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
+// the set's GL stores), then one pass over the draw list into a scene-linear target, with the scene's points and
+// lines (gl/lines.ts) between its opaque and blended items, and the output pass to the canvas. Depth is reverse-Z as on WebGPU: cleared to 0, tested greater-or-equal, with the vertex stages turning
 // WebGPU's clip depth into GL's (shaders/gl/common.glsl.ts glClip).
 //
 // Lit surfaces take the scene's lights (the flat walk) and the default studio environment, whose cube and the
@@ -57,6 +57,7 @@ import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
 import { createGlBloom, deleteGlBloom, drawGlBloom, fitGlBloom, type GlBloom } from './bloom.ts';
 import { createGlDof, deleteGlDof, drawGlDof, fitGlDof, type GlDof } from './dof.ts';
+import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import { bindVao, buildGlScene, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
@@ -606,7 +607,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, (sh.atlas ?? emptyAtlas).handle);
       gl.bindSampler(UNIT_SHADOW, shadowSampler);
-      const triangles = drawList(scene, 0, dyn.list.count);
+      // Opaque and masked surfaces, the scene's points and lines (opaque sets, then translucent ones), blended surfaces.
+      let triangles = drawList(scene, 0, dyn.opaqueEnd);
+      let lineDraws = 0;
+      if (scene.lines !== null) {
+        gl.disable(gl.CULL_FACE); // the quads face the screen: neither side is culled
+        lineDraws = encodeGlLines(scene.lines);
+      }
+      triangles += drawList(scene, dyn.opaqueEnd, dyn.list.count);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
@@ -664,7 +672,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       stats.uploadBytes = uploadBytes;
       stats.width = w; stats.height = h;
       stats.dynamicDraws = dyn.list.count;
-      stats.drawCalls = dyn.list.count;
+      stats.drawCalls = dyn.list.count + lineDraws;
       stats.dynamicTriangles = triangles;
       stats.triangles = triangles + shadowTriangles;
       stats.shadowViews = sh.viewCount;
@@ -739,6 +747,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           writeGlTable(gl, scene.jointTable, 0, joints.buffer, 0, joints.byteLength);
         });
       },
+      createLines: (scene, desc, options) => createGlLineSet(scene.lines!, desc, options),
       renderFrame,
       finishFrameStats(clock) {
         stats.frame = clock.frame;
@@ -750,6 +759,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (!record.lost) for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
         scene.vaos.fill(null);
         deleteGlShadows(scene.shadows, record.lost);
+        if (scene.lines !== null) destroyGlLineRenderer(scene.lines);
         releaseScope(scene.mem);
       },
       release() {

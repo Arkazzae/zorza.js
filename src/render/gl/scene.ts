@@ -41,6 +41,7 @@ import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
 import { ensureVariant, unsupportedFeatures, type GlPrograms, type GlVariant } from './programs.ts';
+import { createGlLineRenderer, type GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
@@ -108,6 +109,8 @@ export interface GlRenderScene {
   readonly ambient: Ambient;
   readonly ambientCube: GlAmbientCube;
   effects: null;
+  /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
+  readonly lines: GlLineRenderer | null;
   /** The variants by number, as the WebGPU scene's pipelines (Scene.setMaterial checks a variant exists). */
   readonly dynamicResources: { readonly pipelines: readonly (GlVariant | undefined)[] };
   readonly meshCount: number;
@@ -321,6 +324,9 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
   const shadows = createGlShadows(host.record, mem, host.knobs, lights);
   bindGlShadows(host.record, mem, shadows, dynamic, arena, spawned, host.maxTableRows);
+  const ambientCube = createGlAmbientCube(host.record, mem);
+  // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
+  const lines = opts.lines === true ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed) : null;
 
   return {
     backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights, shadows,
@@ -328,7 +334,7 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog: null, ambient: createAmbient(opts.ambient),
-    ambientCube: createGlAmbientCube(host.record, mem), effects: null,
+    ambientCube, effects: null, lines,
     dynamicResources: { pipelines: host.programs.variants },
     meshCount: content.meshes.length, staticInstanceCount: content.statics.length, lightmapLayers: 0,
     buildMs: performance.now() - t0,

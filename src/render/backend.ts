@@ -17,6 +17,8 @@ import type { Environment, EnvironmentOptions, EnvironmentSource } from './envir
 import type { Fog } from './fog.ts';
 import type { JointState } from './joints.ts';
 import type { LightList } from './lights.ts';
+import type { LineSet, LineSetOptions } from './line-pass.ts';
+import type { LinesDesc } from './lines.ts';
 import type { MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ColorLut } from './post-lut.ts';
@@ -39,6 +41,8 @@ export interface SceneCore extends JointState {
   readonly clearColor: Float64Array;
   readonly fog: Fog | null;
   readonly ambient: Ambient;
+  /** Its points and lines (SceneOptions.lines): the live sets, in creation order, as picking walks them; else null. */
+  readonly lines: { readonly sets: readonly LineSet[] } | null;
   /** The forward variants by number (Scene.setMaterial checks the one it needs exists). */
   readonly dynamicResources: { readonly pipelines: ArrayLike<unknown> };
   exposure: number;
@@ -66,6 +70,8 @@ export interface RenderBackend<S extends SceneCore = SceneCore> {
   createScene(content: SceneContent, options?: SceneOptions): Promise<S>;
   /** Scene.allocateJoints: hands out `count` joints, growing the scene's palette on the GPU when needed. */
   allocateJoints(scene: S, count: number): number;
+  /** Scene.createLines, on a scene created with SceneOptions.lines (the engine checks that first). */
+  createLines(scene: S, desc: LinesDesc, options?: LineSetOptions): LineSet;
   /** Renders one frame of `scene` from `camera` into the canvas. Allocation-free. */
   renderFrame(scene: S, camera: Camera, t: FrameTime, output?: RenderOutputOverride): void;
   /** Closes the frame's stats after the engine has filled its CPU times. */

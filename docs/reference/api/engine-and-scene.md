@@ -50,7 +50,7 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 
 `createEngine(canvas, { backend })` starts WebGPU by default. `'webgl2'` starts the WebGL 2 renderer, and `'auto'` tries WebGPU first, including a software adapter, then falls back to WebGL 2 if WebGPU fails before it takes the canvas. A forced backend either starts or throws an error that gives the reason. A canvas keeps the first context type it is given, so to retry with a different backend, create a new canvas.
 
-The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materials (opaque, alpha-tested and blended, with base colour, normal, ORM and emissive textures and their placements, and vertex colours) on static and skinned meshes, including per-axis and mirrored instance scale. Lit surfaces receive every point, spot and directional light, with layers and channels and their shadow maps (spot, point and cascaded directional, as on WebGPU, from the same atlas layout, with the same filtering and biases; no static cache, so a view is redrawn whole when anything in it changes), the hemisphere ambient light and the default studio environment. It renders at the tier's render scale, `renderScale` or dynamic resolution, which on WebGL 2 follows the frame time, as on WebGPU without timestamp queries. Its post passes read the same post uniform as WebGPU's: depth of field, bloom and auto exposure (with `EXT_color_buffer_float`; depth of field on the tiers that allow it), then the upscaling with sharpening, exposure, tone mapping, the colour LUT (`setColorLut`), vignette, grain, dither and the debug ramp. Without `EXT_color_buffer_float` the scene target is 8-bit, and values above 1 are kept by a reversible range compression; blended surfaces then composite in that compressed range, which shifts a veil's colour slightly. `createScene` rejects content it cannot draw yet and names the material or option and the backend: `KHR_materials_specular`, glass, fog, particles, morph targets, secondary UVs, animated base colour placements, additive materials, lightmaps and custom environments. `createEnvironment` throws the same way. Post settings it does not apply (depth of field, bloom and auto exposure on the 8-bit target) are reported once through `onError`. Its per-scene tables (instances, joints, materials, lights) are textures with rows of 1 024 texels, at most `MAX_TEXTURE_SIZE` rows. The joint table takes 3 texels a joint and doubles its size when it grows. An `allocateJoints` that would take it past that limit throws and names the table, and the scene keeps the joints it had.
+The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materials (opaque, alpha-tested and blended, with base colour, normal, ORM and emissive textures and their placements, and vertex colours) on static and skinned meshes, including per-axis and mirrored instance scale, and [points and lines](#points-and-lines). Lit surfaces receive every point, spot and directional light, with layers and channels and their shadow maps (spot, point and cascaded directional, as on WebGPU, from the same atlas layout, with the same filtering and biases; no static cache, so a view is redrawn whole when anything in it changes), the hemisphere ambient light and the default studio environment. It renders at the tier's render scale, `renderScale` or dynamic resolution, which on WebGL 2 follows the frame time, as on WebGPU without timestamp queries. Its post passes read the same post uniform as WebGPU's: depth of field, bloom and auto exposure (with `EXT_color_buffer_float`; depth of field on the tiers that allow it), then the upscaling with sharpening, exposure, tone mapping, the colour LUT (`setColorLut`), vignette, grain, dither and the debug ramp. Without `EXT_color_buffer_float` the scene target is 8-bit, and values above 1 are kept by a reversible range compression; blended surfaces then composite in that compressed range, which shifts a veil's colour slightly. `createScene` rejects content it cannot draw yet and names the material or option and the backend: `KHR_materials_specular`, glass, fog, particles, morph targets, secondary UVs, animated base colour placements, additive materials, lightmaps and custom environments. `createEnvironment` throws the same way. Post settings it does not apply (depth of field, bloom and auto exposure on the 8-bit target) are reported once through `onError`. Its per-scene tables (instances, joints, materials, lights) are textures with rows of 1 024 texels, at most `MAX_TEXTURE_SIZE` rows. The joint table takes 3 texels a joint and doubles its size when it grows. An `allocateJoints` that would take it past that limit throws and names the table, and the scene keeps the joints it had.
 
 ### `SceneOptions`
 
@@ -68,6 +68,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `particles` | none | `readonly ParticleKindDesc[]` enables `scene.particles` |
 | `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
 | `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](#mesh-picking) |
+| `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](#points-and-lines) |
 
 ### Fog
 
@@ -108,6 +109,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `attach`, `detach`, `setAttachmentOffset`, `parentOf` | hierarchy management | `offset` accepts `{ position?, euler?, quaternion?, scale? }` or a packed array. `setAttachmentOffset` replaces the local transform. Max depth `MAX_ATTACH_DEPTH` (`8`) |
 | `addAnchor`, `addInstanceAnchor`, `setAnchorPosition`, `removeAnchor`, `anchors` | HTML anchor management | See [Anchors](#anchors) |
 | `pick`, `pickBytes` | `(ray, hit: MeshHit) => boolean`, `number` | Nearest triangle of a mesh in `SceneOptions.pick` along a ray; CPU bytes held for it. See [Mesh picking](#mesh-picking) |
+| `createLines` | `(desc: LinesDesc, options?: LineSetOptions) => LineSet` | World-space points, segments or a strip drawn at sizes in output pixels (`SceneOptions.lines`). See [Points and lines](#points-and-lines) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
@@ -137,6 +139,40 @@ canvas.addEventListener('pointerdown', (e) => {
 - Instances are placed as they are drawn, with per-axis scale and mirrors (`SceneOptions.stretch`). A pick reads the transforms as they are now, so it sees `setTransform`, `setVisible` and `despawn` at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
 - The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the listed meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
+
+### Points and lines
+
+`SceneOptions.lines` lets a scene draw world-space points, independent segments and connected strips. `scene.createLines(desc, options)` adds a set and returns it live:
+
+```ts
+const scene = await engine.createScene(content, { lines: true });
+const route = scene.createLines({ kind: 'strip', positions: [0, 0, 0, 4, 0, 0, 4, 0, 3], color: [1, 0.8, 0.2, 1], size: 3 });
+const marks = scene.createLines({ kind: 'points', positions: waypoints, size: 8, round: false });
+route.update({ kind: 'strip', positions: next, size: 3 }); // a new path
+marks.visible = false;
+```
+
+| `LinesDesc` field | Default | Meaning |
+| --- | --- | --- |
+| `kind` | required | `'points'` (each vertex of the range), `'segments'` (pairs of them) or `'strip'` (each vertex joined to the next) |
+| `positions` | required | `x, y, z` per vertex, in the set's model space |
+| `indices` | none | Vertex indices of the draw; without them the vertices are taken in order |
+| `first`, `count` | `0`, the rest | The draw range: entries of `indices`, or vertices |
+| `colors` | none | Linear RGBA per vertex, multiplied by `color` |
+| `color` | `[1, 1, 1, 1]` | Linear RGBA of the whole set |
+| `size` | `1` | Point size or line width in output pixels, at any render scale |
+| `round` | `true` | Points: round dots, or squares when false |
+| `joins` | `true` | Strips: a round join at each inner vertex, so a wide strip has no notch where it turns |
+
+`LineSetOptions` takes `world` (a column-major 4 × 4 model-to-world matrix, default identity), `label`, `fog` (`false` keeps the set clear of the scene's fog) and `pickable` (default `false`). A `LineSet` has `update(desc)`, `setWorld(matrix)`, `visible` and `destroy()`, and reports `pointCount` and `segmentCount` (a strip's joins count as points), a `handle` unique in the scene, `desc`, `world` and a `version` that each update bumps. Destroying the scene frees its sets.
+
+- Sizes are in output pixels whatever the render scale, and an edge keeps the share of each pixel it covers, so a thin line keeps its weight.
+- Sets test depth against the scene's surfaces. A set whose `color` and `colors` alphas are all 1 is opaque: it draws after the opaque and alpha-tested surfaces and writes depth. Any lower alpha makes it translucent: it draws premultiplied after the opaque sets, without writing depth, and before the blended surfaces. Turn `joins` off on a translucent strip, whose joins would blend twice.
+- A segment that crosses the near plane draws only its part in front of the camera.
+- `stats.drawCalls` counts a draw per visible set and shape.
+- A pack's `lines(model)` gives each set of a glTF model's points and lines in the same description (see [Packs](packs.md)).
+- Both backends draw the same marks. WebGL 2 has no fog yet, so `fog` changes nothing there. On its 8-bit profile the colours are written in the target's compressed range, as surfaces are.
+- A bad description throws an `EngineError` that names the set and what is wrong, and an update that throws leaves the set as it was. `createLines` throws in a scene created without `SceneOptions.lines`.
 
 ## Camera and Orbit camera
 

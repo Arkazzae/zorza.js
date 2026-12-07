@@ -227,12 +227,19 @@ export function createLineSet(lr: LineRenderer, desc: LinesDesc, options: LineSe
   return set;
 }
 
-/** Encodes every visible set of `lr`: the opaque ones, then the translucent ones. Returns the draws. Allocation-free. */
-export function encodeLines(lr: LineRenderer, pass: GPURenderPassEncoder): number {
+/** Which of a scene's sets encodeLines draws: every one (opaque first), or only the opaque or the translucent ones. */
+export type LinePhase = 'all' | 'opaque' | 'translucent';
+
+/**
+ * Encodes every visible set of `lr` in `phase`: the opaque ones, then the translucent ones. A main pass split around
+ * the glass (forward-pass.ts) draws the opaque sets in its first part, so the glass shows them, and the translucent
+ * ones in its second, over the glass. Returns the draws. Allocation-free.
+ */
+export function encodeLines(lr: LineRenderer, pass: GPURenderPassEncoder, phase: LinePhase = 'all'): number {
   if (lr.sets.length === 0) return 0;
   pass.setBindGroup(0, lr.target.frameGroup);
   let draws = 0;
-  for (let k = 0; k < 2; k++) {
+  for (let k = phase === 'translucent' ? 1 : 0; k < (phase === 'opaque' ? 1 : 2); k++) {
     for (let i = 0; i < lr.sets.length; i++) draws += (lr.sets[i] as LineSet & { encode(p: GPURenderPassEncoder, o: boolean): number }).encode(pass, k === 0);
   }
   return draws;

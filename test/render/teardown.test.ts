@@ -397,6 +397,7 @@ test('a destroyed scene: every handle dead, every call a no-op or an EngineError
       freeJoints: [[256, 4], { returns: undefined }], markJoints: [[256, 4], { returns: undefined }],
       setAnchorPosition: [[anchor, 1, 1, 1], { returns: undefined }], removeAnchor: [[anchor], { returns: undefined }],
       pick: [[new Float32Array(6), {}], { returns: false }], pickBytes: [[], { returns: 0 }],
+      createLines: [[{ kind: 'points', positions: [0, 0, 0] }], { throws: true }],
       destroy: [[], { returns: undefined }],
     };
     assert.deepEqual(Object.keys(scene).filter((k) => !(k in expect)), [], 'Scene properties without a stated behaviour after destroy');

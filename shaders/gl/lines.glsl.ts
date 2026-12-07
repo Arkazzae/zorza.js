@@ -90,7 +90,7 @@ void main() {
 }
 `;
 
-function fragment(round: boolean): string {
+function fragment(round: boolean, rangeCompressed: boolean): string {
   return `${GLSL_HEADER}
 in vec4 v_color;
 in vec3 v_offsetW;
@@ -110,12 +110,18 @@ void main() {
     : 'cover = band(offset.x, v_half) * (offset.y == 0.0 ? 1.0 : band(offset.y, v_half));'}
   if (cover <= 0.0) { discard; }
   float a = max(v_color.a, 0.0) * cover;
-  fragColor = vec4(v_color.rgb * a, a);
+  vec3 color = v_color.rgb;${rangeCompressed ? `
+  // The 8-bit scene target holds c / (1 + max(c)), as the forward text writes it (forward.glsl.ts RANGE_COMPRESSED).
+  color /= 1.0 + max(color.r, max(color.g, color.b));` : ''}
+  fragColor = vec4(color * a, a);
 }
 `;
 }
 
-/** The vertex and fragment text of a shape's program. */
-export function linesGlsl(shape: GlLineShape): { vertex: string; fragment: string } {
-  return { vertex: shape === 'segment' ? SEGMENT_VERTEX : POINT_VERTEX, fragment: fragment(shape === 'round') };
+/**
+ * The vertex and fragment text of a shape's program. `rangeCompressed`: the scene target is 8-bit and holds
+ * c / (1 + max(c)) (no EXT_color_buffer_float), so the colour is written in that range before it is premultiplied.
+ */
+export function linesGlsl(shape: GlLineShape, rangeCompressed = false): { vertex: string; fragment: string } {
+  return { vertex: shape === 'segment' ? SEGMENT_VERTEX : POINT_VERTEX, fragment: fragment(shape === 'round', rangeCompressed) };
 }

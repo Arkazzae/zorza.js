@@ -4,6 +4,7 @@
 
 import { destroyGpu, type Gpu } from '../gpu/gpu.ts';
 import type { RenderBackend } from './backend.ts';
+import { createLineSet } from './line-pass.ts';
 import { setColorLut } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
 import {
@@ -28,6 +29,7 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     setColorLut: (lut) => setColorLut(r.device, r.mem, r.post, lut),
     createScene: (content, options) => createRenderScene(r, content, options),
     allocateJoints: (scene, count) => allocateJoints(r, scene, count),
+    createLines: (scene, desc, options) => createLineSet(scene.lines!, desc, options),
     renderFrame: (scene, camera, t, output) => renderFrame(r, scene, camera, t, output),
     finishFrameStats: (clock) => finishFrameStats(r, clock),
     releaseScene: (scene) => releaseRenderScene(r, scene),
