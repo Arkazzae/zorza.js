@@ -36,6 +36,7 @@ export const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   'KHR_materials_volume',
   'KHR_materials_ior',
   'KHR_materials_dispersion',
+  'KHR_materials_clearcoat',
   'KHR_materials_unlit',
   'KHR_mesh_quantization',
   'EXT_texture_webp',

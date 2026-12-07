@@ -14,6 +14,7 @@ import type {
   TocMaterial,
   TocSampler,
   TocSpecular,
+  TocClearcoat,
   TocGlass,
   TocTexture,
   TocTextureVariant,
@@ -22,7 +23,7 @@ import type {
   Vec3,
   Vec4,
 } from '../../src/asset/pack-format.ts';
-import { bakeFor, placeMaterialUv, slotRefs, type UvSlot } from '../../src/asset/texture-transform.ts';
+import { bakeFor, hasNormalMap, placeMaterialUv, slotRefs, type UvSlot } from '../../src/asset/texture-transform.ts';
 import { placeMaterialSampler } from '../../src/asset/texture-sampler.ts';
 import type { UvPlacement } from '../../src/asset/texture-transform.ts';
 import { GlbError, bufferViewBytes } from './glb.ts';
@@ -69,7 +70,8 @@ export class ImageTable {
 export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace {
   // The specular weight is read from A, which an sRGB texture leaves linear: the reader draws both specular slots from the sRGB texture.
   const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor');
-  const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness' || u === 'transmission' || u === 'thickness');
+  const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness' || u === 'transmission' || u === 'thickness'
+    || u === 'clearcoat' || u === 'clearcoatRoughness' || u === 'clearcoatNormal');
   return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
 }
 
@@ -208,7 +210,7 @@ function finiteVec(v: unknown, n: number): v is number[] {
 
 const SUPPORTED_MATERIAL_EXTENSIONS = new Set([
   'KHR_materials_emissive_strength', 'KHR_materials_unlit', 'KHR_materials_specular',
-  'KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_dispersion',
+  'KHR_materials_ior', 'KHR_materials_transmission', 'KHR_materials_volume', 'KHR_materials_dispersion', 'KHR_materials_clearcoat',
 ]);
 
 interface MaterialContext {
@@ -304,6 +306,45 @@ function specularOf(ctx: MaterialContext, ext: any, unlit: boolean, where: strin
     colorFactor: [...colorFactor] as Vec3,
     texture: textureRef(ctx, ext.specularTexture, 'specular', `${where} specularTexture`),
     colorTexture: textureRef(ctx, ext.specularColorTexture, 'specularColor', `${where} specularColorTexture`),
+  };
+}
+
+/**
+ * KHR_materials_clearcoat of a glTF material, its defaults filled in; null without it, and for a factor of zero,
+ * which turns the layer off (its textures are then not stored for it). The extension must not be used with
+ * KHR_materials_unlit, so on an unlit material it is dropped with a warning. Strength is read in R of
+ * clearcoatTexture, roughness in G of clearcoatRoughnessTexture; every coat texture is linear.
+ */
+function clearcoatOf(ctx: MaterialContext, ext: any, unlit: boolean, where: string): TocClearcoat | null {
+  if (ext === undefined) return null;
+  const { glb } = ctx;
+  const fail = (msg: string): never => {
+    throw new GlbError(`${glb.file}: ${where}: KHR_materials_clearcoat ${msg}`);
+  };
+  if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) fail('is not an object');
+  if (unlit) {
+    ctx.warn(`${glb.file}: ${where} has KHR_materials_clearcoat and KHR_materials_unlit, which the extension excludes; drawn unlit, without the coat`);
+    return null;
+  }
+  const unit = (v: unknown, key: string): number => {
+    if (v === undefined) return 0;
+    if (typeof v !== 'number' || !Number.isFinite(v)) fail(`${key} is not a finite number`);
+    if ((v as number) < 0 || (v as number) > 1) fail(`${key} is ${v as number}, not in [0, 1]`);
+    return v as number;
+  };
+  const factor = unit(ext.clearcoatFactor, 'clearcoatFactor');
+  const roughnessFactor = unit(ext.clearcoatRoughnessFactor, 'clearcoatRoughnessFactor');
+  const normalInfo = ext.clearcoatNormalTexture;
+  const normalScale = normalInfo?.scale ?? 1;
+  if (typeof normalScale !== 'number' || !Number.isFinite(normalScale)) fail('clearcoatNormalTexture.scale is not a finite number');
+  if (factor === 0) return null;
+  return {
+    factor,
+    roughnessFactor,
+    texture: textureRef(ctx, ext.clearcoatTexture, 'clearcoat', `${where} clearcoatTexture`),
+    roughnessTexture: textureRef(ctx, ext.clearcoatRoughnessTexture, 'clearcoatRoughness', `${where} clearcoatRoughnessTexture`),
+    normalTexture: textureRef(ctx, normalInfo, 'clearcoatNormal', `${where} clearcoatNormalTexture`),
+    normalScale,
   };
 }
 
@@ -418,6 +459,7 @@ export function buildMaterial(
   const occlusionRef = textureRef(ctx, m.occlusionTexture, 'occlusion', `${where} occlusionTexture`);
   const mrRef = textureRef(ctx, pbr.metallicRoughnessTexture, 'metallicRoughness', `${where} metallicRoughnessTexture`);
   const specular = specularOf(ctx, m.extensions?.KHR_materials_specular, unlit, where);
+  const clearcoat = clearcoatOf(ctx, m.extensions?.KHR_materials_clearcoat, unlit, where);
   const occlusion = withChannel(occlusionRef, 'r');
   const roughness = withChannel(mrRef, 'g');
   const metallic = withChannel(mrRef, 'b');
@@ -455,6 +497,7 @@ export function buildMaterial(
     ...(specular ? { specular } : {}),
     ...(ior !== 1.5 ? { ior } : {}),
     ...(glass ? { glass } : {}),
+    ...(clearcoat ? { clearcoat } : {}),
   };
   // Texture transforms: the packer bakes what a scale and an offset cannot express, and says here
   // what the renderer will not show as the file asks (the reader says it again at load).
@@ -468,5 +511,5 @@ export function buildMaterial(
   for (const note of uv.notes) warn(`${glb.file}: ${where}: ${note}`);
   // Samplers are kept per texture as the file gives them; the renderer binds one per material (the reader says it again at load).
   for (const note of placeMaterialSampler(material).notes) warn(`${glb.file}: ${where}: ${note}`);
-  return { material, normalMapped: normalTexture !== null, uv };
+  return { material, normalMapped: hasNormalMap(material), uv };
 }

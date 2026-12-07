@@ -1,12 +1,13 @@
 // KHR_animation_pointer channels that move a texture transform (ARCHITECTURE §8, Material animation; owner decision
 // 23). A channel whose pointer is the offset, rotation or scale of the KHR_texture_transform of a texture slot the pack
-// keeps (base colour, normal, metallic-roughness as the ORM slot, emissive, the two KHR_materials_specular textures)
-// becomes a material channel of its animation's clip (pack-format CLIP_PATH_TEXTURE_*); any other pointer is left out
-// with a warning naming the animation and the pointer. The slots such channels move are never baked into the UVs
+// keeps (base colour, normal, metallic-roughness as the ORM slot, emissive, the two KHR_materials_specular textures,
+// transmission and thickness) becomes a material channel of its animation's clip (pack-format CLIP_PATH_TEXTURE_*); any
+// other pointer is left out with a warning naming the animation and the pointer. The KHR_materials_clearcoat textures
+// are among those left out: a clip target names a slot the renderer draws (TocTargetSlot), and the coat is not one yet. The slots such channels move are never baked into the UVs
 // (texture-transform.ts bakeFor), so the packer reads them before it builds the materials.
 
 import { CLIP_PATH_TEXTURE_OFFSET, CLIP_PATH_TEXTURE_ROTATION, CLIP_PATH_TEXTURE_SCALE } from '../../src/asset/pack-format.ts';
-import type { UvSlot } from '../../src/asset/texture-transform.ts';
+import type { TocTargetSlot } from '../../src/asset/pack-format.ts';
 import { GlbError } from './glb.ts';
 import type { Glb } from './glb.ts';
 
@@ -16,7 +17,7 @@ export const ANIMATION_POINTER_EXTENSION = 'KHR_animation_pointer';
 export interface PointerChannel {
   /** glTF material index. */
   material: number;
-  slot: UvSlot;
+  slot: TocTargetSlot;
   /** CLIP_PATH_TEXTURE_OFFSET, _ROTATION or _SCALE. */
   path: number;
   /** 0 step, 1 linear, 2 cubicspline. */
@@ -27,7 +28,7 @@ export interface PointerChannel {
 }
 
 /** JSON pointer of a texture slot inside a material, as KHR_animation_pointer writes it, and the renderer's slot. */
-const SLOT_POINTERS: readonly [string, UvSlot][] = [
+const SLOT_POINTERS: readonly [string, TocTargetSlot][] = [
   ['pbrMetallicRoughness/baseColorTexture', 'baseColor'],
   ['normalTexture', 'normal'],
   ['pbrMetallicRoughness/metallicRoughnessTexture', 'orm'],
@@ -43,7 +44,7 @@ const PROPERTIES: Record<string, number> = {
 const INTERPOLATIONS: Record<string, number> = { STEP: 0, LINEAR: 1, CUBICSPLINE: 2 };
 
 /** The material, slot and path code a pointer names, or null when it is not a texture transform the pack keeps. */
-export function parseTexturePointer(pointer: string): { material: number; slot: UvSlot; path: number } | null {
+export function parseTexturePointer(pointer: string): { material: number; slot: TocTargetSlot; path: number } | null {
   const m = /^\/materials\/(\d+)\/(.+)\/extensions\/KHR_texture_transform\/(offset|rotation|scale)$/.exec(pointer);
   if (m === null) return null;
   const slot = SLOT_POINTERS.find(([p]) => p === m[2]);
@@ -91,8 +92,8 @@ export function readPointerChannels(glb: Glb, warn: (m: string) => void): Pointe
 }
 
 /** The slots each glTF material's transforms are animated on, over every animation of the file. */
-export function animatedSlotsOf(channels: readonly PointerChannel[][]): Map<number, Set<UvSlot>> {
-  const out = new Map<number, Set<UvSlot>>();
+export function animatedSlotsOf(channels: readonly PointerChannel[][]): Map<number, Set<TocTargetSlot>> {
+  const out = new Map<number, Set<TocTargetSlot>>();
   for (const list of channels) {
     for (const c of list) {
       let slots = out.get(c.material);

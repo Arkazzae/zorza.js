@@ -603,8 +603,17 @@ export interface TocMorph {
 /**
  * 'specular' and 'specularColor' are KHR_materials_specular's textures, read in A and in RGB (sRGB); they
  * appear only in packs with that extension. An image used for either is drawn from its sRGB texture.
+ * 'clearcoat', 'clearcoatRoughness' and 'clearcoatNormal' are KHR_materials_clearcoat's, read in R, in G and as a
+ * normal map, all linear; they appear only in packs with a coat.
  */
-export type TextureUsage = 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness';
+export type TextureUsage =
+  | 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'
+  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal';
+/** Every TextureUsage, in the order of the type. */
+export const TEXTURE_USAGES: readonly TextureUsage[] = [
+  'baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness',
+  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal',
+];
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
 
@@ -717,6 +726,25 @@ export interface TocSpecular {
   colorTexture: TocTextureRef | null;
 }
 
+/**
+ * KHR_materials_clearcoat as the file gives it (the extension's defaults filled in), kept only for a coat: a factor
+ * of zero turns the layer off, and such a material is packed without it.
+ */
+export interface TocClearcoat {
+  /** clearcoatFactor, in (0, 1]. */
+  factor: number;
+  /** clearcoatRoughnessFactor (0 when absent), in [0, 1]. */
+  roughnessFactor: number;
+  /** clearcoatTexture: the coat's strength, in R. */
+  texture: TocTextureRef | null;
+  /** clearcoatRoughnessTexture: the coat's roughness, in G. */
+  roughnessTexture: TocTextureRef | null;
+  /** clearcoatNormalTexture: the coat's own normal map; without one the coat is not normal-mapped, whatever the base is. */
+  normalTexture: TocTextureRef | null;
+  /** clearcoatNormalTexture.scale (1 when absent). */
+  normalScale: number;
+}
+
 /** Transmission and volume properties. An omitted attenuation distance means infinity. */
 export interface TocGlass {
   transmissionFactor: number;
@@ -762,6 +790,8 @@ export interface TocMaterial {
   specular?: TocSpecular;
   ior?: number;
   glass?: TocGlass;
+  /** KHR_materials_clearcoat; written only when the material has a coat, so other packs keep their bytes. */
+  clearcoat?: TocClearcoat;
   /**
    * What the packer already applied to the uv0 of every part it packed with this material:
    * uv0 = matrix · TEXCOORD_<texCoord>, matrix = [a, b, c, d] (u' = a·u + b·v, v' = c·u + d·v).
@@ -1371,8 +1401,7 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     int(t.width, `${p}.width`, 0, 1 << 16);
     int(t.height, `${p}.height`, 0, 1 << 16);
     const colorSpace = oneOf(t.colorSpace, `${p}.colorSpace`, ['srgb', 'linear', 'both'] as const);
-    const usages: readonly TextureUsage[] = ['baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness'];
-    const used = arr(t.usages, `${p}.usages`).map((u, j) => oneOf(u, `${p}.usages[${j}]`, usages));
+    const used = arr(t.usages, `${p}.usages`).map((u, j) => oneOf(u, `${p}.usages[${j}]`, TEXTURE_USAGES));
     str(t.hash, `${p}.hash`);
     const formats = new Set<string>();
     for (let j = 0; j < variants.length; j++) {
@@ -1381,8 +1410,9 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       const format = oneOf(v.format, `${pv}.format`, TEXTURE_BLOCK_FORMATS);
       if (formats.has(format)) fail(`${pv}.format`, `${format} is given twice`);
       formats.add(format);
-      // A variant serves a use the texture has: sRGB colour, linear data, or a normal map's X and Y.
-      if (format === 'bc7-rgba-unorm-srgb' ? colorSpace === 'linear' : format === 'bc7-rgba-unorm' ? colorSpace === 'srgb' : !used.includes('normal')) {
+      // A variant serves a use the texture has: sRGB colour, linear data, or a normal map's X and Y (the base's or the coat's).
+      const normalMap = used.includes('normal') || used.includes('clearcoatNormal');
+      if (format === 'bc7-rgba-unorm-srgb' ? colorSpace === 'linear' : format === 'bc7-rgba-unorm' ? colorSpace === 'srgb' : !normalMap) {
         fail(`${pv}.format`, `${format} does not serve a texture used as ${used.join(', ')}`);
       }
       const section = sectionKind(v.section, `${pv}.section`, 'image');
@@ -1458,6 +1488,17 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
       if ((g.attenuationColor as number[]).some(c => c < 0 || c > 1)) fail(`${pGlass}.attenuationColor`, 'expected RGB in [0, 1]');
       validateTextureRef(g.transmissionTexture, `${pGlass}.transmissionTexture`, textures.length, false);
       validateTextureRef(g.thicknessTexture, `${pGlass}.thicknessTexture`, textures.length, false);
+    }
+    if (m.clearcoat !== undefined) {
+      const pCoat = `${p}.clearcoat`, c = obj(m.clearcoat, pCoat);
+      const factor = fin(c.factor, `${pCoat}.factor`);
+      if (!(factor > 0 && factor <= 1)) fail(`${pCoat}.factor`, 'expected (0, 1]: a material without a coat has no clearcoat entry');
+      const roughness = fin(c.roughnessFactor, `${pCoat}.roughnessFactor`);
+      if (roughness < 0 || roughness > 1) fail(`${pCoat}.roughnessFactor`, 'expected [0, 1]');
+      fin(c.normalScale, `${pCoat}.normalScale`);
+      validateTextureRef(c.texture, `${pCoat}.texture`, textures.length, false);
+      validateTextureRef(c.roughnessTexture, `${pCoat}.roughnessTexture`, textures.length, false);
+      validateTextureRef(c.normalTexture, `${pCoat}.normalTexture`, textures.length, false);
     }
     if (m.secondaryUv !== undefined && m.secondaryUv !== true) fail(`${p}.secondaryUv`, 'expected true');
     if (m.uvBake !== undefined) {

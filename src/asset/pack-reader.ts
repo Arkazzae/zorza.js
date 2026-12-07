@@ -36,10 +36,10 @@ import {
   tocEndOf,
 } from './pack-format.ts';
 import type {
-  PackHeader, PackToc, ReducedClipFields, TextureBlockFormat, TocMaterial, TocSection, TocSpecular, TocTexture, TocTextureRef,
-  TocTextureVariant,
+  PackHeader, PackToc, ReducedClipFields, TextureBlockFormat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
+  TocTextureRef, TocTextureVariant,
 } from './pack-format.ts';
-import { placeMaterialUv, slotRefs, type UvPlacement, type UvSlot } from './texture-transform.ts';
+import { placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
   ColorSpace,
@@ -47,6 +47,7 @@ import type {
   MaterialDesc,
   MaterialSpecular,
   MeshDesc,
+  SecondaryUvSlot,
   StaticInstanceDesc,
   SubmeshDesc,
   TextureDesc,
@@ -818,7 +819,7 @@ export class Pack {
   }
 
   /** TocClip.targets with each slot's transform as the file gives it (identity where it has none). */
-  private clipTargets(model: number, targets: readonly { material: number; slot: UvSlot }[]): ClipTarget[] {
+  private clipTargets(model: number, targets: readonly { material: number; slot: TocTargetSlot }[]): ClipTarget[] {
     return targets.map((t) => {
       const m = this.toc.materials[this.toc.models[model].materials[t.material]];
       const tr = slotRefs(m)[t.slot]?.transform ?? null;
@@ -846,7 +847,7 @@ export class Pack {
     const textureJobs: { pack: number; usage: TextureUsage; colorSpace: ColorSpace; mipmaps: boolean }[] = [];
     const modelMap = new Map<string, { meshes: number[]; skeleton: number; clips: number[]; materials: number[] }>();
     // The texture slots the loaded models' clips move, per pack material (KHR_animation_pointer; MaterialDesc.animatedUv).
-    const animated = new Map<number, Set<UvSlot>>();
+    const animated = new Map<number, Set<TocTargetSlot>>();
     for (const mi of models) {
       const model = t.models[mi];
       for (const ci of model.clips) {
@@ -937,7 +938,7 @@ function toMaterialDesc(
   m: TocMaterial,
   textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
   warn: (message: string) => void,
-  animated: ReadonlySet<UvSlot> | null = null,
+  animated: ReadonlySet<TocTargetSlot> | null = null,
 ): MaterialDesc {
   let occlusionStrength = m.occlusionStrength;
   let orm: TocTextureRef | null = null;
@@ -957,6 +958,10 @@ function toMaterialDesc(
   for (const note of uv.notes) warn(note);
   // KHR_materials_unlit: base colour, vertex colour and alpha only; its other slots are fallbacks for viewers without it.
   const lit = !m.unlit;
+  // The pack keeps KHR_materials_clearcoat whole (its factors, textures, UV sets and placements); the renderer has no
+  // coat to give them to yet, so its textures are not loaded and its slots take no second UV set here.
+  if (m.clearcoat && lit) warn('KHR_materials_clearcoat: the renderer draws no clear coat yet; shown without it');
+  const secondary = lit ? rendererSecondary(uv) : [];
   const animatedUv = animatedSlotsOf(m, animated, orm, lit, warn);
   const sampler = placeMaterialSampler(m);
   for (const note of sampler.notes) warn(note);
@@ -979,11 +984,11 @@ function toMaterialDesc(
     ...(m.emissiveTexture && lit ? { emissiveTexture: textureIndex(m.emissiveTexture, 'emissive') } : {}),
     ...(sampler.state && !isDefaultSampler(sampler.state) ? { sampler: sampler.state } : {}),
     ...(uv.fold ? { uvScaleOffset: uv.fold } : {}),
-    ...(lit && uv.secondary.length > 0 ? { secondaryUv: uv.secondary } : {}),
+    ...(secondary.length > 0 ? { secondaryUv: secondary } : {}),
     ...(uv.residual.normal && lit ? { normalUv: uv.residual.normal } : {}),
     ...(uv.residual.orm && orm && lit ? { ormUv: uv.residual.orm } : {}),
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
-    ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, textureIndex, warn) } : {}),
+    ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, secondary.length > 0, textureIndex, warn) } : {}),
     ...(m.ior !== undefined && lit ? { ior: m.ior } : {}),
     ...(m.glass && lit ? { glass: {
       transmissionFactor: m.glass.transmissionFactor,
@@ -1003,6 +1008,11 @@ function toMaterialDesc(
   };
 }
 
+/** The slots of a placement's second UV set that the renderer samples (MaterialDesc.secondaryUv): not the coat's. */
+function rendererSecondary(uv: UvPlacement): SecondaryUvSlot[] {
+  return uv.secondary.filter((s): s is SecondaryUvSlot => s !== 'clearcoat' && s !== 'clearcoatRoughness' && s !== 'clearcoatNormal');
+}
+
 /**
  * The renderer slots of `animated` that the material's MaterialDesc samples (MaterialDesc.animatedUv); a track on any
  * other is dropped with a warning: an unlit material samples base colour only, and the ORM slot is the
@@ -1010,7 +1020,7 @@ function toMaterialDesc(
  * without the placement, and the warning says so.
  */
 function animatedSlotsOf(
-  m: TocMaterial, animated: ReadonlySet<UvSlot> | null, orm: TocTextureRef | null, lit: boolean, warn: (message: string) => void,
+  m: TocMaterial, animated: ReadonlySet<TocTargetSlot> | null, orm: TocTextureRef | null, lit: boolean, warn: (message: string) => void,
 ): TextureSlot[] {
   if (animated === null) return [];
   const out: TextureSlot[] = [];
@@ -1032,14 +1042,16 @@ function animatedSlotsOf(
 
 /**
  * KHR_materials_specular of a pack material. Both of its textures come from the sRGB texture of their image (the
- * weight is A, which sRGB leaves linear), so one image that holds both is one texture. A mixed-UV material can
- * place the two textures independently. Older packs use the colour texture's placement for both.
+ * weight is A, which sRGB leaves linear), so one image that holds both is one texture. A mixed-UV material (`mixed`:
+ * the renderer samples a second UV set for it, MaterialDesc.secondaryUv) can place the two textures independently.
+ * Older packs use the colour texture's placement for both.
  */
 function toMaterialSpecular(
-  s: TocSpecular, uv: UvPlacement, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number, warn: (message: string) => void,
+  s: TocSpecular, uv: UvPlacement, mixed: boolean, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number,
+  warn: (message: string) => void,
 ): MaterialSpecular {
   const weight = uv.residual.specular, color = uv.residual.specularColor;
-  const separate = uv.secondary.length > 0 && s.texture !== null && s.colorTexture !== null;
+  const separate = mixed && s.texture !== null && s.colorTexture !== null;
   if (!separate && s.texture && s.colorTexture && JSON.stringify(weight) !== JSON.stringify(color)) {
     warn('specularTexture is placed differently from specularColorTexture, and one placement serves both; sampled at specularColorTexture\'s');
   }
@@ -1050,7 +1062,7 @@ function toMaterialSpecular(
     ...(s.texture ? { texture: textureIndex(s.texture, 'specular') } : {}),
     ...(s.colorTexture ? { colorTexture: textureIndex(s.colorTexture, 'specular') } : {}),
     ...(place ? { uv: place } : {}),
-    ...(uv.secondary.length > 0 && s.colorTexture ? { colorUv: color ?? [1, 0, 0, 1, 0, 0] } : {}),
+    ...(mixed && s.colorTexture ? { colorUv: color ?? [1, 0, 0, 1, 0, 0] } : {}),
   };
 }
 

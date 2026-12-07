@@ -40,9 +40,27 @@ export function affineOfTransform(t: TocTextureTransform | null): UvAffine {
   return [sx * c, sy * s, -sx * s, sy * c, t.offset[0], t.offset[1]];
 }
 
-/** The renderer's texture slots, in the order the first textured one is chosen in; the two specular ones are KHR_materials_specular's. */
-export type UvSlot = 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness';
-export const UV_SLOTS: readonly UvSlot[] = ['baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness'];
+/**
+ * The texture slots of a pack material, in the order the first textured one is chosen in; the two specular ones are
+ * KHR_materials_specular's, the three clearcoat ones KHR_materials_clearcoat's. The coat's come last, so a material
+ * places its other textures as it did before the pack kept a coat.
+ */
+export type UvSlot =
+  | 'baseColor' | 'normal' | 'orm' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'
+  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal';
+export const UV_SLOTS: readonly UvSlot[] = [
+  'baseColor', 'normal', 'orm', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness',
+  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal',
+];
+
+/** Each slot that holds a tangent-space normal map: the material's own and its coat's. */
+export const NORMAL_SLOTS = ['normal', 'clearcoatNormal'] as const satisfies readonly UvSlot[];
+export type NormalSlot = (typeof NORMAL_SLOTS)[number];
+
+/** Whether the material has a normal map, its own or its coat's: either needs tangents, and turns with its UVs. */
+export function hasNormalMap(m: TocMaterial): boolean {
+  return m.normalTexture !== null || (m.clearcoat?.normalTexture ?? null) !== null;
+}
 
 /** The texture of each renderer slot. The ORM slot is the metallic-roughness image (an occlusion-only image is not bound). */
 export function slotRefs(m: TocMaterial): Record<UvSlot, TocTextureRef | null> {
@@ -50,6 +68,16 @@ export function slotRefs(m: TocMaterial): Record<UvSlot, TocTextureRef | null> {
     baseColor: m.baseColorTexture, normal: m.normalTexture, orm: m.roughness ?? m.metallic, emissive: m.emissiveTexture,
     specular: m.specular?.texture ?? null, specularColor: m.specular?.colorTexture ?? null,
     transmission: m.glass?.transmissionTexture ?? null, thickness: m.glass?.thicknessTexture ?? null,
+    clearcoat: m.clearcoat?.texture ?? null, clearcoatRoughness: m.clearcoat?.roughnessTexture ?? null,
+    clearcoatNormal: m.clearcoat?.normalTexture ?? null,
+  };
+}
+
+/** A placement record of every slot, each null. */
+function noSlots<T>(): Record<UvSlot, T | null> {
+  return {
+    baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null,
+    clearcoat: null, clearcoatRoughness: null, clearcoatNormal: null,
   };
 }
 
@@ -91,7 +119,7 @@ export function bakeFor(m: TocMaterial, animated: ReadonlySet<UvSlot> | null = n
   if (isAnimatedSlot(animated, slot)) return ref.texCoord === 0 ? null : { texCoord: ref.texCoord, matrix: [1, 0, 0, 1] };
   const a = affineOfTransform(ref.transform);
   const diagonal = a[1] === 0 && a[2] === 0;
-  const foldable = diagonal && ((a[0] > 0 && a[3] > 0) || m.normalTexture === null);
+  const foldable = diagonal && ((a[0] > 0 && a[3] > 0) || !hasNormalMap(m));
   // A zero scale shows one texel row or column whatever the rotation: nothing to bake, the fold collapses the UVs.
   if (foldable || uvAffine.determinant(a) === 0) return ref.texCoord === 0 ? null : { texCoord: ref.texCoord, matrix: [1, 0, 0, 1] };
   const t = ref.transform as TocTextureTransform;
@@ -118,6 +146,7 @@ export interface UvPlacement {
 const SLOT_LABEL: Record<UvSlot, string> = {
   baseColor: 'baseColorTexture', normal: 'normalTexture', orm: 'metallicRoughnessTexture', emissive: 'emissiveTexture',
   specular: 'specularTexture', specularColor: 'specularColorTexture', transmission: 'transmissionTexture', thickness: 'thicknessTexture',
+  clearcoat: 'clearcoatTexture', clearcoatRoughness: 'clearcoatRoughnessTexture', clearcoatNormal: 'clearcoatNormalTexture',
 };
 
 /** A linear part counts as a scale when its off-diagonal terms are rounding noise next to the diagonal. */
@@ -137,8 +166,8 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
   const out: UvPlacement = {
     fold: null,
     secondary: [],
-    residual: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null },
-    total: { baseColor: null, normal: null, orm: null, emissive: null, specular: null, specularColor: null, transmission: null, thickness: null },
+    residual: noSlots<UvAffine>(),
+    total: noSlots<UvAffine>(),
     notes: [],
   };
   const basis = basisSlot(m);
@@ -202,7 +231,7 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
   } else {
     // A mirror is a negative scale, folded like any other, except on a normal-mapped material, whose
     // tangents must mirror too: the packer bakes that one, so here it comes from an older pack.
-    if ((rest[0] < 0 || rest[3] < 0) && refs.normal) {
+    if ((rest[0] < 0 || rest[3] < 0) && (refs.normal || refs.clearcoatNormal)) {
       out.notes.push(`${SLOT_LABEL[basis]} has a texture transform that mirrors and was not applied when this pack was written (pack it again); the normal map is lit as if unmirrored`);
     }
     uvAffine.set(seen, rest[0], 0, 0, rest[3], rest[4], rest[5]);
@@ -233,13 +262,14 @@ export function placeMaterialUv(m: TocMaterial, animated: ReadonlySet<UvSlot> | 
 }
 
 /**
- * Whether the fragment shader turns the vertex tangent frame for the material's normal map: its own
- * placement (a residual) rotates or mirrors it against uv0. The turn is what the normal map's UVs
- * ask of tangents generated from uv0; tangents that came with the file are turned with them too.
+ * Whether the fragment shader turns the vertex tangent frame for a normal map of the material (its own, or its
+ * coat's with `slot` 'clearcoatNormal'): its own placement (a residual) rotates or mirrors it against uv0. The turn
+ * is what the normal map's UVs ask of tangents generated from uv0; tangents that came with the file are turned with
+ * them too.
  */
-export function normalFrameTurns(p: UvPlacement): boolean {
-  const total = p.total.normal;
-  if (!p.residual.normal || !total || p.secondary.includes('normal')) return false;
+export function normalFrameTurns(p: UvPlacement, slot: NormalSlot = 'normal'): boolean {
+  const total = p.total[slot];
+  if (!p.residual[slot] || !total || p.secondary.includes(slot)) return false;
   const f = uvAffine.tangentFrame([0, 0, 0], total);
   return !(f[0] === 1 && f[1] === 0 && f[2] === 1);
 }

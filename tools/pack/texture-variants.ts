@@ -3,8 +3,9 @@
 // (mips.ts). The reader loads one in place of the image on a device that samples its format (chooseTextureVariant).
 //
 //   sRGB colour (base colour, emissive, specular)          → bc7-rgba-unorm-srgb, mips filtered in linear light
-//   linear data (occlusion, metallic-roughness, transmission, thickness) → bc7-rgba-unorm
-//   normal map (X and Y; the shader reconstructs Z)         → bc5-rg-unorm
+//   linear data (occlusion, metallic-roughness, transmission, thickness, the coat's strength and roughness)
+//                                                          → bc7-rgba-unorm
+//   normal map, the base's or the coat's (X and Y; the shader reconstructs Z) → bc5-rg-unorm
 //
 // Made from PNG sources only: a JPEG or WebP image keeps its image alone, and so does one whose sides are not
 // multiples of 4 (a block-compressed texture is a whole number of 4 × 4 blocks). A variant can also be given
@@ -34,7 +35,7 @@ export interface TextureVariantResult {
 }
 
 const SRGB: readonly TextureUsage[] = ['baseColor', 'emissive', 'specular', 'specularColor'];
-const LINEAR: readonly TextureUsage[] = ['occlusion', 'metallicRoughness', 'transmission', 'thickness'];
+const LINEAR: readonly TextureUsage[] = ['occlusion', 'metallicRoughness', 'transmission', 'thickness', 'clearcoat', 'clearcoatRoughness'];
 
 /** The formats of `families` that serve an image used as `usages`. */
 export function neededFormats(usages: readonly TextureUsage[], families: readonly TextureCompressionName[]): TextureBlockFormat[] {
@@ -42,7 +43,7 @@ export function neededFormats(usages: readonly TextureUsage[], families: readonl
   const out: TextureBlockFormat[] = [];
   if (usages.some((u) => SRGB.includes(u))) out.push('bc7-rgba-unorm-srgb');
   if (usages.some((u) => LINEAR.includes(u))) out.push('bc7-rgba-unorm');
-  if (usages.includes('normal')) out.push('bc5-rg-unorm');
+  if (usages.includes('normal') || usages.includes('clearcoatNormal')) out.push('bc5-rg-unorm');
   return out;
 }
 

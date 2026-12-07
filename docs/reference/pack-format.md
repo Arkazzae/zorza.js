@@ -27,7 +27,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | `sections` | `name`, `kind`, `offset`, `length`, `rawLength`, `codec`, `crc32` |
 | `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds, optional `nodes` (selected nodes in selection order: `name`, glTF `source` index and `joint` in the model's skeleton; an entry's position is its model-local id), optional `lines` (points and lines: `name`, `kind` `points`, `segments` or `strip`, `vertexCount`, a `vertices` section of float32 positions, one of float32 linear colours or −1, an `indices` section of uint32 indices or −1 with `indexCount`, and bounds) |
 | `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors` and `morph` metadata |
-| `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, and `animatedUv` |
+| `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, `clearcoat` ([below](#clear-coat)), and `animatedUv` |
 | `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`), with optional block-compressed `variants` ([below](#texture-variants)); `section` is −1 for a texture packed without its image |
 | `skeletons`, `clips` | Joint hierarchies, inverse bind matrices, `sampled-f32` or `reduced-q16` (48-bit rotations) tracks, plus morph weight channels (path 3) and texture-transform channels (paths 4–6: offset, rotation, scale; `joint` indexes `TocClip.targets`; `skeleton` −1 for a clip that moves only materials) |
 
@@ -42,8 +42,8 @@ A texture can carry block-compressed copies of its image, one per format, which 
 | Format | Serves |
 | --- | --- |
 | `bc7-rgba-unorm-srgb` | sRGB colour: base colour, emissive, specular |
-| `bc7-rgba-unorm` | Linear data: occlusion, metallic-roughness, transmission, thickness |
-| `bc5-rg-unorm` | A normal map's X and Y (the shader rebuilds Z) |
+| `bc7-rgba-unorm` | Linear data: occlusion, metallic-roughness, transmission, thickness, clear coat strength and roughness |
+| `bc5-rg-unorm` | A normal map's X and Y, the material's or its clear coat's (the shader rebuilds Z) |
 
 Each entry of `textures[i].variants` gives:
 
@@ -59,6 +59,21 @@ The reader rejects a TOC whose variants break any of these rules before it reads
 Variants the packer makes come from the PNG's own pixels. Each mip level is filtered as the engine's GPU mip generator filters one (a bilinear tap at the texel centre, sRGB colour in linear light), then encoded. JPEG and WebP images, and images whose sides are not multiples of 4, keep their image only, and the packer warns about each one.
 
 A texture packed with `--no-image-fallback` has `section: −1` and only its variants, and a device that samples none of its formats cannot load it. Readers from before variants ignore the `variants` field and load the image, but they reject a pack with any `section: −1` texture.
+
+## Clear coat
+
+A material with `KHR_materials_clearcoat` carries `clearcoat`. The packer writes it only when the coat factor is above zero, so packs of uncoated models keep their bytes.
+
+| Field | Contents |
+| --- | --- |
+| `factor` | The coat's strength, in (0, 1] |
+| `roughnessFactor` | The coat's roughness, in [0, 1] (0 when the file gives none) |
+| `texture` | Strength, read in R, or null |
+| `roughnessTexture` | Roughness, read in G, or null |
+| `normalTexture` | The coat's own normal map, or null. Without it the coat is not normal-mapped, whatever the base is |
+| `normalScale` | `clearcoatNormalTexture.scale` (1 when absent) |
+
+Its images carry the usages `clearcoat`, `clearcoatRoughness`, and `clearcoatNormal`, all linear. The engine's reader keeps the coat in the TOC but does not draw it yet: loading warns, and the material is drawn without it. Readers from before the coat ignore the `clearcoat` field, but they reject a pack whose textures carry any of the three usages. A coat with only factors loads in them, and one with textures does not.
 
 ## Inspecting a pack
 
