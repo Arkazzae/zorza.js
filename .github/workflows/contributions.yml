@@ -30,6 +30,8 @@ jobs:
           fi
           range="$HEAD"
           if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ]; then
+            # After a forced push the old tip is on no branch, so the clone lacks it; GitHub still serves it by SHA.
+            git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --quiet origin "$BASE"
             range="$BASE..$HEAD"
           fi
           git rev-list "$range" > "$msg.commits"
