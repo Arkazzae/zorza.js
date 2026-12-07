@@ -36,12 +36,14 @@ import forwardWgsl, {
 } from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-import { DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, layoutEntries } from './bindings.ts';
+import {
+  DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, layoutEntries,
+} from './bindings.ts';
 import { SECONDARY_UV_LAYOUT, vertexBufferLayout } from './vertex-layout.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH,
   FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP,
-  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_GLASS, GROUP_HOOK, GROUP_SPECULAR,
+  FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
   UVX_ALL, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM, featureSpecular, groupFeatures,
 } from './materials.ts';
@@ -100,6 +102,7 @@ export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBi
   return bindGroupLayout(fp.cache, `forward.material${groupSuffix(features)}`, layoutEntries([
     ...(features & GROUP_HOOK ? MATERIAL_GROUP_HOOK : MATERIAL_GROUP),
     ...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []),
+    ...hookTextureBindings(features >>> GROUP_HOOK_TEXTURES_SHIFT),
   ]));
 }
 
@@ -118,7 +121,8 @@ function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolea
 }
 
 function groupSuffix(features: number): string {
-  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_HOOK ? '.hook' : ''}`;
+  const textures = features >>> GROUP_HOOK_TEXTURES_SHIFT;
+  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}`;
 }
 
 export interface ForwardPipelines {
@@ -202,8 +206,9 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
     MAP_THICKNESS: word & FEATURE_THICKNESS_MAP ? 1 : 0,
   } : {};
   return renderPipeline(fp.cache, name, {
-    // A vertex hook with parameters reads the material's hook block in the vertex stage (materials.ts GROUP_HOOK).
-    layout: pipelineLayoutFor(fp, groupFeatures(word) | (hook !== null && hook.vertex && hook.params.length > 0 ? GROUP_HOOK : 0), morph, glass && !glassFallback),
+    // A vertex hook with parameters reads the material's hook block in the vertex stage, and a hook's textures are
+    // bound after the engine's (materials.ts hookGroupOf).
+    layout: pipelineLayoutFor(fp, groupFeatures(word) | (hook !== null ? hookGroupOf(hook) : 0), morph, glass && !glassFallback),
     vertex: {
       module,
       entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph ? '_morph' : '') + (stretch ? '_stretch' : ''),

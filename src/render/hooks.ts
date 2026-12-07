@@ -76,6 +76,11 @@ export const HOOK_ATTRIBUTE_VARYING = 9;
 export const MAX_HOOK_VARYINGS = 6;
 /** The floats of an instance's fields (SceneOptions.instanceFields; instance-fields.ts): four vec4f. */
 export const INSTANCE_FIELD_FLOATS = 16;
+/** At most this many textures a hook (RFC 20: rung 1 keeps within WebGL 2's 16 units, with the engine's own). */
+export const MAX_HOOK_TEXTURES = 8;
+/** Group 1 bindings of a hook's textures, from here (the engine's take 0–9), and of the sampler they share. */
+export const HOOK_TEXTURE_BINDING = 10;
+export const HOOK_SAMPLER_BINDING = 18;
 /** The vertex buffer slot of a hook's stream (slot 1 is the secondary UV set's, which a hooked mesh cannot have). */
 export const HOOK_STREAM_SLOT = 1;
 const PARAM_WIDTH: Readonly<Record<HookParamType, number>> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 };
@@ -88,8 +93,10 @@ const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
  * HookParams of its parameters as the `params` field of VertexHookIn and SurfaceHookIn, and the struct HookAttributes
  * of the vertex attributes it reads as their `attributes` field, each in declaration order.
  */
-export function hookEnvironment(params: readonly HookParam[], attributes: readonly HookAttribute[] = [], instance: readonly HookParam[] = []): string {
-  if (params.length === 0 && attributes.length === 0 && instance.length === 0) return HOOK_ENVIRONMENT;
+export function hookEnvironment(
+  params: readonly HookParam[], attributes: readonly HookAttribute[] = [], instance: readonly HookParam[] = [], textures: readonly string[] = [],
+): string {
+  if (params.length === 0 && attributes.length === 0 && instance.length === 0 && textures.length === 0) return HOOK_ENVIRONMENT;
   let structs = '', fields = '';
   if (params.length > 0) {
     structs += `\nstruct HookParams { ${params.map((p) => `${p.name}: ${p.type}`).join(', ')} }`;
@@ -103,7 +110,10 @@ export function hookEnvironment(params: readonly HookParam[], attributes: readon
     structs += `\nstruct HookInstance { ${instance.map((f) => `${f.name}: ${f.type}`).join(', ')} }`;
     fields += ', instance: HookInstance';
   }
-  return `${structs}${environmentText(fields)}`;
+  // The material's hook textures (MaterialDesc.hookTextures) and the material's sampler, at their group 1 bindings.
+  const bound = textures.length === 0 ? ''
+    : `${textures.map((t, k) => `@group(1) @binding(${HOOK_TEXTURE_BINDING + k}) var ${t}: texture_2d<f32>;\n`).join('')}@group(1) @binding(${HOOK_SAMPLER_BINDING}) var hookSampler: sampler;\n`;
+  return `${structs}${environmentText(fields)}${bound}`;
 }
 
 export interface HookDesc {
@@ -138,6 +148,12 @@ export interface HookDesc {
    * as `v.instance.<name>` and `s.instance.<name>`.
    */
   readonly instance?: Readonly<Record<string, HookParamType>>;
+  /**
+   * Names of the textures the hook samples, at most 8: each a `texture_2d<f32>` of that name, which each material that
+   * names the hook gives (MaterialDesc.hookTextures; white where it gives none), sampled with `hookSampler`, the
+   * material's sampler: `textureSampleLevel` in a vertex hook, `textureSample` in a surface hook.
+   */
+  readonly textures?: readonly string[];
 }
 
 /** A registered hook. */
@@ -160,6 +176,8 @@ export interface HookDef {
   readonly instance: readonly HookParam[];
   /** The vec4f of an instance's block those fields span (0 without). */
   readonly instanceBlocks: number;
+  /** The textures it samples, in binding order (empty: none). */
+  readonly textures: readonly string[];
   /** The checked module, for the WebGL 2 translation. */
   readonly module: HookModule;
 }
@@ -183,7 +201,7 @@ const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'HookPara
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
 const COMPOSED_NAMES = [
   'hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', 'hookAttributesOf', 'HookAttrIn',
-  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt',
+  'hookInstanceBlock', 'hookInstanceOf', 'hookInstanceAt', 'hookSampler',
   ...ENV_STRUCTS,
 ];
 
@@ -241,6 +259,23 @@ export function packHookAttributes(hook: string, attributes: unknown): HookAttri
   return out;
 }
 
+/** A hook's texture names: unique, at most 8, legal in WGSL and GLSL, and none the engine's shaders declare. */
+function checkTextureNames(hook: string, textures: unknown, engineNames: ReadonlySet<string>): string[] {
+  if (textures === undefined) return [];
+  if (!Array.isArray(textures)) fail(`hook ${hook}: textures must be an array of names`);
+  if (textures.length > MAX_HOOK_TEXTURES) fail(`hook ${hook}: samples at most ${MAX_HOOK_TEXTURES} textures, not ${textures.length}`);
+  const out: string[] = [];
+  for (const t of textures) {
+    if (typeof t !== 'string' || !PARAM_NAME.test(t)) fail(`hook ${hook}: texture name ${String(t)} is not a lower-case letter followed by up to 31 letters or digits`);
+    if (WGSL_RESERVED.has(t)) fail(`hook ${hook}: texture name ${t} is a word WGSL reserves`);
+    if (glslReserves(t)) fail(`hook ${hook}: texture name ${t} is a word GLSL reserves, so the hook could not run on WebGL 2`);
+    if (engineNames.has(t) || COMPOSED_NAMES.includes(t)) fail(`hook ${hook}: texture name ${t} is a name of the engine's shaders; rename it`);
+    if (out.includes(t)) fail(`hook ${hook}: texture ${t} is named twice`);
+    out.push(t);
+  }
+  return out;
+}
+
 function sameParams(a: readonly { name: string; type: HookParamType }[], b: readonly { name: string; type: HookParamType }[]): boolean {
   return a.length === b.length && a.every((p, i) => p.name === b[i].name && p.type === b[i].type);
 }
@@ -250,7 +285,7 @@ function sameParams(a: readonly { name: string; type: HookParamType }[], b: read
  * the engine's modules declare at module scope (engineModuleNames), which the hook's own may not take.
  */
 export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Omit<HookDef, 'id'> {
-  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows?, params?, attributes?, instance? }');
+  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows?, params?, attributes?, instance?, textures? }');
   if (typeof d.name !== 'string' || !NAME.test(d.name)) fail(`hooks: name ${String(d.name)} is not a letter followed by up to 63 letters, digits, _ or -`);
   if (typeof d.wgsl !== 'string') fail(`hook ${d.name}: wgsl must be a string`);
   const params = packHookParams(d.name, d.params), attributes = packHookAttributes(d.name, d.attributes);
@@ -258,7 +293,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     fail(`hook ${d.name}: instance must be an object of field name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
   }
   const instance = d.instance === undefined ? [] : packNamedFloats(`hook ${d.name}`, 'instance field', d.instance, INSTANCE_FIELD_FLOATS);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance) });
+  const textures = checkTextureNames(d.name, d.textures, engineNames);
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes, instance, textures) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
     if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
@@ -291,7 +327,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   }
   return {
     name: d.name, wgsl: d.wgsl, vertex: vertex !== undefined, surface: surface !== undefined, maxDisplacement,
-    castShadows: d.castShadows === true, params, attributes, attributeStride: attributes.reduce((n, a) => n + a.width * 4, 0), instance, instanceBlocks, module,
+    castShadows: d.castShadows === true, params, attributes, attributeStride: attributes.reduce((n, a) => n + a.width * 4, 0), instance, instanceBlocks, textures,
+    module,
   };
 }
 
@@ -309,7 +346,8 @@ export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], eng
     const known = reg.byName.get(checked.name);
     if (known !== undefined) {
       if (known.wgsl !== checked.wgsl || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows
-        || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || !sameParams(known.instance, checked.instance)) {
+        || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes) || !sameParams(known.instance, checked.instance)
+        || known.textures.join() !== checked.textures.join()) {
         fail(`hook ${checked.name}: another scene registered this name with other source or options; hooks keep their name for the engine's life`);
       }
       out.push(known);
@@ -328,8 +366,10 @@ export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], eng
  * Compiles a hook's WGSL with its environment on the device and throws an EngineError with WebGPU's messages, at
  * the hook's own lines, if it refuses it (what the portable subset accepts, WebGPU may still refuse).
  */
-export async function checkHookCompiles(device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance'>): Promise<void> {
-  const env = hookEnvironment(def.params, def.attributes, def.instance);
+export async function checkHookCompiles(
+  device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes' | 'instance' | 'textures'>,
+): Promise<void> {
+  const env = hookEnvironment(def.params, def.attributes, def.instance, def.textures);
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
@@ -343,7 +383,8 @@ export async function checkHookCompiles(device: GPUDevice, def: Pick<HookDef, 'n
 export function engineModuleNames(...texts: string[]): Set<string> {
   const out = new Set<string>();
   for (const t of texts) {
-    for (const m of t.matchAll(/^\s*(?:fn|struct|const|override|alias|var(?:<[^>]*>)?)\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
+    // Attributes may come first: the bindings (@group(g) @binding(b) var …) are module-scope names too.
+    for (const m of t.matchAll(/^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:fn|struct|const|override|alias|var(?:<[^>]*>)?)\s+([A-Za-z_]\w*)/gm)) out.add(m[1]);
   }
   return out;
 }
@@ -397,7 +438,7 @@ const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
  */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
   const params = def.params.length > 0, attributes = def.attributes.length > 0, instance = def.instance.length > 0;
-  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance)}${def.wgsl}\n
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes, def.instance, def.textures)}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));

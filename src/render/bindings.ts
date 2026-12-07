@@ -57,6 +57,20 @@ export const MATERIAL_GROUP: readonly BindingDef[] = [
 export const MATERIAL_GROUP_HOOK: readonly BindingDef[] = MATERIAL_GROUP.map(b => b.binding === 0 ? { ...b, visibility: VERTEX | FRAGMENT } : b);
 
 /**
+ * Group 1's bindings for a hook's `n` textures (hooks.ts HOOK_TEXTURE_BINDING: 10…) and the sampler they share (18),
+ * visible to both stages: a vertex hook samples them with textureSampleLevel. The hook's environment declares them.
+ */
+export function hookTextureBindings(n: number): BindingDef[] {
+  if (n === 0) return [];
+  const out: BindingDef[] = [];
+  for (let k = 0; k < n; k++) {
+    out.push({ binding: 10 + k, wgsl: `var hookTexture${k}: texture_2d<f32>`, visibility: VERTEX | FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } });
+  }
+  out.push({ binding: 18, wgsl: 'var hookSampler: sampler', visibility: VERTEX | FRAGMENT, entry: { sampler: { type: 'filtering' } } });
+  return out;
+}
+
+/**
  * Group 1 of KHR_materials_specular materials (MaterialDesc.specular): MATERIAL_GROUP and these two
  * textures, both rgba8unorm-srgb (white where a material has none). The layout is created by the first
  * scene with such a material; the shadow pass binds a group of the plain layout for them (materials.ts).

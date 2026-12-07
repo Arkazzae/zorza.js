@@ -205,6 +205,17 @@ export const GROUP_GLASS = 2;
  * it (materialHookGroup), and the hook's own pipelines are the only ones that take the layout.
  */
 export const GROUP_HOOK = 4;
+/** A hook's texture count (0–8) in a group features word, from this bit: group 1 binds them at 10… (hookTextureBindings). */
+export const GROUP_HOOK_TEXTURES_SHIFT = 3;
+
+/**
+ * The group features a hook's materials and pipelines take: GROUP_HOOK when its vertex hook reads parameters or it
+ * samples textures, and its texture count. 0 for a hook that needs neither, whose groups are the engine's.
+ */
+export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'textures'>): number {
+  const textures = h.textures.length;
+  return (textures > 0 || (h.vertex && h.params.length > 0) ? GROUP_HOOK : 0) | (textures << GROUP_HOOK_TEXTURES_SHIFT);
+}
 
 /** The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has. */
 export function groupFeatures(word: number): number {
@@ -708,6 +719,7 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
   if (m.unlit !== undefined && typeof m.unlit !== 'boolean') fail(`${where}: unlit must be a boolean`);
   if (m.fog !== undefined && typeof m.fog !== 'boolean') fail(`${where}: fog must be a boolean`);
   if (m.hookParams !== undefined && m.hook === undefined) fail(`${where}: hookParams needs a hook (MaterialDesc.hook) whose parameters they set`);
+  if (m.hookTextures !== undefined && m.hook === undefined) fail(`${where}: hookTextures needs a hook (MaterialDesc.hook) whose textures they give`);
   for (const key of ['baseColorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
     const t = m[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${key} ${t} out of range`);
@@ -836,7 +848,9 @@ export function buildResolvedMaterialTables(
   // Hook parameters: material i's block of region 8, zero where the material sets none. Checked for every hooked
   // material: a name only matches a parameter of a hook that declares some, so the region exists when one is written.
   for (let i = 0; i < n; i++) {
-    if (hookOf[i] !== 0) writeHookParams(descs[i], i, hooks!.get(descs[i].hook!)!, data, (REGION_HOOK * n + i) * MATERIAL_FLOATS);
+    if (hookOf[i] === 0) continue;
+    writeHookParams(descs[i], i, hooks!.get(descs[i].hook!)!, data, (REGION_HOOK * n + i) * MATERIAL_FLOATS);
+    checkHookTextures(descs[i], i, hooks!.get(descs[i].hook!)!, textureCount);
   }
   const animatedOf = new Uint8Array(n);
   const unseen = new Float64Array(n * 6);
@@ -953,15 +967,37 @@ export interface MaterialHook {
   readonly castShadows: boolean;
   readonly vertex: boolean;
   readonly params: readonly HookParam[];
+  readonly textures: readonly string[];
 }
 
 const NO_PARAMS: readonly HookParam[] = [];
+const NO_HOOK_TEXTURES: readonly (number | null)[] = [];
+
+/** Refuses a material's hookTextures that name no texture of its hook, or no texture of the scene. */
+function checkHookTextures(m: MaterialDesc, i: number, def: MaterialHook, textureCount: number): void {
+  const given = m.hookTextures;
+  if (given === undefined) return;
+  const where = `material ${i} (${m.name}): hookTextures`;
+  if (given === null || typeof given !== 'object' || Array.isArray(given)) fail(`${where} must be an object of texture indices by name`);
+  for (const [name, t] of Object.entries(given)) {
+    if (!def.textures.includes(name)) fail(`${where}: '${name}' is not a texture of hook '${m.hook}' (${def.textures.join(', ') || 'it samples none'})`);
+    if (!(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${name} is texture ${String(t)}, not one of the scene's ${textureCount}`);
+  }
+}
+
+/** The texture of each of its hook's textures a material gives (MaterialDesc.hookTextures), in binding order; null for white. */
+export function materialHookTextures(m: MaterialDesc, hooks: ReadonlyMap<string, MaterialHook> | null): readonly (number | null)[] {
+  if (m.hook === undefined || hooks === null) return NO_HOOK_TEXTURES;
+  const h = hooks.get(m.hook);
+  if (h === undefined || h.textures.length === 0) return NO_HOOK_TEXTURES;
+  return h.textures.map((name) => m.hookTextures?.[name] ?? null);
+}
 
 /** GROUP_HOOK for a material whose vertex hook declares parameters, else 0. */
 export function materialHookGroup(m: MaterialDesc, hooks: ReadonlyMap<string, MaterialHook> | null): number {
   if (m.hook === undefined || hooks === null) return 0;
   const h = hooks.get(m.hook);
-  return h !== undefined && h.vertex && h.params.length > 0 ? GROUP_HOOK : 0;
+  return h === undefined ? 0 : hookGroupOf(h);
 }
 
 /**
@@ -1262,13 +1298,13 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' |
  */
 export function materialGroupKeys(
   m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'alphaOf' | 'doubleSidedOf'>, sampler: SamplerState,
-  hookGroup = 0,
+  hookGroup = 0, hookTextures: readonly (number | null)[] = NO_HOOK_TEXTURES,
 ): [string, string] {
   const { featuresOf, alphaOf, doubleSidedOf } = tables;
   // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
   // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
   // And GROUP_HOOK (materialHookGroup), which gives the group, the shadow pass's included, a layout of its own.
-  const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}${hookGroup !== 0 ? '|hook' : ''}`;
+  const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}${hookGroup !== 0 ? `|hook${hookGroup}` : ''}${hookTextures.length > 0 ? `|ht${hookTextures.join(':')}` : ''}`;
   // So is the specular state, which also decides the pipeline, and with it the specular textures: the key holds
   // the material's half of the feature word, the texture bits through the textures themselves.
   const word = featuresOf[i], spec = featureSpecular(word), sp = m.specular ?? {};
@@ -1311,7 +1347,7 @@ export interface MaterialGroupContext {
  */
 export function makeMaterialGroup(
   ctx: MaterialGroupContext, m: ResolvedMaterial, i: number, word: number, key: string, plain: Map<string, GPUBindGroup>, groupIndex: number,
-  hookGroup = 0,
+  hookGroup = 0, hookTextures: readonly (number | null)[] = NO_HOOK_TEXTURES,
 ): { readonly group: GPUBindGroup; readonly plain: GPUBindGroup } {
   const { device, layout, defaults, params, featureLayout, textures, textureDescs } = ctx;
   const sampler = materialSamplerState(m);
@@ -1338,6 +1374,15 @@ export function makeMaterialGroup(
     { binding: 4, resource: pick(m.ormTexture, 'orm', defaults.whiteLinear).createView() },
     { binding: 5, resource: pick(m.emissiveTexture, 'emissive', defaults.white).createView() },
   ];
+  // The hook's textures (hooks.ts HOOK_TEXTURE_BINDING…), any float texture of the scene, white where the material gives
+  // none, and the material's sampler again for them.
+  if (hookTextures.length > 0) {
+    for (let k = 0; k < hookTextures.length; k++) {
+      const t = hookTextures[k];
+      entries.push({ binding: 10 + k, resource: (t === null ? defaults.white : textures[t] ?? fail(`material ${i} (${m.name}): texture ${t} is not in the scene`)).createView() });
+    }
+    entries.push({ binding: 18, resource: materialSampler(device, defaults, sampler) });
+  }
   let plainGroup = plain.get(key);
   if (spec === 0 || plainGroup === undefined) {
     // A vertex hook with parameters reads them through a layout of its own (materialHookGroup).
@@ -1456,13 +1501,13 @@ export function createMaterialSet(
   const ctx: MaterialGroupContext = { device, layout, defaults, params, featureLayout, textures, textureDescs };
   for (let i = 0; i < n; i++) {
     const m = descs[i];
-    const hookGroup = materialHookGroup(m, hooks);
-    const [key, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m), hookGroup);
+    const hookGroup = materialHookGroup(m, hooks), hookTextures = materialHookTextures(m, hooks);
+    const [key, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m), hookGroup, hookTextures);
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = bindGroups.length;
       keys.set(fullKey, g);
-      const made = makeMaterialGroup(ctx, m, i, featuresOf[i], key, plain, g, hookGroup);
+      const made = makeMaterialGroup(ctx, m, i, featuresOf[i], key, plain, g, hookGroup, hookTextures);
       bindGroups.push(made.group);
       if (shadowBindGroups !== bindGroups) shadowBindGroups.push(made.plain);
     }

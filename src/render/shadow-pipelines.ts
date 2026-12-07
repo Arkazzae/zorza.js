@@ -24,7 +24,7 @@ import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from './shadow-views.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
-import { FEATURE_MORPH, FEATURE_STRETCH, GROUP_HOOK } from './materials.ts';
+import { FEATURE_MORPH, FEATURE_STRETCH, hookGroupOf } from './materials.ts';
 import {
   BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, materialLayoutFor, PIPELINE_VARIANTS, VARIANT_SLOTS,
   type ForwardPipelines,
@@ -151,13 +151,16 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
 export function ensureShadowHook(sp: ShadowPipelines, def: HookDef): Promise<void> {
   let ready = sp.hookReady.get(def.id);
   if (ready === undefined) {
-    if (!def.vertex) ready = Promise.resolve().then(() => { sp.hookDepth.set(def.id, [...sp.byBase]); });
+    // The material's group 1 for the hook (materials.ts hookGroupOf): the engine's, or one that also makes the hook
+    // block visible to the vertex stage and binds the hook's textures, which the shadow pass binds as the forward does.
+    const group = hookGroupOf(def);
+    if (!def.vertex && group === 0) ready = Promise.resolve().then(() => { sp.hookDepth.set(def.id, [...sp.byBase]); });
     else {
-      const module = shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookDepthWgsl(shadowDepthWgsl, def));
-      // A hook with parameters reads its material's block in the vertex stage: group 1 of GROUP_HOOK (materials.ts).
-      const params = def.params.length > 0;
-      const layout = pipelineLayout(sp.cache, params ? 'shadow.depth.hook' : 'shadow.depth', [
-        sp.viewLayout, params ? materialLayoutFor(sp.forward, GROUP_HOOK) : sp.forward.materialLayout, sp.forward.drawLayout,
+      // A surface hook alone does not reach the depth pass, but its materials' groups have its layout: the engine's depth
+      // text is compiled again with that layout.
+      const module = def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookDepthWgsl(shadowDepthWgsl, def)) : shaderModule(sp.cache, 'shadow.depth', shadowDepthWgsl);
+      const layout = pipelineLayout(sp.cache, group === 0 ? 'shadow.depth' : `shadow.depth.hook${group === 4 ? '' : `.g${group}`}`, [
+        sp.viewLayout, group === 0 ? sp.forward.materialLayout : materialLayoutFor(sp.forward, group), sp.forward.drawLayout,
       ]);
       // A hook that reads mesh vertex attributes takes its stream at slot 1, as its forward pipelines do.
       const jobs = depthJobs(sp.cache, module, layout, '', 0, BASE_VARIANTS, `hook-${def.name}`, def.attributes.length > 0 ? hookStreamLayout(def) : null);

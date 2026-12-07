@@ -271,6 +271,8 @@ export interface MaterialDesc {
    * with Scene.setHookParam.
    */
   readonly hookParams?: Readonly<Record<string, number | readonly number[]>>;
+  /** The textures the hook samples (HookDesc.textures), by name: an index into SceneContent.textures; white where none. */
+  readonly hookTextures?: Readonly<Record<string, number>>;
   /**
    * KHR_materials_unlit: the colour is base colour × base colour texture × vertex colour × tint, with no
    * lighting, shadows, environment or emissive; alpha, the mask test, blending and sidedness as usual.

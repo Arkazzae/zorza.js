@@ -25,7 +25,9 @@
 //   attribute colour  a surface hook scaling the base colour by the overlay attribute, against it as vertex colours;
 //   all inputs  vertex and surface hook reading attributes, parameters and user values on the masked flag, against a
 //               twin taking them from the uv, vertex colours and the factor;
-//   skinned attributes  the attributes case with the dynamic flag skinned, not first in the skinned layout.
+//   skinned attributes  the attributes case with the dynamic flag skinned, not first in the skinned layout;
+//   texture lift  a vertex hook sampling a texture of the material's (textureSampleLevel) for its lift;
+//   texture colour  a surface hook sampling one for the colour, against it as the base colour texture.
 // And the instance fields scene (renderFields): fields wider than three floats set at placement, by setField, through
 // the bulk view and back to their defaults on a reused slot, across the set's growth, against placements and tints.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
@@ -97,13 +99,25 @@ interface Placement { readonly y: number; readonly castShadows?: boolean; readon
 /** 8 × 8 RGBA, alternate columns opaque and clear: what a masked flag cuts out of itself and of its shadow. */
 const STRIPES = { width: 8, height: 8, data: Uint8Array.from({ length: 8 * 8 * 4 }, (_, i) => ((i >> 2) % 8 < 4 ? (i % 4 === 3 ? 255 : 220) : (i % 4 === 3 ? 0 : 220))) };
 
+/**
+ * 9 × 1 linear: R is 1 on the texels the flag's odd vertex columns sample and 0 on the others. Column i's u = i / 8
+ * lands in texel ⌊1.125 i⌋ (8 for the last, clamped), never on a texel's edge, so nearest sampling picks one texel.
+ */
+const LIFT = { width: 9, height: 1, data: Uint8Array.from({ length: 9 * 4 }, (_, k) => (k % 4 === 0 ? (k >> 2 < 8 && (k >> 2) & 1 ? 255 : 0) : k % 4 === 3 ? 255 : 0)) };
+/** 4 × 4 sRGB colours, opaque. */
+const TINT = { width: 4, height: 4, data: Uint8Array.from({ length: 16 * 4 }, (_, k) => (k % 4 === 3 ? 255 : (k * 53 + 40) % 256)) };
+const NEAREST_CLAMP = { magFilter: 'nearest', minFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' };
+
 function content(
   flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>, skinned = false, flagMesh = flag,
   lastSkinned?: ReturnType<typeof buildMesh>,
 ): SceneContent {
   const flagBase = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
   return {
-    textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
+    textures: [
+      { name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false },
+      { name: 'lift', usage: 'orm', image: LIFT, mipmaps: false }, { name: 'tint', usage: 'baseColor', image: TINT, mipmaps: false },
+    ],
     meshes: skinned ? (lastSkinned ? [ground, flagMesh, skinnedFiller, lastSkinned] : [ground, flagMesh, skinnedFlag]) : [ground, flagMesh],
     materials: [
       { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { ...flagBase, ...flagMaterial },
@@ -304,6 +318,29 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
     plainHook: {
       name: 'bendFromUv', wgsl: vertex('v.position + vec3f(0.0, f32(u32(round(v.uv.x * 8.0)) & 1u) * 0.25, 0.0)'), maxDisplacement: 0.25, castShadows: true,
     },
+  },
+  {
+    // A vertex hook moving odd columns up by a texture it samples (textureSampleLevel with the material's sampler),
+    // against the hook taking the weight from the uv.
+    name: 'texture lift', plain: { hook: 'bendFromUv', sampler: NEAREST_CLAMP }, y: () => 0,
+    hook: {
+      name: 'texLift', wgsl: vertex('v.position + vec3f(0.0, textureSampleLevel(lift, hookSampler, v.uv, 0.0).r * 0.25, 0.0)'),
+      maxDisplacement: 0.25, castShadows: true, textures: ['lift'],
+    },
+    hooked: { hookTextures: { lift: 1 }, sampler: NEAREST_CLAMP },
+    plainHook: {
+      name: 'bendFromUv', wgsl: vertex('v.position + vec3f(0.0, f32(u32(round(v.uv.x * 8.0)) & 1u) * 0.25, 0.0)'), maxDisplacement: 0.25, castShadows: true,
+    },
+  },
+  {
+    // A surface hook scaling the base colour by a texture it samples, against that texture as the base colour texture;
+    // it casts, so its depth pipelines take its group 1 layout too.
+    name: 'texture colour', plain: { baseColorTexture: 2 }, y: () => 0,
+    hook: {
+      name: 'texTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * textureSample(tint, hookSampler, s.uv).rgb; return o; }',
+      castShadows: true, textures: ['tint'],
+    },
+    hooked: { hookTextures: { tint: 2 } },
   },
   {
     // A surface hook scaling the base colour by the overlay attribute, interpolated, against the overlay as vertex colours.
