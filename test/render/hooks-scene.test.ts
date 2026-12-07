@@ -48,7 +48,7 @@ test('a hooked material draws with custom variants whose forward and depth pipel
   const { engine, labels, restore } = await start();
   try {
     const scene = await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY], mergeStatics: false });
-    assert.ok(labels.some((l) => /^forward\.static\.opaque\.back\..*\.hook-sway$/.test(l)), labels.join(', '));
+    assert.ok(labels.some((l) => /^forward\.static\.opaque\.back\..*\.hook-sway(\.f\d+)?$/.test(l)), labels.join(', '));
     assert.ok(labels.some((l) => l === 'shadow.depth.static.opaque.hook-sway'), 'the shadow follows the hook');
     const h = scene.spawn(1);
     engine.frame(scene, engine.createCamera(), 0);
@@ -111,7 +111,7 @@ test('hook parameters: the hook\'s pipelines and groups read them in the vertex 
       } as Partial<SceneContent>),
       { hooks: [LIFT], mergeStatics: false },
     );
-    assert.ok(labels.some((l) => /^forward\.static\.opaque\.back\..*\.hook-lift$/.test(l)));
+    assert.ok(labels.some((l) => /^forward\.static\.opaque\.back\..*\.hook-lift(\.f\d+)?$/.test(l)));
     assert.ok(labels.includes('shadow.depth.static.opaque.hook-lift'));
     // The parameter array reaches the vertex stage through layouts of their own, forward and depth.
     for (const l of ['forward.material.hook', 'forward.hook', 'shadow.depth.hook']) assert.ok(labels.includes(l), l);

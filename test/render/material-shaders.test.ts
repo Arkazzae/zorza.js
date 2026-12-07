@@ -148,7 +148,7 @@ test('on the device: a definition\'s pipelines compile at load from its texts, o
     assert.equal(made.length, plainMade);
     again.destroy();
     const scene = await engine.createScene(sceneContent({ shader: 'plain', hookParams: VALUES }, [{ name: 'card2', shader: 'plain', hookParams: { ...VALUES, pbr: [0.9, 1] } }]), { mergeStatics: false, shaders: [PLAIN] });
-    const forward = made.filter((m) => m.label.endsWith('.hook-plain'));
+    const forward = made.filter((m) => /\.hook-plain(\.f\d+)?$/.test(m.label));
     assert.ok(forward.length > 0 && forward.every((m) => m.vertex === 'vs_shader_static' && m.fragment === 'fs_shader_opaque'), JSON.stringify(forward));
     assert.ok(made.some((m) => m.label === 'shadow.depth.static.opaque.shader-plain' && m.vertex === 'vs_depth_static_shader'), 'its casters draw with its vertex program');
     // Two materials of one definition with other values share the definition's word: one block of the custom range.

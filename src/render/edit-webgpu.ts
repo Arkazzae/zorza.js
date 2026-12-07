@@ -167,7 +167,7 @@ async function prepareMeshes(
   const variants = forwardVariantsFor({ meshes: descs, materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf);
   beginLoad(r.cache);
   try {
-    await ensureForwardVariants(r.forward, variants);
+    await ensureForwardVariants(r.forward, variants, scene.frameSet);
   } finally {
     endLoad(r.cache);
   }
@@ -349,7 +349,7 @@ async function prepareMaterials(
   const variants = forwardVariantsFor({ meshes, materials: resolved }, r.forward, edits.fogSpace, twins, edits.glassFallback);
   beginLoad(r.cache);
   try {
-    await ensureForwardVariants(r.forward, variants);
+    await ensureForwardVariants(r.forward, variants, scene.frameSet);
   } finally {
     endLoad(r.cache);
   }

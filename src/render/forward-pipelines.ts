@@ -30,6 +30,7 @@
 // created (ensureForwardVariants), before its first frame. All creation is
 // asynchronous.
 
+import { FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
   MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_IMPOSTOR, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
@@ -143,10 +144,16 @@ export interface ForwardPipelines {
   readonly features: FeatureTable;
   /** The engine's hooks (SceneOptions.hooks), by the id their custom variants carry (forward-variants.ts customIndex). */
   readonly hooks: HookRegistry;
-  /** Indexed by variant (VARIANT_SLOTS entries from creation); only compiled variants are set. */
+  /** Indexed by variant (VARIANT_SLOTS entries from creation); only compiled variants are set. Frame set 0's. */
   readonly pipelines: GPURenderPipeline[];
+  /**
+   * Each frame set's pipelines (forward-frame.ts), indexed as `pipelines` is, which is set 0's: a scene draws with its
+   * frame set's (pipelinesFor), its variants compiled from the forward text with what the set rules out made constant.
+   */
+  readonly byFrame: Map<number, GPURenderPipeline[]>;
   readonly colorFormat: GPUTextureFormat;
   readonly sampleCount: number;
+  /** The base forward module (no module features) in the typical frame set (forward-frame.ts FRAME_TYPICAL). */
   readonly module: GPUShaderModule;
   readonly layout: GPUPipelineLayout;
   readonly cache: PipelineCache;
@@ -166,7 +173,17 @@ export function ensureMorphLayouts(fp: ForwardPipelines): GPUBindGroupLayout {
   return fp.morphDrawLayout;
 }
 
-function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURenderPipeline> {
+/** Frame set `frame`'s pipelines, indexed by variant (made empty the first time a scene asks for the set). */
+export function pipelinesFor(fp: ForwardPipelines, frame: number): GPURenderPipeline[] {
+  let list = fp.byFrame.get(frame);
+  if (list === undefined) {
+    list = new Array<GPURenderPipeline>(VARIANT_SLOTS);
+    fp.byFrame.set(frame, list);
+  }
+  return list;
+}
+
+function compileVariant(fp: ForwardPipelines, variant: number, frame: number): Promise<GPURenderPipeline> {
   const index = (variant / BASE_VARIANTS) | 0;
   const engine = variant >= 0 && variant < CUSTOM_VARIANT_FIRST && index < fp.features.next;
   const custom = index >= FEATURE_INDICES && index < fp.features.customNext && index < FEATURE_INDICES + CUSTOM_BLOCKS;
@@ -187,9 +204,12 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const stretch = (word & FEATURE_STRETCH) !== 0, mirror = (word & FEATURE_MIRROR) !== 0;
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
+  // The frame set's constants go in after every other edit (forward-frame.ts), so set 0 compiles the text of before.
+  const frameName = frameSetName(frame);
+  const moduleName = `${forwardModuleName(features)}${hook !== null ? `.hook${hook.id}` : ''}${frameName}`;
   const module = hook !== null
-    ? shaderModule(fp.cache, `${forwardModuleName(features)}.hook${hook.id}`, shader !== null ? shaderForwardWgsl(forwardModuleWgsl(features), shader) : hookForwardWgsl(forwardModuleWgsl(features), hook))
-    : features === 0 ? fp.module : shaderModule(fp.cache, forwardModuleName(features), forwardModuleWgsl(features));
+    ? shaderModule(fp.cache, moduleName, frameSpecializedWgsl(shader !== null ? shaderForwardWgsl(forwardModuleWgsl(features), shader) : hookForwardWgsl(forwardModuleWgsl(features), hook), frame, moduleName))
+    : features === 0 && frame === FRAME_TYPICAL ? fp.module : shaderModule(fp.cache, moduleName, frameSpecializedWgsl(forwardModuleWgsl(features), frame, moduleName));
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {
     MAP_BASE: textures & TEX_BASE ? 1 : 0, MAP_NORMAL: textures & TEX_NORMAL ? 1 : 0,
@@ -199,7 +219,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}`;
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}${frameName}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
@@ -243,24 +263,25 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
     primitive: { topology: 'triangle-list', frontFace: mirror ? 'cw' : 'ccw', cullMode: doubleSided ? 'none' : 'back' },
     depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: alpha !== ALPHA_BLEND, depthCompare: 'greater-equal' },
     multisample: { count: fp.sampleCount },
-  }).then(p => { fp.pipelines[variant] = p; return p; });
+  }).then(p => { pipelinesFor(fp, frame)[variant] = p; return p; });
 }
 
-/** Compiles the variants in `variants` that do not exist yet (load time). */
-export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iterable<number>): Promise<void> {
+/** Compiles the variants in `variants` that frame set `frame` does not have yet (load time). */
+export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iterable<number>, frame = 0): Promise<void> {
+  const pipelines = pipelinesFor(fp, frame);
   const jobs: Promise<GPURenderPipeline>[] = [];
-  for (const v of variants) if (fp.pipelines[v] === undefined) jobs.push(compileVariant(fp, v));
+  for (const v of variants) if (pipelines[v] === undefined) jobs.push(compileVariant(fp, v, frame));
   await Promise.all(jobs);
 }
 
 /**
  * The forward pipeline set: module and layouts at once, and the base variants of the common
- * texture set (TEX_DEFAULT) issued for compilation; `ready` settles when they exist.
+ * texture set (TEX_DEFAULT) in the typical frame set issued for compilation; `ready` settles when they exist.
  */
 export function createForwardPipelines(
   cache: PipelineCache, colorFormat: GPUTextureFormat, sampleCount: number,
 ): { forward: ForwardPipelines; ready: Promise<void> } {
-  const module = shaderModule(cache, 'forward', forwardWgsl);
+  const module = shaderModule(cache, `forward${frameSetName(FRAME_TYPICAL)}`, frameSpecializedWgsl(forwardWgsl, FRAME_TYPICAL, 'forward'));
   const frameLayout = bindGroupLayout(cache, 'forward.frame', layoutEntries(FRAME_GROUP));
   const materialLayout = bindGroupLayout(cache, 'forward.material', layoutEntries(MATERIAL_GROUP));
   const drawLayout = bindGroupLayout(cache, 'forward.draw', layoutEntries(DRAW_GROUP));
@@ -268,10 +289,12 @@ export function createForwardPipelines(
   const forward: ForwardPipelines = {
     frameLayout, materialLayout, drawLayout, morphDrawLayout: null, morphLayout: null, features: createFeatureTable(), hooks: createHookRegistry(),
     // Every 16-bit variant number from the start (fast holey elements), so no scene build lengthens the array.
-    pipelines: new Array<GPURenderPipeline>(VARIANT_SLOTS),
+    pipelines: new Array<GPURenderPipeline>(VARIANT_SLOTS), byFrame: new Map(),
     colorFormat, sampleCount, module, layout, cache,
   };
+  forward.byFrame.set(0, forward.pipelines);
   const initial: number[] = [];
   for (let base = 0; base < BASE_VARIANTS; base++) initial.push(TEX_DEFAULT * BASE_VARIANTS + base);
-  return { forward, ready: ensureForwardVariants(forward, initial) };
+  // In the frame set most scenes take (forward-frame.ts FRAME_TYPICAL), so their builds find these compiled.
+  return { forward, ready: ensureForwardVariants(forward, initial, FRAME_TYPICAL) };
 }

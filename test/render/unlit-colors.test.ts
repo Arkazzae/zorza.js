@@ -18,6 +18,9 @@ import { LAYOUT_SKINNED, LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { mergeStatics } from '../../src/render/static-merge.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+/** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
+const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
 const MATERIAL: MaterialDesc = {
   name: 'm', baseColorFactor: [1, 0.5, 0.25, 1], emissiveFactor: [1, 1, 1], roughnessFactor: 0.5, metallicFactor: 0, normalScale: 1,
@@ -112,7 +115,7 @@ test('the unlit and colour bits reach the pipeline: the extended module, UNLIT i
   const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
   await ready;
   // Start-up compiles what it always did, from the default module, with no constants beyond MAP_*.
-  assert.deepEqual(modules, ['forward']);
+  assert.deepEqual(modules, [START]);
   assert.equal(pipelines.size, 12);
   for (const d of pipelines.values()) {
     assert.equal(d.vertex.constants, undefined);
@@ -123,7 +126,7 @@ test('the unlit and colour bits reach the pipeline: the extended module, UNLIT i
   const litColor = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_DEFAULT, 1);
   const placedColor = pipelineVariant(LAYOUT_SKINNED, ALPHA_OPAQUE, 0, TEX_ALL | UVX_NORMAL, 1);
   await ensureForwardVariants(forward, [unlitMask, unlitBlendColor, litColor, placedColor]);
-  assert.deepEqual(modules, ['forward', 'forward.extended', 'forward.placed.extended']);
+  assert.deepEqual(modules, [START, 'forward.extended', 'forward.placed.extended']);
   const get = (v: number): GPURenderPipelineDescriptor => {
     const d = [...pipelines.values()].find((p) => forward.pipelines[v] && (forward.pipelines[v] as unknown as { label: string }).label === p.label);
     assert.ok(d, `variant ${v}`);

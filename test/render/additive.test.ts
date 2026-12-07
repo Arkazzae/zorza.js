@@ -42,6 +42,9 @@ import { undoLocalLightWalk } from './light-walk-lines.ts';
 import { undoOrthographic } from './view-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 
+/** Whether `names` has `name`, or `name` with a frame set's suffix (forward-frame.ts frameSetName). */
+const hasName = (names: readonly string[], name: string): boolean => names.some((m) => m === name || new RegExp(`^${name.replace(/\./g, '\\.')}\\.f\\d+$`).test(m));
+
 const MATERIAL: MaterialDesc = {
   name: 'm',
 };
@@ -463,7 +466,7 @@ test('a scene: additive items sort with the blended ones far to near, cast nothi
       meshes, textures: [], materials, lights: [sun],
       statics: [{ mesh: 1, position: [0, 0, -2], rotation: [0, 0, 0, 1], scale: 1 }, { mesh: 1, position: [1, 0, -3], rotation: [0, 0, 0, 1], scale: 1 }],
     });
-    assert.ok(modules.includes('forward.additive'), modules.join());
+    assert.ok(hasName(modules, 'forward.additive'), modules.join());
     // The additive material's group is its own; the opaque and blended ones share theirs (equal textures and sampler).
     const ms = scene.internal.materials;
     assert.equal(ms.bindGroups.length, 2);

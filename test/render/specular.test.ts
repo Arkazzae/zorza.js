@@ -34,6 +34,9 @@ import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+/** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
+const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
 const MATERIAL: MaterialDesc = {
   name: 'm', baseColorFactor: [0.8, 0.7, 0.6, 1], roughnessFactor: 0.4,
@@ -220,14 +223,14 @@ test('the specular state reaches the pipeline: its module, its layout and its co
   const { cache, modules, pipelines } = recordingCache();
   const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
   await ready;
-  assert.deepEqual(modules, ['forward']);
+  assert.deepEqual(modules, [START]);
   assert.ok(!cache.bindGroupLayouts.has('forward.material.specular') && !cache.pipelineLayouts.has('forward.specular'));
   const factors = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_BASE, 0, SPECULAR_FACTORS);
   const colorOnly = pipelineVariant(LAYOUT_STATIC, ALPHA_MASK, 1, TEX_ALL, 0, SPECULAR_COLOR_MAP);
   const both = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_ALL | UVX_NORMAL, 1, SPECULAR_BOTH_MAPS);
   const weight = pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0, 0, SPECULAR_WEIGHT_MAP);
   await ensureForwardVariants(forward, [factors, colorOnly, both, weight]);
-  assert.deepEqual(modules, ['forward', 'forward.specular', 'forward.placed.extended.specular']);
+  assert.deepEqual(modules, [START, 'forward.specular', 'forward.placed.extended.specular']);
   const get = (v: number): GPURenderPipelineDescriptor => pipelines.get((forward.pipelines[v] as unknown as { label: string }).label)!;
   const layoutOf = (d: GPURenderPipelineDescriptor): string => (d.layout as unknown as { label: string }).label;
   for (const v of [factors, colorOnly, both, weight]) {

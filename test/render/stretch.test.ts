@@ -185,7 +185,8 @@ test('fog and stretch: a fogged material on a twin row draws from the fog stretc
   ].sort((a, b) => a - b));
   assert.equal(moduleFeatures(TEX_DEFAULT | FEATURE_FOG | FEATURE_STRETCH | FEATURE_MIRROR), MODULE_EXTENDED | MODULE_STRETCH | MODULE_FOG);
   await ensureForwardVariants(forward, variants);
-  assert.deepEqual(modules.slice(3).sort(), ['forward.fog', 'forward.stretch', 'forward.stretch.fog']);
+  // The base module of frame set 0 too: the engine starts with the typical frame set's (forward-frame.ts FRAME_TYPICAL).
+  assert.deepEqual(modules.slice(3).sort(), ['forward', 'forward.fog', 'forward.stretch', 'forward.stretch.fog']);
   const fogStretch = forwardModuleWgsl(MODULE_EXTENDED | MODULE_STRETCH | MODULE_FOG);
   assert.equal(fogStretch, forwardModuleWgsl(MODULE_EXTENDED | MODULE_FOG) + forwardStretchPiece(false));
   for (const v of variants) {

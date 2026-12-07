@@ -19,7 +19,7 @@ import { updateCamera, type Camera } from '../scene/camera.ts';
 import type { MeshDesc, SceneContent } from './content-types.ts';
 import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import {
-  createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines,
+  createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, pipelinesFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
 import {
@@ -85,7 +85,8 @@ import type { FrameTime, RenderOutputOverride } from './backend.ts';
 export { attachRenderOutput, takeRenderOutput, type FrameTime, type RenderOutputOverride } from './backend.ts';
 export { forwardVariantsFor } from './forward-variants.ts';
 import { bindShadowScene, createShadowSystem, encodeShadows, prepareShadows, type ShadowSystem } from './shadow-maps.ts';
-import { createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
+import { clustersPossible, createClusterLights, updateClusters, type ClusterLights, type LightCulling } from './cluster-lights.ts';
+import { FRAME_NO_SHADOWS, sceneFrameSet } from './forward-frame.ts';
 import { recordShadowBundles } from './static-world.ts';
 import { createFog, writeFogUniforms, type Fog, type FogDesc, type FogSpace } from './fog.ts';
 import {
@@ -327,6 +328,8 @@ export interface RenderScene {
   readonly vis: ChunkVisibility;
   /** Per chunk: centre, for ordering blend chunks. */
   readonly chunkCenter: Float32Array;
+  /** What the scene's forward pipelines leave out (forward-frame.ts): their set in ForwardPipelines.byFrame. */
+  readonly frameSet: number;
   /**
    * Every chunk index, nearest the eye first as of the last frame (cullStatic), and each one's distance key: the
    * forward pass draws opaque chunks in this order. Rebuilt when an edit changes the chunk count.
@@ -569,7 +572,17 @@ async function buildRenderScene(
   if (fieldLayout !== null && stretched) fail('instanceFields: not yet in a scene with per-axis instance scale (SceneOptions.stretch)');
   beginLoad(r.cache);
   if (morphed) ensureMorphLayouts(r.forward);
-  const jobs = [ensureForwardVariants(r.forward, variants)];
+  // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
+  // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
+  const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);
+  const frameSet = sceneFrameSet({
+    clusters: clustersPossible(opts.lightCulling ?? 'auto', Math.max(1, lightCapacity)),
+    shadows: r.shadowPipelines !== null && r.knobs.shadowMapSize > 0 && content.lights.some(l => l.castShadows === true),
+    lightmaps: content.lightmaps !== undefined,
+    ggx: environment.ggx,
+  });
+  const scenePipelines = pipelinesFor(r.forward, frameSet);
+  const jobs = [ensureForwardVariants(r.forward, variants, frameSet)];
   if (morphed && r.shadowPipelines !== null) jobs.push(ensureShadowMorph(r.shadowPipelines));
   // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
@@ -660,10 +673,11 @@ async function buildRenderScene(
   }
   const morph = morphed ? createMorphMeshes(device, mem, allMeshes, arena) : null;
 
-  const lights = createLightList(device, mem, Math.max(opts.maxLights ?? 64, content.lights.length));
+  const lights = createLightList(device, mem, lightCapacity);
   content.lights.forEach((l, i) => writeLight(lights, i, l));
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
   const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
+  if ((frameSet & FRAME_NO_SHADOWS) !== 0 && shadows.viewCount > 0) fail('createScene: shadow views exist in a scene whose pipelines left shadows out');
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
   if (hookUsed(h => h.vertex && h.castShadows).length > 0) {
     shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
@@ -700,7 +714,7 @@ async function buildRenderScene(
   });
 
   const world = buildStaticWorld({
-    device, mem, forward: r.forward, colorFormat, arena, materials, frameBindGroup, jointBuffer: staticJoints,
+    device, mem, forward: r.forward, pipelines: scenePipelines, colorFormat, arena, materials, frameBindGroup, jointBuffer: staticJoints,
     statics: content.statics, plan, mergedMeshBase: content.meshes.length, morph, morphLayout: r.forward.morphDrawLayout,
     ...(hookStreams !== undefined ? { hookStreams } : {}),
     fields: fieldLayout,
@@ -753,7 +767,7 @@ async function buildRenderScene(
       mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),
       noCast: noCast === null ? null : (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
       world: {
-        device, forward: r.forward, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
+        device, forward: r.forward, pipelines: scenePipelines, colorFormat, frameBindGroup, jointBuffer: staticJoints, morph, morphLayout: r.forward.morphDrawLayout,
         ...(hookStreams !== undefined ? { hookStreams } : {}), fields: fieldLayout,
       },
       chunkObjects: [], chunkResources: [], chunkMerged: [],
@@ -772,7 +786,7 @@ async function buildRenderScene(
   }
   return {
     backend: 'webgpu',
-    mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter,
+    mem, colorFormat, arena, materials, fieldLayout, textures, world, chunkCenter, frameSet,
     chunkOrder: Int32Array.from({ length: world.chunkCount }, (_, i) => i), chunkKey: new Float32Array(world.chunkCount), chunkSortShifts: 0,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
@@ -780,7 +794,7 @@ async function buildRenderScene(
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readsTargets(i)),
     roughGlass,
     dynamicResources: {
-      pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
+      pipelines: scenePipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
       drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
       geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
       ...(hookStreams !== undefined ? { hookStreams } : {}),

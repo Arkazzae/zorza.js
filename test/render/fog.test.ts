@@ -36,6 +36,9 @@ import { FOG_HEX, fogRecipe, hexToSrgb } from '../../bench/quality/fog-recipe.ts
 import { installFakeWebGpu } from './fakes.ts';
 import { translate } from './wgsl-scalar.ts';
 
+/** Whether `names` has `name`, or `name` with a frame set's suffix (forward-frame.ts frameSetName). */
+const hasName = (names: readonly string[], name: string): boolean => names.some((m) => m === name || new RegExp(`^${name.replace(/\./g, '\\.')}\\.f\\d+$`).test(m));
+
 const MATERIAL: MaterialDesc = {
   name: 'm',
 };
@@ -411,7 +414,7 @@ test('a scene without fog creates no fog module and uploads the frame block it a
 
     const uploads = frameUploads.length;
     const scene = await engine.createScene(content, { fog: { color: [0.5, 0.6, 0.7], density: 0.02 } });
-    assert.ok(modules.includes('forward.fog') && modules.includes('forward.extended.fog'));
+    assert.ok(hasName(modules, 'forward.fog') && hasName(modules, 'forward.extended.fog'), modules.join());
     assert.deepEqual([...scene.fog!.color], [0.5, 0.6, 0.7]);
     assert.equal(scene.fog!.density, 0.02);
     for (let k = 0; k < 5; k++) scene.spawn('q', { materials: [k] });

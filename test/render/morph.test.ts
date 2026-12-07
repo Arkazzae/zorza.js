@@ -31,6 +31,9 @@ import { mergeStatics } from '../../src/render/static-merge.ts';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { fakeMaterials, frustum, installFakeWebGpu } from './fakes.ts';
+import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+/** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
+const START = `forward${frameSetName(FRAME_TYPICAL)}`;
 
 /** A device whose buffers keep their bytes (what mappedAtCreation and writeBuffer put there), so tests read what the GPU would. */
 function memoryDevice() {
@@ -193,7 +196,7 @@ test('pipelines: the morph module, group 2 layout and depth pipelines are made o
   await ready;
   const shadows = await createShadowPipelines(cache, forward);
   await ensureForwardVariants(forward, [pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, TEX_ALL, 1)]);
-  assert.deepEqual(modules, ['forward', 'shadow.depth', 'shadow.tile', 'forward.extended']);
+  assert.deepEqual(modules, [START, 'shadow.depth', 'shadow.tile', 'forward.extended']);
   assert.ok(!layouts.some((l) => /morph/.test(l)));
   assert.equal(forward.morphDrawLayout, null);
   assert.equal(pipelines.size, 12 + 5 + 1);

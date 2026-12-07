@@ -23,6 +23,11 @@ export type LightCulling = 'auto' | 'flat' | 'clustered';
  * CPU build costs 0.02–0.03 ms at that size; 12 sits in the middle.
  */
 export const CLUSTER_THRESHOLD = 12;
+
+/** Whether a scene of `lightCapacity` lights under `mode` has a cluster grid: without one it only ever walks flat. */
+export function clustersPossible(mode: LightCulling, lightCapacity: number): boolean {
+  return mode === 'clustered' || (mode === 'auto' && lightCapacity >= CLUSTER_THRESHOLD);
+}
 /**
  * Index-list capacity: 64 pairs per light of the light list, and at least 16
  * per cell (a few lights near the camera each cover most of the grid). Pairs
@@ -53,7 +58,7 @@ export interface ClusterLights {
 export function createClusterLights(
   device: GPUDevice, mem: GpuMemory, lightCapacity: number, mode: LightCulling, emptyGrid: GPUBuffer, emptyList: GPUBuffer,
 ): ClusterLights {
-  const enabled = mode === 'clustered' || (mode === 'auto' && lightCapacity >= CLUSTER_THRESHOLD);
+  const enabled = clustersPossible(mode, lightCapacity);
   const capacity = Math.max(CLUSTER_CELLS * PAIRS_PER_CELL, lightCapacity * PAIRS_PER_LIGHT);
   const grid = enabled ? createClusterGrid(capacity) : null;
   return {

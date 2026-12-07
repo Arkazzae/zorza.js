@@ -24,6 +24,12 @@ import {
 import { LAYOUT_STATIC } from '../../src/render/meshes.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { FRAME_TYPICAL, frameSetName } from '../../src/render/forward-frame.ts';
+/** The forward module the engine makes at start-up: the base text in the typical frame set (forward-frame.ts). */
+const START = `forward${frameSetName(FRAME_TYPICAL)}`;
+
+/** Whether `names` has `name`, or `name` with a frame set's suffix (forward-frame.ts frameSetName). */
+const hasName = (names: readonly string[], name: string): boolean => names.some((m) => m === name || new RegExp(`^${name.replace(/\./g, '\\.')}\\.f\\d+$`).test(m));
 
 const MATERIAL: MaterialDesc = { name: 'm', baseColorFactor: [0.8, 0.7, 0.6, 1], roughnessFactor: 0.4 };
 const COATED: MaterialDesc = { ...MATERIAL, name: 'coated', clearcoat: { factor: 1, roughnessFactor: 0.2 } };
@@ -147,12 +153,12 @@ test('the coat reaches the pipeline: its module, its layout and its constants, a
   const { cache, modules, pipelines } = recordingCache();
   const { forward, ready } = createForwardPipelines(cache, 'rgba16float', 4);
   await ready;
-  assert.deepEqual(modules, ['forward']);
+  assert.deepEqual(modules, [START]);
   const word = TEX_BASE | FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_NORMAL_MAP;
   const variant = featureIndex(forward.features, word, 'test') * BASE_VARIANTS + pipelineVariant(LAYOUT_STATIC, ALPHA_OPAQUE, 0, 0) % BASE_VARIANTS;
   assert.equal(variantWord(forward.features, variant), word);
   await ensureForwardVariants(forward, [variant]);
-  assert.deepEqual(modules, ['forward', 'forward.clearcoat']);
+  assert.deepEqual(modules, [START, 'forward.clearcoat']);
   const d = pipelines.get((forward.pipelines[variant] as unknown as { label: string }).label)!;
   assert.equal(d.label, 'forward.static.opaque.back.rgba16float.x4.t1.cc9');
   assert.deepEqual(d.fragment!.constants, { MAP_BASE: 1, MAP_NORMAL: 0, MAP_ORM: 0, MAP_EMISSIVE: 0, MAP_CLEARCOAT: 0, MAP_CLEARCOAT_ROUGHNESS: 0, MAP_CLEARCOAT_NORMAL: 1 });
@@ -212,7 +218,7 @@ test('a scene with coated materials draws, shadows included, with no late compil
     const h = scene.spawn(1, { position: [1, 1, 0] });
     engine.frame(scene, camera, 32);
     engine.frame(scene, camera, 48);
-    assert.ok(modules.includes('forward.clearcoat'), modules.join());
+    assert.ok(hasName(modules, 'forward.clearcoat'), modules.join());
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);
     assert.deepEqual(fake.misuse, []);

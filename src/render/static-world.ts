@@ -220,6 +220,8 @@ export interface StaticWorldInput {
   device: GPUDevice;
   mem: GpuMemory;
   forward: ForwardPipelines;
+  /** The scene's frame set's forward pipelines (forward-pipelines.ts pipelinesFor); default the engine's set 0. */
+  pipelines?: GPURenderPipeline[];
   colorFormat: GPUTextureFormat;
   arena: MeshArena<GPUBuffer>;
   materials: MaterialSet<GPUBuffer, GPUBindGroup>;
@@ -412,7 +414,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     ],
   });
   const resources: DrawResources = {
-    pipelines: forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup: input.frameBindGroup,
+    pipelines: input.pipelines ?? forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup: input.frameBindGroup,
     drawBindGroup: bindGroup, morphDrawBindGroup: morphBindGroup,
     geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
     ...(input.hookStreams !== undefined ? { hookStreams: input.hookStreams } : {}),

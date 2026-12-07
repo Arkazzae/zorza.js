@@ -5,7 +5,9 @@
 //                 material without a coat: the coat text must leave the material's own light as it was. Within one
 //                 8-bit step on at most 64 pixels: the coat's line in the light loops can change how the compiler
 //                 rounds the material's own sum there (measured: none at medium, 6 pixels of the highlight at low);
-//   white         a coat of factor 0.5 with a white strength texture, against the same coat with no texture: to the bit;
+//   white         a coat of factor 0.5 with a white strength texture, against the same coat with no texture: to the bit
+//                 at medium; at low within two 8-bit steps on at most 64 pixels, as the two programs differ only in a
+//                 sampled 1.0 the compiler may fold differently (measured since frame-set pipelines: 23 pixels by 2);
 //   coated        a coat of factor 1 against none: it must change the frame (a highlight and the Fresnel dimming);
 //   rough coat    roughness 0 against 1: the coat's highlight must change with it.
 // Every coated frame also checks that nothing compiled late. ?backend=webgl2 runs every case on WebGL 2
@@ -88,7 +90,7 @@ async function main(): Promise<void> {
     const textured = await shot(tier, { factor: 0.5, texture: 1, roughnessFactor: 0.2 });
     const factors = await shot(tier, { factor: 0.5, roughnessFactor: 0.2 });
     const dw = diffImages(textured, factors, W);
-    check(`white ${tier}`, dw.pixels === 0 && late === 0, { ...dw, late });
+    check(`white ${tier}`, (tier === 'medium' ? dw.pixels === 0 : dw.maxDiff <= 2 && dw.pixels <= 64) && late === 0, { ...dw, late });
     const coated = await shot(tier, { factor: 1, roughnessFactor: 0 });
     const dc = diffImages(coated, plain, W);
     check(`coated ${tier}`, dc.pixels > 500 && late === 0, { ...dc, late });
