@@ -31,6 +31,7 @@ import { prepareStatics, publishStatics, type PreparedStatics } from './edit-sta
 import { freeArenaMesh, moveMeshRows, placeInArena, placeMeshBytes, type PreparedMeshes } from './edit-arena.ts';
 import { forgetMesh } from './dynamic-draws.ts';
 import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './edit-updates.ts';
+import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
@@ -48,7 +49,8 @@ import { hookMeshProblem } from './hook-streams.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
-  'addTextures', 'release.textures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'updateMeshes', 'addStatics', 'removeStatics',
+  'addTextures', 'release.textures', 'writeTextures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'updateMeshes',
+  'addStatics', 'removeStatics',
 ];
 
 export interface WebGpuPreparedEdit extends PreparedEdit {
@@ -66,6 +68,8 @@ export interface WebGpuPreparedEdit extends PreparedEdit {
   readonly regrown: readonly RegrownChunk[];
   /** The writes of the plan's vertex updates (edit-updates.ts), made at the publish point. */
   readonly updates: readonly VertexWrite[];
+  /** The rectangles written to live editable textures at the publish point, and the mip texels they refresh (edit-writes.ts). */
+  readonly writes: PreparedWrites;
 }
 
 const clonePool = (p: ArenaPool): ArenaPool => ({
@@ -371,6 +375,9 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     let uploadBytes = updates.bytes;
     for (const t of made) uploadBytes += uploadedTextureBytes(t.format, t.width, t.height, t.mipLevelCount);
     const textures = made.map((texture, k) => ({ index: added.indices[k], texture, desc: added.descs[k] }));
+    // The rectangles written to editable textures: to one this edit adds, now; to a live one, at the publish point.
+    const writes = prepareTextureWrites(r, scene, plan, textures);
+    uploadBytes += writes.bytes;
     const materials = await prepareMaterials(r, scene, plan, mem, textures);
     // The added materials' blocks, or the whole grown buffer, which the next frame's upload writes (uploadMaterialParams).
     if (materials !== null) uploadBytes += materials.grown?.params.size ?? materials.indices.length * (materials.tables.data.length / materials.n) * 4;
@@ -389,7 +396,7 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     }
     // A grown set's groups are new objects: every chunk the statics did not record is recorded again with them.
     const regrown = materials === null || materials.grown === null ? [] : encodeChunksAgain(r, scene, view, meshes, new Set(statics?.recorded.map((c) => c.chunk) ?? []));
-    return { uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes };
+    return { uploadBytes, mem, textures, materials, meshes, statics, regrown, updates: updates.writes, writes };
   } catch (e) {
     releaseScope(mem);
     throw e;
@@ -404,6 +411,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     scene.textures[index] = texture;
     if (edits !== null) edits.textures[index] = desc;
   }
+  writeRectangles(r, prepared.writes.live);
   for (const index of plan.release.textures) {
     const texture = scene.textures[index];
     if (texture === undefined) continue;

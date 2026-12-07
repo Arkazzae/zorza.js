@@ -560,6 +560,12 @@ export async function decodeTextures(
   descs: readonly ResolvedTexture[], maxSize: number, deviceMax: number, blocks: BlockSupport,
 ): Promise<DecodedTextures> {
   const kinds = descs.map(textureSourceKind);
+  // An editable texture (a scene edit writes rectangles to it, RFC 22) is RGBA8 at its image's size on every tier: the
+  // rectangles are in its image's texels.
+  const editable = descs.map((t) => (t as { readonly editable?: boolean }).editable === true);
+  descs.forEach((t, i) => {
+    if (editable[i] && kinds[i] === 'compressed') fail(`texture ${t.name}: an editable texture is written as RGBA8; give it its image, not block-compressed levels`);
+  });
   const formats = descs.map((t, i) => kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : formatFor(t));
   const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? fitBlocks(t, maxSize, deviceMax) : null);
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
@@ -570,9 +576,12 @@ export async function decodeTextures(
       return t.mipmaps === false && fit.levels.length > 1 ? { ...fit, levels: fit.levels.slice(0, 1) } : fit;
     }
     let bmp: ImageBitmap;
+    // An editable one is not shrunk to the tier's size, only refused past the device's.
+    const cap = editable[i] ? deviceMax : maxSize;
     if (kind === 'pixels') {
       const p = t.image as TexturePixels;
-      if (fitSize(p.width, p.height, maxSize) === null) return p;
+      if (fitSize(p.width, p.height, cap) === null) return p;
+      if (editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${p.width} × ${p.height} texels, past the device's ${deviceMax}`);
       // Too large for the tier: made the bitmap a caller would have made, and shrunk below as every bitmap is.
       const data = p.data instanceof Uint8ClampedArray ? p.data : new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.byteLength);
       bmp = await createImageBitmap(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height), decode);
@@ -585,7 +594,8 @@ export async function decodeTextures(
         return fail(`texture ${t.name}: the browser could not read its ${kind === 'canvas' ? 'canvas' : `${t.mime} bytes`} (${(e as Error).message})`);
       }
     }
-    const fit = fitSize(bmp.width, bmp.height, maxSize);
+    const fit = fitSize(bmp.width, bmp.height, cap);
+    if (fit !== null && editable[i]) fail(`texture ${t.name}: an editable texture keeps its ${bmp.width} × ${bmp.height} texels, past the device's ${deviceMax}`);
     if (fit !== null) {
       const source = bmp;
       bmp = await createImageBitmap(bmp, { ...decode, resizeWidth: fit[0], resizeHeight: fit[1], resizeQuality: 'high' });

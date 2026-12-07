@@ -6,7 +6,7 @@
 
 import { fail } from '../core/assert.ts';
 import { blockBytes } from '../gpu/texture-levels.ts';
-import type { EditPlan, EditTextureDesc } from '../scene/edit-plan.ts';
+import type { EditPlan } from '../scene/edit-plan.ts';
 import { resolveTexture, type ResolvedTexture } from './content-defaults.ts';
 import { texelSize } from './texture-sources.ts';
 
@@ -40,15 +40,11 @@ export function checkApplied(plan: EditPlan, applied: readonly EditField[], back
 }
 
 /**
- * The textures `plan` adds, resolved as createScene resolves its content's, with their content indices. An editable
- * one is refused until region writes are applied: it must keep its size on every tier, which the tier's texture limit
- * would shrink.
+ * The textures `plan` adds, resolved as createScene resolves its content's, with their content indices (an editable one
+ * keeps its `editable`, which decoding reads: materials.ts decodeTextures).
  */
 export function addedTextures(plan: EditPlan): { readonly indices: number[]; readonly descs: ResolvedTexture[] } {
   const { first, descs } = plan.addTextures;
-  descs.forEach((d, k) => {
-    if ((d as EditTextureDesc).editable === true) fail(`scene edit: texture ${first + k} (${d.name}) is editable, which is not applied yet`);
-  });
   return { indices: descs.map((_, k) => first + k), descs: descs.map((d, k) => resolveTexture(d, first + k)) };
 }
 

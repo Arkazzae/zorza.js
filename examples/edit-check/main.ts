@@ -9,7 +9,10 @@
 //            vertices go up (EditReport.uploadBytes), the shadow follows, a pick finds the patch at its new height;
 //            against a fresh build of the raised terrain;
 //   growth   seventy materials and a box of each added by one edit, past the editable room of 64: the material set
-//            grows and every chunk is recorded again; against a fresh build with them.
+//            grows and every chunk is recorded again; against a fresh build with them;
+//   write    a 32 × 32 patch and one touching the bottom-right corner written to an editable 128 × 128 texture, on a
+//            panel near the camera and one far off (so a mip level draws it): 4096 bytes each, the mip texels they
+//            changed refreshed; against a fresh build whose image holds the patches.
 // Every edited scene also checks that nothing compiled inside a frame. WebGPU only for now: WebGL 2 does not apply
 // scene edits yet. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
@@ -224,6 +227,50 @@ async function renderGrowth(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fina
   }
 }
 
+// ---- write
+
+const SIDE = 128;
+/** The canvas image: a gradient, with the patches written in when `patched`. */
+function canvasImage(patched: boolean): Uint8Array {
+  const data = new Uint8Array(SIDE * SIDE * 4);
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) data.set([x * 2, y * 2, 128, 255], (y * SIDE + x) * 4);
+  if (patched) for (const [px, py, colour] of PATCHES) for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) data.set(colour, ((py + y) * SIDE + px + x) * 4);
+  return data;
+}
+const PATCHES: [number, number, number[]][] = [[24, 40, [250, 240, 30, 255]], [96, 96, [20, 30, 230, 255]]];
+const panelMesh = box('panel', 1.2, 1.2, 0.02);
+
+/** Two panels with the editable canvas, near and far, patched by an edit ('edited') or built patched ('fresh'). */
+async function renderWrite(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final: Uint8ClampedArray; bytes: number; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 1.2, 4, 0, 1.2, 0);
+    const clock = { f: 0 };
+    const texture = { name: 'canvas', usage: 'baseColor', image: { width: SIDE, height: SIDE, data: canvasImage(how === 'fresh') }, editable: true } as unknown as TextureDesc;
+    const content: SceneContent = {
+      textures: [texture], materials: [{ name: 'canvas', unlit: true, baseColorTexture: 0 }], meshes: [panelMesh],
+      statics: [{ mesh: 0, position: [-0.8, 0, 0] }, { mesh: 0, position: [3, 0.6, -14], scale: 0.5 }],
+    };
+    const scene = await engine.createScene(content, { editable: true, mergeStatics: false });
+    let bytes = 0;
+    if (how === 'edited') {
+      settle(engine, scene, camera, canvas, clock);
+      const edit = scene.edit();
+      for (const [x, y, colour] of PATCHES) {
+        const data = new Uint8Array(32 * 32 * 4);
+        for (let k = 0; k < 32 * 32; k++) data.set(colour, k * 4);
+        edit.writeTextureRegion(0, { x, y, width: 32, height: 32 }, data);
+      }
+      bytes = (await publish(engine, scene, camera, edit, clock)).uploadBytes;
+    }
+    return { final: settle(engine, scene, camera, canvas, clock), bytes, late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     const edited = await renderRooms(tier, 'edited'), a = await renderRooms(tier, 'a'), b = await renderRooms(tier, 'b');
@@ -250,6 +297,12 @@ async function main(): Promise<void> {
     check(`${tier}: growth: the grown set as a fresh build draws it`, growthDiff.pixels === 0, { pixels: growthDiff.pixels, maxDiff: growthDiff.maxDiff, at: growthDiff.at });
     check(`${tier}: growth: the set grew past the room`, g.slots === 128, { slots: g.slots });
     check(`${tier}: growth: nothing compiled inside a frame`, g.late === 0, { lateCompiles: g.late });
+
+    const w = await renderWrite(tier, 'edited'), wf = await renderWrite(tier, 'fresh');
+    const writeDiff = diffImages(w.final, wf.final, W);
+    check(`${tier}: write: the patched texture as a fresh build draws it, near and through its mips`, writeDiff.pixels === 0, { pixels: writeDiff.pixels, maxDiff: writeDiff.maxDiff, at: writeDiff.at });
+    check(`${tier}: write: 4096 bytes a patch`, w.bytes === 2 * 4096, { bytes: w.bytes });
+    check(`${tier}: write: nothing compiled inside a frame`, w.late === 0, { lateCompiles: w.late });
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;
