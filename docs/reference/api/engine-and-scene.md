@@ -31,7 +31,7 @@ isWebGPUAvailable(): Promise<boolean>
 | `createEnvironment(source, options?)` | `Promise<Environment>` | Bake diffuse irradiance and specular reflections from [HDR or sRGB pixels](../../guides/lights-and-shadows.md#reflection-environments) |
 | `defaultEnvironment` | `Environment` | The engine-owned studio shared by scenes that use the default |
 | `createScene(content, options?)` | `Promise<Scene>` | Uploads scene resources and compiles all needed pipelines |
-| `createCamera({ position?, target?, fovY?, near? })`, `createCamera(fovY?, near?)` | `Camera` | Default `fovY` = `50°` in radians, `near` = `0.05` m |
+| `createCamera({ position?, target?, projection?, fovY?, height?, near?, far? })`, `createCamera(fovY?, near?)` | `Camera` | Default `projection` = `'perspective'`, `fovY` = `50°` in radians, `near` = `0.05` m; orthographic `height` = `10` m, `far` = `1000` m. See [Orthographic projection](#orthographic-projection) |
 | `resize(cssW, cssH, dpr)` | `void` | Updates canvas backing store (capped by `knobs.maxDpr`) and anchor CSS viewport |
 | `frame(scene, camera, nowMs, update?)` | `void` | Advances clock and renders one frame (manual loop) |
 | `start(scene, camera, update?, after?)` | `void` | Runs `requestAnimationFrame` loop; stops if scene is destroyed |
@@ -65,7 +65,7 @@ const scene = await engine.createScene(content, {
 
 In `'srgb'`, the renderer applies manual exposure, tone mapping and sRGB conversion to each fragment, then mixes the fog and blends transparent layers. `MaterialDesc.fog: false` exempts a material from fog. Bloom and automatic exposure operate on HDR scenes. Use `scene.clearColor` in scene-linear RGB in either mode.
 
-The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog.density` to update the next frame. Density is per meter along the camera's view axis and defaults to zero. The default HDR fog color is the default clear color. The default sRGB fog color uses that clear color with Neutral tone mapping and exposure 1.
+The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog.density` to update the next frame. Density is per meter along the camera's view axis, measured from the camera position under either projection, and defaults to zero. The default HDR fog color is the default clear color. The default sRGB fog color uses that clear color with Neutral tone mapping and exposure 1.
 
 ## Scene
 
@@ -101,9 +101,22 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 
 ### `Camera`
 
-Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), and `planes` (`Float32Array(24)`). Writable scalars: `fovY` (rad), `near` (m), and `aspect`.
+Readonly arrays: `position`, `target`, `up` (`Float32Array(3)`), `view`, `proj`, `viewProj`, `invViewProj` (`Float32Array(16)`), and `planes` (`Float32Array(24)`). Writable fields: `projection` (`'perspective' | 'orthographic'`, type `CameraProjection`), `fovY` (rad), `height` (m), `near` (m), `far` (m), and `aspect`. Perspective reads `fovY` and `near`, and ignores `height` and `far`.
 
 Call `lookAt(camera, ex, ey, ez, tx, ty, tz)` to set the eye and target, and `updateCamera(camera, aspect)` if you need recomputed matrices before the next render (for example, for picking).
+
+### Orthographic projection
+
+`createCamera({ projection: 'orthographic', height: 20, near: 1, far: 200 })` shows a box `height` meters tall and `height × aspect` wide, from `near` to `far` along the view axis. The matrix is reverse-Z like the perspective one: `near` maps to depth 1 and `far` to 0, linearly. `projection` can change between frames. An orthographic camera needs `height > 0`, `near > 0` and a finite `far > near`. Other values throw `Error` from `createCamera` and from `updateCamera`.
+
+- Culling has a real far plane (`planes[20..23]`), which the perspective camera lacks.
+- Rays from `invViewProj` (`rayFromCss`, `rayFromPointer`, `ray.fromNdc`) start on the near plane under the pixel and all point along the view axis.
+- Anchors beyond `far` hide (`A_VISIBLE` = 0), as they do in front of `near`.
+- `applyOrbit` turns the orbit's `distance` into the zoom. It sets `height = 2 · distance · tan(fovY / 2)`, the height a perspective view shows at the target. It places the camera `(near + far) / 2` from the target, so zoom moves no geometry across a clipping plane. Pan and zoom to the cursor keep the grabbed point under the cursor.
+- Lighting reads the view direction as the reversed view axis, and transparent draws, static blend chunks and particles sort along that axis.
+- Fog depth is measured from the camera position. An orbit puts that position `(near + far) / 2` from the target, so lower the fog density or tighten `near` and `far` for a map view.
+- Directional shadow cascades cover the camera's `[near, far]`, narrowed to the static scene's bounds. The light's `shadow.distance` applies only to perspective, so a tight `far` gives sharper shadows.
+- Depth of field is skipped, because it models a lens.
 
 ### Orbit camera
 
@@ -114,7 +127,7 @@ Exported from `zorzajs` (`src/scene/orbit.ts`).
 | `createOrbit` | `(yaw = 0.6, pitch = 0.35, distance = 6, options?: OrbitOptions) => Orbit` |
 | `attachOrbit` | `(orbit, element, keyTarget?) => () => void` (returns detach cleanup) |
 | `updateOrbit` | `(orbit, dt) => boolean` (advances damping, inertia, and `focusOrbit`; returns `true` while moving) |
-| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`) |
+| `applyOrbit` | `(orbit, camera) => void` (writes pose into camera and syncs `fovY`; sets an orthographic camera's `height` and places it halfway through its depth range) |
 | `focusOrbit` | `(orbit, x, y, z, distance?, time?) => void` (frames target with easing time constant) |
 | `stopOrbit` | `(orbit) => void` (cancels active momentum) |
 

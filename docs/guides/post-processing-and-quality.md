@@ -33,7 +33,7 @@ engine.setColorLut(
 | `autoExposure` | `false` | GPU log-luminance metering multiplying `scene.exposure` (zero CPU readback) |
 | `exposureCompensation`, `autoExposureMin`, `autoExposureMax` | `0`, `-4`, `4` | Metering bias and clamp bounds in EV stops |
 | `adaptBrighter`, `adaptDarker` | `3`, `1` | Adaptation speed (`1/s`) |
-| `depthOfField`, `focusDistance`, `aperture`, `maxBlur` | `false`, `5`, `0.05`, `0.02` | Thin-lens DoF (`high` and `ultra` tiers only): focus and entrance pupil in meters, max blur as a fraction of height |
+| `depthOfField`, `focusDistance`, `aperture`, `maxBlur` | `false`, `5`, `0.05`, `0.02` | Thin-lens DoF (`high` and `ultra` tiers only): focus and entrance pupil in meters, max blur as a fraction of height. Skipped under an orthographic camera |
 | `dynamicResolution`, `targetGpuMs` | `false`, `14` | Adaptive internal resolution targeting `targetGpuMs` |
 | `renderScale`, `sharpen` | `1`, `0.5` | Fixed internal resolution scale (when `dynamicResolution` is off) and CAS upscaling sharpness (`0–1`) |
 

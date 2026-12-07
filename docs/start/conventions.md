@@ -15,7 +15,7 @@ Every module in Zorza.js follows the same coordinate, color, handle, and frame-o
 
 ## Depth and clip space
 
-Zorza uses WebGPU NDC (`z` in `[0, 1]`) with **reverse-Z** and an infinite far plane. The near plane maps to `1.0` and infinity maps to `0.0`, which is why `createCamera(fovY, near)` has no `far` argument. The depth buffer is `depth32float`, cleared to `0.0`, with compare function `greater-equal`.
+Zorza uses WebGPU NDC (`z` in `[0, 1]`) with **reverse-Z** and an infinite far plane. The near plane maps to `1.0` and infinity maps to `0.0`, which is why `createCamera(fovY, near)` has no `far` argument. An orthographic camera (`projection: 'orthographic'`) keeps reverse-Z between its `near` (`1.0`) and a finite `far` (`0.0`). The depth buffer is `depth32float`, cleared to `0.0`, with compare function `greater-equal`.
 
 ## UVs and normal maps
 

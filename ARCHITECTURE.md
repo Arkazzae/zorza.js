@@ -28,7 +28,7 @@ These rules apply across the repository and are enforced automatically wherever 
 | Matrices | Column-major `Float32Array(16)`, column vectors (`mat4.mul(out, a, b)` computes `a * b`) |
 | Instance transforms | `2 × vec4` (32 B): `(px, py, pz, uniformScale)` plus unit quaternion `[x, y, z, w]`. Per-axis scale keeps `max |s|` in word 3 and 3 ratios in the trailing stretch region (§5) |
 | Joint matrices | Row-major 3×4 (`3 × vec4`, 48 B); uniform scale assumed for joint normals |
-| Clip space and depth | WebGPU NDC `z ∈ [0, 1]`, reverse-Z with infinite far plane (near maps to 1, far to 0). `depth32float`, cleared to `0`, compare `greater-equal` |
+| Clip space and depth | WebGPU NDC `z ∈ [0, 1]`, reverse-Z with infinite far plane (near maps to 1, far to 0); an orthographic camera keeps reverse-Z between near and a finite far, linear in view depth. Shaders read view depth and direction from `frame.proj` (`shaders/view.wgsl.ts`; `proj[3][3]` is 1 only under orthographic). `depth32float`, cleared to `0`, compare `greater-equal` |
 | Winding | Counter-clockwise front faces; mirrored instances (odd negative scale axes) use CW twin pipelines |
 | UVs and normal maps | Top-left UV origin (glTF, never flipped). Normal maps are +Y (green up); shaders reconstruct Z. MikkTSpace-compatible tangents (`bitangent = sign * cross(normal, tangent)`) |
 | Color | Linear scene-referred HDR shading; `baseColor`, `emissive`, and `specular` textures are sRGB; `normal` and `orm` are linear |
@@ -66,7 +66,7 @@ The 2D entry uses `core` and `gpu` directly. It owns a canvas and submits one co
 
 Math lives under gl-matrix-style namespaces: `vec2`, `vec3`, `vec4`, `quat`, `mat4`, `mat34`, `aabb`, `ray`, `color`, and `scalar`.
 
-Every function follows `fn(out, a, b?)` returning `out` without allocating; only explicit load-time `create()` helpers allocate. `mat4.perspectiveReverseZ(out, fovY, aspect, near)` is the sole perspective projection in the renderer (camera, spot, and point shadows), while directional cascades use `orthoReverseZ` (`src/render/shadow-math.ts`). Angles are radians, and callers normalize quaternions unless a function name says otherwise.
+Every function follows `fn(out, a, b?)` returning `out` without allocating; only explicit load-time `create()` helpers allocate. `mat4.perspectiveReverseZ(out, fovY, aspect, near)` is the sole perspective projection in the renderer (camera, spot, and point shadows). The orthographic camera uses `mat4.orthographicReverseZ`, and directional cascades use `orthoReverseZ` (`src/render/shadow-math.ts`). Angles are radians, and callers normalize quaternions unless a function name says otherwise.
 
 ## 5. GPU layer (`src/gpu/`)
 

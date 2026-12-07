@@ -135,7 +135,7 @@ Turn shadows on with `castShadows: true` and an optional `shadow` (`ShadowDesc`)
 | `near` | `0.05` | Spot/point near plane in meters. |
 | `moveThreshold` | `0` | Spot/point travel distance in meters before static casters re-render. |
 | `cascades` | `4` (capped by tier) | Directional cascade count (`1–4`). |
-| `distance` | `60` | Directional max shadow distance in meters (fades out at the end). |
+| `distance` | `60` | Directional max shadow distance in meters (fades out at the end). An orthographic camera uses its own `[near, far]`, narrowed to the static bounds, instead. |
 | `split` | `0.75` | Cascade split distribution (`0` uniform, `1` logarithmic). |
 | `blend` | `0.15` | Cross-fade fraction between adjacent cascades. |
 
