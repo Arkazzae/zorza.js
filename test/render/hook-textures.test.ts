@@ -134,11 +134,13 @@ test('a scene makes the hook\'s group 1 layout, forward and depth, for a vertex 
       lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
     }) as unknown as SceneContent;
     const lift = await engine.createScene(content('lift', { height: 0 }), { hooks: [LIFT], mergeStatics: false });
-    for (const l of ['forward.material.hook.t1', 'forward.hook.t1', 'shadow.depth.hook.g12']) assert.ok(labels.includes(l), `${l} in ${labels.join(', ')}`);
+    // The depth pipelines' group is named by its group features (materials.ts hookGroupOf).
+    const depthGroup = (textures: number): string => `shadow.depth.hook.g${GROUP_HOOK | (textures << GROUP_HOOK_TEXTURES_SHIFT)}`;
+    for (const l of ['forward.material.hook.t1', 'forward.hook.t1', depthGroup(1)]) assert.ok(labels.includes(l), `${l} in ${labels.join(', ')}`);
     engine.frame(lift, engine.createCamera(), 0);
     lift.destroy();
     const tint = await engine.createScene(content('tint', { colour: 1, grime: 0 }), { hooks: [TINT], mergeStatics: false });
-    for (const l of ['forward.material.hook.t2', 'shadow.depth.hook.g20', 'shadow.depth.static.opaque.hook-tint']) assert.ok(labels.includes(l), l);
+    for (const l of ['forward.material.hook.t2', depthGroup(2), 'shadow.depth.static.opaque.hook-tint']) assert.ok(labels.includes(l), l);
     engine.frame(tint, engine.createCamera(), 0);
     tint.destroy();
     assert.deepEqual(fake.misuse ?? [], []);

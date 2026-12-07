@@ -32,16 +32,17 @@
 
 import forwardWgsl, {
   forwardModuleName, forwardModuleWgsl, MODULE_ADDITIVE, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_PLACED,
-  MODULE_DISPERSION, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
+  MODULE_CLEARCOAT, MODULE_DISPERSION, MODULE_GLASS, MODULE_GLASS_FALLBACK, MODULE_SECONDARY_UV, MODULE_SPECULAR, MODULE_STRETCH,
 } from '../../shaders/forward.wgsl.ts';
 import { fail } from '../core/assert.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import {
-  DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, layoutEntries,
+  CLEARCOAT_TEXTURES, DRAW_GROUP, FRAME_GROUP, GLASS_TEXTURES, hookTextureBindings, MATERIAL_GROUP, MATERIAL_GROUP_HOOK, MORPH_DRAW_GROUP, SPECULAR_TEXTURES, TARGETS_GROUP, layoutEntries,
 } from './bindings.ts';
 import { SECONDARY_UV_LAYOUT, vertexBufferLayout } from './vertex-layout.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_MIRROR, FEATURE_MORPH,
+  FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, GROUP_CLEARCOAT,
   FEATURE_DISPERSION, FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_TRANSMISSION_MAP, FEATURE_THICKNESS_MAP,
   FEATURE_SECONDARY_UV, FEATURE_STRETCH, FEATURE_TEXTURES, GROUP_GLASS, GROUP_HOOK, GROUP_HOOK_TEXTURES_SHIFT, GROUP_SPECULAR, hookGroupOf,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT,
@@ -89,7 +90,8 @@ export function moduleFeatures(word: number): number {
     | ((word & FEATURE_DISPLAY_COLOR) !== 0 ? MODULE_DISPLAY_COLOR : 0)
     | ((word & FEATURE_ADDITIVE) !== 0 ? MODULE_ADDITIVE : 0)
     | ((word & FEATURE_BASE_UV) !== 0 ? MODULE_BASE_UV : 0)
-    | ((word & FEATURE_SECONDARY_UV) !== 0 ? MODULE_SECONDARY_UV : 0);
+    | ((word & FEATURE_SECONDARY_UV) !== 0 ? MODULE_SECONDARY_UV : 0)
+    | ((word & FEATURE_CLEARCOAT) !== 0 ? MODULE_CLEARCOAT : 0);
 }
 
 /**
@@ -102,7 +104,7 @@ export function materialLayoutFor(fp: ForwardPipelines, features: number): GPUBi
   return bindGroupLayout(fp.cache, `forward.material${groupSuffix(features)}`, layoutEntries([
     ...(features & GROUP_HOOK ? MATERIAL_GROUP_HOOK : MATERIAL_GROUP),
     ...(features & GROUP_SPECULAR ? SPECULAR_TEXTURES : []), ...(features & GROUP_GLASS ? GLASS_TEXTURES : []),
-    ...hookTextureBindings(features >>> GROUP_HOOK_TEXTURES_SHIFT),
+    ...hookTextureBindings(features >>> GROUP_HOOK_TEXTURES_SHIFT), ...(features & GROUP_CLEARCOAT ? CLEARCOAT_TEXTURES : []),
   ]));
 }
 
@@ -122,7 +124,7 @@ function pipelineLayoutFor(fp: ForwardPipelines, features: number, morph: boolea
 
 function groupSuffix(features: number): string {
   const textures = features >>> GROUP_HOOK_TEXTURES_SHIFT;
-  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}`;
+  return `${features & GROUP_SPECULAR ? '.specular' : ''}${features & GROUP_GLASS ? '.glass' : ''}${features & GROUP_CLEARCOAT ? '.clearcoat' : ''}${features & GROUP_HOOK ? '.hook' : ''}${textures > 0 ? `.t${textures}` : ''}`;
 }
 
 export interface ForwardPipelines {
@@ -193,13 +195,18 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${hook !== null ? `.hook-${hook.name}` : ''}`;
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${word & FEATURE_CLEARCOAT ? `.cc${(word & FEATURE_CLEARCOAT_ALL) >>> 17}` : ''}${hook !== null ? `.hook-${hook.name}` : ''}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
   const specularMaps = specular ? {
     MAP_SPECULAR: specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS ? 1 : 0,
     MAP_SPECULAR_COLOR: specular === SPECULAR_COLOR_MAP || specular === SPECULAR_BOTH_MAPS ? 1 : 0,
+  } : {};
+  const coatMaps = word & FEATURE_CLEARCOAT ? {
+    MAP_CLEARCOAT: word & FEATURE_CLEARCOAT_MAP ? 1 : 0,
+    MAP_CLEARCOAT_ROUGHNESS: word & FEATURE_CLEARCOAT_ROUGHNESS_MAP ? 1 : 0,
+    MAP_CLEARCOAT_NORMAL: word & FEATURE_CLEARCOAT_NORMAL_MAP ? 1 : 0,
   } : {};
   const glassMaps = glass ? {
     MAP_TRANSMISSION: word & FEATURE_TRANSMISSION_MAP ? 1 : 0,
@@ -222,7 +229,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
       module,
       entryPoint: alpha === ALPHA_BLEND ? (additive ? 'fs_additive' : 'fs_blend') : alpha === ALPHA_MASK ? 'fs_mask' : 'fs_opaque',
       constants: features !== 0
-        ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps, ...glassMaps }
+        ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps, ...glassMaps, ...coatMaps }
         : maps,
       targets: [{ format: colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
     },

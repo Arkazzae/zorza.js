@@ -29,7 +29,7 @@ import {
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
   checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
-  FEATURE_GLASS, FEATURE_SPECULAR, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
+  FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_SPECULAR, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
   type MaterialHook,
 } from './materials.ts';
 import { createMeshArena, LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
@@ -45,7 +45,7 @@ import { staticAxes } from './static-merge.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { createMorphMeshes } from './morph.ts';
 import type { DrawResources, HookDrawStreams } from './draw-list.ts';
-import { FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
+import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPECULAR_TEXTURES } from './bindings.ts';
 import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
@@ -1149,7 +1149,8 @@ function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins
 /**
  * Refuses a hooked material whose hook's textures and the engine's would sample more textures in the fragment stage
  * than the device allows (maxSampledTexturesPerShaderStage, 16 unless the device was given more): the engine's frame
- * and material groups, the specular textures of a material with KHR_materials_specular, and the hook's.
+ * and material groups, the specular textures of a material with KHR_materials_specular, the coat's of one with
+ * KHR_materials_clearcoat, and the hook's.
  */
 function checkHookTextureBudget(
   content: ResolvedContent, hookOf: Uint8Array, hooks: readonly (HookDef | null)[], limit: number, fog: FogSpace | null, glassFallback: boolean,
@@ -1158,7 +1159,9 @@ function checkHookTextureBudget(
   for (const [i, m] of content.materials.entries()) {
     const def = hookOf[i] === 0 ? null : hooks[hookOf[i]]!;
     if (def === null || def.textures.length === 0) continue;
-    const engine = base + ((materialFeatures(m, fog, glassFallback) & FEATURE_SPECULAR) !== 0 ? fragmentTextures(SPECULAR_TEXTURES) : 0);
+    const word = materialFeatures(m, fog, glassFallback);
+    const engine = base + ((word & FEATURE_SPECULAR) !== 0 ? fragmentTextures(SPECULAR_TEXTURES) : 0)
+      + ((word & FEATURE_CLEARCOAT) !== 0 ? fragmentTextures(CLEARCOAT_TEXTURES) : 0);
     if (engine + def.textures.length > limit) {
       fail(`material ${i} (${m.name}): hook '${def.name}' samples ${def.textures.length} textures where the engine's shaders already sample ${engine} in the fragment stage, of the ${limit} this device allows`);
     }

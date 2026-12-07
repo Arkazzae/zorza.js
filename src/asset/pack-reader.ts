@@ -36,14 +36,15 @@ import {
   tocEndOf,
 } from './pack-format.ts';
 import type {
-  PackHeader, PackToc, ReducedClipFields, TextureBlockFormat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
+  PackHeader, PackToc, ReducedClipFields, TextureBlockFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
   TocTextureRef, TocTextureVariant,
 } from './pack-format.ts';
-import { placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
+import { normalFrameTurns, placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler } from './texture-sampler.ts';
 import type {
   ColorSpace,
   TextureSlot,
+  MaterialClearcoat,
   MaterialDesc,
   MaterialSpecular,
   MeshDesc,
@@ -1039,9 +1040,11 @@ function toMaterialDesc(
   for (const note of uv.notes) warn(note);
   // KHR_materials_unlit: base colour, vertex colour and alpha only; its other slots are fallbacks for viewers without it.
   const lit = !m.unlit;
-  // The pack keeps KHR_materials_clearcoat whole (its factors, textures, UV sets and placements); the renderer has no
-  // coat to give them to yet, so its textures are not loaded and its slots take no second UV set here.
-  if (m.clearcoat && lit) warn('KHR_materials_clearcoat: the renderer draws no clear coat yet; shown without it');
+  // KHR_materials_clearcoat: the coat's factors, textures and one placement (toMaterialClearcoat). Not with transmission,
+  // which the renderer does not draw under a coat yet; its slots take no second UV set here.
+  const coated = m.clearcoat !== undefined && lit;
+  const glassy = m.glass !== undefined && m.glass.transmissionFactor > 0;
+  if (coated && glassy) warn('KHR_materials_clearcoat over transmission is not drawn yet; shown without the coat');
   const secondary = lit ? rendererSecondary(uv) : [];
   const animatedUv = animatedSlotsOf(m, animated, orm, lit, warn);
   const sampler = placeMaterialSampler(m);
@@ -1070,6 +1073,7 @@ function toMaterialDesc(
     ...(uv.residual.orm && orm && lit ? { ormUv: uv.residual.orm } : {}),
     ...(uv.residual.emissive && lit ? { emissiveUv: uv.residual.emissive } : {}),
     ...(m.specular && lit ? { specular: toMaterialSpecular(m.specular, uv, secondary.length > 0, textureIndex, warn) } : {}),
+    ...(coated && !glassy ? { clearcoat: toMaterialClearcoat(m.clearcoat!, uv, textureIndex, warn) } : {}),
     ...(m.ior !== undefined && lit ? { ior: m.ior } : {}),
     ...(m.glass && lit ? { glass: {
       transmissionFactor: m.glass.transmissionFactor,
@@ -1119,6 +1123,38 @@ function animatedSlotsOf(
     warn('its base colour placement is animated, and its shadow alpha-tests the base colour at the mesh UVs, without the placement');
   }
   return out;
+}
+
+/**
+ * KHR_materials_clearcoat of a pack material. The strength and roughness images are linear data (one image holding
+ * both, R and G, is one texture), the normal map a normal map. One placement serves the three: the first coat texture's
+ * (strength, roughness, normal); one placed otherwise, one on the second UV set and a normal map whose placement turns
+ * its tangent frame are each said in a warning.
+ */
+function toMaterialClearcoat(
+  c: TocClearcoat, uv: UvPlacement, textureIndex: (ref: TocTextureRef, usage: TextureUsage) => number, warn: (message: string) => void,
+): MaterialClearcoat {
+  const slots = [['clearcoat', c.texture], ['clearcoatRoughness', c.roughnessTexture], ['clearcoatNormal', c.normalTexture]] as const;
+  const kept = slots.filter(([slot, ref]) => {
+    if (ref === null) return false;
+    if (!uv.secondary.includes(slot)) return true;
+    warn(`${slot}Texture samples the second UV set, which the coat does not read yet; left out`);
+    return false;
+  });
+  const place = kept.length > 0 ? uv.residual[kept[0][0]] : null;
+  for (const [slot] of kept.slice(1)) {
+    if (JSON.stringify(uv.residual[slot]) !== JSON.stringify(place)) warn(`${slot}Texture is placed differently from the coat's other textures, and one placement serves them; sampled at ${kept[0][0]}Texture's`);
+  }
+  const has = (slot: string): boolean => kept.some(([s]) => s === slot);
+  if (has('clearcoatNormal') && normalFrameTurns(uv, 'clearcoatNormal')) warn('clearcoatNormalTexture is placed with a rotation or mirror, which the coat\'s tangent frame does not follow yet');
+  return {
+    factor: c.factor,
+    roughnessFactor: c.roughnessFactor,
+    ...(has('clearcoat') ? { texture: textureIndex(c.texture!, 'orm') } : {}),
+    ...(has('clearcoatRoughness') ? { roughnessTexture: textureIndex(c.roughnessTexture!, 'orm') } : {}),
+    ...(has('clearcoatNormal') ? { normalTexture: textureIndex(c.normalTexture!, 'normal'), normalScale: c.normalScale } : {}),
+    ...(place ? { uv: place } : {}),
+  };
 }
 
 /**

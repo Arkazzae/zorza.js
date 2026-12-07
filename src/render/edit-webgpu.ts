@@ -332,7 +332,7 @@ async function prepareMaterials(
       : tables.hookOf[i] !== 0 ? 'names a hook'
         // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
         // placed material may have been released.
-        : regions > setRegions || (tables.specular && !separateShadow) ? 'needs parameter regions or shadow groups the scene was built without' : null;
+        : regions > setRegions || ((tables.specular || tables.clearcoat === true) && !separateShadow) ? 'needs parameter regions or shadow groups the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {

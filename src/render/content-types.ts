@@ -206,6 +206,33 @@ export interface MaterialSpecular {
 }
 
 /**
+ * KHR_materials_clearcoat: a clear dielectric layer (IOR 1.5) over the material. Each light and the environment add
+ * the coat's own GGX highlight, with its roughness and normal, weighted by its strength and its Fresnel term; what lies
+ * under it (the lit material, its emission included) is dimmed by strength × the coat's Fresnel at the view. Without a
+ * normal map of its own the coat follows the geometry's normal, not the material's normal map.
+ */
+export interface MaterialClearcoat {
+  /** clearcoatFactor, the coat's strength in [0, 1]; 0 (the default) draws the material as without the coat. */
+  readonly factor?: number;
+  /** clearcoatRoughnessFactor in [0, 1] (default 0). */
+  readonly roughnessFactor?: number;
+  /** Index into SceneContent.textures (a linear usage, such as 'orm'): the strength, in R. */
+  readonly texture?: number;
+  /** Index into SceneContent.textures (a linear usage): the roughness, in G. May be `texture`. */
+  readonly roughnessTexture?: number;
+  /** Index into SceneContent.textures (usage 'normal'): the coat's own normal map. */
+  readonly normalTexture?: number;
+  /** clearcoatNormalTexture.scale (default 1). */
+  readonly normalScale?: number;
+  /**
+   * Placement of the three coat textures relative to the others, applied to the placed uv0 in the fragment shader:
+   * [a, b, c, d, tx, ty] as MaterialDesc.normalUv (default: none). The coat's normal map takes the vertex tangents
+   * as they are, so a placement that rotates or mirrors it is not followed by its frame.
+   */
+  readonly uv?: ArrayLike<number>;
+}
+
+/**
  * A texture slot whose placement can be animated (MaterialDesc.animatedUv, Scene.setTextureTransform): base colour,
  * normal, ORM, emissive, or the specular textures (one placement serves both).
  */
@@ -287,6 +314,12 @@ export interface MaterialDesc {
   readonly specular?: MaterialSpecular;
   /** Dielectric index of refraction. Defaults to 1.5. Zero selects glTF's perfectly reflective compatibility mode. */
   readonly ior?: number;
+  /**
+   * KHR_materials_clearcoat. A material with a coat (factor above 0) is drawn with pipeline variants of its own and
+   * three more textures in its group (ARCHITECTURE §6); ignored on an unlit material, which the extension excludes.
+   * Not yet with transmission (`glass`), nor on WebGL 2, which refuses a coated material.
+   */
+  readonly clearcoat?: MaterialClearcoat;
   /** Transmission and volume of a lit material. */
   readonly glass?: MaterialGlass;
   /**

@@ -182,7 +182,7 @@ test('a coat texture on TEXCOORD_1 keeps the second UV set; the reader gives the
   assert.ok(!('secondaryUv' in content.materials[0]));
 });
 
-test('the reader says the renderer draws no coat yet, loads none of its textures and gives a material with other textures as without it', async () => {
+test('the reader gives the coat its factors and textures, linear data and a normal map, and says what one placement cannot follow', async () => {
   const coated = (images: number[], g: GltfBuilder): Quad[] => {
     const [base, coat, rough, normal] = images;
     const spec = { index: g.texture(base), extensions: SCALE2 };
@@ -206,10 +206,19 @@ test('the reader says the renderer draws no coat yet, loads none of its textures
   }), ['KHR_materials_specular', 'KHR_texture_transform']));
   const content = await (await openPack(r.bytes)).content();
   const without = await (await openPack(plain.bytes)).content();
-  assert.deepEqual(content.materials, without.materials);
-  assert.deepEqual(content.textures.map((t) => t.name), ['base', 'baseNormal']);
-  assert.ok(content.warnings.some((w) => /material 'm0': KHR_materials_clearcoat: the renderer draws no clear coat yet; shown without it/.test(w)), content.warnings.join('\n'));
-  assert.ok(!without.warnings.some((w) => /clear coat/.test(w)));
+  // Everything but the coat is the material without it.
+  const { clearcoat, ...rest } = content.materials[0];
+  assert.deepEqual(rest, without.materials[0]);
+  const named = (name: string, usage: string): number => content.textures.findIndex((t) => t.name === name && t.usage === usage);
+  assert.deepEqual(clearcoat, {
+    factor: 1, roughnessFactor: 0, texture: named('coat', 'orm'), roughnessTexture: named('coatRoughness', 'orm'),
+    normalTexture: named('coatNormal', 'normal'), normalScale: 1,
+  });
+  assert.ok([named('coat', 'orm'), named('coatRoughness', 'orm'), named('coatNormal', 'normal')].every((i) => i >= 0), content.textures.map((t) => `${t.name}:${t.usage}`).join());
+  // The normal map's rotation is a placement of its own, and it turns the frame: one placement serves the three textures.
+  assert.ok(content.warnings.some((w) => /clearcoatNormalTexture is placed differently from the coat's other textures/.test(w)), content.warnings.join('\n'));
+  assert.ok(content.warnings.some((w) => /clearcoatNormalTexture is placed with a rotation or mirror/.test(w)), content.warnings.join('\n'));
+  assert.ok(!without.warnings.some((w) => /coat/.test(w)));
 });
 
 test('a material textured only by its coat places uv0 by the coat, so the mesh and the material agree when the coat is drawn', async () => {
@@ -218,7 +227,9 @@ test('a material textured only by its coat places uv0 by the coat, so the mesh a
   ], ['KHR_materials_clearcoat', 'KHR_texture_transform']));
   const content = await (await openPack(r.bytes)).content();
   assert.deepEqual(content.materials[0].uvScaleOffset, [3, 2, 0.5, 0], 'the coat is the first textured slot: its scale and offset are folded');
-  assert.equal(content.textures.length, 0);
+  // The coat samples the folded uv0 as it is: no placement of its own.
+  assert.deepEqual(content.materials[0].clearcoat, { factor: 1, roughnessFactor: 0, texture: 0 });
+  assert.deepEqual(content.textures.map((t) => t.usage), ['orm']);
   // A rotation is baked into uv0, as for any first textured slot.
   const rotated = pack(glb(([, coat], g) => [
     { material: { extensions: { KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: { index: g.texture(coat), extensions: { KHR_texture_transform: { rotation: 0.5 } } } } } } },

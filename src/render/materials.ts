@@ -10,7 +10,7 @@ import { createBufferWithData, createTexture, type GpuMemory } from '../gpu/reso
 import { fitCompressedLevels, type BlockFormat, type CompressedLevels } from '../gpu/texture-levels.ts';
 import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
-import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
+import type { MaterialClearcoat, MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookParam } from './hooks.ts';
 import { fitSize, textureSourceKind } from './texture-sources.ts';
@@ -20,6 +20,7 @@ import {
   MG_ATTENUATION, MG_DISPERSION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
   MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_HOOK, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
+  MC_FACTORS, MC_UV_LINEAR, MC_UV_OFFSET, REGION_CLEARCOAT,
 } from './material-layout.ts';
 
 
@@ -85,7 +86,8 @@ export function materialSpecular(m: MaterialDesc): number {
  *   bits 9–11   the specular state (SPECULAR_*, 0–4; materialSpecular)          material
  *   bits 12–15  glass, transmission map, thickness map, blended stand-in      material
  *   bit 16      channel-dependent refraction for exact glass                   material
- *   bits 17–23  reserved
+ *   bits 17–20  KHR_materials_clearcoat: the coat, its strength, roughness and normal maps (FEATURE_CLEARCOAT*) material
+ *   bits 21–23  reserved
  *   bit 24      an animated base-colour placement (FEATURE_BASE_UV)               material
  *   bit 25      morph targets (MeshDesc.morph)                                    geometry
  *   bit 26      fog (SceneOptions.fog, unless MaterialDesc.fog is false)          scene and material
@@ -116,6 +118,30 @@ export const FEATURE_TRANSMISSION_MAP = 1 << 13;
 export const FEATURE_THICKNESS_MAP = 1 << 14;
 export const FEATURE_GLASS_FALLBACK = 1 << 15;
 export const FEATURE_DISPERSION = 1 << 16;
+/**
+ * KHR_materials_clearcoat (MaterialDesc.clearcoat): the coat, and which of its textures the pipeline samples. Its
+ * variants draw with the coat text of their module (shaders/forward.wgsl.ts MODULE_CLEARCOAT) and the coat group-1
+ * layout (GROUP_CLEARCOAT); a material without a coat keeps its word and its pipeline.
+ */
+export const FEATURE_CLEARCOAT = 1 << 17;
+export const FEATURE_CLEARCOAT_MAP = 1 << 18;
+export const FEATURE_CLEARCOAT_ROUGHNESS_MAP = 1 << 19;
+export const FEATURE_CLEARCOAT_NORMAL_MAP = 1 << 20;
+export const FEATURE_CLEARCOAT_ALL = FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_MAP | FEATURE_CLEARCOAT_ROUGHNESS_MAP | FEATURE_CLEARCOAT_NORMAL_MAP;
+
+/** The coat of a material that has one drawn: lit, with a factor above 0. Null otherwise. */
+export function materialCoat(m: MaterialDesc): MaterialClearcoat | null {
+  const c = m.clearcoat;
+  return m.unlit !== true && c !== undefined && c !== null && (c.factor ?? 0) > 0 ? c : null;
+}
+
+/** The coat bits (FEATURE_CLEARCOAT*) of a material's word. */
+export function clearcoatFeatures(m: MaterialDesc): number {
+  const c = materialCoat(m);
+  if (c === null) return 0;
+  return FEATURE_CLEARCOAT | (has(c.texture) ? FEATURE_CLEARCOAT_MAP : 0) | (has(c.roughnessTexture) ? FEATURE_CLEARCOAT_ROUGHNESS_MAP : 0)
+    | (has(c.normalTexture) ? FEATURE_CLEARCOAT_NORMAL_MAP : 0);
+}
 
 function hasGlass(m: MaterialDesc): m is MaterialDesc & { glass: NonNullable<MaterialDesc['glass']> } {
   return m.unlit !== true && m.glass != null && m.glass.transmissionFactor > 0;
@@ -180,7 +206,7 @@ function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpac
   return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT)
     | (fog !== null && m.fog !== false ? FEATURE_FOG : 0) | (fog === 'srgb' ? FEATURE_DISPLAY_COLOR : 0)
     | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0) | (p.base !== null ? FEATURE_BASE_UV : 0)
-    | glassFeatures(m, glassFallback);
+    | glassFeatures(m, glassFallback) | clearcoatFeatures(m);
 }
 
 /** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
@@ -205,8 +231,10 @@ export const GROUP_GLASS = 2;
  * it (materialHookGroup), and the hook's own pipelines are the only ones that take the layout.
  */
 export const GROUP_HOOK = 4;
+/** KHR_materials_clearcoat: the coat's three textures at 19–21 (bindings.ts CLEARCOAT_TEXTURES). */
+export const GROUP_CLEARCOAT = 8;
 /** A hook's texture count (0–8) in a group features word, from this bit: group 1 binds them at 10… (hookTextureBindings). */
-export const GROUP_HOOK_TEXTURES_SHIFT = 3;
+export const GROUP_HOOK_TEXTURES_SHIFT = 4;
 
 /**
  * The group features a hook's materials and pipelines take: GROUP_HOOK when its vertex hook reads parameters or it
@@ -219,7 +247,8 @@ export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'texture
 
 /** The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has. */
 export function groupFeatures(word: number): number {
-  return ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0);
+  return ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
+    | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0);
 }
 
 /**
@@ -310,6 +339,8 @@ export interface MaterialPlacement {
   readonly specular: ArrayLike<number> | null;
   readonly transmission: ArrayLike<number> | null;
   readonly thickness: ArrayLike<number> | null;
+  /** The coat textures' one placement (MaterialClearcoat.uv), which the coat block always applies. */
+  readonly clearcoat: ArrayLike<number> | null;
   /** ANIM_* bits of the animated slots. */
   readonly animated: number;
   /** The first textured slot is animated, so nothing is folded and every slot is placed relative to the mesh's UVs. */
@@ -361,6 +392,7 @@ export function materialPlacement(m: MaterialDesc): MaterialPlacement {
     specular: sp === null ? null : (secondary & ANIM_SPECULAR ? sp.uv : onRaw(sp.uv)) ?? null,
     transmission: slot(ANIM_TRANSMISSION, m.glass?.transmissionUv),
     thickness: slot(ANIM_THICKNESS, m.glass?.thicknessUv),
+    clearcoat: lit && m.clearcoat ? onRaw(m.clearcoat.uv) ?? null : null,
     animated,
     unfolded,
   };
@@ -701,6 +733,8 @@ export interface MaterialTables {
   readonly placed: boolean;
   /** A material has KHR_materials_specular, so the specular region is filled. */
   readonly specular: boolean;
+  /** A material has a coat (KHR_materials_clearcoat), so the coat region is filled and shadows bind plain groups. */
+  readonly clearcoat?: boolean;
   /** A material's base colour is animated (FEATURE_BASE_UV), so the base placement region is filled. */
   readonly base: boolean;
   readonly featuresOf: Uint32Array;
@@ -717,6 +751,26 @@ export interface MaterialTables {
   readonly hookParamsOf?: readonly (readonly HookParam[])[];
   readonly unseen: Float64Array;
   readonly unseenIdentity: Uint8Array;
+}
+
+/** KHR_materials_clearcoat's numbers and textures (MaterialDesc.clearcoat); refuses a coat on transmission. */
+function checkClearcoat(m: MaterialDesc, where: string, textureCount: number): void {
+  const c = m.clearcoat!;
+  if (typeof c !== 'object') fail(`${where}: clearcoat must be an object`);
+  for (const key of ['factor', 'roughnessFactor'] as const) {
+    const v = c[key];
+    if (v !== undefined && !(typeof v === 'number' && v >= 0 && v <= 1)) fail(`${where}: clearcoat.${key} must be a number in [0, 1], not ${String(v)}`);
+  }
+  if (c.normalScale !== undefined && !(typeof c.normalScale === 'number' && Number.isFinite(c.normalScale))) fail(`${where}: clearcoat.normalScale must be a finite number`);
+  for (const key of ['texture', 'roughnessTexture', 'normalTexture'] as const) {
+    const t = c[key];
+    if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: clearcoat.${key} ${t} out of range`);
+  }
+  if (c.uv !== undefined) {
+    if (c.uv.length < 6) fail(`${where}: clearcoat.uv needs 6 numbers`);
+    for (let k = 0; k < 6; k++) if (!Number.isFinite(c.uv[k])) fail(`${where}: clearcoat.uv has a non-finite number`);
+  }
+  if (materialCoat(m) !== null && hasGlass(m)) fail(`${where}: clearcoat with transmission (glass) is not drawn yet; give the material one or the other`);
 }
 
 export function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
@@ -751,6 +805,7 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
       if (!bound || String(slot) === 'baseColor') fail(`${where}: secondaryUv names unavailable slot ${String(slot)}`);
     }
   }
+  if (m.clearcoat !== undefined && m.clearcoat !== null) checkClearcoat(m, where, textureCount);
   if (m.animatedUv !== undefined) {
     if (!Array.isArray(m.animatedUv)) fail(`${where}: animatedUv must be an array of texture slots`);
     const sampled = sampledSlots(m);
@@ -832,7 +887,7 @@ export function buildResolvedMaterialTables(
   if (n > 65535) fail('too many materials');
   const featuresOf = new Uint32Array(n);
   const placements: MaterialPlacement[] = [];
-  let placed = false, specular = false, base = false, glass = false;
+  let placed = false, specular = false, base = false, glass = false, clearcoat = false;
   for (let i = 0; i < n; i++) {
     validateMaterial(descs[i], i, textureCount);
     const p = materialPlacement(descs[i]);
@@ -842,6 +897,7 @@ export function buildResolvedMaterialTables(
     if (featuresOf[i] & FEATURE_SPECULAR) specular = true;
     if (featuresOf[i] & FEATURE_BASE_UV) base = true;
     if (featuresOf[i] & FEATURE_GLASS) glass = true;
+    if (featuresOf[i] & FEATURE_CLEARCOAT) clearcoat = true;
   }
   const hookOf = new Uint8Array(n), noCastOf = new Uint8Array(n);
   let hookParams = false;
@@ -854,7 +910,7 @@ export function buildResolvedMaterialTables(
   }
   // Regions of N blocks up to the highest one a material uses; one, as it always was, when none needs more.
   const secondaryOf = needsSecondary || descs.some(m => m.secondaryUv?.length) ? Uint8Array.from(descs, secondarySlots) : undefined;
-  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular, base, glass, secondaryOf !== undefined, hookParams) * n);
+  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular, base, glass, secondaryOf !== undefined, hookParams, clearcoat) * n);
   // Hook parameters: material i's block of region 8, zero where the material sets none. Checked for every hooked
   // material: a name only matches a parameter of a hook that declares some, so the region exists when one is written.
   for (let i = 0; i < n; i++) {
@@ -958,6 +1014,14 @@ export function buildResolvedMaterialTables(
       data[b + MB_NORMAL_FRAME] = frame[0]; data[b + MB_NORMAL_FRAME + 1] = frame[1];
       data[b + MB_NORMAL_HANDED] = frame[2];
     }
+    if (featuresOf[i] & FEATURE_CLEARCOAT) {
+      // The coat block (material-layout.ts MC_*): read by the coat variants only, so only a coated material writes one.
+      const c = m.clearcoat!, cb = (REGION_CLEARCOAT * n + i) * MATERIAL_FLOATS;
+      data[cb + MC_FACTORS] = c.factor ?? 0;
+      data[cb + MC_FACTORS + 1] = c.roughnessFactor ?? 0;
+      data[cb + MC_FACTORS + 2] = c.normalScale ?? 1;
+      place(cb + MC_UV_LINEAR, cb + MC_UV_OFFSET, p.clearcoat ?? IDENTITY_UV);
+    }
     if (base) {
       // Every material has the block when one has it; only an animated base colour's is read (FEATURE_BASE_UV).
       const c = (REGION_BASE_PLACEMENT * n + i) * MATERIAL_FLOATS;
@@ -965,7 +1029,7 @@ export function buildResolvedMaterialTables(
     }
   }
   return {
-    data, placed, specular, base, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
+    data, placed, specular, ...(clearcoat ? { clearcoat } : {}), base, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
     unseen, unseenIdentity, hookOf, noCastOf, ...(secondaryOf ? { secondaryOf } : {}),
     ...(hookParams ? { hookParamsOf: descs.map((m, i) => hookOf[i] === 0 ? NO_PARAMS : hooks!.get(m.hook!)!.params) } : {}),
   };
@@ -1336,7 +1400,10 @@ export function materialGroupKeys(
   const addKey = featuresOf[i] & FEATURE_ADDITIVE ? '|add' : '';
   // And the animated base placement bit (it picks the base placement text), likewise only when set.
   const baseKey = featuresOf[i] & FEATURE_BASE_UV ? '|buv' : '';
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey;
+  // And the coat: its bits (which textures its variant samples) and the textures, only on a coated material's word.
+  const cc = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
+  const coatKey = cc === null ? '' : `|c${(word & FEATURE_CLEARCOAT_ALL) >> 17}|${cc.texture ?? -1}|${cc.roughnessTexture ?? -1}|${cc.normalTexture ?? -1}`;
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey;
   return [key, fullKey];
 }
 
@@ -1396,23 +1463,34 @@ export function makeMaterialGroup(
     }
     entries.push({ binding: 18, resource: materialSampler(device, defaults, sampler) });
   }
+  // A material with group-1 textures beyond the engine's (specular, glass, the coat) has a group of its own and binds
+  // the plain one in the shadow pass.
+  const coat = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
+  const extra = spec !== 0 || coat !== null;
   let plainGroup = plain.get(key);
-  if (spec === 0 || plainGroup === undefined) {
+  if (!extra || plainGroup === undefined) {
     // A vertex hook with parameters reads them through a layout of its own (materialHookGroup).
     if (hookGroup !== 0 && !featureLayout) fail(`material ${i} (${m.name}): a vertex hook with parameters needs the extended material layout`);
     const plainLayout = hookGroup === 0 ? layout : featureLayout!(hookGroup);
-    plainGroup = device.createBindGroup({ label: `${label}${spec === 0 ? '' : '.shadow'}`, layout: plainLayout, entries });
+    plainGroup = device.createBindGroup({ label: `${label}${extra ? '.shadow' : ''}`, layout: plainLayout, entries });
     plain.set(key, plainGroup);
   }
-  if (spec === 0) return { group: plainGroup, plain: plainGroup };
-  if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular or glass needs the extended material layout`);
+  if (!extra) return { group: plainGroup, plain: plainGroup };
+  if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular, glass or a clear coat needs the extended material layout`);
   const group = device.createBindGroup({
     label,
     layout: featureLayout(groupFeatures(word) | hookGroup),
     entries: [
       ...entries,
-      { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
-      { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
+      ...(spec === 0 ? [] : [
+        { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
+        { binding: 7, resource: pick(sp.colorTexture, 'specular', defaults.white).createView() },
+      ]),
+      ...(coat === null ? [] : [
+        { binding: 19, resource: pick(coat.texture, 'orm', defaults.whiteLinear).createView() },
+        { binding: 20, resource: pick(coat.roughnessTexture, 'orm', defaults.whiteLinear).createView() },
+        { binding: 21, resource: pick(coat.normalTexture, 'normal', defaults.flatNormal).createView() },
+      ]),
       ...(glass === null ? [] : [
         { binding: 8, resource: pick(transmission, 'transmission', defaults.whiteLinear).createView() },
         { binding: 9, resource: pick(thickness, 'thickness', defaults.whiteLinear).createView() },
@@ -1512,7 +1590,7 @@ export function createMaterialSet(
   const bindGroups: GPUBindGroup[] = [];
   // Plain-layout groups by their key, for the shadow pass of specular materials (MaterialSet.shadowBindGroups).
   const plain = new Map<string, GPUBindGroup>();
-  const shadowBindGroups: GPUBindGroup[] = tables.specular ? [] : bindGroups;
+  const shadowBindGroups: GPUBindGroup[] = tables.specular || tables.clearcoat === true ? [] : bindGroups;
   const params = createBufferWithData(device, mem, 'material params', data, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   const ctx: MaterialGroupContext = { device, layout, defaults, params, featureLayout, textures, textureDescs };
   for (let i = 0; i < n; i++) {

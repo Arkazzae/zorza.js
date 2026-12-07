@@ -22,6 +22,7 @@
 //   region 8  a hooked material's hook parameters (MaterialDesc.hookParams; hooks.ts HookParam: 12 floats,
 //             packed in the hook's declaration order), allocated when a material's hook declares any, and read in
 //             the vertex stage too, through the group 1 layout of such materials (materials.ts GROUP_HOOK)
+//   region 9  KHR_materials_clearcoat (MaterialDesc.clearcoat; the coat block below)
 
 import { defineStruct, f32Index } from './struct-layout.ts';
 
@@ -49,6 +50,7 @@ export const REGION_GLASS_PLACEMENT = 5;
 export const REGION_BASE_PLACEMENT = 6;
 export const REGION_SECONDARY_UV = 7;
 export const REGION_HOOK = 8;
+export const REGION_CLEARCOAT = 9;
 
 export const UV1_NORMAL = 1 << 1;
 export const UV1_ORM = 1 << 2;
@@ -62,7 +64,10 @@ export const MS_COLOR_UV_OFFSET = M_EMISSIVE;
 export const M_SECONDARY_SLOTS = M_EMISSIVE + 2;
 
 /** The regions a scene's parameter array has: up to the highest one its materials use (`base`: an animated base colour). */
-export function materialRegions(placed: boolean, specular: boolean, base = false, glass = false, secondaryUv = false, hookParams = false): number {
+export function materialRegions(
+  placed: boolean, specular: boolean, base = false, glass = false, secondaryUv = false, hookParams = false, clearcoat = false,
+): number {
+  if (clearcoat) return REGION_CLEARCOAT + 1;
   if (hookParams) return REGION_HOOK + 1;
   if (secondaryUv) return REGION_SECONDARY_UV + 1;
   return base ? REGION_BASE_PLACEMENT + 1 : glass ? REGION_GLASS_PLACEMENT + 1 : specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
@@ -112,6 +117,14 @@ export const MS_FACTOR = M_BASE_COLOR;
 export const MS_UV_LINEAR = M_EMISSIVE;
 /** pbr.xy: offset of the specular textures' placement. */
 export const MS_UV_OFFSET = M_PBR;
+
+// Coat block (9·N + i), in scenes with a KHR_materials_clearcoat material (materials.ts FEATURE_CLEARCOAT).
+/** baseColor: x clearcoatFactor, y clearcoatRoughnessFactor, z the coat normal map's scale. */
+export const MC_FACTORS = M_BASE_COLOR;
+/** emissive: linear part of the coat textures' placement on uv0 (one serves the three; identity without one). */
+export const MC_UV_LINEAR = M_EMISSIVE;
+/** pbr.xy: offset of the coat textures' placement. */
+export const MC_UV_OFFSET = M_PBR;
 
 // Base placement block (6·N + i), in scenes with a material whose base colour is animated (FEATURE_BASE_UV).
 /** baseColor: linear part of the base colour texture's placement on uv0 (Scene.setTextureTransform writes it). */

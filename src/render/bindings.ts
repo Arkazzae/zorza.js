@@ -96,6 +96,16 @@ export const GLASS_TEXTURES: readonly BindingDef[] = [
 ];
 
 /**
+ * Group 1 of KHR_materials_clearcoat materials (materials.ts GROUP_CLEARCOAT): the coat's strength (R) and roughness (G),
+ * linear, and its normal map (XY), after the hook textures and their sampler (10–18).
+ */
+export const CLEARCOAT_TEXTURES: readonly BindingDef[] = [
+  { binding: 19, wgsl: 'var clearcoatTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+  { binding: 20, wgsl: 'var clearcoatRoughnessTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+  { binding: 21, wgsl: 'var clearcoatNormalTex: texture_2d<f32>', visibility: FRAGMENT, entry: { texture: { sampleType: 'float', viewDimension: '2d' } } },
+];
+
+/**
  * Group 2 — draw: one bind group per draw list (static world, dynamic set).
  * instance_index → drawOrder → instances[] record → transforms[] slot.
  */
