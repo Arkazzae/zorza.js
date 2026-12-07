@@ -13,8 +13,9 @@
 //              nodenext, and core and physics under nodenext without lib.dom,
 //              with every TypeScript version asked for, using @webgpu/types
 //              for browser code on TypeScript 5;
-//   node       plain Node imports every entry, steps a small physics world and
-//              calls the math;
+//   node       plain Node imports every entry, steps a small physics world,
+//              calls the math, and runs body bindings and the follow camera
+//              through the update sequence and through a loop of its own;
 //   cli        the installed bin builds and inspects a GLB pack, and the matching
 //              installed zorzajs/asset reads its compressed mesh;
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
@@ -233,7 +234,7 @@ import * as input from 'zorzajs/input';
 import * as asset from 'zorzajs/asset';
 import * as geometry from 'zorzajs/geometry';
 import { vec3 } from 'zorzajs/core';
-import { World, boxShape, sphereShape } from 'zorzajs/physics';
+import { World, boxShape, cameraObstruction, sphereShape } from 'zorzajs/physics';
 import { World2D, boxShape2D, circleShape2D } from 'zorzajs/physics2d';
 
 const cross = vec3.cross(vec3.create(), vec3.create(1, 0, 0), vec3.create(0, 1, 0));
@@ -250,8 +251,32 @@ const circle = xy.createBody({ position: [0, 2] });
 xy.createCollider(circle, { shape: circleShape2D(0.5) });
 for (let i = 0; i < 120; i++) xy.stepFixed();
 const y2d = xy.writePose(circle, new Float64Array(3))[1];
+// Body bindings and the follow camera, through the update sequence and through a loop of the consumer's own: a
+// scene is anything with syncBody, a camera anything with position and target. A wall stands behind the player.
+const simulate = useHelper => {
+  const sim = new World();
+  sim.createBody({ type: 'static', shape: boxShape(20, 1, 20), position: [0, -0.5, 0] });
+  sim.createBody({ type: 'static', shape: boxShape(4, 4, 0.2), position: [0, 2, 3] });
+  const player = sim.createBody({ shape: boxShape(1, 1, 1), position: [0, 0.5, 0] });
+  const copy = new Float64Array(7);
+  let synced = 0;
+  const scene = { syncBody: (instance, w, body, interpolate) => w.writePose(body, copy, interpolate) && ++synced > 0 };
+  const bindings = root.createBodyBindings();
+  bindings.bind(1, player);
+  const camera = { position: new Float32Array(3), target: new Float32Array(3) };
+  const rig = root.createFollowCamera();
+  const obstruction = cameraObstruction(sim, { filter: { excludeBody: player } });
+  const pose = new Float64Array(7);
+  const frame = useHelper
+    ? root.createSimulationUpdate({ scene, world: sim, bindings, follow: { rig, camera, target: player, obstruction } })
+    : dt => { sim.step(dt); bindings.sync(scene, sim); if (sim.writePose(player, pose, true)) root.updateFollowCamera(rig, camera, pose, dt, obstruction); };
+  for (let i = 0; i < 60; i++) frame(1 / 60, i / 60);
+  return { hash: sim.hash(), synced, arm: rig.distance, camera: Array.from(camera.position) };
+};
+const helper = simulate(true), own = simulate(false);
 process.stdout.write(JSON.stringify({
   cross: Array.from(cross), y: p[1], y2d, steps: world.stepCount, vertices: mesh.vertexCount, submeshes: mesh.submeshes.length,
+  simulation: { same: JSON.stringify(helper) === JSON.stringify(own), synced: helper.synced, arm: helper.arm },
   functions: [root.createEngine, root.createModel, root.geometry.box, createEngine2D, anim.createAnimWorld, audio.createAudio, input.createInput, asset.openPack].map(f => typeof f),
 }));
 `;
@@ -380,13 +405,19 @@ function checkNode(consumer: string): Outcome {
   writeFileSync(join(consumer, 'node-check.js'), NODE_CHECK);
   const r = run(process.execPath, ['node-check.js'], consumer);
   if (r.status !== 0) return { name: 'Node', ok: false, detail: `node-check.js failed:\n${r.stderr || r.stdout}` };
-  const out = JSON.parse(r.stdout) as { cross: number[]; y: number; y2d: number; steps: number; vertices: number; submeshes: number; functions: string[] };
+  const out = JSON.parse(r.stdout) as {
+    cross: number[]; y: number; y2d: number; steps: number; vertices: number; submeshes: number; functions: string[];
+    simulation: { same: boolean; synced: number; arm: number };
+  };
+  const sim = out.simulation;
   const ok = out.cross.join() === '0,0,1' && out.steps === 120 && out.y > 0.45 && out.y < 0.55 && out.functions.every(f => f === 'function') &&
-    Math.abs(out.y2d - 0.5) < 0.005 && out.vertices === 24 + 9 * 5 && out.submeshes === 2;
+    Math.abs(out.y2d - 0.5) < 0.005 && out.vertices === 24 + 9 * 5 && out.submeshes === 2 && sim.same && sim.synced === 60 && sim.arm < 3;
   return {
     name: 'Node', ok,
     detail: `Node ${process.versions.node}: 10 entries imported. Cross [${out.cross.join(', ')}], resting heights after ${out.steps} steps: 3D ${out.y.toFixed(3)}, 2D ${out.y2d.toFixed(3)}. ` +
-      `a model of a box and a sphere built into ${out.vertices} vertices in ${out.submeshes} submeshes`,
+      `a model of a box and a sphere built into ${out.vertices} vertices in ${out.submeshes} submeshes. ` +
+      `Body bindings and the follow camera ${sim.same ? 'agree' : 'disagree'} between the update sequence and a loop of its own ` +
+      `(${sim.synced} poses copied, the arm ${sim.arm.toFixed(2)} m at a wall)`,
   };
 }
 
