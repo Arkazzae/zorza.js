@@ -44,6 +44,13 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240, FIXED_DT = 0.25, FRAMES = 4;
+// ?backend=webgl2 runs every case on WebGL 2; the cases it cannot draw yet (gl/hooks.ts glHookProblem) are skipped,
+// listed in the harness's `skipped`, as are the edits and instance fields, which it refuses.
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+const GL = BACKEND === 'webgl2';
+const skipped: string[] = [], ran: string[] = [];
+/** A refusal of what WebGL 2 does not draw yet (a hook's vertex function, parameters, …): the case is skipped there. */
+const notYet = (e: unknown): boolean => GL && e instanceof Error && e.message.includes('which the WebGL 2 renderer does not draw yet');
 
 function grid(name: string, n: number, size: number, skinned = false, material = 1): ReturnType<typeof buildMesh> {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
@@ -155,7 +162,7 @@ async function render(
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]);
+  const engine = await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]);
   try {
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
@@ -401,7 +408,7 @@ async function engineOn(tier: 'low' | 'medium'): Promise<{ engine: Engine; canva
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  return { engine: await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]), canvas };
+  return { engine: await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1, backend: BACKEND } as Parameters<typeof createEngine>[1]), canvas };
 }
 
 /** The three fields FIELD_HOOK reads, alone: a stride of two vec4f where FIELDS has three. */
@@ -550,7 +557,9 @@ async function renderEdited(tier: 'low' | 'medium', how: 'build' | 'edit' | 'non
 }
 
 async function main(): Promise<void> {
-  for (const tier of ['medium', 'low'] as const) {
+  // Instance fields, scene edits and the varying cap (attributes and fields) wait for WebGL 2 to draw them.
+  if (GL) skipped.push('instance fields', 'edited static', 'varying cap');
+  for (const tier of GL ? [] : ['medium', 'low'] as const) {
     const hooked = await renderFields(tier, true), plain = await renderFields(tier, false);
     check(`${tier}: instance fields: nothing compiled inside a frame`, hooked.late === 0, { lateCompiles: hooked.late });
     check(`${tier}: instance fields: D took C's slot`, hooked.reused && plain.reused, { hooked: hooked.reused, plain: plain.reused });
@@ -585,29 +594,51 @@ async function main(): Promise<void> {
     for (const c of CASES) {
       const at = (y: number): Placement => ({ y, ...(c.castShadows === false ? { castShadows: false } : {}) });
       const material = c.second ? 2 : undefined, skinned = c.skinned === true, mesh = c.skinnedMesh ? 3 : undefined;
-      const hooked = await render(
-        tier, content({ ...c.flag, hook: c.hook.name, ...c.hooked }, { y: 0, ...(c.user ? { user: c.user } : {}) }, c.second && { ...c.flag, hook: c.hook.name, ...c.second.hooked }, skinned, c.mesh, c.skinnedMesh),
-        { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser, { material, frame: c.frame, skinned, mesh },
-      );
+      let hooked: Uint8ClampedArray;
+      try {
+        hooked = await render(
+          tier, content({ ...c.flag, hook: c.hook.name, ...c.hooked }, { y: 0, ...(c.user ? { user: c.user } : {}) }, c.second && { ...c.flag, hook: c.hook.name, ...c.second.hooked }, skinned, c.mesh, c.skinnedMesh),
+          { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser, { material, frame: c.frame, skinned, mesh },
+        );
+      } catch (e) {
+        if (!notYet(e)) throw e;
+        skipped.push(`${tier}: ${c.name}`);
+        continue;
+      }
       check(`${tier}: ${c.name}: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
       const hookedDraws = draws;
-      const plain = await render(
-        tier, content(c.plain, { ...at(c.y(FRAMES * FIXED_DT)), ...(c.plainUser && c.user ? { user: c.user } : {}) }, c.second && { ...c.plain, ...c.second.plain }, skinned, c.plainMesh, c.plainSkinnedMesh),
-        c.plainHook ? { hooks: [c.plainHook] } : {}, c.dynamicY ?? c.y, at(0), c.plainUser ? c.dynamicUser : undefined, { material, skinned, mesh },
-      );
+      let plain: Uint8ClampedArray;
+      try {
+        plain = await render(
+          tier, content(c.plain, { ...at(c.y(FRAMES * FIXED_DT)), ...(c.plainUser && c.user ? { user: c.user } : {}) }, c.second && { ...c.plain, ...c.second.plain }, skinned, c.plainMesh, c.plainSkinnedMesh),
+          c.plainHook ? { hooks: [c.plainHook] } : {}, c.dynamicY ?? c.y, at(0), c.plainUser ? c.dynamicUser : undefined, { material, skinned, mesh },
+        );
+      } catch (e) {
+        // A twin drawn through a hook of its own that WebGL 2 does not draw yet.
+        if (!notYet(e)) throw e;
+        skipped.push(`${tier}: ${c.name} (its twin)`);
+        continue;
+      }
       const d = diffImages(hooked, plain, W);
       check(`${tier}: ${c.name}`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
+      ran.push(`${tier}: ${c.name}`);
       if (c.second) check(`${tier}: ${c.name}: as many draws as without the hook`, hookedDraws === draws, { hooked: hookedDraws, plain: draws });
     }
   }
+  // Reported with the checks' counts (tools/shot.ts writes the harness's stats).
+  (globalThis as unknown as { __zorza: { stats: Record<string, unknown> } }).__zorza.stats.skipped = skipped;
+  (globalThis as unknown as { __zorza: { stats: Record<string, unknown> } }).__zorza.stats.ran = ran;
   // Materials that differ only in their hook values batch: two dynamic flags, one on each, are one draw of the dynamic
-  // list, as two flags of one material without a hook are.
+  // list, as two flags of one material without a hook are (a vertex hook with parameters: WebGPU only so far).
+  if (GL) skipped.push('hook values batch');
   const pair = { lift: [0, 1, 0] };
-  await render('medium', content({ hook: 'lift', hookParams: { ...pair, k: 0 } }, { y: 0 }, { hook: 'lift', hookParams: { ...pair, k: 0.25 } }),
-    { hooks: [lift('lift')] }, () => 0, { y: 0 }, undefined, { material: 1, also: 2 });
-  const hookedPair = dynamicDraws;
-  await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 }, undefined, { material: 1, also: 1 });
-  check('two materials that differ only in hook values draw as one', hookedPair === dynamicDraws, { hooked: hookedPair, plain: dynamicDraws });
+  if (!GL) {
+    await render('medium', content({ hook: 'lift', hookParams: { ...pair, k: 0 } }, { y: 0 }, { hook: 'lift', hookParams: { ...pair, k: 0.25 } }),
+      { hooks: [lift('lift')] }, () => 0, { y: 0 }, undefined, { material: 1, also: 2 });
+    const hookedPair = dynamicDraws;
+    await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 }, undefined, { material: 1, also: 1 });
+    check('two materials that differ only in hook values draw as one', hookedPair === dynamicDraws, { hooked: hookedPair, plain: dynamicDraws });
+  }
   // The checks would pass on frames that never show a hooked flag: the flag, its colour and its shadow must be in view.
   const none = await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 });
   const moved = await render('medium', content({}, { y: 0.5 }), {}, () => 0.5, { y: 0 });

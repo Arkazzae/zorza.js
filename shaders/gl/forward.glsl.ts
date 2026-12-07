@@ -95,6 +95,15 @@ export interface ForwardGlslOptions {
   readonly glassFallback: boolean;
 }
 
+/**
+ * Where src/render/gl/hooks.ts composes a portable hook into these texts (hooks.ts's anchors in the WGSL): the varyings'
+ * ids line (both stages), the vertex stage's line that writes it, and the fragment stage's entry, which samples the
+ * surface. Each must occur once in its stage's text.
+ */
+export const GL_VARYING_ANCHOR = (q: 'in' | 'out'): string => `flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask`;
+export const GL_IDS_ANCHOR: string = '  v_ids = uvec4(f.inst.material, f.inst.flags, f.inst.lightMask, 0u);';
+export const GL_SURFACE_ANCHOR: string = '\nvoid main() {\n  Surface s = sampleSurface(gl_FrontFacing);';
+
 /** The vertex input location of the secondary UV stream (after the layout tables' five; vertex.ts points it). */
 export const SECONDARY_UV_LOCATION = 5;
 

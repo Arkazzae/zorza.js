@@ -24,6 +24,11 @@ import { GLSL_RESERVED, glslReserves } from '../glsl-reserved.ts';
 export interface HookGlslOptions {
   /** Emit the environment's structs, constants, uniform blocks and samplers too. */
   readonly environment?: boolean;
+  /**
+   * Names the text the hook joins already declares (the engine's GLSL: its functions, structs, blocks): a hook name
+   * among them gets a suffix, as a reserved word does. hookGlslNames says what each hook name became.
+   */
+  readonly reserved?: Iterable<string>;
 }
 
 
@@ -33,10 +38,14 @@ const MIN_I32 = '(-2147483647 - 1)';
 class Emitter {
   private readonly names = new Map<string, string>();
   private readonly used = new Set<string>();
+  /** The joined text's own names (HookGlslOptions.reserved), which a hook name never takes. */
+  private readonly reserved: ReadonlySet<string>;
   readonly helpers = new Map<string, string>();
   private indent = '';
 
-  constructor(mod: HookModule) {
+  constructor(mod: HookModule, reserved: Iterable<string> = []) {
+    this.reserved = new Set(reserved);
+    for (const n of this.reserved) this.used.add(n);
     for (const d of mod.decls) {
       if (d.env) { this.used.add(d.name); if (d.kind === 'struct') for (const f of d.type.fields) this.used.add(f.name); }
     }
@@ -52,7 +61,7 @@ class Emitter {
     if (out !== undefined) return out;
     out = n.replace(/__+/g, (m) => `_${'u'.repeat(m.length - 1)}_`);
     if (out.startsWith('gl_') || out.startsWith('wgsl_')) out = `w${out}`;
-    while (GLSL_RESERVED.has(out) || (out !== n && this.used.has(out))) out = `${out}_`;
+    while (GLSL_RESERVED.has(out) || this.reserved.has(out) || (out !== n && this.used.has(out))) out = `${out}_`;
     this.names.set(n, out);
     this.used.add(out);
     return out;
@@ -362,7 +371,12 @@ class Emitter {
 
 /** The GLSL ES 3.00 text of a checked hook module: helpers, then its declarations in order. */
 export function hookGlsl(mod: HookModule, options: HookGlslOptions = {}): string {
-  const em = new Emitter(mod);
+  return hookGlslNames(mod, options).text;
+}
+
+/** hookGlsl's text, and the GLSL name each of the hook's names took there (its functions', for the engine's glue). */
+export function hookGlslNames(mod: HookModule, options: HookGlslOptions = {}): { readonly text: string; name(n: string): string } {
+  const em = new Emitter(mod, options.reserved);
   const decls = mod.decls.filter((d) => options.environment === true || !d.env);
   const fns = decls.filter((d): d is FnDecl => d.kind === 'fn');
   for (const f of fns) {
@@ -376,7 +390,7 @@ export function hookGlsl(mod: HookModule, options: HookGlslOptions = {}): string
   // Prototypes, so a function may call one declared below it, as WGSL allows.
   for (const f of fns) body += `${em.signature(f)};\n`;
   for (const f of fns) body += em.fn(f);
-  return `${[...em.helpers.values()].join('')}${body}`;
+  return { text: `${[...em.helpers.values()].join('')}${body}`, name: (n: string) => em.name(n) };
 }
 
 /** The type name GLSL gives a WGSL type (for the engine's glue). */

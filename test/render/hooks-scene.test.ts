@@ -146,11 +146,11 @@ test('what slice 1 does not draw is refused at createScene, naming the material 
   }
 });
 
-test('WebGL 2 does not draw hooks yet and says so', async () => {
+test('WebGL 2 does not draw vertex hooks yet and says so', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
-    await assert.rejects(engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] }), /material 1 \(flag\): hook 'sway': hooks are drawn on WebGPU only so far/);
+    await assert.rejects(engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] }), /createScene: hook 'sway' has a vertex function, which the WebGL 2 renderer does not draw yet/);
   } finally {
     engine.destroy();
   }

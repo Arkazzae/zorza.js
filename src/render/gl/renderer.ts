@@ -20,7 +20,7 @@
 // Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
 // frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects)
 // draw after the blended items; a soft one in view splits the frame for part A's depth (fitOpaqueDepth). Not drawn
-// yet, and refused or reported instead of drawn wrongly: hooked materials and scene edits;
+// yet, and refused or reported instead of drawn wrongly: hooks beyond a surface function (gl/hooks.ts) and scene edits;
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 

@@ -32,7 +32,7 @@ import { LIGHT_LAYERS } from '../frame-uniforms.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList } from '../lights.ts';
 import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, decodeTextures, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
-  FEATURE_TRANSMISSION_MAP, geometryFeatures, materialFeatures, materialGroupKeys, materialSamplerState, sampledFormat, samplerKey, type MaterialSet, type SamplerState,
+  FEATURE_TRANSMISSION_MAP, geometryFeatures, materialFeatures, materialGroupKeys, materialHookIds, materialSamplerState, sampledFormat, samplerKey, type MaterialSet, type SamplerState,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
 import { IDENTITY_JOINTS, JOINT_FLOATS } from '../joints.ts';
@@ -50,6 +50,10 @@ import {
   dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
+import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
+import { hookMeshProblem } from '../hook-streams.ts';
+import { checkHookDesc, registerHooks, type HookDef } from '../hooks.ts';
+import { glHookProblem } from './hooks.ts';
 import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable, type GlTable } from './tables.ts';
@@ -196,6 +200,23 @@ function checkContent(content: ResolvedContent, opts: SceneOptions & { particles
   }
 }
 
+
+/**
+ * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set, per-axis scale), or
+ * on a mesh without the vertex attributes its hook reads: renderer.ts checkHookedGeometry, as WebGPU refuses them.
+ */
+function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>, hooks: readonly (HookDef | null)[]): void {
+  const check = (mesh: number, material: number, where: string): void => {
+    if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
+    const m = content.meshes[mesh];
+    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
+    if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
+    const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
+    if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
+  };
+  for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
+  for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
+}
 
 /**
  * Which materials are rough glass, whose tap reads opaqueColor's mip chain (renderer.ts roughMaterials on WebGPU), or
@@ -369,12 +390,24 @@ export async function buildGlScene(
   // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
   // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
-  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback)];
+  // Portable hooks (hooks.ts), registered as the WebGPU scene registers them and against the same engine names, so a
+  // hook WebGPU takes is one WebGL 2 takes; what WebGL 2 does not draw of a hook yet fails before any is registered.
+  const hookDescs = opts.hooks ?? [];
+  if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
+  const engineNames = new Set(HOOK_ENGINE_NAMES);
+  for (const d of hookDescs) {
+    const def = checkHookDesc(d, engineNames), problem = glHookProblem(def);
+    if (problem !== null) fail(`createScene: hook '${def.name}' has ${problem}, ${GL_REFUSES}`);
+  }
+  const hookMap = new Map(registerHooks(host.programs.hooks, hookDescs, engineNames).map(h => [h.name, h]));
+  const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
+  checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list);
+  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx, roughGlass !== null);
   try {
     if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb'));
-    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback });
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap });
   } catch (error) {
     dropVariants(host.programs, batch);
     throw error;
@@ -393,19 +426,21 @@ interface GlScenePlan {
   readonly environment: GlEnvironmentBinding;
   readonly roughGlass: Uint8Array | null;
   readonly glassFallback: boolean;
+  /** The scene's hooks by name (SceneOptions.hooks), for the material tables. */
+  readonly hookMap: ReadonlyMap<string, HookDef>;
 }
 
 /** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
 async function fillGlScene(
   host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
 ): Promise<GlRenderScene> {
-  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback } = plan;
+  const { batch, variants, listed, twins, stretched, t0, fog, environment, roughGlass, glassFallback, hookMap } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const lightmaps = content.lightmaps ? uploadGlLightmaps(host.record, mem, content.lightmaps) : null;
   // The secondary UV region when a mesh has a secondary stream, as on WebGPU (materials.ts createMaterialSet).
   const needsSecondary = content.meshes.some(m => m.secondaryUv !== undefined);
-  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary);
+  const tables = buildResolvedMaterialTables(content.materials, textures.length, fog?.space ?? null, glassFallback, needsSecondary, hookMap);
   for (const [i, s] of content.statics.entries()) {
     if (!s.materials) continue;
     const subs = content.meshes[s.mesh].submeshes, count = content.materials.length;
@@ -454,6 +489,11 @@ async function fillGlScene(
     params, count: n, bindGroups: groups, shadowBindGroups: groups, featuresOf: tables.featuresOf, bindGroupOf, alphaOf: tables.alphaOf,
     doubleSidedOf: tables.doubleSidedOf, uvFold: tables.uvFold, uv: tables.uv, uvBakeOf: tables.uvBakeOf, names: tables.names,
     data: tables.data, dirtyFirst: 0, dirtyEnd: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
+    // The hooks' fields, as materials.ts createMaterialSet carries them: the dynamic set picks a hooked material's
+    // custom variant through hookOf.
+    hookOf: tables.hookOf, noCastOf: tables.noCastOf,
+    ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}),
+    ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
 
   const data = buildMeshArena(content.meshes, n, undefined, stretched ? twins : undefined);

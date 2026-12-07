@@ -26,7 +26,9 @@ import {
   SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
   UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
-import { BASE_VARIANTS, variantWord, type FeatureTable } from '../forward-variants.ts';
+import { BASE_VARIANTS, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
+import { createHookRegistry, type HookDef, type HookRegistry } from '../hooks.ts';
+import { hookForwardGlsl } from './hooks.ts';
 import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 
 /** Uniform block binding of the frame uniform. */
@@ -112,6 +114,8 @@ export interface GlPrograms {
    * `glassMip`), its source at UNIT_OPAQUE_COLOR; null before.
    */
   glassMip: WebGLProgram | null;
+  /** The engine's portable hooks (hooks.ts), registered by the scenes that declare them (gl/scene.ts). */
+  readonly hooks: HookRegistry;
   /** Particle programs by particleKey (src/fx/particles-gl.ts), made by the scenes whose kinds need them. */
   readonly particles: Map<number, GlParticleProgram>;
   /** Programs linked so far (stats.pipelines). */
@@ -121,7 +125,7 @@ export interface GlPrograms {
 export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false): GlPrograms {
   return {
     gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [], customVariants: [],
-    glassMip: null, particles: new Map(), linked: 0,
+    glassMip: null, hooks: createHookRegistry(), particles: new Map(), linked: 0,
   };
 }
 
@@ -178,8 +182,15 @@ function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions): StartedProgram {
   return startProgram(p.gl, `shadow depth ${depthKey(o)}`, shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), shadowDepthFragmentGlsl(o));
 }
 
-function startForward(p: GlPrograms, o: ForwardGlslOptions): StartedProgram {
-  return startProgram(p.gl, `forward ${forwardKey(o)}`, forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), forwardFragmentGlsl(o, p.rangeCompressed));
+/** A program's key: forwardKey's bits, and the hook's id above them (hooks.ts HookDef.id; 0 without one). */
+export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number {
+  return forwardKey(o) + (hook !== null ? hook.id * 2 ** 32 : 0);
+}
+
+function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {
+  const vertex = forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = forwardFragmentGlsl(o, p.rangeCompressed);
+  const texts = hook !== null ? hookForwardGlsl(vertex, fragment, hook) : { vertex, fragment };
+  return startProgram(p.gl, `forward ${forwardKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
 }
 
 /** Checks a started depth program and reads what its draws set. */
@@ -227,6 +238,8 @@ interface VariantPlan {
   readonly word: number;
   readonly forward: ForwardGlslOptions;
   readonly depth: ShadowDepthGlslOptions | null;
+  /** The hook a custom variant names (forward-variants.ts variantHook), else null. */
+  readonly hook: HookDef | null;
 }
 
 function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom: boolean): VariantPlan {
@@ -237,7 +250,10 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   // Mirrored casters share the depth program: no depth program culls a face. Glass casts no shadow (materials.ts).
   const depth = p.shadows && alpha !== ALPHA_BLEND && (word & FEATURE_GLASS) === 0
     ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK, morph: (word & FEATURE_MORPH) !== 0 } : null;
-  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom), depth };
+  // A custom variant's hook (forward-variants.ts customIndex), registered by the scene that named it (gl/scene.ts).
+  const hookId = variantHook(features, variant);
+  const hook = hookId !== 0 ? p.hooks.list[hookId] ?? fail(`${where}: hook ${hookId} is not registered`) : null;
+  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom), depth, hook };
 }
 
 /**
@@ -250,10 +266,10 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   const known = table[variant];
   if (known !== undefined) return known;
   const plan = planVariant(p, features, variant, where, custom);
-  const key = forwardKey(plan.forward);
+  const key = programKey(plan.forward, plan.hook);
   let program = p.forward.get(key);
   if (program === undefined) {
-    program = finishForward(p, startForward(p, plan.forward));
+    program = finishForward(p, startForward(p, plan.forward, plan.hook));
     p.forward.set(key, program);
   }
   let depth: GlDepthProgram | null = null;
@@ -302,10 +318,10 @@ export function startVariants(
   const forwardKeys = new Set<number>(), depthKeys = new Set<number>();
   try {
     for (const plan of plans) {
-      const key = forwardKey(plan.forward);
+      const key = programKey(plan.forward, plan.hook);
       if (!p.forward.has(key) && !forwardKeys.has(key)) {
         forwardKeys.add(key);
-        batch.forward.push({ key, started: startForward(p, plan.forward) });
+        batch.forward.push({ key, started: startForward(p, plan.forward, plan.hook) });
       }
       if (plan.depth === null) continue;
       const dk = depthKey(plan.depth);
