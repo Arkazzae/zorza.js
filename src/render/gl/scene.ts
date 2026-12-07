@@ -57,6 +57,9 @@ export interface GlMaterialGroup {
   readonly normal: GlTexture | null;
   readonly orm: GlTexture | null;
   readonly emissive: GlTexture | null;
+  /** KHR_materials_specular's weight and colour textures (one texture for both when one image holds them), or null. */
+  readonly specular: GlTexture | null;
+  readonly specularColor: GlTexture | null;
   readonly sampler: WebGLSampler;
 }
 
@@ -349,6 +352,9 @@ async function fillGlScene(
       groups.push({
         base: pick(m.baseColorTexture, 'baseColor', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
         orm: pick(m.ormTexture, 'orm', 'rgba8unorm'), emissive: pick(m.emissiveTexture, 'emissive', 'rgba8unorm-srgb'),
+        // An unlit material samples no specular texture (its program declares none).
+        specular: m.unlit ? null : pick(m.specular?.texture, 'specular', 'rgba8unorm-srgb'),
+        specularColor: m.unlit ? null : pick(m.specular?.colorTexture, 'specular', 'rgba8unorm-srgb'),
         sampler: samplerFor(host, sampler),
       });
     }

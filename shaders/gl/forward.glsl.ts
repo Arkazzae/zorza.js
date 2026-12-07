@@ -17,11 +17,11 @@ import { INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, InstanceStruct } fro
 import { LightStruct } from '../../src/render/lights.ts';
 import {
   MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET, MB_NORMAL_FRAME,
-  MB_NORMAL_HANDED, MaterialStruct, materialFloatsWgsl,
+  MB_NORMAL_HANDED, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, MaterialStruct, materialFloatsWgsl, REGION_SPECULAR,
 } from '../../src/render/material-layout.ts';
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
-import { PBR_GLSL } from './pbr.glsl.ts';
+import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_VERTEX_GLSL } from './morph.glsl.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 
@@ -47,6 +47,13 @@ export interface ForwardGlslOptions {
   readonly vertexColor: boolean;
   /** Morph targets (FEATURE_MORPH): the vertex moved by the instance's active targets (morph.glsl.ts). */
   readonly morph: boolean;
+  /** Additive blending (FEATURE_ADDITIVE, a blended material): forward.wgsl.ts fs_additive's (rgb · alpha, 0). */
+  readonly additive: boolean;
+  /** KHR_materials_specular (a lit material with the extension: materials.ts materialSpecular not 0). */
+  readonly specular: boolean;
+  /** Which specular textures it samples: the weight (A) and the colour (RGB); one image may be both. */
+  readonly mapSpecular: boolean;
+  readonly mapSpecularColor: boolean;
 }
 
 /** Texture units of the forward programs: the vertex stage's tables, then the fragment stage's. */
@@ -68,8 +75,11 @@ export const UNIT_LIGHTMAPS = 13;
 /** The vertex stage's morph target tables (morph.glsl.ts), in a scene with morph targets. */
 export const UNIT_MORPH_DELTAS = 14;
 export const UNIT_MORPH_BLOCKS = 15;
+/** KHR_materials_specular's weight (A) and colour (RGB) textures; one image that holds both is bound to both. */
+export const UNIT_SPECULAR = 16;
+export const UNIT_SPECULAR_COLOR = 17;
 /** Units the forward programs use. */
-export const FORWARD_UNITS = 16;
+export const FORWARD_UNITS = 18;
 
 /** The uniform name of each unit, as linkForward points the program's samplers at them. */
 export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
@@ -77,6 +87,7 @@ export const FORWARD_SAMPLERS: readonly (readonly [string, number])[] = [
   ['materials', UNIT_MATERIALS], ['baseColorTex', UNIT_BASE], ['normalTex', UNIT_NORMAL], ['ormTex', UNIT_ORM],
   ['emissiveTex', UNIT_EMISSIVE], ['lights', UNIT_LIGHTS], ['envCube', UNIT_ENVIRONMENT], ['ambientCube', UNIT_AMBIENT],
   ['shadowAtlas', UNIT_SHADOW], ['lightmaps', UNIT_LIGHTMAPS], ['morphDeltas', UNIT_MORPH_DELTAS], ['morphBlocks', UNIT_MORPH_BLOCKS],
+  ['specularTex', UNIT_SPECULAR], ['specularColorTex', UNIT_SPECULAR_COLOR],
 ];
 
 function defines(o: ForwardGlslOptions): string {
@@ -93,6 +104,10 @@ function defines(o: ForwardGlslOptions): string {
   if (o.uvxEmissive) d.push('#define UVX_EMISSIVE');
   if (o.vertexColor) d.push('#define VERTEX_COLOR');
   if (o.morph) d.push('#define MORPH');
+  if (o.additive) d.push('#define ADDITIVE');
+  if (o.specular) d.push('#define SPECULAR');
+  if (o.mapSpecular) d.push('#define MAP_SPECULAR');
+  if (o.mapSpecularColor) d.push('#define MAP_SPECULAR_COLOR');
   d.push(`#define ALPHA ${o.alpha}`);
   return d.join('\n');
 }
@@ -245,6 +260,12 @@ uniform sampler2D ormTex;
 #ifdef MAP_EMISSIVE
 uniform sampler2D emissiveTex;
 #endif
+#ifdef MAP_SPECULAR
+uniform sampler2D specularTex;
+#endif
+#ifdef MAP_SPECULAR_COLOR
+uniform sampler2D specularColorTex;
+#endif
 ${TABLE_GLSL}
 ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}
 #ifndef UNLIT
@@ -256,6 +277,9 @@ uniform highp sampler2DArray lightmaps;
 ${glslTableReader(LightStruct, 'readLight', 'lights', 'uint')}
 ${VIEW_GLSL}
 ${PBR_GLSL}
+#ifdef SPECULAR
+${PBR_SPECULAR_GLSL}
+#endif
 ${SHADOW_SAMPLE_GLSL}
 #endif
 ${VARYINGS('in')}
@@ -271,6 +295,10 @@ struct Surface {
   float metallic;
   float occlusion;
   vec3 emissive;
+#ifdef SPECULAR
+  // KHR_materials_specular: the dielectric's f0 (rgb) and f90, its specular weight (a)
+  vec4 specular;
+#endif
 };
 
 #if defined(UVX_NORMAL) || defined(UVX_ORM) || defined(UVX_EMISSIVE)
@@ -351,6 +379,25 @@ Surface sampleSurface(bool front) {
   s.metallic = clamp(mp.pbr.y * orm.b, 0.0, 1.0);
   s.occlusion = 1.0 + mp.pbr.w * (orm.r - 1.0);
   s.emissive = mp.emissive.rgb * emissiveTexel;
+#ifdef SPECULAR
+  {
+    // forward.wgsl.ts SPECULAR_SAMPLE: the factors and the textures' placement are the material's specular block,
+    // region ${REGION_SPECULAR}: ${REGION_SPECULAR}·N + slot; the clamp is the extension's, before the weight.
+    MaterialParams sp = readMaterial(${REGION_SPECULAR}u * blocks + v_ids.x);
+    vec4 linear = ${m('sp', MS_UV_LINEAR, 4)};
+    vec2 specularUv = vec2(dot(linear.xy, uv), dot(linear.zw, uv)) + ${m('sp', MS_UV_OFFSET, 2)};
+    vec4 factor = ${m('sp', MS_FACTOR, 4)};
+    vec3 specularColor = vec3(1.0);
+    float specularWeight = factor.w;
+#ifdef MAP_SPECULAR_COLOR
+    specularColor = texture(specularColorTex, specularUv).rgb;
+#endif
+#ifdef MAP_SPECULAR
+    specularWeight *= texture(specularTex, specularUv).a;
+#endif
+    s.specular = vec4(min(factor.rgb * specularColor, vec3(1.0)) * specularWeight, specularWeight);
+  }
+#endif
   return s;
 }
 
@@ -363,7 +410,17 @@ vec3 shadeSurface(Surface s) {
   vec3 N = s.n;
   float NoV = max(dot(N, V), 1e-4);
   float a = s.roughness * s.roughness;
+#ifdef SPECULAR
+  // KHR_materials_specular (forward.wgsl.ts SPECULAR_F0): the dielectric's f0 and f90, mixed with the metal's by
+  // metallic; the largest channel of the dielectric's f0 weights the diffuse part.
+  vec3 f0 = mix(s.specular.rgb, s.base, s.metallic);
+  float f90 = mix(s.specular.a, 1.0, s.metallic);
+  float d0Max = max(s.specular.r, max(s.specular.g, s.specular.b));
+#define LIGHT_BRDF(L, NoL) brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)
+#else
   vec3 f0 = mix(vec3(DIELECTRIC_F0), s.base, s.metallic);
+#define LIGHT_BRDF(L, NoL) brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms)
+#endif
   vec3 diffuseColor = s.base * (1.0 - s.metallic);
   vec3 ms = energyCompensation(f0, specularAlbedo(NoV, s.roughness));
 
@@ -388,7 +445,7 @@ vec3 shadeSurface(Surface s) {
     spot *= spot;
     vec3 radiance = light.color.rgb * (window * window * spot * layerIntensity(light.info.y) / d2);
     if (light.info.z != 0u) { radiance *= localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }
-    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
+    direct += LIGHT_BRDF(L, NoL) * radiance;
   }
 
   uint directionalCount = frame.directional.x;
@@ -401,7 +458,7 @@ vec3 shadeSurface(Surface s) {
     vec3 radiance = light.color.rgb * layerIntensity(light.info.y);
     // The first directional light with shadows uses cascades.
     if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(gl_FragCoord.z)); }
-    direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
+    direct += LIGHT_BRDF(L, NoL) * radiance;
   }
 
   // Indirect: baked per-layer lightmaps when the instance has them (its flags), else the scene's ambient cube
@@ -425,7 +482,11 @@ vec3 shadeSurface(Surface s) {
     vec3 R = reflect(-V, N);
     prefiltered = textureLod(envCube, R, footprintRoughness(a, s.footprint) * maxMip).rgb * frame.exposure.y;
   }
+#ifdef SPECULAR
+  vec3 indirect = (diffuseColor * indirectDiffuse + prefiltered * envBRDFApproxSpecular(f0, f90, s.roughness, NoV)) * s.occlusion;
+#else
   vec3 indirect = (diffuseColor * indirectDiffuse + prefiltered * envBRDFApprox(f0, s.roughness, NoV)) * s.occlusion;
+#endif
   return direct + indirect + s.emissive;
 }
 #endif
@@ -446,7 +507,11 @@ void main() {
   // keeps values above 1 for the output pass to restore; blending and the MSAA resolve then act on that range.
   color /= 1.0 + max(color.r, max(color.g, color.b));
 #endif
-#if ALPHA == 2
+#if ALPHA == 2 && defined(ADDITIVE)
+  // forward.wgsl.ts fs_additive: the light added under the same blend state, alpha 0, so nothing behind is hidden
+  // and the coverage stays as it was.
+  fragColor = vec4(color * s.alpha, 0.0);
+#elif ALPHA == 2
   // Premultiplied alpha: blend state is (one, one-minus-src-alpha).
   fragColor = vec4(color * s.alpha, s.alpha);
 #else

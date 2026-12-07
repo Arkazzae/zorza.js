@@ -29,7 +29,8 @@ import { updateCamera, type Camera } from '../../scene/camera.ts';
 import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
-  UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_TRANSFORMS,
+  UNIT_LIGHTMAPS, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
+  UNIT_TRANSFORMS,
 } from '../../../shaders/gl/forward.glsl.ts';
 import type { FrameTime, RenderBackend } from '../backend.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from '../draw-list.ts';
@@ -383,6 +384,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (mg.normal !== null) bindMaterialTexture(UNIT_NORMAL, mg.normal.handle, mg.sampler);
           if (mg.orm !== null) bindMaterialTexture(UNIT_ORM, mg.orm.handle, mg.sampler);
           if (mg.emissive !== null) bindMaterialTexture(UNIT_EMISSIVE, mg.emissive.handle, mg.sampler);
+          if (mg.specular !== null) bindMaterialTexture(UNIT_SPECULAR, mg.specular.handle, mg.sampler);
+          if (mg.specularColor !== null) bindMaterialTexture(UNIT_SPECULAR_COLOR, mg.specularColor.handle, mg.sampler);
         }
         const l = g.layout[geo], f = g.indexFormat[geo], k = l * 2 + f;
         if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f); }

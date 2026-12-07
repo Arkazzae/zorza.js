@@ -109,3 +109,26 @@ float footprintRoughness(float a, float k) {
   return sqrt(sqrt(min(a * a + k * ${f(1 / FOOTPRINT_KERNEL)}, 1.0)));
 }
 `;
+
+/** pbr.wgsl.ts PBR_SPECULAR_WGSL: the BRDF and environment terms of a KHR_materials_specular surface. */
+export const PBR_SPECULAR_GLSL: string = `
+// glTF's mix(dielectric_brdf, metal_brdf, metallic) with KHR_materials_specular (pbr.wgsl.ts brdfTermsSpecular).
+vec3 brdfTermsSpecular(float NoV, float NoL, float NoH, float VoH, float a, float k, vec3 f0, float f90, float d0Max, float s, vec3 diffuseColor, vec3 ms) {
+  float w = schlickWeight(VoH);
+  vec3 F = f0 + (f90 - f0) * w;
+  vec3 spec = F * (D_GGXFiltered(NoH, a, k) * V_SmithGGXCorrelated(NoV, NoL, a)) * ms;
+  vec3 diff = (1.0 - d0Max - (s - d0Max) * w) * diffuseColor * (1.0 / PI);
+  return (diff + spec) * NoL;
+}
+
+vec3 brdfSpecular(vec3 N, vec3 V, vec3 L, float NoV, float NoL, float a, float k, vec3 f0, float f90, float d0Max, float s, vec3 diffuseColor, vec3 ms) {
+  vec3 H = normalize(L + V);
+  return brdfTermsSpecular(NoV, NoL, clamp(dot(N, H), 0.0, 1.0), clamp(dot(V, H), 0.0, 1.0), a, k, f0, f90, d0Max, s, diffuseColor, ms);
+}
+
+// envBRDFApprox is f0 · A + B, B the share of a grazing view; with an f90 below 1 that share scales with it.
+vec3 envBRDFApproxSpecular(vec3 f0, float f90, float roughness, float NoV) {
+  vec3 b = envBRDFApprox(vec3(0.0), roughness, NoV);
+  return envBRDFApprox(f0, roughness, NoV) + (f90 - 1.0) * b;
+}
+`;

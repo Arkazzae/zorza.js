@@ -8,7 +8,7 @@
 // (opaque or masked) also takes a shadow depth program (depthKey: skinned, per-axis scale, mask), shared the same way.
 //
 // The renderer draws metallic-roughness and unlit materials with their four textures and placements, vertex colours,
-// per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
+// additive blending, KHR_materials_specular, morph targets, per-axis scale and mirrors so far. A scene whose content needs anything else is refused at load, naming the material
 // and the feature (unsupportedFeatures), instead of drawing it wrongly.
 
 import { fail } from '../../core/assert.ts';
@@ -18,7 +18,8 @@ import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOpt
 import { FrameStruct } from '../frame-uniforms.ts';
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_ADDITIVE, FEATURE_BASE_UV, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS, FEATURE_MIRROR, FEATURE_MORPH,
-  FEATURE_SECONDARY_UV, FEATURE_SPECULAR, FEATURE_STRETCH, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
+  FEATURE_SECONDARY_UV, FEATURE_SPECULAR, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP,
+  SPECULAR_WEIGHT_MAP, TEX_ALL, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_ALL,
   UVX_EMISSIVE, UVX_NORMAL, UVX_ORM,
 } from '../materials.ts';
 import { BASE_VARIANTS, variantWord, type FeatureTable } from '../forward-variants.ts';
@@ -30,14 +31,12 @@ export const FRAME_BINDING = 0;
 export const POST_BINDING = 1;
 
 /** Feature bits the WebGL 2 forward programs draw. */
-const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH;
+const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR;
 
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [
-  [FEATURE_SPECULAR, 'KHR_materials_specular'],
   [FEATURE_GLASS, 'transmission (glass)'],
   [FEATURE_BASE_UV, 'an animated base colour placement'],
   [FEATURE_FOG, 'fog'],
-  [FEATURE_ADDITIVE, 'additive blending'],
   [FEATURE_DISPLAY_COLOR, 'display-space fog'],
   [FEATURE_SECONDARY_UV, 'a secondary UV stream'],
 ];
@@ -112,14 +111,18 @@ export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: bo
 
 /** The program a word draws with. An unlit one samples its base colour only: its other textures change nothing. */
 export function optionsOf(word: number, layout: number, alpha: number): ForwardGlslOptions {
-  const unlit = (word & UNLIT) !== 0, lit = !unlit;
+  const unlit = (word & UNLIT) !== 0, lit = !unlit, specular = (word & FEATURE_SPECULAR) >> FEATURE_SPECULAR_SHIFT;
   return {
     skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, alpha, unlit,
     mapBase: (word & TEX_BASE) !== 0, mapNormal: lit && (word & TEX_NORMAL) !== 0, mapOrm: lit && (word & TEX_ORM) !== 0,
     mapEmissive: lit && (word & TEX_EMISSIVE) !== 0,
     uvxNormal: lit && (word & TEX_NORMAL) !== 0 && (word & UVX_NORMAL) !== 0, uvxOrm: lit && (word & TEX_ORM) !== 0 && (word & UVX_ORM) !== 0,
     uvxEmissive: lit && (word & TEX_EMISSIVE) !== 0 && (word & UVX_EMISSIVE) !== 0,
-    vertexColor: (word & FEATURE_COLORS) !== 0, morph: (word & FEATURE_MORPH) !== 0,
+    vertexColor: (word & FEATURE_COLORS) !== 0, morph: (word & FEATURE_MORPH) !== 0, additive: (word & FEATURE_ADDITIVE) !== 0,
+    // KHR_materials_specular changes lit shading only (materials.ts materialSpecular excludes unlit materials).
+    specular: lit && specular !== 0,
+    mapSpecular: lit && (specular === SPECULAR_WEIGHT_MAP || specular === SPECULAR_BOTH_MAPS),
+    mapSpecularColor: lit && (specular === SPECULAR_COLOR_MAP || specular === SPECULAR_BOTH_MAPS),
   };
 }
 
@@ -127,7 +130,8 @@ export function optionsOf(word: number, layout: number, alpha: number): ForwardG
 export function forwardKey(o: ForwardGlslOptions): number {
   return (o.skinned ? 1 : 0) | (o.stretch ? 2 : 0) | (o.alpha << 2) | (o.unlit ? 16 : 0) | (o.mapBase ? 32 : 0) | (o.mapNormal ? 64 : 0)
     | (o.mapOrm ? 128 : 0) | (o.mapEmissive ? 256 : 0) | (o.uvxNormal ? 512 : 0) | (o.uvxOrm ? 1024 : 0) | (o.uvxEmissive ? 2048 : 0)
-    | (o.vertexColor ? 4096 : 0) | (o.morph ? 8192 : 0);
+    | (o.vertexColor ? 4096 : 0) | (o.morph ? 8192 : 0) | (o.additive ? 16384 : 0)
+    | (o.specular ? 32768 : 0) | (o.mapSpecular ? 65536 : 0) | (o.mapSpecularColor ? 131072 : 0);
 }
 
 /** The depth program's number: skinned, per-axis scale, mask, morph targets. */

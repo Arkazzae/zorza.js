@@ -1,0 +1,82 @@
+// Additive blending and KHR_materials_specular on WebGL 2 (shaders/gl/forward.glsl.ts, src/render/gl/programs.ts):
+// the GLSL twins of forward.wgsl.ts fs_additive and its specular edits, programs keyed apart for each, and the
+// specular textures bound at their units with the material's sampler.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type SceneContent } from '../../src/engine.ts';
+import { lookAt } from '../../src/scene/camera.ts';
+import {
+  FEATURE_ADDITIVE, FEATURE_SPECULAR_SHIFT, SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_WEIGHT_MAP, TEX_BASE, UNLIT,
+} from '../../src/render/materials.ts';
+import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
+import { forwardFragmentGlsl, UNIT_SPECULAR, UNIT_SPECULAR_COLOR } from '../../shaders/gl/forward.glsl.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+
+const BLEND = 2;
+const spec = (state: number) => state << FEATURE_SPECULAR_SHIFT;
+
+test('webgl2 additive: fs_additive\'s (rgb · alpha, 0) under the blend state; a program of its own', () => {
+  const additive = optionsOf(FEATURE_ADDITIVE, 0, BLEND), blended = optionsOf(0, 0, BLEND);
+  assert.equal(additive.additive, true);
+  assert.notEqual(forwardKey(additive), forwardKey(blended));
+  const text = forwardFragmentGlsl(additive);
+  assert.match(text, /#define ADDITIVE/);
+  assert.ok(text.includes('#if ALPHA == 2 && defined(ADDITIVE)\n  // forward.wgsl.ts fs_additive'));
+  assert.ok(text.includes('fragColor = vec4(color * s.alpha, 0.0);'));
+  assert.ok(!forwardFragmentGlsl(blended).includes('#define ADDITIVE'));
+});
+
+test('webgl2 specular: each state its own program; the factors, the textures each state samples, the specular BRDF and environment term', () => {
+  const states = [0, SPECULAR_FACTORS, SPECULAR_WEIGHT_MAP, SPECULAR_COLOR_MAP, SPECULAR_BOTH_MAPS];
+  const keys = new Set(states.map(st => forwardKey(optionsOf(spec(st), 0, 0))));
+  assert.equal(keys.size, states.length);
+  // Unlit materials have no specular state to draw: the bit changes nothing for them.
+  assert.equal(forwardKey(optionsOf(spec(SPECULAR_FACTORS) | UNLIT, 0, 0)), forwardKey(optionsOf(UNLIT, 0, 0)));
+  const text = (st: number) => forwardFragmentGlsl(optionsOf(spec(st) | TEX_BASE, 0, 0));
+  const factors = text(SPECULAR_FACTORS);
+  assert.match(factors, /#define SPECULAR\n/);
+  assert.ok(!factors.includes('#define MAP_SPECULAR'));
+  assert.ok(factors.includes('s.specular = vec4(min(factor.rgb * specularColor, vec3(1.0)) * specularWeight, specularWeight);'));
+  assert.ok(factors.includes('brdfSpecular(N, V, L, NoV, NoL, a, s.footprint, f0, f90, d0Max, s.specular.a, diffuseColor, ms)'));
+  assert.ok(factors.includes('envBRDFApproxSpecular(f0, f90, s.roughness, NoV)'));
+  assert.match(text(SPECULAR_WEIGHT_MAP), /#define MAP_SPECULAR\n/);
+  assert.match(text(SPECULAR_COLOR_MAP), /#define MAP_SPECULAR_COLOR/);
+  const both = text(SPECULAR_BOTH_MAPS);
+  assert.ok(both.includes('#define MAP_SPECULAR\n') && both.includes('#define MAP_SPECULAR_COLOR'));
+});
+
+test('webgl2 specular and additive materials load and draw; the specular textures are bound at their units', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs: [0, 0, 1, 0, 1, 1, 0, 1], indices: [0, 1, 2, 0, 2, 3] });
+  const pixels = { width: 2, height: 2, data: new Uint8Array(16).fill(200) };
+  const content: SceneContent = {
+    meshes: [panel],
+    textures: [{ name: 'spec', usage: 'specular', image: pixels }],
+    materials: [
+      { name: 'shiny', specular: { factor: 0.5, colorFactor: [1, 0.8, 0.6], texture: 0, colorTexture: 0 } },
+      { name: 'glow', alphaMode: 'additive', baseColorFactor: [1, 0.5, 0.2, 0.7] },
+    ],
+    statics: [{ mesh: 0, position: [0, 0, 0], materials: [0] }, { mesh: 0, position: [0, 0, 1], materials: [1] }],
+    lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 2 }],
+  };
+  const scene = await engine.createScene(content);
+  assert.ok(fake.calls.some(c => c[0] === 'uniform1i' && (c[1] as { uniform: string }).uniform === 'specularTex' && c[2] === UNIT_SPECULAR));
+  assert.ok(fake.calls.some(c => c[0] === 'uniform1i' && (c[1] as { uniform: string }).uniform === 'specularColorTex' && c[2] === UNIT_SPECULAR_COLOR));
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 0);
+  const gl = fake.gl;
+  // One image holds both: the same texture on both units, each with the material's sampler.
+  const onUnit = (unit: number) => fake.calls.flatMap((c, i) => c[0] === 'activeTexture' && c[1] === gl.TEXTURE0 + unit && fake.calls[i + 1]?.[0] === 'bindTexture' ? [fake.calls[i + 1][2]] : []);
+  const weight = onUnit(UNIT_SPECULAR), colour = onUnit(UNIT_SPECULAR_COLOR);
+  assert.equal(weight.length, 1);
+  assert.deepEqual(colour, weight);
+  assert.equal(engine.stats.drawCalls, 2);
+  scene.destroy();
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
