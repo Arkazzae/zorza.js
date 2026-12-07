@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createMemory } from '../../src/gpu/resources.ts';
-import { createGlLineRenderer, createGlLineSet, destroyGlLineRenderer, encodeGlLines, LINE_SET_BINDING } from '../../src/render/gl/lines.ts';
+import { createGlLineRenderer } from '../../src/render/gl/line-draw.ts';
+import { createGlLineSet, destroyGlLineRenderer, encodeGlLines, LINE_SET_BINDING } from '../../src/render/gl/lines.ts';
 import { FRAME_BINDING } from '../../src/render/gl/programs.ts';
 import { createFakeGl } from '../gpu/fake-gl.ts';
 

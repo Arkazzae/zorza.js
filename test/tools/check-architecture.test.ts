@@ -303,9 +303,10 @@ describe('mutation check: each kind of violation in a copy of this repository is
     has(mutate([['tools/bench/png.ts', '', `export const title = (): string => document.title;\n`]]), 'tools/bench/png.ts:1 browser');
     has(mutate([['tools/pack.ts', '', `import { createGpu } from '../src/gpu/gpu.ts';\nexport const gpu = createGpu;\n`]]), 'tools/pack.ts:1 browser');
   });
-  test('lazy: an opt-in module that a WebGPU start loads statically', () => {
+  test('lazy: an opt-in module that a WebGPU or WebGL 2 start loads statically', () => {
     has(mutate([['src/render/webgpu-backend.ts', '', `import { createLineSet } from './line-pass.ts';\nexport const lineSetFn = createLineSet;\n`]]), 'src/render/webgpu-backend.ts:1 lazy');
     has(mutate([['src/engine.ts', '', `import { pickMeshes } from './scene/mesh-picking.ts';\nexport const pickFn = pickMeshes;\n`]]), 'src/engine.ts:1 lazy');
+    has(mutate([['src/render/gl/renderer.ts', '', `import { createGlLineRenderer } from './line-draw.ts';\nexport const lineRendererFn = createGlLineRenderer;\n`]]), 'src/render/gl/renderer.ts:1 lazy');
   });
   test('backend: WGSL loaded by WebGL 2 code, and by a package entry', () => {
     has(mutate([['src/render/gl/tables.ts', '', `import { DEPTH_FORMAT } from '../forward-pipelines.ts';\nexport const depthFormat = DEPTH_FORMAT;\n`]]), 'src/render/gl/tables.ts:1 backend');

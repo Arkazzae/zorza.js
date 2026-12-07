@@ -179,7 +179,7 @@ export const GL_CODE: readonly string[] = [
 const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$/;
 
 /** Where a WebGPU start begins: the engine, and the WebGPU backend it imports once chosen. */
-export const START: readonly string[] = ['src/engine.ts', 'src/render/webgpu-backend.ts'];
+export const START: readonly string[] = ['src/engine.ts', 'src/render/webgpu-backend.ts', 'src/render/gl/renderer.ts'];
 /** An opt-in subsystem's module; `pending` names who is moving it behind a dynamic import, while a static path remains. */
 export interface LazyModule {
   readonly path: string;
@@ -211,6 +211,9 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'shaders/impostor-draw.wgsl.ts', why: 'baked impostors drawn in a scene (MaterialDesc.impostor)' },
   { path: 'shaders/impostor-view.wgsl.ts', why: 'baked impostors: the view math their text composes' },
   { path: 'shaders/lines.wgsl.ts', why: '3D points and lines (SceneOptions.lines)' },
+  { path: 'src/render/gl/line-draw.ts', why: '3D points and lines on WebGL 2 (SceneOptions.lines)' },
+  { path: 'shaders/gl/lines.glsl.ts', why: '3D points and lines on WebGL 2 (SceneOptions.lines)' },
+  { path: 'src/render/lines.ts', why: '3D points and lines: packing a description into records' },
 ];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
