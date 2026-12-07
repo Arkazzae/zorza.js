@@ -150,3 +150,47 @@ test('webgpu: a plan with a field the backend does not apply yet is refused by n
     fake.restore();
   }
 });
+
+test('webgpu: a replaced texture is a new one at its index: the groups that bind it made again, every chunk recorded again', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene({
+      ...content([pixels('base', 2)]), statics: [{ mesh: 0 }, { mesh: 0, position: [300, 0, 0] }],
+      lights: [{ kind: 'directional', direction: [-0.3, -1, -0.2], color: [1, 1, 1], intensity: 2, castShadows: true }],
+    }, { editable: true, keepMergedSources: true });
+    const gpu = scene.internal;
+    scene.spawn(0);
+    engine.frame(scene, camera, 16);
+    const old = gpu.textures[0], params = gpu.materials.params, g = gpu.materials.bindGroupOf[0], group = gpu.materials.bindGroups[g];
+    const bundles = [...gpu.world.opaqueBundles, ...gpu.world.shadowBundles].filter((b) => b !== null);
+    const destroyed = fake.destroyed.texture ?? 0;
+    const edit = scene.edit();
+    edit.replaceTexture(0, { ...pixels('repainted', 8), editable: true } as unknown as TextureDesc);
+    // A rectangle written after the replacement goes into the new texture, in the prepare.
+    edit.writeTextureRegion(0, { x: 4, y: 4, width: 4, height: 4 }, new Uint8Array(64).fill(200));
+    const done = edit.commit();
+    await settle();
+    assert.equal(gpu.textures[0], old, 'the old texture until the publish point');
+    engine.frame(scene, camera, 32);
+    const report = await done;
+    assert.notEqual(gpu.textures[0], old);
+    assert.deepEqual([gpu.textures[0].width, gpu.textures[0].height], [8, 8]);
+    assert.equal((fake.destroyed.texture ?? 0) - destroyed, 1, 'the old texture freed');
+    assert.equal(gpu.materials.params, params, 'the parameter buffer stays');
+    assert.equal(gpu.materials.bindGroupOf[0], g, 'the same group index');
+    assert.notEqual(gpu.materials.bindGroups[g], group, 'made again with the new texture');
+    for (const b of [...gpu.world.opaqueBundles, ...gpu.world.shadowBundles]) if (b !== null) assert.ok(!bundles.includes(b), 'recorded again');
+    // Its base level and the rectangle: no parameter block.
+    assert.equal(report.uploadBytes, 8 * 8 * 4 + 64);
+    // Frames bind only the new texture (the fake refuses a destroyed one in a submission).
+    engine.frame(scene, camera, 48);
+    engine.frame(scene, camera, 64);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});

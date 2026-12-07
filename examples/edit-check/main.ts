@@ -12,7 +12,9 @@
 //            grows and every chunk is recorded again; against a fresh build with them;
 //   write    a 32 × 32 patch and one touching the bottom-right corner written to an editable 128 × 128 texture, on a
 //            panel near the camera and one far off (so a mip level draws it): 4096 bytes each, the mip texels they
-//            changed refreshed; against a fresh build whose image holds the patches.
+//            changed refreshed; against a fresh build whose image holds the patches;
+//   replace  the canvas replaced by another image of another size: the groups that bind it made again and every
+//            chunk recorded again; against a fresh build with the new image.
 // Every edited scene also checks that nothing compiled inside a frame. WebGPU only for now: WebGL 2 does not apply
 // scene edits yet. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
@@ -271,6 +273,33 @@ async function renderWrite(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final
   }
 }
 
+/** The canvas replaced by a 64 × 64 checker ('edited'), or built with it ('fresh'). */
+async function renderReplace(tier: Tier, how: 'edited' | 'fresh'): Promise<{ final: Uint8ClampedArray; late: number }> {
+  const { engine, canvas } = await engineOn(tier);
+  try {
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 1.2, 4, 0, 1.2, 0);
+    const clock = { f: 0 };
+    const before = { name: 'canvas', usage: 'baseColor', image: { width: SIDE, height: SIDE, data: canvasImage(false) } } as TextureDesc;
+    const after = checker('checker', [230, 230, 220, 255], [40, 60, 50, 255], 1);
+    const content = (t: TextureDesc): SceneContent => ({
+      textures: [t], materials: [{ name: 'canvas', unlit: true, baseColorTexture: 0 }], meshes: [panelMesh],
+      statics: [{ mesh: 0, position: [-0.8, 0, 0] }, { mesh: 0, position: [3, 0.6, -14], scale: 0.5 }],
+    });
+    const scene = await engine.createScene(content(how === 'fresh' ? after : before), { editable: true, mergeStatics: false });
+    if (how === 'edited') {
+      settle(engine, scene, camera, canvas, clock);
+      const edit = scene.edit();
+      edit.replaceTexture(0, after);
+      await publish(engine, scene, camera, edit, clock);
+    }
+    return { final: settle(engine, scene, camera, canvas, clock), late: engine.stats.lateCompiles };
+  } finally {
+    engine.destroy();
+    canvas.remove();
+  }
+}
+
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     const edited = await renderRooms(tier, 'edited'), a = await renderRooms(tier, 'a'), b = await renderRooms(tier, 'b');
@@ -303,6 +332,11 @@ async function main(): Promise<void> {
     check(`${tier}: write: the patched texture as a fresh build draws it, near and through its mips`, writeDiff.pixels === 0, { pixels: writeDiff.pixels, maxDiff: writeDiff.maxDiff, at: writeDiff.at });
     check(`${tier}: write: 4096 bytes a patch`, w.bytes === 2 * 4096, { bytes: w.bytes });
     check(`${tier}: write: nothing compiled inside a frame`, w.late === 0, { lateCompiles: w.late });
+
+    const rp = await renderReplace(tier, 'edited'), rpf = await renderReplace(tier, 'fresh');
+    const replaceDiff = diffImages(rp.final, rpf.final, W);
+    check(`${tier}: replace: the new image as a fresh build draws it`, replaceDiff.pixels === 0, { pixels: replaceDiff.pixels, maxDiff: replaceDiff.maxDiff, at: replaceDiff.at });
+    check(`${tier}: replace: nothing compiled inside a frame`, rp.late === 0, { lateCompiles: rp.late });
   }
   finishChecks();
   const h = (globalThis as unknown as { __zorza: { frame: number } }).__zorza;

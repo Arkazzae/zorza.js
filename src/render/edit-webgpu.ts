@@ -6,7 +6,9 @@
 // Textures: an added texture is decoded and uploaded with its mips while frames go on (texture-upload.ts, as
 // createScene does); nothing draws it until a material does, so publishing it only puts it at its index. A released
 // texture is one nothing refers to any more (the edit ledger's guarantee): it is destroyed at the publish point, and
-// its index stays empty (textureSize answers null).
+// its index stays empty (textureSize answers null). A replaced texture is uploaded as an added one is and put at its
+// index at the publish point, the old one freed; every group a live material draws with is made again on the textures
+// as the edit leaves them, under the same index, and every chunk recorded again (edit-grow.ts, as a growing set does).
 //
 // Materials: an editable scene's material set has room for more (renderer.ts EDITABLE_MATERIALS). An added material
 // takes a slot within that room, one a released material gave back first (content indices are never reused, slots
@@ -34,7 +36,7 @@ import { prepareVertexUpdates, publishVertexUpdates, type VertexWrite } from './
 import { prepareTextureWrites, writeRectangles, type PreparedWrites } from './edit-writes.ts';
 import { encodeChunksAgain, growMaterialGroups, grownCount, publishGrowth, widenedTables, type GrownMaterials, type RegrownChunk } from './edit-grow.ts';
 import { beginLoad, endLoad } from '../gpu/pipeline-cache.ts';
-import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
+import { resolveMaterial, resolveTexture, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts';
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
@@ -49,14 +51,14 @@ import { hookMeshProblem } from './hook-streams.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
-  'addTextures', 'release.textures', 'writeTextures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'updateMeshes',
+  'addTextures', 'replaceTextures', 'release.textures', 'writeTextures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'updateMeshes',
   'addStatics', 'removeStatics',
 ];
 
 export interface WebGpuPreparedEdit extends PreparedEdit {
   /** What the edit made: a child scope of the scene's, adopted by the scene's when the edit publishes. */
   readonly mem: GpuMemory;
-  /** The added textures, at their content indices, with their descriptions. */
+  /** The added and replaced textures, at their content indices, with their descriptions. */
   readonly textures: readonly { readonly index: number; readonly texture: GPUTexture; readonly desc: ResolvedTexture }[];
   /** The added materials: their slots and the tables they were built in, and the groups of their new keys. */
   readonly materials: PreparedMaterials | null;
@@ -260,7 +262,8 @@ async function prepareMaterials(
   added: readonly { readonly index: number; readonly texture: GPUTexture; readonly desc: ResolvedTexture }[],
 ): Promise<PreparedMaterials | null> {
   const { first, descs } = plan.addMaterials;
-  if (descs.length === 0) return null;
+  // A replaced texture needs the groups that bind it made again, which this does with or without materials to add.
+  if (descs.length === 0 && plan.replaceTextures.length === 0) return null;
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const set = scene.materials;
   const resolved = descs.map((d, k) => resolveMaterial(d, first + k));
@@ -312,7 +315,8 @@ async function prepareMaterials(
   };
   // Past the set's room: a grown one, every group its live materials draw with made again on its buffer.
   const live = edits.materials.flatMap((m, s) => (m === undefined ? [] : [s]));
-  const grown = n > set.count ? growMaterialGroups(r, scene, mem, grownCount(set.count, n), tables, live, base) : null;
+  const grown = n > set.count || plan.replaceTextures.length > 0
+    ? growMaterialGroups(r, scene, mem, n > set.count ? grownCount(set.count, n) : set.count, tables, live, base) : null;
   const ctx: MaterialGroupContext = { ...base, params: grown?.params ?? set.params };
   const keys = set.keys ?? fail('scene edit: the material set keeps no keys');
   const plain = grown?.plainGroups ?? new Map(set.plainGroups ?? []);
@@ -370,7 +374,12 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
   try {
     // The vertex updates' writes, found first: an update this backend cannot apply fails before any GPU work.
     const updates = prepareVertexUpdates(r, scene, plan);
-    const added = addedTextures(plan);
+    // The textures it adds and those it replaces, uploaded alike: a replacement is a new texture at its index.
+    const fresh = addedTextures(plan);
+    const added = {
+      indices: [...fresh.indices, ...plan.replaceTextures.map((t) => t.index)],
+      descs: [...fresh.descs, ...plan.replaceTextures.map((t) => resolveTexture(t.desc, t.index))],
+    };
     const made = added.descs.length > 0 ? await uploadTextures(r.device, mem, r.mips, added.descs, r.knobs.textureMaxSize) : [];
     let uploadBytes = updates.bytes;
     for (const t of made) uploadBytes += uploadedTextureBytes(t.format, t.width, t.height, t.mipLevelCount);
@@ -380,7 +389,10 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     uploadBytes += writes.bytes;
     const materials = await prepareMaterials(r, scene, plan, mem, textures);
     // The added materials' blocks, or the whole grown buffer, which the next frame's upload writes (uploadMaterialParams).
-    if (materials !== null) uploadBytes += materials.grown?.params.size ?? materials.indices.length * (materials.tables.data.length / materials.n) * 4;
+    if (materials !== null) {
+      const grownBuffer = materials.grown !== null && materials.grown.params !== scene.materials.params;
+      uploadBytes += grownBuffer ? materials.grown!.params.size : materials.indices.length * (materials.tables.data.length / materials.n) * 4;
+    }
     const slotted = scene.edits === null ? plan : inSlots(plan, scene.edits, materials);
     const contentOf = contentMaterial(scene, plan, materials);
     const meshes = await prepareMeshes(r, scene, slotted, mem, materials, contentOf);
@@ -408,6 +420,10 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
   adoptScope(scene.mem, prepared.mem);
   const edits = scene.edits;
   for (const { index, texture, desc } of prepared.textures) {
+    // A replaced texture: the groups made again bind the new one; the last submitted frame may still sample the old,
+    // which WebGPU frees once that work completes.
+    const old = scene.textures[index];
+    if (old !== undefined && old !== texture) release(scene.mem, old);
     scene.textures[index] = texture;
     if (edits !== null) edits.textures[index] = desc;
   }

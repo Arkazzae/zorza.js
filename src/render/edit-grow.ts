@@ -58,7 +58,8 @@ export function growMaterialGroups(
   const regions = set.data.length / (MATERIAL_FLOATS * set.count), bytes = regions * count * MATERIAL_FLOATS * 4;
   const limit = r.device.limits.maxStorageBufferBindingSize;
   if (bytes > limit) fail(`scene edit: ${count} material slots need a ${bytes}-byte parameter buffer, past the device's ${limit}`);
-  const params = createBuffer(r.device, mem, 'material params', bytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+  // At the set's own count (a texture replaced, RFC 22 replaceTextures) the groups are made again on its buffer.
+  const params = count === set.count ? set.params : createBuffer(r.device, mem, 'material params', bytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   const separate = set.shadowBindGroups !== set.bindGroups;
   const bindGroups = [...set.bindGroups], shadowBindGroups = separate ? [...set.shadowBindGroups] : bindGroups;
   const plainGroups = new Map<string, GPUBindGroup>(), made = new Set<number>(), full: MaterialGroupContext = { ...ctx, params };
@@ -131,15 +132,17 @@ export function encodeChunksAgain(
  * chunks recorded again; frees the old buffer.
  */
 export function publishGrowth(scene: RenderScene, grown: GrownMaterials, chunks: readonly RegrownChunk[]): void {
-  const set = scene.materials as Mutable<MaterialSet<GPUBuffer, GPUBindGroup>>, old = set.params;
-  Object.assign(set, widenedTables(set, grown.count), { params: grown.params });
+  const set = scene.materials as Mutable<MaterialSet<GPUBuffer, GPUBindGroup>>, old = set.params, grows = grown.params !== old;
+  if (grows) Object.assign(set, widenedTables(set, grown.count), { params: grown.params });
   set.bindGroups.splice(0, set.bindGroups.length, ...grown.bindGroups);
   if (set.shadowBindGroups !== set.bindGroups) set.shadowBindGroups.splice(0, set.shadowBindGroups.length, ...grown.shadowBindGroups);
   set.plainGroups?.clear();
   for (const [key, group] of grown.plainGroups) set.plainGroups?.set(key, group);
-  set.dirtyFirst = 0;
-  set.dirtyEnd = set.data.length;
-  release(scene.mem, old);
+  if (grows) {
+    set.dirtyFirst = 0;
+    set.dirtyEnd = set.data.length;
+    release(scene.mem, old);
+  }
   // The shadow views carry the stride when animated materials made them read the parameters (renderer.ts).
   if (scene.shadows.materialStride !== 0) scene.shadows.materialStride = grown.count;
   const w = scene.world, st = scene.edits!.statics;
