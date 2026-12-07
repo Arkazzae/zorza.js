@@ -455,6 +455,8 @@ export interface PackContent {
   readonly meshes: MeshDesc[];
   readonly textures: TextureDesc[];
   readonly materials: MaterialDesc[];
+  /** Per texture, the pack texture (TocTexture index) it was made from: one image can give a texture per use. */
+  readonly textureSources: number[];
   /**
    * Per loaded model: its meshes as indices into `meshes`, and its materials (TocModel.materials order) as indices into
    * `materials`, −1 for one no mesh draws with (createMaterialTracks maps a clip's targets through it).
@@ -873,7 +875,7 @@ export class Pack {
         };
       }),
     );
-    return { meshes, textures, materials, models: modelMap, warnings };
+    return { meshes, textures, materials, textureSources: textureJobs.map((j) => j.pack), models: modelMap, warnings };
   }
 }
 
@@ -1006,6 +1008,45 @@ function toMaterialSpecular(
     ...(place ? { uv: place } : {}),
     ...(uv.secondary.length > 0 && s.colorTexture ? { colorUv: color ?? [1, 0, 0, 1, 0, 0] } : {}),
   };
+}
+
+/** A model of a pack placed in a level of a streamed region. */
+export interface PackPlacement {
+  readonly model: string;
+  readonly position: ArrayLike<number>;
+  /** Unit quaternion [x, y, z, w] (default identity). */
+  readonly rotation?: ArrayLike<number>;
+  readonly scale?: number | ArrayLike<number>;
+}
+
+/** One level of a streamed region as scene records, with indices into its own lists (streaming's StreamLevelContent). */
+export interface PackLevel {
+  readonly textures: TextureDesc[];
+  readonly materials: MaterialDesc[];
+  readonly meshes: MeshDesc[];
+  readonly statics: StaticInstanceDesc[];
+  /**
+   * Per texture, the key it is shared by: every texture made the same way from the same image (its content hash, the
+   * use, the colour space and the mipmapping) has the same key, in any pack and any region.
+   */
+  readonly textureKeys: string[];
+}
+
+/**
+ * The models of `placements` from `pack` as one level of a streamed region (src/scene/streaming.ts): their content,
+ * their static meshes placed (placeModel), and a sharing key per texture so that regions and levels drawing the same
+ * image keep one texture between them. Skinned meshes are not placed: a game spawns them itself.
+ */
+export async function packLevel(pack: Pack, placements: readonly PackPlacement[]): Promise<PackLevel> {
+  if (!Array.isArray(placements)) throw new PackError('pack: packLevel needs an array of placements');
+  const models = [...new Set(placements.map((p) => p.model))];
+  const content = await pack.content(models);
+  const statics = placements.flatMap((p) => placeModel(content, p.model, p.position, p.rotation, p.scale));
+  const textureKeys = content.textures.map((d, i) => {
+    const t = pack.toc.textures[content.textureSources[i]];
+    return `${t.hash}/${d.usage}/${d.colorSpace ?? ''}/${d.mipmaps === false ? 'base' : 'mips'}`;
+  });
+  return { textures: content.textures, materials: content.materials, meshes: content.meshes, statics, textureKeys };
 }
 
 /**

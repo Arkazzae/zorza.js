@@ -17,8 +17,9 @@ export { EngineError } from './core/assert.ts';
 export { parseRgbe, type RgbeImage } from './asset/rgbe.ts';
 export type { MaterialGlass, MaterialSpecular, SecondaryUvSlot } from './render/content-types.ts';
 export {
-  Pack, PackError, fetchPackStream, openPack, openPackStream, placeModel,
-  type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type ReducedClipData, type SkeletonData, type StreamPackOptions,
+  Pack, PackError, fetchPackStream, openPack, openPackStream, packLevel, placeModel,
+  type ClipData, type ClipTarget, type OpenPackOptions, type PackContent, type PackLevel, type PackPlacement, type ReducedClipData, type SkeletonData,
+  type StreamPackOptions,
 } from './asset/pack-reader.ts';
 export {
   applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit, type OrbitOptions,
