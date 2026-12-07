@@ -20,7 +20,7 @@
 // Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
 // frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects)
 // draw after the blended items; a soft one in view splits the frame for part A's depth (fitOpaqueDepth). Not drawn
-// yet, and refused or reported instead of drawn wrongly: hooks that read attributes, textures or instance fields (gl/hooks.ts) and scene edits;
+// yet, and refused or reported instead of drawn wrongly: hooks that read textures or instance fields (gl/hooks.ts) and scene edits;
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
@@ -515,7 +515,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     function drawList(scene: GlRenderScene, begin: number, end: number): number {
       const dyn = scene.dynamic, d = dyn.list.data, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
       const groups = scene.materials.bindGroups, stretchBase = dyn.capacity * 2;
-      let pipeline = -1, group = -1, vaoKey = -1, cull = -1, mirror = -1, blend = -1, first = -1, triangles = 0, programBase = -1;
+      let pipeline = -1, group = -1, vaoKey = -1, cull = -1, mirror = -1, blend = -1, first = -1, triangles = 0, programBase = -1, stream = 0;
       let program: GlForwardProgram | null = null;
       for (let i = begin; i < end; i++) {
         const o = i * DRAW_FIELDS;
@@ -523,6 +523,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (p !== pipeline) {
           pipeline = p;
           const v = variants[p];
+          // A hook that reads vertex attributes draws with its stream beside the mesh's (gl/scene.ts bindVao).
+          stream = v.hook !== null ? scene.hookSlot[v.hook.id] : 0;
           if (v.program !== program) {
             program = v.program;
             gl.useProgram(program.program);
@@ -554,12 +556,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
           if (mg.transmission !== null) bindMaterialTexture(UNIT_TRANSMISSION, mg.transmission.handle, mg.sampler);
           if (mg.thickness !== null) bindMaterialTexture(UNIT_THICKNESS, mg.thickness.handle, mg.sampler);
         }
-        const l = g.layout[geo], f = g.indexFormat[geo], k = l * 2 + f;
-        if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f); }
+        const l = g.layout[geo], f = g.indexFormat[geo], k = (stream * 2 + l) * 2 + f;
+        if (k !== vaoKey) { vaoKey = k; bindVao(scene, gl, layouts, l, f, stream); }
         // WebGL 2 has no base vertex: the vertex array's attributes point at the geometry's first vertex instead.
         const base = g.baseVertex[geo];
         if (scene.vaoBase[k] !== base) {
-          pointVao(scene, gl, layouts, l, base);
+          pointVao(scene, gl, layouts, l, base, stream);
           scene.vaoBase[k] = base;
         }
         // A morph program reads the base too: gl_VertexID + baseVertex is WebGPU's vertex_index (morph.glsl.ts).
@@ -612,14 +614,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         sh.passes++;
         const list = sh.lists[v], d = list.data, viewProj = sh.viewProjOf[v];
         // Uniforms belong to a program: each view sets its matrix again on the programs it uses.
-        let pipeline = -1, group = -1, vaoKey = -1, first = -1, programBase = -1;
+        let pipeline = -1, group = -1, vaoKey = -1, first = -1, programBase = -1, stream = 0;
         let program: GlDepthProgram | null = null;
         for (let k = 0; k < list.count; k++) {
           const o = k * DRAW_FIELDS;
           const p = d[o + D_PIPELINE], b = d[o + D_BIND_GROUP], geo = d[o + D_GEOMETRY];
           if (p !== pipeline) {
             pipeline = p;
-            const depth = variants[p].depth!;
+            const depth = variants[p].depth!, hook = variants[p].hook;
+            stream = hook !== null ? scene.hookSlot[hook.id] : 0;
             if (depth !== program) {
               program = depth;
               gl.useProgram(depth.program);
@@ -638,11 +641,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
             gl.bindTexture(gl.TEXTURE_2D, mg.base !== null ? mg.base.handle : white.handle);
             gl.bindSampler(UNIT_BASE, mg.sampler);
           }
-          const l = g.layout[geo], f = g.indexFormat[geo], key = l * 2 + f;
-          if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f); }
+          const l = g.layout[geo], f = g.indexFormat[geo], key = (stream * 2 + l) * 2 + f;
+          if (key !== vaoKey) { vaoKey = key; bindVao(scene, gl, layouts, l, f, stream); }
           const base = g.baseVertex[geo];
           if (scene.vaoBase[key] !== base) {
-            pointVao(scene, gl, layouts, l, base);
+            pointVao(scene, gl, layouts, l, base, stream);
             scene.vaoBase[key] = base;
           }
           if (program!.baseVertex !== null && base !== programBase) { programBase = base; gl.uniform1i(program!.baseVertex, base); }

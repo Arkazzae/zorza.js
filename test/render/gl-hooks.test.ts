@@ -63,9 +63,9 @@ test('webgl2 surface hook: composed after sampleSurface, user values as a flat v
 test('webgl2 hooks: what WebGL 2 does not draw of a hook yet fails at load, naming the hook', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
-  const attributes = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.w; return o; }';
-  await assert.rejects(engine.createScene(content('wear'), { hooks: [{ name: 'wear', wgsl: attributes, attributes: { w: 'f32' } }] }),
-    /createScene: hook 'wear' has vertex attributes, which the WebGL 2 renderer does not draw yet/);
+  const textured = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = textureSample(grain, hookSampler, s.uv).rgb; return o; }';
+  await assert.rejects(engine.createScene(content('grain'), { hooks: [{ name: 'grain', wgsl: textured, textures: ['grain'] }] }),
+    /createScene: hook 'grain' has textures, which the WebGL 2 renderer does not draw yet/);
   // The same names as on WebGPU: a hook may not declare the engine's.
   await assert.rejects(engine.createScene(content('clash'), { hooks: [{ name: 'clash', wgsl: `fn finishVertex() {}\n${halve}` }] }), /finishVertex/);
   engine.destroy();
@@ -136,4 +136,34 @@ test('webgl2 hooked material that casts no shadow links no depth program', async
   assert.ok(sources.some(t => t.includes('VertexHookOut hooked = vertex(')), 'the forward stage runs it');
   assert.ok(!sources.some(t => t.includes('uniform vec4 shadowHook;')), 'no hooked depth program');
   engine.destroy();
+});
+
+test('webgl2 hook attributes: the hook\'s stream at its locations, moved with the base vertex; a surface hook reads them interpolated', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'low', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const bent = buildMesh({
+    name: 'bent', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3],
+    attributes: [{ name: 'bend', size: 1, values: [0, 0, 1, 1] }],
+  });
+  const wgsl = `fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.bend, 0.0), v.normal, v.tangent); }
+fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * (1.0 - 0.5 * s.attributes.bend); return o; }`;
+  const scene = await engine.createScene({
+    meshes: [panel, bent], materials: [{ name: 'plain' }, { name: 'bent', hook: 'bend' }],
+    statics: [{ mesh: 0, position: [0, 0, -2], materials: [0] }, { mesh: 1, position: [0, 0, 0], materials: [1] }],
+  }, { hooks: [{ name: 'bend', wgsl, maxDisplacement: 1, attributes: { bend: 'f32' } }] });
+  const sources = fake.named('shaderSource').map(x => x[2] as string);
+  const vertex = sources.find(t => t.includes('layout(location = 6) in float a_hook0;'));
+  assert.ok(vertex !== undefined && vertex.includes(', HookAttributes(a_hook0))') && vertex.includes('v_hookAttr0 = a_hook0;'));
+  assert.ok(sources.some(t => t.includes('in float v_hookAttr0;') && t.includes('HookAttributes(v_hookAttr0)')), 'the fragment stage');
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 16);
+  // The hooked draw binds a vertex array of its own, whose location 6 reads the stream (4 bytes a vertex).
+  const pointers = fake.named('vertexAttribPointer').filter(c => c[1] === 6);
+  assert.ok(pointers.length >= 1 && pointers.every(c => c[5] === 4), 'the stream at location 6, stride 4');
+  assert.ok(fake.named('enableVertexAttribArray').some(c => c[1] === 6));
+  assert.equal(engine.stats.drawCalls, 2);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
 });

@@ -51,7 +51,7 @@ import {
 } from './programs.ts';
 import type { GlEnvironmentBinding } from './environments.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
-import { hookMeshProblem } from '../hook-streams.ts';
+import { buildHookStreams, hookMeshProblem } from '../hook-streams.ts';
 import { checkHookDesc, registerHooks, type HookDef } from '../hooks.ts';
 import { glHookProblem } from './hooks.ts';
 import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
@@ -128,9 +128,19 @@ export interface GlRenderScene {
   /** The scene's memory scope: everything the scene created, released with it. */
   readonly mem: GpuMemory;
   readonly arena: MeshArena<GlBuffer>;
-  /** Vertex arrays by layout × 2 + index format (null until a draw needs one), and the base vertex each points at. */
+  /**
+   * Vertex arrays by (stream × 2 + layout) × 2 + index format (null until a draw needs one), and the base vertex each
+   * points at. Stream 0 is the arena's alone; stream k > 0 adds hookStreams[k − 1]'s attributes (bindVao).
+   */
   readonly vaos: (WebGLVertexArrayObject | null)[];
   readonly vaoBase: Int32Array;
+  /**
+   * The streams of the scene's hooks that read mesh vertex attributes (hook-streams.ts): each hook's per-layout buffer
+   * (null for a layout without a mesh that has them), at the slot hookSlot gives its id (slot k is stream k + 1).
+   */
+  readonly hookStreams: readonly { readonly def: HookDef; readonly buffers: readonly (GlBuffer | null)[] }[];
+  /** By hook id: its stream (1, 2, …), or 0 for a hook without attributes. */
+  readonly hookSlot: Uint8Array;
   readonly materials: MaterialSet<GlTable, GlMaterialGroup>;
   readonly textures: GlTexture[];
   /** The baked lightmaps (SceneContent.lightmaps: an RGBA16F 2D array, layer atlas × lightmapLayers + light layer), else null. */
@@ -355,7 +365,7 @@ function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
  * Points the bound vertex array's attributes at `baseVertex` of the layout's vertex buffer, and its secondary UV
  * attribute at the same vertex of the layout's secondary stream when there is one (WebGL 2 has no base vertex).
  */
-export function pointVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, baseVertex: number): void {
+export function pointVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, baseVertex: number, stream = 0): void {
   gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
   pointAttributes(gl, layouts[layout], baseVertex);
   const secondary = scene.arena.vertexBuffers[2 + layout];
@@ -363,10 +373,19 @@ export function pointVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layou
     gl.bindBuffer(gl.ARRAY_BUFFER, secondary.handle);
     gl.vertexAttribPointer(SECONDARY_UV_LOCATION, 2, gl.FLOAT, false, SECONDARY_UV_STRIDE, baseVertex * SECONDARY_UV_STRIDE);
   }
+  // A hook's attributes, from its stream (hook-streams.ts), at the same base vertex as the mesh's.
+  const hook = stream > 0 ? scene.hookStreams[stream - 1] : null;
+  const buffer = hook?.buffers[layout] ?? null;
+  if (hook !== null && buffer !== null) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer.handle);
+    const stride = hook.def.attributeStride;
+    for (const a of hook.def.attributes) gl.vertexAttribPointer(a.location, a.width, gl.FLOAT, false, stride, baseVertex * stride + a.offset * 4);
+  }
 }
 
-export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, format: number): number {
-  const k = layout * 2 + format;
+/** Binds the vertex array of `layout` × index `format`, with hook stream `stream` (0: none); returns its index. */
+export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layouts: GlPrograms['layouts'], layout: number, format: number, stream = 0): number {
+  const k = (stream * 2 + layout) * 2 + format;
   let vao = scene.vaos[k];
   if (vao === null) {
     vao = gl.createVertexArray() ?? fail('WebGL could not create a vertex array (context lost?)');
@@ -374,7 +393,9 @@ export function bindVao(scene: GlRenderScene, gl: WebGL2RenderingContext, layout
     gl.bindBuffer(gl.ARRAY_BUFFER, scene.arena.vertexBuffers[layout]!.handle);
     enableAttributes(gl, layouts[layout]);
     if (scene.arena.vertexBuffers[2 + layout]) gl.enableVertexAttribArray(SECONDARY_UV_LOCATION);
-    pointVao(scene, gl, layouts, layout, 0);
+    const hook = stream > 0 ? scene.hookStreams[stream - 1] : null;
+    if (hook !== null && hook.buffers[layout] !== null) for (const a of hook.def.attributes) gl.enableVertexAttribArray(a.location);
+    pointVao(scene, gl, layouts, layout, 0, stream);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, scene.arena.indexBuffers[format]!.handle);
     scene.vaos[k] = vao;
     scene.vaoBase[k] = 0;
@@ -538,6 +559,27 @@ async function fillGlScene(
   const used = host.programs.hooks.list.filter((h): h is HookDef => h !== null && hookMap.get(h.name) === h && materials.hookOf!.includes(h.id));
   const boundsPad = Math.max(0, ...used.filter(h => h.vertex).map(h => h.maxDisplacement));
   padMeshBounds(arena, boundsPad);
+  // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material
+  // with such a hook may draw (hook-streams.ts, which spawn and setMaterial check); a scene without them makes neither.
+  const streamed = used.filter(h => h.attributes.length > 0);
+  const hookStreams: { def: HookDef; buffers: (GlBuffer | null)[] }[] = [];
+  const hookSlot = new Uint8Array(host.programs.hooks.list.length);
+  if (streamed.length > 0) {
+    const built = buildHookStreams(content.meshes, arena, streamed);
+    const rows: (Uint8Array | undefined)[] = [];
+    for (const h of streamed) {
+      const buffers = built.data.get(h.id)!.map((bytes, layout) => {
+        if (bytes === null) return null;
+        const b = createGlBuffer(host.record, mem, `hook ${h.name} stream ${layout === LAYOUT_SKINNED ? 'skinned' : 'static'}`, bytes.byteLength, gl.ARRAY_BUFFER);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, bytes);
+        return b;
+      });
+      hookStreams.push({ def: h, buffers });
+      hookSlot[h.id] = hookStreams.length;
+      rows[h.id] = built.rows.get(h.id);
+    }
+    arena.hookRows = rows;
+  }
 
   const lightCapacity = Math.max(1, opts.maxLights ?? 64, content.lights.length);
   const lightTable = createGlTable(host.record, mem, 'lights', 'uint', lightCapacity * (LIGHT_FLOATS / 4), host.maxTableRows);
@@ -581,7 +623,8 @@ async function fillGlScene(
     ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', batch.others) : null;
 
   return {
-    backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights, shadows,
+    backend: 'webgl2', mem, arena, vaos: new Array<WebGLVertexArrayObject | null>(4 * (1 + hookStreams.length)).fill(null),
+    vaoBase: new Int32Array(4 * (1 + hookStreams.length)).fill(-1), hookStreams, hookSlot, materials, textures, dynamic, lights, shadows,
     clusters: { mode: opts.lightCulling ?? 'auto' }, layers: new Float32Array(LIGHT_LAYERS).fill(1),
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,

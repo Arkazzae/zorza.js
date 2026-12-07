@@ -3,8 +3,10 @@
 // composed in at fixed anchors, as hooks.ts hookForwardWgsl composes the WGSL. Each anchor must occur as often as
 // expected, or composing throws, so a change to the forward text cannot drop a hook silently.
 //
-// So far a hook's vertex and surface functions, with the frame's time, the instance's user values and the material's
-// parameters, read from its hook block (region REGION_HOOK, as hooks.ts hookParamsOf reads it). The vertex hook moves
+// So far a hook's vertex and surface functions, with the frame's time, the instance's user values, the material's
+// parameters, read from its hook block (region REGION_HOOK, as hooks.ts hookParamsOf reads it), and the mesh's vertex
+// attributes, from the hook's stream at locations HOOK_ATTRIBUTE_LOCATION onward (gl/scene.ts bindVao points them),
+// which reach a surface hook as interpolated varyings. The vertex hook moves
 // the position and turns the frame between skinning and finishVertex, and in the depth programs of a hook that casts
 // shadows (hookDepthGlsl), whose time and material stride come in the shadowHook uniform (shadow-views.ts `animated`).
 // The user values reach the fragment stage as a flat varying, and the surface is replaced right after sampleSurface
@@ -23,8 +25,8 @@ import { GL_DEPTH_HOOK_ANCHOR, GL_DEPTH_MAIN_ANCHOR } from '../../../shaders/gl/
 import { hookGlslNames } from './wgsl-glsl.ts';
 
 /** What WebGL 2 draws of a hook so far, as words for a refusal, or null when it draws all of it. */
-export function glHookProblem(def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance'>): string | null {
-  if (def.attributes.length > 0) return 'vertex attributes';
+export function glHookProblem(def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance' | 'light'>): string | null {
+  if (def.light) return 'a light function';
   if (def.textures.length > 0) return 'textures';
   if (def.instance.length > 0) return 'instance fields';
   return null;
@@ -66,6 +68,18 @@ HookParams hookParamsOf(uint material, uint stride) {
 /** The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each), in a vertex stage. */
 const USER = 'uintBitsToFloat(uvec3(f.inst.pad0, f.inst.pad1, f.inst.pad2))';
 
+const GLSL_TYPES: Readonly<Record<string, string>> = { f32: 'float', vec2f: 'vec2', vec3f: 'vec3', vec4f: 'vec4' };
+
+/** The hook's attribute inputs, at their locations (hooks.ts HookAttribute.location). */
+function attributeInputs(def: HookDef): string {
+  return def.attributes.map((a, k) => `layout(location = ${a.location}) in ${GLSL_TYPES[a.type]} a_hook${k};\n`).join('');
+}
+
+/** The HookAttributes a function reads, from `name`0, `name`1, … */
+function attributesOf(def: HookDef, name: string): string {
+  return def.attributes.length > 0 ? `, HookAttributes(${def.attributes.map((_, k) => `${name}${k}`).join(', ')})` : '';
+}
+
 /** A vertex stage's reads of the material table, for a vertex hook with parameters (the fragment stage has them). */
 const VERTEX_MATERIALS = `${glslStruct(MaterialStruct)}
 uniform highp sampler2D materials;
@@ -76,11 +90,11 @@ ${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}`;
  * reads for its parameters. `time` and `stride` are the expressions of the frame's time and the material stride.
  */
 function withVertexHook(text: string, def: HookDef, main: string, anchor: string, apply: (vertex: string, params: string) => string, time: string, stride: string, what: string): string {
-  const head = def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : '';
+  const head = `${def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : ''}${attributeInputs(def)}`;
   const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(text + head) });
   const params = def.params.length > 0 ? `, hookParamsOf(f.inst.material, ${stride})` : '';
   let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${main}`, `${what} entry`);
-  v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy, ${time}, ${USER}${params})`)}${anchor}`, what);
+  v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy, ${time}, ${USER}${params}${attributesOf(def, 'a_hook')})`)}${anchor}`, what);
   return v;
 }
 
@@ -101,10 +115,13 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
 `, 'frame.time.x', 'frame.counts.w', 'the forward vertex stage');
   }
   if (!def.surface) return { vertex: v, fragment };
-  // The user values as a flat varying of their own.
-  v = replaceOnce(v, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\nflat out vec3 v_hookUser;`, 'the vertex varyings');
-  v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};`, 'the vertex stage');
-  let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\nflat in vec3 v_hookUser;`, 'the fragment varyings');
+  // A surface hook's attributes need the inputs even without a vertex function.
+  if (!def.vertex && def.attributes.length > 0) v = replaceOnce(v, GL_VERTEX_MAIN_ANCHOR, `\n${attributeInputs(def)}${GL_VERTEX_MAIN_ANCHOR}`, 'the forward vertex stage entry');
+  // The user values as a flat varying of their own, the attributes as interpolated ones.
+  const varyings = (q: 'in' | 'out'): string => `${q === 'in' ? 'flat in' : 'flat out'} vec3 v_hookUser;${def.attributes.map((a, k) => `\n${q} ${GLSL_TYPES[a.type]} v_hookAttr${k};`).join('')}`;
+  v = replaceOnce(v, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\n${varyings('out')}`, 'the vertex varyings');
+  v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};${def.attributes.map((_, k) => `\n  v_hookAttr${k} = a_hook${k};`).join('')}`, 'the vertex stage');
+  let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\n${varyings('in')}`, 'the fragment varyings');
   const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(fr) });
   const surface = hook.name('surface');
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
@@ -112,7 +129,7 @@ export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef):
 // ---- hook ${def.name}
 ${hook.text}${paramsGlsl(def)}
 Surface hookSurfaceApply(Surface s0) {
-  SurfaceHookIn h = ${surface}(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}));
+  SurfaceHookIn h = ${surface}(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, v_world, v_uv.xy, frame.time.x, v_hookUser${def.params.length > 0 ? ', hookParamsOf(v_ids.x, frame.counts.w)' : ''}${attributesOf(def, 'v_hookAttr')}));
   Surface s = s0;
   s.base = h.base;
   s.alpha = h.alpha;

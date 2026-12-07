@@ -92,6 +92,8 @@ export interface GlVariant {
   readonly blend: boolean;
   /** Its casters' shadow depth program: null for blended variants (they cast none) and on a tier without shadow maps. */
   readonly depth: GlDepthProgram | null;
+  /** The hook a custom variant names (its draws bind the hook's attribute stream, gl/scene.ts bindVao), else null. */
+  readonly hook: HookDef | null;
 }
 
 export interface GlPrograms {
@@ -299,6 +301,7 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   }
   const v: GlVariant = {
     program, layout: plan.layout, cull: plan.doubleSided === 0, mirror: (plan.word & FEATURE_MIRROR) !== 0, blend: plan.alpha === ALPHA_BLEND, depth,
+    hook: plan.hook,
   };
   table[variant] = v;
   return v;
