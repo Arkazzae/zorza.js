@@ -42,7 +42,7 @@ import { ensureForwardVariants, materialLayoutFor } from './forward-pipelines.ts
 import { forwardVariantsFor } from './forward-variants.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
-  buildResolvedMaterialTables, FEATURE_GLASS, makeMaterialGroup, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots,
+  buildResolvedMaterialTables, FEATURE_GLASS, FEATURE_IMPOSTOR, makeMaterialGroup, materialGroupKeys, materialHookGroup, materialSamplerState, writeMaterialSlots,
   type MaterialGroupContext, type MaterialSet, type MaterialTables,
 } from './materials.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
@@ -329,6 +329,7 @@ async function prepareMaterials(
   const separateShadow = set.shadowBindGroups !== set.bindGroups;
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
+      : (tables.featuresOf[i] & FEATURE_IMPOSTOR) !== 0 ? 'is an impostor, which an edit does not draw yet'
       : tables.hookOf[i] !== 0 ? 'names a hook'
         // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
         // placed material may have been released.

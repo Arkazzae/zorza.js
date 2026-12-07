@@ -87,6 +87,7 @@ export type {
   TextureSlot,
 } from './render/content-types.ts';
 export { buildMesh, buildMeshes } from './asset/mesh-builder.ts';
+export { impostorQuad } from './asset/impostor-mesh.ts';
 export type { MeshInput, SubmeshInput } from './asset/mesh-builder.ts';
 export type { TextureImage, TexturePixels } from './render/content-types.ts';
 export type { BlockFormat, CompressedLevels } from './gpu/texture-levels.ts';

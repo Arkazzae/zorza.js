@@ -29,7 +29,7 @@ import {
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
   checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
-  FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_SPECULAR, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
+  FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_IMPOSTOR, FEATURE_SPECULAR, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
   type MaterialHook,
   EDITABLE_MATERIALS,
 } from './materials.ts';
@@ -64,6 +64,7 @@ import {
   createSplitRequest, executeForwardPass, initForwardPass, prepareBundleBatches, prepareSplit, releaseBundleBatches,
   resizeForwardPass, setClearColor, type ChunkVisibility, type ForwardPass, type LateDraws, type SplitRequest,
 } from './forward-pass.ts';
+import { checkImpostorContent } from './impostor-checks.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
 import {
   checkScreenHookCompiles, checkScreenParamsHook, sceneScreenHook, screenParamValues, type ScreenHookDef, type ScreenHookDesc, type ScreenParamValues,
@@ -538,6 +539,8 @@ async function buildRenderScene(
     : await sceneScreenHook(r.screenHooks, opts.screen, fogSpace, screenEngineNames(), (d) => checkScreenHookCompiles(device, d));
   const screenValues = screenDef === null ? null : screenParamValues(screenDef, opts.screenParams);
   checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
+  // Baked impostors (MaterialDesc.impostor) draw on impostor quads only, and not yet in an editable scene.
+  checkImpostorContent(content.meshes, content.statics, content.materials, opts.editable === true);
   checkHookTextureBudget(content, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16, fogSpace, glassFallback);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
@@ -598,8 +601,10 @@ async function buildRenderScene(
   // A vertex hook works in the mesh's own space, so statics drawn with one are instanced, never merged.
   const vertexHooked = (m: number): boolean => hookOf[m] !== 0 && r.forward.hooks.list[hookOf[m]]!.vertex;
   const noCast = materials.noCastOf!.includes(1) ? (m: number) => materials.noCastOf![m] !== 0 : null;
+  // An impostor's quad turns to the camera about its instance: its statics are instanced too.
+  const impostor = (m: number): boolean => (materials.featuresOf[m] & FEATURE_IMPOSTOR) !== 0;
   const plan = planStatics(
-    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m), readsTargets,
+    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m) && !impostor(m), readsTargets,
     noCast,
   );
   // Meshes whose every placement was merged need no GPU copy of their own.

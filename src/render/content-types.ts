@@ -263,6 +263,14 @@ export interface MaterialGlass {
   readonly thicknessScale?: ArrayLike<number>;
 }
 
+/** The view grid of a baked impostor (MaterialDesc.impostor; TocImpostor of a pack): its grid of tiles and its kind. */
+export interface MaterialImpostor {
+  /** Tiles along each side of the atlas: grid² directions, 1 to 64. */
+  readonly grid: number;
+  /** 'sphere' (every direction, default) or 'hemisphere' (the directions above the model's horizon). */
+  readonly kind?: 'sphere' | 'hemisphere';
+}
+
 export interface MaterialDesc {
   /** Label for diagnostics (default a name based on the material index). */
   readonly name?: string;
@@ -327,6 +335,16 @@ export interface MaterialDesc {
    * Not yet with transmission (`glass`), nor on WebGL 2, which refuses a coated material.
    */
   readonly clearcoat?: MaterialClearcoat;
+  /**
+   * A baked impostor (plan-0.6.0, screen-space level of detail; tools/pack/impostor.ts): the material draws its mesh,
+   * which must be an impostor quad (src/asset/impostor-mesh.ts impostorQuad: the bounding sphere's cube), as a quad
+   * facing the camera that shows the model from the atlas tiles nearest the view, lit by the normal atlas. Its
+   * `baseColorTexture` is the colour atlas (sRGB, straight coverage in alpha) and its `ormTexture` the normal atlas (a
+   * linear RGBA texture, usage 'orm': the model-frame normal octahedral in rg, depth toward the viewer in b, coverage in
+   * a); it takes no normal or emissive texture; the factors apply as usual. Mask mode only (the coverage meets
+   * `alphaCutoff`); casts no shadow; WebGPU only so far.
+   */
+  readonly impostor?: MaterialImpostor;
   /** Transmission and volume of a lit material. */
   readonly glass?: MaterialGlass;
   /**

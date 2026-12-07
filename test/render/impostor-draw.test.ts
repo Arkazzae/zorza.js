@@ -1,0 +1,131 @@
+// Baked impostors drawn in a scene (MaterialDesc.impostor; shaders/impostor-draw.wgsl.ts): what an impostor material
+// may be, the word, module and group it gets, where it may be drawn, that it casts no shadow and is never merged, and
+// that a scene without one keeps its texts. The images are examples/impostor-draw-check's.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { forwardModuleName, forwardModuleWgsl, MODULE_EXTENDED, MODULE_FOG, MODULE_IMPOSTOR, MODULE_DISPLAY_COLOR } from '../../shaders/forward.wgsl.ts';
+import { IMPOSTOR_VERTEX_ANCHOR, impostorForwardWgsl } from '../../shaders/impostor-draw.wgsl.ts';
+import { impostorQuad } from '../../src/asset/impostor-mesh.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { createEngine, type SceneContent } from '../../src/engine.ts';
+import { resolveMaterial } from '../../src/render/content-defaults.ts';
+import type { MaterialDesc } from '../../src/render/content-types.ts';
+import { moduleFeatures } from '../../src/render/forward-pipelines.ts';
+import { checkImpostorContent, impostorQuadProblem } from '../../src/render/impostor-checks.ts';
+import {
+  buildMaterialTables, FEATURE_IMPOSTOR, materialFeatures, materialGroupKeys, materialSamplerState, overrideFits, TEX_BASE, TEX_ORM, UNLIT,
+} from '../../src/render/materials.ts';
+import { M_PBR, MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
+import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from './fakes.ts';
+
+const IMP: MaterialDesc = { name: 'imp', alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, ormTexture: 1, impostor: { grid: 8, kind: 'hemisphere' } } as MaterialDesc;
+const PLAIN: MaterialDesc = { name: 'plain', alphaMode: 'mask', alphaCutoff: 0.5, baseColorTexture: 0, ormTexture: 1 } as MaterialDesc;
+
+test('an impostor material: both atlases, mask mode, a grid of 1 to 64, and nothing its text does not draw', () => {
+  const ok = (m: Partial<MaterialDesc>): void => { buildMaterialTables([{ ...IMP, ...m } as MaterialDesc], 2); };
+  ok({});
+  ok({ unlit: true });
+  const refused: [Partial<MaterialDesc>, RegExp][] = [
+    [{ ormTexture: undefined }, /needs its colour atlas as baseColorTexture and its normal atlas/],
+    [{ baseColorTexture: undefined }, /needs its colour atlas/],
+    [{ alphaMode: 'blend' }, /draws in mask mode/],
+    [{ alphaMode: 'opaque' }, /draws in mask mode/],
+    [{ impostor: { grid: 0 } }, /impostor\.grid 0/],
+    [{ impostor: { grid: 65 } }, /impostor\.grid 65/],
+    [{ impostor: { grid: 4, kind: 'cube' as 'sphere' } }, /impostor\.kind cube/],
+    [{ normalTexture: 1 }, /takes no normal or emissive texture/],
+    [{ hook: 'h' }, /takes no a hook|takes no hook|a hook/],
+    [{ clearcoat: { factor: 1 } }, /takes no clearcoat/],
+    [{ glass: { transmissionFactor: 1 } }, /takes no glass/],
+    [{ uvScaleOffset: [1, 1, 0, 0] }, /takes no texture placements/],
+    [{ animatedUv: ['baseColor'] }, /takes no animated UVs/],
+  ];
+  for (const [m, why] of refused) assert.throws(() => ok(m), why, JSON.stringify(m));
+});
+
+test('its word: the impostor bit with the base and ORM slots, lit or unlit; its module, name and group are its own', () => {
+  const lit = materialFeatures(resolveMaterial(IMP, 0)), unlit = materialFeatures(resolveMaterial({ ...IMP, unlit: true }, 0));
+  const plain = materialFeatures(resolveMaterial(PLAIN, 0));
+  assert.equal(lit & FEATURE_IMPOSTOR, FEATURE_IMPOSTOR);
+  assert.equal(lit & 0xff, TEX_BASE | TEX_ORM);
+  assert.equal(unlit & 0xff, TEX_BASE | TEX_ORM | UNLIT, 'unlit still binds the normal atlas: its depth drives the parallax');
+  assert.equal(plain & FEATURE_IMPOSTOR, 0);
+  assert.equal(moduleFeatures(lit) & MODULE_IMPOSTOR, MODULE_IMPOSTOR);
+  assert.equal(moduleFeatures(plain) & MODULE_IMPOSTOR, 0);
+  assert.equal(forwardModuleName(moduleFeatures(lit)), `${forwardModuleName(moduleFeatures(plain))}.impostor`);
+  // A plain material on the same textures and sampler draws with a group (and so a pipeline) of its own.
+  const tables = buildMaterialTables([IMP, PLAIN], 2);
+  const keys = [0, 1].map((i) => materialGroupKeys(resolveMaterial([IMP, PLAIN][i], i), i, tables, materialSamplerState(resolveMaterial([IMP, PLAIN][i], i)))[1]);
+  assert.notEqual(keys[0], keys[1]);
+  // The grid and kind in pbr.z and pbr.w; it casts no shadow; only an impostor replaces an impostor.
+  assert.equal(tables.data[M_PBR + 2], 8);
+  assert.equal(tables.data[M_PBR + 3], 1);
+  assert.equal(tables.data[MATERIAL_FLOATS + M_PBR + 2], 1, 'a plain material keeps its normal scale');
+  assert.deepEqual([...tables.noCastOf], [1, 0]);
+  assert.equal(overrideFits(tables, 0, 1), false);
+  assert.equal(overrideFits(tables, 1, 0), false);
+  assert.equal(overrideFits(tables, 0, 0), true);
+});
+
+test('the impostor text is its module with three entry points, vs_static and VsOut edited; other modules have none of it', () => {
+  for (const base of [MODULE_EXTENDED, 0, MODULE_FOG, MODULE_FOG | MODULE_EXTENDED, MODULE_DISPLAY_COLOR]) {
+    const text = forwardModuleWgsl(base | MODULE_IMPOSTOR), plain = forwardModuleWgsl(base);
+    assert.equal(text, impostorForwardWgsl(plain));
+    assert.equal(text.split('let ip = impostorSample(raw);').length - 1, 3);
+    assert.ok(text.includes('return impostorVertex(fetchInstance(ii), v);') && !text.includes(IMPOSTOR_VERTEX_ANCHOR));
+    assert.ok(!plain.includes('impostor'), 'a module without the bit has none of the impostor text');
+  }
+  assert.ok(!forwardModuleWgsl(0).includes('impostor'));
+});
+
+test('an impostor draws only on an impostor quad, and not yet in an editable scene', () => {
+  const quad = impostorQuad('q', [1, 2, 3], 2);
+  assert.equal(impostorQuadProblem(quad), null);
+  assert.deepEqual(Array.from(quad.aabbMin), [-1, 0, 1]);
+  assert.deepEqual(Array.from(quad.aabbMax), [3, 4, 5]);
+  const flat = buildMesh({ name: 'flat', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3], material: 1 });
+  assert.match(impostorQuadProblem(flat)!, /not a cube/);
+  const tri = buildMesh({ name: 'tri', positions: [0, 0, 0, 1, 0, 1, 0, 1, 0], indices: [0, 1, 2] });
+  assert.match(impostorQuadProblem(tri)!, /3 vertices/);
+  const mats = [resolveMaterial(IMP, 0), resolveMaterial(PLAIN, 1)];
+  checkImpostorContent([quad, flat], [], mats, false);
+  assert.throws(() => checkImpostorContent([quad, { ...flat, submeshes: [{ ...flat.submeshes[0], material: 0 }] }], [], mats, false), /mesh 1 \(flat\) has a box that is not a cube/);
+  assert.throws(() => checkImpostorContent([quad], [{ mesh: 0, materials: [1] }], mats, false), /cannot replace material 0/);
+  assert.throws(() => checkImpostorContent([quad], [], mats, true), /not yet drawn in an editable scene/);
+  assert.throws(() => impostorQuad('bad', [0, 0, 0], 0), /radius 0/);
+});
+
+const ATLAS = { width: 4, height: 4, data: new Uint8Array(64).fill(255) };
+function content(statics: SceneContent['statics'] = []): SceneContent {
+  return {
+    textures: [{ name: 'c', usage: 'baseColor', image: ATLAS, mipmaps: false }, { name: 'n', usage: 'orm', image: ATLAS, mipmaps: false }],
+    meshes: [impostorQuad('imp', [0, 0, 0], 1, 0)], materials: [IMP], statics, lights: [],
+  } as unknown as SceneContent;
+}
+
+test('on the engine: impostor statics load and draw with no late compile; an editable scene and WebGL 2 refuse them', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const statics = Array.from({ length: 6 }, (_, k) => ({ mesh: 0, position: [k * 3, 0, 0] as [number, number, number] }));
+    const scene = await engine.createScene(content(statics), { mergeStatics: true });
+    engine.frame(scene, camera, 16);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    await assert.rejects(engine.createScene(content(), { editable: true }), /not yet drawn in an editable scene/);
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const glEngine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+  try {
+    await assert.rejects(glEngine.createScene(content()), /feature bits 0x200000/);
+  } finally {
+    glEngine.destroy();
+  }
+});

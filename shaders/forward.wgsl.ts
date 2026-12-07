@@ -48,6 +48,7 @@ import pbr, { PBR_SPECULAR_WGSL } from './pbr.wgsl.ts';
 import { MIN_ROUGHNESS, ENVIRONMENT_BRDF_SIZE } from '../src/render/brdf.ts';
 import shadowSample from './shadow-sample.wgsl.ts';
 import { forwardStretchPiece } from './stretch.wgsl.ts';
+import { impostorForwardWgsl } from './impostor-draw.wgsl.ts';
 import {
   M_SECONDARY_SLOTS, MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, REGION_SECONDARY_UV, UV1_EMISSIVE, UV1_NORMAL, UV1_ORM,
   UV1_SPECULAR, UV1_SPECULAR_COLOR, UV1_THICKNESS, UV1_TRANSMISSION,
@@ -852,13 +853,15 @@ const MODULE_GLASS_DISPLAY = 2048;
 export const MODULE_SECONDARY_UV = 4096;
 export const MODULE_DISPERSION = 8192;
 export const MODULE_CLEARCOAT = 16384;
+/** A baked impostor (shaders/impostor-draw.wgsl.ts): the text with every other feature, the impostor composed in. */
+export const MODULE_IMPOSTOR = 32768;
 
 /** The cache name of the forward module with `features` (MODULE_*): 'forward' without any, then one suffix per feature. */
 export function forwardModuleName(features: number): string {
   const morph = (features & MODULE_MORPH) !== 0, extended = morph || (features & MODULE_EXTENDED) !== 0;
   // The stretch text is always an extended one, so its name leaves '.extended' out, as the morph text's does.
   const stretch = (features & MODULE_STRETCH) !== 0;
-  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}${features & MODULE_GLASS ? '.glass' : ''}${features & MODULE_GLASS_FALLBACK ? '.fallback' : ''}${features & MODULE_SECONDARY_UV ? '.uv1' : ''}${features & MODULE_DISPERSION ? '.dispersion' : ''}${features & MODULE_CLEARCOAT ? '.clearcoat' : ''}`;
+  return `forward${features & MODULE_PLACED ? '.placed' : ''}${morph ? '.morph' : extended && !stretch ? '.extended' : ''}${stretch ? '.stretch' : ''}${features & MODULE_SPECULAR ? '.specular' : ''}${features & MODULE_FOG ? '.fog' : ''}${features & MODULE_ADDITIVE ? '.additive' : ''}${features & MODULE_BASE_UV ? '.baseuv' : ''}${features & MODULE_DISPLAY_COLOR ? '.srgb' : ''}${features & MODULE_GLASS ? '.glass' : ''}${features & MODULE_GLASS_FALLBACK ? '.fallback' : ''}${features & MODULE_SECONDARY_UV ? '.uv1' : ''}${features & MODULE_DISPERSION ? '.dispersion' : ''}${features & MODULE_CLEARCOAT ? '.clearcoat' : ''}${features & MODULE_IMPOSTOR ? '.impostor' : ''}`;
 }
 
 // An animated base-colour placement (materials.ts FEATURE_BASE_UV; ARCHITECTURE §8, Material animation): the base colour
@@ -996,8 +999,17 @@ function forwardSecondaryUvWgsl(features: number): string {
   return text;
 }
 
+const impostorText = new Map<number, string>();
+
 /** The text of the forward module with `features` (MODULE_*): the default text without any; built when first asked for. */
 export function forwardModuleWgsl(features: number): string {
+  // An impostor is composed onto the text with every other feature it can have (fog and display colour included).
+  if (features & MODULE_IMPOSTOR) {
+    const base = features & ~MODULE_IMPOSTOR;
+    let text = impostorText.get(base);
+    if (text === undefined) impostorText.set(base, text = impostorForwardWgsl(forwardModuleWgsl(base)));
+    return text;
+  }
   if (features & MODULE_SECONDARY_UV) return forwardSecondaryUvWgsl(features);
   // Display fog mixes after colour conversion, while each fragment still has its own depth and straight alpha.
   if (features & MODULE_DISPLAY_COLOR) return forwardDisplayWgsl(features);

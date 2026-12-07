@@ -128,6 +128,19 @@ export const FEATURE_CLEARCOAT_MAP = 1 << 18;
 export const FEATURE_CLEARCOAT_ROUGHNESS_MAP = 1 << 19;
 export const FEATURE_CLEARCOAT_NORMAL_MAP = 1 << 20;
 export const FEATURE_CLEARCOAT_ALL = FEATURE_CLEARCOAT | FEATURE_CLEARCOAT_MAP | FEATURE_CLEARCOAT_ROUGHNESS_MAP | FEATURE_CLEARCOAT_NORMAL_MAP;
+/**
+ * A baked impostor (MaterialDesc.impostor): its variants draw with the impostor text of their module
+ * (shaders/impostor-draw.wgsl.ts, MODULE_IMPOSTOR), which builds a camera-facing quad from the instance and reads the
+ * colour atlas in the base colour slot and the normal atlas in the ORM slot (four linear channels; the normal slot keeps
+ * two); the grid and kind are in the material's pbr.z and
+ * pbr.w (an impostor has no normal scale or occlusion of its own). A material without one keeps its word.
+ */
+export const FEATURE_IMPOSTOR = 1 << 21;
+
+/** The impostor bit of a material's word. */
+export function impostorFeatures(m: MaterialDesc): number {
+  return m.impostor !== undefined && m.impostor !== null ? FEATURE_IMPOSTOR : 0;
+}
 
 /** The coat of a material that has one drawn: lit, with a factor above 0. Null otherwise. */
 export function materialCoat(m: MaterialDesc): MaterialClearcoat | null {
@@ -206,7 +219,7 @@ function featuresOfPlacement(m: MaterialDesc, p: MaterialPlacement, fog: FogSpac
   return texturesOfPlacement(m, p) | (materialSpecular(m) << FEATURE_SPECULAR_SHIFT)
     | (fog !== null && m.fog !== false ? FEATURE_FOG : 0) | (fog === 'srgb' ? FEATURE_DISPLAY_COLOR : 0)
     | (m.alphaMode === 'additive' ? FEATURE_ADDITIVE : 0) | (p.base !== null ? FEATURE_BASE_UV : 0)
-    | glassFeatures(m, glassFallback) | clearcoatFeatures(m);
+    | glassFeatures(m, glassFallback) | clearcoatFeatures(m) | impostorFeatures(m);
 }
 
 /** The geometry's half of the feature words of the materials drawn on a mesh: vertex colours and morph targets. */
@@ -262,6 +275,8 @@ export function materialTextures(m: MaterialDesc): number {
 }
 
 function texturesOfPlacement(m: MaterialDesc, p: MaterialPlacement): number {
+  // An impostor reads both atlases, lit or not: the normal atlas (in the ORM slot) holds the depth its parallax needs.
+  if (m.impostor !== undefined && m.impostor !== null) return TEX_BASE | TEX_ORM | (m.unlit === true ? UNLIT : 0);
   if (m.unlit === true) return (has(m.baseColorTexture) ? TEX_BASE : 0) | UNLIT;
   return (has(m.baseColorTexture) ? TEX_BASE : 0) | (has(m.normalTexture) ? TEX_NORMAL : 0)
     | (has(m.ormTexture) ? TEX_ORM : 0) | (has(m.emissiveTexture) ? TEX_EMISSIVE : 0)
@@ -773,6 +788,26 @@ function checkClearcoat(m: MaterialDesc, where: string, textureCount: number): v
   if (materialCoat(m) !== null && hasGlass(m)) fail(`${where}: clearcoat with transmission (glass) is not drawn yet; give the material one or the other`);
 }
 
+/**
+ * An impostor material (MaterialDesc.impostor): a grid of 1 to 64, both atlases, mask mode, and none of what its text
+ * does not draw (a hook, a coat, glass, specular, texture placements, a second UV set, animated UVs).
+ */
+function validateImpostor(m: MaterialDesc, where: string): void {
+  const im = m.impostor!;
+  if (im === null || typeof im !== 'object') fail(`${where}: impostor must be { grid, kind? }`);
+  if (!(Number.isInteger(im.grid) && im.grid >= 1 && im.grid <= 64)) fail(`${where}: impostor.grid ${String(im.grid)} is not a whole number from 1 to 64`);
+  if (im.kind !== undefined && im.kind !== 'sphere' && im.kind !== 'hemisphere') fail(`${where}: impostor.kind ${String(im.kind)} is not 'sphere' or 'hemisphere'`);
+  if (!has(m.baseColorTexture) || !has(m.ormTexture)) fail(`${where}: an impostor needs its colour atlas as baseColorTexture and its normal atlas (a linear RGBA texture, usage 'orm') as ormTexture`);
+  if (m.alphaMode !== 'mask') fail(`${where}: an impostor draws in mask mode (its coverage against alphaCutoff), not ${String(m.alphaMode)}`);
+  const not: [boolean, string][] = [
+    [m.hook !== undefined, 'a hook'], [m.clearcoat !== undefined && m.clearcoat !== null, 'clearcoat'], [m.glass !== undefined && m.glass !== null, 'glass'],
+    [m.specular !== undefined && m.specular !== null, 'specular'], [has(m.normalTexture) || has(m.emissiveTexture), 'normal or emissive texture'],
+    [m.normalUv !== undefined || m.ormUv !== undefined || m.emissiveUv !== undefined || m.baseColorUv !== undefined || m.uvScaleOffset !== undefined || m.uvBaked !== undefined, 'texture placements'],
+    [(m.secondaryUv?.length ?? 0) > 0, 'a second UV set'], [(m.animatedUv?.length ?? 0) > 0, 'animated UVs'],
+  ];
+  for (const [bad, what] of not) if (bad) fail(`${where}: an impostor takes no ${what}`);
+}
+
 export function validateMaterial(m: MaterialDesc, i: number, textureCount: number): void {
   const where = `material ${i} (${m.name})`;
   if (!m.baseColorFactor || m.baseColorFactor.length < 4) fail(`${where}: baseColorFactor needs 4 numbers`);
@@ -783,6 +818,7 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
   if (m.unlit !== undefined && typeof m.unlit !== 'boolean') fail(`${where}: unlit must be a boolean`);
   if (m.fog !== undefined && typeof m.fog !== 'boolean') fail(`${where}: fog must be a boolean`);
   if (m.hookParams !== undefined && m.hook === undefined) fail(`${where}: hookParams needs a hook (MaterialDesc.hook) whose parameters they set`);
+  if (m.impostor !== undefined) validateImpostor(m, where);
   if (m.hookTextures !== undefined && m.hook === undefined) fail(`${where}: hookTextures needs a hook (MaterialDesc.hook) whose textures they give`);
   for (const key of ['baseColorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
     const t = m[key];
@@ -902,6 +938,8 @@ export function buildResolvedMaterialTables(
   const hookOf = new Uint8Array(n), noCastOf = new Uint8Array(n);
   let hookParams = false;
   for (let i = 0; i < n; i++) {
+    // An impostor casts no shadow: its items sort with the non-casting solids (sort.ts CLASS_NO_CAST).
+    if (featuresOf[i] & FEATURE_IMPOSTOR) noCastOf[i] = 1;
     const hook = hookOf[i] = hookId(descs[i], i, featuresOf[i], hooks);
     if (hook === 0) continue;
     const def = hooks!.get(descs[i].hook!)!;
@@ -940,8 +978,9 @@ export function buildResolvedMaterialTables(
     data[o + M_EMISSIVE + 3] = m.alphaMode === 'mask' ? m.alphaCutoff : 0;
     data[o + M_PBR] = m.roughnessFactor;
     data[o + M_PBR + 1] = m.metallicFactor;
-    data[o + M_PBR + 2] = m.normalScale;
-    data[o + M_PBR + 3] = m.occlusionStrength;
+    // An impostor's grid and kind take the place of the normal scale and occlusion strength it has no use for.
+    data[o + M_PBR + 2] = m.impostor ? m.impostor.grid : m.normalScale;
+    data[o + M_PBR + 3] = m.impostor ? (m.impostor.kind === 'hemisphere' ? 1 : 0) : m.occlusionStrength;
     alphaOf[i] = alphaClass(m, glassFallback);
     doubleSidedOf[i] = m.doubleSided ? 1 : 0;
     const so = p.fold;
@@ -1348,6 +1387,9 @@ export function checkMaterialOverride(
   if (t.secondaryOf?.[material] && !(geometry & FEATURE_SECONDARY_UV)) {
     fail(`${where}: material ${material} (${t.names[material]}) needs the mesh's secondary UV stream`);
   }
+  if (((t.featuresOf[material] ^ t.featuresOf[own]) & FEATURE_IMPOSTOR) !== 0) {
+    fail(`${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): an impostor material draws only on an impostor quad, which draws only with one`);
+  }
   fail(
     `${where}: material ${material} (${t.names[material]}) cannot replace material ${own} (${t.names[own]}): `
     + `${t.uvBakeOf[material] ? 'its texture transform was written into the UVs of its own geometry when packing' : 'the geometry was packed with the texture transform of its own material in its UVs'}, `
@@ -1358,6 +1400,8 @@ export function checkMaterialOverride(
 /** checkMaterialOverride's rule without its message, for a caller that may not allocate one (Scene.setMaterial). */
 export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' | 'secondaryOf'>, own: number, material: number, geometry = 0): boolean {
   if (t.secondaryOf?.[material] && !(geometry & FEATURE_SECONDARY_UV)) return false;
+  // An impostor material draws on an impostor quad, and an impostor quad with one: only one replaces the other.
+  if (((t.featuresOf[material] ^ t.featuresOf[own]) & FEATURE_IMPOSTOR) !== 0) return false;
   const textured = (t.featuresOf[material] & TEX_ALL) !== 0 || featureSpecular(t.featuresOf[material]) > SPECULAR_FACTORS
     || (t.featuresOf[material] & (FEATURE_TRANSMISSION_MAP | FEATURE_THICKNESS_MAP)) !== 0;
   return material === own || !textured || t.uvBakeOf[material] === t.uvBakeOf[own];
@@ -1403,10 +1447,12 @@ export function materialGroupKeys(
   // And the coat: its bits (which textures its variant samples) and the textures, only on a coated material's word.
   const cc = word & FEATURE_CLEARCOAT ? m.clearcoat! : null;
   const coatKey = cc === null ? '' : `|c${(word & FEATURE_CLEARCOAT_ALL) >> 17}|${cc.texture ?? -1}|${cc.roughnessTexture ?? -1}|${cc.normalTexture ?? -1}`;
+  // And the impostor bit (it picks the impostor text): a plain material on an impostor's textures draws with its own group.
+  const impostorKey = word & FEATURE_IMPOSTOR ? '|imp' : '';
   // And the hook: the sort key holds no feature index, so a hooked material whose group would match a plain one's (a
   // hook without textures or vertex parameters) needs a group of its own, or both draw in one run with one pipeline.
   const hookKey = m.hook !== undefined ? `|h:${m.hook}` : '';
-  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + hookKey;
+  const fullKey = (spec === 0 ? key : `${key}|s${spec}|${sp.texture ?? -1}|${sp.colorTexture ?? -1}`) + fogKey + addKey + baseKey + glassKey + dispersionKey + coatKey + impostorKey + hookKey;
   return [key, fullKey];
 }
 
