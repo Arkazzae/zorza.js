@@ -18,6 +18,8 @@
 //   params masked  the same on the alpha-masked flag: the hooked mask depth pipelines read the values too;
 //   params colour  a surface hook scaling the base colour by params.tint (0.5 on one material, (1, 0.5, 0.25) on
 //               the other), against the factors scaled.
+//   skinned     the dynamic flag skinned (one joint at identity), moved by a parameter set to 0.25 and by user.y
+//               set each frame to time × 0.25, the static as in params: the skinned forward and depth entry points.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
 // Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
 // Statics are not merged in either scene, so the unhooked one draws the same way. Run with
@@ -31,16 +33,21 @@ import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harnes
 
 const W = 320, H = 240, FIXED_DT = 0.25, FRAMES = 4;
 
-function grid(name: string, n: number, size: number): ReturnType<typeof buildMesh> {
+function grid(name: string, n: number, size: number, skinned = false): ReturnType<typeof buildMesh> {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
   for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { positions.push((i / n - 0.5) * size, (j / n) * size, 0); uvs.push(i / n, j / n); }
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; indices.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); }
+  // Skinned: every vertex wholly on joint 0, which the instance's joint offset points at an identity matrix.
+  const count = positions.length / 3;
+  const skin = skinned ? { joints: new Array<number>(count * 4).fill(0), weights: Array.from({ length: count * 4 }, (_, k) => (k % 4 === 0 ? 1 : 0)) } : {};
   // Material 1, the flag's (a mesh's submeshes draw with material 0 unless they name one).
-  return buildMesh({ name, positions, uvs, indices, material: 1 });
+  return buildMesh({ name, positions, uvs, indices, material: 1, ...skin });
 }
 
 const ground = buildMesh({ name: 'ground', positions: [-6, 0, -6, 6, 0, -6, 6, 0, 6, -6, 0, 6], indices: [0, 2, 1, 0, 3, 2] });
 const flag = grid('flag', 8, 1.5);
+/** The flag with the skinned layout: mesh 2 of a scene that has it, drawn by the skinned entry points. */
+const skinnedFlag = grid('skinned flag', 8, 1.5, true);
 
 interface Placement { readonly y: number; readonly castShadows?: boolean; readonly user?: readonly number[] }
 
@@ -48,11 +55,11 @@ interface Placement { readonly y: number; readonly castShadows?: boolean; readon
 /** 8 × 8 RGBA, alternate columns opaque and clear: what a masked flag cuts out of itself and of its shadow. */
 const STRIPES = { width: 8, height: 8, data: Uint8Array.from({ length: 8 * 8 * 4 }, (_, i) => ((i >> 2) % 8 < 4 ? (i % 4 === 3 ? 255 : 220) : (i % 4 === 3 ? 0 : 220))) };
 
-function content(flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>): SceneContent {
+function content(flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>, skinned = false): SceneContent {
   const flagBase = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
   return {
     textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
-    meshes: [ground, flag],
+    meshes: skinned ? [ground, flag, skinnedFlag] : [ground, flag],
     materials: [
       { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { ...flagBase, ...flagMaterial },
       ...(secondMaterial ? [{ ...flagBase, name: 'flag2', ...secondMaterial }] : []),
@@ -75,6 +82,8 @@ interface Extra {
   readonly frame?: (scene: Scene, time: number) => void;
   /** A second dynamic flag, at x 2, with this material. */
   readonly also?: number;
+  /** The dynamic flag is the skinned one (mesh 2), its joint at identity. */
+  readonly skinned?: boolean;
 }
 
 async function render(
@@ -89,7 +98,10 @@ async function render(
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    const h = scene.spawn(1, { ...(at.castShadows === false ? { castShadows: false } : {}), ...(extra.material !== undefined ? { materials: [extra.material] } : {}) });
+    const h = scene.spawn(extra.skinned ? 2 : 1, {
+      ...(at.castShadows === false ? { castShadows: false } : {}), ...(extra.material !== undefined ? { materials: [extra.material] } : {}),
+      ...(extra.skinned ? { jointOffset: scene.allocateJoints(1) } : {}),
+    });
     if (extra.also !== undefined) scene.spawn(1, { position: [2, 0, 0], materials: [extra.also] });
     let pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
@@ -137,6 +149,8 @@ interface Case {
   readonly dynamicY?: (time: number) => number;
   /** The hooked scene's call before each frame. */
   readonly frame?: (scene: Scene, time: number) => void;
+  /** The dynamic flag is the skinned one, in both scenes. */
+  readonly skinned?: boolean;
 }
 
 const LIFT_PARAMS = { lift: 'vec3f', k: 'f32' } as const;
@@ -183,21 +197,31 @@ const CASES: Case[] = [
     hooked: { hookParams: { tint: [0.5, 0.5, 0.5] } },
     second: { hooked: { hookParams: { tint: [1, 0.5, 0.25] } }, plain: { baseColorFactor: [0.8, 0.15, 0.05, 1] } },
   },
+  {
+    // The dynamic flag skinned: vs_skinned and vs_depth_skinned with the hook, its parameters and the user values.
+    name: 'skinned', skinned: true, plain: {}, y: (t) => t * 0.5, dynamicY: (t) => 0.25 + t * 0.25, frame: animateK,
+    dynamicUser: (t) => [0, t * 0.25, 0],
+    hook: {
+      name: 'liftUser', wgsl: vertex('v.position + v.params.lift * v.params.k + vec3f(0.0, v.user.y, 0.0)'), maxDisplacement: 1.5,
+      castShadows: true, params: LIFT_PARAMS,
+    },
+    hooked: { hookParams: { lift: [0, 1, 0], k: 0 } }, second: { hooked: { hookParams: { lift: [0, 1, 0], k: 0.25 } }, plain: {} },
+  },
 ];
 
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     for (const c of CASES) {
       const at = (y: number): Placement => ({ y, ...(c.castShadows === false ? { castShadows: false } : {}) });
-      const material = c.second ? 2 : undefined;
+      const material = c.second ? 2 : undefined, skinned = c.skinned === true;
       const hooked = await render(
-        tier, content({ ...c.flag, hook: c.hook.name, ...c.hooked }, { y: 0, ...(c.user ? { user: c.user } : {}) }, c.second && { ...c.flag, hook: c.hook.name, ...c.second.hooked }),
-        { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser, { material, frame: c.frame },
+        tier, content({ ...c.flag, hook: c.hook.name, ...c.hooked }, { y: 0, ...(c.user ? { user: c.user } : {}) }, c.second && { ...c.flag, hook: c.hook.name, ...c.second.hooked }, skinned),
+        { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser, { material, frame: c.frame, skinned },
       );
       check(`${tier}: ${c.name}: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
       const hookedDraws = draws;
       const plain = await render(
-        tier, content(c.plain, at(c.y(FRAMES * FIXED_DT)), c.second && { ...c.plain, ...c.second.plain }), {}, c.dynamicY ?? c.y, at(0), undefined, { material },
+        tier, content(c.plain, at(c.y(FRAMES * FIXED_DT)), c.second && { ...c.plain, ...c.second.plain }, skinned), {}, c.dynamicY ?? c.y, at(0), undefined, { material, skinned },
       );
       const d = diffImages(hooked, plain, W);
       check(`${tier}: ${c.name}`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
@@ -217,6 +241,11 @@ async function main(): Promise<void> {
   const moved = await render('medium', content({}, { y: 0.5 }), {}, () => 0.5, { y: 0 });
   const d = diffImages(none, moved, W);
   check('the fixture shows a move of 0.5', d.pixels > 500, { pixels: d.pixels });
+  // And the skinned flag, drawn by the dynamic instance alone.
+  const skinnedNone = await render('medium', content({}, { y: 0 }, undefined, true), {}, () => 0, { y: 0 }, undefined, { skinned: true });
+  const skinnedMoved = await render('medium', content({}, { y: 0 }, undefined, true), {}, () => 0.5, { y: 0 }, undefined, { skinned: true });
+  const ds = diffImages(skinnedNone, skinnedMoved, W);
+  check('the skinned flag shows a move of 0.5', ds.pixels > 300, { pixels: ds.pixels });
   // The flags draw with the flag's material (reddish), not the ground's.
   let red = 0;
   for (let i = 0; i < none.length; i += 4) if (none[i] > 1.6 * none[i + 1] && none[i] > 40) red++;
