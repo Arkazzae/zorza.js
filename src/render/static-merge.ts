@@ -49,6 +49,11 @@ export interface MergeInput {
   readonly chunkOf?: (staticIndex: number) => number;
   /** Meshes with more vertices stay instanced (default MERGE_MAX_VERTICES). */
   readonly maxVertices?: number;
+  /**
+   * Placements of each mesh in the whole scene (default: counted over `statics`). A scene edit merges one chunk's
+   * statics with the scene's counts, so a mesh placed once in the scene merges as a build of the whole scene would.
+   */
+  readonly uses?: ArrayLike<number>;
 }
 
 /** Largest mesh, in vertices, that is merged; bigger ones are drawn as they are. */
@@ -114,8 +119,13 @@ export function staysInstanced(
 
 export function mergeStatics(input: MergeInput): MergeResult {
   const { meshes, statics } = input;
-  const uses = new Uint32Array(meshes.length);
-  for (const s of statics) uses[s.mesh]++;
+  let uses: ArrayLike<number>;
+  if (input.uses !== undefined) uses = input.uses;
+  else {
+    const counted = new Uint32Array(meshes.length);
+    for (const s of statics) counted[s.mesh]++;
+    uses = counted;
+  }
   const instanced: number[] = [];
   const maxVertices = input.maxVertices ?? MERGE_MAX_VERTICES;
   const groups = new Map<string, { chunk: number; material: number; tint: readonly number[]; atlas: number; lightMask: number; colors: boolean; units: Unit[] }>();

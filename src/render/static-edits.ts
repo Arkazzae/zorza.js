@@ -1,0 +1,122 @@
+// Which chunks of the static world a scene edit touches, and how each touched chunk is planned again (RFC 22, E3): the
+// CPU side of the statics slice on WebGPU (WebGL 2 draws every static as a dynamic instance and has no chunks).
+//
+// A chunk is a cell (static-world.ts staticCell). The live statics are kept in the scene's order: the content's, then
+// each edit's in staging order, which is ascending content index. An edit touches the chunk of each static it adds or
+// removes, and every chunk holding a placement of a mesh whose scene-wide count of placements crosses 1, since a mesh
+// placed once is merged and one placed more often is instanced (static-merge.ts). A touched chunk is planned alone with
+// the scene's counts of placements, which gives it the merged groups and instanced statics a build of the whole live
+// content gives that cell: merging never crosses chunks. A chunk keeps its index for the scene's life; an edit's new
+// cell takes the next one.
+
+import type { ResolvedStatic } from './content-defaults.ts';
+import type { MeshDesc } from './content-types.ts';
+import { planStatics, staticCell, type StaticPlan } from './static-world.ts';
+
+export interface StaticChunks {
+  /** Live statics by content index; undefined where removed. */
+  readonly statics: (ResolvedStatic | undefined)[];
+  /** The chunk of each static (−1: removed). */
+  readonly chunkOf: number[];
+  /** The cell of each chunk, and the chunk of each cell. */
+  readonly cells: string[];
+  readonly chunkOfCell: Map<string, number>;
+  /** Live placements of each content mesh. */
+  readonly uses: number[];
+}
+
+/** The chunks of a built scene: its statics, with the chunks its plan gave them (planStatics, no spawned statics). */
+export function staticChunksOfBuild(
+  meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], plan: StaticPlan, chunkSize: number,
+  noCastMaterial: ((material: number) => boolean) | null,
+): StaticChunks {
+  const cells: string[] = [], chunkOfCell = new Map<string, number>(), uses = new Array<number>(meshes.length).fill(0);
+  statics.forEach((s, i) => {
+    const c = plan.chunkOfStatic[i];
+    uses[s.mesh]++;
+    if (cells[c] === undefined) {
+      const cell = staticCell(meshes, s, chunkSize, noCastMaterial);
+      cells[c] = cell;
+      chunkOfCell.set(cell, c);
+    }
+  });
+  return { statics: [...statics], chunkOf: Array.from(plan.chunkOfStatic), cells, chunkOfCell, uses };
+}
+
+export interface StaticEditResult {
+  /** The chunks after the edit (a copy: the scene's until the edit publishes). */
+  readonly chunks: StaticChunks;
+  /** The chunks to plan again, ascending; those at or past the count before the edit are new. */
+  readonly touched: readonly number[];
+}
+
+/**
+ * The chunks after adding `added` (at content indices from `first`) and removing `removed`, and the chunks that
+ * changes: those statics' chunks, and those of every placement of a mesh whose count of placements crossed 1.
+ */
+export function editStaticChunks(
+  before: StaticChunks, meshes: readonly MeshDesc[], first: number, added: readonly ResolvedStatic[], removed: readonly number[],
+  chunkSize: number, noCastMaterial: ((material: number) => boolean) | null,
+): StaticEditResult {
+  const chunks: StaticChunks = {
+    statics: [...before.statics], chunkOf: [...before.chunkOf], cells: [...before.cells], chunkOfCell: new Map(before.chunkOfCell),
+    uses: [...before.uses],
+  };
+  const touched = new Set<number>(), changed = new Set<number>();
+  for (const i of removed) {
+    const s = chunks.statics[i];
+    if (s === undefined) continue;
+    touched.add(chunks.chunkOf[i]);
+    chunks.uses[s.mesh]--;
+    changed.add(s.mesh);
+    chunks.statics[i] = undefined;
+    chunks.chunkOf[i] = -1;
+  }
+  added.forEach((s, k) => {
+    const cell = staticCell(meshes, s, chunkSize, noCastMaterial);
+    let c = chunks.chunkOfCell.get(cell);
+    if (c === undefined) {
+      c = chunks.cells.length;
+      chunks.cells.push(cell);
+      chunks.chunkOfCell.set(cell, c);
+    }
+    touched.add(c);
+    while (chunks.uses.length <= s.mesh) chunks.uses.push(0);
+    chunks.uses[s.mesh]++;
+    changed.add(s.mesh);
+    chunks.statics[first + k] = s;
+    chunks.chunkOf[first + k] = c;
+  });
+  // A mesh placed once is merged, one placed more often instanced: a count that crosses 1 changes every placement.
+  const crossed = new Set<number>();
+  for (const m of changed) {
+    const was = before.uses[m] ?? 0, is = chunks.uses[m];
+    if ((was === 1) !== (is === 1)) crossed.add(m);
+  }
+  if (crossed.size > 0) {
+    chunks.statics.forEach((s, i) => { if (s !== undefined && crossed.has(s.mesh)) touched.add(chunks.chunkOf[i]); });
+  }
+  return { chunks, touched: [...touched].sort((a, b) => a - b) };
+}
+
+/** The live statics of chunk `c`, in the scene's order, with their content indices. */
+export function chunkStatics(chunks: StaticChunks, c: number): { readonly indices: number[]; readonly statics: ResolvedStatic[] } {
+  const indices: number[] = [], statics: ResolvedStatic[] = [];
+  chunks.statics.forEach((s, i) => {
+    if (s !== undefined && chunks.chunkOf[i] === c) { indices.push(i); statics.push(s); }
+  });
+  return { indices, statics };
+}
+
+/**
+ * Chunk `c` planned alone (planStatics over its statics, with the scene's counts of placements): its one chunk's merged
+ * groups and instanced statics are those a build of the whole live content gives its cell.
+ */
+export function planChunk(
+  chunks: StaticChunks, c: number, meshes: readonly MeshDesc[], chunkSize: number, merge: boolean,
+  mergeableMaterial: (material: number) => boolean, noCastMaterial: ((material: number) => boolean) | null,
+): { readonly indices: number[]; readonly statics: ResolvedStatic[]; readonly plan: StaticPlan } {
+  const { indices, statics } = chunkStatics(chunks, c);
+  const plan = planStatics(meshes, statics, chunkSize, merge, mergeableMaterial, null, noCastMaterial, chunks.uses);
+  return { indices, statics, plan };
+}

@@ -100,6 +100,26 @@ export function staticReadsTargets(meshes: readonly MeshDesc[], s: ResolvedStati
 }
 
 /**
+ * The cell of a static's chunk: the cell of `chunkSize` that its box's centre is in, with `,n` for a static that casts
+ * no shadow (castShadows false, or a material whose hook casts none), which goes in a chunk of its own. A scene edit
+ * finds an added static's chunk by it. The last three arguments are scratch.
+ */
+export function staticCell(
+  meshes: readonly MeshDesc[], s: ResolvedStatic, chunkSize: number, noCastMaterial: ((material: number) => boolean) | null,
+  m34 = mat34.create(), box = aabb.create(), local = aabb.create(),
+): string {
+  const m = meshes[s.mesh];
+  aabb.set(local, m.aabbMin[0], m.aabbMin[1], m.aabbMin[2], m.aabbMax[0], m.aabbMax[1], m.aabbMax[2]);
+  const axes = staticAxes(s.scale);
+  if (axes === null) mat34.writeTRS(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], staticUniform(s.scale));
+  else mat34.writeTRS3(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes[0], axes[1], axes[2]);
+  aabb.transformMat34(box, local, m34);
+  // A static with a material whose hook casts no shadow (HookDesc.castShadows) goes in a chunk without shadows, whole.
+  const noCast = s.castShadows === false || (noCastMaterial !== null && staticReadsTargets(meshes, s, noCastMaterial));
+  return `${Math.floor((box[0] + box[3]) * 0.5 / chunkSize)},${Math.floor((box[1] + box[4]) * 0.5 / chunkSize)},${Math.floor((box[2] + box[5]) * 0.5 / chunkSize)}${noCast ? ',n' : ''}`;
+}
+
+/**
  * Chunks and merging of the statics. `readsTargets` (per material; default none) picks the statics spawned into the
  * dynamic set instead (staticReadsTargets): they get no chunk and are neither merged nor instanced here, and the
  * others are planned exactly as without them, merging counting only their own placements.
@@ -107,7 +127,7 @@ export function staticReadsTargets(meshes: readonly MeshDesc[], s: ResolvedStati
 export function planStatics(
   meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], chunkSize: number, merge: boolean,
   mergeableMaterial: (material: number) => boolean, readsTargets: ((material: number) => boolean) | null = null,
-  noCastMaterial: ((material: number) => boolean) | null = null,
+  noCastMaterial: ((material: number) => boolean) | null = null, uses: ArrayLike<number> | null = null,
 ): StaticPlan {
   const chunkOfStatic = new Int32Array(statics.length);
   const cells = new Map<string, number>();
@@ -117,15 +137,8 @@ export function planStatics(
   for (let i = 0; i < statics.length; i++) {
     const s = statics[i];
     if (readsTargets !== null && staticReadsTargets(meshes, s, readsTargets)) { chunkOfStatic[i] = -1; spawned.push(i); continue; }
-    const m = meshes[s.mesh];
-    aabb.set(local, m.aabbMin[0], m.aabbMin[1], m.aabbMin[2], m.aabbMax[0], m.aabbMax[1], m.aabbMax[2]);
-    const axes = staticAxes(s.scale);
-    if (axes === null) mat34.writeTRS(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], staticUniform(s.scale));
-    else mat34.writeTRS3(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes[0], axes[1], axes[2]);
-    aabb.transformMat34(box, local, m34);
-    // A static with a material whose hook casts no shadow (HookDesc.castShadows) goes in a chunk without shadows, whole.
-    const noCast = s.castShadows === false || (noCastMaterial !== null && staticReadsTargets(meshes, s, noCastMaterial));
-    const key = `${Math.floor((box[0] + box[3]) * 0.5 / chunkSize)},${Math.floor((box[1] + box[4]) * 0.5 / chunkSize)},${Math.floor((box[2] + box[5]) * 0.5 / chunkSize)}${noCast ? ',n' : ''}`;
+    const key = staticCell(meshes, s, chunkSize, noCastMaterial, m34, box, local);
+    const noCast = key.endsWith(',n');
     let c = cells.get(key);
     if (c === undefined) { c = cells.size; cells.set(key, c); casts.push(noCast ? 0 : 1); }
     chunkOfStatic[i] = c;
@@ -135,7 +148,7 @@ export function planStatics(
   const own = kept === null ? statics : kept.map(i => statics[i]);
   const back = (j: number): number => (kept === null ? j : kept[j]);
   const result = merge
-    ? mergeStatics({ meshes, statics: own, mergeableMaterial, chunkOf: j => chunkOfStatic[back(j)] })
+    ? mergeStatics({ meshes, statics: own, mergeableMaterial, chunkOf: j => chunkOfStatic[back(j)], ...(uses !== null ? { uses } : {}) })
     : { instanced: own.map((_, j) => j), meshes: [], merged: [] };
   const instanced = kept === null ? result.instanced : result.instanced.map(back);
   const merged = kept === null ? result.merged : result.merged.map(m => ({ ...m, sources: m.sources.map(back) }));
