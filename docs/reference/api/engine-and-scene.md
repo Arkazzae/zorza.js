@@ -72,6 +72,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](#portable-shader-hooks) |
 | `screen` | none | `ScreenHookDesc`: a screen hook the output pass runs for this scene. See [Screen hooks](#screen-hooks). WebGPU only |
 | `screenParams` | none | Values of the screen hook's parameters by name: a number for an `f32`, 2–4 numbers for a vector; 0 where unset. Change them with `setScreenParam` |
+| `editable` | `false` | `true` keeps what scene edits need and enables `scene.edit()`. See [Scene edits](#scene-edits). A scene that is never edited draws as it would without the option |
 | `instanceFields` | none | Named floats every instance carries beyond `user`, in order: `{ name: 'f32' \| 'vec2f' \| 'vec3f' \| 'vec4f' \| { type, default? } }`, 16 floats at most, each field inside one `vec4f`. Spawns, statics and `setField` set them, and [hooks](#portable-shader-hooks) read them. WebGPU only, and not yet with `stretch` |
 
 ### Fog
@@ -122,6 +123,7 @@ The scene's fog space is set at creation. Write `scene.fog.color` and `scene.fog
 | `pickLines` | `(camera, viewport, cx, cy, hit: PrimitiveHit, slop?) => boolean` | The point or segment of a pickable set under a cursor in output pixels. See [Points and lines](#points-and-lines) |
 | `lightCulling`, `exposure`, `envIntensity`, `clearColor`, `fog`, `particles` | scene state | Writable runtime fields (`clearColor` & `fog.color` are `Float64Array(3)`; a [transparent](#transparent-canvas) engine does not use `clearColor`) |
 | `ambient` | `Ambient` `{ sky, ground, intensity, direction }` | Hemisphere ambient light (three.js `HemisphereLight`: `intensity × mix(ground, sky, ½(n·direction) + ½)`, diffuse only, added to the environment's diffuse light, not on lightmapped statics). Always present; `sky`, `ground`, `direction` are `Float64Array(3)`. A write applies next frame (one 16² cube remake, `stats.gpuMs.ambient`); the arrays cannot be replaced; a bad value (a negative or non-finite one, a zero direction) never throws in a frame: the scene keeps its last valid ambient light and the problem, naming the field and value, goes once to `EngineOptions.onError` (else the console) until the value is corrected. See [ambient light](../../guides/lights-and-shadows.md#ambient-light-hemisphere) |
+| `edit` | `() => SceneEdit` | Opens an edit of an editable scene (`SceneOptions.editable`): stage what to add, replace, write and release, then `commit()`. See [Scene edits](#scene-edits) |
 | `meshIndex(name)`, `destroy()`, `destroyed` | utilities | Look up mesh index; release scene scope |
 
 `SpawnOptions` accepts the same pose fields as `setTransform`. For example, `scene.spawn('crate', { position: [0, 2, 0], euler: [0, 1, 0] })` creates an oriented crate two units above the origin. Appearance and rendering options are `{ materials?, tint?, user?, fields?, lightMask?, jointOffset?, visible?, castShadows?, morphWeights? }`, where `user` gives the three values hooks read (default 0, 0, 0) and `fields` the instance fields by name (the others take their defaults; a reused slot starts from them too). `AttachOptions` accepts `{ offset?, keepWorld?, joint?: { source, index }, onParentRemoved?: 'remove' | 'detach' }`. Two bulk helpers ship alongside `Scene`: `writeScale(transforms, stretch, slot, sx, sy, sz)` returns the mirror parity (`0 | 1`), and `spriteCell(out, cols, rows, frame)` writes UV scale/offset for a sprite sheet frame and returns `out`.
@@ -218,6 +220,37 @@ scene.setScreenParam('strength', 4);
 - The source keeps to the [portable subset](#portable-shader-hooks), and `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column. It may not take a name the output shader uses.
 - A scene with a screen hook draws the output pass with a pipeline of its own, compiled while the scene loads. A scene without one keeps the engine's pipeline.
 - Not yet: more than one screen hook per scene, the scene's depth, screen hooks on WebGL 2 (`createScene` refuses `screen` there).
+
+### Scene edits
+
+A scene created with `SceneOptions.editable` changes while it draws. `scene.edit()` opens a `SceneEdit`. You stage changes on it, and `commit()` queues the edit. The edit's uploads and program compiles run while frames go on, and the edit publishes whole between two frames. `commit()` resolves then, with an `EditReport` (`revision`, `removedStatics`, `released`, `retained`, `uploadBytes`). Edits of a scene publish one after another, in the order committed. Both backends apply every field, and an edit not yet published leaves every frame drawing the scene as it was.
+
+```ts
+const scene = await engine.createScene(content, { editable: true });
+const edit = scene.edit();
+const texture = edit.addTextures([crateTexture], { group: 1 });
+const material = edit.addMaterials([{ name: 'crate', baseColorTexture: texture }], { group: 1 });
+const mesh = edit.addMeshes([crateMesh(material)], { group: 1 });
+edit.addStatics([{ mesh, position: [4, 0, 2], group: 1 }]);
+const report = await edit.commit();
+// Later: the group's statics go, and what only it owned is freed.
+const out = scene.edit();
+out.releaseGroup(1);
+await out.commit();
+```
+
+| `SceneEdit` member | Meaning |
+| --- | --- |
+| `addTextures`, `addMaterials`, `addMeshes` | `(descs, { group? }) => number`: the index of the first. Descriptions get `createScene`'s checks when staged; a material names textures, a mesh names materials, by the indices these return. A material an edit adds cannot use a hook or glass yet, and a mesh it adds cannot have morph targets, a secondary UV set or vertex attributes of its own |
+| `addStatics(descs)` | Static placements (`EditStaticDesc`: `StaticInstanceDesc` with `group?` and `merge?`), each in its group (default 0). `merge: false` keeps a placement instanced, so its mesh's vertices can be updated |
+| `removeStatics(group)` | Removes a group's statics; its assets stay |
+| `replaceTexture(index, desc)`, `replaceMesh(index, desc)` | A new texture or mesh at the same index. A texture keeps its usage; a mesh keeps its name, layout, submesh count, materials and geometry features |
+| `updateMesh(index, desc)` | New vertices for a mesh built with `buildMesh`'s `mutable: true`, built again with the mesh as its `ranges`: only the vertices whose bytes changed go up. Refused while a merged static places the mesh |
+| `writeTextureRegion(index, region, data, layout?)` | Writes a rectangle of RGBA8 texels to an editable texture (`editable: true` on its description: RGBA8 at its image's size on every tier). The texels are copied when staged; writes apply in staging order |
+| `claim(group, refs)`, `release(refs)`, `releaseGroup(group)` | Ownership: `claim` makes a group one more owner of existing assets (a texture two levels share); `release` frees assets nothing refers to; `releaseGroup` removes the group's statics and frees what only it owned and nothing uses (the rest becomes the scene's: `EditReport.retained`) |
+| `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published |
+
+Indices are never reused: a released index stays dead, so a handle a game holds always names what it named. Assets a dynamic instance uses cannot be released until it is despawned. The release is refused, naming the instance count. The backend's limits are listed in [RFC 22](../../design/22-scene-editing.md#open-items), and every limit is refused by name when the edit is prepared.
 
 ### Points and lines
 

@@ -4,8 +4,8 @@ Plan row ["World streaming"](../development/plan-0.6.0.md) and milestone 9. A ga
 
 | Piece | Where | State |
 | --- | --- | --- |
-| Scheduler | `src/scene/streaming.ts` (`createWorldStreamer`, `distancePolicy`, `heightPolicy`) | Built; no public export until its scene side is |
-| Scene side | `src/scene/stream-edits.ts` (`createEditStreamTarget`), `src/scene/stream-scene.ts` (`createSceneStreamTarget`) | Built on RFC 22's editor; streams into an editable engine scene on WebGPU (`test/render/stream-engine.test.ts`); no public export until WebGL 2 applies the edits too |
+| Scheduler | `src/scene/streaming.ts` (`createWorldStreamer`, `distancePolicy`, `heightPolicy`) | Built, public in `zorzajs` |
+| Scene side | `src/scene/stream-edits.ts` (`createEditStreamTarget`), `src/scene/stream-scene.ts` (`createSceneStreamTarget`) | Built on RFC 22's editor; streams into an editable engine scene on both backends (`test/render/stream-engine.test.ts`, `examples/stream-check`); public in `zorzajs` with the streamer ([World streaming](../reference/api/streaming.md)) |
 | Pack levels | `src/asset/pack-reader.ts` (`packLevel`, `PackContent.textureSources`) | Built, public in `zorzajs` and `zorzajs/asset` |
 
 ## Scheduler
@@ -77,7 +77,6 @@ RFC 22 could instead pipeline the queue, preparing the next edit while the previ
 
 ## Open items
 
-- **Public surface.** `createSceneStreamTarget(scene)` gives an editable engine scene's target; on WebGPU the streamer runs end to end (tiles packed apart, read with `packLevel`, a shared border texture kept once, everything gone when the camera leaves). Export the streamer, `createSceneStreamTarget` and their types once WebGL 2's applier takes the fields streaming stages (RFC 22's table).
 - **Upload bytes.** Report the bytes each edit's prepare actually wrote (`EditReport.uploadBytes`, promised by the backend) next to the target's estimate (`uploadBytes`). Budget on the measured figure when it is available.
 - **Fixtures on hardware.** The outdoor grid runs on WebGPU (`examples/stream-check`, measured in `docs/development/gpu-testing.md`). The camera flies across a 6 × 6 grid of packed tiles, back and away. The check covers every frame and keeps the BC7 border texture every tile shares once. It records peak memory, the largest upload, the p99 frame interval and the resident counts on the way out and back, and the scene returns to its build once the camera leaves. Still to run:
   - the rooms traversal, on both backends;

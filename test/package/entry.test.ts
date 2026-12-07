@@ -51,7 +51,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'packLevel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
       'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
       'createBodyBindings', 'createFollowCamera', 'updateFollowCamera', 'resetFollowCamera', 'createSimulationUpdate',
-      'createMeshHit', 'resetMeshHit', 'nodeWorldPose',
+      'createMeshHit', 'resetMeshHit', 'nodeWorldPose', 'createWorldStreamer', 'distancePolicy', 'heightPolicy', 'createSceneStreamTarget',
       'normalMapFromHeight',
       'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
@@ -65,6 +65,9 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
       'BodyPoseSource', 'BodyPoseTarget', 'BodyBindings', 'FollowCamera', 'FollowCameraOptions', 'ObstructionQuery', 'SimulatedWorld',
       'SimulationUpdateOptions', 'MeshHit', 'PickOptions',
+      'SceneEdit', 'EditReport', 'EditState', 'EditAddOptions', 'CommitOptions', 'EditIndices', 'EditStaticDesc',
+      'WorldStreamer', 'StreamOptions', 'StreamRegionDesc', 'StreamRegionView', 'StreamPolicy', 'StreamSource', 'StreamTarget', 'StreamStats',
+      'HeightThresholds', 'EditStreamTarget', 'EditStreamTargetOptions', 'StreamLevelContent', 'StreamPlacement',
     ],
   },
   './2d': {

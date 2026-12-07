@@ -3,7 +3,8 @@
 // engine.ts unchanged; the pack reader, EngineError and the orbit camera are
 // added so a game needs one import for a first scene, with the helpers that tie a
 // simulation to it (body bindings, the follow camera, the update sequence), the mesh hit record
-// of Scene.pick and the world pose of a selected model node. Animation, audio, input,
+// of Scene.pick, the world pose of a selected model node, the types of Scene.edit (RFC 22) and
+// the world streamer with its target on an editable scene (RFC 24). Animation, audio, input,
 // physics, math and meshes built in code have entries of their own
 // (zorzajs/anim, zorzajs/audio, zorzajs/input, zorzajs/physics, zorzajs/core,
 // zorzajs/geometry) because they run without the renderer; engine.ts also
@@ -35,3 +36,11 @@ export type { HookDesc, HookParamType } from './render/hooks.ts';
 export type { ScreenHookDesc } from './render/screen-hooks.ts';
 export type { InstanceFieldDesc, InstanceFieldsDesc } from './render/instance-fields.ts';
 export { nodeWorldPose, type NodePlacementSource, type NodePoseSource } from './scene/model-nodes.ts';
+export type { CommitOptions, EditAddOptions, EditReport, EditState, SceneEdit } from './scene/edits.ts';
+export type { EditIndices, EditStaticDesc } from './scene/edit-plan.ts';
+export {
+  createWorldStreamer, distancePolicy, heightPolicy, type HeightThresholds, type StreamOptions, type StreamPolicy, type StreamRegionDesc,
+  type StreamRegionView, type StreamSource, type StreamStats, type StreamTarget, type WorldStreamer,
+} from './scene/streaming.ts';
+export { createSceneStreamTarget } from './scene/stream-scene.ts';
+export type { EditStreamTarget, EditStreamTargetOptions, StreamLevelContent, StreamPlacement } from './scene/stream-edits.ts';
