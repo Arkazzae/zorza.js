@@ -1,0 +1,183 @@
+// Pre-encoded texture variants: KTX2 files read by tools/pack/ktx2.ts, and the packer storing them in place of the
+// variants it would make (PackInput.textureVariants). KTX2 files come from test/pack/ktx2-encode.ts.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validatePackToc } from '../../src/asset/pack-format.ts';
+import { openPack } from '../../src/asset/pack-reader.ts';
+import { encodeBc5, encodeBc7 } from '../../tools/pack/bc.ts';
+import { buildPack } from '../../tools/pack/build.ts';
+import type { BuildOptions, PackInput, TextureVariantInput } from '../../tools/pack/build.ts';
+import { readKtx2 } from '../../tools/pack/ktx2.ts';
+import { mipChain } from '../../tools/pack/mips.ts';
+import { formatStats } from '../../tools/pack/report.ts';
+import { GltfBuilder } from './fixtures.ts';
+import { encodeTestKtx2 } from './ktx2-encode.ts';
+import { rgbaPng } from './png-encode.ts';
+
+/** A w × h RGBA image: a ramp per channel, shifted by `salt`. */
+function pixels(w: number, h: number, salt: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) out.set([(i * 7 + salt) & 255, (i * 3 + salt * 5) & 255, (salt * 11 + (i >> 2)) & 255, 255], i * 4);
+  return out;
+}
+
+/** The block levels of a chain of `rgba`, `count` of them (all by default). */
+function chain(rgba: Uint8Array, w: number, h: number, format: 'srgb' | 'unorm' | 'bc5', count?: number): Uint8Array[] {
+  const levels = mipChain(rgba, w, h, format === 'srgb').map((l) => (format === 'bc5' ? encodeBc5 : encodeBc7)(l.rgba, l.width, l.height));
+  return levels.slice(0, count ?? levels.length);
+}
+
+const VK = { bc5: 141, unorm: 145, srgb: 146 } as const;
+
+test('a KTX2 file gives its format, size and levels, whole or decompressed, largest level first', () => {
+  const levels = chain(pixels(16, 8, 1), 16, 8, 'srgb');
+  for (const scheme of [0, 2, 3]) {
+    const k = readKtx2(encodeTestKtx2({ vkFormat: VK.srgb, width: 16, height: 8, levels, scheme, orientation: 'rd' }), 'leaf.ktx2');
+    assert.equal(k.format, 'bc7-rgba-unorm-srgb');
+    assert.deepEqual([k.width, k.height], [16, 8]);
+    assert.deepEqual(k.levels, levels, `scheme ${scheme}`);
+  }
+  assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.unorm, width: 16, height: 8, levels }), 'orm.ktx2').format, 'bc7-rgba-unorm');
+  const normal = chain(pixels(8, 8, 2), 8, 8, 'bc5', 2);
+  const n = readKtx2(encodeTestKtx2({ vkFormat: VK.bc5, width: 8, height: 8, levels: normal, orientation: 'rdi' }), 'n.ktx2');
+  assert.deepEqual([n.format, n.levels.length], ['bc5-rg-unorm', 2]);
+  // levelCount 0 ("make the rest at load") holds one level, which is what a pack then stores.
+  assert.equal(readKtx2(encodeTestKtx2({ vkFormat: VK.srgb, width: 16, height: 8, levels: levels.slice(0, 1), levelCount: 0 }), 'one.ktx2').levels.length, 1);
+});
+
+test('a KTX2 file the packer cannot store is refused, and the message names the file and says why', () => {
+  const levels = chain(pixels(16, 8, 1), 16, 8, 'srgb');
+  const base = { vkFormat: VK.srgb, width: 16, height: 8, levels };
+  const refused = (bytes: Uint8Array, message: RegExp): void => assert.throws(() => readKtx2(bytes, 'x.ktx2'), (e: Error) => message.test(e.message), message.source);
+  refused(new Uint8Array(100), /^x\.ktx2: not a KTX2 file \(bad identifier\)$/);
+  refused(encodeTestKtx2({ ...base, vkFormat: 131 }), /^x\.ktx2: holds vkFormat 131 \(BC1 RGB\); a pack takes BC7 .* or BC5/);
+  refused(encodeTestKtx2({ ...base, vkFormat: 0 }), /vkFormat 0 \(undefined \(Basis Universal\)\)/);
+  refused(encodeTestKtx2({ ...base, scheme: 1 }), /is supercompressed with BasisLZ, which needs transcoding/);
+  refused(encodeTestKtx2({ ...base, faces: 6 }), /holds a cube map; a pack takes one 2D texture$/);
+  refused(encodeTestKtx2({ ...base, depth: 4 }), /holds a 3D texture/);
+  refused(encodeTestKtx2({ ...base, layers: 2 }), /holds a texture array/);
+  refused(encodeTestKtx2({ ...base, width: 18, levels: chain(pixels(18, 8, 1), 18, 8, 'srgb') }), /level 0 is 18 × 8, not a whole number of 4 × 4 blocks$/);
+  refused(encodeTestKtx2({ ...base, levels: [...levels, levels[4]] }), /has 6 levels; a 16 × 8 texture has at most 5$/);
+  refused(encodeTestKtx2({ ...base, levels: [levels[0], levels[0]] }), /level 1 holds 128 bytes; a 8 × 4 level of bc7-rgba-unorm-srgb takes 32$/);
+  refused(encodeTestKtx2({ ...base, orientation: 'ru' }), /its rows run bottom to top \(KTXorientation 'ru'\); write it top to bottom \('rd'\)/);
+  const truncated = encodeTestKtx2(base);
+  refused(truncated.subarray(0, truncated.length - 40), /level 0 runs past the end of the file$/);
+  const corrupt = encodeTestKtx2({ ...base, scheme: 2 }), dv = new DataView(corrupt.buffer);
+  corrupt.fill(0x55, dv.getUint32(80, true), dv.getUint32(80, true) + 8);
+  refused(corrupt, /level 0 does not decompress \(Zstandard: /);
+  const short = encodeTestKtx2({ ...base, scheme: 3 });
+  new DataView(short.buffer).setUint32(80 + 16, 1000, true);
+  refused(short, /level 0 decompresses to 128 bytes; its index says 1000$/);
+});
+
+/**
+ * Quads sampling: 'leaf' as base colour (32 × 32 PNG), an unnamed normal map (16 × 16 PNG, glTF image 1), 'photo'
+ * as emissive (a JPEG, which --compress cannot encode), two images both named 'twin' as occlusion, and 'unused',
+ * which no material samples.
+ */
+function glb(): Uint8Array {
+  const g = new GltfBuilder();
+  const tex = (bytes: Uint8Array, mime: string, name?: string): { index: number } => ({ index: g.texture(g.image(bytes, mime, name)) });
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0, 8, 0, 8, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  const leaf = tex(rgbaPng(32, 32, pixels(32, 32, 3)), 'image/png', 'leaf');
+  const normal = tex(rgbaPng(16, 16, pixels(16, 16, 4)), 'image/png');
+  const photo = tex(jpeg, 'image/jpeg', 'photo');
+  const twinA = tex(rgbaPng(4, 4, pixels(4, 4, 5)), 'image/png', 'twin');
+  const twinB = tex(rgbaPng(4, 4, pixels(4, 4, 6)), 'image/png', 'twin');
+  g.image(rgbaPng(4, 4, pixels(4, 4, 7)), 'image/png', 'unused');
+  const materials = [
+    g.material({ name: 'a', pbrMetallicRoughness: { baseColorTexture: leaf }, normalTexture: normal, emissiveTexture: photo, emissiveFactor: [1, 1, 1] }),
+    g.material({ name: 'b', occlusionTexture: twinA }),
+    g.material({ name: 'c', occlusionTexture: twinB }),
+  ];
+  const nodes = materials.map((material, i) => {
+    const attributes = {
+      POSITION: g.accessor([0, 0, 0, 1, 0, 0, 1, 1, 0], 'VEC3', { minMax: true }), NORMAL: g.accessor([0, 0, 1, 0, 0, 1, 0, 0, 1], 'VEC3'),
+      TANGENT: g.accessor([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1], 'VEC4'), TEXCOORD_0: g.accessor([0, 1, 1, 1, 1, 0], 'VEC2'),
+    };
+    const mesh = g.mesh({ name: `tri${i}`, primitives: [{ attributes, material }] });
+    return g.node({ name: `tri${i}`, mesh, translation: [i * 2, 0, 0] });
+  });
+  g.scene(nodes);
+  return g.glb();
+}
+
+const GLB = glb();
+// Given levels that --compress would not make: from other pixels than the image's, so the two are told apart.
+const LEAF_LEVELS = chain(pixels(32, 32, 99), 32, 32, 'srgb');
+const PHOTO_LEVELS = chain(pixels(8, 8, 98), 8, 8, 'srgb');
+const NORMAL_LEVELS = chain(pixels(16, 16, 97), 16, 16, 'bc5', 3);
+const GIVEN: TextureVariantInput[] = [
+  { image: 'leaf', file: 'leaf.ktx2', bytes: encodeTestKtx2({ vkFormat: VK.srgb, width: 32, height: 32, levels: LEAF_LEVELS, scheme: 2 }) },
+  { image: 'photo', file: 'photo.ktx2', bytes: encodeTestKtx2({ vkFormat: VK.srgb, width: 8, height: 8, levels: PHOTO_LEVELS }) },
+  { image: 1, file: 'normal.ktx2', bytes: encodeTestKtx2({ vkFormat: VK.bc5, width: 16, height: 16, levels: NORMAL_LEVELS, scheme: 3 }) },
+];
+const build = (variants: TextureVariantInput[], options: BuildOptions = {}): ReturnType<typeof buildPack> =>
+  buildPack([{ file: 'given.glb', bytes: GLB, textureVariants: variants } as PackInput], options);
+
+test('given variants are stored as their files hold them, without --compress, by image name or #index', async () => {
+  const r = build(GIVEN);
+  const byName = new Map(r.toc.textures.map((t) => [t.name, t]));
+  assert.deepEqual(byName.get('leaf')!.variants!.map((v) => [v.format, v.width, v.height, v.levels.length]), [['bc7-rgba-unorm-srgb', 32, 32, 6]]);
+  assert.deepEqual(byName.get('photo')!.variants!.map((v) => v.format), ['bc7-rgba-unorm-srgb']);
+  // A chain that stops before 1 × 1 is stored as it stops.
+  assert.deepEqual(byName.get('image1')!.variants!.map((v) => [v.format, v.levels.length]), [['bc5-rg-unorm', 3]]);
+  for (const name of ['twin', 'leaf']) assert.ok(byName.get(name)!.section >= 0);
+  assert.equal(byName.get('twin')!.variants, undefined);
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
+  const pack = await openPack(r.bytes);
+  assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![0]), LEAF_LEVELS);
+  assert.deepEqual(await pack.textureLevels(byName.get('photo')!.variants![0]), PHOTO_LEVELS);
+  assert.deepEqual(await pack.textureLevels(byName.get('image1')!.variants![0]), NORMAL_LEVELS);
+  // Nothing was asked to be made, and every image is kept: nothing to warn about.
+  assert.deepEqual(r.warnings.filter((w) => /variant/.test(w)), []);
+  assert.match(formatStats(r.stats), /'given\/leaf'  bc7-rgba-unorm-srgb 1\.4 KiB \(given\)\n/);
+  // The twins and the unused image take no variant: no stats line.
+  assert.deepEqual(r.stats.textureVariants.map((t) => t.name), ['given/leaf', 'given/image1', 'given/photo']);
+});
+
+test('with --compress, a given variant takes the place of the one it would make; the rest are made', async () => {
+  const r = build(GIVEN.slice(0, 1), { compress: ['bc'] });
+  const byName = new Map(r.toc.textures.map((t) => [t.name, t]));
+  const pack = await openPack(r.bytes);
+  assert.deepEqual(await pack.textureLevels(byName.get('leaf')!.variants![0]), LEAF_LEVELS);
+  // The normal map's is made from its pixels; the JPEG still has none.
+  assert.deepEqual(await pack.textureLevels(byName.get('image1')!.variants![0]), chain(pixels(16, 16, 4), 16, 16, 'bc5'));
+  assert.equal(byName.get('photo')!.variants, undefined);
+  assert.deepEqual(r.stats.textureVariants.find((t) => t.name === 'given/leaf')!.variants, [{ format: 'bc7-rgba-unorm-srgb', bytes: 1392, given: true }]);
+  assert.deepEqual(r.stats.textureVariants.find((t) => t.name === 'given/image1')!.variants, [{ format: 'bc5-rg-unorm', bytes: 368, given: false }]);
+  assert.ok(r.warnings.some((w) => /^image 'photo': no bc7-rgba-unorm-srgb variant \(a JPEG image; variants are made from PNG images\)/.test(w)), r.warnings.join('\n'));
+  // A given variant for a JPEG gives it one --compress cannot make.
+  const withPhoto = build(GIVEN, { compress: ['bc'] });
+  assert.ok(!withPhoto.warnings.some((w) => /^image 'photo'/.test(w)), withPhoto.warnings.join('\n'));
+});
+
+test('without the image fallback, an image whose every use has a given variant is left out; the others are kept and said', async () => {
+  const r = build(GIVEN, { imageFallback: false });
+  const byName = new Map(r.toc.textures.map((t) => [t.name, t]));
+  for (const name of ['leaf', 'photo', 'image1']) assert.equal(byName.get(name)!.section, -1, name);
+  assert.ok(byName.get('twin')!.section >= 0);
+  assert.doesNotThrow(() => validatePackToc(JSON.parse(JSON.stringify(r.toc)), r.toc.sections[0].offset));
+  // The leaf alone given, without --compress: the normal map and the JPEG keep their images, and the packer says why.
+  const partial = build(GIVEN.slice(0, 1), { imageFallback: false });
+  assert.ok(partial.warnings.includes("image 'image1': no bc5-rg-unorm variant (not given, and not asked to make (--compress bc)); its image is stored and loads in its place"), partial.warnings.join('\n'));
+  assert.ok(partial.toc.textures.find((t) => t.name === 'image1')!.section >= 0);
+});
+
+test('a given variant is refused when it does not belong: the image, the format, a second one, or the file', () => {
+  const ktx = (vkFormat: number, levels: Uint8Array[], w = 32, h = 32): Uint8Array => encodeTestKtx2({ vkFormat, width: w, height: h, levels });
+  const refused = (variants: TextureVariantInput[], message: RegExp): void =>
+    assert.throws(() => build(variants), (e: Error) => message.test(e.message), message.source);
+  refused([{ image: 'leaf', file: 'n.ktx2', bytes: ktx(VK.bc5, chain(pixels(32, 32, 1), 32, 32, 'bc5')) }],
+    /^given\.glb: texture variant n\.ktx2: a bc5-rg-unorm variant does not serve image 'leaf', used as baseColor \(it takes bc7-rgba-unorm-srgb\)$/);
+  refused([{ image: 'leaf', file: 'u.ktx2', bytes: ktx(VK.unorm, LEAF_LEVELS) }], /a bc7-rgba-unorm variant does not serve image 'leaf'/);
+  refused([GIVEN[0], { ...GIVEN[0], file: 'again.ktx2' }], /^given\.glb: texture variant again\.ktx2: image 'leaf' already has a bc7-rgba-unorm-srgb variant, from leaf\.ktx2$/);
+  refused([{ ...GIVEN[0], image: 'bark' }], /^given\.glb: texture variant leaf\.ktx2: no image is named 'bark'$/);
+  refused([{ ...GIVEN[0], image: 9 }], /no image #9 \(the file has 6\)$/);
+  refused([{ ...GIVEN[0], image: 'twin' }], /images #3, #4 are all named 'twin'; give one by its #index$/);
+  refused([{ ...GIVEN[0], image: 'unused' }], /image 'unused' is not sampled by any material packed from this file$/);
+  refused([{ ...GIVEN[0], bytes: new Uint8Array(90) }], /^given\.glb: texture variant leaf\.ktx2: not a KTX2 file \(bad identifier\)$/);
+  // A variant of another shape than its image is stored, and said to be stretched.
+  const stretched = build([{ image: 'leaf', file: 'wide.ktx2', bytes: ktx(VK.srgb, chain(pixels(32, 16, 1), 32, 16, 'srgb'), 32, 16) }]);
+  assert.ok(stretched.warnings.includes("given.glb: texture variant wide.ktx2: 32 × 16 is not the shape of image 'leaf' (32 × 32); devices that load it sample it stretched"), stretched.warnings.join('\n'));
+});

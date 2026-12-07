@@ -7,7 +7,8 @@
 //   normal map (X and Y; the shader reconstructs Z)         → bc5-rg-unorm
 //
 // Made from PNG sources only: a JPEG or WebP image keeps its image alone, and so does one whose sides are not
-// multiples of 4 (a block-compressed texture is a whole number of 4 × 4 blocks).
+// multiples of 4 (a block-compressed texture is a whole number of 4 × 4 blocks). A variant can also be given
+// pre-encoded, as a KTX2 file (ktx2.ts, PackInput.textureVariants); it is stored as given and not made here.
 
 import type { TextureBlockFormat, TextureUsage } from '../../src/asset/pack-format.ts';
 import { encodeBc5, encodeBc7 } from './bc.ts';
@@ -28,9 +29,7 @@ export interface BuiltVariant {
 
 export interface TextureVariantResult {
   readonly variants: BuiltVariant[];
-  /** The formats the image's usages need from the families asked for. */
-  readonly needed: TextureBlockFormat[];
-  /** Why the image has none of them, or null. */
+  /** Why the image has none of the formats asked for, or null. */
   readonly skipped: string | null;
 }
 
@@ -47,30 +46,28 @@ export function neededFormats(usages: readonly TextureUsage[], families: readonl
   return out;
 }
 
-/** The variants an encoded image needs for `usages`, or why it gets none. */
+/** Variants of an encoded image in `formats`, or why it gets none. */
 export function buildTextureVariants(
   image: { readonly bytes: Uint8Array; readonly mimeType: string; readonly width: number; readonly height: number },
-  usages: readonly TextureUsage[],
-  families: readonly TextureCompressionName[],
+  formats: readonly TextureBlockFormat[],
 ): TextureVariantResult {
-  const needed = neededFormats(usages, families);
-  if (needed.length === 0) return { variants: [], needed, skipped: null };
+  if (formats.length === 0) return { variants: [], skipped: null };
   if (image.mimeType !== 'image/png') {
-    return { variants: [], needed, skipped: `a ${image.mimeType.slice(6).toUpperCase()} image; variants are made from PNG images` };
+    return { variants: [], skipped: `a ${image.mimeType.slice(6).toUpperCase()} image; variants are made from PNG images` };
   }
   if (image.width % 4 !== 0 || image.height % 4 !== 0) {
-    return { variants: [], needed, skipped: `${image.width} × ${image.height} is not a whole number of 4 × 4 blocks` };
+    return { variants: [], skipped: `${image.width} × ${image.height} is not a whole number of 4 × 4 blocks` };
   }
   let pixels;
   try {
     pixels = decodePngPixels(image.bytes);
   } catch (e) {
-    return { variants: [], needed, skipped: (e as Error).message };
+    return { variants: [], skipped: (e as Error).message };
   }
-  const variants = needed.map((format): BuiltVariant => {
+  const variants = formats.map((format): BuiltVariant => {
     const chain = mipChain(pixels.rgba, pixels.width, pixels.height, format === 'bc7-rgba-unorm-srgb');
     const encode = format === 'bc5-rg-unorm' ? encodeBc5 : encodeBc7;
     return { format, width: pixels.width, height: pixels.height, levels: chain.map((l) => encode(l.rgba, l.width, l.height)) };
   });
-  return { variants, needed, skipped: null };
+  return { variants, skipped: null };
 }

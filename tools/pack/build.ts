@@ -43,7 +43,8 @@ import type { BuiltSkeleton } from './skin.ts';
 import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../../src/asset/texture-transform.ts';
-import { buildTextureVariants, type TextureCompressionName } from './texture-variants.ts';
+import { readKtx2, type Ktx2Texture } from './ktx2.ts';
+import { buildTextureVariants, neededFormats, type TextureCompressionName } from './texture-variants.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
 
@@ -61,6 +62,20 @@ export interface PackInput {
    * packed as it was without the option, byte for byte.
    */
   nodes?: readonly NodeSelector[];
+  /**
+   * Pre-encoded block-compressed variants of this model's images (TocTexture.variants): KTX2 files of BC7 or BC5
+   * levels (ktx2.ts), each stored as given in place of the variant BuildOptions.compress would make in its format.
+   */
+  textureVariants?: readonly TextureVariantInput[];
+}
+
+/** A pre-encoded variant of one image of an input (PackInput.textureVariants). */
+export interface TextureVariantInput {
+  /** The glTF image: its name (image<index> when it has none), or its index in the file's images. */
+  image: string | number;
+  /** The KTX2 file's name, used in messages; pass a basename. */
+  file: string;
+  bytes: Uint8Array;
 }
 
 export interface MeshStatsEntry extends MeshBuildStats {
@@ -122,8 +137,8 @@ export const UV_TEXEL_LIMIT = 0.5;
 /** A texture's block-compressed variants, as packed (BuildOptions.compress). */
 export interface TextureVariantStats {
   name: string;
-  /** Each variant made and its decoded bytes, all levels. */
-  variants: { format: string; bytes: number }[];
+  /** Each variant stored and its decoded bytes, all levels; given when it came pre-encoded (PackInput.textureVariants). */
+  variants: { format: string; bytes: number; given: boolean }[];
   /** The formats its usages need that it did not get, and why ('' when it got them all). */
   missing: string[];
   reason: string;
@@ -294,6 +309,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const imageSection: number[] = [];
   /** The model each image was first used by: where its variants load. */
   const imageModel: number[] = [];
+  /** Per image, the variants given pre-encoded, with the input and file each came from. */
+  const givenVariants: (Ktx2Texture & { where: string; file: string })[][] = [];
   const models: TocModel[] = [];
   const meshes: TocMesh[] = [];
   const materials: TocMaterial[] = [];
@@ -786,6 +803,34 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         imageModel[i] = modelIndex;
       }
 
+      // Pre-encoded variants of its images; whether each serves its image's uses is known once every input is read.
+      const gltfImages: any[] = glb.json.images ?? [];
+      for (const v of input.textureVariants ?? []) {
+        const where = `${input.file}: texture variant ${v.file}`;
+        const nameOf = (i: number): string => (typeof gltfImages[i]?.name === 'string' && gltfImages[i].name ? gltfImages[i].name : `image${i}`);
+        let gi: number;
+        if (typeof v.image === 'number') {
+          if (!Number.isInteger(v.image) || v.image < 0 || v.image >= gltfImages.length) {
+            throw new GlbError(`${where}: no image #${v.image} (the file has ${gltfImages.length})`);
+          }
+          gi = v.image;
+        } else {
+          const named = gltfImages.flatMap((_, i) => (nameOf(i) === v.image ? [i] : []));
+          if (named.length === 0) throw new GlbError(`${where}: no image is named '${v.image}'`);
+          if (named.length > 1) throw new GlbError(`${where}: images ${named.map((i) => `#${i}`).join(', ')} are all named '${v.image}'; give one by its #index`);
+          gi = named[0];
+        }
+        const ti = imageIndex.get(gi);
+        if (ti === undefined) throw new GlbError(`${where}: image '${nameOf(gi)}' is not sampled by any material packed from this file`);
+        let k: Ktx2Texture;
+        try {
+          k = readKtx2(v.bytes, v.file);
+        } catch (e) {
+          throw new GlbError(`${input.file}: texture variant ${(e as Error).message}`);
+        }
+        (givenVariants[ti] ??= []).push({ ...k, where, file: v.file });
+      }
+
       // Clips. Material channels name the model's materials by their place in its list (TocModel.materials).
       const materialIndices = Array.from({ length: materials.length - firstMaterial }, (_, i) => firstMaterial + i);
       const materialChannels = pointers.map((list, a): MaterialChannels | null => {
@@ -889,18 +934,41 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
     }
   }
 
-  // Block-compressed variants, once every input has added its usages to the images it shares. Each goes with the
-  // model that first used its image and loads among the images. An image whose every use got a variant is left out
-  // when asked (its section is dropped before the sections are ordered).
+  // Block-compressed variants, once every input has added its usages to the images it shares: those given
+  // pre-encoded, and those BuildOptions.compress makes for the formats still wanting. Each goes with the model that
+  // first used its image and loads among the images. An image whose every use got a variant is left out when asked
+  // (its section is dropped before the sections are ordered).
   const variantSections: { format: TocTextureVariant['format']; seq: number; width: number; height: number; levels: { offset: number; length: number }[] }[][] = [];
   const dropped = new Set<number>();
   const textureVariants: TextureVariantStats[] = [];
-  if ((options.compress ?? []).length > 0) {
+  const families = options.compress ?? [];
+  const leaveOut = options.imageFallback === false;
+  if (families.length > 0 || givenVariants.length > 0) {
     for (let i = 0; i < images.images.length; i++) {
-      const img = images.images[i];
-      const built = buildTextureVariants(img, img.usages, options.compress!);
+      const img = images.images[i], given = givenVariants[i] ?? [];
+      const serves = neededFormats(img.usages, ['bc']);
+      for (let g = 0; g < given.length; g++) {
+        const v = given[g];
+        if (!serves.includes(v.format)) {
+          throw new GlbError(`${v.where}: a ${v.format} variant does not serve image '${img.name}', used as ${img.usages.join(', ')} (it takes ${serves.join(', ')})`);
+        }
+        const twice = given.findIndex((o) => o.format === v.format);
+        if (twice < g) throw new GlbError(`${v.where}: image '${img.name}' already has a ${v.format} variant, from ${given[twice].file}`);
+        if (img.width > 0 && img.height > 0 && v.width * img.height !== v.height * img.width) {
+          warn(`${v.where}: ${v.width} × ${v.height} is not the shape of image '${img.name}' (${img.width} × ${img.height}); devices that load it sample it stretched`);
+        }
+      }
+      // The formats it should have: all its uses take when any is made or given, or when images are to be left out.
+      const needed = families.includes('bc') || given.length > 0 || leaveOut ? serves : [];
+      if (needed.length === 0) continue;
+      const make = families.includes('bc') ? needed.filter((f) => !given.some((v) => v.format === f)) : [];
+      const built = buildTextureVariants(img, make);
+      const stored = needed.flatMap((format) => {
+        const v = given.find((g) => g.format === format) ?? built.variants.find((b) => b.format === format);
+        return v === undefined ? [] : [{ ...v, given: given.includes(v as (typeof given)[number]) }];
+      });
       currentModel = imageModel[i];
-      variantSections[i] = built.variants.map((v) => {
+      variantSections[i] = stored.map((v) => {
         const levels: { offset: number; length: number }[] = [];
         let offset = 0;
         for (const l of v.levels) { levels.push({ offset, length: l.length }); offset += l.length; }
@@ -909,17 +977,18 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         const seq = addSection({ name: `image/${models[imageModel[i]].name}/${img.name}/${v.format}`, kind: 'image', bytes, compressible: true });
         return { format: v.format, seq, width: v.width, height: v.height, levels };
       });
-      if (built.needed.length === 0) continue;
-      const missing = built.needed.filter((f) => !built.variants.some((v) => v.format === f));
-      // Left out only when every format its uses need was made.
-      const image = options.imageFallback !== false || missing.length > 0;
+      const missing = needed.filter((f) => !stored.some((v) => v.format === f));
+      const reason = missing.length === 0 ? '' : built.skipped ?? (make.length > 0 ? 'not made' : 'not given, and not asked to make (--compress bc)');
+      // Left out only when every format its uses need is stored.
+      const image = !leaveOut || missing.length > 0;
       if (!image) dropped.add(imageSection[i]);
-      if (missing.length > 0) {
-        warn(`image '${img.name}': no ${missing.join(', ')} variant (${built.skipped ?? 'not made'}); its image is stored and loads in its place`);
+      if (missing.length > 0 && (families.length > 0 || leaveOut)) {
+        warn(`image '${img.name}': no ${missing.join(', ')} variant (${reason}); its image is stored and loads in its place`);
       }
       textureVariants.push({
-        name: `${models[imageModel[i]].name}/${img.name}`, variants: built.variants.map((v) => ({ format: v.format, bytes: v.levels.reduce((n, l) => n + l.length, 0) })),
-        missing, reason: built.skipped ?? '', image,
+        name: `${models[imageModel[i]].name}/${img.name}`,
+        variants: stored.map((v) => ({ format: v.format, bytes: v.levels.reduce((n, l) => n + l.length, 0), given: v.given })),
+        missing, reason, image,
       });
     }
   }

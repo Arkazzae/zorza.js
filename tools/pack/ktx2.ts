@@ -1,0 +1,103 @@
+// Pre-encoded texture variants (PackInput.textureVariants): the block-compressed mip chain of one 2D texture from a
+// KTX2 file, as an encoder such as Compressonator or the NVIDIA Texture Tools writes it. The formats a pack stores
+// (TEXTURE_BLOCK_FORMATS) are taken: BC7 in sRGB or linear and BC5, each level whole or supercompressed with
+// Zstandard or zlib. Basis Universal files (BasisLZ, UASTC) need transcoding, which the packer does not do.
+//
+// Rows run top to bottom, as glTF images do (KTX2's default orientation, 'rd'); a file that says its rows run bottom
+// to top is refused, since flipping block-compressed rows would mean decoding them.
+//
+// Reference: the Khronos KTX File Format Specification, version 2.0.
+
+import { inflateSync, zstdDecompressSync } from 'node:zlib';
+import { textureLevelBytes, textureLevelCount, type TextureBlockFormat } from '../../src/asset/pack-format.ts';
+
+export interface Ktx2Texture {
+  readonly format: TextureBlockFormat;
+  readonly width: number;
+  readonly height: number;
+  /** Blocks of each level, largest first. */
+  readonly levels: Uint8Array[];
+}
+
+const IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** Vulkan format numbers of the formats a pack stores, and the names of a few others for messages. */
+const FORMATS: Readonly<Record<number, TextureBlockFormat>> = {
+  141: 'bc5-rg-unorm',
+  145: 'bc7-rgba-unorm',
+  146: 'bc7-rgba-unorm-srgb',
+};
+const OTHER_FORMATS: Readonly<Record<number, string>> = {
+  0: 'undefined (Basis Universal)', 131: 'BC1 RGB', 132: 'BC1 RGB sRGB', 133: 'BC1 RGBA', 134: 'BC1 RGBA sRGB', 135: 'BC2',
+  136: 'BC2 sRGB', 137: 'BC3', 138: 'BC3 sRGB', 139: 'BC4', 140: 'BC4 signed', 142: 'BC5 signed', 143: 'BC6H unsigned',
+  144: 'BC6H signed', 37: 'RGBA8', 43: 'RGBA8 sRGB',
+};
+const SCHEMES = ['none', 'BasisLZ', 'Zstandard', 'zlib'];
+
+/** The texture a KTX2 file holds; `file` names it in messages. Throws an Error that says what is wrong with it. */
+export function readKtx2(bytes: Uint8Array, file: string): Ktx2Texture {
+  const fail = (message: string): never => {
+    throw new Error(`${file}: ${message}`);
+  };
+  if (bytes.length < 80 || IDENTIFIER.some((b, i) => bytes[i] !== b)) fail('not a KTX2 file (bad identifier)');
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u32 = (o: number): number => dv.getUint32(o, true);
+  const u64 = (o: number): number => {
+    const hi = dv.getUint32(o + 4, true);
+    if (hi !== 0) fail(`an offset or length at byte ${o} is past 4 GiB`);
+    return dv.getUint32(o, true);
+  };
+  const vkFormat = u32(12), width = u32(20), height = u32(24), depth = u32(28), layers = u32(32), faces = u32(36);
+  const levelCount = Math.max(1, u32(40)), scheme = u32(44);
+  const format = FORMATS[vkFormat];
+  if (format === undefined) {
+    const name = OTHER_FORMATS[vkFormat];
+    fail(`holds vkFormat ${vkFormat}${name ? ` (${name})` : ''}; a pack takes BC7 (VK_FORMAT_BC7_SRGB_BLOCK 146 or BC7_UNORM_BLOCK 145) or BC5 (BC5_UNORM_BLOCK 141)`);
+  }
+  if (depth !== 0 || layers > 1 || faces !== 1) {
+    fail(`holds a ${depth !== 0 ? '3D texture' : faces !== 1 ? 'cube map' : 'texture array'}; a pack takes one 2D texture`);
+  }
+  if (scheme !== 0 && scheme !== 2 && scheme !== 3) {
+    fail(`is supercompressed with ${SCHEMES[scheme] ?? `scheme ${scheme}`}, which needs transcoding; give its levels whole, or Zstandard or zlib`);
+  }
+  if (width < 4 || height < 4 || width % 4 !== 0 || height % 4 !== 0) fail(`level 0 is ${width} × ${height}, not a whole number of 4 × 4 blocks`);
+  const most = textureLevelCount(width, height);
+  if (levelCount > most) fail(`has ${levelCount} levels; a ${width} × ${height} texture has at most ${most}`);
+  if (80 + levelCount * 24 > bytes.length) fail('ends inside its level index');
+
+  // Key/value data: KTXorientation says which way rows run.
+  const kvdOffset = u32(56), kvdLength = u32(60);
+  if (kvdOffset + kvdLength > bytes.length) fail('its key/value data runs past the end of the file');
+  for (let o = kvdOffset; o + 4 <= kvdOffset + kvdLength;) {
+    const n = u32(o);
+    if (n === 0 || o + 4 + n > kvdOffset + kvdLength) break;
+    const entry = bytes.subarray(o + 4, o + 4 + n), nul = entry.indexOf(0);
+    const key = new TextDecoder().decode(entry.subarray(0, nul < 0 ? n : nul));
+    if (key === 'KTXorientation' && nul >= 0) {
+      const value = new TextDecoder().decode(entry.subarray(nul + 1)).replace(/\0+$/, '');
+      if (value.length >= 2 && value[1] !== 'd') fail(`its rows run bottom to top (KTXorientation '${value}'); write it top to bottom ('rd'), as glTF images are`);
+    }
+    o += 4 + n + ((4 - (n % 4)) % 4);
+  }
+
+  const levels: Uint8Array[] = [];
+  for (let k = 0; k < levelCount; k++) {
+    const at = 80 + k * 24, offset = u64(at), length = u64(at + 8), unpacked = u64(at + 16);
+    const w = Math.max(1, width >> k), h = Math.max(1, height >> k), want = textureLevelBytes(w, h);
+    if (offset + length > bytes.length) fail(`level ${k} runs past the end of the file`);
+    const stored = bytes.subarray(offset, offset + length);
+    let level: Uint8Array;
+    if (scheme === 0) level = stored;
+    else {
+      try {
+        level = new Uint8Array(scheme === 2 ? zstdDecompressSync(stored) : inflateSync(stored));
+      } catch (e) {
+        return fail(`level ${k} does not decompress (${SCHEMES[scheme]}: ${(e as Error).message})`);
+      }
+      if (level.length !== unpacked) fail(`level ${k} decompresses to ${level.length} bytes; its index says ${unpacked}`);
+    }
+    if (level.length !== want) fail(`level ${k} holds ${level.length} bytes; a ${w} × ${h} level of ${format} takes ${want}`);
+    levels.push(level);
+  }
+  return { format: format as TextureBlockFormat, width, height, levels };
+}

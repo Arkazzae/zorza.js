@@ -1,7 +1,7 @@
 // Pack builder CLI (ARCHITECTURE.md §8, §9).
 //
-//   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
-//                      [--compress bc [--no-image-fallback]]
+//   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
+//                      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
 //   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--compress bc]
 //   node tools/pack.ts --inspect <file.bin>
 //
@@ -15,8 +15,10 @@
 //
 // --compress bc stores BC7 and BC5 copies of each PNG texture beside its image, mip chains included
 // (TocTexture.variants); a device that samples them loads them in place of the image and keeps them
-// compressed in GPU memory. --no-image-fallback then leaves out the image of a texture that got every
-// copy its materials need: a smaller pack, which a device without those formats cannot load.
+// compressed in GPU memory. --texture-variant gives such a copy pre-encoded, for an image of the input
+// before it (by glTF image name, or #<index>): a KTX2 file of BC7 or BC5 levels, stored as given in place
+// of the one --compress would make. --no-image-fallback then leaves out the image of a texture that got
+// every copy its materials need: a smaller pack, which a device without those formats cannot load.
 //
 // --group splits the output into one pack per asset group (<dir>/<name>.bin),
 // so a game can fetch them in priority order. Each pack is standalone, so an
@@ -34,19 +36,21 @@ const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 
 export function packUsage(pack: string, inspect: string): string {
   return `usage:
-  ${pack} <a.glb> [--node <name>|#<index> …] [b.glb …] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
-      [--compress bc [--no-image-fallback]]
+  ${pack} <a.glb> [--node <name>|#<index> …] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
+      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
-      [--compress bc [--no-image-fallback]]
+      [--compress bc] [--no-image-fallback]
   ${inspect} <file.bin>
   --node selects a node of the input before it, by unique name or #<glTF node index>
-  --compress bc stores BC7 and BC5 copies of PNG textures; --no-image-fallback leaves out images they fully replace`;
+  --compress bc stores BC7 and BC5 copies of PNG textures; --texture-variant gives one pre-encoded (KTX2) for an image
+      of the input before it, by name or #<glTF image index>; --no-image-fallback leaves out images they fully replace`;
 }
 
-/** An input file and the nodes selected in it (--node after it). */
+/** An input file, the nodes selected in it (--node after it) and the variants given for its images (--texture-variant). */
 interface InputFile {
   path: string;
   nodes: (string | number)[];
+  variants: { image: string | number; path: string }[];
 }
 
 interface Group {
@@ -54,7 +58,7 @@ interface Group {
   files: InputFile[];
 }
 
-/** A --node value: #<digits> is a glTF node index, anything else a name. */
+/** A --node or --texture-variant image value: #<digits> is a glTF index, anything else a name. */
 function nodeSelector(v: string): string | number {
   return /^#\d+$/.test(v) ? Number(v.slice(1)) : v;
 }
@@ -93,6 +97,11 @@ async function main(argv: string[], help: string): Promise<number> {
       if (v === undefined || v === '' || v.startsWith('--')) return usage(`--node needs a node name or #<index>, got ${v}`);
       if (lastInput === null) return usage(`--node ${v} comes before any input; put it after the .glb it selects in`);
       lastInput.nodes.push(nodeSelector(v));
+    } else if (a === '--texture-variant') {
+      const v = argv[++i], eq = v === undefined ? -1 : v.indexOf('=');
+      if (v === undefined || eq <= 0 || eq === v.length - 1) return usage(`--texture-variant needs <image>=<file.ktx2>, got ${v}`);
+      if (lastInput === null) return usage(`--texture-variant ${v} comes before any input; put it after the .glb whose image it is`);
+      lastInput.variants.push({ image: nodeSelector(v.slice(0, eq)), path: v.slice(eq + 1) });
     } else if (a === '--order') {
       const v = argv[++i];
       if (v !== 'priority' && v !== 'input') return usage(`--order must be priority or input, got ${v}`);
@@ -109,13 +118,16 @@ async function main(argv: string[], help: string): Promise<number> {
       return 0;
     } else if (a.startsWith('--')) return usage(`unknown option ${a}`);
     else {
-      lastInput = { path: a, nodes: [] };
+      lastInput = { path: a, nodes: [], variants: [] };
       if (groups.length > 0) groups[groups.length - 1].files.push(lastInput);
       else loose.push(lastInput);
     }
   }
 
-  if (!imageFallback && compress.length === 0) return usage('--no-image-fallback needs --compress: without variants every texture keeps its image');
+  const given = [...loose, ...groups.flatMap((g) => g.files)].some((f) => f.variants.length > 0);
+  if (!imageFallback && compress.length === 0 && !given) {
+    return usage('--no-image-fallback needs --compress or --texture-variant: without variants every texture keeps its image');
+  }
   if (inspect !== null) {
     if (loose.length > 0 || groups.length > 0 || out !== null || outDir !== null) return usage('--inspect takes one pack file and nothing else');
     console.log(await inspectPack(new Uint8Array(readFileSync(inspect)), inspect));
@@ -141,8 +153,11 @@ async function main(argv: string[], help: string): Promise<number> {
     const result = buildPack(
       job.files.map((f) => ({
         file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
+        ...(f.variants.length > 0
+          ? { textureVariants: f.variants.map((v) => ({ image: v.image, file: basename(v.path), bytes: new Uint8Array(readFileSync(v.path)) })) }
+          : {}),
       })),
-      { order, nodeAnimation, ...(compress.length > 0 ? { compress, imageFallback } : {}) },
+      { order, nodeAnimation, ...(compress.length > 0 ? { compress } : {}), ...(imageFallback ? {} : { imageFallback }) },
     );
     mkdirSync(dirname(job.path), { recursive: true });
     writeFileSync(job.path, result.bytes);

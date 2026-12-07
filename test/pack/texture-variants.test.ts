@@ -195,7 +195,7 @@ test('without the image fallback a texture with every variant it needs keeps non
   assert.match(report, /variant bc7-rgba-unorm 16×8, 5 levels, 208 B/);
   assert.match(report, /renderer content: not built here: 3 textures are stored only as block-compressed variants, which a device loads/);
   assert.match(await inspectPack(WITH.bytes, 'variants.bin'), /renderer content: 1 meshes, 2 materials, 6 textures/);
-  assert.match(formatStats(r.stats), /texture variants \(block-compressed, all mip levels\):\n  'variants\/leaf'  bc7-rgba-unorm-srgb 1\.4 KiB  \(image left out\)\n/);
+  assert.match(formatStats(r.stats), /texture variants \(block-compressed, with their mip levels\):\n  'variants\/leaf'  bc7-rgba-unorm-srgb 1\.4 KiB  \(image left out\)\n/);
 });
 
 test('an image the packer cannot make a variant of keeps its image, and the packer says which and why', () => {

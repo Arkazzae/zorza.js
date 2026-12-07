@@ -109,9 +109,9 @@ export function formatStats(stats: PackStats): string {
     }
   }
   if (stats.textureVariants.length > 0) {
-    out.push('texture variants (block-compressed, all mip levels):');
+    out.push('texture variants (block-compressed, with their mip levels):');
     for (const t of stats.textureVariants) {
-      const made = t.variants.map((v) => `${v.format} ${formatBytes(v.bytes)}`);
+      const made = t.variants.map((v) => `${v.format} ${formatBytes(v.bytes)}${v.given ? ' (given)' : ''}`);
       const missing = t.missing.length > 0 ? [`no ${t.missing.join(', ')}: ${t.reason || 'not made'}`] : [];
       out.push(`  '${t.name}'  ${[...made, ...missing].join(', ')}${t.image ? '' : '  (image left out)'}`);
     }

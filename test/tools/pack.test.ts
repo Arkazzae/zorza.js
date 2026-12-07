@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { buildPack } from '../../tools/pack/build.ts';
 import { GltfBuilder, grid, simpleGlb, tetra } from '../pack/fixtures.ts';
 import { rgbaPng } from '../pack/png-encode.ts';
+import { encodeTestKtx2 } from '../pack/ktx2-encode.ts';
+import { encodeBc7 } from '../../tools/pack/bc.ts';
+import { mipChain } from '../../tools/pack/mips.ts';
 
 const PACK_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'tools', 'pack.ts');
 
@@ -111,7 +114,7 @@ describe('tools/pack.ts', () => {
   test('--compress bc stores block-compressed variants beside the images; --no-image-fallback leaves out what they replace', async () => {
     const r = run('tile.glb', '--out', 'tile.bin', '--compress', 'bc', '--stats');
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /texture variants \(block-compressed, all mip levels\):\n  'tile\/image0'  bc7-rgba-unorm-srgb 112 B\n/);
+    assert.match(r.stdout, /texture variants \(block-compressed, with their mip levels\):\n  'tile\/image0'  bc7-rgba-unorm-srgb 112 B\n/);
     const input = [{ file: 'tile.glb', bytes: textured }];
     const expected = buildPack(input, { compress: ['bc'] });
     assert.equal(Buffer.compare(await readFile(join(dir, 'tile.bin')), Buffer.from(expected.bytes)), 0);
@@ -127,11 +130,36 @@ describe('tools/pack.ts', () => {
     assert.match(inspect.stdout, /texture 0 'image0': image\/png 8×8, srgb, used as baseColor, no image\n  variant bc7-rgba-unorm-srgb 8×8, 4 levels, 112 B/);
 
     for (const [args, message] of [
-      [['--no-image-fallback'], /pack: --no-image-fallback needs --compress: without variants every texture keeps its image\nusage:\n/],
+      [['--no-image-fallback'], /pack: --no-image-fallback needs --compress or --texture-variant: without variants every texture keeps its image\nusage:\n/],
       [['--compress', 'astc'], /pack: --compress must be bc, got astc\nusage:\n/],
       [['--compress'], /usage:\n/],
     ] as const) {
       const bad = run('tile.glb', '--out', 'x.bin', ...args);
+      assert.equal(bad.status, 2, args.join(' '));
+      assert.match(bad.stderr, message);
+    }
+    await assert.rejects(readFile(join(dir, 'x.bin')), /ENOENT/);
+  });
+
+  test('--texture-variant gives an image of the input before it a pre-encoded variant, by name or #index', async () => {
+    const levels = mipChain(new Uint8Array(8 * 8 * 4).fill(90), 8, 8, true).map((l) => encodeBc7(l.rgba, l.width, l.height));
+    const ktx2 = encodeTestKtx2({ vkFormat: 146, width: 8, height: 8, levels });
+    await writeFile(join(dir, 'tile.ktx2'), ktx2);
+    const r = run('tile.glb', '--texture-variant', '#0=tile.ktx2', '--no-image-fallback', '--out', 'given.bin', '--stats');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /'tile\/image0'  bc7-rgba-unorm-srgb 112 B \(given\)  \(image left out\)\n/);
+    const expected = buildPack([{ file: 'tile.glb', bytes: textured, textureVariants: [{ image: 0, file: 'tile.ktx2', bytes: ktx2 }] }], { imageFallback: false });
+    assert.equal(Buffer.compare(await readFile(join(dir, 'given.bin')), Buffer.from(expected.bytes)), 0);
+    assert.equal(run('tile.glb', '--texture-variant', 'image0=tile.ktx2', '--out', 'named.bin').status, 0);
+
+    const missing = run('tile.glb', '--texture-variant', 'leaf=tile.ktx2', '--out', 'x.bin');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /^error: tile\.glb: texture variant tile\.ktx2: no image is named 'leaf'$/m);
+    for (const [args, message] of [
+      [['tile.glb', '--texture-variant', 'tile.ktx2'], /pack: --texture-variant needs <image>=<file\.ktx2>, got tile\.ktx2\nusage:\n/],
+      [['--texture-variant', 'image0=tile.ktx2', 'tile.glb'], /pack: --texture-variant image0=tile\.ktx2 comes before any input; put it after the \.glb whose image it is\n/],
+    ] as const) {
+      const bad = run(...args, '--out', 'x.bin');
       assert.equal(bad.status, 2, args.join(' '));
       assert.match(bad.stderr, message);
     }
