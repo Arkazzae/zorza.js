@@ -49,6 +49,44 @@ scene.attach(lamp, characterInstance, {
 
 Node-animated glTF models packed into a `nodes` skeleton work the exact same way using the original glTF node names.
 
+### Selected model nodes
+
+A placed model can expose parts that move independently, such as a door leaf or a camera mount. Select them when packing:
+
+```sh
+npx zorzajs pack house.glb --node DoorHinge --node CameraMount --out house.bin
+```
+
+Each selected node becomes a joint, and the geometry below it follows that joint. An empty transform can be selected too. `loadModelAnimations` returns the selection, and `nodeJoint` turns a name, or an id (the selection's order), into a joint index. Each placement gets its own `AnimInstance`, so each placement has its own pose:
+
+```ts
+import { nodeWorldPose } from 'zorzajs';
+import { createAnimWorld, loadModelAnimations, nodeJoint } from 'zorzajs/anim';
+import { quat } from 'zorzajs/core';
+
+const { skeleton, nodes } = await loadModelAnimations(pack, 'house');
+const hinge = nodeJoint(nodes, 'DoorHinge');
+const mount = nodeJoint(nodes, 'CameraMount');
+
+const anim = createAnimWorld();
+const houseA = anim.add(skeleton, { sink: scene });
+const meshA = scene.spawn(content.models.get('house')!.meshes[0], { jointOffset: houseA.jointOffset });
+
+// Open A's door: its rest rotation, then a turn about the hinge's own Y axis. Other houses keep their doors shut.
+const j = hinge * 4;
+quat.rotateY(houseA.input.r.subarray(j, j + 4), skeleton.restR.subarray(j, j + 4), angle);
+houseA.dirty = true;
+anim.update(dt);
+
+// Where the mount is now: px, py, pz, uniform scale, qx, qy, qz, qw. False if a handle went stale.
+const pose = new Float32Array(8);
+if (nodeWorldPose(scene, meshA, houseA, mount, pose)) placeCamera(pose);
+```
+
+`nodeWorldPose` uses the same math as an attachment to `joint: { source: houseA, index: mount }`, so a prop attached to the node and a camera read from it agree. It reads the pose from the last `AnimWorld.update` and ignores the placement's per-axis `stretch`.
+
+A model with no skin and a selection is drawn as one skinned mesh (32 B vertices), even when nothing moves. It is not merged into static batches. `placeModel` skips skinned meshes, so spawn the model as shown above. Its cull bounds cover the rest pose and any clips. As with IK, widen `MeshDesc.boundsMin`/`boundsMax` before `createScene` if the game swings a part beyond them. For a large static level with one moving part, export that part as a GLB of its own and attach it instead. The level then keeps its static bake.
+
 ## Anchors for HTML interfaces
 
 Rather than rendering text on the GPU, you can build crisp HUDs and tooltips in normal HTML over the canvas and let Zorza project their 3D coordinates every frame.

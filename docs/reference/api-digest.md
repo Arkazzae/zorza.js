@@ -27,6 +27,7 @@ updateFollowCamera(f, cam, pose /* x y z qx qy qz qw */, dt, obstruction? /* (ar
 createBodyBindings(capacity = 64): { bind(instance, body), unbind(instance), bodyOf(instance), sync(scene, world, interpolate = true), count, clear() }
 createSimulationUpdate({ scene, world, input?, bindings?, interpolate? = true, update?, afterStep?, follow?: { rig, camera, target, obstruction? } }): (dt, time) => void
   // input.beginFrame → update → world.step → bindings.sync → afterStep → updateFollowCamera
+nodeWorldPose(scene, handle, animInstance, joint, out, offset = 0) -> boolean   // selected model node: px py pz s qx qy qz qw; false for a stale handle
 
 // Scene content & options
 SceneContent { meshes: MeshDesc[]; textures?: TextureDesc[]; materials?: MaterialDesc[]; statics?: StaticInstanceDesc[]; lights?: LightDesc[] }
@@ -93,7 +94,7 @@ Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section
 // zorzajs/physics: new World(opts?), createBody, destroyBody, addCollider, createJoint, step, fixedStep, writeTransforms, writeMatrices,
 //                  rayCast, shapeCast, overlapShape, overlapAabb, closestPoint, CharacterController, sphereShape/boxShape(w,h,d)/capsuleShape/cylinderShape/convexHull/compound/halfSpace/triangleMesh/heightfield,
 //                  stack, pyramid, chain, ragdoll, axisAngle, debugDraw, hash, snapshot, restore, cameraObstruction(world, { radius?, filter? })
-// zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips }; createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
+// zorzajs/anim:    loadModelAnimations(pack, modelName) -> { skeleton, clips, nodes }; modelNodes(pack, model);  nodeJoint(nodes, name | id) -> joint;  createSkeleton, createClip, clipMask, createMask, compileGraph, createAnimWorld (add, update, bindMorph, addTwoBoneIK, addLookAt, addSpringChain)
 // zorzajs/input:   createInput (beginFrame(nowMs?), beginTick, claim, record, replay), createActionMap (action(name, { bindings?, kind?, context? })), createLook, createTouchControls, createGestures, createPickList, Key
 // zorzajs/audio:   createAudio (define, defineSprite, defineLibrary, load, play, update, setListenerFromView, createBus, addDucking, defineSnapshot, setReverb, music, dialogue)
 ```

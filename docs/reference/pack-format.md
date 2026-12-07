@@ -25,7 +25,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | Entry | Contents |
 | --- | --- |
 | `sections` | `name`, `kind`, `offset`, `length`, `rawLength`, `codec`, `crc32` |
-| `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds |
+| `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds, optional `nodes` (selected nodes in selection order: `name`, glTF `source` index and `joint` in the model's skeleton; an entry's position is its model-local id) |
 | `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors` and `morph` metadata |
 | `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, and `animatedUv` |
 | `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`) |

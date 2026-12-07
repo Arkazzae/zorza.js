@@ -8,7 +8,8 @@ Guide: [Animation](../../guides/animation.md).
 
 | Area | Exports |
 | --- | --- |
-| Setup | `loadModelAnimations(pack, modelName)` returns a promise for the model’s skeleton and clips ready for `compileGraph`. Also `createSkeleton`, `createClip`, `clipMask`, `createMask`, `compileGraph`, `createAnimWorld` |
+| Setup | `loadModelAnimations(pack, modelName)` returns a promise for the model’s skeleton and clips, ready for `compileGraph`, and its selected `nodes`. Also `createSkeleton`, `createClip`, `clipMask`, `createMask`, `compileGraph`, `createAnimWorld` |
+| Selected nodes | `modelNodes(pack, modelName)` returns a model's `TocModel.nodes`. `nodeJoint(nodes, name \| id)` returns a node's joint and throws on a missing or ambiguous name ([selected model nodes](../../guides/attachments-and-anchors.md#selected-model-nodes)) |
 | World & instances | `world.add`, `world.remove`, `world.get`, `world.update`, `world.setParam`, `world.trigger`, `world.crossfade`, `world.setVisible`, `world.setWorldTransform`, `world.rootMotionWorld`, `world.bindMorph`, `world.events`, `world.stats` |
 | Low-level events | `AnimEventQueue`, `createEventQueue`, `clearEvents`, `pushAnimEvent` |
 | Procedural rigs | `addTwoBoneIK`, `addLookAt`, `addSpringChain`, `shortestArc`, `rotateJointModel`, `refreshJoint`, `chainPath`, `worldToModel`, `modelToWorld` |

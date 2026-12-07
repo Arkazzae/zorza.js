@@ -65,7 +65,7 @@ URLs: `http://localhost:4180/examples/viewer/index.html` (`plain`) or `http://lo
 ## `pack.ts`
 
 ```sh
-node tools/pack.ts <a.glb...> --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
+node tools/pack.ts <a.glb> [--node <name>|#<index> ...] [b.glb...] --out <file.bin> [--stats] [--order priority|input] [--no-node-animation]
 node tools/pack.ts --out-dir <dir> --group <name> <a.glb...> [--group <name> <b.glb...>] [--stats] ...
 node tools/pack.ts --inspect <file.bin>
 ```
@@ -75,6 +75,7 @@ node tools/pack.ts --inspect <file.bin>
 - `--stats`: print model and mesh sizes, instancing expansion, node animation skeletons, UV errors, and morph stats.
 - `--order priority|input`: section ordering (`priority` is the default: geometry and skeletons first, then small images and clips, then large images).
 - `--no-node-animation`: bake node-animated models at rest pose as static geometry.
+- `--node <name>` or `--node '#<index>'`: select a node in the `.glb` before it, by unique name or glTF node index. The node becomes a joint that the game can pose and query per placement (`TocModel.nodes`). Repeat the flag to select more nodes. The order of the flags sets the model-local ids.
 - `--inspect <file.bin>`: print header, TOC, and models, verifying every section length and CRC-32.
 
 Exit codes: `0` success, `1` refused input (prints the file and feature), `2` usage error. Warns on packs over 16 MiB.

@@ -29,6 +29,7 @@ npx zorzajs pack --out-dir public/packs \
 | `--stats` | Print per-model/mesh byte counts, instancing expansion, node-animation skeletons, UV errors, and morph stats |
 | `--order priority\|input` | `priority` (default) puts geometry and skeletons first, then small images and clips, then large images |
 | `--no-node-animation` | Bake node-animated models at rest pose as static scenery |
+| `--node <name>` or `--node '#<index>'` | After a `.glb`, keep that node addressable per placement, such as a door hinge or an empty camera mount ([selected model nodes](attachments-and-anchors.md#selected-model-nodes)) |
 | `--inspect <file.bin>` | Print the TOC and verify every section's length and CRC-32 |
 
 Models are named from `asset.extras.name`, `extras.name`, default scene `extras.name`, or the filename without `.glb` (names must be unique within a pack). Keep packs at or under 16 MiB (the packer warns above 16 MiB) and split larger games with `--group`. Always check stderr `warning:` lines: unsupported optional features warn instead of failing silently, while unsupported `extensionsRequired`, external/data URIs, Draco, meshopt, KTX2/Basis, or non-PNG/JPEG/WebP images fail with exit code `1`.
@@ -78,7 +79,7 @@ const scene = await engine.createScene({
 pack.release();
 ```
 
-`placeModel` creates static placements for every static-layout mesh in the model and skips skinned meshes. Spawn dynamic or skinned meshes by index (`content.models.get('hero')!.meshes[0]`) or name (`content.meshes.map(m => m.name)`). Use `loadModelAnimations(pack, name)` from `zorzajs/anim` for the model’s skeleton and clips. [Animation](animation.md)
+`placeModel` creates static placements for every static-layout mesh in the model and skips skinned meshes. Spawn dynamic or skinned meshes by index (`content.models.get('hero')!.meshes[0]`) or name (`content.meshes.map(m => m.name)`). Use `loadModelAnimations(pack, name)` from `zorzajs/anim` for the model’s skeleton, clips and selected nodes. [Animation](animation.md)
 
 ### Merging multiple packs into one scene
 
