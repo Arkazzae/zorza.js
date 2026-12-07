@@ -48,6 +48,8 @@ type Read = (texture: number, level: number, width: number, height: number) => P
 interface Uploaded { readonly read: Read; readonly mem: GpuMemory; release(): void }
 interface Device {
   readonly compression: TextureCompression;
+  /** What the device is: WebGPU's adapter, or the WebGL 2 context's renderer string. */
+  readonly describe: Record<string, unknown>;
   upload(descs: readonly ResolvedTexture[], maxSize: number): Promise<Uploaded>;
   /** GPU or GL errors so far. */
   errors(): string | null;
@@ -107,8 +109,10 @@ async function startWebGpu(canvas: HTMLCanvasElement): Promise<Device> {
     }
     return p;
   };
+  const info = gpu.adapter.info;
   return {
     compression: { bc: gpu.caps.bc },
+    describe: { vendor: info.vendor, architecture: info.architecture, description: info.description, fallback: info.isFallbackAdapter ?? false },
     errors: () => (gpu.errorCount > 0 ? gpu.lastError : null),
     async upload(descs, maxSize) {
       const mem = createMemory();
@@ -182,6 +186,7 @@ function startWebGl2(canvas: HTMLCanvasElement): Device {
   return {
     // As the WebGL 2 renderer reports it (engine.caps.bc): BC7 and BC5 both.
     compression: { bc: caps.bptc && caps.rgtc },
+    describe: { vendor: caps.vendor, renderer: caps.renderer, software: caps.isSoftware },
     errors,
     async upload(descs, maxSize) {
       const mem = createMemory();
@@ -296,7 +301,8 @@ async function main(): Promise<void> {
 
   const errors = device.errors();
   check(errors === null, `${backend}: ${errors}`);
-  harness.stats = { backend, fallback, compression: device.compression, textures, truncated, checks: failures.length === 0 ? 'pass' : failures };
+  check(device.describe.software !== true && device.describe.fallback !== true, `${backend}: a software device (${JSON.stringify(device.describe)})`);
+  harness.stats = { backend, device: device.describe, fallback, compression: device.compression, textures, truncated, checks: failures.length === 0 ? 'pass' : failures };
   if (failures.length > 0) harness.error = failures.join('; ');
   harness.ready = true;
 }
