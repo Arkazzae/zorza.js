@@ -1,0 +1,50 @@
+// What the 2D engine (engine.ts) needs from a backend. engine.ts validates every call, keeps the scenes, the
+// camera maths and the stats; a renderer owns the GPU objects: textures, quad buffers, programs and submission.
+// webgpu.ts and webgl2.ts implement it, and the factory loads only the one it selected.
+
+import type { Backend } from '../gpu/backend.ts';
+import type { GpuMemory } from '../gpu/resources.ts';
+import type { DrawScene, Pixels2D, TextureRecord } from './scene.ts';
+
+export interface RendererOptions2D {
+  /** Sample GPU pass time where the backend can. */
+  timestamps?: boolean;
+}
+
+export interface Renderer2D<R extends TextureRecord = TextureRecord, B = unknown> {
+  readonly backend: Backend;
+  /** The engine's root scope; scene scopes are its children. */
+  readonly mem: GpuMemory;
+  /** Largest texture edge in texels. */
+  readonly maxTextureSize: number;
+  /** Largest canvas edge in physical pixels. */
+  readonly maxCanvasSize: number;
+  /** Largest quad buffer in bytes. */
+  readonly maxBufferBytes: number;
+  /** The 1×1 white texture that lines draw with. */
+  readonly white: R;
+  readonly lost: boolean;
+  /** What lost means on this backend, for errors ('GPU device', 'WebGL 2 context'). */
+  readonly lostWhat: string;
+  readonly gpuErrors: number;
+  readonly lateCompiles: number;
+  /** A software adapter or renderer. */
+  readonly software: boolean;
+  readonly gpuPassMs: number | null;
+  readonly gpuSamples: number;
+  readonly gpuSampleFrame: number;
+  /** A zero-filled RGBA texture. */
+  makeTexture(width: number, height: number): R;
+  /** Writes a validated rectangle; the caller may reuse `data` afterwards. */
+  writeTexture(record: R, data: Pixels2D, x: number, y: number, width: number, height: number, stride: number, offset: number): void;
+  releaseTexture(record: R): void;
+  /** A quad buffer of `bytes` in the scene's scope (released with it). */
+  createQuadBuffer(mem: GpuMemory, bytes: number): B;
+  /**
+   * Clears the canvas to the scene's colour and draws its prepared batches; the first `upload` bytes of
+   * scene.upload changed since the last draw of this scene. `frame` is the number this frame will have.
+   */
+  draw(scene: DrawScene<R, B>, projection: Float32Array, upload: number, frame: number): void;
+  /** Releases everything and lets go of the device or context. Scenes are destroyed first. */
+  destroy(): void;
+}

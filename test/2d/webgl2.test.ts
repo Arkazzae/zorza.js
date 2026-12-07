@@ -1,0 +1,156 @@
+// The WebGL 2 renderer of the 2D engine under a fake context (test/gpu/fake-gl.ts): uploads keep the caller's byte
+// layout, each batch points the instanced attributes at its first quad, the linear-light target follows the canvas
+// size, and teardown, context loss and a second engine on the same canvas leave nothing behind.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createEngine2D } from '../../src/2d/engine.ts';
+import { QUAD_BYTES } from '../../src/2d/scene.ts';
+import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
+
+async function rig(width = 64, height = 48, onError?: (message: string) => void) {
+  const fake = createFakeGl();
+  const canvas = new FakeCanvas(fake.gl, width, height);
+  const engine = await createEngine2D(canvas.canvas, { backend: 'webgl2', onError });
+  return { fake, canvas, engine };
+}
+
+const liveKinds = (fake: FakeGl): string[] => [...fake.live].map(o => o.kind).sort();
+
+test('WebGL 2 2D: the engine reports its backend and links every program at start-up', async () => {
+  const { fake, engine } = await rig();
+  assert.equal(engine.backend, 'webgl2');
+  assert.deepEqual(engine.skippedBackends, []);
+  assert.equal(engine.stats.lateCompiles, 0);
+  assert.equal(engine.stats.fallbackAdapter, false);
+  assert.equal(fake.named('linkProgram').length, 2);
+  assert.deepEqual(liveKinds(fake), ['Framebuffer', 'Program', 'Program', 'Sampler', 'Texture', 'Texture', 'VertexArray', 'VertexArray'],
+    'programs, arrays, the sampler, the white texture and the canvas-sized target; shaders are gone');
+  assert.equal(engine.stats.targetBytes, 64 * 48 * 4);
+  assert.equal(engine.stats.textureBytes, 4);
+  engine.destroy();
+});
+
+test('WebGL 2 2D: region uploads honour the byte offset, whole-pixel strides by row length, others a row at a time', async () => {
+  const { fake, engine } = await rig();
+  const { gl } = fake;
+  const texture = engine.createTexture({ width: 2, height: 2 });
+  fake.calls.length = 0;
+  engine.writeTextureRegion(texture, { x: 0, y: 0, width: 2, height: 2 }, new Uint8Array(32), { offset: 3, bytesPerRow: 11 });
+  assert.deepEqual(fake.named('texSubImage2D').map(c => [c[3], c[4], c[5], c[6], c[10]]), [[0, 0, 2, 1, 3], [0, 1, 2, 1, 14]]);
+  assert.deepEqual(fake.named('pixelStorei'), [], 'no row length for a stride of 11 bytes');
+
+  fake.calls.length = 0;
+  const column = new Uint8ClampedArray(24);
+  engine.writeTextureRegion(texture, { x: 1, y: 0, width: 1, height: 2 }, column, { offset: 4, bytesPerRow: 12 });
+  const sub = fake.named('texSubImage2D');
+  assert.deepEqual(sub.map(c => [c[3], c[4], c[5], c[6], c[7], c[8], c[10]]), [[1, 0, 1, 2, gl.RGBA, gl.UNSIGNED_BYTE, 4]]);
+  assert.equal(sub[0][9], column, 'the caller\'s array is passed as is');
+  assert.deepEqual(fake.named('pixelStorei').map(c => [c[1], c[2]]), [[gl.UNPACK_ROW_LENGTH, 3], [gl.UNPACK_ROW_LENGTH, 0]]);
+
+  fake.calls.length = 0;
+  engine.writeTexture(texture, new Uint8Array(16));
+  assert.deepEqual(fake.named('texSubImage2D').map(c => [c[3], c[4], c[5], c[6], c[10]]), [[0, 0, 2, 2, 0]]);
+  engine.destroy();
+});
+
+test('WebGL 2 2D: each batch draws from its first quad; an unchanged scene uploads nothing', async () => {
+  const { fake, engine } = await rig();
+  const { gl } = fake;
+  const a = engine.createTexture({ width: 1, height: 1 }), b = engine.createTexture({ width: 1, height: 1 });
+  const scene = engine.createScene({ spriteCapacity: 8, lineCapacity: 1, clearColor: [0.25, 0.5, 1] });
+  const camera = engine.createCamera({ x: 32, y: 24 });
+  for (const texture of [a, a, b, a]) scene.addSprite({ texture, x: 4, y: 4, width: 8, height: 8 });
+  scene.addLine({ x0: 0, y0: 0, x1: 10, y1: 0, layer: 1 });
+  fake.calls.length = 0;
+  engine.render(scene, camera);
+  assert.equal(engine.stats.drawCalls, 4);
+  const draws = fake.named('drawArraysInstanced').map(c => c[4]);
+  assert.deepEqual(draws, [2, 1, 1, 1]);
+  const origins = fake.named('vertexAttribPointer').filter(c => c[1] === 0).map(c => c[6]);
+  assert.deepEqual(origins, [0, 2, 3, 4].map(start => start * QUAD_BYTES));
+  const tints = fake.named('vertexAttribPointer').filter(c => c[1] === 3).map(c => [c[2], c[5], c[6]]);
+  assert.deepEqual(tints[1], [4, QUAD_BYTES, 2 * QUAD_BYTES + 40]);
+  const upload = fake.named('bufferSubData');
+  assert.deepEqual(upload.map(c => [c[2], c[4], c[5]]), [[0, 0, 5 * QUAD_BYTES / 4]]);
+  const clear = fake.named('clearBufferfv')[0];
+  assert.deepEqual(Array.from(clear[3] as Float32Array), [0.25, 0.5, 1, 1]);
+  // The present pass reads the target and writes the canvas: framebuffer null, three vertices.
+  assert.deepEqual(fake.named('drawArrays').map(c => [c[2], c[3]]), [[0, 3]]);
+  assert.equal(fake.named('bindFramebuffer').at(-1)![2], null);
+  assert.equal(fake.named('enable')[0][1], gl.BLEND);
+
+  fake.calls.length = 0;
+  engine.render(scene, camera);
+  assert.deepEqual(fake.named('bufferSubData'), []);
+  assert.equal(engine.stats.instanceUploadBytes, 0);
+  assert.deepEqual(fake.named('createTexture'), [], 'steady frames make nothing');
+  engine.destroy();
+});
+
+test('WebGL 2 2D: a resize replaces the target once, at the next frame', async () => {
+  const { fake, engine } = await rig(64, 48);
+  const scene = engine.createScene({ spriteCapacity: 1, lineCapacity: 0 });
+  const camera = engine.createCamera();
+  engine.render(scene, camera);
+  engine.resize(100, 50, 1.5);
+  fake.calls.length = 0;
+  engine.render(scene, camera);
+  engine.render(scene, camera);
+  assert.equal(fake.named('createTexture').length, 1);
+  assert.equal(fake.named('deleteTexture').length, 1);
+  assert.equal(engine.stats.targetBytes, 150 * 75 * 4);
+  engine.destroy();
+});
+
+test('WebGL 2 2D: scene and engine teardown return every object and byte; a second engine starts on the canvas', async () => {
+  const { fake, canvas, engine } = await rig();
+  const before = { buffer: engine.stats.bufferBytes, live: fake.live.size };
+  const scene = engine.createScene({ spriteCapacity: 4, lineCapacity: 4 });
+  const texture = engine.createTexture({ width: 4, height: 4, data: new Uint8Array(64) });
+  scene.addSprite({ texture });
+  engine.render(scene, engine.createCamera());
+  assert.throws(() => engine.destroyTexture(texture), /still referenced/);
+  scene.destroy();
+  assert.equal(engine.stats.bufferBytes, before.buffer);
+  engine.destroyTexture(texture);
+  assert.equal(fake.live.size, before.live);
+  engine.destroy();
+  engine.destroy();
+  assert.deepEqual(liveKinds(fake), []);
+  assert.equal(canvas.listeners, 0);
+  assert.deepEqual(fake.misuse, []);
+  assert.throws(() => engine.createScene(), /destroyed/);
+
+  const again = await createEngine2D(canvas.canvas, { backend: 'webgl2' });
+  again.render(again.createScene(), again.createCamera());
+  again.destroy();
+  assert.deepEqual(liveKinds(fake), []);
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('WebGL 2 2D: context loss is reported once, keeps the context restorable and stops the engine', async () => {
+  const messages: string[] = [];
+  const { fake, canvas, engine } = await rig(64, 48, m => messages.push(m));
+  const scene = engine.createScene();
+  const lost = new Event('webglcontextlost', { cancelable: true });
+  fake.lost = true;
+  canvas.dispatchEvent(lost);
+  canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  assert.equal(lost.defaultPrevented, true);
+  assert.equal(engine.lost, true);
+  assert.deepEqual(messages, ['WebGL 2 context lost']);
+  assert.equal(engine.stats.gpuErrors, 1);
+  assert.throws(() => engine.render(scene, engine.createCamera()), /lost its WebGL 2 context/);
+
+  // The browser restores the context and the host starts a new engine on it before it destroys the old one:
+  // the old engine must not delete its dead objects or unbind the new engine's state on the restored context.
+  fake.lost = false;
+  const next = await createEngine2D(canvas.canvas, { backend: 'webgl2' });
+  fake.calls.length = 0;
+  engine.destroy();
+  assert.deepEqual(fake.calls, [], 'a lost engine touches the restored context not at all');
+  assert.deepEqual(fake.misuse, []);
+  next.render(next.createScene(), next.createCamera());
+  next.destroy();
+  assert.equal(canvas.listeners, 0);
+});

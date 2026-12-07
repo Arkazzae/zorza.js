@@ -9,7 +9,7 @@
 //
 // The page must expose (ARCHITECTURE §7):
 //   globalThis.__zorza = { ready, error, frame, stats }
-// and may add `gpuErrors: string[]` or `stats.gpuErrors: number`.
+// and may add `gpuErrors: string[]` or `stats.gpuErrors: number`, and `backend` (copied to the report).
 //
 // Chrome flags: on macOS no GPU flag is needed. Plain --headless=new on Chrome 158 uses
 // the Metal adapter (measured: same adapter with and without --enable-gpu,
@@ -311,9 +311,12 @@ async function main(): Promise<number> {
       note: 'interval between requestAnimationFrame timestamps at which __zorza.frame advanced; headless Chrome runs at a 60 Hz vsync, so this shows dropped frames, not per-frame cost (CPU/GPU ms belong in __zorza.stats)',
     };
 
-    const page_ = await evaluate(`JSON.stringify({ stats: globalThis.__zorza.stats ?? null, gpuErrors: globalThis.__zorza.gpuErrors ?? null, frame: globalThis.__zorza.frame },
+    const page_ = await evaluate(`JSON.stringify({ stats: globalThis.__zorza.stats ?? null, gpuErrors: globalThis.__zorza.gpuErrors ?? null, frame: globalThis.__zorza.frame,
+        backend: globalThis.__zorza.backend ?? null },
       (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'bigint' ? Number(v) : v)`);
     const reported = JSON.parse(page_);
+    // The backend a page reports (__zorza.backend), e.g. { selected: 'webgl2', skipped: [...] }; the adapter above is WebGPU's.
+    if (reported.backend !== null) result.backend = reported.backend;
     result.stats = reported.stats;
     result.pageFrames = reported.frame - startFrame;
 

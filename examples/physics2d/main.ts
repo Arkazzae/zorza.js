@@ -1,4 +1,4 @@
-import { createEngine2D, type Color2D } from '../../src/2d/index.ts';
+import { createEngine2D, type BackendPreference, type Color2D } from '../../src/2d/index.ts';
 import { SENSOR_ENTER_2D, World2D, boxShape2D, circleShape2D } from '../../src/physics2d/index.ts';
 import { replayPhysics2D } from './fixtures.ts';
 import { measurePhysics2D } from './workloads.ts';
@@ -6,7 +6,7 @@ import { measurePhysics2D } from './workloads.ts';
 const canvas = document.querySelector('canvas')!;
 const status = document.querySelector('#events')!;
 const error = document.querySelector('#error')!;
-const harness = { frame: 0, ready: false, error: null as string | null, stats: {} };
+const harness = { frame: 0, ready: false, error: null as string | null, stats: {}, backend: null as { selected: string } | null };
 Object.assign(globalThis, { __zorza: harness });
 
 function report(message: string): void {
@@ -18,7 +18,9 @@ async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const replay = params.has('replay') ? replayPhysics2D() : null;
   const timing = params.has('bench') ? measurePhysics2D() : null;
-  const engine = await createEngine2D(canvas, { onError: report });
+  // backend=auto|webgpu|webgl2 (default auto): the same replay on either renderer.
+  const engine = await createEngine2D(canvas, { onError: report, backend: (params.get('backend') ?? 'auto') as BackendPreference });
+  harness.backend = { selected: engine.backend };
   const scene = engine.createScene({ lineCapacity: 0, spriteCapacity: 32, clearColor: [0.013, 0.022, 0.03] });
   const camera = engine.createCamera({ x: 0, y: -3.2, zoom: 70 });
   const world = new World2D({ maxBodies: 32, maxColliders: 32, maxContacts: 128 });

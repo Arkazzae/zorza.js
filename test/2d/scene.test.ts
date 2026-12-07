@@ -3,18 +3,14 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { Camera2D, screenOffset } from '../../src/2d/camera.ts';
-import { QUAD_FLOATS } from '../../src/2d/quad.ts';
-import { DrawScene, type TextureRecord } from '../../src/2d/scene.ts';
+import { DrawScene, QUAD_FLOATS, type TextureRecord } from '../../src/2d/scene.ts';
 import { createMemory } from '../../src/gpu/resources.ts';
 
 function fixture() {
-  const record = (): TextureRecord => ({
-    width: 4, height: 4, users: 0, group: {} as GPUBindGroup,
-    texture: {} as GPUTexture, target: {} as GPUTexelCopyTextureInfo, origin: { x: 0, y: 0 }, layout: {}, extent: { width: 4, height: 4 },
-  });
+  const record = (): TextureRecord => ({ width: 4, height: 4, users: 0 });
   const a = { width: 4, height: 4 }, b = { width: 4, height: 4 };
   const white = record(), first = record(), second = record();
-  const scene = new DrawScene(createMemory(), {} as GPUBuffer, { r: 0, g: 0, b: 0, a: 1 }, 1000, 4,
+  const scene = new DrawScene(createMemory(), null, { r: 0, g: 0, b: 0, a: 1 }, 1000, 4,
     new Map([[a, first], [b, second]]), white, () => {});
   return { scene, a, b, first, second, white };
 }
@@ -40,7 +36,10 @@ test('2D scene groups consecutive textures in painter order and keeps creation o
   scene.addSprite({ texture: a, x: -40, y: -40 });
   assert.equal(scene.prepare(0, 0, 32, 32), true);
   assert.equal(scene.visible, 5);
-  assert.deepEqual(scene.batchGroup.slice(0, scene.batchCount), [second.group, first.group, second.group, first.group, white.group]);
+  // Records are compared by identity: the batch key is the texture record itself.
+  const names = new Map<TextureRecord | null, string>([[first, 'a'], [second, 'b'], [white, 'white']]);
+  const batches = (): (string | undefined)[] => scene.batchTexture.slice(0, scene.batchCount).map(t => names.get(t));
+  assert.deepEqual(batches(), ['b', 'a', 'b', 'a', 'white']);
 
   scene.setLayer(bottom, 0);
   scene.remove(middle);
@@ -48,7 +47,7 @@ test('2D scene groups consecutive textures in painter order and keeps creation o
   assert.notEqual(newest, middle);
   assert.throws(() => scene.remove(middle), /stale or invalid/);
   scene.prepare(0, 0, 32, 32);
-  assert.deepEqual(scene.batchGroup.slice(0, scene.batchCount), [second.group, first.group, second.group, white.group]);
+  assert.deepEqual(batches(), ['b', 'a', 'b', 'white']);
   assert.deepEqual(Array.from(scene.batchStart.slice(0, scene.batchCount)), [0, 2, 3, 4]);
   assert.deepEqual(Array.from({ length: 4 }, (_, i) => scene.upload[i * QUAD_FLOATS]), [2, 3, 4, 5]);
   assert.equal(scene.prepare(0, 0, 32, 32), false);

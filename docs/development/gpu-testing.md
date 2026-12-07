@@ -71,7 +71,7 @@ engine.start(scene, camera, update, () => {
 
 | Page | Example `--url-params` | Covers |
 | --- | --- | --- |
-| `examples/2d/index.html` | `"fixture=1"` | Atlas orientation, layer order, alpha and line overlays. Use `surface=1` for repeated 448 × 252 RGBA8 uploads and `sprites=1000` or `sprites=10000` for the one-atlas batch. |
+| `examples/2d/index.html` | `"fixture=1"` | Atlas orientation, layer order, alpha and line overlays. Use `surface=1` for repeated 448 × 252 RGBA8 uploads and `sprites=1000` or `sprites=10000` for the one-atlas batch. Add `backend=webgpu` or `backend=webgl2` to force a backend; the report's `backend` field names the one that started. |
 | `examples/physics2d/index.html` | `"replay=1"` | Combined renderer and rigid-body playground. Reports the digest of 900 fixed ticks, two snapshot continuations, sensor entries and CCD hits. Use `bench=1` for the step timings from the stack, pile, sparse and overlapping-axis sensors, and CCD fixtures. |
 | `examples/viewer/index.html` | `"scene=materials&tier=high&shot=1"` | All 25 scenes: `materials`, `stress`, `normals`, `static10k`, `instances100k`, `pack`, `post`, `dynres`, `shadows`, `sun`, `lights500`, `placement`, `unlit`, `morph`, `specular`, `fog`, `stretch`, `additive`, `uvanim`, `water`, `particles`, `swap`, `procedural`, `primitives`, `daylight`. Supports `shot=1`, `hold=N`, `tier=`, `ab=`, `repeat=N`, `post=0`, `fog=1`, `shadows=0`, etc. |
 | `examples/environment/index.html` | `"tier=high&rotation=0.75"` | Shared HDR diffuse and specular light; `source=constant`, `source=cube` and `intensity=0` exercise uniform HDR, sRGB cubemap orientation and the off path; `source=furnace` verifies linear reflected energy |

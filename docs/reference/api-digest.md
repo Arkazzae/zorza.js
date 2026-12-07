@@ -82,7 +82,8 @@ fetchPackStream(url, opts?) | openPack(buf, opts?) | openPackStream(stream, opts
 Pack: content(models?), mesh(ref), skeleton(i), clip(i), reducedClip(i), section(i), release(idx?), done, toc;  placeModel(content, name, pos, rot?, scale?)
 
 // 2D
-// zorzajs/2d:        createEngine2D(canvas); engine.createScene(), createTexture(), createCamera(), render(scene, camera);
+// zorzajs/2d:        createEngine2D(canvas, { backend?: 'auto'|'webgpu'|'webgl2' }); engine.backend, skippedBackends; checkBackendSupport()
+//                   engine.createScene(), createTexture(), createCamera(), render(scene, camera);
 //                   scene.addSprite({ texture, x?, y?, width?, height?, angle?, ... }), setSpritePose(h, x, y, angle = 0)
 // zorzajs/physics2d: new World2D(opts?); world.createBody(def), createCollider(body, def), step(dt), stepFixed(), writePose(body, out)
 

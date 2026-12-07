@@ -3,7 +3,10 @@ import { handleSplit, nextGeneration } from '../core/handle.ts';
 import { acquire, createIndexPool, release as freeSlot, type IndexPool } from '../core/pool.ts';
 import { releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { finite32 } from './camera.ts';
-import { QUAD_FLOATS } from './quad.ts';
+
+// One quad per sprite or line: two position axes plus origin, a UV rectangle and a linear straight-alpha tint.
+export const QUAD_FLOATS = 14;
+export const QUAD_BYTES = QUAD_FLOATS * 4;
 
 export type Pixels2D = Uint8Array | Uint8ClampedArray;
 /** Linear RGB with straight alpha, all components in [0, 1]. */
@@ -64,15 +67,14 @@ export interface Scene2D {
   destroy(): void;
 }
 
+/** The engine's record of a texture; each backend extends it with its GPU objects. */
 export interface TextureRecord extends Texture2D {
-  readonly texture: GPUTexture;
-  readonly group: GPUBindGroup;
-  readonly target: GPUTexelCopyTextureInfo;
-  readonly origin: GPUOrigin3DDict;
-  readonly layout: GPUTexelCopyBufferLayout;
-  readonly extent: GPUExtent3DDict;
+  /** Live scene items that draw it. */
   users: number;
 }
+
+/** A linear RGBA clear colour. */
+export interface ClearColor2D { readonly r: number; readonly g: number; readonly b: number; readonly a: number }
 
 const WHITE: Color2D = [1, 1, 1, 1];
 const REGION = 6;
@@ -108,13 +110,17 @@ function checkLine(x0: number, y0: number, x1: number, y1: number, width: number
   }
 }
 
-export class DrawScene implements Scene2D {
+/**
+ * A scene's items and their painter order. `R` is the backend's texture record and `B` its quad buffer; prepare()
+ * gathers the visible quads into `upload` and splits them into batches of one texture each.
+ */
+export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> implements Scene2D {
   readonly mem: GpuMemory;
-  readonly buffer: GPUBuffer;
-  readonly clear: GPUColorDict;
+  readonly buffer: B;
+  readonly clear: ClearColor2D;
   readonly upload: Float32Array<ArrayBuffer>;
   readonly batchStart: Uint32Array;
-  readonly batchGroup: (GPUBindGroup | null)[];
+  readonly batchTexture: (R | null)[];
   batchCount = 0;
   visible = 0;
   #destroyed = false;
@@ -131,18 +137,18 @@ export class DrawScene implements Scene2D {
   readonly #creation: Float64Array;
   readonly #quads: Float32Array;
   readonly #spriteLayout: Float64Array; // pivotX, pivotY, width, height per slot
-  readonly #textures: (TextureRecord | null)[];
-  readonly #textureLookup: ReadonlyMap<Texture2D, TextureRecord>;
-  readonly #white: TextureRecord;
-  readonly #onDestroy: (scene: DrawScene) => void;
+  readonly #textures: (R | null)[];
+  readonly #textureLookup: ReadonlyMap<Texture2D, R>;
+  readonly #white: R;
+  readonly #onDestroy: (scene: DrawScene<R, B>) => void;
   readonly #spriteCapacity: number;
   readonly #lineCapacity: number;
   #spriteCount = 0;
   #serial = 0;
 
   constructor(
-    mem: GpuMemory, buffer: GPUBuffer, clear: GPUColorDict, spriteCapacity: number, lineCapacity: number,
-    textureLookup: ReadonlyMap<Texture2D, TextureRecord>, white: TextureRecord, onDestroy: (scene: DrawScene) => void,
+    mem: GpuMemory, buffer: B, clear: ClearColor2D, spriteCapacity: number, lineCapacity: number,
+    textureLookup: ReadonlyMap<Texture2D, R>, white: R, onDestroy: (scene: DrawScene<R, B>) => void,
   ) {
     const capacity = spriteCapacity + lineCapacity;
     this.mem = mem;
@@ -150,7 +156,7 @@ export class DrawScene implements Scene2D {
     this.clear = clear;
     this.upload = new Float32Array(capacity * QUAD_FLOATS);
     this.batchStart = new Uint32Array(capacity);
-    this.batchGroup = Array<GPUBindGroup | null>(capacity).fill(null);
+    this.batchTexture = Array<R | null>(capacity).fill(null);
     this.#slots = createIndexPool(capacity);
     this.#handles = new Uint32Array(capacity);
     this.#generations = new Uint32Array(capacity);
@@ -163,7 +169,7 @@ export class DrawScene implements Scene2D {
     this.#creation = new Float64Array(capacity);
     this.#quads = new Float32Array(capacity * QUAD_FLOATS);
     this.#spriteLayout = new Float64Array(capacity * 4);
-    this.#textures = Array<TextureRecord | null>(capacity).fill(null);
+    this.#textures = Array<R | null>(capacity).fill(null);
     this.#textureLookup = textureLookup;
     this.#white = white;
     this.#onDestroy = onDestroy;
@@ -199,7 +205,7 @@ export class DrawScene implements Scene2D {
     this.#dirty = true;
   }
 
-  #allocate(texture: TextureRecord, layer: number): number {
+  #allocate(texture: R, layer: number): number {
     const slot = acquire(this.#slots);
     if (slot < 0) fail('2D scene capacity exceeded');
     const generation = nextGeneration(this.#generations[slot], this.#genLimit);
@@ -350,22 +356,22 @@ export class DrawScene implements Scene2D {
     bounds[0] = x0; bounds[1] = y0; bounds[2] = x1; bounds[3] = y1;
     this.#dirty = false;
     const q = this.#quads;
-    let visible = 0, batches = 0, previous: GPUBindGroup | null = null;
+    let visible = 0, batches = 0, previous: R | null = null;
     for (let i = 0; i < this.#slots.count; i++) {
       const slot = this.#order[i], o = slot * QUAD_FLOATS;
       const x = q[o], y = q[o + 1], xx = q[o + 2], xy = q[o + 3], yx = q[o + 4], yy = q[o + 5];
       if (x + Math.max(0, xx) + Math.max(0, yx) < x0 || x + Math.min(0, xx) + Math.min(0, yx) > x1 ||
         y + Math.max(0, xy) + Math.max(0, yy) < y0 || y + Math.min(0, xy) + Math.min(0, yy) > y1) continue;
-      const group = this.#textures[slot]!.group;
-      if (group !== previous) {
+      const texture = this.#textures[slot]!;
+      if (texture !== previous) {
         this.batchStart[batches] = visible;
-        this.batchGroup[batches++] = group;
-        previous = group;
+        this.batchTexture[batches++] = texture;
+        previous = texture;
       }
       const start = visible++ * QUAD_FLOATS;
       for (let j = 0; j < QUAD_FLOATS; j++) this.upload[start + j] = q[o + j];
     }
-    this.batchGroup.fill(null, batches, this.batchCount);
+    this.batchTexture.fill(null, batches, this.batchCount);
     this.batchCount = batches;
     this.visible = visible;
     return true;
@@ -376,7 +382,7 @@ export class DrawScene implements Scene2D {
     this.#destroyed = true;
     for (let i = 0; i < this.#slots.count; i++) this.#textures[this.#order[i]]!.users--;
     this.#textures.fill(null);
-    this.batchGroup.fill(null);
+    this.batchTexture.fill(null);
     releaseScope(this.mem);
     this.#onDestroy(this);
   }

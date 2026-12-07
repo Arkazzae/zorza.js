@@ -1,8 +1,15 @@
-import { createEngine2D, type Stats2D } from '../../src/2d/index.ts';
+import { checkBackendSupport, createEngine2D, type BackendFailure, type BackendPreference, type Engine2D, type Stats2D } from '../../src/2d/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const error = document.querySelector('#error')!;
-const harness = { ready: false, error: null as string | null, frame: 0, stats: null as Stats2D | null };
+const harness = {
+  ready: false, error: null as string | null, frame: 0, stats: null as Stats2D | null,
+  backend: null as {
+    selected: string | null; skipped: readonly BackendFailure[]; webgpuGlobal: boolean;
+    predicted: { auto: string | null; webgpu: string; webgl2: string; renderer: string };
+    loss?: { order: string; reports: string[] };
+  } | null,
+};
 Object.assign(globalThis, { __zorza: harness });
 
 function report(message: string): void {
@@ -15,10 +22,24 @@ async function main(): Promise<void> {
   const fixture = params.has('fixture');
   const surfaceOnly = params.has('surface');
   const count = params.get('sprites') === '10000' ? 10000 : params.get('sprites') === '1000' ? 1000 : 44;
-  const engine = await createEngine2D(canvas, { onError: report });
+  // backend=auto|webgpu|webgl2 (default auto).
+  const backend = (params.get('backend') ?? 'auto') as BackendPreference;
+  const support = await checkBackendSupport();
+  const predicted = { auto: support.auto, webgpu: support.webgpu.status, webgl2: support.webgl2.status, renderer: support.webgl2.renderer };
+  // lose=destroy-first|create-first (WebGL 2): an engine draws, loses its context, the browser restores it, and the
+  // page's engine starts on the same canvas with the old one destroyed before or after it.
+  const lose = params.get('lose');
+  const loss = lose ? { order: lose, reports: [] as string[] } : undefined;
+  harness.backend = { selected: null, skipped: [], webgpuGlobal: 'gpu' in navigator, predicted, loss };
+  const lost = loss ? await loseOnce(loss.reports) : null;
+  if (lose === 'destroy-first') lost!.destroy();
+  const engine = await createEngine2D(canvas, { onError: report, backend });
+  if (lose === 'create-first') lost!.destroy();
   harness.stats = engine.stats;
+  harness.backend.selected = engine.backend;
+  harness.backend.skipped = engine.skippedBackends;
   const width = 448, height = 252;
-  const scene = engine.createScene({ spriteCapacity: fixture ? 7 : count + 1, lineCapacity: 2, clearColor: [0.005, 0.008, 0.014] });
+  const scene = engine.createScene({ spriteCapacity: fixture ? 8 : count + 1, lineCapacity: 2, clearColor: [0.005, 0.008, 0.014] });
   const camera = engine.createCamera({ x: width / 2, y: height / 2, pixelSnap: true });
 
   function resize(): void {
@@ -47,6 +68,17 @@ async function main(): Promise<void> {
     scene.addSprite({ texture: green, x: 288, y: 80, width: 32, height: 16, angle: Math.PI / 2, pivotX: 0.5, pivotY: 0.5 });
     scene.addSprite({ texture: red, x: -100, y: -100 });
     scene.addLine({ x0: 140, y0: 60, x1: 196, y1: 60, width: 4, color: [0, 0, 1, 1], layer: 2 });
+    // Region writes from a byte offset with a row stride that is not whole pixels, then with padded rows.
+    const strided = engine.createTexture({ width: 2, height: 2 });
+    const rows = new Uint8Array(32);
+    rows.set([255, 128, 0, 255, 0, 128, 255, 255], 3);
+    rows.set([128, 0, 255, 255, 255, 255, 255, 255], 14);
+    engine.writeTextureRegion(strided, { x: 0, y: 0, width: 2, height: 2 }, rows, { offset: 3, bytesPerRow: 11 });
+    const column = new Uint8Array(24);
+    column.set([0, 0, 0, 255], 4);
+    column.set([64, 64, 64, 255], 16);
+    engine.writeTextureRegion(strided, { x: 1, y: 0, width: 1, height: 2 }, column, { offset: 4, bytesPerRow: 12 });
+    scene.addSprite({ texture: strided, x: 336, y: 16, width: 32, height: 32 });
     update = () => {};
   } else {
     const interactive = !surfaceOnly && !params.has('sprites');
@@ -107,6 +139,22 @@ async function main(): Promise<void> {
 }
 
 void main().catch(problem => report(problem instanceof Error ? problem.message : String(problem)));
+
+/** A WebGL 2 engine that draws once, then loses its context; returns once the browser has restored it. */
+async function loseOnce(reports: string[]): Promise<Engine2D> {
+  const engine = await createEngine2D(canvas, { backend: 'webgl2', onError: m => reports.push(m) });
+  const scene = engine.createScene({ clearColor: [1, 0, 0] });
+  engine.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+  engine.render(scene, engine.createCamera());
+  const control = (canvas.getContext('webgl2') as WebGL2RenderingContext).getExtension('WEBGL_lose_context');
+  if (!control) throw new Error('lose: WEBGL_lose_context is unavailable');
+  const restored = new Promise(resolve => canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
+  control.loseContext();
+  while (!engine.lost) await new Promise(resolve => setTimeout(resolve, 10));
+  control.restoreContext();
+  await restored;
+  return engine;
+}
 
 function characterAtlas(): Uint8Array {
   const data = new Uint8Array(32 * 16 * 4);

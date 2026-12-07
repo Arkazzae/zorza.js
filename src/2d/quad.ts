@@ -1,8 +1,6 @@
+// The WebGPU quad pipeline of the 2D renderer (webgpu.ts). The quad layout is QUAD_BYTES of scene.ts.
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderChecks, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
-
-// Two position axes plus origin, a UV rectangle and a linear straight-alpha tint.
-export const QUAD_FLOATS = 14;
-export const QUAD_BYTES = QUAD_FLOATS * 4;
+import { QUAD_BYTES } from './scene.ts';
 
 const QUAD_SHADER = /* wgsl */ `
 @group(0) @binding(0) var<uniform> camera: vec4f;
