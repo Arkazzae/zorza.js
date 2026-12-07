@@ -19,6 +19,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { Camera } from './camera.ts';
+import { createPrimitiveHit, resetPrimitiveHit } from './pick-hits.ts';
 
 /** 'points': each vertex of the range; 'segments': pairs of them; 'strip': each vertex joined to the next. */
 export type PrimitiveKind = 'points' | 'segments' | 'strip';
@@ -95,14 +96,7 @@ export interface PrimitiveHit {
   readonly point: Float32Array;
 }
 
-export function createPrimitiveHit(): PrimitiveHit {
-  return { set: -1, handle: 0, kind: null, ordinal: -1, depth: Infinity, distance: Infinity, point: new Float32Array(3) };
-}
-
-export function resetPrimitiveHit(h: PrimitiveHit): PrimitiveHit {
-  h.set = -1; h.handle = 0; h.kind = null; h.ordinal = -1; h.depth = Infinity; h.distance = Infinity;
-  return h;
-}
+export { createPrimitiveHit, resetPrimitiveHit };
 
 // Scratch, per pick: the camera's view and projection, two endpoints, the pick's constants, a projected point and a
 // candidate hit.

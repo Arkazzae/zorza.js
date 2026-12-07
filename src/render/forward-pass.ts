@@ -32,7 +32,7 @@ import { bindDepthResolve, executeDepthResolve, type DepthResolvePass } from './
 import { PASS_GLASS, type PostChain } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
 import { bindGlassMipChain, executeGlassMipChain, type GlassMipChain, type GlassMipPipeline } from './glass-mip-pass.ts';
-import { encodeLines, type LineRenderer } from './line-pass.ts';
+import type { LineRenderer } from './line-pass.ts';
 
 // The request is the renderers' shared record (split-request.ts, which WebGL 2 code may import).
 export { createSplitRequest, type SplitRequest } from './split-request.ts';
@@ -281,7 +281,7 @@ export function executeForwardPass(
   setSceneViewport(p, t); // dynamic resolution: draw into the rendered sub-rectangle (targets.ts)
   let triangles = encodeSolids(p, pass, world, vis, dyn, dynResources, pass.skipBlended ? dyn.glassStart : dyn.opaqueEnd);
   // Translucent sets are blended items: a frame that skips those skips them.
-  if (pass.lines !== null) pass.lineDraws += encodeLines(pass.lines, p, pass.skipBlended ? 'opaque' : 'all');
+  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, p, pass.skipBlended ? 'opaque' : 'all');
   if (!pass.skipBlended) {
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
@@ -319,7 +319,7 @@ function executeSplit(
   setSceneViewport(a, t);
   // Part A ends where the glass begins: the glass reads opaqueColor, which part A makes.
   let triangles = encodeSolids(a, pass, world, vis, dyn, dynResources, dyn.glassStart);
-  if (pass.lines !== null) pass.lineDraws += encodeLines(pass.lines, a, 'opaque');
+  if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, a, 'opaque');
   a.end();
   if (t.sampleCount === 1) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
   if (pass.glassMips !== null) executeGlassMipChain(pass.glassMips, encoder);
@@ -335,7 +335,7 @@ function executeSplit(
   if (!pass.skipBlended) {
     // The glass first: solids that read opaqueColor and write depth, so a blended item behind a pane is hidden.
     triangles += encodeDraws(b, dyn.list, dyn.glassStart, dyn.opaqueEnd, dynResources);
-    if (pass.lines !== null) pass.lineDraws += encodeLines(pass.lines, b, 'translucent');
+    if (pass.lines !== null) pass.lineDraws += pass.lines.ops.encodeLines(pass.lines, b, 'translucent');
     const pending = pass.pending;
     for (let i = 0; i < vis.blendCount; i++) pending[i] = world.blendBundles[vis.blend[i]]![0];
     executeBatched(b, pass, vis.blendCount);

@@ -182,6 +182,24 @@ describe('rules on generated trees', () => {
     assert.match(v[0].message, /loads src\/2d\/draw\.ts → src\/render\/w\.ts → shaders\/forward\.wgsl\.ts through static imports/);
   });
 
+  test('lazy: a start that statically loads an opt-in module; dynamic imports and import type do not; a stale pending entry', () => {
+    const lazy = [
+      { path: 'src/scene/pick.ts', why: 'picking' },
+      { path: 'src/scene/edit.ts', why: 'edits', pending: 'someone' },
+      { path: 'src/scene/gone.ts', why: 'moved already', pending: 'someone' },
+    ];
+    const v = check({
+      'src/engine.ts': `import { b } from './render/b.ts';\nimport type { P } from './scene/pick.ts';\nexport const e = (p: P) => [b, p, import('./scene/gone.ts')];\n`,
+      'src/render/b.ts': `import { pick } from '../scene/pick.ts';\nimport { edit } from '../scene/edit.ts';\nexport const b = [pick, edit];\n`,
+      'src/scene/pick.ts': `export type P = number;\nexport const pick = 1;\n`,
+      'src/scene/edit.ts': `export const edit = 2;\n`,
+      'src/scene/gone.ts': `export const gone = 3;\n`,
+    }, { start: ['src/engine.ts'], lazy }).filter(x => x.rule === 'lazy');
+    assert.deepEqual(brief(v), ['src/engine.ts:1 lazy', 'tools/check-architecture.ts:1 lazy']);
+    assert.match(v[0].message, /loads src\/render\/b\.ts → src\/scene\/pick\.ts through static imports \(picking is opt-in/);
+    assert.match(v[1].message, /src\/scene\/gone\.ts is no longer loaded statically by a WebGPU start: drop its pending \(someone\)/);
+  });
+
   test('erasable: enum, namespace, parameter properties and decorators', () => {
     const v = check({
       'src/core/e.ts': `export const x = 1;\nexport enum E { A }\n`,
@@ -284,6 +302,10 @@ describe('mutation check: each kind of violation in a copy of this repository is
   test('browser, in tools/ and reached from tools/', () => {
     has(mutate([['tools/bench/png.ts', '', `export const title = (): string => document.title;\n`]]), 'tools/bench/png.ts:1 browser');
     has(mutate([['tools/pack.ts', '', `import { createGpu } from '../src/gpu/gpu.ts';\nexport const gpu = createGpu;\n`]]), 'tools/pack.ts:1 browser');
+  });
+  test('lazy: an opt-in module that a WebGPU start loads statically', () => {
+    has(mutate([['src/render/webgpu-backend.ts', '', `import { createLineSet } from './line-pass.ts';\nexport const lineSetFn = createLineSet;\n`]]), 'src/render/webgpu-backend.ts:1 lazy');
+    has(mutate([['src/engine.ts', '', `import { pickMeshes } from './scene/mesh-picking.ts';\nexport const pickFn = pickMeshes;\n`]]), 'src/engine.ts:1 lazy');
   });
   test('backend: WGSL loaded by WebGL 2 code, and by a package entry', () => {
     has(mutate([['src/render/gl/tables.ts', '', `import { DEPTH_FORMAT } from '../forward-pipelines.ts';\nexport const depthFormat = DEPTH_FORMAT;\n`]]), 'src/render/gl/tables.ts:1 backend');

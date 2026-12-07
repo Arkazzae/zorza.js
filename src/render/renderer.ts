@@ -50,7 +50,7 @@ import { CLEARCOAT_TEXTURES, FRAME_GROUP, fragmentTextures, MATERIAL_GROUP, SPEC
 import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
 import { checkHookFields, packInstanceFields, type InstanceFieldLayout, type InstanceFieldsDesc } from './instance-fields.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
-import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
+import type { LineRenderer } from './line-pass.ts';
 import { lineHooksOf } from './line-hooks.ts';
 import { createTargets, resizeTargets, setRenderSize, type RenderTargets } from './targets.ts';
 import { ALL_VISIBILITY, DEFAULT_VISIBILITY } from '../scene/views.ts';
@@ -705,8 +705,9 @@ async function buildRenderScene(
     ...(hookStreams !== undefined ? { hookStreams } : {}),
     fields: fieldLayout,
   });
-  // Points and lines (SceneOptions.lines): their pipelines compile as part of the load, shared through the cache.
-  const lines = opts.lines === true ? await createLineRenderer({
+  // Points and lines (SceneOptions.lines): their code arrives with the first scene that has them, and their pipelines
+  // compile as part of the load, shared through the cache.
+  const lines = opts.lines === true ? await (await import('./line-pass.ts')).createLineRenderer({
     device, cache: r.cache, mem, frameLayout: r.forward.frameLayout, frameGroup: frameBindGroup, colorFormat, sampleCount: r.targets.sampleCount,
     fog: fogSpace === null ? 'none' : fogSpace === 'srgb' ? 'display' : 'linear', hooks: lineHooks,
   }) : null;
@@ -1174,7 +1175,7 @@ export function releaseRenderScene(r: Renderer, scene: RenderScene): void {
   releaseBundleBatches(r.fpass);
   r.fpass.late = null;
   r.fpass.lines = null;
-  if (scene.lines !== null) destroyLineRenderer(scene.lines);
+  if (scene.lines !== null) scene.lines.ops.destroyLineRenderer(scene.lines);
   scene.effects = null;
   r.submitList[0] = null as unknown as GPUCommandBuffer;
   releaseScope(scene.mem);

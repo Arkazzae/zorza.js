@@ -11,6 +11,7 @@ import { EngineError } from '../../src/core/assert.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
 import { rayFromCss } from '../../src/input/picking.ts';
 import { createMeshHit } from '../../src/scene/mesh-picking.ts';
+import { createPrimitiveHit } from '../../src/scene/pick-hits.ts';
 import { pickBox } from './pick-box.ts';
 
 function content(): SceneContent {
@@ -117,9 +118,22 @@ test('Scene.pick: the instance and uv0 under a CSS pixel, under both projections
     assert.equal(plain.pickBytes, 0);
     assert.throws(() => plain.pick(r, hit), (e: unknown) => e instanceof EngineError && /without SceneOptions\.pick/.test(e.message));
     await assert.rejects(engine.createScene(content(), { pick: { meshes: ['door'] } }), /no mesh named "door"/);
+    // Nor points and lines (SceneOptions.lines): pickLines refuses by name, and once destroyed resets the hit.
+    const ph = createPrimitiveHit(), view = { x: 0, y: 0, width: 640, height: 360 };
+    assert.throws(() => plain.pickLines(cameras[0], view, 320, 180, ph), (e: unknown) => e instanceof EngineError && /pickLines: the scene was created without SceneOptions\.lines/.test(e.message));
+    ph.set = 2; ph.ordinal = 5; ph.depth = 1;
+    plain.destroy();
+    assert.equal(plain.pickLines(cameras[0], view, 320, 180, ph), false);
+    assert.deepEqual([ph.set, ph.ordinal, ph.depth], [-1, -1, Infinity]);
     scene.destroy();
     assert.equal(scene.pick(r, hit), false);
     assert.equal(scene.pickBytes, 0);
+    // engine.destroy while picking's code loads: createScene rejects before its build starts, and nothing stays.
+    const loading = engine.createScene(content(), { pick: { meshes: ['tile'] }, lines: true });
+    engine.destroy();
+    await assert.rejects(loading, (e: unknown) => e instanceof EngineError && /destroyed while the scene was loading/.test(e.message));
+    assert.equal(fake.live.size, 0, [...fake.live].map((x) => `${x.kind} ${x.label}`).join(', '));
+    assert.deepEqual(fake.misuse, []);
   } finally {
     fake.restore();
   }

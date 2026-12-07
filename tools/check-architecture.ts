@@ -177,6 +177,38 @@ export const GL_CODE: readonly string[] = [
   'src/fx/particles-gl.ts', 'src/fx/particle-system.ts', 'src/fx/particle-kinds.ts', 'src/fx/particle-motion.ts',
 ];
 const WGSL_MODULE = /^shaders\/.*\.wgsl\.ts$/;
+
+/** Where a WebGPU start begins: the engine, and the WebGPU backend it imports once chosen. */
+export const START: readonly string[] = ['src/engine.ts', 'src/render/webgpu-backend.ts'];
+/** An opt-in subsystem's module; `pending` names who is moving it behind a dynamic import, while a static path remains. */
+export interface LazyModule {
+  readonly path: string;
+  readonly why: string;
+  readonly pending?: string;
+}
+/**
+ * Opt-in subsystems that a scene which does not declare them never loads (§3: a backend loads only its own code;
+ * plan-0.6.0 milestone 2; the 0.6.0 M1 start-heap and bundle rows). Each arrives by dynamic import once a scene
+ * declares it, as the backends and particles do. A pending entry is listed in the summary rather than reported, and is
+ * reported once nothing loads it statically any more, so the move and the list change together.
+ */
+export const LAZY: readonly LazyModule[] = [
+  { path: 'src/render/wgsl-subset.ts', why: 'portable hooks (RFC 20): the WGSL subset check', pending: 'zorza-js-76' },
+  { path: 'src/render/hooks.ts', why: 'portable hooks (RFC 20)', pending: 'zorza-js-76' },
+  { path: 'src/render/screen-hooks.ts', why: 'screen hooks (RFC 20)', pending: 'zorza-js-76' },
+  { path: 'src/render/line-hooks.ts', why: 'vertex hooks on points and lines (RFC 20)', pending: 'zorza-js-76' },
+  { path: 'src/scene/edits.ts', why: 'scene edits (RFC 22)', pending: 'zorza-js-25' },
+  { path: 'src/scene/edit-ledger.ts', why: 'scene edits (RFC 22): what an editable scene owns', pending: 'zorza-js-25' },
+  { path: 'src/render/edit-webgpu.ts', why: 'scene edits (RFC 22) on WebGPU', pending: 'zorza-js-25' },
+  { path: 'src/render/edit-statics.ts', why: 'scene edits (RFC 22): statics', pending: 'zorza-js-25' },
+  { path: 'src/render/edit-arena.ts', why: 'scene edits (RFC 22): the mesh arena', pending: 'zorza-js-25' },
+  { path: 'src/render/edit-grow.ts', why: 'scene edits (RFC 22): a growing material set', pending: 'zorza-js-25' },
+  { path: 'src/scene/mesh-picking.ts', why: 'triangle picking (SceneOptions.pick)' },
+  { path: 'src/scene/primitive-picking.ts', why: 'point and line picking (SceneOptions.lines)' },
+  { path: 'src/scene/line-picking.ts', why: 'point and line picking (SceneOptions.lines)' },
+  { path: 'src/render/line-pass.ts', why: '3D points and lines (SceneOptions.lines)' },
+  { path: 'shaders/lines.wgsl.ts', why: '3D points and lines (SceneOptions.lines)' },
+];
 /**
  * Code whose results must be bit-identical on every machine and browser (§12). Not listed, though
  * they mention determinism: src/input/ (a replay reproduces a run "through the same code", and
@@ -386,6 +418,8 @@ function determinismIssue(node: ts.Node): string | undefined {
 export interface CheckOptions {
   readonly modules?: Readonly<Record<string, readonly Edge[]>>;
   readonly deterministic?: readonly { path: string; why: string }[];
+  readonly start?: readonly string[];
+  readonly lazy?: readonly LazyModule[];
 }
 
 export interface CheckResult {
@@ -511,6 +545,41 @@ export function checkArchitecture(root: string, options: CheckOptions = {}): Che
     }
   }
 
+  // An opt-in subsystem that a WebGPU start loads through static imports. Breadth-first from each start, so each
+  // module's chain is a shortest one; a pending module is only listed, until nothing loads it statically.
+  const lazy = options.lazy ?? LAZY;
+  const lazyByPath = new Map(lazy.map(l => [l.path, l]));
+  const reached = new Set<string>();
+  for (const start of options.start ?? START) {
+    if (!byPath.has(start)) continue;
+    const seen = new Set<string>([start]);
+    const queue: { chain: string[]; line: number }[] = [{ chain: [start], line: 1 }];
+    while (queue.length > 0) {
+      const { chain, line } = queue.shift()!;
+      const here = chain[chain.length - 1];
+      const entry = lazyByPath.get(here);
+      if (entry && chain.length > 1) {
+        reached.add(here);
+        if (entry.pending === undefined) {
+          violations.push({
+            file: start, line, rule: 'lazy',
+            message: `loads ${chain.slice(1).join(' → ')} through static imports (${entry.why} is opt-in: import it dynamically once a scene declares it)`,
+          });
+        }
+      }
+      for (const next of byPath.get(here)?.imports ?? []) {
+        if (next.typeOnly || next.target === null || (next.form !== 'import' && next.form !== 'export') || seen.has(next.target)) continue;
+        seen.add(next.target);
+        queue.push({ chain: [...chain, next.target], line: chain.length === 1 ? next.line : line });
+      }
+    }
+  }
+  for (const l of lazy) {
+    if (l.pending !== undefined && byPath.has(l.path) && !reached.has(l.path)) {
+      violations.push({ file: 'tools/check-architecture.ts', line: 1, rule: 'lazy', message: `${l.path} is no longer loaded statically by a WebGPU start: drop its pending (${l.pending})` });
+    }
+  }
+
   // Cycles of runtime imports between files.
   const graph = new Map<string, Set<string>>();
   for (const f of files) {
@@ -553,9 +622,13 @@ function main(): number {
   }
   const result = checkArchitecture(root);
   for (const v of result.violations) console.log(`${v.file}:${v.line}: ${v.rule}: ${v.message}`);
-  if (values.exceptions) for (const e of exceptions()) console.log(`exception: ${e}`);
+  const pending = LAZY.filter(l => l.pending !== undefined);
+  if (values.exceptions) {
+    for (const e of exceptions()) console.log(`exception: ${e}`);
+    for (const l of pending) console.log(`pending lazy: ${l.path} (${l.why}): ${l.pending}`);
+  }
   const n = result.violations.length;
-  console.log(`check-architecture: ${result.files} files, ${result.imports} imports (${result.typeOnly} type-only), ${exceptions().length} recorded exceptions (--exceptions lists them), ${n} violation${n === 1 ? '' : 's'}`);
+  console.log(`check-architecture: ${result.files} files, ${result.imports} imports (${result.typeOnly} type-only), ${exceptions().length} recorded exceptions and ${pending.length} pending lazy modules (--exceptions lists them), ${n} violation${n === 1 ? '' : 's'}`);
   return n === 0 ? 0 : 1;
 }
 

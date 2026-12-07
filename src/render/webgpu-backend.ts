@@ -5,7 +5,6 @@
 import { destroyGpu, type Gpu } from '../gpu/gpu.ts';
 import type { RenderBackend } from './backend.ts';
 import { discardSceneEdit, prepareSceneEdit, publishSceneEdit, type WebGpuPreparedEdit } from './edit-webgpu.ts';
-import { createLineSet } from './line-pass.ts';
 import { setColorLut } from './post-chain.ts';
 import type { QualityKnobs } from './quality.ts';
 import { prepareRenderViews, releaseRenderViews, renderViews, type RenderViews } from './views-webgpu.ts';
@@ -31,7 +30,7 @@ export async function createWebGpuBackend(gpu: Gpu, knobs: QualityKnobs, opts: R
     setColorLut: (lut) => setColorLut(r.device, r.mem, r.post, lut),
     createScene: (content, options) => createRenderScene(r, content, options),
     allocateJoints: (scene, count) => allocateJoints(r, scene, count),
-    createLines: (scene, desc, options) => createLineSet(scene.lines!, desc, options),
+    createLines: (scene, desc, options) => scene.lines!.ops.createLineSet(scene.lines!, desc, options),
     renderFrame: (scene, camera, t, output) => renderFrame(r, scene, camera, t, output),
     views: {
       prepare: (scene, views) => prepareRenderViews(r, scene, views),

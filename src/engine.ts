@@ -60,9 +60,10 @@ import { ledgerFromContent } from './scene/edit-ledger.ts';
 import { countDynamicReferences } from './scene/edit-references.ts';
 import { createEditQueue, createSceneEditor, publishEdits, type EditApplier, type EditQueue, type SceneEdit, type SceneEditor } from './scene/edits.ts';
 import { sceneEditors } from './scene/scene-editors.ts';
-import { createMeshPicker, pickMeshes, updatePickMesh, type MeshHit, type MeshPicker, type PickInstances, type PickOptions } from './scene/mesh-picking.ts';
-import { createLinePicker, pickLineSets, type LinePicker } from './scene/line-picking.ts';
-import { resetPrimitiveHit, type PickViewport, type PrimitiveHit } from './scene/primitive-picking.ts';
+import type { MeshHit, MeshPicker, PickInstances, PickOptions } from './scene/mesh-picking.ts';
+import type { LinePicker } from './scene/line-picking.ts';
+import type { PickViewport, PrimitiveHit } from './scene/primitive-picking.ts';
+import { resetPrimitiveHit } from './scene/pick-hits.ts';
 import {
   addInstanceAnchor, addWorldAnchor, createAnchors, projectAnchors, removeAnchor, setAnchorPosition, type Anchors,
 } from './ui/anchors.ts';
@@ -629,6 +630,8 @@ function writeNamedTransform(st: SceneState, slot: number, transform: InstanceTr
 function wrapScene(
   renderer: RenderBackend, internal: SceneCore, release: (scene: Scene, internal: SceneCore) => void, fx: ParticleSystemCore | null = null,
   picker: MeshPicker | null = null, editor: SceneEditor | null = null,
+  // Picking's code, loaded by createScene once SceneOptions.pick or SceneOptions.lines asks for it.
+  meshPicking: typeof import('./scene/mesh-picking.ts') | null = null, linePicking: typeof import('./scene/line-picking.ts') | null = null,
 ): Scene {
   const att = createAttachments();
   ensureSlots(att, internal.dynamic.capacity);
@@ -871,7 +874,7 @@ function wrapScene(
       // Through a camera view's mask (CameraView.mask), the placements whose visibility bits it admits.
       pickInstances.count = dyn.count; pickInstances.handles = dyn.handles; pickInstances.mesh = dyn.mesh; pickInstances.visible = viewVisibleOf(dyn, mask);
       pickInstances.transforms = dyn.transforms; pickInstances.stretch = dyn.st !== null ? dyn.st.ratios : NO_FLOATS;
-      return pickMeshes(picker, ray, pickInstances, hit, mask);
+      return meshPicking!.pickMeshes(picker, ray, pickInstances, hit, mask);
     },
     get pickBytes() { return picker !== null && st !== null ? picker.bytes : 0; },
     createLines(desc, options) {
@@ -883,7 +886,7 @@ function wrapScene(
       if (st === null) { resetPrimitiveHit(hit); return false; }
       const lines = st.internal.lines;
       if (lines === null) fail('pickLines: the scene was created without SceneOptions.lines');
-      return pickLineSets(linePicker ??= createLinePicker(), lines, camera, viewport, cx, cy, hit, slop);
+      return linePicking!.pickLineSets(linePicker ??= linePicking!.createLinePicker(), lines, camera, viewport, cx, cy, hit, slop);
     },
     meshIndex(name) {
       const internal = (st ?? destroyedScene('meshIndex')).internal;
@@ -1198,8 +1201,14 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     },
     async createScene(content, sceneOptions) {
       const e = st ?? destroyedEngine('createScene');
-      // Picking's copy, before any GPU work: its option errors throw with nothing to release.
-      const picker = sceneOptions?.pick !== undefined ? createMeshPicker(content, sceneOptions.pick) : null;
+      // Picking's code and copy, before any GPU work: its option errors throw with nothing to release, and a scene that
+      // picks nothing loads no picker. Without pick or lines the build starts in this call, as before picking was lazy.
+      const wantsPicking = sceneOptions?.pick !== undefined || sceneOptions?.lines === true;
+      const [meshPicking, linePicking] = wantsPicking ? await Promise.all([
+        sceneOptions?.pick !== undefined ? import('./scene/mesh-picking.ts') : null,
+        sceneOptions?.lines === true ? import('./scene/line-picking.ts') : null,
+      ]) : [null, null];
+      const picker = meshPicking !== null && sceneOptions?.pick !== undefined ? meshPicking.createMeshPicker(content, sceneOptions.pick) : null;
       let internal: SceneCore;
       try {
         // Rung-2 definitions draw on WebGPU; their compat stand-in on WebGL 2 is rung 2 slice 2.3 (material-shaders.ts).
@@ -1250,10 +1259,10 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       stats.sceneBuildMs = internal.buildMs;
       const editor = sceneOptions?.editable === true ? createEditor(e.backend, internal, content, editQueue) : null;
       // Picking's copy of a mesh follows its vertex updates.
-      if (editor !== null && picker !== null) {
-        editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) updatePickMesh(picker, u.index, u.desc); });
+      if (editor !== null && picker !== null && meshPicking !== null) {
+        editor.onPublished((plan) => { for (const u of [...plan.replaceMeshes, ...plan.updateMeshes]) meshPicking.updatePickMesh(picker, u.index, u.desc); });
       }
-      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor);
+      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking);
       if (editor !== null) sceneEditors.set(scene, editor);
       scenes.add(scene);
       syncMemory(e.backend);

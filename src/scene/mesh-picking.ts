@@ -22,6 +22,7 @@
 // picking reads), so this module depends on core only.
 
 import { fail } from '../core/assert.ts';
+import { createMeshHit, resetMeshHit } from './pick-hits.ts';
 
 /** The fields of a mesh (MeshDesc) that picking reads. */
 export interface PickMeshSource {
@@ -82,17 +83,7 @@ export interface MeshHit {
   readonly uv: Float32Array;
 }
 
-export function createMeshHit(): MeshHit {
-  return {
-    handle: 0, staticIndex: -1, mesh: -1, submesh: -1, triangle: -1, t: Infinity,
-    point: new Float32Array(3), normal: new Float32Array(3), uv: new Float32Array(2),
-  };
-}
-
-export function resetMeshHit(h: MeshHit): MeshHit {
-  h.handle = 0; h.staticIndex = -1; h.mesh = -1; h.submesh = -1; h.triangle = -1; h.t = Infinity;
-  return h;
-}
+export { createMeshHit, resetMeshHit };
 
 /** The picking copy of one mesh. */
 interface PickMesh {

@@ -75,6 +75,17 @@ export interface LineRenderer {
   readonly sets: LineSet[];
   /** The handle the next set gets. */
   nextHandle: number;
+  /**
+   * This module's functions on the renderer: code that holds one (forward-pass.ts, webgpu-backend.ts, renderer.ts)
+   * imports none of them, so a scene without SceneOptions.lines does not load this module (renderer.ts imports it).
+   */
+  readonly ops: LinePassOps;
+}
+
+export interface LinePassOps {
+  readonly createLineSet: typeof createLineSet;
+  readonly encodeLines: typeof encodeLines;
+  readonly destroyLineRenderer: typeof destroyLineRenderer;
 }
 
 export interface LineSet {
@@ -168,6 +179,7 @@ export async function createLineRenderer(t: LineTarget): Promise<LineRenderer> {
     await shaderChecks(cache);
     return {
       target: t, setLayout, pipelines: new Map(await compiling), pipelineNames: names, hooked: new Map(await hooking), sets: [], nextHandle: 1,
+      ops: OPS,
     };
   } finally {
     endLoad(cache);
@@ -341,6 +353,8 @@ export function encodeLines(lr: LineRenderer, pass: GPURenderPassEncoder, phase:
 export function destroyLineRenderer(lr: LineRenderer): void {
   while (lr.sets.length > 0) lr.sets[lr.sets.length - 1].destroy();
 }
+
+const OPS: LinePassOps = { createLineSet, encodeLines, destroyLineRenderer };
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
