@@ -957,6 +957,9 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
   const index = hook !== 0 ? wordIndexOf(set.features!, word, hook) : (word & ~FEATURE_LOW) === 0 ? word : featureIndexOf(set.features!, word);
   if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}'s geometry yet (morph targets, per-axis scale or a secondary UV set)`);
+  if (!hookRowFits(arena, materials, material, geometry)) {
+    fail(`spawn: material ${material} (${materials.names[material]}) has a hook that reads vertex attributes mesh ${mesh} does not have (MeshDesc.attributes)`);
+  }
   const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
   set.itemGeometry[it] = geometry;
   set.itemVariant[it] = variant;
@@ -1479,6 +1482,19 @@ function itemKeyOf(materials: MaterialSet, material: number, alpha: number, base
  * twin, whose half of the feature word it keeps), or −1 when the scene has no pipeline for it: a word above bit 11 that
  * the engine's table has not numbered, or, given the pipeline array, a variant not compiled. Allocation-free.
  */
+/**
+ * Whether geometry row `g` can draw with `material`'s hook: true unless the hook reads mesh vertex attributes the row's
+ * mesh does not have (MeshArena.hookRows, hook-streams.ts). Allocation-free.
+ */
+function hookRowFits(arena: MeshArena, materials: MaterialSet, material: number, g: number): boolean {
+  const rows = arena.hookRows;
+  if (rows === undefined || materials.hookOf === undefined) return true;
+  const hook = materials.hookOf[material];
+  if (hook === 0) return true;
+  const own = rows[hook];
+  return own === undefined || own[g] !== 0;
+}
+
 function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, g: number, material: number, pipelines: ArrayLike<unknown> | null): number {
   const word = materials.featuresOf[material] | arena.geometry.features[g];
   let index = word;
@@ -1547,6 +1563,9 @@ export function setDynamicMaterial(
     const geometry = arena.geometry.features[own0 + s];
     if (!overrideFits(materials, own, material, geometry)) {
       checkMaterialOverride(materials, own, material, `setMaterial: mesh ${mesh} submesh ${s}`, geometry);
+    }
+    if (!hookRowFits(arena, materials, material, set.itemGeometry[it])) {
+      fail(`setMaterial: material ${material} (${materials.names[material]}) on mesh ${mesh} submesh ${s}: its hook reads vertex attributes the mesh does not have (MeshDesc.attributes)`);
     }
     const variant = swapVariant(set, arena, materials, set.itemGeometry[it], material, pipelines);
     if (variant < 0) {

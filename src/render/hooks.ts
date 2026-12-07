@@ -23,12 +23,12 @@ import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType
 /** The structs a hook's functions take and return, for a hook that declares no parameters. */
 export const HOOK_ENVIRONMENT: string = environmentText('');
 
-/** The environment's text; `params` is appended to the fields of VertexHookIn and SurfaceHookIn. */
-function environmentText(params: string): string {
+/** The environment's text; `fields` is appended to the fields of VertexHookIn and SurfaceHookIn. */
+function environmentText(fields: string): string {
   return /* wgsl */ `
-struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f${params} }
+struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f${fields} }
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
-struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32, user: vec3f${params} }
+struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32, user: vec3f${fields} }
 `;
 }
 
@@ -45,18 +45,54 @@ export interface HookParam {
   readonly offset: number;
 }
 
+/**
+ * A mesh vertex attribute a hook reads (MeshDesc.attributes, by name and size): where it lies in the hook's vertex
+ * stream (hook-streams.ts: the declared attributes of each vertex, packed in declaration order) and the vertex input
+ * location the hooked entry points read it at.
+ */
+export interface HookAttribute {
+  readonly name: string;
+  readonly type: HookParamType;
+  /** 1–4: the mesh attribute's size. */
+  readonly width: number;
+  /** Float index in a vertex's part of the stream. */
+  readonly offset: number;
+  /** HOOK_ATTRIBUTE_LOCATION + its index. */
+  readonly location: number;
+}
+
 /** The floats of a material's hook block: three vec4f. */
 export const HOOK_PARAM_FLOATS = 12;
+/** At most this many attributes a hook (as a mesh has at most 4, src/asset/pack-format.ts MAX_VERTEX_ATTRIBUTES). */
+export const MAX_HOOK_ATTRIBUTES = 4;
+/** The vertex input locations of a hook's attributes, from here (0–4 are the engine's, 5 the secondary UV set). */
+export const HOOK_ATTRIBUTE_LOCATION = 6;
+/** The varyings that carry them to a surface hook, from here (the engine's take 0–7, the user values 8). */
+export const HOOK_ATTRIBUTE_VARYING = 9;
+/** The vertex buffer slot of a hook's stream (slot 1 is the secondary UV set's, which a hooked mesh cannot have). */
+export const HOOK_STREAM_SLOT = 1;
 const PARAM_WIDTH: Readonly<Record<HookParamType, number>> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 };
 const PARAM_NAME = /^[a-z][A-Za-z0-9]{0,31}$/;
+/** A mesh attribute's name as the pack format has it (src/asset/pack-format.ts vertexAttributeNameProblem). */
+const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
 /**
- * The structs a hook's functions take and return: HOOK_ENVIRONMENT, and for a hook with parameters the struct
- * HookParams of them, in declaration order, as the `params` field of VertexHookIn and SurfaceHookIn.
+ * The structs a hook's functions take and return: HOOK_ENVIRONMENT, with, for a hook that declares them, the struct
+ * HookParams of its parameters as the `params` field of VertexHookIn and SurfaceHookIn, and the struct HookAttributes
+ * of the vertex attributes it reads as their `attributes` field, each in declaration order.
  */
-export function hookEnvironment(params: readonly HookParam[]): string {
-  if (params.length === 0) return HOOK_ENVIRONMENT;
-  return `\nstruct HookParams { ${params.map((p) => `${p.name}: ${p.type}`).join(', ')} }${environmentText(', params: HookParams')}`;
+export function hookEnvironment(params: readonly HookParam[], attributes: readonly HookAttribute[] = []): string {
+  if (params.length === 0 && attributes.length === 0) return HOOK_ENVIRONMENT;
+  let structs = '', fields = '';
+  if (params.length > 0) {
+    structs += `\nstruct HookParams { ${params.map((p) => `${p.name}: ${p.type}`).join(', ')} }`;
+    fields += ', params: HookParams';
+  }
+  if (attributes.length > 0) {
+    structs += `\nstruct HookAttributes { ${attributes.map((a) => `${a.name}: ${a.type}`).join(', ')} }`;
+    fields += ', attributes: HookAttributes';
+  }
+  return `${structs}${environmentText(fields)}`;
 }
 
 export interface HookDesc {
@@ -78,6 +114,13 @@ export interface HookDesc {
    * packs them, each within one vec4f.
    */
   readonly params?: Readonly<Record<string, HookParamType>>;
+  /**
+   * The mesh vertex attributes the hook reads (MeshDesc.attributes), by name and type: `'f32'` for an attribute of
+   * size 1 up to `'vec4f'` for size 4, at most 4. The hook reads them as `v.attributes.<name>` and
+   * `s.attributes.<name>` (interpolated across the triangle). Every mesh drawn with a material naming the hook must
+   * have them, with those sizes.
+   */
+  readonly attributes?: Readonly<Record<string, HookParamType>>;
 }
 
 /** A registered hook. */
@@ -92,6 +135,10 @@ export interface HookDef {
   readonly castShadows: boolean;
   /** The declared parameters, packed (empty: the hook has none, and its materials no hook block). */
   readonly params: readonly HookParam[];
+  /** The vertex attributes it reads, packed (empty: none, and no stream). */
+  readonly attributes: readonly HookAttribute[];
+  /** Bytes of a vertex in the hook's stream (0 without attributes). */
+  readonly attributeStride: number;
   /** The checked module, for the WebGL 2 translation. */
   readonly module: HookModule;
 }
@@ -111,9 +158,12 @@ export function createHookRegistry(): HookRegistry {
 }
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'HookParams'];
+const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'HookParams', 'HookAttributes'];
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
-const COMPOSED_NAMES = ['hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', ...ENV_STRUCTS];
+const COMPOSED_NAMES = [
+  'hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', 'hookAttributesOf', 'HookAttrIn',
+  ...ENV_STRUCTS,
+];
 
 /** A hook's declared parameters, packed in declaration order: each at the next float that keeps it within one vec4f. */
 export function packHookParams(hook: string, params: unknown): HookParam[] {
@@ -136,7 +186,29 @@ export function packHookParams(hook: string, params: unknown): HookParam[] {
   return out;
 }
 
-function sameParams(a: readonly HookParam[], b: readonly HookParam[]): boolean {
+/** The vertex attributes a hook reads, packed tight in declaration order, each at a vertex input location of its own. */
+export function packHookAttributes(hook: string, attributes: unknown): HookAttribute[] {
+  if (attributes === undefined) return [];
+  if (attributes === null || typeof attributes !== 'object' || Array.isArray(attributes)) {
+    fail(`hook ${hook}: attributes must be an object of mesh attribute name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
+  }
+  const out: HookAttribute[] = [];
+  let at = 0;
+  for (const [name, type] of Object.entries(attributes)) {
+    if (!ATTRIBUTE_NAME.test(name)) fail(`hook ${hook}: attribute name ${name} is not a mesh attribute's: 1 to 32 letters, digits and underscores starting with a letter`);
+    // The engine declares the name in its WGSL and its GLSL glue as spelled (a mesh attribute named so cannot be read).
+    if (WGSL_RESERVED.has(name)) fail(`hook ${hook}: attribute name ${name} is a word WGSL reserves`);
+    if (glslReserves(name)) fail(`hook ${hook}: attribute name ${name} is a word GLSL reserves, so the hook could not run on WebGL 2`);
+    if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`hook ${hook}: attribute ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
+    if (out.length === MAX_HOOK_ATTRIBUTES) fail(`hook ${hook}: reads at most ${MAX_HOOK_ATTRIBUTES} vertex attributes, as a mesh has at most ${MAX_HOOK_ATTRIBUTES}`);
+    const width = PARAM_WIDTH[type as HookParamType];
+    out.push({ name, type: type as HookParamType, width, offset: at, location: HOOK_ATTRIBUTE_LOCATION + out.length });
+    at += width;
+  }
+  return out;
+}
+
+function sameParams(a: readonly { name: string; type: HookParamType }[], b: readonly { name: string; type: HookParamType }[]): boolean {
   return a.length === b.length && a.every((p, i) => p.name === b[i].name && p.type === b[i].type);
 }
 
@@ -145,11 +217,11 @@ function sameParams(a: readonly HookParam[], b: readonly HookParam[]): boolean {
  * the engine's modules declare at module scope (engineModuleNames), which the hook's own may not take.
  */
 export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Omit<HookDef, 'id'> {
-  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows?, params? }');
+  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows?, params?, attributes? }');
   if (typeof d.name !== 'string' || !NAME.test(d.name)) fail(`hooks: name ${String(d.name)} is not a letter followed by up to 63 letters, digits, _ or -`);
   if (typeof d.wgsl !== 'string') fail(`hook ${d.name}: wgsl must be a string`);
-  const params = packHookParams(d.name, d.params);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params) });
+  const params = packHookParams(d.name, d.params), attributes = packHookAttributes(d.name, d.attributes);
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params, attributes) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
     if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
@@ -177,7 +249,7 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   if (d.castShadows !== undefined && typeof d.castShadows !== 'boolean') fail(`hook ${d.name}: castShadows must be a boolean`);
   return {
     name: d.name, wgsl: d.wgsl, vertex: vertex !== undefined, surface: surface !== undefined, maxDisplacement,
-    castShadows: d.castShadows === true, params, module,
+    castShadows: d.castShadows === true, params, attributes, attributeStride: attributes.reduce((n, a) => n + a.width * 4, 0), module,
   };
 }
 
@@ -195,7 +267,7 @@ export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], eng
     const known = reg.byName.get(checked.name);
     if (known !== undefined) {
       if (known.wgsl !== checked.wgsl || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows
-        || !sameParams(known.params, checked.params)) {
+        || !sameParams(known.params, checked.params) || !sameParams(known.attributes, checked.attributes)) {
         fail(`hook ${checked.name}: another scene registered this name with other source or options; hooks keep their name for the engine's life`);
       }
       out.push(known);
@@ -214,8 +286,8 @@ export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], eng
  * Compiles a hook's WGSL with its environment on the device and throws an EngineError with WebGPU's messages, at
  * the hook's own lines, if it refuses it (what the portable subset accepts, WebGPU may still refuse).
  */
-export async function checkHookCompiles(device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params'>): Promise<void> {
-  const env = hookEnvironment(def.params);
+export async function checkHookCompiles(device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params' | 'attributes'>): Promise<void> {
+  const env = hookEnvironment(def.params, def.attributes);
   const envLines = env.split('\n').length - 1;
   const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
@@ -247,6 +319,25 @@ export const DEPTH_VIEW_ANCHOR: string = 'struct ShadowView {\n  viewProj: mat4x
 /** The forward varyings' last field and finishVertex's line that fills it: a surface hook's user values follow. */
 export const FORWARD_VARYING_ANCHOR: string = '  @location(5) @interpolate(flat) ids: vec4u, // x material slot, y flags, z light mask';
 export const FORWARD_IDS_ANCHOR: string = '  o.ids = vec4u(inst.material, inst.flags, inst.lightMask, 0u);';
+/** The entry points' signatures, which a hook reading vertex attributes extends by its own inputs (HookAttrIn). */
+export const FORWARD_STATIC_ENTRY: string = 'fn vs_static(v: StaticIn, @builtin(instance_index) ii: u32) -> VsOut {';
+export const FORWARD_SKINNED_ENTRY: string = 'fn vs_skinned(v: SkinnedIn, @builtin(instance_index) ii: u32) -> VsOut {';
+export const DEPTH_STATIC_ENTRY: string = 'fn vs_depth_static(v: StaticIn, @builtin(instance_index) ii: u32) -> DepthOut {';
+export const DEPTH_SKINNED_ENTRY: string = 'fn vs_depth_skinned(v: SkinnedIn, @builtin(instance_index) ii: u32) -> DepthOut {';
+
+/** The vertex buffer layout of a hook's stream (hook-streams.ts), at its attributes' locations. */
+export function hookStreamLayout(def: Pick<HookDef, 'attributes' | 'attributeStride'>): GPUVertexBufferLayout {
+  return {
+    arrayStride: def.attributeStride, stepMode: 'vertex',
+    attributes: def.attributes.map((a) => ({ shaderLocation: a.location, offset: a.offset * 4, format: STREAM_FORMATS[a.width - 1] })),
+  };
+}
+const STREAM_FORMATS: readonly GPUVertexFormat[] = ['float32', 'float32x2', 'float32x3', 'float32x4'];
+
+/** Adds the hook's vertex inputs to an entry point's signature. */
+function withAttributeInputs(text: string, entry: string, what: string): string {
+  return replaceAll(text, entry, entry.replace(', @builtin(instance_index) ii: u32)', ', @builtin(instance_index) ii: u32, ha: HookAttrIn)'), 1, what);
+}
 
 function replaceAll(text: string, anchor: string, by: string, expected: number, what: string): string {
   const n = text.split(anchor).length - 1;
@@ -263,8 +354,8 @@ const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
  * holds a material's parameters (materials.ts).
  */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
-  const params = def.params.length > 0;
-  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params)}${def.wgsl}\n
+  const params = def.params.length > 0, attributes = def.attributes.length > 0;
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params, def.attributes)}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));
@@ -280,7 +371,19 @@ fn hookParamsOf(material: u32, stride: u32) -> HookParams {
 }
 `;
   }
-  const extra = params ? ', params: HookParams' : '', pass = params ? ', params' : '';
+  if (attributes) {
+    text += `
+// The vertex attributes the hook reads, from its stream (hook-streams.ts) at their locations.
+struct HookAttrIn {
+${def.attributes.map((a, k) => `  @location(${a.location}) a${k}: ${a.type},`).join('\n')}
+}
+fn hookAttributesOf(ha: HookAttrIn) -> HookAttributes {
+  return HookAttributes(${def.attributes.map((_, k) => `ha.a${k}`).join(', ')});
+}
+`;
+  }
+  const extra = (params ? ', params: HookParams' : '') + (attributes ? ', attributes: HookAttributes' : '');
+  const pass = (params ? ', params' : '') + (attributes ? ', attributes' : '');
   if (def.vertex) {
     text += `
 fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f${extra}) -> VertexHookOut {
@@ -292,7 +395,7 @@ fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f${ext
     // The hook's results replace the surface's; roughness and metallic are kept in range as sampleSurface keeps them.
     text += `
 fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
-  let h = surface(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}));
+  let h = surface(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}${attributes ? `, HookAttributes(${def.attributes.map((_, k) => `in.hookAttr${k}`).join(', ')})` : ''}));
   var s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -315,14 +418,30 @@ fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
  */
 export function hookForwardWgsl(module: string, def: HookDef): string {
   let text = module;
-  if (def.vertex) {
+  const attributes = def.attributes.length > 0;
+  // A surface hook's attributes reach the fragment stage through varyings the vertex entry points write.
+  const varied = def.surface && attributes;
+  if (def.vertex || varied) {
     const params = def.params.length > 0 ? ', hookParamsOf(f.inst.material, frame.counts.w)' : '';
-    text = replaceAll(text, FORWARD_VERTEX_ANCHOR, `let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst)${params});
-  return finishVertex(f, hooked.position, hooked.normal, hooked.tangent, select(-1.0, 1.0, v.position.w > 0.5), v.uv);`, 2, 'the forward vertex entry points');
+    const apply = def.vertex ? `let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst)${params}${attributes ? ', hookAttributesOf(ha)' : ''});\n  ` : '';
+    const finish = `finishVertex(f, ${def.vertex ? 'hooked.position, hooked.normal, hooked.tangent' : 'local, n, t'}, select(-1.0, 1.0, v.position.w > 0.5), v.uv)`;
+    const body = varied
+      ? `${apply}var o = ${finish};\n${def.attributes.map((_, k) => `  o.hookAttr${k} = ha.a${k};`).join('\n')}\n  return o;`
+      : `${apply}return ${finish};`;
+    text = replaceAll(text, FORWARD_VERTEX_ANCHOR, body, 2, 'the forward vertex entry points');
+  }
+  if (attributes) {
+    text = withAttributeInputs(text, FORWARD_STATIC_ENTRY, 'vs_static');
+    text = withAttributeInputs(text, FORWARD_SKINNED_ENTRY, 'vs_skinned');
   }
   if (def.surface) {
-    // The user values reach the fragment stage as a flat varying of their own (location 8: the engine's take 0–7).
-    text = replaceAll(text, FORWARD_VARYING_ANCHOR, `${FORWARD_VARYING_ANCHOR}\n  @location(8) @interpolate(flat) hookUser: vec3f,`, 1, 'the forward varyings');
+    // The user values reach the fragment stage as a flat varying of their own (location 8: the engine's take 0–7), and
+    // the attributes as interpolated ones from HOOK_ATTRIBUTE_VARYING.
+    const varyings = [
+      '  @location(8) @interpolate(flat) hookUser: vec3f,',
+      ...def.attributes.map((a, k) => `  @location(${HOOK_ATTRIBUTE_VARYING + k}) hookAttr${k}: ${a.type},`),
+    ];
+    text = replaceAll(text, FORWARD_VARYING_ANCHOR, `${FORWARD_VARYING_ANCHOR}\n${varyings.join('\n')}`, 1, 'the forward varyings');
     text = replaceAll(text, FORWARD_IDS_ANCHOR, `${FORWARD_IDS_ANCHOR}\n  o.hookUser = hookUserOf(inst);`, 1, 'finishVertex');
     text = replaceAll(text, FORWARD_SURFACE_ANCHOR, 'let s = hookSurfaceApply(in, sampleSurface(in, front));', 3, 'the forward fragment entry points');
   }
@@ -340,7 +459,12 @@ export function hookDepthWgsl(module: string, def: HookDef): string {
   if (!def.vertex) return module;
   // x the frame's time, y the material stride N (shadow-views.ts writes both after viewProj).
   let text = replaceAll(module, DEPTH_VIEW_ANCHOR, 'struct ShadowView {\n  viewProj: mat4x4f,\n  hook: vec4f,\n}', 1, 'the shadow view');
-  const params = def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(shadowView.hook.y))' : '';
+  const params = (def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(shadowView.hook.y))' : '')
+    + (def.attributes.length > 0 ? ', hookAttributesOf(ha)' : '');
+  if (def.attributes.length > 0) {
+    text = withAttributeInputs(text, DEPTH_STATIC_ENTRY, 'vs_depth_static');
+    text = withAttributeInputs(text, DEPTH_SKINNED_ENTRY, 'vs_depth_skinned');
+  }
   text = replaceAll(text, DEPTH_STATIC_ANCHOR, `let local = f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz;
   let hooked = hookVertexApply(local, hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst)${params});
   return depthVertex(f, hooked.position, v.uv);`, 1, 'vs_depth_static');

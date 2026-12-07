@@ -44,7 +44,7 @@
 
 import { createBuffer, createTexture, replaceBuffer, textureBytes, type GpuMemory } from '../gpu/resources.ts';
 import type { Camera } from '../scene/camera.ts';
-import { encodeDraws, type DrawResources } from './draw-list.ts';
+import { encodeDraws, type DrawResources, type HookDrawStreams } from './draw-list.ts';
 import type { DynamicSet, WebGpuDynamicStores } from './dynamic-draws.ts';
 import { DEPTH_FORMAT } from './forward-pipelines.ts';
 import type { LightList } from './lights.ts';
@@ -191,6 +191,7 @@ export function createShadowSystem(
  */
 export function bindShadowScene(
   sys: ShadowSystem, world: StaticWorld, dyn: DynamicSet<WebGpuDynamicStores>, arena: MeshArena<GPUBuffer>, materialBindGroups: GPUBindGroup[], drawLayout: GPUBindGroupLayout,
+  hookStreams?: HookDrawStreams,
 ): void {
   sys.world = world; sys.dyn = dyn; sys.arena = arena; sys.drawLayout = drawLayout; sys.bounds = world.bounds;
   if (sys.viewCount === 0) return;
@@ -201,6 +202,7 @@ export function bindShadowScene(
     sys.resources.push({
       pipelines: sys.pipelines!.depth, materialBindGroups, frameBindGroup: sys.slotGroups[v], drawBindGroup: null as unknown as GPUBindGroup,
       morphDrawBindGroup: null, geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers,
+      ...(hookStreams !== undefined ? { hookStreams } : {}),
     });
   }
   ensureCasterCapacity(sys);

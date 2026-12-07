@@ -31,7 +31,7 @@ import { fail } from '../core/assert.ts';
 import { createBufferWithData, type GpuMemory } from '../gpu/resources.ts';
 import type { MeshDesc } from './content-types.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
-import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources } from './draw-list.ts';
+import { createDrawList, encodeDraws, pushDraw, type DrawList, type DrawResources, type HookDrawStreams } from './draw-list.ts';
 import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPipelines } from './forward-pipelines.ts';
 import { wordIndexOf } from './forward-variants.ts';
 import {
@@ -198,6 +198,8 @@ export interface StaticWorldInput {
   /** The scene's morph target deltas and the morph variants' group 2 (null without morph targets). */
   morph: MorphMeshes | null;
   morphLayout: GPUBindGroupLayout | null;
+  /** The streams of hooks that read mesh vertex attributes (hook-streams.ts), which the bundles bind. */
+  hookStreams?: HookDrawStreams;
 }
 
 const ONE2 = [1, 1];
@@ -364,6 +366,7 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     pipelines: forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup: input.frameBindGroup,
     drawBindGroup: bindGroup, morphDrawBindGroup: morphBindGroup,
     geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
+    ...(input.hookStreams !== undefined ? { hookStreams: input.hookStreams } : {}),
   };
   const record = (list: DrawList, label: string): GPURenderBundle[] | null => {
     if (list.count === 0) return null;

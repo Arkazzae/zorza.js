@@ -49,7 +49,7 @@ import { LAYOUT_SKINNED } from './meshes.ts';
 import {
   BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, VARIANT_SLOTS, variantHook, variantWord, type FeatureTable,
 } from './forward-variants.ts';
-import { createHookRegistry, hookForwardWgsl, type HookRegistry } from './hooks.ts';
+import { createHookRegistry, hookForwardWgsl, hookStreamLayout, type HookRegistry } from './hooks.ts';
 
 // Variant numbers and the feature table moved to forward-variants.ts (shared with the WebGL 2 renderer); WebGPU code
 // keeps importing them from here.
@@ -207,8 +207,10 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
     vertex: {
       module,
       entryPoint: (vlayout === LAYOUT_SKINNED ? 'vs_skinned' : 'vs_static') + (morph ? '_morph' : '') + (stretch ? '_stretch' : ''),
+      // A hook that reads mesh vertex attributes takes its stream at slot 1 (hooks.ts hookStreamLayout; hook-streams.ts).
       buffers: secondaryUv ? [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'), SECONDARY_UV_LAYOUT]
-        : [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static')],
+        : hook !== null && hook.attributes.length > 0 ? [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'), hookStreamLayout(hook)]
+          : [vertexBufferLayout(vlayout === LAYOUT_SKINNED ? 'skinned' : 'static')],
       ...(extended ? { constants: { VERTEX_COLOR: colors } } : {}),
     },
     fragment: {

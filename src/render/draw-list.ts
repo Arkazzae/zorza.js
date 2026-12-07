@@ -2,6 +2,7 @@
 // records static lists into render bundles at scene build and replays the
 // per-frame dynamic list into the pass, setting state only when it changes.
 
+import { BASE_VARIANTS, CUSTOM_VARIANT_FIRST } from './forward-variants.ts';
 import { FEATURE_SECONDARY_UV } from './materials.ts';
 import type { GeometryTable } from './meshes.ts';
 
@@ -46,6 +47,19 @@ export interface DrawResources {
   indexBuffers: readonly (GPUBuffer | null)[];
   /** Shadow pipelines use the primary vertex buffer alone. */
   secondaryUv?: boolean;
+  /** The streams of hooks that read mesh vertex attributes (hook-streams.ts); absent in a scene without such hooks. */
+  hookStreams?: HookDrawStreams;
+}
+
+/**
+ * The vertex streams of a scene's hooks that read mesh attributes, bound at slot 1 (hooks.ts HOOK_STREAM_SLOT) where a
+ * draw's pipeline is a custom variant of such a hook, forward or depth.
+ */
+export interface HookDrawStreams {
+  /** The engine's hook id of each custom index (forward-variants.ts FeatureTable.customHook). */
+  readonly customHook: Uint8Array;
+  /** By hook id: each layout's stream, undefined for a hook that reads no attribute. */
+  readonly byHook: readonly ((readonly (GPUBuffer | null)[]) | undefined)[];
 }
 
 const INDEX_FORMATS: GPUIndexFormat[] = ['uint16', 'uint32'];
@@ -75,6 +89,13 @@ export function encodeDraws(
     if (p !== pipeline) {
       enc.setPipeline(r.pipelines[p]); pipeline = p;
       if ((g.morph[geo] !== 0) !== morph) { morph = !morph; enc.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); }
+      // A hook's pipeline draws one layout, so its stream is bound with the pipeline (a secondary UV set's slot,
+      // which a hooked mesh cannot have).
+      const hs = r.hookStreams;
+      if (hs !== undefined && p >= CUSTOM_VARIANT_FIRST) {
+        const streams = hs.byHook[hs.customHook[((p - CUSTOM_VARIANT_FIRST) / BASE_VARIANTS) | 0]];
+        if (streams !== undefined) { enc.setVertexBuffer(1, streams[g.layout[geo]]!); secondaryLayout = -1; }
+      }
     }
     if (b !== bindGroup) { enc.setBindGroup(1, r.materialBindGroups[b]); bindGroup = b; }
     const l = g.layout[geo];

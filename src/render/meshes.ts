@@ -79,6 +79,11 @@ export interface MeshArena<B = unknown> {
   /** 1 when the mesh's vertices and indices are on the GPU (0: merged into static geometry only). */
   readonly uploaded: Uint8Array;
   /**
+   * By hook id, for the scene's hooks that read mesh vertex attributes (hook-streams.ts): 1 for each geometry row whose
+   * mesh has them, which spawn and setMaterial check before putting a material with the hook on a row. Absent without such hooks.
+   */
+  hookRows?: readonly (Uint8Array | undefined)[];
+  /**
    * Radius of a sphere centred on the mesh origin that contains the mesh
    * (|centre| + radius): dynamic culling then needs no rotation per instance.
    */

@@ -31,7 +31,7 @@ import {
   checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
   FEATURE_GLASS, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
 } from './materials.ts';
-import { createMeshArena, type MeshArena } from './meshes.ts';
+import { createMeshArena, LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import { uploadTextures } from './texture-upload.ts';
 import { createFrameResources, uploadLightmaps, writeEnvironment, type FrameResources } from './environment.ts';
 import { createEnvironmentStore, type Environment, type EnvironmentBinding, type EnvironmentStore } from './environments.ts';
@@ -40,7 +40,8 @@ import { checkStaticScale, stretchMeshes } from './stretch-plan.ts';
 import { staticAxes } from './static-merge.ts';
 import { createDynamicSet, enableDynamicMorph, prepareDynamic, roughGlassVisible, setDynamicJointBuffer, spawnStatics, type DynamicSet, type WebGpuDynamicStores } from './dynamic-draws.ts';
 import { createMorphMeshes } from './morph.ts';
-import type { DrawResources } from './draw-list.ts';
+import type { DrawResources, HookDrawStreams } from './draw-list.ts';
+import { buildHookStreams, hookMeshProblem } from './hook-streams.ts';
 import { initGlassMipPipeline, type GlassMipPipeline } from './glass-mip-pass.ts';
 import { createLineRenderer, destroyLineRenderer, type LineRenderer } from './line-pass.ts';
 import { createTargets, resizeTargets, type RenderTargets } from './targets.ts';
@@ -379,7 +380,7 @@ async function buildRenderScene(
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
   const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
-  checkHookedGeometry(content, hookOf, twins);
+  checkHookedGeometry(content, hookOf, twins, r.forward.hooks.list);
   const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
@@ -453,6 +454,21 @@ async function buildRenderScene(
   // A vertex hook moves vertices up to its maxDisplacement: every mesh's culling bounds grow by the largest the scene's
   // materials use (a spawn may put a hooked material on any mesh).
   padMeshBounds(arena, Math.max(0, ...hookUsed(h => h.vertex).map(h => h.maxDisplacement)));
+  // Hooks that read mesh vertex attributes: their streams beside the arena's vertex buffers, and the rows a material with
+  // such a hook may draw (hook-streams.ts); a scene without them makes neither.
+  const streamed = hookUsed(h => h.attributes.length > 0);
+  let hookStreams: HookDrawStreams | undefined;
+  if (streamed.length > 0) {
+    const built = buildHookStreams(allMeshes, arena, streamed);
+    const byHook: ((GPUBuffer | null)[] | undefined)[] = [], rows: (Uint8Array | undefined)[] = [];
+    for (const h of streamed) {
+      byHook[h.id] = built.data.get(h.id)!.map((bytes, layout) => bytes === null ? null
+        : createBufferWithData(device, mem, `hook ${h.name} stream ${layout === LAYOUT_SKINNED ? 'skinned' : 'static'}`, bytes, GPUBufferUsage.VERTEX));
+      rows[h.id] = built.rows.get(h.id);
+    }
+    arena.hookRows = rows;
+    hookStreams = { customHook: r.forward.features.customHook, byHook };
+  }
   const morph = morphed ? createMorphMeshes(device, mem, allMeshes, arena) : null;
 
   const lights = createLightList(device, mem, Math.max(opts.maxLights ?? 64, content.lights.length));
@@ -496,6 +512,7 @@ async function buildRenderScene(
   const world = buildStaticWorld({
     device, mem, forward: r.forward, colorFormat, arena, materials, frameBindGroup, jointBuffer: staticJoints,
     statics: content.statics, plan, mergedMeshBase: content.meshes.length, morph, morphLayout: r.forward.morphDrawLayout,
+    ...(hookStreams !== undefined ? { hookStreams } : {}),
   });
   // Points and lines (SceneOptions.lines): their pipelines compile as part of the load, shared through the cache.
   const lines = opts.lines === true ? await createLineRenderer({
@@ -523,7 +540,7 @@ async function buildRenderScene(
   if (morph !== null) enableDynamicMorph(dynamic, morph, r.forward.morphDrawLayout!);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
-  bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout);
+  bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
   if (spawned > 0) spawnStatics(dynamic, arena, materials, content.statics, plan.spawned);
   const layers = new Float32Array(LIGHT_LAYERS).fill(1);
   return {
@@ -538,6 +555,7 @@ async function buildRenderScene(
       pipelines: r.forward.pipelines, materialBindGroups: materials.bindGroups, frameBindGroup,
       drawBindGroup: dynamic.stores.bindGroup, morphDrawBindGroup: dynamic.stores.morphBindGroup,
       geometry: arena.geometry, vertexBuffers: arena.vertexBuffers, indexBuffers: arena.indexBuffers, secondaryUv: arena.vertexBuffers.length > 2,
+      ...(hookStreams !== undefined ? { hookStreams } : {}),
     },
     joints, jointBuffer, jointHigh: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0, jointPeak: IDENTITY_JOINTS,
@@ -874,13 +892,18 @@ function hookEngineNames(): Set<string> {
   return hookNames;
 }
 
-/** Refuses a hooked material on geometry a hook cannot take yet: morph targets, a secondary UV set, per-axis scale. */
-function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>): void {
+/**
+ * Refuses a hooked material on geometry a hook cannot take yet (morph targets, a secondary UV set, per-axis scale), or
+ * on a mesh without the vertex attributes its hook reads (hook-streams.ts hookMeshProblem).
+ */
+function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>, hooks: readonly (HookDef | null)[]): void {
   const check = (mesh: number, material: number, where: string): void => {
     if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
     const m = content.meshes[mesh];
     const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
     if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
+    const missing = hookMeshProblem(m, hooks[hookOf[material]]!);
+    if (missing !== null) fail(`${where}: material ${material} (${content.materials[material].name}): ${missing}`);
   };
   for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
   for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);

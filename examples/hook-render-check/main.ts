@@ -19,7 +19,10 @@
 //   params colour  a surface hook scaling the base colour by params.tint (0.5 on one material, (1, 0.5, 0.25) on
 //               the other), against the factors scaled.
 //   skinned     the dynamic flag skinned (one joint at identity), moved by a parameter set to 0.25 and by user.y
-//               set each frame to time × 0.25, the static as in params: the skinned forward and depth entry points.
+//               set each frame to time × 0.25, the static as in params: the skinned forward and depth entry points;
+//   attributes  both flags with vertex attributes of their own (not the first mesh of their layout), a vertex hook
+//               moving odd columns up by the bend attribute, against a hook taking the weight from the uv;
+//   attribute colour  a surface hook scaling the base colour by the overlay attribute, against it as vertex colours.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
 // Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
 // Statics are not merged in either scene, so the unhooked one draws the same way. Run with
@@ -49,17 +52,45 @@ const flag = grid('flag', 8, 1.5);
 /** The flag with the skinned layout: mesh 2 of a scene that has it, drawn by the skinned entry points. */
 const skinnedFlag = grid('skinned flag', 8, 1.5, true);
 
+/**
+ * The flag with vertex attributes of its own, in the order extra (vec2, read by no hook), bend (f32) and overlay (vec3):
+ * bend is 1 on odd columns and 0 on even ones, overlay (1, 0, 1) on odd columns and (0, 1, 1) on even ones, so
+ * adjacent vertices differ. `colors` gives the overlay as vertex colours instead (the attribute colour case's twin):
+ * 0 and 1, which unorm8 vertex colours hold exactly as float32 attributes do.
+ */
+function attributedFlag(colors: boolean): ReturnType<typeof buildMesh> {
+  const n = 8, size = 1.5, positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  const bend: number[] = [], overlay: number[] = [], extra: number[] = [], rgba: number[] = [];
+  for (let j = 0; j <= n; j++) {
+    for (let i = 0; i <= n; i++) {
+      positions.push((i / n - 0.5) * size, (j / n) * size, 0); uvs.push(i / n, j / n);
+      const odd = i & 1, o = odd ? [1, 0, 1] : [0, 1, 1];
+      bend.push(odd); overlay.push(...o); extra.push(i, j); rgba.push(...o, 1);
+    }
+  }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; indices.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); }
+  return buildMesh({
+    name: colors ? 'coloured flag' : 'attributed flag', positions, uvs, indices, material: 1,
+    ...(colors ? { colors: rgba } : {
+      attributes: [{ name: 'extra', size: 2, values: extra }, { name: 'bend', size: 1, values: bend }, { name: 'overlay', size: 3, values: overlay }],
+    }),
+  });
+}
+const attributed = attributedFlag(false), coloured = attributedFlag(true);
+
 interface Placement { readonly y: number; readonly castShadows?: boolean; readonly user?: readonly number[] }
 
 /** The scene: the ground, the flag as a static at x −1 and as a dynamic instance at x 1, a sun casting shadows. */
 /** 8 × 8 RGBA, alternate columns opaque and clear: what a masked flag cuts out of itself and of its shadow. */
 const STRIPES = { width: 8, height: 8, data: Uint8Array.from({ length: 8 * 8 * 4 }, (_, i) => ((i >> 2) % 8 < 4 ? (i % 4 === 3 ? 255 : 220) : (i % 4 === 3 ? 0 : 220))) };
 
-function content(flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>, skinned = false): SceneContent {
+function content(
+  flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>, skinned = false, flagMesh = flag,
+): SceneContent {
   const flagBase = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
   return {
     textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
-    meshes: skinned ? [ground, flag, skinnedFlag] : [ground, flag],
+    meshes: skinned ? [ground, flagMesh, skinnedFlag] : [ground, flagMesh],
     materials: [
       { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { ...flagBase, ...flagMaterial },
       ...(secondMaterial ? [{ ...flagBase, name: 'flag2', ...secondMaterial }] : []),
@@ -151,6 +182,11 @@ interface Case {
   readonly frame?: (scene: Scene, time: number) => void;
   /** The dynamic flag is the skinned one, in both scenes. */
   readonly skinned?: boolean;
+  /** The flag mesh (static and dynamic) of the hooked scene and of the other, when not the plain flag. */
+  readonly mesh?: ReturnType<typeof buildMesh>;
+  readonly plainMesh?: ReturnType<typeof buildMesh>;
+  /** A hook the other scene's flag material names (a twin that gets the same result another way). */
+  readonly plainHook?: HookDesc;
 }
 
 const LIFT_PARAMS = { lift: 'vec3f', k: 'f32' } as const;
@@ -207,6 +243,26 @@ const CASES: Case[] = [
     },
     hooked: { hookParams: { lift: [0, 1, 0], k: 0 } }, second: { hooked: { hookParams: { lift: [0, 1, 0], k: 0.25 } }, plain: {} },
   },
+  {
+    // A vertex hook moving odd columns up by the mesh's bend attribute, against a twin hook that takes the same weight
+    // from the column's uv on the same mesh: the stream at the mesh's base vertex, forward and in the shadow.
+    name: 'attributes', mesh: attributed, plainMesh: attributed, plain: { hook: 'bendFromUv' }, y: () => 0,
+    hook: {
+      name: 'bend', wgsl: vertex('v.position + vec3f(0.0, v.attributes.bend * 0.25, 0.0)'), maxDisplacement: 0.25, castShadows: true,
+      attributes: { overlay: 'vec3f', bend: 'f32' },
+    },
+    plainHook: {
+      name: 'bendFromUv', wgsl: vertex('v.position + vec3f(0.0, f32(u32(round(v.uv.x * 8.0)) & 1u) * 0.25, 0.0)'), maxDisplacement: 0.25, castShadows: true,
+    },
+  },
+  {
+    // A surface hook scaling the base colour by the overlay attribute, interpolated, against the overlay as vertex colours.
+    name: 'attribute colour', mesh: attributed, plainMesh: coloured, plain: {}, y: () => 0,
+    hook: {
+      name: 'overlay', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.overlay; return o; }',
+      castShadows: true, attributes: { bend: 'f32', overlay: 'vec3f' },
+    },
+  },
 ];
 
 async function main(): Promise<void> {
@@ -215,13 +271,14 @@ async function main(): Promise<void> {
       const at = (y: number): Placement => ({ y, ...(c.castShadows === false ? { castShadows: false } : {}) });
       const material = c.second ? 2 : undefined, skinned = c.skinned === true;
       const hooked = await render(
-        tier, content({ ...c.flag, hook: c.hook.name, ...c.hooked }, { y: 0, ...(c.user ? { user: c.user } : {}) }, c.second && { ...c.flag, hook: c.hook.name, ...c.second.hooked }, skinned),
+        tier, content({ ...c.flag, hook: c.hook.name, ...c.hooked }, { y: 0, ...(c.user ? { user: c.user } : {}) }, c.second && { ...c.flag, hook: c.hook.name, ...c.second.hooked }, skinned, c.mesh),
         { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser, { material, frame: c.frame, skinned },
       );
       check(`${tier}: ${c.name}: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
       const hookedDraws = draws;
       const plain = await render(
-        tier, content(c.plain, at(c.y(FRAMES * FIXED_DT)), c.second && { ...c.plain, ...c.second.plain }, skinned), {}, c.dynamicY ?? c.y, at(0), undefined, { material, skinned },
+        tier, content(c.plain, at(c.y(FRAMES * FIXED_DT)), c.second && { ...c.plain, ...c.second.plain }, skinned, c.plainMesh),
+        c.plainHook ? { hooks: [c.plainHook] } : {}, c.dynamicY ?? c.y, at(0), undefined, { material, skinned },
       );
       const d = diffImages(hooked, plain, W);
       check(`${tier}: ${c.name}`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });

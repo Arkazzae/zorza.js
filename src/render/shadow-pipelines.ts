@@ -30,7 +30,7 @@ import {
   type ForwardPipelines,
 } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
-import { hookDepthWgsl, type HookDef } from './hooks.ts';
+import { hookDepthWgsl, hookStreamLayout, type HookDef } from './hooks.ts';
 
 const VERTEX = 1;
 
@@ -83,6 +83,7 @@ const DEPTH_STATE: GPUDepthStencilState = {
  */
 function depthJobs(
   cache: PipelineCache, module: GPUShaderModule, layout: GPUPipelineLayout, suffix: string, from: number, to: number, nameSuffix = suffix,
+  stream: GPUVertexBufferLayout | null = null,
 ): Promise<GPURenderPipeline>[] {
   const distinct = new Map<string, Promise<GPURenderPipeline>>();
   const jobs: Promise<GPURenderPipeline>[] = [];
@@ -99,7 +100,7 @@ function depthJobs(
         layout,
         vertex: {
           module, entryPoint: (skinned ? 'vs_depth_skinned' : 'vs_depth_static') + (suffix ? `_${suffix}` : ''),
-          buffers: [vertexBufferLayout(skinned ? 'skinned' : 'static')],
+          buffers: stream === null ? [vertexBufferLayout(skinned ? 'skinned' : 'static')] : [vertexBufferLayout(skinned ? 'skinned' : 'static'), stream],
         },
         fragment: mask ? { module, entryPoint: 'fs_depth_mask', targets: [] } : undefined,
         primitive: { topology: 'triangle-list', frontFace: 'ccw', cullMode: 'none' },
@@ -158,7 +159,8 @@ export function ensureShadowHook(sp: ShadowPipelines, def: HookDef): Promise<voi
       const layout = pipelineLayout(sp.cache, params ? 'shadow.depth.hook' : 'shadow.depth', [
         sp.viewLayout, params ? materialLayoutFor(sp.forward, GROUP_HOOK) : sp.forward.materialLayout, sp.forward.drawLayout,
       ]);
-      const jobs = depthJobs(sp.cache, module, layout, '', 0, BASE_VARIANTS, `hook-${def.name}`);
+      // A hook that reads mesh vertex attributes takes its stream at slot 1, as its forward pipelines do.
+      const jobs = depthJobs(sp.cache, module, layout, '', 0, BASE_VARIANTS, `hook-${def.name}`, def.attributes.length > 0 ? hookStreamLayout(def) : null);
       ready = Promise.all(jobs).then(pipelines => { sp.hookDepth.set(def.id, pipelines); });
     }
     sp.hookReady.set(def.id, ready);
