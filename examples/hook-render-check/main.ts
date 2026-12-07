@@ -28,7 +28,8 @@
 //   skinned attributes  the attributes case with the dynamic flag skinned, not first in the skinned layout;
 //   texture lift  a vertex hook sampling a texture of the material's (textureSampleLevel) for its lift;
 //   texture colour  a surface hook sampling one for the colour, against it as the base colour texture;
-//   texture cap  five hook textures on a specular material, the fragment stage's 16 with the engine's 11.
+//   texture cap  five hook textures on a specular material, the fragment stage's 16 with the engine's 11;
+//   unlit surface  a surface hook on an unlit material, against its factor halved.
 // And a hooked static an edit adds to an editable scene (renderEdited), against it placed at build. And the instance fields scene (renderFields): fields wider than three floats set at placement, by setField, through
 // the bulk view and back to their defaults on a reused slot, across the set's growth, against placements and tints.
 // And two dynamic flags on the two materials of the `params` hook must be as many draws as two of one plain material.
@@ -342,6 +343,11 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
       castShadows: true, textures: ['tint'],
     },
     hooked: { hookTextures: { tint: 2 } },
+  },
+  {
+    // A surface hook on an unlit material (KHR_materials_unlit): the colour it draws, against the factor halved.
+    name: 'unlit surface', flag: { unlit: true }, plain: { unlit: true, baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    hook: { name: 'unlitHalf', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }', castShadows: true },
   },
   {
     // Five hook textures on a specular material: 11 of the engine's and 5 of the hook's, the 16 a fragment stage may
