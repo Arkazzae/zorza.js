@@ -144,6 +144,13 @@ test('webgpu: a plan with a field the backend does not apply yet is refused by n
     assert.equal((fake.created.texture ?? 0) - textures, 0);
     assert.equal(gpu.textures.length, 1);
     edit.abort();
+    // An editable texture keeps its size on every tier, which this slice does not do yet. (Index 1 stays dead: the
+    // edit given up above reserved it.)
+    const editable = scene.edit();
+    editable.addTextures([{ ...pixels('canvas', 4), editable: true } as unknown as TextureDesc]);
+    await assert.rejects(editable.commit(), /scene edit: texture 2 \(canvas\) is editable, which is not applied yet/);
+    assert.equal((fake.created.texture ?? 0) - textures, 0);
+    editable.abort();
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {

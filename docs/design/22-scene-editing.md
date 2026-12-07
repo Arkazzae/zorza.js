@@ -91,6 +91,11 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
   - Texture replacements and region writes (`writeTextures` with `refreshMipRegion`).
 - Each backend's applier tests check the engine's side of the publish path too, as `test/render/edit-textures.test.ts` does on WebGPU: an edit publishes on the next `engine.frame` after its prepare resolves and not before, `scene.destroy()` with a prepared edit frees what it made, and the report's `uploadBytes` equals what the prepare uploaded.
 - Slicing a commit's CPU work between frames within `budgetMs` (E1): prepares run as one task today.
+- Editable textures (`editable: true`) keep their size on every tier; until region writes are applied, an edit that adds one is refused by name.
+
+## Rejected for the appliers
+
+- **Building the edited scene afresh in prepare and swapping it in at publish**, even as a first step. It would pass the equivalence tests and miss the reason for editing: a rebuild holds two scenes at peak (100.7 MiB against 66.5 MiB in the measured shape), uploads the whole content again, which the streamer would count against its per-update budget on every level, and gives the WebGL 2 applier no table changes to reuse. The appliers instead run the build's functions (`planStatics`, `createMeshArena`, `buildStaticWorld`, `recordShadowBundles`) on what a plan touches, as the commit measurements above did; a fresh build is only the tests' oracle.
 - A material an edit adds cannot name a portable hook yet: the scene's registered hooks are resolved at build only. Device-dependent checks (a texture's size for the tier, a block format the device lacks) wait for the backend's prepare.
 - Export `SceneEdit`, `EditReport` and the commit options from the package entry, with the API reference, once an applier publishes.
 
