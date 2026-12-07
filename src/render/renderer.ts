@@ -63,7 +63,7 @@ import {
 } from './forward-pass.ts';
 import { executeOutputPass, initOutputPass, resizeOutputPass, screenOutputPipeline, type OutputPass, type ScreenOutput } from './output-pass.ts';
 import {
-  checkScreenHookCompiles, checkScreenHookDesc, sameScreenHook, screenParamValues, type ScreenHookDef, type ScreenHookDesc, type ScreenParamValues,
+  checkScreenHookCompiles, checkScreenHookDesc, screenHookOf, screenParamValues, type ScreenHookDef, type ScreenHookDesc, type ScreenParamValues,
 } from './screen-hooks.ts';
 import outputWgsl, { OUTPUT_TRANSPARENT_WGSL } from '../../shaders/output.wgsl.ts';
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
@@ -1080,28 +1080,19 @@ function screenEngineNames(): Set<string> {
 
 /**
  * A scene's screen hook (SceneOptions.screen): checked by the portable subset and compiled on the device the first
- * time its name is given, then kept by name for the engine's life (its pipelines are cached by name); a name given
- * again must bring the same hook. One refused keeps no name.
+ * time its name is given, then kept by name for the engine's life (its pipelines are cached by name), 64 at most; a
+ * name given again must bring the same hook. One refused keeps no name.
  */
 async function registerScreenHook(r: Renderer, desc: ScreenHookDesc, fogSpace: string | null): Promise<ScreenHookDef> {
   const checked = checkScreenHookDesc(desc, screenEngineNames());
   if (checked.grade && fogSpace === 'srgb') {
     fail(`screen hook ${checked.name}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
   }
-  const known = (): ScreenHookDef | null => {
-    const k = r.screenHooks.get(checked.name);
-    if (k === undefined) return null;
-    if (!sameScreenHook(k, checked)) fail(`screen hook ${checked.name}: another scene registered this name with other source or parameters; screen hooks keep their name for the engine's life`);
-    return k;
-  };
-  const before = known();
+  const before = screenHookOf(r.screenHooks, checked, false);
   if (before !== null) return before;
   await checkScreenHookCompiles(r.device, checked);
   // A scene loading beside this one may have registered the name meanwhile.
-  const after = known();
-  if (after !== null) return after;
-  r.screenHooks.set(checked.name, checked);
-  return checked;
+  return screenHookOf(r.screenHooks, checked, true)!;
 }
 
 /** The names the forward and depth modules declare, which a hook's own may not take (hooks.ts checkHookDesc). */

@@ -27,6 +27,8 @@ import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType
 
 /** Floats a screen hook's parameters take at most: one uniform block of four vec4f. */
 export const SCREEN_PARAM_FLOATS = 16;
+/** Screen hooks an engine registers at most in its life: each keeps an output pipeline for that life. */
+export const MAX_SCREEN_HOOKS = 64;
 
 export interface ScreenHookDesc {
   /** Unique in the engine among screen hooks: another scene may give it only with the same source and parameters. */
@@ -116,6 +118,22 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
 /** Whether two descriptions of one name make the same hook (a name keeps its hook for the engine's life). */
 export function sameScreenHook(a: ScreenHookDef, b: ScreenHookDef): boolean {
   return a.wgsl === b.wgsl && a.params.length === b.params.length && a.params.every((p, i) => p.name === b.params[i].name && p.type === b.params[i].type);
+}
+
+/**
+ * The engine's screen hook of `checked`'s name: the one registered before, which must be the same hook, or, for a new
+ * name, `checked` once `add` registers it (null before). A new name past MAX_SCREEN_HOOKS is refused.
+ */
+export function screenHookOf(registry: Map<string, ScreenHookDef>, checked: ScreenHookDef, add: boolean): ScreenHookDef | null {
+  const known = registry.get(checked.name);
+  if (known !== undefined) {
+    if (!sameScreenHook(known, checked)) fail(`screen hook ${checked.name}: another scene registered this name with other source or parameters; screen hooks keep their name for the engine's life`);
+    return known;
+  }
+  if (registry.size >= MAX_SCREEN_HOOKS) fail(`screen hook ${checked.name}: an engine registers at most ${MAX_SCREEN_HOOKS} screen hooks in its life`);
+  if (!add) return null;
+  registry.set(checked.name, checked);
+  return checked;
 }
 
 /**

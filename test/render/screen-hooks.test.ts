@@ -11,7 +11,8 @@ import type { MaterialDesc, MeshDesc } from '../../src/render/content-types.ts';
 import { hookGlsl } from '../../src/render/gl/wgsl-glsl.ts';
 import { engineModuleNames } from '../../src/render/hooks.ts';
 import {
-  checkScreenHookDesc, composeScreenHook, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, screenParamValues, setScreenParam, type ScreenHookDesc,
+  checkScreenHookDesc, composeScreenHook, MAX_SCREEN_HOOKS, OUTPUT_BLOOM_TAP, OUTPUT_DOF_TAP, screenHookOf, screenParamValues, setScreenParam,
+  type ScreenHookDef, type ScreenHookDesc,
 } from '../../src/render/screen-hooks.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -101,6 +102,20 @@ test('the stages translate to GLSL ES 3.00 for WebGL 2', () => {
   assert.match(glsl, /vec3 grade\(ScreenHookIn c, vec3 hdr\)/);
   assert.match(glsl, /sceneColorAt\(c\.params\.centre\)/);
   assert.ok(!glsl.includes('struct ScreenHookIn'), 'the environment is the engine\'s to declare');
+});
+
+test('an engine keeps 64 screen hook names for its life; a known name returns its hook, another source is refused', () => {
+  const registry = new Map<string, ScreenHookDef>();
+  const def = (name: string, wgsl = IDENTITY.wgsl): ScreenHookDef => checkScreenHookDesc({ name, wgsl }, NAMES);
+  const first = def('h0');
+  assert.equal(screenHookOf(registry, first, false), null);
+  assert.equal(registry.size, 0, 'a lookup registers nothing');
+  assert.equal(screenHookOf(registry, first, true), first);
+  for (let k = 1; k < MAX_SCREEN_HOOKS; k++) screenHookOf(registry, def(`h${k}`), true);
+  assert.equal(registry.size, 64);
+  assert.equal(screenHookOf(registry, def('h0'), false), first);
+  assert.throws(() => screenHookOf(registry, def('h0', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr; }'), false), /keep their name for the engine's life/);
+  assert.throws(() => screenHookOf(registry, def('h64'), false), /at most 64 screen hooks in its life/);
 });
 
 test('screenParams start the values; setScreenParam writes one and marks the block', () => {
