@@ -56,8 +56,9 @@ if (streamer.stats.loadsStarted !== settled.loadsStarted || streamer.stats.publi
 // Loads never stop in a streaming game. What the actions make (abort controllers, promises) must stay out of update's
 // optimised code: embedded there, the collection after a burst of loads and swaps frees them and V8 throws the code away
 // ("embedded weak objects cleared"). So after each burst, V8's own status for update must still say TurboFan code
-// across the collection. The bytes of the frames after the collection cannot tell: the allocation buffer a collection
-// hands out counts in whole (256 KiB over 2,000 frames is 131 B a frame), so whether a window takes one or two decides.
+// across the collection. The bytes of 2,000 frames after a collection could not tell: V8's allocation counter moved
+// by 131 B a frame with or without update, and by up to 120 B more with it in some runs under load, while V8's traces
+// showed the same code and the heap profiler no allocation of update's in both kinds of run.
 const status = new Function('f', 'return %GetOptimizationStatus(f)') as (f: unknown) => number;
 // V8 14's OptimizationStatus bits.
 const TURBOFANNED = 1 << 5, MARKED_FOR_DEOPTIMIZATION = 1 << 13;
