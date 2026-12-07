@@ -10,12 +10,13 @@
 // gl/shadows.ts and shadow-views.ts chose, with the WebGPU depth state), sampled by the forward programs at
 // UNIT_SHADOW. The scene is drawn at the render scale (the tier's largest, PostSettings.renderScale, or dynamic
 // resolution on the frame-time controller) into the bottom-left of targets allocated at the largest one. The output
-// pass reads the post uniform WebGPU's reads and draws its upscaling tap with sharpening, the bloom mix, auto exposure,
-// vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the bloom chain and metering
-// (gl/bloom.ts), which need float colour targets. A transparent canvas (GlBackendOptions) clears the scene to alpha 0
-// and takes the output pass's premultiplied variant. Not drawn yet, and refused or reported instead of drawn wrongly:
-// custom environments, lightmaps, fog, particles, glass and depth of field, and bloom and auto exposure without
-// EXT_color_buffer_float, each post setting reported once when a game turns it on.
+// pass reads the post uniform WebGPU's reads and draws its upscaling tap with sharpening, depth of field, the bloom
+// mix, auto exposure, vignette, colour LUT, grain, dither and debug ramp (shaders/gl/output.glsl.ts), after the depth
+// of field passes (gl/dof.ts) and the bloom chain and metering (gl/bloom.ts), which need float colour targets. A
+// transparent canvas (GlBackendOptions) clears the scene to alpha 0 and takes the output pass's premultiplied variant.
+// Not drawn yet, and refused or reported instead of drawn wrongly: custom environments, lightmaps, fog, particles and
+// glass, and depth of field, bloom and auto exposure without EXT_color_buffer_float, each post setting reported once
+// when a game turns it on.
 
 import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
@@ -45,7 +46,7 @@ import { allocatedSize, clampDynRes, createDynRes, dynResFrame, fixedRenderScale
 import { checkColorLut, LUT_DEFAULT_SIZE, neutralLut, type ColorLut } from '../post-lut.ts';
 import {
   createPostFrame, createPostSettings, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN,
-  FLAG_VIGNETTE, POST_FLOATS, PostStruct,
+  FLAG_DOF, FLAG_VIGNETTE, POST_FLOATS, PostStruct,
   settingsFlags,
   toneMapperId, writePostUniforms, type PostSettings,
 } from '../post-settings.ts';
@@ -55,6 +56,7 @@ import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../shadow-views.ts';
 import { createStats, createStatsHistory, recordFrame } from '../stats.ts';
 import { createGlStudio, prepareGlAmbient, type GlStudio } from './environment.ts';
 import { createGlBloom, deleteGlBloom, drawGlBloom, fitGlBloom, type GlBloom } from './bloom.ts';
+import { createGlDof, deleteGlDof, drawGlDof, fitGlDof, type GlDof } from './dof.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import { bindVao, buildGlScene, type GlRenderScene, type GlSceneHost } from './scene.ts';
 import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
@@ -71,8 +73,7 @@ const REFUSED = 'which the WebGL 2 renderer does not draw yet; use the WebGPU ba
 /** A post setting the renderer cannot apply, how to tell it is on, and the report naming it (once). */
 type UnusedPost = readonly [test: (p: PostSettings) => boolean, report: string];
 
-const NOT_DRAWN = 'is not drawn by the WebGL 2 renderer yet; the setting has no effect';
-/** Bloom and auto exposure draw into float targets: without them they are reported instead. */
+/** Depth of field, bloom and auto exposure draw into float targets: without them they are reported instead. */
 const NEEDS_FLOAT = 'needs float colour targets (EXT_color_buffer_float), which this WebGL 2 context does not offer; the setting has no effect';
 
 /** The output pass's effects that WebGL 2 draws (post-settings.ts FLAG_*) with or without the bloom chain; the others stay clear. */
@@ -84,6 +85,7 @@ const GL_POST_FLAGS = FLAG_SHARPEN | FLAG_VIGNETTE | FLAG_LUT | FLAG_GRAIN | FLA
 const UNIT_LUT = FORWARD_UNITS;
 const UNIT_BLOOM = FORWARD_UNITS + 1;
 const UNIT_EXPOSURE = FORWARD_UNITS + 2;
+const UNIT_DOF = FORWARD_UNITS + 3;
 
 /**
  * The scene target: colour and depth at the drawing buffer's size × the tier's largest render scale (targets.ts
@@ -112,7 +114,7 @@ function checkLimits(gl: WebGL2RenderingContext): void {
   };
   limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS);
   limit('MAX_TEXTURE_IMAGE_UNITS', FORWARD_UNITS - UNIT_MATERIALS);
-  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', UNIT_EXPOSURE + 1);
+  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', UNIT_DOF + 1);
   limit('MAX_UNIFORM_BLOCK_SIZE', FrameStruct.size);
 }
 
@@ -140,6 +142,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
   let lutSampler: WebGLSampler | null = null, sceneSampler: WebGLSampler | null = null, bloom: GlBloom | null = null;
+  let dof: GlDof | null = null;
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -156,8 +159,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     }
     deleteGlPrograms(programs, record.lost);
     if (bloom !== null) deleteGlBloom(bloom, record.lost);
+    if (dof !== null) deleteGlDof(dof, record.lost);
     samplers.clear();
     drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null; sceneSampler = null; bloom = null;
+    dof = null;
   }
 
   try {
@@ -175,6 +180,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     gl.uniform1i(gl.getUniformLocation(output, 'lutTex'), UNIT_LUT);
     gl.uniform1i(gl.getUniformLocation(output, 'bloomTex'), UNIT_BLOOM);
     gl.uniform1i(gl.getUniformLocation(output, 'exposureState'), UNIT_EXPOSURE);
+    gl.uniform1i(gl.getUniformLocation(output, 'dofTex'), UNIT_DOF);
     gl.uniformBlockBinding(output, gl.getUniformBlockIndex(output, 'Frame'), FRAME_BINDING);
     gl.uniformBlockBinding(output, gl.getUniformBlockIndex(output, PostStruct.name), POST_BINDING);
     gl.useProgram(null);
@@ -227,10 +233,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
     let scale = maxScale, dynresOn = false;
     // Bloom and auto exposure (post-chain.ts): programs linked now, the chain allocated the first frame either is on.
     bloom = floatColor && knobs.bloomMips > 0 ? createGlBloom(gl, knobs.bloomMips, knobs.bloomDivisor, transparent) : null;
-    const postFlags = GL_POST_FLAGS | (bloom !== null ? FLAG_BLOOM | FLAG_AUTO_EXPOSURE : 0);
+    // Depth of field (post-chain.ts): where the tier allows it, as on WebGPU, and with float colour targets.
+    dof = floatColor && knobs.depthOfField ? createGlDof(gl) : null;
+    const postFlags = GL_POST_FLAGS | (bloom !== null ? FLAG_BLOOM | FLAG_AUTO_EXPOSURE : 0) | (dof !== null ? FLAG_DOF : 0);
     let exposureWasOn = false;
-    const unusedPost: UnusedPost[] = [[p => p.depthOfField, `depth of field ${NOT_DRAWN}`]];
-    if (!floatColor) unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
+    const unusedPost: UnusedPost[] = [];
+    if (!floatColor) {
+      unusedPost.push([p => p.bloom > 0, `bloom ${NEEDS_FLOAT}`], [p => p.autoExposure, `auto exposure ${NEEDS_FLOAT}`]);
+      if (knobs.depthOfField) unusedPost.push([p => p.depthOfField, `depth of field ${NEEDS_FLOAT}`]);
+    }
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -544,14 +555,18 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       // The post uniform (post-chain.ts preparePost) with the effects the output pass draws on WebGL 2.
       let flags = settingsFlags(ps, rw < w || rh < h) & postFlags;
       if (lutNeutral) flags &= ~FLAG_LUT;
-      const bloomOn = (flags & FLAG_BLOOM) !== 0, exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0;
+      // Depth of field models a lens: an orthographic camera has none (post-chain.ts preparePost).
+      if (ortho) flags &= ~FLAG_DOF;
+      const bloomOn = (flags & FLAG_BLOOM) !== 0, exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0, dofOn = (flags & FLAG_DOF) !== 0;
       if (bloomOn || exposureOn) fitGlBloom(record, mem, bloom!, w, h, colorFormat, colorBytes);
+      if (dofOn) fitGlDof(record, mem, dof!, w, h, targets.width, targets.height);
       const pf = postFrame;
       pf.bloomWidth = bloom !== null ? bloom.width : 0; pf.bloomHeight = bloom !== null ? bloom.height : 0;
       pf.exposureReset = exposureOn && !exposureWasOn;
       exposureWasOn = exposureOn;
       pf.canvasWidth = w; pf.canvasHeight = h; pf.allocWidth = targets.width; pf.allocHeight = targets.height; pf.renderWidth = rw; pf.renderHeight = rh;
       pf.flags = flags; pf.lutSize = lut.width; pf.frame = t.frame; pf.dt = t.dt; pf.fovY = camera.fovY; pf.near = camera.near;
+      pf.dofSamples = knobs.dofSamples;
       writePostUniforms(postF32, postU32, ps, pf);
       gl.bindBuffer(gl.UNIFORM_BUFFER, postBuffer.handle);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, postF32, 0, POST_FLOATS);
@@ -603,12 +618,13 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
       gl.bindVertexArray(emptyVao);
+      const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
+      if (dofOn) drawGlDof(dof!, drawFbo!, targets.color!.handle, sceneSampler!, rw, rh, reps);
       if (bloomOn || exposureOn) {
-        const reps = Math.max(1, Math.min(64, ps.passRepeat | 0));
         drawGlBloom(bloom!, targets.color!.handle, sceneSampler!, bloomOn, exposureOn, Math.min(1, Math.max(0, ps.bloomRadius)), reps);
       }
 
-      // The output pass: the scene (upscaled and sharpened below full scale), the bloom mix, vignette, exposure (with
+      // The output pass: the scene (upscaled and sharpened below full scale), depth of field, the bloom mix, vignette, exposure (with
       // the automatic multiplier), tone mapping, sRGB encoding, the LUT, grain and dither into the canvas.
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, w, h);
@@ -626,6 +642,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         gl.activeTexture(gl.TEXTURE0 + UNIT_EXPOSURE);
         gl.bindTexture(gl.TEXTURE_2D, bloom.state[bloom.current].handle);
         gl.bindSampler(UNIT_EXPOSURE, null);
+      }
+      if (dof !== null && dof.textures.length > 0) {
+        gl.activeTexture(gl.TEXTURE0 + UNIT_DOF);
+        gl.bindTexture(gl.TEXTURE_2D, dof.textures[2].handle);
+        gl.bindSampler(UNIT_DOF, sceneSampler);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);

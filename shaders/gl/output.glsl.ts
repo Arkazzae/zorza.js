@@ -1,8 +1,7 @@
 // Output pass of the WebGL 2 renderer: shaders/output.wgsl.ts fs_output, read from the same post uniform block
 // (post-settings.ts PostStruct, written by writePostUniforms) and the frame block's exposure. The renderer sets the
-// effect flags it draws: the upscaling tap with its sharpening, auto exposure, the bloom mix, vignette, the colour LUT,
-// grain, dither and the debug ramp, in WebGPU's order. Depth of field is not drawn on WebGL 2 yet: its flag stays
-// clear, and the renderer reports the setting as unused.
+// effect flags it draws: the upscaling tap with its sharpening, auto exposure, depth of field, the bloom mix, vignette,
+// the colour LUT, grain, dither and the debug ramp, in WebGPU's order.
 //
 // Everything follows WebGPU's top-left convention: the full-screen triangle is fullscreen.wgsl.ts's, whose uv is (0, 0)
 // at the top-left of the canvas (GL clip y +1 is its top row as well), and the pixel position the grain and dither hash
@@ -86,6 +85,8 @@ uniform highp sampler3D lutTex;
 uniform highp sampler2D bloomTex;
 // Auto exposure state (gl/bloom.ts): one texel, y the exposure multiplier.
 uniform highp sampler2D exposureState;
+// Depth of field's half-resolution result (gl/dof.ts), premultiplied by its blend weight, filtered linearly.
+uniform highp sampler2D dofTex;
 ${TONEMAP_GLSL}
 in vec2 v_uv;
 layout(location = 0) out vec4 fragColor;
@@ -159,6 +160,15 @@ void main() {
   } else {
     vec2 tc = vec2(v_uv.x, 1.0 - v_uv.y) * post.sceneUv.xy;
     if ((flags & FLAG_SHARPEN) != 0u) { hdr = sharpenedTap(tc, expo); } else { hdr = sceneTap(tc); }
+  }
+  if ((flags & FLAG_DOF) != 0u) {
+    // 4 bilinear taps half a texel apart: a 3×3 tent over the half-resolution result (symmetric, so its rows turned
+    // over change nothing). Premultiplied, so averaging cannot leak colour.
+    vec2 o = 0.5 / vec2(textureSize(dofTex, 0));
+    vec2 u = vec2(v_uv.x, 1.0 - v_uv.y);
+    vec4 d = 0.25 * (textureLod(dofTex, u + vec2(-o.x, -o.y), 0.0) + textureLod(dofTex, u + vec2(o.x, -o.y), 0.0)
+      + textureLod(dofTex, u + vec2(-o.x, o.y), 0.0) + textureLod(dofTex, u + vec2(o.x, o.y), 0.0));
+    hdr = hdr * (1.0 - d.a) + d.rgb;
   }
   if ((flags & FLAG_BLOOM) != 0u) {
     hdr = mix(hdr, textureLod(bloomTex, vec2(v_uv.x, 1.0 - v_uv.y), 0.0).rgb, post.bloom.x);

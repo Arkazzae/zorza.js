@@ -1,5 +1,6 @@
 // The WebGL 2 output pass (src/render/gl/renderer.ts, shaders/gl/output.glsl.ts): the post uniform block WebGPU's output
-// pass reads, the effects WebGL 2 draws, the colour LUT, and the settings it reports as not drawn.
+// pass reads, the effects WebGL 2 draws (with bloom, auto exposure and depth of field), the colour LUT, and the settings
+// it reports as not drawn.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,8 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, generateLut, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import {
-  FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE, POST_FLOATS, PostStruct,
+  FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_DOF, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN, FLAG_VIGNETTE, POST_FLOATS,
+  PostStruct,
 } from '../../src/render/post-settings.ts';
 import { TONEMAP_AGX } from '../../src/render/post-tonemap.ts';
 import { f32Index } from '../../src/render/struct-layout.ts';
@@ -16,7 +18,7 @@ import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
 const P_MODE = f32Index(PostStruct, 'mode'), P_GRADE = f32Index(PostStruct, 'grade'), P_MISC = f32Index(PostStruct, 'misc');
 const P_SCENE_UV = f32Index(PostStruct, 'sceneUv'), P_SCENE_SIZE = f32Index(PostStruct, 'sceneSize');
-const P_BLOOM = f32Index(PostStruct, 'bloom'), P_EXPOSURE = f32Index(PostStruct, 'exposure');
+const P_BLOOM = f32Index(PostStruct, 'bloom'), P_EXPOSURE = f32Index(PostStruct, 'exposure'), P_DOF = f32Index(PostStruct, 'dof');
 
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content = (): SceneContent => ({ meshes: [panel], materials: [{ name: 'grey' }], statics: [{ mesh: 0, position: [0, 0, 0] }] });
@@ -47,7 +49,8 @@ test('webgl2 output: the program reads the frame and post blocks and the LUT on 
   assert.match(output[0], /layout\(std140\) uniform Post \{/);
   assert.match(output[0], /layout\(std140\) uniform Frame \{/);
   const units = fake.named('uniform1i').map(c => [(c[1] as { uniform: string }).uniform, c[2]]);
-  assert.deepEqual(units.filter(([name]) => name === 'sceneColor' || name === 'lutTex'), [['sceneColor', 0], ['lutTex', FORWARD_UNITS]]);
+  // The output program's (linked first; depth of field's prefilter reads the scene on unit 0 as well).
+  assert.deepEqual(units.filter(([name]) => name === 'sceneColor' || name === 'lutTex').slice(0, 2), [['sceneColor', 0], ['lutTex', FORWARD_UNITS]]);
   // Frame at 0 as in the forward programs, Post at 1.
   assert.deepEqual(fake.named('uniformBlockBinding').slice(0, 2).map(c => c[3]), [0, 1]);
 
@@ -72,7 +75,7 @@ test('webgl2 output: the program reads the frame and post blocks and the LUT on 
   assert.deepEqual([...fake.live].map(o => o.kind), []);
 });
 
-test('webgl2 output: the post block holds the effects WebGL 2 draws; the others are reported once and stay off', async () => {
+test('webgl2 output: the post block holds the effects WebGL 2 draws, with none reported on float targets', async () => {
   const { fake, engine, scene, camera, errors } = await start();
   engine.frame(scene, camera, 0);
   let { f, u } = postBlock(fake);
@@ -87,11 +90,11 @@ test('webgl2 output: the post block holds the effects WebGL 2 draws; the others 
   engine.frame(scene, camera, 32);
   ({ f, u } = postBlock(fake));
   // renderScale 0.5 upscales, so the default sharpening (0.5) applies.
-  assert.equal(u[P_MODE + 1], FLAG_BLOOM | FLAG_SHARPEN | FLAG_VIGNETTE | FLAG_GRAIN | FLAG_DITHER | FLAG_AUTO_EXPOSURE | FLAG_DEBUG_RAMP);
+  assert.equal(u[P_MODE + 1], FLAG_BLOOM | FLAG_SHARPEN | FLAG_VIGNETTE | FLAG_GRAIN | FLAG_DITHER | FLAG_AUTO_EXPOSURE | FLAG_DEBUG_RAMP | FLAG_DOF);
   assert.equal(u[P_MODE], TONEMAP_AGX);
   assert.equal(u[P_MODE + 2], 7, 'the grain seed');
   assert.deepEqual([...f.subarray(P_GRADE + 1, P_GRADE + 3)].map(v => Math.round(v * 100) / 100), [0.4, 0.05]);
-  assert.deepEqual(errors, ['engine.post: depth of field is not drawn by the WebGL 2 renderer yet; the setting has no effect']);
+  assert.deepEqual(errors, []);
   // A seed of −1 follows the frame.
   post.grainSeed = -1;
   engine.frame(scene, camera, 48);
@@ -256,6 +259,82 @@ test('webgl2 auto exposure: meters the smallest level into the other 1×1 state,
   assert.notEqual(passes[0].read, passes[1].read, 'and so does the state read');
   assert.equal(passes[0].read, passes[2].read);
   engine.destroy();
+});
+
+test('webgl2 depth of field: the scene depth blitted to a texture, three half-resolution passes, the output blends the result', async () => {
+  const { fake, canvas, engine, scene, camera, errors } = await start();
+  const gl = fake.gl;
+  const units = fake.named('uniform1i').map(c => [(c[1] as { uniform: string }).uniform, c[2]]);
+  assert.deepEqual(units.filter(([name]) => name === 'dofTex' || name === 'sceneDepth' || name === 'tileTex'), [['dofTex', FORWARD_UNITS + 3], ['sceneDepth', 1], ['tileTex', 1]]);
+  engine.frame(scene, camera, 0);
+  const bytesBefore = engine.stats.targetBytes;
+  engine.post.depthOfField = true; engine.post.renderScale = 0.75;
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 8);
+  // The copy at the scene target's size (high: 64 × 48 at scale 1), then 32 × 24 colour and CoC, 2 × 2 tiles, the result.
+  const storage = fake.named('texStorage2D').map(c => [c[3], c[4], c[5]]);
+  assert.deepEqual(storage, [[gl.DEPTH_COMPONENT32F, 64, 48], [gl.RGBA16F, 32, 24], [gl.R16F, 2, 2], [gl.RGBA16F, 32, 24]]);
+  assert.equal(engine.stats.targetBytes, bytesBefore + 64 * 48 * 4 + 32 * 24 * 8 * 2 + 2 * 2 * 2);
+  // Depth is not filterable: the copy reads with texelFetch and NEAREST, or it would be incomplete.
+  assert.ok(fake.named('texParameteri').some(c => c[2] === gl.TEXTURE_MIN_FILTER && c[3] === gl.NEAREST));
+  // The MSAA colour resolve, then the depth over the same rendered 48 × 36, nearest.
+  assert.deepEqual(fake.named('blitFramebuffer').map(c => c.slice(1)), [
+    [0, 0, 48, 36, 0, 0, 48, 36, gl.COLOR_BUFFER_BIT, gl.NEAREST], [0, 0, 48, 36, 0, 0, 48, 36, gl.DEPTH_BUFFER_BIT, gl.NEAREST],
+  ]);
+  const viewports = fake.named('viewport').map(c => c.slice(3));
+  assert.deepEqual(viewports.slice(-4), [[32, 24], [2, 2], [32, 24], [64, 48]], 'prefilter, tiles, gather, then the output');
+  assert.equal(fake.named('drawArrays').length, 3 + 1);
+  const { f, u } = postBlock(fake);
+  assert.equal(u[P_MODE + 1] & FLAG_DOF, FLAG_DOF);
+  assert.equal(u[P_MODE + 3], 32, 'the high tier\'s samples');
+  assert.ok(f[P_DOF] > 0 && f[P_DOF + 2] >= 1, 'the lens: K and the largest radius');
+  // The output binds the result where its dofTex reads it.
+  const draw = fake.calls.findLastIndex(c => c[0] === 'drawArrays');
+  const unit = fake.calls.findLastIndex((c, i) => i < draw && c[0] === 'activeTexture' && c[1] === gl.TEXTURE0 + FORWARD_UNITS + 3);
+  assert.ok(unit > 0 && fake.calls.slice(unit, draw).some(c => c[0] === 'bindTexture'));
+  // An orthographic camera has no lens: no passes, and the flag stays clear.
+  const ortho = engine.createCamera({ projection: 'orthographic', height: 4, near: 0.5, far: 20 });
+  lookAt(ortho, 0, 0, 5, 0, 0, 0);
+  fake.calls.length = 0;
+  engine.frame(scene, ortho, 16);
+  assert.equal(postBlock(fake).u[P_MODE + 1] & FLAG_DOF, 0);
+  assert.equal(fake.named('drawArrays').length, 1);
+  // A resize reallocates on the next frame; the copy follows the scene target.
+  canvas.width = 32; canvas.height = 24;
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 24);
+  assert.deepEqual(fake.named('texStorage2D').map(c => [c[3], c[4], c[5]]).filter(c => c[0] !== gl.RGBA16F || c[1] !== 32),
+    [[gl.DEPTH_COMPONENT32F, 32, 24], [gl.RGBA16F, 16, 12], [gl.R16F, 1, 1], [gl.RGBA16F, 16, 12]]);
+  assert.deepEqual(errors, []);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+  assert.deepEqual([...fake.live].map(o => o.kind), []);
+});
+
+test('webgl2 depth of field: off below the high tier as on WebGPU, and reported without EXT_color_buffer_float', async () => {
+  const dofPrograms = (fake: FakeGl): number => fake.named('shaderSource').filter(c => (c[2] as string).includes('GOLDEN_ANGLE')).length;
+  {
+    const { fake, engine, scene, camera, errors } = await start('low');
+    assert.equal(dofPrograms(fake), 0);
+    engine.post.depthOfField = true;
+    engine.frame(scene, camera, 0);
+    assert.equal(postBlock(fake).u[P_MODE + 1] & FLAG_DOF, 0);
+    assert.deepEqual(errors, [], 'the tier turns it off silently, as WebGPU\'s does');
+    engine.destroy();
+  }
+  {
+    const { fake, engine, scene, camera, errors } = await start('high', ['EXT_color_buffer_float']);
+    assert.equal(dofPrograms(fake), 0);
+    engine.post.depthOfField = true;
+    engine.frame(scene, camera, 0);
+    engine.frame(scene, camera, 16);
+    assert.equal(postBlock(fake).u[P_MODE + 1] & FLAG_DOF, 0);
+    assert.equal(fake.named('blitFramebuffer').filter(c => c[9] === fake.gl.DEPTH_BUFFER_BIT).length, 0);
+    assert.deepEqual(errors, [
+      'engine.post: depth of field needs float colour targets (EXT_color_buffer_float), which this WebGL 2 context does not offer; the setting has no effect',
+    ]);
+    engine.destroy();
+  }
 });
 
 test('webgl2 bloom without EXT_color_buffer_float: reported once, nothing linked or drawn for it', async () => {

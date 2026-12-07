@@ -122,6 +122,12 @@ export const DOF_MAX_RADIUS = 32;
 /** Depth-of-field tile edge in half-resolution pixels (near-field reach is found per tile). */
 export const DOF_TILE = 16;
 
+/** Depth of field's half-resolution and tile sizes for a canvas (both backends). */
+export function dofSizes(canvasWidth: number, canvasHeight: number): { half: [number, number]; tiles: [number, number] } {
+  const hw = Math.max(1, Math.floor(canvasWidth / 2)), hh = Math.max(1, Math.floor(canvasHeight / 2));
+  return { half: [hw, hh], tiles: [Math.ceil(hw / DOF_TILE), Math.ceil(hh / DOF_TILE)] };
+}
+
 export const PostStruct = defineStruct('Post', [
   // xy: scene uv scale (rendered sub-rectangle / allocated size, per axis); zw: largest scene uv
   // to sample (centre of the last rendered texel; 1 when the whole target is rendered)

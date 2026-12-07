@@ -7,7 +7,9 @@
 import dofWgsl from '../../shaders/post-dof.wgsl.ts';
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
-import { DOF_TILE } from './post-settings.ts';
+import { dofSizes } from './post-settings.ts';
+
+export { dofSizes };
 
 const FRAGMENT = 2;
 const COC_FORMAT: GPUTextureFormat = 'rgba16float';
@@ -64,12 +66,6 @@ export async function initDofPass(cache: PipelineCache, postBuffer: GPUBuffer): 
     canvasWidth: 0, canvasHeight: 0, textures: [null, null, null], descs: [null, null, null], resultView: null,
     passes: [], groups: [], sceneView: null, depthView: null,
   };
-}
-
-/** Half-resolution and tile sizes for a canvas. */
-export function dofSizes(canvasWidth: number, canvasHeight: number): { half: [number, number]; tiles: [number, number] } {
-  const hw = Math.max(1, Math.floor(canvasWidth / 2)), hh = Math.max(1, Math.floor(canvasHeight / 2));
-  return { half: [hw, hh], tiles: [Math.ceil(hw / DOF_TILE), Math.ceil(hh / DOF_TILE)] };
 }
 
 /** (Re)allocates for a canvas size and rebinds the scene colour and depth. Resize/enable time only. */
