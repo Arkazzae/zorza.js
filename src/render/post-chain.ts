@@ -169,11 +169,12 @@ export function setColorLut(device: GPUDevice, mem: GpuMemory, chain: PostChain,
 /**
  * Per frame, before encoding: chooses the render scale (dynamic resolution), sets the rendered
  * sub-rectangle, allocates what newly enabled effects need, and uploads the post uniform.
- * `frameMs` is the last wall-clock frame interval (fallback controller input).
+ * `frameMs` is the last wall-clock frame interval (fallback controller input). Depth of field models a lens
+ * (its circle of confusion grows with 1 / distance): an `orthographic` camera has none, so it is skipped.
  */
 export function preparePost(
   device: GPUDevice, mem: GpuMemory, chain: PostChain, t: RenderTargets, timer: GpuTimer,
-  fovY: number, near: number, dt: number, frameIndex: number, frameMs: number, displayColor = false,
+  fovY: number, near: number, dt: number, frameIndex: number, frameMs: number, displayColor = false, orthographic = false,
 ): void {
   const s = chain.settings, cfg = chain.dynresConfig, st = chain.dynres;
   const canvasW = t.canvasWidth, canvasH = t.canvasHeight;
@@ -212,7 +213,7 @@ export function preparePost(
   if (displayColor) flags = (flags & ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) | FLAG_DISPLAY_COLOR;
   if (chain.lutNeutral) flags &= ~FLAG_LUT;
   if (!chain.bloom) flags &= ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE);
-  if (!chain.dof || !t.depthReadable) flags &= ~FLAG_DOF;
+  if (!chain.dof || !t.depthReadable || orthographic) flags &= ~FLAG_DOF;
 
   if ((flags & (FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) !== 0) {
     const bloom = chain.bloom!;

@@ -624,6 +624,8 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
   let spawnedCount = 0, dropped = 0, uploadBytes = 0, sorted = 0, drawn = 0, triangles = 0, wantsDepth = false;
   st.drawN = 0;
   const planes = camera.planes, cx = camera.position[0], cy = camera.position[1], cz = camera.position[2];
+  // Emitters sort by distance from the eye, or along the view axis under the orthographic projection.
+  const ortho = camera.proj[15] !== 0, ax = -camera.view[2], ay = -camera.view[6], az = -camera.view[10];
   for (let li = st.listCount - 1; li >= 0; li--) {
     const slot = st.list[li];
     const k = st.kinds[st.kindOf[slot]];
@@ -704,7 +706,7 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
     if (drawCount === 0) continue;
     if (k.features.soft) wantsDepth = true;
     const mx = 0.5 * (x0 + x1) - cx, my = 0.5 * (y0 + y1) - cy, mz = 0.5 * (z0 + z1) - cz;
-    const dist = mx * mx + my * my + mz * mz;
+    const dist = ortho ? mx * ax + my * ay + mz * az : mx * mx + my * my + mz * mz;
     // Far to near: insertion among the few emitters in view.
     let j = st.drawN++;
     while (j > 0 && st.drawDist[j - 1] < dist) {
@@ -735,6 +737,9 @@ function sortEmitter(st: SystemState, slot: number, k: Kind, camera: Camera): nu
   const sorter = st.sorter!, keys = sorter.keys, values = sorter.values;
   const cap = k.capacity, base = st.localOf[slot] * cap, rec = st.records[k.index], bits = st.recordBits[k.index], spawnedAt = st.spawned[k.index];
   const cx = camera.position[0], cy = camera.position[1], cz = camera.position[2];
+  // Squared distance from the eye, or depth along the view axis under the orthographic projection (from 0 on:
+  // the key needs a non-negative float, and a particle behind the camera position is clipped anyway).
+  const ortho = camera.proj[15] !== 0, ax = -camera.view[2], ay = -camera.view[6], az = -camera.view[10];
   const io = st.io, now = st.now, lifeMin = k.lifeMin, lifeRange = k.lifeMax - k.lifeMin;
   let n = 0;
   // Integer loop over the window (its absolute counters are doubles): ring position from tail mod capacity on.
@@ -751,7 +756,7 @@ function sortEmitter(st: SystemState, slot: number, k: Kind, camera: Camera): nu
     particleMotionIo(io, k.motion);
     if (io[6] === 0) continue;
     const dx = io[0] - cx, dy = io[1] - cy, dz = io[2] - cz;
-    KEY_F[0] = dx * dx + dy * dy + dz * dz;
+    KEY_F[0] = ortho ? Math.max(0, dx * ax + dy * ay + dz * az) : dx * dx + dy * dy + dz * dz;
     // Far first: larger distances sort lower (the bits of a non-negative float rise with it).
     keys[n] = (0xffffffff - KEY_U[0]) >>> 0;
     values[n] = ring;

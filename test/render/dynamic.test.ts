@@ -125,6 +125,28 @@ test('dynamic set: culling, state sort, run merging into instanced draws, draw o
   assert.equal(set.triangles, 12 + 20 * 2 + 10 * 2);
 });
 
+test('dynamic set: under an orthographic camera blended items sort far to near along the view axis, not by distance from the eye', () => {
+  const { device } = fakeDevice();
+  const { arena, materials } = fakeContent();
+  const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, 2, 2);
+  // Eye at z = 10 looking along −Z. A: 12.53 m from the eye, 11 m deep; B: 12.5 m from the eye, 12.5 m deep.
+  const a = spawnDynamic(set, arena, materials, 1), b = spawnDynamic(set, arena, materials, 1);
+  set.transforms[a * 8] = 6; set.transforms[a * 8 + 2] = -1;
+  set.transforms[b * 8 + 2] = -2.5;
+  markDirty(set, a); markDirty(set, b);
+  const view = mat4.lookAt(mat4.create(), [0, 0, 10], [0, 0, 0], [0, 1, 0]);
+  const planes = mat4.frustumPlanes(new Float32Array(24), mat4.mul(mat4.create(), mat4.orthographicReverseZ(mat4.create(), -10, 10, -10, 10, 0.1, 100), view));
+  // Both opaque submeshes merge into one draw of two instances (order 0–1); the blended ones follow (2–3).
+  const blended = (): number[] => [set.drawOrder[2], set.drawOrder[3]];
+  const recordOf = (h: number): number => set.firstItem[h] + 1;
+  prepareDynamic(device, set, arena, planes, 0, 0, 10, false, 0, 0, -1);
+  assert.equal(set.visibleItems, 4);
+  assert.deepEqual(blended(), [recordOf(b), recordOf(a)], 'B is deeper: drawn first');
+  // By distance from the eye (perspective) A is the farther one.
+  prepareDynamic(device, set, arena, planes, 0, 0, 10);
+  assert.deepEqual(blended(), [recordOf(a), recordOf(b)]);
+});
+
 test('dynamic set: tint updates every record of the instance and uploads only that range', () => {
   const { device, writes } = fakeDevice();
   const { arena, materials } = fakeContent();

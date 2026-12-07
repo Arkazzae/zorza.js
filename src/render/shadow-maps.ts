@@ -457,30 +457,48 @@ function updateLocalPose(sys: ShadowSystem, e: LightEntry, lf: Float32Array): vo
   }
 }
 
-/** Cascades of the directional light: splits, fits, and re-fits only where a snapped key changed. */
+/**
+ * Cascades of the directional light: splits, fits, and re-fits only where a snapped key changed. Under perspective
+ * they cover [near, cascadeDistance]. Under the orthographic projection every slice has the same cross-section and
+ * the distance from the camera position says nothing about what is in view, so they cover the camera's own
+ * [near, far], narrowed to the depths where the static bounds lie.
+ */
 function updateCascades(sys: ShadowSystem, e: LightEntry, lf: Float32Array, camera: Camera, f: Float32Array): void {
   const o = e.light * LIGHT_FLOATS;
   const lx = lf[o + L_DIR], ly = lf[o + L_DIR + 1], lz = lf[o + L_DIR + 2];
   const n = e.count;
-  cascadeSplits(sys.splits, camera.near, sys.cascadeDistance, n, sys.cascadeLambda);
+  const w = sys.world!.bounds;
+  const view = camera.view;
+  const fx = -view[2], fy = -view[6], fz = -view[10];
+  const cp = camera.position;
+  const ortho = camera.proj[15] !== 0;
+  let start = camera.near, end = sys.cascadeDistance;
+  if (ortho) {
+    end = camera.far;
+    if (w[0] <= w[3]) {
+      // Depth range of the static bounds along the view axis: centre ± the half extents on |forward|.
+      const mid = ((w[0] + w[3]) * 0.5 - cp[0]) * fx + ((w[1] + w[4]) * 0.5 - cp[1]) * fy + ((w[2] + w[5]) * 0.5 - cp[2]) * fz;
+      const half = (w[3] - w[0]) * 0.5 * Math.abs(fx) + (w[4] - w[1]) * 0.5 * Math.abs(fy) + (w[5] - w[2]) * 0.5 * Math.abs(fz);
+      const a = Math.max(start, mid - half), b = Math.min(end, mid + half);
+      if (b > a) { start = a; end = b; }
+    }
+  }
+  cascadeSplits(sys.splits, start, end, n, sys.cascadeLambda);
   for (let c = 0; c < n; c++) f[F_CASCADE_SPLITS + c] = sys.splits[c];
   f[F_CASCADE_INFO] = n; f[F_CASCADE_INFO + 1] = sys.cascadeBlend;
   // Nearest point of the static bounds along the light (casters between the light and the slice).
-  const w = sys.world!.bounds;
   let sceneNear = Infinity;
   if (w[0] <= w[3]) {
     sceneNear = (lx >= 0 ? w[0] : w[3]) * lx + (ly >= 0 ? w[1] : w[4]) * ly + (lz >= 0 ? w[2] : w[5]) * lz - CASCADE_BACK_MARGIN;
   }
-  const view = camera.view;
-  const fx = -view[2], fy = -view[6], fz = -view[10];
-  const tanHalf = Math.tan(camera.fovY * 0.5);
-  const cp = camera.position;
-  let d0 = camera.near;
+  const tanHalf = ortho ? 0 : Math.tan(camera.fovY * 0.5);
+  const halfHeight = ortho ? camera.height * 0.5 : 0;
+  let d0 = start;
   for (let c = 0; c < n; c++) {
     const v = e.first + c, fit = sys.fits[c];
     const d1 = sys.splits[c];
     const fo = sys.fitOffset;
-    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, d0, d1, lx, ly, lz, sys.size[v], sceneNear, sys.snapCascades);
+    fitCascade(fit, cp[0] + fo[0], cp[1] + fo[1], cp[2] + fo[2], fx, fy, fz, tanHalf, camera.aspect, d0, d1, lx, ly, lz, sys.size[v], sceneNear, sys.snapCascades, halfHeight);
     d0 = d1;
     const p = sys.pose, b = v * POSE, k = fit.key;
     if (p[b + 9] === 1 && k[0] === p[b] && k[1] === p[b + 1] && k[2] === p[b + 2] && k[3] === p[b + 3] && k[4] === p[b + 4]

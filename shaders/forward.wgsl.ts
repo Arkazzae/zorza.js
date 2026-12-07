@@ -240,13 +240,13 @@ fn sampleSurface(in: VsOut, front: bool) -> Surface {
 
 // Local light walk: the flat list, or, when frame.clusterDims.w is set, the
 // froxel of this fragment (cluster-grid.ts): tile from the pixel position,
-// slice from the view depth (near / z with the infinite reverse-Z projection).
+// slice from the view depth (eyeDepth: near / z under perspective).
 // Both walks visit lights in ascending index order, so they sum identically.
 fn lightRange(clip: vec4f) -> vec2u {
   if (frame.clusterDims.w == 0u) { return vec2u(0u, frame.counts.x); }
   let dims = frame.clusterDims.xyz;
   let tile = min(vec2u(clip.xy * vec2f(dims.xy) * frame.viewport.zw), dims.xy - 1u);
-  let depth = frame.camera.w / clip.z;
+  let depth = eyeDepth(clip.z);
   let slice = u32(clamp(floor(log2(depth) * frame.clusterDepth.y + frame.clusterDepth.z), 0.0, f32(dims.z - 1u)));
   return clusterGrid[(slice * dims.y + tile.y) * dims.x + tile.x];
 }
@@ -303,7 +303,7 @@ fn customEnvironment(
 
 fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : ''}
   let P = in.world;
-  let V = normalize(frame.camera.xyz - P);
+  let V = viewDirection(P);
   let N = s.n;
   let NoV = max(dot(N, V), 1e-4);
   let a = s.roughness * s.roughness;
@@ -348,7 +348,7 @@ fn shadeSurface(in: VsOut, s: Surface) -> vec3f {${extended ? EXTENDED_UNLIT : '
     let NoL = dot(N, L);
     if (NoL <= 0.0) { continue; }
     var radiance = light.color.rgb * layerIntensity(light.info.y);
-    if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, frame.camera.w / in.clip.z); }
+    if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(in.clip.z)); }
     direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 
@@ -796,7 +796,7 @@ function forwardDisplayWgsl(features: number): string {
   const color = exactGlass ? `composeDisplayGlass(in, s, ${surface})` : surface;
   const glass = exactGlass ? /* wgsl */ `
 fn composeDisplayGlass(in: VsOut, s: Surface, surface: vec3f) -> vec3f {
-  let V = normalize(frame.camera.xyz - in.world);
+  let V = viewDirection(in.world);
   let transmitted = refractedColor(in, s, V, max(dot(s.n, V), 1e-4), true);
   return linearToSrgb(clamp(linearizeGlassColor(surface) + transmitted, vec3f(0.0), vec3f(1.0)));
 }` : '';

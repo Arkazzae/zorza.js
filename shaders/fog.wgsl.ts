@@ -3,8 +3,8 @@
 // FORWARD_FOG_EDITS); src/render/fog.ts mirrors the arithmetic and test/render/fog.test.ts translates this text to
 // JavaScript to compare the two. It reads the field the fog modules' frame block adds (FrameFogStruct).
 //
-// d is the view depth, which three.js uses (−mvPosition.z): near / z under the infinite reverse-Z projection, read
-// from the fragment's own position as the light clusters and the cascades read it, so it needs no varying and holds
+// d is the view depth, which three.js uses (−mvPosition.z): eyeDepth (view.wgsl.ts), near / z under the infinite
+// reverse-Z perspective and linear in z under the orthographic projection, read from the fragment's own position as the light clusters and the cascades read it, so it needs no varying and holds
 // at every sample count and render scale (z is the pixel centre's, the viewport only moves x and y). The fog is mixed
 // into linear scene-referred HDR, before exposure and tone mapping, as three.js's WebGPU renderer does.
 export const FOG_WGSL: string = /* wgsl */ `
@@ -12,7 +12,7 @@ export const FOG_WGSL: string = /* wgsl */ `
 fn fogFactor(clip: vec4f) -> f32 {
   // The floor keeps the depth finite where an MSAA edge extrapolates z to 0 or below at the horizon: such a
   // fragment is fully fogged at any density above 0, and density 0 still gives 0, not 0 · ∞.
-  let x = frame.fog.w * (frame.camera.w / max(clip.z, 1e-30));
+  let x = frame.fog.w * eyeDepth(max(clip.z, 1e-30));
   return 1.0 - exp(-(x * x));
 }
 

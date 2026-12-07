@@ -634,18 +634,20 @@ function canvasView(r: Renderer): GPUTextureView {
 
 /**
  * Culls static chunks, accumulates the visible static draws/triangles and
- * orders the visible blend chunks far to near (insertion sort: few chunks).
+ * orders the visible blend chunks far to near (insertion sort: few chunks): by distance from the eye, or along
+ * the view axis under the orthographic projection, where every view ray is parallel.
  */
 function cullStatic(scene: RenderScene, camera: Camera): void {
   const world = scene.world, vis = scene.vis;
   vis.visibleCount = cullChunks(world, camera.planes, vis.visible);
   vis.blendCount = 0;
   const ex = camera.position[0], ey = camera.position[1], ez = camera.position[2];
+  const ortho = camera.proj[15] !== 0, fx = -camera.view[2], fy = -camera.view[6], fz = -camera.view[10];
   for (let i = 0; i < vis.visibleCount; i++) {
     const c = vis.visible[i];
     if (world.blendBundles[c] === null) continue;
     const dx = scene.chunkCenter[c * 3] - ex, dy = scene.chunkCenter[c * 3 + 1] - ey, dz = scene.chunkCenter[c * 3 + 2] - ez;
-    const d = dx * dx + dy * dy + dz * dz;
+    const d = ortho ? dx * fx + dy * fy + dz * fz : dx * dx + dy * dy + dz * dz;
     let j = vis.blendCount++;
     while (j > 0 && scene.blendDistance[j - 1] < d) {
       vis.blend[j] = vis.blend[j - 1];
@@ -706,7 +708,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   updateCamera(camera, w / h);
   const displayColor = scene.fog?.space === 'srgb';
   // Render scale (dynamic resolution), lazily allocated post targets, post uniform.
-  preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor);
+  preparePost(device, r.mem, r.post, targets, r.timer, camera.fovY, camera.near, t.dt, t.frame, stats.frameMs, displayColor, camera.proj[15] !== 0);
   // Particles (ARCHITECTURE §18) with the final camera: whether a soft one in view reads part A's depth decides the split.
   const fx = scene.effects;
   if (fx !== null) fx.prepare(camera, t);
@@ -739,7 +741,12 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   const c2 = performance.now();
 
   const dyn = scene.dynamic;
-  prepareDynamic(device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass);
+  // Blended draws sort by distance from the eye, or along the view axis under the orthographic projection.
+  const v = camera.view, ortho = camera.proj[15] !== 0;
+  prepareDynamic(
+    device, dyn, scene.arena, camera.planes, camera.position[0], camera.position[1], camera.position[2], scene.hasBlendedGlass,
+    ortho ? -v[2] : 0, ortho ? -v[6] : 0, ortho ? -v[10] : 0,
+  );
   // Whether the main pass splits this frame (ARCHITECTURE §20, Frame slots); allocates only on its first frame and on resize.
   const glassInView = dyn.glassStart < dyn.opaqueEnd || dyn.blendedGlassVisible;
   const rough = glassInView && !scene.split.skipBlended ? scene.roughGlass : null;

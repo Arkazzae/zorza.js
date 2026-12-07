@@ -83,7 +83,7 @@ export function updateClusters(device: GPUDevice, cl: ClusterLights, lights: Lig
     cl.ms = performance.now() - t0;
     return;
   }
-  const n = buildClusters(g, lights.f32, lights.u32, lights.count, camera.view, camera.proj[0], camera.proj[5], camera.near);
+  const n = buildClusters(g, lights.f32, lights.u32, lights.count, camera.view, camera.proj[0], camera.proj[5], camera.near, camera.proj[15] !== 0);
   cl.entries = n;
   cl.overflow = g.overflow;
   if (g.overflow > 0) {

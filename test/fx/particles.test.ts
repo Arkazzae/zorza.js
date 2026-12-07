@@ -340,7 +340,7 @@ function latest(scene: Scene, kind: number, emitter: number): number {
   return d.localOf[slot] * cap + ((d.head[slot] - 1) % cap);
 }
 
-test('a sorted kind draws each emitter\'s live particles far to near, and only they are drawn', async () => {
+test('a sorted kind draws each emitter\'s live particles far to near (along the view axis under orthographic), and only they are drawn', async () => {
   const r = await rig();
   const smoke: ParticleKindDesc = {
     name: 'smoke', capacity: 200, maxEmitters: 1, rate: 120, life: [1, 2], speed: [0.5, 2], spread: 1.2, size: 0.5, gravity: [0, 0.5, 0], drag: 0.3,
@@ -359,20 +359,29 @@ test('a sorted kind draws each emitter\'s live particles far to near, and only t
   assert.equal(r.draws[0].count, s.drawn);
   assert.ok(s.sorted >= s.drawn && s.drawn > 100);
   assert.ok(orderWrites >= 140);
-  // The uploaded order, re-placed with the mirror: distances to the camera never rise along it.
+  // The uploaded order, re-placed with the mirror: `metric` of the particle never rises along it.
   const d = system(scene).debug!;
-  const order = d.order[0]!, rec = d.records[0], spawned = d.spawned[0];
   const io = new Float64Array(MOTION_IO);
-  let last = Infinity;
-  for (let j = 0; j < s.drawn; j++) {
-    const ring = order[j], o = ring * PARTICLE_RECORD_FLOATS;
-    let h = new Uint32Array(rec.buffer, o * 4 + 28, 1)[0];
-    for (let k = 0; k < 6; k++) h = pcg(h);
-    particleMotion(io, d.kinds[0].motion, rec[o], rec[o + 1], rec[o + 2], rec[o + 4], rec[o + 5], rec[o + 6], d.now - spawned[ring], h);
-    const dist = Math.hypot(io[0] - r.camera.position[0], io[1] - r.camera.position[1], io[2] - r.camera.position[2]);
-    assert.ok(dist <= last + 1e-4, `order ${j}: ${dist} after ${last}`);
-    last = dist;
-  }
+  const check = (drawn: number, metric: (x: number, y: number, z: number) => number, what: string): void => {
+    const order = d.order[0]!, rec = d.records[0], spawned = d.spawned[0];
+    let last = Infinity;
+    for (let j = 0; j < drawn; j++) {
+      const ring = order[j], o = ring * PARTICLE_RECORD_FLOATS;
+      let h = new Uint32Array(rec.buffer, o * 4 + 28, 1)[0];
+      for (let k = 0; k < 6; k++) h = pcg(h);
+      particleMotion(io, d.kinds[0].motion, rec[o], rec[o + 1], rec[o + 2], rec[o + 4], rec[o + 5], rec[o + 6], d.now - spawned[ring], h);
+      const m = metric(io[0], io[1], io[2]);
+      assert.ok(m <= last + 1e-4, `${what}, order ${j}: ${m} after ${last}`);
+      last = m;
+    }
+  };
+  const eye = r.camera.position;
+  check(s.drawn, (x, y, z) => Math.hypot(x - eye[0], y - eye[1], z - eye[2]), 'distance to the camera');
+  // Under an orthographic camera every view ray is parallel: the order follows depth along the view axis.
+  r.camera.projection = 'orthographic';
+  for (let f = 0; f < 3; f++) frame(r, scene);
+  const v = r.camera.view;
+  check(r.engine.stats.particles.drawn, (x, y, z) => -((x - eye[0]) * v[2] + (y - eye[1]) * v[6] + (z - eye[2]) * v[10]), 'depth along the view axis');
   r.engine.destroy(); r.fake.restore();
 });
 

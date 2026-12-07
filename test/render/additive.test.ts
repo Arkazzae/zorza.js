@@ -37,6 +37,7 @@ import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { createShadowPipelines, fillShadowDepth } from '../../src/render/shadow-pipelines.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { undoAmbient, undoCustomEnvironment } from './ambient-lines.ts';
+import { undoOrthographic } from './view-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 
 const MATERIAL: MaterialDesc = {
@@ -168,7 +169,7 @@ test('module texts: each additive text is its text with fs_additive appended, th
   assert.equal(forwardModuleWgsl(0), forwardWgsl);
   assert.deepEqual([...texts.keys()].sort(), Object.keys(ADDITIVE_FIXTURE).sort());
   for (const [name, text] of texts) {
-    const before = undoCustomEnvironment(text, name);
+    const before = undoOrthographic(undoCustomEnvironment(text, name), name);
     assert.equal(sha(before), ADDITIVE_FIXTURE[name][0], name);
     assert.equal(sha(undoAmbient(before, name)), ADDITIVE_FIXTURE[name][1], name);
   }
@@ -323,9 +324,12 @@ const PREMULTIPLIED = {
   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
 };
 
+/** proj (columns) of the camera's reverse-Z perspective with this near plane, as the translated view block reads it. */
+const perspective = (near: number): number[][] => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, -1], [0, 0, near, 0]];
+
 /** The fragment entry points of a module text, translated: what fs_additive and fs_blend return for a colour and alpha. */
 function fragments(text: string, fog: boolean) {
-  const t = translate(text, fog ? ['fs_additive', 'fs_blend', 'applyFog', 'fogFactor'] : ['fs_additive', 'fs_blend'], true);
+  const t = translate(text, fog ? ['fs_additive', 'fs_blend', 'applyFog', 'fogFactor', 'eyeDepth'] : ['fs_additive', 'fs_blend'], true);
   const at = { colour: [0, 0, 0], alpha: 1 };
   // sampleSurface and shadeSurface are the shading, which additive does not change: stand-ins that give the surface's
   // alpha and the colour it shades to (lit or unlit alike).
@@ -391,7 +395,7 @@ test('the output in fog: the added light is colour × alpha × (1 − f), fading
   for (let k = 0; k < 2000; k++) {
     const fog = [rand(0, 3), rand(0, 3), rand(0, 3)];
     const near = rand(0.05, 1), depth = rand(near, 500), density = k % 7 === 0 ? 0 : Math.exp(rand(-8, 0));
-    f.globals.frame = { camera: [0, 0, 0, near], fog: [...fog, density] };
+    f.globals.frame = { camera: [0, 0, 0, near], proj: perspective(near), fog: [...fog, density] };
     const clip = [0, 0, Math.fround(near / depth), 1];
     const factor = fogFactor(density, depth);
     const colour = [rand(0, 8), rand(0, 8), rand(0, 8)], alpha = k % 5 === 0 ? 1 : rand(0, 1);
@@ -411,12 +415,12 @@ test('the output in fog: the added light is colour × alpha × (1 − f), fading
   }
   // Fully fogged (a fragment at the horizon): the light is gone exactly, in single precision, and the pixel is the
   // background it was.
-  f.globals.frame = { camera: [0, 0, 0, 0.1], fog: [0.5, 0.6, 0.7, 1] };
+  f.globals.frame = { camera: [0, 0, 0, 0.1], proj: perspective(0.1), fog: [0.5, 0.6, 0.7, 1] };
   const gone = f.additive([7, 8, 9], 1, [0, 0, 1e-9, 1]);
   assert.deepEqual(gone, [0, 0, 0, 0]);
   assert.deepEqual(blendWith(PREMULTIPLIED, gone, [0.5, 0.6, 0.7, 1]), [0.5, 0.6, 0.7, 1]);
   // Density 0: what it adds without fog.
-  f.globals.frame = { camera: [0, 0, 0, 0.1], fog: [0.5, 0.6, 0.7, 0] };
+  f.globals.frame = { camera: [0, 0, 0, 0.1], proj: perspective(0.1), fog: [0.5, 0.6, 0.7, 0] };
   assert.deepEqual(f.additive([4, 2, 1], 0.5, [0, 0, 0.01, 1]), [2, 1, 0.5, 0]);
 });
 

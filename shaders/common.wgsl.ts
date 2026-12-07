@@ -8,6 +8,7 @@ import { FRAME_WGSL } from '../src/render/frame-uniforms.ts';
 import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { MaterialStruct } from '../src/render/material-layout.ts';
 import { DRAW_GROUP, FRAME_GROUP, MATERIAL_GROUP, bindingsWgsl } from '../src/render/bindings.ts';
+import { VIEW_WGSL } from './view.wgsl.ts';
 
 /** Structs and bindings of groups 1 (material) and 2 (draw). */
 export const MATERIAL_DRAW_WGSL: string = /* wgsl */ `
@@ -85,7 +86,7 @@ ${LIGHTS_WGSL}
 ${MATERIAL_DRAW_WGSL}
 
 ${bindingsWgsl(0, FRAME_GROUP)}
-
+${VIEW_WGSL}
 ${VERTEX_FETCH_WGSL}
 
 // Must match decode() in src/core/math/octahedral.ts.

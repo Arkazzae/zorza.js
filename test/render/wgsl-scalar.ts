@@ -1,6 +1,6 @@
 // A translator of small WGSL functions to JavaScript, for tests that check shader arithmetic (test/render/fog.test.ts,
 // test/render/additive.test.ts): statements of let, var, if, assignment and return over scalar and vector expressions
-// (+ − × ÷, unary −, !=, calls, members and swizzles). Vectors are arrays; arithmetic is componentwise with scalars
+// (+ − × ÷, unary −, !=, calls, members, swizzles and indexing, a matrix being an array of its columns). Vectors are arrays; arithmetic is componentwise with scalars
 // broadcast. With `f32` every operation rounds to single precision, as the GPU does. Anything outside that subset
 // throws, so a test cannot pass on a text it did not read.
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ export type Value = number | number[] | boolean | Record<string, unknown>;
 
 function tokens(src: string): string[] {
   const out: string[] = [];
-  const re = /\s*(\d+\.?\d*(?:e-?\d+)?|\w+|!=|==|<=|>=|[-+*/().,<>!])/gy;
+  const re = /\s*(\d+\.?\d*(?:e-?\d+)?|\w+|!=|==|<=|>=|[-+*/().,<>!\[\]])/gy;
   let m: RegExpExecArray | null;
   let at = 0;
   while ((m = re.exec(src)) !== null) { out.push(m[1]); at = re.lastIndex; }
@@ -40,9 +40,9 @@ function expression(src: string): string {
       take(')');
       e = `call(${JSON.stringify(v)}, ${args.join(', ')})`;
     } else e = `id(${JSON.stringify(v)})`;
-    while (peek() === '.') {
-      take('.');
-      e = `member(${e}, ${JSON.stringify(take())})`;
+    while (peek() === '.' || peek() === '[') {
+      if (take() === '.') e = `member(${e}, ${JSON.stringify(take())})`;
+      else { e = `index(${e}, ${parse(0)})`; take(']'); }
     }
     return e;
   };
@@ -125,6 +125,10 @@ export function translate(src: string, names: readonly string[], f32: boolean): 
     div: (a: Value, b: Value): Value => map(a, b, (x, y) => x / y),
     ne: (a: Value, b: Value): boolean => a !== b,
     eq: (a: Value, b: Value): boolean => a === b,
+    index: (o: Value, k: Value): Value => {
+      assert.ok(Array.isArray(o) && Number.isInteger(k) && (k as number) >= 0 && (k as number) < o.length, `index ${String(k)}`);
+      return (o as Value[])[k as number];
+    },
     member: (o: Value, name: string): Value => {
       if (Array.isArray(o)) {
         assert.match(name, SWIZZLE, `swizzle ${name}`);
@@ -150,7 +154,7 @@ export function translate(src: string, names: readonly string[], f32: boolean): 
     },
     outer: {} as Record<string, unknown>,
   };
-  const make = new Function('runtime', `const { num, neg, add, sub, mul, div, ne, eq, member, call } = runtime; const outer = runtime.outer;\n${fns.join('\n')}\nreturn { ${names.join(', ')} };`);
+  const make = new Function('runtime', `const { num, neg, add, sub, mul, div, ne, eq, index, member, call } = runtime; const outer = runtime.outer;\n${fns.join('\n')}\nreturn { ${names.join(', ')} };`);
   const out = make(runtime) as Record<string, (...args: Value[]) => Value>;
   Object.assign(runtime.outer, out);
   return { fns: out, globals: runtime.outer };

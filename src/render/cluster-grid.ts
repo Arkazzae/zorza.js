@@ -116,11 +116,13 @@ const sphere = new Float64Array(4);
 /**
  * Assigns local lights [0, count) of a light list (lights.ts layout) to
  * cells. `view` is the camera's world-to-view matrix; p00 and p11 are
- * proj[0] and proj[5]; `near` is the camera near plane. Returns the number
- * of pairs. Allocation-free.
+ * proj[0] and proj[5]; `near` is the camera near plane; `ortho` is true under
+ * the orthographic projection, where NDC x and y do not divide by depth.
+ * Returns the number of pairs. Allocation-free.
  */
 export function buildClusters(
   g: ClusterGrid, f32: Float32Array, u32: Uint32Array, count: number, view: Float32Array, p00: number, p11: number, near: number,
+  ortho = false,
 ): number {
   const v0 = view[0], v1 = view[1], v2 = view[2], v4 = view[4], v5 = view[5], v6 = view[6];
   const v8 = view[8], v9 = view[9], v10 = view[10], v12 = view[12], v13 = view[13], v14 = view[14];
@@ -158,8 +160,8 @@ export function buildClusters(
       const rho2 = r2 - dz * dz;
       if (rho2 <= 0) continue;
       const rho = Math.sqrt(rho2);
-      const ia = 1 / za, ib = 1 / zb;
-      // NDC bounds of the disc of radius rho centred on (cx, cy), seen at depths za and zb.
+      const ia = ortho ? 1 : 1 / za, ib = ortho ? 1 : 1 / zb;
+      // NDC bounds of the disc of radius rho centred on (cx, cy), seen at depths za and zb (at any depth under orthographic).
       const lx = p00 * (cx - rho), hx = p00 * (cx + rho), ly = p11 * (cy - rho), hy = p11 * (cy + rho);
       const minX = (lx * ia < lx * ib ? lx * ia : lx * ib) - EPS, maxX = (hx * ia > hx * ib ? hx * ia : hx * ib) + EPS;
       const minY = (ly * ia < ly * ib ? ly * ia : ly * ib) - EPS, maxY = (hy * ia > hy * ib ? hy * ia : hy * ib) + EPS;

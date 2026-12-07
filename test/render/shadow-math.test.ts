@@ -131,6 +131,37 @@ test('cascade fit: the whole camera slice is inside the box, and casters back to
   }
 });
 
+test('cascade fit, orthographic: the slice box (the same cross-section at every depth) is inside, and the sphere is no wider than it needs', () => {
+  const fit = createCascadeFit();
+  const L = [-0.3, -0.9, 0.2], ll = Math.hypot(...L);
+  const lx = L[0] / ll, ly = L[1] / ll, lz = L[2] / ll;
+  const aspect = 1.6, res = 2048;
+  const rng = createRng(12);
+  for (let k = 0; k < 50; k++) {
+    const cam = [rng() * 100 - 50, rng() * 40 + 20, rng() * 100 - 50];
+    const f = camBasis(rng() * 6.28, -0.3 - rng() * 0.9);
+    const hh = 3 + rng() * 20, d0 = 10 + rng() * 50, d1 = d0 + 5 + rng() * 60;
+    // tanHalfFovY is a perspective value the orthographic fit must ignore.
+    fitCascade(fit, cam[0], cam[1], cam[2], f[0], f[1], f[2], 0.7, aspect, d0, d1, lx, ly, lz, res, -500, true, hh);
+    let rx = -f[2], ry = 0, rz = f[0];
+    const rl = Math.hypot(rx, ry, rz); rx /= rl; ry /= rl; rz /= rl;
+    const ux = ry * f[2] - rz * f[1], uy = rz * f[0] - rx * f[2], uz = rx * f[1] - ry * f[0];
+    for (const d of [d0, (d0 + d1) / 2, d1]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const w = hh * aspect;
+      const p = [cam[0] + f[0] * d + rx * w * sx + ux * hh * sy, cam[1] + f[1] * d + ry * w * sx + uy * hh * sy, cam[2] + f[2] * d + rz * w * sx + uz * hh * sy];
+      const q = project(fit.viewProj, p[0], p[1], p[2]);
+      assert.ok(Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1 && q[2] >= 0 && q[2] <= 1, `corner outside: ${q}`);
+    }
+    // The bounding sphere of the box: half its diagonal.
+    near(fit.radius, Math.hypot((d1 - d0) / 2, hh, hh * aspect), 1e-9);
+  }
+  // The perspective fit with the same arguments and no half height is the one it always was.
+  const a = createCascadeFit(), b = createCascadeFit();
+  fitCascade(a, 1, 2, 3, 0, 0, -1, 0.4, aspect, 0.1, 12, lx, ly, lz, res, -100);
+  fitCascade(b, 1, 2, 3, 0, 0, -1, 0.4, aspect, 0.1, 12, lx, ly, lz, res, -100, true, 0);
+  assert.deepEqual([...b.viewProj], [...a.viewProj]);
+});
+
 test('cascade fit is stable: texel-aligned box, same width under rotation, identical matrix for small moves', () => {
   const fit = createCascadeFit(), prev = createCascadeFit();
   const lx = 0, ly = -0.8, lz = -0.6;

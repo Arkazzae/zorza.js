@@ -16,9 +16,9 @@ const g = globalThis as Record<string, unknown>;
 g.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
 const device = { createBuffer: () => ({}) } as unknown as GPUDevice;
 
-interface Setup { lights: LightList; view: Float32Array; proj: Float32Array; near: number; }
+interface Setup { lights: LightList; view: Float32Array; proj: Float32Array; near: number; ortho: boolean; }
 
-function setup(count: number, seed: number, aspect = 16 / 9): Setup {
+function setup(count: number, seed: number, aspect = 16 / 9, ortho = false): Setup {
   const rng = createRng(seed);
   const lights = createLightList(device, createMemory(), count + 2);
   for (let i = 0; i < count; i++) {
@@ -34,8 +34,10 @@ function setup(count: number, seed: number, aspect = 16 / 9): Setup {
   writeLight(lights, count, { kind: 'directional', direction: [0.3, -1, 0.2], color: [1, 1, 1], intensity: 3, layer: 0 });
   const near = 0.05;
   const view = mat4.lookAt(mat4.create(), [2, 4, 8], [0, 1, -20], [0, 1, 0]);
-  const proj = mat4.perspectiveReverseZ(mat4.create(), 0.9, aspect, near);
-  return { lights, view, proj, near };
+  // Orthographic: a view 14 m high, deep enough for every light.
+  const proj = ortho ? mat4.orthographicReverseZ(mat4.create(), -7 * aspect, 7 * aspect, -7, 7, near, 200)
+    : mat4.perspectiveReverseZ(mat4.create(), 0.9, aspect, near);
+  return { lights, view, proj, near, ortho };
 }
 
 function cellOf(grid: ClusterGrid, s: Setup, x: number, y: number, z: number): number {
@@ -43,7 +45,7 @@ function cellOf(grid: ClusterGrid, s: Setup, x: number, y: number, z: number): n
   const vx = v[0] * x + v[4] * y + v[8] * z + v[12], vy = v[1] * x + v[5] * y + v[9] * z + v[13], vz = v[2] * x + v[6] * y + v[10] * z + v[14];
   const depth = -vz;
   if (depth < s.near) return -1;
-  const nx = (p[0] * vx) / depth, ny = (p[5] * vy) / depth;
+  const nx = s.ortho ? p[0] * vx : (p[0] * vx) / depth, ny = s.ortho ? p[5] * vy : (p[5] * vy) / depth;
   if (nx < -1 || nx >= 1 || ny <= -1 || ny > 1) return -1;
   const tx = Math.min(grid.dimX - 1, Math.floor((nx * 0.5 + 0.5) * grid.dimX));
   const ty = Math.min(grid.dimY - 1, Math.floor((0.5 - ny * 0.5) * grid.dimY));
@@ -56,11 +58,11 @@ function listed(grid: ClusterGrid, cell: number, light: number): boolean {
   return false;
 }
 
-test('cluster assignment is conservative against dense sampling of every light sphere', () => {
-  for (const [seed, aspect] of [[1, 16 / 9], [2, 2560 / 1664], [3, 0.6]] as const) {
-    const s = setup(300, seed, aspect);
+test('cluster assignment is conservative against dense sampling of every light sphere, in perspective and orthographic views', () => {
+  for (const [seed, aspect, ortho] of [[1, 16 / 9, false], [2, 2560 / 1664, false], [3, 0.6, false], [4, 16 / 9, true], [5, 0.6, true]] as const) {
+    const s = setup(300, seed, aspect, ortho);
     const grid = createClusterGrid(200000);
-    const n = buildClusters(grid, s.lights.f32, s.lights.u32, s.lights.count, s.view, s.proj[0], s.proj[5], s.near);
+    const n = buildClusters(grid, s.lights.f32, s.lights.u32, s.lights.count, s.view, s.proj[0], s.proj[5], s.near, ortho);
     assert.equal(grid.overflow, 0);
     assert.ok(n > 0);
     const rng = createRng(seed + 100);

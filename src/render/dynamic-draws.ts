@@ -1839,11 +1839,13 @@ function uploadStretch(set: DynamicSet, device: GPUDevice, st: DynamicStretch, t
 /**
  * Per frame: uploads dirty transforms and records, culls, builds the draw
  * list and draw order, and uploads the draw order. `planes` come from
- * mat4.frustumPlanes. Allocation-free.
+ * mat4.frustumPlanes. Blended draws sort far to near by distance from the eye,
+ * or, when (axisX, axisY, axisZ) is the unit view direction of an orthographic
+ * camera, by depth along it. Allocation-free.
  */
 export function prepareDynamic(
   device: GPUDevice, set: DynamicSet, arena: MeshArena, planes: Float32Array,
-  eyeX: number, eyeY: number, eyeZ: number, checkBlendedGlass = false,
+  eyeX: number, eyeY: number, eyeZ: number, checkBlendedGlass = false, axisX = 0, axisY = 0, axisZ = 0,
 ): void {
   const t0 = performance.now();
   let uploadBytes = 0, moved = 0;
@@ -1954,7 +1956,9 @@ export function prepareDynamic(
   if (glassSeg >= segCount) set.glassStart = list.count;
   const t2 = performance.now();
 
-  // 4. Blended: cull, key by distance, sort far to near, append. Equal distances keep the blend list's order.
+  // 4. Blended: cull, key by distance (or depth along an orthographic view axis), sort far to near, append. Equal
+  // distances keep the blend list's order.
+  const ortho = axisX !== 0 || axisY !== 0 || axisZ !== 0;
   if (set.blendOrderDirty) { if (set.blendMoveCount > BLEND_MOVES) sortBlendItems(set); else mergeBlendItems(set); }
   const keys = set.sorter.keys, values = set.sorter.values;
   let m = 0;
@@ -1967,7 +1971,7 @@ export function prepareDynamic(
     if (p0 * x + p1 * y + p2 * z + p3 < r || p4 * x + p5 * y + p6 * z + p7 < r || p8 * x + p9 * y + p10 * z + p11 < r
       || p12 * x + p13 * y + p14 * z + p15 < r || p16 * x + p17 * y + p18 * z + p19 < r) { culled++; continue; }
     const dx = x - eyeX, dy = y - eyeY, dz = z - eyeZ;
-    keys[m] = blendKey(Math.sqrt(dx * dx + dy * dy + dz * dz), BLEND_RANGE);
+    keys[m] = blendKey(ortho ? dx * axisX + dy * axisY + dz * axisZ : Math.sqrt(dx * dx + dy * dy + dz * dz), BLEND_RANGE);
     values[m] = it;
     m++;
   }

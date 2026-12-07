@@ -10,6 +10,7 @@ import forwardWgsl, {
   FORWARD_FOG_EDITS, forwardModuleName, forwardModuleWgsl, MODULE_DISPLAY_COLOR, MODULE_EXTENDED, MODULE_FOG, MODULE_MORPH, MODULE_SPECULAR,
 } from '../../shaders/forward.wgsl.ts';
 import { FOG_WGSL } from '../../shaders/fog.wgsl.ts';
+import { VIEW_WGSL } from '../../shaders/view.wgsl.ts';
 import { shadowDepthMorphWgsl, shadowDepthWgsl, shadowTileWgsl } from '../../shaders/shadow.wgsl.ts';
 import outputWgsl from '../../shaders/output.wgsl.ts';
 import { createPipelineCache } from '../../src/gpu/pipeline-cache.ts';
@@ -45,10 +46,19 @@ const rand = (lo: number, hi: number): number => {
   return lo + ((seed + 0.5) / 2 ** 32) * (hi - lo);
 };
 
-/** The frame block's fields the fog functions read, as the translated WGSL sees them. */
-function frameOf(near: number, fog: number[]): Record<string, unknown> {
-  return { camera: [0, 0, 0, near], fog };
+/**
+ * The frame block's fields the fog functions read, as the translated WGSL sees them: proj (columns) of the camera's
+ * reverse-Z perspective, or of its orthographic projection when `far` is given (src/core/math/mat4.ts).
+ */
+function frameOf(near: number, fog: number[], far?: number): Record<string, unknown> {
+  const proj = far === undefined
+    ? [[1.2, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 0, -1], [0, 0, near, 0]]
+    : [[0.1, 0, 0, 0], [0, 0.2, 0, 0], [0, 0, 1 / (far - near), 0], [0, 0, far / (far - near), 1]];
+  return { camera: [0, 0, 0, near], proj, fog };
 }
+
+/** The fog functions with the view block they call, translated. */
+const translateFog = (f32: boolean): ReturnType<typeof translate> => translate(VIEW_WGSL + FOG_WGSL, ['eyeDepth', 'fogFactor', 'applyFog'], f32);
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -114,9 +124,9 @@ test('the frame block: the fog modules declare FrameStruct and one vec4 after it
   assert.equal(f[F_FOG - 1], -1, 'nothing before the fog field is written');
 });
 
-test('the factor: the WGSL, translated, is the mirror 1 − exp(−(ρ·d)²), d the view depth near / z', () => {
+test('the factor: the WGSL, translated, is the mirror 1 − exp(−(ρ·d)²), d the view depth (near / z, or linear in z under orthographic)', () => {
   for (const f32 of [false, true]) {
-    const { fns: w, globals } = translate(FOG_WGSL, ['fogFactor', 'applyFog'], f32);
+    const { fns: w, globals } = translateFog(f32);
     const tolerance = f32 ? 3e-6 : 1e-12;
     for (let k = 0; k < 4000; k++) {
       const near = rand(0.01, 1), depth = rand(near, 3000), density = k % 7 === 0 ? 0 : Math.exp(rand(-9, 0));
@@ -125,6 +135,15 @@ test('the factor: the WGSL, translated, is the mirror 1 − exp(−(ρ·d)²), d
       const got = w.fogFactor([0, 0, f32 ? Math.fround(z) : z, 1]) as number;
       const want = fogFactor(density, depth);
       assert.ok(Math.abs(got - want) <= tolerance, `f32 ${f32}: density ${density}, depth ${depth}: ${got} vs ${want}`);
+    }
+    // Under the orthographic projection z falls linearly from 1 at near to 0 at far: d = far − z · (far − near).
+    for (let k = 0; k < 2000; k++) {
+      const near = rand(0.01, 1), far = rand(near + 1, 500), depth = rand(near, far), density = Math.exp(rand(-9, 0));
+      const z = (far - depth) / (far - near);
+      globals.frame = frameOf(near, [0.3, 0.4, 0.5, density], far);
+      const got = w.fogFactor([0, 0, f32 ? Math.fround(z) : z, 1]) as number;
+      const want = fogFactor(density, depth);
+      assert.ok(Math.abs(got - want) <= (f32 ? 1e-4 : 1e-9), `orthographic, f32 ${f32}: density ${density}, depth ${depth}: ${got} vs ${want}`);
     }
     // Where an MSAA edge extrapolates z to 0 or below (geometry at the horizon): fully fogged at any density above 0,
     // and none at density 0; never NaN, which bloom would spread over the picture.
@@ -145,7 +164,7 @@ test('the factor: the WGSL, translated, is the mirror 1 − exp(−(ρ·d)²), d
 const over = (src: number[], dst: number[]): number[] => src.map((s, k) => s + dst[k] * (1 - src[3]));
 
 test('premultiplied blending: fog commutes with blending at one depth, so a translucent surface fades to the fog colour', () => {
-  const { fns: w, globals } = translate(FOG_WGSL, ['fogFactor', 'applyFog'], false);
+  const { fns: w, globals } = translateFog(false);
   const out = new Float64Array(4);
   const fogged = (c: number[], f: number, fog: number[]): number[] => Array.from(fogPremultiplied(out, c[0], c[1], c[2], c[3], f, fog));
   for (let k = 0; k < 2000; k++) {
@@ -176,7 +195,7 @@ test('premultiplied blending: fog commutes with blending at one depth, so a tran
     for (let c = 0; c < 4; c++) assert.ok(Math.abs(g[c] - m[c]) < 1e-9, `wgsl channel ${c}: ${g[c]} vs ${m[c]}`);
   }
   // At f = 1 an opaque pixel is the fog colour exactly, in single precision too: the horizon is the fog colour.
-  const { fns: w32, globals: g32 } = translate(FOG_WGSL, ['fogFactor', 'applyFog'], true);
+  const { fns: w32, globals: g32 } = translateFog(true);
   const fog = [0.123, 0.456, 0.789].map(Math.fround);
   g32.frame = frameOf(0.1, [...fog, 1]);
   assert.deepEqual(w32.applyFog([5, 0.001, 77, 1], [0, 0, 1e-9, 1]), [...fog, 1]);

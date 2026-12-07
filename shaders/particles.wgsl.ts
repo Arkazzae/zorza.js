@@ -21,6 +21,7 @@ import { LIGHTS_WGSL } from '../src/render/lights.ts';
 import { FRAME_GROUP, bindingsWgsl, type BindingDef } from '../src/render/bindings.ts';
 import { defineStruct } from '../src/render/struct-layout.ts';
 import { FOG_WGSL } from './fog.wgsl.ts';
+import { VIEW_WGSL } from './view.wgsl.ts';
 import { DISPLAY_SURFACE_WGSL } from './post-tonemap.wgsl.ts';
 
 // GPUShaderStage values (literals so this module loads in Node).
@@ -228,6 +229,7 @@ ${ParticleFrameStruct.wgsl}
 ${bindingsWgsl(0, FRAME_BINDINGS)}
 ${bindingsWgsl(1, PARTICLE_GROUP)}
 ${bindingsWgsl(2, PARTICLE_DEPTH_GROUP)}
+${VIEW_WGSL}
 ${FOG_WGSL}
 ${DISPLAY_SURFACE_WGSL}
 
@@ -306,7 +308,8 @@ fn vs_particle(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
   let t = age / life;
   let half = 0.5 * (kind.size.x + kind.size.y * unit(h1)) * curveSize(t);
   let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32(vi >> 1u) * 2.0 - 1.0);
-  let toCam = frame.camera.xyz - m.pos;
+  // Towards the viewer: the camera position, or the reversed view axis under the orthographic projection.
+  let toCam = select(frame.camera.xyz - m.pos, vec3f(frame.view[0][2], frame.view[1][2], frame.view[2][2]), frame.proj[3][3] != 0.0);
   var world: vec3f;
   if (VELOCITY) {
     let speed = length(m.vel);
@@ -392,13 +395,12 @@ fn fs_particle(in: VsOut) -> @location(0) vec4f {
   return c;
 }
 
-// Fades the particle out over kind.life.w metres in front of the scene depth of part A (view depth near / z).
+// Fades the particle out over kind.life.w metres in front of the scene depth of part A (eyeDepth).
 @fragment
 fn fs_particle_soft(in: VsOut) -> @location(0) vec4f {
   var c = shadeParticle(in);
   let scene = textureLoad(sceneDepth, vec2i(in.clip.xy), 0);
-  let near = frame.camera.w;
-  let gap = near / max(scene, 1e-30) - near / max(in.clip.z, 1e-30);
+  let gap = eyeDepth(max(scene, 1e-30)) - eyeDepth(max(in.clip.z, 1e-30));
   c *= clamp(gap / kind.life.w, 0.0, 1.0);
   if (FOG && !DISPLAY_COLOR) { c = applyFog(c, in.clip); }
   return c;

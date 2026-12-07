@@ -191,12 +191,19 @@ export function createCascadeFit(): CascadeFit {
 export function fitCascade(
   fit: CascadeFit,
   cx: number, cy: number, cz: number, fx: number, fy: number, fz: number, tanHalfFovY: number, aspect: number,
-  d0: number, d1: number, lx: number, ly: number, lz: number, res: number, sceneNear: number, snap = true,
+  d0: number, d1: number, lx: number, ly: number, lz: number, res: number, sceneNear: number, snap = true, orthoHalfHeight = 0,
 ): void {
-  // Minimal sphere through the slice's near and far corner rings (centre on the view axis).
-  const t2 = tanHalfFovY * tanHalfFovY * (1 + aspect * aspect);
-  const c = Math.min((d0 + d1) * (1 + t2) * 0.5, d1);
-  const r = Math.sqrt((d1 - c) * (d1 - c) + d1 * d1 * t2);
+  // Minimal sphere through the slice's near and far corner rings (centre on the view axis). Under the
+  // orthographic projection (orthoHalfHeight > 0, tanHalfFovY unused) both rings have the same radius.
+  let c: number, r: number;
+  if (orthoHalfHeight > 0) {
+    c = (d0 + d1) * 0.5;
+    r = Math.sqrt((d1 - c) * (d1 - c) + orthoHalfHeight * orthoHalfHeight * (1 + aspect * aspect));
+  } else {
+    const t2 = tanHalfFovY * tanHalfFovY * (1 + aspect * aspect);
+    c = Math.min((d0 + d1) * (1 + t2) * 0.5, d1);
+    r = Math.sqrt((d1 - c) * (d1 - c) + d1 * d1 * t2);
+  }
   const wx = cx + fx * c, wy = cy + fy * c, wz = cz + fz * c;
   lightRotation(view, lx, ly, lz);
   // Light-space coordinates: x = dot(p, right), y = dot(p, up), depth = dot(p, l).
