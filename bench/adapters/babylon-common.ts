@@ -34,7 +34,7 @@ import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
-import { POST_APERTURE, POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS } from '../shared/post-scene.ts';
+import { HAZE_AMPLITUDE, HAZE_FREQUENCY, POST_APERTURE, POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, hazePhase } from '../shared/post-scene.ts';
 import { bindBabylonS5 } from './babylon-s5.ts';
 import { bindBabylonSway, type BabylonSway } from './babylon-sway.ts';
 import { createOpticalPresentation } from '../shared/optical-present.ts';
@@ -44,6 +44,9 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let scene: any;
   let camera: any;
   let postPipeline: any;
+  // S6 distort=1: the distortion's PostProcess and the phase its onApply sets.
+  let hazePost: any = null;
+  let hazePhaseValue = 0;
   let sharedOptics: { render(): void; destroy(): void } | null = null;
   let drawLabels: (() => void) | undefined;
   let swapMaterials: ((frame: number) => void) | undefined;
@@ -75,6 +78,8 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   function releasePost(): void {
     sharedOptics?.destroy();
     sharedOptics = null;
+    hazePost?.dispose(camera);
+    hazePost = null;
     if (postPipeline) {
       postPipeline.dispose();
       postPipeline = null;
@@ -529,6 +534,39 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         }
         postPipeline.prepare();
         notes.push(`HDR DefaultRenderingPipeline with final Neutral output, bloom ${!!s.post?.bloom}, depth of field ${!!s.post?.dof}`);
+      } else if (s.post?.distort) {
+        // One PostProcess on the camera reads the scene, tone mapped in its materials as in the control, at the shifted
+        // uv. vUV has its origin at the bottom left, so the shared definition's y (origin top left) is 1 − vUV.y.
+        const wgsl = backend === 'webgpu';
+        if (wgsl) {
+          B.ShaderStore.ShadersStoreWGSL.hazeFragmentShader = `varying vUV: vec2f;
+var textureSamplerSampler: sampler;
+var textureSampler: texture_2d<f32>;
+uniform phase: f32;
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let y = 1.0 - input.vUV.y;
+  let x = input.vUV.x + ${HAZE_AMPLITUDE} * y * sin(${HAZE_FREQUENCY}.0 * y + uniforms.phase);
+  fragmentOutputs.color = textureSample(textureSampler, textureSamplerSampler, vec2f(x, input.vUV.y));
+}`;
+        } else {
+          B.ShaderStore.ShadersStore.hazeFragmentShader = `varying vec2 vUV;
+uniform sampler2D textureSampler;
+uniform float phase;
+void main(void) {
+  float y = 1.0 - vUV.y;
+  float x = vUV.x + ${HAZE_AMPLITUDE} * y * sin(${HAZE_FREQUENCY}.0 * y + phase);
+  gl_FragColor = texture2D(textureSampler, vec2(x, vUV.y));
+}`;
+        }
+        hazePhaseValue = hazePhase(0);
+        hazePost = new B.PostProcess('haze', 'haze', {
+          uniforms: ['phase'], size: 1, camera, samplingMode: B.Texture.BILINEAR_SAMPLINGMODE, engine,
+          shaderLanguage: wgsl ? B.ShaderLanguage.WGSL : B.ShaderLanguage.GLSL,
+        });
+        hazePost.samples = 4;
+        hazePost.onApply = (effect: any) => { effect.setFloat('phase', hazePhaseValue); };
+        notes.push('distort: one PostProcess on the camera (4× MSAA input) reading the scene at the shifted uv, its phase a uniform set each frame');
       }
       if (s.anchors) {
         drawLabels = createMatrixLabels(s.anchors, width, height, s.near, () => scene.getTransformMatrix().m);
@@ -548,6 +586,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       churn?.sync(frame);
       closedParticles?.sync(frame);
       sway?.sync(frame);
+      hazePhaseValue = hazePhase(frame);
       if (swapMaterials && snapshot && engine.snapshotRendering) engine.snapshotRenderingReset();
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       target.set(pose.target[0], pose.target[1], pose.target[2]);

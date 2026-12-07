@@ -43,6 +43,8 @@ import type { PostEffects } from '../shared/post-scene.ts';
 export interface ThreePost {
   render(): void;
   destroy(): void;
+  /** Sets what follows the frame index (the S6 distortion's phase). */
+  sync?(frame: number): void;
 }
 
 export interface ThreeExtras {
@@ -516,12 +518,13 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         notes.push('particles: 20 instanced plume draws and one soft control, closed-form vertex motion, linear HDR composition');
       }
       const linearBlend = s.closedFormParticles || (backend === 'webgl2' && s.materials.some(m => m.alpha?.mode === 'blend'));
-      if (s.post?.shared || s.post?.bloom || s.post?.dof || linearBlend) {
+      if (s.post?.distort && backend !== 'webgpu') throw new Error('post distort=1 runs on the WebGPU adapters only');
+      if (s.post?.shared || s.post?.bloom || s.post?.dof || s.post?.distort || linearBlend) {
         const effects = s.post ?? { bloom: false, dof: false };
         sharedOptics = effects.shared === true;
         renderPost = await extras.makePost(renderer, scene3, camera, width, height, effects);
         const path = effects.shared ? 'shared optics, single-sample HDR' : backend === 'webgpu' ? 'HDR RenderPipeline' : 'HDR EffectComposer';
-        notes.push(`${path} with final Neutral output, bloom ${effects.bloom}, depth of field ${effects.dof}`);
+        notes.push(`${path} with final Neutral output, bloom ${effects.bloom}, depth of field ${effects.dof}${effects.distort ? ', the distortion a texture node sampling the 4× MSAA scene pass at the shifted uv' : ''}`);
       }
       if (s.anchors) {
         const matrix = new THREE.Matrix4();
@@ -533,6 +536,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       churn?.sync(frame);
       closedParticles?.sync(frame);
       sway?.sync(frame);
+      renderPost?.sync?.(frame);
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       updateShadowCamera?.();

@@ -1,7 +1,7 @@
 // Bundle entry: three.js WebGPURenderer. tools/bench.ts maps bare 'three' to
 // 'three/webgpu' in this bundle (as three's WebGPU examples' import map does).
 import * as THREE from 'three/webgpu';
-import { float, pass, vec4 } from 'three/tsl';
+import { float, pass, screenUV, sin, uniform, vec2, vec4 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
@@ -10,7 +10,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createThreeAdapter, type ThreePost } from './three-common.ts';
 import type { Adapter } from '../harness/adapter.ts';
 import { createOpticalPresentation } from '../shared/optical-present.ts';
-import { POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, POST_MAX_BLUR, THREE_POST_BLOOM_RADIUS, postBlurPixels, type PostEffects } from '../shared/post-scene.ts';
+import {
+  HAZE_AMPLITUDE, HAZE_FREQUENCY, POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS, POST_MAX_BLUR, THREE_POST_BLOOM_RADIUS, hazePhase, postBlurPixels, type PostEffects,
+} from '../shared/post-scene.ts';
 
 async function makeSharedPost(
   renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera,
@@ -50,6 +52,7 @@ function makePost(
   renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, width: number, height: number, effects: PostEffects,
 ): ThreePost | Promise<ThreePost> {
   if (effects.shared) return makeSharedPost(renderer, scene, camera, width, height, effects);
+  if (effects.distort) return makeDistortPost(renderer, scene, camera);
   const scenePass = pass(scene, camera);
   const color = scenePass.getTextureNode('output');
   let focused = color;
@@ -78,6 +81,24 @@ function makePost(
       bloomNode?.dispose();
       defocus?.dispose();
     },
+  };
+}
+
+/**
+ * S6 `distort=1`: the scene pass (4× MSAA, as the canvas the control draws to) read at the shifted uv by a texture
+ * node, the phase a uniform set each frame; screenUV has its origin at the top left, as the shared definition does.
+ */
+function makeDistortPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): ThreePost {
+  const scenePass = pass(scene, camera, { samples: 4 });
+  const phase = uniform(hazePhase(0));
+  const y = screenUV.y;
+  const x = screenUV.x.add(y.mul(HAZE_AMPLITUDE).mul(sin(y.mul(HAZE_FREQUENCY).add(phase))));
+  const pipeline = new THREE.RenderPipeline(renderer);
+  pipeline.outputNode = scenePass.getTextureNode('output').sample(vec2(x, y));
+  return {
+    render() { pipeline.render(); },
+    sync(frame) { phase.value = hazePhase(frame); },
+    destroy() { pipeline.dispose(); scenePass.dispose(); },
   };
 }
 

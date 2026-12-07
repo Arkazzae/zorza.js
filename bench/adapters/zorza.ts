@@ -19,7 +19,8 @@ import { encodeVertices } from '../../src/render/vertex-layout.ts';
 import { fetchPackStream, placeModel } from '../../src/asset/pack-reader.ts';
 import type { Adapter, AdapterInfo, AdapterOptions, LoadTimings } from '../harness/adapter.ts';
 import type { CameraPose, FrameArrays, MaterialData, MeshData, Scene, TextureData } from '../shared/types.ts';
-import { POST_APERTURE, POST_BLOOM, POST_BLOOM_RADIUS, POST_FOCUS, POST_MAX_BLUR, postEffects } from '../shared/post-scene.ts';
+import type { ScreenHookDesc } from '../../src/render/screen-hooks.ts';
+import { HAZE_AMPLITUDE, HAZE_FREQUENCY, POST_APERTURE, POST_BLOOM, POST_BLOOM_RADIUS, POST_FOCUS, POST_MAX_BLUR, hazePhase, postEffects } from '../shared/post-scene.ts';
 import { createOpticalPresentation, type OpticalPresentation } from '../shared/optical-present.ts';
 import type { RenderOutputOverride } from '../../src/render/renderer.ts';
 import { fetchBenchmarkSky } from '../shared/adapt-lighting.ts';
@@ -87,6 +88,14 @@ async function createBenchmarkEngine(
   }
 }
 
+/** S6 `distort=1`: the shared distortion (post-scene.ts) as a screen hook's distort stage, its phase a parameter. */
+const HAZE_HOOK: ScreenHookDesc = {
+  name: 'haze', params: { phase: 'f32' },
+  wgsl: `fn distort(c: ScreenHookIn) -> vec2f {
+  return vec2f(c.uv.x + ${HAZE_AMPLITUDE} * c.uv.y * sin(${HAZE_FREQUENCY}.0 * c.uv.y + c.params.phase), c.uv.y);
+}`,
+};
+
 export function createAdapter(): Adapter {
   let engine: Engine;
   let es: EngineScene;
@@ -96,6 +105,7 @@ export function createAdapter(): Adapter {
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindNativeS5> | undefined;
   let swayFrame: ((frame: number) => void) | undefined;
+  let hazeFrame: ((frame: number) => void) | undefined;
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -219,6 +229,7 @@ export function createAdapter(): Adapter {
         ...(s.churn ? { dynamicCapacity: CHURN_COUNT + CHURN_PER_FRAME, maxInstances: CHURN_COUNT * 2 } : {}),
         maxLights: Math.max(1, lights.length), mergeStatics, chunkSize: s.chunkSize,
         ...(hooks.length > 0 ? { hooks } : {}),
+        ...(s.post?.distort ? { screen: HAZE_HOOK, screenParams: { phase: hazePhase(0) } } : {}),
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
         ...(s.ambient ? { ambient: s.ambient } : {}),
@@ -237,6 +248,13 @@ export function createAdapter(): Adapter {
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
       }
       swayFrame = bindSway(es, s);
+      hazeFrame = undefined;
+      if (s.post?.distort) {
+        // The distortion is a screen hook fused into the output pass; its phase is a parameter set each frame.
+        if (typeof es.setScreenParam !== 'function') throw new Error('post distort=1 needs a Zorza checkout with screen hooks');
+        hazeFrame = (frame) => es.setScreenParam('phase', hazePhase(frame));
+        notes.push('distort: a screen hook (SceneOptions.screen) in the output pass, its phase set each frame by Scene.setScreenParam');
+      }
       if (s5) {
         closedParticles = bindNativeS5(es, s5);
         notes.push('particles: 20 native bursts of 5,000, closed-form vertex motion at the shared absolute time, one depth-faded alpha control');
@@ -348,6 +366,7 @@ export function createAdapter(): Adapter {
       churn?.sync(frame);
       closedParticles?.sync(frame);
       swayFrame?.(frame);
+      hazeFrame?.(frame);
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { judgePostFrame, measureBloom, postControlScenes, stepBlurWidth } from '../../bench/quality/post-parity.ts';
 import type { Picture } from '../../bench/quality/metrics.ts';
-import { postEffects, postProbePixels, POST_FOCUS } from '../../bench/shared/post-scene.ts';
+import { hazePhase, postEffects, postProbePixels, POST_FOCUS } from '../../bench/shared/post-scene.ts';
 
 const width = 480, height = 270, frame = 60;
 const { emitters, edges } = postProbePixels(frame, width, height);
@@ -47,6 +47,17 @@ test('post creates separate off, bloom and depth controls with the same scene pa
   });
   assert.equal(postControlScenes('glass'), null);
   assert.throws(() => postEffects(new URLSearchParams('dof=maybe')), /expects 0 or 1/);
+});
+
+test('distort=1 runs with the effects off and is judged as a plain frame; its phase follows the frame index', () => {
+  assert.deepEqual(postEffects(new URLSearchParams('bloom=0&dof=0&distort=1')), { bloom: false, dof: false, distort: true });
+  assert.equal(postEffects(new URLSearchParams('bloom=0&dof=0')).distort, undefined);
+  assert.throws(() => postEffects(new URLSearchParams('distort=1')), /runs with bloom=0, dof=0 and native optics/);
+  assert.throws(() => postEffects(new URLSearchParams('bloom=0&dof=0&distort=1&optics=shared')), /native optics/);
+  assert.equal(postControlScenes('post:bloom=0&dof=0&distort=1'), null);
+  assert.equal(hazePhase(0), 0);
+  assert.equal(hazePhase(20), 1);
+  for (const f of [60, 180, 420, 100000]) assert.ok(hazePhase(f) >= 0 && hazePhase(f) < 2 * Math.PI, `frame ${f}`);
 });
 
 test('the bloom metric reads eight sets of four luma gains', () => {

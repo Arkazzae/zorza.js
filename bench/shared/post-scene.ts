@@ -4,6 +4,8 @@ import type { CameraPose, MaterialData, Scene } from './types.ts';
 export interface PostEffects {
   readonly bloom: boolean;
   readonly dof: boolean;
+  /** `distort=1`, with bloom and depth of field off: the screen distortion (HAZE_AMPLITUDE), each engine's own way. */
+  readonly distort?: boolean;
   readonly point?: boolean;
   readonly shared?: boolean;
 }
@@ -17,6 +19,19 @@ export const POST_FOCUS = 12;
 export const POST_APERTURE = 0.12;
 export const POST_MAX_BLUR = 0.016;
 export const POST_FOV = 50 * Math.PI / 180;
+
+/**
+ * The `distort=1` variant (RFC 20 screen hooks): the pixel at canvas uv (x, y), origin top left, shows the scene at
+ * (x + HAZE_AMPLITUDE · y · sin(HAZE_FREQUENCY · y + phase), y), the phase set from the frame index each frame. The
+ * shift grows towards the bottom, so an engine that reads uv with its origin at the bottom fails parity.
+ */
+export const HAZE_AMPLITUDE = 0.006;
+export const HAZE_FREQUENCY = 60;
+
+/** The distortion's phase at a frame, in [0, 2π). */
+export function hazePhase(frame: number): number {
+  return (frame * 0.05) % (2 * Math.PI);
+}
 
 const EYE_Y = 8;
 const EYE_Z = 14;
@@ -55,8 +70,11 @@ export function postEffects(params: URLSearchParams): PostEffects {
   };
   const optics = params.get('optics') ?? 'native';
   if (optics !== 'native' && optics !== 'shared') throw new Error('post optics expects native or shared');
+  const distort = flag('distort', '0');
+  if (distort && (flag('bloom') || flag('dof') || optics !== 'native')) throw new Error('post distort=1 runs with bloom=0, dof=0 and native optics');
   return {
     bloom: flag('bloom'), dof: flag('dof'),
+    ...(distort ? { distort: true } : {}),
     ...(flag('point', '0') ? { point: true } : {}),
     ...(optics === 'shared' ? { shared: true } : {}),
   };

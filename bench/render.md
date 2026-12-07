@@ -167,6 +167,25 @@ The 1080p repeat on `dev` at `38c0ee0` includes shared-optics teardown and S5 sa
 
 The 960×540 diagnostic requested five GPU timer samples on each adapter. Zorza.js, three.js and PlayCanvas recorded all five, and Babylon.js recorded four. The timer identified four compute passes and one presentation pass for shared optics on all four adapters, and each resource census counted four compute passes per frame. GPU health reported zero errors before teardown, and each texture census reached zero live textures and zero texture bytes after `pagehide`. The native Zorza.js diagnostic at 4× MSAA recorded all five samples and 17 render passes per frame, including production bloom, depth of field and output. [GPU timer and resource census](results/release-050-s6-integrated-gpu.json)
 
+### Screen distortion (S6 `distort=1`)
+
+`post:bloom=0&dof=0&distort=1` measures RFC 20's screen hook against each engine's own full-screen post effect. It keeps the S6 field, camera and lighting with bloom and depth of field off, and `post:bloom=0&dof=0` is its control. The pixel at canvas uv (x, y), origin top left, shows the scene at x + 0.006 · y · sin(60 · y + phase), the phase set from the frame index every frame (`bench/shared/post-scene.ts`). Zorza uses a screen hook's `distort` stage, which runs inside its output pass, with the phase a hook parameter set by `Scene.setScreenParam` (`adapters/zorza.ts`). three.js uses a `RenderPipeline` whose output node samples a 4× MSAA scene pass at the shifted uv (`three-webgpu.ts`). Babylon.js uses one `PostProcess` on the camera with a 4× MSAA input, reading the scene its materials tone-mapped (`babylon-common.ts`). The variant runs on the WebGPU adapters only.
+
+```sh
+node tools/bench.ts --scenes 'post:bloom=0&dof=0&distort=1' --look-parity --res 1920x1080 --out s6-distort
+```
+
+Status (Apple M5, Chrome 158.0.8127.36, other GPU work running, so no timing is published). Look parity at 1920×1080 passes at frames 60, 180 and 420, as the control does:
+
+| Variant | Frame | Zorza ↔ three.js | Zorza ↔ Babylon.js | References |
+|---|---:|---:|---:|---:|
+| control | 60 / 180 / 420 | 1.48 / 13.14, 1.49 / 13.33, 1.49 / 12.08 | 3.07 / 8.00, 3.08 / 8.00, 3.06 / 8.00 | 3.45 / 12.17, 3.46 / 12.10, 3.45 / 13.17 |
+| distort | 60 / 180 / 420 | 1.47 / 12.89, 1.47 / 13.07, 1.48 / 13.01 | 3.24 / 8.42, 3.25 / 8.27, 3.24 / 8.60 | 3.62 / 15.90, 3.63 / 15.05, 3.63 / 13.16 |
+
+The judge sees the distortion: each engine's distorted frame differs from its own control by a mean of 16.0–17.1 and a local 47.6–59.0, against limits of 6.17 and 18.46. Zorza's control fails against the distorted references. The same control distorted on the CPU passes against them (three.js 1.66–1.67 / 13.07–13.12, Babylon.js 3.12–3.13 / 8.00–8.17), so the three engines draw the same function. Mirrored in y, it fails (mean 11.6–19.5): an engine that read uv with its origin at the bottom would not pass.
+
+The resource census at frame 180 (`--census`) counts render passes per frame, control → distort: Zorza 2 → 2, three.js 2 → 2, Babylon.js 1 → 3. Zorza's hook runs in its output pass and three.js samples the scene pass in its own output pass, so neither adds a pass; Babylon.js's post process adds its input target's pass and its own. Zorza uploads 16 more bytes a frame, the hook's parameter block. Timing waits for a quiet machine.
+
 ### Glass benchmark (S13)
 
 `--scenes glass` runs Zorza.js, three.js WebGPU, and Babylon.js WebGPU by default. Both references load the generated GLB with their glTF loaders. Zorza loads a pack with the same room and object geometry in separate models, allowing the room to use its normal static bundles. The moving camera keeps 16 thin panes, 16 attenuating spheres, 16 rough spheres (roughness 0.3–0.8), and 16 masked panes in view.
