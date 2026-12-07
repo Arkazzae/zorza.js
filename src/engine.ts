@@ -37,7 +37,7 @@ import { fail } from './core/assert.ts';
 import { readTransformRotation, type InstanceTransform } from './scene/instance-transform.ts';
 import { createCamera, type Camera, type CameraOptions } from './scene/camera.ts';
 import type { RenderScene, SceneOptions as RenderSceneOptions } from './render/renderer.ts';
-import { arenaMesh, takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
+import { arenaMesh, materialSlot, takeRenderOutput, type PreparedEdit, type RenderBackend, type SceneCore } from './render/backend.ts';
 import { EDIT_DESC_CHECKS } from './render/edit-checks.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import { freeJoints, markJoints } from './render/joints.ts';
@@ -620,8 +620,10 @@ function wrapScene(
       if (scale !== undefined && typeof scale !== 'number' && s.dyn.st?.listed[index] !== 1) {
         checkUniformMeshScale(index, s.internal.arena.names, scale[0], scale[1], scale[2]);
       }
+      // An editable scene's material set has slots of its own for the materials edits added (SceneCore.materialSlot).
+      const opts = options?.materials === undefined || s.internal.materialSlot === undefined ? options : inMaterialSlots(s.internal, options, options.materials);
       // Validate before allocating a slot. Storage growth may replace both transforms and handles.
-      const slot = spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, options);
+      const slot = spawnDynamic(s.dyn, s.internal.arena, s.internal.materials, index, opts);
       if (hasPose) writeNamedTransform(s, slot, options, rotation);
       return s.dyn.handles[slot];
     },
@@ -730,15 +732,16 @@ function wrapScene(
       if (slot >= 0) setDynamicUvTransform(st.dyn, st.internal.arena, st.internal.materials, slot, su, sv, ou, ov);
     },
     setTextureTransform(material, slot, ou, ov, rotation, su, sv) {
-      if (st !== null) setTextureTransform(st.internal.materials, material, slot, ou, ov, rotation, su, sv);
+      if (st !== null) setTextureTransform(st.internal.materials, liveMaterial(st.internal, material, 'setTextureTransform'), slot, ou, ov, rotation, su, sv);
     },
     setHookParam(material, name, x, y, z, w) {
-      if (st !== null) setHookParam(st.internal.materials, material, name, x, y, z, w);
+      if (st !== null) setHookParam(st.internal.materials, liveMaterial(st.internal, material, 'setHookParam'), name, x, y, z, w);
     },
     setMaterial(h, material, submesh) {
       if (st === null) return;
       const slot = liveSlot(st.dyn, h);
-      if (slot >= 0) setDynamicMaterial(st.dyn, st.internal.arena, st.internal.materials, slot, material, submesh, st.internal.dynamicResources.pipelines);
+      if (slot < 0) return;
+      setDynamicMaterial(st.dyn, st.internal.arena, st.internal.materials, slot, liveMaterial(st.internal, material, 'setMaterial'), submesh, st.internal.dynamicResources.pipelines);
     },
     setVisible(h, v) {
       if (st === null) return;
@@ -859,21 +862,43 @@ function createEditor(backend: RenderBackend, internal: SceneCore, content: Scen
     // createScene's checks of each description, at the call that stages it.
     checks: EDIT_DESC_CHECKS,
     countLive: (meshes, materials) => {
-      const map = internal.meshArena;
-      if (map === undefined) {
+      const map = internal.meshArena, slots = internal.materialSlot;
+      if (map === undefined || slots === undefined) {
         countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, meshes, materials);
         return;
       }
-      // The dynamic set names arena meshes; the ledger counts content meshes (SceneCore.meshArena).
-      const byArena = new Uint32Array(internal.arena.submeshCount.length);
-      countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, byArena, materials);
+      // The dynamic set names arena meshes and material slots; the ledger counts content meshes and materials
+      // (SceneCore.meshArena, materialSlot).
+      const byArena = new Uint32Array(internal.arena.submeshCount.length), bySlot = new Uint32Array(internal.materials.count);
+      countDynamicReferences(internal.dynamic, internal.dynamic.staticSlot, byArena, bySlot);
       for (let c = 0; c < meshes.length && c < map.length; c++) if (map[c] >= 0) meshes[c] += byArena[map[c]];
+      for (let c = 0; c < materials.length && c < slots.length; c++) if (slots[c] >= 0) materials[c] += bySlot[slots[c]];
     },
     textureSize: (index) => {
       const size = backend.textureSize(internal, index);
       return size === null ? null : { width: size[0], height: size[1] };
     },
   });
+}
+
+/**
+ * The slot of content material `material` in the scene's set (SceneCore.materialSlot): the index itself on a scene
+ * without edits, whose calls check the range; on an editable one a material not in the scene throws, naming `call`.
+ */
+function liveMaterial(core: SceneCore, material: number, call: string): number {
+  if (core.materialSlot === undefined) return material;
+  const slot = materialSlot(core, material);
+  return slot >= 0 ? slot : fail(`${call}: material ${material} is not in the scene (not published yet, or released)`);
+}
+
+/**
+ * `options` with `materials` (its SpawnOptions.materials) as slots of an editable scene's set: itself when every one
+ * is its own slot, as the build's materials are, else a copy (a spawn naming a material an edit added allocates it).
+ */
+function inMaterialSlots<O extends { readonly materials?: readonly number[] }>(core: SceneCore, options: O, materials: readonly number[]): O {
+  let same = true;
+  for (let k = 0; k < materials.length; k++) if (liveMaterial(core, materials[k], 'spawn') !== materials[k]) same = false;
+  return same ? options : { ...options, materials: materials.map((m) => liveMaterial(core, m, 'spawn')) };
 }
 
 /** What a live engine's methods reach; destroy() sets it to null. */

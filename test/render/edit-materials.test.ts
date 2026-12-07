@@ -8,6 +8,8 @@ import { createEngine, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc, TextureDesc } from '../../src/render/content-types.ts';
 import { MATERIAL_FLOATS } from '../../src/render/material-layout.ts';
 import { EDITABLE_MATERIALS, type RenderScene } from '../../src/render/renderer.ts';
+import type { SceneEdit } from '../../src/scene/edits.ts';
+import { countDynamicReferences } from '../../src/scene/edit-references.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 const panel = buildMesh({
@@ -84,8 +86,122 @@ test('webgpu: a material that would change how the others draw, glass, or past t
     };
     await refused([{ name: 'shiny', specular: { factor: 0.5 } }], /material \d+ \(shiny\) needs parameter regions or shadow groups the scene was built without/);
     await refused([{ name: 'pane', glass: { transmissionFactor: 1 } }], /material \d+ \(pane\) is glass/);
-    await refused(Array.from({ length: EDITABLE_MATERIALS }, (_, k) => ({ name: `m${k}` })), /the scene's materials are full \(64\); growing their table is not applied yet/);
+    await refused(Array.from({ length: EDITABLE_MATERIALS }, (_, k) => ({ name: `m${k}` })), /the scene's materials are full \(64 live\); growing their table is not applied yet/);
     assert.equal(scene.internal.materials.names.filter((n) => n !== '').length, 1);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+/** The scene's dynamic instances' items per material slot. */
+function itemsBySlot(gpu: RenderScene): number[] {
+  const bySlot = new Uint32Array(gpu.materials.count);
+  countDynamicReferences(gpu.dynamic, gpu.dynamic.staticSlot, new Uint32Array(gpu.arena.submeshCount.length), bySlot);
+  return [...bySlot];
+}
+
+test('webgpu: a released material gives its slot back, so a hundred loads and releases never fill the room', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    // A material that places its texture in the fragment stage: the scene has the parameter region one needs.
+    const spin: MaterialDesc = { ...BASE, name: 'spin', animatedUv: ['baseColor'] };
+    const scene = await engine.createScene(content([pixels('base', 2)], [BASE, spin]), { editable: true, keepMergedSources: true });
+    const gpu = scene.internal, params = gpu.materials.params;
+    let t = 0;
+    const publish = async (edit: SceneEdit): Promise<void> => {
+      const done = edit.commit();
+      await settle();
+      engine.frame(scene, camera, t += 16);
+      await done;
+    };
+    for (let k = 0; k < 100; k++) {
+      // A level: its texture, its material, a mesh drawn with it and a placement of that mesh, in group 1.
+      const load = scene.edit();
+      const texture = load.addTextures([pixels(`t${k}`, 2)], { group: 1 });
+      const material = load.addMaterials([{ ...spin, name: `m${k}`, baseColorTexture: texture, baseColorFactor: [k / 100, 0.5, 0.5, 1] }], { group: 1 });
+      const mesh = load.addMeshes([{ ...panel, name: `p${k}`, submeshes: [{ ...panel.submeshes[0], material }] }], { group: 1 });
+      load.addStatics([{ mesh, position: [k, 0, 0], group: 1 }]);
+      await publish(load);
+      assert.equal(material, k + 2, 'content indices are never reused');
+      assert.equal(gpu.materialSlot![material], 2, 'the slot the last level gave back');
+      assert.equal(gpu.materials.names[2], `m${k}`);
+      // Its mesh's rows name the slot.
+      assert.equal(gpu.arena.geometry.material[gpu.arena.firstGeometry[gpu.meshArena![mesh]]], 2);
+      // An instance names it by its content index, past the room from k = 62 on; setMaterial does too.
+      const h = scene.spawn(0, { materials: [material] });
+      assert.deepEqual(itemsBySlot(gpu).slice(0, 3), [0, 0, 1]);
+      scene.setMaterial(h, 1);
+      assert.deepEqual(itemsBySlot(gpu).slice(0, 3), [0, 1, 0]);
+      scene.setMaterial(h, material);
+      scene.setTextureTransform(material, 'baseColor', 0.5, 0, 0, 1, 1);
+      engine.frame(scene, camera, t += 16);
+      scene.despawn(h);
+      const release = scene.edit();
+      release.releaseGroup(1);
+      await publish(release);
+      assert.equal(gpu.materialSlot![material], -1);
+      assert.throws(() => scene.spawn(0, { materials: [material] }), new RegExp(`spawn: material ${material} is not in the scene`));
+    }
+    assert.equal(gpu.materials.params, params, 'the parameter buffer was never made again');
+    assert.deepEqual(gpu.edits!.freeMaterialSlots, [2]);
+    assert.equal(gpu.edits!.materials.filter((m) => m !== undefined).length, 2);
+    const h = scene.spawn(0);
+    assert.throws(() => scene.setMaterial(h, 50), /setMaterial: material 50 is not in the scene/);
+    assert.throws(() => scene.setHookParam(50, 'x', 1), /setHookParam: material 50 is not in the scene/);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('webgpu: the room counts live materials, and an edit that fails keeps the slots it would have taken free', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene(content([pixels('base', 2)], [BASE]), { editable: true });
+    const gpu = scene.internal;
+    const many = (from: number, n: number): MaterialDesc[] => Array.from({ length: n }, (_, k) => ({ name: `m${from + k}`, unlit: true }));
+    const fill = scene.edit();
+    const first = fill.addMaterials(many(1, EDITABLE_MATERIALS - 1));
+    let done = fill.commit();
+    await settle();
+    engine.frame(scene, camera, 16);
+    await done;
+    const out = scene.edit();
+    out.release({ materials: [first + 4, first + 9] });
+    done = out.commit();
+    await settle();
+    engine.frame(scene, camera, 32);
+    await done;
+    assert.deepEqual([...gpu.edits!.freeMaterialSlots].sort((a, b) => a - b), [5, 10]);
+    // Fails after its materials took their slots: a static the edit does not place yet.
+    const failing = scene.edit();
+    const two = failing.addMaterials(many(100, 2));
+    failing.addStatics([{ mesh: 0, scale: [1, 2, 1], materials: [two] }]);
+    await assert.rejects(failing.commit(), /static \d+ has a per-axis scale/);
+    failing.abort();
+    assert.deepEqual([...gpu.edits!.freeMaterialSlots].sort((a, b) => a - b), [5, 10], 'the failed edit took nothing');
+    assert.equal(gpu.materialSlot![two], undefined);
+    // Two fit again; a third does not.
+    const refill = scene.edit();
+    const again = refill.addMaterials(many(200, 2));
+    done = refill.commit();
+    await settle();
+    engine.frame(scene, camera, 48);
+    await done;
+    assert.deepEqual([gpu.materialSlot![again], gpu.materialSlot![again + 1]], [5, 10]);
+    const over = scene.edit();
+    over.addMaterials(many(300, 1));
+    await assert.rejects(over.commit(), /the scene's materials are full \(64 live\)/);
+    over.abort();
     engine.destroy();
     assert.deepEqual(fake.misuse, []);
   } finally {

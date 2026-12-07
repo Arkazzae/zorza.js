@@ -69,7 +69,7 @@ RFC 22 could instead pipeline the queue, preparing the next edit while the previ
 - removes their textures from the shared keys;
 - frees them all together with `releaseRetained()` once nothing uses them.
 
-**Indices.** RFC 22 never reuses indices, so a long session leaves dead indices behind. On the ledger side each dead index costs a null entry and zeroed reference counts, plus the `countLive` arrays, which are sized to the highest index and built twice per releasing edit. On the backend side, today's tables are sized by index. The RFC 22 applier will give live entries slots from free lists, so the 65,536 geometry-row and 1,024 texture-set limits will count live entries, and the only cost per index ever used will be its index-to-slot entry, 4 bytes. A churn of 300 load/evict cycles returns the scene to its baseline (`test/scene/stream-edits.test.ts`).
+**Indices.** RFC 22 never reuses indices, so a long session leaves dead indices behind. On the ledger side each dead index costs a null entry and zeroed reference counts, plus the `countLive` arrays, which are sized to the highest index and built twice per releasing edit. On the backend side, the WebGPU applier gives a live material a slot from a free list (`SceneCore.materialSlot`), so the material room counts live materials and a material index ever used costs its index-to-slot entry, 4 bytes. Texture sets (bind groups) and geometry rows will get the same treatment, so that the 1,024 texture-set and 65,536 geometry-row limits count live entries; until then a level's new texture combinations keep their bind groups, and its meshes their geometry rows, after the level goes. A churn of 300 load/evict cycles returns the scene to its baseline (`test/scene/stream-edits.test.ts`).
 
 ## Pack levels
 

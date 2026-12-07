@@ -60,11 +60,23 @@ export interface SceneCore extends JointState {
   readonly meshArena?: readonly number[];
   /** Names of the meshes edits added, to their content indices (Scene.meshIndex); the build's are arena.names. */
   readonly meshNames?: ReadonlyMap<string, number>;
+  /**
+   * An editable scene's content material index → slot in its material set (RFC 22): content indices are never reused,
+   * so a material an edit adds takes a slot a released one gave back, and the set holds only live materials. −1 for
+   * a material not in the scene. Absent: the same index.
+   */
+  readonly materialSlot?: readonly number[];
 }
 
 /** The arena mesh index of content mesh `index` (SceneCore.meshArena), −1 for one not in the scene. */
 export function arenaMesh(scene: Pick<SceneCore, 'meshArena'>, index: number): number {
   const map = scene.meshArena;
+  return map === undefined ? index : (map[index] ?? -1);
+}
+
+/** The slot of content material `index` in the scene's material set (SceneCore.materialSlot), −1 for one not in the scene. */
+export function materialSlot(scene: Pick<SceneCore, 'materialSlot'>, index: number): number {
+  const map = scene.materialSlot;
   return map === undefined ? index : (map[index] ?? -1);
 }
 

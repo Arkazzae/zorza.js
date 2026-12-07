@@ -347,9 +347,10 @@ export interface RenderScene {
    * a scene built without the option.
    */
   readonly edits: SceneEdits | null;
-  /** SceneCore.meshArena and meshNames: the edit state's, on an editable scene. */
+  /** SceneCore.meshArena, meshNames and materialSlot: the edit state's, on an editable scene. */
   readonly meshArena?: readonly number[];
   readonly meshNames?: ReadonlyMap<string, number>;
+  readonly materialSlot?: readonly number[];
 }
 
 /** SceneEdits.statics: what the build planned its statics with, and the chunks as the published edits left them. */
@@ -376,6 +377,11 @@ export const EDITABLE_MATERIALS = 64;
 
 /** RenderScene.edits. */
 export interface SceneEdits {
+  /**
+   * The live descriptions: meshes by content index, materials by slot (materialSlot). Every material index they hold,
+   * a mesh's submeshes' and the statics' (statics.chunks), is a slot: a plan's descriptions are translated once, when
+   * an edit is prepared.
+   */
   readonly meshes: (MeshDesc | undefined)[];
   readonly materials: (ResolvedMaterial | undefined)[];
   readonly textures: (ResolvedTexture | undefined)[];
@@ -398,6 +404,9 @@ export interface SceneEdits {
   /** Content mesh index → arena mesh index (SceneCore.meshArena); the names of the meshes edits added. */
   readonly meshArena: number[];
   readonly meshNames: Map<string, number>;
+  /** Content material index → slot (SceneCore.materialSlot), and the slots released materials gave back, for edits to take. */
+  readonly materialSlot: number[];
+  readonly freeMaterialSlots: number[];
   /** What the build padded every mesh's culling bounds by, for its vertex hooks (padMeshBounds): an added mesh takes it too. */
   readonly boundsPad: number;
   /** The build's planning of the statics (static-world.ts planStatics), which a scene edit runs again on the chunks it touches. */
@@ -639,6 +648,7 @@ async function buildRenderScene(
     vertexPools: [0, 1].map(l => createArenaPool(arena.vertexBuffers[l]?.size ?? 0, strideOf(l === LAYOUT_SKINNED ? 'skinned' : 'static'))),
     indexPools: [0, 1].map(f => createArenaPool(arena.indexBuffers[f]?.size ?? 0, 4)),
     vertexPages: [], indexPages: [], meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], boundsPad,
+    materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [],
     statics: {
       chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), chunkSize, merge: opts.mergeStatics !== false,
       mergeable: (set, m) => set.alphaOf[m] !== ALPHA_BLEND && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && r.forward.hooks.list[set.hookOf[m]]!.vertex),
@@ -672,7 +682,7 @@ async function buildRenderScene(
     staticInstanceCount: content.statics.length,
     buildMs: performance.now() - t0,
     edits,
-    ...(edits !== null ? { meshArena: edits.meshArena, meshNames: edits.meshNames } : {}),
+    ...(edits !== null ? { meshArena: edits.meshArena, meshNames: edits.meshNames, materialSlot: edits.materialSlot } : {}),
   };
 }
 

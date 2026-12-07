@@ -9,16 +9,19 @@
 // its index stays empty (textureSize answers null).
 //
 // Materials: an editable scene's material set has room for more (renderer.ts EDITABLE_MATERIALS). An added material
-// takes its slot within that room: prepare builds the tables of the scene's materials with it (CPU), refuses one that
-// would change how the scene's other materials draw, makes a bind group only for a full key the set lacks (on the
-// set's parameter buffer, with this edit's textures), and compiles the forward variants it can draw with inside the
-// load mark. Publish writes its slot's blocks and entries (writeMaterialSlots) and appends the new groups; no block
-// of another material moves and no bundle is recorded again. Growing the set past its room is not applied yet.
+// takes a slot within that room, one a released material gave back first (content indices are never reused, slots
+// are: SceneCore.materialSlot maps one to the other, and every material index the renderer holds is a slot, so a plan's
+// meshes and statics are translated once, here). Prepare builds the tables of the scene's materials with it (CPU),
+// refuses one that would change how the scene's other materials draw, makes a bind group only for a full key the set
+// lacks (on the set's parameter buffer, with this edit's textures), and compiles the forward variants it can draw with
+// inside the load mark. Publish writes its slot's blocks and entries (writeMaterialSlots) and appends the new groups;
+// no block of another material moves and no bundle is recorded again. A released material's slot is free for the
+// edits after it. Growing the set past its room, for more live materials than it holds, is not applied yet.
 
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { freeRange, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { buildMeshArena, type GeometryTable, type MeshArena } from './meshes.ts';
-import { KEY_GEOMETRY_BITS } from './sort.ts';
+import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from './sort.ts';
 import type { EditPlan } from '../scene/edit-plan.ts';
 import type { PreparedEdit } from './backend.ts';
 import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from './edit-apply.ts';
@@ -35,7 +38,7 @@ import {
   type MaterialGroupContext, type MaterialSet, type MaterialTables,
 } from './materials.ts';
 import { fillShadowDepth } from './shadow-pipelines.ts';
-import { padMeshBounds, type Renderer, type RenderScene } from './renderer.ts';
+import { padMeshBounds, type Renderer, type RenderScene, type SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
@@ -93,8 +96,7 @@ async function prepareMeshes(
   padMeshBounds(tables, edits.boundsPad);
   // The forward variants the scene's materials, and this edit's, draw these meshes with: a mesh of a kind the scene
   // had none of (vertex colours, a skinned layout) needs ones the build did not compile. Load work, inside the mark.
-  const all = Array.from({ length: Math.max(edits.materials.length, plan.addMaterials.first + plan.addMaterials.descs.length) },
-    (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
+  const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
   materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
   const hookOf = scene.materials.hookOf?.subarray(0, all.length);
   const variants = forwardVariantsFor({ meshes: descs, materials: all }, r.forward, edits.fogSpace, undefined, edits.glassFallback, hookOf);
@@ -190,7 +192,9 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes): void {
 }
 
 export interface PreparedMaterials {
+  /** Per added material, its slot, and the slots free after the edit took them. */
   readonly indices: readonly number[];
+  readonly free: readonly number[];
   readonly descs: readonly ResolvedMaterial[];
   /** The tables of every material slot up to the last one added, this edit's included, and their count. */
   readonly tables: MaterialTables;
@@ -235,11 +239,15 @@ async function prepareMaterials(
   const edits = scene.edits ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
   const set = scene.materials;
   const resolved = descs.map((d, k) => resolveMaterial(d, first + k));
-  const n = Math.max(edits.materials.length, first + descs.length);
-  if (n > set.count) fail(`scene edit: the scene's materials are full (${set.count}); growing their table is not applied yet`);
+  // Their slots: the lowest a released material gave back, then past the last slot in use.
+  const free = [...edits.freeMaterialSlots].sort((a, b) => b - a);
+  let next = edits.materials.length;
+  const slots = resolved.map(() => free.pop() ?? next++);
+  const n = Math.max(edits.materials.length, next);
+  if (n > set.count) fail(`scene edit: the scene's materials are full (${set.count} live); growing their table is not applied yet`);
   // Every slot up to the last: the scene's materials, this edit's, and the default for a slot no live material holds.
   const all = Array.from({ length: n }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
-  resolved.forEach((m, k) => { all[first + k] = m; });
+  resolved.forEach((m, k) => { all[slots[k]] = m; });
   const textures: (GPUTexture | undefined)[] = [...scene.textures];
   for (const { index, texture } of added) textures[index] = texture;
   const textureDescs: (ResolvedTexture | undefined)[] = [...edits.textures];
@@ -249,10 +257,10 @@ async function prepareMaterials(
   const regions = tables.data.length / (MATERIAL_FLOATS * n), setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
   const separateShadow = set.shadowBindGroups !== set.bindGroups;
   for (const [k, m] of resolved.entries()) {
-    const i = first + k, why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
+    const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
       : tables.hookOf[i] !== 0 ? 'names a hook'
         : regions !== setRegions || tables.specular !== separateShadow ? 'needs parameter regions or shadow groups the scene was built without' : null;
-    if (why !== null) fail(`scene edit: material ${i} (${m.name}) ${why}; add it at createScene`);
+    if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {
     if (edits.materials[i] === undefined) continue;
@@ -280,7 +288,7 @@ async function prepareMaterials(
   const plain = new Map(set.plainGroups ?? []);
   const fresh = new Set<string>(), fullKeys: string[] = [], groups: { fullKey: string; key: string; group: GPUBindGroup; plain: GPUBindGroup }[] = [];
   for (const [k, m] of resolved.entries()) {
-    const i = first + k;
+    const i = slots[k];
     const hookGroup = materialHookGroup(m, edits.hooks);
     const [key, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m), hookGroup);
     fullKeys.push(fullKey);
@@ -289,7 +297,30 @@ async function prepareMaterials(
     const made = makeMaterialGroup(ctx, m, i, tables.featuresOf[i], key, plain, set.bindGroups.length + groups.length, hookGroup);
     groups.push({ fullKey, key, group: made.group, plain: made.plain });
   }
-  return { indices: resolved.map((_, k) => first + k), descs: resolved, tables, n, fullKeys, groups };
+  // The sort keys hold a group's index in KEY_BIND_GROUP_BITS.
+  if (set.bindGroups.length + groups.length > 1 << KEY_BIND_GROUP_BITS) {
+    fail(`scene edit: the materials would need ${set.bindGroups.length + groups.length} texture sets, past the ${1 << KEY_BIND_GROUP_BITS} a scene draws`);
+  }
+  return { indices: slots, free, descs: resolved, tables, n, fullKeys, groups };
+}
+
+/**
+ * `plan` with the material indices of its meshes' submeshes and its statics' overrides turned into slots: the scene's
+ * (SceneEdits.materialSlot) and those `m` gives the materials it adds. The rest of the prepare reads slots only.
+ */
+function inSlots(plan: EditPlan, edits: SceneEdits, m: PreparedMaterials | null): EditPlan {
+  const first = plan.addMaterials.first, added = m === null ? 0 : m.indices.length;
+  const slot = (c: number, what: string): number => {
+    const i = c >= first && c < first + added ? m!.indices[c - first] : (edits.materialSlot[c] ?? -1);
+    return i >= 0 ? i : fail(`scene edit: ${what} names material ${c}, which is not in the scene`);
+  };
+  const meshes = plan.addMeshes.descs.map((d, k) => {
+    const at = d.submeshes.map((sm) => slot(sm.material, `mesh ${plan.addMeshes.first + k}`));
+    return at.every((i, j) => i === d.submeshes[j].material) ? d : { ...d, submeshes: d.submeshes.map((sm, j) => ({ ...sm, material: at[j] })) };
+  });
+  const statics = plan.addStatics.descs.map((d, k) => (d.materials === undefined ? d
+    : { ...d, materials: d.materials.map((c) => slot(c, `static ${plan.addStatics.first + k}`)) }));
+  return { ...plan, addMeshes: { ...plan.addMeshes, descs: meshes }, addStatics: { ...plan.addStatics, descs: statics } };
 }
 
 /** The load phase: uploads what `plan` adds. Rejects after freeing what it made. */
@@ -305,10 +336,11 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     const materials = await prepareMaterials(r, scene, plan, textures);
     // The added materials' blocks, which the next frame's upload writes (uploadMaterialParams).
     if (materials !== null) uploadBytes += materials.indices.length * (materials.tables.data.length / materials.n) * 4;
-    const meshes = await prepareMeshes(r, scene, plan, mem, materials);
+    const slotted = scene.edits === null ? plan : inSlots(plan, scene.edits, materials);
+    const meshes = await prepareMeshes(r, scene, slotted, mem, materials);
     for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
-    const statics = prepareStatics(r, scene, plan, mem, meshes, materialsAfter(scene.materials, materials));
+    const statics = prepareStatics(r, scene, slotted, mem, meshes, materialsAfter(scene.materials, materials));
     // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
     // the meshes they put in the pools.
     if (statics !== null) {
@@ -350,11 +382,24 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     writeMaterialSlots(set, m.tables, m.n, m.indices);
     m.indices.forEach((i, k) => {
       set.bindGroupOf[i] = keys.get(m.fullKeys[k])!;
-      if (edits !== null) edits.materials[i] = m.descs[k];
+      if (edits !== null) {
+        edits.materials[i] = m.descs[k];
+        edits.materialSlot[plan.addMaterials.first + k] = i;
+      }
     });
+    if (edits !== null) edits.freeMaterialSlots.splice(0, edits.freeMaterialSlots.length, ...m.free);
   }
-  // A released material is one nothing draws with any more: its slot stays, unused (never reused: indices are not).
-  if (edits !== null) for (const index of plan.release.materials) delete edits.materials[index];
+  // A released material is one nothing draws with any more: its content index leaves the scene and its slot is free for
+  // the edits after this one (its blocks stay until one writes it).
+  if (edits !== null) {
+    for (const index of plan.release.materials) {
+      const slot = edits.materialSlot[index] ?? -1;
+      if (slot < 0) continue;
+      edits.materialSlot[index] = -1;
+      delete edits.materials[slot];
+      edits.freeMaterialSlots.push(slot);
+    }
+  }
   publishMeshes(scene, prepared.meshes);
   if (prepared.statics !== null) publishStatics(r, scene, prepared.statics);
   // A released mesh is one nothing draws or spawns any more: its rows stay, its content index leaves the scene.
