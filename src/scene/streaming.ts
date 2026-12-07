@@ -448,3 +448,44 @@ export function distancePolicy(ranges: readonly number[], keep = 1.25): StreamPo
     return level;
   };
 }
+
+export interface HeightThresholds {
+  /** Heights in output pixels, one per transition, strictly descending: below switchDown[k], level k gives way to k + 1. */
+  readonly switchDown: readonly number[];
+  /** One per transition, each above its switchDown: above switchUp[k], level k + 1 gives way back to k. */
+  readonly switchUp: readonly number[];
+  /** Below this height (pixels) the region draws nothing; it is loaded again above `loadAbove` (defaults 0: never released). */
+  readonly releaseBelow?: number;
+  readonly loadAbove?: number;
+}
+
+/**
+ * A policy of screen-space detail: the level from the height in output pixels the region's bounding sphere spans, with
+ * a hysteresis band per transition as in screen-space LOD (a level changes only past its threshold, not back and forth
+ * on it), and optionally none below `releaseBelow` pixels until it is back above `loadAbove`.
+ */
+export function heightPolicy(t: HeightThresholds): StreamPolicy {
+  if (t === null || typeof t !== 'object' || !Array.isArray(t.switchDown) || !Array.isArray(t.switchUp)) fail('heightPolicy: expected { switchDown, switchUp }');
+  const n = t.switchDown.length;
+  if (t.switchUp.length !== n) fail(`heightPolicy: switchUp has ${t.switchUp.length} heights for ${n} transitions in switchDown`);
+  for (let k = 0; k < n; k++) {
+    const d = t.switchDown[k], u = t.switchUp[k];
+    if (!(d > 0 && d < Infinity)) fail(`heightPolicy: switchDown[${k}] is ${d}, not a positive number of pixels`);
+    if (!(u > d && u < Infinity)) fail(`heightPolicy: switchUp[${k}] is ${u}, not above switchDown[${k}] (${d})`);
+    if (k > 0 && !(d < t.switchDown[k - 1] && u < t.switchUp[k - 1])) fail(`heightPolicy: the thresholds of transition ${k} are not below those of transition ${k - 1}`);
+  }
+  const releaseBelow = t.releaseBelow ?? 0, loadAbove = t.loadAbove ?? releaseBelow;
+  if (!(releaseBelow >= 0 && loadAbove >= releaseBelow && loadAbove < Infinity)) fail(`heightPolicy: loadAbove (${loadAbove}) must be at or above releaseBelow (${releaseBelow})`);
+  const down = Float64Array.from(t.switchDown), up = Float64Array.from(t.switchUp);
+  return (v) => {
+    const held = v.pending >= 0 ? v.pending : v.drawn, last = Math.min(n, v.levels - 1), h = v.height;
+    if (held < 0 ? h <= loadAbove && loadAbove > 0 : h < releaseBelow) return -1;
+    let level = held < 0 ? 0 : Math.min(held, last);
+    if (level < last && h < down[level]) {
+      do level++; while (level < last && h < down[level]);
+    } else if (held >= 0) {
+      while (level > 0 && h > up[level - 1]) level--;
+    }
+    return level;
+  };
+}

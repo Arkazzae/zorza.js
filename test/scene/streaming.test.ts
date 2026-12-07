@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EngineError } from '../../src/core/assert.ts';
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene/camera.ts';
-import { createWorldStreamer, distancePolicy, type StreamOptions, type StreamPolicy, type StreamRegionDesc, type WorldStreamer } from '../../src/scene/streaming.ts';
+import { createWorldStreamer, distancePolicy, heightPolicy, type StreamOptions, type StreamPolicy, type StreamRegionDesc, type WorldStreamer } from '../../src/scene/streaming.ts';
 
 interface Deferred<T> { promise: Promise<T>; resolve(v: T): void; reject(e: unknown): void; settled: boolean }
 function deferred<T>(): Deferred<T> {
@@ -414,3 +414,20 @@ test('updates allocate nothing while the regions stay as they are', () => {
 });
 
 export type { WorldStreamer };
+
+test('the height policy: levels by projected pixels, a hysteresis band per transition, released below a height', () => {
+  const policy = heightPolicy({ switchDown: [200, 60], switchUp: [240, 72], releaseBelow: 10, loadAbove: 14 });
+  const v = (height: number, drawn = -1, pending = -1, levels = 3) => policy({ region: 0, levels, visible: true, distance: 0, height, approach: 0, drawn, pending });
+  // Nothing held: the level for the height, nothing at or below 14 px.
+  assert.deepEqual([v(500), v(150), v(30), v(14), v(15)], [0, 1, 2, -1, 2]);
+  // Held at 1: stays between 60 and 240 px; finer above 240, coarser below 60.
+  assert.deepEqual([v(230, 1), v(241, 1), v(65, 1), v(59, 1)], [1, 0, 1, 2]);
+  // Held at 0 down to 200 px; at 2 up to 72; released below 10 px, and kept between 10 and 14.
+  assert.deepEqual([v(201, 0), v(199, 0), v(70, 2), v(73, 2), v(9, 2), v(12, 2)], [0, 1, 2, 1, -1, 2]);
+  // A region with fewer levels stops at its coarsest; pending counts as held; Infinity (inside) is the finest.
+  assert.deepEqual([v(30, -1, -1, 2), v(230, -1, 1), v(Infinity, 2)], [1, 1, 0]);
+  assert.equal(heightPolicy({ switchDown: [100], switchUp: [120] })({ region: 0, levels: 2, visible: false, distance: 1e6, height: 0, approach: 0, drawn: 1, pending: -1 }), 1, 'never released by default');
+  assert.throws(() => heightPolicy({ switchDown: [100], switchUp: [90] }), /switchUp\[0\] is 90, not above switchDown\[0\] \(100\)/);
+  assert.throws(() => heightPolicy({ switchDown: [100, 120], switchUp: [130, 140] }), /transition 1 are not below/);
+  assert.throws(() => heightPolicy({ switchDown: [100], switchUp: [120], releaseBelow: 10, loadAbove: 5 }), /loadAbove \(5\) must be at or above releaseBelow \(10\)/);
+});

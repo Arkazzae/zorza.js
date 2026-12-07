@@ -4,7 +4,7 @@ Plan row ["World streaming"](../development/plan-0.6.0.md) and milestone 9. A ga
 
 | Piece | Where | State |
 | --- | --- | --- |
-| Scheduler | `src/scene/streaming.ts` (`createWorldStreamer`, `distancePolicy`) | Built; no public export until its scene side is |
+| Scheduler | `src/scene/streaming.ts` (`createWorldStreamer`, `distancePolicy`, `heightPolicy`) | Built; no public export until its scene side is |
 | Scene side | `src/scene/stream-edits.ts` (`createEditStreamTarget`) | Built and tested against RFC 22's editor; lands with it |
 | Pack levels | `src/asset/pack-reader.ts` (`packLevel`, `PackContent.textureSources`) | Built, public in `zorzajs` and `zorzajs/asset` |
 
@@ -25,7 +25,9 @@ The streamer is generic in what a level is. The game supplies four things:
    - `approach`: the camera's velocity over the last step, projected toward the box centre;
    - the `drawn` and `pending` levels, for hysteresis.
 
-   `distancePolicy(ranges, keep)` gives rings. A region keeps a level it holds until it is `keep` × that ring away, and it takes a finer level as soon as that level is in range.
+   Two policies come with the streamer:
+   - `distancePolicy(ranges, keep)` gives rings. A region keeps a level it holds until it is `keep` × that ring away, and it takes a finer level as soon as that level is in range.
+   - `heightPolicy({ switchDown, switchUp, releaseBelow?, loadAbove? })` gives screen-space detail. The level follows the projected height, with a hysteresis band per transition as in `lod.ts`, and the region is released below `releaseBelow` pixels until it is back above `loadAbove`.
 2. **Priority.** Regions are served in this order:
    1. visible regions that draw nothing;
    2. visible regions, by distance;
@@ -78,4 +80,3 @@ RFC 22 could instead pipeline the queue, preparing the next edit while the previ
   - check coverage every frame;
   - include a compressed texture shared across a region boundary (row 46);
   - evict one region and check that the surviving texture and node handles still work.
-- **Detail selection.** A policy built on `lod.ts`'s thresholds and hysteresis (screen-space LOD), next to the distance rings.
