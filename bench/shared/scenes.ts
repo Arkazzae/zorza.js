@@ -15,7 +15,7 @@ import { buildPostScene, postEffects } from './post-scene.ts';
 import { buildChurn } from './churn-scene.ts';
 import { buildClosedFormParticles } from './closed-form-particles.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post', 'churn', 'particles'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post', 'churn', 'particles', 'sway'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -567,6 +567,7 @@ export async function buildScene(name: string, params = new URLSearchParams()): 
     case 'materials': return buildMaterials();
     case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
     case 'shadows': return buildShadows();
+    case 'sway': return (await import('./sway-scene.ts')).buildSway(params);
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }
 }

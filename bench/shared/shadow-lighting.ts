@@ -18,7 +18,8 @@ interface Spot extends DirectedLight {
 export interface ShadowLighting {
   readonly enabled: boolean;
   readonly sun: DirectedLight;
-  readonly spots: readonly [Spot, Spot];
+  /** Shadowed spots: the shadow scene's two; none in S16 sway (sway-scene.ts SWAY_LIGHTING). */
+  readonly spots: readonly Spot[];
   readonly resolution: number;
   readonly cascades: number;
   readonly distance: number;

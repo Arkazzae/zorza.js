@@ -34,6 +34,7 @@ import { mergeStatics } from '../shared/merge.ts';
 import { trsToMat4 } from '../shared/math.ts';
 import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { bindThreeS5 } from './three-s5.ts';
+import { bindThreeSway, type ThreeSway } from './three-sway.ts';
 import { createRng } from '../shared/rng.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import type { ShadowLighting } from '../shared/shadow-lighting.ts';
@@ -143,6 +144,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindThreeS5> | undefined;
+  let sway: ThreeSway | undefined;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; array: Float32Array }[] = [];
   let bones: any[] = [];
@@ -505,6 +507,10 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       if (s.shadowLighting) addShadowLights(s.shadowLighting, materials);
+      if (s.sway) {
+        sway = bindThreeSway(THREE, scene3, s, meshGeometry(s.meshes[s.sway.mesh]), materials[s.sway.material], backend === 'webgpu');
+        notes.push(sway.note);
+      }
       if (s.closedFormParticles) {
         closedParticles = bindThreeS5(THREE, scene3, camera, renderer, s.closedFormParticles, backend === 'webgpu', width, height);
         notes.push('particles: 20 instanced plume draws and one soft control, closed-form vertex motion, linear HDR composition');
@@ -526,6 +532,7 @@ export function createThreeAdapter(THREE: any, backend: 'webgpu' | 'webgl2', ext
       swapMaterials?.(frame);
       churn?.sync(frame);
       closedParticles?.sync(frame);
+      sway?.sync(frame);
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       updateShadowCamera?.();

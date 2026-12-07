@@ -36,6 +36,7 @@ import { bindChurn, CHURN_COUNT, packedChurn } from '../shared/churn.ts';
 import { fetchGlb, type LoadedScene } from '../shared/load-scene.ts';
 import { POST_APERTURE, POST_BLOOM, POST_BLOOM_SCENE_WEIGHT, POST_FOCUS } from '../shared/post-scene.ts';
 import { bindBabylonS5 } from './babylon-s5.ts';
+import { bindBabylonSway, type BabylonSway } from './babylon-sway.ts';
 import { createOpticalPresentation } from '../shared/optical-present.ts';
 
 export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadGltf: ((glb: Uint8Array, scene: any) => Promise<unknown>) | null): Adapter {
@@ -48,6 +49,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindBabylonS5> | undefined;
+  let sway: BabylonSway | undefined;
   let target: any;
   let arrays: FrameArrays;
   let instanced: { mesh: any; first: number; count: number; matrices: Float32Array }[] = [];
@@ -458,6 +460,10 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
         }, (mesh, index) => { mesh.material = materials[index]; });
       }
       setupCamera(s.fovY, s.near, s.far);
+      if (s.sway) {
+        sway = bindBabylonSway(B, scene, s, materials[s.sway.material], fromData, backend === 'webgpu', casters, snapshot);
+        notes.push(sway.note);
+      }
       if (s.shadowLighting) addShadowLights(s.shadowLighting, casters);
       if (s.closedFormParticles) {
         closedParticles = bindBabylonS5(B, scene, s.closedFormParticles, backend === 'webgpu');
@@ -541,6 +547,7 @@ export function createBabylonAdapter(B: any, backend: 'webgpu' | 'webgl2', loadG
       swapMaterials?.(frame);
       churn?.sync(frame);
       closedParticles?.sync(frame);
+      sway?.sync(frame);
       if (swapMaterials && snapshot && engine.snapshotRendering) engine.snapshotRenderingReset();
       camera.position.set(pose.eye[0], pose.eye[1], pose.eye[2]);
       target.set(pose.target[0], pose.target[1], pose.target[2]);

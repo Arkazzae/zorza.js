@@ -10,6 +10,7 @@ import { bindMaterialSwaps } from '../shared/material-swaps.ts';
 import { createLabelWriter } from '../shared/anchor-labels.ts';
 import { bindChurn, CHURN_COUNT, CHURN_PER_FRAME } from '../shared/churn.ts';
 import { bindNativeS5, nativeS5Kinds } from './zorza-s5.ts';
+import { bindSway, swayContent } from './zorza-sway.ts';
 import { A_VISIBLE, A_X, A_Y, anchorOffset, createEngine, lookAt, type Engine, type EngineOptions, type Scene as EngineScene, type Camera } from '../../src/engine.ts';
 import { createAnimWorld, createSkeleton, type AnimWorld, type Skeleton } from '../../src/anim/index.ts';
 import { TIERS, type QualityKnobs, type Tier } from '../../src/render/quality.ts';
@@ -94,6 +95,7 @@ export function createAdapter(): Adapter {
   let swapMaterials: ((frame: number) => void) | undefined;
   let churn: ReturnType<typeof bindChurn> | undefined;
   let closedParticles: ReturnType<typeof bindNativeS5> | undefined;
+  let swayFrame: ((frame: number) => void) | undefined;
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -197,6 +199,9 @@ export function createAdapter(): Adapter {
           lights.push({ ...spot, kind: 'spot', innerAngle: inner, outerAngle: outer, castShadows: enabled, shadow: { near: 0.1 } });
         }
       }
+      // S16 sway: the foliage material's portable vertex hook and each card's (phase, amp) user values (zorza-sway.ts).
+      const hooks = swayContent(s, materials, statics);
+      if (s.sway) notes.push(s.sway.deform ? 'sway: a portable vertex hook (RFC 20 rung 1) on the foliage material, phase and amplitude per static as user values, the time a hook parameter; shadows follow' : 'hook=0: the same foliage, not deformed');
       const content: SceneContent = { meshes, textures, materials, statics, lights };
       instanceCount = s.instances?.count ?? 0;
       chars = s.skinned?.count ?? 0;
@@ -213,6 +218,7 @@ export function createAdapter(): Adapter {
         // Dead slots become reusable at the frame flush. A rewind can replace the whole population at once.
         ...(s.churn ? { dynamicCapacity: CHURN_COUNT + CHURN_PER_FRAME, maxInstances: CHURN_COUNT * 2 } : {}),
         maxLights: Math.max(1, lights.length), mergeStatics, chunkSize: s.chunkSize,
+        ...(hooks.length > 0 ? { hooks } : {}),
         ...(environment ? { environment } : {}),
         ...(s.fog ? { fog: s.fog } : {}),
         ...(s.ambient ? { ambient: s.ambient } : {}),
@@ -230,6 +236,7 @@ export function createAdapter(): Adapter {
         for (let i = 0; i < ps.count; i++) es.particles!.addEmitter('fountain', { position: ps.positions.subarray(i * 3, i * 3 + 3) });
         notes.push('particles: one kind, its spawn records written by the CPU into a ring per fountain, the motion in closed form in the vertex shader; additive, the procedural dot');
       }
+      swayFrame = bindSway(es, s);
       if (s5) {
         closedParticles = bindNativeS5(es, s5);
         notes.push('particles: 20 native bursts of 5,000, closed-form vertex motion at the shared absolute time, one depth-faded alpha control');
@@ -340,6 +347,7 @@ export function createAdapter(): Adapter {
       swapMaterials?.(frame);
       churn?.sync(frame);
       closedParticles?.sync(frame);
+      swayFrame?.(frame);
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {

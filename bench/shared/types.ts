@@ -151,6 +151,22 @@ export interface FrameArrays {
   lightPositions: Float32Array;
 }
 
+/**
+ * `count` foliage cards of `mesh` and `material`, placed by `trs` (8 floats each, as StaticSet.trs) and never moved,
+ * each deformed in its own space by the sway of sway-scene.ts with its `phase` and `amp`, at time frame / 60. They
+ * cast and receive shadows. Not in Scene.statics: each engine draws them its own way (Zorza as statics, three.js as an
+ * InstancedMesh, Babylon.js as thin instances). `deform` false: drawn still (the hook=0 control).
+ */
+export interface SwaySpec {
+  readonly mesh: number;
+  readonly material: number;
+  readonly count: number;
+  readonly trs: Float32Array;
+  readonly phase: Float32Array;
+  readonly amp: Float32Array;
+  readonly deform: boolean;
+}
+
 export interface Scene {
   readonly name: string;
   readonly meshes: readonly MeshData[];
@@ -182,6 +198,8 @@ export interface Scene {
   readonly shadowLighting?: ShadowLighting;
   /** Particle fountains (scene particles100k only). */
   readonly particles?: ParticleSet;
+  /** S16 foliage swayed in its vertex shader, shadows included (scene sway only; sway-scene.ts). */
+  readonly sway?: SwaySpec;
   /** S5 burst population, whose absolute clock is a function of the benchmark frame. */
   readonly closedFormParticles?: ClosedFormParticles;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */

@@ -33,6 +33,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `stream` *(opt-in)* | The same road geometry split into 16 GLBs and Zorza packs, with each asset carrying its nearby road sections | The camera flies continuously. A tile request starts four frames before the next section. The previous section can keep drawing while the next loads |
 | `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
+| `sway` *(opt-in)* | 40,000 alpha-masked foliage cards (two crossed, double-faced quads each, 1.28 M triangles) on a 120 m field under the shadow scene's sun and four cascades | Each card sways in its own space by a closed-form function of its phase, amplitude and the frame index, in each engine's vertex shader, and the sun's shadows follow. `sway:hook=0` keeps the cards still; `sway:shadows=0` turns the shadow maps off. Engines: `zorza`, `three-webgpu`, `babylon-webgpu` |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 | `particles` *(opt-in)* | 20 plumes × 5,000 live particles, plus a separate soft-alpha emitter against a wall | Every adapter evaluates the same closed-form ballistic motion in the vertex shader at the requested frame |
 | `post` *(opt-in)* | The static10k field, eight emissive probes, and a step edge on each of three depth planes | The camera translates sideways while bloom and depth of field run at the output resolution |
@@ -343,6 +344,14 @@ node tools/bench.ts --suite render --scenes churn --look-parity \
   --look-engine zorza,three-webgl,babylon-webgl,babylon-webgpu:snapshot=fast,playcanvas-webgpu,playcanvas-webgl \
   --res 1920x1080 --out s8-churn
 ```
+
+### Portable hooks (S16 sway)
+
+S16 measures RFC 20 rung 1's portable vertex hook against each engine's own way to deform instanced geometry in the vertex shader, shadows included. Each engine draws the cards its own way. Zorza uses statics with a vertex hook on the foliage material, with each card's phase and amplitude as its `user` values and the time as a hook parameter (`bench/adapters/zorza-sway.ts`). three.js uses one `InstancedMesh` with a `MeshStandardNodeMaterial` `positionNode`, which its shadow pass reuses (`three-sway.ts`). Babylon.js uses thin instances with a PBR material plugin at `CUSTOM_VERTEX_UPDATE_POSITION` and a `ShadowDepthWrapper`, so that its shadow generator runs the plugin's code too (`babylon-sway.ts`). The time comes from the frame index, so a seek reproduces the pose in every engine. Look parity uses the shadow scene's judge against `sway:shadows=0`: an engine whose shadows did not follow the sway would fail rather than gain time.
+
+The scene drops the shadow scene's two spot lights. Babylon.js's PBR fragment stage for a thin-instanced, textured, alpha-tested receiver under three shadowed lights needs 17 inputs, one past WebGPU's 16, so its pipeline fails and it draws nothing.
+
+Status: the first look-parity run (1280×720, Apple M5, on battery) does not pass yet. The two references disagree: shadow-mask agreement between three.js and Babylon.js is 92.9–96.7% against the judge's 98%, mostly from Babylon.js's self-shadow acne on the thin cards. Zorza agrees with three.js at 95.7–98.3% (mean 1.6–1.8, local 4.0–7.5) and with Babylon.js at 94.7–97.1%. The `sway` and `hook=0` variants disagree by the same amounts, so each engine's shadows follow the deformation. Timing waits for parity and for a quiet, plugged-in machine.
 
 ### Shared closed-form particles
 

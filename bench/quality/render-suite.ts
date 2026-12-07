@@ -134,9 +134,15 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
     for (const scene of scenes) {
       const frames: readonly Frame[] = scene === 'load' || scene === 'load:ktx2' ? ['first'] : LOOK_PARITY_FRAMES;
       const post = postControlScenes(scene);
-      const shadowsOff = scene === 'shadows' ? 'shadows:shadows=0' : null;
       const [baseScene, variants] = scene.split(':');
       const params = new URLSearchParams(variants);
+      // S1 and S16 (sway) judge their shadows against the same frame with the shadow maps off.
+      let shadowsOff: string | null = null;
+      if ((baseScene === 'shadows' || baseScene === 'sway') && params.get('shadows') !== '0') {
+        const off = new URLSearchParams(params);
+        off.set('shadows', '0');
+        shadowsOff = `${baseScene}:${off}`;
+      }
       const shifted = params.get('wall') === 'shifted';
       let softOff: string | null = null;
       if (baseScene === 'particles' && params.get('soft') !== '0') {
