@@ -449,9 +449,10 @@ export function recordShadowBundles(
  * the projection has none). Writes visible chunk indices to `out` and returns
  * their count. Plane coefficients and each plane's positive-vertex offsets
  * are hoisted into locals so the loop does only loads, multiplies and
- * compares (no boxing). Allocation-free.
+ * compares (no boxing). `order`, a permutation of the chunk indices, is the
+ * order the chunks are tested and written in (default: index order). Allocation-free.
  */
-export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32Array): number {
+export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32Array, order: Int32Array | null = null): number {
   const b = world.chunkAabb;
   const a0 = planes[0], b0 = planes[1], c0 = planes[2], d0 = planes[3];
   const a1 = planes[4], b1 = planes[5], c1 = planes[6], d1 = planes[7];
@@ -466,7 +467,8 @@ export function cullChunks(world: StaticWorld, planes: Float32Array, out: Int32A
   const x4 = a4 >= 0 ? 3 : 0, y4 = b4 >= 0 ? 4 : 1, z4 = c4 >= 0 ? 5 : 2;
   const count = world.chunkCount;
   let n = 0;
-  for (let c = 0; c < count; c++) {
+  for (let i = 0; i < count; i++) {
+    const c = order === null ? i : order[i];
     const o = c * 6;
     if (a0 * b[o + x0] + b0 * b[o + y0] + c0 * b[o + z0] + d0 < 0) continue;
     if (a1 * b[o + x1] + b1 * b[o + y1] + c1 * b[o + z1] + d1 < 0) continue;
