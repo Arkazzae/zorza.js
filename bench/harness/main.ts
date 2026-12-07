@@ -53,6 +53,9 @@ const gpuWork = census?.trackGpuWork();
 const MODULES: Record<string, string> = {
   null: '../adapters/null.js',
   zorza: '../adapters/zorza.js',
+  // The census's split build of the Zorza bundle (tools/bench/bundles.ts splitCensus), to check in a browser what a
+  // start downloads: build it with --scenes bundle.
+  'zorza-split': '../bundles/zorza-split/zorza.js',
   'three-webgpu': '../bundles/three-webgpu.js',
   'three-webgl': '../bundles/three-webgl.js',
   'babylon-webgpu': '../bundles/babylon-webgpu.js',

@@ -332,6 +332,8 @@ node tools/bench.ts --scenes bundle --out render-bundle-sizes
 
 This command runs without Chrome. For each engine it measures the render adapter and its JavaScript imports, including the code it uses to load scene files. The raw report records byte counts for minified ES2022 ESM, gzip level 9 and Brotli quality 11. Engine variants that use the same code share an artifact. With `--zorza-tree`, each named checkout uses its own engine source with the shared adapter. The browser uses its normal module layout for timed launches. Separate decoder files and scene assets are outside the bundle column.
 
+That column is one file per engine, with every dynamic import inlined: for Zorza.js it holds both backends and every lazily loaded module, as a consumer who bundles without code splitting gets them. The census also builds Zorza.js with esbuild's code splitting (ESM, `bench/.out/bench/bundles/zorza-split/` with its metafile) and reports, per row, the entry with its static imports, what a start of each backend downloads (the entry's graph plus that backend's dynamically imported chunk and its static imports, each file compressed on its own) and every chunk together (`tools/bench/bundles.ts` splitCensus). A checkout older than 0.6 has no backend chunk, so its start is its entry. The bench page loads that build as engine `zorza-split` (add `backend=webgl2` to the page's query to force WebGL 2), and a browser's requests match the metafile's account file for file.
+
 ### Look parity
 
 ```sh

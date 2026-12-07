@@ -43,7 +43,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { aggregate, bytesFmt, get, isDirty, markdown, type Run } from './bench/report.ts';
 import { dist, mean, median, round } from './bench/stats.ts';
 import { readRunInput, runDirectory, runTimestamp } from './bench/paths.ts';
-import { bundleSizes } from './bench/bundles.ts';
+import { bundleSizes, largestInputs, splitCensus, type SplitMeta } from './bench/bundles.ts';
 import {
   BABYLON_SNAPSHOT, BUNDLE_METRICS, calibrateGateMargins, evaluatePerformanceGate, evaluateReleaseGate,
   FRAME_METRICS, LOAD_METRIC, LOAD_SCENES, MAC_RELEASE_MANIFEST, metricsFor, releaseMetrics, RENDER_COMPARISONS,
@@ -390,6 +390,11 @@ async function vendorVersions(): Promise<Record<string, string>> {
 
 interface BundleJob { id: string; entry: string; outfile: string; tree?: BenchTree }
 
+/** Where the split build of the Zorza bundle goes (bundles.ts splitCensus): its entry, chunks/ and meta.json. */
+function splitDir(tree?: BenchTree): string {
+  return join(tree?.output ?? OUT, 'bench', 'bundles', 'zorza-split');
+}
+
 function renderBundle(id: string, tree?: BenchTree): BundleJob {
   return {
     id,
@@ -457,6 +462,22 @@ async function buildBundles(jobs: readonly BundleJob[], warnings: string[]): Pro
     } catch (e) { warnings.push(`${id}: bundle failed: ${(e as Error).message.split('\n').slice(0, 3).join(' ')}`); continue; }
     for (const w of res.warnings) warnings.push(`${id}: ${w.text}`);
     bundleBytes[id] = (await stat(outfile)).size;
+    // Zorza's bundle is also built with code splitting, as an application bundler that keeps dynamic imports lazy does:
+    // the census then counts what a page starting each backend downloads (bundles.ts splitCensus).
+    if (id === 'zorza') {
+      const outdir = splitDir(tree);
+      await rm(outdir, { recursive: true, force: true });
+      try {
+        const split = await esbuild.build({
+          entryPoints: [entry], outdir, absWorkingDir: ENGINE_ROOT, entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]',
+          bundle: true, splitting: true, format: 'esm', minify: true, target: 'es2022', platform: 'browser', legalComments: 'none',
+          external: ['node:*'], metafile: true,
+          logLevel: 'silent', plugins: [vendorResolve], conditions: ['production'],
+        }) as { warnings: { text: string }[]; metafile: SplitMeta };
+        for (const w of split.warnings) warnings.push(`${id} (split): ${w.text}`);
+        await writeFile(join(outdir, 'meta.json'), JSON.stringify(split.metafile));
+      } catch (e) { warnings.push(`${id}: split bundle failed: ${(e as Error).message.split('\n').slice(0, 3).join(' ')}`); }
+    }
   }
   return bundleBytes;
 }
@@ -500,7 +521,22 @@ async function measureBundles(engines: readonly string[]): Promise<Run[]> {
       });
       sizesByFile.set(file, bundle);
     }
-    runs.push({ engine, scene: 'bundle', width: 0, height: 0, rep: 0, ok: true, bundle,
+    // Zorza's split build: the entry, and what a start of each backend downloads (bundles.ts splitCensus).
+    let split: unknown;
+    if (id === 'zorza') {
+      const metaFile = join(splitDir(tree), 'meta.json');
+      const meta = JSON.parse(await readFile(metaFile, 'utf8').catch(() => 'null')) as SplitMeta | null;
+      if (meta === null) throw new Error(`cannot measure ${engine}'s split bundle: no ${metaFile}. Build with --scenes bundle.`);
+      const census = await splitCensus(ENGINE_ROOT, meta, 'bench/adapters/zorza.js');
+      split = {
+        ...census,
+        largest: {
+          ...(census.webgpu ? { webgpu: largestInputs(meta, census.webgpu.files) } : {}),
+          ...(census.webgl2 ? { webgl2: largestInputs(meta, census.webgl2.files) } : {}),
+        },
+      };
+    }
+    runs.push({ engine, scene: 'bundle', width: 0, height: 0, rep: 0, ok: true, bundle, ...(split ? { split } : {}),
       engineTree: tree?.name, ...(tree?.build ?? currentBuild) });
   }
   return runs;

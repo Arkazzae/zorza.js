@@ -159,6 +159,16 @@ export function markdown(meta: Record<string, any>, agg: Record<string, any>, ru
       '| Engine | Minified | gzip -9 | Brotli 11 |', '|---|---:|---:|---:|');
     for (const { engine, bundle } of bundles) L.push(`| ${engine} | ${bundle.minified} | ${bundle.gzip} | ${bundle.brotli} |`);
     L.push('');
+    const split = bundles.filter(r => r.split);
+    if (split.length) {
+      // tools/bench/bundles.ts splitCensus: the table above is the no-splitting consumer case.
+      const cell = (s: { minified: number; gzip: number; brotli: number } | null | undefined): string => s ? `${s.minified} / ${s.gzip} / ${s.brotli}` : '–';
+      L.push('### Zorza.js with code splitting', '',
+        'The table above bundles every dynamic import into one file, as a consumer who bundles without splitting gets it. Here esbuild splits the same build (ESM): the entry and its static imports load with the page, and a start fetches only its backend\'s chunk and that chunk\'s static imports, each file compressed on its own. A row with no backend chunk (an engine older than 0.6) starts on its entry alone. Bytes as minified / gzip -9 / Brotli 11.', '',
+        '| Engine | Entry | WebGPU start | WebGL 2 start | Every chunk |', '|---|---:|---:|---:|---:|');
+      for (const { engine, split: s } of split) L.push(`| ${engine} | ${cell(s.entry)} | ${cell(s.webgpu ?? s.entry)} | ${cell(s.webgl2)} | ${cell(s.all)} |`);
+      L.push('');
+    }
     if (!timed) return L.join('\n');
   } else if (meta.bundleBytes) {
     L.push(`Built bundles (minified): ${Object.entries(meta.bundleBytes).map(([k, v]) => `${k} ${bytesFmt(v as number)}`).join(', ')}.`, '');
