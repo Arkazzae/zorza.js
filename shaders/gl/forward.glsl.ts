@@ -25,6 +25,7 @@ import {
 import { glslStruct, glslTableReader } from '../../src/render/struct-layout.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL, VIEW_GLSL } from './common.glsl.ts';
 import { PBR_GLSL, PBR_SPECULAR_GLSL } from './pbr.glsl.ts';
+import TONEMAP_GLSL from './tonemap.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_VERTEX_GLSL } from './morph.glsl.ts';
 import { SHADOW_SAMPLE_GLSL } from './shadow-sample.glsl.ts';
 
@@ -64,6 +65,11 @@ export interface ForwardGlslOptions {
    * table, where forward.wgsl.ts branches on frame.post.w. A program of its own, so the studio's text stays as it was.
    */
   readonly customEnvironment: boolean;
+  /**
+   * Display colour (FEATURE_DISPLAY_COLOR, a scene's 'srgb' fog): the surface exposed and tone-mapped in the fragment
+   * (forward.wgsl.ts forwardDisplayWgsl), the fog mixed in display RGB, and the output pass told not to map it again.
+   */
+  readonly displayColor: boolean;
   /** Fog (FEATURE_FOG, a scene's 'hdr' fog): fog.wgsl.ts applyFog on the colour, unlit ones included. */
   readonly fog: boolean;
   /** KHR_materials_specular (a lit material with the extension: materials.ts materialSpecular not 0). */
@@ -130,6 +136,7 @@ function defines(o: ForwardGlslOptions): string {
   if (o.baseUv) d.push('#define BASE_UV');
   if (o.secondaryUv) d.push('#define SECONDARY_UV');
   if (o.fog) d.push('#define FOG');
+  if (o.displayColor) d.push('#define DISPLAY_COLOR');
   if (o.customEnvironment) d.push('#define CUSTOM_ENV');
   if (o.specular) d.push('#define SPECULAR');
   if (o.mapSpecular) d.push('#define MAP_SPECULAR');
@@ -309,6 +316,13 @@ ${VIEW_GLSL}
 #endif
 #ifdef FOG
 ${FOG_GLSL}
+#endif
+#ifdef DISPLAY_COLOR
+${TONEMAP_GLSL}
+// post-tonemap.wgsl.ts displaySurface: the scene's exposure and tone mapping, here, before the fog.
+vec3 displaySurface(vec3 hdr) {
+  return sceneToDisplay(hdr, frame.exposure.x, uint(frame.post.z));
+}
 #endif
 #ifndef UNLIT
 ${glslStruct(LightStruct)}
@@ -653,7 +667,13 @@ void main() {
 #else
   vec3 color = shadeSurface(s);
 #endif
+#if defined(DISPLAY_COLOR)
+  // forward.wgsl.ts forwardDisplayWgsl: display RGB, the fog mixed there (into additive light too, as there).
+  color = displaySurface(color);
 #ifdef FOG
+  color = mix(color, frame.fog.rgb, fogFactor());
+#endif
+#elif defined(FOG)
   // fog.wgsl.ts applyFog over the premultiplied colour (rgb · alpha, alpha): rgb · (1 − f) + fog · alpha · f, which is
   // alpha times the colour mixed with the fog; additive light (alpha 0 there) only fades.
   float fogF = fogFactor();

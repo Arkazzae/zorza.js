@@ -10,8 +10,8 @@
 // The lights are a table of the same records (lights.ts), rewritten in the dirty range a frame finds; the ambient
 // cube is filled on the CPU (environment.ts here); the lights that cast shadows get their views and the atlas
 // (shadows.ts, deciding through shadow-views.ts as the WebGPU scene does). Content this renderer cannot draw yet
-// fails here, at load, naming what and where (programs.ts unsupportedFeatures): display-space fog, secondary UVs,
-// particles, and the material features unsupportedFeatures lists.
+// fails here, at load, naming what and where (programs.ts unsupportedFeatures): particles, display-space fog on the
+// 8-bit profile, and the material features unsupportedFeatures lists.
 
 import { fail } from '../../core/assert.ts';
 import type { Gl } from '../../gpu/gl.ts';
@@ -145,9 +145,10 @@ export interface GlRenderScene {
 const GL_REFUSES = 'which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it';
 
 /** Content and options the renderer cannot draw yet: fails naming the first one found. */
-function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }): void {
-  if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb') {
-    fail(`createScene: SceneOptions.fog.space 'srgb' is display-space fog, ${GL_REFUSES}`);
+function checkContent(content: ResolvedContent, opts: SceneOptions & { particles?: unknown }, rangeCompressed: boolean): void {
+  // Display-space fog writes display RGB into the scene target, which only the float one holds as such.
+  if (opts.fog !== undefined && opts.fog !== null && (opts.fog as { space?: unknown }).space === 'srgb' && rangeCompressed) {
+    fail("createScene: SceneOptions.fog.space 'srgb' (display-space fog) needs float colour targets, which WebGL 2 renders only with EXT_color_buffer_float");
   }
   if (opts.particles !== undefined) fail(`createScene: SceneOptions.particles is particles, ${GL_REFUSES}`);
   for (const [i, m] of content.materials.entries()) {
@@ -303,7 +304,7 @@ export async function buildGlScene(
 ): Promise<GlRenderScene> {
   const t0 = performance.now();
   const content = resolveContent(source);
-  checkContent(content, opts);
+  checkContent(content, opts, host.programs.rangeCompressed);
   checkStatics(content);
   // Lightmaps are checked before anything is made (their counts, data and the context's limits).
   if (content.lightmaps) checkLightmapSet(content.lightmaps, host.record.caps.maxTextureSize, host.record.caps.maxArrayLayers);
@@ -320,7 +321,7 @@ export async function buildGlScene(
   const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, false)];
   const batch = startVariants(host.programs, host.features, variants, 'createScene: the content', environment.ggx);
   try {
-    if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null));
+    if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb'));
     return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0, fog, environment });
   } catch (error) {
     dropVariants(host.programs, batch);
@@ -457,7 +458,8 @@ async function fillGlScene(
   for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content', environment.ggx);
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
   batch.othersDone = true;
-  const lines = opts.lines === true ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, fog !== null, batch.others) : null;
+  const lines = opts.lines === true
+    ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, fog !== null, fog?.space === 'srgb', batch.others) : null;
 
   return {
     backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights, shadows,

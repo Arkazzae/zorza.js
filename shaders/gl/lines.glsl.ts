@@ -8,6 +8,7 @@
 import { glslBlock } from '../../src/render/struct-layout.ts';
 import { LineSetStruct } from '../../src/render/bindings.ts';
 import { CLIP_GLSL, FOG_GLSL, FRAME_FOG_GLSL, FRAME_GLSL, GLSL_HEADER, VIEW_GLSL } from './common.glsl.ts';
+import TONEMAP_GLSL from './tonemap.glsl.ts';
 
 export type GlLineShape = 'segment' | 'round' | 'square';
 
@@ -91,11 +92,12 @@ void main() {
 }
 `;
 
-function fragment(round: boolean, rangeCompressed: boolean, fog: boolean): string {
-  return `${GLSL_HEADER}${fog ? `
+function fragment(round: boolean, rangeCompressed: boolean, fog: boolean, display: boolean): string {
+  return `${GLSL_HEADER}${fog || display ? `
 ${FRAME_FOG_GLSL}
 ${VIEW_GLSL}
-${FOG_GLSL}` : ''}
+${FOG_GLSL}` : ''}${display ? `
+${TONEMAP_GLSL}` : ''}
 in vec4 v_color;
 in vec3 v_offsetW;
 flat in float v_half;
@@ -114,7 +116,10 @@ void main() {
     : 'cover = band(offset.x, v_half) * (offset.y == 0.0 ? 1.0 : band(offset.y, v_half));'}
   if (cover <= 0.0) { discard; }
   float a = max(v_color.a, 0.0) * cover;
-  vec3 color = v_color.rgb;${fog ? `
+  vec3 color = v_color.rgb;${display ? `
+  // lines.wgsl.ts DISPLAY_COLOR: the colour exposed and tone-mapped, and the fog mixed in display RGB.
+  color = sceneToDisplay(color, frame.exposure.x, uint(frame.post.z));${fog ? `
+  color = mix(color, frame.fog.rgb, fogFactor());` : ''}` : fog ? `
   // applyFog over (rgb · a, a): a times the colour mixed with the fog.
   color = mix(color, frame.fog.rgb, fogFactor());` : ''}${rangeCompressed ? `
   // The 8-bit scene target holds c / (1 + max(c)), as the forward text writes it (forward.glsl.ts RANGE_COMPRESSED).
@@ -127,9 +132,13 @@ void main() {
 /**
  * The vertex and fragment text of a shape's program. `rangeCompressed`: the scene target is 8-bit and holds
  * c / (1 + max(c)) (no EXT_color_buffer_float), so the colour is written in that range before it is premultiplied.
- * `fog`: the program of a set that takes the scene's fog.
+ * `fog`: the program of a set that takes the scene's fog. `display`: a scene with display-space fog, whose sets are
+ * written in display RGB, fogged or not.
  */
-export function linesGlsl(shape: GlLineShape, rangeCompressed = false, fog = false): { vertex: string; fragment: string } {
+export function linesGlsl(shape: GlLineShape, rangeCompressed = false, fog = false, display = false): { vertex: string; fragment: string } {
   const vertex = shape === 'segment' ? SEGMENT_VERTEX : POINT_VERTEX;
-  return { vertex: fog ? vertex.replace(FRAME_GLSL, FRAME_FOG_GLSL) : vertex, fragment: fragment(shape === 'round', rangeCompressed, fog) };
+  return {
+    vertex: fog || display ? vertex.replace(FRAME_GLSL, FRAME_FOG_GLSL) : vertex,
+    fragment: fragment(shape === 'round', rangeCompressed, fog, display),
+  };
 }

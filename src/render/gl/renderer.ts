@@ -47,11 +47,12 @@ import { LIGHT_FLOATS } from '../lights.ts';
 import { allocatedSize, clampDynRes, createDynRes, dynResFrame, fixedRenderScale, renderedSize, type DynResConfig } from '../post-dynres.ts';
 import { checkColorLut, LUT_DEFAULT_SIZE, neutralLut, type ColorLut } from '../post-lut.ts';
 import {
-  createPostFrame, createPostSettings, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_SHARPEN,
-  FLAG_DOF, FLAG_VIGNETTE, POST_FLOATS, PostStruct,
+  createPostFrame, createPostSettings, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DEBUG_RAMP, FLAG_DISPLAY_COLOR, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT,
+  FLAG_SHARPEN, FLAG_DOF, FLAG_VIGNETTE, POST_FLOATS, PostStruct,
   settingsFlags,
   toneMapperId, writePostUniforms, type PostSettings,
 } from '../post-settings.ts';
+import { sceneToDisplay } from '../post-tonemap.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../shadow-views.ts';
@@ -275,7 +276,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       vendor: caps.vendor, architecture: caps.renderer, isFallbackAdapter: caps.isSoftware,
     };
     const targets: Targets = { width: 0, height: 0, color: null, colorMs: null, depth: null };
-    const clear = new Float32Array(4), clearDepth = new Float32Array(1);
+    const clear = new Float32Array(4), clearDepth = new Float32Array(1), displayClear = new Float64Array(3);
     let postReported = 0;
 
     /** The scene target at the drawing buffer's size: on the first frame and after a resize, never in between. */
@@ -581,6 +582,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (lutNeutral) flags &= ~FLAG_LUT;
       // Depth of field models a lens: an orthographic camera has none (post-chain.ts preparePost).
       if (ortho) flags &= ~FLAG_DOF;
+      // Display-space fog: the forward programs map to the display, so the output pass does not, and bloom and auto
+      // exposure, which need scene-linear colour, are off (post-chain.ts preparePost).
+      const display = scene.fog !== null && scene.fog.space === 'srgb';
+      if (display) flags = (flags & ~(FLAG_BLOOM | FLAG_AUTO_EXPOSURE)) | FLAG_DISPLAY_COLOR;
       const bloomOn = (flags & FLAG_BLOOM) !== 0, exposureOn = (flags & FLAG_AUTO_EXPOSURE) !== 0, dofOn = (flags & FLAG_DOF) !== 0;
       if (bloomOn || exposureOn) fitGlBloom(record, mem, bloom!, w, h, colorFormat, colorBytes);
       if (dofOn) fitGlDof(record, mem, dof!, w, h, targets.width, targets.height);
@@ -611,7 +616,11 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       const k = floatColor ? 1 : 1 / (1 + Math.max(cc[0], cc[1], cc[2]));
       // A transparent canvas starts uncovered: premultiplied nothing.
       if (transparent) clear.fill(0);
-      else { clear[0] = cc[0] * k; clear[1] = cc[1] * k; clear[2] = cc[2] * k; clear[3] = 1; }
+      else if (display) {
+        // The target holds display RGB: so does its clear colour (renderer.ts renderFrame).
+        sceneToDisplay(displayClear, toneMapper, scene.exposure, cc[0], cc[1], cc[2]);
+        clear[0] = displayClear[0]; clear[1] = displayClear[1]; clear[2] = displayClear[2]; clear[3] = 1;
+      } else { clear[0] = cc[0] * k; clear[1] = cc[1] * k; clear[2] = cc[2] * k; clear[3] = 1; }
       gl.clearBufferfv(gl.COLOR, 0, clear);
       gl.clearBufferfv(gl.DEPTH, 0, clearDepth);
       const tables = dyn.stores.tables;

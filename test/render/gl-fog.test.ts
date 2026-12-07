@@ -9,7 +9,9 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { F_FOG, FrameFogStruct, FrameStruct } from '../../src/render/frame-uniforms.ts';
-import { FEATURE_ADDITIVE, FEATURE_FOG, UNLIT } from '../../src/render/materials.ts';
+import { FEATURE_ADDITIVE, FEATURE_DISPLAY_COLOR, FEATURE_FOG, UNLIT } from '../../src/render/materials.ts';
+import { FLAG_BLOOM, FLAG_DISPLAY_COLOR, POST_FLOATS, PostStruct } from '../../src/render/post-settings.ts';
+import { f32Index } from '../../src/render/struct-layout.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import { forwardFragmentGlsl, forwardVertexGlsl } from '../../shaders/gl/forward.glsl.ts';
 import { linesGlsl } from '../../shaders/gl/lines.glsl.ts';
@@ -32,6 +34,7 @@ test('webgl2 fog text: both stages declare the fog block; the colour is mixed be
   assert.ok(!linesGlsl('segment').fragment.includes('fogFactor'));
 });
 
+const P_MODE = f32Index(PostStruct, 'mode');
 const panel = buildMesh({ name: 'panel', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], indices: [0, 1, 2, 0, 2, 3] });
 const content: SceneContent = {
   meshes: [panel],
@@ -73,4 +76,36 @@ test('webgl2 fog: the live fog in the frame block of a scene with fog only; mate
   plain.destroy();
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 display-space fog: display RGB in the forward and line programs, the output pass told so; refused on the 8-bit profile', async () => {
+  const text = forwardFragmentGlsl(optionsOf(FEATURE_FOG | FEATURE_DISPLAY_COLOR, 0, 0));
+  assert.ok(text.indexOf('color = displaySurface(color);') < text.indexOf('color = mix(color, frame.fog.rgb, fogFactor());'));
+  assert.notEqual(forwardKey(optionsOf(FEATURE_FOG | FEATURE_DISPLAY_COLOR, 0, 0)), forwardKey(optionsOf(FEATURE_FOG, 0, 0)));
+  const plainLine = linesGlsl('round', false, false, true).fragment;
+  assert.ok(plainLine.includes('color = sceneToDisplay(color, frame.exposure.x, uint(frame.post.z));') && !plainLine.includes('mix(color, frame.fog.rgb'));
+
+  for (const float of [true, false]) {
+    const fake = createFakeGl({ extensions: float ? ['EXT_color_buffer_float'] : [] });
+    const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
+    const fog = { space: 'srgb' as const, color: [0.6, 0.7, 0.8], density: 0.05 };
+    if (!float) {
+      await assert.rejects(engine.createScene(content, { fog }), /'srgb' \(display-space fog\) needs float colour targets/);
+      engine.destroy();
+      continue;
+    }
+    engine.post.bloom = 0.5;
+    const scene = await engine.createScene(content, { fog, lines: true });
+    const camera = engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    fake.calls.length = 0;
+    engine.frame(scene, camera, 0);
+    const post = fake.named('bufferSubData').filter(c => c[1] === fake.gl.UNIFORM_BUFFER && c[5] === POST_FLOATS).at(-1)![3] as Float32Array;
+    const flags = new Uint32Array(post.buffer)[P_MODE + 1];
+    assert.equal(flags & FLAG_DISPLAY_COLOR, FLAG_DISPLAY_COLOR);
+    assert.equal(flags & FLAG_BLOOM, 0, 'bloom needs scene-linear colour');
+    scene.destroy();
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  }
 });

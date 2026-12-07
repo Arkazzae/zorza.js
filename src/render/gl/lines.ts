@@ -40,12 +40,12 @@ const SHAPES: readonly GlLineShape[] = ['segment', 'round', 'square'];
  * createGlLineRenderer finishes them. `rangeCompressed`: the scene target is 8-bit (programs.ts
  * GlPrograms.rangeCompressed), and the colours are written in its range.
  */
-export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed = false, fog = false): StartedProgram[] {
+export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed = false, fog = false, display = false): StartedProgram[] {
   const started: StartedProgram[] = [];
   try {
     for (const fogged of fog ? [false, true] : [false]) {
       for (const shape of SHAPES) {
-        const { vertex, fragment } = linesGlsl(shape, rangeCompressed, fogged);
+        const { vertex, fragment } = linesGlsl(shape, rangeCompressed, fogged, display);
         started.push(startProgram(gl, `lines ${shape}${fogged ? ' fog' : ''}`, vertex, fragment));
       }
     }
@@ -62,8 +62,8 @@ export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed 
  * linked now.
  */
 export function createGlLineRenderer(
-  owner: GlOwner, mem: GpuMemory, rangeCompressed = false, fog = false,
-  started: readonly StartedProgram[] = startGlLinePrograms(owner.gl, rangeCompressed, fog),
+  owner: GlOwner, mem: GpuMemory, rangeCompressed = false, fog = false, display = false,
+  started: readonly StartedProgram[] = startGlLinePrograms(owner.gl, rangeCompressed, fog, display),
 ): GlLineRenderer {
   const gl = owner.gl;
   const done = finishPrograms(gl, started);

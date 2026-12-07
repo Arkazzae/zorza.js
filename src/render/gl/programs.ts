@@ -33,11 +33,10 @@ export const POST_BINDING = 1;
 
 /** Feature bits the WebGL 2 forward programs draw. */
 const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH | FEATURE_MIRROR | FEATURE_MORPH | FEATURE_ADDITIVE | FEATURE_SPECULAR
-  | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV;
+  | FEATURE_FOG | FEATURE_BASE_UV | FEATURE_SECONDARY_UV | FEATURE_DISPLAY_COLOR;
 
 const FEATURE_NAMES: readonly (readonly [number, string])[] = [
   [FEATURE_GLASS, 'transmission (glass)'],
-  [FEATURE_DISPLAY_COLOR, 'display-space fog'],
 ];
 
 /**
@@ -120,7 +119,7 @@ export function optionsOf(word: number, layout: number, alpha: number, customEnv
     uvxNormal: lit && (word & TEX_NORMAL) !== 0 && (word & UVX_NORMAL) !== 0, uvxOrm: lit && (word & TEX_ORM) !== 0 && (word & UVX_ORM) !== 0,
     uvxEmissive: lit && (word & TEX_EMISSIVE) !== 0 && (word & UVX_EMISSIVE) !== 0,
     vertexColor: (word & FEATURE_COLORS) !== 0, morph: (word & FEATURE_MORPH) !== 0, additive: (word & FEATURE_ADDITIVE) !== 0,
-    customEnvironment: lit && customEnvironment, fog: (word & FEATURE_FOG) !== 0, baseUv: (word & FEATURE_BASE_UV) !== 0 && (word & TEX_BASE) !== 0,
+    customEnvironment: lit && customEnvironment, fog: (word & FEATURE_FOG) !== 0, displayColor: (word & FEATURE_DISPLAY_COLOR) !== 0, baseUv: (word & FEATURE_BASE_UV) !== 0 && (word & TEX_BASE) !== 0,
     secondaryUv: (word & FEATURE_SECONDARY_UV) !== 0,
     // KHR_materials_specular changes lit shading only (materials.ts materialSpecular excludes unlit materials).
     specular: lit && specular !== 0,
@@ -136,7 +135,7 @@ export function forwardKey(o: ForwardGlslOptions): number {
     | (o.vertexColor ? 4096 : 0) | (o.morph ? 8192 : 0) | (o.additive ? 16384 : 0)
     | (o.specular ? 32768 : 0) | (o.mapSpecular ? 65536 : 0) | (o.mapSpecularColor ? 131072 : 0) | (o.fog ? 262144 : 0)
     | (o.baseUv ? 524288 : 0) | (o.secondaryUv ? 1048576 : 0)
-    | (o.customEnvironment ? 2097152 : 0);
+    | (o.customEnvironment ? 2097152 : 0) | (o.displayColor ? 4194304 : 0);
 }
 
 /** The depth program's number: skinned, per-axis scale, mask, morph targets. */
