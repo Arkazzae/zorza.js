@@ -15,6 +15,8 @@ export interface GlCaps {
   s3tc: boolean;
   /** EXT_texture_compression_bptc (BC7). */
   bptc: boolean;
+  /** EXT_texture_compression_rgtc (BC4, BC5). */
+  rgtc: boolean;
   /** WEBGL_compressed_texture_astc. */
   astc: boolean;
   /** WEBGL_compressed_texture_etc (ETC2/EAC). */
@@ -77,6 +79,7 @@ export function capsFromGl(gl: WebGL2RenderingContext, disabled: readonly string
     timerQuery: has('EXT_disjoint_timer_query_webgl2'),
     s3tc: has('WEBGL_compressed_texture_s3tc'),
     bptc: has('EXT_texture_compression_bptc'),
+    rgtc: has('EXT_texture_compression_rgtc'),
     astc: has('WEBGL_compressed_texture_astc'),
     etc2: has('WEBGL_compressed_texture_etc'),
     maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
@@ -130,6 +133,9 @@ export function createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2
       report('WebGL 2 context lost');
     },
   };
+  // A compressed format's enums are valid only once its extension is enabled: enable those the engine uploads.
+  if (record.caps.bptc) gl.getExtension('EXT_texture_compression_bptc');
+  if (record.caps.rgtc) gl.getExtension('EXT_texture_compression_rgtc');
   canvas.addEventListener('webglcontextlost', record.onContextLost as EventListener);
   return record;
 }

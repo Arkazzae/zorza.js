@@ -104,7 +104,10 @@ export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
       calls.push(['getExtension', name]);
       if (name === 'WEBGL_debug_renderer_info') return debug;
       if (name === 'WEBGL_lose_context') return { loseContext: () => { fake.lost = true; } };
-      return (options.extensions ?? []).includes(name) ? {} : null;
+      // An offered extension answers its constants (COMPRESSED_RGBA_BPTC_UNORM_EXT and the like) by name, as the context does.
+      return (options.extensions ?? []).includes(name)
+        ? new Proxy({}, { get: (_target, property) => (typeof property === 'string' && /^[A-Z][A-Z0-9_]*$/.test(property) ? constant(property) : undefined) })
+        : null;
     },
     getShaderParameter: () => options.compileError === undefined,
     getShaderInfoLog: () => options.compileError ?? '',
