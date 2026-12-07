@@ -2372,13 +2372,15 @@ export function roughGlassVisible(set: DynamicSet, roughMaterials: Uint8Array): 
  */
 export function spawnStatics(
   set: DynamicSet, arena: MeshArena, materials: MaterialSet, statics: readonly ResolvedStatic[], indices: readonly number[],
-): void {
+): number[] {
+  const slots: number[] = [];
   for (const si of indices) {
     const s = statics[si];
     const slot = spawnDynamic(set, arena, materials, s.mesh, {
       materials: s.materials, tint: s.tint, user: s.user, fields: s.fields, lightMask: s.lightMask, castShadows: s.castShadows !== false, morphWeights: s.morphWeights,
     });
     set.staticSlot[slot] = 1;
+    slots.push(slot);
     const axes = staticAxes(s.scale), p = s.position, q = s.rotation;
     writeTransform(set.transforms, slot, p[0], p[1], p[2], q[0], q[1], q[2], q[3], axes === null ? staticUniform(s.scale) : 1);
     if (axes !== null) setDynamicScale(set, slot, axes[0], axes[1], axes[2], arena.names);
@@ -2389,4 +2391,5 @@ export function spawnStatics(
       setDynamicLightmap(set, slot, lm.atlas, lm.scale[0], lm.scale[1], lm.offset[0], lm.offset[1]);
     }
   }
+  return slots;
 }

@@ -323,3 +323,16 @@ export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: numbe
   };
   return { tables, vertices: vdata, secondary: secondaryLayouts[0] || secondaryLayouts[1] ? secondaryData : null, indices: idata };
 }
+
+/**
+ * Grows every mesh's culling bounds by `pad` (a vertex hook's maxDisplacement): sphere, radius about the origin and box.
+ * A scene edit pads the meshes it adds by the build's pad (SceneEdits.boundsPad).
+ */
+export function padMeshBounds(arena: Pick<MeshArena, 'bounds' | 'cullRadius' | 'aabbs'>, pad: number): void {
+  if (!(pad > 0)) return;
+  for (let i = 0; i < arena.cullRadius.length; i++) {
+    arena.bounds[i * 4 + 3] += pad;
+    arena.cullRadius[i] += pad;
+    for (let k = 0; k < 3; k++) { arena.aabbs[i * 6 + k] -= pad; arena.aabbs[i * 6 + 3 + k] += pad; }
+  }
+}

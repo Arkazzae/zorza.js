@@ -1615,3 +1615,6 @@ export function createMaterialSet(
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
 }
+
+/** The least room for materials an editable scene's material set has (SceneEdits; RFC 22). */
+export const EDITABLE_MATERIALS = 64;

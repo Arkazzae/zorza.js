@@ -12,7 +12,7 @@
 // while any tile draws. Run with
 //   node tools/build.ts && node bench/gen/stream-check.ts dist/examples/stream-check
 //   node tools/shot.ts --page examples/stream-check/index.html --url-params "backend=webgpu" --frames 5 --timeout 120
-// WebGPU only for now: WebGL 2 does not apply scene edits yet (RFC 22). A failed check sets __zorza.error.
+// backend=webgl2 runs it on WebGL 2 (src/render/gl/edit-gl.ts). A failed check sets __zorza.error.
 
 import { openPack, packLevel, type PackLevel } from '../../src/asset/pack-reader.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -69,13 +69,19 @@ async function main(): Promise<void> {
   const camera = engine.createCamera({ fovY: 1, near: 0.1, far: 400 });
   // Past the far end, back to the start, then away: 150 m before the grid, beyond every region's kept range.
   const span = size * tile, mid = span / 2, start = 10, end = span + 20, away = start - 150;
-  const back = DWELL + 2 * FLY + SETTLE, total = back + LEAVE + SETTLE;
+  // Then once more: back to the start, a dwell, and away again, so that what the scene keeps after one round (WebGL 2's
+  // buffers and tables keep their grown capacity) must equal what it keeps after two.
+  const back = DWELL + 2 * FLY + SETTLE, left = back + LEAVE + SETTLE, total = left + 2 * LEAVE + 2 * SETTLE;
   const xAt = (f: number): number => {
     if (f < DWELL) return start;
     if (f < DWELL + FLY) return start + ((f - DWELL) / FLY) * (end - start);
     if (f < DWELL + 2 * FLY) return end - ((f - DWELL - FLY) / FLY) * (end - start);
     if (f < back) return start;
     if (f < back + LEAVE) return start + ((f - back) / LEAVE) * (away - start);
+    if (f < left) return away;
+    if (f < left + LEAVE) return away + ((f - left) / LEAVE) * (start - away);
+    if (f < left + LEAVE + SETTLE) return start;
+    if (f < left + 2 * LEAVE + SETTLE) return start + ((f - left - LEAVE - SETTLE) / LEAVE) * (away - start);
     return away;
   };
   let frame = 0, last = 0, peakBytes = 0, uncovered = 0, peakMaterials = 0, peakRegions = 0, growths = 0, slots = scene.internal.materials.count;
@@ -100,7 +106,7 @@ async function main(): Promise<void> {
     const kept = target.retained;
     if (kept.meshes.length + kept.textures.length + kept.materials.length > 0) failures.push(`${when}: retained ${JSON.stringify(kept)}`);
   };
-  let outward: ReturnType<typeof resident> | null = null, homeward: ReturnType<typeof resident> | null = null;
+  let outward: ReturnType<typeof resident> | null = null, homeward: ReturnType<typeof resident> | null = null, gone: ReturnType<typeof resident> | null = null;
   engine.start(scene, camera, (dt) => {
     lookAt(camera, xAt(frame), 12, mid, xAt(frame) + 30, 0, mid);
     streamer.update(camera, canvas.height, dt);
@@ -140,12 +146,19 @@ async function main(): Promise<void> {
     if (frame === 0) built = { bytes: engine.stats.textureBytes + engine.stats.bufferBytes, params: paramBytes() };
     if (frame === DWELL - 1) { outward = resident(); owned('at the start'); }
     if (frame === back - 1) { homeward = resident(); owned('back at the start'); }
+    if (frame === left - 1) gone = resident();
     harness.frame = ++frame;
     if (frame === total) {
       engine.stop();
-      const gone = resident(), grown = paramBytes() - built.params;
-      if (gone.regions + gone.textures > 0 || gone.meshes !== 1 || gone.materials !== 1) failures.push(`after leaving: ${JSON.stringify(gone)}`);
-      if (gone.bytes - built.bytes !== grown) failures.push(`after leaving: ${gone.bytes} bytes against ${built.bytes} built, ${grown} of them the grown material buffer`);
+      const again = resident(), grown = paramBytes() - built.params;
+      if (gone === null) throw new Error('the first leave was not measured');
+      for (const [when, r] of [['after leaving', gone], ['after leaving again', again]] as const) {
+        if (r.regions + r.textures > 0 || r.meshes !== 1 || r.materials !== 1) failures.push(`${when}: ${JSON.stringify(r)}`);
+      }
+      // Nothing kept per round; on WebGPU the scene's bytes are its build's but for the grown material buffer (WebGL 2
+      // keeps its grown vertex, index and table capacity: `kept`).
+      if (again.bytes !== gone.bytes) failures.push(`after leaving again: ${again.bytes} bytes, ${gone.bytes} after the first round`);
+      if (backend === 'webgpu' && gone.bytes - built.bytes !== grown) failures.push(`after leaving: ${gone.bytes} bytes against ${built.bytes} built, ${grown} of them the grown material buffer`);
       if (engine.stats.lateCompiles > 0) failures.push(`${engine.stats.lateCompiles} late compiles`);
       if (LEVELS === 2 && swaps === 0) failures.push('no level swap');
       if (evictions === 0 || borderEvictions === 0) failures.push('no eviction while the border stayed');
@@ -153,7 +166,8 @@ async function main(): Promise<void> {
       harness.stats = {
         backend, frames: frame, uncovered, peakBytes, worstUpdateBytes: streamer.stats.worstUpdateBytes, peakDrawnBytes: streamer.stats.peakDrawnBytes,
         published: streamer.stats.published, loadsStarted: streamer.stats.loadsStarted, peakRegions, peakMaterials, growths,
-        materialSlots: slots, growthIntervals, levels: LEVELS, swaps, evictions, borderEvictions, built, outward, homeward, gone, grownParamBytes: grown,
+        materialSlots: slots, growthIntervals, levels: LEVELS, swaps, evictions, borderEvictions, built, outward, homeward, gone, again,
+        kept: gone.bytes - built.bytes, grownParamBytes: grown,
         intervalP50: sorted[Math.floor(sorted.length * 0.5)], intervalP99: sorted[Math.floor(sorted.length * 0.99)], intervalMax: sorted.at(-1),
         lateCompiles: engine.stats.lateCompiles, gpuErrors: engine.stats.gpuErrors, checks: failures.length === 0 ? 'pass' : failures,
       };

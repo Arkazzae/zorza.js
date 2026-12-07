@@ -18,8 +18,8 @@
 //   reshape  a mesh placed twice as statics and spawned once replaced by another shape (other vertex and index
 //            counts and box): the statics' chunks recorded again, the dynamic instance's records written again;
 //            against a fresh build with the new shape.
-// Every edited scene also checks that nothing compiled inside a frame. WebGPU only for now: WebGL 2 does not apply
-// scene edits yet. Run with
+// Every edited scene also checks that nothing compiled inside a frame. backend=webgl2 runs the room and growth cases,
+// the fields WebGL 2 applies so far (src/render/gl/edit-gl.ts). Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -30,6 +30,8 @@ import { createMeshHit } from '../../src/scene/mesh-picking.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 200, FIXED_DT = 1 / 60, FRAMES = 3;
+/** backend=webgl2 runs the cases whose fields WebGL 2 applies (src/render/gl/edit-gl.ts GL_EDIT_FIELDS). */
+const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
 type Engine = Awaited<ReturnType<typeof createEngine>>;
 type Tier = 'low' | 'medium';
 
@@ -66,7 +68,7 @@ async function engineOn(tier: Tier): Promise<{ engine: Engine; canvas: HTMLCanva
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   document.body.append(canvas);
-  return { engine: await createEngine(canvas, { tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]), canvas };
+  return { engine: await createEngine(canvas, { backend: BACKEND, tier, fixedDt: FIXED_DT, maxDpr: 1 } as Parameters<typeof createEngine>[1]), canvas };
 }
 
 /** Commits `edit` and draws frames until it publishes. */
@@ -332,6 +334,11 @@ async function renderReshape(tier: Tier, how: 'edited' | 'fresh'): Promise<{ fin
 }
 
 async function main(): Promise<void> {
+  // The backend the engines run on is the one asked for (no fallback).
+  const probe = await engineOn('low');
+  check(`runs on ${BACKEND}`, probe.engine.backend === BACKEND, { backend: probe.engine.backend });
+  probe.engine.destroy();
+  probe.canvas.remove();
   for (const tier of ['medium', 'low'] as const) {
     const edited = await renderRooms(tier, 'edited'), a = await renderRooms(tier, 'a'), b = await renderRooms(tier, 'b');
     const during = diffImages(edited.during!, a.final, W), room = diffImages(edited.final, b.final, W);
@@ -341,6 +348,15 @@ async function main(): Promise<void> {
     const rooms = diffImages(a.final, b.final, W);
     check(`${tier}: room: the rooms differ`, rooms.pixels > 1000, { pixels: rooms.pixels });
 
+    // The cases below need fields WebGL 2 does not apply yet (updateMeshes, writeTextures and the replacements); growth runs on both.
+    if (BACKEND === 'webgl2') {
+      const g = await renderGrowth(tier, 'edited'), gf = await renderGrowth(tier, 'fresh');
+      const growthDiff = diffImages(g.final, gf.final, W);
+      check(`${tier}: growth: the grown set as a fresh build draws it`, growthDiff.pixels === 0, { pixels: growthDiff.pixels, maxDiff: growthDiff.maxDiff, at: growthDiff.at });
+      check(`${tier}: growth: the set grew past its count`, g.slots > 64, { slots: g.slots });
+      check(`${tier}: growth: nothing compiled inside a frame`, g.late === 0, { lateCompiles: g.late });
+      continue;
+    }
     const t = await renderTerrain(tier, 'edited'), tf = await renderTerrain(tier, 'fresh');
     const terrainDiff = diffImages(t.final, tf.final, W);
     check(`${tier}: terrain: the raised patch as a fresh build draws it, shadow included`, terrainDiff.pixels === 0, { pixels: terrainDiff.pixels, maxDiff: terrainDiff.maxDiff, at: terrainDiff.at });

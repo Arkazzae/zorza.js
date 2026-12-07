@@ -118,7 +118,7 @@ const MESH_TABLES = ['submeshCount', 'meshInfo', 'bounds', 'aabbs', 'firstVertex
  * new arrays: each at an arena index `free` gives back (else after the last) and its rows at the smallest free run that
  * holds them (else after the last row), taken from `free`. Returns that arena and the arena index of each mesh of `t`.
  */
-export function placeInArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>, free: ArenaFree): { arena: MeshArena<GPUBuffer>; indices: number[] } {
+export function placeInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, free: ArenaFree): { arena: MeshArena<B>; indices: number[] } {
   const n = t.submeshCount.length;
   if (n === 0) return { arena, indices: [] };
   const meshes = arena.submeshCount.length, rows = arena.geometry.count;
@@ -141,7 +141,7 @@ export function placeInArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>, f
   const tg = t.geometry, geometry = { ...arena.geometry, count: nextRow } as Mutable<GeometryTable>;
   const gr = geometry as unknown as Record<string, Typed>, tr = tg as unknown as Record<string, Typed>;
   for (const key of ROW_TABLES) gr[key] = copy(gr[key], rows, nextRow);
-  const out = { ...arena, geometry } as Mutable<MeshArena<GPUBuffer>>;
+  const out = { ...arena, geometry } as Mutable<MeshArena<B>>;
   const or = out as unknown as Record<string, Typed>, tt = t as unknown as Record<string, Typed>;
   const per: Record<string, number> = {};
   for (const key of MESH_TABLES) {
@@ -170,7 +170,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * new arrays: the same index and the same rows (a replacement keeps the submesh count), its per-mesh entries and rows'
  * words those of the new mesh.
  */
-export function replaceInArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>, a: number): MeshArena<GPUBuffer> {
+export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: number): MeshArena<B> {
   const first = arena.firstGeometry[a], subs = arena.submeshCount[a];
   if (t.submeshCount[0] !== subs) throw new Error(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
   const tg = t.geometry, geometry = { ...arena.geometry } as Mutable<GeometryTable>;
@@ -181,7 +181,7 @@ export function replaceInArena(arena: MeshArena<GPUBuffer>, t: MeshArena<never>,
     for (let s = 0; s < subs; s++) copy[first + s] = tr[key][t.firstGeometry[0] + s];
     gr[key] = copy;
   }
-  const out = { ...arena, geometry } as Mutable<MeshArena<GPUBuffer>>;
+  const out = { ...arena, geometry } as Mutable<MeshArena<B>>;
   const or = out as unknown as Record<string, Typed>, tt = t as unknown as Record<string, Typed>;
   for (const key of MESH_TABLES) {
     const per = tt[key].length, copy = or[key].slice() as Typed;

@@ -76,14 +76,16 @@ Plan row 41 extends v1 with explicit release. The CPU side lives in `src/scene/e
 
 | Plan field | WebGPU | WebGL 2 |
 | --- | --- | --- |
-| `addTextures`, `release.textures` | applied | refused |
-| `addMaterials`, `release.materials` | applied; past the room, which counts live materials, the set grows | refused |
-| `addMeshes`, `release.meshes` | applied: no morph targets, secondary UV set or vertex attributes of its own | refused |
+| `addTextures`, `release.textures` | applied | applied |
+| `addMaterials`, `release.materials` | applied; past the room, which counts live materials, the set grows | applied; past its count the set grows |
+| `addMeshes`, `release.meshes` | applied: no morph targets, secondary UV set or vertex attributes of its own | applied, as on WebGPU; a full buffer grows |
 | `updateMeshes` | applied: the changed runs, written at the publish point | refused |
 | `replaceMeshes` | applied: no morph targets, secondary UV set, vertex attributes or stretch twins | refused |
-| `addStatics`, `removeStatics` | applied: no per-axis scale or glass; a glass static of the build is not removed | refused |
+| `addStatics`, `removeStatics` | applied: no per-axis scale or glass; a glass static of the build is not removed | applied as dynamic instances: no per-axis scale |
 | `writeTextures` | applied: at the publish point, mips refreshed | refused |
 | `replaceTextures` | applied: the groups and chunks recorded again | refused |
+
+On WebGL 2 the applier is `src/render/gl/edit-gl.ts`, on the CPU modules WebGPU's shares; what an editable scene keeps of its build lives there, by scene, and `initGlEdits` exposes `SceneCore.materialSlot`, `meshArena` and `meshNames` on it. Materials take slots and texture sets as on WebGPU; the set starts at the build's count and grows, its parameter table grown at the publish point (there are no bundles to record again). Meshes go into the one vertex and index buffer of their layout and format, into a free range or past the last, in a larger buffer the edit fills with `copyBufferSubData` when the old one is full; publish frees the old one and drops the vertex arrays, which the next draw makes again. Statics are the dynamic set's instances, as the build's are: spawned and despawned at the publish point. `examples/edit-check` with `backend=webgl2` runs the room and growth cases against fresh builds.
 
 ## Open items
 

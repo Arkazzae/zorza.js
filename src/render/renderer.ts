@@ -31,8 +31,9 @@ import {
   checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
   FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_SPECULAR, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
   type MaterialHook,
+  EDITABLE_MATERIALS,
 } from './materials.ts';
-import { createMeshArena, LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
+import { createMeshArena, LAYOUT_SKINNED, padMeshBounds, type MeshArena } from './meshes.ts';
 import { createArenaPool, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
 import { strideOf } from './vertex-layout.ts';
 import { uploadTextures } from './texture-upload.ts';
@@ -402,8 +403,8 @@ export interface SceneStaticEdits {
   readonly chunkMerged: ({ readonly arena: number; readonly layout: number; readonly format: number; readonly vertex: ArenaRange; readonly index: ArenaRange }[] | undefined)[];
 }
 
-/** The least room for materials an editable scene's material set has (SceneEdits; RFC 22). */
-export const EDITABLE_MATERIALS = 64;
+export { EDITABLE_MATERIALS } from './materials.ts';
+export { padMeshBounds } from './meshes.ts';
 
 /** RenderScene.edits. */
 export interface SceneEdits {
@@ -1168,15 +1169,3 @@ function checkHookTextureBudget(
   }
 }
 
-/**
- * Grows every mesh's culling bounds by `pad` (a vertex hook's maxDisplacement): sphere, radius about the origin and box.
- * A scene edit pads the meshes it adds by the build's pad (SceneEdits.boundsPad).
- */
-export function padMeshBounds(arena: Pick<MeshArena, 'bounds' | 'cullRadius' | 'aabbs'>, pad: number): void {
-  if (!(pad > 0)) return;
-  for (let i = 0; i < arena.cullRadius.length; i++) {
-    arena.bounds[i * 4 + 3] += pad;
-    arena.cullRadius[i] += pad;
-    for (let k = 0; k < 3; k++) { arena.aabbs[i * 6 + k] -= pad; arena.aabbs[i * 6 + 3 + k] += pad; }
-  }
-}

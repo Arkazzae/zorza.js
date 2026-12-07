@@ -24,7 +24,7 @@
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
-import { EngineError, fail } from '../../core/assert.ts';
+import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
 import { checkGlError, destroyGl, linkProgram, type Gl } from '../../gpu/gl.ts';
 import {
@@ -74,6 +74,8 @@ import { createGlDof, deleteGlDof, drawGlDof, fitGlDof, type GlDof } from './dof
 import { createGlLineSet, destroyGlLineRenderer, encodeGlLines } from './lines.ts';
 import { createGlPrograms, deleteGlPrograms, FRAME_BINDING, POST_BINDING, type GlDepthProgram, type GlForwardProgram, type GlPrograms } from './programs.ts';
 import { bindVao, buildGlScene, pointVao, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { discardGlEdit, initGlEdits, prepareGlEdit, publishGlEdit, type GlPreparedEdit } from './edit-gl.ts';
+import { resolveContent } from '../content-defaults.ts';
 import { createDepthArray, createShadowSampler, deleteGlShadows, prepareGlShadows } from './shadows.ts';
 import { growGlTable, writeGlTable } from './tables.ts';
 
@@ -1003,7 +1005,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         const environment = environments!.acquire(options.environment);
         const sceneMem = createMemory(mem);
         try {
-          return await buildGlScene(host, sceneMem, content, options, environment);
+          const scene = await buildGlScene(host, sceneMem, content, options, environment);
+          // An editable scene keeps what its edits need (edit-gl.ts), from the content it was built from.
+          if (options.editable === true) initGlEdits(scene, host, resolveContent(content), host.glassFallback());
+          return scene;
         } catch (error) {
           environment.users--;
           releaseScope(sceneMem);
@@ -1023,10 +1028,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         stats.frameMs = clock.frameMs;
         recordFrame(stats, history);
       },
-      // Scene edits (RFC 22): not applied on WebGL 2 yet, so no edit is ever prepared or published.
-      prepareEdit: () => Promise.reject(new EngineError('scene edits are not applied on WebGL 2 yet')),
-      publishEdit: () => {},
-      discardEdit: () => {},
+      // Scene edits (RFC 22): edit-gl.ts, for the fields GL_EDIT_FIELDS lists; the others are refused by name.
+      prepareEdit: (scene, plan) => prepareGlEdit(scene, plan),
+      publishEdit: (scene, prepared, plan) => publishGlEdit(scene, prepared as GlPreparedEdit, plan),
+      discardEdit: (prepared) => discardGlEdit(prepared as GlPreparedEdit),
       textureSize: (scene, index) => {
         const t = scene.textures[index];
         return t === undefined ? null : [t.width, t.height];

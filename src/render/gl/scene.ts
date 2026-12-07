@@ -22,7 +22,7 @@ import {
 import { createAmbient, type Ambient } from '../ambient.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
-import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent } from '../content-defaults.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog } from '../fog.ts';
 import type { LightmapSetDesc, SceneContent } from '../content-types.ts';
@@ -143,6 +143,12 @@ export interface GlRenderScene {
   readonly hookSlot: Uint8Array;
   readonly materials: MaterialSet<GlTable, GlMaterialGroup>;
   readonly textures: GlTexture[];
+  /** The format each texture was uploaded as (materials.ts decodeTextures), by index: a scene edit's texture sets check it. */
+  readonly textureFormats: GPUTextureFormat[];
+  /** SceneCore.meshArena, meshNames and materialSlot: an editable scene's, set by gl/edit-gl.ts initGlEdits. */
+  readonly meshArena?: readonly number[];
+  readonly meshNames?: ReadonlyMap<string, number>;
+  readonly materialSlot?: readonly number[];
   /** The baked lightmaps (SceneContent.lightmaps: an RGBA16F 2D array, layer atlas × lightmapLayers + light layer), else null. */
   readonly lightmaps: GlTexture | null;
   readonly dynamic: DynamicSet<GlDynamicStores>;
@@ -299,10 +305,14 @@ const GL_FORMATS: Readonly<Record<string, readonly [internal: 'SRGB8_ALPHA8' | '
 };
 
 /** Decodes and uploads the content's textures (materials.ts decodeTextures: the same checks, decode and downsizing). */
-async function uploadGlTextures(
-  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent,
+function uploadGlTextures(host: GlSceneHost, mem: GpuMemory, content: ResolvedContent): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
+  return uploadGlTextureList(host, mem, content.textures);
+}
+
+/** Decodes and uploads `descs` (materials.ts decodeTextures), as a build does its content's and a scene edit its own. */
+export async function uploadGlTextureList(
+  host: GlSceneHost, mem: GpuMemory, descs: readonly ResolvedTexture[],
 ): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
-  const descs = content.textures;
   const caps = host.record.caps;
   const { sources, formats } = await decodeTextures(descs, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
     ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
@@ -334,10 +344,40 @@ async function uploadGlTextures(
   return { textures, formats };
 }
 
+/**
+ * The texture set of material `m` (its feature word `word`) over the scene's textures, their formats and descriptions
+ * by index, as a build makes it and a scene edit makes one for a key the set lacks. A texture fits a slot when its
+ * sampled format does, as on WebGPU (materials.ts createMaterialSet): base colour and emissive share rgba8unorm-srgb,
+ * normal (rg8unorm) and ORM (rgba8unorm) have their own.
+ */
+export function makeGlMaterialGroup(
+  host: GlSceneHost, m: ResolvedMaterial, word: number, textures: readonly (GlTexture | undefined)[],
+  formats: readonly (GPUTextureFormat | undefined)[], descs: readonly (Pick<ResolvedTexture, 'name' | 'usage'> | undefined)[],
+): GlMaterialGroup {
+  const pick = (index: number | undefined | null, usage: string, want: string): GlTexture | null => {
+    if (index === undefined || index === null) return null;
+    const texture = textures[index], format = formats[index];
+    if (texture === undefined || format === undefined) fail(`material ${m.name}: texture ${index} is not in the scene`);
+    if (sampledFormat(format) !== want) fail(`texture ${descs[index]?.name} (${descs[index]?.usage}, ${format}) cannot be used as ${usage} (${want})`);
+    return texture;
+  };
+  return {
+    base: pick(m.baseColorTexture, 'baseColor', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
+    orm: pick(m.ormTexture, 'orm', 'rgba8unorm'), emissive: pick(m.emissiveTexture, 'emissive', 'rgba8unorm-srgb'),
+    // An unlit material samples no specular texture (its program declares none).
+    specular: m.unlit ? null : pick(m.specular?.texture, 'specular', 'rgba8unorm-srgb'),
+    specularColor: m.unlit ? null : pick(m.specular?.colorTexture, 'specular', 'rgba8unorm-srgb'),
+    // Glass maps are linear, as on WebGPU (materials.ts makeMaterialGroup: whiteLinear's format).
+    transmission: word & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
+    thickness: word & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
+    sampler: samplerFor(host, materialSamplerState(m)),
+  };
+}
+
 const WRAP = { 'repeat': 'REPEAT', 'clamp-to-edge': 'CLAMP_TO_EDGE', 'mirror-repeat': 'MIRRORED_REPEAT' } as const;
 
 /** The sampler object of a sampler state (materials.ts samplerDescriptor's choices, in GL terms). */
-function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
+export function samplerFor(host: GlSceneHost, s: SamplerState): WebGLSampler {
   const key = samplerKey(s);
   const known = host.samplers.get(key);
   if (known !== undefined) return known;
@@ -482,44 +522,24 @@ async function fillGlScene(
       if (m >= 0 && m < count && own >= 0 && own < count) checkMaterialOverride(tables, own, m, `static ${i}: submesh ${k}`, geometryFeatures(content.meshes[s.mesh]));
     }
   }
-  // Texture sets keyed exactly as the WebGPU bind groups are, so bindGroupOf and the sort keys agree. A texture fits a
-  // slot when its sampled format does, as on WebGPU (materials.ts createMaterialSet): base colour and emissive share
-  // rgba8unorm-srgb, normal (rg8unorm) and ORM (rgba8unorm) have their own.
-  const pick = (index: number | undefined | null, usage: string, want: string): GlTexture | null => {
-    if (index === undefined || index === null) return null;
-    if (sampledFormat(formats[index]) !== want) {
-      fail(`texture ${content.textures[index].name} (${content.textures[index].usage}, ${formats[index]}) cannot be used as ${usage} (${want})`);
-    }
-    return textures[index];
-  };
+  // Texture sets keyed exactly as the WebGPU bind groups are, so bindGroupOf and the sort keys agree.
   const n = content.materials.length;
   const bindGroupOf = new Uint16Array(n), keys = new Map<string, number>(), groups: GlMaterialGroup[] = [];
   for (let i = 0; i < n; i++) {
     const m = content.materials[i];
-    const sampler = materialSamplerState(m);
-    const [, fullKey] = materialGroupKeys(m, i, tables, sampler);
+    const [, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m));
     let g = keys.get(fullKey);
     if (g === undefined) {
       g = groups.length;
       keys.set(fullKey, g);
-      groups.push({
-        base: pick(m.baseColorTexture, 'baseColor', 'rgba8unorm-srgb'), normal: pick(m.normalTexture, 'normal', 'rg8unorm'),
-        orm: pick(m.ormTexture, 'orm', 'rgba8unorm'), emissive: pick(m.emissiveTexture, 'emissive', 'rgba8unorm-srgb'),
-        // An unlit material samples no specular texture (its program declares none).
-        specular: m.unlit ? null : pick(m.specular?.texture, 'specular', 'rgba8unorm-srgb'),
-        specularColor: m.unlit ? null : pick(m.specular?.colorTexture, 'specular', 'rgba8unorm-srgb'),
-        // Glass maps are linear, as on WebGPU (materials.ts makeMaterialGroup: whiteLinear's format).
-        transmission: tables.featuresOf[i] & FEATURE_TRANSMISSION_MAP ? pick(m.glass?.transmissionTexture, 'transmission', 'rgba8unorm') : null,
-        thickness: tables.featuresOf[i] & FEATURE_THICKNESS_MAP ? pick(m.glass?.thicknessTexture, 'thickness', 'rgba8unorm') : null,
-        sampler: samplerFor(host, sampler),
-      });
+      groups.push(makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, content.textures));
     }
     bindGroupOf[i] = g;
   }
   const params = createGlTable(host.record, mem, 'material params', 'float', tables.data.length / 4, host.maxTableRows);
   writeGlTable(gl, params, 0, tables.data.buffer, tables.data.byteOffset, tables.data.byteLength);
   const materials: MaterialSet<GlTable, GlMaterialGroup> = {
-    params, count: n, bindGroups: groups, shadowBindGroups: groups, featuresOf: tables.featuresOf, bindGroupOf, alphaOf: tables.alphaOf,
+    params, count: n, bindGroups: groups, shadowBindGroups: groups, keys, featuresOf: tables.featuresOf, bindGroupOf, alphaOf: tables.alphaOf,
     doubleSidedOf: tables.doubleSidedOf, uvFold: tables.uvFold, uv: tables.uv, uvBakeOf: tables.uvBakeOf, names: tables.names,
     data: tables.data, dirtyFirst: 0, dirtyEnd: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
     // The hooks' fields, as materials.ts createMaterialSet carries them: the dynamic set picks a hooked material's
@@ -624,7 +644,7 @@ async function fillGlScene(
 
   return {
     backend: 'webgl2', mem, arena, vaos: new Array<WebGLVertexArrayObject | null>(4 * (1 + hookStreams.length)).fill(null),
-    vaoBase: new Int32Array(4 * (1 + hookStreams.length)).fill(-1), hookStreams, hookSlot, materials, textures, dynamic, lights, shadows,
+    vaoBase: new Int32Array(4 * (1 + hookStreams.length)).fill(-1), hookStreams, hookSlot, materials, textures, textureFormats: [...formats], dynamic, lights, shadows,
     clusters: { mode: opts.lightCulling ?? 'auto' }, layers: new Float32Array(LIGHT_LAYERS).fill(1),
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,

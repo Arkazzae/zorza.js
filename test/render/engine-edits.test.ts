@@ -1,7 +1,7 @@
 // Scene edits (RFC 22) through the engine on WebGL 2's call-recording context (test/gpu/fake-gl.ts): a scene created
 // with SceneOptions.editable opens edits on the engine's queue and reaches the backend's prepareEdit; one without it
-// refuses; destroying the scene fails its queued edits. Neither renderer applies edits yet, so a commit rejects with
-// the backend's name; the GPU appliers come with their own tests.
+// refuses; destroying the scene fails its queued edits. A field the backend does not apply yet is refused by name;
+// the appliers come with their own tests (edit-*.test.ts on WebGPU, gl-edits.test.ts on WebGL 2).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -34,17 +34,25 @@ test('an editable scene opens edits that reach the backend; a scene built withou
   const plain = await engine.createScene(content());
   assert.throws(() => plain.edit(), /edit: the scene was created without SceneOptions\.editable/);
   const scene = await engine.createScene(content(), { editable: true });
+  const camera = engine.createCamera();
+  let t = 0;
+  const frames = async (until: () => boolean): Promise<void> => {
+    for (let k = 0; k < 20 && !until(); k++) { await new Promise((r) => setImmediate(r)); engine.frame(scene, camera, t += 16); }
+  };
+  // A field WebGL 2 does not apply yet is refused by name; the failed edit keeps its indices for a retry.
+  const refused = scene.edit();
+  refused.replaceMesh(0, panel);
+  const rejected = assert.rejects(refused.commit(), /scene edit: WebGL 2 does not apply replaceMeshes yet/);
+  await frames(() => refused.state === 'failed');
+  await rejected;
+  refused.abort();
+  // One it applies publishes between frames: a static, drawn as a dynamic instance on WebGL 2.
   const edit = scene.edit();
   edit.addStatics([{ mesh: 0, position: [2, 0, 0] }]);
-  const committed = edit.commit();
-  await assert.rejects(committed, /scene edits are not applied on WebGL 2 yet/);
-  // Frames go on while edits are queued or fail, and publish nothing.
-  const camera = engine.createCamera();
-  engine.frame(scene, camera, 0);
-  engine.frame(scene, camera, 16);
-  // The failed edit keeps its indices for a retry; giving it up lets the next one open.
-  edit.abort();
-  assert.equal(scene.edit().state, 'open');
+  const done = edit.commit();
+  await frames(() => edit.state === 'published');
+  await done;
+  assert.equal((scene.internal as unknown as SceneCore).dynamic.staticSlot.reduce((n, v) => n + v, 0), 2);
   engine.destroy();
 });
 

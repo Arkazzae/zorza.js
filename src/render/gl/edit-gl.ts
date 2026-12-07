@@ -1,0 +1,519 @@
+// The WebGL 2 side of scene edits (RFC 22), on the CPU modules the WebGPU applier shares (edit-apply.ts, edit-arena.ts,
+// materials.ts, meshes.ts, dynamic-draws.ts). prepareGlEdit makes what a plan adds in a child scope of the scene's and
+// changes nothing that draws; publishGlEdit installs it between frames and frees what the plan releases;
+// discardGlEdit frees a prepared edit that will not publish. A field this backend does not apply yet is refused by
+// name before any GPU work (GL_EDIT_FIELDS).
+//
+// What an editable scene keeps of its build lives here, by scene (glEdits), not on GlRenderScene: the descriptions as
+// the published edits left them, materials by slot (SceneCore.materialSlot maps content indices to slots, as on
+// WebGPU), meshes by content index (SceneCore.meshArena to arena indices), the free slots, texture sets and arena
+// entries edits may take again, the free ranges of each vertex and index buffer, and the dynamic handle of each static.
+//
+// Textures go up as the build's do (gl/scene.ts uploadGlTextureList). Materials take slots and texture sets as on
+// WebGPU; past the set's count the set grows (max(64, 2N)): its tables widened at the new stride and its parameter
+// table grown at the publish point, which the frame's dirty upload then writes whole (frames read the stride from the
+// set's count). There are no bundles on WebGL 2, so nothing is recorded again. Meshes go into the one vertex and index
+// buffer of their layout and format: into a free range, or past the last, in a larger buffer this edit makes and
+// fills (copyBufferSubData) when the old one is full; publish puts it in the arena, frees the old one and drops the
+// vertex arrays, which the next draw makes again on it. Statics are dynamic instances on WebGL 2 (gl/scene.ts): an
+// added one is spawned at the publish point, a removed one despawned.
+
+import { fail } from '../../core/assert.ts';
+import { adoptScope, createGlBuffer, createMemory, release, releaseScope, type GlBuffer, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
+import type { EditPlan } from '../../scene/edit-plan.ts';
+import type { ArenaFree } from '../arena-pages.ts';
+import { resolveMaterial, type ResolvedContent, type ResolvedMaterial, type ResolvedStatic, type ResolvedTexture } from '../content-defaults.ts';
+import type { MeshDesc } from '../content-types.ts';
+import { despawnDynamic, forgetMesh, spawnStatics } from '../dynamic-draws.ts';
+import { addedTextures, checkApplied, uploadedTextureBytes, type EditField } from '../edit-apply.ts';
+import { freeArenaMesh, moveMeshRows, placeInArena } from '../edit-arena.ts';
+import { forwardVariantsFor } from '../forward-variants.ts';
+import type { FogSpace } from '../fog.ts';
+import {
+  buildResolvedMaterialTables, EDITABLE_MATERIALS, FEATURE_GLASS, materialFeatures, materialGroupKeys, materialSamplerState, withCapacity, writeMaterialSlots,
+  type MaterialSet, type MaterialTables,
+} from '../materials.ts';
+import { MATERIAL_FLOATS } from '../material-layout.ts';
+import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, padMeshBounds, type MeshArena } from '../meshes.ts';
+import { KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS } from '../sort.ts';
+import { staticAxes } from '../static-merge.ts';
+import { strideOf } from '../vertex-layout.ts';
+import { dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures } from './programs.ts';
+import { makeGlMaterialGroup, uploadGlTextureList, type GlMaterialGroup, type GlRenderScene, type GlSceneHost } from './scene.ts';
+import { growGlTable, type GlTable } from './tables.ts';
+
+/** The plan fields the WebGL 2 backend applies (RFC 22's table). */
+export const GL_EDIT_FIELDS: readonly EditField[] = [
+  'addTextures', 'release.textures', 'addMaterials', 'release.materials', 'addMeshes', 'release.meshes', 'addStatics', 'removeStatics',
+];
+
+/** Free ranges of one vertex or index buffer, and the end of its last used byte. */
+interface GlPool {
+  used: number;
+  free: { offset: number; size: number }[];
+}
+
+/** What an editable WebGL 2 scene keeps of its build and its published edits. */
+interface GlEdits {
+  readonly host: GlSceneHost;
+  readonly meshes: (MeshDesc | undefined)[];
+  readonly materials: (ResolvedMaterial | undefined)[];
+  readonly textures: (ResolvedTexture | undefined)[];
+  readonly materialSlot: number[];
+  readonly freeMaterialSlots: number[];
+  readonly groupUsers: number[];
+  readonly groupKeys: (string | undefined)[];
+  readonly freeGroups: number[];
+  readonly meshArena: number[];
+  readonly meshNames: Map<string, number>;
+  /** Where each mesh an edit added lies in its layout's vertex buffer and its format's index buffer. */
+  readonly meshRanges: ({ readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } } | undefined)[];
+  readonly arenaFree: ArenaFree;
+  /** By layout, and by index format. */
+  readonly vertexPools: GlPool[];
+  readonly indexPools: GlPool[];
+  /** The dynamic handle of each live static, by static index. */
+  readonly staticHandles: Map<number, number>;
+  readonly fogSpace: FogSpace | null;
+  readonly glassFallback: boolean;
+  readonly needsSecondary: boolean;
+}
+
+const sceneEdits = new WeakMap<GlRenderScene, GlEdits>();
+
+/**
+ * Keeps what an editable scene (SceneOptions.editable) needs for edits: called by the backend right after the build,
+ * with the content it was built from. Exposes SceneCore.materialSlot, meshArena and meshNames on the scene.
+ */
+export function initGlEdits(scene: GlRenderScene, host: GlSceneHost, content: ResolvedContent, glassFallback: boolean): void {
+  const set = scene.materials, arena = scene.arena, groupUsers = new Array<number>(set.bindGroups.length).fill(0), groupKeys: string[] = [];
+  for (let i = 0; i < content.materials.length; i++) {
+    groupUsers[set.bindGroupOf[i]]++;
+    groupKeys[set.bindGroupOf[i]] ??= materialGroupKeys(content.materials[i], i, set as unknown as MaterialTables, materialSamplerState(content.materials[i]))[1];
+  }
+  // The statics went into the dynamic set first, one slot each, in their order (gl/scene.ts spawnStatics).
+  const staticHandles = new Map<number, number>();
+  let k = 0;
+  for (let slot = 1; slot < scene.dynamic.count && k < content.statics.length; slot++) {
+    if (scene.dynamic.staticSlot[slot] === 1) staticHandles.set(k++, scene.dynamic.handles[slot]);
+  }
+  const pool = (b: GlBuffer | null): GlPool => ({ used: b === null ? 0 : b.size, free: [] });
+  const edits: GlEdits = {
+    host, meshes: [...content.meshes], materials: [...content.materials], textures: [...content.textures],
+    materialSlot: content.materials.map((_, i) => i), freeMaterialSlots: [], groupUsers, groupKeys, freeGroups: [],
+    meshArena: content.meshes.map((_, i) => i), meshNames: new Map(), meshRanges: [], arenaFree: { meshes: [], rows: [] },
+    vertexPools: [0, 1].map((l) => pool(arena.vertexBuffers[l] ?? null)), indexPools: [0, 1].map((f) => pool(arena.indexBuffers[f] ?? null)),
+    staticHandles, fogSpace: scene.fog?.space ?? null, glassFallback, needsSecondary: content.meshes.some((m) => m.secondaryUv !== undefined),
+  };
+  sceneEdits.set(scene, edits);
+  Object.assign(scene, { materialSlot: edits.materialSlot, meshArena: edits.meshArena, meshNames: edits.meshNames });
+}
+
+/** A prepared WebGL 2 edit: what it made, in its own scope, and what publish installs. */
+export interface GlPreparedEdit {
+  readonly uploadBytes: number;
+  readonly mem: GpuMemory;
+  readonly textures: readonly { readonly index: number; readonly texture: GlTexture; readonly format: GPUTextureFormat; readonly desc: ResolvedTexture }[];
+  readonly materials: GlPreparedMaterials | null;
+  readonly meshes: GlPreparedMeshes | null;
+  /** The statics to spawn, as the edit leaves the arena and the materials (meshes as arena indices, materials as slots). */
+  readonly statics: readonly ResolvedStatic[];
+}
+
+interface GlPreparedMaterials {
+  readonly indices: readonly number[];
+  readonly free: readonly number[];
+  readonly freeGroups: readonly number[];
+  readonly descs: readonly ResolvedMaterial[];
+  readonly tables: MaterialTables;
+  readonly n: number;
+  /** The set's count after the edit: past the old one when it grows. */
+  readonly count: number;
+  readonly fullKeys: readonly string[];
+  readonly groups: readonly { readonly fullKey: string; readonly index: number; readonly group: GlMaterialGroup }[];
+}
+
+interface GlPreparedMeshes {
+  readonly first: number;
+  readonly descs: readonly MeshDesc[];
+  readonly arena: MeshArena<GlBuffer>;
+  readonly indices: readonly number[];
+  readonly ranges: readonly { readonly vertex: { offset: number; size: number }; readonly index: { offset: number; size: number } }[];
+  readonly vertexPools: GlPool[];
+  readonly indexPools: GlPool[];
+  readonly free: ArenaFree;
+  /** Buffers this edit made to hold more than the old ones (by layout, by format), or null where the old one is kept. */
+  readonly vertexBuffers: (GlBuffer | null)[];
+  readonly indexBuffers: (GlBuffer | null)[];
+}
+
+const editsOf = (scene: GlRenderScene): GlEdits => sceneEdits.get(scene) ?? fail('scene edit: the scene keeps no build state (not created with SceneOptions.editable)');
+
+/** The load phase: uploads and compiles what `plan` adds. Rejects after freeing what it made. */
+export async function prepareGlEdit(scene: GlRenderScene, plan: EditPlan): Promise<GlPreparedEdit> {
+  checkApplied(plan, GL_EDIT_FIELDS, 'WebGL 2');
+  const edits = editsOf(scene), host = edits.host;
+  const mem = createMemory(scene.mem);
+  try {
+    const added = addedTextures(plan);
+    const up = added.descs.length > 0 ? await uploadGlTextureList(host, mem, added.descs) : { textures: [], formats: [] };
+    let uploadBytes = 0;
+    const textures = up.textures.map((texture, k) => {
+      uploadBytes += uploadedTextureBytes(up.formats[k], texture.width, texture.height, 1);
+      return { index: added.indices[k], texture, format: up.formats[k], desc: added.descs[k] };
+    });
+    const materials = await prepareGlMaterials(scene, edits, plan, textures);
+    if (materials !== null) {
+      const regions = materials.tables.data.length / (MATERIAL_FLOATS * materials.n);
+      uploadBytes += (materials.count > scene.materials.count ? materials.count : materials.indices.length) * regions * MATERIAL_FLOATS * 4;
+    }
+    const slot = slotOf(edits, plan, materials);
+    const meshes = await prepareGlMeshes(scene, edits, plan, mem, materials, slot);
+    if (meshes !== null) for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
+    const statics = prepareGlStatics(scene, edits, plan, meshes, slot);
+    return { uploadBytes, mem, textures, materials, meshes, statics };
+  } catch (e) {
+    releaseScope(mem);
+    throw e;
+  }
+}
+
+/** Content material index → slot as `plan` leaves the scene; fails naming `what` for one not in it. */
+function slotOf(edits: GlEdits, plan: EditPlan, m: GlPreparedMaterials | null): (c: number, what: string) => number {
+  const first = plan.addMaterials.first, added = m === null ? 0 : m.indices.length;
+  return (c, what) => {
+    const i = c >= first && c < first + added ? m!.indices[c - first] : (edits.materialSlot[c] ?? -1);
+    return i >= 0 ? i : fail(`scene edit: ${what} names material ${c}, which is not in the scene`);
+  };
+}
+
+async function prepareGlMaterials(
+  scene: GlRenderScene, edits: GlEdits, plan: EditPlan,
+  added: readonly { readonly index: number; readonly texture: GlTexture; readonly format: GPUTextureFormat; readonly desc: ResolvedTexture }[],
+): Promise<GlPreparedMaterials | null> {
+  const { first, descs } = plan.addMaterials;
+  if (descs.length === 0) return null;
+  const set = scene.materials, host = edits.host;
+  const resolved = descs.map((d, k) => resolveMaterial(d, first + k));
+  for (const [k, m] of resolved.entries()) {
+    const problem = unsupportedFeatures(materialFeatures(m, edits.fogSpace, edits.glassFallback));
+    if (problem !== null) fail(`scene edit: material ${first + k} (${m.name}) needs ${problem}, which the WebGL 2 renderer does not draw yet`);
+  }
+  // Their slots: the lowest a released material gave back, then past the last slot in use.
+  const free = [...edits.freeMaterialSlots].sort((a, b) => b - a);
+  let next = edits.materials.length;
+  const slots = resolved.map(() => free.pop() ?? next++);
+  const n = Math.max(edits.materials.length, next);
+  const count = n > set.count ? Math.max(EDITABLE_MATERIALS, 2 * set.count, n) : set.count;
+  const all = Array.from({ length: n }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
+  resolved.forEach((m, k) => { all[slots[k]] = m; });
+  const textureCount = Math.max(scene.textures.length, ...added.map((t) => t.index + 1));
+  const tables = buildResolvedMaterialTables(all, textureCount, edits.fogSpace, edits.glassFallback, edits.needsSecondary, host.programs.hooks.byName);
+  const regions = tables.data.length / (MATERIAL_FLOATS * n), setRegions = set.data.length / (MATERIAL_FLOATS * set.count);
+  for (const [k, m] of resolved.entries()) {
+    const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
+      : tables.hookOf[i] !== 0 ? 'names a hook' : regions > setRegions ? 'needs parameter regions the scene was built without' : null;
+    if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
+  }
+  for (let i = 0; i < edits.materials.length; i++) {
+    if (edits.materials[i] === undefined) continue;
+    if (tables.featuresOf[i] !== set.featuresOf[i] || tables.alphaOf[i] !== set.alphaOf[i]) {
+      fail(`scene edit: adding materials ${first} to ${first + descs.length - 1} would change how material ${i} (${set.names[i]}) draws; add them at createScene`);
+    }
+  }
+  // The programs the added materials draw with on the live meshes, compiled as load work (programs.ts).
+  const meshes = edits.meshes.filter((m): m is MeshDesc => m !== undefined);
+  const variants = [...forwardVariantsFor({ meshes, materials: resolved }, host, edits.fogSpace, undefined, edits.glassFallback)];
+  await compileVariants(scene, host, variants, `scene edit: materials ${first} to ${first + descs.length - 1}`);
+  // Texture sets for full keys the set lacks, at free indices first.
+  const textures: (GlTexture | undefined)[] = [...scene.textures], formats: (GPUTextureFormat | undefined)[] = [...scene.textureFormats];
+  const textureDescs = [...edits.textures];
+  for (const t of added) { textures[t.index] = t.texture; formats[t.index] = t.format; textureDescs[t.index] = t.desc; }
+  const keys = set.keys ?? fail('scene edit: the material set keeps no keys');
+  const freeGroups = [...edits.freeGroups].sort((a, b) => b - a);
+  let nextGroup = set.bindGroups.length;
+  const fresh = new Set<string>(), fullKeys: string[] = [], groups: { fullKey: string; index: number; group: GlMaterialGroup }[] = [];
+  for (const [k, m] of resolved.entries()) {
+    const i = slots[k], [, fullKey] = materialGroupKeys(m, i, tables, materialSamplerState(m));
+    fullKeys.push(fullKey);
+    if (keys.has(fullKey) || fresh.has(fullKey)) continue;
+    fresh.add(fullKey);
+    groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs) });
+  }
+  if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
+  return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, fullKeys, groups };
+}
+
+/** Compiles `variants` the scene's table lacks, as load work; a failure drops what it started. */
+async function compileVariants(scene: GlRenderScene, host: GlSceneHost, variants: readonly number[], where: string): Promise<void> {
+  const ggx = scene.environment.ggx, table = ggx ? host.programs.customVariants : host.programs.variants;
+  const missing = variants.filter((v) => table[v] === undefined);
+  if (missing.length === 0) return;
+  const batch = startVariants(host.programs, host.features, missing, where, ggx, scene.roughGlass !== null);
+  try {
+    await finishVariants(host.programs, batch);
+    for (const v of missing) ensureVariant(host.programs, host.features, v, where, ggx);
+    batch.othersDone = true;
+  } catch (e) {
+    dropVariants(host.programs, batch);
+    throw e;
+  }
+}
+
+/** Takes `size` bytes, a multiple of `unit`, from the smallest free range that holds them, else past the last. */
+function allocate(pool: GlPool, size: number, unit: number): number {
+  const need = Math.ceil(size / unit) * unit;
+  let best = -1;
+  for (let k = 0; k < pool.free.length; k++) if (pool.free[k].size >= need && (best < 0 || pool.free[k].size < pool.free[best].size)) best = k;
+  if (best >= 0) {
+    const r = pool.free[best], offset = r.offset;
+    r.offset += need;
+    r.size -= need;
+    if (r.size === 0) pool.free.splice(best, 1);
+    return offset;
+  }
+  const offset = Math.ceil(pool.used / unit) * unit;
+  pool.used = offset + need;
+  return offset;
+}
+
+/** Gives a range back, joined with the ranges it touches. */
+function freeRegion(pool: GlPool, offset: number, size: number): void {
+  for (let k = pool.free.length - 1; k >= 0; k--) {
+    const r = pool.free[k];
+    if (r.offset + r.size === offset || offset + size === r.offset) { offset = Math.min(offset, r.offset); size += r.size; pool.free.splice(k, 1); }
+  }
+  pool.free.push({ offset, size });
+}
+
+async function prepareGlMeshes(
+  scene: GlRenderScene, edits: GlEdits, plan: EditPlan, mem: GpuMemory, materials: GlPreparedMaterials | null,
+  slot: (c: number, what: string) => number,
+): Promise<GlPreparedMeshes | null> {
+  const { first } = plan.addMeshes;
+  if (plan.addMeshes.descs.length === 0 && plan.release.meshes.length === 0) return null;
+  const host = edits.host, gl = host.record.gl, arena = scene.arena;
+  const copyPool = (p: GlPool): GlPool => ({ used: p.used, free: p.free.map((f) => ({ ...f })) });
+  const vertexPools = edits.vertexPools.map(copyPool), indexPools = edits.indexPools.map(copyPool);
+  const free: ArenaFree = { meshes: [...edits.arenaFree.meshes], rows: edits.arenaFree.rows.map((r) => ({ ...r })) };
+  // The released meshes an edit added give their ranges back (a mesh of the build keeps its bytes).
+  for (const index of plan.release.meshes) {
+    const at = edits.meshRanges[index], a = edits.meshArena[index];
+    if (at === undefined || a < 0) continue;
+    freeRegion(vertexPools[arena.meshLayout[a]], at.vertex.offset, at.vertex.size);
+    freeRegion(indexPools[arena.geometry.indexFormat[arena.firstGeometry[a]]], at.index.offset, at.index.size);
+  }
+  // Their submeshes' materials as slots.
+  const descs = plan.addMeshes.descs.map((d, k) => ({ ...d, submeshes: d.submeshes.map((sm) => ({ ...sm, material: slot(sm.material, `mesh ${first + k}`) })) }));
+  descs.forEach((m, k) => {
+    const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
+      : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
+    if (why !== null) fail(`scene edit: mesh ${first + k} (${m.name}) ${why}, which an edit does not add yet; add it at createScene`);
+  });
+  const vertexBuffers: (GlBuffer | null)[] = [null, null], indexBuffers: (GlBuffer | null)[] = [null, null];
+  if (descs.length === 0) {
+    return { first, descs, arena, indices: [], ranges: [], vertexPools, indexPools, free, vertexBuffers, indexBuffers };
+  }
+  const count = materials?.count ?? scene.materials.count;
+  const tables = buildMeshArena(descs, count).tables;
+  // The bounds the build padded every mesh by, for the vertex hooks a spawn may put on it.
+  padMeshBounds(tables, scene.boundsPad);
+  // The programs the scene's materials, and this edit's, draw these meshes with (a kind the scene had none of).
+  const all = Array.from({ length: materials?.n ?? edits.materials.length }, (_, i) => edits.materials[i] ?? resolveMaterial({}, i));
+  materials?.descs.forEach((m, k) => { all[materials.indices[k]] = m; });
+  await compileVariants(scene, host, [...forwardVariantsFor({ meshes: descs, materials: all }, host, edits.fogSpace, undefined, edits.glassFallback)],
+    `scene edit: meshes ${first} to ${first + descs.length - 1}`);
+  // Their ranges, and the buffers that must grow to hold them.
+  const ranges = descs.map((m, k) => {
+    const layout = tables.meshLayout[k], format = tables.geometry.indexFormat[tables.firstGeometry[k]];
+    const vertex = { offset: allocate(vertexPools[layout], m.vertices.byteLength, strideOf(m.layout)), size: m.vertices.byteLength };
+    const index = { offset: allocate(indexPools[format], m.indices.byteLength, 4), size: Math.ceil(m.indices.byteLength / 4) * 4 };
+    return { vertex, index, layout, format };
+  });
+  const grow = (pools: GlPool[], buffers: readonly (GlBuffer | null)[], out: (GlBuffer | null)[], target: GLenum, label: (k: number) => string): void => {
+    for (let k = 0; k < 2; k++) {
+      const old = buffers[k], need = pools[k].used;
+      if (need <= (old?.size ?? 0)) continue;
+      // Unbound from any vertex array before an element buffer is bound.
+      gl.bindVertexArray(null);
+      const next = createGlBuffer(host.record, mem, label(k), Math.max(need, 2 * (old?.size ?? 0)), target);
+      if (old !== null) {
+        gl.bindBuffer(gl.COPY_READ_BUFFER, old.handle);
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER, next.handle);
+        gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, old.size);
+      }
+      out[k] = next;
+    }
+  };
+  grow(vertexPools, arena.vertexBuffers, vertexBuffers, gl.ARRAY_BUFFER, (k) => (k === LAYOUT_SKINNED ? 'vertices.skinned' : 'vertices.static'));
+  grow(indexPools, arena.indexBuffers, indexBuffers, gl.ELEMENT_ARRAY_BUFFER, (k) => (k === INDEX_U32 ? 'indices.u32' : 'indices.u16'));
+  // The bytes, into ranges no draw reads: of the old buffer, or of this edit's larger one.
+  gl.bindVertexArray(null);
+  descs.forEach((m, k) => {
+    const r = ranges[k];
+    const vb = vertexBuffers[r.layout] ?? arena.vertexBuffers[r.layout]!, ib = indexBuffers[r.format] ?? arena.indexBuffers[r.format]!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb.handle);
+    gl.bufferSubData(gl.ARRAY_BUFFER, r.vertex.offset, m.vertices);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib.handle);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, r.index.offset, m.indices);
+    moveMeshRows(tables, k, m, { vertex: { page: 0, offset: r.vertex.offset, size: r.vertex.size }, index: { page: 0, offset: r.index.offset, size: r.index.size } });
+  });
+  const placed = placeInArena(arena, tables, free);
+  const after = { ...placed.arena, vertexBuffers: arena.vertexBuffers.map((b, k) => vertexBuffers[k] ?? b), indexBuffers: arena.indexBuffers.map((b, k) => indexBuffers[k] ?? b) };
+  if (after.geometry.count > 1 << KEY_GEOMETRY_BITS) fail(`scene edit: ${after.geometry.count} geometry rows, past the ${1 << KEY_GEOMETRY_BITS} a scene draws`);
+  return {
+    first, descs, arena: after, indices: placed.indices, ranges: ranges.map((r) => ({ vertex: r.vertex, index: r.index })),
+    vertexPools, indexPools, free, vertexBuffers, indexBuffers,
+  };
+}
+
+/** The statics `plan` adds, checked, with their meshes as arena indices and their materials as slots. */
+function prepareGlStatics(
+  scene: GlRenderScene, edits: GlEdits, plan: EditPlan, meshes: GlPreparedMeshes | null, slot: (c: number, what: string) => number,
+): ResolvedStatic[] {
+  const { first, descs } = plan.addStatics;
+  return descs.map((d, k) => {
+    const i = first + k, where = `scene edit: static ${i}`;
+    const added = meshes !== null && d.mesh >= meshes.first && d.mesh < meshes.first + meshes.descs.length;
+    const a = added ? meshes!.indices[d.mesh - meshes!.first] : (edits.meshArena[d.mesh] ?? -1);
+    if (a < 0) fail(`${where} names mesh ${d.mesh}, which is not in the scene`);
+    if (d.scale !== undefined && staticAxes(d.scale) !== null) fail(`${where} has a per-axis scale, which an edit does not place yet on WebGL 2; place it at createScene`);
+    if (d.lightmap !== undefined && scene.lightmaps === null) fail(`${where} names a lightmap the scene has none of`);
+    return {
+      ...d, mesh: a, position: d.position ?? [0, 0, 0], rotation: d.rotation ?? [0, 0, 0, 1], scale: d.scale ?? 1,
+      ...(d.materials !== undefined ? { materials: d.materials.map((c) => slot(c, where)) } : {}),
+    } as ResolvedStatic;
+  });
+}
+
+/** Installs a prepared edit between frames. Synchronous; does not fail. */
+export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, plan: EditPlan): void {
+  const edits = editsOf(scene), gl = edits.host.record.gl;
+  adoptScope(scene.mem, prepared.mem);
+  for (const { index, texture, format, desc } of prepared.textures) {
+    scene.textures[index] = texture;
+    scene.textureFormats[index] = format;
+    edits.textures[index] = desc;
+  }
+  const m = prepared.materials;
+  if (m !== null) publishGlMaterials(scene, edits, m, plan);
+  const meshes = prepared.meshes;
+  if (meshes !== null) publishGlMeshes(scene, edits, meshes, gl);
+  // The statics: removed ones despawned, added ones spawned, each a dynamic instance as the build's are.
+  for (const i of plan.removeStatics) {
+    const h = edits.staticHandles.get(i);
+    if (h === undefined) continue;
+    despawnDynamic(scene.dynamic, h);
+    edits.staticHandles.delete(i);
+  }
+  if (prepared.statics.length > 0) {
+    const slots = spawnStatics(scene.dynamic, scene.arena, scene.materials, prepared.statics, prepared.statics.map((_, k) => k));
+    slots.forEach((s, k) => edits.staticHandles.set(plan.addStatics.first + k, scene.dynamic.handles[s]));
+  }
+  // Released: textures (nothing refers to them), materials (their slots and unused texture sets free for the edits
+  // after this one) and meshes (their content index gone; an added one's arena entry and ranges free).
+  for (const index of plan.release.textures) {
+    const t = scene.textures[index];
+    if (t === undefined) continue;
+    release(scene.mem, t);
+    delete scene.textures[index];
+    delete scene.textureFormats[index];
+    delete edits.textures[index];
+  }
+  const set = scene.materials;
+  for (const index of plan.release.materials) {
+    const slot = edits.materialSlot[index] ?? -1;
+    if (slot < 0) continue;
+    edits.materialSlot[index] = -1;
+    delete edits.materials[slot];
+    edits.freeMaterialSlots.push(slot);
+    const g = set.bindGroupOf[slot];
+    if (--edits.groupUsers[g] > 0) continue;
+    const key = edits.groupKeys[g];
+    if (key !== undefined) set.keys?.delete(key);
+    edits.groupKeys[g] = undefined;
+    edits.freeGroups.push(g);
+  }
+  for (const index of plan.release.meshes) {
+    const a = edits.meshArena[index];
+    if (a >= 0) {
+      scene.arena.uploaded[a] = 0;
+      if (edits.meshRanges[index] !== undefined) freeArenaMesh(edits.arenaFree, scene.arena, a);
+    }
+    edits.meshArena[index] = -1;
+    delete edits.meshes[index];
+    delete edits.meshRanges[index];
+    for (const [name, i] of edits.meshNames) if (i === index) edits.meshNames.delete(name);
+  }
+}
+
+function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMaterials, plan: EditPlan): void {
+  const set = scene.materials as { -readonly [K in keyof MaterialSet<GlTable, GlMaterialGroup>]: MaterialSet<GlTable, GlMaterialGroup>[K] };
+  // Past the count: the tables widened at the new stride from what frames left in them, the parameter table grown;
+  // the frame's dirty upload writes it whole, and the frames read the stride from the count.
+  if (m.count > set.count) {
+    const t = withCapacity(set as unknown as MaterialTables, set.count, m.count);
+    const bindGroupOf = new Uint16Array(m.count);
+    bindGroupOf.set(set.bindGroupOf);
+    Object.assign(set, {
+      data: t.data, featuresOf: t.featuresOf, alphaOf: t.alphaOf, doubleSidedOf: t.doubleSidedOf, uvFold: t.uvFold, uv: t.uv, uvBakeOf: t.uvBakeOf,
+      names: t.names, animatedOf: t.animatedOf, unseen: t.unseen, unseenIdentity: t.unseenIdentity, hookOf: t.hookOf, noCastOf: t.noCastOf,
+      ...(set.secondaryOf !== undefined ? { secondaryOf: t.secondaryOf } : {}), ...(set.hookParamsOf !== undefined ? { hookParamsOf: t.hookParamsOf } : {}),
+      bindGroupOf, count: m.count,
+    });
+    growGlTable(edits.host.record, scene.mem, set.params, t.data.length / 4, edits.host.maxTableRows);
+    set.dirtyFirst = 0;
+    set.dirtyEnd = set.data.length;
+  }
+  const keys = set.keys!;
+  for (const g of m.groups) {
+    keys.set(g.fullKey, g.index);
+    set.bindGroups[g.index] = g.group;
+    if (set.shadowBindGroups !== set.bindGroups) set.shadowBindGroups[g.index] = g.group;
+    edits.groupUsers[g.index] = 0;
+    edits.groupKeys[g.index] = g.fullKey;
+  }
+  writeMaterialSlots(set, m.tables, m.n, m.indices);
+  m.indices.forEach((i, k) => {
+    const g = keys.get(m.fullKeys[k])!;
+    set.bindGroupOf[i] = g;
+    edits.materials[i] = m.descs[k];
+    edits.materialSlot[plan.addMaterials.first + k] = i;
+    edits.groupUsers[g]++;
+  });
+  edits.freeMaterialSlots.splice(0, edits.freeMaterialSlots.length, ...m.free);
+  edits.freeGroups.splice(0, edits.freeGroups.length, ...m.freeGroups);
+}
+
+function publishGlMeshes(scene: GlRenderScene, edits: GlEdits, m: GlPreparedMeshes, gl: WebGL2RenderingContext): void {
+  edits.vertexPools.splice(0, 2, ...m.vertexPools);
+  edits.indexPools.splice(0, 2, ...m.indexPools);
+  edits.arenaFree.meshes.splice(0, edits.arenaFree.meshes.length, ...m.free.meshes);
+  edits.arenaFree.rows.splice(0, edits.arenaFree.rows.length, ...m.free.rows);
+  const a = scene.arena as { -readonly [K in keyof MeshArena<GlBuffer>]: MeshArena<GlBuffer>[K] }, base = a.submeshCount.length;
+  // A larger buffer: the old one freed, and the vertex arrays dropped, which the next draw makes again on the new one.
+  const grew = m.vertexBuffers.some((b) => b !== null) || m.indexBuffers.some((b) => b !== null);
+  for (let k = 0; k < 2; k++) {
+    if (m.vertexBuffers[k] !== null) release(scene.mem, a.vertexBuffers[k] ?? null);
+    if (m.indexBuffers[k] !== null) release(scene.mem, a.indexBuffers[k] ?? null);
+  }
+  if (m.arena !== scene.arena) Object.assign(a, m.arena, { geometry: Object.assign(a.geometry, m.arena.geometry) });
+  if (grew) {
+    for (const vao of scene.vaos) if (vao !== null) gl.deleteVertexArray(vao);
+    scene.vaos.fill(null);
+    scene.vaoBase.fill(-1);
+  }
+  m.descs.forEach((desc, k) => {
+    const content = m.first + k, at = m.indices[k];
+    edits.meshArena[content] = at;
+    if (at < base) forgetMesh(scene.dynamic, at);
+    edits.meshes[content] = desc;
+    edits.meshRanges[content] = m.ranges[k];
+    if (!edits.meshNames.has(desc.name)) edits.meshNames.set(desc.name, content);
+  });
+}
+
+/** Frees a prepared edit that will not publish; safe after the scene was released. */
+export function discardGlEdit(prepared: GlPreparedEdit): void {
+  releaseScope(prepared.mem);
+}
