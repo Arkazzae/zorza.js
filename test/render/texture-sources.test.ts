@@ -95,10 +95,11 @@ interface Rec {
   submits: number;
 }
 
-function recordingDevice(features: readonly string[] = []): { device: GPUDevice; mips: MipGenerator; rec: Rec } {
+function recordingDevice(features: readonly string[] = [], maxTextureDimension2D = 8192): { device: GPUDevice; mips: MipGenerator; rec: Rec } {
   const rec: Rec = { textures: [], writes: [], copies: [], passes: 0, submits: 0 };
   const device = {
     features: new Set(features),
+    limits: { maxTextureDimension2D },
     createTexture(d: { label: string; size: number[]; format: string; mipLevelCount?: number }) {
       rec.textures.push({ label: d.label, format: d.format, size: d.size, mipLevelCount: d.mipLevelCount ?? 1 });
       return { label: d.label, format: d.format, depthOrArrayLayers: 1, mipLevelCount: d.mipLevelCount ?? 1, createView: () => ({}), destroy() {} };
@@ -202,8 +203,8 @@ test('block-compressed levels upload as given: their block format, one write per
 });
 
 test('compressed textures fail at load, naming the texture: a format the usage cannot sample, a device without it, bad levels', async () => {
-  const fails = async (features: string[], d: ResolvedTexture, pattern: RegExp): Promise<void> => {
-    const { device, mips, rec } = recordingDevice(features);
+  const fails = async (features: string[], d: ResolvedTexture, pattern: RegExp, deviceMax?: number): Promise<void> => {
+    const { device, mips, rec } = recordingDevice(features, deviceMax);
     await assert.rejects(uploadTextures(device, createMemory(), mips, [desc('orm', { width: 1, height: 1, data: rgba(1, 1) }), d], 2048),
       (e: unknown) => e instanceof EngineError && e.message.includes(`texture ${d.name}`) && pattern.test(e.message));
     assert.equal(rec.textures.length, 0, 'nothing created');
@@ -215,6 +216,13 @@ test('compressed textures fail at load, naming the texture: a format the usage c
   const short = blocks('bc7-rgba-unorm-srgb', 8, 8);
   await fails(bc, compressed('baseColor', { ...short, levels: [short.levels[0].subarray(1)] }), /level 0/);
   await fails(bc, compressed('baseColor', { ...short, width: 6 }), /multiple|block/);
+  // Levels that cannot start within the device's limit (out of levels, or the next not whole blocks) fail before any
+  // upload, where a decoded image would shrink; a start past the tier's size but within the device's uploads.
+  await fails(bc, compressed('baseColor', blocks('bc7-rgba-unorm-srgb', 16, 8, 1)), /cannot start below 16 × 8.*at most 8 texels a side/, 8);
+  await fails(bc, compressed('orm', blocks('bc7-rgba-unorm', 40, 8)), /cannot start below 20 × 4.*at most 16 texels a side/, 16);
+  const roomy = recordingDevice(bc, 16);
+  await uploadTextures(roomy.device, createMemory(), roomy.mips, [compressed('orm', blocks('bc7-rgba-unorm', 32, 8))], 8);
+  assert.deepEqual(roomy.rec.textures.map((t) => t.size), [[16, 4]], '8 × 2 is not whole blocks; 16 × 4 is within the device');
   throwsNaming(() => textureSourceKind({ ...compressed('baseColor', short), image: { width: 1, height: 1, data: rgba(1, 1) } } as unknown as TextureDesc), 'c.baseColor', /one of image, bytes or compressed/);
   assert.equal(textureSourceKind(compressed('baseColor', short)), 'compressed');
 });

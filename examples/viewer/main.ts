@@ -20,6 +20,8 @@
 //   scene=compat-lit only=0,2   its lit twin: lights one per layer, no shadows; only= keeps the listed layers
 //   scene=compat-shadows only=0   its shadowed twin: a point, a spot and a cascaded sun, one per layer, over lopsided
 //                 casters (a wrongly placed or flipped tile moves a shadow); only= as above
+//   jointpad=N      scene=compat and compat-shadows: allocate N unused joints first, so the skinned capsules' palette
+//                 starts past N (500 is past what one 16 KiB uniform block holds); the image must not change
 //   scene=morph   morph targets: static instances with fixed weights, spawned ones with animated weights, a skinned
 //                 and morphed capsule, under a shadowed spot
 //   scene=specular   KHR_materials_specular in every pipeline state it uses, under a shadowed spot
@@ -242,9 +244,9 @@ async function main(): Promise<void> {
   const builders = new Map<string, () => Promise<DemoScene>>([
     ['materials', buildMaterialsScene],
     ['stress', buildStressScene],
-    ['compat', buildCompatScene],
+    ['compat', () => buildCompatScene(Number(params.get('jointpad') ?? 0))],
     ['compat-lit', () => buildCompatLitScene(params.get('only'))],
-    ['compat-shadows', () => buildCompatShadowsScene(params.get('only'))],
+    ['compat-shadows', () => buildCompatShadowsScene(params.get('only'), Number(params.get('jointpad') ?? 0))],
     ['normals', buildNormalsScene],
     ['static10k', buildStatic10kScene],
     ['instances100k', buildInstances100kScene],

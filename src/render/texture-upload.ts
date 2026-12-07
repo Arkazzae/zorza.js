@@ -26,7 +26,7 @@ export async function uploadTextures(
   device: GPUDevice, mem: GpuMemory, mips: MipGenerator, descs: readonly ResolvedTexture[], maxSize: number,
 ): Promise<GPUTexture[]> {
   const bc = device.features.has('texture-compression-bc');
-  const { sources, formats } = await decodeTextures(descs, maxSize, () => bc ? null : 'texture-compression-bc');
+  const { sources, formats } = await decodeTextures(descs, maxSize, device.limits.maxTextureDimension2D, () => bc ? null : 'texture-compression-bc');
   const encoder = device.createCommandEncoder({ label: 'texture mips' });
   const textures = descs.map((t, i) => {
     const source = sources[i], format = formats[i];

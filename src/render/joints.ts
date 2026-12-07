@@ -54,8 +54,10 @@ export function allocateJointRange(scene: JointState, count: number, grow: (join
     const joints = new Float32Array(next * JOINT_FLOATS);
     joints.set(scene.joints);
     for (let j = capacity; j < next; j++) joints[j * 12] = joints[j * 12 + 5] = joints[j * 12 + 10] = 1;
-    scene.joints = joints;
+    // Grown on the GPU first: when that throws (a WebGL 2 table past the context's rows), the scene keeps the joints
+    // and capacity it had, so a smaller allocation still fits both.
     grow(joints);
+    scene.joints = joints;
   }
   scene.jointHigh += count;
   if (scene.jointHigh > scene.jointPeak) scene.jointPeak = scene.jointHigh;

@@ -159,6 +159,30 @@ test('webgl2: block-compressed textures upload level by level with the BPTC and 
   }
 });
 
+test('webgl2: past MAX_TEXTURE_SIZE, block-compressed levels that cannot shrink and a joint table fail, naming them', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float', 'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc'], maxTextureSize: 64 });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60, onError: () => {} });
+  // One level, 128 × 4: half of it (64 × 2) is not whole blocks, so the chain cannot start within the context's 64.
+  const wide = { name: 'wide', usage: 'baseColor', compressed: { format: 'bc7-rgba-unorm-srgb', width: 128, height: 4, levels: [new Uint8Array(blockBytes(128, 4))] } } as const;
+  await assert.rejects(engine.createScene({ ...content(), textures: [wide] }),
+    (e: unknown) => e instanceof EngineError && /texture wide: .*cannot start below 128 × 4.*at most 64 texels a side/.test(e.message));
+  // Joint rows of 1 024 texels, 3 a joint: 64 rows hold 21 845 joints.
+  const scene = await engine.createScene(content(), { jointCapacity: 16 });
+  const first = scene.allocateJoints(8), before = scene.joints.length;
+  assert.throws(() => scene.allocateJoints(30000),
+    (e: unknown) => e instanceof EngineError && /joints: \d+ table entries need \d+ texture rows; this WebGL 2 context allows 64/.test(e.message));
+  assert.equal(scene.joints.length, before, 'the failed growth keeps the joints the table holds');
+  const storage = fake.named('texStorage2D').length;
+  const next = scene.allocateJoints(40);
+  assert.equal(next, first + 8);
+  assert.equal(fake.named('texStorage2D').length, storage + 1, 'the table grows for the joints past its capacity');
+  assert.ok(scene.joints.length >= (next + 40) * 12);
+  engine.frame(scene, engine.createCamera(), 0);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+  assert.equal(fake.live.size, 0);
+});
+
 test('webgl2: spawning past the capacity grows the tables; every instance still draws', async () => {
   const { fake, engine } = await start();
   const scene = await engine.createScene(content(), { dynamicCapacity: 4 });

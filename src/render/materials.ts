@@ -534,16 +534,21 @@ export type BlockSupport = (format: BlockFormat) => string | null;
 /**
  * The backend-neutral half of uploadTextures (texture-upload.ts; both renderers upload the result): checks every
  * description, then decodes and downsizes as uploadTextures describes. The bitmaps it makes are the caller's to close once uploaded
- * (those that are not the description's own image).
+ * (those that are not the description's own image). `deviceMax` is the device's texture side (WebGPU's
+ * maxTextureDimension2D, WebGL 2's MAX_TEXTURE_SIZE): block-compressed levels that cannot start within it fail here,
+ * naming the texture, before anything is decoded.
  */
-export async function decodeTextures(descs: readonly ResolvedTexture[], maxSize: number, blocks: BlockSupport): Promise<DecodedTextures> {
+export async function decodeTextures(
+  descs: readonly ResolvedTexture[], maxSize: number, deviceMax: number, blocks: BlockSupport,
+): Promise<DecodedTextures> {
   const kinds = descs.map(textureSourceKind);
   const formats = descs.map((t, i) => kinds[i] === 'compressed' ? blockFormatFor(t, blocks) : formatFor(t));
+  const fitted = descs.map((t, i) => kinds[i] === 'compressed' ? fitBlocks(t, maxSize, deviceMax) : null);
   const decode: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   const sources = await Promise.all(descs.map(async (t, i): Promise<ImageBitmap | TexturePixels | CompressedLevels> => {
     const kind = kinds[i];
     if (kind === 'compressed') {
-      const fit = fitCompressedLevels(t.compressed!, maxSize);
+      const fit = fitted[i]!;
       return t.mipmaps === false && fit.levels.length > 1 ? { ...fit, levels: fit.levels.slice(0, 1) } : fit;
     }
     let bmp: ImageBitmap;
@@ -571,6 +576,21 @@ export async function decodeTextures(descs: readonly ResolvedTexture[], maxSize:
     return bmp;
   }));
   return { sources, formats };
+}
+
+/**
+ * A texture's block-compressed levels from the first that fits both sizes (fitCompressedLevels). The chain stops early
+ * when it runs out of levels or the next one is not whole blocks: past the tier's size it uploads as it is, but past
+ * the device's limit it fails here, where a decoded image would have shrunk, rather than leave a texture the device
+ * refuses (an error after the fact on WebGPU, none at all on WebGL 2).
+ */
+function fitBlocks(t: ResolvedTexture, maxSize: number, deviceMax: number): CompressedLevels {
+  const src = t.compressed!, fit = fitCompressedLevels(src, Math.min(maxSize, deviceMax));
+  if (Math.max(fit.width, fit.height) > deviceMax) {
+    fail(`texture ${t.name}: its ${src.format} levels cannot start below ${fit.width} × ${fit.height} (the next level is missing or not `
+      + `whole 4 × 4 blocks), and this device's textures are at most ${deviceMax} texels a side`);
+  }
+  return fit;
 }
 
 /**

@@ -9,7 +9,8 @@
 //   occlusion  a near red box over a far blue one, a wall 50 m away behind everything, a small box 0.6 m from
 //              the eye over the floor: depth is reverse-Z on both, through GL's clip depth conversion
 //   states     an alpha-tested grille (double-sided), a blended veil over the panels, four spawned balls in
-//              one instanced draw with vertex colours, a skinned capsule that bends (joint palette)
+//              one instanced draw with vertex colours, a skinned capsule that bends (joint palette; `jointPad`
+//              unused joints first place its palette that far into the joint table, which must not change the image)
 // No lights: unlit surfaces ignore them. Lit surfaces have their own fixture, scene=compat-lit (scene-compat-lit.ts).
 
 import * as mat34 from '../../src/core/math/mat34.ts';
@@ -39,7 +40,7 @@ function corners(size: number): Pixel {
   };
 }
 
-export async function buildCompatScene(): Promise<DemoScene> {
+export async function buildCompatScene(jointPad = 0): Promise<DemoScene> {
   const c = contentBuilder();
   const [tCorners, tGrid, tGrille, tFloor] = (await Promise.all([
     bitmapTexture('corners', 'baseColor', 256, corners(256)),
@@ -101,6 +102,7 @@ export async function buildCompatScene(): Promise<DemoScene> {
       const mirrored = scene.spawn(panel);
       scene.setPosition(mirrored, -3.6, 1.0, 1.0);
       scene.setScale(mirrored, -1.3, 1, 1);
+      if (jointPad > 0) scene.allocateJoints(jointPad);
       joints = scene.allocateJoints(3);
       bend = scene.spawn(capsuleMesh, { jointOffset: joints });
       scene.setPosition(bend, 1.2, 0, 1.6);

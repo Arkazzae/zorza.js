@@ -145,7 +145,7 @@ async function uploadGlTextures(
 ): Promise<{ textures: GlTexture[]; formats: readonly GPUTextureFormat[] }> {
   const descs = content.textures;
   const caps = host.record.caps;
-  const { sources, formats } = await decodeTextures(descs, host.textureMaxSize, format => format === 'bc5-rg-unorm'
+  const { sources, formats } = await decodeTextures(descs, host.textureMaxSize, caps.maxTextureSize, format => format === 'bc5-rg-unorm'
     ? (caps.rgtc ? null : 'EXT_texture_compression_rgtc') : (caps.bptc ? null : 'EXT_texture_compression_bptc'));
   const gl = host.record.gl;
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);

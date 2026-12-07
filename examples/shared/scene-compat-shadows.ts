@@ -7,17 +7,20 @@
 //   layer 1   a spot from the upper left onto an F of boxes, the long bar stretched by a per-axis scale
 //   layer 2   the sun from the left with two cascades over a far, uneven floor, and a tower outside the view
 //             (left) whose shadow reaches into it
-// A skinned capsule bends between the point light and the spot (skinned casters), and a box circles the point light
-// at the frame's time (a dynamic caster redrawing the faces it passes).
+// A skinned capsule bends between the point light and the spot (skinned casters), a skinned sheet with the grille's
+// alpha-tested material lies tilted under the spot in front of the F and curls with the capsule's joints (an
+// alpha-masked skinned caster: its holes show in the spot's shadow), and a box circles the point light at the frame's
+// time (a dynamic caster redrawing the faces it passes). `jointPad` unused joints allocated first place the skinned
+// palette that far into the joint table; the image must not change.
 
 import * as mat34 from '../../src/core/math/mat34.ts';
 import { lookAt, type Camera } from '../../src/scene/camera.ts';
 import type { Scene } from '../../src/engine.ts';
-import { box, builder, capsule, finish, plane, quad, sphere } from './mesh-gen.ts';
+import { box, builder, capsule, finish, grid, plane, quad, sphere } from './mesh-gen.ts';
 import { bitmapTexture, checker, grille } from './texture-gen.ts';
 import { addMaterial, addMesh, addStatic, addTexture, contentBuilder, finishContent, quatY, srgb, type DemoScene } from './content.ts';
 
-export async function buildCompatShadowsScene(keep: string | null = null): Promise<DemoScene> {
+export async function buildCompatShadowsScene(keep: string | null = null, jointPad = 0): Promise<DemoScene> {
   const c = contentBuilder();
   const [tFloor, tGrille] = (await Promise.all([
     bitmapTexture('floor', 'baseColor', 256, checker(16, 256, [200, 196, 188], [150, 146, 140])),
@@ -56,6 +59,17 @@ export async function buildCompatShadowsScene(keep: string | null = null): Promi
 
   b = builder(); capsule(b, 0.14, 1.1, 20, 24, true);
   const capsuleMesh = addMesh(c, finish(b, 'capsule', { layout: 'skinned', material: mWhite }));
+  // A sheet 1.1 m long and 0.9 m wide in the YZ plane, skinned as the capsule is (joints 0, 1 and 2 at its foot,
+  // middle and top) and showing half the grille's pattern, so its four holes are wider than the spot's filter.
+  b = builder();
+  grid(b, 4, 16, (u, v, o) => { o.p = [0, v * 1.1, (u - 0.5) * 0.9]; o.n = [1, 0, 0]; }, {
+    uv: (u, v) => [u * 0.5, v * 0.5],
+    skin: (p) => {
+      const t = Math.min(1, Math.max(0, p[1] / 1.1)) * 2;
+      return t <= 1 ? { joints: [0, 1, 0, 0], weights: [1 - t, t, 0, 0] } : { joints: [1, 2, 0, 0], weights: [2 - t, t - 1, 0, 0] };
+    },
+  });
+  const maskedSheet = addMesh(c, finish(b, 'grille sheet', { layout: 'skinned', material: mGrille }));
   b = builder(); box(b, 0.25, 0.25, 0.25);
   const orbiter = addMesh(c, finish(b, 'orbiter', { material: mRed }));
 
@@ -85,9 +99,14 @@ export async function buildCompatShadowsScene(keep: string | null = null): Promi
         const layers = new Set(keep.split(',').filter(s => s !== '').map(Number));
         for (let i = 0; i < 3; i++) scene.setLayerIntensity(i, layers.has(i) ? 1 : 0);
       }
+      if (jointPad > 0) scene.allocateJoints(jointPad);
       joints = scene.allocateJoints(3);
       bend = scene.spawn(capsuleMesh, { jointOffset: joints });
       scene.setPosition(bend, -1.6, 0, 1.0);
+      // Tilted 66° about Z, so the sheet rises gently along +X and faces the spot above it.
+      const sheet = scene.spawn(maskedSheet, { jointOffset: joints });
+      scene.setPosition(sheet, -3.4, 0.25, -0.1);
+      scene.setRotation(sheet, 'z', -1.15);
       orbit = scene.spawn(orbiter);
     },
     update(scene: Scene, t: number) {
