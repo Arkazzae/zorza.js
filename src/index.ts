@@ -2,7 +2,7 @@
 // what a game imports as `from 'zorzajs'`. The renderer's surface comes from
 // engine.ts unchanged; the pack reader, EngineError and the orbit camera are
 // added so a game needs one import for a first scene, with the helpers that tie a
-// simulation to it (body bindings). Animation, audio, input,
+// simulation to it (body bindings, the follow camera). Animation, audio, input,
 // physics, math and meshes built in code have entries of their own
 // (zorzajs/anim, zorzajs/audio, zorzajs/input, zorzajs/physics, zorzajs/core,
 // zorzajs/geometry) because they run without the renderer; engine.ts also
@@ -23,3 +23,6 @@ export {
   applyOrbit, attachOrbit, createOrbit, focusOrbit, stopOrbit, updateOrbit, type Orbit, type OrbitOptions,
 } from './scene/orbit.ts';
 export { createBodyBindings, type BodyBindings, type BodyPoseTarget } from './scene/body-bindings.ts';
+export {
+  createFollowCamera, resetFollowCamera, updateFollowCamera, type FollowCamera, type FollowCameraOptions, type ObstructionQuery,
+} from './scene/follow-camera.ts';

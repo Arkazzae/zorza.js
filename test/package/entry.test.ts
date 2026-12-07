@@ -50,7 +50,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'bindAnchorElement', 'rebindAnchorElement', 'applyAnchorElements', 'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
       'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
-      'createBodyBindings',
+      'createBodyBindings', 'createFollowCamera', 'updateFollowCamera', 'resetFollowCamera',
       'normalMapFromHeight',
       'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
@@ -62,7 +62,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'StreamPackOptions', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',
       'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions', 'MeshInput', 'SubmeshInput',
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
-      'BodyPoseSource', 'BodyPoseTarget', 'BodyBindings',
+      'BodyPoseSource', 'BodyPoseTarget', 'BodyBindings', 'FollowCamera', 'FollowCameraOptions', 'ObstructionQuery',
     ],
   },
   './2d': {
@@ -85,10 +85,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './physics': {
     values: [
       'World', 'sphereShape', 'boxShape', 'capsuleShape', 'cylinderShape', 'convexHull', 'compound', 'halfSpace', 'triangleMesh', 'heightfield', 'QueryFilter', 'RayHit',
-      'ShapeHit', 'PointHit', 'CharacterController', 'axisAngle', 'debugDraw', 'EVENT_CONTACT_BEGIN', 'EVENT_CONTACT_END',
+      'ShapeHit', 'PointHit', 'CharacterController', 'axisAngle', 'debugDraw', 'cameraObstruction', 'EVENT_CONTACT_BEGIN', 'EVENT_CONTACT_END',
       'EVENT_WATER_ENTER', 'EVENT_WATER_EXIT',
     ],
-    types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats', 'WaterDef', 'GerstnerWave'],
+    types: ['BodyDef', 'ColliderDef', 'WorldOptions', 'JointDef', 'Shape', 'WorldStats', 'WaterDef', 'GerstnerWave', 'CameraObstructionOptions'],
   },
   './physics2d': {
     values: ['World2D', 'RayHit2D', 'circleShape2D', 'boxShape2D', 'convexShape2D', 'CONTACT_BEGIN_2D', 'CONTACT_END_2D', 'SENSOR_ENTER_2D', 'SENSOR_EXIT_2D'],

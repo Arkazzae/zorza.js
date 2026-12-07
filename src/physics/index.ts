@@ -32,3 +32,4 @@ export {
 export { debugDraw, DEBUG_SHAPES, DEBUG_AABBS, DEBUG_CONTACTS, DEBUG_JOINTS, DEBUG_COLORS } from './debug-draw.ts';
 export { stack, pyramid, chain, ragdoll, rotationFromTo, axisAngle, type ChainOptions, type Ragdoll } from './builders.ts';
 export { CharacterController, type CharacterOptions } from './character.ts';
+export { cameraObstruction, type CameraObstructionOptions } from './camera-obstruction.ts';
