@@ -281,7 +281,9 @@ async function prepareMaterials(
   for (const [k, m] of resolved.entries()) {
     const i = slots[k], why = (tables.featuresOf[i] & FEATURE_GLASS) !== 0 ? 'is glass, whose per-material state an edit does not extend yet'
       : tables.hookOf[i] !== 0 ? 'names a hook'
-        : regions !== setRegions || tables.specular !== separateShadow ? 'needs parameter regions or shadow groups the scene was built without' : null;
+        // Fewer regions than the set's are fine (the rest stay zero for its slot): the scene's last hooked, specular or
+        // placed material may have been released.
+        : regions > setRegions || (tables.specular && !separateShadow) ? 'needs parameter regions or shadow groups the scene was built without' : null;
     if (why !== null) fail(`scene edit: material ${first + k} (${m.name}) ${why}; add it at createScene`);
   }
   for (let i = 0; i < edits.materials.length; i++) {

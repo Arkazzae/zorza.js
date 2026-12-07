@@ -105,3 +105,35 @@ test('webgpu: an edit refuses a hooked material on a mesh without its attributes
     fake.restore();
   }
 });
+
+test('webgpu: once the scene\'s last hooked material goes, an added plain material takes its slot with fewer regions', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'medium' });
+    const content = {
+      meshes: [ground, quad('flag', true, 1), quad('bare', false, 0)],
+      materials: [{ name: 'ground' }, { name: 'flag', hook: 'bend', hookParams: { k: 0.5 } }],
+      statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 0, 0] }],
+      lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
+    } as unknown as SceneContent;
+    const scene = await engine.createScene(content, { hooks: [BEND], editable: true, keepMergedSources: true } as SceneOptions);
+    const gpu = scene.internal;
+    engine.frame(scene, engine.createCamera(), 16);
+    // The scene's last hooked material goes; a plain one added after needs fewer parameter regions than the set has,
+    // takes its slot, and the hook's block there is zero again.
+    await publish(engine, scene, (e) => e.removeStatics(0), 32);
+    await publish(engine, scene, (e) => e.release({ meshes: [1], materials: [1] }), 48);
+    let plain = -1;
+    await publish(engine, scene, (e) => { plain = e.addMaterials([{ name: 'plain' }]); }, 64);
+    const n = gpu.materials.count;
+    assert.equal(gpu.materialSlot![plain], 1);
+    assert.equal(gpu.materials.data[(REGION_HOOK * n + 1) * MATERIAL_FLOATS], 0);
+    scene.spawn(2, { materials: [plain] });
+    engine.frame(scene, engine.createCamera(), 80);
+    assert.equal(engine.stats.lateCompiles, 0);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});

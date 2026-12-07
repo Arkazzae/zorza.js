@@ -1411,19 +1411,22 @@ export function makeMaterialGroup(
 
 /**
  * Copies material i of `tables` (built for `n` materials) into slot i of `set`, for each i of `indices`: its parameter
- * blocks, at the set's stride, and its per-material entries; the blocks are marked for upload. This is how a scene edit
- * adds materials within the set's capacity (RFC 22). Their bind group indices are the caller's to set.
+ * blocks, at the set's stride (zero in the regions the set has past the tables'), and its per-material entries; the
+ * blocks are marked for upload. This is how a scene edit adds materials within the set's capacity (RFC 22). Their bind
+ * group indices are the caller's to set.
  */
 export function writeMaterialSlots<P, G>(set: MaterialSet<P, G>, tables: MaterialTables, n: number, indices: readonly number[]): void {
-  const regions = n === 0 ? 1 : tables.data.length / (MATERIAL_FLOATS * n), N = set.count;
-  if (set.data.length !== MATERIAL_FLOATS * regions * N) fail(`material set: ${regions} parameter regions do not fit the set's`);
+  const regions = n === 0 ? 1 : tables.data.length / (MATERIAL_FLOATS * n), N = set.count, setRegions = set.data.length / (MATERIAL_FLOATS * N);
+  if (!(regions <= setRegions)) fail(`material set: ${regions} parameter regions do not fit the set's ${setRegions}`);
   let lo = Infinity, hi = -Infinity;
   const names = set.names as string[];
   for (const i of indices) {
     if (!(i >= 0 && i < N && i < n)) fail(`material set: slot ${i} is outside the set (${N}) or the tables (${n})`);
-    for (let k = 0; k < regions; k++) {
+    for (let k = 0; k < setRegions; k++) {
       const from = (k * n + i) * MATERIAL_FLOATS, to = (k * N + i) * MATERIAL_FLOATS;
-      set.data.set(tables.data.subarray(from, from + MATERIAL_FLOATS), to);
+      // A region past the tables' (no material of theirs uses it) is zero, as a build leaves it for a material that does not.
+      if (k < regions) set.data.set(tables.data.subarray(from, from + MATERIAL_FLOATS), to);
+      else set.data.fill(0, to, to + MATERIAL_FLOATS);
       lo = Math.min(lo, to);
       hi = Math.max(hi, to + MATERIAL_FLOATS);
     }
