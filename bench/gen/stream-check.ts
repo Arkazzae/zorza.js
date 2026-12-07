@@ -28,8 +28,11 @@ function image(seed: number, border: boolean): Uint8Array {
   return new Uint8Array(encodePng({ width: IMAGE, height: IMAGE, rgba }));
 }
 
-/** Tile k of the grid as a GLB: its ground and three posts, at the tile's origin. */
-export function tileGlb(k: number): Uint8Array {
+/**
+ * Tile k of the grid as a GLB: its ground and three posts, at the tile's origin; or, `far`, its coarse level: the
+ * ground alone with the shared border and no image of its own (model `tile<k>-far`).
+ */
+export function tileGlb(k: number, far = false): Uint8Array {
   const chunks: Uint8Array[] = [];
   let offset = 0;
   const bufferViews: object[] = [], accessors: object[] = [];
@@ -54,10 +57,11 @@ export function tileGlb(k: number): Uint8Array {
   const T = STREAM_TILE;
   const images = [
     { name: 'border', mimeType: 'image/png', bufferView: view(image(0, true)) },
-    { name: `own${k}`, mimeType: 'image/png', bufferView: view(image(k + 1, false)) },
+    ...(far ? [] : [{ name: `own${k}`, mimeType: 'image/png', bufferView: view(image(k + 1, false)) }]),
   ];
   const materials = [
-    { name: `ground${k}`, pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 0.8 }, emissiveTexture: { index: 1 }, emissiveFactor: [0.2, 0.2, 0.2] },
+    far ? { name: `ground${k}-far`, pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 0.8 } }
+      : { name: `ground${k}`, pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 0.8 }, emissiveTexture: { index: 1 }, emissiveFactor: [0.2, 0.2, 0.2] },
     { name: 'post', pbrMetallicRoughness: { baseColorFactor: [0.6, 0.5, 0.4, 1], metallicFactor: 0, roughnessFactor: 0.6 } },
   ];
   const ground = {
@@ -84,11 +88,11 @@ export function tileGlb(k: number): Uint8Array {
   };
   const nodes = [
     { name: 'ground', mesh: 0 },
-    ...[4, 10, 16].map((x, i) => ({ name: `post${i}`, mesh: 1, translation: [x, 0, 6 + 4 * i] })),
+    ...(far ? [] : [4, 10, 16].map((x, i) => ({ name: `post${i}`, mesh: 1, translation: [x, 0, 6 + 4 * i] }))),
   ];
   const json = {
-    asset: { version: '2.0', generator: 'Zorza.js bench/gen/stream-check.ts', extras: { name: `tile${k}` } },
-    scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes: [ground, post], materials,
+    asset: { version: '2.0', generator: 'Zorza.js bench/gen/stream-check.ts', extras: { name: far ? `tile${k}-far` : `tile${k}` } },
+    scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes: far ? [ground] : [ground, post], materials: far ? materials.slice(0, 1) : materials,
     textures: images.map((_, i) => ({ source: i, sampler: 0 })), images,
     samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
     accessors, bufferViews, buffers: [{ byteLength: 0 }],
@@ -107,9 +111,11 @@ export function tileGlb(k: number): Uint8Array {
   return out;
 }
 
-/** Every tile's pack: its images and their BC variants. */
+/** Every tile's pack: both its levels (models `tile<k>` and `tile<k>-far`), their images and their BC variants. */
 export function tilePacks(n = STREAM_GRID): Uint8Array[] {
-  return Array.from({ length: n * n }, (_, k) => buildPack([{ file: `tile${k}.glb`, bytes: tileGlb(k) }], { compress: ['bc'] }).bytes);
+  return Array.from({ length: n * n }, (_, k) => buildPack([
+    { file: `tile${k}.glb`, bytes: tileGlb(k) }, { file: `tile${k}-far.glb`, bytes: tileGlb(k, true) },
+  ], { compress: ['bc'] }).bytes);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

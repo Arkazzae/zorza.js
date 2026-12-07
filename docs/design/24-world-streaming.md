@@ -81,6 +81,6 @@ RFC 22 could instead pipeline the queue, preparing the next edit while the previ
 - **Upload bytes.** Report the bytes each edit's prepare actually wrote (`EditReport.uploadBytes`, promised by the backend) next to the target's estimate (`uploadBytes`). Budget on the measured figure when it is available.
 - **Fixtures on hardware.** The outdoor grid runs on WebGPU (`examples/stream-check`, measured in `docs/development/gpu-testing.md`). The camera flies across a 6 × 6 grid of packed tiles, back and away. The check covers every frame and keeps the BC7 border texture every tile shares once. It records peak memory, the largest upload, the p99 frame interval and the resident counts on the way out and back, and the scene returns to its build once the camera leaves. Still to run:
   - the rooms traversal;
-  - a grid with more than one level per region, so that level swaps run on hardware (the grid check streams one);
   - both traversals on WebGL 2, once its applier takes the fields streaming stages;
-  - evicting one region and checking that the surviving texture and node handles still work.
+  - the node handles of row 47 through an eviction, once a streamed level carries selected nodes.
+  With `levels=2` the grid check swaps every tile between a fine and a coarse level by distance, and checks coverage through every swap and the shared border's index and texture object through every eviction.
