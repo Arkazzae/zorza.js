@@ -17,7 +17,9 @@
 //              calls the math, and runs body bindings and the follow camera
 //              through the update sequence and through a loop of its own;
 //   cli        the installed bin builds and inspects a GLB pack, and the matching
-//              installed zorzajs/asset reads its compressed mesh;
+//              installed zorzajs/asset reads its compressed mesh; it packs a model with
+//              a selected node (--node), and zorzajs/anim and zorzajs look the node up,
+//              pose it through a clip and answer false for stale handles;
 //   audio      the installed audio CLI generates a manifest and diagnoses missing FFmpeg;
 //   vite       a Vite build of a page that imports only createEngine, and of
 //              one that imports only createOrbit, EngineError and vec3, with
@@ -445,6 +447,79 @@ function writeCliFixture(path: string): void {
   writeFileSync(path, glb);
 }
 
+/** A body with an empty child, 'hinge', 1 m above it, which the clip 'open' turns 90° about z. */
+export function writeNodeFixture(path: string): void {
+  const floats = [
+    0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, // quad positions
+    0, 1, // key times
+    0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2, // hinge rotations
+  ];
+  writeGlb(path, {
+    asset: { version: '2.0' },
+    scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'body', mesh: 0, children: [1] }, { name: 'hinge', translation: [0, 1, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    animations: [{ name: 'open', samplers: [{ input: 1, output: 2 }], channels: [{ sampler: 0, target: { node: 1, path: 'rotation' } }] }],
+    buffers: [{ byteLength: floats.length * 4 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 72 }, { buffer: 0, byteOffset: 72, byteLength: 8 }, { buffer: 0, byteOffset: 80, byteLength: 32 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 6, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+      { bufferView: 2, componentType: 5126, count: 2, type: 'VEC4' },
+    ],
+  }, floats);
+}
+
+/** A GLB of `json` with `floats` as its BIN chunk. */
+function writeGlb(path: string, json: unknown, floats: readonly number[]): void {
+  const text = Buffer.from(JSON.stringify(json));
+  const jsonBytes = (text.length + 3) & ~3, binBytes = floats.length * 4;
+  const binHeader = 20 + jsonBytes, binStart = binHeader + 8;
+  const glb = Buffer.alloc(binStart + binBytes);
+  glb.write('glTF'); glb.writeUInt32LE(2, 4); glb.writeUInt32LE(glb.length, 8);
+  glb.writeUInt32LE(jsonBytes, 12); glb.write('JSON', 16);
+  glb.fill(0x20, 20, binHeader); text.copy(glb, 20);
+  glb.writeUInt32LE(binBytes, binHeader); glb.write('BIN\0', binHeader + 4);
+  floats.forEach((value, i) => glb.writeFloatLE(value, binStart + 4 * i));
+  writeFileSync(path, glb);
+}
+
+/**
+ * What a game does with a selected node, run in the consumer project against the installed package: the TOC lists it,
+ * nodeJoint finds it by name and by id, the clip turns it, and nodeWorldPose places it, answering false for a stale
+ * scene handle and a removed animated instance.
+ */
+export const SELECTED_NODE_CHECK = `import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { openPack } from 'zorzajs/asset';
+import { loadModelAnimations, nodeJoint, createAnimWorld, createClip, createCursors, sampleClip } from 'zorzajs/anim';
+import { nodeWorldPose } from 'zorzajs';
+const pack = await openPack(await readFile('public/door.bin'), { verify: true });
+assert.deepEqual(pack.toc.models[0].nodes.map((n) => n.name), ['hinge']);
+const { skeleton, nodes } = await loadModelAnimations(pack, 'door');
+const hinge = nodeJoint(nodes, 'hinge');
+assert.equal(nodeJoint(nodes, 0), hinge);
+assert.throws(() => nodeJoint(nodes, 'lid'), /lid/);
+const world = createAnimWorld({ timings: false });
+const inst = world.add(skeleton);
+world.update(0);
+// The placement: scene slot 0, 2 m along x.
+const scene = { slotOf: (h) => (h === 7 ? 0 : -1), transforms: new Float32Array([2, 0, 0, 1, 0, 0, 0, 1]) };
+const out = new Float32Array(8);
+assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), true);
+assert.ok(Math.abs(out[0] - 2) < 1e-5 && Math.abs(out[1] - 1) < 1e-5 && Math.abs(out[2]) < 1e-5, 'the hinge at rest: ' + out);
+const clip = createClip(skeleton, await pack.clip(pack.toc.models[0].clips[0]));
+sampleClip(clip, createCursors(clip), 1, inst.input, null);
+inst.dirty = true;
+world.update(1 / 60);
+assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), true);
+assert.ok(Math.abs(Math.abs(out[6]) - Math.SQRT1_2) < 1e-4 && Math.abs(Math.abs(out[7]) - Math.SQRT1_2) < 1e-4, 'turned by the clip: ' + out);
+assert.equal(nodeWorldPose(scene, 8, inst, hinge, out), false, 'a stale scene handle');
+world.remove(inst);
+assert.equal(nodeWorldPose(scene, 7, inst, hinge, out), false, 'a removed animated instance');
+console.log(JSON.stringify({ joint: hinge, joints: skeleton.jointCount }));
+`;
+
 type InstalledCli = (args: string[], env?: NodeJS.ProcessEnv) => SpawnSyncReturns<string>;
 
 function checkCli(consumer: string, cliNode?: string): Outcome[] {
@@ -459,7 +534,18 @@ function checkCli(consumer: string, cliNode?: string): Outcome[] {
   const cli: InstalledCli = (args, env) => cliNode
     ? run(node, [join(installed, bin), ...args], consumer, env)
     : run('npm', ['exec', '--offline', '--', 'zorzajs', ...args], consumer, env);
-  return [checkPackCli(consumer, node, cli, name), checkAudioCli(consumer, cli, `${name} audio`)];
+  return [checkPackCli(consumer, node, cli, name), checkNodePackCli(consumer, node, cli, `${name} selected nodes`), checkAudioCli(consumer, cli, `${name} audio`)];
+}
+
+function checkNodePackCli(consumer: string, node: string, cli: InstalledCli, name: string): Outcome {
+  writeNodeFixture(join(consumer, 'door.glb'));
+  const built = cli(['pack', 'door.glb', '--node', 'hinge', '--out', 'public/door.bin']);
+  if (built.status !== 0) return { name, ok: false, detail: `pack --node failed:\n${built.stderr || built.stdout || built.error?.message}` };
+  writeFileSync(join(consumer, 'node-pack-check.js'), SELECTED_NODE_CHECK);
+  const read = run(node, ['node-pack-check.js'], consumer);
+  return read.status === 0
+    ? { name, ok: true, detail: 'packed a model with --node, then looked the node up, posed it through its clip and saw stale handles answer false, with the installed zorzajs/asset, zorzajs/anim and zorzajs' }
+    : { name, ok: false, detail: read.stderr || read.stdout || read.error?.message || 'selected node check failed' };
 }
 
 function checkPackCli(consumer: string, node: string, cli: InstalledCli, name: string): Outcome {
