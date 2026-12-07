@@ -69,6 +69,7 @@ The WebGL 2 renderer is incomplete. It draws metallic-roughness and unlit materi
 | `stretch` | none | `true` or mesh names/indices enabled for per-axis scale & mirrors |
 | `pick` | none | `{ meshes: (string \| number)[] }` (`PickOptions`): meshes `scene.pick` can hit. See [Mesh picking](#mesh-picking) |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](#points-and-lines) |
+| `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](#portable-shader-hooks) |
 
 ### Fog
 
@@ -140,6 +141,36 @@ canvas.addEventListener('pointerdown', (e) => {
 - Instances are placed as they are drawn, with per-axis scale and mirrors (`SceneOptions.stretch`). A pick reads the transforms as they are now, so it sees `setTransform`, `setVisible` and `despawn` at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
 - The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the listed meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
+
+### Portable shader hooks
+
+A hook is WGSL that changes how a material's meshes are drawn, while they keep the engine's lighting, shadows, instancing and batching (RFC 20, rung 1). A scene registers hooks in `SceneOptions.hooks`, and a material names one in `MaterialDesc.hook`:
+
+```ts
+const sway = {
+  name: 'sway',
+  wgsl: `fn vertex(v: VertexHookIn) -> VertexHookOut {
+    let bend = sin(v.time * 2.0 + v.position.x) * 0.05 * v.uv.y;
+    return VertexHookOut(v.position + vec3f(bend, 0.0, 0.0), v.normal, v.tangent);
+  }`,
+  maxDisplacement: 0.05,
+  castShadows: true,
+};
+const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf', hook: 'sway' }] }, { hooks: [sway] });
+```
+
+| `HookDesc` field | Meaning |
+| --- | --- |
+| `name` | Unique in the engine for its life: a later scene may register it again only with the same description |
+| `wgsl` | `fn vertex(v: VertexHookIn) -> VertexHookOut` and/or `fn surface(s: SurfaceHookIn) -> SurfaceHookIn`, with any helper functions, structs and constants |
+| `maxDisplacement` | Required with a vertex hook: how far it moves a vertex, in the mesh's units at scale 1. Culling bounds grow by it |
+| `castShadows` | Default `false`. `true` makes hooked meshes cast shadows that follow the deformation |
+
+- `VertexHookIn` holds `position`, `normal` and `tangent` in the mesh's own space after skinning, `uv` and the frame's `time` in seconds. `VertexHookOut` returns the position, normal and tangent the mesh draws with, in the forward and shadow passes.
+- `SurfaceHookIn` holds the surface before lighting: `base`, `alpha`, `normal`, `roughness`, `metallic`, `occlusion`, `emissive`, the world position `world`, `uv` and `time`. It runs before a mask's alpha test. It does not reach the shadow pass yet, so a masked caster's shadow uses the material's alpha.
+- The source keeps to a portable subset of WGSL, so the same hook can run on WebGL 2. The subset leaves out `f16`, pointers, atomics, runtime-sized arrays, recursion, `discard`, `textureGather`, comparison and storage textures, 4 × 8 pack functions, `arrayLength`, and workgroup and subgroup operations. `createScene` reports a hook that leaves it, or that WebGPU's compiler refuses, at the hook's own line and column.
+- Hooked materials draw with pipelines of their own, compiled while the scene loads. An engine has 21 combinations of hook and material features for its life. Statics drawn with a vertex hook are never merged, and a scene with casting vertex hooks redraws its shadow maps every frame.
+- Not yet: hooks on WebGL 2, on additive or glass materials, or on meshes with morph targets, a secondary UV set or per-axis instance scale (`SceneOptions.stretch`). `createScene` and `spawn` refuse those, naming the material. A hook cannot read textures, parameters, vertex attributes or instance fields yet.
 
 ### Points and lines
 

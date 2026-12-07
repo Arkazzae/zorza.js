@@ -19,7 +19,7 @@ import type { LightDesc } from './content-types.ts';
 import { createDrawList, pushDraw, type DrawList } from './draw-list.ts';
 import type { DynamicSet } from './dynamic-draws.ts';
 import {
-  F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, MAX_CASCADES, MAX_SHADOW_VIEWS,
+  F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME, MAX_CASCADES, MAX_SHADOW_VIEWS,
 } from './frame-uniforms.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_POINT, L_COLOR, L_DIR, L_INFO, L_POS, writeShadowWord, type LightList } from './lights.ts';
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
@@ -138,6 +138,12 @@ export interface ShadowViews {
   hooks: ShadowHooks;
   /** Debug: false re-renders static casters every frame (no cache) to measure the saving. */
   cacheEnabled: boolean;
+  /**
+   * Some casters move with time by themselves (hooks.ts: a vertex hook that casts shadows): every active view is drawn
+   * again each frame, and each view's uniform carries the frame's time after viewProj (hookDepthWgsl reads it). The
+   * scene that sets it also turns cacheEnabled off, as its static casters change too.
+   */
+  animated: boolean;
   /** Debug: false ignores removed and hidden casters' spheres (invalidateRemoved), to show the cases that need them. */
   trackRemovals: boolean;
   /** Debug: false fits cascades without texel snapping (to show the shimmer it prevents). */
@@ -253,7 +259,7 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, enable
     viewDirtyFirst: 0, viewDirtyEnd: 0,
     itemCapacity: 0, order: new Uint32Array(1), lists: [], epochSeen: -1,
     dyn: null, arena: null, bounds: aabb.create(), hooks: { cullStatic: null, uploadOrder: noUpload, uploadViews: noUpload },
-    cacheEnabled: true, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
+    cacheEnabled: true, animated: false, trackRemovals: true, snapCascades: true, fitOffset: new Float64Array(3),
     draws: 0, passes: 0, updated: 0, staticRenders: 0, idle: 0, hits: 0, misses: 0, idleTotal: 0, ms: 0,
   };
 }
@@ -536,7 +542,13 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
     else { dyn.removedCount = 0; dyn.removedOverflow = false; }
   }
   f[F_SHADOW_ATLAS] = sys.pageSize; f[F_SHADOW_ATLAS + 1] = 1 / sys.pageSize;
-  const dynChanged = dyn.movedCount > 0 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen || jointsDirty;
+  const dynChanged = dyn.movedCount > 0 || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen || jointsDirty || sys.animated;
+  if (sys.animated) {
+    // The frame's time after each view's viewProj (VIEW_STRIDE leaves room), uploaded with every view.
+    const t = f[F_TIME];
+    for (let v = 0; v < sys.viewCount; v++) sys.viewData[v * (VIEW_STRIDE >> 2) + 16] = t;
+    sys.viewDirtyFirst = 0; sys.viewDirtyEnd = sys.viewCount;
+  }
   sys.epochSeen = dyn.epoch;
   sys.pageUpdates.fill(0); sys.pageStatic.fill(0);
   const lf = lights.f32, lu = lights.u32, cam = camera.planes;

@@ -258,6 +258,14 @@ export interface MaterialDesc {
   /** Default false. */
   readonly doubleSided?: boolean;
   /**
+   * A portable shader hook the scene registers (SceneOptions.hooks, src/render/hooks.ts), by name: its vertex
+   * function moves this material's vertices, in the forward and (with castShadows) the shadow passes, and its surface
+   * function changes the surface before lighting. Drawn with pipelines of its own, numbered in the custom range
+   * (ARCHITECTURE §20). Not yet with additive blending, glass, morph targets, per-axis instance scale or a
+   * secondary UV set, and only on WebGPU.
+   */
+  readonly hook?: string;
+  /**
    * KHR_materials_unlit: the colour is base colour × base colour texture × vertex colour × tint, with no
    * lighting, shadows, environment or emissive; alpha, the mask test, blending and sidedness as usual.
    * Only the base colour texture is sampled. Drawn with pipeline variants of its own (ARCHITECTURE §6);

@@ -18,7 +18,7 @@ import { fail } from '../core/assert.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from './wgsl-subset.ts';
 
 /** The structs a hook's functions take and return. */
-export const HOOK_ENVIRONMENT = /* wgsl */ `
+export const HOOK_ENVIRONMENT: string = /* wgsl */ `
 struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32 }
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
 struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32 }

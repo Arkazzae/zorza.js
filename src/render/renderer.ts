@@ -29,7 +29,7 @@ import {
 import { createLightList, uploadLights, writeLight, type LightList } from './lights.ts';
 import {
   checkMaterialOverride, createMaterialDefaults, createMaterialSet, geometryFeatures, materialFeatures, ALPHA_BLEND,
-  FEATURE_GLASS, uploadMaterialParams, type MaterialDefaults, type MaterialSet,
+  FEATURE_GLASS, uploadMaterialParams, type MaterialDefaults, type MaterialSet, materialHookIds,
 } from './materials.ts';
 import { createMeshArena, type MeshArena } from './meshes.ts';
 import { uploadTextures } from './texture-upload.ts';
@@ -58,7 +58,10 @@ import { executeOutputPass, initOutputPass, resizeOutputPass, type OutputPass } 
 import { createStats, createStatsHistory, recordFrame, type Stats, type StatsHistory } from './stats.ts';
 import type { QualityKnobs } from './quality.ts';
 import { F_DIRECTIONAL } from './frame-uniforms.ts';
-import { createShadowPipelines, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
+import { createShadowPipelines, ensureShadowHook, ensureShadowMorph, ensureShadowStretch, fillShadowDepth, type ShadowPipelines } from './shadow-pipelines.ts';
+import { checkHookCompiles, engineModuleNames, registerHooks, type HookDef, type HookDesc } from './hooks.ts';
+import { forwardModuleWgsl } from '../../shaders/forward.wgsl.ts';
+import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { allocateJointRange, IDENTITY_JOINTS, JOINT_FLOATS } from './joints.ts';
 import type { FrameTime, RenderOutputOverride } from './backend.ts';
 // The benchmark's output handoff lives with the backend interface; the bench and its test import it from here.
@@ -176,6 +179,13 @@ export async function createRenderer(gpu: Gpu, knobs: QualityKnobs, opts: Render
 }
 
 export interface SceneOptions {
+  /**
+   * Portable shader hooks its materials may name (MaterialDesc.hook; src/render/hooks.ts HookDesc): WGSL `vertex` and
+   * `surface` functions composed into the engine's forward and shadow pipelines. Registered for the engine's life:
+   * another scene may give the same name only with the same description. Checked by the portable subset and by
+   * WebGPU's compiler while the scene loads. WebGPU only so far.
+   */
+  hooks?: readonly HookDesc[];
   /**
    * The scene can be edited after it is built (Scene.edit, RFC 22): the renderer keeps the content's descriptions and
    * builds its buffers so that an edit can grow and write them. Default false: Scene.edit throws.
@@ -357,7 +367,15 @@ async function buildRenderScene(
   const glassFallback = r.knobs.opaqueColor === 'previous';
   const roughMaterials = glassFallback || !readers.includes(1) ? null : Uint8Array.from(content.materials, (m, i) =>
     readsTargets(i) && m.roughnessFactor > 0 && (m.ior ?? 1.5) > 1 ? 1 : 0);
-  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback);
+  // Portable hooks (hooks.ts): registered for the engine's life, checked by the portable subset and by WebGPU, then
+  // each material's hook id; a hooked material's words get custom variants.
+  const sceneHooks = opts.hooks === undefined ? [] : registerHooks(r.forward.hooks, opts.hooks, hookEngineNames());
+  await Promise.all(sceneHooks.map(h => checkHookCompiles(device, h)));
+  const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
+  const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
+  const hookUsed = (pick: (h: HookDef) => boolean): HookDef[] => sceneHooks.filter(h => pick(h) && hookOf.includes(h.id));
+  checkHookedGeometry(content, hookOf, twins);
+  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
@@ -369,6 +387,8 @@ async function buildRenderScene(
   // Stretched casters add the stretch depth pipelines (4, and 4 for morph targets), made once by the first such scene.
   if (stretched && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, false));
   if (stretchedMorph && r.shadowPipelines !== null) jobs.push(ensureShadowStretch(r.shadowPipelines, true));
+  // Hooked casters: the depth pipelines with the vertex hook composed (once per hook), so shadows follow the deformation.
+  if (r.shadowPipelines !== null) for (const h of hookUsed(h => h.castShadows)) jobs.push(ensureShadowHook(r.shadowPipelines, h));
   const roughGlassReady = roughMaterials?.includes(1)
     ? initGlassMipPipeline(r.cache, colorFormat).then(mipPipeline => ({ materials: roughMaterials, mipPipeline })) : null;
   const compiling = Promise.all([roughGlassReady, ...jobs] as const).finally(() => endLoad(r.cache));
@@ -376,7 +396,7 @@ async function buildRenderScene(
   const textures = await uploadTextures(device, mem, r.mips, content.textures, r.knobs.textureMaxSize);
   const materials = createMaterialSet(
     device, mem, r.forward.materialLayout, r.defaults, content.materials, content.textures, textures, (f) => materialLayoutFor(r.forward, f),
-    fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined),
+    fogSpace, glassFallback, content.meshes.some(m => m.secondaryUv !== undefined), hookMap,
   );
   if (materials.secondaryOf) {
     for (const [i, mesh] of content.meshes.entries()) {
@@ -405,7 +425,12 @@ async function buildRenderScene(
 
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (!(chunkSize > 0)) fail('chunkSize must be positive');
-  const plan = planStatics(content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND, readsTargets);
+  // A vertex hook works in the mesh's own space, so statics drawn with one are instanced, never merged.
+  const vertexHooked = (m: number): boolean => hookOf[m] !== 0 && r.forward.hooks.list[hookOf[m]]!.vertex;
+  const plan = planStatics(
+    content.meshes, content.statics, chunkSize, opts.mergeStatics !== false, m => materials.alphaOf[m] !== ALPHA_BLEND && !vertexHooked(m), readsTargets,
+    materials.noCastOf!.includes(1) ? (m => materials.noCastOf![m] !== 0) : null,
+  );
   // Meshes whose every placement was merged need no GPU copy of their own.
   const allMeshes = [...content.meshes, ...plan.mergedMeshes];
   const skip = new Uint8Array(allMeshes.length);
@@ -420,12 +445,17 @@ async function buildRenderScene(
   const allTwins = new Uint8Array(allMeshes.length);
   allTwins.set(twins);
   const arena = createMeshArena(device, mem, allMeshes, content.materials.length, skip, stretched ? allTwins : undefined);
+  // A vertex hook moves vertices up to its maxDisplacement: every mesh's culling bounds grow by the largest the scene's
+  // materials use (a spawn may put a hooked material on any mesh).
+  padMeshBounds(arena, Math.max(0, ...hookUsed(h => h.vertex).map(h => h.maxDisplacement)));
   const morph = morphed ? createMorphMeshes(device, mem, allMeshes, arena) : null;
 
   const lights = createLightList(device, mem, Math.max(opts.maxLights ?? 64, content.lights.length));
   content.lights.forEach((l, i) => writeLight(lights, i, l));
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
   const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
+  // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
+  if (hookUsed(h => h.vertex && h.castShadows).length > 0) { shadows.animated = true; shadows.cacheEnabled = false; }
   const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
   const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
   // The ambient cube exists before group 0 too, and is never replaced: bundles capture group 0.
@@ -824,4 +854,37 @@ export function releaseRenderer(r: Renderer): void {
   r.canvasViews.fill(null);
   r.environments.close();
   releaseScope(r.mem);
+}
+
+// ---------------------------------------------------------------------------
+// Portable hooks
+
+let hookNames: Set<string> | null = null;
+
+/** The names the forward and depth modules declare, which a hook's own may not take (hooks.ts checkHookDesc). */
+function hookEngineNames(): Set<string> {
+  hookNames ??= engineModuleNames(forwardModuleWgsl(0), shadowDepthWgsl);
+  return hookNames;
+}
+
+/** Refuses a hooked material on geometry a hook cannot take yet: morph targets, a secondary UV set, per-axis scale. */
+function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins: ArrayLike<number>): void {
+  const check = (mesh: number, material: number, where: string): void => {
+    if (material < 0 || material >= hookOf.length || hookOf[material] === 0) return;
+    const m = content.meshes[mesh];
+    const why = m.morph !== undefined ? 'morph targets' : m.secondaryUv !== undefined ? 'a secondary UV set' : twins[mesh] ? 'per-axis instance scale (SceneOptions.stretch)' : null;
+    if (why !== null) fail(`${where}: material ${material} (${content.materials[material].name}) has a hook, which cannot draw a mesh with ${why} yet`);
+  };
+  for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
+  for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
+}
+
+/** Grows every mesh's culling bounds by `pad` (a vertex hook's maxDisplacement): sphere, radius about the origin and box. */
+function padMeshBounds(arena: MeshArena, pad: number): void {
+  if (!(pad > 0)) return;
+  for (let i = 0; i < arena.cullRadius.length; i++) {
+    arena.bounds[i * 4 + 3] += pad;
+    arena.cullRadius[i] += pad;
+    for (let k = 0; k < 3; k++) { arena.aabbs[i * 6 + k] -= pad; arena.aabbs[i * 6 + 3 + k] += pad; }
+  }
 }

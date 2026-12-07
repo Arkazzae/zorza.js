@@ -45,6 +45,7 @@ A texture's `compressed` source is `CompressedLevels`: a block format (`'bc7-rgb
 | `uvScaleOffset`, `normalUv`, `ormUv`, `emissiveUv`, `uvBaked` | Identity or no placement override |
 | `secondaryUv` | All textures use the primary coordinates. List slots that use the mesh's optional independent UV stream. |
 | `animatedUv`, `baseColorUv` | No animated slots or starting base-color transform. List the slots that `Scene.setTextureTransform` can change at run time. |
+| `hook` | None. The name of a portable shader hook the scene registers (`SceneOptions.hooks`); see [Portable shader hooks](engine-and-scene.md#portable-shader-hooks) |
 
 Set `glass.transmissionFactor` from 0 to 1 to enable transmission on a lit material. Increase `roughnessFactor` to blur the transmitted image when `ior` is greater than 1. `glass.thicknessFactor` measures thickness in mesh units and defaults to 0 for a thin surface. The optional linear `transmissionTexture` and `thicknessTexture` sample red and green respectively. Set `attenuationColor` in linear RGB and `attenuationDistance` in world units to model absorption. List either map in `animatedUv` to move it at run time. Set `glass.dispersion` to a non-negative strength to separate colors in a transmissive volume. It defaults to zero.
 

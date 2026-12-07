@@ -8,8 +8,8 @@ import { DEFAULT_MATERIALS } from './content-defaults.ts';
 import type { SceneContent } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
 import {
-  alphaClass, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES, featureSpecular,
-  geometryFeatures, materialFeatures, SPECULAR_STATES, TEX_ALL,
+  alphaClass, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,
+  featureSpecular, geometryFeatures, materialFeatures, SPECULAR_STATES, TEX_ALL,
 } from './materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC } from './meshes.ts';
 
@@ -29,6 +29,12 @@ export const CUSTOM_VARIANTS = 256;
 export const FEATURE_INDICES = CUSTOM_VARIANT_FIRST / BASE_VARIANTS;
 /** Length of the arrays the draw lists index (forward and depth pipelines): every 16-bit variant number. */
 export const VARIANT_SLOTS = CUSTOM_VARIANT_FIRST + CUSTOM_VARIANTS;
+/**
+ * Custom feature indices: a hooked material's word (hooks.ts) gets one from FEATURE_INDICES on, a block of 12
+ * variants (one per base variant) in the custom range, so `variant % 12` stays the base variant and variantWord the
+ * word. 21 blocks: 252 of the 256 custom numbers.
+ */
+export const CUSTOM_BLOCKS = (CUSTOM_VARIANTS / BASE_VARIANTS) | 0;
 
 /**
  * The engine's word → index table (ForwardPipelines.features), filled by scene builds and never reordered, since the
@@ -45,16 +51,25 @@ export interface FeatureTable {
   readonly words: Int32Array;
   /** The next index to give out: FEATURE_INDEX_FIRST + the words given one so far. */
   next: number;
+  /** Hooked words: key (word as uint32) × 256 + hook id → custom index (FEATURE_INDICES + block). */
+  readonly custom: Map<number, number>;
+  /** Per custom block: its hook id. */
+  readonly customHook: Uint8Array;
+  /** The next custom index to give out, from FEATURE_INDICES. */
+  customNext: number;
 }
 
 const HASH_BITS = 13;
 const HASH_MASK = (1 << HASH_BITS) - 1;
 
 export function createFeatureTable(): FeatureTable {
-  const words = new Int32Array(FEATURE_INDICES);
+  const words = new Int32Array(FEATURE_INDICES + CUSTOM_BLOCKS);
   for (let i = 0; i < FEATURE_INDEX_FIRST; i++) words[i] = i;
   // 8 192 places for at most 2 880 words: a load of 35 % at the very most.
-  return { keys: new Int32Array(1 << HASH_BITS), values: new Uint16Array(1 << HASH_BITS), words, next: FEATURE_INDEX_FIRST };
+  return {
+    keys: new Int32Array(1 << HASH_BITS), values: new Uint16Array(1 << HASH_BITS), words, next: FEATURE_INDEX_FIRST,
+    custom: new Map(), customHook: new Uint8Array(CUSTOM_BLOCKS), customNext: FEATURE_INDICES,
+  };
 }
 
 /** The hash place of `word`: where it is, or the empty place where it would go. */
@@ -84,6 +99,36 @@ export function featureIndex(table: FeatureTable, word: number, where: string): 
   table.values[h] = index;
   table.words[index] = word;
   return index;
+}
+
+/**
+ * The custom index of `word` drawn with hook `hook` (1–255), given the next free block when the table has not met the
+ * pair yet. Load time: fails, naming `where`, once one engine's life has used every block (ARCHITECTURE §20's cap).
+ */
+export function customIndex(table: FeatureTable, hook: number, word: number, where: string): number {
+  const key = (word >>> 0) * 256 + hook;
+  const known = table.custom.get(key);
+  if (known !== undefined) return known;
+  if (table.customNext >= FEATURE_INDICES + CUSTOM_BLOCKS) {
+    fail(`${where}: more than ${CUSTOM_BLOCKS} combinations of hook and material features on one engine's life; the custom pipelines of ARCHITECTURE §20 are all given out`);
+  }
+  const index = table.customNext++;
+  table.custom.set(key, index);
+  table.customHook[index - FEATURE_INDICES] = hook;
+  table.words[index] = word;
+  return index;
+}
+
+/** The index a word has with hook `hook` (0: none) in a built scene, or −1 when the table has not met the pair. Allocation-free. */
+export function wordIndexOf(table: FeatureTable, word: number, hook: number): number {
+  if (hook === 0) return featureIndexOf(table, word);
+  return table.custom.get((word >>> 0) * 256 + hook) ?? -1;
+}
+
+/** The hook id of a variant (0 for an engine variant). */
+export function variantHook(table: FeatureTable, variant: number): number {
+  const index = (variant / BASE_VARIANTS) | 0;
+  return index >= FEATURE_INDICES ? table.customHook[index - FEATURE_INDICES] : 0;
 }
 
 /** The index of a word the table already holds (spawns of a built scene). Allocation-free. */
@@ -146,6 +191,7 @@ export function variantSpecular(variant: number): number {
  */
 export function forwardVariantsFor(
   content: SceneContent, fp: { readonly features: FeatureTable } | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
+  hookOf?: ArrayLike<number>,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -160,9 +206,17 @@ export function forwardVariantsFor(
   }
   const out = new Set<number>();
   for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
-    const features = materialFeatures(m, fog, glassFallback);
+    const features = materialFeatures(m, fog, glassFallback), hook = hookOf?.[i] ?? 0;
     for (const k of kinds) {
       const word = features | (k & ~1);
+      if (hook !== 0) {
+        // A hooked material on geometry a hook cannot take yet is refused where it is placed (hooks.ts); its words get
+        // custom indices here, which needs the forward pipelines.
+        if (fp === null) fail('forwardVariantsFor: content with hooked materials needs the forward pipelines');
+        if ((word & (FEATURE_MORPH | FEATURE_STRETCH | FEATURE_SECONDARY_UV)) !== 0) continue;
+        out.add(variantOf(customIndex(fp.features, hook, word, `material ${i} (${m.name})`), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
+        continue;
+      }
       const index = (word & ~FEATURE_LOW) === 0 ? word
         : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`)
           : fail('forwardVariantsFor: content with morph targets, fog, additive materials, glass or stretch twins needs the forward pipelines');

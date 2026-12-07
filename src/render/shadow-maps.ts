@@ -52,6 +52,9 @@ import type { MeshArena } from './meshes.ts';
 import type { QualityKnobs } from './quality.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
 import { createShadowViews, fitCasterLists, prepareShadowViews, VIEW_STRIDE, type ShadowViews } from './shadow-views.ts';
+
+/** A view's uniform: viewProj, and the frame's time for hooked casters (ShadowViews.animated; hooks.ts hookDepthWgsl). */
+const VIEW_BYTES = 80;
 import { cullChunks, type StaticWorld } from './static-world.ts';
 
 export { SHADOW_CASCADE, SHADOW_DEFAULTS, SHADOW_POINT, SHADOW_SPOT } from './shadow-views.ts';
@@ -145,9 +148,9 @@ export function createShadowSystem(
     }
     viewBuffer = createBuffer(device, mem, 'shadow views', V * VIEW_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
     currentBuffer = createBuffer(device, mem, 'shadow current view', VIEW_STRIDE, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-    currentGroup = device.createBindGroup({ label: 'shadow.current', layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: currentBuffer, size: 64 } }] });
+    currentGroup = device.createBindGroup({ label: 'shadow.current', layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: currentBuffer, size: VIEW_BYTES } }] });
     for (let v = 0; v < V; v++) {
-      slotGroups.push(device.createBindGroup({ label: `shadow.view${v}`, layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: viewBuffer, offset: v * VIEW_STRIDE, size: 64 } }] }));
+      slotGroups.push(device.createBindGroup({ label: `shadow.view${v}`, layout: pipelines.viewLayout, entries: [{ binding: 0, resource: { buffer: viewBuffer, offset: v * VIEW_STRIDE, size: VIEW_BYTES } }] }));
     }
   }
   let tsBegin: GPURenderPassTimestampWrites | undefined, tsEnd: GPURenderPassTimestampWrites | undefined;
@@ -303,7 +306,7 @@ export function encodeShadows(sys: ShadowSystem, encoder: GPUCommandEncoder): nu
     let index = 0;
     for (let i = 0; i < sys.updateCount; i++) {
       const v = sys.updateList[i], p = sys.page[v];
-      encoder.copyBufferToBuffer(sys.viewBuffer!, v * VIEW_STRIDE, sys.currentBuffer!, 0, 64);
+      encoder.copyBufferToBuffer(sys.viewBuffer!, v * VIEW_STRIDE, sys.currentBuffer!, 0, VIEW_BYTES);
       const clear = sys.pageTiles[p] === 1;
       sys.liveAttach[p].depthLoadOp = clear ? 'clear' : 'load';
       const pass = beginPass(sys, encoder, sys.liveDesc[p], index++, sys.updateCount);
@@ -323,7 +326,7 @@ export function encodeShadows(sys: ShadowSystem, encoder: GPUCommandEncoder): nu
   sys.pageCleared.fill(0);
   for (let i = 0; i < sys.staticCount; i++) {
     const v = sys.staticList[i], p = sys.page[v];
-    encoder.copyBufferToBuffer(sys.viewBuffer!, v * VIEW_STRIDE, sys.currentBuffer!, 0, 64);
+    encoder.copyBufferToBuffer(sys.viewBuffer!, v * VIEW_STRIDE, sys.currentBuffer!, 0, VIEW_BYTES);
     const clear = sys.pageCleared[p] === 0 && sys.pageStatic[p] === sys.pageTiles[p];
     sys.pageCleared[p] = 1;
     sys.cacheAttach[p].depthLoadOp = clear ? 'clear' : 'load';

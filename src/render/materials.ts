@@ -642,6 +642,10 @@ export interface MaterialSet<P = unknown, G = unknown> {
   /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
   readonly animatedOf: Uint8Array;
   readonly secondaryOf?: Uint8Array;
+  /** Per material: the id of its hook (hooks.ts HookDef.id; MaterialDesc.hook), 0 for none; absent where hooks are not drawn (WebGL 2 so far). */
+  readonly hookOf?: Uint8Array;
+  /** Per material: 1 when its hook casts no shadow (HookDesc.castShadows): its items take class 3 and stay out of the depth pass. */
+  readonly noCastOf?: Uint8Array;
   /**
    * Per animated material: 6 numbers, the inverse of the map from the stored uv0 to uv0 as the records carry it (the
    * fold after the packer's bake), which carries a slot's whole transform to its placement relative to the records.
@@ -674,6 +678,8 @@ export interface MaterialTables {
   readonly names: readonly string[];
   readonly animatedOf: Uint8Array;
   readonly secondaryOf?: Uint8Array;
+  readonly hookOf: Uint8Array;
+  readonly noCastOf: Uint8Array;
   readonly unseen: Float64Array;
   readonly unseenIdentity: Uint8Array;
 }
@@ -776,8 +782,13 @@ export function buildMaterialTables(
   return buildResolvedMaterialTables(descs.map(resolveMaterial), textureCount, fog, glassFallback);
 }
 
+/**
+ * `hooks`: the scene's registered hooks by name (hooks.ts HookRegistry.byName), which MaterialDesc.hook names; null
+ * where hooks are not drawn, so a material naming one is refused.
+ */
 export function buildResolvedMaterialTables(
   descs: readonly ResolvedMaterial[], textureCount: number, fog: FogSpace | null, glassFallback: boolean, needsSecondary = false,
+  hooks: ReadonlyMap<string, MaterialHook> | null = null,
 ): MaterialTables {
   const n = descs.length;
   if (n === 0) fail('scene has no materials');
@@ -803,6 +814,11 @@ export function buildResolvedMaterialTables(
   const unseenIdentity = new Uint8Array(n);
   const alphaOf = new Uint8Array(n);
   const doubleSidedOf = new Uint8Array(n);
+  const hookOf = new Uint8Array(n), noCastOf = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const hook = hookOf[i] = hookId(descs[i], i, featuresOf[i], hooks);
+    if (hook !== 0) noCastOf[i] = hooks!.get(descs[i].hook!)!.castShadows ? 0 : 1;
+  }
   const uvFold = new Uint8Array(n);
   const uv = new Float32Array(n * 4);
   const uvBakeOf = new Uint16Array(n);
@@ -902,8 +918,34 @@ export function buildResolvedMaterialTables(
   }
   return {
     data, placed, specular, base, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
-    unseen, unseenIdentity, ...(secondaryOf ? { secondaryOf } : {}),
+    unseen, unseenIdentity, hookOf, noCastOf, ...(secondaryOf ? { secondaryOf } : {}),
   };
+}
+
+/** What the material tables need of a registered hook (hooks.ts HookDef). */
+export interface MaterialHook {
+  readonly id: number;
+  readonly castShadows: boolean;
+}
+
+/** Each material's hook id, refused as the material set refuses them: for numbering a scene's variants before its set exists. */
+export function materialHookIds(
+  descs: readonly ResolvedMaterial[], hooks: ReadonlyMap<string, MaterialHook>, fog: FogSpace | null, glassFallback: boolean,
+): Uint8Array {
+  return Uint8Array.from(descs, (m, i) => hookId(m, i, materialFeatures(m, fog, glassFallback), hooks));
+}
+
+/** The id of material i's hook (0 for none); refuses a hook the scene has not registered, or one on a material that cannot take one yet. */
+function hookId(m: MaterialDesc, i: number, features: number, hooks: ReadonlyMap<string, MaterialHook> | null): number {
+  if (m.hook === undefined) return 0;
+  const where = `material ${i} (${m.name})`;
+  if (typeof m.hook !== 'string') fail(`${where}: hook must be the name of a hook the scene registers`);
+  if (hooks === null) fail(`${where}: hook '${m.hook}': hooks are drawn on WebGPU only so far`);
+  const def = hooks.get(m.hook);
+  if (def === undefined) fail(`${where}: hook '${m.hook}' is not one of the scene's hooks (SceneOptions.hooks)`);
+  if (features & FEATURE_ADDITIVE) fail(`${where}: hook '${m.hook}': an additive material cannot take a hook yet`);
+  if (features & FEATURE_GLASS) fail(`${where}: hook '${m.hook}': a glass material cannot take a hook yet`);
+  return def.id;
 }
 
 /**
@@ -1156,8 +1198,9 @@ export function createMaterialSet(
   device: GPUDevice, mem: GpuMemory, layout: GPUBindGroupLayout, defaults: MaterialDefaults,
   descs: readonly ResolvedMaterial[], textureDescs: readonly Pick<ResolvedTexture, 'name' | 'usage'>[], textures: readonly GPUTexture[],
   featureLayout?: (groupFeatures: number) => GPUBindGroupLayout, fog: FogSpace | null = null, glassFallback = false, needsSecondary = false,
+  hooks: ReadonlyMap<string, MaterialHook> | null = null,
 ): MaterialSet<GPUBuffer, GPUBindGroup> {
-  const tables = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary);
+  const tables = buildResolvedMaterialTables(descs, textures.length, fog, glassFallback, needsSecondary, hooks);
   const { data, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names, animatedOf, unseen, unseenIdentity } = tables;
   const n = descs.length;
   const bindGroupOf = new Uint16Array(n);
@@ -1226,6 +1269,7 @@ export function createMaterialSet(
   device.queue.writeBuffer(params, 0, data);
   return {
     params, count: n, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
-    data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
+    data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
+    ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
 }

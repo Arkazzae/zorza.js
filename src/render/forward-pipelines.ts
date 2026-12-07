@@ -47,8 +47,9 @@ import {
 } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import {
-  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_VARIANT_FIRST, VARIANT_SLOTS, variantWord, type FeatureTable,
+  BASE_VARIANTS, baseVariant, createFeatureTable, CUSTOM_BLOCKS, CUSTOM_VARIANT_FIRST, FEATURE_INDICES, VARIANT_SLOTS, variantHook, variantWord, type FeatureTable,
 } from './forward-variants.ts';
+import { createHookRegistry, hookForwardWgsl, type HookRegistry } from './hooks.ts';
 
 // Variant numbers and the feature table moved to forward-variants.ts (shared with the WebGL 2 renderer); WebGPU code
 // keeps importing them from here.
@@ -131,6 +132,8 @@ export interface ForwardPipelines {
   morphLayout: GPUPipelineLayout | null;
   /** The engine's feature word table (featureIndex), filled by scene builds. */
   readonly features: FeatureTable;
+  /** The engine's hooks (SceneOptions.hooks), by the id their custom variants carry (forward-variants.ts customIndex). */
+  readonly hooks: HookRegistry;
   /** Indexed by variant (VARIANT_SLOTS entries from creation); only compiled variants are set. */
   readonly pipelines: GPURenderPipeline[];
   readonly colorFormat: GPUTextureFormat;
@@ -155,9 +158,12 @@ export function ensureMorphLayouts(fp: ForwardPipelines): GPUBindGroupLayout {
 }
 
 function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURenderPipeline> {
-  if (!(variant >= 0 && variant < CUSTOM_VARIANT_FIRST && (variant / BASE_VARIANTS | 0) < fp.features.next)) {
-    fail(`forward variant ${variant} has no feature word in the engine's table`);
-  }
+  const index = (variant / BASE_VARIANTS) | 0;
+  const engine = variant >= 0 && variant < CUSTOM_VARIANT_FIRST && index < fp.features.next;
+  const custom = index >= FEATURE_INDICES && index < fp.features.customNext && index < FEATURE_INDICES + CUSTOM_BLOCKS;
+  if (!engine && !custom) fail(`forward variant ${variant} has no feature word in the engine's table`);
+  // A hooked material's variant: the engine's pipeline of its word, from the forward module with the hook composed (hooks.ts).
+  const hook = custom ? fp.hooks.list[variantHook(fp.features, variant)]! : null;
   const word = variantWord(fp.features, variant), base = baseVariant(variant);
   const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
@@ -170,7 +176,9 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const stretch = (word & FEATURE_STRETCH) !== 0, mirror = (word & FEATURE_MIRROR) !== 0;
   const textures = set & TEX_ALL, placed = (set & UVX_ALL) !== 0, unlit = (set & UNLIT) !== 0;
   const features = moduleFeatures(word), extended = (features & MODULE_EXTENDED) !== 0;
-  const module = features === 0 ? fp.module : shaderModule(fp.cache, forwardModuleName(features), forwardModuleWgsl(features));
+  const module = hook !== null
+    ? shaderModule(fp.cache, `${forwardModuleName(features)}.hook${hook.id}`, hookForwardWgsl(forwardModuleWgsl(features), hook))
+    : features === 0 ? fp.module : shaderModule(fp.cache, forwardModuleName(features), forwardModuleWgsl(features));
   const secondaryUv = (word & FEATURE_SECONDARY_UV) !== 0;
   const maps = {
     MAP_BASE: textures & TEX_BASE ? 1 : 0, MAP_NORMAL: textures & TEX_NORMAL ? 1 : 0,
@@ -180,7 +188,7 @@ function compileVariant(fp: ForwardPipelines, variant: number): Promise<GPURende
   const alpha = ((base % 6) / 2) | 0;
   const doubleSided = base & 1;
   // Texture set ALL keeps the names the base variants always had; the name is made from the features, not the number.
-  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}`;
+  const name = `forward.${vlayout === LAYOUT_SKINNED ? 'skinned' : 'static'}.${['opaque', 'mask', 'blend'][alpha]}.${doubleSided ? 'double' : 'back'}.${colorFormat}.x${fp.sampleCount}${set === TEX_ALL ? '' : `.t${set}`}${colors ? '.vc' : ''}${specular ? `.s${specular}` : ''}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}${mirror ? '.mirror' : ''}${fog ? '.fog' : ''}${additive ? '.additive' : ''}${word & FEATURE_BASE_UV ? '.baseuv' : ''}${displayColor ? '.srgb' : ''}${glass ? `.glass${(word >> 13) & 3}${glassFallback ? '.fallback' : ''}` : ''}${secondaryUv ? '.uv1' : ''}${word & FEATURE_DISPERSION ? '.dispersion' : ''}${hook !== null ? `.hook-${hook.name}` : ''}`;
   // The placement, extended and specular constants exist only in their modules; naming one the module lacks is an
   // error. Each is given to the stage that reads it: VERTEX_COLOR to the vertex stage, the others to the fragment stage.
   const placements = placed ? { UVX_NORMAL: set & UVX_NORMAL ? 1 : 0, UVX_ORM: set & UVX_ORM ? 1 : 0, UVX_EMISSIVE: set & UVX_EMISSIVE ? 1 : 0 } : {};
@@ -235,7 +243,7 @@ export function createForwardPipelines(
   const drawLayout = bindGroupLayout(cache, 'forward.draw', layoutEntries(DRAW_GROUP));
   const layout = pipelineLayout(cache, 'forward', [frameLayout, materialLayout, drawLayout]);
   const forward: ForwardPipelines = {
-    frameLayout, materialLayout, drawLayout, morphDrawLayout: null, morphLayout: null, features: createFeatureTable(),
+    frameLayout, materialLayout, drawLayout, morphDrawLayout: null, morphLayout: null, features: createFeatureTable(), hooks: createHookRegistry(),
     // Every 16-bit variant number from the start (fast holey elements), so no scene build lengthens the array.
     pipelines: new Array<GPURenderPipeline>(VARIANT_SLOTS),
     colorFormat, sampleCount, module, layout, cache,

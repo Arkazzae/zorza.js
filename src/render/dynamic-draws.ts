@@ -91,7 +91,7 @@ import { DEFAULT_MAX_INSTANCES, handleSplit } from '../core/handle.ts';
 import { createBuffer, replaceBuffer, type GpuMemory } from '../gpu/resources.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
 import { createDrawList, D_FIRST_INSTANCE, D_INSTANCE_COUNT, DRAW_FIELDS, pushDraw, type DrawList } from './draw-list.ts';
-import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, type FeatureTable } from './forward-variants.ts';
+import { BASE_VARIANTS, baseVariant, featureIndexOf, variantOf, variantWord, wordIndexOf, type FeatureTable } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_SCALE, I_TINT, I_TRANSFORM, I_UV0,
@@ -106,7 +106,8 @@ import {
 import { SIGN_F, SIGN_HI, SIGN_I } from './sign-bits.ts';
 import { staticAxes, staticUniform } from './static-merge.ts';
 import {
-  blendKey, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, type KeySorter,
+  blendKey, CLASS_NO_CAST, createKeySorter, GLASS_KEY, itemKey, KEY_BIND_GROUP_BITS, KEY_GEOMETRY_BITS, keyClass, NO_CAST_KEY, sortKeys, stateKey,
+  type KeySorter,
 } from './sort.ts';
 
 /** Blend sort keys quantise view distance over this range (metres). */
@@ -944,7 +945,11 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   // The feature word: the material's half and the geometry's. One with nothing above bit 11 is its own index; any
   // other was given one when the scene was built.
   const word = materials.featuresOf[material] | arena.geometry.features[geometry];
-  const index = (word & ~FEATURE_LOW) === 0 ? word : featureIndexOf(set.features!, word);
+  // A hooked material's word has a custom index (forward-variants.ts customIndex), given at build for the geometry a
+  // hook can take; on other geometry (morph targets, per-axis scale, a secondary UV set) there is none.
+  const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
+  const index = hook !== 0 ? wordIndexOf(set.features!, word, hook) : (word & ~FEATURE_LOW) === 0 ? word : featureIndexOf(set.features!, word);
+  if (index < 0) fail(`spawn: material ${material} (${materials.names[material]}) has a hook, which cannot draw mesh ${mesh}'s geometry yet (morph targets, per-axis scale or a secondary UV set)`);
   const variant = variantOf(index, arena.geometry.layout[geometry], alpha, materials.doubleSidedOf[material]);
   set.itemGeometry[it] = geometry;
   set.itemVariant[it] = variant;
@@ -952,7 +957,7 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
   // The material's half of the feature word is a property of the bind group and the geometry's half one of the
   // geometry, so the base variant (code 15 for glass), the bind group and the geometry order the full variant.
-  set.itemKey[it] = itemKey(alpha, baseVariant(variant), materials.bindGroupOf[material], geometry, (word & FEATURE_GLASS) !== 0);
+  set.itemKey[it] = itemKeyOf(materials, material, alpha, baseVariant(variant), materials.bindGroupOf[material], geometry, (word & FEATURE_GLASS) !== 0);
   writeInstanceFloats(set.records, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
   // The material's texture placement joins the mesh's uv0 range in the record (instance-layout.ts foldUv).
   if (materials.uvFold[material] !== 0) foldUv(set.records, o, materials.uv, material * 4);
@@ -1437,6 +1442,12 @@ export function setDynamicUvTransform(
 /** Per submesh of one setDynamicMaterial call: the variant it changes to, or −1 where it keeps its material. */
 const SWAP_VARIANTS = new Int32Array(MAX_SUBMESHES);
 
+/** The sort key of an item: itemKey's, except that a solid of a hook that casts no shadow takes class 3 (sort.ts), out of every depth pass. */
+function itemKeyOf(materials: MaterialSet, material: number, alpha: number, base: number, group: number, geometry: number, glass: boolean): number {
+  if (materials.noCastOf !== undefined && materials.noCastOf[material] !== 0 && alpha !== ALPHA_BLEND) return stateKey(CLASS_NO_CAST, base, group, geometry);
+  return itemKey(alpha, base, group, geometry, glass);
+}
+
 /**
  * The forward variant of `material` on geometry row g (the row the item draws with: its own, or a stretch or mirror
  * twin, whose half of the feature word it keeps), or −1 when the scene has no pipeline for it: a word above bit 11 that
@@ -1445,7 +1456,12 @@ const SWAP_VARIANTS = new Int32Array(MAX_SUBMESHES);
 function swapVariant(set: DynamicSet, arena: MeshArena, materials: MaterialSet, g: number, material: number, pipelines: ArrayLike<unknown> | null): number {
   const word = materials.featuresOf[material] | arena.geometry.features[g];
   let index = word;
-  if ((word & ~FEATURE_LOW) !== 0) {
+  const hook = materials.hookOf !== undefined ? materials.hookOf[material] : 0;
+  if (hook !== 0) {
+    if (set.features === null) return -1;
+    index = wordIndexOf(set.features, word, hook);
+    if (index < 0) return -1;
+  } else if ((word & ~FEATURE_LOW) !== 0) {
     // featureIndexOf answers 0 for a word the table never met; the table's own index → word map tells.
     if (set.features === null) return -1;
     index = featureIndexOf(set.features, word);
@@ -1545,7 +1561,7 @@ export function setDynamicMaterial(
     set.itemVariant[it] = variant;
     set.itemBindGroup[it] = group;
     set.itemBlend[it] = alpha === ALPHA_BLEND ? 1 : 0;
-    const now = itemKey(alpha, baseVariant(variant), group, set.itemGeometry[it], glass), cls = keyClass(now);
+    const now = itemKeyOf(materials, material, alpha, baseVariant(variant), group, set.itemGeometry[it], glass), cls = keyClass(now);
     set.itemKey[it] = now;
     u32[r + I_MATERIAL] = material;
     f[r + I_UV0] = su; f[r + I_UV0 + 1] = sv; f[r + I_UV0 + 2] = ou; f[r + I_UV0 + 3] = ov;

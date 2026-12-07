@@ -1,6 +1,6 @@
 # RFC 20: Custom shaders and refractive glass (`src/render/`, `shaders/`)
 
-Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), **G4** (rough refraction), and **G5** (dispersion) are built. Piece **U** supports mixed material UV sets. **G6** adds the S13 glass benchmark. The measurements and tier decision are tracked below. Custom shader **Steps 0–7 (Rungs 1–5)** remain planned. Step 0's class 3, code 15, and caster bound came with G1.
+Pieces **S** (reference image comparison), **W** (material feature word), **G2** (split main pass), **G1** (glass routing), **P** (material animation), **G3** (refraction and volume), **G4** (rough refraction), and **G5** (dispersion) are built. Piece **U** supports mixed material UV sets. **G6** adds the S13 glass benchmark. The measurements and tier decision are tracked below. Rung 1's first slice is built: portable `vertex` and `surface` hooks on WebGPU (`src/render/hooks.ts`, the WGSL subset in `src/render/wgsl-subset.ts`, the GLSL translation in `src/render/gl/wgsl-glsl.ts`), numbered in the custom range below; hook parameters, textures, vertex attributes, instance fields and the WebGL 2 glue come next, then rungs 2–5. Step 0's class 3, code 15, and caster bound came with G1.
 
 ## 5-rung shader ladder (Decision 5)
 
