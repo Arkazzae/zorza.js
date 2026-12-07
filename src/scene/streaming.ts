@@ -116,6 +116,12 @@ export interface StreamStats {
   bytesHandedOver: number;
   /** The most bytes handed to the target in one update. */
   worstUpdateBytes: number;
+  /**
+   * Bytes of the levels drawn now, and the most at any time, as the source's uploadBytes counts them (a texture two
+   * regions share counts in each).
+   */
+  drawnBytes: number;
+  peakDrawnBytes: number;
 }
 
 export interface WorldStreamer {
@@ -174,11 +180,12 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
   const want = new Int16Array(n).fill(-1), key = new Float64Array(n), order = new Int32Array(n);
   const controllers: (AbortController | null)[] = new Array(n).fill(null);
   const loaded: (C | undefined)[] = new Array(n).fill(undefined);
-  const loadedBytes = new Float64Array(n);
+  const loadedBytes = new Float64Array(n), drawnBytes = new Float64Array(n);
   const view = { region: 0, levels: 1, visible: false, distance: 0, height: 0, approach: 0, drawn: -1, pending: -1 };
   const stats: StreamStats = {
     drawn: 0, loading: 0, waiting: 0, publishing: 0,
     loadsStarted: 0, loadsCancelled: 0, publishesCancelled: 0, lateResults: 0, failures: 0, published: 0, bytesHandedOver: 0, worstUpdateBytes: 0,
+    drawnBytes: 0, peakDrawnBytes: 0,
   };
   // The camera's last position and velocity, and the streamer's clock (in an array: a double kept in a closure's
   // variable is boxed again at every write, 16 bytes an update).
@@ -250,7 +257,7 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
   };
 
   const publish = (i: number, showing: boolean): void => {
-    const level = showing ? jobLevel[i] : drawn[i], previous = drawn[i], content = loaded[i];
+    const level = showing ? jobLevel[i] : drawn[i], previous = drawn[i], content = loaded[i], bytes = showing ? loadedBytes[i] : 0;
     const controller = new AbortController();
     controllers[i] = controller;
     loaded[i] = undefined;
@@ -267,6 +274,9 @@ export function createWorldStreamer<C>(options: StreamOptions<C>): WorldStreamer
     promise.then(
       () => {
         drawn[i] = showing ? level : -1;
+        stats.drawnBytes += bytes - drawnBytes[i];
+        drawnBytes[i] = bytes;
+        if (stats.drawnBytes > stats.peakDrawnBytes) stats.peakDrawnBytes = stats.drawnBytes;
         controllers[i] = null;
         job[i] = IDLE;
         jobLevel[i] = -1;

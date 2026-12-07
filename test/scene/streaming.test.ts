@@ -336,6 +336,36 @@ test('the byte budget passes one region per update whatever its size, and record
   w.tick(cameraAt(1), 0.3);
   assert.deepEqual(shown(), [0, 1, 2], '20 B alone');
   assert.deepEqual([w.streamer.stats.bytesHandedOver, w.streamer.stats.worstUpdateBytes], [30, 20]);
+  // Drawn bytes count what is published: each swap replaces its region's bytes, a release takes them away.
+  assert.equal(w.streamer.stats.drawnBytes, 0, 'nothing published yet');
+  w.steps[0].d.resolve();
+  w.steps[1].d.resolve();
+  await settle();
+  assert.equal(w.streamer.stats.drawnBytes, 10);
+  w.steps[2].d.resolve();
+  await settle();
+  assert.deepEqual([w.streamer.stats.drawnBytes, w.streamer.stats.peakDrawnBytes], [30, 30]);
+});
+
+test('drawn bytes follow swaps and releases, and the peak stays', async () => {
+  let wanted = 1;
+  const w = world(rooms(1), () => wanted);
+  const step = async (t: number, bytes: number): Promise<void> => {
+    w.tick(cameraAt(1), t);
+    for (const l of w.loads) if (!l.d.settled) l.d.resolve({ region: l.region, level: l.level, bytes });
+    await settle();
+    w.tick(cameraAt(1), t + 0.01);
+    for (const s of w.steps) if (!s.d.settled) s.d.resolve();
+    await settle();
+  };
+  await step(0, 100);
+  assert.deepEqual([w.streamer.stats.drawnBytes, w.streamer.stats.peakDrawnBytes], [100, 100]);
+  wanted = 0;
+  await step(1, 400);
+  assert.deepEqual([w.streamer.stats.drawnBytes, w.streamer.stats.peakDrawnBytes], [400, 400], 'the finer level replaces the coarser');
+  wanted = -1;
+  await step(2, 0);
+  assert.deepEqual([w.streamer.stats.drawnBytes, w.streamer.stats.peakDrawnBytes], [0, 400]);
 });
 
 test('the distance policy: rings per level, hysteresis on the way out, nothing beyond the last ring', () => {

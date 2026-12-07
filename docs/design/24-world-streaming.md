@@ -35,7 +35,7 @@ The streamer is generic in what a level is. The game supplies four things:
    - a running load: its signal aborts, and a result that arrives anyway is dropped;
    - a loaded level waiting for its turn;
    - a swap or release not yet published: its signal aborts. If the target publishes it anyway, it counts as published.
-4. **Budgets.** Three limits apply: loads at once, loads started per update, and bytes handed to the target per update. The first region of each update goes whatever its size, so a large region is never starved. `stats.worstUpdateBytes` records the most bytes handed over in one update.
+4. **Budgets.** Three limits apply: loads at once, loads started per update, and bytes handed to the target per update. The first region of each update goes whatever its size, so a large region is never starved. `stats.worstUpdateBytes` records the most bytes handed over in one update. `stats.drawnBytes` and `stats.peakDrawnBytes` track the bytes of the levels drawn, as the source counts them.
 5. **Failures.** A failed load or swap leaves the drawn level in place and is retried after a delay that doubles with each consecutive failure, up to a maximum. A release that fails waits the same way.
 
 Coverage is guaranteed by construction: a region's drawn level changes only when the target publishes the step that replaces it. Time comes from `dt` and never from timers. `update` allocates nothing while the regions stay as they are (`test/scene/streaming-alloc-probe.ts`). In that probe, the double `time` is kept in a typed array, because a double in a variable that a closure writes is re-boxed on every write.
