@@ -3,7 +3,8 @@
 
 import { capsFromDevice, requestableFeatures, type Caps } from './caps.ts';
 import { EngineError } from '../core/assert.ts';
-import { requestAdapter, supportError, supportReason } from './support.ts';
+import { createBuffer, createMemory, createTexture, releaseScope } from './resources.ts';
+import { requestAdapter, REQUIREMENTS_URL, supportError, supportReason } from './support.ts';
 
 export interface GpuOptions {
   powerPreference?: GPUPowerPreference;
@@ -44,10 +45,105 @@ export function srgbCanvasView(format: GPUTextureFormat): GPUTextureFormat {
 }
 
 /**
- * Where a WebGPU start-up stopped. 'adapter', 'device' and 'context' leave the canvas without a context, so a
- * caller can still give it to WebGL 2; 'configure' happens after the canvas was bound to WebGPU.
+ * Where a WebGPU start-up stopped. 'adapter', 'device', the probe's stages ('draw', 'readback', 'pixel': probeDevice)
+ * and 'context' leave the canvas without a context, so a caller can still give it to WebGL 2; 'configure' happens
+ * after the canvas was bound to WebGPU.
  */
-export type GpuStartStage = 'adapter' | 'device' | 'context' | 'configure';
+export type GpuStartStage = 'adapter' | 'device' | ProbeStage | 'context' | 'configure';
+
+// ---- the start-up probe ----
+
+/** Where the start-up probe failed: its draw (an exception or a GPU error), its readback, or the pixel it read. */
+export type ProbeStage = 'draw' | 'readback' | 'pixel';
+
+/**
+ * The colour the probe draws, as rgba8unorm bytes: k/255 values, so every conforming conversion gives these bytes.
+ * The target is cleared to PROBE_CLEAR_RGBA8 first, so a draw that did not happen reads back as the clear.
+ */
+export const PROBE_RGBA8: readonly number[] = [51, 102, 204, 255];
+export const PROBE_CLEAR_RGBA8: readonly number[] = [255, 0, 0, 255];
+/** How long the probe waits for its readback before giving up on the device. */
+export const PROBE_TIMEOUT_MS = 2000;
+
+const PROBE_WGSL = /* wgsl */ `
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4f {
+  return vec4f(${PROBE_RGBA8.map((v) => (v / 255).toFixed(1)).join(', ')});
+}
+`;
+
+const rgba = (p: ArrayLike<number>): string => `rgba(${Array.from(p).join(', ')})`;
+
+/**
+ * The start-up probe (docs/development/plan-0.6.0.md, "Starting the engine"): on a new device, before the caller's
+ * canvas is touched, draws PROBE_RGBA8 over a clear of PROBE_CLEAR_RGBA8 into a 1×1 target of its own and reads the
+ * pixel back. Returns null when the pixel is right (±1 per channel), else the stage that failed and why: 'draw' for
+ * an exception or an error the device reported meanwhile, 'readback' for a map that failed or took longer than
+ * `timeoutMs`, 'pixel' for a wrong colour. Releases its texture and buffer either way (a scope of its own); its
+ * module and pipeline go with the device's garbage.
+ */
+export async function probeDevice(device: GPUDevice, timeoutMs = PROBE_TIMEOUT_MS): Promise<{ stage: ProbeStage; message: string } | null> {
+  // Its own scope of the ledger (resources.ts), released before this returns.
+  const mem = createMemory();
+  // What the device reports while the probe runs (a refused draw cannot leave the right pixel, but this says why).
+  let reported: string | null = null;
+  const listen = (e: Event): void => {
+    reported ??= (e as GPUUncapturedErrorEvent).error.message;
+    e.preventDefault();
+  };
+  device.addEventListener('uncapturederror', listen);
+  try {
+    let buffer: GPUBuffer;
+    try {
+      const texture = createTexture(device, mem, { label: 'zorza.probe', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+      buffer = createBuffer(device, mem, 'zorza.probe', 4, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
+      const module = device.createShaderModule({ label: 'zorza.probe', code: PROBE_WGSL });
+      const pipeline = await device.createRenderPipelineAsync({
+        label: 'zorza.probe', layout: 'auto',
+        vertex: { module, entryPoint: 'vs' },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+        primitive: { topology: 'triangle-list' },
+      });
+      const encoder = device.createCommandEncoder({ label: 'zorza.probe' });
+      const c = PROBE_CLEAR_RGBA8;
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: c[0] / 255, g: c[1] / 255, b: c[2] / 255, a: c[3] / 255 } }],
+      });
+      pass.setPipeline(pipeline);
+      pass.draw(3);
+      pass.end();
+      encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: 256 }, [1, 1]);
+      device.queue.submit([encoder.finish()]);
+    } catch (error) {
+      return { stage: 'draw', message: `The device failed a test draw: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    const mapped = buffer.mapAsync(GPUMapMode.READ);
+    mapped.catch(() => {}); // a timed-out map rejects once the scope destroys the buffer
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([mapped, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no result within ${timeoutMs} ms`)), timeoutMs); })]);
+    } catch (error) {
+      return { stage: 'readback', message: `The device did not return a test draw: ${error instanceof Error ? error.message : String(error)}` };
+    } finally {
+      clearTimeout(timer);
+    }
+    const pixel = new Uint8Array(buffer.getMappedRange(0, 4)).slice();
+    buffer.unmap();
+    if (reported !== null) return { stage: 'draw', message: `The device failed a test draw: ${reported}` };
+    for (let k = 0; k < 4; k++) {
+      if (Math.abs(pixel[k] - PROBE_RGBA8[k]) > 1) {
+        return { stage: 'pixel', message: `The device drew ${rgba(pixel)} in a test draw of ${rgba(PROBE_RGBA8)} over ${rgba(PROBE_CLEAR_RGBA8)}.` };
+      }
+    }
+    return null;
+  } finally {
+    device.removeEventListener('uncapturederror', listen);
+    releaseScope(mem);
+  }
+}
 
 export interface GpuStartFailure {
   readonly stage: GpuStartStage;
@@ -87,6 +183,18 @@ export async function startGpu(
     device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits, label: 'zorza' });
   } catch (error) {
     return failed('device', error);
+  }
+  // The device draws and reads back a known pixel before the caller's canvas is touched: a device that fails here
+  // leaves the canvas free for WebGL 2.
+  let probe: Awaited<ReturnType<typeof probeDevice>>;
+  try {
+    probe = await probeDevice(device);
+  } catch (error) {
+    probe = { stage: 'draw', message: `The device failed a test draw: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (probe !== null) {
+    device.destroy();
+    return failed(probe.stage, new EngineError(`createEngine: WebGPU started, but ${probe.message.charAt(0).toLowerCase()}${probe.message.slice(1)} See ${REQUIREMENTS_URL}`), probe.message);
   }
   let target: GPUCanvasContext | null;
   try {

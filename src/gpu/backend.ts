@@ -1,6 +1,8 @@
 // Backend selection (docs/development/plan-0.6.0.md, "Starting the engine"): a factory opens WebGPU or WebGL 2 on
 // the caller's canvas once, at creation. 'auto' tries WebGPU first, its software adapter included, and falls
 // through to WebGL 2 only while the canvas is still unbound; a forced backend starts or names why it did not.
+// WebGPU's device draws a test pixel and reads it back before the caller's canvas is touched (gpu.ts probeDevice),
+// so a device that cannot draw is passed over like one that could not be had.
 // Nothing here runs at module load, and the renderers of each backend are loaded by their factories.
 
 import { EngineError, fail } from '../core/assert.ts';
@@ -15,7 +17,10 @@ export type BackendPreference = 'auto' | Backend;
 /** A backend that 'auto' passed over, and where its start-up stopped. */
 export interface BackendFailure {
   readonly backend: Backend;
-  /** For WebGPU: 'adapter', 'device' or 'context' (gpu.ts GpuStartStage). */
+  /**
+   * For WebGPU (gpu.ts GpuStartStage): 'adapter', 'device', the start-up probe's 'draw', 'readback' or 'pixel'
+   * (gpu.ts probeDevice: a test draw on the new device, read back before the canvas is touched), or 'context'.
+   */
   readonly stage: string;
   readonly message: string;
 }
@@ -60,11 +65,12 @@ export async function openBackend(canvas: HTMLCanvasElement | OffscreenCanvas, w
     const start = await startGpu(canvas, gpuOptions, options.srgbView ?? false, options.alphaMode ?? 'opaque');
     if (start.gpu) return { backend: 'webgpu', gpu: start.gpu, gl: null, skipped };
     const failure = start.failure;
-    if (preference === 'webgpu') throw failure.error;
+    // Bound to WebGPU, the canvas can give no other context: forced or not, the start ends with WebGPU's reason.
     if (failure.canvasBound) {
       throw new EngineError(`${what}: WebGPU failed after the canvas was bound to it (${failure.stage}): ${failure.message} ` +
         'A canvas keeps its first context type, so a WebGL 2 start needs a fresh canvas.');
     }
+    if (preference === 'webgpu') throw failure.error;
     skipped.push({ backend: 'webgpu', stage: failure.stage, message: failure.message });
   }
   const attributes: WebGLContextAttributes = { ...options.glAttributes };

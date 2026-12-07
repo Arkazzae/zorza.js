@@ -4,20 +4,60 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBackendPreference, checkBackendSupport, checkWebGL2On, openBackend } from '../../src/gpu/backend.ts';
 import { destroyGl, NO_WEBGL2 } from '../../src/gpu/gl.ts';
-import { destroyGpu } from '../../src/gpu/gpu.ts';
+import { destroyGpu, PROBE_RGBA8, probeDevice } from '../../src/gpu/gpu.ts';
 import { REQUIREMENTS_URL } from '../../src/gpu/support.ts';
 import { createFakeGl, FakeCanvas } from './fake-gl.ts';
+import '../render/fakes.ts'; // the WebGPU usage constants
 
 const nav = navigator as unknown as Record<string, unknown>;
 
-/** A navigator.gpu whose adapter gives `device` (or rejects requestDevice with `deviceError`). */
-function installGpu(options: { adapter?: boolean; deviceError?: Error } = {}) {
+interface ProbeFake {
+  /** What the probe's readback holds (default: the right pixel). */
+  pixel?: readonly number[];
+  /** An uncaptured GPU error the device reports when the probe submits. */
+  drawError?: string;
+  /** The readback's mapAsync rejects with this, or never settles ('hang'). */
+  map?: Error | 'hang';
+}
+
+/** A device that runs the start-up probe (gpu.ts probeDevice) as `probe` says, counting what it made and released. */
+function probeDeviceFake(probe: ProbeFake = {}) {
+  const made = { textures: 0, buffers: 0, released: 0, submits: 0, prevented: 0 };
+  const listeners = new Set<(e: unknown) => void>();
   const device = {
     destroyed: false, features: new Set<string>(), limits: {},
-    addEventListener() {}, removeEventListener() {},
+    addEventListener(type: string, f: (e: unknown) => void) { if (type === 'uncapturederror') listeners.add(f); },
+    removeEventListener(type: string, f: (e: unknown) => void) { if (type === 'uncapturederror') listeners.delete(f); },
+    listeners,
     lost: new Promise(() => {}),
     destroy() { device.destroyed = true; },
+    createTexture() { made.textures++; return { createView: () => ({}), destroy() { made.released++; } }; },
+    createBuffer() {
+      made.buffers++;
+      return {
+        mapAsync: () => probe.map === 'hang' ? new Promise(() => {}) : probe.map ? Promise.reject(probe.map) : Promise.resolve(),
+        getMappedRange: () => new Uint8Array(probe.pixel ?? PROBE_RGBA8).buffer,
+        unmap() {}, destroy() { made.released++; },
+      };
+    },
+    createShaderModule: () => ({}),
+    createRenderPipelineAsync: async () => ({}),
+    createCommandEncoder: () => ({
+      beginRenderPass: () => ({ setPipeline() {}, draw() {}, end() {} }), copyTextureToBuffer() {}, finish: () => ({}),
+    }),
+    queue: {
+      submit() {
+        made.submits++;
+        if (probe.drawError) for (const f of listeners) f({ error: { message: probe.drawError }, preventDefault() { made.prevented++; } });
+      },
+    },
   };
+  return { device, made };
+}
+
+/** A navigator.gpu whose adapter gives `device` (or rejects requestDevice with `deviceError`). */
+function installGpu(options: { adapter?: boolean; deviceError?: Error; probe?: ProbeFake } = {}) {
+  const { device, made } = probeDeviceFake(options.probe);
   const limits = { maxBufferSize: 1, maxStorageBufferBindingSize: 1, maxTextureDimension2D: 1, maxTextureArrayLayers: 1, maxUniformBufferBindingSize: 1 };
   nav.gpu = {
     requestAdapter: async () => options.adapter === false ? null : {
@@ -29,7 +69,7 @@ function installGpu(options: { adapter?: boolean; deviceError?: Error } = {}) {
     },
     getPreferredCanvasFormat: () => 'bgra8unorm',
   };
-  return { device, restore: () => { delete nav.gpu; } };
+  return { device, made, restore: () => { delete nav.gpu; } };
 }
 
 test('backend: the option accepts auto, webgpu and webgl2', () => {
@@ -115,6 +155,88 @@ test('backend: auto starts WebGPU when it can; a failure after the canvas is bou
     assert.deepEqual(bound.asked, ['webgpu'], 'no WebGL 2 context is asked of a bound canvas');
   } finally {
     gpu.restore();
+  }
+});
+
+test('backend: the start-up probe draws and reads back before the canvas is touched, and releases what it made', async () => {
+  const gpu = installGpu();
+  try {
+    const context = { configure() {}, unconfigure() {} };
+    const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, context);
+    const opened = await openBackend(canvas.canvas, 'f', {});
+    assert.equal(opened.backend, 'webgpu');
+    assert.deepEqual(opened.skipped, []);
+    assert.deepEqual([gpu.made.textures, gpu.made.buffers, gpu.made.released, gpu.made.submits], [1, 1, 2, 1]);
+    assert.deepEqual(canvas.asked, ['webgpu']);
+    destroyGpu(opened.gpu!);
+  } finally {
+    gpu.restore();
+  }
+});
+
+test('backend: a probe that fails falls through in auto, with its stage, and is a WebGPU error when forced', async () => {
+  const cases: [ProbeFake, string, RegExp][] = [
+    [{ pixel: [255, 0, 0, 255] }, 'pixel', /drew rgba\(255, 0, 0, 255\) in a test draw of rgba\(51, 102, 204, 255\) over rgba\(255, 0, 0, 255\)/],
+    [{ pixel: [0, 0, 0, 0] }, 'pixel', /drew rgba\(0, 0, 0, 0\)/],
+    [{ drawError: 'pipeline refused' }, 'draw', /failed a test draw: pipeline refused/],
+    [{ map: new Error('device lost while mapping') }, 'readback', /did not return a test draw: device lost while mapping/],
+  ];
+  for (const [probe, stage, message] of cases) {
+    const auto = installGpu({ probe });
+    try {
+      const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, { configure() {}, unconfigure() {} });
+      const opened = await openBackend(canvas.canvas, 'createEngine', {});
+      assert.equal(opened.backend, 'webgl2', stage);
+      assert.equal(opened.skipped.length, 1);
+      assert.equal(opened.skipped[0].stage, stage);
+      assert.match(opened.skipped[0].message, message);
+      assert.deepEqual(canvas.asked, ['webgl2'], 'no WebGPU context was asked for: the canvas stayed free');
+      assert.equal(auto.device.destroyed, true, 'the device that failed is destroyed');
+      assert.equal(auto.made.released, auto.made.textures + auto.made.buffers, 'the probe released its texture and buffer');
+      assert.equal(auto.device.listeners.size, 0, 'the probe removed its error listener');
+      if (probe.drawError) assert.equal(auto.made.prevented, 1, 'the error the probe caught does not reach the console');
+      destroyGl(opened.gl!);
+    } finally {
+      auto.restore();
+    }
+    const forced = installGpu({ probe });
+    try {
+      const canvas = new FakeCanvas(createFakeGl().gl, 64, 48, { configure() {}, unconfigure() {} });
+      await assert.rejects(openBackend(canvas.canvas, 'createEngine', { backend: 'webgpu' }), (e: Error) => {
+        assert.equal(e.name, 'EngineError');
+        assert.match(e.message, /^createEngine: WebGPU started, but the device /);
+        assert.match(e.message, message);
+        return true;
+      });
+      assert.deepEqual(canvas.asked, [], 'a forced start that failed its probe left the canvas alone');
+      assert.equal(forced.device.destroyed, true);
+    } finally {
+      forced.restore();
+    }
+  }
+});
+
+test('backend: a readback that never comes fails the probe at its timeout', async () => {
+  const { device, made } = probeDeviceFake({ map: 'hang' });
+  const result = await probeDevice(device as unknown as GPUDevice, 20);
+  assert.deepEqual(result, { stage: 'readback', message: 'The device did not return a test draw: no result within 20 ms' });
+  assert.equal(made.released, 2);
+  assert.equal(await probeDevice(probeDeviceFake().device as unknown as GPUDevice), null);
+});
+
+test('backend: a failure after the canvas was bound is a WebGPU error, forced or auto, naming the fresh canvas', async () => {
+  for (const backend of ['auto', 'webgpu'] as const) {
+    const gpu = installGpu();
+    try {
+      const refusing = { configure() { throw new Error('format refused'); }, unconfigure() {} };
+      const bound = new FakeCanvas(createFakeGl().gl, 64, 48, refusing);
+      await assert.rejects(openBackend(bound.canvas, 'createEngine', { backend }),
+        /^EngineError: createEngine: WebGPU failed after the canvas was bound to it \(configure\): format refused .*fresh canvas/);
+      assert.deepEqual(bound.asked, ['webgpu'], backend);
+      assert.equal(gpu.device.destroyed, true, 'the started device is destroyed');
+    } finally {
+      gpu.restore();
+    }
   }
 });
 

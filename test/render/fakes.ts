@@ -9,6 +9,7 @@
 import type { MeshArena } from '../../src/render/meshes.ts';
 import type { MaterialSet } from '../../src/render/materials.ts';
 import * as mat4 from '../../src/core/math/mat4.ts';
+import { PROBE_RGBA8 } from '../../src/gpu/gpu.ts';
 
 const g = globalThis as Record<string, unknown>;
 g.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
@@ -247,7 +248,11 @@ export function installFakeWebGpu(options: {
         alive('createBuffer');
         const b = resource('buffer', d.label ?? '', {
           size: d.size, usage: d.usage,
-          getMappedRange(): ArrayBuffer { if (b.destroyed) misused(`getMappedRange of destroyed buffer '${b.label}'`); return new ArrayBuffer(d.size); },
+          // The start-up probe's readback (src/gpu/gpu.ts probeDevice) holds the pixel it drew: this GPU draws right.
+          getMappedRange(): ArrayBuffer {
+            if (b.destroyed) misused(`getMappedRange of destroyed buffer '${b.label}'`);
+            return d.label === 'zorza.probe' ? new Uint8Array(PROBE_RGBA8).buffer : new ArrayBuffer(d.size);
+          },
           unmap(): void {},
           mapAsync(): Promise<void> {
             if (b.destroyed) misused(`mapAsync of destroyed buffer '${b.label}'`);
@@ -301,6 +306,7 @@ export function installFakeWebGpu(options: {
           },
           copyBufferToBuffer(a: Refs, _ao: number, b: Refs): void { refs.push(a, b); },
           copyTextureToTexture(a: { texture: Refs }, b: { texture: Refs }): void { refs.push(a.texture, b.texture); },
+          copyTextureToBuffer(a: { texture: Refs }, b: { buffer: Refs }): void { refs.push(a.texture, b.buffer); },
           resolveQuerySet(q: Refs, _first: number, _count: number, b: Refs): void { refs.push(q, b); },
           finish() { return { kind: 'commandBuffer', refs }; },
         };
