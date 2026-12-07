@@ -266,6 +266,43 @@ for (const room of ROOMS) {
   });
 }
 
+test('the helper follows a pose function or a body, copies poses as of the last step on request, and checks its options', async () => {
+  await withEngine((_engine, scene, camera) => {
+    const world = new World({ gravity: [0, 0, 0] });
+    const body = world.createBody({ shape: boxShape(1, 1, 1), linearVelocity: [6, 0, 0] });
+    const bindings = createBodyBindings();
+    const crate = scene.spawn('crate');
+    bindings.bind(crate, body);
+    const rig = createFollowCamera({ anchor: [0, 0, 0], offset: [0, 0, 5] });
+    // A pose function: false leaves the camera where it is.
+    let hold = false;
+    const target = (out: Float64Array): boolean => {
+      out.set(hold ? [-9, -9, -9, 0, 0, 0, 1] : [10, 0, 0, 0, 0, 0, 1]);
+      return !hold;
+    };
+    createSimulationUpdate({ scene, world, bindings, follow: { rig, camera, target } })(0, 0);
+    assert.deepEqual([...camera.target, ...camera.position], [10, 0, 0, 10, 0, 5]);
+    hold = true;
+    createSimulationUpdate({ scene, world, follow: { rig, camera, target } })(0, 0);
+    assert.deepEqual([...camera.target, ...camera.position], [10, 0, 0, 10, 0, 5]);
+
+    // interpolate: false copies the pose as of the last fixed step, to the instance and to the camera.
+    const update = createSimulationUpdate({ scene, world, bindings, interpolate: false, follow: { rig, camera, target: body } });
+    update(1.5 / 60, 0);
+    const stepped = new Float64Array(7), blended = new Float64Array(7);
+    world.writePose(body, stepped, false);
+    world.writePose(body, blended, true);
+    assert.notEqual(stepped[0], blended[0], 'half a step is left to interpolate');
+    assert.equal(transformOf(scene, crate)[0], Math.fround(stepped[0]));
+    assert.equal(camera.target[0], Math.fround(stepped[0]));
+
+    const fails = (f: () => unknown, re: RegExp): void => { assert.throws(f, (e: Error) => e.name === 'EngineError' && re.test(e.message), re.source); };
+    fails(() => createSimulationUpdate({ scene, world: {} as World }), /^createSimulationUpdate: world has no step and writePose$/);
+    fails(() => createSimulationUpdate({ scene: {} as Scene, world }), /^createSimulationUpdate: scene has no syncBody$/);
+    fails(() => createSimulationUpdate({ scene, world, follow: { rig, camera, target: 0 } }), /^createSimulationUpdate: follow.target is neither a body handle nor a function$/);
+  });
+});
+
 test('a frame through the helper allocates nothing: input, step, pose copies, follow camera and its probe', () => {
   // In a process of its own with synchronous V8 tiering, so warmup does not race background compilation and the
   // fixtures above have not shaped the code it measures.
