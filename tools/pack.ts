@@ -1,6 +1,6 @@
 // Pack builder CLI (ARCHITECTURE.md §8, §9).
 //
-//   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
+//   node tools/pack.ts <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
 //                      [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
 //   node tools/pack.ts --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--compress bc]
 //   node tools/pack.ts --inspect <file.bin>
@@ -16,6 +16,9 @@
 // --attribute keeps an application vertex attribute of the input before it: --attribute bend keeps every
 // primitive's glTF attribute _bend as float32 beside its vertices, which shader hooks and materials read by
 // name (PackInput.attributes, TocMesh.attributes). Other application attributes are ignored with a warning.
+// --impostor bakes the input before it as an impostor for its distant level (PackInput.impostor,
+// TocModel.impostor): --impostor 8x64 draws it from 8 × 8 directions over the sphere into tiles of 64
+// texels, --impostor 8x64:hemisphere from directions above its horizon only.
 //
 // --compress bc stores BC7 and BC5 copies of each PNG texture beside its image, mip chains included
 // (TocTexture.variants); a device that samples them loads them in place of the image and keeps them
@@ -40,13 +43,14 @@ const PACK_BUDGET_BYTES = 16 * 1024 * 1024;
 
 export function packUsage(pack: string, inspect: string): string {
   return `usage:
-  ${pack} <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
+  ${pack} <a.glb> [--node <name>|#<index> …] [--attribute <name> …] [--impostor <grid>x<tile>[:hemisphere]] [--texture-variant <image>=<file.ktx2> …] [b.glb …] --out <file.bin>
       [--stats] [--order priority|input] [--no-node-animation] [--compress bc] [--no-image-fallback]
   ${pack} --out-dir <dir> --group <name> <a.glb …> [--group <name> <b.glb …> …] [--stats] [--order priority|input] [--no-node-animation]
       [--compress bc] [--no-image-fallback]
   ${inspect} <file.bin>
   --node selects a node of the input before it, by unique name or #<glTF node index>
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
+  --impostor bakes the input before it as an impostor: <grid>x<tile> directions and texels, :hemisphere for above only
   --compress bc stores BC7 and BC5 copies of PNG textures; --texture-variant gives one pre-encoded (KTX2) for an image
       of the input before it, by name or #<glTF image index>; --no-image-fallback leaves out images they fully replace`;
 }
@@ -59,6 +63,7 @@ interface InputFile {
   path: string;
   nodes: (string | number)[];
   attributes: string[];
+  impostor?: { grid: number; tile: number; kind: 'sphere' | 'hemisphere' };
   variants: { image: string | number; path: string }[];
 }
 
@@ -111,6 +116,12 @@ async function main(argv: string[], help: string): Promise<number> {
       if (v === undefined || v === '' || v.startsWith('--')) return usage(`--attribute needs an attribute name (bend for the glTF attribute _bend), got ${v}`);
       if (lastInput === null) return usage(`--attribute ${v} comes before any input; put it after the .glb whose attribute it keeps`);
       lastInput.attributes.push(v.startsWith('_') ? v.slice(1) : v);
+    } else if (a === '--impostor') {
+      const v = argv[++i];
+      const m = v === undefined ? null : /^(\d+)x(\d+)(?::(sphere|hemisphere))?$/.exec(v);
+      if (m === null) return usage(`--impostor needs <grid>x<tile>[:hemisphere], such as 8x64, got ${v}`);
+      if (lastInput === null) return usage(`--impostor ${v} comes before any input; put it after the .glb it bakes`);
+      lastInput.impostor = { grid: Number(m[1]), tile: Number(m[2]), kind: m[3] === 'hemisphere' ? 'hemisphere' : 'sphere' };
     } else if (a === '--texture-variant') {
       const v = argv[++i], eq = v === undefined ? -1 : v.indexOf('=');
       if (v === undefined || eq <= 0 || eq === v.length - 1) return usage(`--texture-variant needs <image>=<file.ktx2>, got ${v}`);
@@ -168,6 +179,7 @@ async function main(argv: string[], help: string): Promise<number> {
       job.files.map((f) => ({
         file: basename(f.path), bytes: new Uint8Array(readFileSync(f.path)), ...(f.nodes.length > 0 ? { nodes: f.nodes } : {}),
         ...(f.attributes.length > 0 ? { attributes: f.attributes } : {}),
+        ...(f.impostor ? { impostor: f.impostor } : {}),
         ...(f.variants.length > 0
           ? { textureVariants: f.variants.map((v) => ({ image: v.image, file: basename(v.path), bytes: new Uint8Array(readFileSync(v.path)) })) }
           : {}),

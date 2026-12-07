@@ -69,9 +69,9 @@ export class ImageTable {
 
 export function colorSpaceOf(usages: readonly TextureUsage[]): TextureColorSpace {
   // The specular weight is read from A, which an sRGB texture leaves linear: the reader draws both specular slots from the sRGB texture.
-  const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor');
+  const srgb = usages.some((u) => u === 'baseColor' || u === 'emissive' || u === 'specular' || u === 'specularColor' || u === 'impostorColor');
   const linear = usages.some((u) => u === 'normal' || u === 'occlusion' || u === 'metallicRoughness' || u === 'transmission' || u === 'thickness'
-    || u === 'clearcoat' || u === 'clearcoatRoughness' || u === 'clearcoatNormal');
+    || u === 'clearcoat' || u === 'clearcoatRoughness' || u === 'clearcoatNormal' || u === 'impostorNormal');
   return srgb && linear ? 'both' : srgb ? 'srgb' : 'linear';
 }
 

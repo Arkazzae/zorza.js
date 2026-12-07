@@ -17,6 +17,7 @@ import type {
   TocClip,
   TocMaterial,
   TocMesh,
+  TocImpostor,
   TocLines,
   TocModel,
   TocSkeleton,
@@ -46,7 +47,10 @@ import { isIdentity as isIdentityUv } from '../../src/core/math/uv-affine.ts';
 import { bakeUv } from './uv.ts';
 import { normalFrameTurns } from '../../src/asset/texture-transform.ts';
 import { readKtx2, type Ktx2Texture } from './ktx2.ts';
-import { buildTextureVariants, neededFormats, type TextureCompressionName } from './texture-variants.ts';
+import { buildTextureVariants, neededFormats, type MipChainBuilder, type TextureCompressionName } from './texture-variants.ts';
+import { bakeImpostor, impostorMipChain, type ImpostorGridKind, type ImpostorPart } from './impostor.ts';
+import { encodePng } from '../bench/png.ts';
+import { decodePngPixels } from './png-pixels.ts';
 import { writePack } from './writer.ts';
 import type { SectionInput } from './writer.ts';
 import { extractLines, LINE_MODES, type SourceLines } from './lines.ts';
@@ -73,6 +77,12 @@ export interface PackInput {
    * a warning, and the model is packed as it was without the option, byte for byte.
    */
   attributes?: readonly string[];
+  /**
+   * Bakes the model as an impostor for its distant level (TocModel.impostor, tools/pack/impostor.ts): `grid` × `grid`
+   * directions over the sphere ('sphere', default) or above the horizon only ('hemisphere'), `tile` texels each, from
+   * its static and rigidly animated geometry at rest. Absent: no impostor, and the pack as it was, byte for byte.
+   */
+  impostor?: { readonly grid: number; readonly tile: number; readonly kind?: ImpostorGridKind };
   /**
    * Pre-encoded block-compressed variants of this model's images (TocTexture.variants): KTX2 files of BC7 or BC5
    * levels (ktx2.ts), each stored as given in place of the variant BuildOptions.compress would make in its format.
@@ -327,6 +337,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
   const materials: TocMaterial[] = [];
   /** Per pack material, what its build decided (texture placement). */
   const builtMaterials: BuiltMaterial[] = [];
+  /** Per pack image that is an impostor atlas, its grid (its variants' mip chains keep tiles apart). */
+  const impostorGrid = new Map<number, number>();
   const skeletons: TocSkeleton[] = [];
   const clips: TocClip[] = [];
   const assets: AssetStats[] = [];
@@ -877,6 +889,33 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
         });
       }
 
+      // The impostor, from the parts as packed (model space, UVs as the reader places them), before this input's images
+      // get their sections: its two atlases are images of the model like any other.
+      let impostor: TocImpostor | undefined;
+      if (input.impostor !== undefined) {
+        const { grid, tile } = input.impostor, kind = input.impostor.kind ?? 'sphere';
+        const parts: ImpostorPart[] = [];
+        let skipped = 0;
+        for (const { key, parts: group } of plan) {
+          // Skinned geometry is in its mesh's space at bind; static and rigid geometry is in the model's.
+          if (key >= 0 && rigid === null) { skipped += group.length; continue; }
+          for (const part of group) parts.push(impostorPart(part, materials[part.material], builtMaterials[part.material].uv.fold, images, warn, input.file));
+        }
+        if (skipped > 0) warn(`${input.file}: the impostor leaves out ${skipped} skinned part${skipped === 1 ? '' : 's'}`);
+        if (parts.length === 0) throw new GlbError(`${input.file}: impostor: the model has no static geometry to bake`);
+        const baked = bakeImpostor(parts, { grid, tile, kind });
+        const add = (rgba: Uint8Array, suffix: string, usage: 'impostorColor' | 'impostorNormal'): number => {
+          const index = images.add(new Uint8Array(encodePng({ width: baked.size, height: baked.size, rgba })), `${name}#${suffix}`, 'image/png', input.file, warn);
+          images.use(index, usage);
+          impostorGrid.set(index, grid);
+          return index;
+        };
+        impostor = {
+          kind, grid, tile, color: add(baked.color, 'impostor-color', 'impostorColor'), normal: add(baked.normal, 'impostor-normal', 'impostorNormal'),
+          center: baked.center, radius: baked.radius,
+        };
+      }
+
       // Images first used by this input.
       for (let i = imagesBefore; i < images.images.length; i++) {
         const img = images.images[i];
@@ -1027,6 +1066,8 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
             joint: (rigid ? rigid.nodeToJoint.get(node) : built[0].nodeToJoint.get(node)) as number,
           })),
         } : {}),
+        // Only when asked for, so other packs keep their bytes.
+        ...(impostor ? { impostor } : {}),
       });
       if (built.length > 1) warn(`${input.file}: has ${built.length} skins; the model lists only the first as its skeleton`);
       assets.push(stats);
@@ -1070,7 +1111,11 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       const needed = families.includes('bc') || given.length > 0 || leaveOut ? serves : [];
       if (needed.length === 0) continue;
       const make = families.includes('bc') ? needed.filter((f) => !given.some((v) => v.format === f)) : [];
-      const built = buildTextureVariants(img, make);
+      // An impostor atlas's chain stops while a tile is 4 texels and keeps its alpha-tested coverage.
+      const grid = impostorGrid.get(i);
+      const chain: MipChainBuilder | undefined = grid === undefined ? undefined
+        : (rgba, w, _h, srgb) => impostorMipChain(rgba, w, grid, img.usages.includes('impostorColor') ? IMPOSTOR_CUTOFF : 0, srgb);
+      const built = buildTextureVariants(img, make, chain);
       const stored = needed.flatMap((format) => {
         const v = given.find((g) => g.format === format) ?? built.variants.find((b) => b.format === format);
         return v === undefined ? [] : [{ ...v, given: given.includes(v as (typeof given)[number]) }];
@@ -1160,6 +1205,49 @@ export function buildPack(inputs: PackInput[], options: BuildOptions = {}): Pack
       sections: written.sections.map((s) => ({ name: s.name, kind: s.kind, rawLength: s.rawLength, length: s.length, codec: s.codec })),
       tocLength: written.tocLength,
       totalBytes: written.bytes.length,
+    },
+  };
+}
+
+/** The alpha an impostor is drawn alpha-tested at: its colour atlas's mips keep the coverage at it. */
+const IMPOSTOR_CUTOFF = 0.5;
+
+/** Base colour pixels of pack images, decoded once per image (PNG only; the packer reads no other format). */
+const decodedImages = new WeakMap<object, { width: number; height: number; rgba: Uint8Array } | null>();
+
+/**
+ * One packed part as the impostor bake reads it: positions, normals, uv0 as the reader places it (what the packer
+ * baked, then the material's fold), vertex colour, and its material with the base colour pixels.
+ */
+function impostorPart(
+  part: PartInput, material: TocMaterial, fold: readonly number[] | null, images: ImageTable, warn: (m: string) => void, file: string,
+): ImpostorPart {
+  const s = part.prim.streams;
+  let uvs: Float32Array | null = s.uv0;
+  if (uvs !== null && fold !== null) {
+    uvs = uvs.slice();
+    for (let v = 0; v < uvs.length; v += 2) { uvs[v] = uvs[v] * fold[0] + fold[2]; uvs[v + 1] = uvs[v + 1] * fold[1] + fold[3]; }
+  }
+  let texture: ImpostorPart['material']['baseColorTexture'] = null;
+  const ref = material.baseColorTexture;
+  if (ref !== null) {
+    const img = images.images[ref.texture];
+    if (!decodedImages.has(img)) {
+      let pixels: { width: number; height: number; rgba: Uint8Array } | null = null;
+      if (img.mimeType === 'image/png') {
+        try { pixels = decodePngPixels(img.bytes); } catch (e) { warn(`${file}: impostor: image '${img.name}' could not be decoded (${(e as Error).message}); baked with its material's factor`); }
+      } else {
+        warn(`${file}: impostor: image '${img.name}' is ${img.mimeType}, which the packer does not decode; baked with its material's factor`);
+      }
+      decodedImages.set(img, pixels);
+    }
+    texture = decodedImages.get(img) ?? null;
+  }
+  return {
+    positions: s.position, normals: s.normal, uvs, colors: s.color, indices: part.prim.indices,
+    material: {
+      baseColorFactor: material.baseColorFactor, baseColorTexture: texture, alphaMode: material.alphaMode,
+      alphaCutoff: material.alphaCutoff, doubleSided: material.doubleSided,
     },
   };
 }

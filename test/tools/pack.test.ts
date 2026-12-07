@@ -144,6 +144,20 @@ describe('tools/pack.ts', () => {
     assert.match(missing.stderr, /^error: reed\.glb: attribute 'twist' is selected, but no primitive has a _twist attribute$/m);
   });
 
+  test('--impostor bakes the input before it; a malformed or misplaced one is refused', async () => {
+    const r = run('hatch.glb', '--impostor', '4x16:hemisphere', '--out', 'impostor.bin');
+    assert.equal(r.status, 0, r.stderr);
+    const expected = buildPack([{ file: 'hatch.glb', bytes: glb, impostor: { grid: 4, tile: 16, kind: 'hemisphere' } }]);
+    assert.equal(Buffer.compare(await readFile(join(dir, 'impostor.bin')), Buffer.from(expected.bytes)), 0);
+    assert.equal(expected.toc.models[0].impostor?.kind, 'hemisphere');
+    const bad = run('hatch.glb', '--impostor', '4', '--out', 'x.bin');
+    assert.equal(bad.status, 2);
+    assert.match(bad.stderr, /--impostor needs <grid>x<tile>\[:hemisphere\], such as 8x64, got 4/);
+    const early = run('--impostor', '4x16', 'hatch.glb', '--out', 'x.bin');
+    assert.equal(early.status, 2);
+    assert.match(early.stderr, /--impostor 4x16 comes before any input; put it after the \.glb it bakes/);
+  });
+
   test('--compress bc stores block-compressed variants beside the images; --no-image-fallback leaves out what they replace', async () => {
     const r = run('tile.glb', '--out', 'tile.bin', '--compress', 'bc', '--stats');
     assert.equal(r.status, 0, r.stderr);

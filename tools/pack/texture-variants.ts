@@ -13,7 +13,7 @@
 
 import type { TextureBlockFormat, TextureUsage } from '../../src/asset/pack-format.ts';
 import { encodeBc5, encodeBc7 } from './bc.ts';
-import { mipChain } from './mips.ts';
+import { mipChain, type MipLevel } from './mips.ts';
 import { decodePngPixels } from './png-pixels.ts';
 
 /** A family of block formats the packer can make: 'bc' is BC7 and BC5, which desktop GPUs sample. */
@@ -34,8 +34,9 @@ export interface TextureVariantResult {
   readonly skipped: string | null;
 }
 
-const SRGB: readonly TextureUsage[] = ['baseColor', 'emissive', 'specular', 'specularColor'];
-const LINEAR: readonly TextureUsage[] = ['occlusion', 'metallicRoughness', 'transmission', 'thickness', 'clearcoat', 'clearcoatRoughness'];
+const SRGB: readonly TextureUsage[] = ['baseColor', 'emissive', 'specular', 'specularColor', 'impostorColor'];
+// An impostor's normal atlas keeps its four channels (normal, depth, coverage): BC7, not BC5.
+const LINEAR: readonly TextureUsage[] = ['occlusion', 'metallicRoughness', 'transmission', 'thickness', 'clearcoat', 'clearcoatRoughness', 'impostorNormal'];
 
 /** The formats of `families` that serve an image used as `usages`. */
 export function neededFormats(usages: readonly TextureUsage[], families: readonly TextureCompressionName[]): TextureBlockFormat[] {
@@ -47,10 +48,14 @@ export function neededFormats(usages: readonly TextureUsage[], families: readonl
   return out;
 }
 
+/** Makes the mip chain of a variant: mipChain's by default; an impostor atlas has its own (impostor.ts impostorMipChain). */
+export type MipChainBuilder = (rgba: Uint8Array, width: number, height: number, srgb: boolean) => MipLevel[];
+
 /** Variants of an encoded image in `formats`, or why it gets none. */
 export function buildTextureVariants(
   image: { readonly bytes: Uint8Array; readonly mimeType: string; readonly width: number; readonly height: number },
   formats: readonly TextureBlockFormat[],
+  chainOf: MipChainBuilder = mipChain,
 ): TextureVariantResult {
   if (formats.length === 0) return { variants: [], skipped: null };
   if (image.mimeType !== 'image/png') {
@@ -66,7 +71,7 @@ export function buildTextureVariants(
     return { variants: [], skipped: (e as Error).message };
   }
   const variants = formats.map((format): BuiltVariant => {
-    const chain = mipChain(pixels.rgba, pixels.width, pixels.height, format === 'bc7-rgba-unorm-srgb');
+    const chain = chainOf(pixels.rgba, pixels.width, pixels.height, format === 'bc7-rgba-unorm-srgb');
     const encode = format === 'bc5-rg-unorm' ? encodeBc5 : encodeBc7;
     return { format, width: pixels.width, height: pixels.height, levels: chain.map((l) => encode(l.rgba, l.width, l.height)) };
   });

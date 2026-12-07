@@ -25,7 +25,7 @@ For packing and loading workflows, see [Assets and packs](../guides/assets-and-p
 | Entry | Contents |
 | --- | --- |
 | `sections` | `name`, `kind`, `offset`, `length`, `rawLength`, `codec`, `crc32` |
-| `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds, optional `nodes` (selected nodes in selection order: `name`, glTF `source` index and `joint` in the model's skeleton; an entry's position is its model-local id), optional `lines` (points and lines: `name`, `kind` `points`, `segments` or `strip`, `vertexCount`, a `vertices` section of float32 positions, one of float32 linear colours or −1, an `indices` section of uint32 indices or −1 with `indexCount`, and bounds) |
+| `models` | Per packed GLB: mesh indices, materials, skeleton index, clip indices, bounds, optional `nodes` (selected nodes in selection order: `name`, glTF `source` index and `joint` in the model's skeleton; an entry's position is its model-local id), optional `lines` (points and lines: `name`, `kind` `points`, `segments` or `strip`, `vertexCount`, a `vertices` section of float32 positions, one of float32 linear colours or −1, an `indices` section of uint32 indices or −1 with `indexCount`, and bounds), optional `impostor` ([below](#impostors)) |
 | `meshes` | Vertex/index section indices, `submeshes`, source primitive `parts`, quantization bounds (`aabbMin`/`Max`, `uvMin`/`Max`), tight `boundsMin`/`Max`, optional `vertexColors`, `morph` metadata and `attributes` (below) |
 | `materials` | PBR factors, texture references, samplers, `KHR_texture_transform`, optional `unlit`, `specular`, `ior`, `glass`, `clearcoat` ([below](#clear-coat)), and `animatedUv` |
 | `textures` | Content-deduplicated encoded PNG/JPEG/WebP images tagged by usage (`srgb` vs `linear`), with optional block-compressed `variants` ([below](#texture-variants)); `section` is −1 for a texture packed without its image |
@@ -76,6 +76,20 @@ A material with `KHR_materials_clearcoat` carries `clearcoat`. The packer writes
 | `normalScale` | `clearcoatNormalTexture.scale` (1 when absent) |
 
 Its images carry the usages `clearcoat`, `clearcoatRoughness`, and `clearcoatNormal`, all linear. The engine's reader keeps the coat in the TOC but does not draw it yet: loading warns, and the material is drawn without it. Readers from before the coat ignore the `clearcoat` field, but they reject a pack whose textures carry any of the three usages. A coat with only factors loads in them, and one with textures does not.
+
+## Impostors
+
+A model packed with `--impostor <grid>x<tile>` carries `impostor`, the model drawn from `grid × grid` directions into two atlases of `grid · tile` texels a side, for its distant level. The packer writes it only when asked, so other packs keep their bytes.
+
+| Field | Contents |
+| --- | --- |
+| `kind` | `sphere`: tile (i, j) is the model seen from the direction octahedral-decoded at ((i + 0.5) / grid, (j + 0.5) / grid). `hemisphere`: the same grid hemi-octahedral, with +y up, above the horizon only |
+| `grid`, `tile` | Tiles along a side (1–64) and texels along a tile's side (4–512) |
+| `color` | The colour atlas, a texture with usage `impostorColor` (sRGB): base colour times the factor times the vertex colour, with straight coverage in alpha |
+| `normal` | The normal atlas, usage `impostorNormal` (linear): the model-frame normal octahedral in RG, depth toward the viewer over the sphere's diameter in B, and coverage in A |
+| `center`, `radius` | The model's bounding sphere. Each tile is an orthographic view fitted to it |
+
+A tile's camera looks along −d, where d is the tile's direction. Its right is the world's +y crossed with d (with +z in place of +y when d is vertical), and its up is d crossed with right. Uncovered texels take the colour and normal of the covered ones nearest them, so filtering pulls in no dark fringe. With `--compress bc`, both atlases get BC7 variants whose mip chains stop while a tile is still 4 texels, so no level mixes tiles. The colour chain keeps each tile's coverage at alpha 0.5 at every level. The image fallback is mipmapped by the engine as any image is. Readers from before impostors ignore the field, but they reject a pack whose textures carry the two impostor usages.
 
 ## Inspecting a pack
 

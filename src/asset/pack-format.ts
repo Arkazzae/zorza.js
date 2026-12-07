@@ -475,6 +475,11 @@ export interface TocModel {
   nodes?: TocModelNode[];
   /** The model's points and lines (glTF primitive modes 0 to 3), each a set the game draws. Absent when it has none. */
   lines?: TocLines[];
+  /**
+   * The model baked as an impostor for its distant level (tools/pack/impostor.ts, PackInput.impostor): written only
+   * for a model the pack author asked one for, so other packs keep their bytes.
+   */
+  impostor?: TocImpostor;
 }
 
 /**
@@ -497,6 +502,23 @@ export interface TocLines {
   indexCount: number;
   boundsMin: Vec3;
   boundsMax: Vec3;
+}
+
+/**
+ * A baked impostor (TocModel.impostor): `grid` × `grid` tiles of `tile` texels, tile (i, j) the model seen from the
+ * direction (hemi-)octahedral-decoded at ((i + 0.5) / grid, (j + 0.5) / grid) in the model's frame, an orthographic
+ * view fitted to the sphere (center, radius). The colour atlas (usage impostorColor, sRGB, straight coverage in alpha)
+ * and the normal atlas (impostorNormal, linear: the model-frame normal octahedral in rg, depth toward the viewer over
+ * the sphere's diameter in b, coverage in a) are textures of the pack.
+ */
+export interface TocImpostor {
+  kind: 'sphere' | 'hemisphere';
+  grid: number;
+  tile: number;
+  color: number;
+  normal: number;
+  center: Vec3;
+  radius: number;
 }
 
 /** A selected node of a model (TocModel.nodes). */
@@ -657,11 +679,12 @@ export interface TocMorph {
  */
 export type TextureUsage =
   | 'baseColor' | 'normal' | 'occlusion' | 'metallicRoughness' | 'emissive' | 'specular' | 'specularColor' | 'transmission' | 'thickness'
-  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal';
+  | 'clearcoat' | 'clearcoatRoughness' | 'clearcoatNormal'
+  | 'impostorColor' | 'impostorNormal';
 /** Every TextureUsage, in the order of the type. */
 export const TEXTURE_USAGES: readonly TextureUsage[] = [
   'baseColor', 'normal', 'occlusion', 'metallicRoughness', 'emissive', 'specular', 'specularColor', 'transmission', 'thickness',
-  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal',
+  'clearcoat', 'clearcoatRoughness', 'clearcoatNormal', 'impostorColor', 'impostorNormal',
 ];
 export type TextureColorSpace = 'srgb' | 'linear' | 'both';
 export type TextureMimeType = 'image/png' | 'image/jpeg' | 'image/webp';
@@ -1345,6 +1368,20 @@ export function validatePackToc(value: unknown, tocEnd: number): PackToc {
     idxOrNone(m.skeleton, `${p}.skeleton`, skeletons.length);
     vec(m.boundsMin, `${p}.boundsMin`, 3);
     vec(m.boundsMax, `${p}.boundsMax`, 3);
+    if (m.impostor !== undefined) {
+      const pi = `${p}.impostor`, im = obj(m.impostor, pi);
+      oneOf(im.kind, `${pi}.kind`, ['sphere', 'hemisphere'] as const);
+      int(im.grid, `${pi}.grid`, 1, 64);
+      const tile = int(im.tile, `${pi}.tile`, 4, 512);
+      if ((tile & (tile - 1)) !== 0) fail(`${pi}.tile`, `${tile} is not a power of two`);
+      for (const [key, usage] of [['color', 'impostorColor'], ['normal', 'impostorNormal']] as const) {
+        const t = int(im[key], `${pi}.${key}`, 0, textures.length - 1);
+        const used = (textures[t] as { usages?: unknown })?.usages;
+        if (!Array.isArray(used) || !used.includes(usage)) fail(`${pi}.${key}`, `texture ${t} is not used as ${usage}`);
+      }
+      vec(im.center, `${pi}.center`, 3);
+      if (!(fin(im.radius, `${pi}.radius`) > 0)) fail(`${pi}.radius`, 'expected a positive radius');
+    }
   }
 
   for (let i = 0; i < meshes.length; i++) {
