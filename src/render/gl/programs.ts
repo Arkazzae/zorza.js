@@ -28,7 +28,7 @@ import {
 } from '../materials.ts';
 import { BASE_VARIANTS, variantHook, variantWord, type FeatureTable } from '../forward-variants.ts';
 import { createHookRegistry, type HookDef, type HookRegistry } from '../hooks.ts';
-import { hookForwardGlsl } from './hooks.ts';
+import { hookDepthGlsl, hookForwardGlsl } from './hooks.ts';
 import { glVertexLayout, type GlVertexLayout } from './vertex.ts';
 
 /** Uniform block binding of the frame uniform. */
@@ -70,6 +70,8 @@ export interface GlDepthProgram {
   readonly stretchBase: WebGLUniformLocation | null;
   readonly baseVertex: WebGLUniformLocation | null;
   readonly viewProj: WebGLUniformLocation;
+  /** A casting vertex hook's time and material stride (gl/hooks.ts hookDepthGlsl), else null. */
+  readonly hook: WebGLUniformLocation | null;
 }
 
 /** A particle program (src/fx/particles-gl.ts) and its per-draw uniform. */
@@ -178,8 +180,15 @@ function bindSamplers(gl: WebGL2RenderingContext, program: WebGLProgram): void {
   }
 }
 
-function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions): StartedProgram {
-  return startProgram(p.gl, `shadow depth ${depthKey(o)}`, shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), shadowDepthFragmentGlsl(o));
+/** A depth program's key: depthKey's bits, and above them the id of the vertex hook its casters run (else 0). */
+function depthProgramKey(o: ShadowDepthGlslOptions, hook: HookDef | null): number {
+  return depthKey(o) + (hook !== null ? hook.id * 2 ** 32 : 0);
+}
+
+function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions, hook: HookDef | null): StartedProgram {
+  const vertex = shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), fragment = shadowDepthFragmentGlsl(o);
+  const texts = hook !== null ? hookDepthGlsl(vertex, fragment, hook) : { vertex, fragment };
+  return startProgram(p.gl, `shadow depth ${depthKey(o)}${hook !== null ? ` hook ${hook.name}` : ''}`, texts.vertex, texts.fragment);
 }
 
 /** A program's key: forwardKey's bits, and the hook's id above them (hooks.ts HookDef.id; 0 without one). */
@@ -205,6 +214,7 @@ function finishDepth(p: GlPrograms, s: StartedProgram): GlDepthProgram {
     stretchBase: gl.getUniformLocation(program, 'stretchBase'),
     baseVertex: gl.getUniformLocation(program, 'baseVertex'),
     viewProj: gl.getUniformLocation(program, 'shadowViewProj') ?? fail(`${label}: the program has no shadowViewProj uniform`),
+    hook: gl.getUniformLocation(program, 'shadowHook'),
   };
 }
 
@@ -240,6 +250,8 @@ interface VariantPlan {
   readonly depth: ShadowDepthGlslOptions | null;
   /** The hook a custom variant names (forward-variants.ts variantHook), else null. */
   readonly hook: HookDef | null;
+  /** The vertex hook its casters run in the depth pass (a hook with castShadows), else null. */
+  readonly depthHook: HookDef | null;
 }
 
 function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string, custom: boolean): VariantPlan {
@@ -253,7 +265,11 @@ function planVariant(p: GlPrograms, features: FeatureTable, variant: number, whe
   // A custom variant's hook (forward-variants.ts customIndex), registered by the scene that named it (gl/scene.ts).
   const hookId = variantHook(features, variant);
   const hook = hookId !== 0 ? p.hooks.list[hookId] ?? fail(`${where}: hook ${hookId} is not registered`) : null;
-  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom), depth, hook };
+  // A hooked material casts only with castShadows (materials.ts noCastOf keeps its items out of the depth pass): no
+  // depth program otherwise. One that casts runs its vertex function there too; a surface function does not reach it.
+  const casts = depth !== null && (hook === null || hook.castShadows);
+  const depthHook = casts && hook !== null && hook.vertex ? hook : null;
+  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha, custom), depth: casts ? depth : null, hook, depthHook };
 }
 
 /**
@@ -274,10 +290,10 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   }
   let depth: GlDepthProgram | null = null;
   if (plan.depth !== null) {
-    const dk = depthKey(plan.depth);
+    const dk = depthProgramKey(plan.depth, plan.depthHook);
     depth = p.depth.get(dk) ?? null;
     if (depth === null) {
-      depth = finishDepth(p, startDepth(p, plan.depth));
+      depth = finishDepth(p, startDepth(p, plan.depth, plan.depthHook));
       p.depth.set(dk, depth);
     }
   }
@@ -324,10 +340,10 @@ export function startVariants(
         batch.forward.push({ key, started: startForward(p, plan.forward, plan.hook) });
       }
       if (plan.depth === null) continue;
-      const dk = depthKey(plan.depth);
+      const dk = depthProgramKey(plan.depth, plan.depthHook);
       if (!p.depth.has(dk) && !depthKeys.has(dk)) {
         depthKeys.add(dk);
-        batch.depth.push({ key: dk, started: startDepth(p, plan.depth) });
+        batch.depth.push({ key: dk, started: startDepth(p, plan.depth, plan.depthHook) });
       }
     }
     if (glassMip && p.glassMip === null) batch.glassMip = startProgram(p.gl, 'glass mip', OUTPUT_VERTEX_GLSL, GLASS_MIP_FRAGMENT_GLSL);

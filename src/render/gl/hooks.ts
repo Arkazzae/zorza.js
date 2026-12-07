@@ -3,22 +3,27 @@
 // composed in at fixed anchors, as hooks.ts hookForwardWgsl composes the WGSL. Each anchor must occur as often as
 // expected, or composing throws, so a change to the forward text cannot drop a hook silently.
 //
-// So far a hook's surface function, with the frame's time, the instance's user values and the material's parameters:
-// the user values reach the fragment stage as a flat varying, the parameters are read from the material's hook block
-// (region REGION_HOOK, as hooks.ts hookParamsOf reads it), and the surface is replaced right after sampleSurface (before
-// a mask's alpha test or a blend's premultiply), roughness and metallic kept in range as sampleSurface keeps them. The hook's names that
-// the engine's text declares too take a suffix in the translation (hookGlslNames `reserved`).
+// So far a hook's vertex and surface functions, with the frame's time, the instance's user values and the material's
+// parameters, read from its hook block (region REGION_HOOK, as hooks.ts hookParamsOf reads it). The vertex hook moves
+// the position and turns the frame between skinning and finishVertex, and in the depth programs of a hook that casts
+// shadows (hookDepthGlsl), whose time and material stride come in the shadowHook uniform (shadow-views.ts `animated`).
+// The user values reach the fragment stage as a flat varying, and the surface is replaced right after sampleSurface
+// (before a mask's alpha test or a blend's premultiply), roughness and metallic kept in range as sampleSurface keeps
+// them. The hook's names the engine's text uses too take a suffix in the translation (hookGlslNames `reserved`).
 
 import { fail } from '../../core/assert.ts';
 import { MIN_ROUGHNESS } from '../brdf.ts';
 import type { HookDef } from '../hooks.ts';
-import { REGION_HOOK } from '../material-layout.ts';
-import { GL_IDS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR } from '../../../shaders/gl/forward.glsl.ts';
+import { MaterialStruct, REGION_HOOK } from '../material-layout.ts';
+import { glslStruct, glslTableReader } from '../struct-layout.ts';
+import {
+  GL_IDS_ANCHOR, GL_SURFACE_ANCHOR, GL_VARYING_ANCHOR, GL_VERTEX_HOOK_ANCHOR, GL_VERTEX_MAIN_ANCHOR,
+} from '../../../shaders/gl/forward.glsl.ts';
+import { GL_DEPTH_HOOK_ANCHOR, GL_DEPTH_MAIN_ANCHOR } from '../../../shaders/gl/shadow.glsl.ts';
 import { hookGlslNames } from './wgsl-glsl.ts';
 
 /** What WebGL 2 draws of a hook so far, as words for a refusal, or null when it draws all of it. */
 export function glHookProblem(def: Pick<HookDef, 'vertex' | 'params' | 'attributes' | 'textures' | 'instance'>): string | null {
-  if (def.vertex) return 'a vertex function';
   if (def.attributes.length > 0) return 'vertex attributes';
   if (def.textures.length > 0) return 'textures';
   if (def.instance.length > 0) return 'instance fields';
@@ -58,14 +63,47 @@ HookParams hookParamsOf(uint material, uint stride) {
 `;
 }
 
+/** The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each), in a vertex stage. */
+const USER = 'uintBitsToFloat(uvec3(f.inst.pad0, f.inst.pad1, f.inst.pad2))';
+
+/** A vertex stage's reads of the material table, for a vertex hook with parameters (the fragment stage has them). */
+const VERTEX_MATERIALS = `${glslStruct(MaterialStruct)}
+uniform highp sampler2D materials;
+${glslTableReader(MaterialStruct, 'readMaterial', 'materials', 'float')}`;
+
+/**
+ * A vertex stage with the vertex hook's text before its entry, `apply` (the call) at `anchor`, and the material table's
+ * reads for its parameters. `time` and `stride` are the expressions of the frame's time and the material stride.
+ */
+function withVertexHook(text: string, def: HookDef, main: string, anchor: string, apply: (vertex: string, params: string) => string, time: string, stride: string, what: string): string {
+  const head = def.params.length > 0 ? `${VERTEX_MATERIALS}\n` : '';
+  const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(text + head) });
+  const params = def.params.length > 0 ? `, hookParamsOf(f.inst.material, ${stride})` : '';
+  let v = replaceOnce(text, main, `\n${head}// ---- hook ${def.name}\n${hook.text}${paramsGlsl(def)}${main}`, `${what} entry`);
+  v = replaceOnce(v, anchor, `${apply(hook.name('vertex'), `VertexHookIn(local, hn, ht, a_uv.xy, ${time}, ${USER}${params})`)}${anchor}`, what);
+  return v;
+}
+
 /** A forward program's vertex and fragment texts with the hook composed in (forward.glsl.ts's, without it). */
 export function hookForwardGlsl(vertex: string, fragment: string, def: HookDef): { vertex: string; fragment: string } {
   const problem = glHookProblem(def);
   if (problem !== null) fail(`hook '${def.name}' has ${problem}, which the WebGL 2 renderer does not draw yet`);
-  if (!def.surface) return { vertex, fragment };
-  // The user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each) as a flat varying of their own.
-  let v = replaceOnce(vertex, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\nflat out vec3 v_hookUser;`, 'the vertex varyings');
-  v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = uintBitsToFloat(uvec3(f.inst.pad0, f.inst.pad1, f.inst.pad2));`, 'the vertex stage');
+  let v = vertex;
+  if (def.vertex) {
+    // hooks.ts hookVertexApply: model space after skinning, before finishVertex.
+    v = withVertexHook(v, def, GL_VERTEX_MAIN_ANCHOR, GL_VERTEX_HOOK_ANCHOR, (fn, input) => `  {
+    vec3 hn = n, ht = t;
+    VertexHookOut hooked = ${fn}(${input});
+    local = hooked.position;
+    n = hooked.normal;
+    t = hooked.tangent;
+  }
+`, 'frame.time.x', 'frame.counts.w', 'the forward vertex stage');
+  }
+  if (!def.surface) return { vertex: v, fragment };
+  // The user values as a flat varying of their own.
+  v = replaceOnce(v, GL_VARYING_ANCHOR('out'), `${GL_VARYING_ANCHOR('out')}\nflat out vec3 v_hookUser;`, 'the vertex varyings');
+  v = replaceOnce(v, GL_IDS_ANCHOR, `${GL_IDS_ANCHOR}\n  v_hookUser = ${USER};`, 'the vertex stage');
   let fr = replaceOnce(fragment, GL_VARYING_ANCHOR('in'), `${GL_VARYING_ANCHOR('in')}\nflat in vec3 v_hookUser;`, 'the fragment varyings');
   const hook = hookGlslNames(def.module, { environment: true, reserved: glslIdentifiers(fr) });
   const surface = hook.name('surface');
@@ -88,4 +126,25 @@ Surface hookSurfaceApply(Surface s0) {
 `;
   fr = replaceOnce(fr, GL_SURFACE_ANCHOR, `${glue}\nvoid main() {\n  Surface s = hookSurfaceApply(sampleSurface(gl_FrontFacing));`, 'the fragment entry');
   return { vertex: v, fragment: fr };
+}
+
+/**
+ * A depth program's vertex and fragment texts with a casting vertex hook composed in (hooks.ts hookDepthWgsl): the
+ * normal frame decoded as the forward stage decodes it, skinned, and handed to the hook, whose position is projected.
+ * The time and the material stride come in the shadowHook uniform. A surface hook does not reach the depth pass.
+ */
+export function hookDepthGlsl(vertex: string, fragment: string, def: HookDef): { vertex: string; fragment: string } {
+  if (!def.vertex) return { vertex, fragment };
+  const v = withVertexHook(vertex, def, GL_DEPTH_MAIN_ANCHOR, GL_DEPTH_HOOK_ANCHOR, (fn, input) => `  {
+    vec3 hn = octDecode(a_normalTangent.xy), ht = octDecode(a_normalTangent.zw);
+#ifdef SKINNED
+    mat3 hs = mat3(r0.xyz, r1.xyz, r2.xyz);
+    hn = hn * hs;
+    ht = ht * hs;
+#endif
+    local = ${fn}(${input}).position;
+  }
+`, 'shadowHook.x', 'uint(shadowHook.y)', 'the depth vertex stage');
+  // x the frame's time, y the material stride (shadow-views.ts writes them into WebGPU's view uniform).
+  return { vertex: v.replace('uniform mat4 shadowViewProj;', 'uniform mat4 shadowViewProj;\nuniform vec4 shadowHook;'), fragment };
 }

@@ -146,11 +146,14 @@ test('what slice 1 does not draw is refused at createScene, naming the material 
   }
 });
 
-test('WebGL 2 does not draw vertex hooks yet and says so', async () => {
+test('WebGL 2 draws a casting vertex hook; what it does not draw yet fails at load, naming the hook', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', fixedDt: 1 / 60 });
   try {
-    await assert.rejects(engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] }), /createScene: hook 'sway' has a vertex function, which the WebGL 2 renderer does not draw yet/);
+    // test/render/gl-hooks.test.ts follows the composition; here only the build.
+    (await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] })).destroy();
+    const wear: HookDesc = { name: 'wear', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.w; return o; }', attributes: { w: 'f32' } };
+    await assert.rejects(engine.createScene(content({ hook: 'wear' }), { hooks: [wear] }), /createScene: hook 'wear' has vertex attributes, which the WebGL 2 renderer does not draw yet/);
   } finally {
     engine.destroy();
   }

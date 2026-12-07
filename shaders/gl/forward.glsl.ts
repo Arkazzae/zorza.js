@@ -103,6 +103,9 @@ export interface ForwardGlslOptions {
 export const GL_VARYING_ANCHOR = (q: 'in' | 'out'): string => `flat ${q} uvec4 v_ids;      // x material slot, y flags, z light mask`;
 export const GL_IDS_ANCHOR: string = '  v_ids = uvec4(f.inst.material, f.inst.flags, f.inst.lightMask, 0u);';
 export const GL_SURFACE_ANCHOR: string = '\nvoid main() {\n  Surface s = sampleSurface(gl_FrontFacing);';
+/** The vertex stage's entry (a vertex hook's text goes before it) and its line after skinning (the hook goes there). */
+export const GL_VERTEX_MAIN_ANCHOR: string = '\nvoid main() {\n  Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));';
+export const GL_VERTEX_HOOK_ANCHOR: string = '  // forward.wgsl.ts finishVertex.\n';
 
 /** The vertex input location of the secondary UV stream (after the layout tables' five; vertex.ts points it). */
 export const SECONDARY_UV_LOCATION = 5;

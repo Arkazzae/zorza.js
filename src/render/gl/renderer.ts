@@ -20,7 +20,7 @@
 // Without EXT_color_buffer_float, and under knobs.opaqueColor 'previous', glass is the blended fallback, which no
 // frame splits for (GlSceneHost.glassFallback). Particles (src/fx/particles-gl.ts, through GlRenderScene.effects)
 // draw after the blended items; a soft one in view splits the frame for part A's depth (fitOpaqueDepth). Not drawn
-// yet, and refused or reported instead of drawn wrongly: hooks beyond a surface function (gl/hooks.ts) and scene edits;
+// yet, and refused or reported instead of drawn wrongly: hooks that read attributes, textures or instance fields (gl/hooks.ts) and scene edits;
 // without EXT_color_buffer_float also custom environments and display-space fog, and depth of field, bloom and auto
 // exposure, each post setting reported once when a game turns it on.
 
@@ -625,6 +625,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
               gl.useProgram(depth.program);
               gl.uniformMatrix4fv(depth.viewProj, false, viewProj);
               if (depth.stretchBase !== null) gl.uniform1ui(depth.stretchBase, stretchBase);
+              // A casting vertex hook's time and material stride (gl/hooks.ts hookDepthGlsl; WebGPU's view uniform).
+              if (depth.hook !== null) gl.uniform4f(depth.hook, frame[F_TIME], scene.materials.count, 0, 0);
               first = -1;
               programBase = -1;
             }

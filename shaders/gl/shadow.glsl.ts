@@ -16,6 +16,10 @@ import { CLIP_GLSL, GLSL_HEADER, TABLE_GLSL, VECTOR_GLSL } from './common.glsl.t
 import { FETCH_DECLARATIONS_GLSL, FETCH_GLSL } from './forward.glsl.ts';
 import { MORPH_DECLARATIONS_GLSL, MORPH_POSITION_GLSL } from './morph.glsl.ts';
 
+/** Where src/render/gl/hooks.ts composes a casting vertex hook: before the entry, and after skinning. */
+export const GL_DEPTH_MAIN_ANCHOR: string = '\nvoid main() {\n  Fetched f = fetchInstance(firstInstance + uint(gl_InstanceID));';
+export const GL_DEPTH_HOOK_ANCHOR: string = '  // shadow.wgsl.ts depthVertex.\n';
+
 /** What a depth program is specialised for. */
 export interface ShadowDepthGlslOptions {
   readonly skinned: boolean;

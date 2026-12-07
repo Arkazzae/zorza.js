@@ -63,9 +63,6 @@ test('webgl2 surface hook: composed after sampleSurface, user values as a flat v
 test('webgl2 hooks: what WebGL 2 does not draw of a hook yet fails at load, naming the hook', async () => {
   const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
   const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
-  const vertex = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }';
-  await assert.rejects(engine.createScene(content('lift'), { hooks: [{ name: 'lift', wgsl: vertex, maxDisplacement: 0 }] }),
-    /createScene: hook 'lift' has a vertex function, which the WebGL 2 renderer does not draw yet/);
   const attributes = 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.attributes.w; return o; }';
   await assert.rejects(engine.createScene(content('wear'), { hooks: [{ name: 'wear', wgsl: attributes, attributes: { w: 'f32' } }] }),
     /createScene: hook 'wear' has vertex attributes, which the WebGL 2 renderer does not draw yet/);
@@ -96,4 +93,47 @@ test('webgl2 hook parameters: a surface hook reads its material\'s block of regi
   assert.ok(fake.named('texSubImage2D').length >= 1, 'the material table updated');
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 vertex hook: composed after skinning in the forward stage and, when it casts, in the depth programs, whose views redraw each frame', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 2, 5, 0, 0, 0);
+  const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.params.k * v.time, 0.0), v.normal, v.tangent); }';
+  const c = content('lift');
+  const scene = await engine.createScene({
+    ...c, materials: [c.materials![0], { name: 'hooked', hook: 'lift', hookParams: { k: 0.5 } }],
+    lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1, castShadows: true }],
+  },
+    { hooks: [{ name: 'lift', wgsl: lift, maxDisplacement: 2, castShadows: true, params: { k: 'f32' } }] });
+  const sources = fake.named('shaderSource').map(x => x[2] as string);
+  const forward = sources.find(t => t.includes('VertexHookOut hooked = vertex(VertexHookIn(local, hn, ht, a_uv.xy, frame.time.x,'));
+  assert.ok(forward !== undefined, 'the forward vertex stage calls the hook');
+  assert.ok(forward.indexOf('local = hooked.position;') < forward.indexOf('vec3 world = f.ps.xyz + quatRotate(f.q, local * f.ps.w);'));
+  assert.ok(forward.includes('hookParamsOf(f.inst.material, frame.counts.w)') && forward.includes('uniform highp sampler2D materials;'));
+  const depth = sources.find(t => t.includes('uniform vec4 shadowHook;'));
+  assert.ok(depth !== undefined && depth.includes('shadowHook.x') && depth.includes('hookParamsOf(f.inst.material, uint(shadowHook.y))'), 'the depth stage');
+  // The culling bounds grew by the hook's maxDisplacement.
+  assert.equal((scene.internal as unknown as { boundsPad: number }).boundsPad, 2);
+  // Each frame redraws the shadow views (the casters move with time) and sets the time on the hooked depth program.
+  for (const time of [16, 32]) {
+    fake.calls.length = 0;
+    engine.frame(scene, camera, time);
+    assert.ok(engine.stats.shadowViewsUpdated > 0, `frame ${time}: views redrawn`);
+    assert.ok(fake.named('uniform4f').length > 0, `frame ${time}: the hook's time and stride`);
+  }
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});
+
+test('webgl2 hooked material that casts no shadow links no depth program', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60 });
+  const lift = 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position, v.normal, v.tangent); }';
+  await engine.createScene(content('still'), { hooks: [{ name: 'still', wgsl: lift, maxDisplacement: 0 }] });
+  const sources = fake.named('shaderSource').map(x => x[2] as string);
+  assert.ok(sources.some(t => t.includes('VertexHookOut hooked = vertex(')), 'the forward stage runs it');
+  assert.ok(!sources.some(t => t.includes('uniform vec4 shadowHook;')), 'no hooked depth program');
+  engine.destroy();
 });

@@ -629,16 +629,13 @@ async function main(): Promise<void> {
   (globalThis as unknown as { __zorza: { stats: Record<string, unknown> } }).__zorza.stats.skipped = skipped;
   (globalThis as unknown as { __zorza: { stats: Record<string, unknown> } }).__zorza.stats.ran = ran;
   // Materials that differ only in their hook values batch: two dynamic flags, one on each, are one draw of the dynamic
-  // list, as two flags of one material without a hook are (a vertex hook with parameters: WebGPU only so far).
-  if (GL) skipped.push('hook values batch');
+  // list, as two flags of one material without a hook are.
   const pair = { lift: [0, 1, 0] };
-  if (!GL) {
-    await render('medium', content({ hook: 'lift', hookParams: { ...pair, k: 0 } }, { y: 0 }, { hook: 'lift', hookParams: { ...pair, k: 0.25 } }),
-      { hooks: [lift('lift')] }, () => 0, { y: 0 }, undefined, { material: 1, also: 2 });
-    const hookedPair = dynamicDraws;
-    await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 }, undefined, { material: 1, also: 1 });
-    check('two materials that differ only in hook values draw as one', hookedPair === dynamicDraws, { hooked: hookedPair, plain: dynamicDraws });
-  }
+  await render('medium', content({ hook: 'lift', hookParams: { ...pair, k: 0 } }, { y: 0 }, { hook: 'lift', hookParams: { ...pair, k: 0.25 } }),
+    { hooks: [lift('lift')] }, () => 0, { y: 0 }, undefined, { material: 1, also: 2 });
+  const hookedPair = dynamicDraws;
+  await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 }, undefined, { material: 1, also: 1 });
+  check('two materials that differ only in hook values draw as one', hookedPair === dynamicDraws, { hooked: hookedPair, plain: dynamicDraws });
   // The checks would pass on frames that never show a hooked flag: the flag, its colour and its shadow must be in view.
   const none = await render('medium', content({}, { y: 0 }), {}, () => 0, { y: 0 });
   const moved = await render('medium', content({}, { y: 0.5 }), {}, () => 0.5, { y: 0 });

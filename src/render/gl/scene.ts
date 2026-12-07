@@ -170,6 +170,8 @@ export interface GlRenderScene {
   readonly environment: GlEnvironmentBinding;
   /** Its points and lines (SceneOptions.lines), else null: their programs are linked while it loads. */
   readonly lines: GlLineRenderer | null;
+  /** What the build padded every mesh's culling bounds by for its vertex hooks; a mesh an edit adds takes it too. */
+  readonly boundsPad: number;
   /** A blended material is glass: its items in view split the frame too (dynamic-draws.ts blendedGlassVisible). */
   readonly hasBlendedGlass: boolean;
   /** By material, 1 for rough glass: a frame with one in view builds opaqueColor's mip chain. Null without any. */
@@ -216,6 +218,16 @@ function checkHookedGeometry(content: ResolvedContent, hookOf: Uint8Array, twins
   };
   for (const [i, m] of content.meshes.entries()) for (const sm of m.submeshes) check(i, sm.material, `mesh ${i} (${m.name})`);
   for (const [i, s] of content.statics.entries()) for (const k of s.materials?.keys() ?? []) check(s.mesh, s.materials![k], `static ${i}`);
+}
+
+/** Grows every mesh's culling bounds by `pad`: sphere, radius about the origin and box (renderer.ts padMeshBounds). */
+function padMeshBounds(arena: Pick<MeshArena, 'bounds' | 'cullRadius' | 'aabbs'>, pad: number): void {
+  if (!(pad > 0)) return;
+  for (let i = 0; i < arena.cullRadius.length; i++) {
+    arena.bounds[i * 4 + 3] += pad;
+    arena.cullRadius[i] += pad;
+    for (let k = 0; k < 3; k++) { arena.aabbs[i * 6 + k] -= pad; arena.aabbs[i * 6 + 3 + k] += pad; }
+  }
 }
 
 /**
@@ -521,6 +533,11 @@ async function fillGlScene(
     return b;
   });
   const arena: MeshArena<GlBuffer> = { ...data.tables, vertexBuffers, indexBuffers };
+  // A vertex hook moves vertices up to its maxDisplacement: every mesh's culling bounds grow by the largest of the
+  // scene's that its materials use, as on WebGPU (renderer.ts padMeshBounds).
+  const used = host.programs.hooks.list.filter((h): h is HookDef => h !== null && hookMap.get(h.name) === h && materials.hookOf!.includes(h.id));
+  const boundsPad = Math.max(0, ...used.filter(h => h.vertex).map(h => h.maxDisplacement));
+  padMeshBounds(arena, boundsPad);
 
   const lightCapacity = Math.max(1, opts.maxLights ?? 64, content.lights.length);
   const lightTable = createGlTable(host.record, mem, 'lights', 'uint', lightCapacity * (LIGHT_FLOATS / 4), host.maxTableRows);
@@ -549,6 +566,11 @@ async function fillGlScene(
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
   const shadows = createGlShadows(host.record, mem, host.knobs, lights);
   bindGlShadows(host.record, mem, shadows, dynamic, arena, spawned, host.maxTableRows);
+  // Casters a vertex hook moves with time: every active view is drawn each frame (shadow-views.ts `animated`), and the
+  // depth programs read the time and the material stride (gl/hooks.ts hookDepthGlsl).
+  if (used.some(h => h.vertex && h.castShadows)) {
+    shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
+  }
   const ambientCube = createGlAmbientCube(host.record, mem);
   // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
   await finishVariants(host.programs, batch);
@@ -564,7 +586,7 @@ async function fillGlScene(
     joints, jointTable, jointHigh: IDENTITY_JOINTS, jointFreeFirst: new Int32Array(16), jointFreeCount: new Int32Array(16), jointFreeRanges: 0,
     jointPeak: IDENTITY_JOINTS, jointDirtyFirst: 0, jointDirtyEnd: 0,
     exposure: 1, envIntensity: 1, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient: createAmbient(opts.ambient),
-    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment,
+    ambientCube, effects: null, lines, split: createSplitRequest(), morph, environment, boundsPad,
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && (materials.featuresOf[i] & FEATURE_GLASS) !== 0),
     roughGlass,
     variants: environment.ggx ? host.programs.customVariants : host.programs.variants,
