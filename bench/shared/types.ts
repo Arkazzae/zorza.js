@@ -200,6 +200,11 @@ export interface Scene {
   readonly particles?: ParticleSet;
   /** S16 foliage swayed in its vertex shader, shadows included (scene sway only; sway-scene.ts). */
   readonly sway?: SwaySpec;
+  /**
+   * A viewer demo scene Zorza draws as the viewer does (examples/shared; scene `viewer-materials`, plan-0.6.0's
+   * playability check): the data here is empty and only Zorza's rows run it (tools/bench/engines.ts).
+   */
+  readonly viewer?: 'materials';
   /** S5 burst population, whose absolute clock is a function of the benchmark frame. */
   readonly closedFormParticles?: ClosedFormParticles;
   /** Vertical field of view in radians, near plane; far is engine-chosen when it needs one. */

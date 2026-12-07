@@ -90,4 +90,4 @@ engine.start(scene, camera, update, () => {
 > [!WARNING]
 > Rebuild `dist/` before running `tools/shot.ts` (or keep `node tools/build.ts --watch` running), because the harness serves `dist/`, not `src/`. Always verify `adapter.fallback` is `false` — software runs pass functionally, but their timings mean nothing.
 
-Two Linux-specific quirks to watch for: under headless Vulkan and gamescope, a 2D canvas created without `{ willReadFrequently: true }` reads back as transparent black (see `examples/viewer/` `scene=procedural`). Also, passing `--use-angle=vulkan` blocks WebGL context creation, so WebGL benchmarks need separate runs with `--use-angle=gl`.
+Two Linux-specific quirks to watch for: under headless Vulkan and gamescope, a 2D canvas created without `{ willReadFrequently: true }` reads back as transparent black (see `examples/viewer/` `scene=procedural`). Also, passing `--use-angle=vulkan` blocks WebGL context creation, so WebGL needs `--use-angle=gl`: `tools/bench.ts` swaps the flag for each WebGL row's launch (`zorza-webgl2` included), while `tools/shot.ts` takes the flags as given.

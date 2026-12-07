@@ -4,7 +4,9 @@ Compares Zorza.js against three.js, Babylon.js, and PlayCanvas on identical scen
 
 ## Engines
 
-The default run includes 9 rows: `null` (empty-loop floor), `zorza`, `three-webgpu`, `three-webgl`, `babylon-webgpu`, `babylon-webgpu:snapshot=fast`, `babylon-webgl`, `playcanvas-webgpu`, and `playcanvas-webgl`.
+The default run includes 10 rows: `null` (empty-loop floor), `zorza`, `zorza-webgl2`, `three-webgpu`, `three-webgl`, `babylon-webgpu`, `babylon-webgpu:snapshot=fast`, `babylon-webgl`, `playcanvas-webgpu`, and `playcanvas-webgl`.
+
+`zorza-webgl2` is the Zorza bundle with the page parameter `backend=webgl2`, so `createEngine` starts forced WebGL 2 (plan-0.6.0 milestone 11; `tools/bench/engines.ts`). Every Zorza row records what it ran in its adapter info (`infoAtStart` in the raw results): `backend` (`engine.backend`), `skippedBackends`, `settings` (the effective quality knobs, the internal render size and scale, and the post settings), `msaa`, `colorFormat` and `engineReports`, the messages the engine gave while it ran, such as a post setting its backend leaves out. A scene the backend cannot draw fails that row at load with the engine's reason. The performance gate counts `zorza-webgl2` as Zorza, not as a competitor, so it adds no cell to the WebGPU comparison. On Linux each launch of a WebGL row, `zorza-webgl2` included, swaps `--use-angle=vulkan` in `CHROME_FLAGS` for `--use-angle=gl`, because Vulkan ANGLE creates no WebGL context. Every launch is its own browser, so WebGPU rows keep the Vulkan flags in the same run.
 
 The cold-load scenes use the engine rows without a parameter suffix. `three-webgl` uses a world-space light grid and float data textures for all 500 moving point lights in `lights500`. It throws on `particles100k` (`Sprite.count` is WebGPU-only). `playcanvas` throws on `particles100k` because its particle adapter isn't wired.
 
@@ -36,6 +38,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `sway` *(opt-in)* | 35,781 alpha-masked foliage cards (two crossed, double-faced quads each, 1.15 M triangles) on a 120 m field under the shadow scene's sun and four cascades, none within 4 m of the camera's route | Each card sways in its own space by a closed-form function of its phase, amplitude and the frame index, in each engine's vertex shader, and the sun's shadows follow. `sway:hook=0` keeps the cards still; `sway:shadows=0` turns the shadow maps off. Engines: `zorza`, `three-webgpu`, `babylon-webgpu` |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 | `particles` *(opt-in)* | 20 plumes × 5,000 live particles, plus a separate soft-alpha emitter against a wall | Every adapter evaluates the same closed-form ballistic motion in the vertex shader at the requested frame |
+| `viewer-materials` *(opt-in, Zorza rows only)* | examples/viewer's `materials` scene: a roughness × metallic sphere grid, normal-mapped props, mask, blend, emissive, a skinned capsule, spot and point lights in four layers and a baked lightmap | The viewer's own update and shot camera. plan-0.6.0's playability check runs it uncapped at 1920×1080, DPR 1, tier low (`zorza:tier=low`, `zorza-webgl2:tier=low`) |
 | `post` *(opt-in)* | The static10k field, eight emissive probes, and a step edge on each of three depth planes | The camera translates sideways while bloom and depth of field run at the output resolution |
 
 ### Streaming a camera route

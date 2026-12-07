@@ -184,7 +184,9 @@ export interface GateReport {
 }
 
 export type SelectMetrics = (group: GateGroup, comparison: string) => readonly GateMetric[];
-const CONTROL_ENGINES = new Set(['null', 'zorza', 'zorza-aa1', 'zorza-aa2']);
+// zorza-webgl2 is Zorza on forced WebGL 2, not a competitor: the WebGPU gate leaves it out (its own comparison is
+// against the parity-passing WebGL rows, plan-0.6.0's release checks).
+const CONTROL_ENGINES = new Set(['null', 'zorza', 'zorza-aa1', 'zorza-aa2', 'zorza-webgl2']);
 
 export function metricsFor(group: GateGroup, comparison: string): readonly GateMetric[] {
   if (group.scene === 'load' || group.scene.startsWith('load:')) return [LOAD_METRIC];

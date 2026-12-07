@@ -15,7 +15,7 @@ import { buildPostScene, postEffects } from './post-scene.ts';
 import { buildChurn } from './churn-scene.ts';
 import { buildClosedFormParticles } from './closed-form-particles.ts';
 
-export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post', 'churn', 'particles', 'sway'] as const;
+export const SCENES = ['static10k', 'instances100k', 'skinned200', 'animblend', 'lights500', 'particles100k', 'anchors', 'ambient', 'physics-render', 'blend', 'materials', 'shadows', 'post', 'churn', 'particles', 'sway', 'viewer-materials'] as const;
 export type SceneName = (typeof SCENES)[number];
 
 const FOV = (50 * Math.PI) / 180;
@@ -568,8 +568,24 @@ export async function buildScene(name: string, params = new URLSearchParams()): 
     case 'physics-render': return (await import('./physics-render.ts')).buildPhysicsRender();
     case 'shadows': return buildShadows();
     case 'sway': return (await import('./sway-scene.ts')).buildSway(params);
+    case 'viewer-materials': return viewerScene('materials');
     default: throw new Error(`unknown scene ${name} (have ${SCENES.join(', ')})`);
   }
+}
+
+/**
+ * A viewer demo scene (examples/shared): Zorza's adapter builds it and flies its own deterministic camera
+ * (DemoScene.shotCamera), so this record carries nothing but the marker; the harness's pose is unused.
+ */
+function viewerScene(viewer: 'materials'): Scene {
+  return {
+    name: `viewer-${viewer}`, viewer, meshes: [], textures: [], materials: [],
+    statics: { count: 0, mesh: new Int32Array(0), material: new Int32Array(0), trs: new Float32Array(0) },
+    lights: [], lightPositions: new Float32Array(0), lightsMove: false, instances: null, skinned: null,
+    fovY: FOV, near: 0.1, far: 1500, clear: CLEAR, chunkSize: 16, triangles: 0,
+    camera(_frame, out) { out.eye[0] = 0; out.eye[1] = 2; out.eye[2] = 6; out.target[0] = 0; out.target[1] = 0.5; out.target[2] = 0; },
+    update() {},
+  };
 }
 
 /** Neutral per-frame arrays sized for a scene. */

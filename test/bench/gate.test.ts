@@ -89,6 +89,20 @@ test('only a validated A/A margin can qualify a future paired win', () => {
   assert.equal(evaluatePerformanceGate([...reference, ...row('three-webgpu', 1)], good.margins, 5, 'dev', select).status, 'fail');
 });
 
+test('a zorza-webgl2 row is Zorza on another backend, not a competitor of the WebGPU gate', () => {
+  const metric = FRAME_METRICS.find(metric => metric.id === 'engine-cpu')!;
+  const select = () => [metric];
+  const row = (engine: string, time: number): GateRun[] => Array.from({ length: 5 }, (_, rep) => ({
+    engine, rep, ok: true, mode: 'capped', scene: 'static10k', width: 1920, height: 1080, cpu: { engine: { mean: time } },
+  }));
+  const reference = row('zorza', 1);
+  const margins = calibrateGateMargins([...reference, ...row('zorza-aa1', 1.03), ...row('zorza-aa2', 0.99)], 'clean-r1', select).margins;
+  // Slower on WebGL 2 than on WebGPU: no failed cell, as no comparison is made with it.
+  const withGl = evaluatePerformanceGate([...reference, ...row('three-webgpu', 2), ...row('zorza-webgl2', 3)], margins, 5, 'dev', select);
+  assert.equal(withGl.status, 'pass');
+  assert.ok(withGl.cells.every(cell => cell.engine !== 'zorza-webgl2'));
+});
+
 test('bundle sizes qualify once per artifact and require exact A/A controls', () => {
   const row = (engine: string, minified: number, gzip = 600, brotli = 400): GateRun => ({
     engine, rep: 0, ok: true, scene: 'bundle', width: 0, height: 0, bundle: { minified, gzip, brotli },

@@ -106,6 +106,14 @@ export function createAdapter(): Adapter {
   let closedParticles: ReturnType<typeof bindNativeS5> | undefined;
   let swayFrame: ((frame: number) => void) | undefined;
   let hazeFrame: ((frame: number) => void) | undefined;
+  // A viewer demo scene (Scene.viewer): its camera path and update, run in sync in place of the harness pose.
+  let viewerFrame: ((frame: number) => void) | undefined;
+  // The backend the row forces (the `backend` page parameter: tools/bench/engines.ts), and what flushes it.
+  let backend: 'webgpu' | 'webgl2' = 'webgpu';
+  let glContext: WebGL2RenderingContext | null = null;
+  let glRenderer: string | null = null;
+  // What the engine reported while it ran (its onError: a setting the backend leaves out, a refused feature).
+  const engineReports: string[] = [];
   let device: GPUDevice;
   let scene: Scene;
   let arrays: FrameArrays;
@@ -126,8 +134,12 @@ export function createAdapter(): Adapter {
   let prefetched: Promise<Awaited<ReturnType<Awaited<ReturnType<typeof fetchPackStream>>['content']>>[]> | null = null;
 
   const adapter: Adapter = {
-    id: 'zorza', version: 'working tree', backend: 'webgpu',
+    id: 'zorza', version: 'working tree',
+    get backend() { return backend; },
     async init(canvas: HTMLCanvasElement, o: AdapterOptions) {
+      const requested = o.params.get('backend') ?? 'webgpu';
+      if (requested !== 'webgpu' && requested !== 'webgl2') throw new Error(`Zorza backend expects webgpu or webgl2, not ${requested}`);
+      backend = requested;
       mergeStatics = o.params.get('merge') !== '0';
       legacyFk = o.params.get('fk') === '1';
       parity = o.params.get('parity') === '1';
@@ -148,10 +160,19 @@ export function createAdapter(): Adapter {
         },
       } : undefined;
       if (output) { sharedWidth = o.width; sharedHeight = o.height; sharedDepth = output.depth; }
+      if (output && backend !== 'webgpu') throw new Error('S6 shared optics runs on WebGPU only (a single-sample HDR handoff of its renderer)');
       engine = await createBenchmarkEngine(canvas, {
-        tier: tier as Tier, fixedDt: 1 / 60, timestamps: false,
-        onError: (m: string) => console.error(`zorza: ${m}`),
+        tier: tier as Tier, fixedDt: 1 / 60, timestamps: false, backend,
+        onError: (m: string) => { if (engineReports.length < 32) engineReports.push(m); console.error(`zorza: ${m}`); },
       }, opaqueColor, output);
+      if (engine.backend !== backend) throw new Error(`Zorza started ${engine.backend}, not the forced ${backend}`);
+      glContext = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
+      if (glContext) {
+        // The GL renderer the row measured (the harness stops a run on a software one: tools/bench/engines.ts).
+        const debug = glContext.getExtension('WEBGL_debug_renderer_info');
+        glRenderer = String(glContext.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER));
+      }
+      notes.push(`backend ${engine.backend} (forced)${glRenderer ? `, GL renderer ${glRenderer}` : ''}`);
       engine.resize(o.width, o.height, 1);
       // Everything the competitors do not do is off: no bloom, depth of field, grading, vignette,
       // grain, auto exposure or resolution scaling (most are already off by default).
@@ -182,6 +203,24 @@ export function createAdapter(): Adapter {
         engine.post.depthOfField = false;
       }
       scene = s; arrays = a;
+      viewerFrame = undefined;
+      if (s.viewer) {
+        // A viewer demo scene (plan-0.6.0's playability check): Zorza draws it as examples/viewer's shot mode does,
+        // its content, options, post settings and setup, its update and deterministic camera each frame.
+        const { buildMaterialsScene } = await import('../../examples/shared/scene-materials.ts');
+        const demo = await buildMaterialsScene();
+        swapMaterials = undefined; churn = undefined; closedParticles = undefined; swayFrame = undefined; hazeFrame = undefined; drawLabels = undefined;
+        instanceCount = 0; chars = 0; skinWorld = null; lightCount = 0; lightsMove = false;
+        const viewerScene = await engine.createScene(demo.content, { ...demo.options, mergeStatics });
+        es = viewerScene;
+        demo.setup(viewerScene);
+        Object.assign(engine.post, demo.post ?? {});
+        camera = engine.createCamera();
+        viewerFrame = (frame) => { demo.shotCamera(camera, frame); demo.update(viewerScene, frame / 60, 1 / 60); };
+        if (engine.backend === 'webgpu') device = es.internal.dynamic.stores.device;
+        notes.push(`viewer-${s.viewer}: examples/viewer's ${s.viewer} scene with its own post settings, setup, update and shot camera`);
+        return;
+      }
       const textures = await Promise.all(s.textures.map(texture));
       const materials = s.materials.map(material);
       const firstMaterial = new Int32Array(s.meshes.length).fill(0);
@@ -263,7 +302,7 @@ export function createAdapter(): Adapter {
       if (s.ambient) notes.push('SceneOptions.ambient supplies the shared sky and ground');
       if (parity) es.clearColor.fill(0);
       es.exposure = 1;
-      device = es.internal.dynamic.stores.device;
+      if (engine.backend === 'webgpu') device = es.internal.dynamic.stores.device;
       if (s.post?.shared) {
         presentOptics = await createOpticalPresentation(device, navigator.gpu.getPreferredCanvasFormat(), sharedWidth, sharedHeight, s.post,
           { mode: 'infinite-reverse-z', near: s.near, far: s.far });
@@ -367,6 +406,7 @@ export function createAdapter(): Adapter {
       closedParticles?.sync(frame);
       swayFrame?.(frame);
       hazeFrame?.(frame);
+      if (viewerFrame) { viewerFrame(frame); return; }
       lookAt(camera, pose.eye[0], pose.eye[1], pose.eye[2], pose.target[0], pose.target[1], pose.target[2]);
       if (instanceCount > 0) es.markMoved(instanceSlot, instanceCount);
       if (lightsMove) {
@@ -395,7 +435,11 @@ export function createAdapter(): Adapter {
       presentOptics = undefined;
       engine?.destroy?.();
     },
-    flush() { return device.queue.onSubmittedWorkDone(); },
+    async flush() {
+      if (engine.backend === 'webgpu') { await device.queue.onSubmittedWorkDone(); return; }
+      // WebGL 2: a one-pixel read waits for the frame's commands, as the other WebGL adapters wait.
+      glContext!.readPixels(0, 0, 1, 1, glContext!.RGBA, glContext!.UNSIGNED_BYTE, new Uint8Array(4));
+    },
     info(): AdapterInfo {
       const st = engine.stats;
       return {
@@ -403,7 +447,14 @@ export function createAdapter(): Adapter {
         chunks: st.chunks, chunksVisible: st.chunksVisible, dynamicDraws: st.dynamicDraws, dynamicVisible: st.dynamicVisible,
         dynamicInstances: st.dynamicInstances, uploadBytes: st.uploadBytes, particles: { ...st.particles },
         gpuBufferBytes: st.bufferBytes, gpuTextureBytes: st.textureBytes, gpuTargetBytes: st.targetBytes,
-        msaa: st.msaa, hdrTarget: true, colorFormat: st.colorFormat, toneMapping: 'PBR Neutral (output pass)',
+        msaa: st.msaa, hdrTarget: !st.colorFormat.startsWith('rgba8'), colorFormat: st.colorFormat, toneMapping: 'PBR Neutral (output pass)',
+        // The selected backend and its effective settings (plan-0.6.0 milestone 11: every result names them).
+        backend: engine.backend, skippedBackends: engine.skippedBackends.map(f => ({ ...f })), ...(glRenderer ? { glRenderer } : {}),
+        settings: {
+          knobs: { ...engine.knobs }, renderWidth: st.renderWidth, renderHeight: st.renderHeight, renderScale: st.renderScale,
+          post: { ...engine.post },
+        },
+        engineReports: engineReports.slice(),
         tier: st.tier, opaqueColor: st.opaqueColor, opaqueColorBytes: st.opaqueColorBytes,
         lightPath: es && (es as unknown as { lightCulling?: string }).lightCulling !== undefined
           ? `lightCulling ${(es as unknown as { lightCulling: string }).lightCulling} (${(es.internal as unknown as { clusters?: { mode: string } }).clusters?.mode ?? '?'})`
@@ -457,7 +508,7 @@ export function createAdapter(): Adapter {
       timings.uploaded = performance.now();
       return () => {
         es = next;
-        device = es.internal.dynamic.stores.device;
+        if (engine.backend === 'webgpu') device = es.internal.dynamic.stores.device;
         camera = nextCamera;
         lightCount = 0;
       };

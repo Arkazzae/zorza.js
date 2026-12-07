@@ -51,6 +51,7 @@ import {
 } from './bench/gate.ts';
 import { linuxDirtyReasons, startLinuxProbe, workingSmClocks, type LinuxTelemetry, type ProbePhase, type SmClocks } from './bench/machine.ts';
 import { benchTreeRequest, parseBenchTrees, type BenchBuild, type BenchTree } from './bench/trees.ts';
+import { chromeFlagsFor, isZorzaBackendRow, isZorzaOnlyScene, softwareGlRenderer, zorzaBackendParams } from './bench/engines.ts';
 import { build } from './build.ts';
 import { connectToChrome, type Cdp } from './cdp.ts';
 import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
@@ -67,7 +68,8 @@ const MODELS = join(BENCH, '.models');
 
 // `null` is the harness floor and a drift control (same work in every run); Babylon's WebGPU
 // engine runs twice: default rendering and snapshot rendering (its documented WebGPU fast path).
-const ALL_ENGINES = ['null', 'zorza', ...RENDER_COMPARISONS];
+// `zorza-webgl2` is the Zorza bundle on forced WebGL 2 (bench/engines.ts), beside the WebGPU `zorza` row.
+const ALL_ENGINES = ['null', 'zorza', 'zorza-webgl2', ...RENDER_COMPARISONS];
 const BUNDLES = ['three-webgpu', 'three-webgl', 'babylon-webgpu', 'babylon-webgl', 'playcanvas-webgpu', 'playcanvas-webgl'];
 /** Physics bundles (bench/physics/entries): competitors for the browser runs, and the engine module for its size. */
 const PHYSICS_BUNDLES = ['rapier', 'rapier-simd', 'havok', 'jolt', 'cannon', 'engine-size'];
@@ -81,7 +83,7 @@ const AA_ENGINES = ['zorza-aa1', 'zorza-aa2'];
 
 let engineTrees = new Map<string, BenchTree>();
 const treeOf = (engine: string): BenchTree | undefined => engineTrees.get(engine.split(':')[0]);
-const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) || engineTrees.has(engine) ? 'zorza' : engine;
+const engineBuild = (engine: string): string => AA_ENGINES.includes(engine) || isZorzaBackendRow(engine) || engineTrees.has(engine) ? 'zorza' : engine;
 type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: string[]; platform: 'linux' | 'darwin'; rerun?: string; strict: boolean };
 
 /**
@@ -89,10 +91,10 @@ type GateOptions = { mode: GateReport['mode']; marginsFile?: string; columns?: s
  * `babylon-webgpu:snapshot=fast` or `static10k:merge=0`; the full string is
  * the key in the results.
  */
-function specQuery(engineSpec: string, sceneSpec: string): string {
+export function specQuery(engineSpec: string, sceneSpec: string): string {
   const [engine, ep = ''] = engineSpec.split(':');
   const [scene, sp = ''] = sceneSpec.split(':');
-  return [`engine=${engineBuild(engine)}`, `scene=${scene}`, ep, sp].filter(Boolean).join('&');
+  return [`engine=${engineBuild(engine)}`, zorzaBackendParams(engine), `scene=${scene}`, ep, sp].filter(Boolean).join('&');
 }
 
 function benchPageUrl(port: number, engine: string, scene: string, width: number, height: number): string {
@@ -400,7 +402,8 @@ async function buildSuite(parts: { render: boolean; physics: boolean; quality?: 
   // build() prunes everything in outDir it did not emit, so bundles are written after it.
   // Serve the suite sources without mirroring the results archive into every browser build.
   const suites = ['adapters', 'gen', 'geometry', 'harness', 'pages', 'physics', 'physics2d', 'quality', 'render2d', 'shared'];
-  const r = await build({ root: ENGINE_ROOT, outDir: OUT, dirs: ['src', 'shaders', 'tools/bench', ...suites.map(dir => 'bench/' + dir)] });
+  // examples/shared: the viewer's demo scenes, which the Zorza adapter draws for `viewer-materials`.
+  const r = await build({ root: ENGINE_ROOT, outDir: OUT, dirs: ['src', 'shaders', 'tools/bench', 'examples/shared', ...suites.map(dir => 'bench/' + dir)] });
   const warnings = [...r.warnings];
   const jobs = [
     ...(parts.bundle ? [renderBundle('zorza')] : []),
@@ -583,7 +586,8 @@ async function waitForLaunch(command: string | undefined): Promise<void> {
   }
 }
 
-async function launchChrome(width: number, height: number, uncapped: boolean, beforeSpawn?: () => Promise<void>): Promise<Browser> {
+/** `engine`: the row this browser runs, whose Chrome flags may differ (bench/engines.ts chromeFlagsFor). */
+async function launchChrome(width: number, height: number, uncapped: boolean, beforeSpawn?: () => Promise<void>, engine?: string): Promise<Browser> {
   await waitForLaunch(launchOptions.when);
   await beforeSpawn?.();
   const profile = await mkdtemp(join(tmpdir(), 'zorza-bench-'));
@@ -594,7 +598,7 @@ async function launchChrome(width: number, height: number, uncapped: boolean, be
     // Unquantised WebGPU timestamps (otherwise rounded to 100 µs); no other effect on rendering.
     '--enable-webgpu-developer-features',
     ...(uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
-    ...CHROME_FLAGS,
+    ...chromeFlagsFor(engine, CHROME_FLAGS, process.platform),
   ];
   const args = [
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions',
@@ -852,13 +856,15 @@ async function runOne(spec: RunSpec, port: number, frames: Frames, referenceSmMH
     b = await launchChrome(spec.width, spec.height, spec.mode === 'uncapped', async () => {
       record.startedAt = new Date().toISOString();
       await probe.start();
-    });
+    }, spec.engine);
     record.chrome = { version: b.version, flags: b.flags, cpuList: b.cpuList };
     const url = benchPageUrl(port, spec.engine, spec.scene, spec.width, spec.height);
     const p = await openPage(b, url, spec.width, spec.height);
     await waitReady(p, 300000);
     const state = await p.evaluate('({ setup: __bench.setup, info: __bench.info, canvas: __bench.canvas, coi: __bench.crossOriginIsolated, gpuTimer: __bench.gpuTimer })');
     record.setup = state.setup; record.infoAtStart = state.info; record.canvas = state.canvas;
+    const softwareGl = softwareGlRenderer(state.info);
+    if (softwareGl) throw new InvalidRun('software', `WebGL draws on a software renderer (${softwareGl}): its timings say nothing about this machine`);
     record.crossOriginIsolated = state.coi; record.gpuTimer = state.gpuTimer;
     if (state.canvas?.width !== spec.width || state.canvas?.height !== spec.height) throw new Error(`canvas is ${state.canvas?.width}x${state.canvas?.height}, not ${spec.width}x${spec.height}`);
     probe.mark('reference');
@@ -1112,7 +1118,7 @@ async function runLoad(spec: LoadSpec, port: number, referenceSmMHz?: SmClocks):
     b = await launchChrome(width, height, false, async () => {
       record.startedAt = new Date().toISOString();
       await probe.start();
-    });
+    }, engine);
     record.chrome = { version: b.version, flags: b.flags, cpuList: b.cpuList };
     const url = `${benchPageUrl(port, engine, scene, width, height)}&file=${encodeURIComponent(file)}`;
     let peak = 0, samples = 0;
@@ -1314,6 +1320,8 @@ async function main(): Promise<void> {
   const releaseRows = (comparisons: readonly string[]): string[] => [...new Set(['null', 'zorza', ...comparisons, ...requiredEngines])];
   const defaultGlassRows = new Set(['null', ...glassEngines, ...AA_ENGINES]);
   const selectedFrames = (scene: string): string[] => {
+    // The viewer's demo scenes are Zorza's alone: its rows and the floor.
+    if (isZorzaOnlyScene(scene)) return engines.filter(engine => engine === 'null' || engineBuild(engine.split(':')[0]) === 'zorza');
     if (!values.engines && isGlass(scene)) return engines.filter(engine => defaultGlassRows.has(engine));
     const plannedEngines = macReleasePlan && MAC_RELEASE_MANIFEST.frameEngines.get(scene);
     if (!plannedEngines) return engines;
@@ -1433,7 +1441,7 @@ async function main(): Promise<void> {
     const alternatePacks = new Map<string, string>();
     if (data && engineTrees.size) for (const candidate of candidates) {
       const base = candidate.split(':')[0];
-      const tree = treeOf(candidate) ?? (base === 'zorza' ? { name: 'zorza', root: ENGINE_ROOT } : null);
+      const tree = treeOf(candidate) ?? (engineBuild(base) === 'zorza' ? { name: 'zorza', root: ENGINE_ROOT } : null);
       if (tree && !alternatePacks.has(base)) alternatePacks.set(base, await prepareTreeLoadData(tree));
     }
     const pageUrl = (engine: string, scene: string, port: number): string => {
@@ -1446,7 +1454,10 @@ async function main(): Promise<void> {
       name, root: ENGINE_ROOT, benchDir: BENCH, width, height, retries, candidateHashes,
       candidates, versions: await vendorVersions(),
       scenes: [...frameScenes, ...loadScenes],
-      helpers: { startServer: startBenchServer, launchChrome, closeChrome, openPage, waitReady, checkHealth, decodePng, pageUrl },
+      helpers: {
+        startServer: startBenchServer, closeChrome, openPage, waitReady, checkHealth, decodePng, pageUrl,
+        launchChrome: (w: number, h: number, uncapped: boolean, engine?: string) => launchChrome(w, h, uncapped, undefined, engine),
+      },
     });
     if (!result.passed) throw new StopRun(`--look-parity: at least one of ${result.cells} frames failed the comparison`);
     return;
@@ -1496,7 +1507,7 @@ async function main(): Promise<void> {
     const server = await startBenchServer();
     let b: Browser | undefined;
     try {
-      b = await launchChrome(width, height, false);
+      b = await launchChrome(width, height, false, undefined, engine);
       const p = await openPage(b, `${benchPageUrl(server.port, engine, scene, width, height)}${values.params ? '&' + values.params : ''}`, width, height);
       await waitReady(p, 300000);
       await p.evaluate('__bench.run(30).then(() => 0)');

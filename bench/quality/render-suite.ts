@@ -31,7 +31,8 @@ interface RenderParityOptions {
   versions: Record<string, string>;
   helpers: {
     startServer(): Promise<{ port: number; close(): Promise<void> }>;
-    launchChrome(width: number, height: number, uncapped: boolean): Promise<any>;
+    /** `engine`: the row the browser runs (its Chrome flags may differ: tools/bench/engines.ts). */
+    launchChrome(width: number, height: number, uncapped: boolean, engine?: string): Promise<any>;
     closeChrome(browser: any): Promise<void>;
     openPage(browser: any, url: string, width: number, height: number): Promise<Page>;
     waitReady(page: Page, timeoutMs: number): Promise<void>;
@@ -82,7 +83,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
     for (let attempt = 1; attempt <= options.retries + 1; attempt++) {
       let browser: Awaited<ReturnType<typeof h.launchChrome>> | undefined;
       try {
-        browser = await h.launchChrome(width, height, false);
+        browser = await h.launchChrome(width, height, false, engine);
         const page = await h.openPage(browser, h.pageUrl(engine, scene, server.port), width, height);
         await h.waitReady(page, 300000);
         const images = new Map<Frame, CapturedFrame>();
