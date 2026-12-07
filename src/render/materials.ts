@@ -12,12 +12,13 @@ import { DIELECTRIC_F0 } from './brdf.ts';
 import { resolveMaterial, type ResolvedMaterial, type ResolvedTexture } from './content-defaults.ts';
 import type { MaterialDesc, MaterialSampler, MaterialSpecular, MeshDesc, TextureDesc, TexturePixels, TextureSlot } from './content-types.ts';
 import type { FogSpace } from './fog.ts';
+import type { HookParam } from './hooks.ts';
 import { fitSize, textureSourceKind } from './texture-sources.ts';
 import {
   MATERIAL_FLOATS, MA_NORMAL_LINEAR, MA_NORMAL_OFFSET, MA_ORM_LINEAR, MA_ORM_OFFSET, MB_EMISSIVE_LINEAR, MB_EMISSIVE_OFFSET,
   MB_NORMAL_FRAME, MB_NORMAL_HANDED, MP_BASE_LINEAR, MP_BASE_OFFSET, MS_FACTOR, MS_UV_LINEAR, MS_UV_OFFSET, M_BASE_COLOR, M_EMISSIVE, M_PBR,
   MG_ATTENUATION, MG_DISPERSION, MG_FACTORS, MG_SCALE, MG_THICKNESS_LINEAR, MG_THICKNESS_OFFSET, MG_TRANSMISSION_LINEAR, MG_TRANSMISSION_OFFSET,
-  MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
+  MS_COLOR_UV_LINEAR, MS_COLOR_UV_OFFSET, M_SECONDARY_SLOTS, REGION_HOOK, REGION_SECONDARY_UV, UV1_SPECULAR_COLOR,
   REGION_BASE_PLACEMENT, REGION_GLASS, REGION_GLASS_PLACEMENT, REGION_PLACEMENT_A, REGION_PLACEMENT_B, REGION_SPECULAR, materialRegions,
 } from './material-layout.ts';
 
@@ -198,6 +199,12 @@ export function featureSpecular(word: number): number {
  */
 export const GROUP_SPECULAR = 1;
 export const GROUP_GLASS = 2;
+/**
+ * A material whose vertex hook declares parameters (hooks.ts HookParam): its parameter array is read in the vertex
+ * stage too (forward-pipelines.ts materialLayoutFor), forward and depth. Not part of the feature word: the hook decides
+ * it (materialHookGroup), and the hook's own pipelines are the only ones that take the layout.
+ */
+export const GROUP_HOOK = 4;
 
 /** The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has. */
 export function groupFeatures(word: number): number {
@@ -646,6 +653,8 @@ export interface MaterialSet<P = unknown, G = unknown> {
   readonly hookOf?: Uint8Array;
   /** Per material: 1 when its hook casts no shadow (HookDesc.castShadows): its items take class 3 and stay out of the depth pass. */
   readonly noCastOf?: Uint8Array;
+  /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when a material's hook declares any. */
+  readonly hookParamsOf?: readonly (readonly HookParam[])[];
   /**
    * Per animated material: 6 numbers, the inverse of the map from the stored uv0 to uv0 as the records carry it (the
    * fold after the packer's bake), which carries a slot's whole transform to its placement relative to the records.
@@ -680,6 +689,7 @@ export interface MaterialTables {
   readonly secondaryOf?: Uint8Array;
   readonly hookOf: Uint8Array;
   readonly noCastOf: Uint8Array;
+  readonly hookParamsOf?: readonly (readonly HookParam[])[];
   readonly unseen: Float64Array;
   readonly unseenIdentity: Uint8Array;
 }
@@ -693,6 +703,7 @@ export function validateMaterial(m: MaterialDesc, i: number, textureCount: numbe
   }
   if (m.unlit !== undefined && typeof m.unlit !== 'boolean') fail(`${where}: unlit must be a boolean`);
   if (m.fog !== undefined && typeof m.fog !== 'boolean') fail(`${where}: fog must be a boolean`);
+  if (m.hookParams !== undefined && m.hook === undefined) fail(`${where}: hookParams needs a hook (MaterialDesc.hook) whose parameters they set`);
   for (const key of ['baseColorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture'] as const) {
     const t = m[key];
     if (t !== undefined && t !== null && !(Number.isInteger(t) && t >= 0 && t < textureCount)) fail(`${where}: ${key} ${t} out of range`);
@@ -806,19 +817,28 @@ export function buildResolvedMaterialTables(
     if (featuresOf[i] & FEATURE_BASE_UV) base = true;
     if (featuresOf[i] & FEATURE_GLASS) glass = true;
   }
+  const hookOf = new Uint8Array(n), noCastOf = new Uint8Array(n);
+  let hookParams = false;
+  for (let i = 0; i < n; i++) {
+    const hook = hookOf[i] = hookId(descs[i], i, featuresOf[i], hooks);
+    if (hook === 0) continue;
+    const def = hooks!.get(descs[i].hook!)!;
+    noCastOf[i] = def.castShadows ? 0 : 1;
+    if (def.params.length > 0) hookParams = true;
+  }
   // Regions of N blocks up to the highest one a material uses; one, as it always was, when none needs more.
   const secondaryOf = needsSecondary || descs.some(m => m.secondaryUv?.length) ? Uint8Array.from(descs, secondarySlots) : undefined;
-  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular, base, glass, secondaryOf !== undefined) * n);
+  const data = new Float32Array(MATERIAL_FLOATS * materialRegions(placed, specular, base, glass, secondaryOf !== undefined, hookParams) * n);
+  // Hook parameters: material i's block of region 8, zero where the material sets none. Checked for every hooked
+  // material: a name only matches a parameter of a hook that declares some, so the region exists when one is written.
+  for (let i = 0; i < n; i++) {
+    if (hookOf[i] !== 0) writeHookParams(descs[i], i, hooks!.get(descs[i].hook!)!, data, (REGION_HOOK * n + i) * MATERIAL_FLOATS);
+  }
   const animatedOf = new Uint8Array(n);
   const unseen = new Float64Array(n * 6);
   const unseenIdentity = new Uint8Array(n);
   const alphaOf = new Uint8Array(n);
   const doubleSidedOf = new Uint8Array(n);
-  const hookOf = new Uint8Array(n), noCastOf = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const hook = hookOf[i] = hookId(descs[i], i, featuresOf[i], hooks);
-    if (hook !== 0) noCastOf[i] = hooks!.get(descs[i].hook!)!.castShadows ? 0 : 1;
-  }
   const uvFold = new Uint8Array(n);
   const uv = new Float32Array(n * 4);
   const uvBakeOf = new Uint16Array(n);
@@ -919,6 +939,7 @@ export function buildResolvedMaterialTables(
   return {
     data, placed, specular, base, featuresOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names: descs.map(m => m.name), animatedOf,
     unseen, unseenIdentity, hookOf, noCastOf, ...(secondaryOf ? { secondaryOf } : {}),
+    ...(hookParams ? { hookParamsOf: descs.map((m, i) => hookOf[i] === 0 ? NO_PARAMS : hooks!.get(m.hook!)!.params) } : {}),
   };
 }
 
@@ -926,6 +947,42 @@ export function buildResolvedMaterialTables(
 export interface MaterialHook {
   readonly id: number;
   readonly castShadows: boolean;
+  readonly vertex: boolean;
+  readonly params: readonly HookParam[];
+}
+
+const NO_PARAMS: readonly HookParam[] = [];
+
+/** GROUP_HOOK for a material whose vertex hook declares parameters, else 0. */
+export function materialHookGroup(m: MaterialDesc, hooks: ReadonlyMap<string, MaterialHook> | null): number {
+  if (m.hook === undefined || hooks === null) return 0;
+  const h = hooks.get(m.hook);
+  return h !== undefined && h.vertex && h.params.length > 0 ? GROUP_HOOK : 0;
+}
+
+/**
+ * Writes material i's hook parameters (MaterialDesc.hookParams) into its hook block at float `block`, refusing a name
+ * its hook does not declare or a value that does not fit the parameter's type.
+ */
+function writeHookParams(m: MaterialDesc, i: number, def: MaterialHook, data: Float32Array, block: number): void {
+  const values = m.hookParams;
+  if (values === undefined) return;
+  const where = `material ${i} (${m.name}): hookParams`;
+  if (values === null || typeof values !== 'object' || Array.isArray(values)) fail(`${where} must be an object of parameter values by name`);
+  for (const [name, v] of Object.entries(values)) {
+    const p = def.params.find((q) => q.name === name);
+    if (p === undefined) {
+      fail(`${where}: '${name}' is not a parameter of hook '${m.hook}' (${def.params.map((q) => q.name).join(', ') || 'it declares none'})`);
+    }
+    const list: ArrayLike<number> = typeof v === 'number' ? [v] : v;
+    if (list === null || typeof list !== 'object' || list.length !== p.width) {
+      fail(`${where}: ${name} is a ${p.type}, which takes ${p.width === 1 ? 'a number' : `${p.width} numbers`}`);
+    }
+    for (let k = 0; k < p.width; k++) {
+      if (typeof list[k] !== 'number' || !Number.isFinite(list[k])) fail(`${where}: ${name} has ${String(list[k])}, not a finite number`);
+      data[block + p.offset + k] = list[k];
+    }
+  }
 }
 
 /** Each material's hook id, refused as the material set refuses them: for numbering a scene's variants before its set exists. */
@@ -1107,6 +1164,40 @@ function writePlacement(data: Float32Array, linear: number, offset: number, r: F
   return (writeFloats(data, linear, r, 0, 4) | writeFloats(data, offset, r, 4, 2)) !== 0;
 }
 
+/** setHookParam's numbers (as animIn: no boxed doubles across a call). */
+const hookIn = new Float64Array(4);
+
+/**
+ * Scene.setHookParam: writes parameter `name` of material `material`'s hook into its hook block (region 8) and widens
+ * the dirty range when a float changed; the frame's upload point writes it. Throws on a material out of range, a name
+ * its hook does not declare or a non-finite value among the parameter's floats. Allocation-free.
+ */
+export function setHookParam(set: MaterialSet, material: number, name: string, x: number, y?: number, z?: number, w?: number): void {
+  const a = hookIn;
+  a[0] = x; a[1] = y ?? Number.NaN; a[2] = z ?? Number.NaN; a[3] = w ?? Number.NaN;
+  writeHookParam(set, material, name);
+}
+
+/** setHookParam's work, on the numbers in hookIn. */
+function writeHookParam(set: MaterialSet, material: number, name: string): void {
+  const n = set.count, a = hookIn;
+  if (!(Number.isInteger(material) && material >= 0 && material < n)) fail(`setHookParam: material ${material} out of range (the scene has ${n})`);
+  const params = set.hookParamsOf?.[material];
+  let p: HookParam | undefined;
+  if (params !== undefined) for (let k = 0; k < params.length; k++) if (params[k].name === name) { p = params[k]; break; }
+  if (p === undefined) fail(`setHookParam: material ${material} (${set.names[material]}) has no hook parameter ${String(name)}`);
+  for (let k = 0; k < p.width; k++) {
+    if (!Number.isFinite(a[k])) fail(`setHookParam: ${name} of material ${material} (${set.names[material]}) is a ${p.type}: ${p.width} finite numbers`);
+  }
+  const block = (REGION_HOOK * n + material) * MATERIAL_FLOATS, data = set.data;
+  let changed = false;
+  for (let k = 0; k < p.width; k++) {
+    const v = Math.fround(a[k]);
+    if (data[block + p.offset + k] !== v) { data[block + p.offset + k] = v; changed = true; }
+  }
+  if (changed) markParams(set, block);
+}
+
 /** Widens the dirty range of `set.data` to the block starting at float `block`. */
 function markParams(set: MaterialSet, block: number): void {
   const end = block + MATERIAL_FLOATS;
@@ -1167,11 +1258,13 @@ export function overrideFits(t: Pick<MaterialTables, 'uvBakeOf' | 'featuresOf' |
  */
 export function materialGroupKeys(
   m: ResolvedMaterial, i: number, tables: Pick<MaterialTables, 'featuresOf' | 'alphaOf' | 'doubleSidedOf'>, sampler: SamplerState,
+  hookGroup = 0,
 ): [string, string] {
   const { featuresOf, alphaOf, doubleSidedOf } = tables;
   // The placement bits are part of the key: the dynamic sort key takes the pipeline's texture set from the bind group.
   // The sampler state is too: one sampler serves the material's textures, here and in the shadow pass's alpha test.
-  const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}`;
+  // And GROUP_HOOK (materialHookGroup), which gives the group, the shadow pass's included, a layout of its own.
+  const key = `${m.baseColorTexture ?? -1}|${m.normalTexture ?? -1}|${m.ormTexture ?? -1}|${m.emissiveTexture ?? -1}|${samplerKey(sampler)}|${(featuresOf[i] & FEATURE_TEXTURES) >> UVX_SHIFT}${hookGroup !== 0 ? '|hook' : ''}`;
   // So is the specular state, which also decides the pipeline, and with it the specular textures: the key holds
   // the material's half of the feature word, the texture bits through the textures themselves.
   const word = featuresOf[i], spec = featureSpecular(word), sp = m.specular ?? {};
@@ -1220,6 +1313,7 @@ function withCapacity(tables: MaterialTables, n: number, capacity: number): Mate
     ...(tables.secondaryOf ? { secondaryOf: grown(tables.secondaryOf, 1) } : {}),
     hookOf: grown(tables.hookOf, 1), noCastOf: grown(tables.noCastOf, 1), unseen: grown(tables.unseen, 6),
     unseenIdentity: grown(tables.unseenIdentity, 1),
+    ...(tables.hookParamsOf ? { hookParamsOf: [...tables.hookParamsOf, ...new Array<readonly HookParam[]>(capacity - n).fill(NO_PARAMS)] } : {}),
   };
 }
 
@@ -1256,7 +1350,8 @@ export function createMaterialSet(
   for (let i = 0; i < n; i++) {
     const m = descs[i];
     const sampler = materialSamplerState(m);
-    const [key, fullKey] = materialGroupKeys(m, i, tables, sampler);
+    const hookGroup = materialHookGroup(m, hooks);
+    const [key, fullKey] = materialGroupKeys(m, i, tables, sampler, hookGroup);
     const word = featuresOf[i], spec = featureSpecular(word), sp = m.specular ?? {};
     const glass = word & FEATURE_GLASS ? m.glass! : null;
     const transmission = word & FEATURE_TRANSMISSION_MAP ? glass?.transmissionTexture : undefined;
@@ -1275,7 +1370,9 @@ export function createMaterialSet(
       ];
       let plainGroup = plain.get(key);
       if (spec === 0 || plainGroup === undefined) {
-        plainGroup = device.createBindGroup({ label: `material set ${g}${spec === 0 ? '' : '.shadow'}`, layout, entries });
+        if (hookGroup !== 0 && !featureLayout) fail(`material ${i} (${m.name}): a vertex hook with parameters needs the extended material layout`);
+        const plainLayout = hookGroup === 0 ? layout : featureLayout!(hookGroup);
+        plainGroup = device.createBindGroup({ label: `material set ${g}${spec === 0 ? '' : '.shadow'}`, layout: plainLayout, entries });
         plain.set(key, plainGroup);
       }
       if (spec === 0) {
@@ -1284,7 +1381,7 @@ export function createMaterialSet(
         if (!featureLayout) fail(`material ${i} (${m.name}): KHR_materials_specular or glass needs the extended material layout`);
         bindGroups.push(device.createBindGroup({
           label: `material set ${g}`,
-          layout: featureLayout(groupFeatures(featuresOf[i])),
+          layout: featureLayout(groupFeatures(featuresOf[i]) | hookGroup),
           entries: [
             ...entries,
             { binding: 6, resource: pick(sp.texture, 'specular', defaults.white).createView() },
@@ -1304,6 +1401,7 @@ export function createMaterialSet(
   return {
     params, count: capacity, bindGroups, shadowBindGroups, featuresOf, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
     data, dirtyFirst: 0, dirtyEnd: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
+    ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}),
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),
   };
 }

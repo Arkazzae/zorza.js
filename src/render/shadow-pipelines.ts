@@ -24,9 +24,10 @@ import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from './shadow-views.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
 import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
-import { FEATURE_MORPH, FEATURE_STRETCH } from './materials.ts';
+import { FEATURE_MORPH, FEATURE_STRETCH, GROUP_HOOK } from './materials.ts';
 import {
-  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, PIPELINE_VARIANTS, VARIANT_SLOTS, type ForwardPipelines,
+  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, materialLayoutFor, PIPELINE_VARIANTS, VARIANT_SLOTS,
+  type ForwardPipelines,
 } from './forward-pipelines.ts';
 import { FEATURE_INDICES } from './forward-variants.ts';
 import { hookDepthWgsl, type HookDef } from './hooks.ts';
@@ -152,7 +153,11 @@ export function ensureShadowHook(sp: ShadowPipelines, def: HookDef): Promise<voi
     if (!def.vertex) ready = Promise.resolve().then(() => { sp.hookDepth.set(def.id, [...sp.byBase]); });
     else {
       const module = shaderModule(sp.cache, `shadow.depth.hook${def.id}`, hookDepthWgsl(shadowDepthWgsl, def));
-      const layout = pipelineLayout(sp.cache, 'shadow.depth', [sp.viewLayout, sp.forward.materialLayout, sp.forward.drawLayout]);
+      // A hook with parameters reads its material's block in the vertex stage: group 1 of GROUP_HOOK (materials.ts).
+      const params = def.params.length > 0;
+      const layout = pipelineLayout(sp.cache, params ? 'shadow.depth.hook' : 'shadow.depth', [
+        sp.viewLayout, params ? materialLayoutFor(sp.forward, GROUP_HOOK) : sp.forward.materialLayout, sp.forward.drawLayout,
+      ]);
       const jobs = depthJobs(sp.cache, module, layout, '', 0, BASE_VARIANTS, `hook-${def.name}`);
       ready = Promise.all(jobs).then(pipelines => { sp.hookDepth.set(def.id, pipelines); });
     }

@@ -15,14 +15,47 @@
 // so a change to the forward or depth shader cannot drop a hook silently).
 
 import { fail } from '../core/assert.ts';
+import { REGION_HOOK } from './material-layout.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from './wgsl-subset.ts';
 
-/** The structs a hook's functions take and return. */
-export const HOOK_ENVIRONMENT: string = /* wgsl */ `
-struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f }
+/** The structs a hook's functions take and return, for a hook that declares no parameters. */
+export const HOOK_ENVIRONMENT: string = environmentText('');
+
+/** The environment's text; `params` is appended to the fields of VertexHookIn and SurfaceHookIn. */
+function environmentText(params: string): string {
+  return /* wgsl */ `
+struct VertexHookIn { position: vec3f, normal: vec3f, tangent: vec3f, uv: vec2f, time: f32, user: vec3f${params} }
 struct VertexHookOut { position: vec3f, normal: vec3f, tangent: vec3f }
-struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32, user: vec3f }
+struct SurfaceHookIn { base: vec3f, alpha: f32, normal: vec3f, roughness: f32, metallic: f32, occlusion: f32, emissive: vec3f, world: vec3f, uv: vec2f, time: f32, user: vec3f${params} }
 `;
+}
+
+/** A hook parameter's type: one to four floats. */
+export type HookParamType = 'f32' | 'vec2f' | 'vec3f' | 'vec4f';
+
+/** A declared parameter and where it lies in the material's hook block (12 floats, material-layout.ts REGION_HOOK). */
+export interface HookParam {
+  readonly name: string;
+  readonly type: HookParamType;
+  /** 1–4. */
+  readonly width: number;
+  /** Float index in the block; a parameter never crosses a 4-float boundary. */
+  readonly offset: number;
+}
+
+/** The floats of a material's hook block: three vec4f. */
+export const HOOK_PARAM_FLOATS = 12;
+const PARAM_WIDTH: Readonly<Record<HookParamType, number>> = { f32: 1, vec2f: 2, vec3f: 3, vec4f: 4 };
+const PARAM_NAME = /^[a-z][A-Za-z0-9]{0,31}$/;
+
+/**
+ * The structs a hook's functions take and return: HOOK_ENVIRONMENT, and for a hook with parameters the struct
+ * HookParams of them, in declaration order, as the `params` field of VertexHookIn and SurfaceHookIn.
+ */
+export function hookEnvironment(params: readonly HookParam[]): string {
+  if (params.length === 0) return HOOK_ENVIRONMENT;
+  return `\nstruct HookParams { ${params.map((p) => `${p.name}: ${p.type}`).join(', ')} }${environmentText(', params: HookParams')}`;
+}
 
 export interface HookDesc {
   /** Unique in the engine: materials name it (MaterialDesc.hook). */
@@ -36,6 +69,12 @@ export interface HookDesc {
   readonly maxDisplacement?: number;
   /** Whether hooked meshes cast shadows, deformed as drawn (default false, RFC 19). */
   readonly castShadows?: boolean;
+  /**
+   * Parameters each material that names the hook sets (MaterialDesc.hookParams, Scene.setHookParam), by name and
+   * type, at most 12 floats in all: the hook reads them as `v.params.<name>` and `s.params.<name>`. Declaration order
+   * packs them, each within one vec4f.
+   */
+  readonly params?: Readonly<Record<string, HookParamType>>;
 }
 
 /** A registered hook. */
@@ -48,6 +87,8 @@ export interface HookDef {
   readonly surface: boolean;
   readonly maxDisplacement: number;
   readonly castShadows: boolean;
+  /** The declared parameters, packed (empty: the hook has none, and its materials no hook block). */
+  readonly params: readonly HookParam[];
   /** The checked module, for the WebGL 2 translation. */
   readonly module: HookModule;
 }
@@ -67,19 +108,42 @@ export function createHookRegistry(): HookRegistry {
 }
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn'];
+const ENV_STRUCTS = ['VertexHookIn', 'VertexHookOut', 'SurfaceHookIn', 'HookParams'];
 /** Names the composition adds to the engine's modules; a hook may not declare them. */
-const COMPOSED_NAMES = ['hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', ...ENV_STRUCTS];
+const COMPOSED_NAMES = ['hookVertexApply', 'hookSurfaceApply', 'hookOctDecode', 'hookUserOf', 'hookUser', 'hookParamsOf', ...ENV_STRUCTS];
+
+/** A hook's declared parameters, packed in declaration order: each at the next float that keeps it within one vec4f. */
+export function packHookParams(hook: string, params: unknown): HookParam[] {
+  if (params === undefined) return [];
+  if (params === null || typeof params !== 'object' || Array.isArray(params)) fail(`hook ${hook}: params must be an object of name: 'f32' | 'vec2f' | 'vec3f' | 'vec4f'`);
+  const out: HookParam[] = [];
+  let at = 0;
+  for (const [name, type] of Object.entries(params)) {
+    if (!PARAM_NAME.test(name)) fail(`hook ${hook}: parameter name ${name} is not a lower-case letter followed by up to 31 letters or digits`);
+    if (typeof type !== 'string' || !Object.hasOwn(PARAM_WIDTH, type)) fail(`hook ${hook}: parameter ${name} has type ${String(type)}, not 'f32', 'vec2f', 'vec3f' or 'vec4f'`);
+    const width = PARAM_WIDTH[type as HookParamType];
+    if ((at & 3) + width > 4) at = (at + 3) & ~3;
+    if (at + width > HOOK_PARAM_FLOATS) fail(`hook ${hook}: parameters take at most ${HOOK_PARAM_FLOATS} floats (three vec4f, each parameter within one); ${name} does not fit`);
+    out.push({ name, type: type as HookParamType, width, offset: at });
+    at += width;
+  }
+  return out;
+}
+
+function sameParams(a: readonly HookParam[], b: readonly HookParam[]): boolean {
+  return a.length === b.length && a.every((p, i) => p.name === b[i].name && p.type === b[i].type);
+}
 
 /**
  * Checks a hook's description and source and returns its definition, not yet registered. `engineNames`: the names
  * the engine's modules declare at module scope (engineModuleNames), which the hook's own may not take.
  */
 export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Omit<HookDef, 'id'> {
-  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows? }');
+  if (d === null || typeof d !== 'object') fail('hooks: expected { name, wgsl, maxDisplacement?, castShadows?, params? }');
   if (typeof d.name !== 'string' || !NAME.test(d.name)) fail(`hooks: name ${String(d.name)} is not a letter followed by up to 63 letters, digits, _ or -`);
   if (typeof d.wgsl !== 'string') fail(`hook ${d.name}: wgsl must be a string`);
-  const module = checkHook({ name: d.name, source: d.wgsl, environment: HOOK_ENVIRONMENT });
+  const params = packHookParams(d.name, d.params);
+  const module = checkHook({ name: d.name, source: d.wgsl, environment: hookEnvironment(params) });
   const own = module.decls.filter((x) => !x.env);
   for (const x of own) {
     if (engineNames.has(x.name) || COMPOSED_NAMES.includes(x.name)) {
@@ -105,7 +169,10 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
     maxDisplacement = d.maxDisplacement;
   } else if (d.maxDisplacement !== undefined) fail(`hook ${d.name}: maxDisplacement belongs to a vertex hook`);
   if (d.castShadows !== undefined && typeof d.castShadows !== 'boolean') fail(`hook ${d.name}: castShadows must be a boolean`);
-  return { name: d.name, wgsl: d.wgsl, vertex: vertex !== undefined, surface: surface !== undefined, maxDisplacement, castShadows: d.castShadows === true, module };
+  return {
+    name: d.name, wgsl: d.wgsl, vertex: vertex !== undefined, surface: surface !== undefined, maxDisplacement,
+    castShadows: d.castShadows === true, params, module,
+  };
 }
 
 /**
@@ -121,7 +188,8 @@ export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], eng
     seen.add(checked.name);
     const known = reg.byName.get(checked.name);
     if (known !== undefined) {
-      if (known.wgsl !== checked.wgsl || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows) {
+      if (known.wgsl !== checked.wgsl || known.maxDisplacement !== checked.maxDisplacement || known.castShadows !== checked.castShadows
+        || !sameParams(known.params, checked.params)) {
         fail(`hook ${checked.name}: another scene registered this name with other source or options; hooks keep their name for the engine's life`);
       }
       out.push(known);
@@ -140,9 +208,10 @@ export function registerHooks(reg: HookRegistry, descs: readonly HookDesc[], eng
  * Compiles a hook's WGSL with its environment on the device and throws an EngineError with WebGPU's messages, at
  * the hook's own lines, if it refuses it (what the portable subset accepts, WebGPU may still refuse).
  */
-export async function checkHookCompiles(device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl'>): Promise<void> {
-  const envLines = HOOK_ENVIRONMENT.split('\n').length - 1;
-  const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${HOOK_ENVIRONMENT}${def.wgsl}` });
+export async function checkHookCompiles(device: GPUDevice, def: Pick<HookDef, 'name' | 'wgsl' | 'params'>): Promise<void> {
+  const env = hookEnvironment(def.params);
+  const envLines = env.split('\n').length - 1;
+  const module = device.createShaderModule({ label: `hook ${def.name}`, code: `${env}${def.wgsl}` });
   const info = await module.getCompilationInfo();
   const errors = info.messages.filter((m) => m.type === 'error');
   if (errors.length > 0) {
@@ -179,18 +248,37 @@ function replaceAll(text: string, anchor: string, by: string, expected: number, 
   return text.split(anchor).join(by);
 }
 
-/** The hook's source with its environment, and the functions that call it from the engine's code. */
+/** The MaterialParams field (material-layout.ts MaterialStruct) holding floats 4k…4k+3 of a hook block. */
+const BLOCK_FIELDS = ['baseColor', 'emissive', 'pbr'];
+
+/**
+ * The hook's source with its environment, and the functions that call it from the engine's code. `time`: the
+ * expression of the frame's time; `stride`: that of the material stride N, of which block REGION_HOOK·N + material
+ * holds a material's parameters (materials.ts).
+ */
 function hookText(def: HookDef, time: string, surfaceApply: boolean): string {
-  let text = `\n// ---- hook ${def.name}\n${HOOK_ENVIRONMENT}${def.wgsl}\n
+  const params = def.params.length > 0;
+  let text = `\n// ---- hook ${def.name}\n${hookEnvironment(def.params)}${def.wgsl}\n
 // The instance's user values (instance-layout.ts I_USER: pad0–pad2, an f32's bits each).
 fn hookUserOf(inst: Instance) -> vec3f {
   return vec3f(bitcast<f32>(inst.pad0), bitcast<f32>(inst.pad1), bitcast<f32>(inst.pad2));
 }
 `;
+  if (params) {
+    const fields = def.params.map((p) => `b.${BLOCK_FIELDS[p.offset >> 2]}.${'xyzw'.slice(p.offset & 3, (p.offset & 3) + p.width)}`);
+    text += `
+// The material's hook parameters: its block of region ${REGION_HOOK} (material-layout.ts REGION_HOOK).
+fn hookParamsOf(material: u32, stride: u32) -> HookParams {
+  let b = materials[${REGION_HOOK}u * stride + material];
+  return HookParams(${fields.join(', ')});
+}
+`;
+  }
+  const extra = params ? ', params: HookParams' : '', pass = params ? ', params' : '';
   if (def.vertex) {
     text += `
-fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f) -> VertexHookOut {
-  return vertex(VertexHookIn(local, n, t, uv.xy, ${time}, user));
+fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f${extra}) -> VertexHookOut {
+  return vertex(VertexHookIn(local, n, t, uv.xy, ${time}, user${pass}));
 }
 `;
   }
@@ -198,7 +286,7 @@ fn hookVertexApply(local: vec3f, n: vec3f, t: vec3f, uv: vec4f, user: vec3f) -> 
     // The hook's results replace the surface's; roughness and metallic are kept in range as sampleSurface keeps them.
     text += `
 fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
-  let h = surface(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}, in.hookUser));
+  let h = surface(SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, in.world, in.uv.xy, ${time}, in.hookUser${params ? ', hookParamsOf(in.ids.x, frame.counts.w)' : ''}));
   var s = s0;
   s.base = h.base;
   s.alpha = h.alpha;
@@ -222,7 +310,8 @@ fn hookSurfaceApply(in: VsOut, s0: Surface) -> Surface {
 export function hookForwardWgsl(module: string, def: HookDef): string {
   let text = module;
   if (def.vertex) {
-    text = replaceAll(text, FORWARD_VERTEX_ANCHOR, `let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst));
+    const params = def.params.length > 0 ? ', hookParamsOf(f.inst.material, frame.counts.w)' : '';
+    text = replaceAll(text, FORWARD_VERTEX_ANCHOR, `let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst)${params});
   return finishVertex(f, hooked.position, hooked.normal, hooked.tangent, select(-1.0, 1.0, v.position.w > 0.5), v.uv);`, 2, 'the forward vertex entry points');
   }
   if (def.surface) {
@@ -237,17 +326,20 @@ export function hookForwardWgsl(module: string, def: HookDef): string {
 /**
  * The shadow depth module (shaders/shadow.wgsl.ts shadowDepthWgsl) with a vertex hook composed, for the casters of
  * hooked materials: the vertex entry points decode the normal frame as the forward ones do and hand it to the hook,
- * and the view's uniform carries the frame's time (shadow-maps.ts writes it after viewProj when a scene has such
- * casters). A surface hook does not reach the depth pass yet: a mask caster's alpha test reads the material's alpha.
+ * and the view's uniform carries the frame's time and the material stride (shadow-views.ts writes them after viewProj
+ * when a scene has such casters), with which a hook with parameters reads its material's block in the vertex stage.
+ * A surface hook does not reach the depth pass yet: a mask caster's alpha test reads the material's alpha.
  */
 export function hookDepthWgsl(module: string, def: HookDef): string {
   if (!def.vertex) return module;
-  let text = replaceAll(module, DEPTH_VIEW_ANCHOR, 'struct ShadowView {\n  viewProj: mat4x4f,\n  time: vec4f,\n}', 1, 'the shadow view');
+  // x the frame's time, y the material stride N (shadow-views.ts writes both after viewProj).
+  let text = replaceAll(module, DEPTH_VIEW_ANCHOR, 'struct ShadowView {\n  viewProj: mat4x4f,\n  hook: vec4f,\n}', 1, 'the shadow view');
+  const params = def.params.length > 0 ? ', hookParamsOf(f.inst.material, u32(shadowView.hook.y))' : '';
   text = replaceAll(text, DEPTH_STATIC_ANCHOR, `let local = f.inst.posOffset.xyz + v.position.xyz * f.inst.posScale.xyz;
-  let hooked = hookVertexApply(local, hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst));
+  let hooked = hookVertexApply(local, hookOctDecode(v.normalTangent.xy), hookOctDecode(v.normalTangent.zw), v.uv, hookUserOf(f.inst)${params});
   return depthVertex(f, hooked.position, v.uv);`, 1, 'vs_depth_static');
   text = replaceAll(text, DEPTH_SKINNED_ANCHOR, `let s3 = mat3x3f(s.r0.xyz, s.r1.xyz, s.r2.xyz);
-  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, hookUserOf(f.inst));
+  let hooked = hookVertexApply(vec3f(dot(s.r0, bind), dot(s.r1, bind), dot(s.r2, bind)), hookOctDecode(v.normalTangent.xy) * s3, hookOctDecode(v.normalTangent.zw) * s3, v.uv, hookUserOf(f.inst)${params});
   return depthVertex(f, hooked.position, v.uv);`, 1, 'vs_depth_skinned');
   // The forward shader's octDecode (shaders/common.wgsl.ts), which the depth module does not include.
   text += `
@@ -259,5 +351,5 @@ fn hookOctDecode(e: vec2f) -> vec3f {
   return normalize(n);
 }
 `;
-  return text + hookText(def, 'shadowView.time.x', false);
+  return text + hookText(def, 'shadowView.hook.x', false);
 }

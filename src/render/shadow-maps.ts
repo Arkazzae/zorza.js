@@ -53,7 +53,7 @@ import type { QualityKnobs } from './quality.ts';
 import type { ShadowPipelines } from './shadow-pipelines.ts';
 import { createShadowViews, fitCasterLists, prepareShadowViews, VIEW_STRIDE, type ShadowViews } from './shadow-views.ts';
 
-/** A view's uniform: viewProj, and the frame's time for hooked casters (ShadowViews.animated; hooks.ts hookDepthWgsl). */
+/** A view's uniform: viewProj, then the frame's time and the material stride for hooked casters (ShadowViews.animated; hooks.ts hookDepthWgsl). */
 const VIEW_BYTES = 80;
 import { cullChunks, type StaticWorld } from './static-world.ts';
 

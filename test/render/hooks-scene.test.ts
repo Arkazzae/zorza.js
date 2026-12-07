@@ -10,6 +10,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
 import { I_USER, INSTANCE_FLOATS } from '../../src/render/instance-layout.ts';
+import { MATERIAL_FLOATS, REGION_HOOK } from '../../src/render/material-layout.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { NO_CAST_KEY } from '../../src/render/sort.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -30,13 +31,13 @@ function content(flagMaterial: Record<string, unknown> = {}, extra: Partial<Scen
   } as SceneContent;
 }
 
-/** A fresh engine on the fake device, recording the labels of the pipelines it creates. */
+/** A fresh engine on the fake device, recording the labels of the pipelines and layouts it creates. */
 async function start(): Promise<{ engine: Awaited<ReturnType<typeof createEngine>>; labels: string[]; restore: () => void }> {
   const fake = installFakeWebGpu();
   const engine = await createEngine(fake.canvas, { tier: 'medium', fixedDt: 1 / 60 });
   const dev = fake.device() as unknown as Record<string, (d: { label?: string }) => unknown>;
   const labels: string[] = [];
-  for (const k of ['createRenderPipeline', 'createRenderPipelineAsync']) {
+  for (const k of ['createRenderPipeline', 'createRenderPipelineAsync', 'createPipelineLayout', 'createBindGroupLayout']) {
     const f = dev[k]?.bind(dev);
     if (f !== undefined) dev[k] = (d) => { labels.push(String(d.label)); return f(d); };
   }
@@ -89,6 +90,45 @@ test('a scene without hooks creates the pipelines it did before, with or without
   }
   assert.deepEqual(runs[0], runs[1]);
   assert.ok(!runs[0].some((l) => l.includes('hook')));
+});
+
+test('hook parameters: the hook\'s pipelines and groups read them in the vertex stage, setHookParam uploads them; a scene without parameters keeps one region', async () => {
+  const LIFT: HookDesc = {
+    name: 'lift', wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + v.params.lift * v.params.k, v.normal, v.tangent); }',
+    maxDisplacement: 2, castShadows: true, params: { lift: 'vec3f', k: 'f32' },
+  };
+  const { engine, labels, restore } = await start();
+  try {
+    const scene = await engine.createScene(
+      content({ hook: 'lift', hookParams: { lift: [0, 1, 0], k: 0.5 } }, {
+        materials: [{ name: 'ground' }, { name: 'flag', hook: 'lift', hookParams: { lift: [0, 1, 0], k: 0.5 } }, { name: 'flag2', hook: 'lift', hookParams: { k: 2 } }],
+      } as Partial<SceneContent>),
+      { hooks: [LIFT], mergeStatics: false },
+    );
+    assert.ok(labels.some((l) => /^forward\.static\.opaque\.back\..*\.hook-lift$/.test(l)));
+    assert.ok(labels.includes('shadow.depth.static.opaque.hook-lift'));
+    // The parameter array reaches the vertex stage through layouts of their own, forward and depth.
+    for (const l of ['forward.material.hook', 'forward.hook', 'shadow.depth.hook']) assert.ok(labels.includes(l), l);
+    const materials = (scene.internal as unknown as { materials: { count: number; data: Float32Array; bindGroupOf: Uint16Array; dirtyFirst: number; dirtyEnd: number } }).materials;
+    assert.equal(materials.data.length, MATERIAL_FLOATS * (REGION_HOOK + 1) * materials.count);
+    assert.equal(materials.bindGroupOf[1], materials.bindGroupOf[2], 'materials that differ only in values share a group');
+    const block = (REGION_HOOK * materials.count + 2) * MATERIAL_FLOATS;
+    assert.deepEqual([...materials.data.subarray(block, block + 4)], [0, 0, 0, 2]);
+    scene.setHookParam(2, 'lift', 1, 0, 0);
+    assert.deepEqual([...materials.data.subarray(block, block + 4)], [1, 0, 0, 2]);
+    assert.ok(materials.dirtyEnd > materials.dirtyFirst);
+    engine.frame(scene, engine.createCamera(), 0);
+    assert.ok(materials.dirtyEnd <= materials.dirtyFirst, 'the frame uploads it');
+    assert.throws(() => scene.setHookParam(0, 'k', 1), /material 0 \(ground\) has no hook parameter k/);
+    scene.destroy();
+    // A hook without parameters adds no region.
+    const sway = await engine.createScene(content({ hook: 'sway' }), { hooks: [SWAY] });
+    const plain = (sway.internal as unknown as { materials: { count: number; data: Float32Array } }).materials;
+    assert.equal(plain.data.length, MATERIAL_FLOATS * plain.count);
+    sway.destroy();
+  } finally {
+    restore();
+  }
 });
 
 test('what slice 1 does not draw is refused at createScene, naming the material and the hook', async () => {

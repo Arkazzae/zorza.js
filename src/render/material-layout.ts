@@ -18,6 +18,10 @@
 //   regions 4 and 5  the glass factors and the two glass texture placements
 //   region 6  the base colour's placement of a material whose base colour is animated (MaterialDesc.animatedUv;
 //             the base placement block below; ARCHITECTURE §8, Material animation)
+//   region 7  the slots of a material that reads the secondary UV set
+//   region 8  a hooked material's hook parameters (MaterialDesc.hookParams; hooks.ts HookParam: 12 floats,
+//             packed in the hook's declaration order), allocated when a material's hook declares any, and read in
+//             the vertex stage too, through the group 1 layout of such materials (materials.ts GROUP_HOOK)
 
 import { defineStruct, f32Index } from './struct-layout.ts';
 
@@ -44,6 +48,7 @@ export const REGION_GLASS = 4;
 export const REGION_GLASS_PLACEMENT = 5;
 export const REGION_BASE_PLACEMENT = 6;
 export const REGION_SECONDARY_UV = 7;
+export const REGION_HOOK = 8;
 
 export const UV1_NORMAL = 1 << 1;
 export const UV1_ORM = 1 << 2;
@@ -57,7 +62,8 @@ export const MS_COLOR_UV_OFFSET = M_EMISSIVE;
 export const M_SECONDARY_SLOTS = M_EMISSIVE + 2;
 
 /** The regions a scene's parameter array has: up to the highest one its materials use (`base`: an animated base colour). */
-export function materialRegions(placed: boolean, specular: boolean, base = false, glass = false, secondaryUv = false): number {
+export function materialRegions(placed: boolean, specular: boolean, base = false, glass = false, secondaryUv = false, hookParams = false): number {
+  if (hookParams) return REGION_HOOK + 1;
   if (secondaryUv) return REGION_SECONDARY_UV + 1;
   return base ? REGION_BASE_PLACEMENT + 1 : glass ? REGION_GLASS_PLACEMENT + 1 : specular ? REGION_SPECULAR + 1 : placed ? REGION_PLACEMENT_B + 1 : REGION_PARAMETERS + 1;
 }

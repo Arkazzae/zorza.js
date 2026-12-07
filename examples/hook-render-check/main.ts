@@ -11,13 +11,19 @@
 //   masked      the offset hook on an alpha-masked flag (stripes of alpha 0 and 1): the hooked mask depth pipelines;
 //   user        a vertex hook moving vertices by user.y, the static's from StaticInstanceDesc.user and the dynamic's set
 //               each frame by Scene.setUser to time × 0.5, against placements (the shadow follows each setUser);
-//   user colour a surface hook scaling the base colour by user.x = 0.5, against the factor halved.
+//   user colour a surface hook scaling the base colour by user.x = 0.5, against the factor halved;
+//   params      a vertex hook moving vertices by params.lift × params.k, with two materials naming it: the static's
+//               k set each frame by Scene.setHookParam to time × 0.5, the dynamic's (material 2) 0.25, against
+//               placements; the two materials differ only in their values, so the draw counts must agree too;
+//   params masked  the same on the alpha-masked flag: the hooked mask depth pipelines read the values too;
+//   params colour  a surface hook scaling the base colour by params.tint (0.5 on one material, (1, 0.5, 0.25) on
+//               the other), against the factors scaled.
 // Every frame with a hook also checks that nothing compiled late (stats.lateCompiles).
 // Statics are not merged in either scene, so the unhooked one draws the same way. Run with
 //   node tools/build.ts && node tools/shot.ts --page examples/hook-render-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { createEngine, type SceneContent, type SceneOptions } from '../../src/engine.ts';
+import { createEngine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import type { HookDesc } from '../../src/render/hooks.ts';
 import { lookAt } from '../../src/scene/camera.ts';
 import { check, diffImages, finishChecks, readCanvas } from '../lifecycle/harness.ts';
@@ -41,11 +47,15 @@ interface Placement { readonly y: number; readonly castShadows?: boolean; readon
 /** 8 × 8 RGBA, alternate columns opaque and clear: what a masked flag cuts out of itself and of its shadow. */
 const STRIPES = { width: 8, height: 8, data: Uint8Array.from({ length: 8 * 8 * 4 }, (_, i) => ((i >> 2) % 8 < 4 ? (i % 4 === 3 ? 255 : 220) : (i % 4 === 3 ? 0 : 220))) };
 
-function content(flagMaterial: Record<string, unknown>, at: Placement): SceneContent {
+function content(flagMaterial: Record<string, unknown>, at: Placement, secondMaterial?: Record<string, unknown>): SceneContent {
+  const flagBase = { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1] };
   return {
     textures: [{ name: 'stripes', usage: 'baseColor', image: STRIPES, mipmaps: false }],
     meshes: [ground, flag],
-    materials: [{ name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { name: 'flag', doubleSided: true, baseColorFactor: [0.8, 0.3, 0.2, 1], ...flagMaterial }],
+    materials: [
+      { name: 'ground', baseColorFactor: [0.6, 0.6, 0.6, 1], roughnessFactor: 0.8 }, { ...flagBase, ...flagMaterial },
+      ...(secondMaterial ? [{ ...flagBase, name: 'flag2', ...secondMaterial }] : []),
+    ],
     statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [-1, at.y, 0], ...(at.castShadows === false ? { castShadows: false } : {}), ...(at.user ? { user: at.user } : {}) }],
     lights: [{ kind: 'directional', direction: [-0.5, -1, -0.4], color: [1, 0.95, 0.9], intensity: 3, castShadows: true }],
   } as unknown as SceneContent;
@@ -55,12 +65,18 @@ function content(flagMaterial: Record<string, unknown>, at: Placement): SceneCon
  * One frame of a scene: a fresh engine at `tier`, FRAMES frames of FIXED_DT, the dynamic flag at y `dynamicY(frame)`
  * before each, and the canvas read right after the last.
  */
-/** Pipelines the last render compiled inside a frame. */
-let late = 0;
+/** Pipelines the last render compiled inside a frame, and the draw calls of its last frame. */
+let late = 0, draws = 0;
+
+/** What a render does besides placing the dynamic flag: its material (an index), and a call before each frame. */
+interface Extra {
+  readonly material?: number;
+  readonly frame?: (scene: Scene, time: number) => void;
+}
 
 async function render(
   tier: 'low' | 'medium', c: SceneContent, options: SceneOptions, dynamicY: (time: number) => number, at: Placement,
-  dynamicUser?: (time: number) => readonly number[],
+  dynamicUser?: (time: number) => readonly number[], extra: Extra = {},
 ): Promise<Uint8ClampedArray> {
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -70,16 +86,18 @@ async function render(
     const scene = await engine.createScene(c, { mergeStatics: false, ...options });
     const camera = engine.createCamera();
     lookAt(camera, 0, 2.5, 6, 0, 0.8, 0);
-    const h = scene.spawn(1, at.castShadows === false ? { castShadows: false } : {});
+    const h = scene.spawn(1, { ...(at.castShadows === false ? { castShadows: false } : {}), ...(extra.material !== undefined ? { materials: [extra.material] } : {}) });
     let pixels: Uint8ClampedArray | null = null;
     for (let f = 0; f < FRAMES; f++) {
       // The time the frame draws with: the clock steps before drawing (src/core/clock.ts tick).
       scene.setPosition(h, 1, dynamicY((f + 1) * FIXED_DT), 0);
       if (dynamicUser !== undefined) { const u = dynamicUser((f + 1) * FIXED_DT); scene.setUser(h, u[0], u[1], u[2]); }
+      extra.frame?.(scene, (f + 1) * FIXED_DT);
       engine.frame(scene, camera, f * 1000 * FIXED_DT);
       if (f === FRAMES - 1) pixels = readCanvas(canvas);
     }
     late = engine.stats.lateCompiles;
+    draws = engine.stats.drawCalls;
     scene.destroy();
     return pixels!;
   } finally {
@@ -106,7 +124,21 @@ interface Case {
   readonly user?: readonly number[];
   readonly dynamicUser?: (time: number) => readonly number[];
   readonly castShadows?: boolean;
+  /** The hooked flag material's own fields besides the hook (its hookParams). */
+  readonly hooked?: Record<string, unknown>;
+  /** A second flag material, the dynamic instance's: its fields in the hooked scene and in the one without the hook. */
+  readonly second?: { readonly hooked: Record<string, unknown>; readonly plain: Record<string, unknown> };
+  /** Where the scene without the hook puts the dynamic flag, when not at `y`. */
+  readonly dynamicY?: (time: number) => number;
+  /** The hooked scene's call before each frame. */
+  readonly frame?: (scene: Scene, time: number) => void;
 }
+
+const LIFT_PARAMS = { lift: 'vec3f', k: 'f32' } as const;
+const lift = (name: string): HookDesc => ({
+  name, wgsl: vertex('v.position + v.params.lift * v.params.k'), maxDisplacement: 1, castShadows: true, params: LIFT_PARAMS,
+});
+const animateK = (scene: Scene, t: number): void => scene.setHookParam(1, 'k', t * 0.5);
 
 const CASES: Case[] = [
   {
@@ -132,17 +164,39 @@ const CASES: Case[] = [
     name: 'masked', plain: MASKED, flag: MASKED, y: () => 0.5,
     hook: { name: 'masked', wgsl: vertex('v.position + vec3f(0.0, 0.5, 0.0)'), maxDisplacement: 0.5, castShadows: true },
   },
+  {
+    name: 'params', plain: {}, y: (t) => t * 0.5, dynamicY: () => 0.25, frame: animateK, hook: lift('lift'),
+    hooked: { hookParams: { lift: [0, 1, 0], k: 0 } }, second: { hooked: { hookParams: { lift: [0, 1, 0], k: 0.25 } }, plain: {} },
+  },
+  {
+    name: 'params masked', plain: MASKED, flag: MASKED, y: (t) => t * 0.5, dynamicY: () => 0.25, frame: animateK, hook: lift('liftMasked'),
+    hooked: { hookParams: { lift: [0, 1, 0], k: 0 } }, second: { hooked: { hookParams: { lift: [0, 1, 0], k: 0.25 } }, plain: {} },
+  },
+  {
+    name: 'params colour', plain: { baseColorFactor: [0.4, 0.15, 0.1, 1] }, y: () => 0,
+    hook: { name: 'paramTint', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.params.tint; return o; }', castShadows: true, params: { tint: 'vec3f' } },
+    hooked: { hookParams: { tint: [0.5, 0.5, 0.5] } },
+    second: { hooked: { hookParams: { tint: [1, 0.5, 0.25] } }, plain: { baseColorFactor: [0.8, 0.15, 0.05, 1] } },
+  },
 ];
 
 async function main(): Promise<void> {
   for (const tier of ['medium', 'low'] as const) {
     for (const c of CASES) {
       const at = (y: number): Placement => ({ y, ...(c.castShadows === false ? { castShadows: false } : {}) });
-      const hooked = await render(tier, content({ ...c.flag, hook: c.hook.name }, { y: 0, ...(c.user ? { user: c.user } : {}) }), { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser);
+      const material = c.second ? 2 : undefined;
+      const hooked = await render(
+        tier, content({ ...c.flag, hook: c.hook.name, ...c.hooked }, { y: 0, ...(c.user ? { user: c.user } : {}) }, c.second && { ...c.flag, hook: c.hook.name, ...c.second.hooked }),
+        { hooks: [c.hook] }, () => 0, { y: 0 }, c.dynamicUser, { material, frame: c.frame },
+      );
       check(`${tier}: ${c.name}: nothing compiled inside a frame`, late === 0, { lateCompiles: late });
-      const plain = await render(tier, content(c.plain, at(c.y(FRAMES * FIXED_DT))), {}, c.y, at(0));
+      const hookedDraws = draws;
+      const plain = await render(
+        tier, content(c.plain, at(c.y(FRAMES * FIXED_DT)), c.second && { ...c.plain, ...c.second.plain }), {}, c.dynamicY ?? c.y, at(0), undefined, { material },
+      );
       const d = diffImages(hooked, plain, W);
       check(`${tier}: ${c.name}`, d.pixels === 0, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
+      if (c.second) check(`${tier}: ${c.name}: as many draws as without the hook`, hookedDraws === draws, { hooked: hookedDraws, plain: draws });
     }
   }
   // The checks would pass on frames that never show a hooked flag: the flag, its colour and its shadow must be in view.

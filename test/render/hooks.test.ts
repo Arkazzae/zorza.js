@@ -62,9 +62,9 @@ test('the vertex hook goes between skinning and finishVertex, the surface hook a
 
 test('the depth module gets the vertex hook, the normal frame it needs and the frame\'s time in the view uniform', () => {
   const text = hookDepthWgsl(shadowDepthWgsl, def(SWAY));
-  assert.match(text, /struct ShadowView \{\n {2}viewProj: mat4x4f,\n {2}time: vec4f,\n\}/);
+  assert.match(text, /struct ShadowView \{\n {2}viewProj: mat4x4f,\n {2}hook: vec4f,\n\}/);
   assert.equal(text.split('hookVertexApply(').length - 1, 3, 'two entry points and the definition');
   assert.match(text, /fn hookOctDecode/);
-  assert.match(text, /shadowView\.time\.x/);
+  assert.match(text, /shadowView\.hook\.x/);
   assert.equal(hookDepthWgsl(shadowDepthWgsl, def(TINT)), shadowDepthWgsl, 'a surface hook alone does not change the depth module');
 });

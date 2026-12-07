@@ -63,7 +63,7 @@ import { setLightDirection, setLightPosition, writeLight } from './render/lights
 import type { LightCulling } from './render/cluster-lights.ts';
 import { knobsFor, type QualityKnobs, type Tier } from './render/quality.ts';
 import type { LightDesc, SceneContent, TextureSlot } from './render/content-types.ts';
-import { setTextureTransform } from './render/materials.ts';
+import { setHookParam, setTextureTransform } from './render/materials.ts';
 import type { Stats } from './render/stats.ts';
 import { LIGHT_LAYERS } from './render/frame-uniforms.ts';
 import type { PostSettings } from './render/post-settings.ts';
@@ -291,6 +291,15 @@ export interface Scene {
   setTextureTransform(
     material: number, slot: TextureSlot, offsetU: number, offsetV: number, rotation: number, scaleU: number, scaleV: number,
   ): void;
+  /**
+   * Sets parameter `name` of the hook material `material` names (HookDesc.params; MaterialDesc.hookParams gave its
+   * value at creation): `x` for an `f32`, `x, y` for a `vec2f`, up to `x, y, z, w` for a `vec4f`. It is per material:
+   * every instance and static drawn with it changes in the frame after the call, its shadow included, through one write
+   * of the changed parameter blocks; an unchanged value writes nothing. Throws an EngineError on a material out of
+   * range, a parameter its hook does not declare or a missing or non-finite number. No-op on a destroyed scene.
+   * Allocation-free.
+   */
+  setHookParam(material: number, name: string, x: number, y?: number, z?: number, w?: number): void;
   /**
    * Gives submesh `submesh` of a dynamic instance another of the scene's materials (an index into
    * SceneContent.materials), or every submesh when `submesh` is omitted, in place: the handle, transform, per-axis scale
@@ -682,6 +691,9 @@ function wrapScene(
     },
     setTextureTransform(material, slot, ou, ov, rotation, su, sv) {
       if (st !== null) setTextureTransform(st.internal.materials, material, slot, ou, ov, rotation, su, sv);
+    },
+    setHookParam(material, name, x, y, z, w) {
+      if (st !== null) setHookParam(st.internal.materials, material, name, x, y, z, w);
     },
     setMaterial(h, material, submesh) {
       if (st === null) return;

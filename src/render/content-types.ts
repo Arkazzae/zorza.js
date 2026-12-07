@@ -266,6 +266,12 @@ export interface MaterialDesc {
    */
   readonly hook?: string;
   /**
+   * Values of the parameters the hook declares (HookDesc.params), by name: a number for an `f32`, 2–4 numbers for a
+   * vector. Unset parameters are 0. Materials that differ only in these share their pipelines and draws; change them
+   * with Scene.setHookParam.
+   */
+  readonly hookParams?: Readonly<Record<string, number | readonly number[]>>;
+  /**
    * KHR_materials_unlit: the colour is base colour × base colour texture × vertex colour × tint, with no
    * lighting, shadows, environment or emissive; alpha, the mask test, blending and sidedness as usual.
    * Only the base colour texture is sampled. Drawn with pipeline variants of its own (ARCHITECTURE §6);

@@ -373,8 +373,8 @@ async function buildRenderScene(
   // name, so its corrected source can take that name later.
   const hookDescs = opts.hooks ?? [];
   if (!Array.isArray(hookDescs)) fail('hooks: expected an array of hook descriptions');
-  for (const d of hookDescs) checkHookDesc(d, hookEngineNames());
-  await Promise.all(hookDescs.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => checkHookCompiles(device, d)));
+  const checkedHooks = hookDescs.map(d => checkHookDesc(d, hookEngineNames()));
+  await Promise.all(checkedHooks.filter(d => !r.forward.hooks.byName.has(d.name)).map(d => checkHookCompiles(device, d)));
   const sceneHooks = registerHooks(r.forward.hooks, hookDescs, hookEngineNames());
   const hookMap = new Map(sceneHooks.map(h => [h.name, h]));
   const hookOf = materialHookIds(content.materials, hookMap, fogSpace, glassFallback);
@@ -460,7 +460,9 @@ async function buildRenderScene(
   // Shadow atlas and light clusters exist before group 0 is created: bundles capture it.
   const shadows = createShadowSystem(device, mem, r.shadowPipelines, r.knobs, lights, r.res.shadowAtlasView, r.timer.writes[PASS_SHADOW]);
   // Casters a vertex hook moves with time: every view drawn each frame, without the static cache, the time in its uniform.
-  if (hookUsed(h => h.vertex && h.castShadows).length > 0) { shadows.animated = true; shadows.cacheEnabled = false; }
+  if (hookUsed(h => h.vertex && h.castShadows).length > 0) {
+    shadows.animated = true; shadows.cacheEnabled = false; shadows.materialStride = materials.count;
+  }
   const clusters = createClusterLights(device, mem, lights.capacity, opts.lightCulling ?? 'auto', r.res.emptyClusterGrid, r.res.emptyClusterLights);
   const lightmaps = content.lightmaps ? uploadLightmaps(device, mem, content.lightmaps) : r.res.emptyLightmaps;
   // The ambient cube exists before group 0 too, and is never replaced: bundles capture group 0.

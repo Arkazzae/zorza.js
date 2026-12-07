@@ -51,6 +51,12 @@ export const MATERIAL_GROUP: readonly BindingDef[] = [
 ];
 
 /**
+ * Group 1 of a material whose vertex hook declares parameters (materials.ts GROUP_HOOK): MATERIAL_GROUP with the
+ * parameter array visible to the vertex stage too, where the hook reads the material's hook block.
+ */
+export const MATERIAL_GROUP_HOOK: readonly BindingDef[] = MATERIAL_GROUP.map(b => b.binding === 0 ? { ...b, visibility: VERTEX | FRAGMENT } : b);
+
+/**
  * Group 1 of KHR_materials_specular materials (MaterialDesc.specular): MATERIAL_GROUP and these two
  * textures, both rgba8unorm-srgb (white where a material has none). The layout is created by the first
  * scene with such a material; the shadow pass binds a group of the plain layout for them (materials.ts).
