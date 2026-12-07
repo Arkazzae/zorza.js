@@ -79,8 +79,7 @@ RFC 22 could instead pipeline the queue, preparing the next edit while the previ
 
 - **Public surface.** `createSceneStreamTarget(scene)` gives an editable engine scene's target; on WebGPU the streamer runs end to end (tiles packed apart, read with `packLevel`, a shared border texture kept once, everything gone when the camera leaves). Export the streamer, `createSceneStreamTarget` and their types once WebGL 2's applier takes the fields streaming stages (RFC 22's table).
 - **Upload bytes.** Report the bytes each edit's prepare actually wrote (`EditReport.uploadBytes`, promised by the backend) next to the target's estimate (`uploadBytes`). Budget on the measured figure when it is available.
-- **Fixtures on hardware.** Run the plan's rooms and outdoor-grid traversals on both backends:
-  - record peak memory, worst upload, p99 frame time and resident counts on return;
-  - check coverage every frame;
-  - include a compressed texture shared across a region boundary (row 46);
-  - evict one region and check that the surviving texture and node handles still work.
+- **Fixtures on hardware.** The outdoor grid runs on WebGPU (`examples/stream-check`, measured in `docs/development/gpu-testing.md`). The camera flies across a 6 × 6 grid of packed tiles, back and away. The check covers every frame and keeps the BC7 border texture every tile shares once. It records peak memory, the largest upload, the p99 frame interval and the resident counts on the way out and back, and the scene returns to its build once the camera leaves. Still to run:
+  - the rooms traversal;
+  - both traversals on WebGL 2, once its applier takes the fields streaming stages;
+  - evicting one region and checking that the surviving texture and node handles still work.
