@@ -351,7 +351,20 @@ S16 measures RFC 20 rung 1's portable vertex hook against each engine's own way 
 
 The scene drops the shadow scene's two spot lights. Babylon.js's PBR fragment stage for a thin-instanced, textured, alpha-tested receiver under three shadowed lights needs 17 inputs, one past WebGPU's 16, so its pipeline fails and it draws nothing.
 
-Status: the first look-parity run (1280×720, Apple M5, on battery) does not pass yet. The two references disagree: shadow-mask agreement between three.js and Babylon.js is 92.9–96.7% against the judge's 98%, mostly from Babylon.js's self-shadow acne on the thin cards. Zorza agrees with three.js at 95.7–98.3% (mean 1.6–1.8, local 4.0–7.5) and with Babylon.js at 94.7–97.1%. The `sway` and `hook=0` variants disagree by the same amounts, so each engine's shadows follow the deformation. Timing waits for parity and for a quiet, plugged-in machine.
+Every engine draws the cards in batches of one 16 m chunk, culled by their bounds widened by the sway's reach: Zorza's static chunks, one `InstancedMesh` a chunk in three.js and one thin-instance mesh a chunk in Babylon.js. Each Babylon.js chunk is its own mesh: a clone of a mesh with thin instances shares state with it, and the shadow pass then draws one chunk's instance count against another chunk's matrix buffer, which WebGPU refuses.
+
+Status (Apple M5, Chrome 158, on battery, so no timing is published). Look parity at 1920×1080 does not pass: the references disagree. Shadow-mask agreement between three.js and Babylon.js is 92.7–96.7% against the judge's 98%. Zorza agrees with three.js at 95.7–98.3% (mean colour difference 1.5–1.8) and with Babylon.js at 94.6–97.1%. The `sway` and `hook=0` variants disagree by the same amounts, so every engine's shadows follow the deformation. Counting ground pixels alone lowers agreement (three.js to Babylon.js 90.6–91.6%, Zorza to three.js 95.4–96.7%): the thin cards' ground shadows are mostly edges, where each engine's filtering differs. Neither a ground-only mask nor the current scene can meet the judge's 98%. Passing needs larger shadow shapes or a criterion aimed at the deformation.
+
+Zorza's cost, by variant: 1920×1080, GPU ms, median of 3 dirty launches.
+
+| Variant | GPU ms |
+| --- | --- |
+| hook, shadows | 5.08 (4.00–6.60) |
+| hook, no shadows | 2.08 |
+| no hook, shadows | 2.27 |
+| no hook, no shadows | 2.46 |
+
+The vertex hook's cost in the main pass is within the noise. A shadow-casting animated hook stops the static shadow cache, so every cascade is redrawn every frame, which costs about 3 ms for 40,000 alpha-masked cards.
 
 ### Shared closed-form particles
 

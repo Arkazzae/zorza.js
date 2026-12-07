@@ -18,6 +18,21 @@ import type { MaterialData, MeshData, Scene, StaticSet, SwaySpec } from './types
 export const SWAY = { freqX: 2.0, freqZ: 1.3, phaseZ: 0.7, scaleZ: 0.5, height: 1.0 } as const;
 /** The largest |offset| any card's tip reaches, in its own units: amp · √(1 + scaleZ²) at most. */
 export const SWAY_MAX_DISPLACEMENT = 0.36 * Math.hypot(1, SWAY.scaleZ);
+/**
+ * The cards grouped by the chunkSize cell their position falls in, as Zorza's static world groups its statics: each
+ * engine draws a group as one instanced batch and culls it by its bounds, so every engine culls at the same grain.
+ */
+export function swayGroups(sway: SwaySpec, chunkSize: number): Int32Array[] {
+  const cells = new Map<string, number[]>();
+  for (let k = 0; k < sway.count; k++) {
+    const key = `${Math.floor(sway.trs[k * 8] / chunkSize)},${Math.floor(sway.trs[k * 8 + 2] / chunkSize)}`;
+    let list = cells.get(key);
+    if (!list) { list = []; cells.set(key, list); }
+    list.push(k);
+  }
+  return [...cells.values()].map((list) => Int32Array.from(list));
+}
+
 /** Simulated seconds of frame `frame` (60 frames a second). */
 export const swayTime = (frame: number): number => frame / 60;
 
