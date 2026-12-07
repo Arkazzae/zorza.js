@@ -138,7 +138,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
   // the scene colour is sRGB 8-bit, linear values encoded on write and decoded on read, and the forward programs keep
   // the range above 1 by writing c / (1 + max(c)), which the output pass inverts (forward.glsl.ts RANGE_COMPRESSED).
   const floatColor = caps.floatColor && gl.getExtension('EXT_color_buffer_float') !== null;
-  const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0);
+  const programs: GlPrograms = createGlPrograms(gl, !floatColor, knobs.shadowMapSize > 0, caps.parallelCompile);
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;

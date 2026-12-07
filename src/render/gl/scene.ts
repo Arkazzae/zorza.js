@@ -40,8 +40,10 @@ import { checkStaticScale, stretchMeshes } from '../stretch-plan.ts';
 import { isCompressed, isPixels, texelBytes } from '../texture-sources.ts';
 import { DEFAULT_MAX_INSTANCES } from '../../core/handle.ts';
 import { createGlDynamicStores, type GlDynamicStores } from './dynamic-tables.ts';
-import { ensureVariant, unsupportedFeatures, type GlPrograms, type GlVariant } from './programs.ts';
-import { createGlLineRenderer, type GlLineRenderer } from './lines.ts';
+import {
+  dropVariants, ensureVariant, finishVariants, startVariants, unsupportedFeatures, type GlProgramBatch, type GlPrograms, type GlVariant,
+} from './programs.ts';
+import { createGlLineRenderer, startGlLinePrograms, type GlLineRenderer } from './lines.ts';
 import { bindGlShadows, createGlShadows, type GlShadows } from './shadows.ts';
 import { createGlTable, writeGlTable, type GlTable } from './tables.ts';
 import { enableAttributes, pointAttributes } from './vertex.ts';
@@ -233,9 +235,34 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   const { listed, twins } = stretchMeshes(content, opts.stretch, false);
   for (const s of content.statics) if (staticAxes(s.scale) !== null) { listed[s.mesh] = 1; twins[s.mesh] = 1; }
   const stretched = twins.some(t => t !== 0);
-  // Every variant the content can draw with gets its program now (the engine's feature table numbers the words).
-  for (const v of forwardVariantsFor(content, host, null, twins, false)) ensureVariant(host.programs, host.features, v, 'createScene: the content');
+  // Every program the content can draw with (the engine's feature table numbers the words), and the line programs,
+  // go to the driver at once and compile while the textures decode and the tables fill (programs.ts startVariants).
+  const variants = [...forwardVariantsFor(content, host, null, twins, false)];
+  const batch = startVariants(host.programs, host.features, variants, 'createScene: the content');
+  try {
+    if (opts.lines === true) batch.others.push(...startGlLinePrograms(host.record.gl, host.programs.rangeCompressed));
+    return await fillGlScene(host, mem, content, opts, { batch, variants, listed, twins, stretched, t0 });
+  } catch (error) {
+    dropVariants(host.programs, batch);
+    throw error;
+  }
+}
 
+/** What buildGlScene worked out before the scene's programs went to the driver. */
+interface GlScenePlan {
+  readonly batch: GlProgramBatch;
+  readonly variants: readonly number[];
+  readonly listed: Uint8Array;
+  readonly twins: Uint8Array;
+  readonly stretched: boolean;
+  readonly t0: number;
+}
+
+/** The rest of buildGlScene, while its programs compile; a failure leaves the batch to buildGlScene to drop. */
+async function fillGlScene(
+  host: GlSceneHost, mem: GpuMemory, content: ResolvedContent, opts: SceneOptions, plan: GlScenePlan,
+): Promise<GlRenderScene> {
+  const { batch, variants, listed, twins, stretched, t0 } = plan;
   const gl = host.record.gl;
   const { textures, formats } = await uploadGlTextures(host, mem, content);
   const tables = buildResolvedMaterialTables(content.materials, textures.length, null, false, false);
@@ -325,8 +352,12 @@ export async function buildGlScene(host: GlSceneHost, mem: GpuMemory, source: Sc
   const shadows = createGlShadows(host.record, mem, host.knobs, lights);
   bindGlShadows(host.record, mem, shadows, dynamic, arena, spawned, host.maxTableRows);
   const ambientCube = createGlAmbientCube(host.record, mem);
+  // The programs, waited for last, so the work above overlapped their compiling; every variant then finds its own.
+  await finishVariants(host.programs, batch);
+  for (const v of variants) ensureVariant(host.programs, host.features, v, 'createScene: the content');
   // Last: nothing after it can fail, so a failed load leaves no programs behind (the scope holds only buffers).
-  const lines = opts.lines === true ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed) : null;
+  batch.othersDone = true;
+  const lines = opts.lines === true ? createGlLineRenderer(host.record, mem, host.programs.rangeCompressed, batch.others) : null;
 
   return {
     backend: 'webgl2', mem, arena, vaos: [null, null, null, null], vaoBase: new Int32Array(4).fill(-1), materials, textures, dynamic, lights, shadows,

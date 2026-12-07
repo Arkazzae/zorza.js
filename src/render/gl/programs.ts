@@ -12,7 +12,7 @@
 // and the feature (unsupportedFeatures), instead of drawing it wrongly.
 
 import { fail } from '../../core/assert.ts';
-import { linkProgram } from '../../gpu/gl.ts';
+import { dropProgram, finishProgram, programsSettled, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import { FORWARD_SAMPLERS, forwardFragmentGlsl, forwardVertexGlsl, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
 import { shadowDepthFragmentGlsl, shadowDepthVertexGlsl, type ShadowDepthGlslOptions } from '../../../shaders/gl/shadow.glsl.ts';
 import { FrameStruct } from '../frame-uniforms.ts';
@@ -84,6 +84,8 @@ export interface GlVariant {
 
 export interface GlPrograms {
   readonly gl: WebGL2RenderingContext;
+  /** KHR_parallel_shader_compile (GlCaps parallelCompile): a batch is waited for without blocking (programsSettled). */
+  readonly parallel: boolean;
   /** The scene target is 8-bit: the forward programs write the compressed range (forward.glsl.ts RANGE_COMPRESSED). */
   readonly rangeCompressed: boolean;
   readonly layouts: readonly GlVertexLayout[];
@@ -99,9 +101,9 @@ export interface GlPrograms {
   linked: number;
 }
 
-export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean): GlPrograms {
+export function createGlPrograms(gl: WebGL2RenderingContext, rangeCompressed: boolean, shadows: boolean, parallel = false): GlPrograms {
   return {
-    gl, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [],
+    gl, parallel, rangeCompressed, shadows, layouts: [glVertexLayout('static'), glVertexLayout('skinned')], forward: new Map(), depth: new Map(), variants: [],
     linked: 0,
   };
 }
@@ -139,28 +141,31 @@ function bindSamplers(gl: WebGL2RenderingContext, program: WebGLProgram): void {
   }
 }
 
-function depthProgram(p: GlPrograms, o: ShadowDepthGlslOptions): GlDepthProgram {
-  const key = depthKey(o);
-  const known = p.depth.get(key);
-  if (known !== undefined) return known;
-  const gl = p.gl, label = `shadow depth ${key}`;
-  const program = linkProgram(gl, label, shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), shadowDepthFragmentGlsl(o));
+function startDepth(p: GlPrograms, o: ShadowDepthGlslOptions): StartedProgram {
+  return startProgram(p.gl, `shadow depth ${depthKey(o)}`, shadowDepthVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), shadowDepthFragmentGlsl(o));
+}
+
+function startForward(p: GlPrograms, o: ForwardGlslOptions): StartedProgram {
+  return startProgram(p.gl, `forward ${forwardKey(o)}`, forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), forwardFragmentGlsl(o, p.rangeCompressed));
+}
+
+/** Checks a started depth program and reads what its draws set. */
+function finishDepth(p: GlPrograms, s: StartedProgram): GlDepthProgram {
+  const gl = p.gl, program = finishProgram(gl, s), label = s.label;
   p.linked++;
   gl.useProgram(program);
   bindSamplers(gl, program);
-  const d: GlDepthProgram = {
+  return {
     program,
     firstInstance: gl.getUniformLocation(program, 'firstInstance') ?? fail(`${label}: the program has no firstInstance uniform`),
     stretchBase: gl.getUniformLocation(program, 'stretchBase'),
     viewProj: gl.getUniformLocation(program, 'shadowViewProj') ?? fail(`${label}: the program has no shadowViewProj uniform`),
   };
-  p.depth.set(key, d);
-  return d;
 }
 
-function linkForward(p: GlPrograms, o: ForwardGlslOptions, label: string): GlForwardProgram {
-  const gl = p.gl;
-  const program = linkProgram(gl, label, forwardVertexGlsl(o, p.layouts[o.skinned ? 1 : 0].glsl), forwardFragmentGlsl(o, p.rangeCompressed));
+/** Checks a started forward program, binds its frame block and samplers, and reads what its draws set. */
+function finishForward(p: GlPrograms, s: StartedProgram): GlForwardProgram {
+  const gl = p.gl, program = finishProgram(gl, s), label = s.label;
   p.linked++;
   gl.useProgram(program);
   const block = gl.getUniformBlockIndex(program, FrameStruct.name);
@@ -170,31 +175,129 @@ function linkForward(p: GlPrograms, o: ForwardGlslOptions, label: string): GlFor
   return { program, firstInstance, stretchBase: gl.getUniformLocation(program, 'stretchBase') };
 }
 
-/**
- * The variant `variant` (number from the engine's feature table), linking its program when no variant with the
- * same key needed it before. Load time: fails, naming `where`, for a word the renderer cannot draw.
- */
-export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string): GlVariant {
-  const known = p.variants[variant];
-  if (known !== undefined) return known;
+/** What a variant draws with, worked out from its number: load time, failing, naming `where`, for a word not drawn. */
+interface VariantPlan {
+  readonly layout: number;
+  readonly alpha: number;
+  readonly doubleSided: number;
+  readonly word: number;
+  readonly forward: ForwardGlslOptions;
+  readonly depth: ShadowDepthGlslOptions | null;
+}
+
+function planVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string): VariantPlan {
   const word = variantWord(features, variant), base = variant % BASE_VARIANTS;
   const problem = unsupportedFeatures(word);
   if (problem !== null) fail(`${where} needs ${problem}, which the WebGL 2 renderer does not draw yet; use the WebGPU backend for it`);
   const layout = (base / 6) | 0, alpha = ((base % 6) / 2) | 0, doubleSided = base & 1;
-  const o = optionsOf(word, layout, alpha);
-  const key = forwardKey(o);
+  // Mirrored casters share the depth program: no depth program culls a face.
+  const depth = p.shadows && alpha !== ALPHA_BLEND ? { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK } : null;
+  return { layout, alpha, doubleSided, word, forward: optionsOf(word, layout, alpha), depth };
+}
+
+/**
+ * The variant `variant` (number from the engine's feature table), linking its programs when no variant with the
+ * same keys needed them before. Load time: fails, naming `where`, for a word the renderer cannot draw. A scene's
+ * load links its variants as a batch first (startVariants), so this finds their programs made.
+ */
+export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: number, where: string): GlVariant {
+  const known = p.variants[variant];
+  if (known !== undefined) return known;
+  const plan = planVariant(p, features, variant, where);
+  const key = forwardKey(plan.forward);
   let program = p.forward.get(key);
   if (program === undefined) {
-    program = linkForward(p, o, `forward ${key}`);
+    program = finishForward(p, startForward(p, plan.forward));
     p.forward.set(key, program);
   }
-  // Mirrored casters share the depth program: no depth program culls a face.
-  const depth = p.shadows && alpha !== ALPHA_BLEND
-    ? depthProgram(p, { skinned: layout === 1, stretch: (word & FEATURE_STRETCH) !== 0, mask: alpha === ALPHA_MASK })
-    : null;
-  const v: GlVariant = { program, layout, cull: doubleSided === 0, mirror: (word & FEATURE_MIRROR) !== 0, blend: alpha === ALPHA_BLEND, depth };
+  let depth: GlDepthProgram | null = null;
+  if (plan.depth !== null) {
+    const dk = depthKey(plan.depth);
+    depth = p.depth.get(dk) ?? null;
+    if (depth === null) {
+      depth = finishDepth(p, startDepth(p, plan.depth));
+      p.depth.set(dk, depth);
+    }
+  }
+  const v: GlVariant = {
+    program, layout: plan.layout, cull: plan.doubleSided === 0, mirror: (plan.word & FEATURE_MIRROR) !== 0, blend: plan.alpha === ALPHA_BLEND, depth,
+  };
   p.variants[variant] = v;
   return v;
+}
+
+/** The programs a load handed to the driver (startVariants) and has not finished: forward and depth ones by key. */
+export interface GlProgramBatch {
+  readonly forward: { readonly key: number; readonly started: StartedProgram }[];
+  readonly depth: { readonly key: number; readonly started: StartedProgram }[];
+  /** Further programs of the same load (a scene's line programs): waited for with the rest, finished by their owner. */
+  readonly others: StartedProgram[];
+  /** The forward and depth programs are finished or dropped (finishVariants). */
+  variantsDone: boolean;
+  /** The owner took the others (set it before finishing them, which deletes the rest on a failure). */
+  othersDone: boolean;
+}
+
+/**
+ * Hands every program the variants need and the renderer has not made to the driver at once, without waiting for
+ * any (gpu/gl.ts startProgram): with KHR_parallel_shader_compile the driver compiles them on its threads while the
+ * load goes on. Fails, naming `where`, before starting anything when a variant's word cannot be drawn. Follow with
+ * finishVariants, or dropVariants when the load fails first.
+ */
+export function startVariants(p: GlPrograms, features: FeatureTable, variants: readonly number[], where: string): GlProgramBatch {
+  const plans = variants.filter(v => p.variants[v] === undefined).map(v => planVariant(p, features, v, where));
+  const batch: GlProgramBatch = { forward: [], depth: [], others: [], variantsDone: false, othersDone: false };
+  const forwardKeys = new Set<number>(), depthKeys = new Set<number>();
+  try {
+    for (const plan of plans) {
+      const key = forwardKey(plan.forward);
+      if (!p.forward.has(key) && !forwardKeys.has(key)) {
+        forwardKeys.add(key);
+        batch.forward.push({ key, started: startForward(p, plan.forward) });
+      }
+      if (plan.depth === null) continue;
+      const dk = depthKey(plan.depth);
+      if (!p.depth.has(dk) && !depthKeys.has(dk)) {
+        depthKeys.add(dk);
+        batch.depth.push({ key: dk, started: startDepth(p, plan.depth) });
+      }
+    }
+  } catch (error) {
+    dropVariants(p, batch);
+    throw error;
+  }
+  return batch;
+}
+
+/**
+ * Waits for the batch's programs (all of them, the `others` too) without blocking where the driver allows it,
+ * then checks the forward and depth ones and keeps them for ensureVariant. A failure deletes the forward and depth
+ * programs not yet finished and throws naming the program; the others stay for dropVariants.
+ */
+export async function finishVariants(p: GlPrograms, batch: GlProgramBatch): Promise<void> {
+  const own = [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started)];
+  await programsSettled(p.gl, p.parallel, [...own, ...batch.others]);
+  let at = 0;
+  try {
+    for (; at < batch.forward.length; at++) p.forward.set(batch.forward[at].key, finishForward(p, batch.forward[at].started));
+    for (; at < batch.forward.length + batch.depth.length; at++) {
+      const d = batch.depth[at - batch.forward.length];
+      p.depth.set(d.key, finishDepth(p, d.started));
+    }
+  } catch (error) {
+    // The failed one is already deleted (finishProgram); the ones after it are not.
+    for (const s of own.slice(at + 1)) dropProgram(p.gl, s);
+    batch.variantsDone = true;
+    throw error;
+  }
+  batch.variantsDone = true;
+}
+
+/** Deletes every program of a batch that was not finished or taken (a load that failed meanwhile). */
+export function dropVariants(p: GlPrograms, batch: GlProgramBatch): void {
+  if (!batch.variantsDone) for (const s of [...batch.forward.map(f => f.started), ...batch.depth.map(d => d.started)]) dropProgram(p.gl, s);
+  if (!batch.othersDone) for (const s of batch.others) dropProgram(p.gl, s);
+  batch.variantsDone = batch.othersDone = true;
 }
 
 /** Deletes the programs (not after a context loss: they went with the context). */

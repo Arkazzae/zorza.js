@@ -15,7 +15,7 @@ These rules apply across the repository and are enforced automatically wherever 
 - Erasable TypeScript only. Don't use `enum`, `namespace`, constructor parameter properties, or decorators. Every relative import ends in `.ts`, and files use `lower-kebab-case.ts`.
 - Compute-free base paths. WebGPU is the primary backend, but every feature's base path must work without compute shaders so a future WebGL 2 compatibility tier can run the same game code and packs. Shader struct and binding declarations come from single-source TypeScript tables.
 - Zero frame-loop allocations. Don't allocate objects, arrays, closures, or strings in steady-state frames. Math functions write into `out` buffers, and runtime state lives in pre-sized typed arrays. Allocate only at load time and resize.
-- No shader compilation after loading. Compile every pipeline asynchronously during `createEngine` or `createScene`, before frame one. `stats.lateCompiles` must stay `0`.
+- No shader compilation after loading. Compile every pipeline asynchronously during `createEngine` or `createScene`, before frame one. `stats.lateCompiles` must stay `0`. On WebGL 2 a scene's programs go to the driver as one batch before any is checked, and compile while its textures decode; with `KHR_parallel_shader_compile` the load waits on them without blocking.
 - Validate at load, not per frame. Bad meshes, materials, packs, or options fail immediately with `EngineError` or `PackError`; the frame loop assumes valid data.
 - Write code and comments in English (explain constraints and invariants, not what the next line does). Unit tests live in `test/<area>/<name>.test.ts` and run with `node --test`.
 

@@ -21,6 +21,8 @@ export interface GlCaps {
   astc: boolean;
   /** WEBGL_compressed_texture_etc (ETC2/EAC). */
   etc2: boolean;
+  /** KHR_parallel_shader_compile: programs compile on the driver's threads and can be asked whether they are done. */
+  parallelCompile: boolean;
   maxTextureSize: number;
   maxRenderbufferSize: number;
   /** The smaller of the viewport limits. */
@@ -82,6 +84,7 @@ export function capsFromGl(gl: WebGL2RenderingContext, disabled: readonly string
     rgtc: has('EXT_texture_compression_rgtc'),
     astc: has('WEBGL_compressed_texture_astc'),
     etc2: has('WEBGL_compressed_texture_etc'),
+    parallelCompile: has('KHR_parallel_shader_compile'),
     maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
     maxRenderbufferSize: gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number,
     maxViewport: viewport ? Math.min(viewport[0], viewport[1]) : 0,
@@ -136,6 +139,8 @@ export function createGl(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2
   // A compressed format's enums are valid only once its extension is enabled: enable those the engine uploads.
   if (record.caps.bptc) gl.getExtension('EXT_texture_compression_bptc');
   if (record.caps.rgtc) gl.getExtension('EXT_texture_compression_rgtc');
+  // Enabled, so programs can be asked whether they are done (programsSettled).
+  if (record.caps.parallelCompile) gl.getExtension('KHR_parallel_shader_compile');
   canvas.addEventListener('webglcontextlost', record.onContextLost as EventListener);
   return record;
 }
@@ -175,26 +180,39 @@ export function checkGlError(gl: WebGL2RenderingContext, what: string): void {
 export function linkProgram(
   gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string, attributes: Readonly<Record<string, number>> = {},
 ): WebGLProgram {
-  const compile = (type: GLenum, source: string, stage: string): WebGLShader => {
-    const shader = gl.createShader(type);
-    if (shader === null) throw new EngineError(`${label}: WebGL could not create a shader (context lost?)`);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-      const log = gl.getShaderInfoLog(shader) ?? '';
-      gl.deleteShader(shader);
-      throw new EngineError(`${label}: ${stage} shader failed to compile: ${log.trim()}`);
+  return finishProgram(gl, startProgram(gl, label, vertex, fragment, attributes));
+}
+
+/** A program handed to the driver by startProgram: compiled and linked, not yet checked. */
+export interface StartedProgram {
+  readonly label: string;
+  readonly program: WebGLProgram;
+  readonly vs: WebGLShader;
+  readonly fs: WebGLShader;
+}
+
+/**
+ * Hands a program's shaders to the driver, compiles and links it, and asks nothing back, so the driver can work on
+ * it (on threads of its own with KHR_parallel_shader_compile) while the caller starts more programs or decodes
+ * textures. finishProgram checks it, after programsSettled, and dropProgram deletes one that will not be finished.
+ * Load time only.
+ */
+export function startProgram(
+  gl: WebGL2RenderingContext, label: string, vertex: string, fragment: string, attributes: Readonly<Record<string, number>> = {},
+): StartedProgram {
+  const made: WebGLShader[] = [];
+  const shader = (type: GLenum, source: string): WebGLShader => {
+    const sh = gl.createShader(type);
+    if (sh === null) {
+      for (const m of made) gl.deleteShader(m);
+      throw new EngineError(`${label}: WebGL could not create a shader (context lost?)`);
     }
-    return shader;
+    made.push(sh);
+    gl.shaderSource(sh, source);
+    gl.compileShader(sh);
+    return sh;
   };
-  const vs = compile(gl.VERTEX_SHADER, vertex, 'vertex');
-  let fs: WebGLShader;
-  try {
-    fs = compile(gl.FRAGMENT_SHADER, fragment, 'fragment');
-  } catch (error) {
-    gl.deleteShader(vs);
-    throw error;
-  }
+  const vs = shader(gl.VERTEX_SHADER, vertex), fs = shader(gl.FRAGMENT_SHADER, fragment);
   const program = gl.createProgram();
   if (program === null) {
     gl.deleteShader(vs);
@@ -205,14 +223,53 @@ export function linkProgram(
   gl.attachShader(program, fs);
   for (const name in attributes) gl.bindAttribLocation(program, attributes[name], name);
   gl.linkProgram(program);
+  return { label, program, vs, fs };
+}
+
+/**
+ * Checks a started program and lets go of its shaders. Throws, naming the label and the stage that failed with its
+ * info log, after deleting the program. A lost context fails nothing here: its objects are gone with it.
+ */
+export function finishProgram(gl: WebGL2RenderingContext, s: StartedProgram): WebGLProgram {
+  const { label, program, vs, fs } = s;
+  if (!gl.isContextLost()) {
+    const problem = (!gl.getShaderParameter(vs, gl.COMPILE_STATUS) && `vertex shader failed to compile: ${(gl.getShaderInfoLog(vs) ?? '').trim()}`)
+      || (!gl.getShaderParameter(fs, gl.COMPILE_STATUS) && `fragment shader failed to compile: ${(gl.getShaderInfoLog(fs) ?? '').trim()}`)
+      || (!gl.getProgramParameter(program, gl.LINK_STATUS) && `program failed to link: ${(gl.getProgramInfoLog(program) ?? '').trim()}`);
+    // A query on a context lost meanwhile answers null: nothing failed that a restored context would not redo.
+    if (problem && !gl.isContextLost()) {
+      dropProgram(gl, s);
+      throw new EngineError(`${label}: ${problem}`);
+    }
+  }
   gl.detachShader(program, vs);
   gl.detachShader(program, fs);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    const log = gl.getProgramInfoLog(program) ?? '';
-    gl.deleteProgram(program);
-    throw new EngineError(`${label}: program failed to link: ${log.trim()}`);
-  }
   return program;
+}
+
+/** Deletes a started program and its shaders (a load that failed before finishing it). */
+export function dropProgram(gl: WebGL2RenderingContext, s: StartedProgram): void {
+  gl.deleteProgram(s.program);
+  gl.deleteShader(s.vs);
+  gl.deleteShader(s.fs);
+}
+
+/** KHR_parallel_shader_compile's query: whether the driver has finished compiling and linking a program. */
+const COMPLETION_STATUS_KHR = 0x91b1;
+
+/**
+ * Resolves once the driver has finished every started program. With KHR_parallel_shader_compile (GlCaps
+ * parallelCompile) it asks COMPLETION_STATUS_KHR, which never waits, between tasks, so the page and the caller's
+ * other loading go on meanwhile. Without it, it resolves at once and finishProgram's first query waits instead.
+ */
+export async function programsSettled(gl: WebGL2RenderingContext, parallel: boolean, started: readonly StartedProgram[]): Promise<void> {
+  if (!parallel) return;
+  let next = 0;
+  while (next < started.length && !gl.isContextLost()) {
+    // In order: the driver works through them in about the order they came, so a finished one is rarely asked twice.
+    if (gl.getProgramParameter(started[next].program, COMPLETION_STATUS_KHR) !== false) { next++; continue; }
+    await new Promise<void>(resolve => setTimeout(resolve, 1));
+  }
 }

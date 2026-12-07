@@ -6,7 +6,7 @@
 // ones, which test depth only. The frame block is the renderer's, bound at FRAME_BINDING.
 
 import { fail } from '../../core/assert.ts';
-import { linkProgram } from '../../gpu/gl.ts';
+import { dropProgram, finishProgram, startProgram, type StartedProgram } from '../../gpu/gl.ts';
 import { createGlBuffer, release, type GlBuffer, type GlOwner, type GpuMemory } from '../../gpu/resources.ts';
 import { linesGlsl, type GlLineShape } from '../../../shaders/gl/lines.glsl.ts';
 import { LineSetStruct } from '../bindings.ts';
@@ -33,17 +33,47 @@ interface GlLineSet extends LineSet {
 const SHAPES: readonly GlLineShape[] = ['segment', 'round', 'square'];
 
 /**
- * Links the line programs while a scene loads (SceneOptions.lines), so no frame compiles them. `rangeCompressed`: the
- * scene target is 8-bit (programs.ts GlPrograms.rangeCompressed), and the colours are written in its range.
+ * Hands the three line programs to the driver without waiting for them (gpu/gl.ts startProgram), so they compile
+ * with the rest of a scene's programs; createGlLineRenderer finishes them. `rangeCompressed`: the scene target is
+ * 8-bit (programs.ts GlPrograms.rangeCompressed), and the colours are written in its range.
  */
-export function createGlLineRenderer(owner: GlOwner, mem: GpuMemory, rangeCompressed = false): GlLineRenderer {
+export function startGlLinePrograms(gl: WebGL2RenderingContext, rangeCompressed = false): StartedProgram[] {
+  const started: StartedProgram[] = [];
+  try {
+    for (const shape of SHAPES) {
+      const { vertex, fragment } = linesGlsl(shape, rangeCompressed);
+      started.push(startProgram(gl, `lines ${shape}`, vertex, fragment));
+    }
+  } catch (error) {
+    for (const s of started) dropProgram(gl, s);
+    throw error;
+  }
+  return started;
+}
+
+/**
+ * The line programs of a scene with SceneOptions.lines, made while it loads so no frame compiles them: the ones
+ * startGlLinePrograms started (finished here; on a failure the rest are deleted), else linked now.
+ */
+export function createGlLineRenderer(
+  owner: GlOwner, mem: GpuMemory, rangeCompressed = false, started: readonly StartedProgram[] = startGlLinePrograms(owner.gl, rangeCompressed),
+): GlLineRenderer {
   const gl = owner.gl, programs = {} as Record<GlLineShape, WebGLProgram>;
-  for (const shape of SHAPES) {
-    const { vertex, fragment } = linesGlsl(shape, rangeCompressed);
-    const program = linkProgram(gl, `lines ${shape}`, vertex, fragment);
-    gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
-    gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, LineSetStruct.name), LINE_SET_BINDING);
-    programs[shape] = program;
+  let i = 0;
+  try {
+    for (; i < SHAPES.length; i++) {
+      const program = finishProgram(gl, started[i]);
+      programs[SHAPES[i]] = program;
+      gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
+      gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, LineSetStruct.name), LINE_SET_BINDING);
+    }
+  } catch (error) {
+    // A program that failed its checks is deleted already (finishProgram); the finished ones and those after it are not.
+    for (let k = 0; k < SHAPES.length; k++) {
+      if (programs[SHAPES[k]] !== undefined) gl.deleteProgram(programs[SHAPES[k]]);
+      else if (k > i) dropProgram(gl, started[k]);
+    }
+    throw error;
   }
   return { owner, mem, programs, sets: [], nextHandle: 1 };
 }
