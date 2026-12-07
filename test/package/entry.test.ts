@@ -50,6 +50,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'bindAnchorElement', 'rebindAnchorElement', 'applyAnchorElements', 'DEFAULT_MAX_INSTANCES', 'MAX_ATTACH_DEPTH', 'EngineError',
       'fetchPackStream', 'openPack', 'openPackStream', 'placeModel', 'Pack', 'PackError', 'createOrbit', 'applyOrbit', 'attachOrbit',
       'updateOrbit', 'focusOrbit', 'stopOrbit', 'checkSupport', 'isWebGPUAvailable',
+      'createBodyBindings',
       'normalMapFromHeight',
       'buildMesh', 'buildMeshes', 'createModel', 'geometry',
     ],
@@ -61,6 +62,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
       'StreamPackOptions', 'SkeletonData', 'ClipData', 'Orbit', 'OrbitOptions', 'WebGPUSupport', 'WebGPUStatus',
       'TextureImage', 'TexturePixels', 'HeightSource', 'HeightPixels', 'NormalMapOptions', 'MeshInput', 'SubmeshInput',
       'Geometry', 'GeometryInput', 'Model', 'PartOptions', 'BuildOptions', 'Transform',
+      'BodyPoseSource', 'BodyPoseTarget', 'BodyBindings',
     ],
   },
   './2d': {

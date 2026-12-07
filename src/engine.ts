@@ -63,6 +63,7 @@ import type { ColorLut } from './render/post-lut.ts';
 import type { Fog } from './render/fog.ts';
 import type { Ambient } from './render/ambient.ts';
 import type { Environment, EnvironmentOptions, EnvironmentSource } from './render/environments.ts';
+import type { BodyPoseSource } from './scene/body-bindings.ts';
 
 export type {
   SceneContent, MeshDesc, MorphDesc, SubmeshDesc, TextureDesc, MaterialDesc, MaterialSampler, StaticInstanceDesc, LightDesc, LightmapSetDesc,
@@ -132,10 +133,7 @@ export interface EngineOptions {
 
 export type { InstanceTransform } from './scene/instance-transform.ts';
 
-/** Body pose reader implemented by zorzajs/physics World. Writes origin xyz followed by quaternion xyzw. */
-export interface BodyPoseSource {
-  writePose(body: number, out: Float64Array, interpolate: boolean): boolean;
-}
+export type { BodyPoseSource } from './scene/body-bindings.ts';
 
 export interface Scene {
   /**
