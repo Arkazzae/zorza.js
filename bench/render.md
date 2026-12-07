@@ -33,7 +33,7 @@ The shared scene definitions and generated GLBs give each adapter the same geome
 | `stream` *(opt-in)* | The same road geometry split into 16 GLBs and Zorza packs, with each asset carrying its nearby road sections | The camera flies continuously. A tile request starts four frames before the next section. The previous section can keep drawing while the next loads |
 | `ambient` *(opt-in)* | The static flight lit by a diffuse sky/ground hemisphere and a shared HDR panorama, with punctual lights off | `ambient:hemi=0` keeps the panorama and `ambient:ibl=0` keeps the hemisphere |
 | `glass` *(opt-in)* | Tiled room with 64 transmissive objects, plus single-sphere and opaque controls | Lateral camera move drives the glass capture and shading paths |
-| `sway` *(opt-in)* | 40,000 alpha-masked foliage cards (two crossed, double-faced quads each, 1.28 M triangles) on a 120 m field under the shadow scene's sun and four cascades | Each card sways in its own space by a closed-form function of its phase, amplitude and the frame index, in each engine's vertex shader, and the sun's shadows follow. `sway:hook=0` keeps the cards still; `sway:shadows=0` turns the shadow maps off. Engines: `zorza`, `three-webgpu`, `babylon-webgpu` |
+| `sway` *(opt-in)* | 35,781 alpha-masked foliage cards (two crossed, double-faced quads each, 1.15 M triangles) on a 120 m field under the shadow scene's sun and four cascades, none within 4 m of the camera's route | Each card sways in its own space by a closed-form function of its phase, amplitude and the frame index, in each engine's vertex shader, and the sun's shadows follow. `sway:hook=0` keeps the cards still; `sway:shadows=0` turns the shadow maps off. Engines: `zorza`, `three-webgpu`, `babylon-webgpu` |
 | `particles100k` *(opt-in)* | 4 fountains × 25,000 live additive particles (100,000 total, 1.6–2.4 s life, gravity, cone spread 0.35 rad, size 0.14 to 0.05 m, orange to violet) | Each engine advances its own particle clock by 1/60 s per frame (steady state after 2.4 s) |
 | `particles` *(opt-in)* | 20 plumes × 5,000 live particles, plus a separate soft-alpha emitter against a wall | Every adapter evaluates the same closed-form ballistic motion in the vertex shader at the requested frame |
 | `post` *(opt-in)* | The static10k field, eight emissive probes, and a step edge on each of three depth planes | The camera translates sideways while bloom and depth of field run at the output resolution |
@@ -366,15 +366,44 @@ node tools/bench.ts --suite render --scenes churn --look-parity \
 
 ### Portable hooks (S16 sway)
 
-S16 measures RFC 20 rung 1's portable vertex hook against each engine's own way to deform instanced geometry in the vertex shader, shadows included. Each engine draws the cards its own way. Zorza uses statics with a vertex hook on the foliage material, with each card's phase and amplitude as its `user` values and the time as a hook parameter (`bench/adapters/zorza-sway.ts`). three.js uses one `InstancedMesh` with a `MeshStandardNodeMaterial` `positionNode`, which its shadow pass reuses (`three-sway.ts`). Babylon.js uses thin instances with a PBR material plugin at `CUSTOM_VERTEX_UPDATE_POSITION` and a `ShadowDepthWrapper`, so that its shadow generator runs the plugin's code too (`babylon-sway.ts`). The time comes from the frame index, so a seek reproduces the pose in every engine. Look parity uses the shadow scene's judge against `sway:shadows=0`: an engine whose shadows did not follow the sway would fail rather than gain time.
+S16 measures RFC 20 rung 1's portable vertex hook against each engine's own way to deform instanced geometry in the vertex shader, shadows included. Each engine draws the cards its own way. Zorza uses statics with a vertex hook on the foliage material, with each card's phase and amplitude as its `user` values and the time as a hook parameter (`bench/adapters/zorza-sway.ts`). three.js uses one `InstancedMesh` with a `MeshStandardNodeMaterial` `positionNode`, which its shadow pass reuses (`three-sway.ts`). Babylon.js uses thin instances with a PBR material plugin at `CUSTOM_VERTEX_UPDATE_POSITION` and a `ShadowDepthWrapper`, so that its shadow generator runs the plugin's code too (`babylon-sway.ts`). The time comes from the frame index, so a seek reproduces the pose in every engine.
+
+The cards stand on a 200 × 200 grid. A card is dropped when its swept bounds, its height and its half-width plus the sway's reach at its scale, come within 4 m of the camera at any of the 2,048 frames a launch can draw (`SWAY_CLEARANCE`, `sway-scene.ts`). Every card still draws its random numbers in grid order, so the 35,781 that stay keep the values they had among the grid's 40,000. The corridor keeps the camera's nearest card at least as far away as at frames 60 and 180 (4.15 and 4.5 m), which qualified before it. Without it, at frame 420 the eye dips to 2.68 m and passes cards 2.9–3.2 m away. three.js and Babylon.js draw self-shadow acne across those cards' faces, and their colours disagree there.
 
 The scene drops the shadow scene's two spot lights. Babylon.js's PBR fragment stage for a thin-instanced, textured, alpha-tested receiver under three shadowed lights needs 17 inputs, one past WebGPU's 16, so its pipeline fails and it draws nothing.
 
 Every engine draws the cards in batches of one 16 m chunk, culled by their bounds widened by the sway's reach: Zorza's static chunks, one `InstancedMesh` a chunk in three.js and one thin-instance mesh a chunk in Babylon.js. Each Babylon.js chunk is its own mesh: a clone of a mesh with thin instances shares state with it, and the shadow pass then draws one chunk's instance count against another chunk's matrix buffer, which WebGPU refuses.
 
-Status (Apple M5, Chrome 158, on battery, so no timing is published). Look parity at 1920×1080 does not pass: the references disagree. Shadow-mask agreement between three.js and Babylon.js is 92.7–96.7% against the judge's 98%. Zorza agrees with three.js at 95.7–98.3% (mean colour difference 1.5–1.8) and with Babylon.js at 94.6–97.1%. The `sway` and `hook=0` variants disagree by the same amounts, so every engine's shadows follow the deformation. Counting ground pixels alone lowers agreement (three.js to Babylon.js 90.6–91.6%, Zorza to three.js 95.4–96.7%): the thin cards' ground shadows are mostly edges, where each engine's filtering differs. Neither a ground-only mask nor the current scene can meet the judge's 98%. Passing needs larger shadow shapes or a criterion aimed at the deformation.
+Look parity judges how the deformation moves the shadows (`bench/quality/sway-parity.ts`). The shadow scene's per-pixel mask agreement cannot qualify S16: three.js and Babylon.js agree with each other on 92.7–96.7% of the thin cards' shadow pixels, and larger, solid cards still leave them at 95.8–97.6%, because each engine filters the cards' thin shadow edges its own way. So the look-parity run also captures `sway:hook=0` and `sway:hook=0&shadows=0`, and each engine's change is the set of pixels whose shadow state differs between `sway` and `hook=0`, each judged against its own shadows-off frame by the shadow judge's half-luminance rule. Two engines' changes agree when, over the pixels both compare:
 
-Zorza's cost, by variant: 1920×1080, GPU ms, median of 3 dirty launches.
+- their Dice with a 4 px tolerance is at least 80%. A change pixel counts as matched when the other engine changed a pixel within 4 px in x and y (exact Dice between the references is 58–63%);
+- the correlation of the share of changed pixels per 32 px tile is at least 0.75.
+
+A change below 0.1% of the compared pixels is no motion and scores 0, so a shadow that does not move fails. The references must agree with each other first, then Zorza with each. The two shadows-off controls must pass the ordinary render judge, and the colours must stay within the render tolerance outside tiles that touch a shadow edge of the swaying frames. Mask agreement is still reported.
+
+```sh
+node tools/bench.ts --scenes sway --look-parity --res 1920x1080 --out s16-gate2
+```
+
+Status (Apple M5, Chrome 158.0.8127.36, other GPU work running, so no timing is published). At 1920×1080 the references qualify at all three frames, and Zorza passes the deformation gate at all three. At frame 420 Zorza's colour against Babylon.js fails:
+
+| Frame | Change, Zorza ↔ three.js | Change, Zorza ↔ Babylon.js | Change, references | Colour local outside shadow edges: Zorza ↔ three.js / Babylon.js / references | Verdict |
+|---:|---:|---:|---:|---:|---|
+| 60 | 85.9% / 0.843 | 86.4% / 0.853 | 93.8% / 0.893 | 5.33 / 14.37 / 12.44 | agrees |
+| 180 | 90.4% / 0.914 | 85.8% / 0.860 | 92.3% / 0.888 | 6.67 / 16.36 / 14.25 | agrees |
+| 420 | 88.5% / 0.847 | 88.2% / 0.845 | 92.7% / 0.884 | 5.58 / 21.07 / 8.50 | differs |
+
+The failing tile at frame 420 (1536, 704) is mid-distance foliage. Babylon.js draws faint self-shadow stripes on the card faces there, three.js fewer, and Zorza none. Zorza's change mask is about 30% smaller than the references' (62–86 thousand pixels against 85–121 thousand). It shadows about 30% fewer pixels in the `hook=0` frames too, so its thin-card shadow is lighter and softer. Both readings depend on how each engine shadows thin cards, which is still under investigation.
+
+Negative controls on the same captures:
+
+- Zorza's `hook=0` frames standing in for a Zorza whose hook does nothing fail at the shadows-off control.
+- A change mask with no motion, which is what a shadow pass ignoring the hook would give, scores 0% / 0.
+- Zorza's change at one frame against a reference's at another scores 34.2% / 0.12–0.23.
+
+Before the corridor (`--out s16-gate`, 40,000 cards), frame 420 was a reference disagreement: three.js and Babylon.js differed by 21.72 local where a card 2.9 m from the camera filled the bottom-right tile with acne.
+
+Zorza's cost, by variant, measured on the earlier 40,000-card field: 1920×1080, GPU ms, median of 3 dirty launches.
 
 | Variant | GPU ms |
 | --- | --- |

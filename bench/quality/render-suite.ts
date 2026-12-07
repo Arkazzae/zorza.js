@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { runDirectory } from '../../tools/bench/paths.ts';
 import { judgeRenderFrame, LOOK_PARITY_FRAMES, LOOK_PARITY_TOLERANCE, type RenderFrameJudgement, type RenderPictures } from './look-parity.ts';
 import { judgeShadowFrame, type ShadowJudgement } from './shadows.ts';
+import { CHANGE_DICE_MIN, CHANGE_TILE_MIN, CHANGE_TOLERANCE_PX, judgeSwayFrame, type SwayJudgement } from './sway-parity.ts';
 import { formatBloomPercent, judgePostFrame, postControlScenes, type PostMeasurements, type ReportedBloomDistance } from './post-parity.ts';
 import { comparePictures, type Picture } from './metrics.ts';
 import { checkChurnFrame, type ChurnStats } from '../shared/churn.ts';
@@ -55,6 +56,7 @@ interface ParityCell extends RenderFrameJudgement {
   captureErrors: Record<string, string>;
   attempts: Record<string, number>;
   shadow?: ShadowJudgement['shadow'];
+  change?: SwayJudgement['change'];
   controlImages?: Record<string, string | null>;
   controls?: Record<string, Record<string, string | null>>;
   post?: PostMeasurements;
@@ -143,6 +145,15 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
         off.set('shadows', '0');
         shadowsOff = `${baseScene}:${off}`;
       }
+      // S16 judges how the deformation moves the shadows against the same frames without it (sway-parity.ts).
+      let hookOff: string | null = null, hookOffShadowsOff: string | null = null;
+      if (baseScene === 'sway' && shadowsOff && params.get('hook') !== '0') {
+        const still = new URLSearchParams(params);
+        still.set('hook', '0');
+        hookOff = `sway:${still}`;
+        still.set('shadows', '0');
+        hookOffShadowsOff = `sway:${still}`;
+      }
       const shifted = params.get('wall') === 'shifted';
       let softOff: string | null = null;
       if (baseScene === 'particles' && params.get('soft') !== '0') {
@@ -150,7 +161,7 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
         softOff = `particles:${params}`;
       }
       const referenceCaptures = new Map<string, [Capture, Capture]>();
-      for (const path of new Set([scene, shadowsOff, softOff, post?.off, post?.bloom, post?.dof])) {
+      for (const path of new Set([scene, shadowsOff, hookOff, hookOffShadowsOff, softOff, post?.off, post?.bloom, post?.dof])) {
         if (path) referenceCaptures.set(path, [await capture(REFERENCES[0], path, frames), await capture(REFERENCES[1], path, frames)]);
       }
       for (const candidate of candidates) {
@@ -173,9 +184,11 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
           const on = pictures(scene);
           let result = post && frame !== 'first'
             ? judgePostFrame(on, pictures(post.off), post.bloom ? pictures(post.bloom) : null, post.dof ? pictures(post.dof) : null, frame)
+            : hookOff && hookOffShadowsOff && shadowsOff ? judgeSwayFrame(on, pictures(shadowsOff), pictures(hookOff), pictures(hookOffShadowsOff))
             : shadowsOff ? judgeShadowFrame(on, pictures(shadowsOff)) : judgeRenderFrame(...on);
           const controls = post ? Object.fromEntries(
-            Object.entries(post).flatMap(([effect, path]) => path ? [[effect, images(path)]] : [])) : softOff ? { depthOff: images(softOff) } : undefined;
+            Object.entries(post).flatMap(([effect, path]) => path ? [[effect, images(path)]] : [])) : softOff ? { depthOff: images(softOff) }
+            : hookOff && hookOffShadowsOff ? { hookOff: images(hookOff), hookOffShadowsOff: images(hookOffShadowsOff) } : undefined;
           const churn = scene.split(':')[0] === 'churn' ? Object.fromEntries(frameAt(scene).map((shot, i) =>
             [rows[i], shot?.churn ? { work: shot.churn, rewind: shot.rewind } : null])) : undefined;
           const softProbes = softOff && typeof frame === 'number' ? on.map((pic, i) => {
@@ -216,7 +229,10 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
     await writeFile(path + '.json', JSON.stringify(report, null, 2) + '\n');
     const dist = (distance: { mean: number; local: number } | null): string => distance ? `${distance.mean.toFixed(2)} / ${distance.local.toFixed(2)}` : '—';
     const shadowRows = cells.filter(cell => cell.shadow);
-    const postCells = cells.filter(cell => cell.controls && !cell.particles);
+    const changeRows = cells.filter(cell => cell.change);
+    const agreement = (c: NonNullable<ParityCell['change']>['three']): string =>
+      `${(100 * c.tolerantDice).toFixed(1)}% / ${c.tileCorrelation.toFixed(3)}`;
+    const postCells = cells.filter(cell => cell.controls && !cell.particles && !cell.change);
     await writeFile(path + '.md', [
       '# Render look parity', '',
       `Frame size ${width}×${height}. Mean tolerance ${LOOK_PARITY_TOLERANCE.mean} and local tolerance ${LOOK_PARITY_TOLERANCE.local}.`,
@@ -227,6 +243,10 @@ export async function runRenderParity(options: RenderParityOptions): Promise<{ p
       ...(shadowRows.length ? ['', 'Shadow-mask agreement over pixels visible in both controls.', '',
         '| Frame | Candidate and three.js | Candidate and Babylon.js | References |', '|---:|---:|---:|---:|',
         ...shadowRows.map(({ frame, shadow }) => `| ${frame} | ${(100 * shadow!.three.agreement).toFixed(2)}% | ${(100 * shadow!.babylon.agreement).toFixed(2)}% | ${(100 * shadow!.references.agreement).toFixed(2)}% |`),
+      ] : []),
+      ...(changeRows.length ? ['', `How the deformation changes the shadows (sway against hook=0): Dice within ${CHANGE_TOLERANCE_PX} px / correlation of per-tile change shares; the gate is ${100 * CHANGE_DICE_MIN}% / ${CHANGE_TILE_MIN}, the shadow-mask agreement above is reported only.`, '',
+        '| Frame | Candidate and three.js | Candidate and Babylon.js | References | Changed px (candidate / three.js / Babylon.js) |', '|---:|---:|---:|---:|---:|',
+        ...changeRows.map(({ frame, change }) => `| ${frame} | ${agreement(change!.three)} | ${agreement(change!.babylon)} | ${agreement(change!.references)} | ${change!.three.changed[0]} / ${change!.three.changed[1]} / ${change!.babylon.changed[1]} |`),
       ] : []),
       '',
       ...(postCells.length ? [
