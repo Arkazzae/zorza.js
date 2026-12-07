@@ -937,3 +937,14 @@ test('a failed or aborted edit reports no bytes: its commit rejects, and the pre
   assert.equal(read, 0);
   assert.deepEqual(r.applier.discarded, ['prepared']);
 });
+
+test('the textures a material\'s hook samples are its references: counted, held against a release, and mapped', () => {
+  const hooked = material('swaying', { hook: 'sway', hookTextures: { noise: 0, mask: 1 } } as Partial<MaterialDesc>);
+  const l = ledgerFromContent({ textures: [texture('noise'), texture('mask'), texture('spare')], materials: [hooked], meshes: [mesh('m', [0])] });
+  assert.deepEqual(l.textureRefs, [1, 1, 0]);
+  sameCounts(l);
+  const ctx = {};
+  assert.throws(() => release(l, { textures: [0] }, null, ctx), /texture 0 \('noise'\) is used by material 0; release them first/);
+  assert.deepEqual(release(l, { textures: [2] }, null, ctx).textures, [2]);
+  assert.deepEqual(mapMaterialTextures(hooked, (i) => i + 10).hookTextures, { noise: 10, mask: 11 });
+});

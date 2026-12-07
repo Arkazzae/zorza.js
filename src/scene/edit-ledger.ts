@@ -553,7 +553,10 @@ function familyOf(d: TextureDesc, where: string): number {
 const EXTRA_SLOTS = [['specular', 'texture'], ['specular', 'colorTexture'], ['glass', 'transmissionTexture'], ['glass', 'thicknessTexture']] as const;
 
 function extraSlots(d: MaterialDesc): [string, number | undefined][] {
-  return EXTRA_SLOTS.map(([record, field]) => [`${record}.${field}`, (d[record] as Record<string, number | undefined> | undefined)?.[field]]);
+  const slots: [string, number | undefined][] = EXTRA_SLOTS.map(([record, field]) => [`${record}.${field}`, (d[record] as Record<string, number | undefined> | undefined)?.[field]]);
+  // The textures a material's hook samples (MaterialDesc.hookTextures), by the names the hook gives them.
+  for (const [name, t] of Object.entries(d.hookTextures ?? {})) slots.push([`hookTextures.${name}`, t]);
+  return slots;
 }
 
 /**
@@ -572,6 +575,7 @@ export function mapMaterialTextures(d: MaterialDesc, f: (index: number) => numbe
     if (t === undefined || t === null) continue;
     out[record] = { ...(out[record] as Record<string, unknown>), [field]: f(t) };
   }
+  if (d.hookTextures !== undefined) out.hookTextures = Object.fromEntries(Object.entries(d.hookTextures).map(([name, t]) => [name, f(t)]));
   return out as unknown as MaterialDesc;
 }
 
