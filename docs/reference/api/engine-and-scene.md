@@ -116,12 +116,12 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 ```
 
-- The scene copies only the listed meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without the option holds nothing, and its `pick` throws `EngineError`.
+- The scene copies only the listed meshes, while it loads: positions (12 B per vertex), uv0 (4 B per vertex), indices (2 B each, 4 B above 65,536 vertices), a bounding volume hierarchy over the triangles (about 12 B per triangle) and 40 B per static placement that uses them. `scene.pickBytes` reports the total. A scene without the option holds nothing, and its `pick` throws `EngineError`.
 - A listed mesh must use the static vertex layout and have no morph targets: the copy would hold only the bind pose of a skinned or morphed mesh. Others fail `createScene` with `EngineError`, as does an unknown name.
 - `MeshHit` (`createMeshHit()`) holds `handle` (the dynamic instance, or `0`), `staticIndex` (its index in `SceneContent.statics`, or `-1`), `mesh`, `submesh`, `triangle` (its indices start at `firstIndex + 3 × triangle` of the submesh), `t` (distance along the ray), `point`, `normal` (unit, the front side of the triangle in the world, mirrors included) and `uv` (uv0 at the hit, before the instance's UV transform). A miss resets it to `t = Infinity` and `mesh = -1`.
 - Instances are placed as they are drawn, with per-axis scale and mirrors (`SceneOptions.stretch`). A pick reads the transforms as they are now, so it sees `setTransform`, `setVisible` and `despawn` at once. Attached children are where the last frame put them.
 - Both sides of every triangle count, whatever the material culls. Hidden instances and hits behind the ray origin do not.
-- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the listed meshes and every triangle of each whose bounds the ray crosses.
+- The test runs on the CPU, so it gives the same answer on every backend, and allocates nothing. It visits every instance of the listed meshes, and walks each one's hierarchy, nearest boxes first, so it tests only the few triangles near the ray even on a large mesh.
 
 ## Camera and Orbit camera
 

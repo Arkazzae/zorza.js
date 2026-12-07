@@ -14,6 +14,10 @@
 // aabbMin + u16 / 65535 × (aabbMax − aabbMin). Only meshes in the static vertex layout without morph targets can
 // take part: a skinned or morphed mesh is drawn in poses this copy does not hold.
 //
+// Each copy has a bounding volume hierarchy over its triangles, built once: splits of the triangle centroids on
+// the longest axis, near the median at a multiple of LEAF so that the leaves are full, the boxes in local space.
+// A pick walks it per instance, nearest child first, skipping every box the ray enters beyond the nearest hit.
+//
 // The input types are structural (the fields of src/render/content-types.ts MeshDesc and StaticInstanceDesc that
 // picking reads), so this module depends on core only.
 
@@ -100,9 +104,16 @@ interface PickMesh {
   readonly indices: Uint16Array | Uint32Array;
   /** Triangle where each submesh starts in `indices`, and the total at the end. */
   readonly submeshStart: Int32Array;
-  /** Local bounds of the positions: min xyz, max xyz. */
-  readonly box: Float64Array;
+  /** BVH node boxes, min xyz and max xyz in local space (node 0 is the root; none for a mesh without triangles). */
+  readonly nodes: Float32Array;
+  /** Per node: a leaf's first entry in `order` and its count, or an inner node's first child (the second follows) and 0. */
+  readonly links: Uint32Array;
+  /** Triangles in leaf order. */
+  readonly order: Uint32Array;
 }
+
+/** Triangles per BVH leaf at most. */
+const LEAF = 8;
 
 /** Floats per static placement: position xyz, rotation xyzw, scale xyz. */
 const STATIC_FLOATS = 10;
@@ -145,7 +156,8 @@ export function createMeshPicker(content: PickContentSource, options: PickOption
     if (m.morph !== undefined) fail(`${where} has morph targets; picking supports meshes without them`);
     const pm = copyMesh(m, where);
     meshes[i] = pm;
-    bytes += pm.positions.byteLength + pm.uv.byteLength + pm.indices.byteLength + pm.submeshStart.byteLength + 64;
+    bytes += pm.positions.byteLength + pm.uv.byteLength + pm.indices.byteLength + pm.submeshStart.byteLength + 64
+      + pm.nodes.byteLength + pm.links.byteLength + pm.order.byteLength;
   }
   const statics = content.statics ?? [];
   let count = 0;
@@ -173,15 +185,10 @@ function copyMesh(m: PickMeshSource, where: string): PickMesh {
   const vb = m.vertices.byteOffset % 2 === 0 ? m.vertices : m.vertices.slice();
   const u16 = new Uint16Array(vb.buffer, vb.byteOffset, vc * half);
   const positions = new Float32Array(vc * 3), uv = new Uint16Array(vc * 2);
-  const box = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
   const lo = m.aabbMin, hi = m.aabbMax;
   for (let v = 0; v < vc; v++) {
     const h = v * half;
-    for (let k = 0; k < 3; k++) {
-      const x = (positions[v * 3 + k] = lo[k] + (u16[h + k] / 65535) * (hi[k] - lo[k]));
-      if (x < box[k]) box[k] = x;
-      if (x > box[k + 3]) box[k + 3] = x;
-    }
+    for (let k = 0; k < 3; k++) positions[v * 3 + k] = lo[k] + (u16[h + k] / 65535) * (hi[k] - lo[k]);
     uv[v * 2] = u16[h + 8]; uv[v * 2 + 1] = u16[h + 9];
   }
   const isz = m.indexFormat === 'uint16' ? 2 : 4;
@@ -205,7 +212,70 @@ function copyMesh(m: PickMeshSource, where: string): PickMesh {
   }
   const uvMin = new Float64Array([m.uvMin[0], m.uvMin[1]]);
   const uvScale = new Float64Array([(m.uvMax[0] - m.uvMin[0]) / 65535, (m.uvMax[1] - m.uvMin[1]) / 65535]);
-  return { positions, uv, uvMin, uvScale, indices, submeshStart, box };
+  return { positions, uv, uvMin, uvScale, indices, submeshStart, ...buildBvh(positions, indices, tris) };
+}
+
+/** The BVH of a copy (median splits, LEAF triangles per leaf). Load-time work: it allocates. */
+function buildBvh(pos: Float32Array, idx: Uint16Array | Uint32Array, tris: number): { nodes: Float32Array; links: Uint32Array; order: Uint32Array } {
+  const order = new Uint32Array(tris);
+  if (tris === 0) return { nodes: new Float32Array(0), links: new Uint32Array(0), order };
+  // Triangle boxes and centroids.
+  const tb = new Float32Array(tris * 6), cen = new Float32Array(tris * 3);
+  for (let t = 0; t < tris; t++) {
+    order[t] = t;
+    for (let k = 0; k < 3; k++) {
+      const a = pos[idx[t * 3] * 3 + k], b = pos[idx[t * 3 + 1] * 3 + k], c = pos[idx[t * 3 + 2] * 3 + k];
+      const mn = Math.min(a, b, c), mx = Math.max(a, b, c);
+      tb[t * 6 + k] = mn; tb[t * 6 + 3 + k] = mx; cen[t * 3 + k] = (mn + mx) * 0.5;
+    }
+  }
+  // Full leaves but the last: ceil(tris / LEAF) of them, and one fewer inner nodes.
+  const cap = 2 * Math.ceil(tris / LEAF);
+  const nodes = new Float32Array(cap * 6), links = new Uint32Array(cap * 2);
+  const work: number[] = [0, 0, tris]; // node, first, end
+  let count = 1;
+  while (work.length > 0) {
+    const end = work.pop()!, first = work.pop()!, node = work.pop()!;
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    let cx0 = Infinity, cy0 = Infinity, cz0 = Infinity, cx1 = -Infinity, cy1 = -Infinity, cz1 = -Infinity;
+    for (let k = first; k < end; k++) {
+      const t = order[k], b = t * 6, c = t * 3;
+      x0 = Math.min(x0, tb[b]); y0 = Math.min(y0, tb[b + 1]); z0 = Math.min(z0, tb[b + 2]);
+      x1 = Math.max(x1, tb[b + 3]); y1 = Math.max(y1, tb[b + 4]); z1 = Math.max(z1, tb[b + 5]);
+      cx0 = Math.min(cx0, cen[c]); cy0 = Math.min(cy0, cen[c + 1]); cz0 = Math.min(cz0, cen[c + 2]);
+      cx1 = Math.max(cx1, cen[c]); cy1 = Math.max(cy1, cen[c + 1]); cz1 = Math.max(cz1, cen[c + 2]);
+    }
+    const o = node * 6;
+    nodes[o] = x0; nodes[o + 1] = y0; nodes[o + 2] = z0; nodes[o + 3] = x1; nodes[o + 4] = y1; nodes[o + 5] = z1;
+    if (end - first <= LEAF) { links[node * 2] = first; links[node * 2 + 1] = end - first; continue; }
+    const ex = cx1 - cx0, ey = cy1 - cy0, ez = cz1 - cz0;
+    const axis = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2;
+    // The left half: half the leaves (rounded up), all of them full.
+    const mid = first + LEAF * Math.ceil(Math.ceil((end - first) / LEAF) / 2);
+    selectNth(order, cen, axis, first, end, mid);
+    const left = count;
+    count += 2;
+    links[node * 2] = left; links[node * 2 + 1] = 0;
+    work.push(left + 1, mid, end, left, first, mid);
+  }
+  return { nodes: nodes.slice(0, count * 6), links: links.slice(0, count * 2), order };
+}
+
+/** Reorders order[first, end) so that entry nth has the centroid it would have sorted on `axis`, smaller ones before it. */
+function selectNth(order: Uint32Array, cen: Float32Array, axis: number, first: number, end: number, nth: number): void {
+  let lo = first, hi = end - 1;
+  while (hi > lo) {
+    const pivot = cen[order[(lo + hi) >> 1] * 3 + axis];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (cen[order[i] * 3 + axis] < pivot) i++;
+      while (cen[order[j] * 3 + axis] > pivot) j--;
+      if (i <= j) { const t = order[i]; order[i] = order[j]; order[j] = t; i++; j--; }
+    }
+    if (nth <= j) hi = j;
+    else if (nth >= i) lo = i;
+    else return;
+  }
 }
 
 /** The scene's dynamic instance slots, read where the renderer keeps them (src/render/dynamic-draws.ts DynamicSet). */
@@ -227,6 +297,31 @@ export interface PickInstances {
 const place = new Float64Array(10);
 /** The caller's ray: origin xyz, direction xyz. */
 const wray = new Float64Array(6);
+/** BVH nodes still to visit. A median split halves every node, so 2 · 32 levels cover any mesh. */
+const stack = new Int32Array(64);
+/** Where enterBox's ray enters the box. */
+const entry = new Float64Array(1);
+
+/** The local ray of the instance in test: origin xyz, direction xyz, inverse direction xyz, nearest hit so far. */
+const lray = new Float64Array(10);
+
+/**
+ * 1 when the local ray (lray) enters node's box at some t in [0, nearest hit so far], with entry[0] = that t, else 0.
+ * An axis the ray runs along (d = 0) is a slab test of the origin alone. Reads the ray from lray: doubles passed to
+ * a call V8 does not inline are boxed.
+ */
+function enterBox(nodes: Float32Array, node: number): number {
+  const b = node * 6, r = lray;
+  let t0 = 0, t1 = r[9];
+  for (let k = 0; k < 3; k++) {
+    const o = r[k], d = r[3 + k], lo = nodes[b + k], hi = nodes[b + 3 + k];
+    if (d === 0) { if (o < lo || o > hi) return 0; continue; }
+    const inv = r[6 + k], a = (lo - o) * inv, c = (hi - o) * inv;
+    if (a < c) { if (a > t0) t0 = a; if (c < t1) t1 = c; } else { if (c > t0) t0 = c; if (a < t1) t1 = a; }
+  }
+  entry[0] = t0;
+  return t0 <= t1 ? 1 : 0;
+}
 
 /**
  * Nearest triangle along ray r (Float32Array(6) origin, direction; picking.ts rayFromCss) among the static
@@ -272,39 +367,50 @@ function testInstance(pm: PickMesh, mesh: number, handle: number, staticIndex: n
   cx = qy * vz - qz * vy; cy = qz * vx - qx * vz; cz = qx * vy - qy * vx;
   let dx = vx + 2 * (qw * cx + qy * cz - qz * cy), dy = vy + 2 * (qw * cy + qz * cx - qx * cz), dz = vz + 2 * (qw * cz + qx * cy - qy * cx);
   ox /= ax; oy /= ay; oz /= az; dx /= ax; dy /= ay; dz /= az;
-  // Bounds first: the slab test against the local box, within [0, nearest so far].
-  const box = pm.box;
-  let t0 = 0, t1 = h.t;
-  for (let k = 0; k < 3; k++) {
-    const o = k === 0 ? ox : k === 1 ? oy : oz, d = k === 0 ? dx : k === 1 ? dy : dz;
-    if (d === 0) { if (o < box[k] || o > box[k + 3]) return; continue; }
-    let a = (box[k] - o) / d, b = (box[k + 3] - o) / d;
-    if (a > b) { const t = a; a = b; b = t; }
-    if (a > t0) t0 = a;
-    if (b < t1) t1 = b;
-    if (t0 > t1) return;
-  }
-  // Möller–Trumbore, both sides.
-  const pos = pm.positions, idx = pm.indices, tris = pm.submeshStart[pm.submeshStart.length - 1];
+  const nodes = pm.nodes, links = pm.links, order = pm.order;
+  if (nodes.length === 0) return;
+  const pos = pm.positions, idx = pm.indices;
+  const r = lray;
+  r[0] = ox; r[1] = oy; r[2] = oz; r[3] = dx; r[4] = dy; r[5] = dz; r[6] = 1 / dx; r[7] = 1 / dy; r[8] = 1 / dz; r[9] = h.t;
   let best = h.t, found = -1, bu = 0, bv = 0;
-  for (let t = 0; t < tris; t++) {
-    const i0 = idx[t * 3] * 3, i1 = idx[t * 3 + 1] * 3, i2 = idx[t * 3 + 2] * 3;
-    const x0 = pos[i0], y0 = pos[i0 + 1], z0 = pos[i0 + 2];
-    const e1x = pos[i1] - x0, e1y = pos[i1 + 1] - y0, e1z = pos[i1 + 2] - z0;
-    const e2x = pos[i2] - x0, e2y = pos[i2 + 1] - y0, e2z = pos[i2 + 2] - z0;
-    const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
-    const det = e1x * px + e1y * py + e1z * pz;
-    if (det === 0) continue;
-    const inv = 1 / det;
-    const sx = ox - x0, sy = oy - y0, sz = oz - z0;
-    const u = (sx * px + sy * py + sz * pz) * inv;
-    if (u < 0 || u > 1) continue;
-    const kx = sy * e1z - sz * e1y, ky = sz * e1x - sx * e1z, kz = sx * e1y - sy * e1x;
-    const v = (dx * kx + dy * ky + dz * kz) * inv;
-    if (v < 0 || u + v > 1) continue;
-    const d = (e2x * kx + e2y * ky + e2z * kz) * inv;
-    if (d < 0 || d >= best) continue;
-    best = d; found = t; bu = u; bv = v;
+  let sp = 0;
+  stack[sp++] = 0;
+  while (sp > 0) {
+    const node = stack[--sp];
+    if (enterBox(nodes, node) === 0) continue;
+    const n = links[node * 2 + 1];
+    if (n === 0) {
+      // Nearer child first: pushed last.
+      const a = links[node * 2], b = a + 1;
+      const hitA = enterBox(nodes, a), tA = entry[0];
+      const hitB = enterBox(nodes, b), tB = entry[0];
+      if (hitA !== 0 && hitB !== 0) {
+        if (tA <= tB) { stack[sp++] = b; stack[sp++] = a; } else { stack[sp++] = a; stack[sp++] = b; }
+      } else if (hitA !== 0) stack[sp++] = a;
+      else if (hitB !== 0) stack[sp++] = b;
+      continue;
+    }
+    // Möller–Trumbore, both sides.
+    for (let k = links[node * 2], e = k + n; k < e; k++) {
+      const t = order[k];
+      const i0 = idx[t * 3] * 3, i1 = idx[t * 3 + 1] * 3, i2 = idx[t * 3 + 2] * 3;
+      const x0 = pos[i0], y0 = pos[i0 + 1], z0 = pos[i0 + 2];
+      const e1x = pos[i1] - x0, e1y = pos[i1 + 1] - y0, e1z = pos[i1 + 2] - z0;
+      const e2x = pos[i2] - x0, e2y = pos[i2 + 1] - y0, e2z = pos[i2 + 2] - z0;
+      const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (det === 0) continue;
+      const inv = 1 / det;
+      const sx = ox - x0, sy = oy - y0, sz = oz - z0;
+      const u = (sx * px + sy * py + sz * pz) * inv;
+      if (u < 0 || u > 1) continue;
+      const qx2 = sy * e1z - sz * e1y, qy2 = sz * e1x - sx * e1z, qz2 = sx * e1y - sy * e1x;
+      const v = (dx * qx2 + dy * qy2 + dz * qz2) * inv;
+      if (v < 0 || u + v > 1) continue;
+      const d = (e2x * qx2 + e2y * qy2 + e2z * qz2) * inv;
+      if (d < 0 || d >= best) continue;
+      best = d; found = t; bu = u; bv = v; r[9] = d;
+    }
   }
   if (found < 0) return;
   let sub = 0;

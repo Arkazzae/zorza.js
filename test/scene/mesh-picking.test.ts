@@ -12,6 +12,8 @@ import { createRng } from '../../src/core/math/scalar.ts';
 import type { MeshDesc } from '../../src/render/content-types.ts';
 import { createMeshHit, createMeshPicker, pickMeshes, type MeshHit, type PickInstances } from '../../src/scene/mesh-picking.ts';
 import { pickBox } from './pick-box.ts';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { decodeVertices } from '../../src/render/vertex-layout.ts';
 
 /** A world point of the top face at local (x, 1, z): world = position + rotate(q, axes ⊙ local), through mat4. */
 function placeLocal(local: number[], position: number[], q: number[], axes: number[]): number[] {
@@ -204,10 +206,97 @@ test('mesh picking: options are checked, and only the meshes that take part are 
   const one = createMeshPicker({ meshes: [box, other] }, { meshes: ['box', 0] });
   assert.ok(one.meshes[0] !== null && one.meshes[1] === null);
   const both = createMeshPicker({ meshes: [box, other] }, { meshes: ['box', 'other'] });
-  const copy = 12 * box.vertexCount + 4 * box.vertexCount + 2 * (box.indices.byteLength / 2) + 4 * 3 + 64;
+  const pm = one.meshes[0]!;
+  const copy = 12 * box.vertexCount + 4 * box.vertexCount + 2 * (box.indices.byteLength / 2) + 4 * 3 + 64
+    + pm.nodes.byteLength + pm.links.byteLength + pm.order.byteLength;
+  // 42 triangles: 6 leaves (five of 8, one of 2) and 5 inner nodes, 32 B each, and 4 B per triangle of order.
+  assert.equal(pm.nodes.byteLength + pm.links.byteLength + pm.order.byteLength, 11 * 32 + 42 * 4);
   assert.equal(one.bytes, copy);
   assert.equal(both.bytes, 2 * copy);
   assert.equal(createMeshPicker({ meshes: [box] }, { meshes: [] }).bytes, 0);
+});
+
+/** Every triangle of every placement in the world (mat4 and the renderer's decoder), and the nearest along a ray. */
+function bruteForce(
+  meshes: MeshDesc[], placements: { mesh: number; position: number[]; q: number[]; axes: number[]; id: number }[],
+): (r: Float32Array) => { t: number; id: number; tri: number } {
+  const world: { tri: Float64Array; id: number; count: number }[] = placements.map((p) => {
+    const m = meshes[p.mesh];
+    const d = decodeVertices('static', m.vertices, m.vertexCount, m.aabbMin, m.aabbMax, m.uvMin, m.uvMax);
+    const idx = new Uint16Array(m.indices.buffer, m.indices.byteOffset, m.indices.byteLength / 2);
+    const mat = mat4.fromTRS(mat4.create(), p.position, p.q, 1);
+    const tri = new Float64Array(idx.length * 3);
+    for (let i = 0; i < idx.length; i++) {
+      const v = idx[i], x = d.positions[v * 3] * p.axes[0], y = d.positions[v * 3 + 1] * p.axes[1], z = d.positions[v * 3 + 2] * p.axes[2];
+      for (let k = 0; k < 3; k++) tri[i * 3 + k] = mat[k] * x + mat[4 + k] * y + mat[8 + k] * z + mat[12 + k];
+    }
+    return { tri, id: p.id, count: idx.length / 3 };
+  });
+  return (r) => {
+    let bt = Infinity, bid = -1, btri = -1;
+    const dx = r[3], dy = r[4], dz = r[5];
+    for (const w of world) {
+      const v = w.tri;
+      for (let t = 0; t < w.count; t++) {
+        const o = t * 9, ax = v[o], ay = v[o + 1], az = v[o + 2];
+        const e1x = v[o + 3] - ax, e1y = v[o + 4] - ay, e1z = v[o + 5] - az, e2x = v[o + 6] - ax, e2y = v[o + 7] - ay, e2z = v[o + 8] - az;
+        const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-14) continue;
+        const sx = r[0] - ax, sy = r[1] - ay, sz = r[2] - az;
+        const a = (sx * px + sy * py + sz * pz) / det;
+        if (a < 0 || a > 1) continue;
+        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+        const b = (dx * qx + dy * qy + dz * qz) / det;
+        if (b < 0 || a + b > 1) continue;
+        const d = (e2x * qx + e2y * qy + e2z * qz) / det;
+        if (d >= 0 && d < bt) { bt = d; bid = w.id; btri = t; }
+      }
+    }
+    return { t: bt, id: bid, tri: btri };
+  };
+}
+
+test('mesh picking: the BVH finds what testing every triangle in the world finds, on random rays', () => {
+  const rng = createRng(17);
+  // A bumpy 24 × 24 terrain and a soup of 600 random, overlapping triangles of all sizes.
+  const terrain: number[] = [], tIdx: number[] = [];
+  for (let j = 0; j <= 24; j++) for (let i = 0; i <= 24; i++) terrain.push(i - 12, Math.sin(i * 0.7) * Math.cos(j * 0.5) * 2, j - 12);
+  for (let j = 0; j < 24; j++) for (let i = 0; i < 24; i++) { const a = j * 25 + i; tIdx.push(a, a + 25, a + 1, a + 1, a + 25, a + 26); }
+  const soup: number[] = [], sIdx: number[] = [];
+  for (let t = 0; t < 600; t++) {
+    const c = [rng() * 16 - 8, rng() * 16 - 8, rng() * 16 - 8], size = rng() < 0.1 ? 6 : 0.3 + rng();
+    for (let v = 0; v < 3; v++) { soup.push(c[0] + (rng() - 0.5) * size, c[1] + (rng() - 0.5) * size, c[2] + (rng() - 0.5) * size); sIdx.push(t * 3 + v); }
+  }
+  const meshes = [buildMesh({ name: 'terrain', positions: terrain, indices: tIdx }), buildMesh({ name: 'soup', positions: soup, indices: sIdx })];
+  const placements = [
+    { mesh: 0, position: [0, -4, 0], q: [0, 0, 0, 1], axes: [1, 1, 1], id: 1 },
+    { mesh: 1, position: [3, 2, -1], q: randomQuat(rng), axes: [1.5, -0.75, 1], id: 2 },
+    { mesh: 1, position: [-6, 5, 4], q: randomQuat(rng), axes: [-0.5, 1, 2], id: 3 },
+    { mesh: 0, position: [0, 9, 0], q: randomQuat(rng), axes: [0.6, -1.2, 0.9], id: 4 },
+  ];
+  const picker = createMeshPicker({ meshes }, { meshes: [0, 1] });
+  assert.ok(picker.meshes[1]!.nodes.length / 6 > 100, 'a deep tree');
+  const inst = slots(8, true);
+  for (const [k, p] of placements.entries()) put(inst, k + 1, p.id, p.mesh, p.position, p.q, p.axes);
+  const oracle = bruteForce(meshes, placements);
+  const hit = createMeshHit();
+  let hits = 0;
+  for (let k = 0; k < 3000; k++) {
+    const o = [rng() * 50 - 25, rng() * 50 - 25, rng() * 50 - 25];
+    const target = [rng() * 24 - 12, rng() * 20 - 8, rng() * 24 - 12];
+    // Every tenth ray runs along a world axis.
+    const dir = k % 10 === 0 ? [0, 0, 0].map((_, i) => (i === k % 3 ? (rng() < 0.5 ? -1 : 1) : 0)) : [target[0] - o[0], target[1] - o[1], target[2] - o[2]];
+    const r = ray(o, dir);
+    const want = oracle(r), got = pickMeshes(picker, r, inst, hit);
+    assert.equal(got, want.t < Infinity, `ray ${k}: hit ${got}, oracle ${want.t}`);
+    if (!got) continue;
+    hits++;
+    assert.ok(Math.abs(hit.t - want.t) <= 1e-4 * (1 + want.t), `ray ${k}: t ${hit.t} vs ${want.t}`);
+    // The same instance, unless two surfaces lie within the tolerance of each other there.
+    if (Math.abs(hit.t - want.t) < 1e-7) assert.equal(hit.handle, want.id, `ray ${k}: instance`);
+  }
+  assert.ok(hits > 1000, `only ${hits} hits`);
 });
 
 test('mesh picking allocates nothing per pick', () => {
