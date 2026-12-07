@@ -178,3 +178,38 @@ test('webgpu: a vertex update of an attribute a hook reads writes the run into t
     fake.restore();
   }
 });
+
+test('webgpu: a static placed with merge: false stays instanced, so its mesh\'s vertices can be updated in place', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const camera = engine.createCamera();
+    const scene = await engine.createScene({ meshes: [flat], materials: [{ name: 'ground' }], statics: [] }, { editable: true });
+    const gpu = scene.internal, entries = gpu.arena.submeshCount.length;
+    // Placed once, which would merge it, but asking not to be: no merged entry, the mesh drawn from its own rows.
+    let edit = scene.edit();
+    edit.addStatics([{ mesh: 0, merge: false }]);
+    let done = edit.commit();
+    await settle();
+    engine.frame(scene, camera, 16);
+    await done;
+    assert.equal(gpu.arena.submeshCount.length, entries, 'no merged mesh');
+    assert.equal(gpu.arena.uploaded[0], 1);
+    assert.equal(gpu.world.chunkDraws.reduce((n, d) => n + d, 0), 1);
+    const writes = spyWrites(fake.device() as unknown as GPUDevice);
+    edit = scene.edit();
+    edit.updateMesh(0, bumped);
+    done = edit.commit();
+    await settle();
+    engine.frame(scene, camera, 32);
+    const report = await done;
+    assert.ok(report.uploadBytes > 0);
+    assert.equal(writes.filter((w) => w.label.startsWith('vertices')).reduce((n, w) => n + w.size, 0), report.uploadBytes);
+    engine.frame(scene, camera, 48);
+    assert.equal(engine.stats.gpuErrors, 0);
+    engine.destroy();
+    assert.deepEqual(fake.misuse, []);
+  } finally {
+    fake.restore();
+  }
+});

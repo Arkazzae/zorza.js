@@ -133,14 +133,13 @@ test('webgpu: a mesh the build merged everywhere goes up when a second placement
   }
 });
 
-test('webgpu: a static with a per-axis scale or merge: false is refused by name', async () => {
+test('webgpu: a static with a per-axis scale is refused by name', async () => {
   const fake = installFakeWebGpu();
   try {
     const engine = await createEngine(fake.canvas, { tier: 'high' });
     const scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }] }, { editable: true });
     for (const [s, message] of [
       [{ mesh: 0, scale: [1, 2, 1] }, /static 1 has a per-axis scale/],
-      [{ mesh: 0, merge: false }, /static 2 asks not to be merged/],
     ] as const) {
       const edit = scene.edit();
       edit.addStatics([s as StaticInstanceDesc]);

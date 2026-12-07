@@ -67,8 +67,7 @@ export function prepareStatics(
     ? scene.arena.submeshCount.length + (c - meshes.first) : edits.meshArena[c] ?? -1);
   const added = descs.map((d, k) => {
     const s = resolveStatic(d), i = first + k;
-    const why = d.merge === false ? 'asks not to be merged (merge: false)'
-      : staticAxes(s.scale) !== null ? 'has a per-axis scale'
+    const why = staticAxes(s.scale) !== null ? 'has a per-axis scale'
         : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & FEATURE_GLASS) !== 0) ? 'has a glass material'
           : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);
