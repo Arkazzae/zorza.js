@@ -1,0 +1,174 @@
+// Temporal antialiasing (plan 0.6.0): the jitter sequence the projection follows and the resolve, as the shader
+// (shaders/taa.wgsl.ts) computes it, written once more on the CPU so tests can check what it does to an image: a cut
+// gives the current frame exactly, stationary detail survives, newly uncovered pixels take no trail.
+//
+// The resolve, per pixel of the render rectangle:
+//   1. the 3 × 3 neighbourhood of the current (jittered) colour, in YCoCg, gives a mean and a deviation per channel;
+//   2. the velocity is read at the neighbour nearest the camera (reverse-Z: the largest depth), so an edge moves with
+//      its foreground; where that neighbour is background (depth 0: nothing drew, the velocity target holds its
+//      clear value), the pixel is reprojected through `reproject` (last frame's view-projection times this frame's
+//      inverse, both without jitter) instead, so the sky follows the camera;
+//   3. history is sampled bilinearly where that velocity says the pixel was last frame; a velocity marked invalid
+//      (custom deformation without a previous position), a position outside last frame's rectangle, or a reset
+//      takes the current colour as it is;
+//   4. the history colour is clipped toward the mean into the box mean ± TAA_GAMMA · deviation, widened to hold the
+//      pixel's own current colour, so what the current neighbourhood cannot show (a trail over newly uncovered
+//      pixels) is cut away while history that agrees with the pixel (stationary detail, a one-pixel checker) is not;
+//   5. history and current are blended with weight TAA_ALPHA on the current colour, each weighted by 1 / (1 + luma)
+//      so a lone bright sample cannot dominate (no fireflies).
+// Alpha (a transparent canvas's coverage, the colour premultiplied by it) is reprojected with the colour, clamped to
+// the neighbourhood's range and blended with the same weights, so colour and coverage stay premultiplied together.
+// Velocities are in pixels of the scene target, current minus previous (previous = position − velocity), y down;
+// jitter is not in them.
+
+import { defineStruct } from './struct-layout.ts';
+
+/** The resolve's uniform (shaders/taa.wgsl.ts, shaders/gl/taa.glsl.ts), written by src/render/taa.ts. */
+export const TAA_PARAMS = defineStruct('TaaParams', [
+  // Render rectangle (width, height), then the target's allocated size.
+  ['rect', 'vec4f'],
+  // Last frame's render rectangle (width, height), the current frame's weight, 1 to take the current colour.
+  ['prev', 'vec4f'],
+  // Last frame's view-projection times this frame's inverse, both unjittered: background reprojection.
+  ['reproject', 'mat4x4f'],
+]);
+
+/** Weight of the current frame in the blend. */
+export const TAA_ALPHA = 0.1;
+/** Deviations either side of the mean the history may stay within. */
+export const TAA_GAMMA = 1.0;
+/** A velocity x at or above this marks a pixel without a valid previous position. */
+export const TAA_INVALID_VELOCITY = 1e4;
+/** Length of the jitter sequence. */
+export const TAA_JITTER_LENGTH = 8;
+
+function halton(index: number, base: number): number {
+  let f = 1, r = 0;
+  for (let i = index; i > 0; i = Math.floor(i / base)) {
+    f /= base;
+    r += f * (i % base);
+  }
+  return r;
+}
+
+/** The sub-pixel offset of frame `frame`, in pixels within (−0.5, 0.5), into out[0..2): Halton (2, 3), from its second point. */
+export function taaJitter(frame: number, out: Float32Array | Float64Array): void {
+  const i = (frame % TAA_JITTER_LENGTH) + 1;
+  out[0] = halton(i, 2) - 0.5;
+  out[1] = halton(i, 3) - 0.5;
+}
+
+/** One frame's images for the CPU resolve: RGBA floats, depth, velocity (xy) per pixel of a `width` × `height` target. */
+export interface TaaFrame {
+  readonly width: number;
+  readonly height: number;
+  /** The render rectangle this frame, from the top left (the rest of the target is not read). */
+  readonly renderWidth: number;
+  readonly renderHeight: number;
+  readonly color: Float32Array;
+  readonly depth: Float32Array;
+  readonly velocity: Float32Array;
+  /** Last frame's view-projection times this frame's inverse view-projection, both without jitter (column-major). */
+  readonly reproject: ArrayLike<number>;
+}
+
+export interface TaaHistory {
+  readonly color: Float32Array;
+  /** Last frame's render rectangle. */
+  readonly renderWidth: number;
+  readonly renderHeight: number;
+}
+
+const luma = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/**
+ * The resolve of `frame` against `history` (null, or `reset`: the current colour as it is) into `out` (RGBA per
+ * pixel of the target; outside the render rectangle it is left alone). The shader computes the same in float32.
+ */
+export function taaResolve(frame: TaaFrame, history: TaaHistory | null, reset: boolean, out: Float32Array): void {
+  const { width, renderWidth: rw, renderHeight: rh, color, depth, velocity, reproject: m } = frame;
+  const at = (x: number, y: number): number => (Math.min(Math.max(y, 0), rh - 1) * width + Math.min(Math.max(x, 0), rw - 1));
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const o = (y * width + x) * 4;
+      const cr = color[o], cg = color[o + 1], cb = color[o + 2], ca = color[o + 3];
+      if (history === null || reset) {
+        out[o] = cr; out[o + 1] = cg; out[o + 2] = cb; out[o + 3] = ca;
+        continue;
+      }
+      // 1–2: neighbourhood moments in YCoCg, alpha range, the nearest neighbour's velocity.
+      const m1 = [0, 0, 0], m2 = [0, 0, 0];
+      let amin = Infinity, amax = -Infinity, nearest = -Infinity, vx = 0, vy = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const i = at(x + dx, y + dy), c = i * 4;
+          const yc = toYCoCg(color[c], color[c + 1], color[c + 2]);
+          for (let k = 0; k < 3; k++) { m1[k] += yc[k]; m2[k] += yc[k] * yc[k]; }
+          amin = Math.min(amin, color[c + 3]); amax = Math.max(amax, color[c + 3]);
+          if (depth[i] > nearest) { nearest = depth[i]; vx = velocity[i * 2]; vy = velocity[i * 2 + 1]; }
+        }
+      }
+      if (nearest <= 0) {
+        // Background: through the camera's own motion, the point at infinity this pixel shows.
+        const nx = (x + 0.5) / rw * 2 - 1, ny = 1 - (y + 0.5) / rh * 2;
+        const cx = m[0] * nx + m[4] * ny + m[12], cy = m[1] * nx + m[5] * ny + m[13], cw = m[3] * nx + m[7] * ny + m[15];
+        if (cw <= 0) { vx = TAA_INVALID_VELOCITY; vy = 0; }
+        else { vx = x + 0.5 - (cx / cw * 0.5 + 0.5) * rw; vy = y + 0.5 - (0.5 - cy / cw * 0.5) * rh; }
+      }
+      // 3: where the pixel was, and whether history holds it.
+      const px = x + 0.5 - vx, py = y + 0.5 - vy;
+      if (vx >= TAA_INVALID_VELOCITY || px < 0 || py < 0 || px > history.renderWidth || py > history.renderHeight) {
+        out[o] = cr; out[o + 1] = cg; out[o + 2] = cb; out[o + 3] = ca;
+        continue;
+      }
+      const h = bilinear(history.color, width, history.renderWidth, history.renderHeight, px, py);
+      // 4: clip toward the mean.
+      const mean = m1.map((s) => s / 9), dev = m2.map((s, k) => Math.sqrt(Math.max(s / 9 - mean[k] * mean[k], 0)));
+      const hy = clipToBox(toYCoCg(h[0], h[1], h[2]), mean, dev, toYCoCg(cr, cg, cb));
+      const hc = fromYCoCg(hy[0], hy[1], hy[2]);
+      const ha = Math.min(Math.max(h[3], amin), amax);
+      // 5: blend, each side weighted by 1 / (1 + luma).
+      const wc = TAA_ALPHA / (1 + luma(cr, cg, cb)), wh = (1 - TAA_ALPHA) / (1 + luma(hc[0], hc[1], hc[2]));
+      const s = 1 / (wc + wh);
+      out[o] = (cr * wc + hc[0] * wh) * s;
+      out[o + 1] = (cg * wc + hc[1] * wh) * s;
+      out[o + 2] = (cb * wc + hc[2] * wh) * s;
+      out[o + 3] = (ca * wc + ha * wh) * s;
+    }
+  }
+}
+
+function toYCoCg(r: number, g: number, b: number): [number, number, number] {
+  return [0.25 * r + 0.5 * g + 0.25 * b, 0.5 * r - 0.5 * b, -0.25 * r + 0.5 * g - 0.25 * b];
+}
+
+function fromYCoCg(y: number, co: number, cg: number): [number, number, number] {
+  return [y + co - cg, y + cg, y - co - cg];
+}
+
+/**
+ * `h` moved along the line to the mean until it is inside the box mean ± TAA_GAMMA · dev widened to hold `c` (per
+ * channel, the box need not be centred on the mean then).
+ */
+function clipToBox(h: number[], mean: number[], dev: number[], c: number[]): number[] {
+  let t = 1;
+  for (let k = 0; k < 3; k++) {
+    const lo = Math.min(mean[k] - TAA_GAMMA * dev[k], c[k]) - 1e-6, hi = Math.max(mean[k] + TAA_GAMMA * dev[k], c[k]) + 1e-6;
+    const d = h[k] - mean[k];
+    if (d > 0 && h[k] > hi) t = Math.min(t, (hi - mean[k]) / d);
+    else if (d < 0 && h[k] < lo) t = Math.min(t, (lo - mean[k]) / d);
+  }
+  return [mean[0] + (h[0] - mean[0]) * t, mean[1] + (h[1] - mean[1]) * t, mean[2] + (h[2] - mean[2]) * t];
+}
+
+/** Bilinear RGBA at pixel position (px, py) (centres at +0.5), clamped to the rectangle, as a sampler with clamp does. */
+function bilinear(img: Float32Array, width: number, rw: number, rh: number, px: number, py: number): number[] {
+  const fx = px - 0.5, fy = py - 0.5;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+  const out = [0, 0, 0, 0];
+  for (const [dx, dy, w] of [[0, 0, (1 - tx) * (1 - ty)], [1, 0, tx * (1 - ty)], [0, 1, (1 - tx) * ty], [1, 1, tx * ty]] as const) {
+    const xx = Math.min(Math.max(x0 + dx, 0), rw - 1), yy = Math.min(Math.max(y0 + dy, 0), rh - 1), o = (yy * width + xx) * 4;
+    for (let k = 0; k < 4; k++) out[k] += img[o + k] * w;
+  }
+  return out;
+}

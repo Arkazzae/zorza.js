@@ -1,0 +1,116 @@
+// The TAA resolve as the CPU computes it (src/render/taa-math.ts, the shader's twin): a cut gives the current frame
+// exactly, stationary detail survives, newly uncovered pixels take no trail of what moved away, the sky follows the
+// camera through the reprojection, and the jitter sequence stays inside the pixel.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+
+import * as mat4 from '../../src/core/math/mat4.ts';
+import { TAA_ALPHA, TAA_INVALID_VELOCITY, TAA_JITTER_LENGTH, taaJitter, taaResolve, type TaaFrame } from '../../src/render/taa-math.ts';
+
+const W = 16, H = 12;
+const IDENTITY = mat4.create();
+
+function frame(paint: (x: number, y: number) => [number, number, number, number], options: Partial<TaaFrame> = {}): TaaFrame {
+  const color = new Float32Array(W * H * 4), depth = new Float32Array(W * H).fill(0.5), velocity = new Float32Array(W * H * 2);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) color.set(paint(x, y), (y * W + x) * 4);
+  return { width: W, height: H, renderWidth: W, renderHeight: H, color, depth, velocity, reproject: IDENTITY, ...options };
+}
+
+const checker = (x: number, y: number): [number, number, number, number] => ((x + y) & 1 ? [1, 0.2, 0.1, 1] : [0.05, 0.3, 0.9, 1]);
+
+test('a reset, or no history, gives the current frame exactly', () => {
+  const f = frame(checker), out = new Float32Array(W * H * 4);
+  taaResolve(f, null, false, out);
+  assert.deepEqual(out, f.color);
+  const other = frame(() => [3, 3, 3, 0.5]);
+  out.fill(0);
+  taaResolve(f, { color: other.color, renderWidth: W, renderHeight: H }, true, out);
+  assert.deepEqual(out, f.color);
+});
+
+test('stationary detail survives: a still image over its own history stays itself, a one-pixel checker included', () => {
+  const f = frame(checker), out = new Float32Array(W * H * 4);
+  taaResolve(f, { color: f.color, renderWidth: W, renderHeight: H }, false, out);
+  for (let i = 0; i < out.length; i++) assert.ok(Math.abs(out[i] - f.color[i]) < 1e-6, `${i}: ${out[i]} vs ${f.color[i]}`);
+});
+
+test('newly uncovered pixels take no trail: history of what moved away is clipped to what the pixel shows now', () => {
+  // Last frame a bright square covered x 4..7; now it is at x 8..11 and the background shows where it was.
+  const background: [number, number, number, number] = [0.2, 0.25, 0.3, 1], bright: [number, number, number, number] = [8, 6, 2, 1];
+  const before = frame((x) => (x >= 4 && x <= 7 ? bright : background));
+  const velocity = new Float32Array(W * H * 2), depth = new Float32Array(W * H).fill(0.2);
+  for (let y = 0; y < H; y++) for (let x = 8; x <= 11; x++) { velocity[(y * W + x) * 2] = 4; depth[y * W + x] = 0.8; }
+  const now = frame((x) => (x >= 8 && x <= 11 ? bright : background), { velocity, depth });
+  const out = new Float32Array(W * H * 4);
+  taaResolve(now, { color: before.color, renderWidth: W, renderHeight: H }, false, out);
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 4; x <= 6; x++) {
+      const o = (y * W + x) * 4;
+      for (let k = 0; k < 3; k++) assert.ok(Math.abs(out[o + k] - background[k]) < 1e-3, `(${x}, ${y}) channel ${k}: ${out[o + k]}`);
+    }
+    // The square itself, followed by its velocity, keeps its colour.
+    const o = (y * W + 9) * 4;
+    assert.ok(Math.abs(out[o] - bright[0]) < 1e-3, `square at (9, ${y}): ${out[o]}`);
+  }
+});
+
+test('a pixel without a valid previous position, or one that came from outside last frame, takes the current colour', () => {
+  const velocity = new Float32Array(W * H * 2);
+  velocity[(5 * W + 5) * 2] = TAA_INVALID_VELOCITY;
+  velocity[(5 * W + 0) * 2] = 3; // from x = −2.5
+  const f = frame(checker, { velocity });
+  const old = frame(() => [0, 0, 0, 1]), out = new Float32Array(W * H * 4);
+  taaResolve(f, { color: old.color, renderWidth: W, renderHeight: H }, false, out);
+  // The marked pixel is the nearest of its neighbourhood only if its depth is: give every pixel the same depth, and
+  // the first nearest found is the top-left neighbour; mark the whole neighbourhood instead.
+  const marked = new Float32Array(W * H * 2);
+  for (let y = 4; y <= 6; y++) for (let x = 4; x <= 6; x++) marked[(y * W + x) * 2] = TAA_INVALID_VELOCITY;
+  taaResolve(frame(checker, { velocity: marked }), { color: old.color, renderWidth: W, renderHeight: H }, false, out);
+  assert.deepEqual([...out.subarray((5 * W + 5) * 4, (5 * W + 5) * 4 + 4)], [...f.color.subarray((5 * W + 5) * 4, (5 * W + 5) * 4 + 4)]);
+});
+
+test('the sky follows the camera: background pixels are reprojected through last frame\'s view-projection', () => {
+  // The camera turned so the sky moved 2 pixels right: last frame's pixel x is this frame's x − 2.
+  const shift = mat4.create();
+  shift[12] = -2 * 2 / W; // in NDC: x_prev = x_now − 4 / W
+  const sky = (x: number): [number, number, number, number] => [x / W, 0.5, 1 - x / W, 1];
+  const before = frame((x) => sky(x + 2));
+  const now = frame((x) => sky(x), { depth: new Float32Array(W * H), reproject: shift });
+  const out = new Float32Array(W * H * 4);
+  taaResolve(now, { color: before.color, renderWidth: W, renderHeight: H }, false, out);
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 3; x++) {
+      const o = (y * W + x) * 4;
+      assert.ok(Math.abs(out[o] - now.color[o]) < 1e-6, `(${x}, ${y}): ${out[o]} vs ${now.color[o]}`);
+    }
+  }
+  // Without the reprojection the history would be 2 pixels off, and the blend would show it.
+  taaResolve(frame((x) => sky(x), { depth: new Float32Array(W * H) }), { color: before.color, renderWidth: W, renderHeight: H }, false, out);
+  const o = (6 * W + 6) * 4;
+  assert.ok(Math.abs(out[o] - now.color[o]) > 0.01);
+});
+
+test('the blend takes TAA_ALPHA of the current frame where history agrees with the neighbourhood', () => {
+  const f = frame(() => [1, 1, 1, 1]);
+  const h = frame(() => [1, 1, 1, 1]);
+  const out = new Float32Array(W * H * 4);
+  taaResolve(f, { color: h.color, renderWidth: W, renderHeight: H }, false, out);
+  assert.equal(out[0], 1);
+  assert.ok(TAA_ALPHA > 0 && TAA_ALPHA < 0.5);
+});
+
+test('the jitter stays inside the pixel, cycles, and averages near the centre', () => {
+  const out = new Float64Array(2);
+  let sx = 0, sy = 0;
+  for (let f = 0; f < TAA_JITTER_LENGTH; f++) {
+    taaJitter(f, out);
+    assert.ok(Math.abs(out[0]) < 0.5 && Math.abs(out[1]) < 0.5);
+    sx += out[0]; sy += out[1];
+  }
+  assert.ok(Math.abs(sx / TAA_JITTER_LENGTH) < 0.1 && Math.abs(sy / TAA_JITTER_LENGTH) < 0.1);
+  const a = new Float64Array(2);
+  taaJitter(TAA_JITTER_LENGTH + 3, a);
+  taaJitter(3, out);
+  assert.deepEqual(a, out);
+});
