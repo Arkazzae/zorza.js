@@ -268,9 +268,9 @@ export interface GlTextureDesc {
   readonly bytesPerTexel: number;
   /** Mip levels; default 1. */
   readonly levels?: number;
-  /** gl.TEXTURE_2D (default), gl.TEXTURE_2D_ARRAY or gl.TEXTURE_CUBE_MAP. */
+  /** gl.TEXTURE_2D (default), gl.TEXTURE_2D_ARRAY, gl.TEXTURE_3D or gl.TEXTURE_CUBE_MAP. */
   readonly target?: GLenum;
-  /** Layers of a TEXTURE_2D_ARRAY; default 1. */
+  /** Layers of a TEXTURE_2D_ARRAY, or the depth of a TEXTURE_3D; default 1. */
   readonly layers?: number;
 }
 
@@ -290,13 +290,16 @@ export function createGlTexture(owner: GlOwner, mem: GpuMemory, desc: GlTextureD
   if (handle === null) throw new EngineError(`${desc.label}: WebGL could not create a texture (context lost?)`);
   const levels = desc.levels ?? 1, layers = desc.layers ?? 1, target = desc.target ?? gl.TEXTURE_2D;
   gl.bindTexture(target, handle);
-  if (target === gl.TEXTURE_2D_ARRAY) gl.texStorage3D(target, levels, desc.internalFormat, desc.width, desc.height, layers);
+  const volume = target === gl.TEXTURE_3D;
+  if (target === gl.TEXTURE_2D_ARRAY || volume) gl.texStorage3D(target, levels, desc.internalFormat, desc.width, desc.height, layers);
   else gl.texStorage2D(target, levels, desc.internalFormat, desc.width, desc.height);
-  const faces = target === gl.TEXTURE_CUBE_MAP ? 6 : layers;
+  // A 3D texture's depth halves with its levels, as its width and height do; array layers and cube faces do not.
+  let faces = target === gl.TEXTURE_CUBE_MAP ? 6 : layers;
   let w = desc.width, h = desc.height, bytes = 0;
   for (let l = 0; l < levels; l++) {
     bytes += w * h * desc.bytesPerTexel * faces;
     w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
+    if (volume) faces = Math.max(1, faces >> 1);
   }
   const texture: GlTexture = {
     label: desc.label, gl, handle, width: desc.width, height: desc.height, layers,

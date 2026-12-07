@@ -24,6 +24,13 @@ export function lutIndex(size: number, r: number, g: number, b: number): number 
   return ((b * size + g) * size + r) * 4;
 }
 
+/** Fails, naming the rule, unless the output pass can take `lut`: an integer size in 2–64 and size³ × 4 bytes. */
+export function checkColorLut(lut: ColorLut): void {
+  const n = lut.size;
+  if (!(Number.isInteger(n) && n >= 2 && n <= 64)) fail('LUT size must be an integer in 2–64');
+  if (lut.data.length !== lutIndex(n, 0, 0, n)) fail(`LUT data must be size³ × 4 = ${n * n * n * 4} bytes`);
+}
+
 /** Builds a LUT from a function of display-encoded colour; `rgb` is [0, 1]³ in and out. Load time. */
 export function generateLut(size: number, transform: (rgb: Float64Array) => void): ColorLut {
   if (!(Number.isInteger(size) && size >= 2 && size <= 64)) fail('LUT size must be an integer in 2–64');

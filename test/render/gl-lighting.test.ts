@@ -10,7 +10,7 @@ import { lookAt } from '../../src/scene/camera.ts';
 import { ambientTexel, createAmbientState, updateAmbient, type Ambient } from '../../src/render/ambient.ts';
 import { AMBIENT_TEXEL_WGSL, FACE_BASIS } from '../../shaders/ambient.wgsl.ts';
 import { ENV_MIPS, IRRADIANCE_SIZE, studioIrradianceTexels } from '../../src/render/environment.ts';
-import { F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_TIME } from '../../src/render/frame-uniforms.ts';
+import { F_COUNTS, F_DIRECTIONAL, F_EXPOSURE, F_TIME, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { FORWARD_SAMPLERS } from '../../shaders/gl/forward.glsl.ts';
 import { forwardKey, optionsOf } from '../../src/render/gl/programs.ts';
 import { FEATURE_COLORS, FEATURE_STRETCH, TEX_BASE, TEX_EMISSIVE, TEX_NORMAL, TEX_ORM, UNLIT, UVX_EMISSIVE, UVX_NORMAL, UVX_ORM } from '../../src/render/materials.ts';
@@ -56,9 +56,9 @@ async function start(): Promise<{ fake: FakeGl; engine: Awaited<ReturnType<typeo
   return { fake, engine, errors };
 }
 
-/** The frame block as the last frame uploaded it (the renderer reuses one array). */
+/** The frame block as the last frame uploaded it (the renderer reuses one array; the post block is the other upload). */
 function frameWords(fake: FakeGl): { f: Float32Array; u: Uint32Array } {
-  const upload = fake.named('bufferSubData').filter(c => c[1] === fake.gl.UNIFORM_BUFFER).at(-1)!;
+  const upload = fake.named('bufferSubData').filter(c => c[1] === fake.gl.UNIFORM_BUFFER && c[5] === FrameStruct.size >> 2).at(-1)!;
   const f = upload[3] as Float32Array;
   return { f, u: new Uint32Array(f.buffer) };
 }
@@ -234,8 +234,9 @@ test('webgl2 without EXT_color_buffer_float: the 8-bit target holds c / (1 + max
     engine.frame(scene, camera, 0);
     const color = fake.named('clearBufferfv').find(c => c[1] === fake.gl.COLOR)![3] as Float32Array;
     assert.deepEqual([...color], disabled ? [0.75, 0.25, 0.125, 1] : [3, 1, 0.5, 1]);
-    const params = fake.named('uniform4f').find(c => (c[1] as { uniform: string }).uniform === 'outputParams')!;
-    assert.equal(params[5], disabled ? 1 : 0);
+    const output = fake.named('shaderSource').map(c => c[2] as string).filter(s => s.includes('uniform highp sampler3D lutTex;'));
+    assert.equal(output.length, 1);
+    assert.equal(output[0].includes('#define RANGE_COMPRESSED'), disabled);
     engine.destroy();
   }
 });

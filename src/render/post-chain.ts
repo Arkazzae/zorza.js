@@ -10,7 +10,6 @@
 import type { PipelineCache } from '../gpu/pipeline-cache.ts';
 import { createBuffer, createTexture, releaseTexture, type GpuMemory } from '../gpu/resources.ts';
 import type { GpuTimer } from '../gpu/timestamps.ts';
-import { fail } from '../core/assert.ts';
 import type { QualityKnobs } from './quality.ts';
 import { ensureSceneDepth, setRenderSize, type RenderTargets } from './targets.ts';
 import type { OutputInputs } from './output-pass.ts';
@@ -18,7 +17,7 @@ import {
   createPostFrame, createPostSettings, settingsFlags, writePostUniforms, FLAG_AUTO_EXPOSURE, FLAG_BLOOM, FLAG_DISPLAY_COLOR, FLAG_DOF, FLAG_LUT,
   PostStruct, POST_FLOATS, type PostFrame, type PostSettings,
 } from './post-settings.ts';
-import { lutIndex, neutralLut, LUT_DEFAULT_SIZE, type ColorLut } from './post-lut.ts';
+import { checkColorLut, neutralLut, LUT_DEFAULT_SIZE, type ColorLut } from './post-lut.ts';
 import { clampDynRes, createDynRes, dynResFrame, dynResSample, type DynResConfig, type DynResState } from './post-dynres.ts';
 import { executeBloomDown, executeBloomUp, initBloomPass, lastBloomDesc, resizeBloomPass, type BloomPass } from './bloom-pass.ts';
 import { bindExposurePass, createExposureState, executeExposurePass, initExposurePass, type ExposurePass } from './post-exposure-pass.ts';
@@ -150,9 +149,8 @@ export async function initPostPipelines(
 /** Replaces the colour LUT (null = neutral). Not for the frame loop: it uploads, and may reallocate. */
 export function setColorLut(device: GPUDevice, mem: GpuMemory, chain: PostChain, lut: ColorLut | null): void {
   const data = lut ?? neutralLut(chain.lutSize);
+  checkColorLut(data);
   const n = data.size;
-  if (!(Number.isInteger(n) && n >= 2 && n <= 64)) fail('LUT size must be an integer in 2–64');
-  if (data.data.length !== lutIndex(n, 0, 0, n)) fail(`LUT data must be size³ × 4 = ${n * n * n * 4} bytes`);
   if (n !== chain.lutSize) {
     releaseTexture(mem, chain.lut);
     chain.lutDesc = lutDescriptor(n);

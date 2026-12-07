@@ -8,10 +8,11 @@
 // Lit surfaces take the scene's lights (the flat walk) and the default studio environment, whose cube and the
 // scenes' ambient cubes gl/environment.ts makes. Shadowed lights draw their views first (drawShadows: the tiles
 // gl/shadows.ts and shadow-views.ts chose, with the WebGPU depth state), sampled by the forward programs at
-// UNIT_SHADOW. Not drawn yet, and refused or reported instead of drawn wrongly: custom environments, lightmaps,
-// fog, particles, glass and every post effect but exposure, tone mapping and dither (bloom, vignette, grain, colour grading, auto exposure, depth of field, dynamic resolution), reported once
-// each when a game turns one on. The scene is drawn at the drawing buffer's full size: the tier's render scale (low:
-// 0.85) is not applied yet.
+// UNIT_SHADOW. The output pass reads the post uniform WebGPU's reads and draws its vignette, colour LUT, grain, dither
+// and debug ramp (shaders/gl/output.glsl.ts). Not drawn yet, and refused or reported instead of drawn wrongly: custom
+// environments, lightmaps, fog, particles, glass, and the post effects bloom, auto exposure, depth of field and
+// dynamic resolution, each reported once when a game turns it on. The scene is drawn at the drawing buffer's full
+// size: the tier's render scale (low: 0.85) is not applied yet.
 
 import { fail } from '../../core/assert.ts';
 import type { Caps } from '../../gpu/caps.ts';
@@ -21,7 +22,7 @@ import {
   type GlTexture,
 } from '../../gpu/resources.ts';
 import { updateCamera, type Camera } from '../../scene/camera.ts';
-import { OUTPUT_FRAGMENT_GLSL, OUTPUT_VERTEX_GLSL } from '../../../shaders/gl/output.glsl.ts';
+import { OUTPUT_VERTEX_GLSL, outputFragmentGlsl } from '../../../shaders/gl/output.glsl.ts';
 import {
   FORWARD_UNITS, UNIT_AMBIENT, UNIT_BASE, UNIT_EMISSIVE, UNIT_ENVIRONMENT, UNIT_INSTANCES, UNIT_JOINTS, UNIT_LIGHTS, UNIT_MATERIALS,
   UNIT_NORMAL, UNIT_ORDER, UNIT_ORM, UNIT_SHADOW, UNIT_TRANSFORMS,
@@ -37,7 +38,11 @@ import {
 } from '../frame-uniforms.ts';
 import { allocateJointRange, JOINT_FLOATS } from '../joints.ts';
 import { LIGHT_FLOATS } from '../lights.ts';
-import { createPostSettings, toneMapperId, type PostSettings } from '../post-settings.ts';
+import { checkColorLut, LUT_DEFAULT_SIZE, neutralLut, type ColorLut } from '../post-lut.ts';
+import {
+  createPostFrame, createPostSettings, FLAG_DEBUG_RAMP, FLAG_DITHER, FLAG_GRAIN, FLAG_LUT, FLAG_VIGNETTE, POST_FLOATS, PostStruct, settingsFlags,
+  toneMapperId, writePostUniforms, type PostSettings,
+} from '../post-settings.ts';
 import type { QualityKnobs } from '../quality.ts';
 import type { SceneOptions } from '../renderer.ts';
 import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../shadow-views.ts';
@@ -59,13 +64,20 @@ const REFUSED = 'which the WebGL 2 renderer does not draw yet; use the WebGPU ba
 /** Post settings the output pass does not apply yet, by bit, and how to name them in a report. */
 const UNUSED_POST: readonly (readonly [test: (p: PostSettings) => boolean, name: string])[] = [
   [p => p.bloom > 0, 'bloom'],
-  [p => p.vignette > 0, 'vignette'],
-  [p => p.grain > 0, 'grain'],
   [p => p.autoExposure, 'auto exposure'],
   [p => p.depthOfField, 'depth of field'],
   [p => p.dynamicResolution || p.renderScale !== 1, 'dynamic resolution and render scale'],
-  [p => p.debugRamp, 'the debug ramp'],
 ];
+
+/** The output pass's effects that WebGL 2 draws (post-settings.ts FLAG_*); the others stay clear. */
+const GL_POST_FLAGS = FLAG_VIGNETTE | FLAG_LUT | FLAG_GRAIN | FLAG_DITHER | FLAG_DEBUG_RAMP;
+/** The post uniform block's binding point (the frame block has FRAME_BINDING). */
+const POST_BINDING = 1;
+/**
+ * The colour LUT's unit in the output pass: the first one no forward program uses, so the LUT's filtering sampler
+ * object never stays on a unit where a forward program reads a table.
+ */
+const UNIT_LUT = FORWARD_UNITS;
 
 /** The scene target: colour and depth at the drawing buffer's size, multisampled through renderbuffers. */
 interface Targets {
@@ -90,7 +102,7 @@ function checkLimits(gl: WebGL2RenderingContext): void {
   };
   limit('MAX_VERTEX_TEXTURE_IMAGE_UNITS', UNIT_MATERIALS);
   limit('MAX_TEXTURE_IMAGE_UNITS', FORWARD_UNITS - UNIT_MATERIALS);
-  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', FORWARD_UNITS);
+  limit('MAX_COMBINED_TEXTURE_IMAGE_UNITS', UNIT_LUT + 1);
   limit('MAX_UNIFORM_BLOCK_SIZE', FrameStruct.size);
 }
 
@@ -108,6 +120,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
   const samplers = new Map<string, WebGLSampler>();
   let drawFbo: WebGLFramebuffer | null = null, resolveFbo: WebGLFramebuffer | null = null, emptyVao: WebGLVertexArrayObject | null = null;
   let output: WebGLProgram | null = null, studioSampler: WebGLSampler | null = null, shadowSampler: WebGLSampler | null = null;
+  let lutSampler: WebGLSampler | null = null;
 
   function deleteObjects(): void {
     // After a loss these objects died with the context; a restored context may serve another engine by now.
@@ -118,11 +131,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.deleteProgram(output);
       gl.deleteSampler(studioSampler);
       gl.deleteSampler(shadowSampler);
+      gl.deleteSampler(lutSampler);
       for (const s of samplers.values()) gl.deleteSampler(s);
     }
     deleteGlPrograms(programs, record.lost);
     samplers.clear();
-    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null;
+    drawFbo = null; resolveFbo = null; emptyVao = null; output = null; studioSampler = null; shadowSampler = null; lutSampler = null;
   }
 
   try {
@@ -134,11 +148,12 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     const maxSamples = formatSamples?.[0] ?? 0;
     const samples = knobs.msaa > 1 && maxSamples >= knobs.msaa ? knobs.msaa : 1;
 
-    output = linkProgram(gl, 'output', OUTPUT_VERTEX_GLSL, OUTPUT_FRAGMENT_GLSL);
+    output = linkProgram(gl, 'output', OUTPUT_VERTEX_GLSL, outputFragmentGlsl(!floatColor));
     gl.useProgram(output);
     gl.uniform1i(gl.getUniformLocation(output, 'sceneColor'), 0);
-    const outputParams = gl.getUniformLocation(output, 'outputParams') ?? fail('output: the program has no outputParams uniform');
-    const toneMapperAt = gl.getUniformLocation(output, 'toneMapper') ?? fail('output: the program has no toneMapper uniform');
+    gl.uniform1i(gl.getUniformLocation(output, 'lutTex'), UNIT_LUT);
+    gl.uniformBlockBinding(output, gl.getUniformBlockIndex(output, 'Frame'), FRAME_BINDING);
+    gl.uniformBlockBinding(output, gl.getUniformBlockIndex(output, PostStruct.name), POST_BINDING);
     gl.useProgram(null);
 
     drawFbo = gl.createFramebuffer();
@@ -151,6 +166,10 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     gl.bindBuffer(gl.UNIFORM_BUFFER, null);
     const frame = new Float32Array(FRAME_FLOATS), frameU32 = new Uint32Array(frame.buffer);
     const frameFloats = FrameStruct.size >> 2;
+    // The post uniform (post-settings.ts PostStruct), written by writePostUniforms as on WebGPU.
+    const postBuffer: GlBuffer = createGlBuffer(record, mem, 'post uniforms', PostStruct.size, gl.UNIFORM_BUFFER);
+    gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+    const postF32 = new Float32Array(POST_FLOATS), postU32 = new Uint32Array(postF32.buffer), postFrame = createPostFrame();
 
     // Materials without a base colour texture still bind one (their programs do not sample it).
     const white = createGlTexture(record, mem, { label: 'white', width: 1, height: 1, internalFormat: gl.RGBA8, bytesPerTexel: 4 });
@@ -163,6 +182,14 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
     const emptyAtlas = createDepthArray(record, mem, 'shadow atlas (empty)', 1, 1, 'texture');
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     shadowSampler = createShadowSampler(gl) ?? fail('WebGL could not create the shadow sampler (context lost?)');
+    // The colour LUT (post-chain.ts): neutral at the default size until Engine.setColorLut, and not sampled while neutral.
+    lutSampler = gl.createSampler() ?? fail('WebGL could not create the LUT sampler (context lost?)');
+    gl.samplerParameteri(lutSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.samplerParameteri(lutSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(lutSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(lutSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(lutSampler, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+    let lut = createLut(neutralLut(LUT_DEFAULT_SIZE)), lutNeutral = true;
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // forward-pipelines.ts PREMULTIPLIED, the only blend state
     gl.cullFace(gl.BACK);
     checkGlError(gl, 'WebGL 2 renderer setup');
@@ -220,6 +247,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) {
         record.report(`WebGL 2 ${what} ${width}×${height} is incomplete (0x${status.toString(16)})`);
       }
+    }
+
+    /** A LUT texture holding `data` (validated): RGBA8, red fastest, then green, then blue, the 3D upload order. */
+    function createLut(data: ColorLut): GlTexture {
+      const n = data.size;
+      const texture = createGlTexture(record, mem, { label: 'colour lut', width: n, height: n, layers: n, target: gl.TEXTURE_3D, internalFormat: gl.RGBA8, bytesPerTexel: 4 });
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, n, n, n, gl.RGBA, gl.UNSIGNED_BYTE, data.data);
+      gl.bindTexture(gl.TEXTURE_3D, null);
+      return texture;
     }
 
     function reportPost(p: PostSettings): void {
@@ -453,6 +489,16 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f, 0, frameFloats);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, frameBuffer.handle);
+      // The post uniform (post-chain.ts preparePost) with the effects the output pass draws on WebGL 2.
+      let flags = settingsFlags(ps, false) & GL_POST_FLAGS;
+      if (lutNeutral) flags &= ~FLAG_LUT;
+      const pf = postFrame;
+      pf.canvasWidth = w; pf.canvasHeight = h; pf.allocWidth = w; pf.allocHeight = h; pf.renderWidth = w; pf.renderHeight = h;
+      pf.flags = flags; pf.lutSize = lut.width; pf.frame = t.frame; pf.dt = t.dt; pf.fovY = camera.fovY; pf.near = camera.near;
+      writePostUniforms(postF32, postU32, ps, pf);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, postBuffer.handle);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, postF32, 0, POST_FLOATS);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, POST_BINDING, postBuffer.handle);
       const c1 = performance.now();
 
       const shadowTriangles = drawShadows(scene);
@@ -498,14 +544,15 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
         gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
 
-      // The output pass: exposure, tone mapping, sRGB encoding and dither into the canvas.
+      // The output pass: vignette, exposure, tone mapping, sRGB encoding, the LUT, grain and dither into the canvas.
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, w, h);
       gl.useProgram(output);
       gl.bindVertexArray(emptyVao);
       bindUnit(0, targets.color!.handle);
-      gl.uniform4f(outputParams, scene.exposure, ps.dither, h, floatColor ? 0 : 1);
-      gl.uniform1ui(toneMapperAt, toneMapper);
+      gl.activeTexture(gl.TEXTURE0 + UNIT_LUT);
+      gl.bindTexture(gl.TEXTURE_3D, lut.handle);
+      gl.bindSampler(UNIT_LUT, lutSampler);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
       const c2 = performance.now();
@@ -562,8 +609,20 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs): Promise<
       async createEnvironment() {
         return fail(`createEnvironment: custom environments are lighting, ${REFUSED}`);
       },
-      setColorLut(lut) {
-        if (lut !== null) fail(`setColorLut: colour grading is a post effect ${REFUSED}`);
+      setColorLut(next) {
+        // As post-chain.ts setColorLut: null goes back to the neutral LUT at the current size; a new size reallocates.
+        const data = next ?? neutralLut(lut.width);
+        checkColorLut(data);
+        if (record.lost) return;
+        if (data.size !== lut.width) {
+          release(mem, lut);
+          lut = createLut(data);
+        } else {
+          gl.bindTexture(gl.TEXTURE_3D, lut.handle);
+          gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, data.size, data.size, data.size, gl.RGBA, gl.UNSIGNED_BYTE, data.data);
+          gl.bindTexture(gl.TEXTURE_3D, null);
+        }
+        lutNeutral = next === null;
       },
       async createScene(content, options: SceneOptions = {}) {
         if (options.environment !== undefined && options.environment !== studioHandle) {

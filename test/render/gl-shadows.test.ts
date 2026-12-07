@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene/camera.ts';
-import { F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS } from '../../src/render/frame-uniforms.ts';
+import { F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, FrameStruct } from '../../src/render/frame-uniforms.ts';
 import { LIGHT_FLOATS, L_INFO } from '../../src/render/lights.ts';
 import { SHADOW_CONSTANT_BIAS, SHADOW_SLOPE_BIAS } from '../../src/render/shadow-views.ts';
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
@@ -52,9 +52,9 @@ async function start(): Promise<{ fake: FakeGl; engine: Engine }> {
 /** The renderer's scene behind a WebGL 2 engine's Scene (Scene.internal is typed as the WebGPU one). */
 const glScene = (scene: Scene): GlRenderScene => scene.internal as unknown as GlRenderScene;
 
-/** The frame block as the last frame uploaded it. */
+/** The frame block as the last frame uploaded it (the post block is the other uniform upload). */
 function frameFloats(fake: FakeGl): Float32Array {
-  return fake.named('bufferSubData').filter(c => c[1] === fake.gl.UNIFORM_BUFFER).at(-1)![3] as Float32Array;
+  return fake.named('bufferSubData').filter(c => c[1] === fake.gl.UNIFORM_BUFFER && c[5] === FrameStruct.size >> 2).at(-1)![3] as Float32Array;
 }
 
 test('webgl2 shadows: the first frame draws every active view into its tile with the WebGPU depth state; the frame and lights say where', async () => {
