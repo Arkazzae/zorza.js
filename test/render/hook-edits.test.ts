@@ -70,3 +70,38 @@ test('webgpu: hooked materials in an editable scene: the room\'s stride, an edit
     fake.restore();
   }
 });
+
+test('webgpu: an edit refuses a hooked material on a mesh without its attributes, as createScene does', async () => {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier: 'medium' });
+    const content = {
+      meshes: [ground, quad('flag', true, 1), quad('bare', false, 0)],
+      materials: [{ name: 'ground' }, { name: 'flag', hook: 'bend', hookParams: { k: 0.5 } }],
+      statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 0, 0] }],
+      lights: [{ kind: 'directional', direction: [0, -1, 0], color: [1, 1, 1], castShadows: true }],
+    } as unknown as SceneContent;
+    const scene = await engine.createScene(content, { hooks: [BEND], editable: true, keepMergedSources: true } as SceneOptions);
+    const gpu = scene.internal;
+    engine.frame(scene, engine.createCamera(), 16);
+    // The hook reads `bend`, which mesh 2 lacks: a static of it with the hooked material, and a mesh drawn with it, as createScene refuses them.
+    // A frame after the commit, so that an edit wrongly accepted publishes and the check fails at once.
+    const refused = async (stage: (e: ReturnType<Scene['edit']>) => void, message: RegExp): Promise<void> => {
+      const edit = scene.edit();
+      stage(edit);
+      const rejected = assert.rejects(edit.commit(), message);
+      await settle();
+      engine.frame(scene, engine.createCamera(), 24);
+      await rejected;
+      edit.abort();
+    };
+    await refused((e) => e.addStatics([{ mesh: 2, materials: [1], group: 2 }]),
+      /static 2: material 1 \(flag\): hook 'bend' reads vertex attribute bend \(f32\), which mesh bare does not have/);
+    await refused((e) => e.addMeshes([quad('plain', false, 1)]), /mesh 3 \(plain\): material 1 \(flag\): hook 'bend' reads vertex attribute bend \(f32\)/);
+    engine.frame(scene, engine.createCamera(), 40);
+    assert.deepEqual(fake.misuse, []);
+    engine.destroy();
+  } finally {
+    fake.restore();
+  }
+});

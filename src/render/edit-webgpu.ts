@@ -42,6 +42,7 @@ import {
 import { fillShadowDepth } from './shadow-pipelines.ts';
 import { padMeshBounds, type Renderer, type RenderScene, type SceneEdits } from './renderer.ts';
 import { uploadTextures } from './texture-upload.ts';
+import { hookMeshProblem } from './hook-streams.ts';
 
 /** The plan fields the WebGPU backend applies (RFC 22's table). */
 export const WEBGPU_EDIT_FIELDS: readonly EditField[] = [
@@ -73,7 +74,7 @@ const clonePool = (p: ArenaPool): ArenaPool => ({
  * range needs is made in `mem`.
  */
 async function prepareMeshes(
-  r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, materials: PreparedMaterials | null,
+  r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, materials: PreparedMaterials | null, contentOf: (slot: number) => number,
 ): Promise<PreparedMeshes> {
   const edits = scene.edits;
   const { first, descs } = plan.addMeshes;
@@ -94,6 +95,13 @@ async function prepareMeshes(
     const why = m.morph !== undefined ? 'has morph targets' : m.secondaryUv !== undefined ? 'has a secondary UV set'
       : (m.attributes?.length ?? 0) > 0 ? 'has vertex attributes of its own' : null;
     if (why !== null) fail(`scene edit: mesh ${first + k} (${m.name}) ${why}, which an edit does not add yet; add it at createScene`);
+    // A submesh with a hooked material whose hook reads vertex attributes, which an added mesh has none of.
+    for (const sm of m.submeshes) {
+      const t = materials !== null && sm.material < materials.n ? materials.tables : scene.materials;
+      const hook = t.hookOf?.[sm.material] ?? 0;
+      const problem = hook === 0 ? null : hookMeshProblem(m, r.forward.hooks.list[hook]!);
+      if (problem !== null) fail(`scene edit: mesh ${first + k} (${m.name}): material ${contentOf(sm.material)} (${t.names[sm.material]}): ${problem}`);
+    }
   });
   // Their submeshes name slots of the set as the edit leaves it, grown or not.
   const tables = buildMeshArena(descs, materials?.grown?.count ?? scene.materials.count).tables;
@@ -343,6 +351,14 @@ function inSlots(plan: EditPlan, edits: SceneEdits, m: PreparedMaterials | null)
   return { ...plan, addMeshes: { ...plan.addMeshes, descs: meshes }, addStatics: { ...plan.addStatics, descs: statics } };
 }
 
+/** The content index of the material at slot `slot` as `plan` leaves the scene, for messages. */
+function contentMaterial(scene: RenderScene, plan: EditPlan, m: PreparedMaterials | null): (slot: number) => number {
+  return (slot) => {
+    const k = m === null ? -1 : m.indices.indexOf(slot);
+    return k >= 0 ? plan.addMaterials.first + k : (scene.edits?.materialSlot.indexOf(slot) ?? slot);
+  };
+}
+
 /** The load phase: uploads what `plan` adds. Rejects after freeing what it made. */
 export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: EditPlan): Promise<WebGpuPreparedEdit> {
   checkApplied(plan, WEBGPU_EDIT_FIELDS, 'WebGPU');
@@ -357,11 +373,12 @@ export async function prepareSceneEdit(r: Renderer, scene: RenderScene, plan: Ed
     // The added materials' blocks, or the whole grown buffer, which the next frame's upload writes (uploadMaterialParams).
     if (materials !== null) uploadBytes += materials.grown?.params.size ?? materials.indices.length * (materials.tables.data.length / materials.n) * 4;
     const slotted = scene.edits === null ? plan : inSlots(plan, scene.edits, materials);
-    const meshes = await prepareMeshes(r, scene, slotted, mem, materials);
+    const contentOf = contentMaterial(scene, plan, materials);
+    const meshes = await prepareMeshes(r, scene, slotted, mem, materials, contentOf);
     for (const m of meshes.descs) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);
-    const statics = prepareStatics(r, scene, slotted, mem, meshes, view);
+    const statics = prepareStatics(r, scene, slotted, mem, meshes, view, contentOf);
     // What the statics wrote: the buffers of the chunks they recorded again (made with their contents) and the bytes of
     // the meshes they put in the pools.
     if (statics !== null) {

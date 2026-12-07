@@ -18,6 +18,7 @@ import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from './content-types.ts';
 import { prepareBundleBatches } from './forward-pass.ts';
 import { FEATURE_GLASS, type MaterialSet } from './materials.ts';
+import { hookMeshProblem } from './hook-streams.ts';
 import { buildMeshArena, type GeometryTable, type MeshArena } from './meshes.ts';
 import type { Renderer, RenderScene } from './renderer.ts';
 import { createDrawList } from './draw-list.ts';
@@ -74,6 +75,7 @@ const resolveStatic = (s: EditPlan['addStatics']['descs'][number]): ResolvedStat
  */
 export function prepareStatics(
   r: Renderer, scene: RenderScene, plan: EditPlan, mem: GpuMemory, meshes: PreparedMeshes, materials: MaterialSet<GPUBuffer, GPUBindGroup>,
+  contentOf: (slot: number) => number = (slot) => slot,
 ): PreparedStatics | null {
   const { first, descs } = plan.addStatics;
   if (descs.length === 0 && plan.removeStatics.length === 0) return null;
@@ -91,6 +93,13 @@ export function prepareStatics(
         : content[s.mesh]?.submeshes.some((sm, j) => (materials.featuresOf[s.materials?.[j] ?? sm.material] & FEATURE_GLASS) !== 0) ? 'has a glass material'
           : null;
     if (why !== null) fail(`scene edit: static ${i} ${why}, which an edit does not place yet; place it at createScene`);
+    // A hooked material on a mesh without the vertex attributes its hook reads, as createScene refuses it.
+    const mesh = content[s.mesh];
+    mesh?.submeshes.forEach((sm, j) => {
+      const m = s.materials?.[j] ?? sm.material, hook = materials.hookOf?.[m] ?? 0;
+      const problem = hook === 0 ? null : hookMeshProblem(mesh, r.forward.hooks.list[hook]!);
+      if (problem !== null) fail(`scene edit: static ${i}: material ${contentOf(m)} (${materials.names[m]}): ${problem}`);
+    });
     return s;
   });
   for (const i of plan.removeStatics) {
